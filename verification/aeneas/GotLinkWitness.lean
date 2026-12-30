@@ -68,7 +68,7 @@ open Example
 
 /-- **The assumptions of `link_merged` hold together.** The second file asks for nothing new: its variable has its word already, and the word of the IFUNC isn't here. -/
 theorem link_merged_holds (res : bald_resolve_types.Resolution (σ := World)) : ∃ u, got.merge_files own blank link (files,res,flags,stubs) (.X86_64,false,false,true,true) () = ok (.Ok (),u) ∧
-    u.entries.val.map (fun e => (e.1,e.2.val)) = [(x,0),(.TlsLdIndex,8)] ∧ u.size.val = 24 := by
+    u.entries.val.map (fun e => (e.1,e.2.val)) = [(x,0),(.TlsLdIndex,8)] ∧ u.size.val = 24 ∧ ∃ w, GotTable.get u x = ok (some w) := by
   have both (P : bald_reloc_scan.ScanResult → Prop) (a : P first) (b : P second) : ∀ s ∈ link.val, P s := by
     intro s mem
     have : s = first ∨ s = second := by simpa [link] using mem
@@ -98,9 +98,11 @@ theorem link_merged_holds (res : bald_resolve_types.Resolution (σ := World)) : 
     unfold got.merge_files
     exact (Straight.pass (r := SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter link) rfl _).trans run
   obtain ⟨_,kept,holds⟩ := link_merged (inst := own) (files := files) (res := res) (flags := flags) (iplt := stubs) start link simple (by rw [same_]; exact room) (by intro s no; cases no) _ whole
-  rw [same_,all] at holds
+  rw [same_] at holds
+  have there := holds.has (s := first) (by simp [link]) (e := x) (by simp [one]) (by simp [x,stays,may])
+  rw [all] at holds
   have word_ : u.word.val = 8 := by rw [kept.word]; rfl
-  refine ⟨u,whole,?_,?_⟩
+  refine ⟨u,whole,?_,?_,there⟩
   · have rows := holds.rows
     rw [word_] at rows
     rw [rows]; simp [firsts,fresh,laid,bytes,x]
