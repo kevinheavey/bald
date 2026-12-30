@@ -283,6 +283,23 @@ impl<'tcx> Tr<'tcx> {
         Ok(self.instance(def, args))
     }
 
+    /// The parts of a tuple parameter with a `&mut` in it: Blood has a parameter for each.
+    pub fn apart(&self, t: Ty<'tcx>) -> Option<&'tcx [Ty<'tcx>]> {
+        let ty::Tuple(parts) = *t.kind() else { return None };
+        let lent = |t: &Ty<'tcx>| t.ref_mutability() == Some(ty::Mutability::Mut);
+        let plain = |t: &Ty<'tcx>| {
+            let of = if lent(t) { t.peel_refs() } else { *t };
+            !self.is_callable(*t)
+                && !self.is_iterator(*t)
+                && !self.carries(*t)
+                && self.perhaps(*t).is_none()
+                && self.function_places(*t).is_empty()
+                && !self.lends(of)
+                && !matches!(t.peel_refs().kind(), ty::Dynamic(..))
+        };
+        (parts.iter().any(|t| lent(&t)) && parts.iter().all(|t| plain(&t))).then(|| parts.as_slice())
+    }
+
     /// The type of the parameter beside a `t`, for a field that refers to `of`.
     pub fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         let how = t.ref_mutability().unwrap_or(ty::Mutability::Mut);
@@ -292,6 +309,74 @@ impl<'tcx> Tr<'tcx> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// The parameters for the parts of a tuple, their names, and what is to be bound to them.
+    #[allow(clippy::type_complexity)]
+    pub fn apart_params(
+        &mut self,
+        pat: Option<&thir::Pat<'tcx>>,
+        parts: &[Ty<'tcx>],
+        stores: bool,
+        span: Span,
+    ) -> R<(Vec<String>, Vec<String>, Vec<(thir::Pat<'tcx>, String, Ty<'tcx>)>)> {
+        let Some(thir::Pat { kind: thir::PatKind::Leaf { subpatterns }, .. }) = pat else {
+            return no(span, "a tuple with a `&mut` that is not taken apart");
+        };
+        let (mut params, mut names, mut starts) = (Vec::new(), Vec::new(), Vec::new());
+        for (i, &t) in parts.iter().enumerate() {
+            let sub = subpatterns.iter().find(|p| p.field.as_usize() == i).map(|p| &p.pattern);
+            let hint = sub.and_then(|p| p.simple_ident()).map_or("part".to_owned(), |s| s.to_string());
+            let shown = self.fresh(&hint);
+            let (mode, text) = self.param(t, span)?;
+            let mode = if mode.is_empty() && stores && self.tr.holds_view(t) { "move " } else { mode };
+            if self.tr.dropped(t) != crate::host::Dropped::Never {
+                return no(span, "a tuple with a `&mut` and a value whose drop shows");
+            }
+            if mode.is_empty() {
+                self.fixed.insert(shown.clone());
+            }
+            if text == "view str" {
+                self.see_view(&format!("{shown}: str"));
+            }
+            params.push(format!("{mode}{shown}: {text}"));
+            self.params.push((shown.clone(), t));
+            self.given.push((shown.clone(), t));
+            if t.is_ref() || self.tr.holds_view(t) {
+                names.push(shown.clone());
+            }
+            match sub.map(|p| &p.kind) {
+                None => {}
+                Some(thir::PatKind::Binding { mode, var, subpattern: None, .. }) if mode.1.is_not() => {
+                    self.vars.insert(var.0, Var::Text(shown));
+                }
+                Some(_) => starts.push((sub.unwrap().clone(), shown, t)),
+            }
+        }
+        Ok((params, names, starts))
+    }
+
+    /// The arguments for the parts of a tuple, as one text.
+    fn apart_arg(&mut self, e: ExprId, parts: &[Ty<'tcx>]) -> R<String> {
+        let span = self.span(e);
+        let thir::ExprKind::Tuple { fields } = &self.thir.clone()[self.peel(e)].kind else {
+            return no(span, "a tuple with a `&mut` from a variable");
+        };
+        let mut texts = self.operands(fields, |cx, i, e| cx.arg(e, parts[i]))?;
+        for (text, &t) in texts.iter_mut().zip(parts) {
+            if t.ref_mutability() == Some(ty::Mutability::Mut) || text.starts_with("move ") {
+                continue;
+            }
+            // The arguments after this one may change what it is read from.
+            if t.is_ref() && !self.tr.by_value(t.peel_refs()) {
+                *text = self.settled_place(text)?;
+            } else if !crate::exprs::is_literal(text) && !self.fixed.contains(text) {
+                let shown = self.tr.ty(t, span)?;
+                let name = self.temp("part", &shown, text);
+                *text = if self.tr.is_copy(t) { name } else { format!("move {name}") };
+            }
+        }
+        Ok(texts.join(", "))
+    }
+
     /// Whether this is a field that `owned_text` is about.
     pub fn is_owned_text(&self, e: ExprId) -> bool {
         let thir::ExprKind::Field { lhs, name, .. } = &self.thir[self.peel(e)].kind else { return false };
@@ -363,6 +448,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// An argument; a struct that is made for the call is put into a variable, to know what its fields refer to.
     pub fn struct_arg(&mut self, e: ExprId, t: Ty<'tcx>) -> R<String> {
+        if let Some(parts) = self.tr.apart(t) {
+            return self.apart_arg(e, parts);
+        }
         if self.tr.lent_fields(t).is_empty() {
             return self.arg(e, t);
         }

@@ -4,7 +4,7 @@ use rustc_middle::mir::BinOp;
 use rustc_middle::thir::{ExprId, ExprKind, StmtKind};
 
 impl<'tcx> Cx<'_, 'tcx> {
-    /// Whether an `if` only decides by a list's capacity to give room back, which nothing can see.
+    /// Whether an `if` only decides by a list's capacity to make room or to give it back, which nothing can see.
     pub fn only_shrinks(&self, cond: ExprId, then: ExprId) -> bool {
         let ExprKind::Block { block } = self.thir[self.peel(then)].kind else { return false };
         let block = &self.thir[block];
@@ -16,9 +16,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             },
             _ => return false,
         };
-        self.lookup_call(body)
-            .is_some_and(|(name, args)| name == "Vec::shrink_to_fit" && !self.effects(self.borrowed_arg(args[0])))
-            && self.asks_room(cond).is_some_and(|room| room)
+        let sizes = ["Vec::shrink_to_fit", "Vec::reserve", "Vec::reserve_exact"];
+        self.lookup_call(body).is_some_and(|(name, args)| {
+            sizes.contains(&name.as_str())
+                && !self.effects(self.borrowed_arg(args[0]))
+                && args.iter().skip(1).all(|&a| self.asks_room(a).is_some())
+        }) && self.asks_room(cond).is_some_and(|room| room)
     }
 
     /// Whether a condition asks for a capacity; none if it could do more than compare sizes.

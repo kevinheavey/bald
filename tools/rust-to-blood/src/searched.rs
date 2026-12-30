@@ -21,8 +21,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match self.lookup_call(e) {
             Some((name, args)) if name == "Iterator::find" => self.items_of(args[0]).is_some(),
             Some((name, args)) if name == "Option::filter" => self.is_mut_lookup(args[0]),
-            // `at.map(|i| &mut list[i])`
-            Some((name, args)) if name == "Option::map" => !is_mut_ref(generic_first(self.et(args[0]))),
+            Some((name, args)) if name == "Option::map" => !crate::order::holds_mut(self.et(args[0])),
             Some((name, _)) => SEARCHES.contains(&name.as_str()),
             None => false,
         }

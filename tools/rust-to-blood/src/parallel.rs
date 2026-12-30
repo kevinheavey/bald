@@ -806,7 +806,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.see_view(&x);
             }
             let call = if gives { "par_map" } else { "par_for" };
-            // A task is given items of a slice, not of a view of a `Vec`.
+            // Blood takes no `view Vec` where it wants a slice.
             let list = if self.is_view(&list) { format!("{list}[..]") } else { list };
             return Ok(Some((format!("std.tasks.{call}({list}, "), format!("{x}: {shown}"), x, true)));
         }
@@ -1095,7 +1095,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let lone = matches!(pipe.src, Src::Slice { .. } | Src::Pieces { exact: false, .. });
         let Some(count) = self.count_of(pipe)? else { return Ok(false) };
         self.needs.insert(TASKS);
-        let shown = self.tr.ty(of, span)?;
+        // A `&mut` to a list that is an item is a `Vec` here.
+        let own = list.from.builtin_deref(true).filter(|t| !pieces && crate::pats::is_mut_ref(*t));
+        let shown = self.tr.ty(own.unwrap_or(of), span)?;
         let count = self.temp("count", "u64", crate::exprs::in_parentheses(&count).unwrap_or(&count));
         let run_len = match &size {
             Some(size) => size.clone(),
