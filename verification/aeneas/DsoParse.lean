@@ -23,9 +23,9 @@ structure Layouts (σ : Type) [Foreign σ] [Calls σ] : Prop where
 def Programs (d : List Std.U8) (e : Ehdr) (hs : List bald_elf_abi.Phdr) : Prop :=
   hs.length = e.e_phnum.val ∧ (hs = [] ∨ e.e_phentsize.val = 56 ∧ Table 56 PhdrOf d e.e_phoff.val hs)
 
-/-- What the parser returns in GNU mode, from the headers `e` and `hs` of the file, the versions that it defines and the version of each symbol.
+/-- What the parser returns, from the headers `e` and `hs` of the file, the versions that it defines and the version of each symbol.
 Its requests are those of the symbols, in order, and of the entries for needed libraries. -/
-structure Comes (content : cell.MapCell (σ := σ) → Option Map) (d fallback : Slice Std.U8) (u : SharedObject (σ := σ)) (e : Ehdr) (hs : Slice Shdr)
+structure Comes (lld : Bool) (content : cell.MapCell (σ := σ) → Option Map) (d fallback : Slice Std.U8) (u : SharedObject (σ := σ)) (e : Ehdr) (hs : Slice Shdr)
     (names : alloc.vec.Vec (Option (Slice Std.U8))) (index : Option (Slice Std.U16)) : Prop where
   headers : Headers d.val e hs.val
   defines : ∃ nm, parse_verdef (σ := σ) nm d hs = ok (.Ok names)
@@ -34,10 +34,10 @@ structure Comes (content : cell.MapCell (σ := σ) → Option Map) (d fallback :
   kept : e.e_machine ≠ bald_elf_types.EM_PPC → u.sections.headers = hs
   tables : ∀ g h, hs.val.filter (fun s => s.sh_type.val = 11) = [h] → hs.val.filter (fun s => s.sh_type.val = 6) = [g] →
     ∃ (l : Library (σ := σ)) (t : Tables) (s : Source (σ := σ)) (x : Says),
-      l.data = d ∧ l.sections = hs ∧ l.ehdr = e ∧ l.versym = index ∧ l.versions.val = names.val ∧ l.lld = false ∧
+      l.data = d ∧ l.sections = hs ∧ l.ehdr = e ∧ l.versym = index ∧ l.versions.val = names.val ∧ l.lld = lld ∧
       Programs d.val e l.phdrs.val ∧
       Read content l h t u.defs s ∧
-      Asked s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) ((named_refs u.refs).filter bySymbol) ∧ Adds6 l g .nothing x ∧
+      Asked lld s.lookup (needsOf l).val (List.range' 1 (t.syms.val.length - 1)) ((named_refs u.refs).filter bySymbol) ∧ Adds6 l g .nothing x ∧
       u.soname.val = x.soname.getD fallback.val ∧ u.needed.val.map (·.val) = x.needed ∧
       u.runpath.val.map (·.val) = if x.runpath = [] then x.rpath else x.runpath
 
@@ -76,9 +76,9 @@ theorem searched_ok {a b v : alloc.vec.Vec (Slice Std.U8)} (h : searched a b = o
 
 theorem parse_ok (host : Host σ) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) {content} (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
-    {par storage nm fallback} {d : Slice Std.U8} {needed} (small : d.val.length < 24 * 2^32) {u}
-    (run : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed false = ok (.Ok u)) :
-    ∃ e hs names index, Comes content d fallback u e hs names index := by
+    {par storage nm fallback} {d : Slice Std.U8} {needed lld} (small : d.val.length < 24 * 2^32) {u}
+    (run : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed lld = ok (.Ok u)) :
+    ∃ e hs names index, Comes lld content d fallback u e hs names index := by
   unfold SharedObject.parse_with_policy at run
   peel run with s label_
   peel run with r top
@@ -128,8 +128,13 @@ theorem parse_ok (host : Host σ) (joins : Joins σ) (arena : Arena σ) (layouts
     peel run with cf go
     obtain ⟨index,rfl,rfl⟩ | ⟨_,rfl,rfl⟩ := branched.mp go
     case inr => exact (residual run).elim
-    rcases tested run with ⟨bad,_⟩ | ⟨_,run⟩
-    · cases bad
+    rcases tested run with ⟨_,run⟩ | ⟨_,run⟩
+    on_goal 1 =>
+      peel run with r5 checked
+      peel run with cf go
+      obtain ⟨_,rfl,rfl⟩ | ⟨_,rfl,rfl⟩ := branched.mp go
+      on_goal 2 => exact (residual run).elim
+  all_goals
     peel run with symbols start
     peel run with dynamic start2
     peel run with q read
@@ -154,7 +159,7 @@ theorem parse_ok (host : Host σ) (joins : Joins σ) (arena : Arena σ) (layouts
     cases same run
     refine ⟨e,hs,names,index,headers,⟨_,defs⟩,⟨_,marks⟩,rfl,fun other => sections_ok arena other x8,fun g h one two => ?_⟩
     obtain ⟨⟨t,s,found,asks_⟩,xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,a8⟩ := tables_ok host joins layouts.sym layouts.dyn allocates small one two read
-    obtain ⟨asks,more,all⟩ := asks_ rfl
+    obtain ⟨asks,more,all⟩ := asks_
     have none_ : dynamic.asked = [] := congrArg (fun s : Says => s.refs.filter bySymbol) (nothing_ok start2)
     obtain rfl : dynamic1.asked = asks := by rw [more,none_,List.nil_append]
     refine ⟨_,t,s,dynamic1.says.bare,rfl,rfl,rfl,rfl,held keep,rfl,programs,found,all,⟨xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,by rw [a8,nothing_ok start2]; rfl⟩,

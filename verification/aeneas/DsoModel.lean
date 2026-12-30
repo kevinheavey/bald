@@ -529,11 +529,17 @@ theorem returning (wide : System.Platform.numBits = 64) (d : List Std.U8) : Retu
     scans := symbol_calls.scans }
   raw := ⟨raw_bytes.size,fun s t h => ⟨(raw_bytes.tried s t h).1,fun _ _ _ => trivial⟩⟩
 
-/-- **The assumptions of `claim` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
+/-- **The assumptions of `claim_any` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
+theorem claim_holds_any (wide : System.Platform.numBits = 64) (lld par storage) :
+    SystemLink.Stages.LibraryClaimIn lld (libraryIn (σ := World) lld par storage) (TablesIn (σ := World) lld par storage) :=
+  claim_any (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins arena layouts allocates
+    (fun h => by rw [← same h]; exact Slice.from_val _ _) lld par storage
+
+/-- The same in GNU mode. -/
 theorem claim_holds (wide : System.Platform.numBits = 64) (par storage) :
     SystemLink.Stages.LibraryClaim (libraryOf (σ := World) par storage) (Tables (σ := World) par storage) :=
-  claim (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins arena layouts allocates
-    (fun h => by rw [← same h]; exact Slice.from_val _ _) par storage
+  SystemLink.Stages.libraryClaim_gnu.mp (claim_holds_any wide false par storage)
 
+#print axioms claim_holds_any
 #print axioms claim_holds
 end bald_dynamic

@@ -1,6 +1,6 @@
 import MachoFinishDyld
 
-/-! A small library with a slot of each kind. The encoding of chains is a stand-in that keeps the rows. -/
+/-! A small library with a slot of each kind, and a small image with chains. -/
 open Aeneas Aeneas.Std Result bald_macho_finish_dyld
 namespace MachoFixupCases
 
@@ -18,36 +18,48 @@ def libraries : bald_macho_name_map.NameMap bald_macho_ids.DylibOrdinal := ⟨ve
 def spell (v : List Std.U8) : String := String.ofList (v.map fun b => Char.ofNat b.val)
 
 instance : Foreign Unit where
-  type0 := Nat
+  type0 _ := Unit
   type1 := Unit
   type2 := Unit
   type3 := List (Slice Std.U8)
   type4 := Unit
+  type5 := Unit
 
 def own (seg : bald_macho_ids.OutputSegmentId) (off : Nat) : bald_macho_opcodes.Rebase := ⟨seg,⟨BitVec.ofNat 64 off⟩,none⟩
 
+def small (n : Nat) : Std.U8 := ⟨BitVec.ofNat 8 n⟩
+
 instance : Calls Unit where
-  function0 _ _ := ok ()
-  function1 _ f := ok (.Ok (),f)
-  function2 _ f := ok (.Ok (),f)
-  function3 _ := ok (some .Arm64)
+  function0 _ f := ok (.Ok (),f)
+  function1 _ := ok ()
+  function2 _ := ok ()
+  function3 _ f := ok (.Ok (),f)
+  function4 _ f := ok (.Ok (),f)
+  function5 _ _ _ _ := ok ()
+  function6 _ _ _ := ok ()
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok ()
+  function9 _ f := ok (.Ok (),f)
+  function10 _ f := ok (.Ok (),f)
+  -- A stand-in for bald-macho-chained, which says what it was given: the number of segments, and three numbers for each fixup. The second one tells rebases.
+  function11 image segs fixups _ _ _ _ := ok (.Ok (vec (small segs.val.length :: fixups.val.flatMap fun f => match f.kind with
+    | .Rebase t => [small f.offset.val,1#u8,small (t.val/2^12)]
+    | .Bind i _ => [small f.offset.val,0#u8,small i.val])),image,fixups)
+  function12 _ := ok (some .Arm64)
   -- The inputs have a pointer of each kind.
-  function4 _ _ := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
+  function13 _ _ := ok (.Ok ⟨vec [⟨0#u32,⟨2#u8,0x100#u64,1#i64,alloc.slice.Slice.into_vec (text "_other"),0#i64,false,none⟩⟩],vec [own 2#u8 0x108],
     vec [⟨2#u8,0x110#u64,alloc.slice.Slice.into_vec (text "_weak"),0#i64,none⟩]⟩)
-  function5 _ _ := ok ⟨vec [],vec []⟩
-  function6 := ok ⟨vec [],0#usize⟩
-  function7 _ := ok ()
-  function8 _ := ok (none,())
-  function9 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
-  function10 t n := ok (t.getD n.val (text ""))
-  function11 := ok ()
-  function12 _ _ _ _ := ok ⟨[]⟩
-  -- Keeps the rows as imports, with their places in the order.
-  function13 _ binds rebases _ _ _ := ok (.Ok ⟨vec [],vec (binds.val.map fun b => ⟨b.name,b.dylib_ordinal,b.weak⟩),rebases,
-    vec (binds.val.map fun b => (b.seg_off,number b.seg.val))⟩)
-  function14 _ _ _ _ _ := ok (vec [])
-  function15 _ _ := ok ()
-  function16 _ := ok true
+  function14 _ _ := ok ⟨vec [],vec []⟩
+  function15 := ok ⟨vec [],0#usize⟩
+  function16 _ := ok ()
+  function17 _ := ok (none,())
+  function18 t s := ok ((t.findIdx? fun x => x.val = s.val).map number)
+  function19 t n := ok (t.getD n.val (text ""))
+  -- The first slot is a personality's.
+  function20 _ _ _ _ := ok ⟨[0x4000#u64]⟩
+  function21 _ _ _ _ _ := ok (vec [])
+  function22 _ _ := ok ()
+  function23 _ := ok true
 
 def set (ns : List Nat) : bald_macho_name_map.NameSet := ⟨vec [⟨BitVec.ofNat 64 (ns.map (2^·)).sum⟩],⟨BitVec.ofNat _ ns.length⟩⟩
 def table (es : List (Nat × Std.U64)) : bald_macho_name_map.NameMap Std.U64 :=
@@ -146,4 +158,45 @@ def SlotDefault : Option Bool := (classic true).map (·.2.2.contains (1,8))
 def SlotEverywhere : Option Bool := chains.map (·.contains ("_shared_elsewhere",-3,false))
 /-- Slots start where layout put them. -/
 def SlotStart : Option Bool := (classic true).map (·.2.1.contains (1,0x10))
+/-- Only arm64e has signed pointers. -/
+def SlotSigned : Option Nat := match blobs true true with
+  | some (.Chained (.Ok x)) => some (x.planned.binds.val.countP (·.auth.isSome))
+  | _ => none
+
+/-! ## An image with chains
+
+It is at 0x10000. The part of the file that Bald changes begins with the first segment for data, which has pointers to two names, one of them twice, and one to itself. -/
+
+def spread : bald_macho_layout.ImageLayout := { layout true with
+  data_vmaddr := 0x14000#u64
+  data_segs := vec [⟨.ofList [],0x14000#u64,0x4000#u64,0x4000#u64,0x4000#u64,3#i32,3#i32,0#u32,vec []⟩,
+    ⟨.ofList [],0x18000#u64,0x4000#u64,0x8000#u64,0x4000#u64,3#i32,3#i32,0#u32,vec []⟩] }
+
+def wants (off : Nat) (n : String) : bald_macho_opcodes.Bind := ⟨2#u8,⟨BitVec.ofNat 64 off⟩,1#i64,alloc.slice.Slice.into_vec (text n),0#i64,false,none⟩
+
+/-- What the encoder is given: the number of segments, and three numbers for each fixup. And the names of the imports. -/
+@[noinline, nospecialize] def chained (_ : Foreign Unit) (_ : Calls Unit) (spread : bald_macho_layout.ImageLayout) :
+    Option (List Std.U8 × List String) := observed do
+  let image := slice ((List.range 0x20).map fun i => if i = 9 then 0x40#u8 else if i = 10 then 1#u8 else 0#u8)
+  let planned ← plan_chained .alone (vec [wants 0 "_a",wants 0x10 "_b",wants 0x18 "_a"]) (vec [own 2#u8 8]) spread 1#u8 0x10000#u64
+  match planned with
+  | .Err _ => fail .panic
+  | .Ok planned => do
+    let (told,_) ← build_chained .alone image 0x4000#usize ⟨planned,spread,1#u8,0x10000#u64,0x4000#u64,false⟩
+    match told with
+    | .Ok told => ok (told.val,planned.imports.val.map fun i => spell i.name.val)
+    | .Err _ => fail .panic
+
+def chainedImage : Option (List Std.U8 × List String) := chained inferInstance inferInstance spread
+
+def told (i : Nat) : Option Nat := chainedImage.map fun (l,_) => (l.getD i 0#u8).val
+
+/-- Each pointer has the number of its name. -/
+def ChainNumbers : Option (List String) := chainedImage.map fun (l,names) => [3,9,12].map fun p => names.getD (l.getD p 0#u8).val ""
+/-- The other pointer counts from the start of the image. -/
+def ChainTarget : Option Nat := (told 6).map (·*2^12)
+/-- It follows the first one. -/
+def ChainNext : Option Nat := told 4
+/-- All segments are there. -/
+def ChainSegments : Option Nat := told 0
 end MachoFixupCases

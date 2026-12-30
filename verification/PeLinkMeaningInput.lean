@@ -63,6 +63,10 @@ structure Options where
   bfd : Bool := false
   /-- Later links may patch the file, so there can be room for more between the parts of a table. -/
   incremental : Bool := false
+  /-- The file that lists symbols in the order that their sections shall have. -/
+  orderFile : Option String := none
+  /-- What it says about the inputs (`rankOf`). -/
+  ranks : HashMap String Nat := {}
   deriving Inhabited
 
 /-- The machine of the output, once the inputs are read. -/
@@ -119,32 +123,45 @@ private def wordsOf (line : String) : List String :=
       else go false (c::word) out cs
   go false [] [] line.toList
 
-private def exportLine (style : Style) (bfd : Bool) : List String → Result Ask
+/-- A line of GNU ld's. -/
+private def exportLine : List String → Result Ask
   | name::rest => do
     let (ask,rest) ← match rest with
       | "="::target::rest => do pure (← readTarget s!"{name}={target}",rest)
       | rest => do pure (← readTarget name,rest)
     let rec flags (ask : Ask) : List String → Result Ask
       | [] => .ok ask
-      -- Only GNU ld's DLL has the other name.
-      | "="::"="::other::rest => if bfd then .error s!"unsupported other name {other} for export {name}" else flags ask rest
-      | "@"::n::rest => do flags (← ask.number (Definition.ordinals bfd) n) rest
+      | "="::"="::other::_ => .error s!"unsupported other name {other} for export {name}"
+      | "@"::n::rest => do flags (← ask.number Definition.number n) rest
       | w::rest =>
-        if w.startsWith "@" then do flags (← ask.number (Definition.ordinals bfd) (w.drop 1).toString) rest
+        if w.startsWith "@" then do flags (← ask.number Definition.number (w.drop 1).toString) rest
         else if w == "NONAME" then flags {ask with nameless := true} rest
         else if ["DATA","CONSTANT","PRIVATE"].contains w then flags (ask.mark w.toLower) rest
         else .error s!"unsupported export {name} {w}"
-    let ask ← flags ask rest
-    -- GNU ld drops the suffix of a function that pops its arguments only on request.
-    let _ := style
-    return ask
+    flags ask rest
   | [] => .error "empty export"
 
+/-- What LLD's DLL has of an export. The name after `==` is only for the import library. -/
+def entryAsk (e : Definition.Entry) : Result Ask := do
+  require e.exportAs.isNone s!"unsupported other name for export {e.name}"
+  let target := e.target.getD e.name
+  return ⟨e.name,if e.target.any (fun t => t != e.name && t.contains '.') then .inl (.forward target) else .inr target,e.ordinal,e.nameless,false,
+    (if e.data then ["data"] else []) ++ (if e.constant then ["constant"] else []) ++ (if e.hidden then ["private"] else []),false⟩
+
+/-- Everything in a definition file but exports and names. -/
+def Options.sized (o : Options) (d : Definition) : Result Options := do
+  return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.any (· != 0)}
+
 /-- A module definition file. -/
-def Options.define (o : Options) (text : String) : Result Options := do
+def Options.define (o : Options) (data : ByteArray) : Result Options := do
+  if !o.bfd then
+    -- LLD only names the import library after what is in it.
+    let f ← Definition.File.read (spell data)
+    return ← {o with exports := o.exports ++ (← f.entries.mapM entryAsk)}.sized {base := f.base, stack := f.stack, heap := f.heap, version := f.version}
+  let some text := String.fromUTF8? data | throw "not UTF-8"
   let offer := fun words => do
-    let a ← exportLine o.job.style o.bfd words
-    if o.bfd then gnuTarget a.wish.target
+    let a ← exportLine words
+    gnuTarget a.wish.target
     return a
   let mut o := o
   let mut inside := false
@@ -157,9 +174,8 @@ def Options.define (o : Options) (text : String) : Result Options := do
       if !rest.isEmpty then o := {o with exports := o.exports ++ [← offer rest]}
     | "LIBRARY"::rest =>
       inside := false
-      -- LLD only names the import library after it.
-      if o.bfd then o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
-    | "NAME"::rest => inside := false; if o.bfd then o := {o with title := ((rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".exe") <|> o.title}
+      o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
+    | "NAME"::rest => inside := false; o := {o with title := ((rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".exe") <|> o.title}
     | "VERSION"::_ | "HEAPSIZE"::_ | "STACKSIZE"::_ => inside := false; sizes := true
     | words =>
       if !inside then throw s!"unsupported statement in a definition file: {" ".intercalate words}"
@@ -167,8 +183,7 @@ def Options.define (o : Options) (text : String) : Result Options := do
     if (wordsOf line).contains "BASE" then sizes := true
   if !sizes then return o
   -- Our own linker's reader knows these.
-  let d ← Definition.parse text o.bfd
-  return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.any (· != 0)}
+  o.sized (← Definition.parse text)
 
 /-! ## Options
 
@@ -224,7 +239,7 @@ private partial def splitGnu (s : Split) : List String → Result Split
 
 private def windowsIgnored : List String :=
   ["debug","map","mapinfo","manifest","manifestuac","manifestfile","manifestdependency","manifestinput","lldmap","implib","release",
-   "build-id","debugtype","opt:lldtailmerge","order","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin",
+   "build-id","debugtype","opt:lldtailmerge","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin",
    "auto-import","runtime-pseudo-reloc","demangle","pdbstream","pdbsourcepath","swaprun","reproduce","linkrepro","delay","driver","emitpogophaseinfo"]
 
 private def splitWindows (s : Split) (arg : String) : Result Split := do
@@ -241,6 +256,7 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
   | "def", some v | "deffile", some v => return {s with definitions := [v]}
   | "delayload", some v => return {s with options := o.lower [v]}
   | "guard", some v => if v.toLower == "no" then return keep else throw s!"unsupported option {arg}"
+  | "order", some v => if v.startsWith "@" then return {s with options := {o with orderFile := some (v.drop 1).toString}} else throw s!"unsupported option {arg}"
   | "stats", none | "no-fork", none => return s
   | "debug", some "dwarf" => return keep
   | "opt", some v =>
@@ -272,6 +288,7 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
 
 /-- One word of a `.drectve` section. -/
 def Options.directive (o : Options) (arg : String) : Result Options := do
+  heard o.bfd arg
   let (name,value) := splitOption arg
   match name, value with
   | "export", some v => do
@@ -394,6 +411,20 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let job ← Disk.lift (movable job (all.library || !exports.isEmpty || all.exportAll))
   return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved,none⟩
 
+/-- The place of each name in an order file, given the names that lead a group. The other names don't count. LLD gives a name the
+number of those before it, so one that is listed twice counts where it is last, and one after it can get the same number. -/
+def rankOf (leads : String → Bool) (names : List String) : HashMap String Nat :=
+  names.foldl (init := {}) fun ranks name => if leads name then ranks.insert name ranks.size else ranks
+
+/-- The names in an order file. Those of C functions lack the underscore of i386. -/
+def orderNames (o : Options) (text : String) : List String :=
+  ((text.splitOn "\n").map fun line => line.trimAscii.toString).filterMap fun name =>
+    if name.isEmpty || name.startsWith "#" then none else
+    some (if o.machine != .i386 || name.startsWith "@" || name.startsWith "?" || (name.splitOn "@@").length > 1 || !o.job.mingw && name.contains '@' then name else "_" ++ name)
+
+/-- The symbol that names the group of a section. One that goes with another section has none. -/
+def headOf (o : ObjectFile) (s : Section) : Option String := do return (← o.symbols[← (← s.comdat).leader]?).name
+
 /-- Read the inputs of the link that `args` describes. With `bfd` they are for GNU ld and with `visual` for Microsoft's
 linker, where LLD would read them differently. With `lax`, definitions that contradict each other are no error. -/
 def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List String) (lax : Bool := false) : m Gathered := do
@@ -401,9 +432,17 @@ def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List Stri
   let (o,definitions) ← Disk.lift (parseOptions style bfd visual args)
   let mut o := {o with job.searches := o.job.searches ++ searches.toArray}
   for path in definitions do
-    o ← Disk.lift (label path (o.define (← Disk.text path)))
+    o ← Disk.lift (label path (o.define (← Disk.read path)))
   let g ← o.gather lax
+  let ranks ← match g.options.orderFile with
+    | none => pure {}
+    | some path => do
+      let text ← Disk.text path
+      let heads := g.resolved.files.foldl (init := (∅ : HashSet String)) fun heads f => match f with
+        | .object o => o.sections.foldl (init := heads) fun heads s => (headOf o s).elim heads heads.insert
+        | .import _ => heads
+      pure (rankOf heads.contains (orderNames g.options text))
   let limit := if !bfd then 32 else if g.options.job.target == .x64 then 16 else 4
-  return {g with clash := g.resolved.clash, resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
+  return {g with clash := g.resolved.clash, options.ranks := ranks, resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
 
 end PeLink.Meaning

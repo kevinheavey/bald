@@ -250,6 +250,37 @@ fn an_unwind_record_can_have_a_relocated_length() {
     }
 }
 
+/// For x86-64, an assembler pairs a section with a function's symbol in a record
+/// of `__eh_frame`. Each function still counts for the size of `__unwind_info`.
+#[test]
+fn an_unwind_record_can_pair_a_section_with_a_symbol() {
+    let Some(t) = Md::with_tools() else { return };
+    let names = ["_a", "_b", "_c"];
+    let mut source = String::from(".text\n");
+    for name in names {
+        source += &format!(".globl {name}\n.p2align 4\n{name}: pushq %rbp\nmovq %rsp, %rbp\npopq %rbp\nretq\n");
+    }
+    source += ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n\
+               Lcie: .long 20\n.long 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 16, 1, 0x10, 0xc, 7, 8, 0x90, 1\n.p2align 3\n";
+    for (k, name) in names.iter().enumerate() {
+        source += &format!(
+            ".long 28\nLp{k}: .long Lp{k}-Lcie\n.quad {name}-.\n.quad 6\n.byte 0, 0x44, 0xe, 16\n.p2align 3\n"
+        );
+    }
+    let object = t.compile(
+        &["clang", "-target", "x86_64-apple-macos11"],
+        "pair.s",
+        &(source + ".subsections_via_symbols\n"),
+        &[],
+    );
+    let image = t.link_to_ok("pair.dylib", &[&object], &["-dylib", "-arch", "x86_64"]);
+    let entries = unwind_entries(&image);
+    for name in names {
+        let at = sym_addr(&image, name);
+        assert!(entries.iter().any(|&(offset, encoding)| offset == at && encoding >> 24 == 4), "{name}: {entries:x?}");
+    }
+}
+
 /// `ld -r` output names a global function's record by symbol. Merging two
 /// such objects, the losing weak copy's record must go with its body: kept,
 /// it named the winner, and its shorter extent cut the winner's unwind

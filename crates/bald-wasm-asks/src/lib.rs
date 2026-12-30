@@ -20,7 +20,7 @@ pub struct Refused {
 /// The relocations for a whole address or table index that the linker does not
 /// know and nobody can store in the field later, in order. In PIC output that
 /// is each one, and otherwise those to what a loader supplies (`imported`).
-/// There, an offset from the start of this module's table entries is none either.
+/// Nor does that have an offset from the start of this module's table entries.
 pub fn unknown_addresses(
     objects: &[Object<'_>],
     chunks: &[Live<'_, '_>],
@@ -43,12 +43,12 @@ fn unknown_in(
 ) {
     for r in objects[object].relocs(chunk) {
         let whole = matches!(r.kind, 1 | 3 | 4 | 14 | 15 | 18);
-        if !whole && (pic || !matches!(r.kind, 12 | 24)) {
+        if !whole && !matches!(r.kind, 12 | 24) {
             continue;
         }
         let Some(index) = r.symbol_index() else { continue };
         let symbol = index.0 as usize;
-        if pic || imported((object, symbol)) {
+        if (pic && whole) || imported((object, symbol)) {
             refused.push(Refused { object, kind: r.kind, symbol });
         }
     }

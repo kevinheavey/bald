@@ -72,7 +72,7 @@ theorem instead_ok {t : Tombstone} {r : Reloc} {o : Option Std.U64} {w : Std.U64
   | none =>
     change Patcher.mention.closure.Insts.CoreOpsFunctionFnOnceTupleU64.call_once (t, r) () = _ at h
     unfold Patcher.mention.closure.Insts.CoreOpsFunctionFnOnceTupleU64.call_once at h
-    simp only [lift, bind_ok] at h
+    simp only [lift, Std.bind_ok] at h
     cases t with
     | Addend =>
       cases ok_inj h
@@ -145,7 +145,7 @@ theorem adjusted_any {oi : Std.Usize} {r : Reloc} {t : Key} {n w : Std.U64} {wid
     next miss => cases hm; rw [ite_eq_left miss]; exact low
     next miss =>
       rw [ite_eq_right miss]
-      simp only [Bool.not_true, Bool.and_false, reduceCtorEq, false_and, ite_false, Records.base, Bool.false_and, Bool.false_eq_true,
+      simp only [ne_eq, not_true_eq_false, Bool.not_true, Bool.and_false, reduceCtorEq, false_and, ite_false, Records.base, Bool.false_and, Bool.false_eq_true,
         Option.bind_some, Int.sub_zero] at hm
       split at hm <;> cases hm
       exact low
@@ -229,9 +229,9 @@ theorem located_ok {oi : Std.Usize} {r : Reloc} {t : Key} {n : Std.U64} {o : Opt
     ∃ w, o = some w ∧ Low w ((records p object).mentioned (lookups p code) (row t) r.kind.val n.val r.addend.val) := by
   obtain ⟨q, hq, h⟩ := bind_ok_ex h
   cases q with
-  | Err e => simp only [branch_err, bind_ok] at h; exact (residual _ _ h).elim
+  | Err e => simp only [branch_err, Std.bind_ok] at h; exact (residual _ _ h).elim
   | Ok v =>
-  simp only [branch_ok, bind_ok] at h
+  simp only [branch_ok, Std.bind_ok] at h
   have low := adjusted_any (object := object) mem top hq
   obtain ⟨b, hb, h⟩ := bind_ok_ex h
   have local_ : (lookups p code).threadLocal (row t) = (s.kind.val = 1 && s.flags.val &&& 0x100 ≠ 0 && !decide (s.flags.val &&& 0x10 ≠ 0)) := by
@@ -262,7 +262,7 @@ theorem located_ok {oi : Std.Usize} {r : Reloc} {t : Key} {n : Std.U64} {o : Opt
         split at hb
         next one =>
           have one : s.kind.val = 1 := by simpa [UScalar.eq_equiv] using one
-          simp only [lift, bind_ok] at hb
+          simp only [lift, Std.bind_ok] at hb
           split at hb
           next flag =>
             have flag : s.flags.val &&& 0x100 ≠ 0 := by simpa [bne_iff_ne, UScalar.eq_equiv, UScalar.val_and] using flag
@@ -302,7 +302,7 @@ theorem located_ok {oi : Std.Usize} {r : Reloc} {t : Key} {n : Std.U64} {o : Opt
       exact ⟨v, rfl, by simpa using low⟩
     | true =>
       rw [own] at h
-      simp only [ite_true, lift, bind_ok] at h
+      simp only [ite_true, lift, Std.bind_ok] at h
       cases fine h
       refine ⟨_, rfl, ?_⟩
       unfold Low at low ⊢
@@ -374,15 +374,15 @@ theorem place_or_error {t : Key} {a : Std.I64} {w : Std.U64} {k : Option Std.U64
   obtain ⟨o, ho, h⟩ := bind_ok_ex h
   unfold bodyOffset
   rw [ho]
-  simp only [bind_ok]
+  simp only [Std.bind_ok]
   cases o with
   | none => exact ⟨none, rfl, h⟩
   | some v =>
     obtain ⟨x, hx, h⟩ := bind_ok_ex h
-    simp only [hx, bind_ok]
+    simp only [hx, Std.bind_ok]
     cases x with
-    | Err e => simp only [branch_err, bind_ok] at h; exact (residual _ _ h).elim
-    | Ok u => simp only [branch_ok, bind_ok] at h; exact ⟨some u, rfl, h⟩
+    | Err e => simp only [branch_err, Std.bind_ok] at h; exact (residual _ _ h).elim
+    | Ok u => simp only [branch_ok, Std.bind_ok] at h; exact ⟨some u, rfl, h⟩
 
 /-- **Mentions.** The number that `Patcher::mention` returns is that of `Records.mention`. -/
 theorem mention_ok {oi : Std.Usize} {r : Reloc} {t : Tombstone} {w : Std.U64} {wide : Bool}
@@ -396,7 +396,7 @@ theorem mention_ok {oi : Std.Usize} {r : Reloc} {t : Tombstone} {w : Std.U64} {w
   split at htg
   next x => exact absurd (by simpa [UScalar.eq_equiv] using x) k6
   cases ok_inj htg
-  simp only [lift, bind_ok] at h
+  simp only [lift, Std.bind_ok] at h
   obtain ⟨t', ht, h⟩ := bind_ok_ex h
   have wideI : (UScalar.cast .Usize r.index).val = r.index.val := by simp
   have goes : (records p object).resolve (oi.val, r.index.val) = row t' := by
@@ -445,9 +445,9 @@ theorem mention_ok {oi : Std.Usize} {r : Reloc} {t : Tombstone} {w : Std.U64} {w
     rw [ite_eq_right (by simp [n8, n22]), ite_eq_right n9]
     obtain ⟨q, hq, h⟩ := bind_ok_ex h
     cases q with
-    | Err e => simp only [branch_err, bind_ok] at h; exact (residual _ _ h).elim
+    | Err e => simp only [branch_err, Std.bind_ok] at h; exact (residual _ _ h).elim
     | Ok o =>
-    simp only [branch_ok, bind_ok] at h
+    simp only [branch_ok, Std.bind_ok] at h
     obtain ⟨i, hi, h⟩ := bind_ok_ex h
     cases fine h
     have low := instead_ok hi
@@ -481,10 +481,10 @@ private theorem mention_round {oi : Std.Usize} {t : Tombstone} {s : Slice Std.U8
     obtain ⟨q, hq, h3⟩ := bind_ok_ex h1
     cases q with
     | Err e' =>
-      simp only [branch_err, bind_ok, passes] at h3
+      simp only [branch_err, Std.bind_ok, passes] at h3
       exact .inl ⟨e', _, (ok_inj h3).symm⟩
     | Ok v =>
-    simp only [branch_ok, bind_ok] at h3
+    simp only [branch_ok, Std.bind_ok] at h3
     obtain ⟨w, hw, h4⟩ := bind_ok_ex h3
     obtain ⟨b, hb, h5⟩ := bind_ok_ex h4
     obtain ⟨⟨sub, put_⟩, hi, h6⟩ := bind_ok_ex h5
@@ -598,7 +598,7 @@ theorem patch_ok {l : Link} {out : WasmLink.Module} {im : Image} {pos : Position
   subst mine
   unfold CustomSections.patch at run
   rw [called] at run
-  simp only [bind_ok] at run
+  simp only [Std.bind_ok] at run
   obtain ⟨b, hb, h4⟩ := bind_ok_ex run
   have copy : b.val = source.custom.chunk.bytes.val := by
     obtain ⟨b', run', same⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 source.custom.chunk.bytes (fun _ _ => rfl))
@@ -614,7 +614,7 @@ theorem patch_ok {l : Link} {out : WasmLink.Module} {im : Image} {pos : Position
   have done : v.val = t.val := by rw [← h6]; rfl
   unfold Patcher.custom_fields describes_own_code at h
   rw [named.starts (by decide +kernel), plain] at h
-  simp only [bind_ok, Bool.false_eq_true, ite_false] at h
+  simp only [Std.bind_ok, Bool.false_eq_true, ite_false] at h
   obtain ⟨stone, hstone, h⟩ := bind_ok_ex h
   obtain ⟨o, relocs, at', list, rfl⟩ := list
   have known : ∀ r ∈ relocs, r.kind.val ∈ mentionKinds := fun r hr => tells.kinds _ _ (uses _ (List.mem_map_of_mem hr))

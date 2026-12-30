@@ -63,10 +63,13 @@ theorem loader_exact {x : Prefix} {out p out' p' : Buffer} (run : dylink.write x
 def described (x : Prefix) (size align entries : Std.U32) (tls : List (Str × Std.U32)) (weak : List ((Str × Str) × (Std.U32 × Str))) : WasmLink.Custom :=
   ⟨"dylink.0",WasmLink.Tables.dylink.put (WasmPrefixLoader.meant x size align entries tls weak)⟩
 
-/-- A file starts with `dylink.0`, or without custom sections if no loader needs it. -/
+/-- A file starts with `dylink.0`, or without custom sections if no loader needs it. The section has the size of the data and the number of
+table entries, which are zero and those behind the base for a module at a fixed address. -/
 theorem loader_laid {x : Prefix} {o0 o1 p1 : Buffer} (header : bytes o0.val = WasmLink.Tables.header)
     (run : dylink.write x o0 (alloc.vec.Vec.new Std.U8) = ok (.Ok (),o1,p1)) :
-    Laid (bytes o1.val) (customParts []) ∨ ∃ size align entries tls weak, dylink.alignment x = ok align ∧ dylink.tls_exports x = ok tls ∧
+    Laid (bytes o1.val) (customParts []) ∨ ∃ pic size align entries tls weak, bald_wasm_options.Options.pic x.opts = ok pic ∧
+      (if pic then size.val = x.data_end.val ∧ entries.val = x.table_size.val else
+        size.val = 0 ∧ entries.val = x.table_size.val-x.opts.module.table_base.val) ∧ dylink.alignment x = ok align ∧ dylink.tls_exports x = ok tls ∧
       dylink.weak_imports x = ok weak ∧
       ((∀ l ∈ x.libraries.val, l.name.toByteArray.size < 2^32) → (∀ e ∈ tls.val, e.1.val.length < 2^32) →
         (∀ i ∈ weak.val, i.1.1.val.length < 2^32 ∧ i.1.2.val.length < 2^32) → (∀ r ∈ x.opts.runtime_paths.val, r.toByteArray.size < 2^32) →
@@ -75,8 +78,8 @@ theorem loader_laid {x : Prefix} {o0 o1 p1 : Buffer} (header : bytes o0.val = Wa
         (WasmLink.Tables.customSection.put (described x size align entries tls.val weak.val)).size+14 ≤ Std.Usize.max →
         Laid (bytes o1.val) (customParts [described x size align entries tls.val weak.val])) := by
   obtain ⟨pic,_,⟨_,said,wrote⟩ | ⟨_,_,_,rfl⟩⟩ := loader_exact run
-  · obtain ⟨_,size,align,entries,tls,weak,_,ha,ht,hw,_,contents⟩ := WasmPrefixLoader.describe_exact said
-    refine .inr ⟨size,align,entries,tls,weak,ha,ht,hw,fun s1 s2 s3 s4 fits small room => ?_⟩
+  · obtain ⟨pic',size,align,entries,tls,weak,hp,ha,ht,hw,sizes_,contents⟩ := WasmPrefixLoader.describe_exact said
+    refine .inr ⟨pic',size,align,entries,tls,weak,hp,sizes_,ha,ht,hw,fun s1 s2 s3 s4 fits small room => ?_⟩
     have is := contents s1 s2 s3 s4 fits (by simp [WasmLink.Tables.customSection,described] at room; simp; omega) p1 rfl
     have is : bytes p1.val = WasmLink.Tables.customSection.put (described x size align entries tls.val weak.val) := by
       simpa [bytes,WasmLink.Tables.customSection,described] using is

@@ -51,7 +51,7 @@ private theorem fill_cons {fx : Fixup} {r : Rule} {v : Int} {value : Fixup → C
   rw [fits]
   rfl
 
-private theorem fill (b0 : ByteArray) (b : Slice Std.U8) (value : Fixup → CoreLink.Result Int) {fs : List Fixup}
+theorem fill (b0 : ByteArray) (b : Slice Std.U8) (value : Fixup → CoreLink.Result Int) {fs : List Fixup}
     {l : List Edit} (reads : Reads b fs l) (q p : Nat) (out : ByteArray) (le : q ≤ p) (inside : p ≤ b.val.length)
     (filled : Filled b0 (bytes b.val) value p fs) :
     Ordered b.val.length q l ∧

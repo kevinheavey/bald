@@ -1,3 +1,4 @@
+import MachoLinkFramed
 import UnwindListed
 
 /-! What `Fits` asks of Bald's list of the records in `__eh_frame` follows from what the finished section says. -/
@@ -5,6 +6,7 @@ open Aeneas Aeneas.Std Result bald_macho_unwind_write
 open bald_macho_unwind
 open MachoLink (Function)
 open MachoLink.Meaning (Link Seen Image)
+open MachoLink.Bald (Framed)
 open MachoLink.Runtime (Table)
 open MachoLink.Runtime.Frames (Commons Frame Record Run lookup scan walk walk_run)
 open UnwindObject UnwindAdded UnwindWhole UnwindFits UnwindListed
@@ -14,20 +16,6 @@ namespace UnwindImage
 set_option linter.unusedSimpArgs false
 
 variable {σ : Type} [Foreign σ]
-
-/-- **What the finished `__eh_frame` says**: only functions of the link, and what the claim asks of each that needs its record there. -/
-structure Framed (l : Link) (x : Seen) (im : Image) (all : List Record) : Prop where
-  known : ∀ r ∈ all, ∀ g, r.frame = some g → ∃ f ∈ l.pieces.functions, f.length ≠ 0 ∧ g.stop = g.start+f.length ∧ im.spot (f.piece,f.offset) = some g.start
-  /-- A function that has no rules anywhere has no record. -/
-  bare : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), f.frame = none → f.encoding = 0 →
-    ∀ r ∈ all, ∀ g, r.frame = some g → g.start ≠ start
-  needed : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), f.frame.isSome = true → ∃ r ∈ all, ∃ g, r.frame = some g ∧ g.start = start
-  same : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → ∀ start ∈ im.spot (f.piece,f.offset), ∀ k program, f.frame = some (k,program) →
-    ∀ r ∈ all, ∀ g, r.frame = some g → g.start = start → Link.Padded program g.program ∧ g.lsda = f.lsda.bind im.spot ∧
-      match f.personality, g.personality with
-      | none, none => True
-      | some s, some a => l.Cell x im s a
-      | _, _ => False
 
 /-- The offsets of a run's records rise. -/
 theorem rises {b : ByteArray} {t : Table} {p q : Nat} {C D : Commons} {rs : List Record} (r : Run b t p C rs q D) (low : t.offset ≤ p) :

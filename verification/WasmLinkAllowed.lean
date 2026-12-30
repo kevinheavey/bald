@@ -226,11 +226,14 @@ structure Link.Answers (l : Link) (f i : Nat) (role : Role) (here : Option Nat) 
   tagged : s.kind = .tag → ∃ t, l.tag f i = .ok t
   stored : role.far = true → here = none → l.options.movable = false ∧
     ∀ t offset, l.address f i false = .ok (.thing t offset) → t.isLoaderAddress = false
-  reaches : role.near = true → ∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false ∧
-    (role = .fromHere → l.yields s = false) ∧
-    (l.options.shared = true → (role = .fromThread → l.threadLocal t = true) ∧ (role = .fromHere → l.threadLocal t = false))
-  fixed : role.near = true → l.options.movable = true → ∀ x, l.address f i true = .ok x → (∃ t offset, x = .thing t offset) ∨ x = .null ∧ s.kind = .data
-  place : role = .fromHere → here.isSome = true
+  /-- The function has a table entry here that code can count from the base. -/
+  entry : role = .slotFromBase → (∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false) ∧
+    (l.options.movable = true → l.address f i true ≠ .ok .null)
+  /-- `from_loader` finds what a pointer counts to from its own place `Here`. -/
+  own : role = .fromHere → ∀ t offset, l.address f i true = .ok (.thing t offset) → l.yields s = false ∧ (l.options.shared = true → l.threadLocal t = false)
+  thread : role = .fromThread → l.options.shared = true → ∀ t offset, l.address f i true = .ok (.thing t offset) → l.threadLocal t = true
+  /-- The patcher needs the place of such a field too, unless the symbol is missing. -/
+  place : role = .fromHere → l.address f i true = .ok .null → here.isSome = true
 
 /-- **The patcher fills in no offset to missing data,** neither from the base of thread-locals nor in a movable module. -/
 theorem Records.Fits.null {r : Records} {l : Link} {out : Module} {im : Image} {fields : Nat → Fixup → Prop} (fits : r.Fits l out im fields)
@@ -260,13 +263,77 @@ theorem Records.Fits.null {r : Records} {l : Link} {out : Module} {im : Image} {
   | false => rfl
   | true => exact absurd (whole p).1 away.1
 
+/-- What data means has an address. -/
+private theorem Link.data_exists {l : Link} {f i : Nat} {s : Symbol} (hs : l.symbol? (f, i) = some s) (kind : s.kind = .data)
+    (means : ∃ x, l.referent f i = .ok x) : ∃ x, l.address f i true = .ok x := by
+  obtain ⟨x, hx⟩ := means
+  refine ⟨x, ?_⟩
+  unfold Link.address
+  simp [hs, must, bind, Except.bind, kind, hx, require]
+
+/-- The number of an offset to data. -/
+private theorem Records.offset {r : Records} {f i : Nat} {fx : Fixup} {format : Format} {role : Role} {data : Option Nat} {v : Int}
+    (target : fx.target = .symbol i) (known : field? fx.kind = some (format, role)) (which : role = .fromBase ∨ role = .fromThread ∨ role = .fromHere)
+    (run : r.field (r.object f) data fx = some v) :
+    ∃ n, r.value (r.at_ f i) = some n ∧ ¬(r.dynamic (r.at_ f i) = true ∧ (r.symbol (r.at_ f i)).undefined = true) ∧ ((r.symbol (r.at_ f i)).missing = false →
+      ¬(r.pic = true ∧ (r.symbol (r.at_ f i)).absolute = true) ∧ (role = .fromHere → data.isSome = true)) := by
+  have run : r.addressField (r.object f) (r.at_ f i) format role data fx.offset fx.addend = some v := by
+    unfold Records.field at run
+    rw [known] at run
+    simp only [Option.bind_some, target] at run
+    rcases which with rfl | rfl | rfl <;> exact run
+  have away : role ≠ .address ∧ role ≠ .slot := by rcases which with rfl | rfl | rfl <;> decide
+  unfold Records.addressField at run
+  simp only [Records.loaded, away.1, away.2, and_false, false_and, ite_false, decide_false, Bool.or_false, Bool.false_and, Bool.and_false, Bool.false_eq_true] at run
+  split at run
+  · cases run
+  obtain ⟨n, value, run⟩ := Option.bind_eq_some_iff.mp run
+  split at run
+  · cases run
+  next reach =>
+  refine ⟨n, value, fun ⟨a, b⟩ => reach ⟨a, not_false, by simp [b]⟩, fun there => ?_⟩
+  simp only [there, Bool.false_eq_true, ite_false] at run
+  split at run
+  · cases run
+  next moves =>
+  refine ⟨fun ⟨a, b⟩ => moves ⟨away.1, a, b⟩, ?_⟩
+  rintro rfl
+  split at run
+  · cases run
+  obtain ⟨_, base, _⟩ := Option.bind_eq_some_iff.mp run
+  cases data with
+  | some => rfl
+  | none => simp [Records.base] at base
+
+/-- **Where an offset to data can lead,** if the patcher fills it in: to something of this module, or in a module with a fixed place also to a
+fixed address. -/
+theorem Records.Fits.offset {r : Records} {l : Link} {out : Module} {im : Image} {fields : Nat → Fixup → Prop} (fits : r.Fits l out im fields)
+    {f i : Nat} {fx : Fixup} {format : Format} {role : Role} {s : Symbol} {data : Option Nat} {v : Int} (mine : fields f fx) (target : fx.target = .symbol i)
+    (known : field? fx.kind = some (format, role)) (hs : l.symbol? (f, i) = some s) (kind : s.kind = .data)
+    (which : role = .fromBase ∨ role = .fromThread ∨ role = .fromHere) (run : r.field (r.object f) data fx = some v) :
+    (∀ t offset, l.address f i true = .ok (.thing t offset) → t.isLoaderAddress = false ∧ (role = .fromHere → data.isSome = true)) ∧
+    (∀ a, l.address f i true = .ok (.number a) → l.options.movable = false ∧ (role = .fromHere → data.isSome = true)) := by
+  obtain ⟨n, value, reach, there⟩ := Records.offset target known which run
+  have names : Names fields f i := ⟨fx, mine, target⟩
+  refine ⟨fun t offset at_ => ?_, fun a at_ => ?_⟩
+  · cases own : t.isLoaderAddress with
+    | true => exact absurd (fits.outside f i t offset n s names hs kind at_ own value) reach
+    | false => exact ⟨rfl, (there (fits.addresses f i true t offset n s names hs kind at_ own value).2.2).2⟩
+  · obtain ⟨_, _, here, absolute⟩ := fits.numbers f i true a n names at_ value
+    obtain ⟨moves, place⟩ := there here
+    refine ⟨?_, place⟩
+    rw [← fits.movable]
+    cases p : r.pic with
+    | false => rfl
+    | true => exact absurd ⟨p, absolute⟩ moves
+
 /-- **Each field of what is in the module has a claim,** if the patcher finds a number for it. -/
 theorem Link.claimed {l : Link} {im : Image} {r : Records} {out : Module} (fits : r.Fits l out im (l.Uses im)) (files : ∀ o ∈ l.files, Fillable o ∧ Expressible o) (agree : l.beyond = none) (right : Chosen l)
     (own : ∀ f i name offset, l.referent f i = .ok (.thing (.made name) offset) → l.calls f i = true → l.typeOf (.made name) = l.declared f i)
     (answers : ∀ f i role here s, l.Refers im f i role here s → l.Answers f i role here s) :
     ∀ t n f fixups fx, im.at t = some n → l.fields? t = some (f, fixups) → fx ∈ fixups → r.Fills f (t.here n) fx →
       ∃ c, l.claim im f (t.here n) fx = .ok c := by
-  intro t n f fixups fx at_ fields mem ⟨data, v, _, run⟩
+  intro t n f fixups fx at_ fields mem ⟨data, v, inside, run⟩
   obtain ⟨o, file, aims⟩ := Fillable.aims (fun o h => (files o h).1) fields
   obtain ⟨format, role, known, target⟩ := aims fx mem
   have good := files o (Array.mem_of_getElem? file)
@@ -287,11 +354,42 @@ theorem Link.claimed {l : Link} {im : Image} {r : Records} {out : Module} (fits 
       Link.untrapped agree right (fun o h => ⟨(files o h).2, (files o h).1.formed⟩) own
     have null : role.near = true → s.kind = .data → l.address f i true = .ok .null → role ≠ .fromThread ∧ l.options.movable = false := fun near kind missing =>
       fits.null ⟨t, n, fixups, at_, fields, mem⟩ aim known hs kind takes near missing run
+    have mine : l.Uses im f fx := ⟨t, n, fixups, at_, fields, mem⟩
+    have offsets : role.near = true → role ≠ .slotFromBase → s.kind = .data ∧ (role = .fromBase ∨ role = .fromThread ∨ role = .fromHere) := by
+      intro near other
+      cases role <;> first | (cases near; done) | exact absurd rfl other | (cases k : s.kind <;> rw [k] at takes <;> first | (cases takes; done) | simp)
+    have leads := fun near other => fits.offset mine aim known hs (offsets near other).1 (offsets near other).2 run
+    have untrapped_ := untrapped
     exact Link.claim_exists known aim {
       symbol := hs, takes, typed := good.2.declared good.1.formed file sym, means := a.means, there := a.there, tagged := a.tagged
-      stored := a.stored, reaches := a.reaches, place := a.place
-      fixed := fun near movable x hx => (a.fixed near movable x hx).resolve_right fun ⟨e, kind⟩ => by
-        rw [(null near kind (e ▸ hx)).2] at movable; cases movable
+      stored := a.stored
+      reaches := fun near u offset hx => by
+        refine ⟨?_, fun e => (a.own e u offset hx).1, fun shared => ⟨fun e => a.thread e shared u offset hx, fun e => (a.own e u offset hx).2 shared⟩⟩
+        by_cases e : role = .slotFromBase
+        · exact (a.entry e).1 u offset hx
+        · exact ((leads near e).1 u offset hx).1
+      place := fun e => by
+        subst e
+        obtain ⟨x, hx⟩ := Link.data_exists hs (offsets rfl nofun).1 a.means
+        rw [← inside]
+        cases x with
+        | thing u offset => exact ((leads rfl nofun).1 u offset hx).2 rfl
+        | number b => exact ((leads rfl nofun).2 b hx).2 rfl
+        | trap type => exact absurd hx (untrapped _ _)
+        | null => rw [inside]; exact a.place rfl hx
+      fixed := fun near movable x hx => by
+        cases x with
+        | thing u offset => exact ⟨u, offset, rfl⟩
+        | trap type => exact absurd hx (untrapped _ _)
+        | number b =>
+          by_cases e : role = .slotFromBase
+          · subst e
+            exact absurd rfl ((Link.func_address hs (by cases k : s.kind <;> rw [k] at takes <;> first | rfl | cases takes) hx).1 b)
+          · rw [((leads near e).2 b hx).1] at movable; cases movable
+        | null =>
+          by_cases e : role = .slotFromBase
+          · exact absurd hx ((a.entry e).2 movable)
+          · rw [(null near (offsets near e).1 hx).2] at movable; cases movable
       thread := by
         rintro rfl missing
         exact (null rfl (by cases k : s.kind <;> rw [k] at takes <;> first | rfl | cases takes) missing).1 rfl

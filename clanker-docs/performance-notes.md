@@ -4,6 +4,98 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Keep the lookup tag intact for archive groups (2026-12-30)
+
+The GNU group tracker split names across 64 tables using six bits
+that hashbrown also uses in its seven-bit control byte on 64-bit
+hosts. Within one table only one tag bit could vary. Pick the table
+from the middle of the hash so the low bits still choose a bucket
+and all seven high bits can reject unrelated names. The numbers in
+these tables are private to the tracker. Input order and full name
+comparisons still decide which names are new.
+
+On Linux x86-64, user instructions for a fresh one-worker GNU link
+fell by 1.8% for a release build of cargo-nextest and 1.2% for debug
+builds of cargo-machete and resvg. For a group with 65,536 references,
+the reduction was 6.2% with the defining archive first and 7.3% with
+it last. Linking the same objects without the group changed by less
+than 0.2%.
+
+## Filter unused exports when copying DT_NEEDED entries (2026-12-30)
+
+Before following a parent's dependencies under
+`--copy-dt-needed-entries`, GNU linking checks which parents
+survived `--as-needed`. Building a second table of every exported
+name can cost more than selecting the archive members.
+
+The input list for this check is fixed. For large, sparsely queried
+libraries, give the existing group scan the original roots and its
+own name filter. Its estimate counts symbols in objects and dormant
+members too. Counting just library references made links with large
+unused archives slower. The filter includes all potential queries
+and keeps the full table when it cannot bound them. Drop this scan
+before adding dependencies that can bring new references.
+
+On Linux x86-64, a generated parent with 131,072 unused exports
+took 36% fewer user instructions whether kept or dropped. Median time
+with the parent kept fell from 16.4 to 9.6 ms on one worker. With it
+dropped, six workers took 7.1 ms, down from 15.0 ms. Across nine
+applications with copying enabled, instruction savings reached 4.6%
+for Tesseract. Twelve links without copying stayed within 0.2%.
+These local measurements used fresh release links with no fork or
+link cache, 44 timing rounds and three or four instruction samples.
+
+## Borrow the directory lists for indirect libraries (2026-12-30)
+
+Searching for a DT_NEEDED entry may visit the same directories twice.
+Keep the lists separate from the mutable probes so each pass can borrow
+them. Reuse a path buffer and leave known results in place. Only a
+deferred library needs to come out of the table on the second pass.
+
+The queue visits all of a parent's entries together. Join its runpath
+once. When --as-needed can discard a parent, share results only across
+parents with both the same origin directory and the same runpath.
+
+In fresh GNU links on Linux x86-64, whole-link user instructions fell by
+4.0% for FFmpeg, 4.2% for ffprobe, 3.7% for an OpenCV video capture
+program and 3.5% for Surf. Git and the LLD controls changed by less
+than 0.1%.
+
+## Reserve a prefix while section GC is still counting (2026-12-30)
+
+On Linux a zero preparation limit already keeps the workers from
+faulting pages before a live size estimate arrives. Reserving every
+block of the file can still take longer than the rest of the link.
+For a fresh, disk-backed reservation of 32 to 256 MiB held this way,
+start with 16 MiB. A larger final image gets its full reservation
+when the linker grows the file. Keep the existing rules for sparse
+files, reused outputs and files prepared without a hold.
+
+For a 128 MiB input with all its large sections discarded, a fresh
+full link on ext4 took a median 3.8 ms instead of 16.4 ms with one
+worker and 3.9 ms instead of 18.2 ms with six. With 32 MiB retained,
+the one-worker medians were 27.3 and 35.0 ms. Results with all
+128 MiB retained were inconclusive. The 16 MiB prefix gave up
+little on small images and left more room for moderate ones than
+the 4 and 8 MiB alternatives.
+
+## Reuse the GNU library reference check (2026-12-30)
+
+Checking a retained library for a TLS mismatch already visits every
+binding that can trigger the hidden symbol diagnostic. Remember whether
+any strong, unversioned reference bound to a hidden or internal symbol.
+Unless a version script or library exclusion needs its own check, this
+can save a second search for every reference. Keep reporting missing
+command-line libraries before any visibility error. For at least 1,024
+references against at most 1,024 globals, batch the first lookups too.
+
+On Linux x86-64, whole-link user instructions fell by 5.6% for the
+OpenCV video capture probe, 4.4% for Surf, 3.6% for FFmpeg and 3.8%
+for ffprobe. Over 12 builds with six workers the OpenCV link took 2.4%
+less time. Only that timing cleared the 1% margin after correction
+across the 36 comparisons. Neither the single-worker nor six-worker
+runs found a slowdown that cleared the same test.
+
 ## Index repeated dependency lookups on long GNU command lines (2026-12-30)
 
 When many shared libraries also name each other, even checking the

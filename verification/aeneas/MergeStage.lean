@@ -152,13 +152,14 @@ structure Pool where
 structure Computed (τ : Type) [bald_layout_bin_merge_dedup.Foreign τ] (s : Sections) (m : Match) (t : Target) where
   data : Nat → Aeneas.Std.Slice Aeneas.Std.U8
   scan : Nat → List FragStage
-  hash2 : Bool
+  /-- Whether the scan has the second hashes. A link can have both kinds of scans, as some come from the cache or from the parser of an archive. -/
+  hash2 : Nat → Bool
   pool : Nat → Pool
   /-- Only sections that `is_mergeable` accepts have a table, so no thread-local ones. -/
   tables : ∀ p ∈ t.job.parts ++ t.tls, ∀ file sec pl n, file < m.slots.length → p.block.id = m.section file sec →
     s.placements file sec = some pl → pl.checked_merge_map = .ok (some n) → p ∈ t.job.parts ∧ ∃ fr, HasTable s m p.block.id fr
   /-- The table comes from a scan of the section's own bytes. -/
-  cut : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) hash2
+  cut : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → CutUp (τ := τ) p fr (data p.block.id) (scan p.block.id) (hash2 p.block.id)
   /-- Each row is the result of its fragment, moved by the base of its shard. The shard has
   its room in the output section. -/
   rests : ∀ p ∈ t.job.parts, ∀ fr, HasTable s m p.block.id fr → ∀ (k : Nat) (f : FragStage) (row : Row), (scan p.block.id)[k]? = some f →

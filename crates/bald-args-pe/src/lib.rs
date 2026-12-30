@@ -206,10 +206,13 @@ pub struct PeArgs {
     pub runtime_pseudo_reloc_v1: bool,
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
+    pub msvc_pgd_link: Option<PathBuf>,
     pub msvc_c2: bool,
     pub msvc_bc26: bool,
     /// An explicit --cache=0 also disables the private PGO object cache.
     pub msvc_cache_disabled: bool,
+    /// Explicit LINK may only cache its private object, never a final image.
+    pub msvc_link_cache: Option<String>,
     pub msvc_profile: Option<MsvcProfile>,
     pub msvc_pgd: Option<PathBuf>,
     /// /LTCG:OFF lowers each selected /GL input separately.
@@ -462,7 +465,31 @@ impl PeArgs {
         self.profile(Options::parse(key, value));
     }
 
+    /// Return whether the legacy external compiler disables caching.
+    pub fn backend_option(&mut self, option: &str, value: &str) -> Result<bool, String> {
+        let fallback = value.strip_prefix("pgd-fallback:").filter(|_| option == "--msvc-ltcg");
+        let path = PathBuf::from(fallback.unwrap_or(value));
+        if !path.is_absolute() {
+            return Err(format!("{option} requires an absolute backend path, as {option}=<path>"));
+        }
+        if fallback.is_some() {
+            if self.msvc_pgd_link.replace(path).is_some() {
+                return Err("multiple --msvc-ltcg=pgd-fallback options".into());
+            }
+            return Ok(false);
+        }
+        if self.msvc_ltcg.replace(path).is_some() {
+            return Err("only one MSVC LTCG backend may be specified".into());
+        }
+        self.msvc_c2 = option != "--msvc-ltcg";
+        self.msvc_bc26 = option == "--msvc-c2-bc26";
+        Ok(self.msvc_c2 && !self.msvc_bc26)
+    }
+
     pub fn check_msvc_backend(&mut self) -> Result<(), &'static str> {
+        if self.msvc_pgd_link.is_some() && (self.msvc_ltcg.is_some() || self.msvc_profile.is_none()) {
+            return Err("--msvc-ltcg=pgd-fallback requires automatic profile-guided MSVC LTCG");
+        }
         if self.msvc_pgd.is_some() && self.msvc_profile.is_none() {
             return Err("/PGD requires profile-guided MSVC LTCG");
         }

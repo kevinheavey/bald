@@ -717,19 +717,17 @@ fn copy_needed<'link>(
     mut raw: Vec<input_types::RawInput<'link>>,
     expression_plan: &bald_resolve_extract_types::expressions::Plan,
 ) -> Result<Vec<input_types::RawInput<'link>>> {
-    let line: Vec<_> = (raw.iter())
-        .filter_map(|unit| match unit {
-            input_types::RawInput::Dso(dso) => Some(&**dso),
-            input_types::RawInput::Object(_) | input_types::RawInput::Lto(_) | input_types::RawInput::Member(_) => None,
-        })
-        .collect();
+    use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded};
+    use input_types::RawInput;
+    let line: Vec<_> =
+        raw.iter().filter_map(|unit| if let RawInput::Dso(d) = unit { Some(&**d) } else { None }).collect();
     if !line.iter().any(|dso| dso.copy_needed) {
         return Ok(raw);
     }
     let libraries: Vec<_> = raw
         .iter()
         .enumerate()
-        .filter_map(|(index, unit)| matches!(unit, input_types::RawInput::Dso(dso) if dso.as_needed).then_some(index))
+        .filter_map(|(index, unit)| matches!(unit, RawInput::Dso(dso) if dso.as_needed).then_some(index))
         .collect();
     let mut kept = vec![true; line.len()];
     if !libraries.is_empty() {
@@ -746,26 +744,31 @@ fn copy_needed<'link>(
         let live = bald_resolve_extract::select_raw(par, input_context.storage(), &raw, roots)?
             .map_or_else(|| vec![true; raw.len()], |selection| selection.live);
         let keys = input_context.storage().name_hash().keys();
-        let demanded = bald_resolve_extract_demand::as_needed_libraries_demanded(
-            par,
-            keys,
-            &raw,
-            &libraries,
-            &live,
-            &mut bald_resolve_extract_demand::DemandScan::requesting(par, keys, roots.requested()),
-        );
-        let mut dso_index = 0;
-        for (input, unit) in raw.iter().enumerate() {
-            if matches!(unit, input_types::RawInput::Dso(_)) {
-                if let Ok(at) = libraries.binary_search(&input) {
-                    kept[dso_index] = demanded[at];
-                }
-                dso_index += 1;
-            }
+        let mut scan = DemandScan::requesting(par, keys, roots.requested());
+        // The fixed-input filter pays for sparse lookups. Count even dormant members.
+        let queries = raw
+            .iter()
+            .map(|unit| match unit {
+                RawInput::Object(object) => object.symbols.len().saturating_sub(object.first_global),
+                RawInput::Dso(dso) => dso.refs.len(),
+                RawInput::Lto(_) | RawInput::Member(_) => lazy_unit_symbols(unit).map_or(0, <[_]>::len),
+            })
+            .sum::<usize>();
+        let defs = line.iter().filter(|dso| dso.as_needed).map(|dso| dso.defs.len()).sum::<usize>();
+        // Below 4096 definitions fixed_slots keeps all the names anyway.
+        if defs >= 4096 && queries < defs / 2 {
+            // This check uses the original names and ends before we add any new libraries.
+            let renames = bald_resolve_types::WrapRenames::new(Default::default());
+            scan = *DemandScan::group_scan(par, keys, &raw, &live, &mut scan, Some((&roots, &renames)));
+        }
+        let demanded = as_needed_libraries_demanded(par, keys, &raw, &libraries, &live, &mut scan);
+        let positions = line.iter().zip(&mut kept).filter(|(dso, _)| dso.as_needed);
+        for ((_, kept), demand) in positions.zip(demanded) {
+            *kept = demand;
         }
     }
     let copied = bald_elf_needed::copied(par, input_context, args, &line, &kept)?;
     drop(line);
-    raw.extend((copied.into_iter()).map(|library| input_types::RawInput::Dso(Box::new(library))));
+    raw.extend((copied.into_iter()).map(|library| RawInput::Dso(Box::new(library))));
     Ok(raw)
 }

@@ -253,13 +253,6 @@ private theorem miss_u32_general {α : Type} (e : bald_wasm_parse.bald_binary_re
     (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
   exact Straight.pass call _
 
-private theorem miss_u64 {α : Type} (e : bald_wasm_parse.bald_binary_read.leb128.Leb128Error) :
-    core.result.Result.map_err bald_wasm_binary.binary.Reader.u64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError
-      (.Err e : core.result.Result α _) () = ok (.Err ()) := by
-  have call : bald_wasm_binary.binary.Reader.u64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError.call_once () e = ok () :=
-    (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
-  exact Straight.pass call _
-
 /-- The part of the input that a number of 32 bits can take. -/
 theorem five_bytes (r : Reader) : ∃ (stop : Std.Usize) (s : Slice Std.U8),
     stop = core.cmp.impls.OrdUsize.min (Slice.len r.bytes) (core.num.Usize.saturating_add r.pos 5#usize) ∧
@@ -388,9 +381,22 @@ theorem u32_reads (r : Reader) : Reads r Codec.u32.get Same (bald_wasm_binary.bi
     refine Does.as ?_ (Straight.pass this _)
     exact u32_general_reads r
 
-theorem u64_reads (r : Reader) : Reads r (Codec.unsigned 64).get Same64 (bald_wasm_binary.binary.Reader.u64 r) := by
-  obtain ⟨x,q,run,is⟩ := unsigned_reference r.bytes r.pos
-  unfold bald_wasm_binary.binary.Reader.u64
+def SameI64 (v : Std.I64) (n : Int) : Prop := v.val = n
+
+theorem signed_option (bits : Nat) (r : Reader) : (CoreLink.getSigned bits (input r) r.pos.val).toOption =
+    (bald_binary_read.leadingSigned bits (r.bytes.val.drop r.pos.val)).map fun (v,n) => (v,r.pos.val + n) :=
+  bald_binary_read.reference_leadingSigned bits _ _
+
+private theorem miss_i64 {α : Type} (e : bald_wasm_parse.bald_binary_read.leb128.Leb128Error) :
+    core.result.Result.map_err bald_wasm_binary.binary.Reader.i64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError
+      (.Err e : core.result.Result α _) () = ok (.Err ()) := by
+  have call : bald_wasm_binary.binary.Reader.i64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError.call_once () e = ok () :=
+    (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
+  exact Straight.pass call _
+
+theorem i64_reads (r : Reader) : Reads r (Codec.signed 64).get SameI64 (bald_wasm_binary.binary.Reader.i64 r) := by
+  obtain ⟨x,q,run,is⟩ := signed_reference r.bytes r.pos
+  unfold bald_wasm_binary.binary.Reader.i64
   rw [run]
   cases x with
   | Ok v =>
@@ -398,69 +404,8 @@ theorem u64_reads (r : Reader) : Reads r (Codec.unsigned 64).get Same64 (bald_wa
     simp [core.result.Result.map_err]
   | Err e =>
     refine of_option (x := .Err ()) (q := q) ?_ is
-    simp only [miss_u64,bind_ok,bind_tc_ok,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+    simp only [miss_i64,bind_ok,bind_tc_ok,uncurry]
 
-theorem address_reads (r : Reader) (wide : Bool) : Reads r (WasmLink.Parse.address wide) Same64 (bald_wasm_binary.binary.Reader.address r wide) := by
-  unfold bald_wasm_binary.binary.Reader.address
-  cases wide with
-  | true => exact u64_reads r
-  | false =>
-    obtain ⟨x,run,h⟩ := u32_reads r
-    simp only [Bool.false_eq_true,ite_false]
-    rw [run]
-    rcases h with ⟨r',w,same,read,v,rfl,vw⟩ | ⟨no,e,s,rfl⟩
-    · refine ⟨(.Ok (core.convert.num.FromU64U32.from v),r'),?_,.inl ⟨r',w,same,read,_,rfl,?_⟩⟩
-      · simp [core.result.Result.map,P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once]
-      · rw [Same64,← vw]; simp
-    · refine ⟨(.Err e,s),?_,.inr ⟨no,_,_,rfl⟩⟩
-      simp [core.result.Result.map]
-
-/-! ## Names -/
-
-theorem blob_reads (r : Reader) : Reads r Codec.blob.get (fun (v : Slice Std.U8) w => bytes v.val = w) (bald_wasm_binary.binary.Reader.blob r) := by
-  unfold bald_wasm_binary.binary.Reader.blob
-  refine Does.bind (g := Codec.u32.get) (u32_reads r) ?_ ?_
-  · intro v r' w same vw
-    obtain ⟨x,run,h⟩ := take_reads r' (UScalar.cast .Usize v)
-    have : (UScalar.cast .Usize v).val = w := by
-      rw [← vw,UScalar.cast_val_eq]
-      have := v.hBounds
-      rcases Std.Usize.bounds_eq with h | h <;> scalar_tac
-    rw [this] at h
-    refine ⟨x,?_,h.imp (fun ⟨r',w,a,b,v,c,d,_⟩ => ⟨r',w,a,b,v,c,d⟩) id⟩
-    simpa [core.result.Result.Insts.CoreOpsTry.branch,lift] using run
-  · intro e s
-    exact ⟨(.Err e,s),by simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual],_,_,rfl⟩
-
-/-- A name as the Lean linker holds it, with a character for each byte. -/
-def named (s : Str) : String := CoreLink.spell (bytes s.val)
-
-theorem name_ref_reads (r : Reader) : Reads r WasmLink.Parse.text (fun v w => named v = w) (bald_wasm_binary.binary.Reader.name_ref r) := by
-  unfold bald_wasm_binary.binary.Reader.name_ref WasmLink.Parse.text
-  refine Does.bind (blob_reads r) ?_ ?_
-  · intro v r' w same vw
-    subst vw
-    have u : Str.utf8 v = bytes v.val := by
-      apply ByteArray.ext
-      simp only [Str.utf8,bytes,List.data_toByteArray]
-      congr 1
-      apply List.map_congr_left
-      intro b _
-      apply UInt8.toNat.inj
-      have := b.hBounds
-      simp [raw]
-    have run : core.str.converts.from_utf8 v = ok (if (bytes v.val).validateUTF8 then .Ok v else .Err ()) := by
-      rw [← u]; rfl
-    refine Does.check (fun valid => ?_) (fun bad => ?_)
-    · rw [valid] at run
-      refine (Does.pure (x := (.Ok v,r')) ⟨v,rfl,rfl⟩).as ?_
-      simp [core.result.Result.Insts.CoreOpsTry.branch,run]
-    · rw [bad] at run
-      refine ⟨(.Err (),r'),?_,_,_,rfl⟩
-      simp [core.result.Result.Insts.CoreOpsTry.branch,run,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        anyhow.Error.Insts.CoreConvertFrom,anyhow.Error.Insts.CoreConvertFrom.from]
-  · intro e s
-    exact ⟨(.Err e,s),by simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual],_,_,rfl⟩
-
-#print axioms name_ref_reads
+#print axioms u32_reads
+#print axioms i64_reads
 end WasmParse

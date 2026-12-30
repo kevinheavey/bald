@@ -35,13 +35,13 @@ private theorem plain_client : plainObjects client = client := by
   · simp [client]
     exact ⟨rfl,rfl⟩
 
-private theorem same : RequestObjects client chosen := by
-  refine ⟨by rw [plain_client]; rfl,?_,?_⟩
+private theorem same : RequestObjects client chosen.files := by
+  refine ⟨by rw [plain_client]; rfl,?_⟩
   · rw [plain_client]
     intro f lt
     change f < 1 at lt
     obtain rfl : f = 0 := by omega
-    refine ⟨rfl,?_,?_⟩
+    refine ⟨rfl,?_,?_,?_⟩
     · intro s at_
       change some (default : Symbol) = some s at at_
       cases at_; rfl
@@ -53,15 +53,18 @@ private theorem same : RequestObjects client chosen := by
       cases row
       exact ⟨rfl,⟨fun _ => rfl,fun _ => rfl⟩,(by decide +kernel),
         fun _ => congrArg letters reference,by intro e; cases e⟩
-  · intro f lt
-    change f < 1 at lt
-    obtain rfl : f = 0 := by omega
-    exact Array.mem_of_getElem? (i := 0) rfl
+    · intro i s row ne defined
+      have lt := (Array.getElem?_eq_some_iff.mp row).1
+      change i < 2 at lt
+      obtain rfl : i = 1 := by omega
+      exact absurd rfl defined
+
+private theorem listed : SystemLink.Loaded.object 0 ∈ chosen.order := Array.mem_of_getElem? (i := 0) rfl
 
 /-- A real strong note, with no command roots, gives a nonlocal nonweak input symbol. -/
 theorem needs_old : Needs client (letters "f@P1") := by
   have there : Mentioned chosen "f@P1" 0 1 :=
-    ⟨same.listed 0 (by decide),⟨by decide,by decide⟩,by decide⟩
+    ⟨listed,⟨by decide,by decide⟩,by decide⟩
   have asks : Insists chosen "f@P1" 0 1 := .inl ⟨rfl,by decide,reference⟩
   apply needs_from same (by decide) there _ asks
   intro o mo s ms _ weak
@@ -77,7 +80,12 @@ theorem needs_old : Needs client (letters "f@P1") := by
 theorem old_note : ∃ m ∈ SystemLink.Resolved.notes chosen [], m.name = "f@P1" ∧ m.strong = true := by
   apply strong_note.mpr
   right
-  apply insists_from same _ needs_old
+  have order : ∀ f < chosen.files.size, ∃ g, SystemLink.Loaded.object g ∈ chosen.order ∧ chosen.files[g]! = chosen.files[f]! := by
+    intro f lt
+    change f < 1 at lt
+    obtain rfl : f = 0 := by omega
+    exact ⟨0,listed,rfl⟩
+  apply insists_from same order _ needs_old
   intro o mo s ms _ _
   rw [plain_client] at mo
   obtain ⟨f,lt,rfl⟩ := Array.mem_iff_getElem.mp mo

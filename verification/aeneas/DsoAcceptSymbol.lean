@@ -63,6 +63,9 @@ structure Readable (d : Dynsyms (σ := σ)) (i : Nat) (y : Sym) : Prop where
     ∃ v, held d.library.versions.val (n.val % 32768) = some v ∧ v.val.length < 2^32
   wanted : ∀ n, d.library.versym.bind (·.val[i]?) = some n → y.st_info.val / 16 ≠ 0 → y.st_shndx = 0#u16 → 1 < n.val % 32768 →
     ∃ v, held (needsOf d.library).val (n.val % 32768) = some v ∧ v.«name».val.length < 2^32
+  /-- LLD refuses a local symbol after the first global one, and a definition with version index 0. -/
+  strict : d.library.lld = true → d.first.val ≤ i → y.st_info.val / 16 ≠ 0 ∧ (y.st_shndx ≠ 0#u16 → ¬ (y.st_other.val % 4 = 1 ∨ y.st_other.val % 4 = 2) →
+    d.library.versym.isSome → ∃ n, d.library.versym.bind (·.val[i]?) = some n ∧ n.val % 32768 ≠ 0)
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
@@ -112,7 +115,7 @@ theorem seen_index (x : Std.U16) : (x &&& ~~~ bald_elf_types.VERSYM_HIDDEN).val 
   rw [show (~~~ 32768#16) = 32767#16 from rfl,BitVec.toNat_and,show (32767#16).toNat = 2^15-1 from rfl,Nat.and_two_pow_sub_one_eq_mod]
   rfl
 
-theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls σ) {d : Dynsyms (σ := σ)} (gnu : d.library.lld = false)
+theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls σ) {d : Dynsyms (σ := σ)}
     (needs : ∃ names, parse_verneed (σ := σ) d.library.data d.library.sections = ok names) (short : d.strtab.val.length < 2^32) {i : Std.Usize} {y : Sym}
     (read : Readable d i.val y) {part : DynsymPart} (kept : Kept d part) {n : Nat} (within : part.Within n) (few : n < 2^28) (wide : 2^63 ≤ Std.Usize.max) :
     ∃ part', d.symbol i y part = ok (.Ok (),part') ∧ part'.Within (n+1) ∧ Kept d part' := by
@@ -135,11 +138,12 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
     split
     · exact ⟨_,by simp only [bald_elf_abi.Sym.sym_type,lift,Std.bind_ok]; rfl,trivial⟩
     · exact ⟨_,rfl,trivial⟩) fun reservation _ _ => ?_
-  refine .either (fun _ => return_) fun _ => ?_
+  refine .either (fun _ => return_) fun high => ?_
+  have strict := fun yes => read.strict yes (Nat.not_lt.mp high)
   refine .either (fun _ => return_) fun _ => ?_
   refine .next (P := fun x => x = b) ⟨_,bound,rfl⟩ fun x _ x_ => ?_
   subst x_
-  refine .either (fun _ => .either (fun h => by rw [gnu] at h; cases h) fun _ => return_) fun global => ?_
+  refine .either (fun local_ => .either (fun yes => absurd (by rw [← isB,local_,bald_elf_types.STB_LOCAL]; rfl) (strict yes).1) fun _ => return_) fun global => ?_
   have global : y.st_info.val / 16 ≠ 0 := fun h => global (UScalar.eq_of_val_eq (by rw [isB,h,bald_elf_types.STB_LOCAL]; rfl))
   refine .next (P := fun vis => vis = y.st_other &&& 3#u8) ⟨_,rfl,rfl⟩ fun vis _ vis_ => ?_
   subst vis_
@@ -227,7 +231,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
       refine .next (P := fun o => o = some (alloc.vec.Vec.deref (needsOf d.library))) ⟨_,by simp only [core.option.Option.as_deref,core.ops.deref.DerefVec,Std.bind_ok,bind_tc_ok],rfl⟩ fun o _ o_ => ?_
       subst o_
       refine .next (P := fun o => o = alloc.vec.Vec.deref (needsOf d.library)) ⟨_,rfl,rfl⟩ fun names _ names_ => ?_
-      refine .next (P := fun _ => True) (.either (fun h => by rw [gnu] at h; cases h) fun _ => ⟨_,rfl,trivial⟩) fun gap _ _ => ?_
+      refine .next (P := fun _ => True) (.either (fun _ => .plain ⟨_,rfl,trivial⟩) fun _ => ⟨_,rfl,trivial⟩) fun gap _ _ => ?_
       refine .next (P := fun k => k.val = index.val) ⟨_,rfl,by simp⟩ fun k _ k_ => ?_
       refine .next (P := fun o => o.join = some nv) ⟨_,get_index _ _,by
         rw [names_,k_]
@@ -268,52 +272,60 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
     refine .next (P := fun k => k = raw &&& bald_elf_types.VERSYM_HIDDEN) ⟨_,rfl,rfl⟩ fun hide _ _ => ?_
     refine .next (P := fun k => k = ~~~ bald_elf_types.VERSYM_HIDDEN) ⟨_,rfl,rfl⟩ fun mask _ mask_ => ?_
     refine .next (P := fun k => k = raw &&& mask) ⟨_,rfl,rfl⟩ fun index _ index_ => ?_
-    refine .either (fun h => by rw [gnu] at h; cases h) fun _ => ?_
-    have finish (held : Bool) (version : Option (Slice Std.U8)) (small : ∀ x, version = some x → x.val.length < 2^32) :
-        Gives (do
-          let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs) text i
-            (hide != 0#u16) version
-          let b4 : Bool ← if held then do
-              let i7 ← lift (y.st_other &&& 128#u8)
-              ok (i7 != 0#u8)
-            else ok false
-          ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := klb, any := (part.any || held), variant := (part.variant || b4), ifunc := (part.ifunc || (typed = bald_elf_types.STT_GNU_IFUNC)), common := (part.common || common), tls := (part.tls || (typed = bald_elf_types.STT_TLS)) }))
-          fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by
-      rw [again]
-      obtain ⟨b,push,b1,b2,b3,b4,b5⟩ := push_accepts within.keys within.symbols within.versioned within.bytes few wide text i (hide != 0#u16) version len small
-      refine .next (P := fun x => x = b) ⟨_,push,rfl⟩ fun x _ x_ => ?_
-      subst x_
-      refine .next (P := fun _ => True) (.either (fun _ => ⟨_,by simp only [lift,Std.bind_ok]; rfl,trivial⟩) fun _ => ⟨_,rfl,trivial⟩) fun marked _ _ => ?_
-      exact .value ⟨rfl,⟨b1,b2,b3,b4,done.refs,done.undefs,(congrArg _ b5).trans done.later⟩,kept⟩
-    refine .either (fun big => ?_) fun _ => ?_
-    · obtain ⟨x,x_⟩ : ∃ x, entry_ = some x := by
-        cases entry_ with
-        | none => rw [index_,raw_] at big; simp [bald_elf_types.VER_NDX_GLOBAL] at big
-        | some x => exact ⟨x,rfl⟩
-      subst x_
-      have raw_ : raw = x := raw_
-      have seen := seen_index x
-      rw [← raw_,← mask_,← index_,raw_] at seen
-      have big : 1 < index.val := by simpa [bald_elf_types.VER_NDX_GLOBAL] using big
-      obtain ⟨v,v_,small⟩ := read.defined x entry_is.symm global here open_ (by omega)
-      rw [← seen] at v_
-      refine .next (P := fun k => k.val = index.val) ⟨_,rfl,by simp⟩ fun k _ k_ => ?_
-      refine .next (P := fun o => o.join = some v) ⟨_,get_index _ _,by
-        rw [k_]
-        exact v_⟩ fun o _ o_ => ?_
-      refine .next (P := fun o' => o' = o) ⟨_,rfl,rfl⟩ fun o' _ o'_ => ?_
-      subst o'_
-      refine .next (P := fun q => q = some v) ⟨_,rfl,o_⟩ fun q _ q_ => ?_
-      subst q_
-      refine .next (P := fun r => r = .Ok v) ⟨_,rfl,rfl⟩ fun r _ r_ => ?_
-      subst r_
-      refine .next (P := fun r => r = .Continue v) ⟨_,rfl,rfl⟩ fun r _ r_ => ?_
-      subst r_
-      dsimp only
-      refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun held _ _ => ?_
-      exact finish held (some v) fun x is => by cases is; exact small
-    · refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun held _ _ => ?_
-      exact finish held none fun x is => nomatch is
+    have marked : d.library.lld = true → index = 0#u16 → d.library.versym.isSome = true → False := by
+      intro yes zero some_
+      obtain ⟨x,is,seen⟩ := (strict yes).2 here open_ some_
+      rw [entry_is,is] at raw_
+      have := seen_index x
+      rw [show x = raw from raw_.symm,← mask_,← index_,zero] at this
+      exact seen (by rw [show x = raw from raw_.symm]; exact this.symm)
+    refine .either (fun yes => .either (fun zero => .either (fun some_ => (marked yes zero some_).elim) fun _ => ?_) fun _ => ?_) fun _ => ?_
+    all_goals
+      have finish (held : Bool) (version : Option (Slice Std.U8)) (small : ∀ x, version = some x → x.val.length < 2^32) :
+          Gives (do
+            let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs) text i
+              (hide != 0#u16) version
+            let b4 : Bool ← if held then do
+                let i7 ← lift (y.st_other &&& 128#u8)
+                ok (i7 != 0#u8)
+              else ok false
+            ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := klb, any := (part.any || held), variant := (part.variant || b4), ifunc := (part.ifunc || (typed = bald_elf_types.STT_GNU_IFUNC)), common := (part.common || common), tls := (part.tls || (typed = bald_elf_types.STT_TLS)) }))
+            fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by
+        rw [again]
+        obtain ⟨b,push,b1,b2,b3,b4,b5⟩ := push_accepts within.keys within.symbols within.versioned within.bytes few wide text i (hide != 0#u16) version len small
+        refine .next (P := fun x => x = b) ⟨_,push,rfl⟩ fun x _ x_ => ?_
+        subst x_
+        refine .next (P := fun _ => True) (.either (fun _ => ⟨_,by simp only [lift,Std.bind_ok]; rfl,trivial⟩) fun _ => ⟨_,rfl,trivial⟩) fun marked _ _ => ?_
+        exact .value ⟨rfl,⟨b1,b2,b3,b4,done.refs,done.undefs,(congrArg _ b5).trans done.later⟩,kept⟩
+      refine .either (fun big => ?_) fun _ => ?_
+      · obtain ⟨x,x_⟩ : ∃ x, entry_ = some x := by
+          cases entry_ with
+          | none => rw [index_,raw_] at big; simp [bald_elf_types.VER_NDX_GLOBAL] at big
+          | some x => exact ⟨x,rfl⟩
+        subst x_
+        have raw_ : raw = x := raw_
+        have seen := seen_index x
+        rw [← raw_,← mask_,← index_,raw_] at seen
+        have big : 1 < index.val := by simpa [bald_elf_types.VER_NDX_GLOBAL] using big
+        obtain ⟨v,v_,small⟩ := read.defined x entry_is.symm global here open_ (by omega)
+        rw [← seen] at v_
+        refine .next (P := fun k => k.val = index.val) ⟨_,rfl,by simp⟩ fun k _ k_ => ?_
+        refine .next (P := fun o => o.join = some v) ⟨_,get_index _ _,by
+          rw [k_]
+          exact v_⟩ fun o _ o_ => ?_
+        refine .next (P := fun o' => o' = o) ⟨_,rfl,rfl⟩ fun o' _ o'_ => ?_
+        subst o'_
+        refine .next (P := fun q => q = some v) ⟨_,rfl,o_⟩ fun q _ q_ => ?_
+        subst q_
+        refine .next (P := fun r => r = .Ok v) ⟨_,rfl,rfl⟩ fun r _ r_ => ?_
+        subst r_
+        refine .next (P := fun r => r = .Continue v) ⟨_,rfl,rfl⟩ fun r _ r_ => ?_
+        subst r_
+        dsimp only
+        refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun held _ _ => ?_
+        exact finish held (some v) fun x is => by cases is; exact small
+      · refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun held _ _ => ?_
+        exact finish held none fun x is => nomatch is
 
 #print axioms push_accepts
 #print axioms symbol_accepts

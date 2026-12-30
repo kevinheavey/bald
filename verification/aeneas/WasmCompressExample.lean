@@ -1,6 +1,7 @@
 import WasmFieldRead
 import WasmLocations
-import WasmShortenFill
+import WasmShortenAll
+import RunForward
 
 /-! A function that calls function 5 and pushes the address 66560, whose numbers become short, and the table of where the functions of two objects start. -/
 open Aeneas Aeneas.Std Result bald_wasm_compress
@@ -81,6 +82,46 @@ theorem shortens : ∃ (l : List Edit) (it : alloc.vec.into_iter.IntoIter Edit),
   obtain ⟨out, removed, q, run, -, same⟩ := rewrite_fill before body numbers fields l it (alloc.vec.Vec.new _) _ here body_filled reads rfl (by scalar_tac) (by omega) few
   exact ⟨l, it, rfl, here, out, removed, q, run, same⟩
 
+/-- A body with two calls, of the functions 5 and 9. -/
+def calls : ByteArray := ⟨#[0, 16, 128, 128, 128, 128, 0, 16, 128, 128, 128, 128, 0, 11]⟩
+def called : Slice Std.U8 := .from [0#u8, 16#u8, 133#u8, 128#u8, 128#u8, 128#u8, 0#u8, 16#u8, 137#u8, 128#u8, 128#u8, 128#u8, 0#u8, 11#u8] (by simp; scalar_tac)
+def relocs : alloc.vec.Vec bald_wasm_object.object.Reloc := ⟨.from [⟨0#u8, 2#usize, 0#u32, 0#i64⟩, ⟨0#u8, 8#usize, 1#u32, 0#i64⟩] (by simp; scalar_tac)⟩
+def callees (fx : Fixup) : CoreLink.Result Int := if fx.offset = 2 then .ok 5 else .ok 9
+
+/-- From the relocations, `rewrite` returns the body with short numbers. -/
+theorem rewritten (bits : 2^34 ≤ Std.Usize.max) : ∃ out loc,
+    compress.rewrite (core.iter.traits.collect.IntoIteratorSharedVec bald_wasm_object.object.Reloc) called relocs (alloc.vec.Vec.new _) true = ok (.Ok (out, loc)) ∧
+      fillFields true calls (relocs.val.map spot).toArray callees = .ok (bytes out.val) := by
+  have run : ∃ r, compress.rewrite (core.iter.traits.collect.IntoIteratorSharedVec bald_wasm_object.object.Reloc) called relocs (alloc.vec.Vec.new _) true = ok (.Ok r) := by
+    refine ⟨?_, ?_⟩
+    rotate_left
+    · set_option maxRecDepth 100000 in
+      forward [called, relocs, sort_run]
+      rfl
+  obtain ⟨⟨out, loc⟩, run⟩ := run
+  have list : relocs.val = [⟨0#u8, 2#usize, 0#u32, 0#i64⟩, ⟨0#u8, 8#usize, 1#u32, 0#i64⟩] := Slice.from_val _ _
+  have text : called.val = [0#u8, 16#u8, 133#u8, 128#u8, 128#u8, 128#u8, 0#u8, 16#u8, 137#u8, 128#u8, 128#u8, 128#u8, 0#u8, 11#u8] := Slice.from_val _ _
+  refine ⟨out, loc, run, rewrite_ok _ (by rw [text]; decide) bits rfl (core.iter.traits.iterator.Iterator.Yields.ofSlice relocs.slice 0) ?_ ?_ run⟩
+  · intro r mem
+    change r ∈ relocs.val at mem
+    rw [list] at mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> rfl
+  · show Filled calls _ callees 0 (relocs.val.map spot)
+    rw [list]
+    refine (filled calls callees _ 0 ByteArray.empty _ rfl ?_ (by simp) ?_ ?_ ?_).2
+    · simp only [List.map_cons, List.map_nil, List.pairwise_cons, List.mem_singleton, List.not_mem_nil, List.Pairwise.nil, and_true, false_implies, implies_true, forall_eq]
+      intro r is
+      cases Option.some.inj is
+      decide
+    · intro fx mem r is
+      simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl <;> (cases Option.some.inj is; decide)
+    · intro fx mem v _ six
+      simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl <;> cases six
+    · rw [text]; rfl
+
 /-! ## Where functions start -/
 
 open bald_ragged_table compress.locations WasmLocations
@@ -142,6 +183,7 @@ theorem found : (∃ o, Locations.get (.Simple table) (0#usize, 1#usize) = ok o 
   exact ⟨⟨o, run, is.trans places.2.1⟩, o', back, run', fun s m => ((row s m).1 0).trans places.2.2⟩
 
 #print axioms shortens
+#print axioms rewritten
 #print axioms shifted
 #print axioms inserted
 #print axioms found

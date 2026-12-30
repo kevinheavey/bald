@@ -256,3 +256,22 @@ fn entering_batches_in_parallel_finds_the_names_one_by_one_would() {
         });
     }
 }
+
+#[test]
+fn one_shard_can_use_all_control_bytes() {
+    // All these names start in the same bucket. Only the table's tag varies.
+    let names: Vec<_> = (0..128).map(|i| format!("query{i}")).collect();
+    let mut queries = QueryNames::new();
+    let hash = |i: usize| (i as u64) << 57 | 0x1234_5678_9abc;
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(shard(hash(i)), shard(hash(0)));
+        assert!(queries.insert(name.as_bytes(), hash(i)));
+        assert!(!queries.insert(name.as_bytes(), hash(i)));
+    }
+    let numbered = queries.number();
+    assert_eq!(numbered.len(), names.len());
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(numbered.find(hash(i), name.as_bytes()), Some(i));
+        assert_eq!(numbered.find(hash(i), b"missing"), None);
+    }
+}

@@ -20,7 +20,7 @@ inductive Ready (arm : Bool) (C : RelocContext) (o : bald_macho_ids.ObjectId) (k
     (data : Slice Std.U8) (x : PairedRelocation) : Want → Prop
   | arm {via : Int → Int} {a : Std.I64} {f : Fixup} {n : Option bald_macho_ids.SymbolId} {found : Found} {c : Context} {s : Site} {pcrel : Bool}
       {target : MachoLink.Target} {find' : bald_macho_reloc_field.Names bald_macho_reloc.Site anyhow.Error} (is : arm = true) (arch : c.arch ≠ .x64) (alone : x.pairing = .Single)
-      (added : PairedRelocation.addend x = ok a) (named : symbol x.reloc = ok n) (finds : seek C o x.reloc n = ok found)
+      (added : bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x = ok a) (named : symbol x.reloc = ok n) (finds : seek C o x.reloc n = ok found)
       (placed : section.Place.fixup place x.reloc a = ok f) (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel target) = true)
       (room : f.at.val + f.width.val ≤ data.val.length)
       (asked : ∀ now v, arm64.apply Names (Sites arm) now f ⟨C,o,x.reloc,⟨n,found⟩⟩ x.index v =
@@ -39,7 +39,7 @@ inductive Ready (arm : Bool) (C : RelocContext) (o : bald_macho_ids.ObjectId) (k
   /-- A difference to a symbol. -/
   | apart {a : Std.I64} {m : Info} {n : Option bald_macho_ids.SymbolId} {found : Found} {c : Context} {s : Site} {i : Nat} {from_ : MachoLink.Target}
       {ends : difference.Ends} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
-      (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
+      (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok w) (named : symbol m = ok n) (finds : seek C o m n = ok found)
       (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val w.val from_ (.symbol i) a.val) = true)
@@ -51,7 +51,7 @@ inductive Ready (arm : Bool) (C : RelocContext) (o : bald_macho_ids.ObjectId) (k
   /-- A difference to a place in a section. -/
   | within {a : Std.I64} {m : Info} {n : Option bald_macho_ids.SymbolId} {found : Found} {c : Context} {s : Site} {i : Nat} {base : Std.U64}
       {from_ : MachoLink.Target} {ends : difference.Ends} {p w : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
-      (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
+      (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok w) (named : symbol m = ok n) (finds : seek C o m n = ok found)
       (known_ : (Link arm).ends ⟨C,o,k⟩ x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val w.val from_ (.section_ i) a.val) = true)
@@ -93,7 +93,7 @@ theorem arm_symbol (tidy : MachoRelocLookups.Tidy C) {i : Std.U32} {y : MachoTar
     (row : MachoKnown.Row (MachoRelocLookups.targets C) o x i y) (goes_by : bald_macho_names.ObjectNames.get C.object_names ⟨o,i⟩ = ok called)
     (ext : MachoTargets.external z.reloc) (is : MachoTargets.number z.reloc = i.val) {j : Nat} {d : MachoLink.Reloc.Resolved}
     {reach : MachoLink.Reloc.Reach} {addend : Int} (answers : MachoRelocLookups.Answers C o i y called z.reloc c j d reach addend) {via : Int → Int}
-    (arch : c.arch ≠ .x64) (alone : z.pairing = .Single) (added : PairedRelocation.addend z = ok a) (placed : section.Place.fixup place z.reloc a = ok f)
+    (arch : c.arch ≠ .x64) (alone : z.pairing = .Single) (added : bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z = ok a) (placed : section.Place.fixup place z.reloc a = ok f)
     (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel (.symbol j)) = true) (room : f.at.val+f.width.val ≤ data.val.length)
     (known : ∀ names, Symbol Names names c j d reach addend → Arm Names names c st f pcrel data (.symbol j))
     (sends : f.kind.val = 2 → Sends C o k routes z.index f.place via) :
@@ -104,7 +104,7 @@ theorem arm_symbol (tidy : MachoRelocLookups.Tidy C) {i : Std.U32} {y : MachoTar
 /-- A pointer on arm64 that names a section. -/
 theorem arm_section (tidy : MachoRelocLookups.Tidy C) {q : bald_macho_ids.InputSectionId} {dest : MachoTargets.Sect} {j b : Nat}
     (put : MachoRelocLookups.Placed C o x q dest c j b) (ext : ¬MachoTargets.external z.reloc) (is : MachoTargets.number z.reloc = q.val+1) {via : Int → Int}
-    (arch : c.arch ≠ .x64) (alone : z.pairing = .Single) (added : PairedRelocation.addend z = ok a) (placed : section.Place.fixup place z.reloc a = ok f)
+    (arch : c.arch ≠ .x64) (alone : z.pairing = .Single) (added : bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z = ok a) (placed : section.Place.fixup place z.reloc a = ok f)
     (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel (.section_ j)) = true) (room : f.at.val+f.width.val ≤ data.val.length)
     (known : ∀ names, Section Names names c j dest.addr → Arm Names names c st f pcrel data (.section_ j))
     (sends : f.kind.val = 2 → Sends C o k routes z.index f.place via) :

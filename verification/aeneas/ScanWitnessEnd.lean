@@ -49,7 +49,8 @@ theorem none_queued {live : Slice Bool} {head : Nat} {w w' : Waiting} {rows} (h 
   | nil => rfl
   | snoc _ _ _ _ => exact (List.append_ne_nil_of_right_ne_nil _ (by simp) e).elim
 
-theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members names none () () nothing raise archives units place (Visits u) where
+theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members names none () () nothing raise archives [] [user] units place (fun _ => True) (Visits u) where
+  used _ _ _ _ _ := trivial
   read := by simp [nothing]
   size := by
     rintro t s (⟨rfl, rfl⟩ | ⟨_, h⟩)
@@ -64,12 +65,12 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
       constructor <;> (show 0 < _; scalar_tac)
     · exact (empty_pop no pop).elim
   onward := by
-    intro t s live _ _ o _ lazy_ d md
+    intro t s live _ _ o _ lazy_ d md _
     rcases (lazy_iff o).mp lazy_ with rfl | rfl
     · rw [hard_other] at md; cases md
     · rw [hard_giver] at md; cases md
   open_ := by
-    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨no, _⟩) _ pop skips
+    rintro t s told live w v k i _ (⟨rfl, rfl⟩ | ⟨no, _⟩) _ pop skips
     · exact (ScanDrop.inactive_skips rfl skips).elim
     · exact (empty_pop no pop).elim
   step := by
@@ -95,7 +96,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
         obtain ⟨-, rfl⟩ := Prod.mk.inj (AppendRows.ok_inj admits)
         have at_j : archives.member j.val = some giver := by simp [archives, ej]
         rcases takes.what with ⟨none_, _⟩ | ⟨row', symbols, marks, noted0, cause, before, listed, archive, claim, res, recorded, note0, cause_, hl, archive_, _, raise_, rest⟩
-        · obtain ⟨r, hr, _⟩ := inputs.rows _ _ at_j
+        · obtain ⟨r, _, hr, _⟩ := (inputs (used := fun _ => True)).rows _ _ at_j
           rw [hr] at none_; cases AppendRows.ok_inj none_
         cases res with
         | Err e => obtain ⟨_, h⟩ := rest; cases h
@@ -104,13 +105,14 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
         subst eafter
         obtain ⟨es', wrote, wrotes⟩ := raises_exact raise_
         have track : ScanKeeps.Same turned recorded :=
-          (((ScanKeeps.Same.trans (c := turned) (d := { turned with triggers := marks }) ⟨rfl, rfl, rfl⟩ (ScanKeeps.noted note0))).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
+          (((ScanKeeps.Same.trans (c := turned) (d := { turned with triggers := marks }) ⟨rfl, rfl, rfl, rfl, rfl⟩ (ScanKeeps.noted note0))).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
         have plain : ScanScript.Plain recorded.map_walk := by rw [track.1]; exact plain_walk
-        obtain ⟨_, _, _, _, pend, _⟩ := noted_keeps (by exact plain) note
-        obtain ⟨r2, hr, reads⟩ := inputs.rows _ _ at_j
+        obtain ⟨_, _, _, _, _, pend, _⟩ := noted_keeps (by exact plain) note
+        obtain ⟨r2, ds, hr, thin, reads⟩ := (inputs (used := fun _ => True)).rows _ _ at_j
+        rw [hard_giver] at thin; cases thin
         cases Option.some.inj (AppendRows.ok_inj (hr.symm.trans symbols))
-        have at' := inputs.raises _ _ _ flags' _ _ _ _ starts_at at_j symbols (raised _ symbols) (by rw [← ef]; exact takes.flag)
-        obtain ⟨entries', causes1, new, e, all, adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
+        have at' := (inputs (used := fun _ => True)).raises _ _ _ flags' _ _ _ _ starts_at at_j symbols (raised _ symbols) (by rw [← ef]; exact takes.flag)
+        obtain ⟨entries', causes1, new, e, all, adds⟩ := rows_exact names rows (own := fun _ => none) given (by rw [hard_giver]; exact reads _ hl _ vals)
           (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ no_shadow)) (fun _ _ e h => (at'.shared _ e h).mp) (fun _ _ _ _ _ _ _ h => by cases h) run_
         cases e
         have none_new : new = [] := by
@@ -170,14 +172,22 @@ theorem first_visits : ∃ vs, chosen.visits = ok (some vs) ∧ ∀ (i : Std.Usi
     · exact ⟨⟨ranks_.2.1.symm, first_.2.1.symm⟩, rfl⟩
     · exact ⟨⟨ranks_.2.2.symm, first_.2.2.symm⟩, rfl⟩
 
-theorem seed : Seed archives [] [user] causes.val 0 slot where
+/-- The one named file defines nothing. So no named file comes behind an archive with its names. -/
+theorem late {G : GroupShadow.Shaded} {used : Object → Prop} (empty : G.entries = []) : Late members () archives [] [user] [user] units place spot G used :=
+  .of_early (built _ _) seat (command [] (by simp)).line empty fun d _ _ ⟨o, ho, x, hx, _⟩ => by
+    cases List.mem_singleton.mp ho; cases hx
+
+theorem seed : Seed archives [] [user] units place causes.val 0 slot where
   user := by simp [slot]
   out := by simp
   ask := by decide +kernel
   hard := rfl
   open_ := by
-    rintro ⟨o, ho, x, hx, -⟩
-    simp at ho; subst ho; cases hx
+    constructor
+    · rintro ⟨o, ho, ⟨x, hx, -⟩, -⟩
+      cases List.mem_singleton.mp ho; cases hx
+    · rintro ⟨o, ho, -, x, hx, -⟩
+      cases List.mem_singleton.mp ho; cases hx
   made := ⟨0#usize, 0#u32, spelt, nameRef 4#usize, false, _, by simp [archives, slot], by simp [archives, slot], asked, rfl, .inl rfl, by simp [causes, vec], rfl⟩
   kept := fun h => by cases h
 
@@ -190,12 +200,12 @@ theorem loads : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.waits w
   obtain ⟨u, first_, good', perm⟩ := first_turn good none_ small
   obtain ⟨s', z, rounds, end_⟩ := loop_ends (held good' perm)
   have own : (vec [ask]).val = [ask] := by simp [vec]
-  obtain ⟨ys, at_, same, sorted⟩ := scan_loads inputs seat (command · ·) (calm (held good' perm)) starts_at no_provider rfl rfl rfl first_visits
+  obtain ⟨ys, at_, same, sorted⟩ := scan_loads inputs seat (late rfl) (fun ys h => (command ys h).line) (calm (held good' perm)) starts_at no_provider rfl rfl rfl first_visits
     (qs := [slot]) own (fun n q h => by
       rcases n with - | n
       · cases h; exact seed
       · simp at h)
-    (fun p mp d md _ _ _ _ => by
+    (fun p mp d md _ _ _ _ _ => by
       simp at mp; subst mp
       have : d = slot.demand := by
         have e : demands .gnu [ScanWitness.user] = [slot.demand] := by decide +kernel
@@ -206,7 +216,7 @@ theorem loads : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.waits w
   refine ⟨w, u, s', z, none_, first_, rounds, end_, ?_⟩
   have e : ys = [giver] := by
     rw [← sorted]; simp [List.filter, show giver ≠ user by decide]
-  rw [e] at at_; exact at_
+  rw [e] at at_; simpa [ScanAsks.tab, show giver ≠ user by decide] using at_
 
 #print axioms loads
 end ScanWitness

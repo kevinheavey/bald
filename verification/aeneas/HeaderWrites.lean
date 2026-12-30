@@ -1,4 +1,5 @@
 import HeaderEncode
+import EditedBytes
 import IteratorStream
 
 /-! The PE header as a whole. If the writer reports success, a loader finds every field of the options, and every data directory, where the
@@ -123,7 +124,8 @@ private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : E
       Holds r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs) (directories e) ∧
       Rows r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136) inputs.output_sections inputs.section_order.val.length ∧
       Left file r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs) (directories e) ∧
-      Table r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136) e) := by
+      Table r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136) e ∧
+      ∀ i, offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136 + 40*inputs.section_order.val.length ≤ i → r.val[i]? = file.val[i]?) := by
   have top : file.val.length ≤ Std.Usize.max := file.property
   obtain ⟨past,_,before⟩ := offset_past inputs.options.gnu_ld program
   obtain ⟨count,known,_⟩ := plan.sections
@@ -185,7 +187,7 @@ private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : E
   have late : ∀ i, i < opt.val → f9.val[i]? = f3.val[i]? := fun i lt => by
     rw [keep i (by omega),s8.rest i (fun _ _ => .inl (by omega)),s7.rest i (fun _ _ => .inl (by omega)),s6.rest i (fun _ _ => .inl (by omega)),
       s5.rest i (fun _ _ => .inl (by omega)),s4.rest i (fun _ _ => .inl (by omega))]
-  refine ⟨.Ok (),f9,?_,fun _ => ⟨by omega,?_,?_,⟨d.val,?_⟩,?_,?_,?_,?_⟩⟩
+  refine ⟨.Ok (),f9,?_,fun _ => ⟨by omega,?_,?_,⟨d.val,?_⟩,?_,?_,?_,?_,?_⟩⟩
   · simp only [write_encoded,lift,bind_ok,bind_tc_ok,uncurry,flag_,pickd,p,ao,wo,r1,r2,r3,r4,rd,r5,r6,r7,ad,wd,r8,ash,ws,r9,core.result.Result.Insts.CoreOpsTry.branch]
   · rw [num_same (l := f2.val) fun i lo hi => by rw [late i (by omega),s3.rest i (fun _ _ => .inl (by omega))]]
     have := s2.has _ (List.mem_singleton_self _)
@@ -227,6 +229,15 @@ private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : E
   · intro k s is
     obtain ⟨_,_,_,numbers⟩ := rows k s (by rw [deref]; exact is)
     rwa [show pe + 24 + tail inputs + 136 + 40*k = sh.val + 40*k by omega]
+  · intro i past_
+    have coffs : ∀ f ∈ coff inputs.options narrow_ inputs.section_order.val.length, f.1 + f.2.1 ≤ 24 := by unfold coff; simp
+    rw [plan.count] at s3
+    have fields := fun f m => optional_header_ends inputs e d.val f m
+    simp only [optional_header,List.mem_append] at fields
+    rw [keep i (by rw [deref,count]; omega),s8.rest i (fun f m => .inr (by have := directories_end e f m; omega)),s7.rest i (fun f m => .inr (by have := fields f (.inr m); omega)),
+      s6.rest i (fun f m => .inr (by have := fields f (.inl (.inr m)); omega)),s5.rest i (fun f m => .inr (by have := fields f (.inl (.inl (.inr m))); omega)),
+      s4.rest i (fun f m => .inr (by have := fields f (.inl (.inl (.inl m))); omega)),s3.rest i (fun f m => .inr (by have := coffs f m; omega)),
+      s2.rest i (fun f m => .inr (by obtain rfl := List.mem_singleton.mp m; dsimp only; omega)),d1 i (by omega)]
 
 /-- What a loader reads after the writer succeeds, for any image. The DOS program may be the user's. -/
 theorem headers_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (program : Program inputs.dos_stub)
@@ -250,6 +261,27 @@ theorem headers_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (progr
     obtain ⟨len,place,c,⟨d,o⟩,t,rows,_,_⟩ := are rfl
     exact ⟨len,place,c,e,d,plan,o,t,rows⟩
 
+/-- **The writer only touches the headers,** which end with the section table. -/
+theorem headers_alone (file file' : Slice Std.U8) (inputs : HeaderInputs) (program : Program inputs.dos_stub)
+    (run : write_headers_inner file inputs = ok (.Ok (),file')) :
+    PeLink.Meaning.Edited (LinkBytes.bytes file.val) (LinkBytes.bytes file'.val)
+      [(0,offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136 + 40*inputs.section_order.val.length)] := by
+  unfold write_headers_inner at run
+  obtain ⟨r,enc,run⟩ := got run
+  cases r with
+  | Err x => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at run
+  | Ok e =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
+    obtain ⟨a,r,go,are⟩ := encoded_run file inputs e program (encode_says program enc)
+    rw [go] at run
+    simp at run
+    obtain ⟨rfl,rfl⟩ := run
+    obtain ⟨len,_,_,_,_,_,_,_,rest⟩ := are rfl
+    refine EditedBytes.edited len fun i free => rest i ?_
+    have := free _ (.head _)
+    dsimp only at this
+    omega
+
 /-- The data directories, and that a directory which isn't written keeps the bytes that the file had. -/
 theorem directories_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (program : Program inputs.dos_stub)
     (run : write_headers_inner file inputs = ok (.Ok (),file')) :
@@ -266,7 +298,7 @@ theorem directories_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (p
     rw [go] at run
     simp at run
     obtain ⟨rfl,rfl⟩ := run
-    obtain ⟨_,_,_,_,t,_,left_,_⟩ := are rfl
+    obtain ⟨_,_,_,_,t,_,left_,_,_⟩ := are rfl
     exact ⟨e,plan,t,left_⟩
 
 /-- Each row of the section table has the address, size and place in the file of the section of the plan that the order names there. -/
@@ -285,7 +317,7 @@ theorem sections_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (prog
     rw [go] at run
     simp at run
     obtain ⟨rfl,rfl⟩ := run
-    obtain ⟨_,_,_,_,_,_,_,table⟩ := are rfl
+    obtain ⟨_,_,_,_,_,_,_,table,_⟩ := are rfl
     obtain ⟨count,_,tells⟩ := plan.sections
     intro k id is
     have lt : k < e.content.sections.val.length := by rw [count]; exact (List.getElem?_eq_some_iff.mp is).1
@@ -296,6 +328,7 @@ theorem sections_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (prog
 
 #print axioms sections_exact
 #print axioms headers_exact
+#print axioms headers_alone
 #print axioms directories_exact
 
 end HeaderWrites

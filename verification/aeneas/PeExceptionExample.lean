@@ -205,7 +205,7 @@ private theorem ruled : link.Ruled := by
   | _ => false
 
 /-- **The exception rows are right.** -/
-theorem right {σ : Type} [Foreign σ] (run : exceptions.write (σ := σ) .alone file table false none = ok (.Ok directory,file)) : Excepted link Shown.output image := by
+theorem right {σ : Type} [Foreign σ] [Calls σ] (run : exceptions.write (σ := σ) .alone file table false none = ok (.Ok directory,file)) : Excepted link Shown.output image := by
   refine PeExceptionStage.exceptions_stage (own := []) run rfl (by decide) rfl ⟨fun p _ _ => same p,by decide +kernel,fun _ => ⟨⟨".pdata",12288,12,2048,512,true,false,false⟩,by decide +kernel,rfl,rfl,by decide +kernel⟩⟩
     Shown.formed rfl places rfl ruled ?_ ⟨by simp [show Shown.output.view.imports.toList = [] from rfl],by simp [show Shown.output.view.relocations.toList = [] from rfl],
       by simp [image],by simp,by simp [show Shown.output.handlers = [] from rfl]⟩
@@ -213,7 +213,7 @@ theorem right {σ : Type} [Foreign σ] (run : exceptions.write (σ := σ) .alone
   exact rowed
 
 /-- Nothing changes here outside the one row. -/
-theorem around {σ : Type} [Foreign σ] {out r} (run : exceptions.write (σ := σ) .alone file table false none = ok (.Ok r,out)) :
+theorem around {σ : Type} [Foreign σ] [Calls σ] {out r} (run : exceptions.write (σ := σ) .alone file table false none = ok (.Ok r,out)) :
     Edited (LinkBytes.bytes file.val) (LinkBytes.bytes out.val) [(table.file_off.val,ExceptionSort.used table+table.reserve.2.val)] :=
   PeExceptionStage.table_edited rfl run
 

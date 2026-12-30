@@ -1,5 +1,8 @@
 # Gentoo linker corpus scripts
 
+For the **debug corpus**, see the [production scripts and runbook](debug/README.md)
+for the recorded workers, parallel dispatch, notice review and publication.
+
 These scripts implement the [Gentoo ELF linker corpus plan](../../clanker-docs/gentoo-linker-corpus.md).
 They build Gentoo packages in disposable roots, capture every link with all of its
 inputs, check that each capture replays, and assemble the public dataset. All

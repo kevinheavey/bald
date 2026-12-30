@@ -18,7 +18,7 @@ abbrev Ref := bald_pe_write_types.InputSectionRef
 
 /-! ## What Bald has -/
 
-def one : bald_coff.CoffObject (σ := Unit) := Object.mk [symbol 115 1 2, symbol 102 0 2, symbol 103 3 2]
+def one : bald_coff.CoffObject (σ := Unit) := Object.mk [symbol 115 1 2, symbol 102 0 2, symbol 103 3 2, symbol 119 0 105]
   [[46#u8, 116#u8, 101#u8, 120#u8, 116#u8], [46#u8, 67#u8, 82#u8, 84#u8, 36#u8, 88#u8, 67#u8, 85#u8],
     [46#u8, 100#u8, 97#u8, 116#u8, 97#u8]] [0, 1]
 def two : bald_coff.CoffObject (σ := Unit) := Object.mk [symbol 102 1 2]
@@ -31,7 +31,7 @@ def bindings : bald_pe_gc_bindings.Bindings (σ := Unit) where
     | [102] => some (.Section ⟨1#u32, 0#u32⟩ 0#u32)
     | [103] => some (.Section ⟨0#u32, 2#u32⟩ 0#u32)
     | _ => none, vec [], none⟩
-  weak := ⟨[]⟩
+  weak := ⟨[(slice [119#u8], slice [102#u8])]⟩
   alternate := ⟨[]⟩
   imports := ⟨[]⟩
   symbol_ids := vec []
@@ -147,6 +147,31 @@ theorem at_once {b : bald_pe_gc_bindings.Bindings (σ := Unit)} {n : Slice Std.U
     rw [show bald_pe_gc_bindings.Bindings.resolve.closure_1.Insts.CoreOpsFunctionFnTupleShared4SliceU8ResultShared5SliceU8OptionInputSectionRef.call b n = _ from now]
     simp
 
+/-- One that goes on with another name first. -/
+theorem at_twice {b : bald_pe_gc_bindings.Bindings (σ := Unit)} {n m : Slice Std.U8} {r : Option Ref} (now : bald_pe_gc_bindings.Bindings.step b n = ok (.Ok m))
+    (then_ : bald_pe_gc_bindings.Bindings.step b m = ok (.Err r)) : bald_pe_gc_bindings.Bindings.resolve b n = ok r := by
+  have eight : (bald_pe_names.chains.SHORT).val = 16 := by simp [bald_pe_names.chains.SHORT]
+  obtain ⟨⟨a, z⟩, next, rfl, one, end_⟩ := Straight.result (core.iter.range.IteratorRange.next_Usize_some_spec ⟨0#usize, bald_pe_names.chains.SHORT⟩ (by
+    show (0#usize).val < (bald_pe_names.chains.SHORT).val
+    simp [eight]))
+  obtain ⟨⟨a', z'⟩, next', rfl, _, _⟩ := Straight.result (core.iter.range.IteratorRange.next_Usize_some_spec z (by
+    simp_all))
+  unfold bald_pe_gc_bindings.Bindings.resolve bald_pe_names.chains.Ends.follow bald_pe_names.chains.Ends.follow_loop0
+  rw [PeBindExamples.turn (y := (z, m)) ?_ (PeBindExamples.halt (y := (r, true)) ?_)]
+  · simp
+  · dsimp only
+    unfold bald_pe_names.chains.Ends.follow_loop0.body
+    rw [next]
+    simp only [bind_ok, uncurry]
+    rw [show bald_pe_gc_bindings.Bindings.resolve.closure_1.Insts.CoreOpsFunctionFnTupleShared4SliceU8ResultShared5SliceU8OptionInputSectionRef.call b n = _ from now]
+    simp
+  · dsimp only
+    unfold bald_pe_names.chains.Ends.follow_loop0.body
+    rw [next']
+    simp only [bind_ok, uncurry]
+    rw [show bald_pe_gc_bindings.Bindings.resolve.closure_1.Insts.CoreOpsFunctionFnTupleShared4SliceU8ResultShared5SliceU8OptionInputSectionRef.call b m = _ from then_]
+    simp
+
 /-- A name whose definition is in the table leads to its section. -/
 theorem resolves {b : bald_pe_gc_bindings.Bindings (σ := Unit)} {n : Slice Std.U8} {m : Ref} {v : Std.U32}
     (at_ : b.definitions.names (n.val.map (·.val)) = some (.Section m v)) (plain : ∀ l ∈ b.definitions.alternatives.val, ∀ e ∈ l.val, ∀ i, e ≠ .Alternatives i) :
@@ -216,6 +241,7 @@ def leads : Key → Option Ref
     | 0, 0 => some r00
     | 0, 1 => some r10
     | 0, 2 => some r02
+    | 0, 3 => some r10
     | 1, 0 => some r10
     | _, _ => none
   | .id _ => none
@@ -290,20 +316,26 @@ theorem no_ids (o : Std.Usize) : idsOf graph o = none := by
 theorem to_f : bald_pe_gc_bindings.Bindings.resolve bindings (slice [102#u8]) = ok (some r10) := resolves (v := 0#u32) (by rw [slice, Slice.from_val]; rfl) no_history
 theorem to_g : bald_pe_gc_bindings.Bindings.resolve bindings (slice [103#u8]) = ok (some r02) := resolves (v := 0#u32) (by rw [slice, Slice.from_val]; rfl) no_history
 
+/-- The search goes on with the fallback of a weak name. -/
+theorem to_w : bald_pe_gc_bindings.Bindings.resolve bindings (slice [119#u8]) = ok (some r10) :=
+  at_twice (m := slice [102#u8]) (by forward [bindings, slice, vec, calls]) (by forward [bindings, r10, slice, vec, calls])
+
 /-- What Bald reads for a row of the symbols, and the row of the claim. -/
 inductive Named : Nat → Nat → bald_coff.CoffObject (σ := Unit) → bald_coff_types.Symbol → PeLink.Symbol → Slice Std.U8 → Ref → Prop
   | s : Named 0 0 one (symbol 115 1 2) PeWalkLink.s name_s r00
   | f : Named 0 1 one (symbol 102 0 2) PeWalkLink.f (slice [102#u8]) r10
   | g : Named 0 2 one (symbol 103 3 2) PeWalkLink.g (slice [103#u8]) r02
+  | w : Named 0 3 one (symbol 119 0 105) PeWalkLink.w (slice [119#u8]) r10
   | f' : Named 1 0 two (symbol 102 1 2) PeWalkLink.f' (slice [102#u8]) r10
 
-theorem Named.right {o i : Nat} {object y x n m} (h : Named o i object y x n m) : y.storage_class.val = 2 ∧ bald_coff.CoffObject.symbol_name object y = ok n ∧
+theorem Named.right {o i : Nat} {object y x n m} (h : Named o i object y x n m) : (i ≠ 3 → y.storage_class.val = 2) ∧ bald_coff.CoffObject.symbol_name object y = ok n ∧
     bald_pe_gc_bindings.Bindings.resolve bindings n = ok (some m) ∧ x.isGlobal = true ∧ PeParts.spelled n.val = x.name ∧ graph.objects.val[o]? = some object ∧ m ∈ all := by
   cases h with
-  | s => exact ⟨rfl, rfl, to_s, rfl, by rw [name_s, slice, Slice.from_val]; decide, objects_at.1, by decide⟩
-  | f => exact ⟨rfl, rfl, to_f, rfl, by rw [slice, Slice.from_val]; decide, objects_at.1, by decide⟩
-  | g => exact ⟨rfl, rfl, to_g, rfl, by rw [slice, Slice.from_val]; decide, objects_at.1, by decide⟩
-  | f' => exact ⟨rfl, rfl, to_f, rfl, by rw [slice, Slice.from_val]; decide, objects_at.2, by decide⟩
+  | s => exact ⟨fun _ => rfl, rfl, to_s, rfl, by rw [name_s, slice, Slice.from_val]; decide, objects_at.1, by decide⟩
+  | f => exact ⟨fun _ => rfl, rfl, to_f, rfl, by rw [slice, Slice.from_val]; decide, objects_at.1, by decide⟩
+  | g => exact ⟨fun _ => rfl, rfl, to_g, rfl, by rw [slice, Slice.from_val]; decide, objects_at.1, by decide⟩
+  | w => exact ⟨fun no => absurd rfl no, rfl, to_w, rfl, by rw [slice, Slice.from_val]; decide, objects_at.1, by decide⟩
+  | f' => exact ⟨fun _ => rfl, rfl, to_f, rfl, by rw [slice, Slice.from_val]; decide, objects_at.2, by decide⟩
 
 theorem Named.symbol {o i : Nat} {object y x n m} (h : Named o i object y x n m) : object.symbols[i]? = some y := by cases h <;> rfl
 
@@ -313,7 +345,8 @@ theorem named_ {o i : Nat} {object} {y : bald_coff_types.Symbol} (at_ : graph.ob
     | 0 => cases is; exact ⟨_, _, _, .s⟩
     | 1 => cases is; exact ⟨_, _, _, .f⟩
     | 2 => cases is; exact ⟨_, _, _, .g⟩
-    | _+3 => cases is
+    | 3 => cases is; exact ⟨_, _, _, .w⟩
+    | _+4 => cases is
   · match i with
     | 0 => cases is; exact ⟨_, _, _, .f'⟩
     | _+1 => cases is
@@ -323,6 +356,7 @@ theorem Named.leads {o i : Std.Usize} {object y x n m} (h : Named o.val i.val ob
     | 0, 0 => some r00
     | 0, 1 => some r10
     | 0, 2 => some r02
+    | 0, 3 => some r10
     | 1, 0 => some r10
     | _, _ => none) = _
   generalize o.val = a at h
@@ -370,10 +404,10 @@ theorem all_mem {m : Ref} (h : m ∈ all) : m.object.val = 0 ∧ m.section.val <
 theorem wide (m : Ref) : (object m).val = m.object.val := (at_numbers (m := m) rfl rfl).1
 
 /-- Each relocation has its symbol. -/
-theorem index_ {m : Ref} {object_} (at_ : graph.objects.val[m.object.val]? = some object_) {i} (mem : i ∈ indices m) : ∃ y : bald_coff_types.Symbol, object_.symbols[i.val]? = some y := by
+theorem index_ {m : Ref} {object_} (at_ : graph.objects.val[m.object.val]? = some object_) {i} (mem : i ∈ indices m) : i.val ≠ 3 ∧ ∃ y : bald_coff_types.Symbol, object_.symbols[i.val]? = some y := by
   unfold indices at mem
   rcases objects_ at_ with ⟨e, rfl⟩ | ⟨e, rfl⟩ <;> split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at mem
-  all_goals first | (subst mem; first | exact ⟨_, rfl⟩ | omega)
+  all_goals first | (subst mem; first | exact ⟨by decide, _, rfl⟩ | omega)
 
 theorem graph_small (h : ∀ o, Listed o (rows o)) : Small (setting rows) all where
   there n mem := by
@@ -383,10 +417,10 @@ theorem graph_small (h : ∀ o, Listed o (rows o)) : Small (setting rows) all wh
     · exact ⟨_, _, objects_at.2, rfl⟩
   names n mem o at_ i hi := by
     rw [wide] at at_
-    obtain ⟨y, hy⟩ := index_ at_ hi
+    obtain ⟨no, y, hy⟩ := index_ at_ hi
     obtain ⟨x, t, m, h⟩ := named_ at_ hy
     obtain ⟨two_, called, run, _, _, _, known⟩ := h.right
-    exact ⟨y, t, some m, congrArg ok hy, two_, called, run, fun _ e => by cases e; exact known⟩
+    exact ⟨y, t, some m, congrArg ok hy, two_ no, called, run, fun _ e => by cases e; exact known⟩
   ids n _ := no_ids _
   children n mem p c hc := by
     have inside := (h (object n)).inside _ hc
@@ -405,11 +439,11 @@ def tables : PeLink.Meaning.Lookup where
   definition n := (bindings.definitions.names (n.toList.map Char.toNat)).map fun d => match d with
     | .Section m _ => some (PeBindSearch.place m)
     | _ => none
-  weak _ := none
+  weak n := if n = "w" then some "f" else none
   imported _ := false
   alternate _ := none
 
-theorem open_ {n : String} (h : tables.definition n = none) : tables.Open n := ⟨h, rfl, rfl⟩
+theorem open_ {n : String} (h : tables.definition n = none) (other : n ≠ "w") : tables.Open n := ⟨h, ite_eq_right other, rfl⟩
 
 theorem bytes_ (l : List Std.U8) : (PeParts.spelled l).toList.map Char.toNat = l.map (·.val) := by
   simp only [PeParts.spelled, String.toList_ofList, List.map_map]
@@ -421,6 +455,12 @@ theorem bytes_ (l : List Std.U8) : (PeParts.spelled l).toList.map Char.toNat = l
 theorem empty_ {V : Type} {n : Slice Std.U8} {o} (h : PeBindSearch.inNames (V := V) ⟨[]⟩ n = ok o) : o = none := by
   have none_ : PeBindSearch.inNames (V := V) ⟨[]⟩ n = ok none := by forward [PeBindSearch.inNames]
   exact (ok_injective (none_.symm.trans h)).symm
+
+theorem one_entry (k v n : Slice Std.U8) : PeBindSearch.inNames ⟨[(k, v)]⟩ n = ok (if n = k then some v else none) := by
+  have spec := std.collections.hash.map.HashMap.get.spec (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) (Slice.Insts.CoreCmpEq core.cmp.EqU8) ⟨[(k, v)]⟩ n id
+    (fun _ _ => rfl) (PeBindRows.compares n)
+  refine spec.trans (congrArg ok ?_)
+  by_cases is : n = k <;> simp [is]
 
 theorem tables_ : PeBindSearch.Tables bindings tables where
   definition n o h := by
@@ -441,10 +481,22 @@ theorem tables_ : PeBindSearch.Tables bindings tables where
       obtain ⟨m, v, rfl⟩ := this
       rw [PeBindRows.section_exact no_history run]
       rfl
-  weak n o h := by rw [empty_ h]; rfl
+  weak n o h := by
+    rw [ok_injective ((one_entry _ _ _).symm.trans h).symm]
+    show (if PeParts.spelled n.val = "w" then some "f" else none) = _
+    by_cases is : n = slice [119#u8]
+    · subst is
+      rw [ite_eq_left rfl, slice, Slice.from_val]
+      decide
+    · rw [ite_eq_right is, ite_eq_right fun e : PeParts.spelled n.val = "w" => is ((Slice.eq_iff _ _).mpr (SpelledOrder.spelled_inj (e.trans (by rw [slice, Slice.from_val]; decide))))]
+      rfl
   alternate n o h := by rw [empty_ h]; rfl
   pointer p n o _ h := by rw [empty_ h]; rfl
   code n o _ h := by rw [empty_ h]; rfl
+
+theorem says_s : tables.definition "s" = some (some (0, 0)) := rfl
+theorem says_f : tables.definition "f" = some (some (1, 0)) := rfl
+theorem says_g : tables.definition "g" = some (some (0, 2)) := rfl
 
 /-- The search ends for every name. -/
 theorem ends_ : ∀ n : String, ∃ i r, tables.Leads i n r := by
@@ -454,29 +506,20 @@ theorem ends_ : ∀ n : String, ∃ i r, tables.Leads i n r := by
     cases is : tables.definition n with
     | some r => exact ⟨0, r, .stop (.definition is)⟩
     | none =>
+      by_cases weak : n = "w"
+      · subst weak
+        exact ⟨1, _, .go (.weak is rfl) (.stop (.definition says_f))⟩
       by_cases pre : ∃ p, n = "__imp_" ++ p
       · obtain ⟨p, rfl⟩ := pre
         obtain ⟨i, r, rest⟩ := ih p.length (by rw [← h, String.length_append]; exact Nat.lt_add_of_pos_left (by decide)) p rfl
-        exact ⟨i+1, r, .go (.pointer (open_ is) rfl) rest⟩
-      · exact ⟨0, none, .stop (.nothing (open_ is) rfl fun p e => pre ⟨p, e⟩)⟩
+        exact ⟨i+1, r, .go (.pointer (open_ is weak) rfl) rest⟩
+      · exact ⟨0, none, .stop (.nothing (open_ is weak) rfl fun p e => pre ⟨p, e⟩)⟩
 
 theorem finds_ : ∃ names : String → Option (Nat × Nat), ∀ n, tables.Finds n (names n) :=
   ⟨fun n => (ends_ n).choose_spec.choose, fun n => .inl ⟨_, (ends_ n).choose_spec.choose_spec⟩⟩
 
-theorem says_s : tables.definition "s" = some (some (0, 0)) := rfl
-theorem says_f : tables.definition "f" = some (some (1, 0)) := rfl
-theorem says_g : tables.definition "g" = some (some (0, 2)) := rfl
-theorem defined_ {n : String} {h} (is : selected.names n = some h) (no : tables.definition n = none) : False := by
-  simp only [selected] at is
-  split at is
-  · next e => subst e; cases no
-  split at is
-  · next e => subst e; cases no
-  split at is
-  · next e => subst e; cases no
-  · cases is
-theorem no_name {n : String} (is : tables.definition n = none) (plain : "__imp_".toList.isPrefixOf n.toList = false) : tables.Finds n none :=
-  .inl ⟨0, .stop (.nothing (open_ is) rfl fun p e => by
+theorem no_name {n : String} (is : tables.definition n = none) (other : n ≠ "w") (plain : "__imp_".toList.isPrefixOf n.toList = false) : tables.Finds n none :=
+  .inl ⟨0, .stop (.nothing (open_ is other) rfl fun p e => by
     rw [e, String.toList_append] at plain
     simp at plain)⟩
 
@@ -511,12 +554,12 @@ theorem walks (finds : ∀ n, tables.Finds n (names n)) : PeWalkLink.Walks (walk
   asked := asked_
   s := (finds _).unique (.inl ⟨0, .stop (.definition says_s)⟩)
   f := (finds _).unique (.inl ⟨0, .stop (.definition says_f)⟩)
-  others := ⟨(finds _).unique (no_name rfl (by decide)), (finds _).unique (no_name rfl (by decide))⟩
+  others := ⟨(finds _).unique (no_name rfl (by decide) (by decide)), (finds _).unique (no_name rfl (by decide) (by decide))⟩
 
 /-- The relocations of the claim are for the symbols that Bald's are for. -/
 theorem same_ {m : Ref} {o n : Nat} {b : PeLink.ObjectFile} {s : PeLink.Section} {y : PeLink.Symbol} (ho : m.object.val = o) (hn : m.section.val = n)
     (hb : selected.file o = some b) (hs : b.sections[n]? = some s) {q : PeLink.Fixup} (mem : q ∈ s.fixups.toList) (hy : b.symbols[q.target]? = some y) :
-    ∃ i ∈ indices m, ∃ object y' t u, Named o i.val object y' y t u := by
+    ∃ i ∈ indices m, i.val ≠ 3 ∧ ∃ object y' t u, Named o i.val object y' y t u := by
   have at_ := PeWalkLink.at_ hb hs
   subst ho hn
   generalize e : m.object.val = a at *
@@ -528,30 +571,30 @@ theorem same_ {m : Ref} {o n : Nat} {b : PeLink.ObjectFile} {s : PeLink.Section}
     cases List.mem_singleton.mp mem
     obtain rfl : a = 0 := by omega
     cases hy
-    exact ⟨1#usize, by simp [indices, e, e'], _, _, _, _, .f⟩
+    exact ⟨1#usize, by simp [indices, e, e'], by decide, _, _, _, _, .f⟩
   | list =>
     cases List.mem_singleton.mp mem
     obtain rfl : a = 0 := by omega
     cases hy
-    exact ⟨0#usize, by simp [indices, e, e'], _, _, _, _, .s⟩
+    exact ⟨0#usize, by simp [indices, e, e'], by decide, _, _, _, _, .s⟩
   | member =>
     cases List.mem_singleton.mp mem
     obtain rfl : a = 1 := by omega
     cases hy
-    exact ⟨0#usize, by simp [indices, e, e'], _, _, _, _, .f'⟩
+    exact ⟨0#usize, by simp [indices, e, e'], by decide, _, _, _, _, .f'⟩
   | row =>
     obtain rfl : a = 1 := by omega
     have mem : q ∈ [⟨0, 3, 0, 0⟩, ⟨4, 3, 0, 8⟩, ⟨8, 3, 0, 0⟩] := mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl <;> cases hy <;> exact ⟨0#usize, by simp [indices, e, e'], _, _, _, _, .f'⟩
+    rcases mem with rfl | rfl | rfl <;> cases hy <;> exact ⟨0#usize, by simp [indices, e, e'], by decide, _, _, _, _, .f'⟩
 
 theorem reads (h : ∀ o, Listed o (rows o)) : Reads (setting rows) selected (walked names jobs) where
   fields m o n b s y at_ hb hs q mem hy := by
-    obtain ⟨i, hi, object_, y', t, u, h⟩ := same_ ((wide m).symm.trans at_.1) ((at_numbers (m := m) rfl rfl).2.symm.trans at_.2) hb hs mem hy
+    obtain ⟨i, hi, no, object_, y', t, u, h⟩ := same_ ((wide m).symm.trans at_.1) ((at_numbers (m := m) rfl rfl).2.symm.trans at_.2) hb hs mem hy
     obtain ⟨two_, called, run, global, spells, there, _⟩ := h.right
     have there : graph.objects.val[(object m).val]? = some object_ := by rw [at_.1]; exact there
     have is : object_.symbols[i.val]? = some y' := h.symbol
-    refine ⟨i, hi, ⟨⟨object_, y', none, there, congrArg ok is, by rw [show idsOf (setting rows).graph (object m) = none from no_ids _]; rfl, fun _ _ => .inl two_,
+    refine ⟨i, hi, ⟨⟨object_, y', none, there, congrArg ok is, by rw [show idsOf (setting rows).graph (object m) = none from no_ids _]; rfl, fun _ _ => .inl (two_ no),
       fun no => by rw [global] at no; cases no⟩, fun _ k edge => ?_⟩⟩
     cases edge with
     | id known has =>
@@ -732,26 +775,38 @@ theorem asks : Asks link asked where
   exports a mem := by rw [PeWalkLink.asked_] at mem; cases mem
   helper no := absurd rfl no
 
-theorem rows_ {stays} : tables.Fits selected stays where
-  definition n h r d is inside there := by
-    simp only [selected] at is
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_g))
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_f))
-    split at is
-    · next e => subst e; cases is; cases inside; exact .inl (Option.some.inj (there.symm.trans says_s))
-    · cases is
-  weak _ _ _ _ _ _ _ no := by cases no
-  alternate _ _ _ _ _ _ _ no := by cases no
-  imported _ _ _ _ _ _ _ no := by cases no
-  nothing n h r is _ no _ := (defined_ is no.definition).elim
-  ends n h r is _ := by
-    cases there : tables.definition n with
-    | none => exact (defined_ is there).elim
-    | some d => exact .inr ⟨0, d, .stop (.definition there)⟩
+/-- Bald's tables define all names that lie in a section but the weak one. -/
+theorem defined_ {n : String} {r} (lies : link.Lies selected n r) : tables.definition n = some (some r) ∨ n = "w" := by
+  rcases PeWalkLink.lies_ lies with ⟨rfl | rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact .inr rfl
+  · exact .inl says_f
+  · exact .inl says_g
+  · exact .inl says_s
+
+theorem rows_ {stays} : tables.Fits selected link stays where
+  definition n r d lies there := by
+    rcases defined_ lies with h | rfl
+    · exact .inl (Option.some.inj (there.symm.trans h))
+    · cases there
+  weak := PeLink.Meaning.Lookup.weak_rows fun n m _ weak _ => by
+    simp only [tables] at weak
+    split at weak
+    · next e => subst e; cases weak; exact ⟨_, _, _, _, _, _, PeWalkLink.weakly⟩
+    · cases weak
+  alternate _ _ _ _ _ no := by cases no
+  imported _ _ _ _ _ no := by cases no
+  nothing n r lies no _ := by
+    rcases defined_ lies with h | rfl
+    · cases no.definition.symm.trans h
+    · cases no.weak
+  ends n r lies := by
+    rcases defined_ lies with h | rfl
+    · exact .inr ⟨0, _, .stop (.definition h)⟩
+    · exact .inr ⟨1, _, .go (.weak rfl rfl) (.stop (.definition says_f))⟩
   cells n is := by
     simp only [selected] at is
+    split at is
+    · cases is
     split at is
     · cases is
     split at is
@@ -778,7 +833,7 @@ theorem keeps_all : PeLink.Meaning.Keeps link kept := by
         have hn := (at_numbers (m := m) rfl rfl).2.symm.trans at_.2
         simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with rfl | rfl <;> subst ho hn <;> rfl)
-    rfl tables_ finds rows_ graded rfl (PeWalkLink.chosen' walks) (fun _ _ _ _ _ _ _ _ => .inr rfl) (PeWalkLink.functions walks) (fun _ _ _ _ _ _ _ => rfl)
+    rfl tables_ finds rows_ (fun _ _ _ _ => PeWalkLink.real) graded rfl (PeWalkLink.chosen' walks) (fun _ _ _ _ _ _ _ _ => .inr rfl) (PeWalkLink.functions walks) (fun _ _ _ _ _ _ _ => rfl)
     (PeWalkLink.whole _) (PeWalkLink.planned walks) PeWalkLink.fits PeWalkLink.marks PeWalkLink.plain PeWalkLink.ends PeWalkLink.known PeWalkLink.apart PeWalkLink.means
     PeWalkLink.rowed).1
 

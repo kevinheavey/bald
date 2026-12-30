@@ -87,6 +87,10 @@ theorem relocs_count {symbols types} {b : ByteArray} (n : Nat) {p q : Nat} {foun
     simp only [List.length_append,List.length_cons,List.length_reverse,List.length_nil] at *
     omega
 
+/-- Each field for a LEB128 number that lies in the chunk has the longest spelling. Bald refuses other files. -/
+def Longest (c : Part) (ys : List Fixup) : Prop :=
+  ∀ f ∈ (placed c).item.share ys, WasmLink.Parse.padded (placed c).bytes f.offset (WasmLink.Parse.width f.kind) = true
+
 /-- **The relocations of a section.** If Bald and the Lean linker read the same list, and it is in order, then each chunk of Bald's keeps
 the relocations that lie in it, in the same order, with their offsets from its start. The Lean linker accepts no other lists. -/
 theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
@@ -103,7 +107,7 @@ theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     out'.records.val.length = out.records.val.length + ys.toList.length ∧ ys.toList.length ≤ q ∧
     ∀ (i : Nat) (c c' : Part), chunks.val[i]? = some c → chunks'.val[i]? = some c' →
       (∃ s, c' = { flagged ((ys.toList.filter (placed c).item.holds).any (tabled ·.kind)) c with relocs := s }) ∧
-      List.Forall₂ (Entry means) (records_of out'.records c'.relocs) ((placed c).item.share ys.toList) ∧
+      List.Forall₂ (Entry means) (records_of out'.records c'.relocs) ((placed c).item.share ys.toList) ∧ Longest c ys.toList ∧
       (Ending out.records.val.length c.relocs → Ending out'.records.val.length c'.relocs) := by
   obtain ⟨x,run',h⟩ := section_reads encodes kinds_ laid fresh numbers r room room'
   have same : (.Ok true,r',chunks',out') = x := by simpa using run.symm.trans run'
@@ -138,7 +142,7 @@ theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
     obtain ⟨d,hd,holds⟩ := WasmLink.Parse.home_holds (all f mem)
     rw [beq_iff_eq.mp e,here] at hd
     cases hd; exact holds
-  refine ⟨?_,?_,?_⟩
+  refine ⟨?_,?_,fun f mem => ?_,?_⟩
   · obtain ⟨s,is⟩ := h.part i c' c at' at_
     refine ⟨s,?_⟩
     rw [List.any_filter]
@@ -169,6 +173,15 @@ theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
       have s1 : c'.relocs.start.val = out.records.val.length + ys.toList.countP (home (places chunks) · < i) := s1
       rw [s2,s1,Nat.add_sub_cancel_left,rv,List.drop_append,List.drop_eq_nil_of_le (by omega),List.nil_append,Nat.add_sub_cancel_left]
       exact List.forall₂_take _ (List.forall₂_drop _ entries)
+  · rw [← WasmLink.Parse.home_share laid.apart all pos here] at mem
+    obtain ⟨g,there,rfl⟩ := List.mem_map.mp mem
+    obtain ⟨mg,at_home⟩ := List.mem_filter.mp there
+    have at_home := beq_iff_eq.mp at_home
+    have good := all g mg
+    unfold WasmLink.Parse.settled at good
+    rw [at_home,here] at good
+    simp only [WasmLink.Parse.near,at_home,here,Option.elim_some]
+    exact good
   · intro was
     have span := spans i c' c at' at_
     unfold Spans at span
@@ -194,7 +207,7 @@ structure ListHeld {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → 
   types : out'.custom_type_relocs = (out.custom_type_relocs || (number = 0#u8 && ys.any (·.kind == 6)))
   each_ : ∀ (i : Nat) (c c' : Part), chunks.val[i]? = some c → chunks'.val[i]? = some c' →
       (∃ s, c' = { flagged ((ys.filter (placed c).item.holds).any (tabled ·.kind)) c with relocs := s }) ∧
-      List.Forall₂ (Entry means) (records_of out'.records c'.relocs) ((placed c).item.share ys) ∧
+      List.Forall₂ (Entry means) (records_of out'.records c'.relocs) ((placed c).item.share ys) ∧ Longest c ys ∧
       (Ending out.records.val.length c.relocs → Ending out'.records.val.length c'.relocs)
   count : out'.records.val.length = out.records.val.length + ys.length
   few : ys.length ≤ size

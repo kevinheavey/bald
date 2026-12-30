@@ -213,24 +213,21 @@ def decimal (s : String) : Result Nat := match s.toNat? with
   | some n => .ok n
   | none => .error s!"invalid number {s}"
 
-/-- GNU ld reads ordinals as in C, too, but LLD doesn't. -/
-def ordinals (bfd : Bool) : String → Result Nat := if bfd then number else decimal
-
 /-- The words after an export's name. An `@` that no number follows begins the next name. -/
-private def attributes (bfd : Bool) (e : Offered) : Nat → List String → Result (Offered × List String)
+private def attributes (e : Offered) : Nat → List String → Result (Offered × List String)
   | 0, ws => .ok (e,ws)
   | fuel+1, ws =>
     match ws with
-    | "@"::n::ws => do attributes bfd (← e.number (ordinals bfd) n) fuel ws
+    | "@"::n::ws => do attributes (← e.number number n) fuel ws
     | "=="::_ => .error s!"unsupported other name for export {e.name}"
     | w::rest =>
-      if w.startsWith "@" && ((w.drop 1).toString.toList.head?.any Char.isDigit) then do attributes bfd (← e.number (ordinals bfd) (w.drop 1).toString) fuel rest
+      if w.startsWith "@" && ((w.drop 1).toString.toList.head?.any Char.isDigit) then do attributes (← e.number number (w.drop 1).toString) fuel rest
       else match e.word w with
-        | some e => attributes bfd e fuel rest
+        | some e => attributes e fuel rest
         | none => .ok (e,ws)
     | [] => .ok (e,[])
 
-private def offers (bfd : Bool) (d : Definition) : Nat → List String → Result (Definition × List String)
+private def offers (d : Definition) : Nat → List String → Result (Definition × List String)
   | 0, ws => .ok (d,ws)
   | fuel+1, ws =>
     match ws with
@@ -243,34 +240,34 @@ private def offers (bfd : Bool) (d : Definition) : Nat → List String → Resul
           | "="::s::rest => if isWord s then pure (some (named (bare s)),rest) else throw s!"unexpected {s}"
           | "="::[] => throw s!"export {name} stands for nothing"
           | _ => pure (none,rest)
-        let (e,rest) ← attributes bfd (.of (named (bare name)) symbol) (rest.length+1) rest
-        offers bfd { d with exports := addExport d.exports (← e.check) } fuel rest
+        let (e,rest) ← attributes (.of (named (bare name)) symbol) (rest.length+1) rest
+        offers { d with exports := addExport d.exports (← e.check) } fuel rest
 
 private def sizes : List String → Result ((Nat × Option Nat) × List String)
   | a::","::b::ws => do return ((← number a,some (← number b)),ws)
   | a::ws => do return ((← number a,none),ws)
   | [] => .error "missing size"
 
-private def statements (bfd : Bool) (d : Definition) : Nat → List String → Result Definition
+private def statements (d : Definition) : Nat → List String → Result Definition
   | 0, _ => .error "the file is too long"
   | fuel+1, ws =>
     match ws with
     | [] => .ok d
     | "EXPORTS"::ws => do
-      let (d,ws) ← offers bfd d (ws.length+1) ws
-      statements bfd d fuel ws
+      let (d,ws) ← offers d (ws.length+1) ws
+      statements d fuel ws
     | "HEAPSIZE"::ws => do
       let (n,ws) ← sizes ws
-      statements bfd { d with heap := some n } fuel ws
+      statements { d with heap := some n } fuel ws
     | "STACKSIZE"::ws => do
       let (n,ws) ← sizes ws
-      statements bfd { d with stack := some n } fuel ws
+      statements { d with stack := some n } fuel ws
     | "VERSION"::v::ws => do
       let version ← match v.splitOn "." with
         | [a] => do pure (← decimal a,0)
         | [a,b] => do pure (← decimal a,← decimal b)
         | _ => throw s!"invalid version {v}"
-      statements bfd { d with version := some version } fuel ws
+      statements { d with version := some version } fuel ws
     | kind::ws =>
       if kind != "LIBRARY" && kind != "NAME" then .error s!"unsupported statement {kind}" else do
         if ws.head? == some "BASE" then throw s!"{kind} needs a name before BASE"
@@ -282,13 +279,13 @@ private def statements (bfd : Bool) (d : Definition) : Nat → List String → R
               ({ d with name := some (if name.contains '.' then name else name ++ if kind == "NAME" then ".exe" else ".dll") },rest)
           | [] => (d,ws)
         match ws with
-        | "BASE"::"="::n::ws => do statements bfd { d with base := some (← number n) } fuel ws
-        | ws => statements bfd d fuel ws
+        | "BASE"::"="::n::ws => do statements { d with base := some (← number n) } fuel ws
+        | ws => statements d fuel ws
 
-/-- `bfd` as GNU ld reads it, and not LLD. -/
-def parse (text : String) (bfd : Bool := false) : Result Definition := do
+/-- A file as GNU ld reads it. -/
+def parse (text : String) : Result Definition := do
   let words := (← scan [] [] text.toList).reverse
-  statements bfd {} (words.length+1) words
+  statements {} (words.length+1) words
 
 end Definition
 end PeLink.Link

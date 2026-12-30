@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-file-ranges.workspace = true
+bald-pdb-msf.workspace = true
+bald-msvc-profile.workspace = true
 bald-msvc-librarian.workspace = true
 bald-par.workspace = true
 bald-args-common.workspace = true

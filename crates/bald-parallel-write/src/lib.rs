@@ -100,6 +100,22 @@ impl<'a, T> SharedMut<'a, T> {
         unsafe { std::slice::from_raw_parts_mut(self.ptr.add(range.start), range.end - range.start) }
     }
 
+    /// What one in-bounds slot owned by the current writer has.
+    ///
+    /// # Safety
+    ///
+    /// `index` must be in bounds and its slot must not overlap any concurrent
+    /// write.
+    #[inline(always)]
+    pub unsafe fn read(&self, index: usize) -> T
+    where
+        T: Copy,
+    {
+        debug_assert!(index < self.len);
+        // SAFETY: bounds and disjointness are the caller's contract.
+        unsafe { self.ptr.add(index).read() }
+    }
+
     /// Write one in-bounds slot owned by the current writer.
     ///
     /// # Safety

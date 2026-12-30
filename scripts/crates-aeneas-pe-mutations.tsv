@@ -10,11 +10,18 @@ NameWhole	pe-section-order	src/lib.rs	named == 0 ||	named != 0 ||	some [46, 116,
 GroupLong	pe-section-order	src/lib.rs	long_names.binary_search(&first.1).is_ok();	long_names.binary_search(&first.1).is_err();	[1, 0, 3, 2]	[0, 1, 3, 2]	PeNameSort	sort_groups_ok
 GroupRank	pe-section-order	src/lib.rs	if grouped { ranks[input.object().index()] } else { 0 }	if grouped { 0 } else { ranks[input.object().index()] }	[1, 0, 3, 2]	[1, 0, 2, 3]	PeNameSort	sort_groups_ok
 GroupEither	pe-section-order	src/lib.rs	if long || grouped {	if long && grouped {	[1, 0, 3, 2]	[0, 1, 2, 3]	PeNameSort	sort_groups_ok
+RankRun	pe-section-order	src/lib.rs	&& name(contributions[end].0) == shared	&& name(contributions[end].0) != shared	[1, 0, 2]	[0, 1, 2]	PeRanked	ranked_ok
+OutputList	pe-section-discovery	src/lib.rs	Some(b'I') => 2,	Some(b'I') => 5,	some ([46, 67, 82, 84], 163064532855966017)	some ([46, 67, 82, 84], 379237314969749825)	PeOutputNames	keyed_ok
+OutputGroup	pe-section-discovery	src/lib.rs	if grouped { output } else { name }	if grouped { name } else { output }	some ([46, 102, 111, 111], 3343482296511627264)	some ([46, 102, 111, 111], 3343482295901224960)	PeOutputNames	keyed_ok
+ListedFolded	pe-section-discovery	src/lib.rs	removed < input)	removed <= input)	some ([1, 3], [7])	some ([1, 2, 3], [7, 6])	PeListed	add_ok
+ListedLong	pe-section-discovery	src/lib.rs	if long && !self.long_names	if !long && !self.long_names	some ([1, 3], [7])	some ([1, 3], [5])	PeListed	add_ok
 AddressPage	pe-image-section-layout	src/addresses.rs	let rva = checked_align_up(room.rva, align)?;	let rva = checked_align_up(alignments.section, align)?;	some [8192, 4096]	some [4096, 4096]	PeAddresses	in_order
 AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.section.max(section.align);	let align = alignments.section;	some [16384, 4096]	some [12288, 4096]	PeAddresses	in_order
 AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
 OffsetEnd	pe-section-offsets	src/lib.rs	os.size = off + needs.reserved;	os.size = start + needs.reserved;	some (8, 16)	some (8, 13)	PeOffsets	fill_ok
 OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	largest = largest.min(needs.align);	some (22, [5, 16, 20])	some (27, [5, 16, 20])	PeOffsets	fill_ok
+OffsetWide	pe-section-offsets	src/lib.rs	os.align = os.align.max(align);	os.align = os.align.min(align);	some 32	some 16	PeOffsets	fill_ok
+OffsetWidest	pe-section-offsets	src/lib.rs	align = align.max(1 << run[first].align);	align = align.min(1 << run[first].align);	some 16	some 2	PeOffsets	fill_ok
 OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn
@@ -27,6 +34,17 @@ RankNone	pe-section-order	src/import_role.rs	1 + sorted.partition_point	sorted.p
 RankApart	pe-section-order	src/import_role.rs	before * 3 +	before * 2 +	[1, 8, 7, 5]	[1, 6, 5, 4]	PeImportRole	ranks_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
 MoveOver	pe-placements	src/lib.rs	!placement.dropped() && placement.out == from {	!placement.dropped() && placement.out != from {	some [(1, 3), (0, 9)]	some [(0, 11), (2, 1)]	PeMoves	join_ok
+MoveDeal	pe-gnu-import-order	src/lib.rs	place)| (thing, place))	place)| (thing, place / 2))	some [(8, 20), (7, 40)]	some [(8, 10), (7, 20)]	PeDeal	deal_ok
+FoldBest	pe-icf-refine	src/lib.rs	best => *class = !(best as u32),	best => *class = best as u32,	some [1, 1, 2]	some [4294967294, 4294967294, 2]	PeFolds	represent_ok
+FoldRows	pe-icf-refine	src/lib.rs	nodes[classes[i] as usize].input;	nodes[classes[0] as usize].input;	some [(0, 1)]	some [(0, 1), (2, 1)]	PeFolds	rows_ok
+MoveSend	pe-placements	src/lib.rs	let (out, by) = moved[placement.out.index()];	let (out, by) = moved[0];	some [(0, 4), (0, 10)]	some [(0, 4), (0, 1)]	PeMoves	send_ok
+MoveBreak	pe-placements	src/lib.rs	from <= offset)	from < offset)	some [3, 14, 27]	some [3, 4, 27]	PeMoves	distance_ok
+MoveBreaks	pe-placements	src/lib.rs	checked_add(distance(breaks, placement.off))	checked_add(distance(breaks, 0))	some [3, 14, 27]	some [3, 4, 7]	PeMoves	spread_ok
+MoveOwn	pe-placements	src/lib.rs	placement.off = off;	placement.off = off / 2;	some [(2, 40), (1, 3)]	some [(2, 20), (1, 3)]	PeMoves	relocate_ok
+SlotRank	pe-placements	src/lib.rs	(own & (bit - 1)).count_ones()	(own & bit).count_ones()	some (some 4)	some (some 3)	PeSlots	get_runs
+SlotCount	pe-placements	src/lib.rs	count += own.count_ones();	count = own.count_ones();	some [0, 2, 3]	some [0, 2, 1]	PeSlots	count_ok
+WriteOut	pe-placements	src/lib.rs	Placement { out, off, ..old }	Placement { off, ..old }	true	false	PeWritten	place_ok
+WriteWhole	pe-placements	src/lib.rs	stored.write(slot, placement)	stored.write(slot, Placement { off: 0, ..placement })	true	false	PeWritten	write_ok
 KeptOnly	pe-placements	src/lib.rs	.filter(|(_, placement)| !placement.dropped())	.filter(|(_, placement)| placement.dropped())	some [(1, 5), (65, 7)]	some [(3, 6)]	KeptSections	kept_gives
 KeptBlock	pe-placements	src/lib.rs	at * 64 + own.trailing_zeros()	at * 32 + own.trailing_zeros()	some [(1, 5), (65, 7)]	some [(1, 5), (33, 7)]	KeptSections	kept_gives
 KeptBits	pe-placements	src/lib.rs	let first = Some(own).filter	let first = Some(own & own.wrapping_sub(1)).filter	some [(1, 5), (65, 7)]	some [(3, 5)]	KeptSections	kept_gives
@@ -195,6 +213,8 @@ HeaderStored	pe-write-headers	src/lib.rs	put32(file, sh + 20, encoded.file_offse
 HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
 FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
 FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
+SealSum	pe-write-headers	src/lib.rs	recorded_pe_offset(file) + 4 + 20 + 64;	recorded_pe_offset(file) + 4 + 20 + 60;	some [(60, 8), (96, 136)]	some [(60, 8), (92, 136)]	HeaderSeal	checksum_alone
+SealStamp	pe-write-headers	src/lib.rs	file.get_mut(entry + 4..entry + 8)	file.get_mut(entry + 8..entry + 12)	some [(16, 4), (17, 3), (18, 2), (19, 1), (60, 8), (104, 4), (105, 3), (106, 2), (107, 1)]	some [(16, 4), (17, 3), (18, 2), (19, 1), (60, 8), (108, 4), (109, 3), (110, 2), (111, 1)]	HeaderSeal	stamps_alone
 TrapCode	pe-write-image	src/lib.rs	section.chars & IMAGE_SCN_CNT_CODE == 0 || prepared.arm64ec	prepared.arm64ec	some [4, 5, 6, 7]	some [0, 1, 2, 3, 4, 5, 6, 7]	TrapFill	trapped
 TrapWidth	pe-write-image	src/lib.rs	section.file_off, width, "code section")	section.file_off, width + 1, "code section")	some [4, 5, 6, 7]	some [4, 5, 6, 7, 8]	TrapFill	trapped
 ListStart	pe-write-image	src/lib.rs	section.file_off + start, width, "constructor-list sentinel"	section.file_off, width, "constructor-list sentinel"	some [1, 1, 255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	some [255, 255, 255, 255, 255, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]	SentinelFill	pointers
@@ -251,6 +271,11 @@ BranchFar	pe-reloc-field	pe-output-field:src/lib.rs	(-limit..limit).contains(&va
 RowOrder	pe-image-metadata	src/exceptions.rs	par.sort_by_key(records, |record| Le::get_at::<u32>(record, 0));	par.sort_by_key(records, |record| Le::get_at::<u32>(record, 4));	some ([12288, 16], [7, 7, 7, 7, 0, 16, 0, 0, 5, 0, 0, 0, 0, 32, 0, 0, 1, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9])	some ([12288, 16], [7, 7, 7, 7, 0, 32, 0, 0, 1, 0, 0, 0, 0, 16, 0, 0, 5, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9])	ExceptionSort	write_sorts
 RowReserve	pe-image-metadata	src/exceptions.rs	&table[base + start - record_size..]	&table[base..base + record_size]	some ([12288, 16], [7, 7, 7, 7, 0, 16, 0, 0, 5, 0, 0, 0, 0, 32, 0, 0, 1, 0, 0, 0, 0, 32, 0, 0, 1, 0, 0, 0])	some ([12288, 16], [7, 7, 7, 7, 0, 16, 0, 0, 5, 0, 0, 0, 0, 32, 0, 0, 1, 0, 0, 0, 0, 16, 0, 0, 5, 0, 0, 0])	ExceptionSort	write_sorts
 RowExtent	pe-image-metadata	src/exceptions.rs	if reserved { table.reserve.0 } else { table.size }	if reserved { table.reserve.1 } else { table.size }	some ([12288, 16], [7, 7, 7, 7, 0, 16, 0, 0, 5, 0, 0, 0, 0, 32, 0, 0, 1, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9])	some ([12288, 8], [7, 7, 7, 7, 0, 32, 0, 0, 1, 0, 0, 0, 0, 16, 0, 0, 5, 0, 0, 0, 9, 9, 9, 9, 9, 9, 9, 9])	ExceptionSort	write_sorts
+TlsWord	pe-image-metadata	src/metadata.rs	format.size() - 4	format.size() - 8	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1), (38, 112)]	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1), (34, 112)]	ThreadFill	written
+TlsLast	pe-image-metadata	src/metadata.rs	offset + 4 <= section.raw_size()	offset + 4 < section.raw_size()	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1), (38, 112)]	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1)]	ThreadFill	written
+TlsMarked	pe-image-metadata	src/metadata.rs	if !object.has_sections(SectionFamilies::TLS) {	if object.has_sections(SectionFamilies::TLS) {	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1), (38, 112)]	some [(0, 64), (3, 64), (4, 1), (8, 128), (11, 64), (12, 1), (16, 128), (19, 64), (20, 1)]	ThreadEnough	enough_written
+LateText	pe-image-metadata	src/metadata.rs	layout.text_off, &output.text	layout.xdata_off, &output.text	some [(4, 1), (6, 2), (8, 3), (9, 3), (12, 4), (14, 5)]	some [(4, 1), (6, 2), (12, 4), (14, 5), (15, 3)]	LateFill	late_written
+LateOffset	pe-image-metadata	src/metadata.rs	prepared.outsecs[id.index()].file_off + offset,	prepared.outsecs[id.index()].file_off,	some [(4, 1), (6, 2), (8, 3), (9, 3), (12, 4), (14, 5)]	some [(4, 5), (5, 3)]	LateFill	late_written
 ChosenFirst	pe-export-merge	src/lib.rs	} else if !same_target {	} else if !same_target && directive {	some [("f", none, 1, false, none)]	some [("f", some "g", 1, false, none)]	ChosenFate	fate_ok
 ChosenAway	pe-export-merge	src/lib.rs	if !previous.is_forwarder() {	if previous.is_forwarder() {	some [("f", some "o.f", 1, false, some "o.f")]	some [("f", none, 1, false, none)]	ChosenFate	fate_ok
 ChosenCommand	pe-export-merge	src/lib.rs	} else if *previous_directive && !directive {	} else if *previous_directive && directive {	some [("f", none, 5, false, none)]	some [("f", none, 1, false, none)]	ChosenFate	fate_ok
@@ -302,7 +327,7 @@ RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
 TakeAddend	pe-resources-read	src/tree.rs	let start = (value as usize).checked_add(addend as usize)?;	let start = value as usize;	some [13, 14]	some [12, 13]	ResourceTake	data_right
 JoinLanguage	pe-resources	src/resources/coff.rs	language: resource.language,	language: resource.codepage,	some [0, 7, 0, 8, 1, 9]	some [0, 228, 0, 228, 1, 228]	ResourceJoin	pieces_run
-JoinObjects	pe-resources	src/resources/coff.rs	sources.extend(precompiled);	let _objects = precompiled;	some [0, 7, 0, 8, 1, 9]	some [0, 7, 0, 8]	ResourceJoin	joined
+JoinObjects	pe-resources	src/resources/coff.rs	sources.extend(precompiled);	let _objects = precompiled;	some [0, 7, 0, 8, 1, 9]	none	ResourceJoin	joined
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
 PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
 PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
@@ -396,6 +421,8 @@ DefaultSingle	pe-weak	src/lib.rs	&& !several	&& *several	[[97]]	[[98]]	PeWeakAll
 DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[[], [[97]]]	[[[97]], [[97]]]	PeWeakAll	choice_is
 DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
 DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok
+DefaultAnti	pe-weak	src/lib.rs	if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY && !self.gnu_ld {	if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY && self.gnu_ld {	[some [98], some [97]]	[some [97], some [98]]	PeWeakKept	insert_keeps
+DefaultDirect	pe-weak	src/lib.rs	&& (!(self.gnu_ld && direct)	&& (!(self.gnu_ld && !direct)	some true	some false	PeWeakGnu	insert_groups_gnu
 PeLedKey	pe-comdat	src/lib.rs	(Key::section(sidx), selection)	(Key::symbol(sidx), selection)	some [false, true, false]	some [false, false, false]	PeLed	unled_follows
 PeLedTable	pe-comdat	src/lib.rs	vec![(u32::MAX, false); o.sections.len()]	vec![(u32::MAX, true); o.sections.len()]	some [false, true, false]	some [false, false, false]	PeLed	table_exact
 PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
@@ -408,6 +435,11 @@ ArchiveTable	coff	coff-archive:src/lib.rs	            | b"//"	            | b"/x
 ArchiveSize	coff	ar:src/lib.rs	value.checked_mul(10)?	value.checked_mul(8)?	some ("a.o/", 12, false, 144)	some ("a.o/", 10, false, 142)	ArchiveHeader	prefix_run
 ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, false, 144)	some ("a.o/", 12, false, 145)	ArchiveHeader	even_exact
 ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
+OptionsDeclared	coff	src/lib.rs	notes.note(i as u32, i >= own,	notes.note(i as u32, i > own,	some (3, 1)	some (3, 3)	CoffOptions	options_exact
+OptionsLast	coff	src/lib.rs	self.directive_start = self.directives.len();	self.directive_start = 0;	some (3, 1)	some (3, 0)	CoffOptions	adds_exact
+IndexUndefined	coff	coff-index:src/lib.rs	                if symbol.value == 0 {	                if symbol.value != 0 {	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [2], [3], true)	CoffIndex	note_says
+IndexWeak	coff	coff-index:src/lib.rs	self.weaks.push(at);	self.undefined.push(at);	some ([0, 1, 2], [1], [3], true)	some ([0, 1, 2], [1, 3], [], true)	CoffIndex	note_says
+IndexAgain	coff	coff-index:src/lib.rs	(0u32..).zip(symbols)	(1u32..).zip(symbols)	some [0]	some [1]	CoffTable	index_again
 DirectivePlain	coff-directives	src/lib.rs	Some(colon) => (&rest[..colon], Some(&rest[colon + 1..])),	Some(colon) => (&rest[..colon], Some(&rest[colon..])),	"export=f,DATA|merge=.a=.b:c|=lib|x"	"export=:f,DATA|merge=:.a=.b:c|=lib|x"	DirectiveReads	options_exact
 DirectiveZero	coff-directives	src/lib.rs	b' ' | b'\t' | b'\r' | b'\n' | 0)	b' ' | b'\t' | b'\r' | b'\n')	"a|b"	"a\x00/b"	DirectiveRuns	separator_exact
 DirectiveQuoted	coff-directives	src/lib.rs	if token.is_empty() {	if token.len() == 1 {	"a=b c|d=e|f=g h"	"a=b c|=|d=e|f=g h"	DirectiveReads	options_exact
@@ -416,8 +448,27 @@ DirectiveEven	coff-directives	src/lib.rs	while end < data.len() && data[end] == 
 DirectiveInside	coff-directives	src/lib.rs	byte == b'\\' as usize || byte == b'"' as usize;	byte == b'\\' as usize;	"a=\\\\b \\\"c|d"	"=\"/a:\\\\b|=\\\"c\"|d"	DirectiveRuns	table_exact
 KindName	coff-directive-option	src/lib.rs	Self::Merge => b"merge",	Self::Merge => b"exports",	[some 2, some 256, none, none]	[some 2, none, some 256, none]	DirectiveNames	kind_exact
 KindPlaces	coff-directive-option	src/lib.rs	if self.mask & options != 0 { &self.kinds[..] }	if self.mask & options == options { &self.kinds[1..] }	[[2, 3], [0, 4], [2, 3, 5], []]	[[1, 2], [3], [1, 2, 4], []]	DirectiveNames	lookup_exact
+PairSides	coff-directive-option	src/lib.rs	(!key.is_empty() && !value.is_empty()).then_some	(!key.is_empty()).then_some	[some ([97], [98]), some ([97], [61, 98]), none, none, none]	[some ([97], [98]), some ([97], [61, 98]), none, some ([97], []), none]	DirectiveValues	pair_exact
+PairCut	coff-directive-option	src/lib.rs	(&argument[..equal], &argument[equal + 1..])	(&argument[..equal], &argument[equal..])	[some ([97], [98]), some ([97], [61, 98]), none, none, none]	[some ([97], [61, 98]), some ([97], [61, 61, 98]), none, some ([97], [61]), none]	DirectiveValues	pair_exact
+AlignRead	coff-directive-option	src/lib.rs	numbers::llvm_signed::<0>(	numbers::llvm_signed::<10>(	[some ([120], 32), some ([120], 32), some ([120], 256), some ([120], 1), none, none]	[some ([120], 32), none, some ([120], 1024), some ([120], 1), some ([120], 256), none]	DirectiveValues	alignment_exact
+AlignLeast	coff-directive-option	src/lib.rs	wrapping_shl(log2 as u32).max(1)	wrapping_shl(log2 as u32).max(2)	[some ([120], 32), some ([120], 32), some ([120], 256), some ([120], 1), none, none]	[some ([120], 32), some ([120], 32), some ([120], 256), some ([120], 2), none, none]	DirectiveValues	alignment_exact
 AskedNames	pe-export-request	src/lib.rs	Some(0) if !spec[1..].contains(&b'.') => (&spec[1..], &spec[1..], false),	Some(0) => (&spec[1..], &spec[1..], false),	["f=f", "f=g", "f>a.b.c", "f=f", "no", "no", "f=a=b", "no"]	["f=f", "f=g", "f>a.b.c", "f=f", "a.b=a.b", "no", "f=a=b", "no"]	ExportWords	names_exact
 AskedMarks	pe-export-request	src/lib.rs	attributes.data = true;	attributes.constant = true;	["f=f data", "f=f@3 data private", "no", "f=f constant", "no"]	["f=f constant", "f=f@3 private constant", "no", "f=f constant", "no"]	ExportWords	attribute_exact
 AskedOrdinals	pe-export-request	src/lib.rs	u16::from_str_radix(digits, radix).ok()	u16::from_str_radix(text, 10).ok()	["f=f@8", "f=f#31", "f=f@4", "no"]	["f=f@10", "no", "f=f@4", "no"]	OrdinalWords	ordinal_exact
 AskedForward	pe-export-request	src/lib.rs	if dot.is_some() {	if dot.is_none() {	["f>a.b", "f=g"]	["f=a.b", "f>g"]	ExportWords	request_exact
 AskedMore	pe-export-request	src/lib.rs	{ after } else { None }	{ None } else { after }	["f=f data private"]	["f=f data"]	ExportWords	attributes_exact
+NeedSize	pe-section-placement	src/lib.rs	u64::from(sh.contribution_size())	u64::from(sh.size_of_raw_data)	some (5, 4096)	some (5, 0)	PeNeeds	needs_ok
+NeedAlign	pe-section-placement	src/lib.rs	sh.contribution_alignment(guarded);	sh.contribution_alignment(guarded) / 2;	some (5, 4096)	some (4, 4096)	PeNeeds	needs_ok
+ComdatFollows	pe-comdat-select	src/lib.rs	kept[section] = kept[parent];	kept[section] = !kept[parent];	some (some [true, true, false, true, false, false, true, false])	some (some [true, true, false, false, true, false, true, true])	PeComdatFollow	follow_ok
+ComdatChain	pe-comdat-select	src/lib.rs	let keep = kept[current];	let keep = kept[section];	some (some [true, true, false, true, false, false, true, false])	some (some [false, false, false, false, false, false, true, false])	PeComdatFollow	follow_ok
+ComdatDropped	pe-comdat-select	src/lib.rs	&& !object.is_kept_dwarf(section)	&& object.is_kept_dwarf(section)	some (some [true, true, false, true, false, false, true, false])	some (some [true, true, false, true, false, true, false, true])	PeComdatFollow	follow_ok
+ComdatLast	pe-comdat-select	src/lib.rs	!matches!(roles[parent], Some(Comdat::Associative { .. }))	matches!(roles[parent], None | Some(_))	some (some [true, true, false, true, false, false, true, false])	some (some [true, false, false, true, false, false, true, false])	PeComdatFollow	follow_ok
+ComdatMark	pe-comdat-select	src/lib.rs	state[current] = 1;	state[current] = 2;	some none	some (some [true, true])	PeComdatFollow	follow_ok
+ComdatLarger	pe-comdat-select	src/lib.rs	if new.size_of_raw_data > old.size_of_raw_data {	if new.size_of_raw_data < old.size_of_raw_data {	some (some (1, 6))	some (some (0, 2))	PeComdatMerge	merge_ok
+ComdatStays	pe-comdat-select	src/lib.rs	incumbent = LeaderSelection::Largest;	incumbent = LeaderSelection::Largest; previous.selection = incumbent;	some (some (0, 2))	some (some (0, 6))	PeComdatMerge	merge_ok
+ComdatText	pe-comdat-select	src/lib.rs	object.section_data(new) != objects[previous_object].section_data(old)	object.section_data(new) == objects[previous_object].section_data(old)	some none	some (some (0, 4))	PeComdatMerge	merge_ok
+ComdatSize	pe-comdat-select	src/lib.rs	&& !(mingw	&& (mingw	some none	some (some (0, 3))	PeComdatMerge	merge_ok
+AutoStartup	pe-auto-export	src/lib.rs	member.map_or(object, |(_, member)| member)	member.map_or(object, |(archive, _)| archive)	some [false, false, true, true]	some [false, true, true, true]	AutoGnu	gnu_ok
+AutoRuntime	pe-auto-export	src/lib.rs	base(archive).split_once('.')	base(archive).rsplit_once('.')	some [false, true, true, true]	some [true, true, true, true]	AutoShares	runtime_ok
+AutoEntry	pe-auto-export	src/lib.rs	(i386 && matches!(name, b"DllEntryPoint@0"	(!i386 && matches!(name, b"DllEntryPoint@0"	some [true, false, false, true]	some [false, true, false, true]	AutoFilter	split_
+AutoAffix	pe-auto-export	src/lib.rs	name.ends_with(b"_iname")	name.starts_with(b"_iname")	some [false, false, true, true]	some [false, true, true, false]	AutoFilter	split_

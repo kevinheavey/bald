@@ -260,7 +260,7 @@ def checkStarting (x : Seen) (im : Image) : Result (PLift (l.Starting x im)) := 
   have : Decidable (match x.view.entry with
     | none => l.job.options.kind ≠ .program
     | some (.main a stack) => l.job.options.kind = .program ∧ stack = l.job.options.stack ∧
-      l.Leads x im (l.job.resolved.named l.job.options.entry) 3 a
+      l.Enters x im (l.job.resolved.named l.job.options.entry) a
     | some (.thread _) => False) := by split <;> infer_instance
   let ⟨entry⟩ ← need _ s!"wrong entry point {repr x.view.entry}"
   let ⟨begins⟩ ← need _ s!"initializers run in another way: {repr (called x 9)}, not {repr ((l.runs 9).map (l.starts x im))}"

@@ -217,7 +217,8 @@ impl<'a> ParsedHeaders<'a> {
     }
     fn finish(self, (symbols, defined_external_count): (Symbols<'a>, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
-        let (long_section_names, notes) = note_sections(&name, data, strings, &sections)?;
+        let own = header.number_of_sections as usize;
+        let (long_section_names, notes) = note_sections(&name, data, strings, &sections, own)?;
         let kinds = notes.directives[notes.directive_start..].iter().map(|directive| directive.name());
         let directive_kinds = DirectiveKinds::of(kinds);
         Ok(CoffObject {
@@ -263,14 +264,17 @@ struct SectionNotes<'a> {
 }
 impl<'a> SectionNotes<'a> {
     #[inline]
-    fn note(&mut self, i: u32, section: &SectionHeader, name: &[u8], data: &'a [u8]) {
+    fn note(&mut self, i: u32, declared: bool, section: &SectionHeader, name: &[u8], data: &'a [u8]) {
         if name == b".drectve" {
             let raw = section_bytes(data, section);
             self.raw_directives.push(raw);
-            // LLVM retains only the last directive section. GNU's raw
-            // directive grammar still reads the complete source stream.
-            self.directive_start = self.directives.len();
-            bald_coff_directive_sources::append_section(raw, i, &mut self.directives);
+            // LLVM retains only the last directive section, but not one that
+            // only a symbol declares. GNU's raw directive grammar still reads
+            // the complete source stream.
+            if !declared {
+                self.directive_start = self.directives.len();
+                bald_coff_directive_sources::append_section(raw, i, &mut self.directives);
+            }
         }
         self.droppable.push(if section_is_droppable(section, name) {
             // DWARF, which an image keeps only when asked (`keep_dwarf`).
@@ -331,18 +335,20 @@ fn check_section(name: &str, data: &[u8], i: usize, sh: &SectionHeader) -> Resul
         Err(error) => bail!("{name}: section {i} {}", error.describe(sh, data.len())),
     }
 }
+/// Read the names of `sections`, of which the first `own` have headers and symbols declare the others.
 #[inline]
 fn note_sections<'a>(
     name: &str,
     data: &'a [u8],
     strings: StringTable<'_>,
     sections: &[SectionHeader],
+    own: usize,
 ) -> Result<(LongNames, SectionNotes<'a>)> {
     let mut long = LongNames::default();
     let mut notes = SectionNotes { droppable: Vec::with_capacity(sections.len()), ..Default::default() };
     for (i, section) in sections.iter().enumerate() {
         let section_name = read_section_name(name, strings, i, section, &mut long)?;
-        notes.note(i as u32, section, section_name, data);
+        notes.note(i as u32, i >= own, section, section_name, data);
     }
     Ok((long, notes))
 }
@@ -852,10 +858,9 @@ pub fn alternate_names_among<'a>(
 
 /// Split a directive's `key=value` argument; both halves must be non-empty.
 pub fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
-    match argument.iter().position(|&byte| byte == b'=') {
-        Some(equal) if equal != 0 && equal + 1 != argument.len() => Ok((&argument[..equal], &argument[equal + 1..])),
-        _ => bail!("{}: {option} has invalid argument `{}`", object.name, String::from_utf8_lossy(argument)),
-    }
+    bald_coff_directive_option::key_value(argument).with_context(|| {
+        format!("{}: {option} has invalid argument `{}`", object.name, String::from_utf8_lossy(argument))
+    })
 }
 
 /// `bytes` up to a NUL, or all.

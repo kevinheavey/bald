@@ -1,6 +1,7 @@
 import WasmPlaceLaid
 import WasmLinkBald
 import WasmLinkAsked
+import WasmLinkFilled
 
 /-! Stage `Numbers`, from what layout says of `Assigned`: different things have different numbers, and data is placed as `Placing` says.
 Nothing here mentions Rust. See clanker-docs/wasm-link-claim.md. -/
@@ -226,6 +227,24 @@ theorem numbers (h : Given a x l k m) (fits : a.Fits x l im) (sel : x.Fits l) (n
       | _ => cases which
     marks := laid.marks named }
 
+/-- **What stage `Data` asks of memory** (`Roomy`), of module `w`. Its memory holds all data, and it is a movable one if the options say so. A loader aligns that
+as `dylink.0` says, which has to suffice for each segment. -/
+theorem roomy (h : Given a x l k m) (fits : a.Fits x l im) (sel : x.Fits l) {w : WasmLink.Module} (movable : isMovable w = l.options.movable)
+    (size : m.high ≤ memorySize w) (align : isMovable w = true → ∀ r ∈ m.ks, m.rules.align r ≤ memoryAlign w) : Roomy l im w where
+  movable := movable
+  room f s p n info bytes fixups at_ seg := by
+    obtain ⟨blocks, home, laid⟩ := WasmPlace.laid h.placing h.once (read h fits sel) h.above (fun n at_ => h.flag n (by
+      rw [fits.number] at at_; exact at_))
+    have := (laid.within at_ (x := ⟨some (.data f s p), n, pieceSize (Segment.strings info) bytes p, Segment.strings info⟩) (by
+      simp [Link.span?, seg])).2
+    exact Nat.le_trans this size
+  align f s p n info bytes fixups at_ seg moves := by
+    obtain ⟨i, b, hk, _⟩ := piece h fits at_ seg
+    have mem := List.mem_of_getElem? hk
+    rw [← (h.segment _ _ _ _ _ seg mem).2.1]
+    exact align moves _ mem
+
+#print axioms roomy
 #print axioms Placed.only
 #print axioms distinct
 #print axioms numbers

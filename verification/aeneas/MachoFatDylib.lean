@@ -248,7 +248,29 @@ theorem select_ok {nm : Str} {d s : Slice Std.U8} {cpu : Std.I32} {sub : Option 
   rcases branched.mp go with ⟨_,eq,rfl⟩ | ⟨e,eq,_⟩
   case inr => cases eq
   cases eq
-  sorry
+  rw [cpu_,w2] at c2
+  -- The Lean linker's choice.
+  have there := second_ok us arch (b := b) (by
+    simp only [Array.find?_toList]
+    cases arch <;> simp only at lean ⊢ <;> split at lean <;> first | (rename_i e; cases lean; exact e) | cases lean)
+  rw [there] at c2
+  cases found with
+  | none => cases c2
+  | some p =>
+  obtain ⟨start,stop⟩ := p
+  peel h1 with cut_ k9
+  cases same h1
+  have part_ : s.val = Stub.field d.val start.val (stop.val-start.val) ∧ start.val ≤ stop.val := by
+    simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index] at k9
+    split at k9
+    · rename_i le
+      cases same k9
+      exact ⟨by simp [Stub.field,List.slice],le.1⟩
+    · exact (failed k9).elim
+  have c2 : (bytes d.val).extract start.val stop.val = b := Option.some.inj c2
+  rw [part_.1,← LinkFields.bytes_extract,← c2]
+  congr 1
+  omega
 
 /-- What the last steps return is the image, or an error. -/
 macro "returned " h:ident : tactic =>
@@ -289,8 +311,7 @@ theorem dylib_slice_ok {exec : Bool} {nm : Str} {d s : Slice Std.U8} {cpu : Std.
     cases u : universal (bytes d.val) with
     | true => exact select_ok t e1 lean u (usual u)
     | false => rw [whole u] at image; exact absurd (f_.mp yes) (image_unmarked image)
-  · have x_ : d = s := by
-      sorry
+  · have x_ : d = s := by returned run
     subst x_
     refine (whole ?_).symm
     cases u : universal (bytes d.val) with

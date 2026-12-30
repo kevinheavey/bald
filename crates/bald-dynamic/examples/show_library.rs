@@ -1,5 +1,6 @@
 //! Print what the parser makes of shared libraries, for verification/library_stage.py. Each library starts with a
-//! line `library PATH`, and each other line is a word and its fields, separated by tabs.
+//! line `library PATH`, and each other line is a word and its fields, separated by tabs. `--lld` as the first argument
+//! parses them as LLD does.
 use bald_dynamic::{DsoRefKind, SharedObject};
 use std::io::Write;
 
@@ -7,7 +8,9 @@ fn main() {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     // One character for each byte, as the reference reads names.
     let text = |bytes: &[u8]| bytes.iter().map(|&byte| char::from(byte)).collect::<String>();
-    for path in std::env::args().skip(1) {
+    let mut paths = std::env::args().skip(1).peekable();
+    let lld = paths.next_if(|word| word == "--lld").is_some();
+    for path in paths {
         writeln!(out, "library\t{path}").unwrap();
         let data = std::fs::read(&path).unwrap();
         let mut aligned = vec![0u64; data.len().div_ceil(8)];
@@ -15,8 +18,9 @@ fn main() {
         let data = &bytemuck::cast_slice::<u64, u8>(&aligned)[..data.len()];
         let storage = bald_input_storage::LinkStorage::new();
         let name = path.rsplit('/').next().unwrap_or(&path);
-        let parsed =
-            bald_test_support_par::par(|par| SharedObject::parse(par, &storage, path.clone(), name, data, false));
+        let parsed = bald_test_support_par::par(|par| {
+            SharedObject::parse_with_policy(par, &storage, path.clone(), name.as_bytes(), data, false, lld)
+        });
         let library = match parsed {
             Ok(library) => library,
             Err(error) => {

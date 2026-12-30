@@ -138,7 +138,8 @@ theorem table_is (copy : core.marker.Copy κ) (keeps : Keeps inst look) (weaks :
     (all : ∀ n, isNumber (look g n) = true → n ∈ numbers) (free : ∀ n ∈ headers, look g n = none ∨ weak w n = true ∧ n ∉ aliases) :
     ∃ g1 w1 g2 g3, globals.displace copy inst winst iter g w i1 = ok (g1,w1) ∧ globals.define_headers copy inst winst iter g1 w1 i2 = ok (none,g2) ∧
       globals.drop_numbers copy inst fn iter g2 i3 u = ok g3 ∧
-      ∀ n, n ∉ aliases → look g3 n = if n ∈ headers then some .header else if isNumber (look g n) ∧ used n = false then none else look g n := by
+      (∀ n, n ∉ aliases → look g3 n = if n ∈ headers then some .header else if isNumber (look g n) ∧ used n = false then none else look g n) ∧
+      ∀ n ∈ aliases, n ∉ headers → look g n = none ∨ weak w n = true → look g3 n = none := by
   obtain ⟨g1,w1,run1,is1,weak1⟩ := displace_is copy keeps weaks r1 g w
   obtain ⟨o,g2,run2,iff_,is2⟩ := headers_are copy keeps weaks r2 once g1 w1
   have none_ : o = none := iff_.mpr fun n hn => by
@@ -150,14 +151,18 @@ theorem table_is (copy : core.marker.Copy κ) (keeps : Keeps inst look) (weaks :
     · right; simp [h,k]
   subst none_
   obtain ⟨g3,run3,is3⟩ := drop_is copy keeps test r3 g2
-  refine ⟨g1,w1,g2,g3,run1,run2,run3,fun n hn => ?_⟩
-  rw [is3,is2 rfl,is1]
-  by_cases h : n ∈ headers
-  · simp [h,isNumber]
-  · simp only [h,hn,false_and,ite_false,Bool.false_eq_true]
-    by_cases k : isNumber (look g n) = true
-    · simp [k,all n k]
-    · simp [k]
+  refine ⟨g1,w1,g2,g3,run1,run2,run3,fun n hn => ?_,fun n hn h gone => ?_⟩
+  all_goals rw [is3,is2 rfl,is1]
+  · by_cases h : n ∈ headers
+    · simp [h,isNumber]
+    · simp only [h,hn,false_and,ite_false,Bool.false_eq_true]
+      by_cases k : isNumber (look g n) = true
+      · simp [k,all n k]
+      · simp [k]
+  · simp only [h,hn,true_and,ite_false]
+    rcases gone with e | e
+    · simp [e,isNumber]
+    · simp [e,isNumber]
 
 #print axioms displace_is
 #print axioms headers_are

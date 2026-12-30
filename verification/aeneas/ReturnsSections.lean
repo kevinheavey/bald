@@ -187,7 +187,7 @@ theorem next_returns {T : Type} {l : Slice T} {k it} (at_ : Before l k it) : Ret
   · simp only [show ¬count.val < l.len.val from lt,_root_.dite_false]
     exact step value fun _ e => by cases same e; exact value
 
-theorem step_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} {k} (gnu : policy.lld = false)
+theorem step_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} {k}
     (small : l.val.length * 64 ≤ Std.Usize.max) (few : l.val.length < 4294967296)
     (at_ : Before l k it) (seen : Seen l.val k s) (measured_ : Measured l names k ns) :
     Returns (walk_sections_loop.body nm d e l names policy it back s ns) := by
@@ -210,34 +210,36 @@ theorem step_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s n
     subst is
     refine step (by first | exact plus (by scalar_tac) | exact value) fun _ _ => ?_
     refine step prefetch_returns fun _ _ => ?_
-    refine either (fun yes => by rw [gnu] at yes; cases yes) (fun _ => ?_)
-    refine step value fun _ _ => step value fun _ _ => ?_
-    refine either (fun _ => value) (fun _ => ?_)
-    refine step value fun _ cast => ?_
-    refine either (fun _ => by through) (fun inside => ?_)
-    have inside : (l.val[k]).sh_name.val < names.val.length := by
-      rw [← same cast] at inside
-      have : ¬names.len.val ≤ (UScalar.cast .Usize (l.val[k]).sh_name : Std.Usize).val := inside
-      rw [widened] at this
-      exact Nat.lt_of_not_le this
-    refine step value fun _ _ => ?_
-    refine either (fun _ => by through) (fun _ => ?_)
-    refine step value fun _ _ => step value fun _ _ => ?_
-    refine either (fun _ => by through) (fun _ => ?_)
-    refine step name_returns fun _ _ => ?_
-    refine step (measure_returns measured_ lt inside) fun r _ => ?_
-    obtain ⟨r,ns',back'⟩ := r
-    refine step branch fun cf _ => ?_
-    cases cf with
-    | Break r => through
-    | Continue u =>
-      refine step (note_returns (by omega) (by omega) (by omega)) fun r _ => ?_
-      obtain ⟨stop,s'⟩ := r
+    refine either (fun _ => ?_) (fun _ => ?_)
+    on_goal 2 =>
+      refine step value fun _ _ => step value fun _ _ => ?_
       refine either (fun _ => value) (fun _ => ?_)
-      over ins _i
-      through
+    all_goals
+      refine step value fun _ cast => ?_
+      refine either (fun _ => by through) (fun inside => ?_)
+      have inside : (l.val[k]).sh_name.val < names.val.length := by
+        rw [← same cast] at inside
+        have : ¬names.len.val ≤ (UScalar.cast .Usize (l.val[k]).sh_name : Std.Usize).val := inside
+        rw [widened] at this
+        exact Nat.lt_of_not_le this
+      refine step value fun _ _ => ?_
+      refine either (fun _ => by through) (fun _ => ?_)
+      refine step value fun _ _ => step value fun _ _ => ?_
+      refine either (fun _ => by through) (fun _ => ?_)
+      refine step name_returns fun _ _ => ?_
+      refine step (measure_returns measured_ lt inside) fun r _ => ?_
+      obtain ⟨r,ns',back'⟩ := r
+      refine step branch fun cf _ => ?_
+      cases cf with
+      | Break r => through
+      | Continue u =>
+        refine step (note_returns (by omega) (by omega) (by omega)) fun r _ => ?_
+        obtain ⟨stop,s'⟩ := r
+        refine either (fun _ => value) (fun _ => ?_)
+        over ins _i
+        through
 
-theorem loop_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns} (gnu : policy.lld = false)
+theorem loop_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns}
     (one : OneExtra l.val) (small : l.val.length * 64 ≤ Std.Usize.max) (few : l.val.length < 4294967296)
     (short : names.val.length < 4294967295)
     (at_ : Before l 0 it) (seen : Seen l.val 0 s) (measured_ : Measured l names 0 ns) :
@@ -247,10 +249,10 @@ theorem loop_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s n
       ∀ (j : Nat) x, j < k → l.val[j]? = some x → Checked names x) (fun a => l.val.length - a.1.iter.i) ?_ ?_ _
     ⟨0,at_,seen,measured_,fun _ _ lt => by omega⟩
   · rintro ⟨it,back,s,ns⟩ ⟨k,at_,seen,measured_,_⟩
-    exact step_returns gnu small few at_ seen measured_
+    exact step_returns small few at_ seen measured_
   · rintro ⟨it,back,s,ns⟩ y ⟨k,at_,seen,measured_,old⟩ run
     obtain ⟨it1,b1,s1,n1,e1,lt,at',seen',old'⟩ | ⟨_,e1,_⟩ := steps_ok one at_ seen old run
-    · obtain ⟨it2,b2,s2,n2,e2,_,_,measured'⟩ | ⟨_,e2,_⟩ := step_refuses gnu short at_ measured_ run
+    · obtain ⟨it2,b2,s2,n2,e2,_,_,measured'⟩ | ⟨_,e2,_⟩ := step_refuses short at_ measured_ run
       · cases e1
         cases e2
         refine ⟨⟨k+1,at',seen',measured',old'⟩,?_⟩
@@ -262,7 +264,7 @@ theorem loop_returns {nm : Str} {d : Slice Std.U8} {e l names policy it back s n
     · cases e1
 
 omit [Calls σ] [Quiet σ] in
-theorem walk_returns {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
+theorem walk_returns {storage} {nm : Str} {headers policy}
     (one : OneExtra headers.sections.val) (small : headers.sections.val.length * 64 ≤ Std.Usize.max)
     (few : headers.sections.val.length < 4294967296) (short : headers.shstrtab.val.length < 4294967295) :
     Returns (walk_sections (σ := σ) storage nm headers policy) := by
@@ -287,7 +289,7 @@ theorem walk_returns {storage} {nm : Str} {headers policy} (gnu : policy.lld = f
   cases same first
   refine step value fun it start => ?_
   cases same start
-  exact loop_returns gnu one small few short ⟨rfl,rfl⟩
+  exact loop_returns one small few short ⟨rfl,rfl⟩
     (by constructor <;> intros <;> first | omega | contradiction | simp [alloc.vec.Vec.new]) measured_
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in
@@ -322,12 +324,12 @@ theorem repair_returns {storage} {l : Slice Shdr} : Returns (bald_input_parse_ta
     · cases e
 
 omit [Calls σ] [Quiet σ] in
-theorem scan_sections_returns {storage} {nm : Str} {headers policy} (gnu : policy.lld = false)
+theorem scan_sections_returns {storage} {nm : Str} {headers policy}
     (one : OneExtra headers.sections.val) (small : headers.sections.val.length * 64 ≤ Std.Usize.max)
     (few : headers.sections.val.length < 4294967296) (short : headers.shstrtab.val.length < 4294967295) :
     Returns (scan_sections (σ := σ) storage nm headers policy) := by
   unfold scan_sections
-  refine step (walk_returns gnu one small few short) fun r walk => ?_
+  refine step (walk_returns one small few short) fun r walk => ?_
   refine step branch fun cf go => ?_
   cases cf with
   | Break _ => through
@@ -352,6 +354,6 @@ theorem scan_sections_returns {storage} {nm : Str} {headers policy} (gnu : polic
       obtain ⟨x',a,ea⟩ := back a
       obtain ⟨y',b,eb⟩ := back b
       exact one i j x' y' a b (ea ▸ c) (eb ▸ d)
-    exact step (walk_returns gnu one' (by dsimp only; omega) (by dsimp only; omega) short) fun _ _ => value
+    exact step (walk_returns one' (by dsimp only; omega) (by dsimp only; omega) short) fun _ _ => value
 
 end bald_input_parse

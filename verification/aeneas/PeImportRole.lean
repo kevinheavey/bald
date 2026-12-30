@@ -419,7 +419,7 @@ private theorem number_ok {c : alloc.vec.Vec (Slice Std.U8)} {key : Option (allo
       dsimp only at first
       obtain ⟨i,found,first⟩ := bound first
       let P := fun s : Slice Std.U8 => compare (bytes s.val) (bytes k.val) == .lt
-      have low := PeNameSort.first_ones P c.val (by
+      have low := SliceParts.first_ones P c.val (by
         rw [List.pairwise_map] at sorted
         refine sorted.imp fun {a b} h hb => ?_
         have hb : compare (bytes b.val) (bytes k.val) = .lt := by simpa [P] using hb

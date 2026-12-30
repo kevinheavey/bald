@@ -68,6 +68,13 @@ def emitted : Option (Option (List Nat)) := get (emit .alone input (vec [9#u8]) 
   | (.Ok _, out, _) => some (out.val.map (·.val))
   | (.Err _, _) => none
 
+/-- The same with finished bodies, as `--compress-relocations` has them. -/
+def finished : Option (Option (List Nat)) :=
+  let bodies := { input with compressed := true, compressed_bodies := slice [vec [0#u8, 11#u8], vec [0#u8, 1#u8, 11#u8], vec [0#u8, 11#u8]] }
+  get (emit .alone bodies (vec [9#u8]) (vec [])) fun
+    | (.Ok _, out, _) => some (out.val.map (·.val))
+    | (.Err _, _) => none
+
 /-- The last two functions, each by its own worker. -/
 def shared : Option (Option (List Nat)) := get (bodies.share Native.Insts.Bald_wasm_image_codeBodiesBodies .alone native (slice (functions.drop 1)) 11#usize (vec (.replicate 18 0#u8)) 2#usize) fun
   | .Ok out => some (out.val.map (·.val))
@@ -83,5 +90,6 @@ def BodyTail := emitted
 def BodyEnd := emitted
 def BodyStart := shared
 def BodyNothing := nothing
+def BodyRest := finished
 
 end WasmBodyCases

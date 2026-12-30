@@ -33,14 +33,19 @@ structure Holding (rel : Relocations) (fs : List Fixup) (c c' : Part) : Prop whe
   chunk : ∃ s, c' = { flagged (fs.any (tabled ·.kind)) c with relocs := s }
   inside : Ending (listed rel).length c'.relocs
   records : List.Forall₂ Is (((listed rel).drop c'.relocs.start.val).take (c'.relocs.end.val-c'.relocs.start.val)) fs
+  /-- Each field for a LEB128 number has the longest spelling. -/
+  longest : ∀ f ∈ fs, WasmLink.Parse.padded (bytes c.bytes.val) f.offset (WasmLink.Parse.width f.kind) = true
 
 theorem Given.holding {rel : Relocations} {ys : List Fixup} {c c' : Part} (h : Given rel ys c c') : Holding rel ((placed c).item.share ys) c c' := by
   obtain ⟨s,is⟩ := h.chunk
-  refine ⟨⟨s,?_⟩,h.inside,h.records⟩
+  refine ⟨⟨s,?_⟩,h.inside,h.records,h.longest⟩
   have same : ((placed c).item.share ys).any (tabled ·.kind) = (ys.filter (placed c).item.holds).any (tabled ·.kind) := by
     unfold WasmLink.Parse.Item.share
     rw [List.any_map]; rfl
   rw [same]; exact is
+
+/-- Each field for a LEB128 number in a part of the file has the longest spelling. -/
+def Spelled (body : ByteArray) (fs : List Fixup) : Prop := ∀ f ∈ fs, WasmLink.Parse.padded body f.offset (WasmLink.Parse.width f.kind) = true
 
 /-- **Bald's objects have the relocations of their files**: each function, segment and kept custom section has those that the Lean linker gives it. -/
 structure RelocsHeld (file : ObjectFile) (ss : _root_.Array WasmLink.Section) (lists : List Listed) (o o' : Object) : Prop where
@@ -52,6 +57,9 @@ structure RelocsHeld (file : ObjectFile) (ss : _root_.Array WasmLink.Section) (l
   custom : List.Forall₂ (fun c c' : CustomPart => c' = { c with chunk := c'.chunk } ∧ ∃ (i : Nat) (fs : _root_.Array Fixup),
     (WasmLink.number file.module ss).customs[c.section.val]? = some (some i) ∧ file.custom[i]? = some fs ∧ Holding o'.relocations fs.toList c.chunk c'.chunk)
       o.custom.val o'.custom.val
+  /-- What Bald asks of the fields in function bodies and segments. -/
+  codeSpelled : ∀ x ∈ file.module.functions.toList.zip file.code.toList, Spelled x.1.body x.2.toList
+  dataSpelled : ∀ x ∈ file.module.data.toList.zip file.data.toList, Spelled x.1.bytes x.2.toList
 
 theorem kind_id {ids : Slice Std.U8} {ss : _root_.Array WasmLink.Section} (h : ids.val.map raw = ss.toList.map (·.id)) (n : Std.U8) :
     isKind ids n = isId ss (raw n) := by
@@ -120,6 +128,29 @@ theorem bare_ready {α : Type} {bytes_ : α → ByteArray} {chunks : Slice Part}
     exact this
   · obtain ⟨w,m,a,-,-⟩ := forall₂_left bare c mem
     rw [a]; exact Nat.lt_irrefl _
+
+theorem spelled_all {α : Type} {rel : Relocations} {bytes_ : α → ByteArray} {l l' : List Part} {ws : List (Nat × α)} {fss : List (_root_.Array Fixup)}
+    (bare : List.Forall₂ (fun c w => Bare c w.1 (bytes_ w.2)) l ws)
+    (h : List.Forall₂ (fun (c : Part × _root_.Array Fixup) c' => Holding rel c.2.toList c.1 c') (l.zip fss) l') :
+    ∀ x ∈ (ws.map (·.2)).zip fss, Spelled (bytes_ x.1) x.2.toList := by
+  intro x mem
+  obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+  obtain ⟨one,two⟩ := List.getElem?_zip_eq_some.mp at_
+  rw [List.getElem?_map] at one
+  obtain ⟨w,hw,e⟩ := Option.map_eq_some_iff.mp one
+  have len := bare.length_eq
+  obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp hw
+  have hc := List.getElem?_eq_getElem (l := l) (i := i) (by omega)
+  have b := (List.forall₂_iff_get.mp bare).2 i (by omega) lt
+  have pair : (l.zip fss)[i]? = some (l[i],x.2) := List.getElem?_zip_eq_some.mpr ⟨hc,two⟩
+  obtain ⟨c',-,held⟩ := forall₂_left h _ (List.mem_of_getElem? pair)
+  have := held.longest
+  simp only [List.get_eq_getElem] at b
+  rw [← e]
+  intro f mf
+  have := this f mf
+  rw [b.2.2] at this
+  exact this
 
 /-- **Bald reads the relocations of an object file as the Lean linker does**, or refuses it. `payloads` are what its relocation sections hold. -/
 theorem object_relocations {path : String} {b : ByteArray} {file : ObjectFile} (h : WasmLink.readWritten path b = .ok file) :
@@ -214,14 +245,24 @@ theorem object_relocations {path : String} {b : ByteArray} {file : ObjectFile} (
   rw [id10] at same code
   rw [id11] at data
   rw [id0] at same
-  refine ⟨same,?_,?_,forall₂_mem custom fun c mem c' h => ⟨h.1,?_⟩⟩
-  · rw [share1]; exact holding_all (bytes_ := id) bare1 code
-  · rw [share2]; exact holding_all (bytes_ := fun d : WasmLink.Data => d.bytes) bare2 data
+  have codes : List.Forall₂ (fun (c : Part × _root_.Array Fixup) c' => Holding o'.relocations c.2.toList c.1 c') (o.code.val.zip file.code.toList) o'.code.val := by
+    rw [share1]; exact holding_all (bytes_ := id) bare1 code
+  have datas : List.Forall₂ (fun (c : Part × _root_.Array Fixup) c' => Holding o'.relocations c.2.toList c.1 c') (o.data.val.zip file.data.toList) o'.data.val := by
+    rw [share2]; exact holding_all (bytes_ := fun d : WasmLink.Data => d.bytes) bare2 data
+  refine ⟨same,codes,datas,forall₂_mem custom fun c mem c' h => ⟨h.1,?_⟩,fun x mem => ?_,?_⟩
   · obtain ⟨i,d,at_,there,bare⟩ := waits.custom c mem
     obtain ⟨fs,hf,is,-⟩ := lists.custom _ i at_ d there
     have := h.2.holding
     rw [item_of bare,← is] at this
     exact ⟨i,fs,at_,hf,this⟩
+  · have a := spelled_all (bytes_ := id) bare1 codes
+    rw [stand1.1] at a
+    obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨one,two⟩ := List.getElem?_zip_eq_some.mp at_
+    exact a (x.1.body,x.2) (List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨by simpa using congrArg (Option.map (·.body)) one,two⟩))
+  · have b := spelled_all (bytes_ := fun d : WasmLink.Data => d.bytes) bare2 datas
+    rw [stand2.1] at b
+    exact b
 
 #print axioms object_relocations
 end WasmParse

@@ -25,7 +25,8 @@ kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid
   no other image sees and whose address nothing takes but calls (`unseen`). A Swift function needs no address of its own unless
   Objective-C calls it. Such functions can share an exception table.
 - Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
-- The program starts at its entry point. Initializers and terminators run once each, in order.
+- The program starts at its entry point, also if that is a weak function of its own that another image may define: Apple's linkers and Bald
+  start there, and LLD at a stub (`Enters`). Initializers and terminators run once each, in order.
 - Other images find the names that the command says, and what these mean. dyld learns which definitions replace a library's weak ones.
 - The unwinder finds each function's record, personality function and exception table.
 - Libraries, in the order of the command, run paths, platform, file type, stack size and signature are those that the command asks for.
@@ -190,6 +191,9 @@ By [`UnwindImage.unwinding`](../verification/aeneas/UnwindImage.lean), the stage
 2. `UnwindWhole.whole_run` says which entries Bald's table has.
 3. `UnwindFits.answers` says that these are the ones that the claim asks for, if `Suits` holds and Bald's list of the records in `__eh_frame` is right.
 4. `UnwindListed.frames_run` says that this list has one record of the finished section for each address, with its true offset and length. `Framed` is then about the section alone.
+   [MachoLinkFramed](../verification/MachoLinkFramed.lean) gives it for any linker, from three steps: [MachoLinkFrameMoved](../verification/MachoLinkFrameMoved.lean) says that the unwinder reads
+   from a record what the Lean linker read in the object, after a linker has moved it and filled in its pointers (`common_moved`, `frame_moved`). [MachoLinkFrameRuns](../verification/MachoLinkFrameRuns.lean)
+   does all records that a linker kept of an object (`Read.reads`). `framed` puts the objects together.
 5. `UnwindSuits.suits` gives `Suits`. In the words of the claim, [MachoLinkCompact](../verification/MachoLinkCompact.lean) says which functions of a file its compact records are about, and
    [MachoLinkBaldUnwind](../verification/MachoLinkBaldUnwind.lean) where a pointer leads after Bald has cut the file's sections. `UnwindHeld.leads_iff` says that the Rust follows it there.
 
@@ -202,17 +206,41 @@ These conditions are what other stages owe:
 | `Known.sits`, `kept`, `Linked.above`, `merged`: pieces of the image are where Bald put their sections; the record of a merged function is left out only if an equal one stays | Addresses |
 | `apart`, `rooms`: functions don't overlap, and those that were merged unwind alike | Addresses |
 | `numbers`, `below`, and in `Known.cells` the cell of each personality function | The search for personality functions, and who writes the cells |
-| `Framed`: `__eh_frame` in the file has the record of each function that needs it, and only records of functions of the link | Who writes `__eh_frame` |
-| `Comes.apart`: the reference can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
+| `Keeps`: `__eh_frame` in the file has those records of the objects that stay, and the record of each function in the image stays, or that of the one it was merged into | Who writes `__eh_frame`, and which functions are alive |
+| `Stands`: a record that stays is as in the object, but its pointers lead to the function, to its exception table and to the cell of its personality function | Who writes `__eh_frame` |
+| `StandsFrame.long`: the data that a record says it has for the pointer to an exception table is at least as long as that pointer. `StandsCie`: the relocation of a CIE is at the pointer to its personality function | Compilers. The Lean linker does not check it |
+| `Twins`: functions at one address are the same to the unwinder, and the two records of a function agree about its length | Addresses, and compilers for the length |
+| `Comes.apart`: the Lean linker can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
 
 On 2026-12-29 a temporary build of Bald printed its tables, and a Lean program compared them and the finished image with `Fits`: for all 179 images of Bald in [the corpus](macho-programs.md),
 with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `--icf=all`, which merged up to 83 functions of a program. All fit. The next day, a script read each object's part of
 `__eh_frame` by itself, in the 100 images that have one. No part needed another. That day, the objects, addresses and dropped records of Bald were compared with `Known` and `Linked` in the same way, for the same images,
 and also with `-dead_strip --icf=safe`. All fit, apart from the cells, which the first comparison had already confirmed.
 
+**An example.** [`small_unwinds`](../verification/aeneas/UnwindLinkFrames.lean) shows the whole stage for [a small link](#a-small-link), without assumptions: Lean runs `unwind_info` and `frames` on
+input written by hand after what Bald has for this link, however Rayon cuts the work of the former, and gets the bytes of the image. The example found two assumptions that no ordinary link met, although the comparison above had passed. It took the file as
+it was read, but the theorem spoke of the one with the symbols and relocations that the Lean linker adds for `__eh_frame` (`ObjectFile.explicit`), and so of no object that has this section. `Object.means` now
+speaks of the former, and [MachoLinkGrown](../verification/MachoLinkGrown.lean) says what the Lean linker leaves alone. And `Known.once` asked that two records of a function be equal, but nothing said which file they
+belong to, so that no record met it. `Pieces.Says` now does. Both still leave out objects with functions that choose their code at load (`N_SYMBOL_RESOLVER`), whose symbols the Lean linker replaces
+(`ObjectFile.expand`).
+
 The proof found a mistake in Bald: a compact record can name a personality function or an exception table without saying how to unwind (encoding 0). Then
 the unwinder could not get past the function, although `__eh_frame` has its rules. Bald now
 leads the unwinder to `__eh_frame` there. Clang leaves such records out, so ordinary programs didn't have the problem.
+
+### A small link
+
+[MachoLinkExample](../verification/MachoLinkExample.lean) is a whole link to use in examples: a main object with two functions, another object, a library that has a function and a personality function, and the image that Bald makes.
+It has no translated code, so each entry of the catalog can import it.
+
+- `job`, `pieces` and `link` are what the Lean linker makes of the files. `linked` proves the step from `job` to `link`, `keeps` that the image has what it needs (`Link.Keeps`).
+- `image`, `view`, `contents`, `x` and `found` are the file, what is in it, and where each piece went.
+- [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
+- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads, and [MachoLinkExampleFrames](../verification/MachoLinkExampleFrames.lean) where the records in `__eh_frame` come from.
+
+`run_code` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
+To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,
+add lemmas such as `Std.HashMap.getD_insert`, as MachoLinkExampleParts does.
 
 ### Bald's records
 
@@ -321,7 +349,11 @@ whether an unused one may be dropped, and the names that it exports, with those 
 - **Run paths.** Bald reads them only when it looks for a library that a dylib passes on. `run_paths_ok` in [MachoDylibPaths](../verification/aeneas/MachoDylibPaths.lean) proves that
   it finds the Lean linker's, in the same order.
 - **Umbrellas.** If several commands name one, the last counts, as in ld64. The Lean linker took the first.
-- **Not covered.** The claim has platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part.
+- **Universal files.** `dylib_slice_ok` in [MachoFatDylib](../verification/aeneas/MachoFatDylib.lean) says that `dylib_slice` takes the image that the Lean linker's `choose` takes, whether or not
+  the file is universal. It assumes slices with contents, and subtypes 0 and 2 for ARM. If a file has other ones too, Bald prefers 0, and the Lean linker takes whichever of 0 and 1 comes first.
+- **Not covered.** The claim has platforms, which Bald reads elsewhere.
+
+[MachoDylibFileExample](../verification/aeneas/MachoDylibFileExample.lean) runs the Rust on a small dylib in the kernel and applies `read_dylib_ok` and `run_paths_ok` to the result.
 
 The assumptions about records are those for objects, for two more commands. [MachoDylibWitness](../verification/aeneas/MachoDylibWitness.lean) shows that they can hold.
 
@@ -366,8 +398,8 @@ The proof goes through three descriptions of the text:
 3. **Meaning.** `run_says` in [MachoLinkBaldStubMeans](../verification/MachoLinkBaldStubMeans.lean) says what Bald has found, as a function of the tree. `choose_four` and `choose_old` in
    [MachoLinkBaldStubFour](../verification/MachoLinkBaldStubFour.lean) and [MachoLinkBaldStubOld](../verification/MachoLinkBaldStubOld.lean) compare that with the Lean linker's library.
 
-Stubs of version 5 are JSON, which [`tree::read`](../crates/bald-macho-tbd-lines/src/tree.rs) reads from serde's tree. `json_ok` in [TbdTree](../verification/aeneas/TbdTree.lean) says the same about them, if
-serde and Lean's JSON parser make the same tree of the file. Its loops go through the same entries as the Lean linker's lists (`walk`), so there is no description in between.
+Stubs of version 5 are JSON, which [`tree::read`](../crates/bald-macho-tbd-lines/src/tree.rs) reads from serde's tree. `tree_ok` in [TbdTree](../verification/aeneas/TbdTree.lean) says the same about them, given
+that tree. `json_ok` says it about a file, if Lean's JSON parser makes the same tree of it. That can't have an example, because the kernel can't run the parser. Its loops go through the same entries as the Lean linker's lists (`walk`), so there is no description in between.
 [TbdTreeExample](../verification/aeneas/TbdTreeExample.lean) applies it to a small tree.
 
 **The driver's record.** The driver keeps a stub as it keeps a dylib, with the other libraries of the file inside (`yaml::record`). `record_ok` in
@@ -402,6 +434,7 @@ of Bald's pieces is a run of the Lean linker's. `bald_macho_atoms` proposes the 
 - Each piece has its part of the contents, and an alignment that fits its address.
 - Its relocations are the Lean linker's fixups in its range, in the same order (`piece_fixups`). One that named a section names the piece with the same address.
 - Every symbol goes to the piece that has its address.
+- An empty section has one piece.
 
 Two offsets are exceptions in `Atomic`:
 
@@ -424,10 +457,13 @@ Lean linker's, with the same fixups and symbols.
 ### Loading archive members
 
 [bald-macho-driver-selection](../crates/bald-macho-driver-selection/src/lib.rs) decides which archive members a link needs, and in what order. It gets a number for each name
-that members define. [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean) proves about the Rust that Bald reads the files that the Lean linker chooses (`Resolved.run`):
+that members define. Proved about the Rust is that Bald loads the members that the Lean linker chooses (`Resolved.run`), in the same order:
 
-- `link_is`: if no object follows an archive, `extract` finds the members. In the image they come after the objects, in the order in which `extract` gives them.
-- `mixed_is`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `round_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean): if no object follows an archive, `extract` finds them. In the image they come after the objects, in the order in which `extract` gives them.
+- `round_line`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
+- `run_reads` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean): those are the files that the Lean linker reads (`Reads`), in both orders. The order of reading decides between weak definitions.
+  The Lean linker reads a file of its own after all others, if a link needs selector stubs or a record in `__objc_imageinfo`. It makes no difference to the others (`without_last` in [MachoLoadLast](../verification/aeneas/MachoLoadLast.lean)),
+  unless an archive has `_objc_msgSend`.
 
 The steps:
 
@@ -437,8 +473,13 @@ The steps:
 2. `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
+Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
+the start with all archives. `loop_is` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that any number of such rounds (`Loop`) gives the same files in the same orders, on any command line. That the
+loop in `bald-macho-driver-load` is a `Loop` is read, not proved: it hands on the files in the order of reading and keeps the order of the members, and what an object asks for comes after the command line.
+Links in which objects ask for a file that is loaded whole, or in which a member replaces tentative storage before the last round, are left out.
+
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
-(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
+(`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `run_reads` holds for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
 [bald-macho-archive-numbers](../crates/bald-macho-archive-numbers/src/table.rs) gives the names those numbers, in a hash table. That is proved too:
 
@@ -451,7 +492,7 @@ They assume that archives come in the order of their places, that a name's numbe
   which another has put the number already: a number is never above the place of the first definition, so no later definition takes itself for the first (`test_is`). What each pass writes is stated in `Passes`,
   since Aeneas doesn't translate the parallel iterators.
 
-`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
+`driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `round_is` and `round_line`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
 What the driver puts in those lists is proved in three more places:
@@ -465,10 +506,43 @@ What the driver puts in those lists is proved in three more places:
   `ordered::extract`). The driver calls one of its functions for each file, on any thread, and joins the results with iterators of Rust's standard library. It sorts the files by their places on the command line, which
   gives only one order (`sorted_is`).
 
+[MachoListsExample](../verification/aeneas/MachoListsExample.lean) goes through all of this for an object and two archive members, from the names of the files to the members that are loaded.
+
+Names are compared by their hashes first. When Bald parses an object, it keeps the length, the first byte and the hash of each name's own bytes (`measured` in
+[MachoNamesMeasured](../verification/aeneas/MachoNamesMeasured.lean)), so names with the same bytes have the same hash.
+
 Not proved yet:
 
-- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
-- that names have the hash of their bytes (`SymbolName`).
+- later rounds if an object follows an archive;
+- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out. Bald loads it at the first such call, in the same order as Apple's new linker in all ten cases tried
+  on 2026-12-30. The Lean linker loads it after everything else, so the same files come in another order;
+- that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
+
+### From loading to the later steps
+
+[MachoSelected](../verification/aeneas/MachoSelected.lean) leads from the walk that Bald follows to `Selected.Fits`:
+
+1. For every command, the Lean linker's choice ends with one run on all files that it has found (`jobOf_ends` in [MachoLinkEnds](../verification/MachoLinkEnds.lean)). In that run archives come in the order of their places, each
+   file offers what it defines, and the only file of the linker's own that comes last asks for nothing but `_objc_msgSend`.
+2. `chose_reads`: so if the command is `Plain`, the walk reads the files of the link, and `Ordered` says which one each is. `Plain` has three conditions: no member replaces tentative storage, the image has the order of the
+   command if an object follows an archive, and no archive has `_objc_msgSend` if the link needs selector stubs.
+3. `Ordered.fits` gives `Selected.Fits`, if each of Bald's objects stands for its file ([`parse_ok`](#reading-objects)) and the names mean the right things ([`names_fit`](#which-definition-a-name-has)). `Ordered.stands` gives
+   what the proofs about names assume of the objects (`Objects`).
+
+The Lean linker gives unwind records in `__eh_frame` relocations, and for those a file gets new symbols that only it sees. So a file of the link isn't quite what Bald read (`Held.Means`). `Held.Reads` in
+[MachoLinkGrown](../verification/MachoLinkGrown.lean) allows for that, and proofs about files of the link should use it.
+
+**All steps together.** `selected_fits` in [MachoSelectedNames](../verification/aeneas/MachoSelectedNames.lean) gives `Selected.Fits` from what the proofs about reading, loading and names say, and `all_fit` in
+[MachoSelectedNamesExample](../verification/aeneas/MachoSelectedNamesExample.lean) goes through all of it for two objects with two aliases and a selector stub. What it still takes from elsewhere:
+
+- that the arguments give the walk the same files, names and libraries, and that the driver's loop does the [rounds](#loading-archive-members) of `Loop`;
+- that Bald's tables of definitions, tentative storage and libraries hold what is said of them (`Begins`): their entries come from threads and maps, each proved by itself;
+- what no compiler makes ([below](#which-definition-a-name-has)): objects with aliases of their own, or with labels that Bald ignores.
+
+Left out are links in which objects ask for a file that is loaded whole, or in which an archive has `_objc_msgSend`, and those in which a member replaces tentative storage (`load_overrides`). Aeneas can't translate the choice
+of these members as it is. Bald looks for them in each round and the Lean linker only at the end, so the two can choose differently if objects ask for more archives.
+
+Links with `-alias` are covered from the names on, but not by `chose_reads`: the Lean linker makes an object for the aliases, which Bald doesn't have.
 
 ### Which definition a name has
 
@@ -503,7 +577,7 @@ no alias (`Right`):
 They assume that no object defines a name that the linker's own files define, that an alias in an object (`N_INDR`) is the one that counts for its name, and that there are no weak numbers and no weak labels as above.
 On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Linkers differ where an object's alias competes with another definition of its name: for the Lean linker
 the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
-objects, so the claim keeps the Lean linker's rule.
+objects, so the claim keeps the Lean linker's rule. Hand-written ones don't get a wrong program unnoticed: in the cases tried that day, Bald gave an error for an alias and a strong definition of the same name, and for one with a weak definition it did as LLD.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
@@ -517,10 +591,14 @@ the value that `insert` last gave a name, until `remove` takes it out (`get_is`,
 [MachoNameTables](../verification/aeneas/MachoNameTables.lean)). That assumes that no object defines a name of the header, and that objects refer only to the one for this kind of image. Bald and LLD have no
 other, but the Lean linker takes all.
 
+[MachoSymbolsExample](../verification/aeneas/MachoSymbolsExample.lean) and [MachoNamesExample](../verification/aeneas/MachoNamesExample.lean) go through these steps for two objects with each kind of name, two aliases and a stub that
+passes on a selector.
+
 The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
 
-Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
+Not proved: that Bald adds the aliases of objects to the list. The claim also has no rule for two kinds of external symbols that Bald takes for no definition, as ld64 does (`ignored_label`): those in `__LLVM`, and those in
+sections of constants whose names begin with `l` or `L`. No compiler makes these. If another object refers to one in `__cstring`, Bald and LLD both say that it is undefined.
 
 ### What stays
 
@@ -539,10 +617,12 @@ What it assumes:
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
 - **The start** (`Starts`): the walk starts with the claim's roots and what the command asks for, which is mostly proved, see below. `UnwindEdges` has the personality function and exception table of each
-  function, which is not.
+  function, which is proved for functions with compact records.
 - **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
   to the atom with its definition (`Agrees.leads`) is proved, see below.
-- **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
+- **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. `reads_of` in [MachoLinkWalkedReads](../verification/MachoLinkWalkedReads.lean) proves for each object
+  (`Parts.Reads`) that this follows from what is proved of [reading and cutting](#cutting-sections-into-pieces), although Bald then merges `__objc_imageinfo` and completes `__eh_frame` (`Merged`). It assumes that
+  no alias is local, that no zero-filled section over 2 GiB is cut in an object without `MH_SUBSECTIONS_VIA_SYMBOLS`, and what the next item says about empty atoms.
 - **Unusual references** (`Reads`, `Plain`): nothing refers to unwind records, no record leads to an empty atom at the end of a section, and `S_ATTR_LIVE_SUPPORT` isn't on something that refers to
   a selector stub or an alias of tentative storage.
 
@@ -603,7 +683,24 @@ so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs,
 All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
 a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
 
-Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What a function needs by its unwind records.** A compact record names a function, its exception table and its personality function. `edges_exact` in
+[MachoUnwindEdges](../verification/aeneas/MachoUnwindEdges.lean) proves of [bald-macho-unwind-graph](../crates/bald-macho-unwind-graph/src/lib.rs) that each function then leads to its table, and to
+its personality function if that has no name for other files, for all records of 32 bytes in an object (`Kept`). It takes as given that sorting the relocations keeps the first one at each address (`Orders`), and
+that the names of sections tell which ones have records. The walk itself follows personality functions with a name for other files.
+In [an example](../verification/aeneas/MachoUnwindEdgesExample.lean) three functions have records, and all of it holds.
+
+From that, `Walked.Closed.compact` in [MachoLinkHandlers](../verification/MachoLinkHandlers.lean) proves for each kept function with a compact record that the walk keeps what the claim's `Link.handlers`
+says. It takes three facts about Bald (`Walked.Unwinds`) and three about the link:
+
+- `edged` in [MachoUnwindEdged](../verification/aeneas/MachoUnwindEdged.lean) proves that the edges are those of the records (`Edged`). It assumes that `__eh_frame`, whose turn is next, only adds edges;
+- `unwinds` in [MachoLiveUnwinds](../verification/aeneas/MachoLiveUnwinds.lean) proves that the walk follows the edges and uses all names of personality functions in a section with records;
+- such a section has to be a root, which it is as part of `__LD` (`root_by_name`, read and not translated);
+- Bald has all records of a section in one piece (`UnwindTable`). `table_of` proves the rest of that from `CutFrom`;
+- compilers write one pointer in each field, about a place in a section (`Pointers`, `Pieces.Tidy`), and addresses in an object are below 2^63.
+
+All of it holds in [a link](../verification/MachoLinkUnwindLink.lean) of `_main` and `own`, where each has a personality function and one an exception table.
+
+Not proved yet: DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
@@ -656,7 +753,10 @@ proves what follows for the image: an atom's address leaves the remainder that i
 
 `folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
 On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
-a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
+functions of different alignment can share an address, which then has the strictest alignment of all copies. ld64.lld 18 does the same: for two functions of 4 and 128 bytes alignment, in either order of
+the files, both linkers chose the same addresses. The Lean linker doesn't support that option.
+
+The functions that these proofs are about are a temporary split of Bald's `merge` and `layout`, because Aeneas refused the originals. See [stream 156](lean-linker-roadmap.md#stream-156-mach-o-addresses).
 
 Not proved yet: the merge with many threads, that the list has each kept atom, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
 `Assigned.Fits` follow.
@@ -684,24 +784,38 @@ Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device
 
 | Function | What it does | Theorem |
 | --- | --- | --- |
-| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean) |
+| `collect_pointers` | One request for each pointer in the objects, and no other | `found` in [MachoPointerFound](../verification/aeneas/MachoPointerFound.lean), `table_right` in [MachoPointerStage](../verification/aeneas/MachoPointerStage.lean). The pointers are the Lean linker's: `finds` and `others` in [MachoPointerPairs](../verification/aeneas/MachoPointerPairs.lean) |
 | `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
 | `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
 | `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+| `build_impl` in bald-macho-chained | Orders the segments, numbers the imports, writes the chains and the table | Waits for [stream 157](lean-linker-roadmap.md#shared-parts): Aeneas can't translate it. One segment's chains are proved (`segment` and `segment_ends` in [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean)) |
+| `plan_chained`, `build_chained` | Each request gets one place in the chains, with its name's number, and a pointer into this image the address that the image holds | `planned_is` in [MachoSlotFixups](../verification/aeneas/MachoSlotFixups.lean), `chained_read` in [MachoSlotChained](../verification/aeneas/MachoSlotChained.lean) |
 | `encode_rebase_for_width`, `encode_bind`, `encode_weak_bind` | A reader of the older tables finds these rows, and the definitions that replace a library's | `rebases_right`, `binds_right` and `weak_right` in [MachoTableReads](../verification/aeneas/MachoTableReads.lean), `classic_read` in [MachoSlotTables](../verification/aeneas/MachoSlotTables.lean) |
 
 [MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
 from there to the claim. Taken as given:
 
-- For chains, a reader finds the rows that were encoded (`Holds`). [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) proves that of each segment. The table of imports in
-  front of the chains isn't proved.
-- The older tables are in the file where the header says, and it describes the segments as they are (`Filed`). There are at most 16 segments, and the tables fit into memory (`Small`).
-- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
+- The tables are in the file where the header says, and it describes the segments as they are (`Filed`, `Filled`). For the older tables there are at most 16 segments, and the tables fit into
+  memory (`Small`).
+- bald-macho-chained writes chains and a table in which a reader finds the pointers that it was asked for, if its caller sees to what `Sound` says (`Encoder`, with `Reads` in
+  [MachoChainedWanted](../verification/aeneas/MachoChainedWanted.lean)). Commit b413d24d0d has a proof for a form of that crate that Aeneas can translate, which isn't Bald's now. It has to be moved
+  to `build_impl` (`describe_reads` in `MachoChainedWhole.lean` there).
+- For chains, segments follow each other in memory and in the file (`Arranged`). Each pointer is in the file. Relocation has put the address of its definition there (`Told`), and nothing changes it
+  after the chains are written.
+- Each name has one number, and a weak definition of this image has no library (`Tables.one`, `Tables.mine`). Only arm64e has signed pointers.
+- Bald's relocations stand for the claim's fields (`Same`). `same_of` in [MachoPointerSame](../verification/aeneas/MachoPointerSame.lean) derives this from three things: what reading and cutting
+  prove of each object (`Stood`, mostly `MachoLink.Bald.Cuts`), what the link finds for its sections and symbols (`Sound`), and where layout puts the sections (`Lies`).
+  [MachoLinkBaldSites](../verification/MachoLinkBaldSites.lean) finds the cut section of each pointer. Of equal constants in several objects, Bald reads one, and the others ask for the same.
+- Bald's tables stand for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
 
 The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
 229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
+
+Small examples show that the assumptions hold together. In `righted` in [MachoPointerExample](../verification/aeneas/MachoPointerExample.lean), `collect_pointers` runs on an object with a pointer to
+another library and one to itself. `stands` in [MachoSameExample](../verification/aeneas/MachoSameExample.lean) applies `same_of` to the same object. In `finished` in [MachoSlotExample](../verification/aeneas/MachoSlotExample.lean), `plan` runs on such a library with a cell, and dyld finds in the file what the claim
+asks for. That one uses the older tables. For chains, `chained` in [MachoChainedExample](../verification/aeneas/MachoChainedExample.lean) runs `chain_segment` on a segment with two pointers.
 
 ### Exports
 
@@ -727,6 +841,8 @@ place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/Macho
 
 - The records of a table are the claim's initializers, and an address that Bald takes for a function leads there (`Reads`). Reading and the places of functions and stubs owe that.
 - Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
+
+`called` in [MachoStartExample](../verification/aeneas/MachoStartExample.lean) shows for an object with one initializer that this holds together.
 
 Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
 

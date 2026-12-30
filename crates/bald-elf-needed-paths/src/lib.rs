@@ -217,7 +217,7 @@ fn expand(context: &InputContext<'_>, base: &Path, pattern: &Path, budget: &mut 
 }
 /// Force a fresh link when a string-only cache proof cannot certify a native path.
 pub fn note_native(context: &InputContext<'_>, path: &Path) {
-    if path.to_str().is_none() {
+    if context.cache_recorder().captures_inputs() && path.to_str().is_none() {
         bald_input_cache_state::veto_null(context.cache_recorder());
     }
 }
@@ -253,6 +253,9 @@ fn note_listing(context: &InputContext<'_>, path: &Path, listing: &Listing) {
 /// Replace loader tokens only when present; ordinary candidate paths retain
 /// their existing allocation. Raw origin directories never pass through UTF-8.
 pub fn expand_native(mut filename: PathBuf, origin: impl Fn() -> PathBuf, lib: &str) -> anyhow::Result<PathBuf> {
+    if !filename.as_os_str().as_encoded_bytes().contains(&b'$') {
+        return Ok(filename);
+    }
     let mut offset = 0;
     while let Some(at) = filename.as_os_str().as_encoded_bytes()[offset..].iter().position(|&b| b == b'$') {
         let bytes = filename.as_os_str().as_encoded_bytes();

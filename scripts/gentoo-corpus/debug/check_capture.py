@@ -170,13 +170,16 @@ def validate(replay, root, base, scratch, report, expected, timeout):
     report["effective"] = metadata(root, cpv, expected)
     links = root / "records/links-bfd"
     require(links.resolve(strict=True) == links and links.is_dir(), "unsafe links directory")
-    args = SimpleNamespace(store=root / "store", base=base, scratch=scratch, linker="ref-bfd",
+    # A nested user namespace may not mount another procfs over bubblewrap's
+    # masked proc entries. Ordinary debug links need no process information.
+    args = SimpleNamespace(store=root / "store", base=base, scratch=scratch, linker="ref-bfd", empty_proc=True,
                            root_links=replay.base_root_links(base), compare_bytes=True,
                            timeout=timeout, keep_outputs=scratch, argv0=None, llvm_plugin=None)
     cache, tools = {}, None
     for file in sorted(links.glob("*.json")):
         report["record"] = file.name
-        r = json.loads(regular(links, file.name).read_bytes())
+        raw = regular(links, file.name).read_bytes()
+        r = json.loads(raw)
         reason = classify(r, cpv)
         cid = case_id(r)
         if reason:
@@ -197,7 +200,9 @@ def validate(replay, root, base, scratch, report, expected, timeout):
         report["evidence"][cid] = dict(reference=r["output_sha256"], actual=result.get("output_sha256"),
                                        exit=result.get("exit"), identical=identical,
                                        error=result.get("stderr", ""), status=result["status"],
-                                       size=r["output_size"], record=file.name, direct_objects=direct)
+                                       size=r["output_size"], record=file.name, direct_objects=direct,
+                                       capture_sha256=hashlib.sha256(raw).hexdigest(),
+                                       gcc_lto=result.get("gcc_lto"))
         require(identical, f"GNU ld replay {result['status']}")
         kept = Path(result["kept"])
         with kept.open("rb") as f:
@@ -206,6 +211,7 @@ def validate(replay, root, base, scratch, report, expected, timeout):
                 and header[16:20] == bytes([{"exec": 2, "dyn": 3}[r["output_kind"]], 0, 62, 0]),
                 "replayed ELF kind or size mismatch")
         kept.unlink()
+        require(regular(links, file.name).read_bytes() == raw, "record changed during replay")
     report.pop("record", None)
     require(report["evidence"], "no eligible links")
     report["ok"] = True

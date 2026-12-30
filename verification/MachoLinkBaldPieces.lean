@@ -87,6 +87,7 @@ structure CutFrom (h : Held) (allowed : Nat → Nat → Prop) (x : Parts) : Prop
     names h.arch r = true → r.number ≠ 0 → ∀ ps, x.pieces[r.number-1]? = some ps → ps.length ≠ 1 → Clear h.arch before.getLast? r
   home : x.home.length = h.rows.length ∧ ∀ (i : Nat) (r : Row) (n : Nat), h.rows[i]? = some r → r.stab = false → r.kind = 0xe → r.sect ≠ 0 → x.home[i]? = some n →
     ∀ (ps : List Piece) (s : Section), x.pieces[r.sect-1]? = some ps → h.sections[r.sect-1]? = some s → Around ps (r.value-s.address) n
+  empty : ∀ (k : Nat) (s : Section) (ps : List Piece), h.sections[k]? = some s → x.pieces[k]? = some ps → s.size = 0 → ps.length = 1
 
 /-! ## What that means for the Lean linker's fixups -/
 

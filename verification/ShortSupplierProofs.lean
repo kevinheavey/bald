@@ -54,11 +54,11 @@ private theorem agree_split {R : Object → SharedFile → Prop} : ∀ {os : Lis
       obtain ⟨bs,o,as,rfl,h1,h2,h3⟩ := agree_split rest
       exact ⟨_ :: bs,o,as,rfl,.cons r h1,h2,h3⟩
 
-private theorem none_supplied {os : List Object} {ls : List SharedFile} (h : Agree (Answers n look) os ls) (free : n ∉ look.supplied)
+private theorem none_supplied {os : List Object} {ls : List SharedFile} (h : ∀ o ∈ os, ∃ l ∈ ls, Answers n look o l) (free : n ∉ look.supplied)
     (none_ : ∀ l ∈ ls, l.supplier look n = none) : os.findSome? (fun o => (o.row (letters n)).map (o,·)) = none := by
   rw [List.findSome?_eq_none_iff]
   intro o mem
-  obtain ⟨l,ml,a⟩ := h.mem_left mem
+  obtain ⟨l,ml,a⟩ := h o mem
   cases at_ : o.row (letters n) with
   | none => rfl
   | some r => have := (a.has free).mp (by rw [at_]; rfl); rw [none_ l ml] at this; cases this
@@ -73,7 +73,7 @@ theorem supplied_same {x : Inputs} {q : SystemLink.Request} {inputs : List Input
   have shape : supplied x (letters n) = (libraries x).findSome? fun o => (o.row (letters n)).map (o,·) := rfl
   rw [shape]
   rcases h.provider script objects with ⟨none_,own⟩ | ⟨before,l,s,after,i,k,rfl,none_,at_,lib,own⟩
-  · refine .inl ⟨none_supplied same free fun l ml => ?_,own⟩
+  · refine .inl ⟨none_supplied (fun _ => same.mem_left) free fun l ml => ?_,own⟩
     obtain ⟨e,me,at_⟩ := List.mem_filterMap.mp ml
     cases e with
     | object _ _ _ => cases at_
@@ -82,11 +82,55 @@ theorem supplied_same {x : Inputs} {q : SystemLink.Request} {inputs : List Input
     obtain ⟨bs,o,as,split_,h1,a,_⟩ := agree_split same
     obtain ⟨r,row,t⟩ := a.symbol free at_
     refine .inr ⟨o,l,r,k,i,a,?_,lib,own,t⟩
-    rw [split_,List.findSome?_append,none_supplied h1 free fun l' ml => ?_]
+    rw [split_,List.findSome?_append,none_supplied (fun _ => h1.mem_left) free fun l' ml => ?_]
     · simp [row]
     · obtain ⟨e,me,at_⟩ := List.mem_filterMap.mp ml
       cases e with
       | object _ _ _ => cases at_
       | shared l'' s => cases at_; exact none_ _ _ me
+
+/-- Where a name that no object defines comes from, in both descriptions: nowhere, or from the same symbol of the same library. -/
+def SuppliedAlike (n : String) (look : Outlook) (x : Inputs) (c : Choosing) : Prop :=
+  supplied x (letters n) = none ∧ c.owner n = (.undefined,false) ∨
+    ∃ o l r k i, Answers n look o l ∧ supplied x (letters n) = some (o,r) ∧ c.libraries[k]? = some l ∧ c.owner n = (.shared k i,false) ∧ SameShared r l.symbols[i]!
+
+/-- Each library of the one list is in the other. A command can name a library twice, and then the Lean linker takes it once. -/
+structure SameLibraries (R : Object → SharedFile → Prop) (os : List Object) (ls : List SharedFile) : Prop where
+  left : ∀ o ∈ os, ∃ l ∈ ls, R o l
+  right : ∀ l ∈ ls, ∃ o ∈ os, R o l
+
+/-- The same without the order of loading, which a group can change, if only one library has the name. -/
+theorem supplied_single {x : Inputs} {q : SystemLink.Request} {inputs : List Input} {c : Choosing} {es : List Entered} (h : q.Chooses inputs c es)
+    (script : n ∉ q.assigned) (objects : ∀ a b lost, Entered.object a b lost ∈ es → ∀ o ∈ (a.summary lost).offers, o.name ≠ n)
+    (same : SameLibraries (Answers n q.supplied) (libraries x) c.libraries.toList) (free : n ∉ q.supplied.supplied)
+    (one : ∀ o ∈ libraries x, ∀ u ∈ libraries x, (o.row (letters n)).isSome = true → (u.row (letters n)).isSome = true → o.bytes = u.bytes) : SuppliedAlike n q.supplied x c := by
+  have shape : supplied x (letters n) = (libraries x).findSome? fun o => (o.row (letters n)).map (o,·) := rfl
+  have perm := h.history.libraries
+  unfold SuppliedAlike
+  rw [shape]
+  rcases h.provider script objects with ⟨none_,own⟩ | ⟨before,l,s,after,i,k,rfl,_,at_,lib,own⟩
+  · refine .inl ⟨none_supplied same.left free fun l ml => ?_,own⟩
+    obtain ⟨e,me,at_⟩ := List.mem_filterMap.mp (perm.mem_iff.mp ml)
+    cases e with
+    | object _ _ _ => cases at_
+    | shared l' s => cases at_; exact none_ _ _ me
+  · obtain ⟨o,mo,a⟩ := same.right l (Array.mem_toList_iff.mpr (Array.mem_of_getElem? lib))
+    obtain ⟨r,row,t⟩ := a.symbol free at_
+    have some_ : ((libraries x).findSome? fun o => (o.row (letters n)).map (o,·)).isSome = true := by
+      rw [List.findSome?_isSome_iff]; exact ⟨o,mo,by rw [row]; rfl⟩
+    obtain ⟨⟨o',r'⟩,found⟩ := Option.isSome_iff_exists.mp some_
+    obtain ⟨_,w,_,split_,here,_⟩ := List.findSome?_eq_some_iff.mp found
+    obtain ⟨t',row',made⟩ := Option.map_eq_some_iff.mp here
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj made
+    have twin : w.rows = o.rows := by
+      have := one w (by rw [split_]; simp) o mo (by rw [row']; rfl) (by rw [row]; rfl)
+      unfold Object.rows
+      rw [this]
+    have same_ : t' = r := by
+      unfold Object.row at row row'
+      rw [twin,row] at row'
+      exact (Option.some.inj row').symm
+    subst same_
+    exact .inr ⟨w,l,_,k,i,⟨twin ▸ a.same,twin ▸ a.usual,twin ▸ a.small,twin ▸ a.plain,twin ▸ a.once⟩,found,lib,own,t⟩
 
 end Short

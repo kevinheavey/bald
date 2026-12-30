@@ -9,9 +9,10 @@ open CoreLink PeLink.Link Relr
 
 /-! ## Lists of functions -/
 
-/-- Where a member of a table isn't at the first good address after the one before, there are only zeros between them. -/
+/-- Where a member of a table isn't at the first good address after the one of its kind before, there are only zeros between them. -/
 def Link.Blank (l : Link) (x : Output) (im : Image) : Prop :=
-  ∀ t ∈ (l.tables im).toList, ∀ places, l.Ranked im t.1 t.2 places → ∀ i p q, places[i]? = some p → places[i+1]? = some q →
+  ∀ t ∈ (l.tables im).toList, ∀ places, l.Ranked im t.1 t.2 places → ∀ kind i p q, (places.filter fun p => l.kind t.1 p.1.section_ == kind)[i]? = some p →
+    (places.filter fun p => l.kind t.1 p.1.section_ == kind)[i+1]? = some q →
     q.2 ≠ up (l.align q.1.section_) (p.2+p.1.section_.size) →
       ∃ r d, x.Shows (p.2+p.1.section_.size) (q.2-(p.2+p.1.section_.size)) d r ∧ d.size = 0
 
@@ -32,11 +33,13 @@ theorem tables_listed {l : Link} {x : Output} {im : Image} {kept : Thing → Boo
     ∀ t ∈ (l.tables im).toList, (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) → ∃ places, l.Listed x im t.1 t.2 places := by
   intro t mem some_
   obtain ⟨ps,h⟩ := places.tables t mem some_
-  refine ⟨ps,h.known,h.all,h.ordered,?_⟩
-  have near := h.near
+  refine ⟨ps,h.known,h.all,h.ordered,fun kind => ?_⟩
+  have near := h.near kind
+  have gaps := blank t mem _ h kind
+  generalize ps.filter _ = ps at near gaps
   cases ps with
   | nil => trivial
-  | cons p rest => exact follows near fun i q r hq hr => blank t mem _ h i q r hq hr
+  | cons p rest => exact follows near fun i q r hq hr => gaps i q r hq hr
 
 /-! ## Directories -/
 

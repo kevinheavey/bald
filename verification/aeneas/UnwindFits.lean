@@ -1,4 +1,4 @@
-import UnwindStage
+import UnwindAnswers
 
 /-! What `Answers` asks of Bald's tables, from what they say of each symbol, section and place. -/
 open Aeneas Aeneas.Std Result bald_macho_unwind_write
@@ -6,7 +6,7 @@ open MachoLink (Function)
 open MachoLink.Meaning (Link Seen Image)
 open UnwindMerge (Item Boundary)
 open UnwindFinish (step_eq)
-open UnwindRecord UnwindPerson UnwindEntry UnwindAdded UnwindObject UnwindWhole UnwindStage
+open UnwindRecord UnwindPerson UnwindEntry UnwindAdded UnwindObject UnwindWhole UnwindAnswers
 open UnwindFields (Went Elsewhere resolve_run lsda_run)
 namespace UnwindFits
 
@@ -314,6 +314,6 @@ theorem from_fits {par : bald_par.Par} {l : Link} {x : Seen} {im : Image} {b : B
     (stored : UnwindBytes.raw blob.val ≠ [] → ∃ s place, h.section? "__TEXT" "__unwind_info" = .ok (some s) ∧ MachoLink.Runtime.Table.read b s = .ok place ∧
       MachoLink.Tables.Holds b place.offset (UnwindBytes.raw blob.val) ∧ (UnwindBytes.raw blob.val).length ≤ place.size)
     {kept : Nat → Prop} (keeps : l.Keeps kept) (all : ∀ i, (im.at i).isSome = true ↔ kept i) (fits : Fits σ l x im t.frames inputs) : l.Unwinding x im :=
-  UnwindStage.from_answers run sound read arch base reported stored keeps all (answers wide fits)
+  UnwindAnswers.from_answers run sound read arch base reported stored keeps all (answers wide fits)
 
 end UnwindFits

@@ -46,7 +46,10 @@ fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) ->
 fn validate(info: &[u8; INFO_SIZE], machine: u16) -> Result<()> {
     ensure!(&info[..4] == b"POGO", "invalid MSVC PGD signature");
     let version = u32::from_le_bytes(info[4..8].try_into()?);
-    ensure!(version == 44, "unsupported MSVC PGD version {version} (expected 44), retrain with matching tools");
+    ensure!(
+        version == bald_msvc_profile::PGD_VERSION,
+        "unsupported MSVC PGD version {version} (expected 44), retrain with matching tools"
+    );
     // C2 uses ARM64X in EC databases even for a pure ARM64EC program.
     let target = if machine == 0xa641 { 0xa64e } else { machine };
     let actual = u32::from_le_bytes(info[12..16].try_into()?);

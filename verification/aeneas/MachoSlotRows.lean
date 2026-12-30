@@ -133,8 +133,26 @@ theorem tried {T E X : Type} {r : core.result.Result T E} {go : core.ops.control
 /-- The way out of an error. -/
 macro "leaves" h:ident : tactic => `(tactic| (try simp only [uncurry_apply_pair] at $h:ident; obtain ⟨_,one,$h⟩ := bound $h; obtain ⟨_,_,one⟩ := bound one; cases same one))
 
+/-- A pointer has a signature only if its slot is one of those that are signed. -/
+def Signs (slots : Slots) (a : Option SharedTypes.bald_macho_chain_encoding.Auth) : Prop := slots.signed.keys = [] → a = none
+
+theorem auth_is {self : Slots} {z a} (run : Slots.auth self z = ok a) : Signs self a := by
+  intro none_
+  unfold Slots.auth at run
+  obtain ⟨b,h,run⟩ := bound run
+  have is := held h
+  rw [none_] at is
+  cases b with
+  | true => cases is.mp rfl
+  | false => exact (same run).symm
+
+/-- A row that moves the pointer in a slot with the image. -/
+structure Slides (slots : Slots) (z : Std.U64) (r : bald_macho_opcodes.Rebase) : Prop where
+  spot : Inside slots.segments z.val → spot slots.segments r.seg.val r.seg_off.val = some z.val
+  sign : Signs slots r.auth
+
 theorem rebase_is {self : Slots} (laid : Laid self.segments) {z : Std.U64} {shared} {v w} (run : Slots.rebase self z shared v = ok (.Ok (),w)) :
-    (z ∈ shared.keys ∧ w = v) ∨ z ∉ shared.keys ∧ ∃ r, w.val = v.val++[r] ∧ (Inside self.segments z.val → spot self.segments r.seg.val r.seg_off.val = some z.val) := by
+    (z ∈ shared.keys ∧ w = v) ∨ z ∉ shared.keys ∧ ∃ r, w.val = v.val++[r] ∧ Slides self z r := by
   unfold Slots.rebase at run
   obtain ⟨b,h,run⟩ := bound run
   have is := held h
@@ -147,16 +165,16 @@ theorem rebase_is {self : Slots} (laid : Laid self.segments) {z : Std.U64} {shar
     replace run := tried run
     rcases run with ⟨⟨seg,off⟩,rfl,run⟩ | ⟨e,rfl,run⟩
     · simp only [uncurry_apply_pair] at run
-      obtain ⟨_,_,run⟩ := bound run
+      obtain ⟨_,sign,run⟩ := bound run
       obtain ⟨_,push,run⟩ := bound run
       cases same run
-      exact ⟨_,pushed _ push,fun inside => find_is laid inside found⟩
+      exact ⟨_,pushed _ push,fun inside => find_is laid inside found,auth_is sign⟩
     · leaves run
       cases same run
 
 /-- What `slide` adds to `v` for the slots `zs`. -/
 def Slid (self : Slots) (shared : std.collections.hash.set.HashSet Std.U64) (zs : List Std.U64) (v w : List bald_macho_opcodes.Rebase) : Prop :=
-  ∃ rs, w = v++rs ∧ List.Forall₂ (fun (z : Std.U64) r => Inside self.segments z.val → spot self.segments r.seg.val r.seg_off.val = some z.val)
+  ∃ rs, w = v++rs ∧ List.Forall₂ (Slides self)
     (zs.filter (· ∉ shared.keys)) rs
 
 theorem Slid.more {self : Slots} (laid : Laid self.segments) {shared zs v} {w u : alloc.vec.Vec bald_macho_opcodes.Rebase} {z} (h : Slid self shared zs v w.val)

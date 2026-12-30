@@ -78,10 +78,10 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 | Definitions in libraries (122) | not shown: a witness, but the second point isn't checked | [LinkWitness](../verification/aeneas/LinkWitness.lean) for `same_library`, from the bytes of a small library through Bald's parser, search and binder, [ImportedWitness](../verification/aeneas/ImportedWitness.lean) for `imported_library`, [IndexWitness](../verification/aeneas/IndexWitness.lean) for the index, [FirstWitness](../verification/aeneas/FirstWitness.lean) for `first_library`, [RetainedWitness](../verification/aeneas/RetainedWitness.lean) for `settled` |
 | `Slots.Claim` (123) | not shown | The test of the slots: 233 files of Bald have enough. Of the theorems for the claim, those about tables have [an example](lean-linker-roadmap.md#stream-123-slots) for which all assumptions hold and Bald's code returns. 123 compared the contracts of all 184 theorems with Bald's functions, by reading. One was too strong and is repaired |
 | `LayoutClaim` (125) | not shown | 853 layouts of Bald meet every condition, and 1,432 copies with one change each break exactly theirs. For the proof about ordinary GNU links, a program of five sections meets the assumptions about sections, options and the functions behind them. Those with numbers are computed by running the translated functions. What the drivers hand on, and the rooms of slots and dynamic tables, have no example. For the values of symbols (85b), [GlobalWitness](../verification/aeneas/GlobalWitness.lean) has a real object that meets the assumptions about which definitions and names of the linker a link uses. No example meets all assumptions of `ValuedStage.symbols`, which joins the theorems about these values |
-| `Merged` (84), `merged_of_computed` | not shown | No example goes from the input files through `merge_names` and `dedup_named` or `dedup_grouped` to `Merged`. For the last function alone, [FinishWitness](../verification/aeneas/FinishWitness.lean) has a link with three merged inputs and two shards that meets all assumptions of `finish_ends` (`holds`, `ready`), and the checker runs it. The functions without a translation answer there as the example says, not as Bald's do. `finish_ends` is only about links where no output section has 2^62 bytes or more of ordinary contents, no placement has an offset of 2^63 or more, no table of debug strings is left for later, as Bald does in a giant link, no section is GNU MBIND, and no RISC-V object comes first. That an input and its representative have the same name, and that the placements of the inputs name their places in the list, are assumed (`Ready`), and so is that the functions without a translation return |
+| `Merged` (84), `merged_of_calls` | not shown: a witness, but the second point is open | `merged` in [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) starts from the bytes of an object with two equal constants, which the reference reads. `merge_names`, `dedup_named` and `finish_merge_dedup` run on its merge input one after another (the checker runs them: `CallsRun`), and all assumptions of `merged_of_calls` hold. The scan of the section is written down by hand, and `read_header`, which reads the header of the input, answers as the example says. No example has strings, two inputs that share a table, or hashes instead of bytes. That an input is the reference's part (`PartAt`), and that the layout keeps the finished sections, is assumed of the driver. For the last function alone, [FinishWitness](../verification/aeneas/FinishWitness.lean) has a link with three merged inputs and two shards. `finish_ends` is only about links where no output section has 2^62 bytes or more of ordinary contents, no placement has an offset of 2^63 or more, no table of debug strings is left for later, as Bald does in a giant link, no section is GNU MBIND, and no RISC-V object comes first. That an input and its representative have the same name, and that the placements of the inputs name their places in the list, are assumed (`Ready`), and so is that the functions without a translation return |
 | `ContentsClaim` (126) | not shown | By `example_file` in [ContentsExample](../verification/aeneas/ContentsExample.lean), one small ELF file meets all that `ContentsClaim` says about a file: `Filled`, `Named` and each condition of the stage. It has a section with relocated code, a PLT entry, a word of the GOT and two relocations, but no thread-local variables, IBT, packed relocations or indirect functions. Not shown: that Bald writes it, `complete`, and the conditions of other stages |
 | `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table, [NamesWitness](../verification/aeneas/NamesWitness.lean), [NeedsWitness](../verification/aeneas/NeedsWitness.lean) and [SymbolVersionsWitness](../verification/aeneas/SymbolVersionsWitness.lean) have examples for names, needed versions and the versions of symbols, and [ExportTable](../verification/aeneas/ExportTable.lean) for the order of the exports. [DynamicTags](../verification/aeneas/DynamicTags.lean) has one for the tags. How a loader reads the version tables (`LoadedVersions`), hash tables, copied rows and the payload have none |
-| `UnwindClaim` (127) | not shown | `Listing.Tidy` is a premise that nobody has proved for Bald |
+| `UnwindClaim` (127) | not shown | No example for the claim as a whole. [Those of its parts](#unwinding) hold together. The layout has to give `Placed` and `Mapped`, and section GC `Retained` |
 | `traceable` (129) | not shown: a witness, but the second point isn't checked for all functions | [TraceWitness](../verification/aeneas/TraceWitness.lean): an object with one function, to which Bald adds a row for its own code, and the file of 288 bytes. [TraceRuns](../verification/aeneas/TraceRuns.lean) proves that `tables`, `join`, `starts` and `write_sorted` return what it says, in both overflow modes, and the kernel checks each step. Of these four, the theorem only assumes that they return. What it assumes of `parse`, the sort, `Plan::size` and `add_x86_64_plt` has no proof about these functions yet. Needs a 64-bit target |
 
 These have the forms that went wrong before, so they come first:
@@ -199,7 +199,7 @@ into one theorem about a `Stages`:
 
 - `sound`: the same sections, symbols and names (`object_file_reads`) and the same relocations of loaded sections (`object_file_relocations`, which needs `Unmarked`).
 - `indexed`: the length and hash of each global's name, and the section groups (`object_file_names`, `object_file_groups`), for files under 4 GiB.
-- `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`).
+- `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`). [LLD mode](#objects-in-lld-mode) has a longer list (`object_accepts_any`).
 
 [Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. For a nonempty chosen object, `Excused.damaged` also covers failure of the older reader. In that case `Unfit` holds vacuously.
 Refusal of the listed faults by Bald is only tested, for all but the size
@@ -286,8 +286,8 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Stage | In LLD mode | Assumes GNU mode |
 | --- | --- | --- |
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
-| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode) | that the parser accepts what it should (`object_accepts`) |
-| Libraries (121) | the definitions of a library (`Read` in `DsoLibrary`) | the names that it needs, and so `sound` and `complete` |
+| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode). [What the parser accepts](../verification/aeneas/ObjectParses.lean) (`object_accepts_any`) | |
+| Libraries (121) | all of `LibraryClaimIn` ([claim](../verification/aeneas/DsoComplete.lean), `claim_any`), [under two more conditions](#shared-libraries-in-lld-mode) | |
 | Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
 | Tables (124) | hash and version tables | the list of tags (`DynamicTags`) |
@@ -304,6 +304,25 @@ The theorems about LLD mode leave out two kinds of objects. Of 11,749 objects of
 
 LLD's rules also accept a RELA table with another entry size, or linked to another symbol table. The theorems cover these. Its list of groups includes those without a word,
 but the parser then refuses the object, so both modes keep the same groups (`listing_same`).
+
+**What Bald may refuse.** [Refusal](../verification/LinkReferenceRefusal.lean) lists it for both modes, and `object_accepts_any` proves that Bald's parser accepts every other object
+that the Lean linker reads. In LLD mode the list has everything in `Malformed` and five more reasons, which follow LLD's own checks:
+
+- an alignment that is no power of two (GNU mode rounds it down)
+- a symbol with a binding from 3 to 9
+- a tentative definition whose alignment is no power of two below 4 GiB
+- a table of versions in a file without a symbol table
+- a section group with another entry size than 4, a partial word, no word, or other flags than 0 and 1
+
+A global symbol among the local ones is `mixed` in both modes, although GNU mode accepts it if it comes before the first global one. REL tables are on the list (`implicit`), although Bald reads them in LLD mode:
+the proof doesn't cover that reader.
+
+None of 27,555 objects of glibc, GCC, LLVM and Rust's toolchains meets one of the five. [The test](../verification/link_reference_malformed.py) damages objects one field at a time,
+and Bald refuses only what is on the list of its mode. LLD refuses what is only on the list of LLD mode too, with two exceptions that no compiler writes: it doesn't look at the alignment
+of sections that get no place in the output, such as `.symtab`, and it accepts versions without symbols.
+
+`object_accepts_any` needs one more condition in LLD mode (`NoVersions`): Bald's search finds no `@` in a string table. It also assumes of the decoders in LLD mode what was assumed in GNU mode: they expand every stream that the Lean linker
+expands to at most 4 GiB. LLD mode has a decoder of its own, so this is one more assumption.
 
 ## Stack traces
 
@@ -393,7 +412,7 @@ is read-only once loaded, and how it meets a tentative definition of the program
 - `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`). The path and the recorded name have to be
   `Spelt`: each letter stands for a byte, and there are fewer than 2^32 of them. A Lean `String` could hold others, but no command or file can.
 
-Both are proved ([claim](../verification/aeneas/DsoComplete.lean)) for the parser as Bald ships it, in GNU mode. The end-to-end claim has to carry the
+Both are proved ([claim](../verification/aeneas/DsoComplete.lean)) for the parser as Bald ships it, in GNU mode and [in LLD mode](#shared-libraries-in-lld-mode). The end-to-end claim has to carry the
 assumption that every shared library of the command is `intact` and `tidy`: no linker writes others, unless they have 4 GiB or more.
 
 `complete` also has to know that the code outside of the translation returns, which is one structure, `Returning`:
@@ -425,6 +444,18 @@ test runs, takes the names from `Definitions::keys`. If no name has two definiti
 Otherwise `keys` walks the map, and gives the same names once each, in an order about which nothing is proved (`map_keys`). `Definitions` fills its records lazily through atomics and raw
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
+
+### Shared libraries in LLD mode
+
+`LibraryClaimIn lld` is the same claim for either mode, and `claim_any` proves it. As LLD, Bald reads a library a little differently, so the claim asks more of the file:
+
+- `sound` also needs `wellNamed`. Bald as LLD keeps an own name that is empty, where the Lean linker takes the name of the file. And if a symbol asks for a version whose number is
+  left out in the table of needed versions, but isn't behind its end, Bald as LLD asks for an empty version. In GNU mode it refuses the library.
+- `complete` also needs `strict`, which has LLD's own checks: there is a local symbol, and none after the first global one. No definition is local by its version.
+  The version indexes belong to a table of dynamic symbols. And the records of needed versions are as many as the table says, one behind the other.
+  LLD's check of these records (`bald_input_policy::versions::check`) is translated and proved, too, so LLD mode assumes nothing more about Bald.
+
+All 686 libraries of an Ubuntu 24.04 system meet both conditions, and so do those that [the test](../verification/library_stage.py) links. The test compares both modes with the Lean linker.
 
 ### Definitions in libraries
 
@@ -528,7 +559,7 @@ Of the two theorems that connect Bald's archive drains to the Lean linker, `memb
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
 But until 25 December 2026 both asked for something of every table that fits the archives, and some of those tables lack it as soon as two archives
 have a name. That is so in every static C program, so neither theorem said anything about one (`Leads`, `writes` and `rows` before `leads_exact`).
-Now a [second example](../verification/aeneas/PairLoads.lean), with such a name, meets all assumptions of `scan_loads`. For the scan,
+Now a [second example](../verification/aeneas/PairLoads.lean), with such a name and a library behind the archives, meets all assumptions of `scan_loads`. For the scan,
 [tracked_loads](lean-linker-roadmap.md) no longer assumes when `GroupPasses::allows` skips a pass, and
 `eager::collect` is proved to list the symbols of the named files for it. `members_exact` no longer assumes what functions of `speculate` do.
 
@@ -627,16 +658,40 @@ relocations is right by itself, its other bytes are those of the input, and the 
   looked up are ones that the claim allows (`Meant`), the value fits, and nothing changes the field later. An example of two
   halves shows that all of this can hold together, for one `call`: `call_written` in [FieldsExample](../verification/aeneas/FieldsExample.lean) has the part about Bald,
   in a static program, and `call_meant` in ContentsExample the part about the file, with the same addresses and bytes.
-- [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number.
+- [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number. [GotChanged](../verification/GotChanged.lean)
+  has the same for code that the file has byte by byte. By `relaxed_field` in [GotRight](../verification/aeneas/GotRight.lean), Bald writes such code whenever it changes the instruction
+  around a GOTPCREL, GOTPCRELX, REX_GOTPCRELX or CODE_4_GOTPCRELX field, and changes nothing else in the section. Assumed: the bytes of the instruction before its field are still those of the input
+  (`Fresh`), the file has what Bald wrote (`Filed`), and what the symbol and the output are (`Fine`). [GotExample](../verification/aeneas/GotExample.lean) has a static program that meets all of this.
 - [ThreadMeans](../verification/ThreadMeans.lean): an access to a thread-local variable keeps its form, and the word in the GOT holds what it is for.
-- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one.
+- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one. By [ThreadWritten](../verification/aeneas/ThreadWritten.lean), Bald writes such code in GNU mode
+  whenever it changes an access, with a number for a variable of the program and through a word of the GOT for one of a library. Assumed is `Filed` as above, that the word of the GOT
+  has the distance, that the number leads to the variable (`owns`), and that the next relocation calls `__tls_get_addr` (`Calls`).
+  [ThreadLoadExample](../verification/aeneas/ThreadLoadExample.lean) has a static program with one variable. Not done are code for x32, and local dynamic in LLD mode, which subtracts from the thread pointer.
 
-They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. Not covered are sizes of symbols,
+**For a whole section**, `All.right` in [SectionRight](../verification/aeneas/SectionRight.lean) puts these together: Bald's loop over its relocations leaves a section that `Case.holds` accepts, if each turn
+is right by itself (`Right`) and no two turns share a byte. A turn has the bytes of its instruction and field as its part, so what an earlier turn wrote right before the instruction does no harm.
+[SectionKinds](../verification/aeneas/SectionKinds.lean) has the turns that relax a use of the GOT, [SectionThreads](../verification/aeneas/SectionThreads.lean) those that change an access to a thread-local
+variable, and [SectionWords](../verification/aeneas/SectionWords.lean) those that write a field (`word_right`, and `thread_right` for accesses that Bald keeps). [SectionExample](../verification/aeneas/SectionExample.lean)
+runs the loop over a call, a load from the GOT and a load of a thread-local distance right behind each other. Still assumed: that the values in Bald's tables are the addresses of the symbols and slots, that the
+loader writes only to fields of these relocations, and that Bald works through the whole table in one part (`parts::split` can divide long ones). Not covered are sections with erased bytes or flipped branches, and
+references to discarded sections.
+
+They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. `Fine` leaves out four things that Bald does and the claim doesn't accept, or not always. None of them is a
+wrong link as far as we know: a call with other padding (`-z call-nop`), an operation on 32 bits with an address of 2 GiB or more, and for a relocation of the old kind (GOTPCREL) a load
+of 32 bits, or bytes that could be the end of an AVX-512 store. Not covered are sizes of symbols,
 changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. [ContentsExample](../verification/aeneas/ContentsExample.lean)
 has a file that meets these assumptions, and all conditions of the stage (`all_conditions`).
 
+[GotApart](../verification/GotApart.lean) is about the condition `GOT words`. It holds if no variable of the program contains a word that code uses or that the loader fills for a call
+(`slots_apart`), for example because these words are in a range of addresses without variables (`foreign_in`). Left for 125: that `.got` and `.got.plt` are such ranges.
+
 [LoaderRows](../verification/LoaderRows.lean) is about the loader's relocations. If each is in order (`Proper`: a kind that the loader knows, a symbol if the kind needs one, a place that the
 loader can write, a resolver of this file) and the dynamic section names the tables (`Tables`), the conditions `written words` and `resolvers` hold, and `Spots.Named`.
+
+[StartupTable](../verification/StartupTable.lean) is about static programs at a fixed address, which have no loader. If `.rela.iplt` has only `R_X86_64_IRELATIVE` rows from
+`__rela_iplt_start` to `__rela_iplt_end`, each for a writable word and with a resolver of the inputs (`Calls`), the conditions `startup relocations`, `written words` and `resolvers` hold, and the
+startup code gets exactly these rows (`delivers`). For an empty table, `DriverStartupApplied.empty` has the first one. A static program that can be loaded anywhere has its rows in `.rela.dyn`, so
+`LoaderRows` applies. [The example](../verification/StartupTableExample.lean) is a program with one indirect function.
 
 [The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
@@ -692,7 +747,9 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
 - [FrameAdded](../verification/aeneas/FrameAdded.lean): `attach_one` changes nothing, or adds one plan at the end of the records and moves the end mark behind it (`attached`). It
   gives the plan the header of an input only if that has the bytes of `standard` and no relocations (`Picked`). By `booked` in
-  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `plt` in
+  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `prepared` in
+  [FramePrepared](../verification/aeneas/FramePrepared.lean), `prepare` adds one plan for each of `.plt` and `.plt.sec` that has entries, for all of its code, and no others. It needs an
+  `.eh_frame` in the link and no retpolines (`-z retpolineplt`, for which neither GNU ld nor Bald has records). By `plt` in
   [FrameReused](../verification/aeneas/FrameReused.lean), this gives all of `FrameRights.Plt`: the header is the usual one in the claim's input, too, if Bald reads the same bytes and
   relocations there (`Sees`). Still assumed: that the layout carries the collector's fragments (`Carries`), that no record is rewritten for other addresses, and that each plan reaches
   its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
@@ -706,6 +763,10 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   (`writes_`), and `lists` gives the claim for it (`whole_link`), so all its assumptions can hold together. That link is static, with a search table and without a PLT.
   Its startup file could register the records from their start on (`Starts`). To show this, a caller needs the size and place of each record, so `lists` returns them.
   The claim is about the whole input sections, with the records of dropped functions (`Selection.grown`), so both linkers read the same bytes.
+- [UnwindKeep127Lists](../verification/aeneas/UnwindKeep127Lists.lean): for links without records for a PLT, `plain_lists` needs neither `Keeps` nor that no two functions share an address.
+  `live_keeps` ([UnwindKeep127](../verification/aeneas/UnwindKeep127.lean)) gets the former from the walk through each section, if Bald keeps the sections that the claim keeps (`Retained`).
+  `separated` ([UnwindKeep127Ranges](../verification/UnwindKeep127Ranges.lean)) gets the latter from the claim's own check of the inputs (`separate`), if sections don't overlap and Bald keeps no other
+  function with a record. `whole` ([UnwindKeep127Whole](../verification/aeneas/UnwindKeep127Whole.lean)) runs the collector and the writer on one link and shows the claim for the file.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).

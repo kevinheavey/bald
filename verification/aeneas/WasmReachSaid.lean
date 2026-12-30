@@ -1,9 +1,9 @@
 import PlainObject
-import WasmReachRecords
+import WasmReachFlagged
 
 /-! What the walk has to know of its objects, from what the proofs about Bald's parser say of them. -/
 open Aeneas Aeneas.Std Result bald_wasm_gc_walk
-open WasmLink.Plain (Says)
+open WasmLink.Plain (Says SaysSymbol chunk_at)
 open WasmLink.Meaning (Link)
 namespace WasmReachSaid
 open WasmReach (Object Chunk)
@@ -34,22 +34,12 @@ theorem targets_said {o : Object} {c : Chunk} {fs : List WasmLink.Fixup}
     rw [UScalar.cast_val_eq, Nat.mod_eq_of_lt big]
     simpa [fixup, six] using target
 
-/-- The chunk at a place, if the list says what the file has in each. -/
-theorem chunk_at {α : Type} {o : Object} {l : List Chunk} {items : List α} {all : List (_root_.Array WasmLink.Fixup)} {say : α → _root_.Array WasmLink.Fixup → WasmLink.Plain.Chunk}
-    (same : l.map (plainChunk o) = (items.zip all).map fun x => say x.1 x.2) (count : items.length = all.length) {n : Nat} {fs : _root_.Array WasmLink.Fixup}
-    (at_ : all[n]? = some fs) : ∃ c, l[n]? = some c ∧ plainChunk o c = say (items[n]'(count ▸ (List.getElem?_eq_some_iff.mp at_).1)) fs := by
-  obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp at_
-  have one := congrArg (·[n]?) same
-  simp only [List.getElem?_map] at one
-  rw [List.getElem?_eq_getElem (l := items.zip all) (by simp; omega)] at one
-  obtain ⟨c, here, e⟩ := Option.map_eq_some_iff.mp one
-  exact ⟨c, here, by simpa [List.getElem_zip] using e⟩
+/-- Bald's list `objs` has the file `f` of the link at `object f`, and that object says what the file says. Selection may have marked its parts. -/
+def Saying (objs : List Object) (l : Link) (object : Nat → Nat) : Prop :=
+  ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, objs[object f]? = some o ∧ Says file (said o).unmarked numbers
 
-/-- **What the walk needs to know of the objects.** Bald's list `objs` has the file `f` of the link at `object f`. No function or segment has the offset of a
-section, which only debug information has. -/
-theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
-    (files : ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, objs[object f]? = some o ∧ Says file (said o) numbers)
-    (places : ∀ file ∈ l.files, ∀ fs ∈ file.code.toList ++ file.data.toList, ∀ fx ∈ fs, fx.kind ≠ 9) : WasmReach.Reads objs l object where
+/-- **The relocations that the walk reads** are those of the files. -/
+theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat} (files : Saying objs l object) : WasmReach.Reads objs l object where
   code := by
     intro f i file n fixups at_ own fields
     obtain ⟨good, o, numbers, there, held⟩ := files f file at_
@@ -63,9 +53,11 @@ theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
     · rw [ite_eq_left up] at own; cases own
     rw [ite_eq_right up] at own found
     cases own
-    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Function) fs => WasmLink.Plain.chunk x.body fs) held.code (by simpa using good.code.symm) (by simpa using found)
-    exact ⟨o, c, there, here, fun fx mem j target => targets_said (congrArg (·.fixups) same) mem
-      (places file (_root_.Array.mem_of_getElem? at_) fs (List.mem_append_left _ (by simpa using _root_.Array.mem_of_getElem? found)) fx (by simpa using mem)) target⟩
+    have found : file.code.toList[i-(WasmLink.Meaning.importsOf file.module WasmLink.Meaning.isFunc).size]? = some fs := by simpa using found
+    have lt := (List.getElem?_eq_some_iff.mp found).1
+    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Function) fs => WasmLink.Plain.chunk x.body fs) ((List.map_map ..).symm.trans held.code)
+      (List.getElem?_eq_getElem (l := file.module.functions.toList) (by have := good.code; simp at lt ⊢; omega)) found
+    exact ⟨o, c, there, here, fun fx mem kind j target => targets_said (congrArg (·.fixups) same) mem kind target⟩
   data := by
     intro f s p fixups fields
     simp only [WasmLink.Meaning.Link.fields?, WasmLink.Meaning.Link.segment?, Option.bind_eq_bind, Option.bind_eq_some_iff] at fields
@@ -78,13 +70,52 @@ theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
     cases x_
     cases e
     obtain ⟨good, o, numbers, there, held⟩ := files f file at_
-    have sizes : (file.module.data.toList.zip file.segments.toList).length = file.data.toList.length := by
-      have := good.segments
-      have := good.data
-      simp; omega
-    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2 fs) held.data sizes (by simpa using found)
-    exact ⟨o, c, there, here, fun fx mem j target => targets_said (congrArg (·.fixups) same) mem
-      (places file (_root_.Array.mem_of_getElem? at_) fs (List.mem_append_right _ (by simpa using _root_.Array.mem_of_getElem? found)) fx (by simpa using mem)) target⟩
+    obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2 fs) (item := (d, w))
+      ((List.map_map ..).symm.trans held.data) (List.getElem?_zip_eq_some.mpr ⟨by simpa using data, by simpa using segment⟩) (by simpa using found)
+    exact ⟨o, c, there, here, fun fx mem kind j target => targets_said (congrArg (·.fixups) same) mem kind target⟩
+
+/-- **What an object defines has numbers after its imports.** -/
+theorem numbered_said {o : Object} {file : WasmLink.ObjectFile} {numbers} (good : WasmLink.WellFormed file) (held : Says file (said o).unmarked numbers) : WasmReach.Numbered o := by
+  intro s mem own
+  have mem : plainSymbol s ∈ (said o).unmarked.symbols := List.mem_map_of_mem mem
+  have own : (plainSymbol s).flags.testBit 4 = false := by
+    have : s.flags.val &&& 2^4 = 0 := by simpa [WasmReach.Undefined] using own
+    rw [Nat.and_two_pow] at this
+    cases b : s.flags.val.testBit 4 with
+    | false => exact b
+    | true => rw [b] at this; cases this
+  have lens := And.intro (congrArg List.length held.functionImports) (And.intro (congrArg List.length held.globalImports) (congrArg List.length held.tagImports))
+  simp only [WasmLink.Plain.Object.unmarked, said, List.length_map] at lens
+  refine ⟨fun is => ?_, fun _ => ⟨fun is => ?_, fun is => ?_⟩⟩
+  · rw [lens.2.2]; exact held.numbered good mem own (kind := .tag) (by simp only [plainSymbol, kindOf, is]) (by simp) rfl
+  · rw [lens.1]; exact held.numbered good mem own (kind := .func) (by simp only [plainSymbol, kindOf, is]) (by simp) rfl
+  · rw [lens.2.1]; exact held.numbered good mem own (kind := .global) (by simp only [plainSymbol, kindOf, is]) (by simp) rfl
+
+/-- **Bald's symbols are those of the files.** That a definition which its file keeps is active and not dropped is for selection to prove. -/
+theorem mirrors_said {objs : List Object} {active : List Bool} {l : Link} {object : Nat → Nat} (files : Saying objs l object)
+    (kept : ∀ r s, l.symbol? r = some s → l.defines r = true → s.kind ≠ .section_ → active[object r.1]? = some true ∧
+      ∀ o t, objs[object r.1]? = some o → o.symbols.val[r.2]? = some t → ¬WasmReach.Dropped o t) : WasmReach.Mirrors objs active l object where
+  defined r s h defines kind := by
+    obtain ⟨on, stays⟩ := kept r s h defines kind
+    obtain ⟨file, hf, hs⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨good, o, numbers, there, held⟩ := files r.1 file hf
+    obtain ⟨p, hp, same⟩ := held.symbol_at hs
+    obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp ((List.getElem?_map ..).symm.trans hp)
+    refine ⟨on, o, t, there, ht, fun three => ?_, fun un => ?_, stays o t there ht, same.flags⟩
+    · have := same.kind
+      simp only [plainSymbol, kindOf, three, Option.some.injEq] at this
+      exact kind this.symm
+    · unfold Link.defines at defines
+      rw [h] at defines
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at defines
+      refine defines.1 (same.undefined.mp ?_)
+      have un : ¬ t.flags.val &&& 2^4 = 0 := un
+      rw [Nat.and_two_pow] at un
+      cases b : t.flags.val.testBit 4 with
+      | true => exact b
+      | false => rw [b] at un; exact absurd (by simp) un
 
 #print axioms reads_said
+#print axioms numbered_said
+#print axioms mirrors_said
 end WasmReachSaid

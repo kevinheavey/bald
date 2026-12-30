@@ -289,8 +289,9 @@ structure Symbols_ (d : List Std.U8) (hs : List Shdr) (versions : Option Std.Usi
 theorem dynsym_accepts (host : Host σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True)
     (calls : TableCalls σ) {d : Slice Std.U8} (at_ : CastsAt σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 8 d.val)
     (byte : CastsAt σ U8.Insts.BytemuckPodPod 1 1 d.val) {nm : Str} {eh} {hs : Slice Shdr} {x : Shdr} {versions} (table : Symbols_ d.val hs.val versions x)
-    (hashes : ∀ h ∈ hs.val, h.sh_type.val = 0x6ffffff6 → h.sh_offset.val + h.sh_size.val ≤ d.val.length) :
-    Accepts (dynsym (σ := σ) nm d eh hs x versions false) fun t => t.strtab.val.length ≤ max 1 d.val.length := by
+    (hashes : ∀ h ∈ hs.val, h.sh_type.val = 0x6ffffff6 → h.sh_offset.val + h.sh_size.val ≤ d.val.length)
+    {lld : Bool} (starts : lld = true → x.sh_info.val ≠ 0) :
+    Accepts (dynsym (σ := σ) nm d eh hs x versions lld) fun t => t.strtab.val.length ≤ max 1 d.val.length := by
   obtain ⟨t,link,strings⟩ := table.strings
   have fits := table.fits
   have whole := table.whole
@@ -367,7 +368,11 @@ theorem dynsym_accepts (host : Host σ) (layout : Casts σ bald_elf_abi.Sym.Inst
   simp only [size_run,lift,Std.bind_ok,stride,bne_self_eq_false,Bool.false_eq_true,ite_false,multiple x.sh_size (UScalar.cast .U64 size) (by rw [entry]; exact whole),
     ite_true,quot,wide,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,same_,info,cast,
     core.result.Result.Insts.AnyhowContext.with_context,linked,valid,iter,found,uncurry]
-  exact Gives.also piece fun o1 _ _ => Gives.also (read o1) fun o2 _ _ => Gives.also (kept o2) fun g _ _ => .value long
+  -- LLD also refuses a table without a local symbol.
+  have first : lld = true → ¬ x.sh_info = 0#u32 := fun yes h => starts yes (by rw [h]; rfl)
+  cases lld
+  on_goal 2 => simp only [first rfl,ite_false,ite_true]
+  all_goals exact Gives.also piece fun o1 _ _ => Gives.also (read o1) fun o2 _ _ => Gives.also (kept o2) fun g _ _ => .value long
 
 #print axioms dynsym_accepts
 end bald_dso_tables

@@ -118,9 +118,9 @@ theorem selector_serves (known : Known C w o f x) (table : Table arm x source) (
 
 variable {k : bald_macho_ids.InputSectionId} {p : Sect} {start : Nat} {ch : MachoLink.Meaning.Choice} {behind : Nat}
 
-/-- Each address that the field asks for is in Bald's piece `p` of the claim's section, and in the image. -/
+/-- Each address that the field asks for is in Bald's piece `p` of the claim's section, which is not empty, and in the image. -/
 def Reaches (w : World) (f : Nat) (x : Object) (c : Context) (st : Site) (y : MachoLink.Fixup) (data : ByteArray) (k : bald_macho_ids.InputSectionId) (p : Sect) : Prop :=
-  ∀ stored, CoreLink.field data y.offset y.kind.width = .ok stored → ∀ a, Asks c st y stored p.input_section.val a →
+  0 < p.size.val ∧ ∀ stored, CoreLink.field data y.offset y.kind.width = .ok stored → ∀ a, Asks c st y stored p.input_section.val a →
     0 ≤ a ∧ MachoRelocStrings.Holds x p a.toNat k.val ∧ (there w f p.input_section.val a.toNat).isSome = true
 
 /-- **A field that tells an address in a section.** -/
@@ -133,8 +133,8 @@ theorem section_serves (known : Known C w o f x) (table : Table arm x source) (f
     Serves arm C o q x source routes place data n (here w f ch 0) st fx (toward fx p.input_section.val) := by
   refine ⟨Wanted (fun t => t) (view (here w f ch 0) p.input_section.val p start) st (toward fx p.input_section.val),
     ⟨rfl,fun out ok => section_filled (fun stored held a asks => ?_) (by rw [← through_same]; exact ok)⟩,fun z told => ?_⟩
-  · obtain ⟨positive,holds,kept⟩ := reaches stored held a asks
-    exact view_same known.spots sect went positive holds kept
+  · obtain ⟨positive,holds,kept⟩ := reaches.2 stored held a asks
+    exact view_same known.spots sect went reaches.1 positive holds kept
   · obtain ⟨quiet,low,alone,-,-⟩ := single_said table told
     refine ⟨quiet,?_⟩
     cases arm with
@@ -189,13 +189,13 @@ theorem section_pair_serves (known : Known C w o f x) (table : Table arm x sourc
     (at_p : x.sections.val[k.val]? = some p) (went : MachoTargets.Went (targets C) o k start)
     (sect : x.sections.val[q.val]? = some source) (frames : source.sectname ≠ toStr "__eh_frame") {t : MachoLink.Target}
     (away : ∀ z, Says n (alloc.vec.Vec.deref source.relocs) z fx → Away C o z.reloc (view (here w f ch behind) p.input_section.val p start) t)
-    (same : ∀ stored, CoreLink.field (bytes data.val) fx.offset fx.kind.width = .ok stored → ∀ a, Asks (here w f ch behind) st (less (toward fx p.input_section.val) t) stored p.input_section.val a →
+    (some_ : 0 < p.size.val) (same : ∀ stored, CoreLink.field (bytes data.val) fx.offset fx.kind.width = .ok stored → ∀ a, Asks (here w f ch behind) st (less (toward fx p.input_section.val) t) stored p.input_section.val a →
       0 ≤ a ∧ MachoRelocStrings.Holds x p a.toNat k.val ∧ (there w f p.input_section.val a.toNat).isSome = true) :
     Serves arm C o q x source routes place data n (here w f ch behind) st fx (less (toward fx p.input_section.val) t) := by
   refine ⟨Wanted (fun t => t) (view (here w f ch behind) p.input_section.val p start) st (less (toward fx p.input_section.val) t),
     ⟨rfl,fun out ok => section_filled (fun stored held a asks => ?_) (by rw [← through_same]; exact ok)⟩,fun z told => ?_⟩
   · obtain ⟨positive,holds,kept⟩ := same stored held a asks
-    exact view_same known.spots at_p went positive holds kept
+    exact view_same known.spots at_p went some_ positive holds kept
   · obtain ⟨quiet,low,-,-,pairs⟩ := single_said table told
     obtain ⟨m,paired,-⟩ := pairs minus
     exact ⟨quiet,section_pair_ready known told paired low arch checked target at_p went _ sect frames (away z told)⟩

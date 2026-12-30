@@ -5,7 +5,8 @@ use bald_coff_types::{
 };
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
-use bald_pe_section_plan::{Discovered, attributes::standard_characteristics};
+use bald_pe_section_order::name_key;
+use bald_pe_section_plan::{Contribution, Discovered, attributes::standard_characteristics};
 use bald_pe_write_plan::{OutSec, Placement, canonical};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
@@ -65,7 +66,7 @@ pub fn discover<'a>(
     selected: Option<&[Vec<bool>]>,
     folds: &Folds,
     export_targets: &[&[u8]],
-    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
+    DiscoveryOptions { gnu_ld, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
     // GNU pe.em excludes archive import trampolines if all references use
@@ -104,15 +105,13 @@ pub fn discover<'a>(
             // allocate a second table; the common path hashes no extra flags.
             let mut variants: FxHashMap<(&'a [u8], u32), OutputSectionId> = FxHashMap::default();
             let mut names = Vec::new();
-            let mut contributions = Vec::new();
+            let mut listed = Listed::new(folds.of_object(oi));
             // Most sections of a C++ object are copies that lost: visit only the rest.
             let mut pl = bald_pe_placements::Builder::new(o.sections.len());
             let mut delay_descriptor = false;
-            let mut long_names = Vec::new();
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
-            let mut folded = folds.of_object(oi);
             let kept = &comdat_kept[oi][..];
             let selected = selected.map(|selected| &selected[oi][..]);
             for (si, sh) in o.sections.iter().enumerate() {
@@ -145,46 +144,8 @@ pub fn discover<'a>(
                 }
                 let name = o.section_name_at(si);
                 delay_descriptor |= gnu_ld && name == b".text$2";
-                // Traditional import members repeat these exact-width names.
-                // Their canonical name and complete sort key are already known.
-                let (cn, mut key) = if name.len() == 8 && name.starts_with(b".idata$") {
-                    (b".idata".as_slice(), u64::from_be_bytes(name.try_into().unwrap()))
-                } else if mingw_names {
-                    let end = name
-                        .iter()
-                        .enumerate()
-                        .find_map(|(i, &c)| (c == b'$' || (c == b'.' && i != 0)).then_some(i))
-                        .unwrap_or(name.len());
-                    // LLD's `shouldStripSectionSuffix`: a MinGW COMDAT in a
-                    // standard section names its group after the `$`, so it
-                    // keeps input order with the plain section, unsorted.
-                    let comdat = sh.characteristics & IMAGE_SCN_LNK_COMDAT != 0
-                        && [b".text$".as_slice(), b".data$", b".rdata$", b".pdata$", b".xdata$", b".eh_frame$"]
-                            .iter()
-                            .any(|prefix| name.starts_with(prefix));
-                    (&name[..end], bald_pe_section_order::name_key(if comdat { &name[..end] } else { name }))
-                } else {
-                    gnu_placement(name, lld_link).unwrap_or((canonical(name), bald_pe_section_order::name_key(name)))
-                };
-                if gnu_ld {
-                    if cn == b".xdata" {
-                        key = 1;
-                    }
-                    if name == b".tls$AAA" {
-                        key = 0;
-                    }
-                    if name.starts_with(b".CRT$") {
-                        let group = match name.get(6) {
-                            Some(b'C') => 1,
-                            Some(b'I') => 2,
-                            Some(b'L') => 3,
-                            Some(b'P') => 4,
-                            Some(b'T') => 5,
-                            _ => 6,
-                        };
-                        key = (key & 0x00ff_ffff_ffff_ffff) | (group << 56);
-                    }
-                }
+                let comdat = sh.characteristics & IMAGE_SCN_LNK_COMDAT != 0;
+                let (cn, mut key) = output_of(name, comdat, (gnu_ld, lld_link, mingw_names));
                 // crtend's `.eh_frame` opens with the table's zero
                 // terminator: last, wherever its object falls among archive
                 // members (GNU ld keeps the command line's order).
@@ -231,19 +192,9 @@ pub fn discover<'a>(
                 }
                 let os = &mut outsecs[idx.index()];
                 os.chars |= chars;
-                let a = sh.contribution_alignment(guard_cf);
-                os.align = os.align.max(a);
                 pl.place(si, Placement { out: idx, ..Placement::default() });
                 let input = InputSectionRef::from_indices_unchecked(oi, si);
-                while folded.first().is_some_and(|&(removed, _)| removed < input) {
-                    folded.split_off_first();
-                }
-                if folded.first().is_none_or(|&(removed, _)| removed != input) {
-                    if name.len() > 8 && !long_names.contains(&key) {
-                        long_names.push(key);
-                    }
-                    contributions.push((input, idx, key));
-                }
+                listed.add((input, idx, key), name.len() > 8);
             }
             let delay = if delay_descriptor {
                 let mut families = Vec::new();
@@ -263,7 +214,7 @@ pub fn discover<'a>(
             } else {
                 Vec::new()
             };
-            (outsecs, names, pl.finish(), (contributions, long_names), delay)
+            (outsecs, names, pl.finish(), (listed.contributions, listed.long_names), delay)
         })
         .collect();
     // Old dlltool delay slots must stay writable. Discover their symbol
@@ -290,7 +241,7 @@ pub fn discover<'a>(
     let mut remaps = Vec::with_capacity(blocks.len());
     for block in &blocks {
         let mut remap = Vec::with_capacity(block.sections.len());
-        for &Local { name, chars, input_name, all_chars, align } in &block.sections {
+        for &Local { name, chars, input_name, all_chars } in &block.sections {
             // LLD's standard sections keep their own permissions even if the
             // first input of that name has a different characteristic set.
             if split
@@ -331,7 +282,6 @@ pub fn discover<'a>(
                 // section merely because another contribution is zero-backed.
                 output.chars &= !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
             }
-            output.align = output.align.max(align);
             remap.push(index);
         }
         remaps.push(remap);
@@ -370,6 +320,40 @@ pub fn discover<'a>(
     Discovered { outsecs, out_index, placements, contributions, long_names }
 }
 
+/// The contributions of an object, but for those that identical-code folding
+/// removed, and the keys of those with a name longer than a key.
+struct Listed<'f> {
+    folded: &'f [(InputSectionRef, InputSectionRef)],
+    contributions: Vec<Contribution>,
+    long_names: Vec<u64>,
+}
+
+impl<'f> Listed<'f> {
+    fn new(folded: &'f [(InputSectionRef, InputSectionRef)]) -> Self {
+        Self { folded, contributions: Vec::new(), long_names: Vec::new() }
+    }
+
+    /// The next section. They come in order, as `folded` is.
+    fn add(&mut self, contribution: Contribution, long: bool) {
+        let (input, _, key) = contribution;
+        if self.folds(input) {
+            return;
+        }
+        if long && !self.long_names.contains(&key) {
+            self.long_names.push(key);
+        }
+        self.contributions.push(contribution);
+    }
+
+    /// Whether another section takes the place of `input`.
+    fn folds(&mut self, input: InputSectionRef) -> bool {
+        while self.folded.first().is_some_and(|&(removed, _)| removed < input) {
+            self.folded.split_off_first();
+        }
+        self.folded.first().is_some_and(|&(removed, _)| removed == input)
+    }
+}
+
 /// What an object's contributions gave: its output sections, their names,
 /// its placements, contributions and sort keys, and its delay-load families.
 type Object<'a, C> = (Vec<OutSec>, Vec<(&'a [u8], u32, &'a [u8])>, Placements, C, Vec<Vec<u8>>);
@@ -382,9 +366,8 @@ struct Local<'a> {
     chars: u32,
     /// The least name of an input section, which named `/MERGE` rules rank by.
     input_name: &'a [u8],
-    /// Every contribution's characteristics, and their largest alignment.
+    /// Every contribution's characteristics.
     all_chars: u32,
-    align: u64,
 }
 
 /// The output sections of a block of objects, in the order they first appear.
@@ -403,13 +386,12 @@ impl<'a> Block<'a> {
             .map(|(outputs, names, ..)| {
                 let ids = outputs.iter().zip(names).map(|(output, &(name, chars, input_name))| {
                     let id = *at.entry((name, chars)).or_insert_with(|| {
-                        sections.push(Local { name, chars, input_name, all_chars: 0, align: 0 });
+                        sections.push(Local { name, chars, input_name, all_chars: 0 });
                         sections.len() as u32 - 1
                     });
                     let section = &mut sections[id as usize];
                     section.input_name = section.input_name.min(input_name);
                     section.all_chars |= output.chars;
-                    section.align = section.align.max(output.align);
                     id
                 });
                 ids.collect()
@@ -425,6 +407,60 @@ fn crtend(path: &str) -> bool {
     stem.ends_with("crtend") || stem.as_bytes().split_last().is_some_and(|(_, stem)| stem.ends_with(b"crtend"))
 }
 
+/// The output section that the name of an input section asks for, and what
+/// sorts it there: a name's key, but for the places that GNU ld's script gives.
+fn output_of(name: &[u8], comdat: bool, (gnu_ld, lld_link, mingw_names): (bool, bool, bool)) -> (&[u8], u64) {
+    // Traditional import members repeat these exact-width names.
+    // Their canonical name and complete sort key are already known.
+    let (output, key) = if name.len() == 8 && name.starts_with(b".idata$") {
+        (b".idata".as_slice(), u64::from_be_bytes(name.try_into().unwrap()))
+    } else if mingw_names {
+        mingw_output(name, comdat)
+    } else if let Some(placed) = gnu_placement(name, lld_link) {
+        placed
+    } else {
+        (canonical(name), name_key(name))
+    };
+    (output, if gnu_ld { script_key(name, output, key) } else { key })
+}
+
+/// LLD's MinGW names end at a `$`, or at the first dot after the leading one.
+fn mingw_output(name: &[u8], comdat: bool) -> (&[u8], u64) {
+    let end = match name {
+        [] | [b'$', ..] => 0,
+        [_, rest @ ..] => 1 + rest.iter().position(|&byte| byte == b'$' || byte == b'.').unwrap_or(rest.len()),
+    };
+    let output = &name[..end];
+    // LLD's `shouldStripSectionSuffix`: a MinGW COMDAT in a
+    // standard section names its group after the `$`, so it
+    // keeps input order with the plain section, unsorted.
+    let grouped = comdat
+        && name.get(end) == Some(&b'$')
+        && matches!(output, b".text" | b".data" | b".rdata" | b".pdata" | b".xdata" | b".eh_frame");
+    (output, name_key(if grouped { output } else { name }))
+}
+
+/// The key of a name where GNU ld's script has an order of its own.
+fn script_key(name: &[u8], output: &[u8], key: u64) -> u64 {
+    if output == b".xdata" {
+        1
+    } else if name == b".tls$AAA" {
+        0
+    } else if name.starts_with(b".CRT$") {
+        let group = match name.get(6) {
+            Some(b'C') => 1,
+            Some(b'I') => 2,
+            Some(b'L') => 3,
+            Some(b'P') => 4,
+            Some(b'T') => 5,
+            _ => 6,
+        };
+        (key & 0x00ff_ffff_ffff_ffff) | (group << 56)
+    } else {
+        key
+    }
+}
+
 /// GNU ld's default PE script places sections GCC names in the ELF style:
 /// the output section, and a sort key for the contribution (a name key, or
 /// one of the two below). `None` leaves the COFF `$` grouping to decide.
@@ -435,36 +471,44 @@ fn gnu_placement(name: &[u8], lld_link: bool) -> Option<(&'static [u8], u64)> {
     const INPUT_ORDER: u64 = 1;
     // After the rest of `.text`, as the script ends it.
     const LAST: u64 = u64::MAX;
-    let key = || bald_pe_section_order::name_key(name);
-    let prefixed = |prefix: &[u8]| name.starts_with(prefix);
-    if lld_link && (prefixed(b".gcc_except_table") || matches!(name, b".gcc_exc" | b".data2" | b".jcr")) {
+    let key = name_key(name);
+    if name.starts_with(b".text.") || name.starts_with(b".gnu.linkonce.t.") {
+        return Some((b".text", if lld_link { key } else { name_key(b".text") }));
+    }
+    if name.starts_with(b".eh_frame") {
+        return Some((b".eh_frame", INPUT_ORDER));
+    }
+    if name.starts_with(b".pdata.") {
+        return Some((b".pdata", key));
+    }
+    if name.starts_with(b".xdata.") {
+        return Some((b".xdata", key));
+    }
+    if lld_link {
         return None;
     }
-    Some(if prefixed(b".text.") || prefixed(b".gnu.linkonce.t.") {
-        (b".text", if lld_link { key() } else { bald_pe_section_order::name_key(b".text") })
-    } else if prefixed(b".gcc_except_table") || name == b".gcc_exc" {
-        (b".text", LAST)
-    } else if !lld_link && (name == b".ctor" || prefixed(b".ctors.")) {
-        (b".ctors", key())
-    } else if !lld_link && (name == b".dtor" || prefixed(b".dtors.")) {
-        (b".dtors", key())
-    } else if prefixed(b".eh_frame") {
-        (b".eh_frame", INPUT_ORDER)
-    } else if prefixed(b".pdata.") {
-        (b".pdata", key())
-    } else if prefixed(b".xdata.") {
-        (b".xdata", key())
-    } else if !lld_link && name == b".init" {
-        (b".text", 0)
-    } else if !lld_link && matches!(name, b".glue_7t" | b".glue_7") {
-        (b".text", LAST - 2)
-    } else if !lld_link && name == b".fini" {
-        (b".fini", LAST)
-    } else if !lld_link && name == b".data_cygwin_nocopy" {
-        (b".data", LAST)
-    } else if name == b".data2" || name == b".jcr" {
-        (b".data", bald_pe_section_order::name_key(b".data"))
-    } else {
-        return None;
+    if name.starts_with(b".gcc_except_table") {
+        return Some((b".text", LAST));
+    }
+    if name.starts_with(b".ctors.") {
+        return Some((b".ctors", key));
+    }
+    if name.starts_with(b".dtors.") {
+        return Some((b".dtors", key));
+    }
+    // Those of one name stay together: a program walks the list in `.jcr`.
+    Some(match name {
+        b".ctor" => (b".ctors", key),
+        b".dtor" => (b".dtors", key),
+        b".init" => (b".text", 0),
+        b".glue_7t" => (b".text", LAST - 3),
+        b".glue_7" => (b".text", LAST - 2),
+        b".gcc_exc" => (b".text", LAST - 1),
+        b".fini" => (b".fini", LAST),
+        // Between `.data` and `.data$*`, and behind those.
+        b".data2" => (b".data", name_key(b".data") + 1),
+        b".jcr" => (b".data", name_key(b".data%")),
+        b".data_cygwin_nocopy" => (b".data", LAST),
+        _ => return None,
     })
 }

@@ -486,6 +486,7 @@ fn meaning(var: Var) -> Meaning {
         | Var::LlvmPlugin
         | Var::C2Dll
         | Var::VcToolsInstallDir
+        | Var::WinePrefix
         | Var::Path
         | Var::CollectGcc
         | Var::CollectGccOptions

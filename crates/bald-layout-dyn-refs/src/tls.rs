@@ -6,20 +6,29 @@ use bald_input_types::FileRef;
 use bald_layout_placement::{DROPPED, Placement};
 use bald_resolve_types::{Definition, Resolution};
 
+/// Also report whether a surviving definition may need a visibility check.
 pub fn check(
     files: &[FileRef],
     libraries: &[&SharedObject],
     resolution: &Resolution,
     placements: &[&mut [Placement]],
-) -> Result<()> {
+) -> Result<bool> {
+    let mut hidden = false;
+    let filters = (resolution.globals.len() <= 1024 && libraries.iter().map(|d| d.refs.len()).sum::<usize>() >= 1024)
+        .then(|| resolution.batch_lookup());
+    let lookup = |name: &[u8]| match &filters {
+        Some(find) => find(name),
+        None => resolution.lookup_idx(name),
+    };
     for library in libraries {
         for reference in &library.refs {
             if reference.kind == DsoRefKind::Needed {
                 continue;
             }
-            let Some(global) = resolution.lookup(reference.name) else {
+            let Some(id) = lookup(reference.name) else {
                 continue;
             };
+            let global = &resolution.globals[id.index()];
             let (is_tls, origin) = match global.def {
                 Definition::Section(id) => {
                     let file = &files[id.file.index()];
@@ -41,6 +50,8 @@ pub fn check(
                 | Definition::Dynamic { .. }
                 | Definition::DiscardedCommon { .. } => continue,
             };
+            hidden |=
+                reference.kind == DsoRefKind::Strong && !reference.versioned && matches!(global.visibility(), 1 | 2);
             if is_tls != (reference.sym_type == STT_TLS) {
                 let name = String::from_utf8_lossy(reference.name);
                 if is_tls {
@@ -50,5 +61,5 @@ pub fn check(
             }
         }
     }
-    Ok(())
+    Ok(hidden)
 }

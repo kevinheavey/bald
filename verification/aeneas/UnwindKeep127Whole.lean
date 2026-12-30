@@ -91,7 +91,7 @@ theorem whole (par : bald_par.Par) (preserve : Bool) (files : Slice bald_output_
     refine ⟨settled.room.space,settled.alone,settled.same,settled.sorts,settled.linked,settled.shared,⟨rfl,rfl⟩,settled.whole,.inl (by decide),?_⟩
     rw [FrameWholeWitness.old_bytes]
     exact (by decide +kernel : ∀ i < 52, before[0x100+i]? = some 0#u8)
-  obtain ⟨l,long,lists_⟩ := lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
+  obtain ⟨l,long,lists_⟩ := plain_lists given FrameWrittenWitness.linked FrameWrittenWitness.static rfl inputs result ne .done
     ⟨size.symm,count.symm⟩ passed rfl (by decide) (by decide) (by decide) ran file (loaded facts quiet own)
     (by
       intro _ x mem named

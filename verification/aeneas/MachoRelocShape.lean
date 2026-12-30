@@ -108,7 +108,7 @@ variable {arch : MachoLink.Arch} {n : Numbering} {relocs : Slice Info} {z : Pair
 
 /-- **The field of a record on its own.** `a` is the addend that Bald takes: on x86-64, zero. -/
 theorem single_is (told : Says n relocs z fx) (alone : z.pairing = .Single) (low : 0 ≤ z.reloc.r_address.val) (fits : place.output.val+fx.offset < 2^64)
-    (x64 : arch = .x64 → fx.addend = 0) : ∃ (a : Std.I64) (f : Fixup), (arch ≠ .x64 → PairedRelocation.addend z = ok a) ∧ (arch = .x64 → a = 0#i64) ∧
+    (x64 : arch = .x64 → fx.addend = 0) : ∃ (a : Std.I64) (f : Fixup), (arch ≠ .x64 → bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z = ok a) ∧ (arch = .x64 → a = 0#i64) ∧
       section.Place.fixup place z.reloc a = ok f ∧ fixup f fx.kind.pcrel fx.target = fx ∧ f.at.val = fx.offset ∧ f.kind.val = fx.kind.code ∧ f.width.val = fx.kind.width ∧
       f.addend.val = fx.addend ∧ f.place.val = place.output.val+fx.offset ∧ f.input.val = (place.input.val+fx.offset) % 2^64 ∧ n.target (row z.reloc) = .ok fx.target := by
   obtain ⟨-,t,named,is⟩ := told
@@ -117,7 +117,7 @@ theorem single_is (told : Says n relocs z fx) (alone : z.pairing = .Single) (low
   obtain ⟨a,run,va⟩ := MachoRelocSection.addend_is z
   have at_ : (⟨(row z.reloc).offset,⟨(row z.reloc).code,2^(row z.reloc).length,(row z.reloc).pcrel,none⟩,t,MachoRelocPairs.addend z⟩ : MachoLink.Fixup).offset = offset z.reloc := rfl
   rw [at_] at fits ⊢
-  have picked : ∃ b : Std.I64, b.val = MachoRelocPairs.addend z ∧ (arch ≠ .x64 → PairedRelocation.addend z = ok b) ∧ (arch = .x64 → b = 0#i64) := by
+  have picked : ∃ b : Std.I64, b.val = MachoRelocPairs.addend z ∧ (arch ≠ .x64 → bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z = ok b) ∧ (arch = .x64 → b = 0#i64) := by
     by_cases x : arch = .x64
     · exact ⟨0#i64,(x64 x).symm,fun h => absurd x h,fun _ => rfl⟩
     · exact ⟨a,va,fun _ => run,fun h => absurd h x⟩
@@ -130,7 +130,7 @@ theorem single_is (told : Says n relocs z fx) (alone : z.pairing = .Single) (low
 
 /-- **The field of a difference.** -/
 theorem pair_is (told : Says n relocs z fx) {m : Info} (paired : z.pairing = .Subtrahend (some m)) (low : 0 ≤ z.reloc.r_address.val)
-    (x64 : arch = .x64 → fx.addend = 0) : ∃ (a : Std.I64) (p w : Std.Usize) (t : MachoLink.Target), (arch ≠ .x64 → PairedRelocation.addend z = ok a) ∧ (arch = .x64 → a = 0#i64) ∧
+    (x64 : arch = .x64 → fx.addend = 0) : ∃ (a : Std.I64) (p w : Std.Usize) (t : MachoLink.Target), (arch ≠ .x64 → bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend z = ok a) ∧ (arch = .x64 → a = 0#i64) ∧
       lift (IScalar.hcast .Usize z.reloc.r_address) = ok p ∧ bald_macho_types.RelocationInfo.field_width z.reloc = ok w ∧
       fx = MachoRelocDifference.pair p.val w.val t fx.target a.val ∧ n.target (row z.reloc) = .ok t ∧ n.target (row m) = .ok fx.target := by
   obtain ⟨-,t,named,is⟩ := told

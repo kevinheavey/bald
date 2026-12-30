@@ -243,17 +243,18 @@ private theorem rex_range (p : Std.U8) (rex : p.val / 16 = 4) :
   simp [core.ops.range.RangeInclusive.contains, core.cmp.impls.PartialOrdU8.le]
   rw [ite_eq_right (by omega), decide_eq_true (show p.val ≤ 79 by omega)]
 
+/-- What is written. The rewrite of a load doesn't read the opcode, so that can be another by then. -/
 theorem edits (dst : Slice Std.U8) (off a b c : Std.Usize) (kind : GotUse) (q : Prefix) (p op m : Std.U8) (i : Insn)
     (room : off.val ≤ dst.val.length) (two : 2 ≤ off.val) (three : q ≠ .None → 3 ≤ off.val)
     (ia : q ≠ .None → a.val = off.val - 3) (ib : b.val = off.val - 2) (ic : c.val = off.val - 1)
-    (rp : q ≠ .None → dst.val[a.val]? = some p) (ro : dst.val[b.val]? = some op) (rm : dst.val[c.val]? = some m)
+    (rp : q ≠ .None → dst.val[a.val]? = some p) (ro : i.op ≠ .mov → dst.val[b.val]? = some op) (rm : dst.val[c.val]? = some m)
     (loaded : Loads q p.val op.val m.val i) (named : Named kind i) :
     rewrite_immediate dst off kind q =
       ok (((if q = Prefix.None then dst else dst.set a (swapped q p)).set b (opcode op)).set c (modrm (number op) m)) := by
   obtain ⟨rc, wc⟩ := before off c 1#usize (by change 1 ≤ _; omega) ic
   obtain ⟨rb, wb⟩ := before off b 2#usize two ib
   have fm := fetch dst _ m rm
-  have fo := fetch dst _ op ro
+  have fo := fun h => fetch dst _ op (ro h)
   obtain ⟨shape, does, -, -, wide, -⟩ := loaded
   have load : op = 139#u8 ↔ op.val = 0x8b := UScalar.eq_equiv _ _
   have test : op = 133#u8 ↔ op.val = 0x85 := UScalar.eq_equiv _ _
@@ -275,7 +276,7 @@ theorem edits (dst : Slice Std.U8) (off a b c : Std.Usize) (kind : GotUse) (q : 
   have size : ∀ (s : Slice Std.U8) (j : Std.Usize) x, (s.set j x).val.length = s.val.length := by
     intro s j x; simp
   unfold rewrite_immediate rewrite_mov_to_immediate
-  simp only [kind_eq, rex2_eq, none_ne, rex2_exact, bind_ok, bind_tc_ok, lift, rc, wc, rb, wb, fm, fo, shr3, shr2, shl3,
+  simp only [kind_eq, rex2_eq, none_ne, rex2_exact, bind_ok, bind_tc_ok, lift, rc, wc, rb, wb, fm, shr3, shr2, shl3,
     wshr3, wshr2, wshl3]
   have mov : i.op = .mov → opcode op = 199#u8 ∧ number op = 0#u8 := by
     intro h; simp [opcode, number, is_mov.mp h]
@@ -294,7 +295,7 @@ theorem edits (dst : Slice Std.U8) (off a b c : Std.Usize) (kind : GotUse) (q : 
         bind_ok, bind_tc_ok, w1 _ _ rfl, w2 _ _ (size _ _ _), mov named.1, plain_modrm]
     · exact absurd named.2 narrow_
     · simp only [reduceCtorEq, ne_eq, not_true_eq_false, decide_true, decide_false, Bool.false_eq_true, ite_true, ite_false,
-        bind_ok, bind_tc_ok, w1 _ _ rfl, w2 _ _ (size _ _ _), alu named.1]
+        bind_ok, bind_tc_ok, w1 _ _ rfl, w2 _ _ (size _ _ _), alu named.1, fo named.1]
       rfl
   | Rex =>
     obtain ⟨ra, wa⟩ := before off a 3#usize (three (by simp)) (ia (by simp))
@@ -320,7 +321,7 @@ theorem edits (dst : Slice Std.U8) (off a b c : Std.Usize) (kind : GotUse) (q : 
     all_goals
       simp only [reduceCtorEq, ne_eq, not_false_eq_true, decide_true, decide_false, Bool.false_eq_true, ite_true, ite_false,
         bind_ok, bind_tc_ok, ca, core.option.Option.map, rewrite_immediate.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeU8.call_once,
-        core.ops.range.RangeInclusive.new, ranged, ra, wa, fp, w0, keep, w1 _ _ (size _ _ _), w2 _ _ ((size _ _ _).trans (size _ _ _)), alu named.1]
+        core.ops.range.RangeInclusive.new, ranged, ra, wa, fp, w0, keep, w1 _ _ (size _ _ _), w2 _ _ ((size _ _ _).trans (size _ _ _)), alu named.1, fo named.1]
       rfl
   | Rex2 =>
     obtain ⟨ra, wa⟩ := before off a 3#usize (three (by simp)) (ia (by simp))
@@ -335,7 +336,7 @@ theorem edits (dst : Slice Std.U8) (off a b c : Std.Usize) (kind : GotUse) (q : 
     all_goals
       simp only [reduceCtorEq, ne_eq, not_false_eq_true, decide_true, decide_false, Bool.false_eq_true, ite_true, ite_false,
         bind_ok, bind_tc_ok, ca, core.option.Option.map, rewrite_immediate.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeU8.call_once,
-        ra, wa, fp, w0, w1 _ _ (size _ _ _), w2 _ _ ((size _ _ _).trans (size _ _ _)), alu named.1]
+        ra, wa, fp, w0, w1 _ _ (size _ _ _), w2 _ _ ((size _ _ _).trans (size _ _ _)), alu named.1, fo named.1]
       rfl
 
 private theorem coded (op : Std.U8) (o : Op) (is : loads op.val = some o) :
@@ -392,7 +393,7 @@ theorem rewrite_exact (dst : Slice Std.U8) (off : Std.Usize) (kind : GotUse) (q 
   obtain ⟨a, ia⟩ := there
   have run := edits dst off a b c kind q p op m i room two three ia ib ic
     (fun h => by rw [ia h]; exact at_back _ _ _ _ (three h) (rp h))
-    (by rw [ib]; exact at_back _ _ _ _ two ro) (by rw [ic]; exact at_back _ _ _ _ (by omega) rm) loaded named
+    (fun _ => by rw [ib]; exact at_back _ _ _ _ two ro) (by rw [ic]; exact at_back _ _ _ _ (by omega) rm) loaded named
   obtain ⟨shape, does, -, -, wide, register⟩ := loaded
   obtain ⟨code, small⟩ := coded op i.op does
   obtain ⟨mode, group, last⟩ := modes (number op) m small

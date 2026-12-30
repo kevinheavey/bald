@@ -18,6 +18,7 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-pe-section-plan.workspace = true
 bald-pe-output-field.workspace = true
+bald-pe-placements.workspace = true
 bald-pe-reloc-field.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-write-types.workspace = true

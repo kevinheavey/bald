@@ -3,7 +3,7 @@
 The `show_library` example of bald-dynamic prints what Bald's parser returns. The libraries are those of the system
 and random ones with versions, visibilities and tentative definitions. The claim has to cover all of these. Then random bits
 of their tables change: Bald may refuse such a file, but if both read it, they have to read the same. Last, there are
-libraries with one odd field. The claim leaves most of them out, and `ODD` says why.
+libraries with one odd field. The claim leaves most of them out, and `ODD` says why. All of this happens in both modes of Bald.
 """
 
 import argparse
@@ -165,6 +165,10 @@ ODD = {
     "path outside": ("untidy", lambda lib: lib.spare(15 if lib.get("Q", lib.tag(15, 29)) == 29 else 29, 1 << 30)),
     "unaligned needs": ("untidy", unaligned_needs),
     "version without a need": ("untidy", lambda lib: lib.version(b"puts", 99)),
+    "version past a gap": ("untidy", lambda lib: lib.version(b"puts", 3)),
+    "no local symbol": ("reads", lambda lib: lib.put("I", lib.header(lib.kind(11)[0])+44, 0)),
+    "local version of a definition": ("broken", lambda lib: lib.version(b"d", 0)),
+    "other revision of needs": ("reads", lambda lib: lib.put("H", lib.get("Q", lib.header(lib.kind(0x6ffffffe)[0])+24), 2)),
 }
 
 
@@ -214,12 +218,21 @@ def tables(data):
     return parts+[(at+64*i, 64) for i, r in enumerate(rows) if r[1] in dynamic or r[1] == 3 and r[2] & 2]
 
 
+# What LLD mode says about them, where that differs.
+ODD_LLD = {
+    "empty own name": "broken", "version past a gap": "broken", "no local symbol": "untidy", "local version of a definition": "untidy",
+    "other revision of needs": "untidy",
+}
+
+MODES = [[], ["--lld"]]
+
+
 def judge(job):
-    show, checker, folder, number, paths = job
-    dump = folder/f"dump{number}"
+    show, checker, folder, number, paths, *mode = job
+    dump = folder/f"dump{number}{''.join(mode)}"
     with open(dump, "w") as out:
-        subprocess.run([show, *paths], stdout=out, check=True)
-    p = subprocess.run([checker, dump], text=True, capture_output=True)
+        subprocess.run([show, *mode, *paths], stdout=out, check=True)
+    p = subprocess.run([checker, *mode, dump], text=True, capture_output=True)
     require(p.returncode in (0, 1), (p.returncode, p.stderr))
     dump.unlink()
     return p.stdout.splitlines()
@@ -248,32 +261,35 @@ def main():
             data[start+rng.randrange(size)] ^= 1 << rng.randrange(8)
             damaged.append(("damaged", root/f"damaged{i}.so"))
             damaged[-1][1].write_bytes(data)
-        jobs = [(k, files[i:i+20]) for k, files in (("good", good), ("damaged", damaged)) for i in range(0, len(files), 20)]
-        kinds = [k for k, _ in jobs]
-        rows = pool.map(judge, [(show, checker, root, n, [p for _, p in files]) for n, (_, files) in enumerate(jobs)])
-        for kind, lines in zip(kinds, rows):
+        jobs = [(k, mode, files[i:i+20]) for mode in MODES for k, files in (("good", good), ("damaged", damaged)) for i in range(0, len(files), 20)]
+        rows = pool.map(judge, [(show, checker, root, n, [p for _, p in files], *mode) for n, (_, mode, files) in enumerate(jobs)])
+        for (kind, mode, _), lines in zip(jobs, rows):
             for line in lines:
                 if line.startswith(" "):
                     if fault:
                         print(line[:600])
                     continue
                 word = line.split(" ", 1)[0]
-                totals[kind, word] += 1
+                totals["".join(mode), kind, word] += 1
                 fault = word in ("differs", "bald") or kind == "good" and word in ("untidy", "reference", "broken", "loose")
                 bad += fault
                 if fault or args.verbose and word == "untidy":
-                    print(line)
-        said = {}
-        for line in judge((show, checker, root, "odd", odd(root))):
-            name = next((name for name in ODD if f"/{name}.odd.so" in line), None)
-            if name and not line.startswith(" "):
-                said[name] = line.split(" ", 1)[0]
-        for name, (word, _) in ODD.items():
-            totals["odd", said.get(name)] += 1
-            if said.get(name) != word:
-                print(f"{name}: {said.get(name)} instead of {word}")
-                bad += 1
-    print(", ".join(f"{n} {kind} {word}" for (kind, word), n in sorted(totals.items())))
+                    print(*mode, line)
+        paths = odd(root)
+        for mode in MODES:
+            said = {}
+            for line in judge((show, checker, root, "odd", paths, *mode)):
+                name = next((name for name in ODD if f"/{name}.odd.so" in line), None)
+                if name and not line.startswith(" "):
+                    said[name] = line.split(" ", 1)[0]
+            for name, (word, _) in ODD.items():
+                word = ODD_LLD.get(name, word) if mode else word
+                totals["".join(mode), "odd", said.get(name)] += 1
+                if said.get(name) != word:
+                    print(*mode, f"{name}: {said.get(name)} instead of {word}")
+                    bad += 1
+    for mode in MODES:
+        print(*mode or ["--gnu"], ", ".join(f"{n} {kind} {word}" for (own, kind, word), n in sorted(totals.items()) if own == "".join(mode)))
     require(not bad, f"{bad} libraries differ")
 
 

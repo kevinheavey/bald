@@ -114,8 +114,8 @@ fn run(
         }
     };
     let target = frontend.or_else(|| route::driver_target(&parsed, named_gnu_driver));
-    if parsed.pe.msvc_profile.is_some() && !parsed.pe.msvc_c2 && parsed.pe.msvc_ltcg.is_some() {
-        return route::msvc_profile(&parsed, target, argv)
+    if let Some(link) = route::profile_link(&parsed) {
+        return route::msvc_profile(link, &parsed, target, argv)
             .map(|()| Completion::default())
             .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, anyhow::anyhow!(error)));
     }

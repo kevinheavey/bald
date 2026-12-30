@@ -1461,7 +1461,7 @@ theorem tree_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
 #print axioms tree_exports
 #print axioms tree_ok
 
-/-- The same for a file, if the libraries that Bald and the Lean linker use for JSON make the same tree of it. -/
+/-- The same for a file, if the libraries that Bald and the Lean linker use for JSON make the same tree of it. No example can show that, because Lean's parser can't run in the kernel. -/
 theorem json_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks keeper keep asked rt) (quiet : Quiet rt asked) (versions : Versions σ) {want : targets.Want} {link : MachoLink.Wanted}
     (aimed : Aimed want link) {j : Json} {o} (run : tree.read (σ := σ) true keeper j (some want) keep = ok o) {b : ByteArray} (open_ : MachoLink.Read.opening b = '{')
     (parsed : ∀ t, String.fromUTF8? b = some t → Lean.Json.parse t = .ok j) (path : String) {libs}
@@ -1478,5 +1478,4 @@ theorem json_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
   obtain rfl : j' = j := Except.ok.inj (p.symm.trans (parsed t text))
   rw [e]
   exact tree_ok asks quiet versions aimed run path h chosen
-#print axioms json_ok
 end bald_macho_tbd_lines

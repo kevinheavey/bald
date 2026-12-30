@@ -206,10 +206,9 @@ theorem order_once (cs : List Candidate) : (order cs 0 (members cs).length).Nodu
   rw [all] at perm
   exact ⟨perm.nodup_iff.mpr List.nodup_range,fun f hf => List.mem_range.mp (perm.mem_iff.mp hf)⟩
 
-/-- The files that the link reads, in the order of reading and in that of the command line. -/
-structure Read (start r : Resolved) (all : List Candidate) (t : MachoLoading.State) : Prop where
-  loaded : ∃ c : Choosing, r = c.resolved.reorder (c.order true) ∧ c.resolved.files.size = t.loaded.length ∧
-    ∀ (k m : Nat), t.loaded[k]? = some m → ∃ f, (file (objects all) (members all) m).file = .ok f ∧ c.resolved.files[k]? = some f
+/-- The files that the link reads, in the order of reading and in that of the command line. The first decides between weak definitions. -/
+structure Read (start r : Resolved) (pools : List (List Candidate)) (roots : List String) (rules : Rules) (all : List Candidate) (t : MachoLoading.State) : Prop where
+  loaded : ∃ (c : Choosing) (pool : Pool Task), start.walked pools roots rules.lax = .ok (c,pool) ∧ Kept c t (file (objects all) (members all))
   files : ∃ l : List Nat, l.Perm t.placed ∧ (l.Pairwise fun a b => (file (objects all) (members all) a).place ≤ (file (objects all) (members all) b).place) ∧
     r.files.toList.map some = l.map fun m => (file (objects all) (members all) m).file.toOption
 
@@ -219,15 +218,17 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
     (sorted : (offers (members all)).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[]) (ok : Resolved.run start pools roots rules = .ok r) :
     ∃ t left, (setting start (objects all) (members all)).w.walk.go {} ((setting start (objects all) (members all)).w.pool (members all).length)
         ((roots.filterMap (setting start (objects all) (members all)).number).map .refer ++ (order all 0 (members all).length).flatMap
-          ((setting start (objects all) (members all)).w.entry fun f => decide ((members all).length ≤ f))) [] = .ok (t,left) ∧ Read start r all t := by
-  unfold Resolved.run at ok
-  simp only [is] at ok
+          ((setting start (objects all) (members all)).w.entry fun f => decide ((members all).length ≤ f))) [] = .ok (t,left) ∧ Read start r pools roots rules all t := by
+  rw [Resolved.run_walked] at ok
+  obtain ⟨⟨c,rest⟩,walked,ok⟩ := bind_ok.mp ok
+  have go := walked
+  unfold Resolved.walked at go
+  simp only [is] at go
   rw [show all.foldl (init := ((#[],[]) : Pool Task × List (List Task))) (fun (pool,work) c =>
       if c.always then (pool,c.tasks :: work)
       else (pool.push (some c.tasks),(c.summary.offers.toList.map fun o => .offer o.name pool.size c.position) :: work)) = all.foldl gather (#[],[]) from rfl,
-    gathered] at ok
-  simp only [List.append_nil,List.reverse_reverse] at ok
-  obtain ⟨⟨c,rest⟩,go,ok⟩ := bind_ok.mp ok
+    gathered] at go
+  simp only [List.append_nil,List.reverse_reverse] at go
   have finish : c.finish rules rest = .ok c := by unfold Choosing.finish; simp only [few]; rfl
   simp only [finish] at ok
   cases ok
@@ -244,7 +245,7 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
     rw [none_] at this
     exact this
   obtain ⟨ss,ds,reading,t,left,run,like⟩ := go_is fine (start_like new none_) front go
-  refine ⟨t,left,run,⟨c,by rw [line],like.size,like.files⟩,?_⟩
+  refine ⟨t,left,run,⟨c,rest,walked,like.size,files_read like.size like.files,like.done,like.places⟩,?_⟩
   -- The files of the image are those that ended, by their place on the command line.
   let by_ := fun f g : Nat => decide (c.places.getD f 0 ≤ c.places.getD g 0)
   let ks := c.done.toList.mergeSort by_

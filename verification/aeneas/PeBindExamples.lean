@@ -339,16 +339,16 @@ theorem removes {S H : Type} {hash hash'} {hasher : core.hash.BuildHasher S H} (
 def ordered : core.iter.traits.iterator.Iterator (List (Slice Std.U8 × Slice Std.U8)) (Slice Std.U8 × Slice Std.U8) where
   next l := ok (l.head?, l.tail)
 
-/-- `drop_dead_pointers` returns for them. -/
-theorem drops : ∃ out, bald_pe_gc_bindings.drop_dead_pointers one pointers () = ok out := by
-  have all : pointers.entries = [(pointer 3, byte 5), (pointer 4, byte 6), (byte 5, byte 1)] := rfl
+/-- `drop_dead_pointers` returns for a few names, if the chain of each ends. -/
+theorem drops_few {T : Type} {inst : core.ops.function.Fn T (Slice Std.U8) Bool} {known : T} {pointers : Map (Slice Std.U8) (Slice Std.U8)} (few : pointers.entries.length ≤ 3)
+    (led : ∀ p ∈ pointers.entries, ∃ i e, Leads (step inst known pointers) i p.2 e ∧ i < 100) : ∃ out, bald_pe_gc_bindings.drop_dead_pointers inst pointers known = ok out := by
   have order := (core.slice.Slice.ties pointers.entries).property
   have next : ∀ l : List (Slice Std.U8 × Slice Std.U8),
       std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next l = ok (l.head?, l.tail) := fun _ => rfl
-  obtain ⟨dead, h⟩ : ∃ dead, bald_pe_gc_bindings.drop_dead_pointers_loop0 one (core.slice.Slice.ties pointers.entries).val pointers () ⟨[]⟩ (alloc.vec.Vec.new _) = ok dead := by
+  obtain ⟨dead, h⟩ : ∃ dead, bald_pe_gc_bindings.drop_dead_pointers_loop0 inst (core.slice.Slice.ties pointers.entries).val pointers known ⟨[]⟩ (alloc.vec.Vec.new _) = ok dead := by
     unfold bald_pe_gc_bindings.drop_dead_pointers_loop0
     refine returns (yields (it := ordered) (fun _ => rfl) _)
-      (fun rest (a : Map (Slice Std.U8) Bool × alloc.vec.Vec (Slice Std.U8)) => a.2.val.length + rest.length ≤ 3) ?_ ?_ _ (by simp [order.length_eq, all])
+      (fun rest (a : Map (Slice Std.U8) Bool × alloc.vec.Vec (Slice Std.U8)) => a.2.val.length + rest.length ≤ 3) ?_ ?_ _ (by simpa [order.length_eq] using few)
     · intro i j a h
       cases i with
       | nil => exact ⟨a.2, by dsimp only; unfold bald_pe_gc_bindings.drop_dead_pointers_loop0.body; rw [next]; simp⟩
@@ -363,16 +363,10 @@ theorem drops : ∃ out, bald_pe_gc_bindings.drop_dead_pointers one pointers () 
       simp only [uncurry_apply_pair, lift, bind_ok, core.slice.Slice.starts_with_u8]
       split
       · -- Each pointer has an end.
-        obtain ⟨i, e, leads, short⟩ : ∃ i e, Leads (step one () pointers) i t e ∧ i < 100 := by
-          rw [all] at mem
-          simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-          rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
-          · exact ⟨_, _, led.2.1, by decide⟩
-          · exact ⟨_, _, led.2.2, by decide⟩
-          · exact ⟨_, _, led.1, by decide⟩
+        obtain ⟨i, e, leads, short⟩ := led _ mem
         obtain ⟨⟨b, ends'⟩, run⟩ := follows (copy := Shared0T.Insts.CoreMarkerCopy (Slice Std.U8)) (copy' := core.marker.CopyBool)
           (hash := Shared0T.Insts.CoreHashHash (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash))
-          (inst := bald_pe_gc_bindings.drop_dead_pointers.closure.Insts.CoreOpsFunctionFnTupleShared1SliceU8ResultShared2SliceU8Bool one) (step := ((), pointers)) leads short ends
+          (inst := bald_pe_gc_bindings.drop_dead_pointers.closure.Insts.CoreOpsFunctionFnTupleShared1SliceU8ResultShared2SliceU8Bool inst) (step := (known, pointers)) leads short ends
         rw [run, bind_ok]
         simp only [uncurry_apply_pair]
         cases b with
@@ -399,6 +393,14 @@ theorem drops : ∃ out, bald_pe_gc_bindings.drop_dead_pointers one pointers () 
   refine (Straight.pass (x := (core.slice.Slice.ties pointers.entries).val) rfl _).trans ?_
   refine (Straight.pass h _).trans ?_
   exact (Straight.pass (x := dead) rfl _).trans h'
+
+theorem drops : ∃ out, bald_pe_gc_bindings.drop_dead_pointers one pointers () = ok out := by
+  refine drops_few (by decide) fun p mem => ?_
+  simp only [show pointers.entries = [(pointer 3, byte 5), (pointer 4, byte 6), (byte 5, byte 1)] from rfl, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · exact ⟨_, _, led.2.1, by decide⟩
+  · exact ⟨_, _, led.2.2, by decide⟩
+  · exact ⟨_, _, led.1, by decide⟩
 
 /-- **The pointer to what nothing defines is dropped.** The other stays, and so does the name that is no pointer. -/
 theorem dropped : ∃ out, bald_pe_gc_bindings.drop_dead_pointers one pointers () = ok out ∧ (pointer 3, byte 5) ∈ out.entries ∧ (byte 5, byte 1) ∈ out.entries ∧

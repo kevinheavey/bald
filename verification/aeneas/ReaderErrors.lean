@@ -64,10 +64,10 @@ theorem retained_kept {b : Slice Std.U8} {c st n rows m} (parsed : bald_elf_crel
   refine ⟨t,is,fun some_ => top.2 (some_row parsed count is some_),l,?_,rows_placed same_ fun r mem => (bare is r mem).2⟩
   cases rows <;> exact listed
 
-theorem addends_kept [Quiet σ] {b d : Slice Std.U8} {c st h n xs rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
-    (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) (run : decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Ok (rows,m))) : Expanded b n rows m := by
+theorem addends_kept [Quiet σ] {lld} {b d : Slice Std.U8} {c st h n xs rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
+    (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) (run : decoded.addends (σ := σ) st d h 62#u16 lld xs = ok (.Ok (rows,m))) : Expanded b n rows m := by
   obtain ⟨t,is,_,same_⟩ := decode_ok parsed raw
-  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := xs)
+  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := h) (xs := xs)
     (fun _ => owner_returns) Quiet.stream
   cases same (again.symm.trans run)
   obtain ⟨l,rfl,moved,top⟩ := done_
@@ -106,8 +106,8 @@ inductive Fault (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) : Pro
   | records {rows} : t.header.sh_type.val = 4 → Loaded t.target_header → Records (σ := σ) q.data t.header rows →
       Astray q.symbols.val false t.target_header.sh_size.val rows → Fault q t
   | encoding {b} : Coded q t b → (∀ x, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok x) → Fault q t
-  | addends {b c xs st e} : Coded q t b → bald_elf_crel.CrelTable.parse b = ok (.Ok c) → bald_elf_crel.CrelTable.explicit c = ok none →
-      bald_elf_crel.CrelTable.decode c = ok (.Ok xs) → decoded.addends (σ := σ) st q.data t.target_header q.machine false xs = ok (.Err e) → Fault q t
+  | addends {lld b c xs st e} : Coded q t b → bald_elf_crel.CrelTable.parse b = ok (.Ok c) → bald_elf_crel.CrelTable.explicit c = ok none →
+      bald_elf_crel.CrelTable.decode c = ok (.Ok xs) → decoded.addends (σ := σ) st q.data t.target_header q.machine lld xs = ok (.Err e) → Fault q t
   | symbol {b x r} : Coded q t b → LinkCrel.decode (LinkBytes.bytes b.val) = .ok x → Loaded t.target_header → r ∈ x.rows → q.symbols.val ≤ r.symbol → Fault q t
   | place {rows b x l} : Coded q t b → LinkCrel.decode (LinkBytes.bytes b.val) = .ok x → Loaded t.target_header → Listed rows l →
       List.Forall₂ SamePlace l x.rows → Astray q.symbols.val true t.target_header.sh_size.val rows → Fault q t
@@ -203,64 +203,64 @@ theorem check_table_tells [Quiet σ] {q : Inputs (σ := σ)} {t rows c} {f : Fou
        exact .bad other ⟨loaded_yes ‹_› ‹_› ‹_›,walked ‹_› ‹_›⟩)
 
 theorem implicit_table_tells {q : Inputs (σ := σ)} {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (kind : t.header.sh_type.val = 9) :
-    Every (implicit_table (σ := σ) q t f l) (Tells l f (Fault q t) (Waits q t)) := by
+    (kind : t.header.sh_type.val = 9) : Every (implicit_table (σ := σ) q t f l) (Tells l f (Fault q t) (Waits q t)) := by
   unfold implicit_table
-  refine Every.step fun b run => ?_
-  cases same (gnu.symm.trans run)
-  refine Every.either (fun no => by cases no) fun _ => ?_
+  refine Every.step fun b _ => ?_
   paths
   all_goals first
+    | exact .fine rfl
     | exact .fine other
     | exact .bad other (.rel kind)
 
-theorem rela_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
+theorem rela_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} (blames : Blames σ) {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
     (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24) (kind : t.header.sh_type.val = 4) :
-    Every (rela_table (σ := σ) false q t f l) (Tells l f (Fault q t) (Waits q t)) := by
+    Every (rela_table (σ := σ) lld q t f l) (Tells l f (Fault q t) (Waits q t)) := by
   unfold rela_table
-  refine Every.either (fun no => by cases no) fun _ => ?_
-  refine Every.step fun n size_ => ?_
-  refine Every.step fun m wide => ?_
-  refine Every.either (fun no => ?_) fun _ => ?_
-  · have why : Fault q t := .stride kind (.inl fun e => by
-      have := stride n size_
-      have : m.val = 24 := by rw [← same wide,widened64,this]
-      simp only [bne_iff_ne,ne_eq] at no
-      exact no (UScalar.eq_of_val_eq (e.trans this.symm)))
-    paths
-    exact .bad other why
-  refine Every.step fun o cut => ?_
-  cases o with
-  | none =>
-    seen; seen; paths
-    exact .bad other (.absent cut)
-  | some b =>
-  seen; seen
-  refine Every.step fun o read => ?_
-  cases o with
-  | none =>
-    have why : Fault q t := .stride kind (.inr (by
-      unfold rela_records at read
-      peel read with r tried
-      cases r with
-      | Ok v => cases same read
-      | Err e =>
-        obtain ⟨fits,whole⟩ := slice64_ok cut
-        have := blames.whole tried
-        rwa [show b.val.length = t.header.sh_size.val by rw [whole]; simp only [Stub.field,List.length_take,List.length_drop]; omega] at this))
-    refine Every.step fun r made => ?_
-    obtain ⟨e,rfl⟩ := nothing made
-    seen; paths
-    exact .bad other why
-  | some v =>
-  seen; seen
-  have rows : Records (σ := σ) q.data t.header (.Full v) := ⟨b,v,cut,read,rfl⟩
-  refine Every.step fun r check => ?_
-  have tells := (check_table_tells other _ check).then (Relocations.Full v) (Why' := Fault q t) (Wait' := Waits q t)
-    (fun why => .records kind why.1 rows why.2) fun z is => by
-      obtain ⟨rfl,loaded⟩ := is
-      exact ⟨loaded,rfl,fun why => .records kind loaded rows why⟩
-  exact tells
+  refine Every.either (fun _ => ?_) fun _ => ?_
+  on_goal 2 =>
+    refine Every.step fun n size_ => ?_
+    refine Every.step fun m wide => ?_
+    refine Every.either (fun no => ?_) fun _ => ?_
+    · have why : Fault q t := .stride kind (.inl fun e => by
+        have := stride n size_
+        have : m.val = 24 := by rw [← same wide,widened64,this]
+        simp only [bne_iff_ne,ne_eq] at no
+        exact no (UScalar.eq_of_val_eq (e.trans this.symm)))
+      paths
+      exact .bad other why
+  all_goals
+    refine Every.step fun o cut => ?_
+    cases o with
+    | none =>
+      seen; seen; paths
+      exact .bad other (.absent cut)
+    | some b =>
+    seen; seen
+    refine Every.step fun o read => ?_
+    cases o with
+    | none =>
+      have why : Fault q t := .stride kind (.inr (by
+        unfold rela_records at read
+        peel read with r tried
+        cases r with
+        | Ok v => cases same read
+        | Err e =>
+          obtain ⟨fits,whole⟩ := slice64_ok cut
+          have := blames.whole tried
+          rwa [show b.val.length = t.header.sh_size.val by rw [whole]; simp only [Stub.field,List.length_take,List.length_drop]; omega] at this))
+      refine Every.step fun r made => ?_
+      obtain ⟨e,rfl⟩ := nothing made
+      seen; paths
+      exact .bad other why
+    | some v =>
+    seen; seen
+    have rows : Records (σ := σ) q.data t.header (.Full v) := ⟨b,v,cut,read,rfl⟩
+    refine Every.step fun r check => ?_
+    have tells := (check_table_tells other _ check).then (Relocations.Full v) (Why' := Fault q t) (Wait' := Waits q t)
+      (fun why => .records kind why.1 rows why.2) fun z is => by
+        obtain ⟨rfl,loaded⟩ := is
+        exact ⟨loaded,rfl,fun why => .records kind loaded rows why⟩
+    exact tells
 
 /-- What a decoder returned. -/
 structure Drawn (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (b : Slice Std.U8) (n : Std.Usize)
@@ -289,9 +289,9 @@ macro "after_decoder " drawn:term : tactic => `(tactic|
              (fun why => .place ‹Coded _ _ _› decoded_ why.1 listed places why.2)
              fun z is => by obtain ⟨e,loaded⟩ := is; subst e; exact ⟨loaded,rfl,fun why => .place ‹Coded _ _ _› decoded_ loaded listed places why⟩))
 
-theorem crel_table_tells [Quiet σ] {q : Inputs (σ := σ)} {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
+theorem crel_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
     (wide : Wide q.data) (machine : q.machine = 62#u16) (notRela : t.header.sh_type.val ≠ 4) (notRel : t.header.sh_type.val ≠ 9) :
-    Every (crel_table (σ := σ) false q t f l) (Tells l f (Fault q t) (Waits q t)) := by
+    Every (crel_table (σ := σ) lld q t f l) (Tells l f (Fault q t) (Waits q t)) := by
   unfold crel_table
   refine Every.step fun o cut => ?_
   cases o with
@@ -328,7 +328,7 @@ theorem crel_table_tells [Quiet σ] {q : Inputs (σ := σ)} {t} {f : Found} {l :
     | Err e => exact .value ⟨fun _ _ => .encoding cut (refused_never (bald_elf_crel.decode_yields parsed) raw),nofun⟩
     | Ok xs =>
       intro r run
-      have run : decoded.addends (σ := σ) q.storage q.data t.target_header q.machine false xs = ok r := run
+      have run : decoded.addends (σ := σ) q.storage q.data t.target_header q.machine lld xs = ok r := run
       exact ⟨fun e is => .addends cut parsed shape raw (is ▸ run),fun rows m is =>
         addends_kept (st := q.storage) (h := t.target_header) parsed count raw (by rw [← machine,← is]; exact run)⟩
   | some x =>
@@ -392,11 +392,10 @@ theorem stored_tells {q : Inputs (σ := σ)} {m : Result (core.result.Result Rel
     exact .value ⟨nofun,later,tells.other⟩
   · exact .step fun _ _ => .value ⟨fun _ _ => .table head here (tells.err e rfl),later,tells.other⟩
 
-theorem read_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {x tables row} {f : Found} {l : Later (σ := σ)}
+theorem read_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} (blames : Blames σ) {x tables row} {f : Found} {l : Later (σ := σ)}
     (other : f.allocated_ordered = false) (wide : Wide q.data) (machine : q.machine = 62#u16) (image : q.image = none)
-    (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) :
-    Every (read_table (σ := σ) false q x row tables f l) (Told q row x l) := by
+    (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24) :
+    Every (read_table (σ := σ) lld q x row tables f l) (Told q row x l) := by
   unfold read_table
   refine Every.step fun target named => ?_
   have target_is : target.val = x.sh_info.val := by rw [← same named]; simp
@@ -414,7 +413,7 @@ theorem read_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ)
       cases b with
       | true => cases same kept
       | false =>
-        have test : read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once false target y = ok false := test
+        have test : read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once lld target y = ok false := test
         unfold read_table.closure.Insts.CoreOpsFunctionFnOnceTupleShared7Shared5ShdrBool.call_once at test
         obtain ⟨_,test⟩ | ⟨zero,_⟩ := tested test
         · peel test with b is
@@ -452,24 +451,26 @@ theorem read_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ)
     exact .early other why
   | some v =>
   refine Every.step fun link linked => ?_
-  refine Every.either (fun no => by cases no) fun _ => ?_
-  refine Every.step fun b differs => ?_
-  have unlinked (yes : b = true) : Dropped q row x := .link fun i own eq => by
-    have : link = i := UScalar.eq_of_val_eq (by rw [← same linked,eq]; simp)
-    rw [own,this] at differs
-    unfold core.cmp.PartialEq.ne.trait_default core.cmp.PartialEq.ne.default at differs
-    peel differs with c equal
-    have equal : ok (decide (i = i)) = ok c := equal
-    have := same differs
-    rw [yes,← same equal] at this
-    simp at this
   rw [image]
-  refine Every.either (fun yes => Every.step fun b1 _ => Every.either (fun _ => Every.step fun b2 _ => Every.either (fun _ => ?_) fun _ => ?_) fun _ => ?_) fun _ => ?_
-  case refine_2 => paths; exact .early other (unlinked yes)
-  case' refine_1 => suffices Every _ (Told q row x { l with repeated := some link }) from fun r run => (this r run).copied
+  -- LLD does not ask to which symbols a RELA table links.
+  refine Every.either (fun _ => Every.either (fun _ => ?_) fun _ => ?_) fun _ => ?_
+  case' refine_2 | refine_3 =>
+    refine Every.step fun b differs => ?_
+    have unlinked (yes : b = true) : Dropped q row x := .link fun i own eq => by
+      have : link = i := UScalar.eq_of_val_eq (by rw [← same linked,eq]; simp)
+      rw [own,this] at differs
+      unfold core.cmp.PartialEq.ne.trait_default core.cmp.PartialEq.ne.default at differs
+      peel differs with c equal
+      have equal : ok (decide (i = i)) = ok c := equal
+      have := same differs
+      rw [yes,← same equal] at this
+      simp at this
+    refine Every.either (fun yes => Every.step fun b1 _ => Every.either (fun _ => Every.step fun b2 _ => Every.either (fun _ => ?_) fun _ => ?_) fun _ => ?_) fun _ => ?_
+    case refine_2 => paths; exact .early other (unlinked yes)
+    case' refine_1 => suffices Every _ (Told q row x { l with repeated := some link }) from fun r run => (this r run).copied
   all_goals
     refine Every.either (fun rel => ?_) fun notRel => Every.either (fun rela => ?_) fun notRela => ?_
-    · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (implicit_table_tells other gnu (by simp [rel,bald_elf_types.SHT_REL]))
+    · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (implicit_table_tells other (by simp [rel,bald_elf_types.SHT_REL]))
     · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (rela_table_tells blames other stride (by simp [rela,bald_elf_types.SHT_RELA]))
     · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (crel_table_tells other wide machine
         (fun e => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac)) (fun e => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac)))
@@ -488,13 +489,13 @@ inductive Spoiled (q : Inputs (σ := σ)) : Prop
 def Pending (q : Inputs (σ := σ)) (z : Relocations × Bool × Std.U64) : Prop :=
   ∃ (j : Nat) (x : Shdr), q.sections.val[j]? = some x ∧ IsTable x ∧ Queued q x z
 
-theorem headers_tell [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {f : Found} {l : Later (σ := σ)} {tables row}
+theorem headers_tell [Quiet σ] {lld} {q : Inputs (σ := σ)} (blames : Blames σ) {f : Found} {l : Later (σ := σ)} {tables row}
     (other : f.allocated_ordered = false) (wide : Wide q.data) (machine : q.machine = 62#u16) (image : q.image = none)
     (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false)
+    (gnu : lld = false → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false)
     (small : q.sections.val.length < 2^32) (zero : f.stored.val = 0) (clear : ∀ v ∈ row.val, v.val = 0) (none_ : l.lazy.val = [])
     (empty : l.deferred.val = []) :
-    Every (read_headers (σ := σ) false q row tables f l) fun r =>
+    Every (read_headers (σ := σ) lld q row tables f l) fun r =>
       (∀ e, r.1 = .Err e → Spoiled q) ∧ ∀ z ∈ r.2.2.1.deferred.val, Pending q z := by
   unfold read_headers
   refine Every.step fun it first => ?_
@@ -502,10 +503,10 @@ theorem headers_tell [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {f 
   case refine_2 => obtain ⟨_,_,_,_,_⟩ := r; exact .value is
   intro z run
   unfold read_headers_loop at run
-  have one : ∀ (k : Nat) s t f l, SlotsKept q k s t f l → f.allocated_ordered = false → (∀ z ∈ l.deferred.val, Pending q z) →
-      Every (read_headers_loop.body (σ := σ) false q.storage q.name q.data q.sections q.symbols q.symbol_table q.machine q.image
+  have one : ∀ (k : Nat) s t f l, SlotsKeptBy lld q k s t f l → f.allocated_ordered = false → (∀ z ∈ l.deferred.val, Pending q z) →
+      Every (read_headers_loop.body (σ := σ) lld q.storage q.name q.data q.sections q.symbols q.symbol_table q.machine q.image
         q.defer_allocated q.defer ⟨q.sections,k⟩ s t f l) fun r => match r with
-        | .cont y => k < q.sections.val.length ∧ y.1 = ⟨q.sections,k+1⟩ ∧ SlotsKept q (k+1) y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2 ∧
+        | .cont y => k < q.sections.val.length ∧ y.1 = ⟨q.sections,k+1⟩ ∧ SlotsKeptBy lld q (k+1) y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2 ∧
             y.2.2.2.1.allocated_ordered = false ∧ ∀ z ∈ y.2.2.2.2.deferred.val, Pending q z
         | .done z => (∀ e, z.1 = .Err e → Spoiled q) ∧ ∀ w ∈ z.2.2.2.2.deferred.val, Pending q w := by
     intro k s t f l old other waits
@@ -520,12 +521,12 @@ theorem headers_tell [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {f 
     refine Every.either (fun yes => ?_) fun no => .value ⟨inside,rfl,old.skip here fun is => no ((is_table_ok kind).mpr is),other,waits⟩
     have is := (is_table_ok kind).mp yes
     refine Every.step fun r read => ?_
-    have told := read_table_tells (q := q) blames other wide machine image stride gnu _ read
+    have told := read_table_tells (q := q) blames other wide machine image stride _ read
     obtain ⟨r,t1,l1,s1,f1⟩ := r
     have waits (z) (mem : z ∈ l1.deferred.val) : Pending q z := (told.later z mem).elim (waits z) fun w => ⟨k,x,here,is,w⟩
     refine Every.step fun cf go => ?_
     obtain ⟨⟨⟩,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    · obtain ⟨t,head,dest,target,vacant,⟨rows,gives,put⟩,later⟩ := read_table_ok (q := q) gnu read
+    · obtain ⟨t,head,dest,target,vacant,⟨rows,gives,put⟩,later⟩ := read_table_by (q := q) gnu read
       exact .value ⟨inside,rfl,old.next here is small head dest target gives vacant put later,told.other,waits⟩
     · refine .step fun _ _ => .value ⟨fun _ _ => ?_,waits⟩
       rcases told.err e rfl with target | ⟨at_,used⟩ | link | ⟨head,target,fault⟩
@@ -536,7 +537,7 @@ theorem headers_tell [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {f 
       · exact .link here is link
       · subst head
         exact .table here is target fault
-  refine loop_ok (fun p => ∃ k, k ≤ q.sections.val.length ∧ p.1 = ⟨q.sections,k⟩ ∧ SlotsKept q k p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2 ∧
+  refine loop_ok (fun p => ∃ k, k ≤ q.sections.val.length ∧ p.1 = ⟨q.sections,k⟩ ∧ SlotsKeptBy lld q k p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2 ∧
       p.2.2.2.1.allocated_ordered = false ∧ ∀ z ∈ p.2.2.2.2.deferred.val, Pending q z) (fun p => q.sections.val.length - p.1.i)
     (fun z => (∀ e, z.1 = .Err e → Spoiled q) ∧ ∀ w ∈ z.2.2.2.2.deferred.val, Pending q w) ?_ ?_ _ _
     ⟨0,Nat.zero_le _,(same first).symm,⟨by simp [zero],by simp [none_],fun s v at_ => .inl ⟨clear _ (List.mem_of_getElem? at_),fun j _ lt => by omega⟩⟩,

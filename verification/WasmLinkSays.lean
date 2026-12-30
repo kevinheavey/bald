@@ -62,8 +62,18 @@ structure Object where
   comdats : List (String × List (Option Part))
   /-- Priority and symbol. -/
   constructors : List (Nat × Nat)
+  /-- The name and the number of each function that the object exports. -/
+  exports : List (String × Nat)
   /-- The name and the number of each custom section that Bald keeps. -/
   custom : List (String × Nat × Chunk)
+
+/-- Without the marks of selection. -/
+def Chunk.unmarked (c : Chunk) : Chunk := { c with grouped := false, discarded := false }
+
+/-- An object as the parser left it, before selection marked its parts. -/
+def Object.unmarked (o : Object) : Object :=
+  { o with code := o.code.map (·.unmarked), data := o.data.map (·.unmarked), globals := o.globals.map (·.unmarked), discardedTags := o.discardedTags.map fun _ => false,
+           custom := o.custom.map fun x => (x.1, x.2.1, x.2.2.unmarked) }
 
 /-- Relocations that need a table or a slot of the GOT. -/
 def tabled (kind : Nat) : Bool := [1, 2, 7, 12, 13, 18, 19, 24].contains kind
@@ -155,10 +165,89 @@ structure Says (file : ObjectFile) (o : Object) (numbers : List Nat) : Prop wher
     (added = [] ∨ ∃ i, added = [⟨some .table, 0x90, i, 0, 0, "__indirect_function_table"⟩] ∧ Unsymboled file i)
   comdats : Agree (fun c w => c.1 = w.name ∧ Agree (SaysPart numbers) c.2 w.parts) o.comdats file.comdats
   constructors : o.constructors = file.inits
+  exports : o.exports = file.module.exports.toList.map fun e => (e.name, e.index)
+  /-- Bald refuses other exports. -/
+  exported : ∀ e ∈ file.module.exports, e.space = .func
   /-- The custom sections are in their order. -/
   ordered : numbers.length = file.module.customs.size ∧ numbers.Pairwise (· < ·)
   custom : o.custom = ((numbers.zip (file.module.customs.toList.zip file.custom.toList)).filter fun x => keeps x.2.1.name).map
     fun x => (x.2.1.name, x.1, chunk x.2.1.data x.2.2)
+
+/-- The chunk at a place, if the list `l` says what the file has in each. -/
+theorem chunk_at {α β γ : Type} {l : List β} {plain : β → γ} {items : List α} {all : List (Array Fixup)} {say : α → Array Fixup → γ}
+    (same : l.map plain = (items.zip all).map fun x => say x.1 x.2) {n : Nat} {item : α} {fs : Array Fixup} (one : items[n]? = some item) (at_ : all[n]? = some fs) :
+    ∃ c, l[n]? = some c ∧ plain c = say item fs := by
+  have pair : (items.zip all)[n]? = some (item, fs) := List.getElem?_zip_eq_some.mpr ⟨one, at_⟩
+  have here := congrArg (·[n]?) same
+  simp only [List.getElem?_map, pair] at here
+  exact Option.map_eq_some_iff.mp here
+
+/-- What says what its file says has no marks, so a proof that allows marks also covers it. -/
+theorem Says.unmarked {file : ObjectFile} {o : Object} {numbers : List Nat} (h : Says file o numbers) : Says file o.unmarked numbers := by
+  have same {l : List Chunk} (none : ∀ c ∈ l, c.grouped = false ∧ c.discarded = false) : l.map (·.unmarked) = l := by
+    refine (List.map_congr_left fun c mem => ?_).trans (List.map_id l)
+    obtain ⟨a, b⟩ := none c mem
+    cases c; cases a; cases b; rfl
+  have code := h.code
+  have data := h.data
+  have globals := h.globals
+  have custom := h.custom
+  have tags := h.discardedTags
+  refine { h with code := ?_, data := ?_, globals := ?_, discardedTags := ?_, custom := ?_ }
+  · show o.discardedTags.map _ = _
+    rw [tags, List.map_map]; rfl
+  · exact (same (by rw [code]; intro c mem; obtain ⟨x, -, rfl⟩ := List.mem_map.mp mem; exact ⟨rfl, rfl⟩)).trans code
+  · exact (same (by rw [data]; intro c mem; obtain ⟨x, -, rfl⟩ := List.mem_map.mp mem; exact ⟨rfl, rfl⟩)).trans data
+  · exact (same (by rw [globals]; intro c mem; obtain ⟨x, -, rfl⟩ := List.mem_map.mp mem; exact ⟨rfl, rfl⟩)).trans globals
+  · show o.custom.map _ = _
+    rw [custom, List.map_map]; rfl
+
+/-- The object's symbol for one of the file. -/
+theorem Says.symbol_at {file : ObjectFile} {o : Object} {numbers : List Nat} (h : Says file o numbers) {i : Nat} {x : WasmLink.Symbol} (hx : file.symbols[i]? = some x) :
+    ∃ s, o.symbols[i]? = some s ∧ SaysSymbol file numbers s x := by
+  obtain ⟨own, added, e, same, -⟩ := h.symbols
+  rw [← Array.getElem?_toList] at hx
+  have lt : i < own.length := by rw [same.1]; exact (List.getElem?_eq_some_iff.mp hx).1
+  exact ⟨own[i], by rw [e, List.getElem?_append_left lt, List.getElem?_eq_getElem lt], same.2 i _ _ (List.getElem?_eq_getElem lt) hx⟩
+
+/-- An item that the file defines has a number after those of the imports. -/
+theorem after_imports {m : Module} {x : WasmLink.Symbol} {n : Nat} {space : Space} (good : symbolOk m m.imported x = true) (d : x.definition = .index n)
+    (k : x.kind.space = some space) : (imports m space).length ≤ n := by
+  unfold symbolOk at good
+  rw [d, k] at good
+  simp only [Bool.and_eq_true, Option.any_some, decide_eq_true_eq] at good
+  have count : (imports m space).length = m.imported space := by
+    unfold imports Module.imported
+    rw [← List.countP_eq_length_filter, Array.countP_toList]
+  rw [count]; exact good.2.1
+
+/-- What a symbol of the kind `kind` that isn't undefined is about has a number after those of the imports. -/
+theorem Says.numbered {file : ObjectFile} {o : Object} {numbers : List Nat} (good : WellFormed file) (h : Says file o numbers) {s : Symbol} (mem : s ∈ o.symbols)
+    (own : s.flags.testBit 4 = false) {kind : SymbolKind} (is : s.kind = some kind) (k : kind = .func ∨ kind = .global ∨ kind = .tag) {space : Space} (sp : kind.space = some space) :
+    (imports file.module space).length ≤ s.index := by
+  obtain ⟨own_, added, e, same, more⟩ := h.symbols
+  rw [e] at mem
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨i, lt, rfl⟩ := List.getElem_of_mem mem
+    have lt' : i < file.symbols.toList.length := same.1 ▸ lt
+    have says := same.2 i _ _ (List.getElem?_eq_getElem lt) (List.getElem?_eq_getElem lt')
+    have ok := good.symbols file.symbols.toList[i] (by simp)
+    generalize file.symbols.toList[i] = x at says ok
+    have kx : x.kind = kind := Option.some.inj (says.kind.symm.trans is)
+    cases d : x.definition with
+    | index n =>
+      have := says.definition
+      rw [d] at this
+      exact (show own_[i].index = n from this) ▸ after_imports ok d (kx ▸ sp)
+    | undefined => exact absurd (says.undefined.mpr d) (by rw [own]; decide)
+    | _ =>
+      unfold symbolOk at ok
+      rw [d, kx] at ok
+      rcases k with rfl | rfl | rfl <;> simp at ok
+  · rcases more with rfl | ⟨i, rfl, -⟩
+    · cases mem
+    · rw [List.mem_singleton.mp mem] at is
+      rcases k with rfl | rfl | rfl <;> cases is
 
 /-- Most files have the symbols that they need. -/
 theorem Says.same_symbols {file : ObjectFile} {o : Object} {numbers : List Nat} (h : Says file o numbers) (all : ∀ i, ¬ Unsymboled file i) :

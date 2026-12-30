@@ -1,4 +1,5 @@
 import DsoAcceptFile
+import DsoAcceptVersions
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
@@ -62,15 +63,16 @@ theorem starts : ∃ d, DynamicEntries.Insts.CoreDefaultDefault.default = ok d �
 theorem parse_accepts (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
     {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (arena : Arena σ) (tables : TableCalls σ) (layouts : Layouts σ)
     (defined_ : DefinedLayouts σ) (half : Casts σ U16.Insts.BytemuckPodPod 2 fun l x => x.val = unsigned l) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True)
-    {d : Slice Std.U8} (at_ : FileAt σ d.val) (definedAt : DefinedAt σ d.val) (small : d.val.length < 2^32) (headed : Headed d.val)
-    (good : ∀ e (hs : Slice Shdr), Headers d.val e hs.val → Loaded d.val e ∧ Versioned d.val hs.val ∧ ∀ (l : Library (σ := σ)) names, l.data = d → l.sections = hs →
-      l.lld = false → parse_verdef (σ := σ) l.name d hs = ok (.Ok names) → l.versions.val = names.val → parse_versym (σ := σ) l.name d hs = ok (.Ok l.versym) → Good l)
+    {d : Slice Std.U8} (at_ : FileAt σ d.val) (definedAt : DefinedAt σ d.val) (small : d.val.length < 2^32) (headed : Headed d.val) {lld : Bool}
+    (good : ∀ e (hs : Slice Shdr), Headers d.val e hs.val → Loaded d.val e ∧ Versioned d.val hs.val ∧
+      (lld = true → ∀ nm, bald_input_policy.versions.check (σ := σ) nm d hs = ok (.Ok ())) ∧ ∀ (l : Library (σ := σ)) names, l.data = d → l.sections = hs →
+      l.lld = lld → parse_verdef (σ := σ) l.name d hs = ok (.Ok names) → l.versions.val = names.val → parse_versym (σ := σ) l.name d hs = ok (.Ok l.versym) → Good l)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     (par storage) {nm : String} (named : nm.toByteArray.size ≤ Std.Usize.max) (fallback needed) :
-    ∃ u, SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed false = ok (.Ok u) := by
+    ∃ u, SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed lld = ok (.Ok u) := by
   have wide : 2^63 ≤ Std.Usize.max := by
     simp only [Usize.max,Usize.numBits_def,UScalarTy.numBits,host.wide]; decide
-  suffices gives : Gives (SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed false) fun r => ∃ u, r = .Ok u by
+  suffices gives : Gives (SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed lld) fun r => ∃ u, r = .Ok u by
     obtain ⟨_,run,u,rfl⟩ := gives
     exact ⟨u,run⟩
   unfold SharedObject.parse_with_policy
@@ -81,7 +83,7 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
     exact ⟨_,rfl,trivial⟩) fun s _ _ => ?_
   obtain ⟨⟨e,hs⟩,top,_⟩ := headers_accepts host layouts.file layouts.section_ (nm := s) at_.file at_.section_ headed
   have headers_ := headers_ok host layouts.file layouts.section_ top
-  obtain ⟨loaded,versioned,good⟩ := good e hs headers_
+  obtain ⟨loaded,versioned,checked,good⟩ := good e hs headers_
   refine .next ⟨_,top,rfl⟩ fun x _ (x_ : _ = _) => ?_
   subst x_
   refine .plain ?_
@@ -89,7 +91,7 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
   have machine : e.e_machine.val = 62 := by
     rw [headers_.file.machine,field_field _ _ _ _ _ (by decide),Nat.zero_add]; exact headed.machine
   have x86 : e.e_machine = 62#u16 := UScalar.eq_of_val_eq (by rw [machine]; rfl)
-  have valid (phdrs) : security.validate (σ := σ) d phdrs e false = ok (.Ok ()) := by
+  have valid (phdrs) : security.validate (σ := σ) d phdrs e lld = ok (.Ok ()) := by
     unfold security.validate
     rw [ite_eq_left (by rw [x86,bald_elf_types.EM_AARCH64]; decide)]
   refine .either (fun none_ => ?one) fun some_ => ?two
@@ -133,15 +135,20 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
     subst x_
     refine .plain ?_
     dsimp only
-    refine .either (fun h => nomatch h) fun _ => ?_
+    refine .either (fun yes => .next ⟨_,checked yes s,rfl⟩ fun x _ (x_ : _ = _) => ?_) fun _ => ?_
+    on_goal 1 =>
+      subst x_
+      refine .plain ?_
+      dsimp only
+  all_goals
     obtain ⟨symbols,start1,few⟩ := defaults calls
     refine .next ⟨_,start1,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
     obtain ⟨dynamic,start2,within⟩ := starts
     refine .next ⟨_,start2,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
-    obtain ⟨symbols1,dynamic1,read⟩ := tables_accept host joins calls cells allocates tables layouts raw (r := ⟨par,⟨s,d,e,phdrs,hs,storage,index,versions,false⟩⟩) rfl small wide
-      at_.toTablesAt (good ⟨s,d,e,phdrs,hs,storage,index,versions,false⟩ names rfl rfl rfl defs (held keep) marks) few within
+    obtain ⟨symbols1,dynamic1,read⟩ := tables_accept host joins calls cells allocates tables layouts raw (r := ⟨par,⟨s,d,e,phdrs,hs,storage,index,versions,lld⟩⟩) small wide
+      at_.toTablesAt (good ⟨s,d,e,phdrs,hs,storage,index,versions,lld⟩ names rfl rfl rfl defs (held keep) marks) few within
     refine .next ⟨_,read,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
     refine .plain ?_
@@ -182,8 +189,8 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (calls : FileCalls σ)
     refine .next ⟨_,ident2,trivial⟩ fun i2 _ (_ : True) => ?_
     obtain ⟨i3,features⟩ := calls.features d hs e
     refine .next ⟨_,features,trivial⟩ fun i3 _ (_ : True) => ?_
-    refine .next (sections_accepts host calls arena raw at_.byte (hs := hs) (good ⟨s,d,e,phdrs,hs,storage,index,versions,false⟩ names rfl rfl rfl defs (held keep) marks).inside
-      storage (by rw [x86,bald_elf_types.EM_PPC]; decide) _) fun x _ x_ => ?_
+    refine .next (sections_accepts host calls arena raw at_.byte (hs := hs) (good ⟨s,d,e,phdrs,hs,storage,index,versions,lld⟩ names rfl rfl rfl defs (held keep) marks).inside
+      storage (by rw [x86,bald_elf_types.EM_PPC]; decide) _ _) fun x _ x_ => ?_
     obtain ⟨secs,rfl⟩ := x_
     refine .plain ?_
     dsimp only

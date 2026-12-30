@@ -18,7 +18,7 @@ variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
 theorem places_returns {hd : Headers} {ids : Slice SectionId}
     (fits : ∀ x ∈ hd.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ hd.data.val.length)
     (groups : ∀ id ∈ ids.val, ∃ x, hd.sections.val[id.val]? = some x ∧ x.sh_type.val = 17)
-    (roomy : ids.val.length * hd.data.val.length ≤ Std.Usize.max) : Returns (places (σ := σ) hd ids false) := by
+    {lld : Bool} (roomy : ids.val.length * hd.data.val.length ≤ Std.Usize.max) : Returns (places (σ := σ) hd ids lld) := by
   have groups' : ∀ id ∈ ids.val, ∀ x, hd.sections.val[id.val]? = some x → x.sh_type.val = 17 := by
     intro id mem x get
     obtain ⟨y,get',kind⟩ := groups id mem
@@ -29,7 +29,7 @@ theorem places_returns {hd : Headers} {ids : Slice SectionId}
   cases same into
   unfold places_loop
   refine looped (fun x => ∃ k, x.1 = ⟨ids,k⟩ ∧ k ≤ ids.val.length ∧
-      Listing hd.data.val hd.sections.val false (ids.val.take k) x.2.1.val x.2.2.val ∧ x.2.2.val ≤ k * hd.data.val.length)
+      Listing hd.data.val hd.sections.val lld (ids.val.take k) x.2.1.val x.2.2.val ∧ x.2.2.val ≤ k * hd.data.val.length)
     (fun x => ids.val.length - x.1.i) ?_ ?_ _
     ⟨0,rfl,Nat.zero_le _,⟨by simp [wanted,alloc.vec.Vec.with_capacity,alloc.vec.Vec.new],by simp [Spaced,alloc.vec.Vec.with_capacity,alloc.vec.Vec.new],by simp [alloc.vec.Vec.with_capacity,alloc.vec.Vec.new]⟩,by simp⟩
   · rintro ⟨it,ps,words⟩ ⟨k,at_,le,inv,bound⟩
@@ -66,16 +66,17 @@ theorem places_returns {hd : Headers} {ids : Slice SectionId}
       rw [Nat.succ_mul] at this
       omega
     have space := ids.property
-    refine either (fun _ => either (fun no => by cases no) (fun _ => value)) (fun _ => ?_)
-    refine step bytes_returns fun o1 _ => ?_
-    refine step ?_ fun r _ => ?_
-    · split
-      · exact value
-      · refine step (Quiet.bald_input_parse_groups_is_aligned _) fun _ _ => ?_
-        exact step (either (fun _ => value) (fun _ => value)) fun _ _ => value
-    obtain ⟨it2,copy⟩ := r
-    refine step (either (fun _ => by first | exact plus (by scalar_tac) | exact value) (fun _ => value)) fun _ _ => ?_
-    exact step (push_returns (by omega)) fun _ _ => value
+    refine either (fun _ => either (fun _ => ?_) (fun _ => value)) (fun _ => ?_)
+    all_goals
+      refine step bytes_returns fun o1 _ => ?_
+      refine step ?_ fun r _ => ?_
+      · split
+        · exact value
+        · refine step (Quiet.bald_input_parse_groups_is_aligned _) fun _ _ => ?_
+          exact step (either (fun _ => value) (fun _ => value)) fun _ _ => value
+      obtain ⟨it2,copy⟩ := r
+      refine step (either (fun _ => by first | exact plus (by scalar_tac) | exact value) (fun _ => value)) fun _ _ => ?_
+      exact step (push_returns (by omega)) fun _ _ => value
   · rintro ⟨it,ps,words⟩ y ⟨k,at_,le,inv,bound⟩ run
     obtain ⟨e,_⟩ | ⟨ps',words',e,lt,new,more⟩ := place_step fits groups' roomy at_ le inv bound run
     · cases e

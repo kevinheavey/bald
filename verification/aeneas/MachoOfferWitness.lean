@@ -1,6 +1,6 @@
 import MachoOfferChains
 
-/-! The assumptions of `collected` can hold together: a library with a weak definition in a section, a number, and tentative storage. -/
+/-! The assumptions of `collected` can hold together, and `MachoOfferRun` has it return: a library with a weak definition in a section, a number, and tentative storage. -/
 open Aeneas Aeneas.Std Result bald_macho_exports
 open MachoLink.Bald (Offering Selected Sense)
 open MachoOfferSymbol MachoOfferList
@@ -229,10 +229,6 @@ theorem added : Added input offering selected := by
 theorem chooses : Chooses input (fun _ => true) (fun _ => false) :=
   ⟨fun _ _ => rfl,fun _ _ _ _ h => by simp [input] at h,fun _ _ => rfl,fun _ _ _ _ h => by simp [input] at h⟩
 
-/-- All assumptions but the one that it returns. -/
-theorem fits : Tabled input offering selected ∧ Added input offering selected ∧ Chooses input (fun _ => true) (fun _ => false) ∧
-    input.mode ≠ .StaticExecutable := ⟨tabled,added,chooses,nofun⟩
-#print axioms fits
 /-! The same library with a chain of two aliases, and one of a hidden definition. -/
 
 /-- A name with one byte, as the command has it. -/

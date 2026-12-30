@@ -405,6 +405,38 @@ fn members_with_weak_definitions_do_not_end_the_archive_search() {
     }
 }
 
+/// So GNU ld also reads the archive again from the front for a name that the
+/// members behind the one that asks only define weakly.
+#[test]
+fn a_weak_definition_behind_the_member_that_asks_leads_back_to_the_front() {
+    let (gcc, ar) = ("x86_64-w64-mingw32-gcc", mingw_tool("x86_64", "ar"));
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have("clang") && have(&ar));
+    let t = P::new();
+    let object = |name: &str, source: &str| compile(&t, "clang", name, source, &["--target=x86_64-w64-mingw32"]);
+    object("main.c", "#include <stdio.h>\nint ask(void);\nint main() { printf(\"%d\\n\", ask()); return 0; }\n");
+    object("ask.c", "int chosen(void); int ask(void) { return 10 * chosen(); }\n");
+    for value in 1..=2 {
+        let weak = "__attribute__((weak)) int chosen(void)";
+        object(
+            &format!("w{value}.c"),
+            &format!("int own{value}(void) {{ return 0; }}\n{weak} {{ return {value}; }}\n"),
+        );
+    }
+    object("strong.c", "int chosen(void) { return 7; }\n");
+    for (name, members) in
+        [("libfront.a", &["strong.o", "ask.o", "w1.o"][..]), ("libmixed.a", &["w1.o", "strong.o", "ask.o", "w2.o"])]
+    {
+        run(command_in(&ar, t.dir.path()).args(["rcs", name]).args(members));
+        let library = format!("-l{}", &name[3..name.len() - 2]);
+        let args = |out| ["main.o", "-L.", &library, "-o", out].map(str::to_owned);
+        run(command_in(gcc, t.dir.path()).args(args("gnu.exe")));
+        assert_eq!(output(&t, "gnu.exe"), "70\r\n", "GNU ld with {name}");
+        let args = args("bald.exe");
+        run(&mut gcc_bald(gcc, t.dir.path(), &args.each_ref().map(String::as_str)));
+        assert_eq!(output(&t, "bald.exe"), "70\r\n", "{name}");
+    }
+}
+
 /// GNU ld reads an archive from front to back, and again while members ask
 /// for more. So of several members with a name, it loads the next one after
 /// the member that asks, or the first one for an object. `libstdc++.a` has
@@ -1019,6 +1051,35 @@ fn gnu_calls_to_weak_definitions_after_a_null_reference_link() {
     link("relink");
     object("caller", &caller(12));
     link("relink");
+}
+
+/// GNU ld keeps the first weak definition of a name, whatever it says of the
+/// search for others. An anti-dependency gives way to a later one only in
+/// Microsoft's and LLD's rules.
+#[test]
+fn gnu_keeps_the_first_weak_definition_also_an_anti_dependency() {
+    let t = P::new();
+    let object = |name: &str, body: &str| t.assemble(name, "x86_64-w64-windows-gnu", body);
+    object(
+        "anti",
+        ".globl start\nstart: call n\nret\n.weak_anti_dep n\n.set n, first\n.globl first\nfirst: movl $1, %eax\nret\n",
+    );
+    object("alias", ".weak n\n.set n, second\n.globl second\nsecond: movl $2, %eax\nret\n");
+    for (objects, value) in [(["anti.obj", "alias.obj"], 1), (["alias.obj", "anti.obj"], 2)] {
+        for gnu in [true, false] {
+            if gnu && !available("x86_64-w64-mingw32-ld") {
+                continue;
+            }
+            let program = if gnu { "x86_64-w64-mingw32-ld".into() } else { bald_executable() };
+            let args = ["-m", "i386pep", "-e", "start", objects[0], objects[1], "-o", "out.exe"];
+            run(command_in(program, t.dir.path()).args(args));
+            let text = bald_test_support_pe::pe::pe_section_bytes(&t.path("out.exe"), b".text");
+            let call = text.windows(6).position(|bytes| bytes[0] == 0xe8 && bytes[5] == 0xc3).expect("the call");
+            let distance = i32::from_le_bytes(text[call + 1..call + 5].try_into().unwrap());
+            let target = (call as i32 + 5 + distance) as usize;
+            assert_eq!(text[target..target + 5], [0xb8, value, 0, 0, 0], "{objects:?}, GNU ld: {gnu}");
+        }
+    }
 }
 
 /// GNU mode retains detailed AMD64 overflow diagnostics. An i386 DISP32

@@ -30,6 +30,7 @@ structure Shares (slots : Slots) (p : bald_macho_names.NameId × Std.U64) (r : b
   spot : Inside slots.segments p.2.val → spot slots.segments r.seg.val r.seg_off.val = some p.2.val
   text : Called slots.names p.1 r.name.val
   addend : r.addend.val = 0
+  sign : Signs slots r.auth
 
 /-- What `share` does for the slots `ps`. -/
 def Shared (self : Slots) (weak : bald_macho_name_map.NameSet) (ps : List (bald_macho_names.NameId × Std.U64)) (s t : std.collections.hash.set.HashSet Std.U64)
@@ -73,7 +74,7 @@ theorem share_is {self : Slots} (laid : Laid self.segments) {ps : Slice (bald_ma
       obtain ⟨_,found,h⟩ := bound h
       replace h := tried h
       rcases h with ⟨⟨seg,off⟩,rfl,h⟩ | ⟨e,rfl,h⟩
-      · obtain ⟨_,_,h⟩ := bound h
+      · obtain ⟨_,sign,h⟩ := bound h
         obtain ⟨c,called,h⟩ := bound h
         obtain ⟨text,copy,h⟩ := bound h
         obtain ⟨u,push,h⟩ := bound h
@@ -83,7 +84,7 @@ theorem share_is {self : Slots} (laid : Laid self.segments) {ps : Slice (bald_ma
         · rw [List.filter_append]
           refine List.rel_append all ?_
           simp only [List.filter_cons,asked,ite_true,List.filter_nil,List.forall₂_cons,List.Forall₂.nil,and_true]
-          exact ⟨fun inside => find_is laid inside found,⟨c,called,copied copy⟩,rfl⟩
+          exact ⟨fun inside => find_is laid inside found,⟨c,called,copied copy⟩,rfl,auth_is sign⟩
       · leaves h
         exact .inr ⟨_,(same h).symm,nofun⟩
   · rintro i j ⟨t,w⟩ r next ⟨before,split_,here_⟩ h
@@ -102,13 +103,14 @@ structure Binds (slots : Slots) (z : Nat) (n : bald_macho_names.NameId) (r : bal
   addend : r.addend.val = 0
   library : ∃ o, bald_macho_name_map.NameMap.get slots.imports n = ok o ∧ r.dylib_ordinal = o.getD bald_macho_ids.DylibOrdinal.SELF
   optional : bald_macho_name_map.NameSet.contains slots.weak_imports n = ok r.weak
+  sign : Signs slots r.auth
 
 theorem bind_is {self : Slots} (laid : Laid self.segments) {n} {z : Std.U64} {r} (run : Slots.bind self n z = ok (.Ok r)) : Binds self z.val n r := by
   unfold Slots.bind at run
   obtain ⟨_,found,run⟩ := bound run
   replace run := tried run
   rcases run with ⟨⟨seg,off⟩,rfl,run⟩ | ⟨e,rfl,run⟩
-  · obtain ⟨_,_,run⟩ := bound run
+  · obtain ⟨_,sign,run⟩ := bound run
     obtain ⟨o,get,run⟩ := bound run
     obtain ⟨o2,copy,run⟩ := bound run
     obtain ⟨_,h,run⟩ := bound run
@@ -117,7 +119,7 @@ theorem bind_is {self : Slots} (laid : Laid self.segments) {n} {z : Std.U64} {r}
     obtain ⟨text,text_,run⟩ := bound run
     obtain ⟨b,weak,run⟩ := bound run
     cases same run
-    refine ⟨fun inside => find_is laid inside found,⟨c,called,copied text_⟩,rfl,⟨o,get,?_⟩,weak⟩
+    refine ⟨fun inside => find_is laid inside found,⟨c,called,copied text_⟩,rfl,⟨o,get,?_⟩,weak,auth_is sign⟩
     cases o <;> cases same copy <;> rfl
   · obtain ⟨_,_,run⟩ := bound run
     cases same run

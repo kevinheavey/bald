@@ -202,7 +202,7 @@ theorem object_any (layouts : Layouts σ) {par storage options} {nm : Str} {d : 
         dsimp only at kind ⊢
         rw [same_.2.1] at kind
         rw [same_.2.2.2.2.1,headers.data]
-        exact fits _ (List.getElem_mem lt') kind) seen mode tables
+        exact fits _ (List.getElem_mem lt') kind) seen (fun on => .inl (mode on)) tables
       exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
         ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,⟨_,_,usable_keyless key_,found⟩,_,_,_,_,(by cases options.cache_key <;> rfl),key_,found,stored⟩
 

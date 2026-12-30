@@ -95,7 +95,7 @@ def origin : Int → Result Origin
   | .negSucc 2 => .ok .weak
   | n => .error s!"unknown library ordinal {n}"
 
-private def readImport (b : ByteArray) (format names stop p : Nat) : Result Import := do
+def readImport (b : ByteArray) (format names stop p : Nat) : Result Import := do
   let small := fun (n bits : Nat) => (if n > 2^bits-16 then (n : Int)-2^bits else n : Int)
   let word ← field b p 4
   match format with
@@ -109,14 +109,14 @@ private def readImport (b : ByteArray) (format names stop p : Nat) : Result Impo
   | n => throw s!"unknown import format {n}"
 
 /-- Zero for an unknown format, which `readImport` rejects. -/
-private def importSize : Nat → Nat
+def importSize : Nat → Nat
   | 1 => 4
   | 2 => 8
   | 3 => 16
   | _ => 0
 
 /-- The pointers of a segment, whose description starts at `p`. -/
-private def segmentPointers (b : ByteArray) (v : View) (imports : Array Import) (stop p : Nat) (s : Segment) :
+def segmentPointers (b : ByteArray) (v : View) (imports : Array Import) (stop p : Nat) (s : Segment) :
     Result (Nat × List Pointer) := do
   let count ← field b (p+20) 2
   let page := v.arch.page

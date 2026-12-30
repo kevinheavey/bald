@@ -239,6 +239,32 @@ theorem readObject_weak {path : String} {b : ByteArray} {o : ObjectFile} (ok : r
   · obtain ⟨_,rfl,_,_,rfl⟩ := step
     exact .inl ⟨by simpa using weak,rfl⟩
 
+/-- Its options are the contents of the sections with headers that have the name. -/
+theorem readObject_directives {path : String} {b : ByteArray} {o : ObjectFile} (ok : readObject path b = .ok o) {h : Header} {rows : Array Row} (reads : o.Reads b h rows) :
+    o.directives = ((o.sections.toList.take h.sections).filter (·.name == ".drectve")).map (CoreLink.spell ·.data) := by
+  simp only [readObject,bind_ok,pure_ok,require_ok] at ok
+  obtain ⟨h',head,_,_,rows',_,_,_,_,_,sections,hsections,_,_,_,_,rfl⟩ := ok
+  have e : h' = h := Except.ok.inj (head.symm.trans reads.header)
+  subst e
+  have size := (mapM_range hsections).1
+  simp only [Array.toList_filter,Array.toList_append]
+  rw [List.take_append_of_le_length (by simp [size]),List.take_of_length_le (by simp [size])]
+
+theorem sectionAt_name {b : ByteArray} {h : Header} {i : Nat} {s : Section} (ok : sectionAt b h i = .ok s) : sectionName b h (h.first+40*i) = .ok s.name := by
+  simp only [sectionAt,bind_ok,label_ok,require_ok] at ok
+  obtain ⟨name,named,_,_,_,_,_,_,_,_,_,_,ok⟩ := ok
+  split at ok <;> simp only [bind_ok,pure_ok,require_ok] at ok <;> obtain ⟨_,_,_,_,⟨_,_⟩,_,_,_,_,_,_,_,rfl⟩ := ok <;> exact named
+
+theorem sectionAt_bytes {b : ByteArray} {h : Header} {i : Nat} {s : Section} (ok : sectionAt b h i = .ok s) :
+    (if hasFlag (number b (h.first+40*i+36) 4) 0x80 || number b (h.first+40*i+20) 4 == 0 then pure .empty else
+      CoreLink.slice b (number b (h.first+40*i+20) 4) (number b (h.first+40*i+16) 4)) = Except.ok (ε := String) s.data := by
+  simp only [sectionAt,bind_ok,label_ok,require_ok] at ok
+  obtain ⟨_,_,_,flags,_,_,_,_,_,raw,_,start,ok⟩ := ok
+  rw [← (field_ok flags).2,← (field_ok raw).2,← (field_ok start).2]
+  split at ok <;> rename_i stored <;> simp only [bind_ok,pure_ok,require_ok] at ok <;> obtain ⟨_,read,_,_,⟨_,_⟩,_,_,_,_,_,_,_,rfl⟩ := ok
+  · rw [ite_eq_left stored,read]; rfl
+  · rw [ite_eq_right stored]; exact read
+
 #print axioms readObject_weak
 #print axioms addComdat_ok
 #print axioms readObject_groups

@@ -3,7 +3,8 @@ import SentinelFill
 /-! What Bald writes for the debug directory: its entries, the CodeView record and the word of extended characteristics. It touches nothing else. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_write_image
 open PartialLoop (Gives)
-open TrapFill (index_is range_of range_edited)
+open TrapFill (index_is range_of)
+open EditedBytes (range_edited)
 open SentinelFill (got added added' less less')
 open LinkBytes (bytes)
 open PeLink.Meaning (Edited)

@@ -20,11 +20,11 @@ variable {g : Tracking}
 
 /-- The reference of the named file. -/
 def ask : SeedNeeds.Entry := ⟨one, some (mem 2#u32), mem 2#u32, false, false, false, false, false, false, false, false⟩
-def chosen (g : Tracking) : Chosen := { ScanWitness.chosen with group_passes := g, order := .Scan (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) }
+def chosen (g : Tracking) : Chosen := { ScanWitness.chosen with group_passes := g, group_shadows := shadows, order := .Scan (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]) }
 def causes : AppendRows.Causes := vec [(spelt, .File (0#u32))]
 def scan (w : Waiting) : ScanWitness.Scan := ⟨w, (), none, ⟨0#u32, 0#u32, 0#u32⟩, .Sparse ⟨[]⟩⟩
 def begins (g : Tracking) (u : Waiting) : Kept := ⟨1#usize, chosen g, vec [ask], causes, flags false false false, scan u⟩
-def turn : ScanTurn.Spot := ⟨0, 1, ⟨4#u32, 0#u32, 1#u32⟩, 0#u32⟩
+def turn : ScanTurn.Spot := ⟨0, 1, ⟨5#u32, 0#u32, 1#u32⟩, 0#u32⟩
 
 /-- What the run asks of the tracker of the group passes, of which `G n` holds: it makes the visits of a first pass, and can note a member.
 `n` counts the notes. -/
@@ -47,9 +47,50 @@ theorem over_same {t : LazyTable} {c c' : Chosen} {p p'} {n : Std.U128} (run : b
   cases AppendRows.ok_inj run
   rfl
 
+/-- `group_shadow` finds the library, which has the name of the reference. But GNU ld reads the library after the member, so the answer is no. -/
+theorem unshadowed {c : Chosen} (noted_ : c.group_shadows = shadows) (scan_ : ∃ vs, c.order = .Scan vs) (visit : c.visit = ⟨5#u32, 0#u32, 1#u32⟩) {F : Type}
+    {inst : core.ops.function.FnOnce F Unit Bool} {l : F} (l_ : inst.call_once l () = ok false) :
+    bald_resolve_extract_chosen.Chosen.group_shadow inst c order two 1#usize l = ok false := by
+  have rank (i : Std.Usize) (h : i.val < 5) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank i = ok 5#u32 := by
+    rw [alloc.vec.Vec.index_slice_index]
+    rcases five_files h with e | e | e | e | e <;> simp [alloc.vec.Vec.index_usize, order, vec, e]
+  have start_ : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start 4#usize = ok 3#u32 := by
+    rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
+  have key_ : order.key 4#usize 1#usize = ok (0#u8, 4#usize) := by
+    unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.key
+    refine (ite_eq_right (by decide)).trans ?_
+    refine (Straight.pass (rank _ (by decide)) _).trans ((Straight.pass (rank _ (by decide)) _).trans ?_)
+    exact (ite_eq_left rfl).trans (ite_eq_left (by decide))
+  have read_ : order.read 4#usize = ok ⟨5#u32, 0#u32, 3#u32⟩ := by
+    unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.read
+    exact (Straight.pass (rank _ (by decide)) _).trans ((Straight.pass start_ _).trans rfl)
+  unfold bald_resolve_extract_chosen.Chosen.group_shadow
+  rw [noted_]
+  refine (Straight.pass (x := false) rfl _).trans ?_
+  refine (ite_eq_right (by decide)).trans ?_
+  refine (Straight.pass l_ _).trans ?_
+  unfold bald_resolve_extract_chosen.Chosen.group_shadowed
+  rw [noted_, visit]
+  refine (Straight.pass names_.2.2.2.2 _).trans ?_
+  refine (Straight.pass (x := some (noted 4#usize)) ?_ _).trans ?_
+  · rw [std.collections.hash.map.HashMap.get.spec _ _ _ 2#usize id (fun _ _ => rfl) (fun _ => rfl)]
+    exact congrArg ok (by simp [shadows])
+  refine (Straight.pass (x := some 4#usize) ?_ _).trans ?_
+  · refine (Straight.pass (x := 4#usize) ?_ _).trans rfl
+    refine (Straight.pass (r := lift (core.convert.num.FromUsizeBool.from false)) (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq rfl)) _).trans ?_
+    simp [Array.index_usize, noted]
+  refine (ite_eq_right (by simp [UScalar.eq_equiv, core.num.Usize.MAX]; scalar_tac)).trans ?_
+  refine (ite_eq_right (by decide)).trans ?_
+  refine (Straight.pass key_ _).trans ?_
+  refine (ite_eq_right (by decide)).trans ?_
+  obtain ⟨vs, scan_⟩ := scan_
+  refine (Straight.pass (x := true) (by unfold bald_resolve_extract_chosen.Chosen.in_order; rw [scan_]) _).trans ?_
+  refine (ite_eq_left rfl).trans ?_
+  exact (Straight.pass read_ _).trans ((GroupShadow.code_lt _ _).trans (congrArg ok (by decide)))
+
 /-- Input 1 is loaded, and its reference to input 3 waits. -/
 def Middle (G : Tracking → Prop) (t : SeedNeeds.Table) (s : Kept) : Prop :=
-  At archives t [user, near] s.flags ∧ ScanAfter.Plain G s.chosen ∧ s.head.val = s.queue.val.length ∧ s.queue.val.length = 2 ∧
+  At archives t [user, near] s.flags ∧ ScanAfter.Plain G shadows s.chosen ∧ s.head.val = s.queue.val.length ∧ s.queue.val.length = 2 ∧
     ∃ q x, s.queue.val[x.position]? = some q ∧ ScanTurn.Held order s.scan.pending [x] ∧ q.upgrade_common = false ∧ q.entry = two ∧ q.member = some (mem 4#u32) ∧
       x.visit.pass.val = 0 ∧ x.sweep.val = 0
 
@@ -62,7 +103,7 @@ theorem empty_pop {w : Waiting} (h : ScanTurn.Held order w []) {v k i u} : w.pop
   rw [e] at run; have e := AppendRows.ok_inj run; simp at e
 
 theorem level (o : Object) : (place o).unit = 0 := by
-  unfold place; split <;> [rfl; (split <;> [rfl; (split <;> rfl)])]
+  unfold place; split <;> [rfl; (split <;> [rfl; (split <;> [rfl; (split <;> rfl)])])]
 
 /-- The member that a reference wants is its own. -/
 theorem wanted_is {q : SeedNeeds.Entry} {t : SeedNeeds.Table} {fl : Slice Bool} {k : MemberIndex} {j : Std.Usize} (mine : q.member = some k)
@@ -160,8 +201,8 @@ theorem moved_last {q : SeedNeeds.Entry} {j : Std.Usize} {r : ScanWait.Row} (ej 
       exact (AppendRows.ok_inj run).symm
     · exact (AppendRows.ok_inj run).symm
   subst r_
-  have size : (wide archives [] [user] units place).size 0 = 3 := by simp [LinkResolve.Table.size, wide, units]
-  rw [ei, ej, spots.2.1, spots.2.2.2] at due_
+  have size : (wide archives [] named units place).size 0 = 4 := by simp [LinkResolve.Table.size, wide, units]
+  rw [ei, ej, spots.2.1, spots.2.2.2.1] at due_
   simp only [ScanVisits.due, LinkResolve.Due.next, size, turn] at due_
   refine ⟨i, ei, rfl, target, by rw [← ei]; exact to_, ?_, ?_⟩
   · have := congrArg LinkResolve.Due.visit due_
@@ -170,7 +211,8 @@ theorem moved_last {q : SeedNeeds.Entry} {j : Std.Usize} {r : ScanWait.Row} (ej 
     simp at this; exact this
 
 theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (hg : G n0 g) {u : Waiting} (h : ScanTurn.Held order u [turn]) :
-    Quiet members ScanWitness.names none () () nothing raise archives units place (Visits (fun g => ∃ n, G n g) g u) where
+    Quiet members ScanWitness.names none () () nothing raise archives [] named units place (fun _ => True) (Visits (fun g => ∃ n, G n g) g u) where
+  used _ _ _ _ _ := trivial
   read := by simp [nothing]
   size := by
     rintro t s (⟨rfl, rfl⟩ | m | ⟨_, h⟩)
@@ -196,7 +238,7 @@ theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (
       constructor <;> scalar_tac
     · exact (empty_pop no pop).elim
   onward := by
-    intro t s live _ _ o _ _ d _ _ _
+    intro t s live _ _ o _ _ d _ _ _ _
     rw [level]; exact Nat.zero_le _
   step := by
     have over_ {t : LazyTable} {c c' : Chosen} {p p'} {n : Std.U128} (hc : ∃ n, G n c.group_passes) (run : bald_resolve_extract_drain.pass_over t c p n = ok (c', p')) : ∃ n, G n c'.group_passes := by
@@ -217,7 +259,7 @@ theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (
         exact ⟨i, by unfold bald_resolve_extract_queue.QueueEntry.target; simpa [lift, ask, core.option.Option.unwrap_or] using index, by rw [ei]; simp [flags]⟩
       obtain ⟨i0, target0, off0⟩ := targets
       have own : (begins g u).queue.val = [ask] := by simp [begins, vec]
-      have plain0 : ScanAfter.Plain (fun g => ∃ n, G n g) (begins g u).chosen := ⟨rfl, rfl, _, hg⟩
+      have plain0 : ScanAfter.Plain (fun g => ∃ n, G n g) shadows (begins g u).chosen := ⟨rfl, ⟨rfl, _, rfl⟩, _, hg⟩
       have after {v k i b s'} (run : Turn members () nothing (table 0#u8 0#u8) (begins g u) v k i b s') :=
         ScanAfter.after_turn seat.placed (x := turn) (q := ask) (s := begins g u) h (by rw [own]; rfl) rfl plain0 over_ (allow_ rfl) target0 off0 run
       cases round with
@@ -225,13 +267,24 @@ theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (
       | idle run _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, own]; decide⟩)
       | refuse run _ _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by show _ ≤ 2; dsimp only; rw [e, own]; decide⟩)
       | @load s1 v k i admitted_ _ after_ noted causes' queue' flags' seen' q j scan2 q2 q3 _ run here want admits takes raised note e2 moves e3 h1 h2 h3 h4 =>
-        obtain ⟨rfl, rfl, ei, held, eq, calm1, eh, ek, ef⟩ := after run
+        obtain ⟨rfl, rfl, ei, held, eq, calm1, eh, ek, ef, visited⟩ := after run
         rw [eq, own, ei] at here
         cases (Option.some.inj here : ask = q)
         obtain ⟨ej, _, _⟩ := wanted_is (k := mem 2#u32) rfl want
         have ej : j.val = 1 := ej
+        have shade_near : ∀ c : Chosen, c.group_shadows = shadows → (∃ vs, c.order = .Scan vs) → c.visit = turn.visit → ∀ d ∈ hard near, ∀ e, archives.entry d.ref.key = some e →
+            ∀ row, members.call () j = ok (some row) → ∀ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) (h : F), (inst.call_once h () = ok false ∨ AppendRows.Local archives row.2.1 row.2.2 d) →
+              bald_resolve_extract_chosen.Chosen.group_shadow inst c order e j h ≠ ok true := by
+          intro c noted_ scan_ visit d md e he row hr F inst h hides
+          rw [hards.1] at md
+          cases List.mem_singleton.mp md
+          cases Option.some.inj (show some two = some e from he)
+          cases Option.some.inj (AppendRows.ok_inj ((call.1 ej).symm.trans hr))
+          obtain rfl : j = 1#usize := UScalar.eq_of_val_eq ej
+          rw [unshadowed noted_ scan_ visit (hides.resolve_right (by rintro ⟨r, ⟨m, hm, _⟩, _⟩; simp [PairWitness.row] at hm))]
+          simp
         have at1 : At archives (table 0#u8 0#u8) [user] s1.flags := by rw [ef]; exact starts_at
-        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs at1 (o := near) (by rw [ej]; rfl) rfl calm1 (fun hc _ => extracts hc)
+        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load (inputs (used := fun _ => True)) at1 (o := near) (by rw [ej]; rfl) (fun _ ask => unhidden ((lazy_iff _).mpr (by simp)) ask) rfl calm1 (visited rfl) shade_near (fun hc _ => extracts hc)
           (by rw [eh, eq, own]; rfl) admits takes raised note e2 moves e3 h2 h4
         rcases asks_of_near at' ej adds with rfl | ⟨p, rfl, entry_, mine, kind⟩
         · cases each
@@ -273,12 +326,12 @@ theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (
       | idle run _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, two_]⟩)
       | refuse run _ _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by show _ ≤ 2; dsimp only; rw [e, two_]⟩)
       | @load s1 v k i admitted_ _ after_ noted causes' queue' flags' seen' q' j scan2 q2 q3 _ run here' want admits takes raised note e2 moves e3 h1 h2 h3 h4 =>
-        obtain ⟨rfl, rfl, ei, held, eq, calm1, eh, ek, ef⟩ := after run
+        obtain ⟨rfl, rfl, ei, held, eq, calm1, eh, ek, ef, visited⟩ := after run
         rw [eq, ei, here] at here'
         cases Option.some.inj here'
         obtain ⟨ej, _, _⟩ := wanted_is mine want
         have ej : j.val = 3 := ej
-        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs (by rw [ef]; exact at_) (o := last) (by rw [ej]; rfl) kind calm1 (fun hc _ => extracts hc)
+        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load (inputs (used := fun _ => True)) (by rw [ef]; exact at_) (o := last) (by rw [ej]; rfl) (fun _ ask => unhidden ((lazy_iff _).mpr (by simp)) ask) kind calm1 (visited rfl) (fun _ _ _ _ d md => by rw [hards.2.2] at md; cases md) (fun hc _ => extracts hc)
           (by rw [eh, eq]; exact full) admits takes raised note e2 moves e3 h2 h4
         rw [hards.2.2] at adds
         cases adds
@@ -297,10 +350,10 @@ theorem untracked : Follows fun _ g => g = .Inactive where
   still := by rintro n g g' t i v r rfl run; exact ⟨0, (AppendRows.ok_inj run).symm⟩
 
 theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) :
-    Calm members ScanWitness.names none () () nothing raise archives units place (Visits (fun g => ∃ _ : Nat, g = .Inactive) .Inactive u) where
+    Calm members ScanWitness.names none () () nothing raise archives [] named units place (fun _ => True) (Visits (fun g => ∃ _ : Nat, g = .Inactive) .Inactive u) where
   toQuiet := quiet untracked (n0 := 0) rfl h
   open_ := by
-    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨_, plain, _⟩ | ⟨no, _⟩) _ pop skips
+    rintro t s told live w v k i _ (⟨rfl, rfl⟩ | ⟨_, plain, _⟩ | ⟨no, _⟩) _ pop skips
     · exact (ScanDrop.inactive_skips rfl skips).elim
     · obtain ⟨_, e⟩ := plain.2.2
       exact (ScanDrop.inactive_skips e skips).elim

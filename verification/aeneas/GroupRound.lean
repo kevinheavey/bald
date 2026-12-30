@@ -11,10 +11,13 @@ open ScanTurn (Spot Held)
 open ScanVisits (ScanOrder Visit Placed To rankOf startOf due)
 open SeedNeeds (Table Entry)
 open ServeStep (Member)
+open ScanAsks (Named tab tab_mem tab_served)
+open ScanLate (Line Hid)
+open GroupShadow (Shaded)
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ]
-variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg : List Object}
+variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg told : List Object} {G : Shaded} {used : Object → Prop}
 variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {m : M} {rename : R}
 
 /-- Where the inputs lie. -/
@@ -79,7 +82,7 @@ theorem files_order (e : Laid a us place pl start reg) {p q : Object} {i j : Nat
   simpa [due, LinkResolve.Place.time] using this
 
 /-- `GroupPasses` is asked about a visit that no waiting reference comes before. -/
-theorem Noted.allows {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg K) (e : Laid a us place pl start reg)
+theorem Noted.allows {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg told K) (e : Laid a us place pl start reg)
     {g g' : Passes (σ := σ)} {live : List Object} {l : List (Spot × Slot)} {s : Notes} {u : Option Visit} {now : Due} (n : Noted K a us place pl start reg g live l s u now) (spots : Spots a l)
     {v : Visit} {b : Bool} (least : ∀ y ∈ l, ¬ScanQueue.code y.1.visit 0 < ScanQueue.code v 0)
     (run : bald_resolve_group_passes.tracking.GroupTracking.allows g v = ok (b,g')) :
@@ -96,7 +99,7 @@ theorem Noted.allows {K : Passes (σ := σ) → Notes → Option Visit → Prop}
   have new p (mp : p ∈ ps) := (which p.1).mp ⟨p, mp, rfl⟩
   have fresh p (mp : p ∈ ps) : p.1 ∉ start := fun h => (new p mp).2.2 (.inl h)
   obtain ⟨now', good, at_⟩ := n.good.files e.whole ps (fun p mp => by
-      refine ⟨(new p mp).1, ⟨(notes p mp).defines, fun d hd some_ => ((notes p mp).asks d hd some_).imp_right fun h => h.imp_left fun ⟨y, my, py⟩ => ⟨y, n.good.kept y my, py⟩, (notes p mp).strong⟩, fun f mf => ?_⟩
+      refine ⟨(new p mp).1, ⟨(notes p mp).defines, fun d hd some_ => ((notes p mp).asks d hd some_).imp_right fun h => h.imp_left fun h => h.on (fun o mo => n.good.kept o mo) (Due.lt_irrefl _), (notes p mp).strong⟩, fun f mf => ?_⟩
       obtain ⟨y, my, rfl⟩ := List.mem_map.mp mf
       obtain ⟨w, i, hw, hi, ge⟩ := (new p mp).2.1.resolve_left (fresh p mp)
       cases hw
@@ -123,7 +126,7 @@ theorem Noted.allows {K : Passes (σ := σ) → Notes → Option Visit → Prop}
   · exact at_.imp id fun ⟨p, mp, h⟩ => ⟨p.1, (new p mp).1, (new p mp).2.1, fresh p mp, h⟩
 
 /-- So do the visits that `has_turn` passes over before the first reference that waits. -/
-theorem Noted.passes {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg K) (e : Laid a us place pl start reg)
+theorem Noted.passes {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg told K) (e : Laid a us place pl start reg)
     {t : Table} {c c' : Chosen (σ := σ)} {passed passed' k} {live : List Object} {l : List (Spot × Slot)} {s : Notes} {u : Option Visit} {now : Due}
     (n : Noted K a us place pl start reg c.group_passes live l s u now) (spots : Spots a l) {v : Visit} {sw : Std.U32} (key : k.val = ScanQueue.code v sw.val)
     (least : ∀ y ∈ l, ScanQueue.code v sw.val ≤ ScanQueue.code y.1.visit y.1.sweep.val) (run : bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed'))
@@ -165,7 +168,7 @@ theorem Noted.passes {K : Passes (σ := σ) → Notes → Option Visit → Prop}
 theorem code_same {v w : Visit} (h : ScanQueue.code v 0 = ScanQueue.code w 0) : v = w := (ScanTurn.code_inj (s := 0#u32) (t := 0#u32) h).1
 
 /-- **`GroupPasses` skips no visit that the first reference needs**, unless a loaded file has its name. If `has_turn` goes on, the visit is in a pass that GNU ld makes. -/
-theorem Noted.turn {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg K) (e : Laid a us place pl start reg)
+theorem Noted.turn {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg told K) (e : Laid a us place pl start reg)
     {t : Table} {c : Chosen (σ := σ)} {passed} {live : List Object} {l : List (Spot × Slot)} {s : Notes} {u : Option Visit} {now : Due}
     (n : Noted K a us place pl start reg c.group_passes live l s u now) (spots : Spots a l) {x : Spot} {q : Slot} (mx : (x,q) ∈ l)
     (least : ∀ y ∈ l, ScanQueue.code x.visit x.sweep.val ≤ ScanQueue.code y.1.visit y.1.sweep.val)
@@ -225,9 +228,9 @@ theorem spot_order (e : Laid a us place pl start reg) {x y : Spot × Slot} (hx :
   exact Nat.le_of_not_lt fun lt => late ((ScanVisits.code_order e.placed (e.within _ _ (e.sub _ _ my)) (e.within _ _ (e.sub _ _ mx)) ty tx y.1.sweep x.1.sweep).mp (.inl lt))
 
 omit [Calls σ] in
-/-- References are dropped whose name a loaded file has. -/
+/-- References are dropped whose name a loaded member has. -/
 theorem Noted.drops {K : Passes (σ := σ) → Notes → Option Visit → Prop} {g : Passes (σ := σ)} {live : List Object} {l l' : List (Spot × Slot)} {s : Notes} {u : Option Visit} {now : Due}
-    (n : Noted K a us place pl start reg g live l s u now) (fewer : Fewer live l l') : Noted K a us place pl start reg g live l' s u now where
+    (n : Noted K a us place pl start reg g live l s u now) (fewer : Fewer live reg l l') : Noted K a us place pl start reg g live l' s u now where
   known := n.known
   good := n.good.fewer (fun f mf => by
       obtain ⟨y,my,rfl⟩ := List.mem_map.mp mf; exact List.mem_map_of_mem (fewer.1 y my))
@@ -238,13 +241,13 @@ theorem Noted.drops {K : Passes (σ := σ) → Notes → Option Visit → Prop} 
   upto v hv y my := n.upto v hv y (fewer.1 y my)
 
 /-- The member of the first reference is loaded. -/
-theorem Noted.grown {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg K) (e : Laid a us place pl start reg)
+theorem Noted.grown {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg told K) (e : Laid a us place pl start reg)
     {g g' : Passes (σ := σ)} {live : List Object} {l l' rest : List (Spot × Slot)} {s : Notes} {now : Due} {x : Spot} {q : Slot} {o : Object} (gives : Provides q.demand.ref.key o)
     (n : Noted K a us place pl start reg g live l s (some x.visit) now) (spots : Spots a l) (spots' : Spots a l') (perm : l.Perm ((x,q) :: rest))
     (first : ∀ y ∈ rest, ¬(item a start reg us place pl y).due.Lt (item a start reg us place pl (x,q)).due)
     (made : s.Made (wide a start reg us place).size (item a start reg us place pl (x,q)).due) (ho : a.member x.member = some o)
     (more : More a start reg us place pl (live ++ [o]) (item a start reg us place pl (x,q)).due o rest l')
-    {t : Table} {flags row} {i : Std.Usize} (ei : i.val = x.member) (at_ : At a t (live ++ [o]) flags) (symbols : members.call m i = ok (some row))
+    {t : Table} {flags row} {i : Std.Usize} (ei : i.val = x.member) (at_ : At a t (tab told reg (live ++ [o])) flags) (symbols : members.call m i = ok (some row))
     (run : bald_resolve_group_passes.tracking.GroupTracking.extracted names g t (i,x.visit) row.1 row.2.1 row.2.2 rename = ok g') :
     ∃ s', Noted K a us place pl start reg g' (live ++ [o]) l' s' (some x.visit) (item a start reg us place pl (x,q)).due := by
   have mx : (x,q) ∈ l := perm.mem_iff.mpr List.mem_cons_self
@@ -283,7 +286,7 @@ theorem Noted.grown {K : Passes (σ := σ) → Notes → Option Visit → Prop} 
     · exact .inl (by rw [List.map_append]; exact List.mem_append_left _ mf)
     · obtain ⟨y,my,rfl⟩ := List.mem_map.mp mf
       rcases List.mem_cons.mp (perm.mem_iff.mp my) with rfl | my
-      · exact .inr ⟨o,by simp,gives⟩
+      · exact .inr ⟨o,by simp,e.whole.apart o lazy_,gives⟩
       · exact .inl (List.mem_map_of_mem (List.mem_append_right _ my))
   · cases hv
     exact Nat.not_lt.mpr (visit_floor (spot_order (x := (x,q)) e (spots _ mx) (spots' _ my) (loaded_.after _ (sub _ (List.mem_map_of_mem my)))))

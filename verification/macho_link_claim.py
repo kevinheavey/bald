@@ -228,12 +228,16 @@ def damage(work):
     (work / "other.c").write_text('int puts(const char *); int other(void) { return puts("other"); }')
     (work / "early.c").write_text("""int puts(const char *); __attribute__((constructor, weak)) void early(void) { puts("early"); }
 __attribute__((constructor)) static void late(void) { puts("late"); } int main(void) { return 0; }""")
+    (work / "soft.c").write_text("int other(void) { return 1; } __attribute__((weak)) int main(void) { return 0; }")
+    (work / "far.c").write_text("int main(void) { return 0; }")
+    (work / "quiet.c").write_text("int other(void) { return 1; }")
     (work / "number.c").write_text(r'__asm__(".globl _number\n.weak_definition _number\n_number = 5"); __attribute__((visibility("hidden"))) int hidden(void) { return 1; } int main(void) { return 0; }')
     for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
         where = work / f"{arch}-{minimum}"
         where.mkdir()
-        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", *(work / f"{n}.c" for n in ("main", "other", "early", "number")), cwd=where)
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", *(work / f"{n}.c" for n in ("main", "other", "early", "number", "soft", "far", "quiet")), cwd=where)
         base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "main.o", "-lSystem"]
+        must(LINKERS["lld"], *base[:-2], "far.o", "-lSystem", "-dylib", "-install_name", "@rpath/libfar.dylib", "-o", "libfar.dylib", cwd=where)
         for name, linker in LINKERS.items():
             args = [*base, "-no_adhoc_codesign", "-o", name]
             must(linker, *args, cwd=where)
@@ -258,6 +262,13 @@ __attribute__((constructor)) static void late(void) { puts("late"); } int main(v
                 must(linker, *weak, cwd=where)
                 if (lld if name == "lld" else "right") not in (found := verdict(name, weak, where)):
                     ERRORS.append(f"{arch} {minimum}, {name} with a weak {source}: {found}")
+            # A program can start at a weak function of its own, or at one in a library, even if nothing else uses it.
+            for start in (["soft.o"], ["quiet.o", "libfar.dylib"]):
+                starts = [*base[:-2], *start, "-lSystem", "-o", name]
+                must(linker, *starts, cwd=where)
+                for more, why in (([], "^right"), (["-e", "_other"], "wrong entry point|nothing uses it")):
+                    if not re.search(why, found := verdict(name, [*starts, *more], where)):
+                        ERRORS.append(f"{arch} {minimum}, {name} with {start} and {more}: {found}")
             must(linker, *args, cwd=where)
             *missed, last = must(REPLAY, 1200, name, *args, cwd=where).splitlines()
             if loud := [line for line in missed if not QUIET.match(line) and (name != "lld" or "__stub_helper" not in line)]:

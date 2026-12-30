@@ -118,5 +118,43 @@ theorem tidy_ok {b : ByteArray} {f : FileInfo} (info : (Machine.format .x86).rea
     simp only [Bool.and_eq_true] at h
     exact ⟨text h.1,evenNeeds_ok h.2⟩
 
+/-- What LLD checks beyond that. -/
+structure Strict (b : ByteArray) (f : FileInfo) : Prop where
+  symbols : ∀ s ∈ f.sections.toList, s.kind = 11 → s.info ≠ 0 ∧ ∀ i < f.symbols.size, s.info ≤ i → f.symbols[i]!.binding ≠ 0
+  index : ∀ s ∈ f.sections.toList, s.kind = 0x6fffffff → (∃ t, f.sections[s.link]? = some t ∧ t.kind = 11) ∧
+    ∀ i < f.symbols.size, f.symbols[i]!.binding ≠ 0 → f.symbols[i]!.sect ≠ 0 → ¬ (f.symbols[i]!.other % 4 = 1 ∨ f.symbols[i]!.other % 4 = 2) →
+      number b (s.start+2*i) 2 % 0x8000 ≠ 0
+  needed : ∀ s ∈ f.sections.toList, s.kind = 0x6ffffffe → wholeNeeds b (s.start+s.size) ((f.sections[s.link]?).elim 0 (·.size)) s.info s.start = true
+
+theorem strict_ok {b : ByteArray} {f : FileInfo} (info : (Machine.format .x86).readInfo 3 62 b 11 = .ok f) (ok : strict b = true) : Strict b f := by
+  unfold strict at ok
+  rw [info] at ok
+  dsimp only at ok
+  have each (s : Section) (mem : s ∈ f.sections.toList) := List.all_eq_true.mp ok s mem
+  refine ⟨fun s mem kind => ?_,fun s mem kind => ?_,fun s mem kind => ?_⟩
+  · have h := each s mem
+    rw [ite_eq_left (by simpa using kind),Bool.and_eq_true] at h
+    refine ⟨by simpa using h.1,fun i inside low => ?_⟩
+    have := List.all_eq_true.mp h.2 i (List.mem_range.mpr inside)
+    simp only [Bool.or_eq_true,bne_iff_ne,decide_eq_true_eq] at this
+    exact this.resolve_left (by omega)
+  · have h := each s mem
+    rw [ite_eq_right (by simp [kind]),ite_eq_left (by simpa using kind),Bool.and_eq_true] at h
+    refine ⟨?_,fun i inside own there open_ => ?_⟩
+    · cases at_ : f.sections[s.link]? with
+      | none => rw [at_] at h; cases h.1
+      | some t => rw [at_,Option.any_some] at h; exact ⟨t,rfl,by simpa using h.1⟩
+    · have := List.all_eq_true.mp h.2 i (List.mem_range.mpr inside)
+      simp only [Bool.or_eq_true,bne_iff_ne,beq_iff_eq] at this
+      rcases this with (((h | h) | h) | h) | h
+      · exact absurd h own
+      · exact absurd h there
+      · exact absurd (.inl h) open_
+      · exact absurd (.inr h) open_
+      · exact h
+  · have h := each s mem
+    rwa [ite_eq_right (by simp [kind]),ite_eq_right (by simp [kind]),ite_eq_left (by simpa using kind)] at h
+
 #print axioms tidy_ok
+#print axioms strict_ok
 end bald_dynamic

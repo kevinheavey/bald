@@ -1,5 +1,5 @@
 import LinkBytes
-import LinkReferenceMalformed
+import LinkReferenceRefusal
 
 /-! A real object that is not `Malformed`. GNU as made its 744 bytes from `.globl f; .text; f: call g; ret`. -/
 open Aeneas Aeneas.Std Result LinkBytes
@@ -171,4 +171,33 @@ theorem sample_sound : ¬Malformed (bytes sample) sampleInfo := by
   exact clean_sound (by decide +kernel)
 
 #print axioms sample_sound
+/-- A check that rules out what only LLD mode refuses: each alignment is a power of two or zero, bindings are known, and there are no
+tentative definitions, groups or versions. -/
+def strict (b : ByteArray) (f : FileInfo) : Bool :=
+  f.sections.toList.all (fun s => (headerField b s 48 8 == 0 || (List.range 32).any fun n => headerField b s 48 8 == 2^n) && s.kind != 17 && s.kind != 0x6fffffff) &&
+  f.symbols.toList.all fun s => decide (s.binding < 3) && s.sect != LinkIndex.inputCommon
+
+theorem strict_sound {b : ByteArray} {f : FileInfo} (h : strict b f = true) (sound : ¬Malformed b f) : ¬Refusal true b f := by
+  simp only [strict,Bool.and_eq_true] at h
+  have each {s} (m : s ∈ f.sections) := List.all_eq_true.mp h.1 s (by simpa using m)
+  have symbol {s} (m : s ∈ f.symbols) := List.all_eq_true.mp h.2 s (by simpa using m)
+  simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,List.any_eq_true,List.mem_range,decide_eq_true_eq] at each symbol
+  intro bad
+  cases bad with
+  | malformed h => exact sound h
+  | alignment _ m odd some_ =>
+    obtain zero | ⟨n,small,is⟩ := (each m).1.1
+    · exact some_ zero
+    · exact odd n small is
+  | binding _ m low _ => have := (symbol m).1; omega
+  | common _ m is _ => exact (symbol m).2 is
+  | versions _ m _ is => exact (each m).2 is
+  | group _ m is _ => exact (each m).1.2 is
+
+theorem sample_strict : ¬Refusal true (bytes sample) sampleInfo := by
+  refine strict_sound ?_ sample_sound
+  rw [sample_file]
+  decide +kernel
+
+#print axioms sample_strict
 end bald_input_parse.Sample

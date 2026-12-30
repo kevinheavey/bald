@@ -10,11 +10,6 @@ set_option linter.unreachableTactic false
 set_option linter.unnecessarySeqFocus false
 
 def SameI (v : Std.I32) (n : Int) : Prop := v.val = n
-def SameI64 (v : Std.I64) (n : Int) : Prop := v.val = n
-
-theorem signed_option (bits : Nat) (r : Reader) : (CoreLink.getSigned bits (input r) r.pos.val).toOption =
-    (bald_binary_read.leadingSigned bits (r.bytes.val.drop r.pos.val)).map fun (v,n) => (v,r.pos.val + n) :=
-  bald_binary_read.reference_leadingSigned bits _ _
 
 /-- The two shifts that take the sign from bit `n-1`. -/
 theorem sign_low (x : BitVec 32) (n k : Nat) (whole : n + k = 32) (pos : 0 < n) (small : x.toNat < 2^n) :
@@ -61,25 +56,6 @@ private theorem miss_i32_general {α : Type} (e : bald_wasm_parse.bald_binary_re
   have call : bald_wasm_binary.binary.Reader.i32_general.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError.call_once () e = ok () :=
     (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
   exact Straight.pass call _
-
-private theorem miss_i64 {α : Type} (e : bald_wasm_parse.bald_binary_read.leb128.Leb128Error) :
-    core.result.Result.map_err bald_wasm_binary.binary.Reader.i64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError
-      (.Err e : core.result.Result α _) () = ok (.Err ()) := by
-  have call : bald_wasm_binary.binary.Reader.i64.closure.Insts.CoreOpsFunctionFnOnceTupleLeb128ErrorError.call_once () e = ok () :=
-    (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
-  exact Straight.pass call _
-
-theorem i64_reads (r : Reader) : Reads r (Codec.signed 64).get SameI64 (bald_wasm_binary.binary.Reader.i64 r) := by
-  obtain ⟨x,q,run,is⟩ := signed_reference r.bytes r.pos
-  unfold bald_wasm_binary.binary.Reader.i64
-  rw [run]
-  cases x with
-  | Ok v =>
-    refine of_option (x := .Ok v) (q := q) ?_ ⟨v.val,is,rfl⟩
-    simp [core.result.Result.map_err]
-  | Err e =>
-    refine of_option (x := .Err ()) (q := q) ?_ is
-    simp only [miss_i64,bind_ok,bind_tc_ok,uncurry]
 
 theorem i32_general_reads (r : Reader) : Reads r (Codec.signed 32).get SameI (bald_wasm_binary.binary.Reader.i32_general r) := by
   obtain ⟨stop,s,is,cut,short⟩ := five_bytes r
@@ -276,5 +252,4 @@ theorem i32_reads (r : Reader) : Reads r (Codec.signed 32).get SameI (bald_wasm_
       exact i32_general_reads r
 
 #print axioms i32_reads
-#print axioms i64_reads
 end WasmParse

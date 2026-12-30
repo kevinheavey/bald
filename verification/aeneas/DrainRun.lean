@@ -715,48 +715,6 @@ def Shared (a : Archives) (k : Nat) : Prop := ∃ e, a.entry k = some e ∧ (Pro
 noncomputable def wide (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) : LinkResolve.Table :=
   ⟨start,reg,us,place,Shared a,chosen a⟩
 
-theorem Command.ordered {xs : List Object} (c : Command a start us reg xs place) (s : Seated a us place) (base : Built a a.base) (own : ∀ y ∈ xs, Lazy us y) :
-    (wide a start reg us place).Ordered xs := by
-  have picks {p} (mp : p ∈ reg ++ xs) {d} (ask : d ∈ demands .gnu [p]) (hard : d.ref.weak = false) (open_ : ¬Served reg d) {y} (z : Lazy us y)
-      (offer : Offers .gnu d y) : p ∉ start ∧ Lazy us (chosen a p d) ∧ Offers .gnu d (chosen a p d) ∧
-        (y = chosen a p d ∨ LinkResolve.Ahead (some (place p)) (place (chosen a p d)) (place y)) ∧ (¬Shared a d.ref.key → y = chosen a p d) := by
-    have out : p ∉ start := fun st => c.quiet p st d ask hard open_ y z offer
-    have plain := c.plain p ((List.mem_append.mp mp).imp id .inr) d ask
-    obtain ⟨i,hi⟩ := c.files p mp out
-    obtain ⟨j,hj⟩ := (s.members y).mp z
-    obtain ⟨x,row,hit⟩ := offer.answers
-    cases e : a.entry d.ref.key with
-    | none => exact (base.missing _ e j ⟨y,hj,x,row,hit.1⟩).elim
-    | some n =>
-      obtain ⟨m,o,r,g,run,ho,hr,chose,_,⟨g',hg',w,rw_,key⟩,_⟩ := base.leads s e hi
-      cases Option.some.inj (hr.symm.trans hg')
-      have outside (none_ : a.member i.val = none) (j y) (hj : a.member j = some y) : ¬((place y).unit = (place p).unit ∧ (place y).shelf = (place p).shelf) := by
-        have notLazy : ¬Lazy us p := fun z => by
-          obtain ⟨i',h⟩ := (s.members p).mp z
-          cases s.same (base.sub _ _ h) hi
-          rw [h] at none_; cases none_
-        rcases List.mem_append.mp mp with mr | mx
-        · exact c.outside mr out ((s.members y).mpr ⟨j,hj⟩)
-        · exact (notLazy (own p mx)).elim
-      have ahead := base.ahead s e hi outside hj ⟨x,row,hit.1⟩
-      refine ⟨out,(s.members _).mpr ⟨r,by rw [chose]; exact hr⟩,?_,ahead,fun one => ?_⟩
-      · rw [chose]; exact ⟨.inl (by decide),w,rw_,⟨key,.inl plain⟩,.inl plain⟩
-      · rw [chose]
-        have no (h) := one ⟨n,e,h⟩
-        have flag : n.dup = ok false := by
-          obtain ⟨b,hb⟩ := dup_total n
-          cases b with
-          | false => exact hb
-          | true => exact (no (.inr hb)).elim
-        cases base.single e (by cases h : ProviderPick.several n with | false => rfl | true => exact (no (.inl h)).elim) flag ⟨y,hj,x,row,hit.1⟩ ⟨g,hr,w,rw_,key⟩
-        exact Option.some.inj (hj.symm.trans hr)
-  refine ⟨c.distinct,c.named,c.placed,c.early,?_,?_⟩
-  · intro p mp d ask hard open_ y z offer
-    obtain ⟨out,pz,po,which,_⟩ := picks mp ask hard open_ z offer
-    exact ⟨pz,po,which.imp id fun h => .inr ⟨out,h⟩⟩
-  · intro p mp d ask hard open_ _ one y z offer
-    exact (picks mp ask hard open_ z offer).2.2.2.2 one
-
 /-- A drain that reports no contested name loads the members that the
 reference linker loads as it goes through the archives and groups of the
 command. The queue starts with every open reference of the named files. -/

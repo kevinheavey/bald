@@ -112,7 +112,9 @@ impl<'link> QueryNames<'link> {
 
 const SHARDS: usize = 64;
 fn shard(hash: u64) -> usize {
-    (hash >> 58) as usize % SHARDS
+    // Leave the low bits for the bucket and the high bits for hashbrown's
+    // control byte. Using the top six left just one tag bit on 64-bit hosts.
+    (hash >> 32) as usize % SHARDS
 }
 /// A name, its confirming hash and its lookup hash.
 type Named<'link> = (&'link [u8], u64, u64);

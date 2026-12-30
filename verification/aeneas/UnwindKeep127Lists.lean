@@ -74,7 +74,7 @@ variable {ρ : Type} [bald_output_apply_eh.Foreign ρ] [bald_output_apply_eh.Cal
 
 /-- Links with no generated PLT records. For static registration the unwind input
 starts at the beginning of the writer's region. -/
-theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)}
+theorem plain_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)}
     {preserve : Bool} {old image : FrameSections.Image} {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))}
     {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)}
@@ -101,7 +101,7 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
     ∃ l : Listing, l.length = ds.length ∧ l.Lists cs ds := by
   have placed_ := placed result.made region_ addr passed sizes.1.ge small (by omega)
   obtain ⟨xs,ys,l,size,long,called,own,total,lies,rest⟩ := FrameAll.lists given stored fixed collect inputs result some_ (ps := [])
-    ⟨fun h => absurd rfl h,none_,trivial,by simp,by simp⟩ sizes placed_ short low ran file region_ described (keeps described bounds sections)
+    ⟨fun h => absurd rfl h,none_,trivial,by simp,by simp⟩ sizes placed_ short low ran file region_ described (live_keeps described bounds sections)
   have empty : spans ys = [] := by generalize spans ys = ss at own; cases own; rfl
   obtain ⟨apart,below⟩ := rows result size long called lies few bounds sep
   refine ⟨l,long,rest (by rwa [SystemLink.Stages.spans_append,empty,List.append_nil])
@@ -113,6 +113,5 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
     rw [eq,pos]
     exact Nat.le_add_right _ _
 
-#print axioms rows
-#print axioms lists
+#print axioms plain_lists
 end UnwindKeep127

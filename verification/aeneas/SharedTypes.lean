@@ -38,6 +38,7 @@ class Foreign (model : outParam Type) where
 
 variable {σ : Type} [Foreign σ]
 
+
 @[reducible, rust_type "bald_address_domains::Lma"]
 def bald_address_domains.Lma := Std.U64
 
@@ -540,5 +541,109 @@ structure bald_macho_opcodes.WeakBind where
 inductive bald_macho_opcodes.Unencodable where
 | Segment : Std.U8 → bald_macho_opcodes.Unencodable
 | Library : Std.I64 → bald_macho_opcodes.Unencodable
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::Unfit"]
+inductive bald_macho_chain_encoding.Unfit where
+| Offset : Std.U64 → Std.U32 → bald_macho_chain_encoding.Unfit
+| Authenticated : Std.U64 → bald_macho_chain_encoding.Unfit
+
+@[discriminant u32 [1,2,3], rust_type
+  "bald_macho_chain_encoding::imports::ImportFormat"]
+inductive bald_macho_chain_encoding.imports.ImportFormat where
+| Plain : bald_macho_chain_encoding.imports.ImportFormat
+| Addend : bald_macho_chain_encoding.imports.ImportFormat
+| Wide : bald_macho_chain_encoding.imports.ImportFormat
+
+@[rust_type "bald_macho_chain_encoding::imports::ImportRow"]
+structure bald_macho_chain_encoding.imports.ImportRow where
+  ordinal : Std.I64
+  weak : Bool
+  name_offset : Std.U32
+  addend : Std.I64
+
+@[reducible, rust_type "bald_macho_chain_encoding::ImportId"]
+def bald_macho_chain_encoding.ImportId := Std.U32
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::FixupKind"]
+inductive bald_macho_chain_encoding.FixupKind where
+| Rebase : Std.U64 → bald_macho_chain_encoding.FixupKind
+| Bind :
+  bald_macho_chain_encoding.ImportId →
+  Std.I64 →
+  bald_macho_chain_encoding.FixupKind
+
+@[rust_type "bald_macho_chain_encoding::Fixup"]
+structure bald_macho_chain_encoding.Fixup where
+  offset : Std.U64
+  kind : bald_macho_chain_encoding.FixupKind
+  auth : Option bald_macho_chain_encoding.Auth
+
+@[reducible, rust_type "bald_macho_chain_encoding::ImportRecordId"]
+def bald_macho_chain_encoding.ImportRecordId := Std.U32
+
+@[discriminant isize, rust_type "bald_macho_chain_encoding::PreparedFixupKind"]
+inductive bald_macho_chain_encoding.PreparedFixupKind where
+| Rebase : Std.U64 → bald_macho_chain_encoding.PreparedFixupKind
+| Bind :
+  bald_macho_chain_encoding.ImportRecordId →
+  Std.I64 →
+  bald_macho_chain_encoding.PreparedFixupKind
+
+@[reducible, rust_type "bald_macho_chain_encoding::RuntimeOffset"]
+def bald_macho_chain_encoding.RuntimeOffset := Std.U64
+
+@[reducible, rust_type "bald_macho_chain_encoding::FileOffset"]
+def bald_macho_chain_encoding.FileOffset := Std.U64
+
+@[rust_type "bald_macho_chain_encoding::SegmentSpan"]
+structure bald_macho_chain_encoding.SegmentSpan where
+  offset : bald_macho_chain_encoding.RuntimeOffset
+  size : Std.U64
+  file_offset : bald_macho_chain_encoding.FileOffset
+
+@[rust_type "bald_macho_chain_encoding::Import"]
+structure bald_macho_chain_encoding.Import where
+  «name» : alloc.vec.Vec Std.U8
+  lib_ordinal : bald_macho_ids.DylibOrdinal
+  weak : Bool
+
+@[rust_type "bald_macho_types::RelocationInfo"]
+structure bald_macho_types.RelocationInfo where
+  r_address : Std.I32
+  r_info : Std.U32
+
+@[discriminant isize, rust_type "bald_macho_read::pairs::Pairing"]
+inductive bald_macho_read.pairs.Pairing where
+| Single : bald_macho_read.pairs.Pairing
+| Subtrahend :
+  Option bald_macho_types.RelocationInfo →
+  bald_macho_read.pairs.Pairing
+| Minuend : bald_macho_read.pairs.Pairing
+
+@[rust_type "bald_macho_read::pairs::ExplicitAddend"]
+structure bald_macho_read.pairs.ExplicitAddend where
+  index : Std.Usize
+  value : Std.I64
+
+@[rust_type "bald_macho_read::pairs::PairedRelocation"]
+structure bald_macho_read.pairs.PairedRelocation where
+  index : Std.Usize
+  reloc : bald_macho_types.RelocationInfo
+  explicit_addend : Option bald_macho_read.pairs.ExplicitAddend
+  pairing : bald_macho_read.pairs.Pairing
+
+@[discriminant isize, rust_type "bald_macho_read::pairs::Dialect"]
+inductive bald_macho_read.pairs.Dialect where
+| Arm64 : bald_macho_read.pairs.Dialect
+| Arm : bald_macho_read.pairs.Dialect
+| X86_64 : bald_macho_read.pairs.Dialect
+| Other : bald_macho_read.pairs.Dialect
+
+@[rust_type "bald_macho_read::pairs::PairedRelocations"]
+structure bald_macho_read.pairs.PairedRelocations where
+  relocs : Slice bald_macho_types.RelocationInfo
+  next : Std.Usize
+  dialect : bald_macho_read.pairs.Dialect
+  after_subtractor : Bool
 
 end SharedTypes

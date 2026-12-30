@@ -142,10 +142,8 @@ def chosen(record, formula, infos):
         files[path] = item["sha256"]
     if not files:
         return None, "no inputs"
-    for sha in files.values():
-        data = (WORK/"store"/sha).read_bytes()
-        if not machine.kind_of(data):
-            return None, "an input is a program, for another processor or of an unknown kind"
+    if not machine.fit(dict(arguments=record["args"], files=files), lambda sha: machine.kind_of((WORK/"store"/sha).read_bytes())):
+        return None, "an input is a program that is not the plugin's host, for another processor or of an unknown kind"
     return dict(cwd=cwd, output=record["output"], arguments=record["args"], env=record["env"], files=files, system=system,
                 debug=sum(b"__DWARF" in (WORK/"store"/sha).read_bytes() for sha in set(files.values())), seconds=record["apple_seconds"], uses=uses), None
 

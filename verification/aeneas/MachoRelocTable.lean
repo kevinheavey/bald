@@ -120,7 +120,7 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
     (Kept : T → Prop) (Noted : Prop) (data : Slice Std.U8) (x : PairedRelocation) : Want → Prop
   /-- An instruction or a pointer on its own. `find'` is `find`, except for a call of a selector's stub. -/
   | arm {via : Int → Int} {a : Std.I64} {f : Fixup} {names : N} {c : Context} {s : Site} {pcrel : Bool} {target : MachoLink.Target} {find' : Names N E}
-      (is : arm = true) (arch : c.arch ≠ .x64) (alone : x.pairing = .Single) (added : PairedRelocation.addend x = ok a)
+      (is : arm = true) (arch : c.arch ≠ .x64) (alone : x.pairing = .Single) (added : bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x = ok a)
       (placed : section.Place.fixup place x.reloc a = ok f) (checks : ∃ r, asks.check link x.reloc = ok r)
       (site : ∀ v, Kept v → ∃ v', sites.site v x.reloc = ok (names,v') ∧ Kept v') (refuses : Refuses asks link Noted x.reloc (some f.place))
       (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel target) = true) (room : f.at.val + f.width.val ≤ data.val.length)
@@ -138,7 +138,7 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
   /-- A difference to a symbol. -/
   | apart {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {from_ : MachoLink.Target} {ends : difference.Ends}
       {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
-      (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
+      (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok n) (names_ : asks.second link m = ok names)
       (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val) = true)
@@ -150,7 +150,7 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
   /-- A difference to a place in a section. -/
   | within {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {base : Std.U64} {from_ : MachoLink.Target}
       {ends : difference.Ends} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
-      (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
+      (added : (if arm then bald_macho_reloc.bald_macho_read.pairs.PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok n) (names_ : asks.second link m = ok names)
       (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.section_ i) a.val) = true)

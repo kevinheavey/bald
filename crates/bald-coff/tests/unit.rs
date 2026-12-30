@@ -7,7 +7,8 @@ use bald_coff_types::{
     IMAGE_COMDAT_SELECT_ANY, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SYM_CLASS_STATIC,
 };
 use bald_coff_types::{
-    IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SYMBOL_SIZE, SymbolId,
+    IMAGE_FILE_MACHINE_AMD64, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
+    SYMBOL_SIZE, SymbolId,
 };
 
 fn object(size: usize, sections: u16, symbol_offset: u32, symbols: u32) -> Vec<u8> {
@@ -259,6 +260,25 @@ fn caches_directives_with_quoted_values() {
     assert!(!object.has_non_gnu_directives());
     assert_eq!(object.directives().collect::<Vec<_>>(), [(b"export".as_slice(), Some(b"kept".as_slice()))]);
     assert_eq!(object.raw_directives().next(), Some(options.as_slice()));
+}
+
+/// A symbol can declare a section with the name of the real one. It has no text.
+#[test]
+fn a_declared_directive_section_hides_no_options() {
+    let options = b"/include:anchor";
+    let symbol = 60 + options.len();
+    let mut bytes = object(symbol + 22, 1, symbol as u32, 1);
+    bytes[20..28].copy_from_slice(b".drectve");
+    Le::put_at::<u32>(&mut bytes, 20 + 16, options.len() as u32);
+    Le::put_at::<u32>(&mut bytes, 20 + 20, 60);
+    bytes[60..symbol].copy_from_slice(options);
+    bytes[symbol..symbol + 8].copy_from_slice(b".drectve");
+    bytes[symbol + 16] = IMAGE_SYM_CLASS_SECTION;
+    Le::put_at::<u32>(&mut bytes, symbol + 18, 4);
+
+    let object = CoffObject::parse("directives.obj", &bytes).unwrap();
+    assert_eq!(object.sections.len(), 2);
+    assert_eq!(object.directives().collect::<Vec<_>>(), [(b"include".as_slice(), Some(b"anchor".as_slice()))]);
 }
 
 #[test]

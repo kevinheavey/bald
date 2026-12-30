@@ -7,7 +7,7 @@ import StubBytes
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_metadata
 namespace ExceptionSort
 set_option linter.unusedSimpArgs false
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- Where the function of a row starts. -/
 def key (row : List Std.U8) : Nat := Stub.unsigned (row.take 4)

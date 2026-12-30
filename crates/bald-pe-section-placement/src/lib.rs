@@ -1,9 +1,8 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
-use bald_pe_placements::{Placements, Slots};
+use bald_pe_placements::Writers;
 use bald_pe_section_offsets::{Needs, is_by_output, offsets_by_output, offsets_in_turn};
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::Placement;
@@ -111,41 +110,14 @@ pub fn place_with_roots<'a>(
         .map(|&(input, out, _)| {
             let object = input.object().index();
             let section = input.section().index();
-            let sh = &objects[object].sections[section];
-            let align = sh.contribution_alignment(guard_cf && aligned[object][section]);
-            let group = if gnu_idata == Some(out) {
-                match objects[object].section_name_at(section) {
-                    b".idata$4" => 1,
-                    b".idata$5" => 2,
-                    _ => 0,
-                }
-            } else {
-                0
-            };
-            // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
-            let padding = if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 {
-                objects[object].hotpatch_padding
-            } else {
-                0
-            } + ec_padded
-                .as_ref()
-                .filter(|padded| padded.contains_key(&input))
-                .map_or(0, |_| bald_pe_arm64ec_thunks::OFFSET_SIZE as u32);
-            let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
-            let reserved = if slotted[object] {
-                bald_pe_write_plan::incremental_slot(&objects[object], section)
-            } else if incremental {
-                bald_pe_write_plan::cold_slot(&objects[object], section)
-            } else {
-                u64::from(sh.contribution_size())
-            };
-            Needs {
-                align: align.trailing_zeros() as u8,
-                group,
-                padding,
-                reserved,
-                raw: !uninitialized && sh.size_of_raw_data != 0,
-            }
+            needs_of(
+                &objects[object],
+                section,
+                guard_cf && aligned[object][section],
+                gnu_idata == Some(out),
+                ec_padded.as_ref().is_some_and(|padded| padded.contains_key(&input)),
+                (slotted[object], incremental),
+            )
         })
         .collect();
     // Offsets follow in order into one dense vector; written to the
@@ -159,15 +131,10 @@ pub fn place_with_roots<'a>(
         })
     };
     drop(needs);
-    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
+    let writers = Writers::of(placements);
     par.iter(&**contributions).zip(offsets).for_each(|(&(input, out, _), off)| {
-        let Writer { slots, stored } = &writers[input.object().index()];
-        let slot = slots.get(input.section().index()).expect("a contribution has a placement");
-        assert!(slot < stored.len());
-        // SAFETY: discovery lists each input section once, so each slot has
-        // one writer, and the index is in bounds.
-        let placement = unsafe { &mut *stored.as_mut_ptr().add(slot) };
-        (placement.out, placement.off) = (out, off);
+        // SAFETY: discovery lists each input section once.
+        unsafe { writers.place(input, out, off) };
     });
     // Folded inputs are not contributions; each takes its representative's
     // placement, read before any is written.
@@ -179,14 +146,10 @@ pub fn place_with_roots<'a>(
             ..placements[representative.object().index()][representative.section().index()]
         })
         .collect();
-    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
+    let writers = Writers::of(placements);
     par.iter(&folds).zip(folded).for_each(|(&(input, _), placement)| {
-        let Writer { slots, stored } = &writers[input.object().index()];
-        let slot = slots.get(input.section().index()).expect("a folded section has a placement");
-        assert!(slot < stored.len());
-        // SAFETY: each folded input is removed once, so each slot
-        // has one writer, and the index is in bounds.
-        unsafe { stored.write(slot, placement) };
+        // SAFETY: each folded input is removed once.
+        unsafe { writers.write(input, placement) };
     });
 
     let word = gnu_idata.is_some().then_some(import_word);
@@ -196,6 +159,50 @@ pub fn place_with_roots<'a>(
         attribute_conflicts(&mut plan);
     }
     Ok(plan)
+}
+
+/// What a section asks for in its output section: `guarded` if Guard CF
+/// aligns it, `imports` if that is the one with GNU import tables, and
+/// `entry_thunk` if the offset of one goes ahead of it. An incremental link leaves
+/// room to grow, and most to a section of an object with slots.
+fn needs_of(
+    object: &CoffObject<'_>,
+    section: usize,
+    guarded: bool,
+    imports: bool,
+    entry_thunk: bool,
+    (slotted, incremental): (bool, bool),
+) -> Needs {
+    let sh = &object.sections[section];
+    let align = sh.contribution_alignment(guarded);
+    let group = if imports {
+        match object.section_name_at(section) {
+            b".idata$4" => 1,
+            b".idata$5" => 2,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
+    let hotpatch =
+        if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 { object.hotpatch_padding } else { 0 };
+    let padding = hotpatch + if entry_thunk { bald_pe_arm64ec_thunks::OFFSET_SIZE as u32 } else { 0 };
+    let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
+    let reserved = if slotted {
+        bald_pe_write_plan::incremental_slot(object, section)
+    } else if incremental {
+        bald_pe_write_plan::cold_slot(object, section)
+    } else {
+        u64::from(sh.contribution_size())
+    };
+    Needs {
+        align: align.trailing_zeros() as u8,
+        group,
+        padding,
+        reserved,
+        raw: !uninitialized && sh.size_of_raw_data != 0,
+    }
 }
 
 /// link.exe's LNK4078: input sections of one name with different attributes
@@ -212,18 +219,5 @@ fn attribute_conflicts(plan: &mut SectionPlan<'_>) {
             let found = format!("{chars:08X} and {:08X}", section.chars);
             plan.warnings.push(format!("multiple '{name}' sections found with different attributes ({found})").into());
         }
-    }
-}
-
-/// One object's placements, for several threads to write different ones.
-struct Writer<'p> {
-    slots: &'p Slots,
-    stored: SharedMut<'p, Placement>,
-}
-
-impl<'p> Writer<'p> {
-    fn of(placements: &'p mut Placements) -> Self {
-        let (slots, stored) = placements.stored_mut();
-        Self { slots, stored: SharedMut::new(stored) }
     }
 }

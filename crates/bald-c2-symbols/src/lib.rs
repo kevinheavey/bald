@@ -25,7 +25,7 @@ struct Definition {
 #[derive(Default)]
 pub struct Symbols {
     modules: Vec<u64>,
-    locals: Map<Name, u32>,
+    locals: owners::Locals,
     definitions: Map<Name, Definition>,
     imports: Set<Name>,
     largest: Set<Name>,
@@ -78,16 +78,7 @@ impl Symbols {
     }
 
     pub fn local_name(&mut self, name: Name) {
-        // A static can have the same spelling in unrelated modules.
-        let index = self.modules.len() as u32;
-        self.locals
-            .entry(name)
-            .and_modify(|old| {
-                if *old != index {
-                    *old = 0;
-                }
-            })
-            .or_insert(index);
+        self.locals.record(name, self.modules.len() as u32);
     }
 
     pub fn local(&mut self, key: Key) {
@@ -209,7 +200,7 @@ impl Symbols {
 }
 
 impl Lists {
-    fn finish(mut self, modules: Vec<u64>, locals: Map<Name, u32>, definitions: Map<Name, Definition>) -> Self {
+    fn finish(mut self, modules: Vec<u64>, locals: owners::Locals, definitions: Map<Name, Definition>) -> Self {
         if modules.len() > 1 {
             self.owners = owners::Owners::new(modules, locals, definitions);
         }

@@ -27,7 +27,7 @@ theorem store_same {k : Std.U8} {r : WasmLink.Rule} (known : WasmLink.rule k.val
     open WasmField in
     each_kind k known <;> first | exact .inl ⟨rfl, rfl⟩ | exact .inr (.inl ⟨rfl, rfl⟩) | exact .inr (.inr (.inl ⟨rfl, rfl⟩)) | exact .inr (.inr (.inr ⟨rfl, rfl⟩))
   unfold bald_wasm_patch.bald_wasm_reloc_field.write _root_.bald_wasm_reloc_field.write
-  rcases pair with ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩ <;> rw [a, b] <;> simp only [bind_ok] <;> rfl
+  rcases pair with ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩ | ⟨a, b⟩ <;> rw [a, b] <;> simp only [Std.bind_ok] <;> rfl
 
 /-- The bytes that `store` leaves in the field of `r`. -/
 theorem written {r : bald_wasm_object.object.Reloc} {rule : WasmLink.Rule} {s s' : Slice Std.U8} {v : Std.U64} {n : Int}
@@ -37,7 +37,7 @@ theorem written {r : bald_wasm_object.object.Reloc} {rule : WasmLink.Rule} {s s'
   obtain ⟨out, done, same⟩ := WasmField.store_field n known len low small
   unfold bald_wasm_object.object.Reloc.store at run
   rw [store_same known, done] at run
-  simp only [bind_ok] at run
+  simp only [Std.bind_ok] at run
   obtain ⟨x, _, run⟩ := bind_ok_ex run
   have := ok_inj run
   rw [← (Prod.mk.inj this).2]
@@ -137,7 +137,7 @@ theorem stored_ok {r : Reloc} {rule : WasmLink.Rule} {s sub sub' : Slice Std.U8}
   have : w = w' := by
     unfold bald_wasm_object.object.Reloc.width bald_wasm_object.object.Reloc.encoding at hw
     rw [ke] at hw
-    simp only [bind_ok] at hw
+    simp only [Std.bind_ok] at hw
     rw [kw] at hw
     exact (ok_inj hw).symm
   subst this
@@ -197,10 +197,10 @@ theorem round {oi : Std.Usize} {d : Option Std.Usize} {code} {back} {s : Slice S
     obtain ⟨q, hq, h3⟩ := bind_ok_ex h2
     cases q with
     | Err e' =>
-      simp only [branch_err, bind_ok, passes] at h3
+      simp only [branch_err, Std.bind_ok, passes] at h3
       exact .inl ⟨e', _, (ok_inj h3).symm⟩
     | Ok v =>
-    simp only [branch_ok, bind_ok] at h3
+    simp only [branch_ok, Std.bind_ok] at h3
     obtain ⟨w, hw, h4⟩ := bind_ok_ex h3
     obtain ⟨b, hb, h5⟩ := bind_ok_ex h4
     obtain ⟨⟨sub, put_⟩, hi, h6⟩ := bind_ok_ex h5

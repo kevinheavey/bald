@@ -395,6 +395,10 @@ as well as numeric diagnostics and information requests.
   `--pie` and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
   a merged string segment twice in code that takes its address, so it reads a
   later string or none. Bald's address is the string's.
+- **Definitions of what threads start with.** With shared memory, both refuse
+  a program that defines `__wasm_init_tls`, `__tls_base`, `__tls_size` or
+  `__tls_align`. wasm-ld ignores weak definitions and uses its own, but Bald
+  refuses those too.
 - **Weak functions with native and bitcode signatures.** When a weak
   function's bitcode definition comes before a native one with another
   signature, wasm-ld 23 keeps the bitcode definition and its output is
@@ -457,9 +461,13 @@ as well as numeric diagnostics and information requests.
   code that takes a thread-local variable's offset in this module's own TLS
   block (`-fPIC` code for a variable it also defines `inline`, with the
   library first), so the access reads other data. Bald rejects the link. For a
-  function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
-  for hidden symbols, wasm-ld writes a null address or reports an error; Bald
-  gives the imported function a slot in the module's own table.
+  hidden function's `R_WASM_TABLE_INDEX_REL_*` relocation, wasm-ld writes a null
+  address or reports an error; Bald gives the imported function a slot in the
+  module's own table. If the function isn't hidden, Bald reports an error, as
+  other modules see another address. Compilers don't emit that.
+- **Module-relative code for an absolute symbol.** In PIC output wasm-ld 23
+  writes the symbol's address, to which the code adds `__memory_base`. Bald
+  rejects the link. LLVM emits no absolute symbols.
 - **Relative table index of a missing function.** In an executable,
   `__table_base` plus the `R_WASM_TABLE_INDEX_REL_*` field of a hidden weak
   function that nothing defines is null. wasm-ld 23 writes 0 in the field, and the sum

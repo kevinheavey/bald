@@ -206,5 +206,33 @@ def KeysEdited := seen (do
   bald_dso_definitions.Definitions.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared5Shared1SourceBool.call_once (σ := Unit) ⟨(),none,true,three⟩
     ⟨lookup,(),.from [] (by simp),.from [] (by simp),false,one,two,⟨.from [] (by simp),.from [] (by simp),0#usize⟩⟩) id
 
+/-! # The rules of LLD -/
+
+/-- What LLD mode makes of symbol 0 in a library whose version table has this one entry. -/
+def lldRead (index : Std.U16) (y : bald_elf_abi.Sym) := (value do
+  let keys ← KeyListBuilder.with_capacity 1#usize
+  let part ← DynsymPart.new keys
+  let library := { library (some (Array.make 1#usize [index]).to_slice) with lld := true }
+  let read : Dynsyms (σ := Unit) := ⟨library,lookup.syms,lookup.strtab,0#usize⟩
+  read.symbol 0#usize y part).map fun r => match r.1 with | .Ok _ => true | .Err _ => false
+
+/-- A definition with the version index 1, which is not local. -/
+def LocalVersion := lldRead 1#u16 (sym 1#u32 16#u8 1#u16)
+
+/-- A request with a version index behind all needed versions. -/
+def NeedGap := lldRead 2#u16 (sym 1#u32 16#u8 0#u16)
+
+/-- Whether LLD mode reads a symbol table with one local symbol. -/
+def LocalFirst := outcome (dynsym (σ := Unit) (toStr "a") file header (sections 11#u32 1#u64 0#u32 1#u32)
+  { section_ 11#u32 1#u64 0#u32 1#u32 with sh_entsize := 1#u64 } none true) fun _ => 0
+
+/-- A string table and one library with one needed version. -/
+def needed : Slice Std.U8 := (Array.make 36#usize [0#u8,65#u8,0#u8,0#u8,
+  1#u8,0#u8,1#u8,0#u8,1#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+  0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,2#u8,0#u8,1#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]).to_slice
+
+/-- Whether LLD's check accepts it. -/
+def NeedLast := outcome (bald_input_policy.versions.check (σ := Unit) (toStr "a") needed
+  (Array.make 2#usize [section_ 3#u32 3#u64 0#u32 0#u32,{ section_ 0x6ffffffe#u32 32#u64 0#u32 1#u32 with sh_offset := 4#u64 }]).to_slice) fun _ => 0
 
 end DynamicCases

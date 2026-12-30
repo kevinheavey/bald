@@ -468,6 +468,7 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
         if r.dynamic (r.at_ f i) = true ∧ ¬((format.encoding = .fixed ∧ role = .address) ∧ r.pic = true ∧ (r.symbol (r.at_ f i)).undefined = false) ∧
             ¬(role ≠ .address ∧ (r.symbol (r.at_ f i)).undefined = false) then none
         else if (r.symbol (r.at_ f i)).missing then some (n : Int)
+        else if role ≠ .address ∧ r.pic = true ∧ (r.symbol (r.at_ f i)).absolute = true then none
         else if role = .fromThread ∧ r.threads = true ∧ (r.symbol (r.at_ f i)).placed = true ∧ (r.symbol (r.at_ f i)).threadLocal = false then none
         else (r.base role (r.object f) data fx.offset (r.symbol (r.at_ f i)).threadLocal).bind fun base =>
           if r.inRange format role (n+fx.addend-base) then some (n+fx.addend-base) else none) = some v →
@@ -477,10 +478,9 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     intro n a own run hn same own_ there here_
     subst same own_
     simp only [hn, Option.bind_some, there, Bool.false_eq_true, ite_false] at run
-    split at run
-    · cases run
-    split at run
-    · cases run
+    iterate 3
+      split at run
+      · cases run
     obtain ⟨b, hb, run⟩ := Option.bind_eq_some_iff.mp run
     split at run
     · next inside => cases run; exact ⟨by rw [base_ hb here_], inside⟩
@@ -506,7 +506,7 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     rw [still _ ha nofun (fun _ => movable) nofun] at run
     simp only [Bool.false_eq_true, ite_false] at run
     obtain ⟨n, hn, _⟩ := Option.bind_eq_some_iff.mp run
-    obtain ⟨same, thread, there⟩ := h.numbers f i near a n names ha hn
+    obtain ⟨same, thread, there, _⟩ := h.numbers f i near a n names ha hn
     have value := number run hn same thread there (fun _ _ => rfl)
     have same : v = a+fx.addend-base := by rw [value.1]; simp
     refine ⟨?_, fun unsigned _ => ?_⟩
@@ -648,16 +648,16 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       obtain ⟨a, ha, claim⟩ := bind_ok.mp claim
       exact address_holds h mine target place known whole claim (by simp) nofun ⟨a, must_ok ha, rfl⟩ found run
 
-/-- **Contents.** A body or segment is what the claim asks for once Bald has written the number of each field over it. -/
-theorem Records.Fits.contents (h : r.Fits l out im fields) {code : Bool} {f here : Nat} {data : Option Nat} {input : Bytes}
-    {filled : List (Fixup × Int)} (whole : Whole input 0 (filled.map (·.1)))
+/-- **Contents.** A body or segment is what the claim asks for if an engine reads the numbers that Bald found in its fields, and all else is
+as in the input. -/
+theorem Records.Fits.contents_of (h : r.Fits l out im fields) {code : Bool} {f here : Nat} {data : Option Nat} {input output : Bytes}
+    {filled : List (Fixup × Int)} (same : Same code 0 input (filled.map (·.1)) output (filled.map fun x => (x.1, stored x.1 x.2)))
     (place : ∀ x ∈ filled, FieldIn l im f x.1 data (if code then none else some here))
     (claims : ∀ x ∈ filled, ∃ c, l.claim im f (if code then none else some here) x.1 = .ok c ∧
       ∀ t, c.thing? = some t → (im.at t).isSome = true)
     (plain : ∀ x ∈ filled, Plain x.1) (mine : ∀ x ∈ filled, fields f x.1) (run : ∀ x ∈ filled, r.field (r.object f) data x.1 = some x.2) :
-    l.Contents out im code f here input (filled.map (·.1)) (putAll input filled) := by
-  obtain ⟨_, _, same⟩ := put_same code whole (Nat.zero_le _)
-  refine ⟨_, by simpa using same, fun p mem => ?_⟩
+    l.Contents out im code f here input (filled.map (·.1)) output := by
+  refine ⟨_, same, fun p mem => ?_⟩
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
   obtain ⟨c, claim, found⟩ := claims x hx
   have value := run x hx
@@ -666,6 +666,16 @@ theorem Records.Fits.contents (h : r.Fits l out im fields) {code : Bool} {f here
   refine ⟨c, format, role, known, claim, ?_⟩
   have := h.field_holds (place x hx) known (mine x hx) claim (plain x hx) found (run x hx)
   simpa [stored, known] using this
+
+/-- That is so once Bald has written the number of each field over it. -/
+theorem Records.Fits.contents (h : r.Fits l out im fields) {code : Bool} {f here : Nat} {data : Option Nat} {input : Bytes}
+    {filled : List (Fixup × Int)} (whole : Whole input 0 (filled.map (·.1)))
+    (place : ∀ x ∈ filled, FieldIn l im f x.1 data (if code then none else some here))
+    (claims : ∀ x ∈ filled, ∃ c, l.claim im f (if code then none else some here) x.1 = .ok c ∧
+      ∀ t, c.thing? = some t → (im.at t).isSome = true)
+    (plain : ∀ x ∈ filled, Plain x.1) (mine : ∀ x ∈ filled, fields f x.1) (run : ∀ x ∈ filled, r.field (r.object f) data x.1 = some x.2) :
+    l.Contents out im code f here input (filled.map (·.1)) (putAll input filled) :=
+  h.contents_of (by simpa using (put_same code whole (Nat.zero_le _)).2.2) place claims plain mine run
 
 #print axioms Records.Fits.contents
 

@@ -6,6 +6,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64EC, IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ,
 };
+use bald_pe_placements::distance;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 
@@ -213,19 +214,11 @@ pub fn realign(
         if delta == 0 {
             continue;
         }
-        let moved = |offset: u64| {
-            let at = breaks.partition_point(|&(start, _)| start <= offset);
-            offset + at.checked_sub(1).map_or(0, |at| breaks[at].1)
-        };
-        for placement in placements
-            .iter_mut()
-            .flat_map(bald_pe_placements::Placements::each_mut)
-            .filter(|p| !p.dropped() && p.out == out)
-        {
-            placement.off = moved(placement.off);
+        for placements in placements.iter_mut() {
+            placements.spread(out, &breaks).expect("the pages fit");
         }
         for thunk in thunks.values_mut().filter(|thunk| thunk.out == out) {
-            thunk.off = moved(thunk.off);
+            thunk.off += distance(&breaks, thunk.off);
         }
         outsecs[out.index()].size += delta;
     }

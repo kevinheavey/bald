@@ -38,11 +38,11 @@ theorem next_item (s : Slice Header) (i : Std.Usize) (x : Header) (xs : List Hea
   simp only [sum,bind_ok,nv]
   rfl
 
-theorem loop_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringTable} {name_ : Str} {s : Slice Header}
+theorem loop_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringTable} {name_ : Str} {s : Slice Header} {own_ : Std.Usize}
     (table : CoffSymbols.Strings data h strings) (window : Window data strings) (few : s.val.length < 2^31) :
     ∀ (xs : List Header) (i : Std.Usize) (long : LongNames) (g : Nat → Option SectionName) v b v1 v2 v3 v4 v5 sf i1 v6 i2 rsc {m notes},
       s.val.drop i.val = xs → i.val ≤ s.val.length → Kept long i.val g →
-      note_sections_loop ⟨⟨s,i.val⟩,i⟩ name_ data strings.start strings.bytes strings.last_nul long v b v1 v2 v3 v4 v5 sf i1 v6 i2 rsc = ok (.Ok (m,notes)) →
+      note_sections_loop ⟨⟨s,i.val⟩,i⟩ name_ data strings.start strings.bytes strings.last_nul own_ long v b v1 v2 v3 v4 v5 sf i1 v6 i2 rsc = ok (.Ok (m,notes)) →
       ∃ g', Kept m s.val.length g' ∧ (∀ j < i.val, g' j = g j) ∧ ∀ j x, i.val ≤ j → s.val[j]? = some x → Good data h x (g' j) := by
   intro xs
   induction xs with
@@ -120,9 +120,9 @@ theorem loop_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringTa
       · exact after j y (by omega) hy
 
 /-- All names of the sections `s`. -/
-theorem notes_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringTable} {name_ : Str} {s : Slice Header}
+theorem notes_exact {data : Slice Std.U8} {h : PeLink.Header} {strings : StringTable} {name_ : Str} {s : Slice Header} {own_ : Std.Usize}
     (table : CoffSymbols.Strings data h strings) (window : Window data strings) (few : s.val.length < 2^31) {m : LongNames} {notes : SectionNotes}
-    (run : note_sections name_ data strings s = ok (.Ok (m,notes))) :
+    (run : note_sections name_ data strings s own_ = ok (.Ok (m,notes))) :
     ∃ f, Kept m s.val.length f ∧ ∀ j x, s.val[j]? = some x → Good data h x (f j) := by
   obtain ⟨long,fresh,empty⟩ : ∃ l, LongNames.Insts.CoreDefaultDefault.default = ok l ∧ Kept l 0 fun _ => none := by
     refine ⟨⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩,?_,?_⟩
@@ -150,6 +150,7 @@ theorem finish_exact {data : Slice Std.U8} {h : PeLink.Header} {p : ParsedHeader
         ∀ j x, (CoffDeclare.Sections.list p.sections)[j]? = some x → Good data h x (f j) := by
   unfold ParsedHeaders.finish at run
   simp only [uncurry_apply_pair] at run
+  obtain ⟨own_,_,run⟩ := back run
   obtain ⟨text,_,run⟩ := back run
   obtain ⟨l,view,run⟩ := back run
   obtain ⟨r,noted,run⟩ := back run

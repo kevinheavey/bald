@@ -212,6 +212,24 @@ theorem used {flags order l} (h : Filed flags order l) (g : GlobalId) (k : Impor
   · intro mem
     exact ⟨mask l g,ite_eq_left (List.mem_map_of_mem (f := (·.1)) mem),(mask_bit l g k).2 mem⟩
 
+/-- An example: one file loads import 5 from the GOT and reads import 3, and a second file calls 5. The list has 5 before 3, and 5 has exactly these two uses. -/
+theorem two_files (a b : bald_reloc_scan.ScanResult) : ∃ flags order, sparse_imports (.from [
+      {a with imports := .from [(5#u32,.Got),(3#u32,.Direct)] (by simp; scalar_tac)},{b with imports := .from [(5#u32,.PltCall)] (by simp; scalar_tac)}] (by simp; scalar_tac)) =
+      ok (.Sparse flags,order) ∧ order.val = [5#u32,3#u32] ∧
+    ∀ k, (∃ m, (flags.entries.find? fun e => decide ((5#u32 : GlobalId) = e.1)).map (·.2) = some m ∧ m.bv &&& (code k).bv ≠ 0) ↔ k = .Got ∨ k = .PltCall := by
+  have all : uses (Slice.val (.from [
+      {a with imports := .from [(5#u32,.Got),(3#u32,.Direct)] (by simp; scalar_tac)},{b with imports := .from [(5#u32,.PltCall)] (by simp; scalar_tac)}] (by simp; scalar_tac))) =
+      [((5#u32 : GlobalId),ImportKind.Got),((3#u32 : GlobalId),ImportKind.Direct),((5#u32 : GlobalId),ImportKind.PltCall)] := by
+    simp [uses,Slice.from_val]
+  have once : firsts ([((5#u32 : GlobalId),ImportKind.Got),((3#u32 : GlobalId),ImportKind.Direct),((5#u32 : GlobalId),ImportKind.PltCall)].map (·.1)) =
+      [(5#u32 : GlobalId),(3#u32 : GlobalId)] := by decide +kernel
+  obtain ⟨flags,order,run,h⟩ := listed _ (by rw [all,once]; simp; scalar_tac)
+  rw [all] at h
+  refine ⟨flags,order,run,h.order.trans once,fun k => ?_⟩
+  rw [used h]
+  simp
+
+#print axioms two_files
 #print axioms listed
 #print axioms used
 end ImportLists

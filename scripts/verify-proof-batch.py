@@ -10,7 +10,7 @@ Choose a new file in a trusted directory outside Git for each run. A failed
 run never replaces an earlier result. Compare exits 0 for matching inputs,
 1 for changes and 2 for errors. As with proof-inputs.py, trust the evidence,
 tools and stable checkout during each operation. Only the specified proof
-batch is covered. Follow AGENTS.md for the remaining integration checks.
+batch is covered. See Rollup verification in scripts/README.md for the remaining checks.
 """
 import argparse
 import json

@@ -388,10 +388,10 @@ theorem words_yields {xs : Slice Rela} {d : Slice Std.U8} {contents : Option (Sl
 inductive Unread (d : Slice Std.U8) (target : Shdr) (st : bald_input_storage.LinkStorage (σ := σ)) (xs : List Rela) : Prop
   | absent : bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok none → target.sh_type.val ≠ 8 ∨ target.sh_flags.val &&& 0x800 ≠ 0 → xs ≠ [] → Unread d target st xs
   | place {x} : target.sh_flags.val &&& 0x800 = 0 → x ∈ xs → Outside target.sh_size.val x → Unread d target st xs
-  | packed {raw e} : target.sh_flags.val &&& 0x800 ≠ 0 → bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw) →
-      bald_input_decompress.decompress_section (σ := σ) st raw target false false false = ok (.Err e) → Unread d target st xs
-  | within {raw v a x} : target.sh_flags.val &&& 0x800 ≠ 0 → bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw) →
-      bald_input_decompress.decompress_section (σ := σ) st raw target false false false = ok (.Ok (v,a)) → x ∈ xs → Outside v.val.length x → Unread d target st xs
+  | packed {lld raw e} : target.sh_flags.val &&& 0x800 ≠ 0 → bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw) →
+      bald_input_decompress.decompress_section (σ := σ) st raw target false false lld = ok (.Err e) → Unread d target st xs
+  | within {lld raw v a x} : target.sh_flags.val &&& 0x800 ≠ 0 → bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw) →
+      bald_input_decompress.decompress_section (σ := σ) st raw target false false lld = ok (.Ok (v,a)) → x ∈ xs → Outside v.val.length x → Unread d target st xs
 
 /-- Expanding a section returns, if the decoder does. -/
 theorem expand_returns (owner : ∀ s, Returns (bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s))
@@ -417,7 +417,7 @@ macro "stored " owner:ident : tactic => `(tactic| (
 /-- The parser reads the addends of a table without them, or says why it cannot. -/
 theorem addends_yields (owner : ∀ s, Returns (bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s))
     (stream : ∀ s, Returns (bald_input_decompress.Stream.decode (σ := σ) s)) {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} :
-    Yields (decoded.addends (σ := σ) st d target 62#u16 false xs) fun r => match r with
+    Yields (decoded.addends (σ := σ) st d target 62#u16 lld xs) fun r => match r with
       | .Ok (rows,m) => ∃ l, rows = .Full l ∧ List.Forall₂ Moved xs.val l.val ∧ Top xs.val xs.val.length m
       | .Err _ => Unread d target st xs.val := by
   unfold decoded.addends

@@ -66,28 +66,43 @@ fn folded(
     // Uniform inputs keep the original single-pass folding path and allocate
     // no alignment map. Most compiler-produced code has uniform alignment.
     if !uniform_alignment {
-        // The representative is the class's first member of the largest
-        // alignment: the largest (alignment, inverted index) per class, found
-        // in parallel (serially, 6 ms of O3DE's 1.1 million nodes).
-        let best: Vec<AtomicU64> = par.into_iter(0..nodes.len()).map(|_| AtomicU64::new(0)).collect();
-        let offer = |class: u32, i: usize| {
-            let alignment = u64::from(u32::try_from(alignment(nodes[i].input)).unwrap_or(u32::MAX));
-            best[class as usize].fetch_max(alignment << 32 | u64::from(!(i as u32)), Ordering::Relaxed);
-        };
-        // A class of one, which most are, needs no look at its section. The
-        // first other member offers the one that names the class.
-        par.iter(&*classes).enumerate().filter(|&(i, &class)| class as usize != i).for_each(|(i, &class)| {
-            if best[class as usize].load(Ordering::Relaxed) == 0 {
-                offer(class, class as usize);
-            }
-            offer(class, i);
-        });
-        par.iter_mut(&mut *classes).for_each(|class| match best[*class as usize].load(Ordering::Relaxed) {
-            0 => {}
-            best => *class = !(best as u32),
-        });
+        let best = strongest(par, classes, |i| alignment(nodes[i].input));
+        represent(par, classes, &best);
     }
-    let classes = &*classes;
+    rows(par, nodes, classes)
+}
+
+/// The member that represents each class, its first of the largest alignment:
+/// the largest (alignment, inverted index), found in parallel (serially, 6 ms
+/// of O3DE's 1.1 million nodes). Zero for a class of one, and where no class
+/// is named.
+fn strongest(par: &bald_par::Par, classes: &[u32], alignment: impl Fn(usize) -> u64 + Sync) -> Vec<AtomicU64> {
+    let best: Vec<AtomicU64> = par.into_iter(0..classes.len()).map(|_| AtomicU64::new(0)).collect();
+    let offer = |class: u32, i: usize| {
+        let alignment = u64::from(u32::try_from(alignment(i)).unwrap_or(u32::MAX));
+        best[class as usize].fetch_max(alignment << 32 | u64::from(!(i as u32)), Ordering::Relaxed);
+    };
+    // A class of one, which most are, needs no look at its section. The
+    // first other member offers the one that names the class.
+    par.iter(classes).enumerate().filter(|&(i, &class)| class as usize != i).for_each(|(i, &class)| {
+        if best[class as usize].load(Ordering::Relaxed) == 0 {
+            offer(class, class as usize);
+        }
+        offer(class, i);
+    });
+    best
+}
+
+/// Names each class by the member that `strongest` found.
+fn represent(par: &bald_par::Par, classes: &mut [u32], best: &[AtomicU64]) {
+    par.iter_mut(classes).for_each(|class| match best[*class as usize].load(Ordering::Relaxed) {
+        0 => {}
+        best => *class = !(best as u32),
+    });
+}
+
+/// Each node that isn't the one that names its class, and that one.
+fn rows(par: &bald_par::Par, nodes: &[Node], classes: &[u32]) -> Vec<(InputSectionRef, InputSectionRef)> {
     par.iter(nodes)
         .enumerate()
         .filter_map(|(i, node)| {

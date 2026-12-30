@@ -383,12 +383,21 @@ impl Providers {
     }
 
     /// The provider of `id` after `loaded`, which left it undefined: a member
-    /// that only defines it weakly does not end GNU ld's search. `None` if
-    /// `loaded` was not found by this name.
-    pub fn after_weak(&self, id: usize, loaded: Member, fallback: &[Option<Member>]) -> Option<Member> {
+    /// that only defines it weakly does not end GNU ld's search. That goes on
+    /// behind `loaded`, and then from the front of the same archive, where
+    /// the member that asked may have stood behind others. `None` if `loaded`
+    /// was not found by this name.
+    pub fn after_weak(
+        &self,
+        id: usize,
+        loaded: Member,
+        fallback: &[Option<Member>],
+        read: impl Fn(Member) -> bool,
+    ) -> Option<Member> {
         let mut listed = self.listed(id, loaded.0, fallback).skip_while(|&offset| offset != loaded.1);
         listed.next()?;
-        if let Some(offset) = listed.find(|&offset| offset != loaded.1) {
+        let open = |&offset: &u64| offset != loaded.1 && !read((loaded.0, offset));
+        if let Some(offset) = listed.find(open).or_else(|| self.listed(id, loaded.0, fallback).find(open)) {
             return Some((loaded.0, offset));
         }
         let first = fallback.get(id).copied().flatten();

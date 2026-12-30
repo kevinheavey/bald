@@ -9,6 +9,8 @@ import ShortScriptProofs
 import ShortNamedProofs
 import ShortPresentProofs
 import ShortRequestExamples
+import ShortRequestProofs
+import ShortLoaderExample
 import ShortDecodeProofs
 import ShortAgreeProofs
 import Lean.Elab.Command

@@ -216,6 +216,8 @@ CopiedWords	input-parse	input-parse-groups:src/lib.rs	out[i] = u32::from_le_byte
 FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.write(make(count - 1 - index)?);	some [0, 1, 2]	some [2, 1, 0]	GroupFill	filled
 EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
 LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
+GroupFlags	input-parse	input-groups:src/lib.rs	Some(0 | bald_elf_types::GRP_COMDAT) => Ok(()),	Some(bald_elf_types::GRP_COMDAT) => Ok(()),	[true, true]	[false, true]	GroupErrors	group_check
+KnownBinding	input-parse	input-policy:src/lib.rs	(3..10).contains(&symbol.binding())	(2..10).contains(&symbol.binding())	[true, true, true]	[true, true, false]	ParseSymbolErrors	tables_refuse
 CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.get(n / 2).copied()	some (some 2)	some (some 1)	GroupRead	group_same
 SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	some false	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns
@@ -434,6 +436,9 @@ ScanLater	resolve-scan-order	src/lib.rs	} else if rank > from {	} else if rank <
 ScanPassed	resolve-scan-order	src/lib.rs	!self.lld && self.rank[provider] < self.rank[referrer]	!self.lld && self.rank[provider] <= self.rank[referrer]	some (true, false)	some (true, true)	ScanReach	backward_exact
 ScanBlocks	resolve-scan-order	src/lib.rs	self.skip_backward && !self.lld && self.common_backward(provider, referrer)	!self.lld && self.common_backward(provider, referrer)	some false	some true	ScanReach	blocks_never
 ScanFirsts	resolve-scan-order	src/lib.rs	(Some(this), Some(last)) if this == last	(Some(this), Some(last)) if this.1 == last.1	some [0, 0, 2, 3, 4, 5]	some [0, 0, 0, 3, 4, 5]	ScanStarts	starts_exact
+HidesGroup	resolve-extract-shadows	src/lib.rs	order.key(definer, file) < order.key(member, file)	order.key(definer, file) > order.key(member, file)	[some true, some false]	[some false, some true]	ShadowHides	hides_exact
+HidesRead	resolve-extract-shadows	src/lib.rs	definer < file || order.backward(member, file)	order.backward(member, file)	[some true, some false]	[some false, some false]	ShadowHides	hides_exact
+HidesLocal	resolve-extract-shadows	src/lib.rs	self.regular.get(&entry.entry.key()).is_some_and(|&object|	self.first.get(&entry.entry.key()).is_some_and(|&object|	[some false, some true]	[some true, some true]	ShadowHides	hides_exact
 PickFirst	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	.min_by_key(|member| self.order.key(member.index(), referrer))	.min_by_key(|member| self.order.key(member.index(), referrer * 0))	[some 1, some 2, some 3]	[some 1, some 1, some 1]	ProviderPick	pick_first
 PickOnly	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
@@ -604,8 +609,18 @@ KeyClass	layout-bin-chunks	src/lookup.rs	(u64::from(class) << 32)	(u64::from(cla
 PlaceRun	layout-bin-chunks	src/lookup.rs	                && !chunk.continued	                && chunk.rank == chunk.rank	some [(0, 0), (1, 0), (2, 0), (2, 1)]	some [(0, 0), (1, 0), (2, 0), (1, 1)]	ChunkTypes	found
 PlaceTable	layout-bin-chunks	src/lookup.rs	if !chunk.continued {	if count > 0 {	some [(0, 0), (1, 0), (34, 0), (34, 1)]	some [(0, 0), (1, 0), (34, 0), (1, 1)]	ChunkTable	inserted_exact
 PlaceFlags	layout-bin-chunks	src/lookup.rs	chunk.wx |= input.wx;	chunk.wx = input.wx;	some 3	some 2	ChunkPlaces	place_exact
+X39	got-reach	x86-got-relax:src/lib.rs	R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	R_X86_64_GOTPCREL | R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	true	false	GotRange	reach_exact
+X41	got-reach	src/lib.rs	&& Relaxation::for_relocation(rtype).is_some()	&& (rtype == R_X86_64_GOTPCREL || Relaxation::for_relocation(rtype).is_some())	true	false	GotScan	in_reach_exact
+GotWord	got-reach	x86-got-relax:src/lib.rs	[.., 0x66] | [.., 0x66, 0x40..=0x4f]	[.., 0x66]	true	false	GotForms	classify_exact
+GotWide	got-reach	x86-got-relax:src/lib.rs	matches!(before, [.., 0x48..=0x4f])	matches!(before, [.., 0x44..=0x4f])	true	false	GotForms	classify_exact
+GotEdge	got-reach	x86-got-relax:src/lib.rs	value < (1i64 << 31) - MARGIN	value + 1 < (1i64 << 31) - MARGIN	true	false	GotRange	reach_exact
+GotRexB	got-reach	x86-got-relax:src/lib.rs	        (prefix & 0x48) | ((prefix >> 2) & 1)	        (prefix & 0x48) | (prefix & 1)	true	false	GotRewrite	rewrite_exact
+GotGroup	got-reach	x86-got-relax:src/lib.rs	if opcode == 0x85 { 0 } else	if opcode == 0x85 { 1 } else	true	false	GotRewrite	rewrite_exact
 ApplyCall	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	(0, 1, 5, sap	(0, 1, 0, sap	some (true, [144, 144, 232, 1, 1, 0, 0, 103])	some (true, [144, 144, 232, 1, 1, 0, 0, 0])	ApplyGot	relax_call
 ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2] = 0x8b;	dst[off - 2] = 0x8d;	some (false, [144, 72, 139, 5, 0, 0, 0, 0])	some (false, [144, 72, 141, 5, 0, 0, 0, 0])	ApplyGot	keep_load
+GotDistance	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	sap(s, a, p) as u32	sap(s, a, 0) as u32	some (true, [144, 72, 141, 5, 252, 0, 0, 0])	some (true, [144, 72, 141, 5, 0, 1, 0, 0])	GotRight	load_run
+ThreadBias	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	if lld { addend.wrapping_add(4) } else { 0 }	if !lld { addend.wrapping_add(4) } else { 0 }	some 0	some 1	ThreadWritten	distance
+SectionCall	output-apply-x86-64-section	output-apply-util:src/lib.rs	R_X86_64_TLSDESC_CALL | R_X86_64_16 | R_X86_64_PC16 => 2	R_X86_64_16 | R_X86_64_PC16 => 2, R_X86_64_TLSDESC_CALL => 4	some 2	some 4	SectionThreads	call_kind
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
 ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
 ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
@@ -647,6 +662,7 @@ InputsRouted	layout-bin-merge-finish	src/lib.rs	sections[input] = osec_of[name];
 NamesFound	layout-bin-merge-finish	src/lib.rs	outsecs.get_sec(names[name], flags, kind)	outsecs.get_sec(names[0], flags, kind)	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 16)], [(0, some [10, 2]), (0, some [13]), (0, some [10, 2])])	NameSections	name_sections_ends
 TailMoved	layout-bin-merge-finish	layout-section-init:src/lib.rs	file[i].out_sec.output_section() == Some(id)	file[i].out_sec.output_section() != Some(id)	some ([38, 6], [[31, 4, 1]])	some ([38, 6], [[3, 32, 29]])	TailPlaces	append_tails_moves
 WholeFinished	layout-bin-merge-finish	src/lib.rs	&frag_table_sections, &deferred, &sec_out, &places);	&frag_table_sections, &vec![true; deferred.len()], &sec_out, &places);	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [12, 20]), (1, some [3]), (0, some [12, 20])])	some ([([46, 114], 25), ([46, 115], 6)], [(0, some [0, 2]), (1, some [3]), (0, some [0, 2])])	FinishWhole	finish_ends
+CallsRun	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size + 1;	some ([1, 1], [(1, some [0, 0])])	some ([1, 2], [(1, some [0, 0])])	ShardNames	place_names_ends
 ShardsPlaced	layout-bin-merge-finish	src/lib.rs	names_of_outputs(osec_of, sections.len())	names_of_outputs(osec_of, sections.len() - 1)	some ([22], [[10, 16]])	none	ShardPlaces	place_shards_sound
 TableRebased	layout-bin-merge-finish	src/lib.rs	par.iter_mut(frags).with_min_len	par.iter_mut(&mut frags[1..]).with_min_len	some [207, 109]	some [7, 109]	ShardPlaces	rebase_table_sound
 TablesRebased	layout-bin-merge-finish	src/lib.rs	if !deferred[table] {	if deferred[table] {	some [[27], [8]]	some [[7], [28]]	ShardPlaces	rebase_tables_sound
@@ -698,6 +714,8 @@ RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_star
 FirstLoaded	resolve-walk	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0), some (3, some 3, 0), some (3, some 3, 0), some (3, some 3, 1)]	[some (1, some 0, 0), some (1, some 0, 0), some (3, some 2, 0), some (3, some 2, 0), some (3, some 3, 1)]	SymbolStep	step_exact
 OneStrong	resolve-walk	src/lib.rs	bald_elf_types::SHF_EXCLUDE != 0	bald_elf_types::SHF_EXCLUDE == 0	[some (3, some 2, 0), some (0, none, 0)]	[some (3, some 2, 0), some (3, some 2, 0)]	SymbolStep	step_exact
 WholeShard	resolve-walk	src/lib.rs	for at in start..end {	for at in start..end - 1 {	some (some (3, some 1), [3])	some (none, [])	ShardWalk	walk_exact
+Strictest	resolve-walk	resolve-types:src/lib.rs	2 => 2, // STV_HIDDEN	2 => 4, // STV_HIDDEN	[some 2, some 1, some 2, some 1]	[some 2, some 2, some 2, some 2]	WalkVisible	merged_exact
+SecondIgnored	resolve-walk	src/lib.rs	&& (allow_multiple_def || same_absolute(	&& (!allow_multiple_def || same_absolute(	[some 2, some 1, some 2, some 1]	[some 2, some 1, some 1, some 1]	WalkVisible	visible_exact
 ShardNumber	resolve-walk	src/region.rs	if occ.keyed() {	if !occ.keyed() {	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
 ShardSlot	resolve-walk	src/region.rs	slot.store(id.rebase(base).get()	slot.store(id.get()	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
 ShardSpan	resolve-walk	src/region.rs	offsets[shard + 1] as usize	offsets[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
@@ -802,6 +820,10 @@ PltEntryLazy	x86-retpoline	src/plt.rs	at.wrapping_add(14)	at.wrapping_add(10)	[(
 PltEntryWord	x86-retpoline	src/plt.rs	(at + 6, at)	(at + 7, at)	[(800, [38, 16])]	[(800, [39, 16])]	PltWriter	round
 PltEntryRow	x86-retpoline	src/plt.rs	u64::from(symbols(index)) << 32	u64::from(symbols(index)) << 31	[(1048, [12320, 8589934599, 0])]	[(1048, [12320, 4294967303, 0])]	PltWriter	round
 PltEntryNarrow	x86-retpoline	src/plt.rs	index * 12	index * 16	[(1036, [12320, 519, 4128])]	[(1040, [12320, 519, 4128])]	PltWriter	round
+ReachLow	output-dyn-tables	src/plt.rs	let low = i128::from(got_plt.addr) - i128::from(code.addr) - i128::from(code.size);	let low = i128::from(got_plt.addr) - i128::from(code.addr);	false	true	PltReach	check_fits
+ReachHigh	output-dyn-tables	src/plt.rs	let high = i128::from(got_plt.addr) + i128::from(got_plt.size) - i128::from(code.addr);	let high = i128::from(got_plt.addr) - i128::from(code.addr);	false	true	PltReach	check_fits
+ReachLazy	output-dyn-tables	src/plt.rs	std::iter::once(plt).chain(lazy)	std::iter::once(plt).chain(lazy.filter(|_| false))	false	true	PltReach	check_fits
+ReachEdge	output-dyn-tables	src/plt.rs	if low < i128::from(i32::MIN)	if low <= i128::from(i32::MIN)	true	false	PltReach	check_passes
 StubReachBack	output-plt	src/reach.rs	- i128::from(code.addr) - i128::from(code.size);	- i128::from(code.addr);	some false	some true	StubReach	disp32_exact
 StubReachOn	output-plt	src/reach.rs	high <= i128::from(i32::MAX)	high <= i128::from(i32::MAX) + 1	some false	some true	StubReach	disp32_exact
 IpltSlotsNumber	iplt-table	src/lib.rs	self.keys.len()) else	self.keys.len() + 1) else	[0, 1, 0]	[1, 2, 1]	IpltSlots	try_add_exact
@@ -836,6 +858,8 @@ ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize
 ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return false };	else { return true };	some (false, true)	some (true, true)	ScanScript	visit_plain
 ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
 ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
+ShadowRead	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	order.read(definer) < self.visit	order.read(definer) > self.visit	[some false, some true, some false]	[some true, some false, some false]	GroupShadow	shadow_exact
+ShadowLocal	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	&first[usize::from(local)]	&first[usize::from(!local)]	[some false, some true, some false]	[some false, some false, some true]	GroupShadow	shadow_exact
 PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
 ShardArchive	resolve-lazy-shard	src/lib.rs	first.any_member.index() < archive	first.any_member.index() <= archive	some []	some [[(0, some 1)]]	NameShard	add_exact
 ShardReal	resolve-lazy-shard	src/lib.rs	if real && first.real_member.is_none()	if real	some ([15, 16], [some (0, some 1), some (0, some 0), none])	some ([15, 16], [some (0, some 4), some (0, some 0), none])	NameShard	add_exact
@@ -1004,6 +1028,10 @@ AllLocal	dynamic	dso-tables:src/lib.rs	shdr.sh_info as usize > count	shdr.sh_inf
 PlainVersion	dynamic	src/lib.rs	let version = if vndx > VER_NDX_GLOBAL {	let version = if vndx >= VER_NDX_GLOBAL {	some true	some false	DsoAcceptSymbol	symbol_accepts
 OneEntry	dynamic	src/lib.rs	!shdr.sh_size.is_multiple_of(16)	!shdr.sh_size.is_multiple_of(32)	some true	some false	DsoAcceptDynamic	read_dynamic_accepts
 KeysEdited	dynamic	dso-definitions:src/lib.rs	self.exact().filter(|_| !self.edited).map(|source| source.list.keys.iter())	self.exact().filter(|_| self.edited).map(|source| source.list.keys.iter())	some false	some true	DsoListedKeys	keys_ok
+LocalVersion	dynamic	src/lib.rs	if lld && vndx == 0 && versym.is_some() {	if lld && vndx <= 1 && versym.is_some() {	some true	some false	DsoAcceptSymbol	symbol_accepts
+NeedGap	dynamic	src/lib.rs	let gap = lld && names.len() > usize::from(index);	let gap = lld && names.len() <= usize::from(index);	some false	none	DsoRefs	refs_ok
+LocalFirst	dynamic	dso-tables:src/lib.rs	lld && shdr.sh_info == 0	lld && shdr.sh_info <= 1	some (some 0)	some none	DsoAcceptTable	dynsym_accepts
+NeedLast	dynamic	input-policy:src/versions.rs	if index + 1 < count {	if index + 1 <= count {	some (some 0)	some none	DsoAcceptVersions	needs_whole
 HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, align) = obj.section_geometry(index);	let (size, align) = (shdr.sh_size, obj.section_geometry(index).1);	some (3, 3)	some (1, 3)	MergeHeader	read_header_ends
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
@@ -1058,6 +1086,8 @@ FrameAddedHeader	output-apply-eh	plt-unwind:src/lib.rs	if record == Some(standar
 FrameAddedNext	output-apply-eh	plt-unwind:src/lib.rs	plan.next = eh.generated.take();	plan.next = None;	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 0)])	FrameAdded	attached
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
 FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
+FramePreparedLazy	output-apply-eh	plt-unwind:src/lib.rs	    attach(eh, plt, sections, (arch, files, hints))?;	    attach(eh, PltSections { lazy: None, ..plt }, sections, (arch, files, hints))?;	some [(1, 0), (0, 16)]	some [(1, 0)]	FramePrepared	prepared
+FramePreparedCode	output-apply-eh	plt-unwind:src/lib.rs	PltSections { code: lazy, header_size	PltSections { code: plt.code, header_size	some [(1, 0), (0, 16)]	some [(1, 0), (1, 16)]	FramePrepared	attaches
 PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bits	some 3	some 0	PropertyFold	shared
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
@@ -1092,6 +1122,8 @@ GotStorePair	output-content-tables	src/got.rs	[number(module, 0), number(place, 
 GotStoreMissing	output-content-tables	src/got.rs	return Ok(Variable::Missing)	return Ok(Variable::Own(0))	some [0, -1]	some [18446744073709539264, -1]	GotStores	offset
 GotStoreNegated	output-content-tables	src/got.rs	[Some(value.wrapping_neg()), None]	[Some(value), None]	some [48, -1]	some [18446744073709551568, -1]	GotStores	negated
 GotStoreBlock	output-content-tables	src/got.rs	let [_, place] = self.module.index	let [place, _] = self.module.index	some [16, -1]	some [1, -1]	GotStores	block
+GotSpanBound	output-content-tables	got-types:src/lib.rs	matches!(entry, GotEntry::TpOff(target) if loader_bound(target))	matches!(entry, GotEntry::TpOff(target) if !loader_bound(target))	some none	some (some (0, 1))	GotSpan	span_says
+GotSpanKind	output-content-tables	got-types:src/lib.rs	matches!(entry, GotEntry::TpOff(target) if loader_bound(target))	matches!(entry, GotEntry::TpOff(target) | GotEntry::Addr(target) if loader_bound(target))	some none	some (some (0, 2))	GotSpan	span_says
 PackedNamed	relr-collect	src/lib.rs	&& !self.imports.contains(&global)	&& self.imports.contains(&global)	some 0	some 4112	PackedSlots	chosen
 PackedFixed	relr-collect	src/lib.rs	self.flags[global.index()] & GF_BASE_REL != 0	self.flags[global.index()] & GF_BASE_REL == 0	some 0	some 4112	PackedSlots	chosen
 GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	some 4096	GotRecords	recorded
@@ -1125,8 +1157,31 @@ EarlyClassifySkip	elf-finish-resolution	layout-bin-classify:src/lib.rs	if !force
 EarlyClassifyCutoff	elf-finish-resolution	performance-policy:src/merge.rs	sections >= self.parallel_bin_min_sections	sections > self.parallel_bin_min_sections	some true	some false	DriverEarlyClassifyImpl	production
 GlobalsPrefix	layout-types	layout-records:src/lib.rs	local_count <= records.len()	local_count < records.len()	true	false	DriverGlobalsView	construct
 GlobalsCount	layout-types	layout-records:src/lib.rs	self.local_count	self.local_count + 1	some 1	some 2	DriverGlobalsView	globals
+SetGroup	layout-types	src/lib.rs	unique[h.index()] = 1;	unique[g.index()] = 1;	some [true, true, true, true, false, false]	some [true, false, false, true, false, false]	GlobalSets	indices_have
+SetTail	layout-types	src/lib.rs	unique[index.index()] = 1;	unique[index.index()] = 0;	some [true, true, true, true, false, false]	some [true, true, true, false, false, false]	GlobalSets	indices_have
+SetTest	layout-types	src/lib.rs	Self::Dense(flags) => flags[index.index()] != 0,	Self::Dense(flags) => flags[index.index()] == 0,	some [true, true, true, true, false, false]	some [false, false, false, false, true, true]	GlobalSets	indices_have
+SetFill	layout-types	src/lib.rs	std::iter::repeat_n(0, globals)	std::iter::repeat_n(1, globals)	some [true, true, true, true, false, false]	some [true, true, true, true, true, true]	GlobalSets	indices_have
+SetRoom	layout-types	src/lib.rs	std::iter::repeat_n(0, globals)	std::iter::repeat_n(0, globals / 2)	some [true, true, true, true, false, false]	none	GlobalSets	indices_made
+SetShort	layout-types	src/lib.rs	Self::Sparse(set) => set.contains(index),	Self::Sparse(set) => !set.contains(index),	some [true, false, true]	some [false, true, false]	GlobalSets	slice_has
 LazySmall	resolve-lazy-table	src/lib.rs	lookups < 8192	lookups < 8191	true	false	DriverLazyLimit	cutoff
 LazyExact	resolve-lazy-table	src/lib.rs	lookups / 16	lookups / 17	(some 129, true, some 0)	(some Std.Usize.max, true, some 0)	DriverLazyLimit	large
 LazyMiss	resolve-lazy-table	src/lib.rs	entry.matches(confirm, name_len)	entry.matches(confirm, name_len.saturating_sub(1))	(some (some 4), some none)	(some none, some (some 4))	DriverLazyLimitLookup	row
 PostMaterialEmpty	symbol-insertion-names	src/deferred.rs	if self.parts.is_empty() && self.deferred.is_empty() {	if self.parts.is_empty() && !self.deferred.is_empty() {	true	false	DriverPostMaterial	unchanged
 HeaderPolicyFirst	layout-builtin-reuse	src/lib.rs	map_headers && !apart	map_headers && apart	[some (true, 0), some (false, 1)]	[some (true, 1), some (false, 0)]	DriverHeaderPolicy	ordinary
+LoaderIpltTail	output-dyn-relocs	src/lib.rs	dynamic.tlsdesc.map_or(0, |plan| plan.count)	0	some [(0, 64), (7, 48), (0, 48)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIplt	written
+LoaderIpltNext	output-dyn-relocs	output-dyn-records:src/context.rs	*offset += 24;	*offset += 32;	some [(0, 64), (7, 48), (0, 48)]	some [(0, 64), (7, 24), (0, 8), (7, 24), (0, 40)]	LoaderIplt	put_is
+LoaderIpltOther	output-dyn-relocs	src/lib.rs	if ifunc_sections.in_rela_dyn || ifunc_sections.rela_iplt.is_some() {	if ifunc_sections.rela_iplt.is_some() {	some [(0, 160)]	some [(0, 64), (7, 48), (0, 48)]	LoaderIplt	kept
+DeferredDemand	layout-dyn-select	src/selection.rs	demand.regular_diagnostic |= diagnostic;	demand.regular_diagnostic = diagnostic;	some true	some false	WantedNames	applied
+DemandAfterDefinition	layout-dyn-select	src/selection.rs	if !state.available_regular_defs.contains(name) && !defined	if !defined	some false	some true	WantedNames	applied
+DemandForKept	layout-dyn-select	src/selection.rs	!defined.unwrap_or_else(|| state.is_provided(dsos, name))	!defined.unwrap_or_else(|| !state.is_provided(dsos, name))	some false	some true	WantedNames	applied
+CommonAfterWeak	layout-dyn-select	src/selection.rs	!matches!(event, RegularEvent::WeakDefinition(_))	matches!(event, RegularEvent::WeakDefinition(_))	some true	some false	WantedNames	applied
+CommonWithData	layout-dyn-select	src/selection.rs	demand.common = !already_direct;	demand.common = true | already_direct;	some false	some true	WantedNames	applied
+DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
+ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
+RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
+RecordNow	layout-dyn-sections	src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
+RecordCount	layout-dyn-sections	src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
+StaticIfuncAddend	layout-dyn-got	src/static_ifunc.rs	relocation.r_addend == 0	relocation.r_addend != 0	some 2	some 1	StaticIfunc	counted
+StaticIfuncType	layout-dyn-got	src/static_ifunc.rs	relocation.rtype() == bald_elf_types::R_X86_64_64	relocation.rtype() != bald_elf_types::R_X86_64_64	some 2	some 1	StaticIfunc	counted
+LoaderIfuncAll	output-dyn-relocs	src/lib.rs	layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;	if index > 0 { layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?; }	some [(0, 40), (7, 48), (0, 72)]	some [(0, 40), (7, 24), (0, 96)]	LoaderIfunc	written_dyn
+LoaderIfuncOwn	output-dyn-relocs	src/lib.rs	layout.ifunc_sections.filter(|sections| sections.in_rela_dyn)	layout.ifunc_sections	some [(0, 160)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIfunc	kept_dyn

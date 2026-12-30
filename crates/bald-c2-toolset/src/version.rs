@@ -1,8 +1,9 @@
 //! Known compiler builds for the private MSVC symbol and code generation interfaces.
 pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
     if machine == 0xa641 {
-        return host_arm64(version, machine)
-            || matches!(version, [19, 40, 33821, 0] | [19, 41, 34123, 0] | [19, 42, 34444, 0] | [19, 43, 34810, 0]);
+        // The archived Hostx64 ARM64 compilers through 19.43 also
+        // passed the ARM64EC matrix. Later patches have separate pins.
+        return host_arm64(version, machine) || ((29..=43).contains(&version[1]) && host_x64(version, 0xaa64));
     }
     let [major, minor, build, revision] = version;
     if major != 19 {

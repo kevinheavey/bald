@@ -121,7 +121,7 @@ theorem directory (h : Loaded c moves) (understood : ∀ t ∈ tags c.bytes, t.1
 /-! ## The hash tables -/
 
 /-- Both tables of the file, as the reader of the detailed description has them. -/
-private theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {n : Nat} {all : List Dynamic.HashIndex.Table}
+theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {n : Nat} {all : List Dynamic.HashIndex.Table}
     (ok : Dynamic.HashIndex.decodeCounted b ss ts n = .ok all) : 0 < n ∧ 24*n ≤ b.size ∧ ((ts.lookup 4).isSome = true ∨ (ts.lookup 0x6ffffef5).isSome = true) ∧
     (∀ p, ts.lookup 4 = some p → ∃ t ∈ all, Dynamic.HashIndex.readSysv b ss p = .ok t ∧ t.limit = n) ∧
     ∀ p, ts.lookup 0x6ffffef5 = some p → ∃ t ∈ all, Dynamic.HashIndex.readGnu b ss p n = .ok t := by

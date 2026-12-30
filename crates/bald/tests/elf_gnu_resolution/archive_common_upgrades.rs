@@ -416,9 +416,20 @@ fn a_dropped_as_needed_library_extracts_nothing_backward() {
 
 #[test]
 fn copying_needed_entries_requires_a_kept_parent() {
+    check_copying_from_parent(0);
+    // Enough exports for the name filter in the final retention check.
+    check_copying_from_parent(4096);
+}
+
+fn check_copying_from_parent(extra_exports: usize) {
+    use std::fmt::Write as _;
     let Some(mut t) = TestDir::x86_64() else { return };
     let child = t.object("child.s", ".text\n.globl bfun\nbfun: ret\n");
-    let parent = t.object("parent.s", ".text\n.globl afun\nafun: ret\n");
+    let mut source = ".text\n.globl afun\nafun: ret\n".to_owned();
+    for i in 0..extra_exports {
+        writeln!(source, ".globl other_{i}\n.set other_{i},{i}").unwrap();
+    }
+    let parent = t.object("parent.s", &source);
     let child_so = t.path("libchild.so");
     let parent_so = t.path("libparent.so");
     Command::new("ld")
@@ -439,7 +450,12 @@ fn copying_needed_entries_requires_a_kept_parent() {
             .input_output(&parent_so, t.path("copy.out"))
             .output()
             .unwrap();
-        assert_eq!(result.status.success(), keep, "keep={keep}: {}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(
+            result.status.success(),
+            keep,
+            "{extra_exports} extra exports, keep={keep}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
         if !keep {
             assert!(String::from_utf8_lossy(&result.stderr).contains("bfun"));
         }

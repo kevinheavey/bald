@@ -69,7 +69,7 @@ theorem new_gives {n : Std.Usize} (total bytes : Std.Usize) (versioned : Bool) (
     by simp [alloc.vec.Vec.with_capacity],by simp,by simp,by simp⟩,rfl⟩
 
 /-- The scan of a run of symbols, if each can be read. -/
-theorem scan_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ) {d : Dynsyms (σ := σ)} (gnu : d.library.lld = false)
+theorem scan_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ) {d : Dynsyms (σ := σ)}
     (needs : ∃ names, parse_verneed (σ := σ) d.library.data d.library.sections = ok names) (short : d.strtab.val.length < 2^32)
     (wide : 2^63 ≤ Std.Usize.max) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length) (few : d.syms.val.length < 2^28)
     (read : ∀ i (h : i < d.syms.val.length), 1 ≤ i → Readable d i d.syms.val[i]) (start : range.start.val < range.end.val → 1 ≤ range.start.val) :
@@ -89,7 +89,7 @@ theorem scan_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ) 
         have start := start (by omega)
         obtain ⟨y,at_,y_⟩ := Straight.result (Slice.index_usize_spec d.syms a here)
         have y_ : y = d.syms.val[a.val] := y_
-        obtain ⟨p',run,within',kept'⟩ := symbol_accepts host joins calls.toSymbolCalls gnu needs short (y_ ▸ read a.val here (by omega)) kept within (by omega) wide
+        obtain ⟨p',run,within',kept'⟩ := symbol_accepts host joins calls.toSymbolCalls needs short (y_ ▸ read a.val here (by omega)) kept within (by omega) wide
         have reads : Dynsyms.Insts.Bald_dynamicReadSymbol.read d a p = ok (.Ok (),p') := by
           unfold Dynsyms.Insts.Bald_dynamicReadSymbol.read
           simp only [again,at_,Std.bind_ok,run]
@@ -499,16 +499,17 @@ open bald_dso_gnu_hash (TableCalls) in
 theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ)
     {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (tables : TableCalls σ)
     (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {l : Library (σ := σ)}
-    (gnu : l.lld = false) (small : l.data.val.length < 2^32) (wide : 2^63 ≤ Std.Usize.max)
+    (small : l.data.val.length < 2^32) (wide : 2^63 ≤ Std.Usize.max)
     (at_ : CastsAt σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 8 l.data.val) (byte : CastsAt σ U8.Insts.BytemuckPodPod 1 1 l.data.val)
     {x : bald_elf_abi.Shdr} (table : Symbols_ l.data.val l.sections.val (l.versym.map Slice.len) x)
+    (starts : l.lld = true → x.sh_info.val ≠ 0)
     (hashes : ∀ h ∈ l.sections.val, h.sh_type.val = 0x6ffffff6 → h.sh_offset.val + h.sh_size.val ≤ l.data.val.length)
     (needs : ∃ names, parse_verneed (σ := σ) l.data l.sections = ok names)
     (read : ∀ (t : Tables), Found (σ := σ) l.data.val l.ehdr l.sections.val x (l.versym.map Slice.len) t →
       ∀ i (h : i < t.syms.val.length), 1 ≤ i → Readable (σ := σ) ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ i t.syms.val[i])
     (par) {symbols : Symbols (σ := σ)} (few : Few symbols) {refs : alloc.vec.Vec DsoRef} (short : refs.val.length ≤ 2^61) :
     ∃ symbols' refs', l.read_symbols (σ := σ) par x symbols refs = ok (.Ok (),symbols',refs') ∧ refs'.val.length ≤ refs.val.length + 2^28 := by
-  obtain ⟨t,found_,long⟩ := dynsym_accepts host layout raw tables at_ byte (nm := l.name) (eh := l.ehdr) table hashes
+  obtain ⟨t,found_,long⟩ := dynsym_accepts host layout raw tables at_ byte (nm := l.name) (eh := l.ehdr) table hashes starts
   have found := dynsym_ok host layout found_
   have read := read t found
   have strings : t.strtab.val.length < 2^32 := by omega
@@ -519,7 +520,7 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCa
   have scans (r : core.ops.range.Range Std.Usize) (ends : r.end.val ≤ t.syms.val.length) (start : r.start.val < r.end.val → 1 ≤ r.start.val) :
       ∃ part, Library.read_symbols.closure.Insts.CoreOpsFunctionFnTupleRangeUsizeResultDynsymPartError.call (σ := σ)
         ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ r = ok (.Ok part) ∧ part.Within (r.end.val - r.start.val) :=
-    scan_accepts host joins calls (d := ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩) gnu needs strings wide ends (by show t.syms.val.length < 2^28; omega) read start
+    scan_accepts host joins calls (d := ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩) needs strings wide ends (by show t.syms.val.length < 2^28; omega) read start
   obtain ⟨v,ran,v_⟩ := in_runs_gives (σ := σ) Library.read_symbols.closure.Insts.CoreOpsFunctionFnTupleRangeUsizeResultDynsymPartError par (count := Slice.len t.syms)
     (⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ : Dynsyms (σ := σ)) calls.workers (by omega) wide
     (fun r a b => (scans r (by omega) fun _ => a).elim fun p h => ⟨_,h.1⟩)
@@ -578,7 +579,6 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCa
   unfold Library.read_symbols
   refine .next ⟨_,versions_,rfl⟩ fun o _ (o_ : _ = _) => ?_
   subst o_
-  rw [gnu]
   refine .next ⟨_,found_,rfl⟩ fun o _ (o_ : _ = _) => ?_
   subst o_
   refine .next (P := fun r => r = .Continue t) ⟨_,rfl,rfl⟩ fun r _ r_ => ?_

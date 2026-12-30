@@ -312,6 +312,17 @@ class Examples(unittest.TestCase):
             # No line names this format.
             self.assertEqual(wrong("elf", "bare"), ([], ""))
 
+    def test_open_runs(self):
+        """What a theorem leaves open has to be listed, and what is listed has to be open."""
+        with tempfile.TemporaryDirectory() as temp:
+            script = start(SCRIPT.parents[1])
+            script.OPEN_RUNS = Path(temp) / "list.tsv"
+            script.OPEN_RUNS.write_text("format\tentry\tmodel\tstream\treason\npe\ta\theld\t1\t\npe\ta\told\t1\t\npe\tb\tother\t1\t\n")
+            found = script.check_meanings("pe", {"a"}, {"a": {("T.x", "held"): "f", ("T.x", "new"): "g", ("T.y", "new"): "h"}, "b": {("T.b", "gap"): "f"}})
+            self.assertEqual(found, ["a: T.x says nothing about runs in which g gets to new, which has no meaning (and 1 more)",
+                                     "a: no theorem leaves runs open that get to old. Take the line out of list.tsv"])
+            self.assertEqual(script.check_meanings("elf", {"a"}, {}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

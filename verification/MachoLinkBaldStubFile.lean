@@ -13,6 +13,7 @@ structure Place where
   threads : Nat
   reexports : Nat
   limited : Bool
+  deriving DecidableEq
 
 /-- The names of all libraries together, and the libraries in the order of the file. The clients and the umbrella are those of the first one. -/
 structure File where

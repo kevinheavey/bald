@@ -51,14 +51,15 @@ theorem all_rounds {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} : ∀ (
       (v.records.bytes,v.records.start,v.records.count,v.records.big) = (w.records.bytes,w.records.start,w.records.count,w.records.big) ∧
       (∀ k, marked v.records.auxiliary k = (marked w.records.auxiliary k || decide (w.place.val ≤ k ∧ k < h.rows ∧ ∀ r ∈ rows, r.place ≠ k))) ∧
       v.sections.list = w.sections.list ++ xs ∧ v.declared.val = w.declared.val ++ ds ∧ Slots data h w.sections.list.length (rows.filter PeLink.Row.declares) ds xs ∧
-      v.comdats.val.map seen = rows.foldl (track data h f.flag) (w.comdats.val.map seen) := by
+      v.comdats.val.map seen = rows.foldl (track data h f.flag) (w.comdats.val.map seen) ∧
+      CoffIndex.view v.index = rows.foldl CoffIndex.Says.row (CoffIndex.view w.index) := by
   intro rows
   induction rows with
   | nil =>
     intro w g chain _
     have chain : h.rows ≤ w.place.val := chain
     have := g.inside
-    refine ⟨w,[],[],rfl,g,by omega,rfl,fun k => ?_,by simp,by simp,trivial,rfl⟩
+    refine ⟨w,[],[],rfl,g,by omega,rfl,fun k => ?_,by simp,by simp,trivial,rfl,rfl⟩
     have : ¬ (w.place.val ≤ k ∧ k < h.rows ∧ ∀ r ∈ ([] : List PeLink.Row), r.place ≠ k) := by omega
     rw [decide_eq_false this,Bool.or_false]
   | cons r rows ih =>
@@ -93,14 +94,14 @@ theorem all_rounds {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} : ∀ (
     cases kind : r.declares with
     | false =>
       obtain ⟨u,run,gu,st,same,same'⟩ := step_plain g lt read room (sects r (List.mem_cons_self ..)) fits kind
-      obtain ⟨v,ds,xs,run',gv,last,keep,marks,cv,dv,slots,defs⟩ := ih u gu (on u st) sects'
+      obtain ⟨v,ds,xs,run',gv,last,keep,marks,cv,dv,slots,defs,listed⟩ := ih u gu (on u st) sects'
       rw [List.filter_cons,kind,← same]
-      refine ⟨v,ds,xs,run.trans run',gv,last,keep.trans st.same,fun k => (marks k).trans (later u st),cv,by rw [dv,same'],slots,by rw [defs,st.comdats]; rfl⟩
+      refine ⟨v,ds,xs,run.trans run',gv,last,keep.trans st.same,fun k => (marks k).trans (later u st),cv,by rw [dv,same'],slots,by rw [defs,st.comdats]; rfl,by rw [listed,st.index]; rfl⟩
     | true =>
       obtain ⟨u,x,s,n,run,gu,st,cu,dx,du,nv,rs⟩ := step_declares g lt read room fits kind
-      obtain ⟨v,ds,xs,run',gv,last,keep,marks,cv,dv,slots,defs⟩ := ih u gu (on u st) sects'
+      obtain ⟨v,ds,xs,run',gv,last,keep,marks,cv,dv,slots,defs,listed⟩ := ih u gu (on u st) sects'
       rw [List.filter_cons,kind]
-      refine ⟨v,_ :: ds,x :: xs,run.trans run',gv,last,keep.trans st.same,fun k => (marks k).trans (later u st),by rw [cv,cu]; simp,by rw [dv,du,List.append_assoc]; rfl,?_,by rw [defs,st.comdats]; rfl⟩
+      refine ⟨v,_ :: ds,x :: xs,run.trans run',gv,last,keep.trans st.same,fun k => (marks k).trans (later u st),by rw [cv,cu]; simp,by rw [dv,du,List.append_assoc]; rfl,?_,by rw [defs,st.comdats]; rfl,by rw [listed,st.index]; rfl⟩
       rw [cu,List.length_append,List.length_singleton] at slots
       exact ⟨is.symm,⟨s,n,rs,rfl,nv⟩,dx,slots⟩
 

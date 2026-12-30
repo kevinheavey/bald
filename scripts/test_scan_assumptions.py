@@ -4,7 +4,7 @@ from runpy import run_path
 import unittest
 
 scanner = run_path(str(Path(__file__).with_name("scan-assumptions.py")))
-Scan, failures, replay = (scanner[name] for name in ("Scan", "failures", "replay"))
+Scan, Places, failures, replay = (scanner[name] for name in ("Scan", "Places", "failures", "replay"))
 
 
 def example(shared=3, kind="U"):
@@ -39,15 +39,37 @@ class Assumptions(unittest.TestCase):
     def test_gnu_shared_byte(self):
         scan = example(kind="w")
         scan.libraries.append(0)
+        # With no byte the table doesn't have the library's names yet, as for one that may be left out.
         for shared in (0, 1, 3):
             for table in (scan.entries, scan.after):
                 table[1][2][:] = [0, shared]
-            self.assertEqual(failures(scan), [] if shared == 1 else ["bytes at the start", "bytes at the end"])
+            self.assertEqual(failures(scan), ["bytes at the start"] if shared == 3 else [])
 
     def test_final_flags(self):
         scan = example(shared=0)
         scan.selected.add(1)
         self.assertEqual(failures(scan), ["selected members"])
+
+    def test_library_behind_an_archive(self):
+        # Files 0 and 3 are named. The archives 1 and 2 have x, and so does the library 3.
+        scan = example()
+        scan.rank, scan.start = [0] * 4, [0, 1, 2, 3]
+        for i, rows in enumerate(["Ux", "Tx", "Tx Ux", "Tx"]):
+            scan.rows[i] = [tuple(row) for row in rows.split()]
+        places = Places(scan, [0, 3], {"x": [1, 2]})
+        self.assertFalse(places.early("x"))
+        self.assertEqual([places.pick("x", i) for i in (0, 3)], [1, 1])
+        # The scan comes to archive 1 before the library, and again after it.
+        self.assertFalse(places.met("x", 0) or places.hid("x", 0))
+        self.assertTrue(places.met("x", 3) and places.hid("x", 3))
+        # Archives behind each other, without a group: the library is behind both.
+        scan.rank = [0, 1, 2, 3]
+        self.assertFalse(places.met("x", 0) or places.hid("x", 0) or places.hid("x", 2))
+        # Now the library is between them.
+        scan.rows[2], scan.rows[3] = scan.rows[3], scan.rows[2]
+        places = Places(scan, [0, 2], {"x": [1, 3]})
+        self.assertEqual([places.hid("x", i) for i in (0, 1, 3)], [False, False, True])
+        self.assertTrue(Places(scan, [0, 2], {"x": [3]}).early("x"))
 
     def test_sweep_and_group(self):
         # 2 needs both 1 and 3. Finish the sweep at 3, then wrap to 1.

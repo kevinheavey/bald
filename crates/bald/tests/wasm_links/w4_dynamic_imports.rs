@@ -170,6 +170,29 @@ fn relative_table_index_of_imported_function() {
     }
 }
 
+/// The same in a module that a loader places. If the code also called `x`, Bald
+/// gave the import a table entry of its own, and so another address than
+/// other modules see.
+#[test]
+fn relative_table_index_of_called_import() {
+    let Some(t) = W::new() else { return };
+    let object = t.asm(
+        "called_import",
+        ".globaltype __table_base, i32, immutable\n.functype x () -> (i32)\n.section .text.get,\"\",@\n.globl get\n\
+         .type get,@function\nget:\n.functype get () -> (i32)\nglobal.get __table_base\ni32.const x@TBREL\ni32.add\n\
+         call x\ni32.add\nend_function\n",
+    );
+    for mode in ["--shared", "--pie"] {
+        let flags = [mode, "--experimental-pic", "--export=get", IMPORT_DYNAMIC];
+        for linker in LINKERS {
+            let failed = t.try_link(linker, std::slice::from_ref(&object), &flags, &t.path("bad.wasm"));
+            assert!(!failed.ok(), "{linker:?} {mode}");
+            let message = "relocation R_WASM_TABLE_INDEX_REL_SLEB is not supported against an undefined symbol `x`";
+            assert!(failed.stderr.contains(message), "{linker:?} {mode}: {}", failed.stderr);
+        }
+    }
+}
+
 /// Threads have their own copies of `x` in shared memory, at addresses that a
 /// pointer in data cannot name.
 #[test]

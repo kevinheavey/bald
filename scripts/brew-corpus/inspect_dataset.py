@@ -16,13 +16,13 @@ import machine
 from corpus_scan import KNOWN, domains, endings, no_address, scan, works
 from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
 
-# A build directory, which debug information and assertions name.
-BUILT_FROM = re.compile(rb"/private/tmp/(?:s-\w+/)?([a-z0-9][a-z0-9@+._-]*?)-\d{8}-\d+-\w+/")
 ARCHIVE_LIMIT = 16 << 30
 # Exact texts that no source has as text, each looked at with the bytes around it.
 REVIEWED = {
     ("address", b"tools@fidoalliance.org"): "in the FIDO Alliance's public test certificates, which libfido2's source has as numbers",
     ("address", b"F@U.TH"): "random bytes of a table",
+    ("address", b"0@v.me"): "numbers of a table in libcerf's tests",
+    ("environment", b'USERNAME="jeremy"'): "a made-up user in Tor's tests, whose source has it with escaped quotes",
     ("address", b"7@karen8.jpg"): "an image of leptonica's tests, after another byte",
     ("address", b"o@fish24.jpg"): "an image of leptonica's tests, after another byte",
     ("token", b"sk-Kamtsjatski-simmertiid"): "the end of a time zone's name in ICU's West Frisian data",
@@ -36,26 +36,30 @@ def one_pack(job):
     with tarfile.open(place/name) as tar:
         tar.extractall(work, filter="data")
     if {path.stem for path in work.glob("*.zst")} != set(rows):
-        return [(name, "does not have the files that the index says")], set(), {}
-    wrong, formulae = [], defaultdict(set)
+        return [(name, "does not have the files that the index says")], set(), {}, set(), set()
+    wrong, formulae, programs, hosts = [], defaultdict(set), set(), set()
     for sha, (true, _) in unpacked(work, keep=True).items():
         data = (work/"plain"/sha).read_bytes()
         if true != sha:
             wrong.append((sha, "does not have its contents"))
         if rows[sha] != "file":
+            hosts |= set().union(*map(machine.hosts, json.loads(data)["links"]))
             continue
-        if not machine.kind_of(data):
-            wrong.append((sha, "is neither an object, a library, bitcode nor text"))
+        kind = machine.kind_of(data)
+        if kind == "program":
+            programs.add(sha)
+        if not kind:
+            wrong.append((sha, "is neither an object, a library, bitcode, a program nor text"))
         # A member that Apple's libraries have too can be an empty object. Those hold nothing of anybody's.
         if sha in files or (hashlib.sha256(data.rstrip(b"\0")).hexdigest() in members and len(data) > 1024):
             wrong.append((sha, "is a file of Apple's"))
         if data[:8] == b"!<arch>\n" and any(len(member) > 1024 and hashlib.sha256(member.rstrip(b"\0")).hexdigest() in members for member in machine.members(data)):
             wrong.append((sha, "has a member of a library of Apple's"))
-        for formula in set(BUILT_FROM.findall(data)):
+        for formula in set(dataset.BUILT_FROM.findall(data)):
             formulae[formula.decode()].add(sha)
     hits = scan(work/"plain")
     fresh(work).rmdir()
-    return wrong, hits, formulae
+    return wrong, hits, formulae, programs, hosts
 
 
 def in_source(job):
@@ -92,13 +96,16 @@ def check(place):
     for sha, row in index.items():
         packs[row["pack"]][sha] = row["kind"]
     jobs = [(place, name, packs[name], apple, members) for name in here if name.startswith("data/")]
-    hits, made_of = set(), defaultdict(set)
+    hits, made_of, programs, hosts = set(), defaultdict(set), set(), set()
     with ProcessPoolExecutor(max(1, os.cpu_count()//2)) as pool:
-        for bad, seen, formulae in pool.map(one_pack, jobs):
+        for bad, seen, formulae, some, needed in pool.map(one_pack, jobs):
             wrong += bad
             hits |= seen
+            programs |= some
+            hosts |= needed
             for formula, names in formulae.items():
                 made_of[formula] |= names
+    wrong += [(sha, "is a program that no plugin needs") for sha in sorted(programs-hosts)]
     texts = list(dataset.json_lines(gzip.decompress((place/"licenses.jsonl.gz").read_bytes()).decode()))
     for row in texts:
         if not licences.licence_is_free(row["license"]) or not (row["text"] or "").strip():

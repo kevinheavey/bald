@@ -102,6 +102,29 @@ def Settles (inputs : Inputs (σ := σ)) (on : Contents) (shown : Nat → Option
       (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done n, o.unique = true) ∧
       ∀ o ∈ symbolsOf inputs on done n, o.wants → g.strong ≠ 0#u32
 
+/-- A table makes this global for the name at a place that it has not met before. -/
+def Made (inst : Table (σ := σ) T) (on : Contents) (shows : T → Nat → Option (Global (σ := σ))) (Inv : T → Option Nat → List Place → Prop)
+    (p : Place) (g : Global (σ := σ)) : Prop :=
+  ∃ t f a back done, Inv t (some f.val) done ∧ p = (f.val,a.val) ∧ inst.global t f a (on.at_ f.val a.val).id = ok (g,back) ∧ shows t (nameAt on p) = none
+
+/-- How the global of one name came about: at each symbol with the name, `Does` relates what it was before to what it became. For what
+the visits do to a field that `Settles` does not mention, `Does` says it for one visit, and an induction for all. -/
+inductive Trail (inst : Table (σ := σ) T) (inputs : Inputs (σ := σ)) (on : Contents) (shows : T → Nat → Option (Global (σ := σ)))
+    (Inv : T → Option Nat → List Place → Prop) (Does : Place → Global (σ := σ) → Global (σ := σ) → Prop) (n : Nat) : List Place → Option (Global (σ := σ)) → Prop
+  | nil : Trail inst inputs on shows Inv Does n [] none
+  | other {done p g} : Trail inst inputs on shows Inv Does n done g → nameAt on p ≠ n → Trail inst inputs on shows Inv Does n (done ++ [p]) g
+  | visit {done p old g g' c clash} : Trail inst inputs on shows Inv Does n done old → nameAt on p = n →
+      (old = some g ∨ old = none ∧ Made inst on shows Inv p g) → Holds g c →
+      Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on done n) c clash →
+      (g.unique = 1#u8 → inputs.policy.lld_duplicates = true) → (row inputs on p).isSome → Does p g g' →
+      Trail inst inputs on shows Inv Does n (done ++ [p]) (some g')
+
+/-- What the induction over the walk keeps true of one name. -/
+private def Good (inst : Table (σ := σ) T) (inputs : Inputs (σ := σ)) (on : Contents) (shows : T → Nat → Option (Global (σ := σ)))
+    (Inv : T → Option Nat → List Place → Prop) (Does : Place → Global (σ := σ) → Global (σ := σ) → Prop) (shown : Nat → Option (Global (σ := σ))) (done : List Place)
+    (ids : List Nat) (n : Nat) : Prop :=
+  Settles inputs on shown done ids n ∧ Trail inst inputs on shows Inv Does n done (shown n)
+
 private theorem walk_bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
@@ -189,10 +212,10 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
     (laws : LawfulFor Does inst on shows Inv) {inputs : Inputs (σ := σ)} (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     {f a : Std.Usize} {file : ObjectFile (σ := σ)} (readf : inputs.files.val[f.val]? = some file)
     {excludes : Bool} (leaves : excludes = on.leaves f.val) {t : T} {done : List Place}
-    (inv : Inv t (some f.val) done) (new : (f.val,a.val) ∉ done) (among : Among inputs on (done ++ [(f.val,a.val)])) {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) done ids n)
+    (inv : Inv t (some f.val) done) (new : (f.val,a.val) ∉ done) (among : Among inputs on (done ++ [(f.val,a.val)])) {ids : List Nat} (good : ∀ n, Good inst inputs on shows Inv Does (shows t) done ids n)
     {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R} (heard : Heard hears r0 ids r)
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : visit inst hears inputs (f,file) a (maskOf inputs f.val,excludes) t s notes r = ok out) :
-    ∃ ids', Inv out.1 (some f.val) (done ++ [(f.val,a.val)]) ∧ (∀ n, Settles inputs on (shows out.1) (done ++ [(f.val,a.val)]) ids' n) ∧
+    ∃ ids', Inv out.1 (some f.val) (done ++ [(f.val,a.val)]) ∧ (∀ n, Good inst inputs on shows Inv Does (shows out.1) (done ++ [(f.val,a.val)]) ids' n) ∧
       Heard hears r0 ids' out.2.2.2 := by
   obtain ⟨⟨o,t1⟩,num,ran⟩ := walk_bound ran
   obtain ⟨⟨g,back⟩,glob,ran⟩ := walk_bound ran
@@ -211,7 +234,7 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids) ∧
       (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done id, o.unique = true) ∧
       ∀ o ∈ symbolsOf inputs on done id, o.wants → g.strong ≠ 0#u32 := by
-    rcases good id with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report,marks,wants⟩
+    rcases (good id).1 with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report,marks,wants⟩
     · have nobody : symbolsOf inputs on done id = [] := by
         rw [symbolsOf,List.filter_eq_nil_iff.mpr (fun p m => by simpa using none_ p m)]; rfl
       refine ⟨start,false,?_,?_,by simp [quiet],?_,by rw [nobody]; simp⟩
@@ -293,7 +316,7 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
     · have still : symbolsOf inputs on (done ++ [(f.val,a.val)]) n = symbolsOf inputs on done n := by
         have : ¬ id = n := fun h => e h.symm
         simp [symbolsOf,List.filter_append,named,this]
-      rcases good n with ⟨none_,empty,quiet⟩ | ⟨g',c',clash',has,h,walk',report',old⟩
+      rcases (good n).1 with ⟨none_,empty,quiet⟩ | ⟨g',c',clash',has,h,walk',report',old⟩
       · refine .inl ⟨?_,by simpa [Function.update_of_ne e] using empty,by rwa [others n e]⟩
         intro p m
         rcases List.mem_append.mp m with m | m
@@ -301,6 +324,19 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
         · rw [List.mem_singleton.mp m,named]; exact fun h => e h.symm
       · exact .inr ⟨g',c',clash',by simpa [Function.update_of_ne e] using has,h,by rw [still]; exact walk',
           by rw [others n e]; exact report',by rw [still]; exact old⟩
+  have finish (ids' : List Nat) (mine : ((clash || second) && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
+      ∀ n, Good inst inputs on shows Inv Does (shows (back g1)) (done ++ [(f.val,a.val)]) ids' n := by
+    intro n
+    refine ⟨finish ids' mine others n,?_⟩
+    rw [(after g1 keeps related).2]
+    by_cases e : n = id
+    · subst e
+      rw [Function.update_self]
+      refine .visit (good n).2 named (start_.imp id fun h => ⟨h.1,t1,f,a,back,_,inv1,rfl,glob,?_⟩) holds walk
+        (fun u => (marks u).1) (by rw [seen readx]; rfl) related
+      rw [shown,named]; exact h.1
+    · rw [Function.update_of_ne e]
+      exact .other (good n).2 (by rw [named]; exact fun h => e h.symm)
   cases hit with
   | none =>
     have ran := walk_same ran
@@ -365,11 +401,11 @@ private theorem file_loop (laws : LawfulFor Does inst on shows Inv) (steady : St
     (left : hi.val - lo.val = n) {t : T} {done : List Place} (inv : Inv t (some f.val) done)
     (new : ∀ p ∈ done, p.1 < f.val ∨ p.1 = f.val ∧ p.2 < lo.val)
     (among : Among inputs on (done ++ spots f.val lo.val hi.val)) {ids : List Nat}
-    (good : ∀ n, Settles inputs on (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
+    (good : ∀ n, Good inst inputs on shows Inv Does (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
     (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : symbols_loop inst hears inputs f file ⟨lo,hi⟩ t s notes r (maskOf inputs f.val) excludes = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ spots f.val lo.val hi.val) ∧
-      (∀ n, Settles inputs on (shows out.1) (done ++ spots f.val lo.val hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 := by
+      (∀ n, Good inst inputs on shows Inv Does (shows out.1) (done ++ spots f.val lo.val hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 := by
   induction n generalizing lo t done ids s notes r with
   | zero =>
     have none_ : ¬ lo.val < hi.val := by omega
@@ -412,11 +448,11 @@ private theorem file_loop (laws : LawfulFor Does inst on shows Inv) (steady : St
 private theorem file_exact (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     {f : Std.Usize} {t : T} {cur : Option Nat} {done : List Place} (inv : Inv t cur done) (new : ∀ p ∈ done, p.1 < f.val)
     (among : Among inputs on (done ++ spots f.val (on.span f.val).1 (on.span f.val).2)) {ids : List Nat}
-    (good : ∀ n, Settles inputs on (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
+    (good : ∀ n, Good inst inputs on shows Inv Does (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
     (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : walk_file inst hears inputs f t s notes r = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ∧
-      (∀ n, Settles inputs on (shows out.1) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ids' n) ∧
+      (∀ n, Good inst inputs on shows Inv Does (shows out.1) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ids' n) ∧
       Heard hears r0 ids' out.2.2.2 := by
   obtain ⟨⟨⟨lo,hi⟩,t1⟩,went,ran⟩ := walk_bound ran
   obtain ⟨span,shown,inv⟩ := laws.enter _ _ _ _ _ _ inv went
@@ -446,10 +482,10 @@ private theorem file_exact (laws : LawfulFor Does inst on shows Inv) (steady : S
 
 private theorem shard_loop (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     (n : Nat) {lo hi : Std.Usize} (left : hi.val - lo.val = n) (order : lo.val ≤ hi.val) (last : hi.val = inputs.files.val.length) {t : T} {cur : Option Nat} (inv : Inv t cur (places on lo.val))
-    {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
+    {ids : List Nat} (good : ∀ n, Good inst inputs on shows Inv Does (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
     {r0 r : R} (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : walk_shard_loop inst hears inputs ⟨lo,hi⟩ inputs.policy t s notes r = ok out) :
-    ∃ ids', (∀ n, Settles inputs on (shows out.1) (places on hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 ∧
+    ∃ ids', (∀ n, Good inst inputs on shows Inv Does (shows out.1) (places on hi.val) ids' n) ∧ Heard hears r0 ids' out.2.2.2 ∧
       ∃ cur', Inv out.1 cur' (places on hi.val) := by
   induction n generalizing lo t cur ids s notes r with
   | zero =>
@@ -486,6 +522,14 @@ private theorem shard_loop (laws : LawfulFor Does inst on shows Inv) (steady : S
     rw [← grown] at inv1 good1
     exact ih (lo := j) (by omega) (by omega) inv1 good1 heard1 ran
 
+private theorem walk_good (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
+    {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
+    {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
+    ∃ ids, (∀ n, Good inst inputs on shows Inv Does (shows out.1) (places on inputs.files.val.length) ids n) ∧ Heard hears r ids out.2.2.2 ∧
+      ∃ cur, Inv out.1 cur (places on inputs.files.val.length) :=
+  shard_loop laws steady plain few _ rfl (Nat.zero_le _) (by simp) inv
+    (fun n => ⟨.inl ⟨by simp [places],empty n,by simp⟩,by rw [empty]; exact .nil⟩) .nil ran
+
 /-- After the walk over a shard, each global is the result of the steps of
 exactly the symbols with its name, in order. A name without a symbol has no
 global. Without --allow-multiple-definition the reports
@@ -495,10 +539,19 @@ theorem walk_exact (laws : LawfulFor Does inst on shows Inv) (steady : Steady Do
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
     ∃ ids, (∀ n, Settles inputs on (shows out.1) (places on inputs.files.val.length) ids n) ∧ Heard hears r ids out.2.2.2 ∧
-      ∃ cur, Inv out.1 cur (places on inputs.files.val.length) :=
-  shard_loop laws steady plain few _ rfl (Nat.zero_le _) (by simp) inv (fun n => .inl ⟨by simp [places],empty n,by simp⟩) .nil ran
+      ∃ cur, Inv out.1 cur (places on inputs.files.val.length) := by
+  obtain ⟨ids,good,rest⟩ := walk_good laws steady plain few inv empty ran
+  exact ⟨ids,fun n => (good n).1,rest⟩
 
 #print axioms walk_exact
+
+/-- The visits that led to each global, in order. -/
+theorem walk_trail (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
+    {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
+    {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) (n : Nat) :
+    Trail inst inputs on shows Inv Does n (places on inputs.files.val.length) (shows out.1 n) := by
+  obtain ⟨_,good,_⟩ := walk_good laws steady plain few inv empty ran
+  exact (good n).2
 
 /-! ## The names of the globals -/
 

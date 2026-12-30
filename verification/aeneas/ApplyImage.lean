@@ -107,6 +107,42 @@ structure Plainly (look : Lookups L) (l : L) (S : Section (σ := σ)) (n : Std.U
   own : look.merges l (UScalar.cast .Usize n) = ok false
   nonzero : w ≠ 0#u64
 
+omit [ForeignCalls σ] in
+/-- A symbol of a record has a name for the linker. -/
+theorem named_symbol {S : Section (σ := σ)} (r : bald_elf_abi.Rela) (t n : Std.U32) (k : Std.Usize) (v a : Std.I64) : ∃ target, Named (input S r t n k v a) target := by
+  have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
+    have := n.hBounds
+    rw [UScalar.le_equiv, number, number]
+    simp [core.num.U32.MAX, U32.max, U32.rMax] at this ⊢; omega
+  have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
+    apply (UScalar.eq_equiv _ _).mpr
+    rw [UScalar.cast_val_eq, number]; exact Nat.mod_eq_of_lt n.hBounds
+  refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
+  simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
+
+/-- In a static executable, a symbol with an address of its own needs nothing else, also if it is thread-local. -/
+theorem settled_plain {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Settled S) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize}
+    (rec : Record S r t n k) (kind : t ≠ bald_elf_types.R_X86_64_NONE) (value : S.values.val[n.val]? = some w) (nonzero : w ≠ 0#u64) (own : look.merges l (UScalar.cast .Usize n) = ok false)
+    {f : Std.U8} (flag : S.symbol_flags.val[n.val]? = some f) (merge : f &&& bald_input_types.symbol_flags.MERGE = 0#u8) (deferred : f &&& bald_input_types.symbol_flags.DEFERRED = 0#u8) :
+    Plain M look l S r t n k (UScalar.hcast .I64 w) r.r_addend := by
+  have inside : n.val < S.values.val.length := (List.getElem?_eq_some_iff.mp value).1
+  have some_ : (UScalar.hcast .I64 w : Std.I64) ≠ 0#i64 := by
+    intro h
+    apply nonzero
+    have h : w.bv.setWidth 64 = 0#64 := congrArg IScalar.bv h
+    exact (UScalar.eq_equiv_bv_eq _ _).mpr (by simpa using h)
+  have a : Slice.index_usize S.values (UScalar.cast .Usize n) = ok w := by simp [Slice.index_usize, number, value]
+  have b : Slice.index_usize S.symbol_flags (UScalar.cast .Usize n) = ok f := fetch _ _ _ (by rw [number]; exact flag)
+  have c : (f &&& bald_input_types.symbol_flags.MERGE != 0#u8) = false := by simp [merge]
+  have e : (f &&& bald_input_types.symbol_flags.DEFERRED != 0#u8) = false := by simp [deferred]
+  exact { rec with
+    kind := kind, count := inside, live := .inl settled.live, own := own, nonzero := some_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩
+    value := ⟨w, w, by
+      cases M <;> simp only [bald_output_apply_merge.symbol_value, bald_input_types.SymbolId.index, a, b, c, e, lift, uncurry,
+        bald_input_types.SymbolValue.get, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true], nonzero, by
+      simp only [row.Section.tls_offset, settled.tls, ite_false, Bool.false_eq_true, bind_ok, bind_tc_ok], rfl⟩
+    addend := by simp only [row.Section.moved_addend, settled.whole, bind_ok, bind_tc_ok, ite_true, ite_self] }
+
 /-- In a static executable the section theorem's conditions on such a symbol's relocations are the reference's own ones. -/
 theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Settled S)
     (p : Plainly look l S n w) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize} (rec : Record S r t n k)
@@ -117,38 +153,14 @@ theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : St
     let x : Known := ⟨r, t, n, k, UScalar.hcast .I64 w, r.r_addend, m, address, rule⟩
     Agrees S size x ∧ Reads M look S x l l := by
   obtain ⟨f, flag, free⟩ := p.flag
-  have inside : n.val < S.values.val.length := (List.getElem?_eq_some_iff.mp p.value).1
-  have value : (UScalar.hcast .I64 w : Std.I64) ≠ 0#i64 := by
-    intro h
-    apply p.nonzero
-    have h : w.bv.setWidth 64 = 0#64 := congrArg IScalar.bv h
-    exact (UScalar.eq_equiv_bv_eq _ _).mpr (by simpa using h)
-  have a : Slice.index_usize S.values (UScalar.cast .Usize n) = ok w := by simp [Slice.index_usize, number, p.value]
-  have b : Slice.index_usize S.symbol_flags (UScalar.cast .Usize n) = ok f := fetch _ _ _ (by rw [number]; exact flag)
-  have c : (f &&& bald_input_types.symbol_flags.MERGE != 0#u8) = false := by simp [ordinary (m := bald_input_types.symbol_flags.MERGE) free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED, bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT, bald_input_types.symbol_flags.RECOVER_DISCARDED])]
-  have e : (f &&& bald_input_types.symbol_flags.DEFERRED != 0#u8) = false := by simp [ordinary (m := bald_input_types.symbol_flags.DEFERRED) free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED, bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT, bald_input_types.symbol_flags.RECOVER_DISCARDED])]
-  have named : ∃ target, Named (input S r t n k (UScalar.hcast .I64 w) r.r_addend) target := by
-    have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
-      have := n.hBounds
-      rw [UScalar.le_equiv, number, number]
-      simp [core.num.U32.MAX, U32.max, U32.rMax] at this ⊢; omega
-    have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
-      apply (UScalar.eq_equiv _ _).mpr
-      rw [UScalar.cast_val_eq, number]; exact Nat.mod_eq_of_lt n.hBounds
-    refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
-    simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
+  have plain : Plain M look l S r t n k (UScalar.hcast .I64 w) r.r_addend := by
+    refine settled_plain M settled rec (by rintro rfl; simp [plainCodes, bald_elf_types.R_X86_64_NONE] at code) p.value p.nonzero p.own flag (ordinary free ?_) (ordinary free ?_) <;>
+      simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED, bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED,
+        bald_input_types.symbol_flags.UNBOUND_IMPORT, bald_input_types.symbol_flags.RECOVER_DISCARDED]
   have fixed : Fixed (input S r t n k (UScalar.hcast .I64 w) r.r_addend) :=
-    ⟨settled.shared, settled.pie, settled.gnu, settled.unapplied, settled.preempted, settled.routes, value, named⟩
+    ⟨settled.shared, settled.pie, settled.gnu, settled.unapplied, settled.preempted, settled.routes, plain.nonzero, named_symbol r t n k _ _⟩
   have at_ : At (UScalar.hcast .I64 w) m.symbol := by rw [symbol]; exact Is.unsigned w
-  refine ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, room⟩, ?_⟩
-  refine .plain { rec with
-    kind := ?_, count := inside, live := .inl settled.live, own := p.own, value := ⟨w, w, ?_, p.nonzero, ?_, rfl⟩, nonzero := value,
-    addend := ?_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩ }
-  · rintro rfl; simp [plainCodes, bald_elf_types.R_X86_64_NONE] at code
-  · cases M <;> simp only [bald_output_apply_merge.symbol_value, bald_input_types.SymbolId.index, a, b, c, e, lift, uncurry,
-      bald_input_types.SymbolValue.get, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
-  · simp only [row.Section.tls_offset, settled.tls, ite_false, Bool.false_eq_true, bind_ok, bind_tc_ok]
-  · simp only [row.Section.moved_addend, settled.whole, bind_ok, bind_tc_ok, ite_true, ite_self]
+  exact ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, room⟩, .plain plain⟩
 
 #print axioms static_known
 

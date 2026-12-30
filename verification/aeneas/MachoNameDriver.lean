@@ -1,12 +1,11 @@
 import MachoNameWorld
 import MachoLoadLink
-import MachoLinkIdle
 
 /-! What the driver has to pass to `extract` and `ordered::extract`, by names. With the numbers of `number_all` that is what the proofs about loading archive members
 ask for (`MachoLoadLink`). -/
 open Aeneas Aeneas.Std Result bald_macho_driver_selection
 open IteratorStream (Reads)
-open MachoLink (Candidate Resolved Rules)
+open MachoLink (Candidate Resolved)
 open MachoLoads MachoLoadRun MachoNameTable MachoNameNumbers
 namespace MachoNameDriver
 
@@ -129,19 +128,18 @@ theorem row_is (inj : Function.Injective f) (same : MachoNameWorld.Reads f membe
     change _ = (file e z m).summary.offers.toList.filterMap _
     rw [file_member h]; rfl
 
-/-- **The members that Bald loads are those of the Lean linker, by what the driver passes.** -/
+/-- **`extract` does a round of the Lean linker, by what the driver passes.** `run_reads` says what its runs read. -/
 theorem driver_is (inj : Function.Injective f) (same : MachoNameWorld.Reads f members z) (fits : Fits n some_ H (definitions members) x) (fine : z.length < Std.Usize.max)
-    {start r : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (idle : start.Idle pools roots rules) (line : rules.byPlace = false)
-    (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false)
-    (sorted : (offers z).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[]) (linked : Resolved.run start pools roots rules = .ok r)
+    {start : Resolved} {roots : List String} (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false)
     {hides : Nat → T → Bool} (hidden : Hides f start z hides)
     {E R I1 I2 : Type} {first : core.iter.traits.collect.IntoIterator E Std.Usize I1} {asked : core.iter.traits.collect.IntoIterator R Std.Usize I2}
     {input : Inputs} {eager : E} {wanted : R} {g : F} {l : L} (tells : ∀ l a, ∃ l', tell.call_mut l a = ok ((),l'))
     {it1 : I1} {eager_ : List Std.Usize} (into1 : first.into_iter eager = ok it1) (read1 : Reads first.iteratorInst.next it1 eager_)
     {it2 : I2} {roots_ : List Std.Usize} (into2 : asked.into_iter wanted = ok it2) (read2 : Reads asked.iteratorInst.next it2 roots_)
     (passes : Passes many call f x e z hides roots input g eager_ roots_) :
-    ∃ v, extract many first asked call tell input eager wanted g l = ok v ∧
-      r.files.toList.map some = (e ++ v.val.map fun x => file e z x.member.val).map fun c => c.file.toOption := by
+    ∃ (v : alloc.vec.Vec Selected) (x : MachoLoadRounds.Loaded), extract many first asked call tell input eager wanted g l = ok v ∧ MachoLoadRounds.Reads false start roots (e ++ z) x ∧ x.placed = e ++ v.val.map (fun x => file e z x.member.val) ∧
+      x.read.length = x.placed.length ∧ (∀ y ∈ v.val, x.read[e.length+y.read.val]? = some (file e z y.member.val)) ∧
+      x.left = MachoLoadLater.rest z fun m => decide (m ∈ v.val.map (·.member.val)) := by
   have size := long inj same fits start e
   have small : ∀ {ids : List Std.Usize} {ns : List Nat}, ids.map (·.val) = ns → (∀ i ∈ ns, i < x.names.val.length) → ∀ i ∈ ids, i.val < (MachoLoadRun.names z).length :=
     fun eq lt i hi => by rw [← size]; exact lt _ (eq ▸ List.mem_map_of_mem hi)
@@ -155,7 +153,7 @@ theorem driver_is (inj : Function.Injective f) (same : MachoNameWorld.Reads f me
     · obtain ⟨t,it,ids,h1,h2,h3,eq⟩ := passes.defined m lt
       obtain ⟨c,hc,eq⟩ := Option.map_eq_some_iff.mp eq.symm
       exact ⟨t,it,ids,h1,h2,h3,by rw [← eq]; exact (row_is (r := start) (e := e) inj same fits hc).2,small eq.symm fun i hi => few hi⟩
-  refine MachoLoadLink.link_is (rules := { rules with overrides := false }) rfl line split he hz sorted new none_ (idle.plain linked) given passes.forced count definers into1 read1 (small passes.eager fun i hi => ?_) (fun i => ?_)
+  refine MachoLoadLink.round_is he hz given passes.forced count definers into1 read1 (small passes.eager fun i hi => ?_) (fun i => ?_)
     into2 read2 (small passes.roots fun i hi => ?_) (fun i => ?_)
   · obtain ⟨_,_,h⟩ := List.mem_flatMap.mp hi; exact few h
   · rw [passes.eager,others_define (r := start) inj same fits]
@@ -178,14 +176,11 @@ structure PassesLine (f : String → T) (x : bald_macho_archive_numbers.table.Nu
 
 theorem driver_line {all : List Candidate} (inj : Function.Injective f) (same : MachoNameWorld.Reads f members (MachoLoadMixed.members all)) (fits : Fits n some_ H (definitions members) x)
     (fine : (MachoLoadMixed.members all).length < Std.Usize.max)
-    {start r : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (idle : start.Idle pools roots rules) (line_ : rules.byPlace = true)
-    (is : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = all)
-    (sorted : (offers (MachoLoadMixed.members all)).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[])
-    (linked : Resolved.run start pools roots rules = .ok r) {hides : Nat → T → Bool} (hidden : Hides f start (MachoLoadMixed.members all) hides)
+    {start : Resolved} {roots : List String} {hides : Nat → T → Bool} (hidden : Hides f start (MachoLoadMixed.members all) hides)
     {line : ordered.Line} {wanted : Slice Std.Usize} {l : L} (tells : ∀ l a, ∃ l', tell.call_mut l a = ok ((),l')) (passes : PassesLine f x all hides roots line wanted) :
-    ∃ (v : alloc.vec.Vec Std.Usize) (l' : List Nat), ordered.extract tell line wanted l = ok v ∧ l'.Perm (v.val.map (·.val)) ∧
-      (l'.Pairwise fun a b => (file (MachoLoadMixed.objects all) (MachoLoadMixed.members all) a).place ≤ (file (MachoLoadMixed.objects all) (MachoLoadMixed.members all) b).place) ∧
-      r.files.toList.map some = l'.map fun m => (file (MachoLoadMixed.objects all) (MachoLoadMixed.members all) m).file.toOption := by
+    ∃ (v : alloc.vec.Vec Std.Usize) (x : MachoLoadRounds.Loaded), ordered.extract tell line wanted l = ok v ∧ MachoLoadRounds.Reads true start roots all x ∧
+      x.read = v.val.map (fun m => file (MachoLoadMixed.objects all) (MachoLoadMixed.members all) m.val) ∧ x.placed.Perm x.read ∧
+      x.left = MachoLoadLater.rest (MachoLoadMixed.members all) fun m => decide (m ∈ v.val.map (·.val)) := by
   let e := MachoLoadMixed.objects all
   let z := MachoLoadMixed.members all
   have size := long inj same fits start e
@@ -193,7 +188,7 @@ theorem driver_line {all : List Candidate} (inj : Function.Injective f) (same : 
     fun eq lt i hi => by rw [← size]; exact lt _ (eq ▸ List.mem_map_of_mem hi)
   obtain ⟨count,definers⟩ := definers_shown (r := start) (e := e) inj same fits fine hidden passes.definers
   have file_ : ∀ {m : Nat} {c : Candidate}, (z ++ e)[m]? = some c → file e z m = c := fun h => by unfold file; rw [h]; rfl
-  refine MachoLoadLink.mixed_is (rules := { rules with overrides := false }) rfl line_ is sorted new none_ (idle.plain linked) ⟨by simpa using congrArg List.length passes.defined,by simpa using congrArg List.length passes.undefined,
+  refine MachoLoadLink.round_line ⟨by simpa using congrArg List.length passes.defined,by simpa using congrArg List.length passes.undefined,
     by rw [passes.eager]; simp,count,fun m v hv => ?_,fun m v hv => ?_,definers,fun i m h => ?_,tells⟩ passes.order passes.eager (small passes.roots fun i hi => few hi) (fun i => ?_)
   · have at_ := congrArg (·[m]?) passes.defined
     simp only [List.getElem?_map,hv,Option.map_some] at at_

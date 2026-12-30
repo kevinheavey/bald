@@ -24,6 +24,21 @@ theorem cast_ {from_ : UScalarTy} (to_ : UScalarTy) (x : UScalar from_) (n m : N
     UScalar.cast to_ x = UScalar.ofNatCore m small := by
   apply UScalar.eq_of_val_eq
   rw [UScalar.cast_val_eq,is,cut]; rfl
+/-- The same for a signed number that is not negative. -/
+theorem signed_ {from_ : IScalarTy} (x : IScalar from_) (n : Nat) (is : x.val = Int.ofNat n) (small : n < 2^UScalarTy.Usize.numBits) :
+    IScalar.hcast .Usize x = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  change (BitVec.ofInt UScalarTy.Usize.numBits x.val).toNat = n
+  rw [is,BitVec.toNat_ofInt]
+  change ((n : Int) % ((2^UScalarTy.Usize.numBits : Nat) : Int)).toNat = n
+  rw [← Int.natCast_emod,Int.toNat_natCast,Nat.mod_eq_of_lt small]
+/-- A cast from `usize` to a signed type. -/
+theorem to_signed_ (to_ : IScalarTy) (x : Usize) (n : Nat) (is : x.val = n) : UScalar.hcast to_ x = ⟨BitVec.ofNat to_.numBits n⟩ := by
+  subst is
+  apply congrArg IScalar.mk
+  apply BitVec.eq_of_toNat_eq
+  change (x.bv.setWidth _).toNat = (BitVec.ofNat _ x.bv.toNat).toNat
+  rw [BitVec.toNat_setWidth,BitVec.toNat_ofNat]
 theorem whole {n : Nat} (h : n < 2^UScalarTy.Usize.numBits) : n % 2^UScalarTy.Usize.numBits = n := Nat.mod_eq_of_lt h
 theorem wide {n : Nat} (h : n < 2^32) : n < 2^UScalarTy.Usize.numBits :=
   Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega))
@@ -88,10 +103,10 @@ class Run where
   orders : IO.Ref (List (Expr × Expr × Expr))
   /-- A list whose order stopped the run. -/
   wanted : IO.Ref (Option (Expr × Environment))
-  /-- Equations that the run may use, by the function in front: what is called, what it gives, and the proof. -/
-  rules : List (Name × Expr × Expr × Expr)
+  /-- Equations that the run may use, by the function in front, with their statements and proofs. -/
+  rules : List (Name × Expr × Expr)
 
-def Run.new (rules : List (Name × Expr × Expr × Expr)) : BaseIO Run :=
+def Run.new (rules : List (Name × Expr × Expr)) : BaseIO Run :=
   return { shapes := ← IO.mkRef {}, proofs := ← IO.mkRef {}, known := ← IO.mkRef {}, orders := ← IO.mkRef [], wanted := ← IO.mkRef none, rules }
 
 /-- What the kernel makes of a closed term. -/
@@ -253,6 +268,10 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
     if !d.isAppOfArity ``HSub.hSub 6 then none
     let number := fun (e : Expr) => if e.isAppOfArity ``UScalar.val 2 then some e.appArg! else none
     return (``less_,#[← number d.appFn!.appArg!,← number d.appArg!])
+  if fn == ``UScalar.hcast then
+    return ← if args.size == 3 && args[0]!.isConstOf ``UScalarTy.Usize then some (fn,args) else none
+  if fn == ``IScalar.hcast then
+    return ← if args.size == 3 && args[1]!.isConstOf ``UScalarTy.Usize then some (fn,args) else none
   -- `FromUsizeU16.from` is a cast too.
   if let .str (.str _ kind) "from" := fn then
     if args.size == 1 && kind.startsWith "FromUsize" then
@@ -329,6 +348,19 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
             let some m := (← reduced rest).rawNatLit? | throwError "no number:{indentExpr rest}"
             let m := mkNatLit m
             pure (mkAppN (mkConst ``cast_) #[from_,to_,x,n,m,is,← aside (← bound to_ m),← aside (← mkDecideProof (← mkEq rest m))])
+        else if rule == ``UScalar.hcast then do
+          let #[from_,to_,x] := args | unreachable!
+          let (n,is) ← number from_ x
+          pure (mkAppN (mkConst ``to_signed_) #[to_,x,n,is])
+        else if rule == ``IScalar.hcast then do
+          let #[from_,to_,x] := args | unreachable!
+          let val := mkApp2 (mkConst ``IScalar.val) from_ x
+          let some n := (← reduced (mkApp (mkConst ``Int.toNat) val)).rawNatLit? | throwError "no number:{indentExpr x}"
+          let n := mkNatLit n
+          let whole := mkApp (mkConst ``Int.ofNat) n
+          let below ← reduced (mkApp (mkConst ``Int.toNat) (mkApp (mkConst ``Int.neg) val))
+          unless below.rawNatLit? == some 0 do throwError "a negative number has no fixed value as a usize:{indentExpr x}"
+          pure (mkAppN (mkConst ``signed_) #[from_,x,n,← mkExpectedTypeHint (← mkEqRefl whole) (← mkEq val whole),← aside (← bound to_ n)])
         else do
           let #[x,y] := args | unreachable!
           let size := mkConst ``UScalarTy.Usize
@@ -348,6 +380,18 @@ partial def elements (l : Expr) : MetaM (List Expr) := do
   let l ← reduced l
   if l.isAppOf ``List.cons then return (← shape l.appFn!.appArg!) :: (← elements l.appArg!) else return []
 
+/-- What an equation says of `h`, if it is about it. The kernel decides its hypotheses. -/
+def ruled (h type proof : Expr) : MetaM (Option (Expr × Expr)) := do
+  if !type.isForall then
+    let some (_,call,gives) := type.eq? | return none
+    return if ← ofExceptKernelException (Kernel.isDefEq (← getEnv) (← getLCtx) h call) then some (gives,proof) else none
+  let (vars,_,type) ← forallMetaTelescope type
+  let some (_,call,gives) := type.eq? | return none
+  unless ← isDefEq call h do return none
+  for v in vars do
+    unless ← v.mvarId!.isAssigned do v.mvarId!.assign (← mkDecideProof (← instantiateMVars (← v.mvarId!.getType)))
+  return some (← instantiateMVars gives,← instantiateMVars (mkAppN proof vars))
+
 /-- The value of a program, and a proof of it. -/
 partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
   let e ← instantiateMVars e
@@ -357,12 +401,14 @@ partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
   let h ← head e
   let args := h.getAppArgs
   let lift (r : Expr × Expr) : MetaM (Expr × Expr) := do return (r.1,← mkExpectedTypeHint r.2 (← mkEq e r.1))
-  for (f,call,gives,proof) in Run.rules do
-    if h.isAppOf f then
-      if ← ofExceptKernelException (Kernel.isDefEq (← getEnv) (← getLCtx) h call) then
+  if Run.rules.any fun r => h.isAppOf r.1 then
+    for (f,type,proof) in Run.rules do
+      unless h.isAppOf f do continue
+      if let some (gives,p) ← ruled h type proof then
         let (r,q) ← value tac gives
-        return ← lift (r,← mkEqTrans (← mkExpectedTypeHint proof (← mkEq h gives)) q)
-      throwError "The run needs another equation for{indentExpr h}"
+        return ← lift (r,← mkEqTrans (← mkExpectedTypeHint p (← mkEq h gives)) q)
+    let some h ← withTransparency .all (unfoldDefinition? h) | throwError "The run needs another equation for{indentExpr h}"
+    return ← lift (← value tac h)
   match h.getAppFn.constName? with
   | some ``Result.ok =>
     if let (h',some p) ← uncast h then
@@ -406,6 +452,8 @@ partial def value (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
     | some (yes,p) =>
       let branch := args[if yes then 3 else 4]!
       let (r,q) ← value tac (if dep then (mkApp branch p).headBeta else branch)
+      -- `p` can speak of the same condition with numbers in it.
+      let p ← mkExpectedTypeHint p (if yes then c else mkNot c)
       let rule := if yes then (if dep then ``yes' else ``Evaluate.yes) else if dep then ``no' else ``Evaluate.no
       lift (r,← mkAppOptM rule #[none,c,args[2]!,args[3]!,args[4]!,none,p,q])
     | none => throwError "Neither this nor its opposite is clear:{indentExpr c}"
@@ -510,19 +558,18 @@ elab "run_ok" : tactic => withMainContext do
   goal.assign p
   replaceMainGoal []
 
-/-- `run_def t : f x` runs `f x`, with the equation behind `using` for a call that the kernel can't run. It defines what comes out as `t`, or what is in it for `.Ok t`
+/-- `run_def t : f x` runs `f x`, with the equations behind `using` for calls that the kernel can't run. They can have variables, and hypotheses that it can decide. It defines what comes out as `t`, or what is in it for `.Ok t`
 and `some t`, and proves the equation as `t_run`. -/
-syntax (docComment)? "run_def " ident " : " term (" using " term)? : command
+syntax (docComment)? "run_def " ident " : " term (" using " term,+)? : command
 elab_rules : command
-  | `($[$doc]? run_def $title : $t $[using $given]?) => Command.liftTermElabM do
+  | `($[$doc]? run_def $title : $t $[using $given,*]?) => Command.liftTermElabM do
   let m ← Term.elabTermAndSynthesize t none
   let m ← instantiateMVars m
-  let mut rules := []
-  if let some given := given then
+  let rules ← (given.map (·.getElems.toList)).getD [] |>.mapM fun (given : TSyntax `term) => do
     let p ← instantiateMVars (← Term.elabTermAndSynthesize given none)
-    let some (_,call,gives) := (← instantiateMVars (← inferType p)).eq? | throwError "no equation:{indentExpr p}"
-    let some f := call.getAppFn.constName? | throwError "no function in front:{indentExpr call}"
-    rules := [(f,call,gives,p)]
+    let type ← instantiateMVars (← inferType p)
+    let some f ← forallTelescope type fun _ e => return (e.eq?.map (·.2.1.getAppFn)).bind (·.constName?) | throwError "no equation for a function:{indentExpr type}"
+    return (f,type,p)
   have := ← Run.new rules
   let goal ← mkFreshExprMVar (mkConst ``True)
   let ((v,p),_) ← withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) <| (result (← sizes) m).run {elaborator := .anonymous} |>.run {goals := [goal.mvarId!]}

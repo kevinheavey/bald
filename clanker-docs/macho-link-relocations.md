@@ -145,13 +145,26 @@ The claim asks for offsets in thread-local descriptors at once. Bald relocates t
 [`offsets`](../crates/bald-macho-reloc-field/src/descriptor.rs) then changes the third word of each. [`descriptors_filled`](../verification/aeneas/MachoDescriptors.lean)
 proves that it leaves the claim's numbers, and [`apply_lowered`](../verification/MachoLinkInThreads.lean) that these are what the claim asks for.
 
+What these ask about an object follows from [what reading and cutting prove](macho-link-claim.md#cutting-sections-into-pieces) (`Held.Reads`, which also holds for objects with unwind records, and `CutFrom`), by
+[MachoRelocRead](../verification/aeneas/MachoRelocRead.lean): a row of the symbol table stands for one symbol of the claim's (`named_read`, `row_once`), the pieces are in order and have whole
+strings (`order_is`, `run_is`, `cut_is`), and the records of a piece join to its fixups (`fold_read`). `Owes` lists what the choice of definitions has to add about a name.
+The image has each byte of a piece where Bald's piece went (`spots_is`), given `Parted`: that Bald's placements say where a part of an object went.
+With `Shown`, that the image has the strings that Bald gave a place and no others, both mean the same by a place in a string ([`strings_is`](../verification/aeneas/MachoRelocPlaced.lean)).
+What a difference assumes about its section follows too ([`source_is`](../verification/aeneas/MachoRelocSource.lean)), if the sections of an object file don't overlap.
+The table of known addresses tells the truth if each of its cells does ([`tells`](../verification/aeneas/MachoKnownCells.lean)).
+[MachoRelocExample](../verification/aeneas/MachoRelocExample.lean) shows all of this on an object with a call, two strings, a pointer and two differences.
+[MachoRelocPairExample](../verification/aeneas/MachoRelocPairExample.lean) runs `apply_relocs` on its data section: the file then has what the claim asks.
+[MachoRelocOwnExample](../verification/aeneas/MachoRelocOwnExample.lean) has a call through a thunk, and [MachoRelocSelectorExample](../verification/aeneas/MachoRelocSelectorExample.lean) one of a selector's stub.
+
+Links with DTrace probes are left out: the proofs don't say what `probe` does.
+
 These parts have no theorem:
 
 - That the pieces and tables of a link are right, which the other streams prove (`Tables`, `Cells`, `Strings`, `Spots`, `Source`, `Passes`), and that the relocations are what
   the Lean linker accepts (`Sound`, `Inside`, `Reaches`).
 - That the file has the relocated sections, with nothing changed later but pointers that dyld fills in, words of hints and thread-local descriptors.
-- That `route`, which writes thunks through a raw pointer, answers with a thunk for that target.
-- Who fills in the tables. `KnownAddresses::new` works in threads.
+- That `route`, which writes thunks through a raw pointer, answers with a thunk for that target, and who fills in the tables. `KnownAddresses::new` works in threads.
+  Both are proved [on a branch](lean-linker-roadmap.md#stream-151-mach-o-fields) for a version of Bald with split functions, and wait for the Aeneas fork.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
   [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.
 

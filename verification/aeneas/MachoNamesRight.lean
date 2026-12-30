@@ -115,11 +115,11 @@ theorem winner_mem {J : Join Claim} {n : String} : ∀ {es : List (Nat × Offer 
 /-! ## The tables -/
 
 /-- **What Bald's tables hold before its aliases,** by `choice_is` for definitions and `all_is` for tentative storage. An alias may have replaced a weak definition of its name, so these names don't count. -/
-structure Tables {κ : Type} (f : String → κ) (x : Selected) (l : Link) (read : List ObjectFile) (id : String → Nat) (ds : List Def) (at_ : Nat → Nat → Def)
+structure Tables {κ : Type} (f : String → κ) (x : Selected) (l : Link) (read : List ObjectFile) (to_ : Nat → Nat) (id : String → Nat) (ds : List Def) (at_ : Nat → Nat → Def)
     (start : κ → Option Sense) : Prop where
   /-- The definition with the least key. With `-dead_strip`, a number that nothing kept refers to is taken out. -/
   definitions : ∀ n, l.job.resolved.aliased n = none → (∃ d ∈ ds, d.named = id n) → ∃ b ∈ ds, b.named = id n ∧ (∀ e ∈ ds, e.named = id n → b.key ≤ e.key) ∧
-    ∀ i j s, Defines read i j s → at_ i j = b → x.dropped n ∨ start (f n) = some (sense b s)
+    ∀ i j s, Defines read i j s → (x.object (to_ i)).isSome = true → at_ i j = b → x.dropped n ∨ start (f n) = some (sense b s)
   commons : ∀ n, l.job.resolved.aliased n = none → (¬∃ d ∈ ds, d.named = id n) → l.job.resolved.home (.global n) = .common n → x.dropped n ∨ start (f n) = some (.common n)
   /-- Names that no file defines: the Mach header, and what libraries have. -/
   others : ∀ n, l.job.resolved.aliased n = none → l.job.resolved.chosen n = none → l.job.resolved.home (.global n) ≠ .missing →
@@ -229,7 +229,7 @@ theorem bound_is {x : Selected} {l : Link} {lax : Bool} {read : List ObjectFile}
 /-- **Bald's tables are right before its aliases.** `alone` says that no object defines a name that the linker's own files do. -/
 theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax : Bool} {read : List ObjectFile} {to_ : Nat → Nat} (from_ : l.job.resolved.From lax read to_)
     {id : String → Nat} (inj : Function.Injective id) {ds : List Def} (rows : Rows ds) {at_ : Nat → Nat → Def} (listed : Listed x read to_ id ds at_)
-    {start : κ → Option Sense} (tables : Tables f x l read id ds at_ start)
+    {start : κ → Option Sense} (tables : Tables f x l read to_ id ds at_ start)
     (own : ∀ (i j : Nat) (p : ObjectFile) (s : Symbol) t, l.files[i]? = some p → p.symbols[j]? = some s → s.external = true → s.location = .alias t → l.job.resolved.aliased s.name = some t)
     (alone : ∀ i j s i' j' s', Defines read i j s → Defines read i' j' s' → s.name = s'.name → (x.object (to_ i)).isSome = true → (x.object (to_ i')).isSome = true) :
     MachoNamesFit.Right f x l start := by
@@ -272,7 +272,7 @@ theorem right_is {κ : Type} {f : String → κ} {x : Selected} {l : Link} {lax 
           rw [ti,file] at same_; cases same_
           rw [symbol] at hs'; cases hs'
           have pl := d.choose_spec.2.2.2
-          rcases value _ _ s d eq with h | h
+          rcases value _ _ s d (by rw [ti,obj]; rfl) eq with h | h
           · exact .inl h
           · refine .inr ⟨_,h,?_⟩
             have ob : x.object c.file = some b.object := by

@@ -65,9 +65,9 @@ theorem symbols_exact {data : Slice Std.U8} {h : PeLink.Header} {p : ParsedHeade
     sections := by show (Sections.list p.sections).length = _; rw [g.sections]; simp [w]
     index := ⟨by simp [w,blank],by simp [w,blank],by simp [w,blank],by simp [w,blank]⟩
     comdats := by simp [w], declared := by simp [w], defined_ := by simp [w], inside := by simp [w], few }
-  obtain ⟨v,ds,xs,run,gv,last,_,marks,cv,dv,slots,defs⟩ := all_rounds rows w going chain sects
+  obtain ⟨v,ds,xs,run,gv,last,_,marks,cv,dv,slots,defs,listed⟩ := all_rounds rows w going chain sects
   obtain ⟨s,done_,known⟩ := finished (old := Sections.list p.sections) (new := xs) gv last chain (fun k => by
-    rw [marks,clean]; simp [w]) (by rw [dv]; simpa [w] using slots) (by rw [defs]; simp [w,f])
+    rw [marks,clean]; simp [w]) (by rw [dv]; simpa [w] using slots) (by rw [defs]; simp [w,f]) (by rw [listed]; simp [w,blank,CoffIndex.view])
   refine ⟨s,v.defined_,v.sections,xs,?_,cv,known⟩
   have ran := run.trans done_
   unfold Walk.run at ran

@@ -1,6 +1,6 @@
-import LinkReferenceMalformed
+import LinkReferenceRefusal
 
-/-! Name the reasons for which an object counts as malformed. The tests
+/-! Name the reasons for which an object counts as malformed, or is refused in LLD mode only. The tests
 compare them with what the linkers refuse. -/
 namespace LinkReference.Equivalence
 open LinkObjects Relr.Elf Relr.Elf.Objects
@@ -151,9 +151,43 @@ theorem reasons_sound {b f n} (h : (n,true) ∈ reasons b f) : Malformed b f := 
     obtain ⟨pack,bad⟩ := Bool.and_eq_true_iff.mp bad
     exact .contents (Array.mem_toList_iff.mp mem) pack fun good => by rw [restored_of good] at bad; cases bad
 
+/-- A number is none of the powers of two below 4 GiB. -/
+def odd (n : Nat) : Bool := (List.range 32).all fun k => n != 2^k
+
+/-- What only LLD mode refuses. -/
+def stricter (b : ByteArray) (f : FileInfo) : List (String × Bool) :=
+  let all := f.sections.toList
+  [("lld:alignment",all.any fun s => odd (headerField b s 48 8) && headerField b s 48 8 != 0),
+   ("lld:binding",f.symbols.toList.any fun s => decide (3 ≤ s.binding) && decide (s.binding < 10)),
+   ("lld:common",f.symbols.toList.any fun s => s.sect == LinkIndex.inputCommon && odd s.value),
+   ("lld:versions",f.table == 0 && all.any fun s => s.kind == 0x6fffffff),
+   ("lld:group",all.any fun g => g.kind == 17 && (g.stride != 4 || g.size % 4 != 0 || g.size == 0 || decide (1 < number b g.start 4)))]
+
+private theorem odd_iff {n} (h : odd n = true) : ∀ k < 32, n ≠ 2^k := fun k lt => by
+  simpa using List.all_eq_true.mp h k (List.mem_range.mpr lt)
+
+theorem stricter_sound {b f n} (h : (n,true) ∈ stricter b f) : Refusal true b f := by
+  simp only [stricter,List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at h
+  rcases h with ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ | ⟨_,h⟩ <;> replace h := h.symm
+  · obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true,bne_iff_ne] at bad
+    exact .alignment rfl (Array.mem_toList_iff.mp mem) (odd_iff bad.1) bad.2
+  · obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at bad
+    exact .binding rfl (Array.mem_toList_iff.mp mem) bad.1 bad.2
+  · obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true,beq_iff_eq] at bad
+    exact .common rfl (Array.mem_toList_iff.mp mem) bad.1 (odd_iff bad.2)
+  · obtain ⟨none_,h⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨s,mem,bad⟩ := List.any_eq_true.mp h
+    exact .versions rfl (Array.mem_toList_iff.mp mem) (by simpa using none_) (by simpa using bad)
+  · obtain ⟨g,mem,bad⟩ := List.any_eq_true.mp h
+    simp only [Bool.and_eq_true,Bool.or_eq_true,bne_iff_ne,beq_iff_eq,decide_eq_true_eq] at bad
+    exact .group rfl (Array.mem_toList_iff.mp mem) bad.1 (by simpa only [or_assoc] using bad.2)
+
 def describe (b : ByteArray) : String := match readInfoAs 8 1 b with
   | .error e => "unread: " ++ e
-  | .ok f => " ".intercalate ("read" :: ((reasons b f).filter (·.2)).map (·.1))
+  | .ok f => " ".intercalate ("read" :: ((reasons b f ++ stricter b f).filter (·.2)).map (·.1))
 
 end LinkReference.Equivalence
 

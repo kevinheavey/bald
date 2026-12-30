@@ -46,22 +46,22 @@ def text (l : List Std.U8) (p : Nat) (h : (field l p 16).length = 16) : Std.Arra
 theorem text_is (l : List Std.U8) (p : Nat) (h) : (text l p h).val = field l p 16 := by simp [text]
 
 def header : Record := ⟨MachHeader64,MachHeader64.Insts.BytemuckPodPod,32,HeaderOf,fun l _ =>
-  ⟨scalar l 0,signed l 4,signed l 8,scalar l 12,scalar l 16,scalar l 20,scalar l 24,0#u32⟩,fun l _ => ⟨word ..,signed_is ..,signed_is ..,word ..,word ..,word ..,word ..⟩⟩
+  ⟨scalar l 0,signed l 4,signed l 8,scalar l 12,scalar l 16,scalar l 20,scalar l 24,0#u32⟩,fun _ _ => ⟨word ..,signed_is ..,signed_is ..,word ..,word ..,word ..,word ..⟩⟩
 def command : Record := ⟨LoadCommand,LoadCommand.Insts.BytemuckPodPod,8,CommandOf,fun l _ =>
-  ⟨scalar l 0,scalar l 4⟩,fun l _ => ⟨word ..,word ..⟩⟩
+  ⟨scalar l 0,scalar l 4⟩,fun _ _ => ⟨word ..,word ..⟩⟩
 def segment : Record := ⟨SegmentCommand64,SegmentCommand64.Insts.BytemuckPodPod,72,fun l s => s.nsects.val = num l 64 4,fun l _ =>
-  ⟨0#u32,0#u32,.repeat _ 0#u8,0#u64,0#u64,0#u64,0#u64,0#i32,0#i32,scalar l 64,0#u32⟩,fun l _ => word ..⟩
+  ⟨0#u32,0#u32,.repeat _ 0#u8,0#u64,0#u64,0#u64,0#u64,0#i32,0#i32,scalar l 64,0#u32⟩,fun _ _ => word ..⟩
 def section_ : Record := ⟨Section64,Section64.Insts.BytemuckPodPod,80,SectionOf,fun l h =>
   ⟨text l 0 (by simp [field,h]),text l 16 (by simp [field,h]),scalar l 32,scalar l 40,scalar l 48,scalar l 52,scalar l 56,scalar l 60,scalar l 64,scalar l 68,0#u32,0#u32⟩,fun l h => ⟨
     text_is _ _ (by simp [field,h]),text_is _ _ (by simp [field,h]),wide ..,wide ..,word ..,word ..,word ..,word ..,word ..,word ..⟩⟩
 def symtab : Record := ⟨SymtabCommand,SymtabCommand.Insts.BytemuckPodPod,24,SymtabOf,fun l _ =>
-  ⟨0#u32,0#u32,scalar l 8,scalar l 12,scalar l 16,scalar l 20⟩,fun l _ => ⟨word ..,word ..,word ..,word ..⟩⟩
+  ⟨0#u32,0#u32,scalar l 8,scalar l 12,scalar l 16,scalar l 20⟩,fun _ _ => ⟨word ..,word ..,word ..,word ..⟩⟩
 def row : Record := ⟨Nlist64,Nlist64.Insts.BytemuckPodPod,16,RowOf,fun l _ =>
-  ⟨scalar l 0,scalar l 4,scalar l 5,scalar l 6,scalar l 8⟩,fun l _ => ⟨word ..,byte ..,byte ..,half ..,wide ..⟩⟩
+  ⟨scalar l 0,scalar l 4,scalar l 5,scalar l 6,scalar l 8⟩,fun _ _ => ⟨word ..,byte ..,byte ..,half ..,wide ..⟩⟩
 def linked : Record := ⟨LinkeditDataCommand,LinkeditDataCommand.Insts.BytemuckPodPod,16,fun l c => c.dataoff.val = num l 8 4 ∧ c.datasize.val = num l 12 4,fun l _ =>
-  ⟨0#u32,0#u32,scalar l 8,scalar l 12⟩,fun l _ => ⟨word ..,word ..⟩⟩
+  ⟨0#u32,0#u32,scalar l 8,scalar l 12⟩,fun _ _ => ⟨word ..,word ..⟩⟩
 def four : Record := ⟨Std.U32,U32.Insts.BytemuckPodPod,4,fun l x => x.val = num l 0 4,fun l _ =>
-  scalar l 0,fun l _ => word ..⟩
+  scalar l 0,fun _ _ => word ..⟩
 open Classical in
 /-- Some value with the property, or a failure if there is none. -/
 noncomputable def pick {α : Type} (P : α → Prop) : Result α := if h : ∃ x, P x then ok h.choose else fail .undef

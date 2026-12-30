@@ -545,7 +545,7 @@ pub(super) fn generate(
     let object = coff::write(
         *image,
         machine,
-        coff::Directives::Append(&job.directives),
+        coff::Directives::Append(&job.directives, !inputs.incremental),
         timestamp,
         inputs.omit_types,
         &mut owners,

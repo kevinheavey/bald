@@ -169,6 +169,52 @@ def tidy (b : ByteArray) : Bool := match (Machine.format .x86).readInfo 3 62 b 1
       else if s.kind == 0x6ffffffe then strings s.link && evenNeeds b s.info s.start
       else true
 
+/-- What LLD mode asks of the names in a library, which no linker writes otherwise. Its own name is not empty: Bald as LLD keeps an empty one, and the reference
+takes the name of the file instead. And each version that a symbol asks for is in the table of needed versions: for an index that is left out there, LLD and Bald
+in its mode ask for an empty version. -/
+def wellNamed (b : ByteArray) : Bool := match (Machine.format .x86).readInfo 3 62 b 11 with
+  | .error _ => false
+  | .ok info =>
+    let number := Relr.Elf.number b
+    let find := fun (kind : Nat) => info.sections.toList.find? (·.kind == kind)
+    ((find 6).all fun d => (info.sections[d.link]?).all fun s => (SharedFile.tags .x86 b d).all fun t =>
+      t.1 != 14 || t.2 < s.size && Relr.Elf.bytes b (s.start+t.2) != 0) &&
+    (find 0x6fffffff).all fun v => (List.range info.symbols.size).all fun i =>
+      let index := number (v.start+2*i) 2 % 0x8000
+      info.symbols[i]!.sect != 0 || index ≤ 1 || (find 0x6ffffffe).any fun n => (asked b (n.start+n.size) n.info n.start).contains index
+
+/-- The records of one library in `.gnu.version_r`, `count` of them from `q` on: each is in the section, names a string, and leads to a later one unless it is the last. -/
+def wholeAsks (b : ByteArray) (stop names : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | count+1, q =>
+    let number := Relr.Elf.number b
+    let next := number (q+12) 4
+    q+16 ≤ stop && number (q+8) 4 < names && (count == 0 || 16 ≤ next && wholeAsks b stop names count (q+next))
+
+/-- The same for all libraries. -/
+def wholeNeeds (b : ByteArray) (stop names : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | count+1, p =>
+    let number := Relr.Elf.number b
+    let asks := number (p+2) 2
+    let next := number (p+12) 4
+    p+16 ≤ stop && number p 2 == 1 && number (p+4) 4 < names &&
+      (asks == 0 || 16 ≤ number (p+8) 4 && wholeAsks b stop names asks (p+number (p+8) 4)) &&
+      (count == 0 || 16 ≤ next && wholeNeeds b stop names count (p+next))
+
+/-- What LLD checks beyond `tidy`, and Bald in its mode: all symbols after the first global one are global, and there is a local one before. No definition is
+local by its version. The version indexes belong to a table of dynamic symbols, and the needed versions have as many records as they say, one behind the other. -/
+def strict (b : ByteArray) : Bool := match (Machine.format .x86).readInfo 3 62 b 11 with
+  | .error _ => false
+  | .ok info =>
+    info.sections.toList.all fun s =>
+      if s.kind == 11 then s.info != 0 && (List.range info.symbols.size).all fun i => i < s.info || info.symbols[i]!.binding != 0
+      else if s.kind == 0x6fffffff then (info.sections[s.link]?).any (·.kind == 11) && (List.range info.symbols.size).all fun i =>
+        let x := info.symbols[i]!
+        x.binding == 0 || x.sect == 0 || x.other%4 == 1 || x.other%4 == 2 || Relr.Elf.number b (s.start+2*i) 2 % 0x8000 != 0
+      else if s.kind == 0x6ffffffe then wholeNeeds b (s.start+s.size) ((info.sections[s.link]?).elim 0 (·.size)) s.info s.start
+      else true
+
 /-- What a later stage relies on, with a name for each part. -/
 def Library.parts (l : Library) (f : SharedFile) : List (String × Bool) :=
   let own := firsts f
@@ -195,5 +241,17 @@ structure LibraryClaim (read : String → String → ByteArray → Option Librar
     read path name b = some l → l.Reads f
   complete : ∀ path name b f, Spelt path → Spelt name → SharedFile.read path name b = .ok f → f.machine = .x86 → tidy b = true →
     (read path name b).isSome
+
+/-- The same for Bald in one of its modes. As LLD, it asks more of a file. -/
+structure LibraryClaimIn (lld : Bool) (read : String → String → ByteArray → Option Library) (tables : ByteArray → Prop) : Prop where
+  sound : ∀ path name b f l, SharedFile.read path name b = .ok f → f.machine = .x86 → intact b f = true → (lld = true → wellNamed b = true) → tables b →
+    read path name b = some l → l.Reads f
+  complete : ∀ path name b f, Spelt path → Spelt name → SharedFile.read path name b = .ok f → f.machine = .x86 → tidy b = true → (lld = true → strict b = true) →
+    (read path name b).isSome
+
+theorem libraryClaim_gnu {read : String → String → ByteArray → Option Library} {tables : ByteArray → Prop} :
+    LibraryClaimIn false read tables ↔ LibraryClaim read tables :=
+  ⟨fun c => ⟨fun p n b f l r x i t => c.sound p n b f l r x i nofun t,fun p n b f hp hn r x t => c.complete p n b f hp hn r x t nofun⟩,
+    fun c => ⟨fun p n b f l r x i _ t => c.sound p n b f l r x i t,fun p n b f hp hn r x t _ => c.complete p n b f hp hn r x t⟩⟩
 
 end SystemLink.Stages

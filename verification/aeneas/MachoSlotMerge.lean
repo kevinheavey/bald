@@ -186,7 +186,7 @@ structure Locals (slots : Slots) (imports : bald_macho_core.Imports) (weak : bal
   named : q.direct_binds = p.direct_binds
   shares : ∃ rs, q.weak_binds.val = p.weak_binds.val++rs ∧ List.Forall₂ (Shares slots) ((slotsOf imports).filter (among weak ·.1)) rs
   slides : ∃ rs, q.rebases.val = p.rebases.val++rs ∧ List.Forall₂
-    (fun (z : Std.U64) r => Inside slots.segments z.val → spot slots.segments r.seg.val r.seg_off.val = some z.val)
+    (Slides slots)
     (if no_pie then [] else (threads.map (·.2)++gots).filter fun z => decide (¬ ∃ p ∈ slotsOf imports, among weak p.1 = true ∧ p.2 = z)) rs
 
 theorem local_is {self : Slots} (laid : Laid self.segments) {imports weak gots threads no_pie p q} (sized : weak.len = 0#usize → ∀ n, among weak n = false)
@@ -199,7 +199,7 @@ theorem local_is {self : Slots} (laid : Laid self.segments) {imports weak gots t
   -- The slots that slide, once those that are shared are known.
   have slid {t : std.collections.hash.set.HashSet Std.U64} (keys : ∀ z, z ∈ t.keys ↔ ∃ p ∈ slotsOf imports, among weak p.1 = true ∧ p.2 = z) {v v1 v2}
       (h1 : Slots.slide_threads self threads t v = ok (.Ok (),v1)) (h2 : Slots.slide self gots t v1 = ok (.Ok (),v2)) :
-      ∃ rs, v2.val = v.val++rs ∧ List.Forall₂ (fun (z : Std.U64) r => Inside self.segments z.val → spot self.segments r.seg.val r.seg_off.val = some z.val)
+      ∃ rs, v2.val = v.val++rs ∧ List.Forall₂ (Slides self)
         ((threads.val.map (·.2)++gots.val).filter fun z => decide (¬ ∃ p ∈ slotsOf imports, among weak p.1 = true ∧ p.2 = z)) rs := by
     obtain ⟨rs1,e1,a1⟩ := slide_threads_is laid h1
     obtain ⟨rs2,e2,a2⟩ := slide_is laid h2

@@ -19,7 +19,7 @@ WRITES = ("-map", "-dependency_info", "-object_path_lto", "-cache_path_lto", "-o
 # Options whose value looks like a path but is only text for the output.
 TEXT = ("-install_name", "-dylib_install_name", "-final_output", "-rpath", "-client_name", "-umbrella")
 ARM64 = bytes.fromhex("cffaedfe0c000001")
-FILETYPES = {1: "object", 6: "dylib", 8: "bundle", 9: "dylib"}
+FILETYPES = {1: "object", 2: "program", 6: "dylib", 8: "bundle", 9: "dylib"}
 
 
 def output_of(command):
@@ -48,7 +48,7 @@ def members(data):
 
 
 def kind_of(data):
-    """What an input of a link is, or None for what does not belong in the dataset, such as a program."""
+    """What an input of a link is, or None for what does not belong in the dataset. A program does only as a plugin's host: see `fit`."""
     if data[:8] == ARM64:
         return FILETYPES.get(int.from_bytes(data[12:16], "little"))
     if data[:4] in (b"BC\xc0\xde", b"\xde\xc0\x17\x0b"):
@@ -57,6 +57,18 @@ def kind_of(data):
         # A member has padding after it, and the first bytes tell what it is.
         return "library" if all(kind_of(member) in ("object", "bitcode") for member in members(data)) else None
     return "text" if b"\0" not in data else None
+
+
+def hosts(link):
+    """The hashes of the programs that a link names as the ones to load its plugin."""
+    arguments = link["arguments"]
+    return {link["files"][path] for word, path in zip(arguments, arguments[1:]) if word == "-bundle_loader" and path in link["files"]}
+
+
+def fit(link, kind):
+    """Whether all inputs of a link belong in the dataset. `kind` gives what `kind_of` says of the file with some hash."""
+    kinds = {sha: kind(sha) for sha in link["files"].values()}
+    return all(kinds.values()) and {sha for sha, what in kinds.items() if what == "program"} <= hosts(link)
 
 
 def digests(data):

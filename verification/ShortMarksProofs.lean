@@ -97,9 +97,8 @@ theorem strong_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolve
   (h.marks at_).2.1.trans strong_note
 
 /-- A library cannot do without the name exactly if a row of one says so. -/
-theorem wanted_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolved.notes c roots)) {k : Nat} {g : Global} (at_ : r.globals[k]? = some g) :
-    g.wanted = true ↔ ∃ l, Loaded.shared l ∈ c.order ∧ ∃ y ∈ c.libraries[l]!.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = g.name := by
-  rw [(h.marks at_).2.2.2]
+theorem wanted_note {roots : List String} {n : String} : (∃ m ∈ Resolved.notes c roots, m.name = n ∧ m.wanted = true) ↔
+    ∃ l, Loaded.shared l ∈ c.order ∧ ∃ y ∈ c.libraries[l]!.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = n := by
   constructor
   · rintro ⟨n,mem,name,wanted⟩
     rcases List.mem_append.mp mem with mem | mem
@@ -135,5 +134,9 @@ theorem wanted_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolve
     refine ⟨{name := y.wanted, wanted := true},List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr ml,?_⟩),name,rfl⟩
     unfold Loaded.notes SystemLink.SharedFile.notes
     exact List.mem_map.mpr ⟨y,List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr my,by simp [open_,firm]⟩,rfl⟩
+
+theorem wanted_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolved.notes c roots)) {k : Nat} {g : Global} (at_ : r.globals[k]? = some g) :
+    g.wanted = true ↔ ∃ l, Loaded.shared l ∈ c.order ∧ ∃ y ∈ c.libraries[l]!.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = g.name :=
+  (h.marks at_).2.2.2.trans wanted_note
 
 end Short

@@ -71,9 +71,15 @@ def ownName (j : Job) (name : String) : String :=
   let first := (name.splitOn "$").headD name
   if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".") && !(j.bfd && f == ".tls")).getD first else first
 
-/-- The name after `/merge`. One can be merged into another that is itself merged. -/
-def outputName (j : Job) (name : String) : String :=
-  j.merges.toList.foldl (fun name m => if m.1 == name then m.2 else name) (ownName j name)
+/-- Where a section goes that is merged into another, which can itself be merged. The first rule for a name counts. -/
+def mergedName (rules : List (String × String)) : Nat → String → String
+  | 0, name => name
+  | fuel+1, name => match rules.lookup name with
+    | some to => if to == name then name else mergedName rules fuel to
+    | none => name
+
+/-- The name after `/merge`. -/
+def outputName (j : Job) (name : String) : String := mergedName j.merges.toList j.merges.size (ownName j name)
 
 /-- Whether an input section holds exception rows. They keep their meaning in
 whatever section `/merge` puts them, and nothing else gets it there. -/
@@ -102,9 +108,11 @@ def endsFrames (d : ByteArray) : Nat → Nat → Bool
 
 /-- The name that decides the order within an output section. MinGW compilers
 name the section of a COMDAT group after its function or variable, which says nothing
-about the order. In `.tls` and `.CRT` it still has to come after the start of the table. The end of all call frame information, from `crtend.o`, goes last. -/
+about the order. In `.tls` and `.CRT` it still has to come after the start of the table. The end of all call frame information, from `crtend.o`, goes last.
+GNU ld's script has `.tls$AAA` with `.tls` (`sortKey` puts it first). -/
 def orderName (j : Job) (s : Section) : String :=
   if j.style == .microsoft then s.name
+  else if j.bfd && s.name == ".tls$AAA" then ".tls"
   else if s.name == ".eh_frame" && endsFrames s.data s.data.size 0 then ".eh_frame~"
   else match s.name.splitOn "$" with
     | first::_::_ => if s.flags &&& 0x1000 != 0 && (".eh_frame"::families).contains first && ![".tls",".CRT"].contains first then first else s.name
@@ -117,7 +125,7 @@ private def sortKey (j : Job) (files : Array Loaded) (p : Piece) (s : Section) :
     match files[p.1]! with
     | .object o => o.path
     | .import i => i.path
-  else "")
+  else if j.bfd && s.name == ".tls" then " " else "")
 
 private def before (a b : String × String) : Bool := decide (a.1 < b.1) || a.1 == b.1 && decide (a.2 ≤ b.2)
 
