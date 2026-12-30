@@ -183,9 +183,9 @@ class Publish(unittest.TestCase):
 
     def test_addresses(self):
         domains = {"BT", "COM", "TH"}
-        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
+        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"F@U.TH", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
             self.assertTrue(no_address(text, domains), text)
-        for text in (b"some.one@example.com", b"F@U.TH", b"ab@example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
+        for text in (b"some.one@example.com", b"F@UX.TH", b"ab@example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
             self.assertFalse(no_address(text, domains), text)
 
     def test_code_of_others(self):
