@@ -43,7 +43,9 @@ fn pointer_target(image: &Path) -> Vec<u8> {
     let data = std::fs::read(image).unwrap();
     let ptr = sym_addr(image, "_ptr");
     let value = read_at_vmaddr(&data, ptr, 8).unwrap();
-    read_at_vmaddr(&data, Le::get_at::<u64>(&value, 0), 4).expect("pointer targets a discarded atom")
+    let target = Le::get_at::<u64>(&value, 0);
+    let bytes = (target..).map_while(|at| read_at_vmaddr(&data, at, 1)).map(|byte| byte[0]);
+    bytes.take_while(|&byte| byte != 0).collect()
 }
 
 fn pointer_source(offset: i64) -> String {
@@ -57,9 +59,16 @@ fn pointer_source(offset: i64) -> String {
 #[test]
 fn implicit_pointer_addends_keep_the_literal_they_address() {
     let Some(t) = Md::with_tools() else { return };
+    let object = t.cc("pointer.s", &pointer_source(5));
+    let (image, _) = link(&t, &object, false);
+    assert_eq!(pointer_target(&image), b"YZ");
+    // The end of a string is not the next one, so nothing keeps that.
     let object = t.cc("pointer.s", &pointer_source(4));
     let (image, _) = link(&t, &object, false);
-    assert_eq!(pointer_target(&image), b"XYZ\0");
+    let data = std::fs::read(&image).unwrap();
+    let strings = section(&data, "__cstring").unwrap();
+    let end = Le::get_at::<u64>(&read_at_vmaddr(&data, sym_addr(&image, "_ptr"), 8).unwrap(), 0);
+    assert_eq!((read_at_vmaddr(&data, end - 4, 4).as_deref(), end), (Some(&b"abc\0"[..]), strings.address + 4));
 }
 
 /// Relinked in full (`-no_uuid` keeps a static image from being patched),
@@ -70,12 +79,12 @@ fn edited_implicit_addends_invalidate_retained_liveness() {
     for patched in [false, true] {
         let Some(t) = Md::with_tools() else { return };
         let extra: &[&str] = if patched { &[] } else { &["-no_uuid"] };
-        let object = t.cc("pointer.s", &pointer_source(4));
+        let object = t.cc("pointer.s", &pointer_source(5));
         let (image, _) = link_with(&t, &object, true, extra);
-        assert_eq!(pointer_target(&image), b"XYZ\0");
+        assert_eq!(pointer_target(&image), b"YZ");
         t.cc("pointer.s", &pointer_source(8));
         let (image, stats) = link_with(&t, &object, true, extra);
-        assert_eq!(pointer_target(&image), b"def\0", "{stats}");
+        assert_eq!(pointer_target(&image), b"def", "{stats}");
         assert_eq!(stats.contains("patch-link"), patched, "{stats}");
         let (fresh, _) = link_with(&t, &object, false, extra);
         if !patched {
@@ -83,7 +92,7 @@ fn edited_implicit_addends_invalidate_retained_liveness() {
             assert!(same, "cached image differs from a scratch link");
         }
         let (image, _) = link_with(&t, &object, true, extra);
-        assert_eq!(pointer_target(&image), b"def\0");
+        assert_eq!(pointer_target(&image), b"def");
     }
 }
 
@@ -125,19 +134,19 @@ fn global_literal_labels_keep_the_literal_their_addend_reaches() {
     // arm64 resolves a non-weak global C string label plus an offset through
     // the later string, so -dead_strip must keep that string too.
     let Some(t) = Md::with_tools() else { return };
-    let source = pointer_source(4).replace("l_base", "_g").replace(".cstring\n", ".cstring\n.globl _g\n");
+    let source = pointer_source(5).replace("l_base", "_g").replace(".cstring\n", ".cstring\n.globl _g\n");
     let object = t.cc("global.s", &source);
     let (image, _) = link(&t, &object, false);
-    assert_eq!(pointer_target(&image), b"XYZ\0");
+    assert_eq!(pointer_target(&image), b"YZ");
 }
 
 #[test]
 fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
-    // `-r` copies `l_base+4` as written: folding "XYZ" into the first
-    // object's copy would leave the offset naming "def".
+    // `-r` copies `l_base+5` as written: folding "XYZ" into the first
+    // object's copy would leave the offset in "def".
     let Some(t) = Md::with_tools() else { return };
     let first = t.cc("first.s", ".cstring\n.asciz \"qq\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
-    let second = t.cc("pointer.s", &pointer_source(4));
+    let second = t.cc("pointer.s", &pointer_source(5));
     let merged = t.path("merged.o");
     Command::new(bald_executable())
         .args(["--no-fork", "-r", "-arch", "arm64", "-o"])
@@ -145,7 +154,7 @@ fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
         .env("BALD_CACHE", "0")
         .checked_output();
     let (image, _) = link(&t, &merged, false);
-    assert_eq!(pointer_target(&image), b"XYZ\0");
+    assert_eq!(pointer_target(&image), b"YZ");
 }
 
 /// x86-64 names a label with no symbol before it by section, whose address in
@@ -159,16 +168,16 @@ fn differences_from_a_section_keep_their_literal() {
         "x86_64-apple-macos11",
         "difference.s",
         ".text\n.globl _main\n_main: leaq _ptr(%rip),%rax\n ret\n\
-         .data\n.p2align 4\nLfrom: .quad l_base - Lfrom\n.quad l_base + 4 - Lfrom\n.globl _ptr\n_ptr: .quad 0\n\
+         .data\n.p2align 4\nLfrom: .quad l_base - Lfrom\n.quad l_base + 5 - Lfrom\n.globl _ptr\n_ptr: .quad 0\n\
          .cstring\n.asciz \"0123456789abcdef\"\n.asciz \"xy\"\n.asciz \"0123456789abcdef\"\nl_base: .asciz \"abc\"\n.asciz \"def\"\n\
          .subsections_via_symbols\n",
     );
     let image = t.link_ok(&[&object], &["-static", "-arch", "x86_64", "-e", "_main"]);
     let data = std::fs::read(&image).unwrap();
     let from = section(&data, "__data").unwrap().address;
-    for (at, text) in [(from, b"abc\0"), (from + 8, b"def\0")] {
+    for (at, text) in [(from, &b"abc\0"[..]), (from + 8, b"ef\0")] {
         let distance = Le::get_at::<u64>(&read_at_vmaddr(&data, at, 8).unwrap(), 0);
-        assert_eq!(read_at_vmaddr(&data, from.wrapping_add(distance), 4).as_deref(), Some(&text[..]));
+        assert_eq!(read_at_vmaddr(&data, from.wrapping_add(distance), text.len()).as_deref(), Some(text));
     }
 }
 
@@ -198,7 +207,7 @@ fn pointers_add_a_stated_addend_to_the_stored_one() {
     let object = t.cc("stated.s", &pointer_source(4).replace("l_base+4", "l_base - _main + 4"));
     state_addends(&object, 4);
     let (image, _) = link(&t, &object, false);
-    assert_eq!(pointer_target(&image), b"def\0");
+    assert_eq!(pointer_target(&image), b"def");
 }
 
 #[test]

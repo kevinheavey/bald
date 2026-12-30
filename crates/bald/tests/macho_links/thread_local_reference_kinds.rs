@@ -104,3 +104,29 @@ fn incremental_edits_cannot_bypass_thread_local_validation() {
     t.obj_for("tls", target, &[], got);
     link(false);
 }
+
+/// Only a global weak definition can be another file's. Bald asked about the
+/// global of the same name for a local one as well.
+#[test]
+fn a_local_weak_variable_is_the_files_own() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let weak = DESCRIPTOR.replace(".globl _tv", ".weak_definition _tv");
+    for (target, arch, tlvp) in [
+        ("x86_64-apple-macos", "x86_64", "movq _tv@TLVP(%rip),%rax\nret"),
+        ("arm64-apple-macos", "arm64", "adrp x0,_tv@TLVPPAGE\nldr x0,[x0,_tv@TLVPPAGEOFF]\nret"),
+    ] {
+        let args = [&platform(arch)[..], &["-dylib", "tls.o", "other.o"]].concat();
+        let test = format!(".text\n.globl _test\n_test: {tlvp}\n");
+        for linker in [reference_lld_path(Flavor::Ld64Lld), t.bald("bald")] {
+            t.obj_for("tls", target, &[], &format!("{weak}{test}"));
+            t.obj_for("other", target, &[], ".data\n.globl _tv\n_tv: .quad 1\n");
+            t.link_ok(&linker, &args);
+            t.obj_for("tls", target, &[], &format!(".data\n.weak_definition _tv\n_tv: .quad 1\n{test}"));
+            t.obj_for("other", target, &[], DESCRIPTOR);
+            refused(&t, &linker, &args);
+            // The Mach header has no section that says what it is.
+            t.obj_for("other", target, &[], &test.replace("_tv", "___dso_handle"));
+            refused(&t, &linker, &[&platform(arch)[..], &["-dylib", "other.o"]].concat());
+        }
+    }
+}

@@ -116,16 +116,13 @@ pub(super) fn arm64_got_load(r_type: u8) -> bool {
 /// A patch may move a formerly near definition outside the instruction's reach.
 pub(super) fn can_relax(mini: &Mini, oi: usize, ai: usize, r: bald_macho_types::RelocationInfo) -> bool {
     let object = &mini.objects[oi];
-    let symbol = &object.symbols[r.symbolnum() as usize];
-    let id = InputSymbolId::from_indices_unchecked(oi, r.symbolnum() as usize);
-    let name = mini.object_names.get(id);
-    let own = symbol.is_defined_sect().then(|| Def::Section {
-        obj: id.object(),
-        sect: object.sym_sect[r.symbolnum() as usize],
-        value: symbol.n_value,
-    });
-    let resolved = mini.globals.get(&name).copied();
-    let definition = if symbol.is_weak_def() { resolved.or(own) } else { own.or(resolved) };
+    let definition = bald_macho_reloc_target::definition(
+        object,
+        ObjectId::from_usize_unchecked(oi),
+        SymbolId::from_raw(r.symbolnum()),
+        &mini.object_names,
+        &mini.globals,
+    );
     let Some(definition) = definition else { return false };
     let target = bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, definition);
     let Some(place) = mini.placements.get(bald_macho_ids::AtomId::from_indices_unchecked(oi, ai)) else { return false };

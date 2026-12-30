@@ -129,7 +129,7 @@ structure Answers (C : RelocContext) (o : bald_macho_ids.ObjectId) (i : Std.U32)
     | .outside => ∃ e, bald_macho_reloc_target.reloc_target (targets C) o r = ok (.Err e)
   /-- Another string that an offset from the symbol reaches. -/
   apart : ∀ a : Std.I64, a ≠ 0#i64 → ∃ u, RelocContext.symbol_plus C o (some i) a = ok u ∧ (∀ v ∈ u, MachoRelocNames.Low v) ∧
-    u.map (fun v => (v.val : Int)) = match d.home with | .image _ => c.apart j a.val | _ => none
+    match d.home with | .image s => (u.map (fun v => (v.val : Int))).getD (s+a.val) = c.offset j s a.val | _ => u = none
   start : c.apart j 0 = none
   ordinary : reach ≠ .thread → d.descriptor = false
   call : reach = .call → stub C.imports.objc_stub y id = none ∧

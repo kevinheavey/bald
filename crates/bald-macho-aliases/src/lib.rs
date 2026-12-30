@@ -162,6 +162,7 @@ pub fn targets(aliases: &[(String, String)]) -> FxHashMap<&str, &str> {
 }
 
 pub mod resolve;
+pub mod settle;
 
 pub mod strength;
 

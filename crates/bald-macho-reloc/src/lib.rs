@@ -13,7 +13,8 @@ use bald_macho_read::pairs::paired_relocations;
 use bald_macho_reloc_field::section::{self, Link, Place, Sites};
 use bald_macho_reloc_field::{Failure, Names, difference::Ends};
 use bald_macho_reloc_target::{
-    RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
+    RelocTargetContext, check_literal_target, definition, difference_ends, got_extern, reloc_target, section_in_addr,
+    section_out_addr,
 };
 use bald_macho_symbol_errors::places::Overflows;
 use bald_macho_types::{
@@ -55,7 +56,8 @@ impl<'a> RelocContext<'a> {
                 .find(|section| addr >= section.addr && addr - section.addr < section.extent.allocated())
                 .map(|section| section.flags & bald_macho_types::SECTION_TYPE),
         };
-        kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)
+        // The Mach header is in no section.
+        kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)
     }
 
     /// A TLV operand addresses a descriptor, not ordinary data. Undefined
@@ -63,28 +65,20 @@ impl<'a> RelocContext<'a> {
     /// must already have the descriptor section type.
     pub fn validate_tlv(&self, oi: ObjectId, symbol: SymbolId) -> Result<()> {
         let object = &self.objects[oi.index()];
-        let entry = &object.symbols[symbol.index()];
-        let own = entry.is_defined_sect().then_some(Def::Section {
-            obj: oi,
-            sect: object.sym_sect[symbol.index()],
-            value: entry.n_value,
-        });
-        let def = if entry.is_weak_def() {
-            self.globals.get(&self.symbol_name(oi, symbol)).copied().or(own)
-        } else {
-            own.or_else(|| self.globals.get(&self.symbol_name(oi, symbol)).copied())
-        };
+        let def = definition(object, oi, symbol, self.object_names, self.globals);
         // An imported TLVP operand must have its descriptor slot. A body
         // patch can introduce this relocation to a pre-existing ordinary import;
         // decline that patch so the full link validates the dylib's symbol kind.
         if def.is_none() && self.imports.names.contains(&self.symbol_name(oi, symbol)) {
             bail!("{}: TLV relocation requires a thread-local import slot", object.name);
         }
-        if def.map_or_else(|| entry.is_absolute(), |def| !self.is_tlv_definition(def)) {
+        if let Some(def) = def
+            && !self.is_tlv_definition(def)
+        {
             bail!(
                 "{}: TLV relocation requires that symbol {} be thread-local",
                 object.name,
-                String::from_utf8_lossy(object.sym_name(entry))
+                String::from_utf8_lossy(object.sym_name(&object.symbols[symbol.index()]))
             );
         }
         Ok(())
@@ -152,9 +146,9 @@ impl<'a> RelocContext<'a> {
         if self.imports.names.contains(&name) { Some(name) } else { None }
     }
 
-    /// Only content-split C strings resolve an offset through another piece.
-    /// A normal symbol displacement remains relative to its selected atom,
-    /// even when it points outside that atom or its original input section.
+    /// The address of a symbol plus an offset that leads to another C string
+    /// (`other_string`). Any other offset is from the symbol's own address,
+    /// even one that leaves the symbol's atom or its input section.
     #[inline]
     fn symbol_plus(&self, oi: ObjectId, symbol: Option<SymbolId>, addend: i64) -> Option<u64> {
         if addend == 0 {
@@ -167,13 +161,10 @@ impl<'a> RelocContext<'a> {
             return None;
         }
         let value = sym.n_value.wrapping_add_signed(addend);
-        let section = &object.sections[object.sym_sect[symbol_id.index()].index()];
-        if section.sect_type() != bald_macho_types::S_CSTRING_LITERALS
-            || bald_macho_reloc_target::liveness::within_own_atom(section, value)
-        {
-            return None;
-        }
-        self.sections.addr_in_input_section(self.out_secs, self.placements, oi, value, section.input_section)
+        let own = object.sym_sect[symbol_id.index()];
+        let string = bald_macho_reloc_target::liveness::other_string(object, own, sym.n_value, value)?;
+        let start = section_out_addr(self.out_secs, self.placements, oi, string)?;
+        Some(start + (value - object.sections[string.index()].addr))
     }
 }
 
@@ -462,7 +453,7 @@ fn refusal(
         Failure::Overflow(_) if kind == ARM64_RELOC_POINTER_TO_GOT => return overflow("POINTER_TO_GOT".into()),
         Failure::Overflow(_) => return overflow("ADRP target".into()),
         Failure::Misaligned(unit) => {
-            anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * unit)
+            anyhow!("{name}: {}-bit LDR/STR at {place:#x} is not {unit}-byte aligned", 8 * u64::from(unit))
         }
         Failure::NotLoad if arm64 => anyhow!("{name}: GOT or TLV load at {place:#x} is not a 64-bit LDR"),
         Failure::NotLoad if kind == X86_64_RELOC_TLV => anyhow!("{name}: TLV reloc requires MOVQ instruction"),

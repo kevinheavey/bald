@@ -129,13 +129,13 @@ fn add_section_dependencies(
         } else if object.cputype == CPU_TYPE_ARM && reloc.symbolnum() & ARM_NORMALIZED_SCATTERED != 0 {
             // A scattered ARM entry (a SECTDIFF, or the PAIR naming its
             // subtrahend) carries its target's input address, not a section.
-            if let Some(section_id) = object.section_containing(u64::from(source.reloc_value(index) as u32)) {
+            let from = u64::from(source.reloc_value(index) as u32);
+            if let Some(section_id) = object.section_containing(from) {
                 dependencies.push(AtomId::new(object_index, section_id));
                 // A C string label plus an offset reaches a later string.
-                let piece = &object.sections[section_id.index()];
-                if piece.sect_type() == bald_macho_types::S_CSTRING_LITERALS
-                    && let Some(to) = bald_macho_reloc_target::liveness::arm_scattered_target(object, source, index)
-                    && let Some(section_id) = bald_macho_reloc_target::liveness::crossed_cstring(object, piece, to)
+                if let Some(to) = bald_macho_reloc_target::liveness::arm_scattered_target(object, source, index)
+                    && let Some(section_id) =
+                        bald_macho_reloc_target::liveness::other_string(object, section_id, from, u64::from(to))
                 {
                     dependencies.push(AtomId::new(object_index, section_id));
                 }

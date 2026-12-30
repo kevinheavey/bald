@@ -385,11 +385,11 @@ fun lengths value => do
 
 # Numbers that are places in a list, and the order of a loader's globals.
 [wasm-import-names]
-roots = ["crate::got_order::reorder"]
+roots = ["crate::got_order::reorder", "crate::type_import_order::merge"]
 include = ["bald_wasm_values::numbers::arrange", "bald_wasm_got_module::_::of", "bald_wasm_got_module::GotModule", "bald_wasm_object::object::Import", "bald_wasm_object::object::_::clone"]
 labels = true
 cases = "WasmPlacesCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"], ParseRun = [], WasmImportOrder = ["merge_ok"] }
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]

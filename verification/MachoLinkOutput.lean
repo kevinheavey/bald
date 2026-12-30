@@ -61,19 +61,14 @@ def resolve (r : Referent) : Option Reloc.Resolved :=
     let a ← x.spot (← x.plan.pieces.of x.job.resolved h)
     return { made with home := .image a, descriptor := match h with | .inside f k _ => x.describes f k | _ => false }
 
-def context (file : Nat) : Reloc.Context where
+def context (file : Nat) (behind : Nat := 0) : Reloc.Context where
   arch := x.job.arch
   symbol := fun i => x.resolve (x.job.resolved.referent file i)
   start := fun k => ((x.files[file]?).bind (·.sections[k]?)).elim 0 (Int.ofNat ·.address)
   inside := fun k a => if a < 0 then none else
     ((x.plan.pieces.locate x.job.resolved file k a.toNat).bind x.spot).map Int.ofNat
-  apart := fun i addend =>
-    match x.job.resolved.home (x.job.resolved.referent file i) with
-    | .inside f k _ =>
-      if ((x.files[f]?).bind (·.sections[k]?)).any isStrings then
-        ((x.plan.pieces.reach x.job.resolved file (.symbol i,addend)).bind x.spot).map fun a => (a : Int)
-      else none
-    | _ => none
+  apart := fun i addend => (x.plan.pieces.apart x.job.resolved file i behind addend).bind fun (k,offset) =>
+    (x.spot (k,0)).map fun a => (a : Int)+offset
 
 /-- A field of a live piece. -/
 structure Field where
@@ -110,15 +105,15 @@ def Field.detour (f : Field) (r : Referent) : Option Nat :=
   | _, _ => none
 
 /-- The file's context, where a thunk takes the place of a stub. -/
+def Field.source (f : Field) : Piece := x.plan.pieces.all[f.piece]!
+
 def Field.context (f : Field) : Reloc.Context :=
   let symbol := fun i =>
     let r := x.job.resolved.referent f.file i
     (x.resolve r).map fun d => match f.detour x r with
       | some a => { d with stub := some (a : Int) }
       | none => d
-  { x.context f.file with symbol }
-
-def Field.source (f : Field) : Piece := x.plan.pieces.all[f.piece]!
+  { x.context f.file ((f.source x).behind x.files[f.file]! f.fixup) with symbol }
 
 def Field.site (f : Field) : Reloc.Site where
   address := f.address

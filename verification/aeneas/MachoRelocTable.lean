@@ -115,18 +115,18 @@ theorem legal_sizes {c : Context} {f : Fixup} {pcrel : Bool} {target : MachoLink
 
 variable {N E L T : Type}
 
-/-- The answers of Bald's tables about one relocation, and what the claim wants of it. `via` is where calls go. -/
+/-- The answers of Bald's tables about one relocation, and what the claim wants of it. `via` is where a call goes. -/
 inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link : L) (sites : section.Sites T N E) (place : section.Place)
-    (Kept : T → Prop) (Noted : Prop) (via : Int → Int) (data : Slice Std.U8) (x : PairedRelocation) : Want → Prop
+    (Kept : T → Prop) (Noted : Prop) (data : Slice Std.U8) (x : PairedRelocation) : Want → Prop
   /-- An instruction or a pointer on its own. `find'` is `find`, except for a call of a selector's stub. -/
-  | arm {a : Std.I64} {f : Fixup} {names : N} {c : Context} {s : Site} {pcrel : Bool} {target : MachoLink.Target} {find' : Names N E}
+  | arm {via : Int → Int} {a : Std.I64} {f : Fixup} {names : N} {c : Context} {s : Site} {pcrel : Bool} {target : MachoLink.Target} {find' : Names N E}
       (is : arm = true) (arch : c.arch ≠ .x64) (alone : x.pairing = .Single) (added : PairedRelocation.addend x = ok a)
       (placed : section.Place.fixup place x.reloc a = ok f) (checks : ∃ r, asks.check link x.reloc = ok r)
       (site : ∀ v, Kept v → ∃ v', sites.site v x.reloc = ok (names,v') ∧ Kept v') (refuses : Refuses asks link Noted x.reloc (some f.place))
       (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel target) = true) (room : f.at.val + f.width.val ≤ data.val.length)
       (asked : ∀ now v, arm64.apply find sites now f names x.index v = arm64.apply find' sites now f names x.index v)
       (known : Arm find' names c s f pcrel data target) (routes : f.kind.val = 2 → Routes sites Kept via x.index f.place) :
-      Item arm find asks link sites place Kept Noted via data x (Wanted via c s (fixup f pcrel target))
+      Item arm find asks link sites place Kept Noted data x (Wanted via c s (fixup f pcrel target))
   | x64 {f : Fixup} {names : N} {c : Context} {s : Site} {pcrel : Bool} {target : MachoLink.Target} {find' : Names N E}
       (is : arm = false) (arch : c.arch = .x64) (alone : x.pairing = .Single)
       (placed : section.Place.fixup place x.reloc 0#i64 = ok f) (checks : ∃ r, asks.check link x.reloc = ok r)
@@ -134,21 +134,19 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
       (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel target) = true) (room : f.at.val + f.width.val ≤ data.val.length)
       (asked : ∀ now, Fresh c (fixup f pcrel target) now data → x86_64.apply find now f names = x86_64.apply find' now f names)
       (known : X64 find' names c s f pcrel data target) :
-      Item arm find asks link sites place Kept Noted via data x (Wanted id c s (fixup f pcrel target))
+      Item arm find asks link sites place Kept Noted data x (Wanted id c s (fixup f pcrel target))
   /-- A difference to a symbol. -/
   | apart {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {from_ : MachoLink.Target} {ends : difference.Ends}
-      {behind : Std.I128} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
+      {behind : Std.I128} {other : Int → Option Int} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
       (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok n) (names_ : asks.second link m = ok names)
       (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok (ends,behind)))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val) = true)
       (room : p.val + n.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
-      (to_is : MachoRelocDifference.Minuend find names c i ends.to)
+      (to_is : MachoRelocDifference.Minuend find names c i behind.val other ends.to)
       (near : ∀ h : Std.I64, h.val = MachoRelocDifference.held data p.val n.val →
-        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends + behind.val < 2 ^ 63) (back : 0 ≤ behind.val)
-      (settled : behind.val = 0 ∨ ∀ h : Std.I64, h.val = MachoRelocDifference.held data p.val n.val →
-        c.apart i (MachoRelocDifference.sum h a ends) = none) :
-      Item arm find asks link sites place Kept Noted via data x (Wanted id c s (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val))
+        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends + behind.val < 2 ^ 63) (back : 0 ≤ behind.val) :
+      Item arm find asks link sites place Kept Noted data x (Wanted id c s (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val))
   /-- A difference to a place in a section. -/
   | within {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {base : Std.U64} {from_ : MachoLink.Target}
       {ends : difference.Ends} {behind : Std.I128} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
@@ -158,17 +156,17 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.section_ i) a.val) = true)
       (room : p.val + n.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
       (to_is : Section find names c i base) (run : find.address names = ok (.Ok ends.to)) :
-      Item arm find asks link sites place Kept Noted via data x (Wanted id c s (MachoRelocDifference.pair p.val n.val from_ (.section_ i) a.val))
+      Item arm find asks link sites place Kept Noted data x (Wanted id c s (MachoRelocDifference.pair p.val n.val from_ (.section_ i) a.val))
 
 variable {arm : Bool} {find : Names N E} {asks : section.Link L N E} {link : L} {sites : section.Sites T N E}
-  {place : section.Place} {Kept : T → Prop} {Noted : Prop} {via : Int → Int} {data : Slice Std.U8} {x : PairedRelocation} {w : Want}
+  {place : section.Place} {Kept : T → Prop} {Noted : Prop} {data : Slice Std.U8} {x : PairedRelocation} {w : Want}
 
-theorem Item.meets (h : Item arm find asks link sites place Kept Noted via data x w) :
+theorem Item.meets (h : Item arm find asks link sites place Kept Noted data x w) :
     Meets (one arm find asks link sites place) Kept Noted data x w := by
   have span {p n : Nat} {c : Context} {s : Site} {from_ target : MachoLink.Target} {a : Int} (j : Nat) (h : Span p n j) :
       (Wanted id c s (MachoRelocDifference.pair p n from_ target a)).touches j := ⟨Nat.le_trans h.1 (Nat.le_add_right _ _),h.2⟩
   cases h with
-  | @arm a f names c s pcrel target find' is arch alone added placed checks site refuses legal room asked known routes =>
+  | @arm via a f names c s pcrel target find' is arch alone added placed checks site refuses legal room asked known routes =>
     subst is
     obtain ⟨four,eight⟩ := legal_sizes legal
     refine single_meets alone added placed checks site refuses (fun j own => ?_) eight four fun now v kept size fresh => ?_
@@ -178,7 +176,10 @@ theorem Item.meets (h : Item arm find asks link sites place Kept Noted via data 
       change f.at.val ≤ _; omega
     · unfold filled
       rw [ite_eq_left rfl,asked]
-      exact arm_goes arch legal room known routes now v kept ⟨size,fresh⟩
+      obtain ⟨y,next,v',run,kept',lost | does⟩ := arm_goes arch legal room known routes now v kept ⟨size,fresh⟩
+      · obtain ⟨_,_,e,_,_,is_⟩ := lost
+        exact ⟨y,next,v',run,kept',.inl ⟨_,is_⟩⟩
+      · exact ⟨y,next,v',run,kept',.inr does⟩
   | @x64 f names c s pcrel target find' is arch alone placed checks site refuses legal room asked known =>
     subst is
     obtain ⟨four,eight⟩ := legal_sizes legal
@@ -194,18 +195,18 @@ theorem Item.meets (h : Item arm find asks link sites place Kept Noted via data 
       change f.at.val ≤ j+(if MachoLink.Arch.x64 = .x64 ∧ (f.kind.val = 3 ∨ f.kind.val = 9) then 3 else 0)
       simpa using own.1
     · obtain ⟨y,next,run,does⟩ := x64_goes arch none_ legal room known now ⟨size,fresh⟩
-      refine ⟨y,next,v,?_,kept,does⟩
+      refine ⟨y,next,v,?_,kept,.inr does⟩
       unfold filled
       simp only [Bool.false_eq_true,ite_false,asked now ⟨size,fresh⟩,run,bind_ok,uncurry]
-  | @apart a m names c s i from_ ends behind p n paired added at_ wide names_ refuses known_ legal room from_is to_is near back settled =>
+  | @apart a m names c s i from_ ends behind other p n paired added at_ wide names_ refuses known_ legal room from_is to_is near back =>
     refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,_,known_,fun now size fresh => ?_⟩)
     have whole : word now.val p.val n.val = word data.val p.val n.val := (show Fresh c _ now data from ⟨size,fresh⟩).word (Nat.le_refl _)
     have held : MachoRelocDifference.held now p.val n.val = MachoRelocDifference.held data p.val n.val := by
       unfold MachoRelocDifference.held; rw [whole]
     change ∃ y next, _ ∧ Does now next y (applyVia id c s _ (bytes now.val))
     rw [applyVia_id]
-    rw [← held] at near settled
-    exact MachoRelocDifference.difference_symbol legal (by rw [size]; exact room) from_is to_is near back settled
+    rw [← held] at near
+    exact MachoRelocDifference.difference_symbol legal (by rw [size]; exact room) from_is to_is near back
   | @within a m names c s i base from_ ends behind p n paired added at_ wide names_ refuses known_ legal room from_is to_is run =>
     refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,_,known_,fun now size fresh => ?_⟩)
     change ∃ y next, _ ∧ Does now next y (applyVia id c s _ (bytes now.val))
@@ -217,8 +218,9 @@ byte. Bald reports an error, or leaves the bytes that the claim computes from th
 fills in. These hold their addresses, if they are of this image. -/
 theorem table_is {I : Type} {it : core.iter.traits.iterator.Iterator I PairedRelocation} {i : I} {items : List PairedRelocation}
     {wants : List Want} {v : T} (reads : IteratorStream.Reads it.next i items)
-    (each : List.Forall₂ (Item arm find asks link sites place Kept Noted via data) (items.filter fun x => !second x) wants)
+    (each : List.Forall₂ (Item arm find asks link sites place Kept Noted data) (items.filter fun x => !second x) wants)
     (apart : wants.Pairwise Apart) (kept : Kept v) :
+    Unreached Noted (section.apply arm find asks sites it data link v i place) ∨
     ∃ r after v', section.apply arm find asks sites it data link v i place = ok (r,after,v') ∧ Kept v' ∧
       (r = .Ok () → ¬Noted → Done (bytes data.val) wants (bytes after.val)) :=
   relocates reads (each.imp fun _ _ h => h.meets) apart kept

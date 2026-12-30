@@ -110,17 +110,6 @@ impl<'a> SectionIndex<'a> {
             .map(|&(_, thumb, _)| thumb)
     }
 
-    pub fn addr_in_input_section(
-        &self,
-        out_secs: &[OutSec],
-        placements: &MachoPlacements,
-        oi: ObjectId,
-        value: u64,
-        input: InputSectionId,
-    ) -> Option<u64> {
-        self.lookup(out_secs, placements, oi, value, Some(input))
-    }
-
     pub fn addr_in_object(
         &self,
         out_secs: &[OutSec],
@@ -128,21 +117,10 @@ impl<'a> SectionIndex<'a> {
         object: ObjectId,
         value: u64,
     ) -> Option<u64> {
-        self.lookup(out_secs, placements, object, value, None)
-    }
-
-    fn lookup(
-        &self,
-        out_secs: &[OutSec],
-        placements: &MachoPlacements,
-        oi: ObjectId,
-        value: u64,
-        input: Option<InputSectionId>,
-    ) -> Option<u64> {
-        let cell = self.ranges.get(oi.index())?;
-        let object = &self.objects[oi.index()];
+        let cell = self.ranges.get(object.index())?;
+        let sections = &self.objects[object.index()].sections;
         let ranges = cell.get_or_init(|| {
-            let mut ranges: Vec<_> = (object.sections.iter().enumerate())
+            let mut ranges: Vec<_> = (sections.iter().enumerate())
                 .filter(|(_, sec)| sec.size > 0)
                 .map(|(si, sec)| (sec.addr, sec.addr.saturating_add(sec.size), si))
                 .collect();
@@ -151,10 +129,10 @@ impl<'a> SectionIndex<'a> {
         });
         let at = ranges.partition_point(|&(start, _, _)| start <= value).checked_sub(1)?;
         let (start, end, si) = ranges[at];
-        if value >= end || input.is_some_and(|input| self.objects[oi.index()].sections[si].input_section != input) {
+        if value >= end {
             return None;
         }
-        let pl = placements.get(AtomId::new(oi, InputSectionId::from_usize_unchecked(si)))?;
+        let pl = placements.get(AtomId::new(object, InputSectionId::from_usize_unchecked(si)))?;
         Some(out_secs[pl.out_sec.index()].addr + pl.offset + (value - start))
     }
 }
@@ -204,28 +182,40 @@ pub struct RelocTargetContext<'a> {
     pub demangle: bool,
 }
 
+/// What a symbol of `object` stands for: the object's own definition, unless
+/// it has none or, for a global weak one, another file's was chosen.
+#[inline]
+pub fn definition(
+    object: &MachoObject,
+    id: ObjectId,
+    symbol: SymbolId,
+    object_names: &ObjectNames,
+    globals: &NameMap<Def>,
+) -> Option<Def> {
+    let entry = &object.symbols[symbol.index()];
+    if entry.is_absolute() {
+        return Some(Def::Absolute { value: entry.n_value });
+    }
+    if !entry.is_defined_sect() {
+        return globals.get(&object_names.get(InputSymbolId::new(id, symbol))).copied();
+    }
+    if entry.is_weak_def()
+        && entry.is_ext()
+        && let Some(&chosen) = globals.get(&object_names.get(InputSymbolId::new(id, symbol)))
+    {
+        return Some(chosen);
+    }
+    Some(Def::Section { obj: id, sect: object.sym_sect[symbol.index()], value: entry.n_value })
+}
+
 pub fn reloc_target(context: &RelocTargetContext<'_>, oi: ObjectId, r: RelocationInfo) -> Result<u64> {
     let RelocTargetContext { out_secs, placements, objects, object_names, globals, demangle } = context;
     let obj = &objects[oi.index()];
     if r.is_extern() {
         let symbol_id = SymbolId::from_raw(r.symbolnum());
         let sym = &obj.symbols[symbol_id.index()];
-        if sym.is_absolute() {
-            return Ok(sym.n_value);
-        }
-        if sym.is_defined_sect() {
-            if sym.is_weak_def()
-                && sym.is_ext()
-                && let Some(&def) = globals.get(&object_names.get(InputSymbolId::new(oi, symbol_id)))
-            {
-                return Ok(final_addr(out_secs, placements, objects, def));
-            }
-            let def = Def::Section { obj: oi, sect: obj.sym_sect[symbol_id.index()], value: sym.n_value };
-            return Ok(final_addr(out_secs, placements, objects, def));
-        }
-        let name = object_names.get(InputSymbolId::new(oi, symbol_id));
-        match globals.get(&name) {
-            Some(&def) => Ok(final_addr(out_secs, placements, objects, def)),
+        match definition(obj, oi, symbol_id, object_names, globals) {
+            Some(def) => Ok(final_addr(out_secs, placements, objects, def)),
             // Undefined names are reported before layout: this one is a
             // dylib's, or left for dyld to look up.
             None => Err(bald_error::resolution(format!(

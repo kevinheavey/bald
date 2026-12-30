@@ -28,17 +28,46 @@ pub fn has_implicit_addend(arm64: bool, kind: u8) -> bool {
     }
 }
 
-/// Whether `symbol + addend`, the input address `target`, stays in the
-/// symbol's own atom `section`, its end included: a past-the-end pointer
-/// (`&array[N]`) is the end of its array, as ld64 and ld64.lld resolve it,
-/// not the start of whatever follows, which may be placed elsewhere. C
-/// string pieces are cut finer than the assembler's atoms, so there a
-/// label's base symbol plus an offset reaching the end names the next one.
+/// The other string that an offset leads to from the address `from` in the
+/// C string piece `own`. The input address `target` is the sum. Strings are
+/// placed one by one, so they need not follow each other in the output.
+///
+/// A pointer past the end (`"abc" + 4`) is still the end of its own string,
+/// as C has it, and so are places that no string of the section holds. The
+/// end of the section belongs to its last string.
+pub fn other_string(object: &MachoObject<'_>, own: InputSectionId, from: u64, target: u64) -> Option<InputSectionId> {
+    let sections = &object.sections;
+    let piece = &sections[own.index()];
+    if piece.sect_type() != S_CSTRING_LITERALS || within_own_string(object, piece, from, target) {
+        return None;
+    }
+    // The pieces of a section are next to each other, in the order of their
+    // addresses.
+    let section = piece.input_section;
+    let before =
+        |other: &MachoSection| other.input_section < section || other.input_section == section && other.addr <= target;
+    let index = sections.partition_point(before).checked_sub(1)?;
+    let other = &sections[index];
+    if index == own.index() || other.input_section != section || target - other.addr > other.size {
+        return None;
+    }
+    Some(InputSectionId::from_usize_unchecked(index))
+}
+
+/// Whether `target` is in `piece`, or at the end of the string that holds
+/// `from`. A piece can have several strings, if none of them has a copy.
 #[inline]
-pub fn within_own_atom(section: &MachoSection, target: u64) -> bool {
-    target >= section.addr
-        && (target - section.addr < section.size
-            || (target - section.addr == section.size && section.sect_type() != S_CSTRING_LITERALS))
+fn within_own_string(object: &MachoObject<'_>, piece: &MachoSection, from: u64, target: u64) -> bool {
+    if target < piece.addr || target - piece.addr > piece.size {
+        return false;
+    }
+    if target - piece.addr < piece.size {
+        return true;
+    }
+    let bytes = object.section_bytes(piece);
+    let rest = bytes.get(from.wrapping_sub(piece.addr) as usize..).unwrap_or(&[]);
+    // A NUL before the last byte ends the string sooner.
+    rest.iter().position(|&byte| byte == 0).is_none_or(|end| end + 1 == rest.len())
 }
 
 /// Relocation application maps local `symbol + addend` through the atom
@@ -115,34 +144,9 @@ pub fn additional_target(
     if offset == 0 {
         return None;
     }
-    let original = *object.sym_sect.get(symbol_index)?;
-    let section = object.sections.get(original.index())?;
-    if section.sect_type() != S_CSTRING_LITERALS {
-        return None;
-    }
-    let target = symbol.n_value.wrapping_add_signed(offset);
-    if within_own_atom(section, target) {
-        return None;
-    }
-    let contains = |atom: &MachoSection| target >= atom.addr && target - atom.addr < atom.size;
-    // This exceptional path can reach an earlier or a later literal. Do
-    // not interpret a negative displacement as an unsigned forward offset.
-    let same_section = |atom: &&MachoSection| atom.input_section == section.input_section;
-    let index = if target < section.addr {
-        object.sections[..original.index()]
-            .iter()
-            .rev()
-            .take_while(same_section)
-            .position(contains)
-            .map(|distance| original.index() - distance - 1)
-    } else {
-        object.sections[original.index() + 1..]
-            .iter()
-            .take_while(same_section)
-            .position(contains)
-            .map(|distance| original.index() + distance + 1)
-    }?;
-    Some(InputSectionId::from_usize_unchecked(index))
+    let own = *object.sym_sect.get(symbol_index)?;
+    object.sections.get(own.index())?;
+    other_string(object, own, symbol.n_value, symbol.n_value.wrapping_add_signed(offset))
 }
 
 /// The input address a scattered ARMv7 relocation's field reaches, which
@@ -159,21 +163,10 @@ pub fn arm_scattered_target(object: &MachoObject<'_>, source: &MachoSection, ind
     read_u32_le(object.section_bytes(source), usize::try_from(relocation.r_address).ok()?)
 }
 
-/// The C string `to` lies in when it is past `piece`, the one holding the
-/// address a scattered relocation names: as for a label plus an offset
-/// (`within_own_atom`), that later string is the target.
-#[inline]
-pub fn crossed_cstring(object: &AtomLookup<'_>, piece: &MachoSection, to: u32) -> Option<InputSectionId> {
-    if piece.sect_type() != S_CSTRING_LITERALS || within_own_atom(piece, u64::from(to)) {
-        return None;
-    }
-    object.section_containing(u64::from(to))
-}
-
 /// How far a scattered ARMv7 relocation moves its field: as far as the
 /// piece of its `r_value`, `from`, moved, unless `to`, the address the
-/// field reaches, is in a later C string (see `crossed_cstring`), which can
-/// be placed apart. `None` when `from` was not placed.
+/// field reaches, is in another C string, which can be placed apart.
+/// `None` when `from` was not placed.
 #[inline]
 pub fn scattered_shift(
     object: &AtomLookup<'_>,
@@ -183,18 +176,11 @@ pub fn scattered_shift(
 ) -> Option<i64> {
     let moved = |value: u32, addr: u64| addr as i64 - i64::from(value);
     let own = moved(from, lookup(from)?);
-    // Only a piece that moved differently needs the section search.
-    Some(match lookup(to).map(|addr| moved(to, addr)) {
-        Some(other)
-            if other != own
-                && object
-                    .section_containing(u64::from(from))
-                    .is_some_and(|piece| crossed_cstring(object, &object.sections[piece.index()], to).is_some()) =>
-        {
-            other
-        }
-        _ => own,
-    })
+    let start = u64::from(from);
+    let other = (object.section_containing(start))
+        .and_then(|piece| other_string(object, piece, start, u64::from(to)))
+        .map(|piece| object.sections[piece.index()].addr as u32);
+    Some(other.and_then(|start| Some(moved(start, lookup(start)?))).unwrap_or(own))
 }
 
 #[cfg(test)]
@@ -217,15 +203,51 @@ mod tests {
         }
     }
 
+    /// Sections of data and of strings. The strings are cut at 5 and 13, so
+    /// the second piece has two.
+    fn object() -> MachoObject<'static> {
+        let mut object = MachoObject::empty(CPU_TYPE_ARM64);
+        object.data = b"abc\0\0one\0two\0last\0";
+        let piece = |section, start: u64, end: u64, flags| MachoSection {
+            addr: 0x100 + start,
+            size: end - start,
+            offset: start as u32,
+            input_section: InputSectionId::from_usize_unchecked(section),
+            ..atom(flags)
+        };
+        object.sections = vec![
+            piece(0, 0, 18, 0),
+            piece(1, 0, 4, S_CSTRING_LITERALS),
+            piece(1, 4, 5, S_CSTRING_LITERALS),
+            piece(1, 5, 13, S_CSTRING_LITERALS),
+            piece(1, 13, 18, S_CSTRING_LITERALS),
+            piece(2, 18, 30, 0),
+        ];
+        object
+    }
+
     #[test]
-    fn past_the_end_stays_in_its_atom_except_for_string_pieces() {
-        let data = atom(0);
-        assert!(within_own_atom(&data, 0x100));
-        assert!(within_own_atom(&data, 0x120));
-        assert!(!within_own_atom(&data, 0x121));
-        assert!(!within_own_atom(&data, 0xff));
-        let strings = atom(S_CSTRING_LITERALS);
-        assert!(within_own_atom(&strings, 0x11f));
-        assert!(!within_own_atom(&strings, 0x120));
+    fn an_offset_leaves_its_string_only_past_the_end() {
+        let object = object();
+        let to = |own, from: u64, target: u64| {
+            other_string(
+                &object,
+                InputSectionId::from_usize_unchecked(own),
+                0x100 + from,
+                0x100_u64.wrapping_add(target),
+            )
+            .map(|piece| piece.index())
+        };
+        // The end of a string is its own, and then the next ones follow.
+        assert_eq!([to(1, 0, 3), to(1, 0, 4), to(1, 1, 4), to(1, 0, 5)], [None, None, None, Some(3)]);
+        assert_eq!([to(2, 4, 5), to(2, 4, 3), to(2, 4, 4)], [None, Some(1), None]);
+        // From "one", the end of "two" is the start of "last".
+        assert_eq!([to(3, 5, 9), to(3, 5, 13), to(3, 9, 13), to(3, 11, 13)], [None, Some(4), None, None]);
+        // The section's end is that of the last string. Nothing lies beyond.
+        assert_eq!(
+            [to(1, 0, 18), to(4, 13, 18), to(1, 0, 19), to(1, 0, 0_u64.wrapping_sub(1))],
+            [Some(4), None, None, None]
+        );
+        assert_eq!([to(0, 0, 4), to(0, 0, 18), to(0, 0, 20)], [None, None, None]);
     }
 }

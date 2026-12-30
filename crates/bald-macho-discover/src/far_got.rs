@@ -57,13 +57,7 @@ pub fn extend(
                 if seen.contains(&(name, owner)) {
                     continue;
                 }
-                let own = symbol.is_defined_sect().then(|| Def::Section {
-                    obj: object_id,
-                    sect: object.sym_sect[symbol_id.index()],
-                    value: symbol.n_value,
-                });
-                let resolved = globals.get(&name).copied();
-                let definition = if symbol.is_weak_def() { resolved.or(own) } else { own.or(resolved) };
+                let definition = bald_macho_reloc_target::definition(object, object_id, symbol_id, names, globals);
                 let definition = definition.or_else(|| {
                     let common = synthetic.common?;
                     let commons = commons.get_or_insert_with(|| {
@@ -92,7 +86,7 @@ pub fn extend(
                     continue;
                 }
                 if seen.insert((name, owner)) {
-                    slots.local.push(name, own.filter(|_| !symbol.is_weak_def()), owner);
+                    slots.local.push(name, owner.map(|_| definition), owner);
                 }
             }
         }

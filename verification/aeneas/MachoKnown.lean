@@ -44,21 +44,21 @@ theorem known_symbol (tells : Tells K T) (filed : Filed T.globals) {i : Std.U32}
   obtain ⟨w,weak_,hw⟩ := weak_is y
   obtain ⟨e,ext,he⟩ := shared_is y
   rw [← wide] at obj sym
-  simp only [KnownAddresses.target,reloc_target,bald_macho_ids.ObjectId.index,bind_ok,at_slice obj,extern,ite_true,num,
+  simp only [KnownAddresses.target,reloc_target,definition,bald_macho_ids.ObjectId.index,bind_ok,at_slice obj,extern,ite_true,num,
     bald_macho_ids.SymbolId.from_raw,bald_macho_ids.SymbolId.from_u32,bald_macho_ids.SymbolId.index,at_vec sym,absolute,defined,weak_,ext,
     bald_macho_ids.InputSymbolId.new,named,lookup_is filed] at known ⊢
   have by_name (h : KnownAddresses.name K id = ok (some u)) : ∃ d, lookup T id = some d ∧ final_addr T.out_secs T.placements T.objects d = ok u := by
     obtain ⟨d,found,put⟩ := tells.names id u h
     exact ⟨d,found,final put⟩
   cases abs with
-  | true => simp only [ite_true] at known ⊢; simpa using known
+  | true => simp only [ite_true,bind_ok,final_addr] at known ⊢; simpa using known
   | false =>
     simp only [Bool.false_eq_true,ite_false] at known ⊢
     cases def_ with
     | false =>
       simp only [Bool.false_eq_true,ite_false] at known ⊢
       obtain ⟨d,found,run⟩ := by_name known
-      simp only [found,run,bind_ok]
+      simp only [found,core.option.Option.copied,run,bind_ok]
     | true =>
       obtain ⟨k,s,sect,has,start,small⟩ := inside (hdef.mp rfl)
       rw [← wide] at sect
@@ -66,14 +66,14 @@ theorem known_symbol (tells : Tells K T) (filed : Filed T.globals) {i : Std.U32}
       have own (h : moved_to K.atoms o k y.n_value = ok (some u)) : final_addr T.out_secs T.placements T.objects (.Section o k y.n_value) = ok u :=
         final (tells.moved o k s _ _ has start small h)
       cases w with
-      | false => simp only [Bool.false_eq_true,ite_false] at known ⊢; rw [own known,bind_ok]
+      | false => simp only [Bool.false_eq_true,ite_false] at known ⊢; simp only [own known,bind_ok]
       | true =>
         cases e with
-        | false => simp only [ite_true,Bool.false_eq_true,ite_false] at known ⊢; rw [own known,bind_ok]
+        | false => simp only [ite_true,Bool.false_eq_true,ite_false] at known ⊢; simp only [own known,bind_ok]
         | true =>
           simp only [ite_true] at known ⊢
           obtain ⟨d,found,run⟩ := by_name known
-          simp only [found,run,bind_ok]
+          simp only [found,core.option.Option.copied,run,bind_ok]
 
 /-- They answer for each symbol, if only that they do not know. -/
 theorem known_total (tells : Tells K T) {i : Std.U32} {y : Entry} (row : Row T o x i y) {r : Info} (names : external r) (is : number r = i.val) :

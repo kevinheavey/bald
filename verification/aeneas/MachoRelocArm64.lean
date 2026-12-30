@@ -354,6 +354,10 @@ theorem finish {c : Context} {s : Site} {r : Rule} {f : Fixup} {pcrel : Bool} {i
     obtain ⟨done,_,put⟩ := is
     exact ⟨done,(stores_one _ _ _ _).trans put⟩
 
+/-- A call has to go through a thunk, but none serves it. Bald reports that. -/
+def Lost (sites : section.Sites T N E) (v : T) (index : Std.Usize) (at_ : Std.U64) (x : core.result.Result Unit (Failure E)) : Prop :=
+  ∃ (t : Std.U64) (e : E) (v' : T), sites.route v index at_ t = ok (.Err e,v') ∧ x = .Err (.Name e)
+
 theorem instruction_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat} {d : Resolved} {r : Rule} {f : Fixup} {pcrel : Bool}
     {out : Slice Std.U8} (arm : c.arch ≠ .x64) (entry : Entry f.kind.val r)
     (sym : Symbol find names c i d r.reach f.addend.val)
@@ -362,9 +366,10 @@ theorem instruction_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat
     (suits : Suits r.form (BitVec.ofNat 32 (word out.val f.at.val 4)))
     (near : ∀ r' a, MachoLink.Reloc.aim c s (fixup f pcrel (.symbol i)) (word out.val f.at.val 4) = .ok (r',a) → Near a)
     {Kept : T → Prop} (kept : Kept v)
-    (sent : f.kind.val = 2 → ∀ t : Std.U64, ∃ w v', sites.route v index f.place t = ok (.Ok w,v') ∧ (w.val : Int) = via t.val ∧ Kept v') :
+    (sent : f.kind.val = 2 → ∀ t : Std.U64, (∃ w v', sites.route v index f.place t = ok (.Ok w,v') ∧ (w.val : Int) = via t.val ∧ Kept v') ∨
+      ∃ e v', sites.route v index f.place t = ok (.Err e,v') ∧ Kept v') :
     ∃ x after v', arm64.apply find sites out f names index v = ok (x,after,v') ∧ Kept v' ∧
-      Does out after x (applyVia via c s (fixup f pcrel (.symbol i)) (bytes out.val)) := by
+      (f.kind.val = 2 ∧ Lost sites v index f.place x ∨ Does out after x (applyVia via c s (fixup f pcrel (.symbol i)) (bytes out.val))) := by
   obtain ⟨x,run,meets⟩ := aim_is (s := s) (pcrel := pcrel) arm entry sym (word out.val f.at.val 4)
   have stored : CoreLink.field (bytes out.val) (fixup f pcrel (.symbol i)).offset (fixup f pcrel (.symbol i)).kind.width =
       .ok (word out.val f.at.val 4) := by
@@ -383,7 +388,7 @@ theorem instruction_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat
   | error e =>
     rw [aimed] at meets
     obtain ⟨e',rfl⟩ := meets
-    exact ⟨_,_,_,by follow [arm64.apply,run],kept,(⟨_,rfl⟩ : ∃ e, core.result.Result.Err _ = .Err e)⟩
+    exact ⟨_,_,_,by follow [arm64.apply,run],kept,.inr (⟨_,rfl⟩ : ∃ e, core.result.Result.Err _ = .Err e)⟩
   | ok pair =>
     obtain ⟨r',a⟩ := pair
     rw [aimed] at meets
@@ -408,27 +413,29 @@ theorem instruction_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat
               | .Err error => ok (.Err (.Name error),out,v1)
             else do
               let (r1,out1) ← arm64.store E out f u direct
-              ok (r1,out1,v)) = ok (x,after,v') ∧ Kept v' ∧ Does out after x (do
+              ok (r1,out1,v)) = ok (x,after,v') ∧ Kept v' ∧ (f.kind.val = 2 ∧ Lost sites v index f.place x ∨ Does out after x (do
               CoreLink.require (r'.form.width == (fixup f pcrel (.symbol i)).kind.width) "relocation has the wrong width"
               MachoLink.Reloc.emit c s (fixup f pcrel (.symbol i)) (bytes out.val) (word out.val f.at.val 4) r'.form
                 (match r'.reach, MachoLink.Reloc.Aim.address t direct with
                 | .call, .address t direct => .address (via t) direct
-                | _, a => a)) := by
+                | _, a => a))) := by
         by_cases calls : f.kind = 2#u8
         · have reach : r'.reach = .call := by
             rw [calls] at entry
             simp only [Entry] at entry
             rcases entry with ⟨_,rfl⟩ | ⟨k,_⟩ | ⟨k,_⟩ | ⟨k,_⟩ | ⟨k,_⟩ | ⟨k,_⟩ | ⟨k,_⟩ | ⟨k,_⟩ <;> first | rfl | exact absurd k (by decide)
-          obtain ⟨w,v',went,vw,kept'⟩ := sent (by rw [calls]; rfl) u
+          rcases sent (by rw [calls]; rfl) u with ⟨w,v',went,vw,kept'⟩ | ⟨e,v',went,kept'⟩
+          swap
+          · exact ⟨_,_,v',by simp only [calls,ite_true,went,bind_ok,uncurry]; rfl,kept',.inl ⟨by rw [calls]; rfl,u,e,v',went,rfl⟩⟩
           obtain ⟨x,after,run,does⟩ := finish (E := E) (pcrel := pcrel) (i := i) arm entry place room four suits w direct
-          refine ⟨x,after,v',by simp only [calls,ite_true,went,bind_ok,uncurry,run],kept',?_⟩
+          refine ⟨x,after,v',by simp only [calls,ite_true,went,bind_ok,uncurry,run],kept',.inr ?_⟩
           rw [vw,is] at does
           rw [reach]; exact does
         · have reach : r'.reach ≠ .call := by
             rcases entry with ⟨k,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;>
               first | exact absurd (kind_is (by decide) k) calls | exact nofun
           obtain ⟨x,after,run,does⟩ := finish (E := E) (pcrel := pcrel) (i := i) arm entry place room four suits u direct
-          refine ⟨x,after,v,by simp only [calls,ite_false,run,bind_ok,uncurry],kept,?_⟩
+          refine ⟨x,after,v,by simp only [calls,ite_false,run,bind_ok,uncurry],kept,.inr ?_⟩
           rw [is] at does
           convert does using 5
           split

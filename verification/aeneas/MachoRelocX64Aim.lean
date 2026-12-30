@@ -81,8 +81,7 @@ theorem symbol_exact {c : Context} {i : Nat} {d : Resolved} {reach : Reach} {add
         exact ⟨_,by follow [x86_64.target,sym.plain,bne_self_eq_false,p,p'],rfl⟩
       · obtain ⟨o,found,_,is'⟩ := sym.apart a h
         rw [home] at is'
-        have : o = none := by simpa using is'
-        subst this
+        subst is'
         exact ⟨_,by follow [x86_64.target,sym.plain,bne_iff_ne.mpr h,found,p,p'],rfl⟩
     obtain ⟨y,ran,rfl⟩ := done
     exact ⟨_,ran,⟨z,rfl,by rw [vz,value]⟩,by omega,by omega⟩
@@ -102,15 +101,14 @@ theorem symbol_exact {c : Context} {i : Nat} {d : Resolved} {reach : Reach} {add
       exact ⟨_,by follow [x86_64.target,sym.plain,bne_self_eq_false,p,p'],⟨z,rfl,rfl⟩,by omega,by omega⟩
     · obtain ⟨o,found,_,is'⟩ := sym.apart a h
       rw [home] at is'
-      replace is' : o.map (fun u => (u.val : Int)) = c.apart i a.val := is'
       cases o with
       | none =>
-        have offset_ : c.offset i x a.val = z.val := by rw [Context.offset,← is',vz,is]; rfl
+        have offset_ : c.offset i x a.val = z.val := by rw [← is',vz,is]; rfl
         rw [offset_]
         exact ⟨_,by follow [x86_64.target,sym.plain,bne_iff_ne.mpr h,found,p,p'],⟨z,rfl,rfl⟩,by omega,by omega⟩
       | some t =>
         obtain ⟨vt,_,_⟩ := WideInts.nat64 t
-        have offset_ : c.offset i x a.val = t.val := by rw [Context.offset,← is']; rfl
+        have offset_ : c.offset i x a.val = t.val := by rw [← is']; rfl
         rw [offset_]
         exact ⟨_,by follow [x86_64.target,sym.plain,bne_iff_ne.mpr h,found],⟨_,rfl,vt⟩,by omega,by omega⟩
 

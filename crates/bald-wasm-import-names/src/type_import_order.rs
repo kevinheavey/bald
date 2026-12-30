@@ -117,13 +117,24 @@ pub fn interleave(
         let rank = names[&(kind, objects[r.0].symbols[r.1].name)];
         first(if kind == 0 { &mut functions[index] } else { &mut tag_ranks[index] }, rank);
     }
-    let mut order = Vec::with_capacity(imports.len() + tags.len());
+    Some(merge(&functions, &tag_ranks))
+}
+
+/// Whether a function import comes before a tag import. Those without a rank are first and last.
+fn function_first(function: (usize, Option<Rank>), tag: (usize, Option<Rank>)) -> bool {
+    let function = function.1.map_or((0, 0, function.0), |rank| (1, rank.0, rank.1));
+    let tag = tag.1.map_or((2, 0, tag.0), |rank| (1, rank.0, rank.1));
+    function <= tag
+}
+
+/// The kind and index of each import, by rank. Imports of one kind keep their order.
+fn merge(functions: &[Option<Rank>], tags: &[Option<Rank>]) -> Vec<(u8, u32)> {
+    let mut order = Vec::with_capacity(functions.len() + tags.len());
     let (mut function, mut tag) = (0, 0);
-    while function < imports.len() || tag < tags.len() {
-        let function_rank =
-            functions.get(function).map(|rank| rank.map_or((0, 0, function), |rank| (1, rank.0, rank.1)));
-        let tag_rank = tag_ranks.get(tag).map(|rank| rank.map_or((2, 0, tag), |rank| (1, rank.0, rank.1)));
-        if function_rank.is_some() && (tag_rank.is_none() || function_rank <= tag_rank) {
+    while function < functions.len() || tag < tags.len() {
+        if tag == tags.len()
+            || (function < functions.len() && function_first((function, functions[function]), (tag, tags[tag])))
+        {
             order.push((0, function as u32));
             function += 1;
         } else {
@@ -131,5 +142,5 @@ pub fn interleave(
             tag += 1;
         }
     }
-    Some(order)
+    order
 }

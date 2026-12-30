@@ -212,20 +212,55 @@ def ends (f : ObjectFile) (q : Fixup) (source stored : Nat) : List (Target × In
     let start : Int := ((f.sections[k]?).map (·.address)).getD 0
     [(q.target,addend+start),(.section_ k,start)]
 
-/-- Strings are pieces of their own, so an offset from the name of one can
-lead into another. -/
 def isStrings (s : Section) : Bool := s.type == 2
 
-/-- The piece that one end leads to, if it is in this image. -/
-def Pieces.reach (x : Pieces) (r : Resolved) (file : Nat) : Target × Int → Option (Nat × Nat)
-  | (.section_ k,address) => if address < 0 then none else x.locate r file k address.toNat
+/-- Another string of the file, which an offset from a symbol leads to, and where it leads in it. Strings are pieces of their own, so the image
+can have them apart.
+
+One past the end of the symbol's own string is still in that string, as C has it (`"abc"+4`), though the next one starts there. An offset
+that leads to no string of the section counts from the symbol, as all others do. So does one from a symbol that can mean another file's
+definition. On x86-64, Apple's linker does that for all external symbols.
+
+A relocation can also name the section and an address in it. That can only mean the string which starts there, or at the end of the section
+the last one. Compilers name the symbol when there is an offset. -/
+def Pieces.other (x : Pieces) (r : Resolved) (file i : Nat) (addend : Int) : Option (Nat × Nat) := do
+  let f ← r.files[file]?
+  let s ← f.symbols[i]?
+  let .inside k := s.location | none
+  if !isStrings (← f.sections[k]?) || s.external && (f.arch == .x64 || s.desc &&& 0x80 != 0) then none
+  let to := (s.value : Int)+addend
+  if addend == 0 || to < 0 then none
+  let own ← x.locate r file k s.value
+  let other ← x.locate r file k to.toNat
+  if other.1 == own.1 || own.2+addend == x.all[own.1]!.size then none
+  return other
+
+/-- How far the field of a difference lies behind the symbol that is taken away, in the same piece. -/
+def Piece.behind (p : Piece) (f : ObjectFile) (q : Fixup) : Nat :=
+  match q.kind.minus with
+  | some (.symbol j) =>
+    match f.symbols[j]? with
+    | some m => match m.location with
+      | .inside k => if k = p.section_ ∧ p.address ≤ m.value ∧ m.value ≤ p.address+q.offset then p.address+q.offset-m.value else 0
+      | _ => 0
+    | none => 0
+  | _ => 0
+
+/-- The same for a difference. An assembler states `name - .` as the distance from the last symbol before the field, so the addend is less by
+the way to there (`behind`). The object doesn't say which one is meant. If one of them leaves the string where it is, that is the one, since
+then nobody asked for another string. Else it is the distance from the field. -/
+def Pieces.apart (x : Pieces) (r : Resolved) (file i behind : Nat) (addend : Int) : Option (Nat × Int) :=
+  match x.other r file i addend with
+  | none => none
+  | some _ => (x.other r file i (addend+behind)).map fun p => (p.1,p.2-behind)
+
+/-- The piece that one end leads to, if it is in this image, and how far from its start. -/
+def Pieces.reach (x : Pieces) (r : Resolved) (file behind : Nat) : Target × Int → Option (Nat × Int)
+  | (.section_ k,address) => if address < 0 then none else (x.locate r file k address.toNat).map fun p => (p.1,p.2)
   | (.symbol i,addend) =>
-    match r.home (r.referent file i) with
-    | .inside f k a =>
-      if ((r.files[f]?).bind (·.sections[k]?)).any isStrings && 0 ≤ (a : Int)+addend then
-        (x.locate r f k ((a : Int)+addend).toNat).or (x.locate r f k a)
-      else x.locate r f k a
-    | h => x.of r h
+    match x.apart r file i behind addend with
+    | some p => some p
+    | none => (x.of r (r.home (r.referent file i))).map fun p => (p.1,p.2+addend)
 
 namespace Job
 
@@ -318,7 +353,7 @@ def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
   | none => []
   | some file => p.fixups.toList.flatMap fun q =>
     (ends j.resolved.files[file]! q (p.address+q.offset) ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
-      (x.reach j.resolved file e).map (·.1)
+      (x.reach j.resolved file (p.behind j.resolved.files[file]! q) e).map (·.1)
 
 /-- What each piece needs. A function needs its personality, exception
 table and record in `__eh_frame`. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever

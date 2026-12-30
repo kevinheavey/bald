@@ -144,6 +144,49 @@ fn relative_pointers_past_a_string_follow_the_folded_next_string() {
     }
 }
 
+/// A pointer one past the end of a string is the end of that string, as C
+/// has it (`"abc" + sizeof "abc"`), even where another string follows that
+/// is placed elsewhere. It came out as the start of that one.
+#[test]
+fn the_end_of_a_string_stays_with_it() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let copies = t.cc(
+            arch,
+            ".section __TEXT,__cstring,cstring_literals\nl_next:.asciz \"XYZ\"\nl_pad:.asciz \"padding\"\nl_abc:.asciz \"abc\"\n\
+             .data\n.globl _copies\n_copies:.quad l_next, l_pad, l_abc\n.subsections_via_symbols\n",
+        );
+        for name in ["l_base", "_global"] {
+            let globl = if name == "_global" { ".globl _global\n" } else { "" };
+            let source = |more: &str| {
+                format!(
+                    ".section __TEXT,__cstring,cstring_literals\n{globl}{name}: .asciz \"abc\"\n.asciz \"XYZ\"\nl_last: .asciz \"def\"\n\
+                     .data\n.globl _start, _end, _ends\n_start: .quad {name}\n_end: .quad {name}+4\n\
+                     _ends: .quad l_last, l_last+4, {name}+3{more}\n.globl _apart\n.p2align 3\n\
+                     _apart: .quad {name}+4 - _apart, {name} - _apart\n.subsections_via_symbols\n"
+                )
+            };
+            let user = t.cc(arch, &source(""));
+            let objects = [copies.as_path(), user.as_path()];
+            let check = |path: &Path, what: &str| {
+                let image = Image::read(path);
+                let word = |name: &str, index: u64| image.u64(image.value(name) + 8 * index);
+                assert_eq!(string_at(&image, "_start", b"abc\0") + 4, word("_end", 0), "{arch} {name} {what}");
+                assert_eq!(word("_ends", 0) + 4, word("_ends", 1), "{arch} {name} {what}: the last string");
+                assert_eq!(word("_ends", 2) + 1, word("_end", 0), "{arch} {name} {what}: the NUL");
+                assert_eq!(word("_apart", 1) + 4, word("_apart", 0), "{arch} {name} {what}: relative");
+            };
+            for flags in [&[][..], &["-dead_strip"]] {
+                check(&t.link(arch, &objects, flags, true, false), "LLD");
+                check(&t.link(arch, &objects, flags, false, false), "Bald");
+            }
+            check(&t.link(arch, &objects, &[], false, true), "first");
+            let edited = t.cc(arch, &source(", 1"));
+            check(&t.link(arch, &[copies.as_path(), edited.as_path()], &[], false, true), "relinked");
+        }
+    }
+}
+
 /// A relative pointer to a C string from inside its atom (a Swift type
 /// descriptor's name, `.long l_name - .` at offset 8): the field holds the
 /// string's addend less the place's offset, which names no other string.

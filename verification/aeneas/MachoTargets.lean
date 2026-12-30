@@ -1,12 +1,10 @@
 import Straight
 import WideInts
 import MachoReloc
-import MachoLinkResolve
 
 /-! What Bald takes for S: the address in the output of what a relocation
-names. The definition is the one that the reference's `Resolved.home` finds. -/
+names. -/
 open Aeneas Aeneas.Std Result bald_macho_reloc bald_macho_reloc_target
-open MachoLink (Home Referent)
 namespace MachoTargets
 set_option linter.unusedSimpArgs false
 
@@ -208,148 +206,67 @@ theorem entry_is {V : Type} {m : bald_macho_name_map.NameMap V} (filed : Filed m
 theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_macho_names.NameId) :
     bald_macho_name_map.NameMap.get T.globals id = ok (lookup T id) := entry_is filed id
 
-/-- Bald's form of a definition. Without one, a dylib has the symbol or it is missing. -/
-def Means : Home → Option Def → Prop
-  | .inside f k v, d => ∃ o k' v', d = some (.Section o k' v') ∧ o.val = f ∧ k'.val = k ∧ v'.val = v
-  | .common _, d | .header, d => ∃ a, d = some (.Common a)
-  | .absolute v, d => ∃ v', d = some (.Absolute v') ∧ v'.val = v
-  | .outside _, d | .missing, d => d = none
+/-- The definition that Bald takes for entry `y`, which is symbol `i` of object `x` and goes by the name `id`: the object's own, unless it has none or
+another can replace it. -/
+inductive Takes (T : RelocTargetContext) (x : Object) (o : bald_macho_ids.ObjectId) (i : Std.U32) (y : Entry) (id : bald_macho_names.NameId) : Option Def → Prop
+  | absolute (is : type y = 1) : Takes T x o i y id (some (.Absolute y.n_value))
+  | own {k : bald_macho_ids.InputSectionId} (is : type y = 7) (alone : ¬(weak y ∧ shared y)) (sect : x.sym_sect.val[i.val]? = some k) :
+    Takes T x o i y id (some (.Section o k y.n_value))
+  | table (no : type y ≠ 1) (out : shared y) (has : type y = 7 → weak y ∧ lookup T id ≠ none) : Takes T x o i y id (lookup T id)
 
-/-- Entry `i` of an object's symbol table says what the reference reads there. -/
-structure Reads (x : Object) (i : Nat) (y : Entry) (s : MachoLink.Symbol) : Prop where
-  external : s.external = true ↔ shared y
-  value : s.value = y.n_value.val
-  location : match s.location with
-    | .inside k => type y = 7 ∧ ∃ k', x.sym_sect.val[i]? = some k' ∧ k'.val = k
-    | .absolute => type y = 1
-    | .undefined | .common .. => type y ≠ 7 ∧ type y ≠ 1 ∧ shared y
-    | .alias _ => False
+theorem definition_is {T : RelocTargetContext} {x : Object} {o : bald_macho_ids.ObjectId} {i : Std.U32} {y : Entry} {id : bald_macho_names.NameId} {d : Option Def}
+    (takes : Takes T x o i y id d) (filed : Filed T.globals) (sym : x.symbols.val[i.val]? = some y)
+    (named : bald_macho_names.ObjectNames.get T.object_names ⟨o,i⟩ = ok id) : definition x o i T.object_names T.globals = ok d := by
+  obtain ⟨abs,absolute,habs⟩ := absolute_is y
+  obtain ⟨def_,defined,hdef⟩ := defined_is y
+  obtain ⟨w,weak_,hw⟩ := weak_is y
+  obtain ⟨e,ext,he⟩ := shared_is y
+  rw [← wide] at sym
+  simp only [definition,bald_macho_ids.SymbolId.index,bind_ok,at_vec sym,absolute,defined,weak_,ext,bald_macho_ids.InputSymbolId.new,named,lookup_is filed]
+  cases takes with
+  | absolute one => simp [habs.mpr one]
+  | own seven alone found =>
+    have no : abs = false := by cases abs with | false => rfl | true => have := habs.mp rfl; omega
+    rw [← wide] at found
+    have : w = false ∨ e = false := by
+      rw [← hw,← he] at alone; cases w <;> cases e <;> simp_all
+    rcases this with rfl | rfl <;> simp [no,hdef.mpr seven,at_vec found]
+  | table one out has =>
+    have no : abs = false := by simpa using fun h => one (habs.mp h)
+    by_cases seven : type y = 7
+    · obtain ⟨light,some_⟩ := has seven
+      cases have_ : lookup T id with
+      | none => exact absurd have_ some_
+      | some d => simp [no,hdef.mpr seven,hw.mpr light,he.mpr out]
+    · have none_ : def_ = false := by simpa using fun h => seven (hdef.mp h)
+      simp [no,none_,core.option.Option.copied]
 
-/-- Bald's tables have the reference's choices, as far as symbol `i` of an object needs them. -/
-structure Agrees (T : RelocTargetContext) (r : MachoLink.Resolved) (o : bald_macho_ids.ObjectId) (i : Std.U32) (y : Entry) : Prop where
-  table : Filed T.globals
-  entry : ∃ x s, T.objects.val[o.val]? = some x ∧ x.symbols.val[i.val]? = some y ∧
-    (r.files[o.val]?).bind (·.symbols[i.val]?) = some s ∧ Reads x i.val y s ∧
-    ∃ id, bald_macho_names.ObjectNames.get T.object_names ⟨o,i⟩ = ok id ∧
-      (shared y → Means (r.home (r.named s.name)) (lookup T id) ∧
-        /- A definition that no other one can replace is the chosen one, and a weak one has a choice. -/
-        (type y = 7 ∨ type y = 1 → ¬weak y → r.home (r.named s.name) = MachoLink.Resolved.symbolHome o.val s) ∧
-        (weak y → lookup T id ≠ none))
-
-/-- The definition that Bald takes. -/
-theorem chosen {T : RelocTargetContext} {r : MachoLink.Resolved} {o : bald_macho_ids.ObjectId} {i : Std.U32} {y : Entry}
-    (agrees : Agrees T r o i y) {rel : Info} (names : external rel) (is : number rel = i.val) :
-    ∃ d, Means (r.home (r.referent o.val i.val)) d ∧ match d with
-      | some d => reloc_target T o rel = (final_addr T.out_secs T.placements T.objects d >>= fun u => ok (.Ok u))
-      | none => ∃ e, reloc_target T o rel = ok (.Err e) := by
-  obtain ⟨x,s,obj,sym,file,reads,id,named,global⟩ := agrees.entry
+/-- Bald's S for a symbol is the address of that definition, and Bald refuses a symbol without one. The caller asks for the imports first. -/
+theorem symbol_is {T : RelocTargetContext} {x : Object} {o : bald_macho_ids.ObjectId} {i : Std.U32} {y : Entry} {id : bald_macho_names.NameId} {d : Option Def}
+    (takes : Takes T x o i y id d) (filed : Filed T.globals) (obj : T.objects.val[o.val]? = some x) (sym : x.symbols.val[i.val]? = some y)
+    (named : bald_macho_names.ObjectNames.get T.object_names ⟨o,i⟩ = ok id) {rel : Info} (names : external rel) (is : number rel = i.val) :
+    match (generalizing := false) d with
+    | some d => ∀ a, Put T d a → ∃ u, reloc_target T o rel = ok (.Ok u) ∧ u.val = a
+    | none => ∃ e, reloc_target T o rel = ok (.Err e) := by
+  have run := definition_is takes filed sym named
   obtain ⟨b,extern,hb⟩ := extern_is rel
   obtain ⟨n,num,hn⟩ := number_is rel
   have : n = i := UScalar.eq_of_val_eq (hn.trans is)
   subst this
   have : b = true := hb.mpr names
   subst this
-  obtain ⟨abs,absolute,habs⟩ := absolute_is y
-  obtain ⟨def_,defined,hdef⟩ := defined_is y
-  obtain ⟨w,weak_,hw⟩ := weak_is y
-  obtain ⟨e,ext,he⟩ := shared_is y
-  have obj' := obj
   rw [← wide] at obj sym
-  have refers : r.referent o.val n.val = if s.external then r.named s.name else .own o.val n.val := by
-    have := reads.location
-    simp only [MachoLink.Resolved.referent,file]
-    split <;> simp_all
-  have own : r.home (.own o.val n.val) = MachoLink.Resolved.symbolHome o.val s := by simp only [MachoLink.Resolved.home,file]
-  -- What is in the object itself.
-  have mine : type y = 7 → ∃ k, x.sym_sect.val[n.val]? = some k ∧
-      Means (MachoLink.Resolved.symbolHome o.val s) (some (.Section o k y.n_value)) := by
-    intro seven
-    have at_ := reads.location
-    cases place : s.location <;> rw [place] at at_ <;> simp only [seven] at at_
-    case inside k =>
-      obtain ⟨_,k',found,rfl⟩ := at_
-      refine ⟨k',found,?_⟩
-      simp only [MachoLink.Resolved.symbolHome,place]
-      exact ⟨o,k',y.n_value,rfl,rfl,rfl,reads.value.symm⟩
-    all_goals simp at at_
-  have constant : type y = 1 → Means (MachoLink.Resolved.symbolHome o.val s) (some (.Absolute y.n_value)) := by
-    intro one
-    have at_ := reads.location
-    cases place : s.location <;> rw [place] at at_ <;> simp only [one] at at_
-    case absolute =>
-      simp only [MachoLink.Resolved.symbolHome,place]
-      exact ⟨y.n_value,rfl,reads.value.symm⟩
-    all_goals simp at at_
-  -- A definition that counts is the object's own.
-  have settled : type y = 7 ∨ type y = 1 → ¬(weak y ∧ shared y) → r.home (r.referent o.val n.val) = MachoLink.Resolved.symbolHome o.val s := by
-    intro here alone
-    rw [refers]
-    split
-    · rename_i out
-      have out := reads.external.mp out
-      exact (global out).2.1 here fun w => alone ⟨w,out⟩
-    · exact own
-  have table : shared y → r.home (r.referent o.val n.val) = r.home (r.named s.name) := fun out => by
-    rw [refers,ite_eq_left (reads.external.mpr out)]
   simp only [reloc_target,bald_macho_ids.ObjectId.index,bind_ok,at_slice obj,extern,ite_true,num,
-    bald_macho_ids.SymbolId.from_raw,bald_macho_ids.SymbolId.from_u32,bald_macho_ids.SymbolId.index,at_vec sym,absolute,defined,weak_,ext,
-    bald_macho_ids.InputSymbolId.new,named,lookup_is agrees.table]
-  by_cases one : type y = 1
-  · refine ⟨some (.Absolute y.n_value),?_,?_⟩
-    · rw [settled (.inr one) fun w => by have := w.1.1; omega]; exact constant one
-    · simp [habs.mpr one,final_addr]
-  have no : abs = false := by simpa using fun h => one (habs.mp h)
-  by_cases seven : type y = 7
-  · obtain ⟨k,found,means⟩ := mine seven
-    rw [← wide] at found
-    by_cases both : weak y ∧ shared y
-    · obtain ⟨is_,_,some_⟩ := global both.2
-      cases have_ : lookup T id with
-      | none => exact absurd have_ (some_ both.1)
-      | some d =>
-        refine ⟨some d,by rw [table both.2,← have_]; exact is_,?_⟩
-        simp only [no,hdef.mpr seven,hw.mpr both.1,he.mpr both.2,ite_true,Bool.false_eq_true,ite_false]
-        rfl
-    · refine ⟨some (.Section o k y.n_value),by rw [settled (.inl seven) both]; exact means,?_⟩
-      have : w = false ∨ e = false := by
-        rw [← hw,← he] at both; cases w <;> cases e <;> simp_all
-      rcases this with rfl | rfl <;>
-        simp only [no,hdef.mpr seven,ite_true,Bool.false_eq_true,ite_false,ite_self,at_vec found,bind_ok] <;> rfl
-  · have none_ : def_ = false := by simpa using fun h => seven (hdef.mp h)
-    have out : shared y := by
-      have at_ := reads.location
-      cases place : s.location <;> rw [place] at at_ <;> simp only [seven,one] at at_ <;> simp at at_ <;> exact at_.2.2
-    obtain ⟨is_,_,_⟩ := global out
-    refine ⟨lookup T id,by rw [table out]; exact is_,?_⟩
-    simp only [no,none_,Bool.false_eq_true,ite_false]
-    cases lookup T id with
-    | some d => rfl
-    | none =>
-      simp [bald_macho_input.MachoObject.sym_name,bald_macho_names.diagnostic_symbol,alloc.string.String.from_utf8_lossy,
-        core.fmt.rt.Argument.new_display,core.fmt.Arguments.new,alloc.fmt.format,core.hint.must_use,bald_error.resolution]
-      split <;> exact ⟨(),by repeat first | rfl | refine glue _ _ ?_⟩
-
-/-- Bald's S for a symbol is the address of the definition that the reference
-chose, and Bald refuses a symbol without one. The caller asks for the imports first. -/
-theorem symbol_is {T : RelocTargetContext} {r : MachoLink.Resolved} {o : bald_macho_ids.ObjectId} {i : Std.U32} {y : Entry}
-    (agrees : Agrees T r o i y) {rel : Info} (names : external rel) (is : number rel = i.val) :
-    match r.home (r.referent o.val i.val) with
-    | .outside _ | .missing => ∃ e, reloc_target T o rel = ok (.Err e)
-    | h => ∃ d, Means h (some d) ∧ ∀ a, Put T d a → ∃ u, reloc_target T o rel = ok (.Ok u) ∧ u.val = a := by
-  obtain ⟨d,means,does⟩ := chosen agrees names is
-  have good (h : d ≠ none) : ∃ d', Means (r.home (r.referent o.val i.val)) (some d') ∧
-      ∀ a, Put T d' a → ∃ u, reloc_target T o rel = ok (.Ok u) ∧ u.val = a := by
-    obtain ⟨d,rfl⟩ := Option.ne_none_iff_exists'.mp h
-    refine ⟨d,means,fun a put => ?_⟩
+    bald_macho_ids.SymbolId.from_raw,bald_macho_ids.SymbolId.from_u32,bald_macho_ids.SymbolId.index,at_vec sym,run]
+  cases d with
+  | some d =>
+    intro a put
     obtain ⟨u,run,val⟩ := finals put
-    exact ⟨u,by rw [does,run]; simp,val⟩
-  cases home : r.home (r.referent o.val i.val) <;> rw [home] at means good
-  case outside | missing => cases (show d = none from means); exact does
-  all_goals
-    apply good
-    simp only [Means] at means
-    rintro rfl
-    simp at means
+    exact ⟨u,by simp [run],val⟩
+  | none =>
+    simp [bald_macho_input.MachoObject.sym_name,bald_macho_names.diagnostic_symbol,alloc.string.String.from_utf8_lossy,
+      core.fmt.rt.Argument.new_display,core.fmt.Arguments.new,alloc.fmt.format,core.hint.must_use,bald_error.resolution]
+    split <;> exact ⟨(),by repeat first | rfl | refine glue _ _ ?_⟩
 
 /-- An unwind record is about the code beside it, also where the linker chose another file's copy. -/
 theorem own_is {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {i : Std.U32} {x : Object} {y : Entry}
@@ -493,30 +410,6 @@ theorem literal_is {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {rel :
     refine ⟨_,rfl,iff_of_true rfl fun lit => ?_⟩
     have := not_and.mp good lit; omega
 
-/-- Whether an offset stays in the symbol's own part of the file. Its end belongs to it, except in strings. -/
-theorem within_is (s : Sect) (t : Std.U64) :
-    ∃ b, liveness.within_own_atom s t = ok b ∧
-      (b = true ↔ s.addr.val ≤ t.val ∧ (t.val < s.addr.val + s.size.val ∨ t.val = s.addr.val + s.size.val ∧ s.flags.val % 256 ≠ 2)) := by
-  simp only [liveness.within_own_atom]
-  by_cases after : s.addr.val ≤ t.val
-  · obtain ⟨d,run,wraps,vd⟩ := Straight.minus64 t s.addr after
-    obtain ⟨u,typed,vu⟩ := type_is s
-    have strings : (u != bald_macho_types.S_CSTRING_LITERALS) = true ↔ s.flags.val % 256 ≠ 2 := by
-      rw [bne_iff_ne,ne_eq,UScalar.eq_equiv,vu,bald_macho_types.S_CSTRING_LITERALS]; rfl
-    have starts : t ≥ s.addr := by rw [ge_iff_le,UScalar.le_equiv]; exact after
-    have less : d < s.size ↔ t.val < s.addr.val + s.size.val := by rw [UScalar.lt_equiv]; omega
-    have equal : d = s.size ↔ t.val = s.addr.val + s.size.val := by rw [UScalar.eq_equiv]; omega
-    by_cases inside : t.val < s.addr.val + s.size.val
-    · exact ⟨true,by simp only [starts,run,lift,wraps,less.mpr inside,bind_ok,ite_true],by simp [after,inside]⟩
-    · by_cases last : t.val = s.addr.val + s.size.val
-      · refine ⟨u != bald_macho_types.S_CSTRING_LITERALS,
-          by simp only [starts,run,lift,wraps,mt less.mp inside,equal.mpr last,typed,lt_irrefl s.size,bind_ok,ite_true,ite_false],?_⟩
-        rw [strings]; simp [last]
-      · exact ⟨false,by simp only [starts,run,lift,wraps,mt less.mp inside,mt equal.mp last,bind_ok,ite_true,ite_false],
-          by simp [inside,last]⟩
-  · refine ⟨false,?_,by simp [after]⟩
-    simp [after]
-
 /-! ### Differences -/
 
 /-- In unwind records the first end is the file's own copy. -/
@@ -529,12 +422,12 @@ theorem ends_symbols {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {sec
       bald_macho_types.SectionKind.name,bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq,eh]
 
 #print axioms finals
+#print axioms definition_is
 #print axioms symbol_is
 #print axioms own_is
 #print axioms section_is
 #print axioms start_is
 #print axioms literal_is
-#print axioms within_is
 #print axioms ends_symbols
 
 end MachoTargets

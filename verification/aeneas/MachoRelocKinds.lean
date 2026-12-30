@@ -89,16 +89,17 @@ inductive Arm (find : Names N E) (names : N) (c : Context) (s : Site) (f : Fixup
 
 variable {find : Names N E} {names : N} {sites : section.Sites T N E} {index : Std.Usize} {Kept : T → Prop} {via : Int → Int}
 
-/-- Bald knows a thunk, or that none is needed. -/
+/-- Bald sends a branch to its target, to a thunk for it, or reports that no thunk serves it. -/
 def Routes (sites : section.Sites T N E) (Kept : T → Prop) (via : Int → Int) (index : Std.Usize) (at_ : Std.U64) : Prop :=
-  ∀ v (t : Std.U64), Kept v → ∃ w v', sites.route v index at_ t = ok (.Ok w,v') ∧ (w.val : Int) = via t.val ∧ Kept v'
+  ∀ v (t : Std.U64), Kept v → (∃ w v', sites.route v index at_ t = ok (.Ok w,v') ∧ (w.val : Int) = via t.val ∧ Kept v') ∨
+    ∃ e v', sites.route v index at_ t = ok (.Err e,v') ∧ Kept v'
 
 theorem arm_goes (arm : c.arch ≠ .x64) (legal : MachoLink.Reloc.legal c.arch (fixup f pcrel target) = true)
     (room : f.at.val + f.width.val ≤ data.val.length) (known : Arm find names c s f pcrel data target)
     (routes : f.kind.val = 2 → Routes sites Kept via index f.place) (now : Slice Std.U8) (v : T) (kept : Kept v)
     (fresh : Fresh c (fixup f pcrel target) now data) :
     ∃ y next v', arm64.apply find sites now f names index v = ok (y,next,v') ∧ Kept v' ∧
-      Does now next y ((Wanted via c s (fixup f pcrel target)).out (bytes now.val)) := by
+      (f.kind.val = 2 ∧ MachoRelocArm64.Lost sites v index f.place y ∨ Does now next y ((Wanted via c s (fixup f pcrel target)).out (bytes now.val))) := by
   have whole : word now.val f.at.val f.width.val = word data.val f.at.val f.width.val := fresh.word (Nat.le_refl _)
   have room : f.at.val + f.width.val ≤ now.val.length := by rw [fresh.1]; exact room
   have held (kind : f.kind.val = 0 ∨ f.kind.val = 11) : MachoRelocSigned.held f now = MachoRelocSigned.held f data := by
@@ -117,13 +118,13 @@ theorem arm_goes (arm : c.arch ≠ .x64) (legal : MachoLink.Reloc.legal c.arch (
     rw [← held kind] at sum
     obtain ⟨y,next,run,does⟩ := MachoRelocSigned.pointer_symbol (via := via) (sites := sites) (index := index) (v := v)
       arm kind sym legal plain room sum narrow signature
-    exact ⟨y,next,v,run,kept,does⟩
+    exact ⟨y,next,v,run,kept,.inr does⟩
   | inside kind sec plain sum narrow =>
     rw [← whole] at narrow
     rw [← held kind] at sum
     obtain ⟨y,next,run,does⟩ := MachoRelocSigned.pointer_section (via := via) (sites := sites) (index := index) (v := v)
       arm kind sec legal plain room sum narrow
-    exact ⟨y,next,v,run,kept,does⟩
+    exact ⟨y,next,v,run,kept,.inr does⟩
 
 /-! ### x86-64 -/
 

@@ -171,7 +171,7 @@ MachoImmediate	macho-reloc	macho-reloc-field:src/x86_64.rs	X86_64_RELOC_SIGNED_4
 MachoLeaOpcode	macho-reloc	macho-reloc-field:src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
 MachoFieldPlace	macho-reloc	macho-reloc-field:src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
 MachoSectionEnd	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
-MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	value_retargeted
+MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	ends_symbol
 MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	relocates
 MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
 MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
@@ -181,12 +181,20 @@ MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
 MachoFieldDistance	macho-reloc	src/lib.rs	place - i128::from(symbol.n_value)	i128::from(symbol.n_value) - place	some 4	some 0	MachoRelocEnds	ends_law
-MachoThreadChoice	macho-reloc	src/lib.rs	let def = if entry.is_weak_def() {	let def = if entry.is_absolute() {	some false	some true	MachoRelocThreads	valid_is
+MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_ext()	        && !entry.is_ext()	some false	some true	MachoTargets	definition_is
+MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
 MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
 MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
 MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
 MachoLiteralEnd	macho-reloc	macho-reloc-target:src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
 MachoOwnCopy	macho-reloc	macho-reloc-target:src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
+MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.addr > piece.size	target - piece.addr >= piece.size	some none	some (some 1)	MachoRelocStrings	other_is
+MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	end + 1 == rest.len()	end < rest.len()	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringLast	macho-reloc	macho-reloc-target:src/liveness.rs	target - other.addr > other.size	target - other.addr >= other.size	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (value - object.sections[string.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoRouteUse	macho-reloc	src/lib.rs	if !self.routes {	if self.routes {	some 20480	some 28672	MachoRelocAsks	route_is
+MachoNotedOverflow	macho-reloc	src/lib.rs	context.overflows.add(section, r, what);	let _ = what;	none	some true	MachoRelocAsks	refusal_is
+MachoSectionPlace	macho-reloc	src/lib.rs	.addr + pl.offset, input: sec.addr	.addr, input: sec.addr	some 2483033080	some 2483033088	MachoRelocApply	apply_is
 HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass
 HintStore	macho-loh	src/lib.rs	low != 0 && moves_base	low == 0 && moves_base	some none	some (some 4177527808)	MachoHintWords	fold_is
 HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some 960495616)	MachoHintWords	with_offset_is
@@ -228,6 +236,8 @@ CutPart	macho-atom-cut	src/lib.rs	sec.offset + start as u32	sec.offset	some [(25
 CutBuild	macho-atom-cut	src/lib.rs	if pieces[si].len() == 1 {	if pieces[si].len() <= 2 {	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 8, 24), (288, 16, 32), (304, 8, 48), (312, 8, 56), (320, 8, 64), (328, 8, 72)]	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 24, 24), (304, 16, 48), (320, 8, 64), (328, 8, 72)]	MachoCutBuild	rebuild_ok
 CutPlace	macho-atom-cut	src/lib.rs	sym.n_value.saturating_sub(base)	sym.n_value.saturating_sub(base + 8)	some [1, 4]	some [0, 4]	MachoCutPlace	place_ok
 CutWhole	macho-atom-cut	src/lib.rs	if names_section[si] {	if !names_section[si] {	some [[], [], [], [(0, 3)], [(8, 1), (0, 2)], [(0, 1)], [(0, 1)], [(0, 8), (0, 9)], []]	some [[], [], [], [(0, 1)], [(8, 1), (0, 1)], [(0, 1)], [(0, 1)], [(0, 4), (0, 5)], []]	MachoCutWhole	cut_ok
+AliasAhead	macho-aliases	src/settle.rs	waiting.resume(alias, &mut queue);	waiting.resume(real, &mut queue);	some ([some 7, some 7], [])	some ([some 7, none], [(1, 0)])	MachoAliasChains	loop_is
+AliasLoop	macho-aliases	src/settle.rs	waiting.wait(real, index);	waiting.wait(alias, index);	some ([none, none], [(1, 0), (2, 1)])	some ([none, none], [(2, 0), (1, 1)])	MachoAliasChains	loop_is
 ChooseStrong	macho-symbol-plan	src/choose.rs	least(chosen, name, position | LATER);	least(chosen, name, position | 0);	some ([some (1, 5), none], false, [7, 0])	some ([some (0, 3), none], false, [7, 0])	MachoNameChoice	offer_is
 ChooseLeast	macho-symbol-plan	src/choose.rs	if number < table.load(name) {	if number > table.load(name) {	some ([none, some (0, 7)], false, [0, 6])	some ([none, none], false, [0, 6])	MachoNameChoice	least_is
 ChooseFirst	macho-symbol-plan	src/choose.rs	if first != position {	if first == position {	some ([some (0, 1)], false, [1, 0])	some ([none], false, [1, 0])	MachoNameChoice	choice_is

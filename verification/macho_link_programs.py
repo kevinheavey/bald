@@ -160,6 +160,11 @@ def programs():
         yield Program(f"c-instructions{name}", "c_instructions", [f"cc -O1 {options} main.c -o out"],
                       "2 203 4050607 1 1234 1234567b 0\n102030407002b0e\n103 6 16\n1 1\n")
 
+    # A range ends where the next constant starts, which linkers can put elsewhere.
+    ranges = "one. 4\nnext. 5\nthree. 6\n. 1\nlast. 5\nin code. 8\nbetween. 8\nthe end. 8\n1 1 3 2\n5 3 between 2\nnamed\n"
+    for name, options in [("", "-O1"), ("-debug", "-g -O0"), ("-dead-strip", "-O2 -Wl,-dead_strip")]:
+        yield Program(f"c-ranges{name}", "c_ranges", [f"cc {options} first.c main.c -o out"], ranges)
+
     objects = "cc -c first.c second.c register.c count.c broken.c"
     yield Program("c-archive", "c_archive", [objects, "ar libparts.a first.o second.o register.o count.o broken.o",
                                              "cc main.c -L. -lparts -o out"], "11 0\n")

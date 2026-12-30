@@ -154,7 +154,7 @@ def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
               | none => (true,false)
           | .section_ _ => (false,true)
         for e in ends r.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0) do
-          if let some (i,_) := pieces.reach r file e then
+          if let some (i,_) := pieces.reach r file (p.behind r.files[file]! q) e then
             if own || label && !free.contains i then seen := seen.insert i
   return HashSet.ofList ((List.range pieces.all.size).filter fun i =>
     (pieces.all[i]!.flags &&& 0x80000400 != 0 || pieces.all[i]!.name == "__gcc_except_tab") && !seen.contains i)
@@ -337,23 +337,18 @@ end Link
 namespace Link
 variable (l : Link)
 
-def context (x : Seen) (im : Image) (file : Nat) (c : Choice) : Reloc.Context where
+/-- Where everything went, for a field with this choice, so far `behind` the symbol that it is counted from. -/
+def context (x : Seen) (im : Image) (file : Nat) (c : Choice) (behind : Nat) : Reloc.Context where
   arch := l.job.arch
   symbol := fun i => l.resolve im x.view.base c (l.job.resolved.referent file i)
   start := fun k => ((l.files[file]?).bind (·.sections[k]?)).elim 0 (Int.ofNat ·.address)
   inside := fun k a => if a < 0 then none else
     ((l.pieces.locate l.job.resolved file k a.toNat).bind im.spot).map Int.ofNat
-  apart := fun i addend =>
-    match l.job.resolved.home (l.job.resolved.referent file i) with
-    | .inside f k _ =>
-      if ((l.files[f]?).bind (·.sections[k]?)).any isStrings then
-        ((l.pieces.reach l.job.resolved file (.symbol i,addend)).bind im.spot).map fun a => (a : Int)
-      else none
-    | _ => none
+  apart := fun i addend => (l.pieces.apart l.job.resolved file i behind addend).bind fun (k,offset) => (im.at k).map (·+offset)
 
 /-- What a field has to hold in a piece at an address. -/
 def field (x : Seen) (im : Image) (p : Piece) (file a : Nat) (q : Fixup) (c : Choice) : Result Reloc.Output :=
-  Reloc.apply (l.context x im file c)
+  Reloc.apply (l.context x im file c (p.behind l.files[file]! q))
     { address := a+q.offset, source := p.address+q.offset, template := if p.flags%256 == 0x13 then x.template else none } q p.data
 
 /-- What dyld has to be asked for at a field. `none` if it is not a pointer. -/
@@ -375,7 +370,7 @@ def calls (q : Fixup) : Bool := ((Reloc.rule l.job.arch q.kind).map (·.reach)) 
 /-- The pieces that a field refers to. -/
 def leadsTo (p : Piece) (file : Nat) (q : Fixup) : List Nat :=
   (ends l.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
-    (l.pieces.reach l.job.resolved file e).map (·.1)
+    (l.pieces.reach l.job.resolved file (p.behind l.files[file]! q) e).map (·.1)
 
 /-- What the fields of a piece at an address have to hold. -/
 def outputs (x : Seen) (im : Image) (i a : Nat) : Result (List Reloc.Output) :=
