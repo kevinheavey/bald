@@ -129,6 +129,4 @@ theorem collected (par : bald_par.Par) :
   obtain ⟨_,_,_,_,_,_,_,_,gives,_⟩ := finds
   exact ⟨eh,ps,by_,out,ran,fs,size.trans (sizes made same).2.1.symm,same,count,tells,gives.2.1,made,linked,has,from_⟩
 
-#print axioms sectionFacts
-#print axioms collected
 end UnwindKeep127.Example

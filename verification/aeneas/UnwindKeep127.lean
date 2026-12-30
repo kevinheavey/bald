@@ -71,7 +71,7 @@ theorem live {d : Described} {rs x off} (is : Describes cs.program keep d rs x o
   rw [part] at m
   exact ⟨⟨a,b,o,h,m,start⟩,kind⟩
 
-theorem keeps {at_ : Id → Nat} {zs : Sections} {src : Nat → bald_eh_frame.Source (σ := σ)}
+theorem live_keeps {at_ : Id → Nat} {zs : Sections} {src : Nat → bald_eh_frame.Source (σ := σ)}
     (described : SystemLink.Stages.described cs.program keep = .ok ds) (bounds : Bounds cs ds)
     (sections : ∀ i < cs.program.atoms.size, SystemLink.Frames.named cs.program.atoms[i]!.data = true →
       ∃ z ∈ zs, at_ z.1 = i ∧ Walk cs keep i (src i) z.2) :
@@ -134,8 +134,5 @@ theorem placed {c : bald_output_eh_record.FragContext (σ := τ)} {a p n hdr q r
   · have := inside f m
     exact FramePlt.constant_part region_.fixed (by omega) (by omega) (region_.still _ _ this)
 
-#print axioms live
-#print axioms keeps
-#print axioms mapped
-#print axioms placed
+#print axioms live_keeps
 end UnwindKeep127
