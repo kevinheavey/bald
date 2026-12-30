@@ -218,11 +218,11 @@ fun _ items chunk positioned => bald_par.settled fun r =>
 
 [pe-section-order]
 uses = ["bucket-sort"]
-roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key"]
+roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key", "crate::import_role::role", "crate::import_role::ranks"]
 include = ["bald_pe_write_types::_"]
 parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"] }
 
 [pe-section-order.models]
 # What a stable sort returns, or nothing: `few_ok` proves it about the function itself.

@@ -29,7 +29,7 @@ theorem text_is : ∀ a b : List Std.U8, PeNameOrder.text a b = compare (bytes a
     rw [PeNameOrder.text_cons,text_is xs ys]
     simp only [bytes,List.map_cons,List.compare_cons_cons]
 
-private theorem names (a b : Slice Std.U8) : Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b = ok (compare (bytes a.val) (bytes b.val)) := by
+theorem names (a b : Slice Std.U8) : Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b = ok (compare (bytes a.val) (bytes b.val)) := by
   rw [← text_is]
   unfold Slice.Insts.CoreCmpOrd.cmp PeNameOrder.text
   generalize compare a.val.length b.val.length = last

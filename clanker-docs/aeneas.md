@@ -3032,7 +3032,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   of the table and the headers lead to it, [the claim's view of the file](pe-link-claim.md#stages) has the planned imports and exports.
   `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
 - [PeImportKey](../verification/aeneas/PeImportKey.lean): what Bald sorts the pieces of MinGW's older import libraries by. Between two pieces of a DLL are only pieces of
-  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte. The sorts that use the key are not covered.
+  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte.
+- [PeImportRole](../verification/aeneas/PeImportRole.lean): the DLL and the role of an object, by the symbols that it refers to and defines (`role_ok`), and the numbers that stand for the
+  keys in the sort (`ranks_ok`). How `order` collects those symbols is not covered.
+- [PeImportPieces](../verification/aeneas/PeImportPieces.lean): in Bald's order of sections the pieces of a DLL are next to each other, front, imports and end (`pieces`), and the imports have
+  the same order in every table (`same_objects`). It assumes that all pieces come from archives, and that the sections of a table have one name.
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):

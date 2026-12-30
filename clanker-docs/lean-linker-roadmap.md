@@ -3846,11 +3846,12 @@ random DLLs test them.
 2. What `imported` takes from the layout. That a table in the file gives the claim's view its imports and exports is proved
    ([ImportLoaded](../verification/aeneas/ImportLoaded.lean), [ExportLoaded](../verification/aeneas/ExportLoaded.lean), with [PeLinkLoaded](../verification/PeLinkLoaded.lean) for any
    linker). Open: that Bald copies the table to that place and sets the directory, and the same for the code.
-3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147). The rows that it adds behind them are proved
-   ([ImportMixed](../verification/aeneas/ImportMixed.lean)), but not the code that makes room for them (`merge_traditional_imports`).
-   Proved: the key that Bald sorts them by keeps a DLL's pieces together, the front first and the end last ([PeImportKey](../verification/aeneas/PeImportKey.lean)), and pieces that
-   follow each other give each entry and its slot the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Open: which role and DLL an object has, and the two sorts
-   themselves (`order` and `short_names` in `bald-pe-section-order`).
+3. Import libraries of the older kind. Proved about Bald: which DLL an object belongs to and whether it is the front, an import or the end, by the names it has
+   (`role_ok` in [PeImportRole](../verification/aeneas/PeImportRole.lean)), and that the pieces of a DLL are together in this order after the sort of stream 147, with the
+   imports in the same order in both tables (`pieces` and `same_objects` in [PeImportPieces](../verification/aeneas/PeImportPieces.lean)).
+   Then each entry and its slot have the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). The rows that Bald adds behind them are proved too
+   ([ImportMixed](../verification/aeneas/ImportMixed.lean)). Open: that `order` reads those names off the objects, that they fit the relocations that `Pieces` asks for, the layout
+   between the sort and the addresses (stream 147), and the code that makes room for the rows (`merge_traditional_imports`).
    Every ordinary MinGW link has such libraries.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).
