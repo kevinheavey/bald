@@ -53,4 +53,13 @@ def TentativeSize := both (4#u64,4#u32,false) (8#u64,3#u32,true)
 def TentativeAlign := both (8#u64,3#u32,true) (4#u64,4#u32,false)
 def TentativeCap := storage 100000#u64
 def TentativePower := storage 16#u64
+
+/-- The first letter of a name. -/
+def letter : core.ops.function.Fn Std.U8 Unit Std.U8 where
+  FnMutInst := { FnOnceInst := { call_once := fun x _ => ok x }, call_mut := fun x _ => ok (x,x) }
+  call x _ := ok x
+
+/-- An external number, and a weak function that every user has a copy of. -/
+def KindNumber := (match (choose.defines ⟨0#u32,3#u8,0#u8,0#u16,7#u64⟩).match with | .ok b => some b | _ => none : Option Bool)
+def KindHidden := (match (choose.kind letter ⟨0#u32,15#u8,1#u8,192#u16,0#u64⟩ 95#u8).match with | .ok b => some b.val | _ => none : Option Nat)
 end MachoChoiceCases

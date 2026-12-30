@@ -258,10 +258,8 @@ fn defined_symbols(
             });
             (object.symbols.iter().enumerate())
                 .filter(|(index, symbol)| {
-                    !symbol.is_stab()
+                    choose::defines(symbol)
                         && !object.is_lto_weak_loser(*index)
-                        && symbol.is_ext()
-                        && (symbol.is_defined_sect() || symbol.is_absolute())
                         && (!special || !symbol.is_defined_sect() || !ignored_label(object, *index))
                 })
                 .map(|(symbol_index, _)| symbol_index)
@@ -279,21 +277,7 @@ fn defined_symbols(
         for &symbol_index in list {
             let symbol = &object.symbols[symbol_index];
             let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index)).index();
-            let kind = if symbol.is_weak_def() {
-                // A weak copy is hidden if private extern or auto-hidden.
-                let auto = symbol.n_desc & N_WEAK_REF != 0
-                    || (object.name_start(symbol) == b'l'
-                        && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
-                WEAK | if symbol.is_private_ext() {
-                    PRIVATE
-                } else if auto {
-                    0
-                } else {
-                    VISIBLE
-                }
-            } else {
-                STRONG
-            };
+            let kind = choose::kind(symbol, || object.name_start(symbol));
             let least = (&mut Shared(&first), &mut Shared(&chosen));
             if choose::offer(least, &mut Shared(&kinds), name, kind, position(object_index, symbol_index)) {
                 repeated.store(true, Relaxed);

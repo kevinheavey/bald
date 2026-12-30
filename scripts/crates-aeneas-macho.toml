@@ -205,14 +205,15 @@ MachoLoadRun = []
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 
 [macho-symbol-plan]
-roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::tentative::alignment", "crate::tentative::add"]
-include = ["bald_macho_link_synthetics::common::Definition"]
+roots = ["crate::choose::offer", "crate::choose::choice", "crate::choose::position", "crate::choose::defines", "crate::choose::kind", "crate::tentative::alignment", "crate::tentative::add"]
+include = ["bald_macho_link_synthetics::common::Definition", "bald_macho_types::_"]
 cases = "MachoChoiceCases"
 
 [macho-symbol-plan.modules]
 Straight = []
 MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated_is", "position_is", "choice_is"]
 MachoNameChosen = ["chosen_same"]
+MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that

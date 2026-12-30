@@ -308,7 +308,10 @@ Tentative storage gets the largest size and the strictest alignment of all files
 [MachoTentative](../verification/aeneas/MachoTentative.lean)). If no file states an alignment, the size gives one (`alignment_is`). That is proved for the usual `-max_default_common_align`, the only one that
 the claim knows.
 
-Not proved yet: which symbols of an object Bald counts as definitions, aliases, and the tables that later steps read (`NameMap`).
+Bald counts the same symbols of an object as definitions as the claim, and finds the same ones weak and hidden (`defines_is` and `kind_is` in [MachoNameKinds](../verification/aeneas/MachoNameKinds.lean)).
+Left out are weak numbers (`N_ABS`), which Bald and LLD take for strong, and visible weak symbols whose names begin with `l`, which they hide. No compiler makes these.
+
+Not proved yet: that Bald ignores labels of constants and what is in `__LLVM` (`ignored_label`), aliases, and the tables that later steps read (`NameMap`).
 
 ### Optimization hints
 

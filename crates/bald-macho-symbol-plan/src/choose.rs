@@ -2,6 +2,8 @@
 //! one. Threads go through the objects in any order and keep the least of each
 //! name's positions.
 
+use bald_macho_types::{N_WEAK_REF, Nlist64, REFERENCED_DYNAMICALLY};
+
 /// Some definition is not weak.
 pub const STRONG: u8 = 1;
 /// Some definition is weak.
@@ -14,6 +16,28 @@ pub const PRIVATE: u8 = 8;
 /// Set in the position of a weak definition, which so comes after every
 /// strong one.
 const LATER: u64 = 1 << 63;
+
+/// Whether a symbol defines its name for other files. Tentative storage and
+/// `N_INDR` are not among these.
+#[inline]
+pub fn defines(symbol: &Nlist64) -> bool {
+    !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
+}
+
+/// What a definition is. `first` gives the first letter of its name.
+#[inline]
+pub fn kind<F: Fn() -> u8>(symbol: &Nlist64, first: F) -> u8 {
+    if !symbol.is_weak_def() {
+        STRONG
+    } else if symbol.is_private_ext() {
+        WEAK | PRIVATE
+    } else if symbol.n_desc & N_WEAK_REF != 0 || (first() == b'l' && symbol.n_desc & REFERENCED_DYNAMICALLY == 0) {
+        // Every user has its own copy, so it is as hidden.
+        WEAK
+    } else {
+        WEAK | VISIBLE
+    }
+}
 
 /// A number for each name that threads only lower.
 pub trait Least {

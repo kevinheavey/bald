@@ -234,6 +234,8 @@ ChooseFirst	macho-symbol-plan	src/choose.rs	if first != position {	if first == p
 ChooseTwice	macho-symbol-plan	src/choose.rs	kinds.set(name, STRONG) & STRONG	kinds.set(name, STRONG) & WEAK	some ([some (0, 1), none], true, [1, 0])	some ([some (0, 1), none], false, [1, 0])	MachoNameChoice	offer_is
 ChooseKinds	macho-symbol-plan	src/choose.rs	if kind & !kinds.load(name)	if kind & kinds.load(name)	some ([some (0, 1), none], false, [6, 0])	some ([some (0, 1), none], false, [0, 0])	MachoNameChoice	offer_is
 ChoosePlace	macho-symbol-plan	src/choose.rs	(object as u64) << 32	(object as u64) << 31	some 4294967298	some 2147483650	MachoNameChoice	position_is
+KindNumber	macho-symbol-plan	src/choose.rs	(symbol.is_defined_sect() || symbol.is_absolute())	(symbol.is_defined_sect() && symbol.is_absolute())	some true	some false	MachoNameKinds	defines_is
+KindHidden	macho-symbol-plan	src/choose.rs	symbol.n_desc & N_WEAK_REF != 0 ||	symbol.n_desc & N_WEAK_REF == 0 ||	some 2	some 6	MachoNameKinds	kind_is
 TentativeSize	macho-symbol-plan	src/tentative.rs	if new.size >= all.size {	if new.size <= all.size {	some (8, 4, true)	some (4, 4, false)	MachoTentative	add_is
 TentativeAlign	macho-symbol-plan	src/tentative.rs	if new.align > all.align {	if new.align < all.align {	some (8, 4, true)	some (8, 3, true)	MachoTentative	add_is
 TentativeCap	macho-symbol-plan	src/tentative.rs	if own < cap {	if own > cap {	some 15	some 17	MachoTentative	alignment_is
