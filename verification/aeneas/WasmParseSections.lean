@@ -1,4 +1,4 @@
-import WasmParseTypes
+import WasmParseExpression
 import WasmLinkParseSections
 
 /-! Function bodies and data segments, with their places in the section. -/
@@ -10,11 +10,6 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unnecessarySeqFocus false
-
-theorem bytes_moves {n : Nat} {b w : ByteArray} {p q : Nat} (h : Get.bytes n b p = .ok (w,q)) : q = p+n := by
-  unfold Get.bytes at h
-  split at h <;> cases h
-  rfl
 
 /-- A chunk as it is made. -/
 def Fresh (c : Part) (start : Nat) (w : ByteArray) : Prop :=

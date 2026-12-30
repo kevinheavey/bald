@@ -276,7 +276,7 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
 [WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
 that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
-[47 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
+[48 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems about
 symbols and relocations assume that the rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`).
 [`object_tables` and `laid_fresh`](../verification/aeneas/WasmParseObject.lean) get that from an object whose tables are those of the module (`Referred`).
 `object_held` proves these premises. Not proved yet are types, exports and element segments, how `-strip-debug` leaves out relocations of debug
@@ -295,7 +295,6 @@ Bald refuses some files that the Lean linker accepts. None of the objects that t
 | Data for another memory than the first, or a 32-bit memory of more than 65536 pages | Links it | No |
 | An undefined weak tag | Refuses it | |
 | An export of a memory or global, or a start section | Leaves the export or start function out | Yes, but no tool is known to write them |
-| A segment whose address is not one constant | Links it. The address means nothing | Yes, but no tool is known to write them |
 | More than 1,000,000 types | Links it | Yes, but engines take no more |
 
 Two symbols for one import that both take its name are refused by all three.
