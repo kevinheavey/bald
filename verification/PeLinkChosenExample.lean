@@ -12,13 +12,13 @@ def start : Resolved := {weaks := .single}
 theorem offers : object.summary {} = ⟨"a.obj",#[⟨"f",0,.regular⟩,⟨"w",1,.fallback (some "f") false 3⟩],#[]⟩ := by
   simp [ObjectFile.summary,ObjectFile.offer,ObjectFile.leads,object,f,w,Symbol.isGlobal,Symbol.needs,List.range_succ]
 
-theorem lost : object.losers start.table = {} := by simp [ObjectFile.losers,object]
+theorem lost (join : Join Claim) : object.losers join start.table = {} := by simp [ObjectFile.losers,object]
 
 theorem loaded : ∃ r, start.load (.object object) = .ok r ∧ r.files = #[.object object] ∧ r.own = false ∧
     (r.table.find? "w").bind (·.chosen) = some ⟨0,1,.fallback (some "f") false 3⟩ := by
   have words : object.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,object]
   unfold Resolved.load
-  have lost : object.losers {} = {} := lost
+  have lost (join : Join Claim) : object.losers join {} = {} := lost join
   simp only [start,lost,offers]
   simp [words,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.find?,bind,Except.bind,pure,Except.pure]
 

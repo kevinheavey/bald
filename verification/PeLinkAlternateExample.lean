@@ -22,8 +22,8 @@ theorem offers' : (alternate ("v","f")).summary {} = ⟨(alternate ("v","f")).pa
 
 theorem words : object.words = [] := by simp [ObjectFile.words,object]
 theorem words' : (alternate ("v","f")).words = [] := by simp [ObjectFile.words,alternate]
-theorem lost (t : Table Claim) : object.losers t = {} := by simp [ObjectFile.losers,object]
-theorem lost' (t : Table Claim) : (alternate ("v","f")).losers t = {} := by simp [ObjectFile.losers,alternate]
+theorem lost (join : Join Claim) (t : Table Claim) : object.losers join t = {} := by simp [ObjectFile.losers,object]
+theorem lost' (join : Join Claim) (t : Table Claim) : (alternate ("v","f")).losers join t = {} := by simp [ObjectFile.losers,alternate]
 
 def table1 : Table Claim := ⟨#["<linker>","a.obj"],#[⟨"f",some ⟨1,0,.regular⟩,false,false⟩,⟨"w",some ⟨1,1,.fallback (some "f") false 3⟩,false,false⟩,⟨"v",none,true,true⟩],
   ((({} : Std.HashMap String Nat).insert "f" 0).insert "w" 1).insert "v" 2⟩

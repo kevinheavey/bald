@@ -4021,8 +4021,8 @@ On 2026-12-30 a build of Bald that checks what `World.True` and
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the rest of the weak names below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
-COMDAT selection and duplicates.
+**Next:** the rest of the weak names and COMDAT copies below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
+and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
@@ -4043,6 +4043,15 @@ All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name 
 - that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
 - the order of the names in `ordered`, which the output's symbols follow;
 - what this means for the garbage collector, alternate names, and weak names in links called `ld` ([stream 148](#stream-148-pe-liveness)).
+
+**Copies of a COMDAT group** (`bald-pe-comdat-select`):
+
+- [merge_ok](../verification/aeneas/PeComdatMerge.lean): of two copies, `merge_comdat` keeps the one that `Claim.join` keeps, with the same rule from then on, for every name but `ld`.
+  [The claim](pe-link-claim.md#names-of-linkers) says which rules go together.
+- [follow_ok](../verification/aeneas/PeComdatFollow.lean): an associated section stays exactly if the section at the end of its chain does (`resolve_comdat_associations`).
+
+ARM64EC and links with Microsoft's code generator (`msvc_ltcg`) are left out. Left are `select_comdats_policy`, which finds the copies of each name, and `select_with_displaced`, which gives `Leaves` to
+[stream 148](#stream-148-pe-liveness). Aeneas doesn't translate either yet ([stream 157](#shared-parts)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random

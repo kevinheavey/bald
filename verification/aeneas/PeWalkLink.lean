@@ -35,8 +35,8 @@ def own : ObjectFile := ⟨"linker", some .x64, #[], #[], [], 0, #[]⟩
 /-! ## The link -/
 
 def table : Table Claim where
-  globals := #[⟨"s", some ⟨1, 0, .regular⟩, false, true⟩, ⟨"f", some ⟨2, 0, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, true⟩,
-    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, false⟩,
+  globals := #[⟨"s", some ⟨1, 0, .regular⟩, false, true⟩, ⟨"f", some ⟨2, 0, .comdat .any ⟨.replicate 8 0⟩ 8 8⟩, false, true⟩,
+    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8⟩, false, false⟩,
     ⟨"w", some ⟨1, 3, .fallback (some "f") false 3⟩, false, false⟩]
   index := ((({} : HashMap String Nat).insert "s" 0 |>.insert "f" 1).insert "g" 2).insert "w" 3
 
