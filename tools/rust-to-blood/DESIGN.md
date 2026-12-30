@@ -136,6 +136,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
+| It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
+| Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
+| What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
+| A value kept in a loop is refused if a variable from before the loop holds views in something, such as a list. | Blood takes the arena's slices of all rounds for one place, and lets no list with one take another. | P |
+| A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
 | `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |

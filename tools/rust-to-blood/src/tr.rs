@@ -872,7 +872,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
             for (i, field) in variant.fields.iter().enumerate() {
-                if lent.iter().any(|l| l.0 == i) {
+                if lent.iter().any(|l| l.0 == i) || tr.is_left_out(field) {
                     continue;
                 }
                 let t = field.ty(tcx, args);
@@ -1620,9 +1620,10 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

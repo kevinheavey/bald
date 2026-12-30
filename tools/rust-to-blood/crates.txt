@@ -102,6 +102,7 @@ bald-macho-section-name
 bald-macho-stubs
 bald-macho-unwind-table
 bald-merge-eligibility
+bald-merge-starts
 bald-msvc-profile
 bald-msvc-reader
 bald-msvc-syntax

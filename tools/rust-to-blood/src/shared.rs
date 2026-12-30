@@ -86,8 +86,8 @@ impl<'tcx> Tr<'tcx> {
             ty::Slice(t) | ty::Array(t, _) => self.is_plain(*t, seen),
             ty::Tuple(ts) => ts.iter().all(|t| self.is_plain(t, seen)),
             ty::Adt(def, args) if def.did().is_local() => {
-                def.destructor(self.tcx).is_none()
-                    && def.all_fields().all(|f| {
+                (def.destructor(self.tcx).is_none() || self.ends_unseen(*def))
+                    && self.kept_fields(*def).all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                         self.is_plain(field, seen)
                     })
@@ -122,7 +122,7 @@ impl<'tcx> Tr<'tcx> {
         match t.kind() {
             ty::Slice(t) | ty::Array(t, _) => self.holds_cell(*t, seen),
             ty::Tuple(ts) => ts.iter().any(|t| self.holds_cell(t, seen)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+            ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                 let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 self.holds_cell(field, seen)
             }),

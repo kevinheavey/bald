@@ -45,7 +45,7 @@ impl<'tcx> Tr<'tcx> {
             || match t.kind() {
                 ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.part_boxed_once(*t, seen),
                 ty::Tuple(ts) => ts.iter().any(|t| self.part_boxed_once(t, seen)),
-                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     self.part_boxed_once(field, seen)
                 }),

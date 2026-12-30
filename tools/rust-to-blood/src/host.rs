@@ -180,12 +180,12 @@ impl<'tcx> Tr<'tcx> {
                 around.types.push(t);
                 let field = |f: &ty::FieldDef| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 let mut found = Vec::new();
-                if def.destructor(self.tcx).is_some() {
+                if def.destructor(self.tcx).is_some() && !self.ends_unseen(*def) {
                     found.push((String::new(), How::Guard(t)));
                 }
                 let mut inside = false;
                 if def.is_struct() {
-                    for f in &def.non_enum_variant().fields {
+                    for f in self.kept_fields(*def) {
                         match self.dropped_in(field(f), around) {
                             Dropped::Never => {}
                             Dropped::Fields(parts) => {

@@ -70,7 +70,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(def, args) if def.did().is_local() => {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
-                        || def.all_fields().any(|f| {
+                        || self.kept_fields(*def).any(|f| {
                             let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                             part(t, seen)
                         }))
