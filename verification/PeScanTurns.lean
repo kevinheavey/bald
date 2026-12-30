@@ -366,15 +366,11 @@ theorem Held.again (fine : w.Fine) {k : Key} {n : Nat} {q : Queue} (h : Held w s
       exact past.next fine old next
     · exact h.past e (by simp [m]) o'
 
-/-- **The first entry's file is loaded.** `place` finds the first place for a name that was not asked for before, and `more_` the next one for `n`. -/
-theorem Held.load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Nat} {q : Queue} (h : Held w s0 when_ s last ((k,n)::q)) (open_ : s.open_ n) (new : k.member ∉ s.loaded)
-    (first : ∀ e ∈ q, ¬(w.look e.1).Lt (w.look k)) (files : ∀ f, w.named[s.read]? = some f → k.event < f.event) (more : Queue) (place : Nat → Option Key) (o : Option Key)
-    (places : ∀ n ∈ w.needs s.loaded k.member, s.asked n = false → when_ n = w.look k → Next w [] (w.look k) n (place n))
-    (next : (s.member w k.member).open_ n → Past w when_ (s.member w k.member).loaded n k → Next w (s.member w k.member).loaded (w.look k) n o)
-    (all : ∀ n ∈ w.needs s.loaded k.member, s.asked n = false → (s.member w k.member).open_ n → ∀ x, place n = some x → (x,n) ∈ more)
-    (still : (s.member w k.member).open_ n → ∀ x, o = some x → (x,n) ∈ more)
-    (just : ∀ e ∈ more, (e.2 ∈ w.needs s.loaded k.member ∧ s.asked e.2 = false ∧ place e.2 = some e.1) ∨ (e.2 = n ∧ (s.member w k.member).open_ n ∧ o = some e.1)) :
-    Held w s0 when_ (s.member w k.member) (some (w.look k)) (more ++ q) := by
+/-- The first entry's file has its turn, and what it asks for and nothing asked for before is asked for now. -/
+theorem Held.turn_load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Nat} {q : Queue} (h : Held w s0 when_ s last ((k,n)::q)) (open_ : s.open_ n) (new : k.member ∉ s.loaded)
+    (first : ∀ e ∈ q, ¬(w.look e.1).Lt (w.look k)) (files : ∀ f, w.named[s.read]? = some f → k.event < f.event) :
+    (∀ g ∈ entries w q ++ left w s.read, ¬g.1.Lt (w.look k)) ∧ Step (search w) w.at_ s last (w.look k) (.inl k.member) (s.member w k.member) ∧
+      ∀ n ∈ w.needs s.loaded k.member, s.asked n = false → when_ n = w.look k := by
   have past := h.past (k,n) (by simp) open_
   have before_ : ∀ g ∈ entries w q ++ left w s.read, ¬g.1.Lt (w.look k) := by
     intro g mg
@@ -384,9 +380,21 @@ theorem Held.load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Na
   have look : w.at_ (w.look k) (.inl k.member) := past.spot
   have step : Step (search w) w.at_ s last (w.look k) (.inl k.member) (s.member w k.member) :=
     h.waits.step (names w) before_ look (show Opens w s (.inl n) from open_) (show Gives w s (.inl n) (.inl k.member) from ⟨past.has,new⟩) rfl
+  obtain ⟨_,scans,_⟩ := h.scans
+  exact ⟨before_,step,fun n m no => firsts _ _ _ _ _ _ scans step n no (by simp [Now.member,Now.take,m])⟩
+
+/-- **The first entry's file is loaded.** `place` finds the first place for a name that was not asked for before, and `more_` the next one for `n`. -/
+theorem Held.load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Nat} {q : Queue} (h : Held w s0 when_ s last ((k,n)::q)) (open_ : s.open_ n) (new : k.member ∉ s.loaded)
+    (first : ∀ e ∈ q, ¬(w.look e.1).Lt (w.look k)) (files : ∀ f, w.named[s.read]? = some f → k.event < f.event) (more : Queue) (place : Nat → Option Key) (o : Option Key)
+    (places : ∀ n ∈ w.needs s.loaded k.member, s.asked n = false → (s.member w k.member).open_ n → when_ n = w.look k → Next w [] (w.look k) n (place n))
+    (next : (s.member w k.member).open_ n → Past w when_ (s.member w k.member).loaded n k → Next w (s.member w k.member).loaded (w.look k) n o)
+    (all : ∀ n ∈ w.needs s.loaded k.member, s.asked n = false → (s.member w k.member).open_ n → ∀ x, place n = some x → (x,n) ∈ more)
+    (still : (s.member w k.member).open_ n → ∀ x, o = some x → (x,n) ∈ more)
+    (just : ∀ e ∈ more, (e.2 ∈ w.needs s.loaded k.member ∧ s.asked e.2 = false ∧ (s.member w k.member).open_ e.2 ∧ place e.2 = some e.1) ∨ (e.2 = n ∧ (s.member w k.member).open_ n ∧ o = some e.1)) :
+    Held w s0 when_ (s.member w k.member) (some (w.look k)) (more ++ q) := by
+  have past := h.past (k,n) (by simp) open_
+  obtain ⟨before_,step,when_new⟩ := h.turn_load fine firsts open_ new first files
   obtain ⟨ms,scans,loaded⟩ := h.scans
-  have when_new (n) (m : n ∈ w.needs s.loaded k.member) (no : s.asked n = false) : when_ n = w.look k :=
-    firsts _ _ _ _ _ _ scans step n no (by simp [Now.member,Now.take,m])
   have past' := past.more k.member
   have next (o') := next o' past'
   have split (n') (o' : (s.member w k.member).open_ n') : s.asked n' = false ∧ n' ∈ w.needs s.loaded k.member ∨ s.open_ n' := by
@@ -409,11 +417,11 @@ theorem Held.load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Na
             obtain ⟨x,is,le⟩ := (next o').first t m lt' look g.1 g.2
             exact ⟨_,List.mem_map.mpr ⟨_,still o' x is,rfl⟩,rfl,le⟩
           · obtain ⟨no,mem⟩ := (split n' o').resolve_right old
-            obtain ⟨x,is,le⟩ := (places n' mem no (when_new n' mem no)).first t m lt' look g.1 (by simp)
+            obtain ⟨x,is,le⟩ := (places n' mem no o' (when_new n' mem no)).first t m lt' look g.1 (by simp)
             exact ⟨_,List.mem_map.mpr ⟨_,all n' mem no o' x is,rfl⟩,rfl,le⟩
     · obtain ⟨e,me,rfl⟩ := List.mem_map.mp mg
-      rcases just e me with ⟨a,b,c⟩ | ⟨_,b,c⟩
-      · exact (places _ a b (when_new _ a b)).later _ c
+      rcases just e me with ⟨a,b,o,c⟩ | ⟨_,b,c⟩
+      · exact (places _ a b o (when_new _ a b)).later _ c
       · exact (next b).later _ c
     · simp only [entries,List.map_append,List.append_assoc]; exact .rfl
   · rcases List.mem_append.mp me with m | m
@@ -422,8 +430,8 @@ theorem Held.load (fine : w.Fine) (firsts : Firsts w s0 when_) {k : Key} {n : Na
       · simp [Now.member,Now.take,a,open_.1]
     · simp [Now.member,Now.take,h.asked e (by simp [m])]
   · rcases List.mem_append.mp me with m | m
-    · rcases just e m with ⟨a,b,c⟩ | ⟨a,b,c⟩
-      · have := places _ a b (when_new _ a b)
+    · rcases just e m with ⟨a,b,o,c⟩ | ⟨a,b,c⟩
+      · have := places _ a b o (when_new _ a b)
         rw [c,← when_new _ a b] at this
         exact this.past
       · rw [c] at next
