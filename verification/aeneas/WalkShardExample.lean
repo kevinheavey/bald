@@ -39,7 +39,7 @@ theorem new_table : ∃ ready back, bald_resolve_shard_state.first_uses.FirstUse
   FirstWrites.new_fits cells nothing_yet
 
 /-- **Bald's own table settles the third name** by the steps of its symbols. -/
-theorem settled : ∃ out g ids, walk_shard (bald_resolve_walk.table table_ 0#usize 10#u32 false false) reports walked ⟨⟨list [],list [],0#usize⟩,cells,ready⟩
+theorem table_settled : ∃ out g ids, walk_shard (bald_resolve_walk.table table_ 0#usize 10#u32 false false) reports walked ⟨⟨list [],list [],0#usize⟩,cells,ready⟩
     (list []) nothing [] = ok out ∧ (out.1.cells.val[3]?).join = some g ∧ Heard reports [] ids out.2.2.2 ∧
     Settles walked (contents table_ 0#usize 10#u32 false false) (fun n => (out.1.cells.val[n]?).join)
       (places (contents table_ 0#usize 10#u32 false false) walked.files.val.length) ids 3 := by
@@ -58,6 +58,6 @@ theorem finished : ∃ s back, bald_resolve_shard_state.first_uses.FirstUses.fin
 
 #print axioms defined
 #print axioms new_table
-#print axioms settled
+#print axioms table_settled
 #print axioms finished
 end WalkShardExample

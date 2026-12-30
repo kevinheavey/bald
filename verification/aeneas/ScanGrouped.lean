@@ -1,11 +1,11 @@
-import ScanReach
-import ScanStarts
+import ScanVisits
 import BitMemory
 
 /-! Which inputs stand in a group with an archive: `grouped`. GNU ld can come back to an archive in front of such an input after it has read the input. -/
-open Aeneas Aeneas.Std Result bald_resolve_scan_order
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline bald_resolve_extract_pipeline.bald_resolve_scan_order
 namespace ScanGrouped
-open ScanReach (rankOf startOf Sized read)
+open ScanVisits (rankOf startOf)
+open ScanReach (read)
 open core.iter.traits.iterator
 -- With overflow checks and without, a step has its own form.
 set_option linter.unusedTactic false
@@ -13,7 +13,7 @@ set_option linter.unreachableTactic false
 
 /-- The numbers lie as `new` puts them: ranks only go up, and each archive has the number of its first member. -/
 structure Rows (o : ScanOrder) : Prop where
-  size : Sized o
+  size : o.start.val.length = o.rank.val.length
   up : ∀ i j, i ≤ j → j < o.rank.val.length → rankOf o i ≤ rankOf o j
   first : ∀ i, i < o.rank.val.length → startOf o i ≤ i
   whole : ∀ i k, i < o.rank.val.length → startOf o i ≤ k → k ≤ i → startOf o k = startOf o i
@@ -56,11 +56,13 @@ theorem end_exact (o : ScanOrder) (rows : Rows o) (i n : Std.Usize) (hn : n.val 
     rw [nums,List.mem_range'_1] at this
     omega
   obtain ⟨j,run,_⟩ := yields.find ScanOrder.grouped.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool (o,s) (fun x => startOf o x.val != s.val) fun x mem => by
-    obtain ⟨y,look,ey⟩ := read o.start x (rows.size.same ▸ (inside x mem).2)
+    obtain ⟨y,look,ey⟩ := read o.start x (rows.size ▸ (inside x mem).2)
     show ScanOrder.grouped.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool.call_mut (o,s) x = _
     unfold ScanOrder.grouped.closure_1.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool.call_mut
     refine (Straight.pass look _).trans (congrArg (fun b => ok (b,(o,s))) ?_)
-    have : y = s ↔ startOf o x.val = s.val := by unfold startOf; rw [← ey]; exact UScalar.eq_equiv y s
+    have : y = s ↔ startOf o x.val = s.val := by
+      change y = s ↔ (o.start.val[x.val]?.map (·.val)).getD 0 = s.val
+      rw [← ey]; exact UScalar.eq_equiv y s
     rw [Bool.eq_iff_iff,bne_iff_ne,bne_iff_ne,ne_eq,ne_eq,this]
   refine ⟨_,j,run,fun x found => ?_,fun none_ k low high => ?_⟩
   · obtain ⟨yes,front,back,eq,all⟩ := List.find?_eq_some_iff_append.mp found
@@ -102,7 +104,7 @@ theorem grouped_exact (o : ScanOrder) (rows : Rows o) (i : Std.Usize) (hi : i.va
       unfold Told
       rw [← eq,h]
       simp
-  obtain ⟨s,look,es⟩ := read o.start i (rows.size.same ▸ hi)
+  obtain ⟨s,look,es⟩ := read o.start i (rows.size ▸ hi)
   obtain ⟨r,rank,er⟩ := read o.rank i hi
   have es : s.val = startOf o i.val := es
   have er : r.val = rankOf o i.val := er
@@ -145,7 +147,7 @@ theorem grouped_exact (o : ScanOrder) (rows : Rows o) (i : Std.Usize) (hi : i.va
       obtain ⟨y,look,ey⟩ := read o.rank x (found x h).2.1
       refine (Straight.pass look _).trans (congrArg ok ?_)
       rw [decide_eq_decide,UScalar.eq_equiv,er,ey]
-      simp [rankOf]
+      simp [rankOf,ScanReach.rankOf,ProviderPick.scan]
   have got : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U64) (alloc.vec.Vec.deref o.explicit_groups) q = ok (o.explicit_groups.val[q.val]?) := by
     simp [core.slice.Slice.get,core.slice.index.Usize.get,alloc.vec.Vec.deref]
   unfold ScanOrder.grouped

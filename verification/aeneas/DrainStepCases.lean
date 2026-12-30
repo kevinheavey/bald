@@ -557,6 +557,15 @@ def Marked : Option (Nat × Nat) :=
   | .ok r => some r
   | _ => none
 
+/-- Which of an object, an archive with two members, another archive in its group and a later input stand in a group with an archive. -/
+def Grouped : Option (List Bool) :=
+  let number (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec Std.U32 := alloc.vec.Vec.from l h
+  let order : bald_resolve_scan_order.ScanOrder :=
+    ⟨number [2#u32,4#u32,4#u32,4#u32,10#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,1#u32,3#u32,4#u32],false,false,false,false⟩
+  match ([0#usize,1#usize,2#usize,3#usize,4#usize].mapM order.grouped).match with
+  | .ok l => some l
+  | _ => none
+
 /-- The walk that `grouped` returns. -/
 abbrev GroupWalk := core.iter.traits.iterator.IteratorFilter (core.iter.traits.iterator.IteratorChain
     (core.iter.traits.iterator.IteratorMap (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV Std.Usize Std.Usize)
@@ -651,6 +660,7 @@ abbrev LookShard := Queue.Found
 abbrev SeedWeak := Queue.Seeded
 abbrev SeedAppend := Queue.Chained
 abbrev SeedBehind := Queue.Marked
+abbrev ScanGroups := Queue.Grouped
 abbrev ShadeLeast := Queue.Written
 abbrev ShadeLane := Queue.Walked
 abbrev EagerWeak := Queue.Heard

@@ -14,6 +14,7 @@ open DrainRun (Archives Seated wide)
 open ProviderPick (label)
 open GroupShadow (Shaded definer)
 open ScanLate (Shades Lies First)
+set_option linter.unusedSectionVars false
 variable {σ : Type} [Foreign σ] [Calls σ]
 private theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
@@ -35,7 +36,7 @@ private theorem lane_none (o : Option (Std.Array Std.Usize 2#usize)) (l : Bool) 
   | none => cases l <;> simp [core.num.Usize.MAX,Usize.max_def]
 
 /-- One call writes down the smaller number, for one name and one of its two entries. -/
-theorem note_exact (c : Chosen (σ := σ)) (key input : Std.Usize) (regular : Bool) : ∃ G', Chosen.note_group_shadow c key input regular = ok { c with group_shadows := G' } ∧
+theorem one_noted (c : Chosen (σ := σ)) (key input : Std.Usize) (regular : Bool) : ∃ G', Chosen.note_group_shadow c key input regular = ok { c with group_shadows := G' } ∧
     ∀ k l, least G' k l = if k = key.val ∧ l = regular then min (least c.group_shadows k l) input.val else least c.group_shadows k l := by
   let a : Std.Array Std.Usize 2#usize := Array.repeat 2#usize core.num.Usize.MAX
   obtain ⟨e,put,entry,insert,after⟩ := std.collections.hash.map.HashMap.entry_or_insert.spec core.cmp.EqUsize c.group_shadows key a
@@ -52,7 +53,8 @@ theorem note_exact (c : Chosen (σ := σ)) (key input : Std.Usize) (regular : Bo
     refine (Straight.pass insert _).trans ?_
     dsimp only
     refine (Straight.pass (congrArg ok cast) _).trans ?_
-    refine (Straight.pass index _).trans rfl
+    refine (Straight.pass index _).trans ?_
+    simp only [uncurry, lift, bind_ok]
   have at_ (G : Shaded) (u : Std.Usize) : (G.entries.find? fun e => decide (u.val = e.1.val)) = G.entries.find? fun e => decide (u = e.1) :=
     congrArg (List.find? · G.entries) (funext fun e => decide_eq_decide.mpr (UScalar.eq_equiv u e.1).symm)
   by_cases big : ∃ u : Std.Usize, u.val = k
@@ -98,7 +100,7 @@ theorem notes_exact : ∀ (L : List (Std.Usize × Std.Usize × Bool)) (c : Chose
       (least G' k l = least c.group_shadows k l ∨ ∃ x ∈ L, x.1.val = k ∧ x.2.2 = l ∧ least G' k l = x.2.1.val)
   | [], c => ⟨c.group_shadows,rfl,fun k l => ⟨Nat.le_refl _,nofun,.inl rfl⟩⟩
   | x :: L, c => by
-    obtain ⟨G,one,is⟩ := note_exact c x.1 x.2.1 x.2.2
+    obtain ⟨G,one,is⟩ := one_noted c x.1 x.2.1 x.2.2
     obtain ⟨G',rest,all⟩ := notes_exact L { c with group_shadows := G }
     refine ⟨G',?_,fun k l => ?_⟩
     · unfold notes at rest ⊢
@@ -130,8 +132,6 @@ abbrev walk := IteratorFilter (IteratorChain
       DsoShadows.grouped.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared2UsizeShared3UsizeTupleUsizeUsizeBool))
   DsoShadows.grouped.closure_2.Insts.CoreOpsFunctionFnMutTupleShared3TupleUsizeUsizeBoolBool
 
-theorem grouped_same (o : ScanOrder) (i : Std.Usize) : o.grouped i = (ProviderPick.scan o).grouped i := rfl
-
 private theorem entries_yield (l : List (Std.Usize × Std.Usize)) :
     (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV Std.Usize Std.Usize).Yields l l := by
   induction l with
@@ -139,9 +139,9 @@ private theorem entries_yield (l : List (Std.Usize × Std.Usize)) :
   | cons x l ih => exact .cons (t := l) rfl ih
 
 /-- Which files `grouped` lists: the first file (`false`) and the first object (`true`) of each name that the table has, if they stand in a group. -/
-theorem grouped_yields (d : DsoShadows) (o : ScanOrder) (rows : ScanGrouped.Rows (ProviderPick.scan o))
+theorem grouped_yields (d : DsoShadows) (o : ScanOrder) (rows : ScanGrouped.Rows o)
     (within : ∀ x, x ∈ d.first.entries ∨ x ∈ d.regular.entries → x.2.val < o.rank.val.length) : ∃ it L, DsoShadows.grouped d o = ok it ∧ walk.Yields it L ∧
-    ∀ k i l, (k,i,l) ∈ L ↔ (k,i) ∈ (if l then d.regular else d.first).entries ∧ (ScanGrouped.Told (ProviderPick.scan o) i.val ∨ ∃ j, ScanGrouped.Partner (ProviderPick.scan o) i.val j) := by
+    ∀ k i l, (k,i,l) ∈ L ↔ (k,i) ∈ (if l then d.regular else d.first).entries ∧ (ScanGrouped.Told o i.val ∨ ∃ j, ScanGrouped.Partner o i.val j) := by
   classical
   have one := (entries_yield (core.slice.Slice.ties d.first.entries).val).map
     DsoShadows.grouped.closure.Insts.CoreOpsFunctionFnMutTuplePairShared2UsizeShared3UsizeTupleUsizeUsizeBool () (fun x => (x.1,x.2,false)) (fun _ _ => rfl)
@@ -150,7 +150,7 @@ theorem grouped_yields (d : DsoShadows) (o : ScanOrder) (rows : ScanGrouped.Rows
   have m1 x : x ∈ (core.slice.Slice.ties d.first.entries).val ↔ x ∈ d.first.entries := (core.slice.Slice.ties d.first.entries).property.mem_iff
   have m2 x : x ∈ (core.slice.Slice.ties d.regular.entries).val ↔ x ∈ d.regular.entries := (core.slice.Slice.ties d.regular.entries).property.mem_iff
   have all := (one.chain two).filter DsoShadows.grouped.closure_2.Insts.CoreOpsFunctionFnMutTupleShared3TupleUsizeUsizeBoolBool o
-    (fun x => decide (ScanGrouped.Told (ProviderPick.scan o) x.2.1.val ∨ ∃ j, ScanGrouped.Partner (ProviderPick.scan o) x.2.1.val j)) fun x mem => by
+    (fun x => decide (ScanGrouped.Told o x.2.1.val ∨ ∃ j, ScanGrouped.Partner o x.2.1.val j)) fun x mem => by
       have lt : x.2.1.val < o.rank.val.length := by
         rcases List.mem_append.mp mem with h | h
         · obtain ⟨y,my,rfl⟩ := List.mem_map.mp h
@@ -158,10 +158,13 @@ theorem grouped_yields (d : DsoShadows) (o : ScanOrder) (rows : ScanGrouped.Rows
         · obtain ⟨y,my,rfl⟩ := List.mem_map.mp h
           exact within y (.inr ((m2 y).mp my))
       obtain ⟨b,run,is⟩ := ScanGrouped.grouped_exact _ rows x.2.1 lt
-      obtain rfl : b = decide (ScanGrouped.Told (ProviderPick.scan o) x.2.1.val ∨ ∃ j, ScanGrouped.Partner (ProviderPick.scan o) x.2.1.val j) := by
+      obtain rfl : b = decide (ScanGrouped.Told o x.2.1.val ∨ ∃ j, ScanGrouped.Partner o x.2.1.val j) := by
         rw [Bool.eq_iff_iff,is,decide_eq_true_eq]
-      exact (Straight.pass ((grouped_same o x.2.1).trans run) _).trans rfl
-  refine ⟨_,_,rfl,all,fun k i l => ?_⟩
+      exact (Straight.pass (run) _).trans rfl
+  have run : DsoShadows.grouped d o = ok ⟨⟨some ⟨(core.slice.Slice.ties d.first.entries).val,()⟩,⟨(core.slice.Slice.ties d.regular.entries).val,()⟩⟩,o⟩ := by
+    unfold DsoShadows.grouped
+    simp [std.collections.hash.map.HashMap.iter,Iterator.map.default,Iterator.chain.default,Iterator.filter.default]
+  refine ⟨_,_,run,all,fun k i l => ?_⟩
   rw [List.mem_filter,List.mem_append,List.mem_map,List.mem_map,decide_eq_true_eq]
   refine and_congr ?_ Iff.rfl
   constructor
@@ -182,7 +185,7 @@ theorem held_mem {m : std.collections.hash.map.HashMap Std.Usize Std.Usize} {k :
 
 /-- **What is written down before the scan is `Shades`.** The table has the first file for a name that no file has before all archives (`firsts`), and never a file without the name (`sound`). -/
 theorem shades_exact {a : Archives} {start reg : List Object} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {used : Object → Prop} {d : DsoShadows}
-    (lies : Lies a start reg us place pl) (seated : Seated a us place) (sub : ∀ i o, a.member i = some o → a.file i = some o) (rows : ScanGrouped.Rows (ProviderPick.scan a.base.order))
+    (lies : Lies a start reg us place pl) (seated : Seated a us place) (sub : ∀ i o, a.member i = some o → a.file i = some o) (rows : ScanGrouped.Rows a.base.order)
     (once : ∀ u i j, (u,i) ∈ d.first.entries → (u,j) ∈ d.first.entries → i = j)
     (sound : ∀ k e u i, a.entry k = some e → u.val = label e → (u,i) ∈ d.first.entries ∨ (u,i) ∈ d.regular.entries → ∃ g, a.file i.val = some g ∧ g ∈ reg ∧ g ∉ start ∧ Provides k g)
     (firsts : ∀ o d' e, used o → d' ∈ DrainRun.hard o → a.entry d'.ref.key = some e → ¬Early (wide a start reg us place) d' → First a start reg place d'.ref.key (held d.first (label e)))
@@ -211,7 +214,7 @@ theorem shades_exact {a : Archives} {start reg : List Object} {us : List (List S
     cases Option.some.inj (h0.symm.trans h0')
     refine ⟨g0,r0,o0,p0,before,fun p z unit => ?_⟩
     obtain ⟨u,hu,mu⟩ := held_mem hi
-    have li := within (u,i) (.inl mu)
+    have li : i.val < _ := within (u,i) (.inl mu)
     obtain ⟨n,hn⟩ := (seated.members p).mp z
     have fn := sub _ _ hn
     have ln := lies.within _ _ fn
@@ -230,13 +233,13 @@ theorem shades_exact {a : Archives} {start reg : List Object} {us : List (List S
     have mx : (u,i,false) ∈ L := (mem u i false).mpr ⟨mu,.inr ⟨n,ln,same,other⟩⟩
     have le := (is (label e) false).2.1 _ mx hu rfl
     dsimp only at le
-    have small : i.val < Usize.max := by have := a.base.order.rank.property; omega
+    have small : i.val < Usize.max := by have : a.base.order.rank.val.length ≤ Usize.max := a.base.order.rank.property; omega
     obtain ⟨j,hj,ej⟩ := real_least (G := G) (k := label e) (l := false) (by omega)
     obtain ⟨u',hu',mx'⟩ := which hj (by omega)
     obtain rfl : u' = u := UScalar.eq_of_val_eq (hu'.trans hu.symm)
     obtain rfl := once _ _ _ ((mem u' j false).mp mx').1 mu
     exact ⟨j,hj,by omega,h0⟩
-#print axioms note_exact
+#print axioms one_noted
 #print axioms grouped_yields
 #print axioms shades_exact
 end ShadeNotes

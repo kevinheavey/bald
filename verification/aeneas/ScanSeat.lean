@@ -70,12 +70,11 @@ theorem archive_rows (b : Built o rank arch) {i n j : Nat} (h1 : i ≤ n) (h2 : 
   omega
 
 /-- What `grouped` needs of the order. -/
-theorem order_rows (b : Built o rank arch) (laid : Laid o.rank.val.length rank arch pl) : ScanGrouped.Rows (ProviderPick.scan o) where
-  size := ⟨b.same⟩
+theorem order_rows (b : Built o rank arch) (laid : Laid o.rank.val.length rank arch pl) : ScanGrouped.Rows o where
+  size := b.same
   up i j le hj := by
     have ei := b.ranks i (Nat.lt_of_le_of_lt le hj)
     have ej := b.ranks j hj
-    change ScanVisits.rankOf o i ≤ ScanVisits.rankOf o j
     rw [ei,ej]
     rcases Nat.lt_or_eq_of_le le with lt | rfl
     · have hi : i < o.rank.val.length := Nat.lt_trans lt hj
@@ -85,12 +84,9 @@ theorem order_rows (b : Built o rank arch) (laid : Laid o.rank.val.length rank a
       omega
     · exact Nat.le_refl _
   first i hi := by
-    change ScanVisits.startOf o i ≤ i
     rw [b.starts i hi]; exact starts_le rank arch i
   whole i k hi low high := by
     have hk : k < o.rank.val.length := Nat.lt_of_le_of_lt high hi
-    change ScanVisits.startOf o i ≤ k at low
-    change ScanVisits.startOf o k = ScanVisits.startOf o i
     rw [b.starts i hi] at low ⊢
     rw [b.starts k hk]; exact starts_rows rank arch low high
 
