@@ -9,6 +9,7 @@
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
 "U64.Insts.CoreOpsArithDivNonZeroU64NonZeroU64InnerU64.div" = "fun x y => do let d ← core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 y; x / d"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.string.String.Insts.CoreDefaultDefault.default" = "ok \"\""
 # A byte that starts a UTF-8 character, or either end of the string.
 "core.str.Str.is_char_boundary" = "fun s i => ok (match s.val[i.val]? with | some b => i.val == 0 || b.val < 128 || 192 ≤ b.val | none => i.val == s.val.length)"
 
@@ -302,16 +303,27 @@ cases = "MachoFatCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"] }
 
 [macho-dylib-plan]
-include = ["bald_macho_core::DylibUse"]
-roots = ["crate::drops", "crate::renumber", "crate::keep"]
+include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index"]
+roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::leaving", "crate::renumber", "crate::remove"]
 cases = "MachoDylibCases"
-modules = { Straight = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoLibraryStage = ["list_is", "libraries_right"] }
+arbitrary = true
+
+[macho-dylib-plan.models]
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => do let b ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s; ok (decide (b.val = t.val))"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.string.String.Insts.CoreDefaultDefault.default" = "ok \"\""
+"alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.OccupiedEntry.get" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (_, v) => ok v"
 
 [macho-commands]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
 roots = ["crate::put_segment_with_sects", "crate::write_commands"]
 cases = "MachoCommandCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"] }
 
 [macho-commands.models]
 "bald_symbol_pattern.bytes.BytePattern" = "Unit"

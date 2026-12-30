@@ -27,7 +27,7 @@ def places : List Bool → Nat → List (Option Nat)
 
 theorem survivors_nil {α} (l : List α) : survivors l [] = [] := by cases l <;> rfl
 
-private theorem swapped {α} (s : Slice α) (a b : Std.Usize) (h : a.val ≤ b.val) (hb : b.val < s.val.length) :
+theorem swapped {α} (s : Slice α) (a b : Std.Usize) (h : a.val ≤ b.val) (hb : b.val < s.val.length) :
     ∃ r, core.slice.Slice.swap s a b = ok r ∧ r.val.length = s.val.length ∧ r.val.take (a.val+1) = s.val.take a.val ++ [s.val[b.val]] ∧
       r.val.drop (b.val+1) = s.val.drop (b.val+1) := by
   obtain ⟨x,get1,x_⟩ := Straight.result (Slice.index_usize_spec s a (by change a.val < s.val.length; omega))

@@ -157,7 +157,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | [The whole stage](#unwinding), given what the objects and Bald's tables say |
 | Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
 | Exports | `bald_macho_exports::collect`, `bald_macho_trie_node` | [The trie](../verification/aeneas/MachoTrieWhole.lean) of the exports that it gets, not the choice of exports |
-| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [The whole header](#header-and-load-commands), but not that its libraries are the right ones. [Which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
+| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [The whole header](#header-and-load-commands) and [the list of libraries](#libraries) |
 | Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
 
 ### Unwinding
@@ -302,6 +302,34 @@ name, and names have no zero byte. The file has to be `Readable`. Options that t
 
 One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
 and the claim calls it wrong.
+
+### Libraries
+
+`libraries_right` in [MachoLibraryStage](../verification/aeneas/MachoLibraryStage.lean) proves the stage `Libraries` about
+[bald-macho-dylib-plan](../crates/bald-macho-dylib-plan/src/lib.rs), and `list_is` what its functions do with the list:
+
+| Function | What it does | Theorem |
+| --- | --- | --- |
+| `combine` | Requests for one install name become one library at the place of the first, with the options of all | `combine_is` in [MachoDylibCombine](../verification/aeneas/MachoDylibCombine.lean) |
+| `spread_weak` | Weakens only what weak libraries pass on | `spread_is` in [MachoDylibSpread](../verification/aeneas/MachoDylibSpread.lean) |
+| `unused` | Finds the libraries that no import comes from | `unused_is` in [MachoDylibUses](../verification/aeneas/MachoDylibUses.lean) |
+| `weaken_optional` | Weakens a library if the link can do without all that comes from it | `weaken_is`, same file |
+| `leaving`, `remove`, `renumber` | Leaves out unused libraries that nobody insists on, and moves the others up | [MachoDylibLeave](../verification/aeneas/MachoDylibLeave.lean), [MachoDylibKeep](../verification/aeneas/MachoDylibKeep.lean) |
+
+[MachoLinkBaldLibraries](../verification/MachoLinkBaldLibraries.lean) goes on from there to the claim. Taken as given:
+
+- The requests are those of the command and its objects (`Lists`). Reading gives that.
+- Each name has the ordinal of its library. `plan_with_previous` makes that table, which is part of selection.
+- `bald_macho_dylib_merge` joins the names of two libraries and changes nothing else (`Merges`).
+- `strip` calls `leaving`, `renumber` and `remove` one after another. It is not translated itself, since it changes the table of ordinals in a closure.
+
+`places_right` gives the libraries of `Assigned.Written`, if a library of the command is looked up at the place of the row that stands for it (`Row.Is`).
+
+Three kinds of links are left out, because the claim rejects what Bald does there. LLD 23 does the same in the first two:
+
+- **`Agrees`:** `-dead_strip` leaves out the only use that can't do without a library. Both still load it strongly, but by the claim it may be missing.
+- **Older homes** (`$ld$previous$`): both load only the older library, and the claim wants the newer one as well.
+- **`Alone`:** a library that a weak one passes on. Bald makes it weak too, and LLD doesn't.
 
 ## What is assumed
 

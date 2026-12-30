@@ -3989,13 +3989,16 @@ sections and cells, and what the finished `__eh_frame` has.
 
 Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
 
-**Proved about Bald's Rust:** [the header and all load commands](macho-link-claim.md#header-and-load-commands) are as `Asked` wants, given what the writer's input
-stands for (`header_asked`). The libraries in the file are those of Bald's list.
+**Proved about Bald's Rust:**
+
+- [The header and all load commands](macho-link-claim.md#header-and-load-commands) are as `Asked` wants, given what the writer's input stands for (`header_asked`).
+- [The libraries](macho-link-claim.md#libraries) are as `Libraries` wants, apart from three kinds of links where the claim may have to change (`libraries_right`).
+  A library's place in the image is the one that `Assigned.Written` asks for (`places_right`).
 
 **Next:**
 
-1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
-2. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
+1. Agree with stream 141 on those three cases, then drop the assumptions `Alone` and `Agrees`. The fourth: a library that is both weak and re-exported. The claim takes the last option, Bald and LLD re-export it.
+2. `Readable`, which is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 

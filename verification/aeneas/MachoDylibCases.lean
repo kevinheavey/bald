@@ -1,6 +1,6 @@
 import MachoDylibPlan
 
-/-! Three libraries, of which one goes. -/
+/-! Three libraries, of which one goes, and the steps that decide it. -/
 open Aeneas Aeneas.Std Result
 open bald_macho_dylib_plan
 namespace MachoDylibCases
@@ -21,6 +21,67 @@ def DylibSwap : Option (List Nat) :=
 def DylibPlaces : Option (List (Option Nat)) :=
   match (renumber (flags [false,true,false])).match with
   | .ok r => some (r.val.map (·.map (·.val)))
+  | _ => none
+
+/-! ## The steps of a link -/
+
+instance : Foreign Unit where
+instance : Calls Unit where
+  function0 a _ := ok a
+
+def vec {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
+def few {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : Slice α := .from l (by scalar_tac)
+def usual : bald_macho_core.DylibUse := ⟨false,false,false,false,false,false,none⟩
+
+def library (title : String) (strippable : Bool := false) : bald_macho_dylib.MachoDylib :=
+  ⟨false,vec [],strippable,title,vec [],vec [],vec [],vec [],1#u32,2#u32,0#usize,vec [],vec [],none,vec []⟩
+
+/-- `a`, `b`, `a` again weakly, and `c`. -/
+def combined := (combine (vec [library "a",library "b",library "a",library "c"]) (few [usual,usual,{ usual with weak := true }]) true).match
+
+def ListPlace : Option (List String) := match combined with
+  | .ok r => some (r.dylibs.val.map (·.install_name))
+  | _ => none
+
+def ListJoin : Option (List Bool) := match combined with
+  | .ok r => some (r.uses.val.map (·.weak))
+  | _ => none
+
+/-- The first is weak and passes on the second, which nobody named, and the third, which somebody did. -/
+def ListSpread : Option (List Bool) :=
+  match (spread_weak (few [{ usual with weak := true },usual,usual])
+    (few [{ usual with weak := true },{ usual with autolinked := true, reexport_parent := some 0#usize },{ usual with reexport_parent := some 0#usize }])
+    (few [0#usize,1#usize,2#usize])).match with
+  | .ok r => some (r.val.map (·.weak))
+  | _ => none
+
+/-- Two names of the first library, and one of the third. The link can do without the second and the third name. -/
+def ordinals : bald_macho_name_map.NameMap bald_macho_ids.DylibOrdinal := ⟨vec [1#u32,2#u32,3#u32],vec [(0#u32,1#i64),(1#u32,1#i64),(2#u32,3#i64)]⟩
+def spares : bald_macho_name_map.NameSet := ⟨vec [6#u64],2#usize⟩
+def imports : alloc.vec.Vec bald_macho_names.NameId := vec [0#u32,1#u32,2#u32]
+abbrev given := core.iter.traits.collect.IntoIteratorVec bald_macho_names.NameId
+
+def UnusedSource : Option (List Nat) := match (unused given 3#usize imports ordinals).match with
+  | .ok r => some (r.val.map (·.val))
+  | _ => none
+
+def UnusedKept := UnusedSource
+
+def weakened : Option (List Bool) := match (weaken_optional given (few [usual,usual,usual]) imports ordinals spares).match with
+  | .ok r => some (r.val.map (·.weak))
+  | _ => none
+
+def WeakStrong := weakened
+def WeakUnused := weakened
+
+def LeaveSystem : Option (List Bool) :=
+  match (leaving (few [0#usize,1#usize]) true (few [library "/usr/lib/libSystem.B.dylib",library "b",library "c"]) (few [usual,usual,usual])).match with
+  | .ok r => some r.val
+  | _ => none
+
+def LeaveUses : Option (List Bool) :=
+  match (remove (vec [library "a",library "b"]) (vec [usual,{ usual with weak := true }]) (few [true,false])).match with
+  | .ok (_,_,r) => some (r.val.map (·.weak))
   | _ => none
 
 end MachoDylibCases

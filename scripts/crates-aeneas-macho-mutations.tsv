@@ -149,6 +149,15 @@ FatFirst	macho-fat	src/lib.rs	if fallback.is_none() {	if fallback.is_none() || i
 DylibReexport	macho-dylib-plan	src/lib.rs	&& !dylib_use.needed && !dylib_use.reexport	&& !dylib_use.needed	some false	some true	MachoDylibKeep	drops_exact
 DylibSwap	macho-dylib-plan	src/lib.rs	rows.swap(kept, index);	rows.swap(index, index);	some [2, 3]	some [1, 2]	MachoDylibKeep	keep_exact
 DylibPlaces	macho-dylib-plan	src/lib.rs	next += 1;	next += 2;	some [some 0, none, some 1]	some [some 0, none, some 2]	MachoDylibKeep	renumber_exact
+ListPlace	macho-dylib-plan	src/lib.rs	dylibs.swap(into, index);	dylibs.swap(into, into);	some ["a", "b", "c"]	some ["a", "b", ""]	MachoDylibCombine	combine_is
+ListJoin	macho-dylib-plan	src/lib.rs	kept.weak |= again.weak;	kept.weak &= again.weak;	some [true, false, false]	some [false, false, false]	MachoDylibCombine	combine_is
+ListSpread	macho-dylib-plan	src/lib.rs	if input_use.autolinked	if !input_use.autolinked	some [true, true, false]	some [true, false, true]	MachoDylibSpread	spread_is
+UnusedSource	macho-dylib-plan	src/lib.rs	(ordinal > 0 &&	(ordinal > 1 &&	some [1]	some [0, 1]	MachoDylibUses	from_is
+UnusedKept	macho-dylib-plan	src/lib.rs	if !used[index] {	if used[index] {	some [1]	some [0, 2]	MachoDylibUses	unused_is
+WeakStrong	macho-dylib-plan	src/lib.rs	strong || !weak_imports.contains(&name)	strong || weak_imports.contains(&name)	some [false, false, true]	some [false, false, false]	MachoDylibUses	weaken_is
+WeakUnused	macho-dylib-plan	src/lib.rs	!dylib_use.weak && any && !strong	!dylib_use.weak && !strong	some [false, false, true]	some [false, true, true]	MachoDylibUses	weaken_is
+LeaveSystem	macho-dylib-plan	src/lib.rs	&& !system && drops	&& drops	some [false, true, false]	some [true, true, false]	MachoDylibLeave	leaving_is
+LeaveUses	macho-dylib-plan	src/lib.rs	keep(uses, dropped);	keep(uses, &[true]);	some [true]	some []	MachoDylibLeave	remove_is
 MachoBranchWord	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
 MachoPageDistance	macho-reloc	macho-reloc-field:src/arm64.rs	distance(target & !0xfff, place & !0xfff) >> 12	distance(target, place) >> 12	some 2952790016	some 2415919104	MachoRelocWords	page_is
 MachoLoadUnits	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 10, 12, value >> scale)	patch_field(old, 10, 12, value)	some 4181723136	some 4181737472	MachoRelocWords	low_is

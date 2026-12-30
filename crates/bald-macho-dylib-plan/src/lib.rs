@@ -26,7 +26,7 @@ pub fn plan(
 }
 
 pub fn plan_with_previous(
-    mut dylibs: Vec<MachoDylib>,
+    dylibs: Vec<MachoDylib>,
     input_uses: &[DylibUse],
     (loader_exports, loader_weak_exports, dynamic_lookup): (&[Vec<u8>], &[Vec<u8>], &[String]),
     names: &mut NameTable,
@@ -66,59 +66,7 @@ pub fn plan_with_previous(
             edge
         })
         .collect();
-    let mut uses = Vec::with_capacity(dylibs.len());
-    let mut seen = FxHashMap::default();
-    // Ordinary explicit-only links need no precedence table or sorting.
-    let mut ranks = input_uses
-        .iter()
-        .any(|library| library.reexport_parent.is_some())
-        .then(|| Vec::<(usize, bool)>::with_capacity(dylibs.len()));
-    let mut canonical = (!previous.is_empty() || (ranks.is_some() && input_uses.iter().any(|library| library.weak)))
-        .then(|| Vec::with_capacity(dylibs.len()));
-    let mut kept_count = 0;
-    for index in 0..dylibs.len() {
-        let input_use = input_uses.get(index).copied().unwrap_or_default();
-        let rank = (input_use.reexport_parent.unwrap_or(index), input_use.reexport_parent.is_some());
-        match seen.entry(dylibs[index].install_name.clone()) {
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(uses.len());
-                if let Some(canonical) = &mut canonical {
-                    canonical.push(uses.len());
-                }
-                uses.push(input_use);
-                if let Some(ranks) = &mut ranks {
-                    ranks.push(rank);
-                }
-                if index != kept_count {
-                    dylibs.swap(index, kept_count);
-                }
-                kept_count += 1;
-            }
-            std::collections::hash_map::Entry::Occupied(slot) => {
-                // Distinct paths, or one path given twice, can name the same
-                // installed library. As in ld64 and ld64.lld, an option on
-                // any occurrence (`-weak_framework` beside `-framework`,
-                // `-needed-l`, `-reexport-l`, `-upward-l`) applies to the
-                // one load command.
-                let kept = &mut uses[*slot.get()];
-                kept.needed |= input_use.needed;
-                kept.weak |= input_use.weak;
-                kept.reexport |= input_use.reexport;
-                kept.upward |= input_use.upward;
-                kept.autolinked &= input_use.autolinked;
-                let into = *slot.get();
-                if let Some(canonical) = &mut canonical {
-                    canonical.push(into);
-                }
-                if let Some(ranks) = &mut ranks {
-                    ranks[into] = ranks[into].min(rank);
-                }
-                let duplicate = std::mem::take(&mut dylibs[index]);
-                bald_macho_dylib_merge::merge(&mut dylibs[into], duplicate);
-            }
-        }
-    }
-    dylibs.truncate(kept_count);
+    let Combined { mut dylibs, mut uses, canonical, ranks } = combine(dylibs, input_uses, !previous.is_empty());
 
     let previous = previous
         .into_iter()
@@ -129,40 +77,7 @@ pub fn plan_with_previous(
         })
         .collect();
     if let Some(canonical) = canonical {
-        // A later weak occurrence also weakens its public reexports. Build the
-        // inheritance edges after duplicate options have been combined, using
-        // canonical indices even when either endpoint had repeated inputs.
-        // Only weak links with reexports allocate this graph; a queue visits each
-        // newly weak library and its outgoing edges once, including cycles.
-        let mut heads = vec![usize::MAX; uses.len()];
-        let mut edges = Vec::new();
-        // Only a library the weak one linked implicitly inherits its
-        // weakness: one the command line links in its own right keeps the
-        // strength asked for, wherever it appears (an explicit input after
-        // its re-exporter also has a `reexport_parent`, for lookup order).
-        for (index, input_use) in input_uses.iter().take(canonical.len()).enumerate() {
-            if input_use.autolinked
-                && let Some(parent) = input_use.reexport_parent.and_then(|parent| canonical.get(parent))
-            {
-                edges.push((canonical[index], heads[*parent]));
-                heads[*parent] = edges.len() - 1;
-            }
-        }
-        let mut queue: Vec<_> =
-            uses.iter().enumerate().filter_map(|(index, usage)| usage.weak.then_some(index)).collect();
-        let mut cursor = 0;
-        while cursor < queue.len() {
-            let mut edge = heads[queue[cursor]];
-            cursor += 1;
-            while edge != usize::MAX {
-                let (child, next) = edges[edge];
-                if !uses[child].weak {
-                    uses[child].weak = true;
-                    queue.push(child);
-                }
-                edge = next;
-            }
-        }
+        spread_weak(&mut uses, input_uses, &canonical);
     }
 
     let order = ranks.map(|ranks| {
@@ -237,6 +152,122 @@ pub fn plan_with_previous(
     Plan { dylibs, uses, previous, import_ordinal }
 }
 
+/// The libraries with one load command for each install name.
+struct Combined {
+    dylibs: Vec<MachoDylib>,
+    uses: Vec<DylibUse>,
+    /// The place in `dylibs` of each input. Only if somebody asks for it.
+    canonical: Option<Vec<usize>>,
+    /// What decides which library is searched first, if it isn't their order.
+    ranks: Option<Vec<(usize, bool)>>,
+}
+
+/// Distinct paths, or one path given twice, can name the same installed
+/// library. As in ld64 and ld64.lld, an option on any occurrence
+/// (`-weak_framework` beside `-framework`, `-needed-l`, `-reexport-l`,
+/// `-upward-l`) applies to the one load command.
+fn join(kept: &mut DylibUse, again: DylibUse) {
+    kept.needed |= again.needed;
+    kept.weak |= again.weak;
+    kept.reexport |= again.reexport;
+    kept.upward |= again.upward;
+    kept.autolinked &= again.autolinked;
+}
+
+/// Join the libraries of the same install name, at the place of the first.
+fn combine(mut dylibs: Vec<MachoDylib>, input_uses: &[DylibUse], previous: bool) -> Combined {
+    let (mut implicit, mut weak) = (false, false);
+    for input_use in input_uses {
+        implicit |= input_use.reexport_parent.is_some();
+        weak |= input_use.weak;
+    }
+    let mut uses = Vec::with_capacity(dylibs.len());
+    let mut seen = FxHashMap::default();
+    // Ordinary explicit-only links need no precedence table or sorting.
+    let mut ranks = implicit.then(|| Vec::with_capacity(dylibs.len()));
+    let mut canonical = (previous || (implicit && weak)).then(|| Vec::with_capacity(dylibs.len()));
+    let mut index = 0;
+    while index < dylibs.len() {
+        let input_use = input_uses.get(index).copied().unwrap_or_default();
+        let rank = (input_use.reexport_parent.unwrap_or(index), input_use.reexport_parent.is_some());
+        let into = match seen.entry(dylibs[index].install_name.clone()) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let into = uses.len();
+                slot.insert(into);
+                uses.push(input_use);
+                if let Some(ranks) = &mut ranks {
+                    ranks.push(rank);
+                }
+                dylibs.swap(into, index);
+                into
+            }
+            std::collections::hash_map::Entry::Occupied(slot) => {
+                let into = *slot.get();
+                join(&mut uses[into], input_use);
+                if let Some(ranks) = &mut ranks {
+                    ranks[into] = ranks[into].min(rank);
+                }
+                let duplicate = std::mem::take(&mut dylibs[index]);
+                bald_macho_dylib_merge::merge(&mut dylibs[into], duplicate);
+                into
+            }
+        };
+        if let Some(canonical) = &mut canonical {
+            canonical.push(into);
+        }
+        index += 1;
+    }
+    dylibs.truncate(uses.len());
+    Combined { dylibs, uses, canonical, ranks }
+}
+
+/// A weak library also weakens what only it passes on. This runs after
+/// duplicate options have been combined, on the places in `canonical`, even
+/// when either end had repeated inputs. A queue visits each weak library and
+/// its outgoing edges once, including cycles.
+fn spread_weak(uses: &mut [DylibUse], input_uses: &[DylibUse], canonical: &[usize]) {
+    let mut heads = vec![usize::MAX; uses.len()];
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    // Only a library the weak one linked implicitly inherits its
+    // weakness: one the command line links in its own right keeps the
+    // strength asked for, wherever it appears (an explicit input after
+    // its re-exporter also has a `reexport_parent`, for lookup order).
+    let mut index = 0;
+    while index < input_uses.len() && index < canonical.len() {
+        let input_use = input_uses[index];
+        if input_use.autolinked
+            && let Some(parent) = input_use.reexport_parent
+            && parent < canonical.len()
+        {
+            let parent = canonical[parent];
+            edges.push((canonical[index], heads[parent]));
+            heads[parent] = edges.len() - 1;
+        }
+        index += 1;
+    }
+    let mut queue = Vec::new();
+    let mut index = 0;
+    while index < uses.len() {
+        if uses[index].weak {
+            queue.push(index);
+        }
+        index += 1;
+    }
+    let mut cursor = 0;
+    while cursor < queue.len() {
+        let mut edge = heads[queue[cursor]];
+        cursor += 1;
+        while edge != usize::MAX {
+            let (child, next) = edges[edge];
+            if !uses[child].weak {
+                uses[child].weak = true;
+                queue.push(child);
+            }
+            edge = next;
+        }
+    }
+}
+
 /// `-flat_namespace` loads each dylib's dependencies and inlines their
 /// exports, but a name another dylib exports itself is that library's, as
 /// in ld64: the indirect copy must not credit its importer's parent, which
@@ -276,15 +307,33 @@ pub fn flatten(import_ordinal: &mut NameMap<DylibOrdinal>) {
     import_ordinal.values_mut().for_each(|ordinal| *ordinal = flat);
 }
 
+/// The place of the library that a name comes from, if it has one.
+fn source(import_ordinal: &NameMap<DylibOrdinal>, name: NameId, count: usize) -> Option<usize> {
+    let ordinal = import_ordinal.get(&name)?.raw();
+    (ordinal > 0 && ordinal as u64 <= count as u64).then(|| ordinal as usize - 1)
+}
+
 /// The indices of the dylibs none of `imports` comes from.
 pub fn unused(
     count: usize,
     imports: impl IntoIterator<Item = NameId>,
     import_ordinal: &NameMap<DylibOrdinal>,
 ) -> Vec<usize> {
-    let used: FxHashSet<i64> =
-        (imports.into_iter()).filter_map(|name| import_ordinal.get(&name).map(|ordinal| ordinal.raw())).collect();
-    (0..count).filter(|index| !used.contains(&(*index as i64 + 1))).collect()
+    let mut used = vec![false; count];
+    for name in imports {
+        if let Some(index) = source(import_ordinal, name, count) {
+            used[index] = true;
+        }
+    }
+    let mut unused = Vec::new();
+    let mut index = 0;
+    while index < count {
+        if !used[index] {
+            unused.push(index);
+        }
+        index += 1;
+    }
+    unused
 }
 
 /// A referenced previous provider fulfils its parent's explicit linkage.
@@ -336,13 +385,7 @@ pub fn strip(
     import_ordinal: &mut NameMap<DylibOrdinal>,
     left_out: &mut NameSet,
 ) -> Vec<Vec<u8>> {
-    let dropped: Vec<bool> = (0..dylibs.len())
-        .map(|index| {
-            let system = dylibs[index].install_name == "/usr/lib/libSystem.B.dylib";
-            let optional = all || dylibs[index].dead_strippable;
-            unused.contains(&index) && !system && drops(optional, uses.get(index).copied().unwrap_or_default())
-        })
-        .collect();
+    let dropped = leaving(unused, all, dylibs, uses);
     if !dropped.contains(&true) {
         return Vec::new();
     }
@@ -364,15 +407,35 @@ pub fn strip(
             }
         }
     });
+    remove(dylibs, uses, &dropped)
+}
+
+/// Remove the dropped libraries, and return their weak exports.
+fn remove(dylibs: &mut Vec<MachoDylib>, uses: &mut Vec<DylibUse>, dropped: &[bool]) -> Vec<Vec<u8>> {
     let mut removed_weak = Vec::new();
-    for (dylib, &drop) in dylibs.iter_mut().zip(&dropped) {
-        if drop {
-            removed_weak.append(&mut dylib.weak_exports);
+    let mut index = 0;
+    while index < dylibs.len() {
+        if dropped[index] {
+            removed_weak.append(&mut dylibs[index].weak_exports);
         }
+        index += 1;
     }
-    keep(dylibs, &dropped);
-    keep(uses, &dropped);
+    keep(dylibs, dropped);
+    keep(uses, dropped);
     removed_weak
+}
+
+/// The libraries to drop.
+fn leaving(unused: &[usize], all: bool, dylibs: &[MachoDylib], uses: &[DylibUse]) -> Vec<bool> {
+    let mut dropped = Vec::with_capacity(dylibs.len());
+    while dropped.len() < dylibs.len() {
+        let index = dropped.len();
+        let system = dylibs[index].install_name == "/usr/lib/libSystem.B.dylib";
+        let optional = all || dylibs[index].dead_strippable;
+        let dylib_use = uses.get(index).copied().unwrap_or_default();
+        dropped.push(unused.contains(&index) && !system && drops(optional, dylib_use));
+    }
+    dropped
 }
 
 /// Whether a dylib that nothing uses goes. `optional` is set for all of them
@@ -422,17 +485,18 @@ pub fn weaken_optional(
     // Per dylib: whether it has an import, and whether one is strong.
     let mut imported = vec![(false, false); uses.len()];
     for name in imports {
-        let Some(ordinal) = import_ordinal.get(&name).filter(|ordinal| ordinal.raw() > 0) else {
-            continue;
-        };
-        if let Some(entry) = imported.get_mut(ordinal.raw() as usize - 1) {
-            entry.0 = true;
-            entry.1 |= !weak_imports.contains(&name);
+        if let Some(index) = source(import_ordinal, name, uses.len()) {
+            let (_, strong) = imported[index];
+            imported[index] = (true, strong || !weak_imports.contains(&name));
         }
     }
-    for (dylib_use, (any, strong)) in uses.iter_mut().zip(imported) {
+    let mut index = 0;
+    while index < uses.len() {
+        let (any, strong) = imported[index];
+        let dylib_use = &mut uses[index];
         dylib_use.optional = !dylib_use.weak && any && !strong;
         dylib_use.weak |= dylib_use.optional;
+        index += 1;
     }
 }
 

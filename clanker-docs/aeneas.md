@@ -2876,6 +2876,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   out the private tail. In a 32-bit image a number that needs more bits is refused. For 64 bits,
   these are the bytes of `segmentRecords` in the reference, which has no 32-bit images. The
   theorem assumes that the records' names were cut to 16 bytes.
+- The libraries that an image loads, from `bald-macho-dylib-plan`: one for each install name, which of them are weak, and which
+  are left out. [The claim about links](macho-link-claim.md#libraries) lists the theorems.
 - The whole header, from the same crate. If `write_commands` succeeds, the file starts with the header and the load commands
   that its input asks for, and keeps all other bytes (`commands_written` in
   [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean)). The modules before it have one theorem for each writer:
