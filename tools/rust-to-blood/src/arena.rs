@@ -65,6 +65,28 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Three functions look into it: two record an index and one reads it.
+    (
+        "bald_input_archive_index::catalog::Catalog",
+        &[(
+            "-entries",
+            "bald_par::Mutex<std::collections::HashMap<std::string::String, \
+             std::sync::Arc<bald_input_archive_index::catalog::Entry<'_>>>>",
+        )],
+    ),
+    // A file that a thread makes longer, for the program that writes the main output.
+    (
+        "bald_output_reservation::Reservation",
+        &[("-0", "bald_par::Mutex<std::option::Option<bald_output_reservation::Held>>")],
+    ),
+    // Its value takes the memory of its seed.
+    (
+        "bald_parallel_write::SeededOnce",
+        &[
+            ("-once", "bald_par::OnceFlag"),
+            ("-slot", "std::cell::UnsafeCell<bald_parallel_write::SeededOnceSlot<S, T>>"),
+        ],
+    ),
     // Where a table has its memory can't be observed.
     (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // Two functions look into it: one copies all of an input's records, the other gives them away.
@@ -340,6 +362,27 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(kept)
     }
 
+    /// Whether this is what `Default` or `new` give without arguments, in a lock or not, or the
+    /// raw memory of a `SeededOnce` with its seed. Nothing is lost with it but what can't be read.
+    fn is_empty_value(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+                let path = self.tr.path(*def);
+                match (&**args, self.tr.tcx.item_name(*def).as_str()) {
+                    ([], "default" | "new") => true,
+                    ([inner], "new") => {
+                        let within = ["bald_par::Mutex", "std::cell::UnsafeCell"];
+                        within.iter().any(|w| path.starts_with(w)) && self.is_empty_value(*inner)
+                    }
+                    _ => false,
+                }
+            }
+            ExprKind::Adt(adt) if adt.adt_def.is_union() => adt.fields.iter().all(|f| !self.effects(f.expr)),
+            _ => false,
+        }
+    }
+
     /// The allocator of a new table, which Blood has no need of. It must be made for the table.
     pub fn arena_alloc(&mut self, e: ExprId) -> R<()> {
         if let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind
@@ -400,17 +443,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return no(span, "this function"),
         }))
-    }
-
-    /// Whether this is what `Default` or `new` give without arguments, in a lock or not.
-    fn is_empty_value(&self, e: ExprId) -> bool {
-        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return false };
-        let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
-        match (&**args, self.tr.tcx.item_name(*def).as_str()) {
-            ([], "default" | "new") => true,
-            ([inner], "new") => self.tr.path(*def).starts_with("bald_par::Mutex") && self.is_empty_value(*inner),
-            _ => false,
-        }
     }
 
     /// A call that Blood's arena answers: the place of what the storage keeps, or a value.
