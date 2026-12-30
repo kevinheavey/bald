@@ -3516,7 +3516,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
-  (Session of 136.) Its flags follow from the command's bits by `ToldFlags.flags_told`. Next: join that to `DynInfo` and to the options of the command. The names (`needed`, `soname`, `paths`, `texts`) come from
+  (Session of 136.) Its flags follow from the command's bits by `ToldFlags.flags_told`. [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded` says that `configure_dynamic_sections` puts these flags into `DynInfo`, keeps the offsets of all names, and counts for DT_RELACOUNT all relative
+  relocations or those that can't be packed. Next: join both to `Tells` and to the options of the command. The names (`needed`, `soname`, `paths`, `texts`) come from
   `append_loader_strings`, which Aeneas can't translate yet. Stream 157 has small programs for the two reasons. `LoaderNames.append_exact` already proves its single step.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

@@ -1641,6 +1641,8 @@ The following properties are checked by the suite.
 - [ClaimedTags](../verification/aeneas/ClaimedTags.lean): then the ten conditions of `TablesClaim` about the entries hold: "strings", "needed libraries", "own name", "search paths", "other names",
   "binding time", "search order", "flags", "places of other tables" and "known tags". `Tells` lists what layout's record has to say for this: the strings at the offsets are those that the command
   asks for, the flags are those of the command, and the other stages place their tables where the claim says. [TagsWitness](../verification/aeneas/TagsWitness.lean) is an example.
+- [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded`: the record that layout makes has the flags of `configure_dynamic_flags` for the bits that the command asked for. The loader also
+  binds at once if the relocations of the PLT are all for indirect functions. The offsets of names stay as they were chosen.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they cover

@@ -1143,3 +1143,6 @@ CommonAfterWeak	layout-dyn-select	src/selection.rs	!matches!(event, RegularEvent
 CommonWithData	layout-dyn-select	src/selection.rs	demand.common = !already_direct;	demand.common = true | already_direct;	some false	some true	WantedNames	applied
 DefinitionAfterDemand	layout-dyn-select	layout-dyn-demand:src/lib.rs	self.unresolved.remove(name);	if !strong { self.unresolved.remove(name); }	some false	some true	WantedNames	applied
 ListedVersions	layout-dyn-select	layout-dyn-demand:src/provided.rs	pair == b"@@"	pair == b"@c"	some 1	some 0	WantedNames	applied
+RecordUnique	layout-dyn-sections	src/lib.rs	gnu_flags_1: policy.gnu_flags_1,	gnu_flags_1: policy.dt_flags_1,	some 1	some 136	LayoutRecord	recorded
+RecordNow	layout-dyn-sections	src/lib.rs	policy.now || irelative_alone,	irelative_alone,	some 9	some 1	LayoutRecord	recorded
+RecordCount	layout-dyn-sections	src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
