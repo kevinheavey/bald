@@ -1299,11 +1299,15 @@ def check_examples(form, name, path):
     graph = unshown.Graph([path])
     texts = {module: (SRC / f"{module}.lean").read_text() for module in {key.split(":")[0] for key in graph.kind} if (SRC / f"{module}.lean").exists()}
     known = {f"{module}:{theorem}" for other, entry, module, theorem, _ in listed if (other, entry) == (form, name)}
+    # The example of a theorem can be in an entry that builds on its own.
+    lost = [f"{module}:{theorem}" for other, _, module, theorem, stream in listed if other == form and stream == f"see {name}"]
+    lost = [key for key in lost if key not in graph.shown()]
     now = {key: why for _, key, why, _ in unshown.unshown(graph, texts, "".join(claim.read_text() for claim in unshown.CLAIMS))}
     for key in sorted(unshown.audited(graph, texts) - set(now)):
         if graph.kind[key] == "open" and graph.why[key] and (examples := graph.examples(key)):
             print(f"Example {name}: {', '.join(examples[:3])} for {key}", flush=True)
     wrong = [f"{key} has no example, which would show that its hypotheses hold together: {now[key]}" for key in sorted(set(now) - known)]
+    wrong += [f"{LISTED.name} says that {name} has an example for {key}, but it has none" for key in lost]
     return wrong + [f"{key} has an example now, or is gone or used by another theorem. Take its line out of {LISTED.name}" for key in sorted(known - set(now))]
 
 

@@ -109,7 +109,7 @@ each with the stream that owes the example. `later` marks incremental links and 
 - a theorem without an example is not on it. Prove an example in a module of the entry instead of adding a line.
 - a listed theorem has its example, or is gone. Take the line out in the same commit.
 
-It looks at one entry at a time, so an example in another entry doesn't count. It leaves out the modules without translated code.
+It looks at one entry at a time. If the example needs the code of an entry that builds on the theorem's own (`uses`), write `see ENTRY` in place of the stream. The check of that entry then fails if it has no example for the theorem. It leaves out the modules without translated code.
 A line `Example ENTRY: EXAMPLE for THEOREM` names the examples that it found. What a good one has is in [the rules for streams](lean-linker-roadmap.md#working-on-a-stream):
 the script would also accept an empty link.
 

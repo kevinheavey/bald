@@ -11,8 +11,8 @@ open SystemLink FieldsExample
 /-- Foreign values without content, except for the entry of the PLT. No section lost bytes. -/
 inductive Bare
 -- Lean takes the first instance that it finds, for any model.
-instance (priority := high) : Foreign Bare := by constructor <;> exact Unit
-instance (priority := high) : ForeignCalls Bare := by
+local instance (priority := high) : Foreign Bare := by constructor <;> exact Unit
+local instance (priority := high) : ForeignCalls Bare := by
   constructor
   foreign_fn bald_layout_placement.Deletions.is_empty => fun _ => ok true
   foreign_fn bald_output_apply_routing.weak_call_plt => fun _ _ _ _ _ t => ok (if t = 4#u32 then some 0x1030#i64 else none)

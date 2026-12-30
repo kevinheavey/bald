@@ -463,7 +463,7 @@ elf	output-apply-i386	Got32Write	Got32Write.branches_reach	later
 elf	output-apply-i386	Got32Write	Got32Write.slot_exact	later
 elf	output-apply-merge	MergeLookup	MergeLookup.merged_address	138
 elf	output-apply-merge	MergeLookup	MergeLookup.resolve_exact	138
-elf	output-apply-types	ArrangeRows	BaldStage.binned_of_rows	135
+elf	output-apply-types	ArrangeRows	BaldStage.binned_of_rows	see layout-bin-serial
 elf	output-apply-types	ArrangeStage	BaldStage.whole_of_bins	135
 elf	output-apply-types	BaldDriver	BaldStage.driver_equivalent	135
 elf	output-apply-types	BaldStageBytes	BaldStage.moved_bare	135
@@ -471,55 +471,36 @@ elf	output-apply-types	BaldStageBytes	BaldStage.moved_bytes	135
 elf	output-apply-types	BaldStageBytes	BaldStage.part_bytes	135
 elf	output-apply-types	BaldStageEntries	BaldStage.merged_of_tables	135
 elf	output-apply-types	BaldStageFields	BaldStage.applied	135
-elf	output-apply-types	BaldStageFields	BaldStage.places_apart	135
+elf	output-apply-types	BaldStageFields	BaldStage.places_apart	see layout-bin-serial
 elf	output-apply-types	BaldStageSited	BaldStage.sourced	135
 elf	output-apply-types	BaldStageSpots	BaldStage.Merged.alone	135
 elf	output-apply-types	BaldStageSpots	BaldStage.Merged.whole	135
-elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_common	135
+elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_common	see layout-bin-serial
 elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_entry	135
-elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_section	135
-elf	output-apply-types	BaldStageSpots	BaldStage.whole_part	135
+elf	output-apply-types	BaldStageSpots	BaldStage.Spot.of_section	see layout-bin-serial
+elf	output-apply-types	BaldStageSpots	BaldStage.whole_part	see layout-bin-serial
 elf	output-apply-types	BaldStageUses	BaldStage.Scanned.ordinary	135
 elf	output-apply-types	BaldStageUses	BaldStage.address_constant	135
 elf	output-apply-types	BaldStageUses	BaldStage.usable	135
 elf	output-apply-types	BoundOptions	BaldStage.Bound.offers	135
-elf	output-apply-types	CommandOrder	BaldStage.in_order	135
-elf	output-apply-types	FrameStages	FrameStages.planned	135
-elf	output-apply-types	FrameTouches	FrameTouches.records_within	135
-elf	output-apply-types	FrameTouches	FrameTouches.touches	135
+elf	output-apply-types	CommandOrder	BaldStage.in_order	see layout-bin-serial
+elf	output-apply-types	FrameStages	FrameStages.planned	see layout-bin-serial
 elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_addressed	135
 elf	output-apply-types	LinkedOrder	LinkedOrder.climbs_alone	135
 elf	output-apply-types	LinkedOrder	LinkedOrder.linked	135
 elf	output-apply-types	LinkedOrder	LinkedOrder.sorted	135
-elf	output-apply-types	LiveExtra	BaldStage.Linking.fixed	135
+elf	output-apply-types	LiveExtra	BaldStage.Linking.fixed	see layout-bin-serial
 elf	output-apply-types	LiveGlobals	BaldStage.Linking.unswept_uses	135
 elf	output-apply-types	LiveGlobals	BaldStage.SweepsGlobals.stays	135
 elf	output-apply-types	LiveJoin	BaldStage.live_sound	135
-elf	output-apply-types	LiveTables	BaldStage.owned_of_select	135
-elf	output-apply-types	NumberedRows	BaldStage.numbered_of_rows	135
+elf	output-apply-types	LiveTables	BaldStage.owned_of_select	see layout-bin-serial
+elf	output-apply-types	NumberedRows	BaldStage.numbered_of_rows	see layout-bin-serial
 elf	output-apply-types	RefusedUses	BaldStage.refuses_of	135
 elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	135
-elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	135
-elf	output-apply-x86-64	MovFallback	MovFallback.fast_path_agrees	135
-elf	output-apply-x86-64	MovFallback	MovFallback.legacy_exact	135
+elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	see layout-bin-serial
 elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	135
-elf	output-apply-x86-64-section	ApplyDeferred	Apply.section_deferred	135
-elf	output-apply-x86-64-section	ApplyGot	Apply.direct_written	135
-elf	output-apply-x86-64-section	ApplyImage	Apply.new_settled	135
-elf	output-apply-x86-64-section	ApplyMerged	Apply.row_applied	135
-elf	output-apply-x86-64-section	ApplyMerged	Apply.row_erased	135
-elf	output-apply-x86-64-section	ApplyMerged	Apply.row_flipped	135
 elf	output-apply-x86-64-section	DriverFieldTransfer	DriverFieldTransfer.transfer	driver
-elf	output-apply-x86-64-section	FieldsWritten	FieldsWritten.field_written	135
-elf	output-content-tables	GotFilled	GotFilled.descriptor_filled	135
-elf	output-content-tables	GotFilled	GotFilled.single_filled	135
-elf	output-content-tables	GotStores	GotStores.block	135
-elf	output-content-tables	GotStores	GotStores.negated	135
 elf	output-content-tables	GotStoresExample	GotStoresExample.example_apart	146
-elf	output-content-validate	ContentPlaced	ContentPlaced.placed_apart	135
-elf	output-content-validate	ContentRanges	ContentRanges.jobs_apart	135
-elf	output-content-validate	ContentRanges	ContentRanges.jobs_placed	135
-elf	output-content-validate	ContentRanges	ContentRanges.one_job	135
 elf	output-dyn-records	GotRecords	GotRecords.moved	151
 elf	output-dyn-records	TlsRecords	TlsRecords.block	151
 elf	output-dyn-records	TlsRecords	TlsRecords.descriptor	151
@@ -569,22 +550,7 @@ elf	output-notes	LayoutRows	LayoutRows.relro	156
 elf	output-notes	LayoutRows	LayoutRows.rowed	156
 elf	output-patch	PreviewRead	PreviewRead.read_exact	later
 elf	output-patch	PreviewRead	PreviewRead.refused	later
-elf	output-record-copy	RecordWrites	RecordWrites.queue_exact	135
-elf	output-record-copy	RecordWrites	RecordWrites.runs_land	135
-elf	parallel-write	OrdinalRanks	OrdinalRanks.every_slot_once	135
-elf	parallel-write	OrdinalRanks	OrdinalRanks.rank_exact	135
-elf	parallel-write	OrdinalRanks	OrdinalRanks.starts_exact	135
-elf	parallel-write	OrdinalRanks	OrdinalRanks.validate_exact	135
 elf	ragged-table	RaggedOrder	bald_ragged_table.positions_in_order	138
-elf	reloc	WordKinds	WordKinds.irelative_local_	135
-elf	reloc	WordKinds	WordKinds.irelative_site_	135
-elf	reloc	WordKinds	WordKinds.irelative_site_local	135
-elf	reloc	WordKinds	WordKinds.relative_local	135
-elf	reloc	WordKinds	WordKinds.relative_none	135
-elf	reloc	WordKinds	WordKinds.relative_site	135
-elf	reloc	WordKinds	WordKinds.relative_site_local	135
-elf	reloc	WordKinds	WordKinds.symbolic_none	135
-elf	reloc	WordKinds	WordKinds.symbolic_site	135
 elf	reloc-scan-loop	ScanEnd	ScanRepeats.extended	152
 elf	reloc-scan-loop	ScanEnd	ScanRepeats.finished_for_merge	152
 elf	reloc-scan-x86-64	EhFacts	Scan.Loop.contains_exact	152

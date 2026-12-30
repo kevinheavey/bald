@@ -12,8 +12,8 @@ open AccessExample (before section_ was long)
 /-- Foreign values are one bit. For the table of the GOT, it says whether `x` has an entry with its distance. -/
 inductive Bits
 -- Lean takes the first instance that it finds, for any model.
-instance (priority := high) : Foreign Bits := by constructor <;> exact Bool
-instance (priority := high) : ForeignCalls Bits := by
+local instance (priority := high) : Foreign Bits := by constructor <;> exact Bool
+local instance (priority := high) : ForeignCalls Bits := by
   constructor
   foreign_fn bald_got_types.GotTable.get => fun slot _ => ok (if slot then some 8#u64 else none)
   foreign_fn bald_got_types.GotTable.offset_of => fun _ _ => ok (.Ok 8#u64)
