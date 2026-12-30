@@ -135,7 +135,6 @@ elf	eh-frame-runs	FrameSpans	FrameSpans.distinct	153
 elf	eh-frame-runs	FrameSpans	FrameSpans.grows	153
 elf	eh-frame-runs	FrameSpans	FrameSpans.pushed	153
 elf	eh-frame-runs	FrameStores	FrameStores.fde_exact	153
-elf	elf-code-fill	CodeFill	CodeFill.decodes	135
 elf	elf-finish-resolution	DriverClassPrepNative	LinkReference.Equivalence.DriverClassPrep.positivePrep	driver
 elf	elf-finish-resolution	DriverEarlyClassifyConnect	LinkReference.Equivalence.DriverEarlyClassify.installed	driver
 elf	elf-finish-resolution	DriverEarlyClassifyConnect	LinkReference.Equivalence.DriverEarlyClassify.ordinary_witness	driver

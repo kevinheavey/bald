@@ -2194,10 +2194,10 @@ where
       ok ((fresh, true), (frag.val, UScalar.cast .U32 fresh) :: table)⟩"""
 
 [elf-code-fill]
-roots = ["crate::code_fill_for"]
+roots = ["crate::code_fill_for", "crate::traps"]
 include = ["bald_aarch64_encoding::NOP", "bald_elf_ppc64::NOP", "bald_elf_ppc32::NOP", "bald_elf_sparc64::NOP", "bald_elf_loongarch::_", "bald_elf_types::_::is_x86_family", "bald_elf_types::_::is_x86_64"]
 cases = "CodeFillCases"
-modules = { Straight = [], CodeFill = ["filled", "decodes"] }
+modules = { Straight = [], CodeFill = ["filled", "decodes"], CodeFillRoutines = ["falls", "routines"], CodeFillExample = ["runs", "gap"] }
 
 [output-content-validate]
 roots = ["crate::validate_jobs", "crate::validate_spans", "crate::placed_job"]
