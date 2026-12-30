@@ -81,6 +81,13 @@ theorem shared (wide : 2^32+2^14 ≤ Std.Usize.max) : ∃ (bytes : alloc.vec.Vec
   refine ⟨_, _, laid, Slice.from_val _ _, ?_⟩
   exact EndShareWrite.lay_out_wide honest wide laid (i := 1) (n := slice [98#u8]) (by rw [show names.val = _ from Slice.from_val _ _]; rfl)
 
+/-- After the two bytes come names with their zeros, and nothing else. -/
+theorem only (wide : 2^32+2^14 ≤ Std.Usize.max) : ∃ (front : List Std.U8) (ns : List (List Std.U8)), front.length = 2 ∧ (∀ n ∈ ns, ∃ s ∈ names.val, s.val = n) ∧
+    [0#u8, 0#u8, 97#u8, 98#u8, 0#u8] = front ++ (ns.map (· ++ [0#u8])).flatten := by
+  have few : names.val.length = 2 := by rw [show names.val = _ from Slice.from_val _ _]; rfl
+  exact EndShareWrite.lay_out_only honest (by rw [few]; omega) laid
+
 #print axioms shared
+#print axioms only
 
 end EndShareExample

@@ -25,7 +25,7 @@ private theorem equal {α : Type} {x y : α} (h : ok x = ok y) : x = y := by sim
 /-- What a table has for a name: the entry that was put there last. -/
 def look (m : Table) (q : Str) : Option (Option Range) := (List.find? (fun e : Str × Option Range => decide (q = e.1)) m).map (·.2)
 
-private theorem get_ok (m : Table) (q : Str) : hashbrown_1.map.HashMap.get (Shared0A.Insts.CoreCmpEq Str.Insts.CoreCmpEq)
+theorem get_ok (m : Table) (q : Str) : hashbrown_1.map.HashMap.get (Shared0A.Insts.CoreCmpEq Str.Insts.CoreCmpEq)
     (Shared0T.Insts.CoreHashHash Str.Insts.CoreHashHash) foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher
     allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator Str.Insts.CoreHashHash
     (equivalent.Equivalent.Blanket Str.Insts.CoreCmpEq (Shared0T.Insts.CoreBorrowBorrow Str)) m q = ok (look m q) := by
@@ -37,7 +37,7 @@ private theorem get_ok (m : Table) (q : Str) : hashbrown_1.map.HashMap.get (Shar
     simp only [equivalent.Equivalent.Blanket.equivalent,Shared0T.Insts.CoreBorrowBorrow.borrow,bind_ok,core.str.traits.PartialEqStr.eq,List.find?_cons]
     by_cases h : q = e.1 <;> simp [h]
 
-private theorem insert_ok (m : Table) (k : Str) (v : Option Range) : ∃ old, hashbrown_1.map.HashMap.insert (Shared0A.Insts.CoreCmpEq Str.Insts.CoreCmpEq)
+theorem insert_ok (m : Table) (k : Str) (v : Option Range) : ∃ old, hashbrown_1.map.HashMap.insert (Shared0A.Insts.CoreCmpEq Str.Insts.CoreCmpEq)
     (Shared0T.Insts.CoreHashHash Str.Insts.CoreHashHash) foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher
     allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator m k v = ok (old,(k,v)::m) := by
   unfold hashbrown_1.map.HashMap.insert
