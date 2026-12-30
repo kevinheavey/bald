@@ -450,7 +450,7 @@ theorem addressed : Addressed demand [first,second] match_ sections addresses t 
       | k + 3 => cases h⟩
     aligned := fun p _ o at_ => on (P := fun o => o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) _ o at_
-    carried := fun p _ _ o at_ => on (P := fun o => ∃ h ∈ addresses.loads, Carries o h)
+    carried := fun p _ _ o at_ => Exists.imp (fun _ h => ⟨mem_roles h.1,h.2⟩) <| on (P := fun o => ∃ h ∈ addresses.loads, Carries o h)
       ⟨_,code,by decide +kernel,by decide +kernel,fun _ => by decide +kernel,fun h => absurd h (by decide +kernel)⟩
       ⟨_,data_,by decide +kernel,by decide +kernel,fun _ => by decide +kernel,fun h => absurd h (by decide +kernel)⟩
       ⟨_,data_,by decide +kernel,by decide +kernel,fun h => absurd rfl h,fun _ => by decide +kernel⟩ _ o at_

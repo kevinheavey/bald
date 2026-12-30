@@ -21,19 +21,20 @@ def covers (s : Segment) (p : Program) :=
   isNote p && p.flags == 4 && p.align == 8 && h.offset == s.offset &&
     h.vaddr == s.vaddr && h.filesz == s.filesz && h.memsz == s.memsz
 
-def Valid (b : ByteArray) (p : Program) : Prop :=
+/-- `shared` is `LinkOptions.sharedCode`: the load can be that of the code. -/
+def Valid (b : ByteArray) (p : Program) (shared : Bool := false) : Prop :=
   let s := p.segment
   p.flags = 4 ∧ p.align = 8 ∧ s.vaddr % 8 = 0 ∧ s.memsz = s.filesz ∧
     mapRange (segments b) b.size s.vaddr s.filesz = some s.offset ∧
     ((loads b).filter (covers s)).length = 1 ∧ ((loads b).filter (gnuNote b)).length = 1 ∧
-    ∃ h ∈ loads b, h.segment.kind = 1 ∧ h.flags = 4 ∧ h.segment.vaddr ≤ s.vaddr ∧
+    ∃ h ∈ loads b, h.segment.kind = 1 ∧ (h.flags = 4 ∨ shared = true ∧ h.flags = 5) ∧ h.segment.vaddr ≤ s.vaddr ∧
       s.vaddr+s.memsz ≤ h.segment.vaddr+h.segment.filesz
 
-instance (b : ByteArray) (p : Program) : Decidable (Valid b p) := by
+instance (b : ByteArray) (p : Program) (shared : Bool) : Decidable (Valid b p shared) := by
   unfold Valid
   infer_instance
 
-def program (rows : LinkProperty.Rows) (b : ByteArray) (machine : Nat := 62) : ResultOf (Option Segment) := do
+def program (rows : LinkProperty.Rows) (b : ByteArray) (machine : Nat := 62) (shared : Bool := false) : ResultOf (Option Segment) := do
   need (Stripped.bounded b) "invalid program table extent"
   let ps := loads b
   let props := ps.filter property
@@ -41,7 +42,7 @@ def program (rows : LinkProperty.Rows) (b : ByteArray) (machine : Nat := 62) : R
     need (props.isEmpty && !ps.any (gnuNote b)) "unexpected GNU property note"
     return none
   let [p] := props | throw "missing or duplicate GNU property segment"
-  need (decide (Valid b p)) "invalid GNU property mapping"
+  need (decide (Valid b p shared)) "invalid GNU property mapping"
   let s := p.segment
   let actual ← LinkProperty.decode b s.offset s.filesz machine
   need (actual == rows) "GNU property mismatch"
@@ -65,7 +66,7 @@ def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2)
 
 def verify (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2)
     (machine : Nat := 62) : ResultOf Unit := do
-  let span ← program j.propertyRows b machine
+  let span ← program j.propertyRows b machine j.options.sharedCode
   if !stripped then directoryRow b span kind (machine := machine)
 
 end LinkReference.PropertyAudit

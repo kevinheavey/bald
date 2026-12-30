@@ -2236,8 +2236,7 @@ that [stream 10](#stream-10-rust-equivalence) lists for command lines. **90b** h
 - The order for what is left of 90b, agreed on 2026-12-25:
   1. `-z common-page-size=N`, where GNU ld and Bald place sections by the size and the reference ignores it, so the layout streams have to say what
      the claim should be;
-  2. `-z noseparate-code` with the owner of that behaviour in the Lean linker;
-  3. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
+  2. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
 
   Both programs read `--package-metadata`, `--sort-section`, `--copy-dt-needed-entries`, `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` alike, but the claims still leave them
   out. The reference adds an input with the note of a package, while Bald writes the note itself. `--copy-dt-needed-entries` adds libraries. The proofs about the order of sections are about the usual one, without `--sort-section`. For the others the
@@ -2329,13 +2328,8 @@ These parts have no proof about Rust yet:
   the merge joins sections of one name and that `.plt` and `.iplt` are code (stage 83). A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
-- **Read-only data in an executable LOAD.** `Carries` and the reference (`h.flags = partPermissions p`) ask each LOAD for
-  exactly the permissions of its sections. With `--no-rosegment` (LLD) or `-z noseparate-code` (GNU), Bald puts
-  read-only data in an `R E` LOAD. The reference accepts both options without effect, so the claim is false for them.
-  Let the reference refuse the options, or let its LOADs have more permissions. Its reader of unwind sections
-  (`Stream.readonly`) also asks for flags of exactly 4.
-  Until the reference does it too, `unshared` keeps `-z noseparate-code` out of the claim. When it does, remove that
-  exclusion. `--no-rosegment` changes nothing in GNU mode without `-z noseparate-code`, so the claim keeps it.
+- **Read-only data in an executable LOAD.** The claim allows it, also for unwind sections, but only if the command has `-z noseparate-code` (GNU mode) or
+  `--no-rosegment` (LLD's mode, `Job.sharesCode`). What is left is the Rust: Bald's layout for them goes through the general loop, which has no proof.
 - **Unwind sections.** `LayoutStage.framed` derives `Addressed.framed`, but assumes that `.eh_frame` and `.eh_frame_hdr` are
   read-only sections with bytes in the file and memory, and that PT_GNU_EH_FRAME names the whole index.
 - **Definitions.** `GlobalValues` proves which value `resolve_general` gives each kind of definition:
@@ -3689,8 +3683,8 @@ Still to be joined: the notes, the unwind tables and an image without large data
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
   `bald-layout-assign-finish` in 6.
-- Other layouts. LLD mode and chosen addresses take `bald_layout_builtin_segments::layout`, which Aeneas does not finish. With `-z noseparate-code` constants share a LOAD with code, but `BaldStage.Carries` asks for
-  exactly the permissions of each section.
+- Other layouts. LLD mode and chosen addresses take `bald_layout_builtin_segments::layout`, which Aeneas does not finish. With `-z noseparate-code` constants share a LOAD with code. The claim of
+  the address stage allows that (`Addressed.carried`), but `LayoutStage` still proves exactly the permissions of each section.
 
 ### The steps between the binners and `arrange`
 

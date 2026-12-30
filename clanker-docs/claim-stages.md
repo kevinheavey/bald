@@ -939,7 +939,7 @@ The claims leave out a command with one of the other 194. Of these, Bald and the
 
 Bold names are gaps that a user can meet: GNU ld and Bald take them, and ordinary builds pass them. Which builds do is a judgement, not a count. Fedora and Ubuntu pass `--package-metadata`
 for all packages. Kernels, boot loaders and firmware use `-T`, `-Ttext`, `-Tdata`, `-n` and `-N`. The others are
-common in projects' own flags. Of the keywords of `-z`, `noseparate-code` and `common-page-size=N` are such gaps, too.
+common in projects' own flags. Of the keywords of `-z`, `common-page-size=N` is such a gap, too.
 
 The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. The claim needs a program for x86-64: without
 `-m`, the default page of the Lean linker depends on the machine of the first input.

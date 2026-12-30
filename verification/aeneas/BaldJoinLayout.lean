@@ -118,7 +118,7 @@ theorem houses (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
     (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p)) (live : 0 < p.size)
-    {o} (here : a.outputs[(g.place p.block.id).1]? = some o) {h} (load : h ∈ a.loads) (carries : Carries o h) :
+    {o} (here : a.outputs[(g.place p.block.id).1]? = some o) {h shared} (load : h ∈ roles shared a.loads) (carries : Carries o h) :
     Houses q (g.base a p) h := by
   obtain ⟨o',r⟩ := room arranged merged placed (List.mem_append_left _ mem)
   obtain rfl := Option.some.inj (here.symm.trans r.here)
@@ -128,7 +128,7 @@ theorem houses (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   rw [r.base]
   obtain ⟨access_,kind⟩ := r.kind live
   have start := carries.start
-  refine ⟨(List.mem_map.mp load).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
+  refine ⟨(of_roles load).elim fun _ x => x.2.1 ▸ (List.mem_map.mp x.1).elim fun _ y => y.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
   · rw [flags,access_]
     exact carries.flags
   · dsimp only
@@ -158,7 +158,7 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
     (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
-    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
+    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement (roles t.job.options.sharedCode ps) q (g.base a p) := by
   obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
   unfold Placement
   split
@@ -171,7 +171,7 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     exact ⟨by simp [coordinate,this],by dsimp only; omega,by rw [alignment]; exact fit⟩
   · have live : 0 < p.size := by omega
     obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
-    exact ⟨h,loaded h seg,houses arranged merged placed mem size alignment zero flags live r.here seg carries⟩
+    exact ⟨h,roles_mono loaded h seg,houses arranged merged placed mem size alignment zero flags live r.here seg carries⟩
 
 /-- Parts that are clear of each other have different addresses. -/
 theorem apart (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)

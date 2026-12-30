@@ -3,7 +3,8 @@ without their leading dashes. The [option list](../clanker-docs/link-options.md)
 gives the reason for each. -/
 namespace LinkReference.Command
 
-/-- Accepted without a value. -/
+/-- Accepted without a value. The reference keeps read-only data apart from code with `--no-rosegment` too, but its audit then
+accepts a file from LLD's mode that doesn't (`Job.sharesCode`). -/
 def inert : List String := [
    -- The output format, and layout defaults which hold in any case.
    "no-pie-warning", "no-stats", "EL", "check-sections", "no-check-sections",
@@ -60,7 +61,7 @@ def inertValue : List String := [
    "build-id-min-file-size-for-treehash", "icf-iterations", "cache"]
 
 /-- Keywords of -z. The PLT is always separate, starts with endbr64 and
-lies in its own code pages. Text relocations are never made. -/
+lies in its own code pages. Text relocations are never made. `noseparate-code` is like `no-rosegment`, but for GNU mode. -/
 def inertKeywords := ["separate-code", "noseparate-code", "separate-loadable-segments", "ibtplt", "text", "notext", "textoff",
    "combreloc", "nocombreloc", "copyreloc", "rela", "sectionheader", "keep-text-section-prefix",
    "nokeep-text-section-prefix", "nomark-plt", "norewrite-endbr", "nounique-symbol", "report-relative-reloc",

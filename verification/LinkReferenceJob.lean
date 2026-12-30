@@ -237,6 +237,12 @@ def Job.searchDirs (j : Job) : List String :=
 /-- The last of these options that was present. -/
 def Job.last (j : Job) (names : List String) : Option String := j.given.reverse.find? names.contains
 
+/-- Read-only data can lie in the load of the code. GNU ld does this for `-z noseparate-code`, and LLD for `--no-rosegment`.
+Neither option does this in the other linker. -/
+def Job.sharesCode (j : Job) : Bool :=
+  if j.options.flavor == some .lld then j.last ["--rosegment","--no-rosegment"] == some "--no-rosegment"
+  else j.last ["-z separate-code","-z noseparate-code"] == some "-z noseparate-code"
+
 /-- GNU ld refuses what `--error-execstack` is about if that comes after every `--no-error-execstack`, and the last word
 about the warning is not `--no-warn-execstack`. The two pairs can stand in any order. The same goes for `rwx-segments`. -/
 def Reports.strictStack (r : Reports) : Bool := r.stackError && r.stackWarning

@@ -297,7 +297,7 @@ The checks run the first and the third. They fail for a link that is outside for
 that we know, in the order in which removing them would help:
 
 1. **Patterns for C++ names** in a version script. The reference [links them](link-options.md#patterns-for-c-names), but nothing is proved about the text for a C++ name.
-2. **Options**: `--sort-section`, `--package-metadata`, `-z common-page-size`, `-z cet-report`, `-z noseparate-code`, `--copy-dt-needed-entries`, `--retain-symbols-file` and `-Ttext`.
+2. **Options**: `--sort-section`, `--package-metadata`, `-z common-page-size`, `-z cet-report`, `--copy-dt-needed-entries`, `--retain-symbols-file` and `-Ttext`.
    No package above used any of them but the first.
 3. `-flto` without machine code beside it, and `--no-dynamic-linker` with a shared library, which the reference refuses.
 

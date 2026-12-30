@@ -200,14 +200,14 @@ theorem table_row (hdr p : Nat) : ∀ (rs : List Unwind.Row) (k i : Nat) (r : Un
 
 /-- What the program headers of the file have to say about the two sections: `.eh_frame` at address `base` and file
 position `file`, with `size` bytes to the end of its load, and a search table of `count` rows. -/
-structure Loaded (b : ByteArray) (base file size stop count : Nat) (h : Program) : Prop where
+structure Loaded (b : ByteArray) (base file size stop count : Nat) (h : Program) (shared : Bool := false) : Prop where
   bounded : Stripped.bounded b = true
   sound : layoutOk (segments b) b.size = true
   sole : (loads b).filter (·.segment.kind == 0x6474e550) = [h]
-  mapped : ∃ rest, Stream.readonly b h.segment.vaddr (12+count*8) = .ok ⟨h.segment.vaddr,h.segment.offset,rest⟩
+  mapped : ∃ rest, Stream.readonly b h.segment.vaddr (12+count*8) shared = .ok ⟨h.segment.vaddr,h.segment.offset,rest⟩
   exact : h.segment.filesz = 12+count*8 ∧ h.segment.memsz = 12+count*8
   flags : h.flags = 4
-  records : Stream.readonly b base 24 = .ok ⟨base,file,size⟩
+  records : Stream.readonly b base 24 shared = .ok ⟨base,file,size⟩
   inside : file+size ≤ b.size
   apart : base+(stop+4) ≤ h.segment.vaddr ∨ h.segment.vaddr+(12+count*8) ≤ base
 
@@ -218,7 +218,7 @@ theorem indexed (x : Audit.Input) (l : LinkPlan.Layout) (base file size : Nat) (
     (held : InFile b (pieceCells base file (spots 0 ps) ++ [⟨file+(ps.map Piece.size).sum,4,0⟩] ++
       header base h.segment.vaddr h.segment.offset (index (pieceRows base (spots 0 ps)))))
     (room : (ps.map Piece.size).sum+4 ≤ size)
-    (loaded : Loaded b base file size (ps.map Piece.size).sum x.records.length h)
+    (loaded : Loaded b base file size (ps.map Piece.size).sum x.records.length h x.job.options.sharedCode)
     (same : (x.records.map (Audit.placed l)).Perm ((owned ps).map (·.2)))
     (sorted : (index (pieceRows base (spots 0 ps))).Pairwise Before)
     (low : base < 2^64) (rowsLow : ∀ r ∈ pieceRows base (spots 0 ps), r.span.start < 2^64 ∧ r.fde < 2^64)
@@ -257,7 +257,7 @@ theorem indexed (x : Audit.Input) (l : LinkPlan.Layout) (base file size : Nat) (
   simp only at w0 w1 w2 zero
   have ended : ends size (stop 24 (rest.map item)) ≤ 24+(rest.map Piece.size).sum+4 := by
     rw [ends_at rest 24 sizes]; unfold ends; split <;> omega
-  have serves : Serves b base file size (rest.map item) idx h := by
+  have serves : Serves b base file size (rest.map item) idx h x.job.options.sharedCode := by
     rw [← count] at loaded
     refine ⟨loaded.bounded,loaded.sound,loaded.sole,loaded.mapped,loaded.exact,loaded.flags,w0,w2,address_back back low w1,
       loaded.records,loaded.inside,(InFile.cie first).1,?_,?_,by rw [rowsAre]; exact perm,?_⟩
@@ -358,7 +358,7 @@ theorem written (par : bald_par.Par) (x : Audit.Input) (l : LinkPlan.Layout) (fr
     ∃ r, bald_eh_frame_hdr.write false false par out hdr frames table count = ok (.Ok (),r) ∧
       ∀ (b : ByteArray) (h : Program) (rest : Nat), h.segment.vaddr = hdr.val →
         Has b file (body ++ [0#u8,0#u8,0#u8,0#u8]) → Has b h.segment.offset r.val →
-        Loaded b frames.val file rest body.length x.records.length h → body.length+4 ≤ rest →
+        Loaded b frames.val file rest body.length x.records.length h x.job.options.sharedCode → body.length+4 ≤ rest →
         Nonempty (Audit.Indexed x l b) := by
   have reach := fun at_ c origin r h => (joined at_ c origin r h).2
   have length := placed_length frames.val ps 0 body wrote (by omega) (by omega) reach

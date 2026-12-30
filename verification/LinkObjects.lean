@@ -896,6 +896,9 @@ structure LinkOptions where
   /-- An audited file computes the TLS module base by subtracting this
   distance from the thread pointer. Never set for a new link. -/
   moduleGap : Option Nat := none
+  /-- `-z noseparate-code` in GNU ld and `--no-rosegment` in LLD: read-only data can lie in the load of the code, so that it is executable too.
+  An audit allows this. The Lean linker itself keeps the two apart, as either linker may. -/
+  sharedCode : Bool := false
 
 def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
   ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD inputAbs

@@ -242,6 +242,10 @@ Accepted without effect, because the output already behaves that way or only its
 `noextern-protected-data` `nostart-stop-gc` `nomemory-seal` `cet-report` `lam-report`
 `lam-u48-report` `lam-u57-report`
 
+`-z noseparate-code` in GNU mode and `--no-rosegment` in LLD's mode let read-only data share a LOAD with code, so that it is executable too. The Lean linker still keeps the
+two apart, but the claims and the audit accept such a file from another linker (`Job.sharesCode`). Without these options, and for any other permission, a LOAD must have exactly
+those of its sections. [The test](../verification/link_reference_shared_code.py) has both kinds.
+
 A text relocation is an error with either setting. Outside of `--flavor ld.lld`, `force-ibt` has no effect, as in GNU ld. With `--flavor ld.lld`, `unique` and `nounique` have none, as in LLD.
 
 Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`

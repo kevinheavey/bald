@@ -87,7 +87,7 @@ def Placed (v : View) (b : ByteArray) (x : Placement) (pie : Bool) : Prop :=
     (∀ h ∈ loads b, h.segment.kind = 2 ∨
       Static b.size h v.body x.layout (Packing.ScriptLayout.tableSize b)) ∧
     (loads b).Pairwise NextLoad ∧
-    (∀ p ∈ v.body.parts, LinkReference.Placement (loads b) p (atId x.layout p.block.id))
+    (∀ p ∈ v.body.parts, LinkReference.Placement (roles v.body.options.sharedCode (loads b)) p (atId x.layout p.block.id))
   else Mapping v.body x.layout b
 
 instance (v b x pie) : Decidable (Placed v b x pie) := by
@@ -193,7 +193,7 @@ structure Accepted (src : Runtime.ScriptFrames.Input) (b : ByteArray) (relax pie
   reads : Reads relax pie (view src template) input
   placement : Placement
   stream : Frames.Stream.Snapshot
-  decoded : Frames.Stream.read b src.records.length = .ok stream
+  decoded : Frames.Stream.read b src.records.length input.all.options.sharedCode = .ok stream
   verified : Verified input src.records b template placement stream.tables relax pie
   relative : pie = true → Relocated input placement b relax pack
 
@@ -202,7 +202,7 @@ def verify (src : Runtime.ScriptFrames.Input) (b : ByteArray) (h : Tls.Audit.Tem
     (reads : Reads relax pie (view src h) v) : ResultOf (Accepted src b relax pie pack) := do
   need (!stripped || pcOnly v.all) "stripped GOT audit requires PC-relative uses"
   PropertyAudit.verify v.body b stripped (if pie then 3 else 2)
-  let ⟨s,decoded⟩ ← Frames.Stream.readWithProof b src.records.length
+  let ⟨s,decoded⟩ ← Frames.Stream.readWithProof b src.records.length v.all.options.sharedCode
   let l ← locate v h b relax pie stripped
   let x := Audit.locate v.all b l (← tableBase v.all b pie) relax
   let supported ← test (Supported v.body) "unsupported runtime PIC input"

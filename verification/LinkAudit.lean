@@ -310,7 +310,7 @@ def placeParts (j : Job) (b : ByteArray)
         let some off := mapRange ps b.size a p.size | throw "unmapped contribution"
         pure off
     let flags := number b (start + idx*56 + 4) 4
-    need (flags &&& 4 == 4 && (flags &&& 1 == 1) == (p.flags &&& 4 == 4) &&
+    need (flags &&& 4 == 4 && ((flags &&& 1 == 1) == (p.flags &&& 4 == 4) || (j.options.sharedCode && p.flags &&& 5 == 0)) &&
       (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"
     layout := Base.mk p.block.id a off :: layout
   mergeLabels j f layout

@@ -36,6 +36,7 @@ theorem code (c : Certificate x b) (live : f ∈ x.records) :
   simp only [coordinate,ite_eq_right nz] at span
   simp only [id,backed,Bool.false_eq_true,ite_false] at lo span
   intro pos
+  have mem := same_role mem (by rw [flags,exe]; decide)
   refine ⟨h,mem,kind,flags.trans exe,?_,?_,?_⟩
   · unfold pos
     omega

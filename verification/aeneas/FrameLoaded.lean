@@ -11,16 +11,19 @@ second one is an index of `count` rows. -/
 theorem mapped {d : Demand} {raw : List ByteArray} {m : Match} {s : Sections} {a : Addresses} {t : Target} {g : Plan}
     {b : ByteArray} (addressed : Addressed d raw m s a t g) (table : Table a b) (room : a.finish ≤ b.size)
     (small : b.size ≤ limit) (bounded : Stripped.bounded b = true) {p : bald_layout_placement.Segment}
-    (named : a.index = some p) {o e : bald_layout_merge_types.OutputSection} (framed : Framed s a p o e) {stop count : Nat}
+    (named : a.index = some p) {o e : bald_layout_merge_types.OutputSection} {shared : Bool} (framed : Framed s a p o e shared) {stop count : Nat}
     (exact : e.size.val = 12+count*8) (fits : stop+4 ≤ o.size.val) (some_ : 24 ≤ o.size.val) :
     ∃ (h : LinkReference.Program) (rest : Nat), h.segment.vaddr = e.addr.val ∧ h.segment.offset = e.offset.val ∧
-      stop+4 ≤ rest ∧ FrameIndexed.Loaded b o.addr.val o.offset.val rest stop count h := by
+      stop+4 ≤ rest ∧ FrameIndexed.Loaded b o.addr.val o.offset.val rest stop count h shared := by
   obtain ⟨bits,read,f,fm,cf⟩ := framed.kinds o (by simp)
   obtain ⟨bits',read',k,km,ck⟩ := framed.kinds e (by simp)
-  have mem : ∀ {h}, h ∈ a.loads → h ∈ loads b ∧ h.segment.kind = 1 := by
+  have mem : ∀ {h}, h ∈ roles shared a.loads → h ∈ roles shared (loads b) ∧ h.segment.kind = 1 := by
     intro h hm
     rw [← table.loaded] at hm
-    exact ⟨(List.mem_filter.mp hm).1,by simpa using (List.mem_filter.mp hm).2⟩
+    refine ⟨roles_mono (fun _ m => (List.mem_filter.mp m).1) h hm,?_⟩
+    obtain ⟨k,mk,same,_⟩ := of_roles hm
+    rw [← same]
+    simpa using (List.mem_filter.mp mk).2
   have one := table.index
   rw [named] at one
   obtain ⟨h,lone,is⟩ : ∃ h, (loads b).filter (·.segment.kind == 0x6474e550) = [h] ∧

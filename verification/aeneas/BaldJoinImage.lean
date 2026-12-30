@@ -245,6 +245,7 @@ theorem mapping (plain : t.job.options.script = none) (arranged : Arranged d siz
   · intro q mem
     obtain ⟨p,here,_,rfl⟩ := each q mem
     rw [at_ here]
+    rw [show (Sharing.physical (Named.join j g.joined) g.aliases).options = t.job.options from jopt.trans (options.trans options')]
     refine housed arranged merged placed here ?_ ?_ ?_ ?_ (segments_in headed.table)
     · rw [(joined_shape ..).2.1,(shape p).size]
     · rw [(joined_shape ..).2.2.1,(shape p).alignment]
@@ -306,6 +307,8 @@ theorem holds (plain : t.job.options.script = none) (arranged : Arranged d sizes
     rw [parts] at there
     obtain ⟨p,here,rfl⟩ := List.mem_map.mp there
     rw [(joined_shape ..).1,(shape p).id,at_part merged (List.mem_append_left _ here)]
+    have asks : (g.code t a.block).options = t.job.options := (code_same g t a.block).2.1.trans (cut_options g t).1
+    rw [asks]
     refine housed arranged merged placed here ?_ ?_ ?_ ?_ (segments_in headed.table)
     · rw [(joined_shape ..).2.1,(shape p).size]
     · rw [(joined_shape ..).2.2.1,(shape p).alignment]

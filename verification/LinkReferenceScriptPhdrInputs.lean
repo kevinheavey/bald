@@ -159,7 +159,7 @@ theorem packed_input (ok : check s j machine flags b) {p : Part} (part : p ∈ j
   obtain ⟨i,d,h,tags,decl,load,marked,name,kind,perms,cover⟩ := published ok live
   have house := inside.houses cover
   have file := (implements ok).1
-  have storage := house.stored (List.mem_of_getElem? load) (mapped file.1)
+  have storage := house.stored (List.mem_map_of_mem (List.mem_of_getElem? load)) (mapped file.1)
   have pos : atId (placement s j) z.part.block.id = z.base :=
     lookup_base (b := z.base) (of_decide_eq_true ((Bool.and_eq_true ..).mp file.2.placed).1)
       (List.mem_append_left _ (List.mem_map_of_mem mem))

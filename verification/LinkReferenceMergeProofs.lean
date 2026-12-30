@@ -69,7 +69,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     Verified j xs (placement j xs) b := by
   obtain ⟨faithful,housed,placed,static,ordered,space,positive,limit,small,addresses,_⟩ := ready
   have ph := programs_read file
-  refine ⟨faithful,by rw [ph];exact housed,?_,valid⟩
+  refine ⟨faithful,by rw [ph];exact fun p m => (housed p m).roles _,?_,valid⟩
   let c := physical j xs
   let l := placement j xs
   let t := tables j xs
@@ -97,7 +97,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     · exact fun d m => file.read_fill d (ScriptFill.member.mpr (Or.inr m))
     rw [size,program_count]
     rfl
-  exact fun p m => housed p (List.mem_filter.mp m).1
+  exact fun p m => (housed p (List.mem_filter.mp m).1).roles _
 
 theorem write_correct (ok : write j = .ok b) : validateJob j b = true := by
   obtain ⟨_,ready,more⟩ := bind_read ok

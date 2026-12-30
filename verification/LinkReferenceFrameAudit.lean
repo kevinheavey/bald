@@ -54,13 +54,13 @@ structure Certificate (x : Input) (b : ByteArray) where
   regions : Option Stream.Regions
   template : Tls.Audit.Valid b x.tls layout block (Script.tlsLoad x.reserved regions b)
     (Script.tlsAlignment x.reserved regions b)
-  decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
+  decoded : Stream.read b x.records.length x.job.options.sharedCode = .ok ⟨tables,regions⟩
   script : Script.Correct x.reserved regions layout b
   correct : Stream.Correct b (x.records.map (placed layout)) tables
 
 def check (x : Input) (b : ByteArray) (stripped : Bool) : ResultOf (Certificate x b) := do
   let tpl ← Tls.Audit.extract b
-  let ⟨stream,h⟩ ← Stream.readWithProof b x.records.length
+  let ⟨stream,h⟩ ← Stream.readWithProof b x.records.length x.job.options.sharedCode
   let sections := Script.measured x.reserved stream.regions
   let l ← Tls.Audit.locate x.job sections x.tls tpl b stripped
   let body := Tls.Audit.code x.job tpl

@@ -170,10 +170,10 @@ instance (j : Job) (l : Layout) (ps : List Program) : Decidable (Housed j l ps) 
   infer_instance
 
 def Verified (j : Job) (xs : List Alias) (l : Layout) (b : ByteArray) :=
-  Preserves j xs l ∧ Housed j l (loads b) ∧ Implements (physical j xs) l b
+  Preserves j xs l ∧ Housed j l (roles j.options.sharedCode (loads b)) ∧ Implements (physical j xs) l b
 
 def verify (j : Job) (xs : List Alias) (l : Layout) (b : ByteArray) :=
-  decide (Preserves j xs l) && decide (Housed j l (loads b)) && verifyAt (physical j xs) l b
+  decide (Preserves j xs l) && decide (Housed j l (roles j.options.sharedCode (loads b))) && verifyAt (physical j xs) l b
 
 def accept (j : Job) (l : Layout) (b : ByteArray) :=
   let xs := aliases j (some l)

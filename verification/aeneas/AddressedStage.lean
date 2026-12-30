@@ -55,8 +55,8 @@ theorem addressed (selects : Selects d t) (arranged : Arranged d sizes s m b t g
     {key : Nat → Nat × Nat} (climbs : LinkedOrder.Climbs g a t key) (sorted : LinkedOrder.Sorted g t key)
     (headed : Headed s a t g) (valued : Valued d raw m a t g) : Addressed d raw m s a t g :=
   have ⟨aligned,carried,away⟩ := EdgeParts.spots selects arranged merged sited
-  { same := sited.same, aligned, carried, apart := away, files := sited.files, segments := sited.segments, extent, order := sited.order
-    framed := headed.framed, thread := headed.thread, ordinary := headed.ordinary, template := headed.template
+  { same := sited.same, aligned, carried := fun p mp live o at_ => (carried p mp live o at_).imp fun _ h => ⟨mem_roles h.1,h.2⟩, apart := away, files := sited.files, segments := sited.segments, extent, order := sited.order
+    framed := fun p h => (headed.framed p h).imp fun _ => .imp fun _ f => f.weaken _, thread := headed.thread, ordinary := headed.ordinary, template := headed.template
     linked := LinkedOrder.linked arranged merged sited.same climbs sorted
     compact := WindowStage.compact arranged merged sited.same
       (WindowStage.window held _ (loaded arranged merged sited) header threads some_ small) near sparing

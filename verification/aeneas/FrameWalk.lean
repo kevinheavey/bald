@@ -112,9 +112,9 @@ private theorem loop (t : Table) (f : Nat → State → ResultOf (ForInStep Stat
     simp [rows,stop,Item.size]
 
 /-- **The walk.** After a first CIE, the reader returns the FDEs of such a stream in order. -/
-theorem walked (t : Table) (is : List Item) (found : Stream.readonly b base 24 = .ok t) (inside : t.offset+t.size ≤ b.size)
+theorem walked (t : Table) (is : List Item) {shared : Bool} (found : Stream.readonly b base 24 shared = .ok t) (inside : t.offset+t.size ≤ b.size)
     (first : Cfi.isCie b t.offset = true) (walks : Walks b t.offset base t.size 24 [0] true is) :
-    Stream.walk b base (fdes is) = .ok (rows base 24 is,{t with size := ends t.size (stop 24 is)}) := by
+    Stream.walk b base (fdes is) shared = .ok (rows base 24 is,{t with size := ends t.size (stop 24 is)}) := by
   have short := walks.short
   unfold Stream.walk
   simp only [found,need,inside,first,decide_true,Bool.and_true,ite_true,Bind.bind,Except.bind,
@@ -184,18 +184,18 @@ theorem gathered {α β : Type} (f : α → ResultOf β) : ∀ (xs : List α) (y
 
 /-- A file whose program headers lead to such a stream and to a search table for it. `file` is where the stream begins and
 `size` how much of it is readable. -/
-structure Serves (b : ByteArray) (base file size : Nat) (is : List Item) (index : List Unwind.Row) (h : Program) : Prop where
+structure Serves (b : ByteArray) (base file size : Nat) (is : List Item) (index : List Unwind.Row) (h : Program) (shared : Bool := false) : Prop where
   bounded : Stripped.bounded b = true
   sound : layoutOk (segments b) b.size = true
   sole : (loads b).filter (·.segment.kind == 0x6474e550) = [h]
   /-- The table is read-only and begins where its own header says. -/
-  mapped : ∃ rest, Stream.readonly b h.segment.vaddr (12+index.length*8) = .ok ⟨h.segment.vaddr,h.segment.offset,rest⟩
+  mapped : ∃ rest, Stream.readonly b h.segment.vaddr (12+index.length*8) shared = .ok ⟨h.segment.vaddr,h.segment.offset,rest⟩
   exact : h.segment.filesz = 12+index.length*8 ∧ h.segment.memsz = 12+index.length*8
   flags : h.flags = 4
   tag : number b h.segment.offset 4 = 0x3b031b01
   count : number b (h.segment.offset+8) 4 = index.length
   points : Stream.address b (h.segment.offset+4) (h.segment.vaddr+4) = .ok base
-  records : Stream.readonly b base 24 = .ok ⟨base,file,size⟩
+  records : Stream.readonly b base 24 shared = .ok ⟨base,file,size⟩
   inside : file+size ≤ b.size
   first : Cfi.isCie b file = true
   walks : Walks b file base size 24 [0] true is
@@ -206,8 +206,8 @@ structure Serves (b : ByteArray) (base file size : Nat) (is : List Item) (index 
     Stream.address b (h.segment.offset+12+8*i+4) h.segment.vaddr = .ok r.fde
 
 /-- **The reference reads such a file**, and returns the FDEs in the order of the stream and of the search table. -/
-theorem reads {is : List Item} {index : List Unwind.Row} {h : Program} (s : Serves b base file size is index h) (some_ : 0 < index.length) :
-    ∃ regions, Stream.read b index.length = .ok ⟨⟨rows base 24 is,index⟩,regions⟩ := by
+theorem reads {is : List Item} {index : List Unwind.Row} {h : Program} {shared : Bool} (s : Serves b base file size is index h shared) (some_ : 0 < index.length) :
+    ∃ regions, Stream.read b index.length shared = .ok ⟨⟨rows base 24 is,index⟩,regions⟩ := by
   obtain ⟨rest,mapped⟩ := s.mapped
   have many : index.length = fdes is := by rw [s.same.length_eq,rows_length]
   have walk := walked ⟨base,file,size⟩ is s.records s.inside s.first s.walks
@@ -243,7 +243,7 @@ theorem seen {address len file : Nat} (ok : layoutOk (segments b) b.size = true)
   exact (loaded_range ok range (bytes b) i (List.mem_range.mp inside)).2
 
 /-- The records are in one load. -/
-theorem in_load {rest : Nat} (sound : layoutOk (segments b) b.size = true) (found : Stream.readonly b base 24 = .ok ⟨base,file,rest⟩) (k n : Nat) (pos : 0 < n) (fit : k+n ≤ rest) :
+theorem in_load {rest : Nat} {shared : Bool} (sound : layoutOk (segments b) b.size = true) (found : Stream.readonly b base 24 shared = .ok ⟨base,file,rest⟩) (k n : Nat) (pos : 0 < n) (fit : k+n ≤ rest) :
     mapRange (segments b) b.size (base+k) n = some (file+k) := by
   unfold Stream.readonly at found
   cases a : (loads b).find? (fun h => hit base h.segment) with
@@ -286,7 +286,7 @@ theorem in_load {rest : Nat} (sound : layoutOk (segments b) b.size = true) (foun
           refine mapRange_spec.mpr ⟨_,other,by simp only [well,decide_eq_true_eq]; exact ok,by omega,?_⟩
           unfold translate at at_ ⊢; omega
 
-theorem program (sound : layoutOk (segments b) b.size = true) (records : Stream.readonly b base 24 = .ok ⟨base,file,size⟩)
+theorem program {shared : Bool} (sound : layoutOk (segments b) b.size = true) (records : Stream.readonly b base 24 shared = .ok ⟨base,file,size⟩)
     (inside : file+size ≤ b.size) (off n : Nat) (sp : Span) (least : 20 ≤ n) (fit : off+n ≤ size) (len : number b (file+off) 4 + 4 = n) :
     Stream.instructions b ⟨sp,base+off⟩ = some (Relr.Store.read (bytes b) (file+off+16) (n-16)) := by
   have a := seen sound (in_load sound records off 4 (by omega) (by omega))
@@ -300,7 +300,7 @@ theorem program (sound : layoutOk (segments b) b.size = true) (records : Stream.
   rw [show n-4-12 = n-16 by omega,Nat.add_assoc,c,there]
   simp [guard,show 16 ≤ n-4 by omega,show n-4+4 ≤ b.size by omega,Nat.add_assoc]
 
-theorem Walks.programs (sound : layoutOk (segments b) b.size = true) (records : Stream.readonly b base 24 = .ok ⟨base,file,size⟩)
+theorem Walks.programs {shared : Bool} (sound : layoutOk (segments b) b.size = true) (records : Stream.readonly b base 24 shared = .ok ⟨base,file,size⟩)
     (inside : file+size ≤ b.size) : ∀ {is : List Item} {off : Nat} {cies : List Nat} {fresh : Bool},
       Walks b file base size off cies fresh is → ∀ x ∈ lives is, ∃ r ∈ rows base off is, r.span = x.span ∧
         Stream.instructions b r = some x.instructions
@@ -322,7 +322,7 @@ theorem spans : ∀ (is : List Item) (off : Nat), (rows base off is).map (·.spa
   | .fde _ r :: is, _ => by simp [rows,lives,spans is]
 
 /-- **What it reads is correct** for these functions, if the table is sorted and no two of them overlap. -/
-theorem correct {is : List Item} {index : List Unwind.Row} {h : Program} (s : Serves b base file size is index h)
+theorem correct {is : List Item} {index : List Unwind.Row} {h : Program} {shared : Bool} (s : Serves b base file size is index h shared)
     (sorted : index.Pairwise Before) {wanted : List Live} (same : wanted.Perm (lives is)) :
     Stream.Correct b wanted ⟨rows base 24 is,index⟩ := by
   refine ⟨⟨?_,s.same,sorted⟩,fun x hx => ?_⟩

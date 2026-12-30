@@ -26,7 +26,7 @@ def expand (j : Job) : Option Job := do
 def Pooled (j : Job) (b : ByteArray) (x : Placement) (relax : Bool) :=
   let xs := Sharing.aliases j (some x.layout)
   let q := Sharing.physical j xs
-  Sharing.Preserves j xs x.layout ∧ Sharing.Housed j x.layout (loads b) ∧
+  Sharing.Preserves j xs x.layout ∧ Sharing.Housed j x.layout (roles j.options.sharedCode (loads b)) ∧
   Verified q b x relax ∧
     ∀ f ∈ (image j b x relax).fields, f ∈ (image q b x relax).fields
 

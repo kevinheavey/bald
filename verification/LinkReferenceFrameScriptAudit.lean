@@ -26,7 +26,7 @@ def observe (b : ByteArray) (r : Request) : ResultOf Job := do
   if r.options.script.isNone then return ← Runtime.observe r
   let (j,files) ← Runtime.input r
   let x ← Runtime.ScriptFrames.reserve j files
-  let ranges := (← Stream.read b x.records.length).regions
+  let ranges := (← Stream.read b x.records.length r.options.sharedCode).regions
   return measured x.job ranges
 
 /-- TLS uses the restored template coordinate. For synthetic contributions

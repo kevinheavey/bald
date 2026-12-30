@@ -40,7 +40,7 @@ theorem audited (ok : audit j provided b relax stripped = .ok x) :
   exact .inr ⟨safe,kept,checked_attempt ok⟩
 
 theorem present (ok : Checked j b x relax) :
-    Sharing.Housed j x.layout (loads b) ∧ ∃ q, Verified q b x relax ∧
+    Sharing.Housed j x.layout (roles j.options.sharedCode (loads b)) ∧ ∃ q, Verified q b x relax ∧
       ∀ f ∈ (image j b x relax).fields, f ∈ (image q b x relax).fields := by
   rcases ok with plain | ⟨_,_,housed,verified,fields⟩
   · exact ⟨plain.1.2.2.2.2,j,plain,fun _ m => m⟩

@@ -73,7 +73,7 @@ The collector succeeds, and `ship` and `passed` say how the stages use it. -/
 theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
     {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan} {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
     {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true) (some_ : x.records ≠ [])
-    {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd t.job.options.sharedCode)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     (sections_ : FrameSection.Linked υ) (outputs : FrameOutput.Linked υ)
     (nothing : _root_.bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := υ) = ok ⟨false,false,false,false,false⟩)

@@ -85,9 +85,11 @@ theorem recovered_base (ok : Implements j l b) (scope : Supported j)
   | false =>
     obtain ⟨h,mem,kind,_,lo,span,_⟩ := placement.load pos
     simp only [z,Bool.false_eq_true,ite_false,coordinate,ite_eq_right nz] at span
-    have m : h.segment ∈ segments b := List.mem_map_of_mem mem
+    have m : h.segment ∈ segments b := segment_roles mem
     have contains : resident (atId l p.block.id).address h.segment := by
-      have fit := (ok.1.2.2.1 h mem).2.2.2 kind
+      obtain ⟨k,mk,same,_⟩ := of_roles mem
+      have fit := (ok.1.2.2.1 k mk).2.2.2 (same ▸ kind)
+      rw [same] at fit
       simp only [resident,decide_eq_true_eq]
       exact ⟨kind,lo,by omega⟩
     simp only [Option.bind_some,resident_selected (mapped ok.1) m contains, Option.pure_def,

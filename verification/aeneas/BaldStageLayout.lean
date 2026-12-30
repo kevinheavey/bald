@@ -274,14 +274,23 @@ structure Table (a : Addresses) (b : ByteArray) : Prop where
     a.index.toList.map fun s => (⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,4)
 
 /-- The unwind records and their index have bytes of the file in loads of their own permissions, apart from each other. The
-program header names the whole index. -/
+program header names the whole index. If `shared`, the load can be that of the code (`LinkOptions.sharedCode`). -/
 structure Framed (s : Sections) (a : Addresses) (p : bald_layout_placement.Segment)
-    (o e : bald_layout_merge_types.OutputSection) : Prop where
+    (o e : bald_layout_merge_types.OutputSection) (shared : Bool := false) : Prop where
   sections : ∃ i j, s.frames = [i,j] ∧ a.outputs[i]? = some o ∧ a.outputs[j]? = some e
   /-- They are neither writable nor executable. -/
-  kinds : ∀ q ∈ [o,e], q.sh_type.val ≠ 8 ∧ access q.flags.val = 4 ∧ ∃ h ∈ a.loads, Carries q h
+  kinds : ∀ q ∈ [o,e], q.sh_type.val ≠ 8 ∧ access q.flags.val = 4 ∧ ∃ h ∈ roles shared a.loads, Carries q h
   header : p.vaddr = e.addr ∧ p.offset = e.offset ∧ p.filesz = e.size ∧ p.memsz = e.size
   apart : o.addr.val + o.size.val ≤ e.addr.val ∨ e.addr.val + e.size.val ≤ o.addr.val
+
+theorem Framed.weaken {s : Sections} {a : Addresses} {p : bald_layout_placement.Segment} {o e : bald_layout_merge_types.OutputSection}
+    (f : Framed s a p o e) (shared : Bool) : Framed s a p o e shared where
+  sections := f.sections
+  kinds q mq := by
+    obtain ⟨x,y,h,mh,c⟩ := f.kinds q mq
+    exact ⟨x,y,h,mem_roles (by simpa using mh),c⟩
+  header := f.header
+  apart := f.apart
 
 /-- Stage 85. Addresses keep the output sections apart, inside segments
 that a loader accepts, and symbols get the values of their definitions. -/
@@ -292,15 +301,16 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
     o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ max 1 o.align.val ∣ max 1 o'.align.val
   aligned : ∀ p ∈ (g.cut t).parts, ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
     o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
+  /-- Read-only data can lie in the load of the code if an option asks for it. -/
   carried : ∀ p ∈ (g.cut t).parts, 0 < p.size → ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
-    ∃ h ∈ a.loads, Carries o h
+    ∃ h ∈ roles t.job.options.sharedCode a.loads, Carries o h
   apart : ∀ p ∈ (g.cut t).parts, ∀ q ∈ (g.cut t).parts, (g.place p.block.id).1 ≠ (g.place q.block.id).1 →
     ∀ o o', a.outputs[(g.place p.block.id).1]? = some o → a.outputs[(g.place q.block.id).1]? = some o' →
       o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
   segments : ∀ h ∈ a.loads, Sound h
   extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish
-  framed : ∀ p, a.index = some p → ∃ o e, Framed s a p o e
+  framed : ∀ p, a.index = some p → ∃ o e, Framed s a p o e t.job.options.sharedCode
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad

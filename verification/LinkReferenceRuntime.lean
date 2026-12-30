@@ -135,7 +135,7 @@ theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l 
 /-- A field in a housed contribution maps to its computed file position.
 The physical load map can also serve several shared input ranges. -/
 theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
-    (houses : ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id))
+    {shared : Bool} (houses : ∀ p ∈ j.parts, Placement (roles shared (loads b)) p (atId l p.block.id))
     (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
     (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
     let f := place l (oracle j.source.input) a
@@ -152,7 +152,7 @@ theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b m
   rw [id] at lo hi off
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
     apply (certified_iff (mapped ok)).mpr
-    refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
+    refine ⟨h.segment,segment_roles mem,kind,?_,?_,?_,?_⟩
     all_goals simp only [f,place,Field.width,translate]
     all_goals omega
   change Relr.Store.read (bytes b) f.file f.width = f.write.bytes at content
@@ -176,7 +176,7 @@ theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObj
   obtain ⟨_,_,_,_,houses⟩ := ok.1
   obtain ⟨h,mem,load,_,_,span,_⟩ := (houses p part).load (by omega)
   simp only [zero,ite_true] at span
-  exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
+  exact bss (mapped ok.1) (segment_roles mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))
     (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
 

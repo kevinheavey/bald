@@ -14,7 +14,7 @@ inputs. There is none when nothing remains of them. -/
 theorem properties (ok : Arch.audit p b stripped = .ok (j,l)) :
     let found := (loads b).filter PropertyAudit.property
     (p.job.propertyRows = [] ∧ found = []) ∨
-    ∃ h, found = [h] ∧ PropertyAudit.Valid b h ∧
+    ∃ h, found = [h] ∧ PropertyAudit.Valid b h p.job.options.sharedCode ∧
       LinkProperty.decode b h.segment.offset h.segment.filesz p.arch.machine = .ok p.job.propertyRows := by
   obtain ⟨_,_,next⟩ := bind_read ok
   obtain ⟨_,_,next⟩ := bind_read next

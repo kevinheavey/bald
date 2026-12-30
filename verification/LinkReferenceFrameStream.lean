@@ -14,11 +14,12 @@ def address (b : ByteArray) (pos base : Nat) : ResultOf Nat := do
   need (0 ≤ v && v < 2^64) "unwind address overflow"
   return v.toNat
 
-def readonly (b : ByteArray) (p n : Nat) : ResultOf Table := do
+/-- `shared` is `LinkOptions.sharedCode`: the load can be that of the code. -/
+def readonly (b : ByteArray) (p n : Nat) (shared : Bool := false) : ResultOf Table := do
   let some h := (loads b).find? (fun h => hit p h.segment)
     | throw "missing unwind load"
   let some off := mapRange (segments b) b.size p n | throw "unmapped unwind data"
-  need (h.flags == 4) "expected read-only unwind data"
+  need (h.flags == 4 || (shared && h.flags == 5)) "expected read-only unwind data"
   return ⟨p,off,h.segment.vaddr+h.segment.filesz-p⟩
 
 structure Regions where
@@ -29,8 +30,8 @@ structure Snapshot where
   tables : Tables
   regions : Option Regions
 
-def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Table) := do
-  let t ← readonly b base 24
+def walk (b : ByteArray) (base count : Nat) (shared : Bool := false) : ResultOf (List Unwind.Row × Table) := do
+  let t ← readonly b base 24 shared
   need (t.offset+t.size ≤ b.size && Cfi.isCie b t.offset) "invalid initial unwind CIE"
   let mut off := 24
   let mut cies := [0]
@@ -67,9 +68,9 @@ def walk (b : ByteArray) (base count : Nat) : ResultOf (List Unwind.Row × Table
 /-- After dropping the last FDE, ld.bfd can omit the count and
 table encodings and point one past the load. LLD keeps a CIE and
 a terminator with a zero count. No record may follow that CIE. -/
-private def empty (b : ByteArray) (h : Program) : ResultOf Unit := do
+private def empty (b : ByteArray) (h : Program) (shared : Bool) : ResultOf Unit := do
   let g := h.segment
-  let t ← readonly b g.vaddr g.filesz
+  let t ← readonly b g.vaddr g.filesz shared
   let tag := number b t.offset 4
   need (g.filesz == g.memsz && t.offset == g.offset && h.flags == 4 &&
     ((tag == 0xffff1b01 && (g.filesz == 8 || g.filesz == 12)) ||
@@ -78,27 +79,27 @@ private def empty (b : ByteArray) (h : Program) : ResultOf Unit := do
   let base ← address b (t.offset+4) (g.vaddr+4)
   need (base ≥ g.vaddr+g.filesz) "overlapping empty frame stream"
   if base == g.vaddr+t.size then return ()
-  let slice ← readonly b base 4
+  let slice ← readonly b base 4 shared
   if number b slice.offset 4 == 0 then return ()
   need (slice.size ≥ 28 && Cfi.isCie b slice.offset && number b (slice.offset+24) 4 == 0)
     "expected no live frames"
 
-def read (b : ByteArray) (count : Nat) : ResultOf Snapshot := do
+def read (b : ByteArray) (count : Nat) (shared : Bool := false) : ResultOf Snapshot := do
   need (Stripped.bounded b && layoutOk (segments b) b.size) "invalid ELF load map"
   let indexes := (loads b).filter (·.segment.kind == 0x6474e550)
   if count == 0 && indexes.isEmpty then return ⟨⟨[],[]⟩,none⟩
   let [h] := indexes | throw "expected one unwind index"
   if count == 0 then
-    empty b h
+    empty b h shared
     return ⟨⟨[],[]⟩,none⟩
   let g := h.segment
   let n := 12+count*8
-  let t ← readonly b g.vaddr n
+  let t ← readonly b g.vaddr n shared
   need (g.filesz == n && g.memsz == n && h.flags == 4 && t.offset == g.offset &&
     number b t.offset 4 == 0x3b031b01 && number b (t.offset+8) 4 == count)
     "invalid unwind index"
   let base ← address b (t.offset+4) (g.vaddr+4)
-  let (rows,frame) ← walk b base count
+  let (rows,frame) ← walk b base count shared
   need (base+frame.size ≤ g.vaddr || g.vaddr+n ≤ base) "overlapping unwind stream and header"
   let keys ← (List.range count).mapM fun i => do
     let p := t.offset+12+8*i
@@ -109,9 +110,9 @@ def read (b : ByteArray) (count : Nat) : ResultOf Snapshot := do
     return r
   return ⟨⟨rows,keys⟩,some ⟨frame,{t with size := n}⟩⟩
 
-def readWithProof (b : ByteArray) (count : Nat) :
-    ResultOf {s // read b count = .ok s} :=
-  match read b count with
+def readWithProof (b : ByteArray) (count : Nat) (shared : Bool := false) :
+    ResultOf {s // read b count shared = .ok s} :=
+  match read b count shared with
   | .error e => .error e
   | .ok t => .ok ⟨t,rfl⟩
 

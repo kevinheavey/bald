@@ -24,6 +24,53 @@ theorem Program.SafeTail.zeroAt {h : Program} (safe : h.SafeTail) {a size : Nat}
   unfold Program.ZeroAt up
   omega
 
+/-- What a load can serve as. If read-only data can lie in the load of the code, that load also serves as one without execute permission. -/
+def Program.roles (shared : Bool) (h : Program) : List Program :=
+  if shared && h.flags == 5 then [h,{h with flags := 4}] else [h]
+
+/-- The loads of a file with all their roles. -/
+def roles (shared : Bool) (ps : List Program) : List Program := ps.flatMap (Program.roles shared)
+
+@[simp] theorem roles_off (ps : List Program) : roles false ps = ps := by
+  induction ps with
+  | nil => rfl
+  | cons h ps ih => simpa [roles,Program.roles] using ih
+
+theorem mem_roles {shared : Bool} {ps : List Program} {h : Program} (mem : h ∈ ps) : h ∈ roles shared ps := by
+  refine List.mem_flatMap.mpr ⟨h,mem,?_⟩
+  unfold Program.roles
+  split <;> simp
+
+theorem roles_mono {shared : Bool} {ps qs : List Program} (sub : ∀ h ∈ ps, h ∈ qs) : ∀ h ∈ roles shared ps, h ∈ roles shared qs := by
+  intro h mem
+  obtain ⟨k,mk,at_⟩ := List.mem_flatMap.mp mem
+  exact List.mem_flatMap.mpr ⟨k,sub k mk,at_⟩
+
+/-- A role is the load itself, or the load of the code as one of read-only data, and only if an option asks for it. -/
+theorem of_roles {shared : Bool} {ps : List Program} {h : Program} (mem : h ∈ roles shared ps) :
+    ∃ k ∈ ps, k.segment = h.segment ∧ (k = h ∨ shared = true ∧ k.flags = 5 ∧ h.flags = 4) := by
+  obtain ⟨k,mk,at_⟩ := List.mem_flatMap.mp mem
+  unfold Program.roles at at_
+  split at at_
+  · rename_i on
+    simp only [Bool.and_eq_true,beq_iff_eq] at on
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at at_
+    rcases at_ with rfl | rfl
+    · exact ⟨h,mk,rfl,.inl rfl⟩
+    · exact ⟨k,mk,rfl,.inr ⟨on.1,on.2,rfl⟩⟩
+  · obtain rfl := List.mem_singleton.mp at_
+    exact ⟨h,mk,rfl,.inl rfl⟩
+
+/-- Only read-only data can lie in a load that also has other data. -/
+theorem same_role {shared : Bool} {ps : List Program} {h : Program} (mem : h ∈ roles shared ps) (other : h.flags ≠ 4) : h ∈ ps := by
+  obtain ⟨k,mk,_,rfl | ⟨_,_,read⟩⟩ := of_roles mem
+  · exact mk
+  · exact absurd read other
+
+theorem segment_roles {shared : Bool} {b : ByteArray} {h : Program} (mem : h ∈ roles shared (loads b)) : h.segment ∈ segments b := by
+  obtain ⟨k,mk,same,_⟩ := of_roles mem
+  exact same ▸ List.mem_map_of_mem mk
+
 /-- The two coordinates must describe the very same bytes of a load. -/
 def Houses (p : Part) (base : Base) (h : Program) : Prop :=
   let seg := h.segment
@@ -52,6 +99,13 @@ def Placement (ps : List Program) (p : Part) (base : Base) : Prop :=
 instance (ps : List Program) (p : Part) (base : Base) : Decidable (Placement ps p base) := by
   unfold Placement
   infer_instance
+
+theorem Placement.roles {ps p base} (ok : Placement ps p base) (shared : Bool) : Placement (roles shared ps) p base := by
+  unfold Placement at ok ⊢
+  split
+  · rwa [ite_eq_left ‹_›] at ok
+  · rw [ite_eq_right ‹_›] at ok
+    exact ok.imp fun _ h => ⟨mem_roles h.1,h.2⟩
 
 theorem Placement.load {ps p base} (ok : Placement ps p base) (pos : 0 < p.size) :
     ∃ h ∈ ps, Houses p base h := by
@@ -195,7 +249,7 @@ theorem all_placements (ps : List Program) (l : Layout) (parts : List Part) :
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h j l (Packing.ScriptLayout.tableSize b)) ∧ (loads b).Pairwise (Follows b) ∧
-  ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id)
+  ∀ p ∈ j.parts, Placement (roles j.options.sharedCode (loads b)) p (atId l p.block.id)
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
   unfold Mapping
@@ -205,7 +259,7 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Map
 /-- Covers both the alternate-layout audit and the writer. -/
 theorem Mapping.readonly_zero {j l b machine} (ok : Mapping j l b machine) {p : Part}
     (mem : p ∈ j.parts) (zero : p.zeroFill) (ro : partPermissions p = 4) (live : 0 < p.size) :
-    ∃ h ∈ loads b, Houses p (atId l p.block.id) h ∧
+    ∃ h ∈ roles j.options.sharedCode (loads b), Houses p (atId l p.block.id) h ∧
       (h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ (atId l p.block.id).address) := by
   obtain ⟨h,load,house⟩ := (ok.2.2.2.2 p mem).load live
   refine ⟨h,load,house,?_⟩
@@ -221,7 +275,9 @@ theorem Mapping.extent {j l b machine} (ok : Mapping j l b machine) {p : Part}
   split at pos
   · omega
   obtain ⟨h,mem,kind,_,_,span,_⟩ := pos
-  obtain ⟨_,backed,room,_⟩ := (ok.2.2.1 h mem).2.2.2 kind
+  obtain ⟨k,mk,same,_⟩ := of_roles mem
+  rw [← same] at kind span
+  obtain ⟨_,backed,room,_⟩ := (ok.2.2.1 k mk).2.2.2 kind
   split at span <;> omega
 
 def Implements (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) :=
@@ -366,7 +422,7 @@ theorem implements {machine flags : Nat} (ok : Executable j b machine flags) (sc
       obtain ⟨member,_,_,hi,_⟩ := slot_span mem
       obtain ⟨_,_,cap,_⟩ := Packing.bounds member
       exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_trans (Nat.le_add_right ..) hi) cap) scope.1
-    refine ⟨_,d,rfl,perms,lo,?_,hit⟩
+    refine ⟨_,mem_roles d,rfl,perms,lo,?_,hit⟩
     cases z : s.part.zeroFill <;> simp only [z,Bool.false_eq_true,ite_true,ite_false] at span ⊢
     · exact ⟨span.1,congrArg (coordinate s.part) span.2⟩
     · have safe := scope.2.1.1.2 _ (slot_span mem).1
@@ -388,7 +444,8 @@ theorem executable_entry {l : Layout} {machine : Nat} (ok : Implements j l b mac
   rw [start]
   unfold target
   rw [id] at lo hi
-  exact ⟨h,a,kind,perm.trans exec,
+  have there := same_role a (by rw [perm,exec]; decide)
+  exact ⟨h,there,kind,perm.trans exec,
     Nat.le_trans lo (Nat.le_add_right ..), Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) hi⟩
 
 /-- Discover the placement without trusting the provider of the image. -/

@@ -52,6 +52,7 @@ from link_reference_init_anchor import check_init_anchor
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
 from link_reference_modes import check_modes
+from link_reference_shared_code import check_shared_code
 from link_reference_sharing import check_sharing
 from link_reference_string_units import check_string_units
 from link_reference_pooling import check_pooling
@@ -1915,6 +1916,7 @@ def main():
             check_ordinary(ref, producers)
             check_narrow(ref, producers)
             check_readonly_zero(ref, producers)
+            check_shared_code(ref, bald)
             check_defining(ref, bald)
             check_spared(ref, bald)
             check_indexed_slots(ref, bald)

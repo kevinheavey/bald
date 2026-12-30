@@ -49,9 +49,9 @@ theorem accepted (plan : Planned b) : layoutOk (segments b) b.size = true := by
 
 /-- A read inside a read-only load gives its place in the file and the rest of the load. -/
 theorem read_only (plan : Planned b) {h : Program} {p n : Nat} (mem : h ∈ loads b)
-    (load : h.segment.kind = 1) (flags : h.flags = 4) (some_ : 0 < n) (low : h.segment.vaddr ≤ p)
+    {shared : Bool} (load : h.segment.kind = 1) (flags : h.flags = 4 ∨ shared = true ∧ h.flags = 5) (some_ : 0 < n) (low : h.segment.vaddr ≤ p)
     (inside : p+n ≤ h.segment.vaddr+h.segment.filesz) :
-    Stream.readonly b p n = .ok ⟨p,h.segment.offset+(p-h.segment.vaddr),h.segment.vaddr+h.segment.filesz-p⟩ := by
+    Stream.readonly b p n shared = .ok ⟨p,h.segment.offset+(p-h.segment.vaddr),h.segment.vaddr+h.segment.filesz-p⟩ := by
   have fit := plan.fits h mem load
   simp only [well,decide_eq_true_eq] at fit
   have here : hit p h.segment = true := by simp only [hit,Nat.lt_min,decide_eq_true_eq]; omega
@@ -71,7 +71,7 @@ theorem read_only (plan : Planned b) {h : Program} {p n : Nat} (mem : h ∈ load
     (certified_iff (accepted plan)).mpr ⟨h.segment,List.mem_map.mpr ⟨h,mem,rfl⟩,load,low,by omega,inside,rfl⟩
   unfold Stream.readonly
   simp only [first,at_]
-  simp [flags,Relr.Elf.need,pure,Except.pure,bind,Except.bind]
+  rcases flags with flags | ⟨rfl,flags⟩ <;> simp [flags,Relr.Elf.need,pure,Except.pure,bind,Except.bind]
 
 
 #print axioms read_only

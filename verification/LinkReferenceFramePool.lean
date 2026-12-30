@@ -35,7 +35,7 @@ def Follows (x : Input) (j : Job) (es : List Entities.Entry) : Prop :=
 structure Indexed (x : Input) (l : Layout) (b : ByteArray) where
   tables : Unwind.Tables
   regions : Option Stream.Regions
-  decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
+  decoded : Stream.read b x.records.length x.job.options.sharedCode = .ok ⟨tables,regions⟩
   correct : Stream.Correct b (x.records.map (placed l)) tables
 
 /-- The contract. The command names the inputs in `named` itself. -/

@@ -13,11 +13,10 @@ def LoadedPart (b : ByteArray) (p : Part) (base : Base) : Prop :=
       loadedByte (segments b) (bytes b) a = some (bytes b (base.file+i))
 
 theorem Houses.stored {p : Part} {base : Base} {h : Program} {b : ByteArray}
-    (house : Houses p base h) (mem : h ∈ loads b) (ok : layoutOk (segments b) b.size) :
+    (house : Houses p base h) (seg : h.segment ∈ segments b) (ok : layoutOk (segments b) b.size) :
     LoadedPart b p base := by
   obtain ⟨kind,_,lo,span,_⟩ := house
   intro i inside a
-  have seg : h.segment ∈ segments b := List.mem_map_of_mem mem
   split
   · rename_i zero
     rw [ite_eq_left zero] at span
@@ -36,7 +35,7 @@ theorem input_stored {j : Job} {l : Layout} {b : ByteArray} {machine : Nat}
   by_cases zero : p.size = 0
   · simp [LoadedPart,zero]
   obtain ⟨_,mem,h⟩ := (ok.2.2.2.2 p selected).load (by omega)
-  exact h.stored mem (mapped ok)
+  exact h.stored (segment_roles mem) (mapped ok)
 
 /-- The automatic header writer uses the output section's own region,
 even when a script renamed or reordered the original inputs. -/
@@ -58,7 +57,7 @@ theorem packed_storage {r : Request} {j : Job} {b : ByteArray}
     · have safe := (supported ok).2.1.1.2 _ (slot_span mem).1
       exact ⟨span.1,span.2.1,safe.zeroAt span.1 span.2.1⟩
   obtain ⟨row,_,_,width,aligned,_⟩ := packed_section ok image mem
-  have storage := house.stored load (mapped (implements image (supported ok)).1)
+  have storage := house.stored (List.mem_map_of_mem load) (mapped (implements image (supported ok)).1)
   exact ⟨z,mem,rfl,(slot_section mem).1,addr,load,house,storage,row,width,aligned⟩
 
 end LinkReference

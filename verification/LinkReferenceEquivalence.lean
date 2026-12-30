@@ -91,8 +91,6 @@ def unshared : List String :=
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
     "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
     "noinhibit-exec","noinhibit_exec","print-archive-stats","why-extract"] ++ refusedByGnu).map ("--" ++ ·) ++
-  -- Read-only data is then executable too, which the reference doesn't do yet.
-  ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
 
 /-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without

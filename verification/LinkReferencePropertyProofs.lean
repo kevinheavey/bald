@@ -201,9 +201,9 @@ theorem merge_bytes {j : Job} {xs : List Sharing.Alias} {b : ByteArray}
     bytes b (noteStart (Sharing.physical j xs) + i) = x :=
   literal_read (Present.append (Present.append file.2).1).2 atByte
 
-theorem observed {rows : LinkProperty.Rows} {b : ByteArray} {s : Segment} {machine : Nat}
-    (ok : program rows b machine = .ok (some s)) :
-    ∃ p, (loads b).filter property = [p] ∧ p.segment = s ∧ Valid b p ∧
+theorem observed {rows : LinkProperty.Rows} {b : ByteArray} {s : Segment} {machine : Nat} {shared : Bool}
+    (ok : program rows b machine shared = .ok (some s)) :
+    ∃ p, (loads b).filter property = [p] ∧ p.segment = s ∧ Valid b p shared ∧
       LinkProperty.decode b s.offset s.filesz machine = .ok rows := by
   unfold program at ok
   obtain ⟨_,_,ok⟩ := bind_read ok

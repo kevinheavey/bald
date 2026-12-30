@@ -57,7 +57,7 @@ structure Writer (s : Stages σ) (d : Demand) (p : BaldStage.Program σ) (o : Se
   /-- No function with an unwind record is in a section that Bald divides to merge its contents. -/
   solid : ∀ x, t.runtime = some x → d.index = true → ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code
   records : ∀ x, t.runtime = some x → d.index = true → x.records ≠ [] →
-    ∃ q, a.index = some q ∧ ∀ fr hd, Framed o a q fr hd → ∃ ps, Records x (g.layout a t) fr hd ps ∧
+    ∃ q, a.index = some q ∧ ∀ fr hd, Framed o a q fr hd t.job.options.sharedCode → ∃ ps, Records x (g.layout a t) fr hd ps ∧
       (∀ r ∈ needed fr.addr.val hd.addr.val ps, r ∈ distances) ∧
       ∀ old new, a.finish ≤ old.size → Fresh o a old → s.rewrite p o a old = some new → Stored fr hd ps new
   /-- Without live functions, the index has no entries or is not there. -/
@@ -90,7 +90,7 @@ set_option maxHeartbeats 2000000 in
 /-- The index leads from each live function to its unwind program. -/
 theorem index_holds {d : Demand} {raw : List ByteArray} {m : Match} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
     (addressed : Addressed d raw m o a t g) {x : Audit.Input} {q : bald_layout_placement.Segment}
-    {fr hd : bald_layout_merge_types.OutputSection} {ps : List Piece} (named : a.index = some q) (framed : Framed o a q fr hd)
+    {fr hd : bald_layout_merge_types.OutputSection} {ps : List Piece} (named : a.index = some q) (framed : Framed o a q fr hd x.job.options.sharedCode)
     (recs : Records x (g.layout a t) fr hd ps)
     (apart : (LinkReference.Frames.index (pieceRows fr.addr.val (spots 0 ps))).Pairwise LinkObjects.Unwind.Before) (fits : ∀ r ∈ needed fr.addr.val hd.addr.val ps, r.Fits) {new b : ByteArray}
     (stored : Stored fr hd ps new) (keeps : Keeps (frameZone o a) new b) (table : Table a b) (bounded : Stripped.bounded b = true)
@@ -109,7 +109,9 @@ theorem index_holds {d : Demand} {raw : List ByteArray} {m : Match} {o : Section
     intro z hz
     obtain ⟨bits,_,h,hm,c⟩ := framed.kinds z hz
     have := (c.stored bits).1
-    have ok := addressed.segments h hm
+    obtain ⟨k,mk,same,_⟩ := of_roles hm
+    rw [← same] at this
+    have ok := addressed.segments k mk
     have := ok.room; have := ok.low
     omega
   have low0 := low fr (by simp)
@@ -154,7 +156,7 @@ theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
       have clear := FrameApart.functions_apart placed.planned.arranged placed.planned.merged placed.addressed job code
         (w.solid x runtime asked) one
       have apart := FrameApart.sorted fr.addr.val (fun r hr => by obtain ⟨_,_,_,_,_,some_,_⟩ := code r hr; exact some_) clear recs.same
-      exact index_holds placed.addressed named framed recs apart (fun r hr => fits r (all r hr)) (stored old new room fresh ran) keeps table bounded
+      exact index_holds placed.addressed named (job ▸ framed) recs apart (fun r hr => fits r (all r hr)) (stored old new room fresh ran) keeps table bounded
         (by rw [keeps.1,touches.1]; exact room) small
   covers := fun _ _ ok _ _ _ _ _ => FrameCovers.covers ok
   sizes := h.sizes

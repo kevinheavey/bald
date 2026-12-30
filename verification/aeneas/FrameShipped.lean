@@ -123,7 +123,7 @@ theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
 
 /-- **`Writer` for one link.** -/
 theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
-    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd t.job.options.sharedCode)
     {ps : List Piece} (recs : Records x (g.layout a t) fr hd ps) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c) (sourced : Sourced layout osec c ps) : Nonempty (FrameClaims.Writer s d p o a t g) := by
@@ -141,9 +141,11 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     obtain ⟨bits,_,h,hm,cs⟩ := framed.kinds z hz
     have up := (cs.stored bits).1
     have start := cs.start
-    have ok := addressed.segments h hm
+    obtain ⟨k,mk,same,_⟩ := of_roles hm
+    rw [← same] at up start
+    have ok := addressed.segments k mk
     have := ok.room; have := ok.low
-    exact ⟨by omega,fun u lo hi => .load hm (by omega) (by omega)⟩
+    exact ⟨by omega,fun u lo hi => .load mk (by omega) (by omega)⟩
   obtain ⟨lowO,inO⟩ := section_ fr (by simp)
   obtain ⟨lowE,inE⟩ := section_ hd (by simp)
   have function_ := functions placed job code solid
@@ -243,7 +245,7 @@ structure Collected (x : Audit.Input) (l : LinkPlan.Layout) (layout : bald_outpu
 
 /-- **`Writer` for one link, from what the collector returned.** -/
 theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
-    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd t.job.options.sharedCode)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c)

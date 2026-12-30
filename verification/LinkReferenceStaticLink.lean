@@ -362,7 +362,7 @@ def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
     Disk.fail s!"--defsym {d.name} needs a number for {job.kind.describe}"
   let (src,source) ← job.read
   gathered src.files
-  let job := {job with options.definitions := lasting job.options.definitions}
+  let job := {job with options.definitions := lasting job.options.definitions, options.sharedCode := job.sharesCode}
   let finishing := if view.finish then some job.finish else none
   if source.isSome && (finishing.bind (·.icf)).isSome then Disk.fail "linker scripts are unsupported with --icf"
   let (roots,source) ← Disk.lift (ScriptRoots.parse symbol source)

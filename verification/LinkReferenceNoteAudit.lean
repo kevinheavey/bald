@@ -12,18 +12,19 @@ structure Start where
   addr : Nat
   stop : Nat
 
-def mapped (b : ByteArray) (p : Program) :=
+/-- `shared` is `LinkOptions.sharedCode`: the load can be that of the code. -/
+def mapped (b : ByteArray) (p : Program) (shared : Bool := false) :=
   let s := p.segment
   p.flags == 4 && p.align == 4 && s.filesz == s.memsz &&
     s.offset % 4 == 0 && s.vaddr % 4 == 0 &&
     mapRange (segments b) b.size s.vaddr s.filesz == some s.offset &&
-    (loads b).any fun h => h.segment.kind == 1 && h.flags == 4 &&
+    (loads b).any fun h => h.segment.kind == 1 && (h.flags == 4 || (shared && h.flags == 5)) &&
       h.segment.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ h.segment.vaddr+h.segment.filesz
 
-def starts (b : ByteArray) (p : Program) : ResultOf (List Start) := do
+def starts (b : ByteArray) (p : Program) (shared : Bool := false) : ResultOf (List Start) := do
   let s := p.segment
   if s.kind != 4 || p.align != 4 then return []
-  need (mapped b p) "invalid read-only PT_NOTE mapping"
+  need (mapped b p shared) "invalid read-only PT_NOTE mapping"
   let stop := s.offset+s.filesz
   let mut pos := s.offset
   let mut rows := []
@@ -65,7 +66,7 @@ def hints (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : Result
       let some p := ScriptLayout.replay src j (ScriptLayout.tableSize b) | throw "invalid note placement"
       pure (p.groups.filter (·.first.note))
   need (Stripped.bounded b) "invalid program table extent"
-  let rows := (← (loads b).mapM (starts b)).flatten
+  let rows := (← (loads b).mapM (starts b · j.options.sharedCode)).flatten
   let info ← if stripped then pure none else some <$> readInfoAs 8 kind b
   let mut used := []
   let mut anchors := []

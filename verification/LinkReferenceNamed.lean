@@ -281,7 +281,7 @@ def join (j : Job) (ids : List Nat) : Job :=
 /-- The file holds these parts. Pooling still depends on the flags of the
 input sections. -/
 def Holds (j : Job) (l : Layout) (b : ByteArray) : Prop :=
-  Implements j l b ∨ ∃ ids xs, Sharing.Preserves j xs l ∧ Sharing.Housed (join j ids) l (loads b) ∧
+  Implements j l b ∨ ∃ ids xs, Sharing.Preserves j xs l ∧ Sharing.Housed (join j ids) l (roles j.options.sharedCode (loads b)) ∧
     Implements (Sharing.physical (join j ids) xs) l b
 
 theorem Holds.loaded {j l b} (ok : SectionBounds.Loaded j l b) : Holds j l b :=
