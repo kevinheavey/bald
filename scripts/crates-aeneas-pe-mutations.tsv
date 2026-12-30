@@ -388,3 +388,4 @@ DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.conta
 DefaultSingle	pe-weak	src/lib.rs	fresh && !several, code)	fresh && several, code)	some [97]	some [98]	PeWeakAll	insert_groups_ok
 DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
 DefaultStop	pe-weak	src/lib.rs	self.anti.contains_key(target) && !resolved(target)	self.anti.contains_key(target) && resolved(target)	[[109], [110]]	[[110], [109]]	PeWeakStop	stopped_ok
+DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok

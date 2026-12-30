@@ -3923,10 +3923,13 @@ rules choose, if they don't refuse the name's aliases. Its parts:
 Aliases whose fallback is a file's own symbol are in a second list, which has just the ones that names keep.
 [agreed](../verification/aeneas/PeWeakExample.lean) shows for two files and an import record that the assumptions hold together.
 
+[objects_ok](../verification/aeneas/PeWeakRead.lean) says that `add_objects`, which the symbols of the output come from, does this for the weak names of the files' symbol tables. The garbage collector
+reads them with the same `Alias::at`.
+
 All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name differently in another file: Bald asks for that, and the Lean linker goes by the file itself. `NameMap::from_groups` is taken as given
 (`Joins`). Left are
 
-- how an alias is read from an object, and `nonzero_definitions`;
+- that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
 - `Lookup.Fits.weak` and `.alternate` for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member

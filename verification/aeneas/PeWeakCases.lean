@@ -21,6 +21,11 @@ instance : Calls Unit := by
     | (intro V _ (m : Option V) (_ : Slice Std.U8); exact ok m)
     | (intro (_ : Bool) s (_ : Alias); exact ok s)
     | (intro (_ : Slice bald_coff.CoffObject); exact ok ⟨[bytes [115#u8]]⟩)
+    | exact ok 2#u8
+    | (intro (i : Std.Usize); exact ok (UScalar.cast .U32 i))
+    | (intro (_ : Unit) (i : Std.Usize); exact ok (some (symbol i)))
+    | (intro (_ : bald_coff.CoffObject (σ := Unit)) (_ : bald_coff_types.SymbolId); exact ok (some (1#u32,3#u32)))
+    | (intro (_ : bald_coff.CoffObject (σ := Unit)) (s : bald_coff_types.Symbol); exact ok (.from [if s.section_number = 1#i32 then 49#u8 else 48#u8] (by simp; scalar_tac)))
     | (intros; exact fail .panic)
 
 def object : bald_coff.CoffObject (σ := Unit) :=
@@ -51,6 +56,8 @@ def DefaultImported := [left false [102#u8] [97#u8] 1#u32,left false [103#u8] [9
 /-- `__imp_g` as an anti-dependency on `g`, which only LINK leaves out. -/
 def DefaultSlot := [left true [95#u8,95#u8,105#u8,109#u8,112#u8,95#u8,103#u8] [103#u8] 4#u32,left false [95#u8,95#u8,105#u8,109#u8,112#u8,95#u8,103#u8] [103#u8] 4#u32]
 
+/-- An alias has its own name and then its fallback's. -/
+def DefaultRead : List Nat := match (Alias.at object 0#usize 0#usize).match with | .ok (.Ok (some a)) => (a.name.val ++ a.fallback.val).map (·.val) | _ => []
 /-- An alias of `n` to the symbol 1. -/
 def named (x : Std.U8) : Alias := ⟨bytes [110#u8],.from [x] (by simp; scalar_tac),0#usize,1#u32,1#u32⟩
 /-- Of three aliases that are the same, the one with the number 1 stays. -/
