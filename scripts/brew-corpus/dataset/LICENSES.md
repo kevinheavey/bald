@@ -12,7 +12,7 @@ which are in the recipe that `recipe` names in [homebrew-core](https://github.co
 
 - Links that take in a library of a formula under the GPL, LGPL, MPL or another licence of that kind without another choice, or
   whose source has no licence file at its top. Formulae of that kind were not built at all.
-- Links with an input that is a program, that was gone after the link, or that came from neither the formula nor Homebrew.
+- Links with an input that is a program (but for one that a plugin names as its host with `-bundle_loader`), that was gone after the link, or that came from neither the formula nor Homebrew.
 - Links that did not give the same facts when they were repeated from the recorded files.
 - Apple's files. `apple.csv.gz` lists them.
 

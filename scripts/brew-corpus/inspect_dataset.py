@@ -36,16 +36,20 @@ def one_pack(job):
     with tarfile.open(place/name) as tar:
         tar.extractall(work, filter="data")
     if {path.stem for path in work.glob("*.zst")} != set(rows):
-        return [(name, "does not have the files that the index says")], set(), {}
-    wrong, formulae = [], defaultdict(set)
+        return [(name, "does not have the files that the index says")], set(), {}, set(), set()
+    wrong, formulae, programs, hosts = [], defaultdict(set), set(), set()
     for sha, (true, _) in unpacked(work, keep=True).items():
         data = (work/"plain"/sha).read_bytes()
         if true != sha:
             wrong.append((sha, "does not have its contents"))
         if rows[sha] != "file":
+            hosts |= set().union(*map(machine.hosts, json.loads(data)["links"]))
             continue
-        if not machine.kind_of(data):
-            wrong.append((sha, "is neither an object, a library, bitcode nor text"))
+        kind = machine.kind_of(data)
+        if kind == "program":
+            programs.add(sha)
+        if not kind:
+            wrong.append((sha, "is neither an object, a library, bitcode, a program nor text"))
         # A member that Apple's libraries have too can be an empty object. Those hold nothing of anybody's.
         if sha in files or (hashlib.sha256(data.rstrip(b"\0")).hexdigest() in members and len(data) > 1024):
             wrong.append((sha, "is a file of Apple's"))
@@ -55,7 +59,7 @@ def one_pack(job):
             formulae[formula.decode()].add(sha)
     hits = scan(work/"plain")
     fresh(work).rmdir()
-    return wrong, hits, formulae
+    return wrong, hits, formulae, programs, hosts
 
 
 def in_source(job):
@@ -92,13 +96,16 @@ def check(place):
     for sha, row in index.items():
         packs[row["pack"]][sha] = row["kind"]
     jobs = [(place, name, packs[name], apple, members) for name in here if name.startswith("data/")]
-    hits, made_of = set(), defaultdict(set)
+    hits, made_of, programs, hosts = set(), defaultdict(set), set(), set()
     with ProcessPoolExecutor(max(1, os.cpu_count()//2)) as pool:
-        for bad, seen, formulae in pool.map(one_pack, jobs):
+        for bad, seen, formulae, some, needed in pool.map(one_pack, jobs):
             wrong += bad
             hits |= seen
+            programs |= some
+            hosts |= needed
             for formula, names in formulae.items():
                 made_of[formula] |= names
+    wrong += [(sha, "is a program that no plugin needs") for sha in sorted(programs-hosts)]
     texts = list(dataset.json_lines(gzip.decompress((place/"licenses.jsonl.gz").read_bytes()).decode()))
     for row in texts:
         if not licences.licence_is_free(row["license"]) or not (row["text"] or "").strip():

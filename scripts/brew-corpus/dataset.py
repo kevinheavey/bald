@@ -205,8 +205,8 @@ def chosen():
                 reason = f"needs a file that is not in the list of Apple's: {', '.join(unknown[:3])}"
             elif not all(re.fullmatch("[0-9a-f]{64}", sha) and path.is_file() for sha, path in paths.items()):
                 reason = "an input is not in the capture"
-            elif any(not look(path)[0] for path in paths.values()):
-                reason = "an input is a program, for another processor or of an unknown kind"
+            elif not machine.fit(link, lambda sha: look(paths[sha])[0]):
+                reason = "an input is a program that is not the plugin's host, for another processor or of an unknown kind"
             # A library can hold code of a formula that the link does not name, such as GCC's runtime.
             elif shut := sorted(name for name in set().union(*(look(path)[1] for path in paths.values())) if not licences.licence_is_free(formulae_of(run).get(name, {}).get("license"))):
                 reason = f"an input has code that was built from {', '.join(shut)}"
