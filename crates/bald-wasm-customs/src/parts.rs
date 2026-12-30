@@ -11,12 +11,17 @@ pub fn place(name: &str, size: &mut u32, len: usize) -> Option<u32> {
     Some(start)
 }
 
-/// Where each input's section goes, from the names and lengths. `None` if a
-/// section of the output is too large.
-pub fn places<'a>(inputs: impl Iterator<Item = (&'a str, usize)>) -> Option<Vec<u32>> {
+/// Where each input's section goes, from the names and lengths. For one that
+/// was merged into a pool of strings, that has the place. `None` if a section
+/// of the output is too large.
+pub fn places<'a>(inputs: impl Iterator<Item = (&'a str, usize, Option<u32>)>) -> Option<Vec<u32>> {
     let mut sizes = HashMap::<&str, u32>::new();
     let mut starts = Vec::new();
-    for (name, len) in inputs {
+    for (name, len, pooled) in inputs {
+        if let Some(place) = pooled {
+            starts.push(place);
+            continue;
+        }
         let mut size = match sizes.get(name) {
             Some(&size) => size,
             None => 0,
@@ -61,11 +66,15 @@ pub fn join(section: &mut Custom<'_>, start: u32, bytes: Vec<u8>) {
 #[test]
 fn coverage_records_start_at_multiples_of_eight() {
     let rows = [("__llvm_covfun", b"AAAAA"), ("notes", b"BBBBB"), ("__llvm_covfun", b"CCCCC"), ("notes", b"DDDDD")];
-    let starts = places(rows.iter().map(|(name, bytes)| (*name, bytes.len()))).unwrap();
+    let starts = places(rows.iter().map(|(name, bytes)| (*name, bytes.len(), None))).unwrap();
     assert_eq!(starts, [0, 0, 8, 5]);
+    assert_eq!(
+        places([("notes", 4, None), ("notes", 9, Some(7)), ("notes", 1, None)].into_iter()),
+        Some(vec![0, 7, 4])
+    );
     let parts = rows.iter().zip(starts).map(|((name, bytes), start)| (*name, start, Some(bytes.to_vec())));
     let sections = gather(parts.chain([("empty", 0, None)]));
     let sections: Vec<_> = sections.into_iter().map(|s| s.into_pieces().concat()).collect();
     assert_eq!(sections, [b"AAAAA\0\0\0CCCCC".as_slice(), b"BBBBBDDDDD", b""]);
-    assert_eq!(places([("notes", u32::MAX as usize), ("notes", 1)].into_iter()), None);
+    assert_eq!(places([("notes", u32::MAX as usize, None), ("notes", 1, None)].into_iter()), None);
 }

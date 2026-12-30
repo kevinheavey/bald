@@ -348,6 +348,49 @@ theorem named_rows {l : Link} {strip} {file : Nat → Option Nat} {objects : Lis
       simp only [e,e',decide_false,Bool.false_eq_true,ite_false]
       exact ih
 
+/-- **The joined sections.** Each name that the claim joins has a section, in which the contents of every input's section are where the claim looks for them.
+`patched` has these contents, by the rows of `rows`. Only debug strings are in pools. -/
+theorem joins_ok {l : Link} {strip} {file : Nat → Option Nat} {objects : Slice Object} {active : Slice Bool} {out : alloc.vec.Vec (Std.Usize × Std.Usize)}
+    (law : ∀ s b, inst.call keep s = ok b → b = kept s) (keeps : Keeps strip kept) (reads : Reads l file objects.val active.val)
+    (listed : rows.rows inst objects active keep = ok out)
+    {patched : Nat × Nat → Buffer} (sizes : ∀ r ∈ out.val.map row, (patched r).val.length = sizeOf objects.val r)
+    {pooled : Nat × Nat → Option Std.U32} (pools : ∀ r n, Named n (nameOf objects.val r) → n.startsWith ".debug_" = false → pooled r = none)
+    {I₁ : Type} {it₁ : core.iter.traits.iterator.Iterator I₁ Sized} {i₁}
+    (yields₁ : it₁.Yields i₁ ((out.val.map row).map (sized (fun r => ((placeOf l file r).1,(placeOf l file r).2,nameOf objects.val r,patched r)) pooled)))
+    {starts : alloc.vec.Vec Std.U32} (placed : parts.places it₁ i₁ = ok (some starts))
+    {I₂ : Type} {it₂ : core.iter.traits.iterator.Iterator I₂ Input} {i₂}
+    (yields₂ : it₂.Yields i₂ (((out.val.map row).zip starts.val).map (filled (fun r => ((placeOf l file r).1,(placeOf l file r).2,nameOf objects.val r,patched r)) pooled)))
+    {v : alloc.vec.Vec Section} (ran : parts.gather it₂ i₂ = ok v) (count : 2*out.val.length < Std.Usize.max)
+    {j : Join} (mem : j ∈ l.joins strip) (plain : j.name.startsWith ".debug_" = false) :
+    ∃ s ∈ v.val, Named j.name s.«name» ∧ ∀ x ∈ j.parts, ∃ r ∈ out.val.map row, (x.file,x.custom) = placeOf l file r ∧
+      ((contents s).drop x.start).take (patched r).val.length = shown (patched r).val := by
+  have list := contributions_ok law keeps reads listed
+  -- The name of one of its rows.
+  obtain ⟨label,named⟩ : ∃ label, Named j.name label := by
+    obtain ⟨y,hy⟩ := List.exists_mem_of_ne_nil _ (joins_some mem)
+    obtain ⟨x,hx,is⟩ := List.mem_filterMap.mp hy
+    have : ∀ {xs : List (Nat × Nat × String × Nat)} {rs}, List.Forall₂ (Row l file objects.val) rs xs → x ∈ xs → ∃ r ∈ rs, Row l file objects.val r x := by
+      intro xs rs h
+      induction h with
+      | nil => exact nofun
+      | cons one _ ih =>
+        intro m
+        rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨_,List.mem_cons_self,one⟩
+        · obtain ⟨r,mr,h⟩ := ih m; exact ⟨r,List.mem_cons_of_mem _ mr,h⟩
+    obtain ⟨r,_,_,called,_⟩ := this list hx
+    refine ⟨nameOf objects.val r,?_⟩
+    dsimp only at is
+    split at is
+    · next e => rw [← e]; exact called
+    · cases is
+  obtain ⟨s,ms,is,parts⟩ := customs_exact mem named (rows := out.val.map row) (by simpa using named_rows list named sizes)
+    (fun r _ e => pools r j.name (by have e : nameOf objects.val r = label := e; rw [e]; exact named) plain) yields₁ placed yields₂ ran (by simpa using count)
+  refine ⟨s,ms,is ▸ named,fun x hx => ?_⟩
+  obtain ⟨r,mr,_,h1,h2,h3⟩ := parts x hx
+  exact ⟨r,mr,Prod.ext h1 h2,h3⟩
+
+#print axioms joins_ok
 #print axioms object_ok
 #print axioms contributions_ok
 #print axioms named_rows

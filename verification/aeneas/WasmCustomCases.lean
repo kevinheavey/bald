@@ -20,7 +20,7 @@ def items (T : Type) : core.iter.traits.iterator.Iterator (List T) T := { next :
 
 /-- Where five bytes of each name go. -/
 def CustomPlaces : Option (Option (List Nat)) :=
-  match (parts.places (items _) ([toStr "a", toStr "b", toStr "a", toStr "b"].map (·, 5#usize))).match with
+  match (parts.places (items _) ([toStr "a", toStr "b", toStr "a", toStr "b"].map (·, 5#usize, none))).match with
   | .ok starts => some (starts.map fun v => v.val.map (·.val))
   | _ => none
 

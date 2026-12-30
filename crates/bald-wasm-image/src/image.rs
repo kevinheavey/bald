@@ -3,6 +3,7 @@ use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{Custom, blob, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_output::output::Linked;
+use bald_wasm_patch::CustomSource;
 use bald_wasm_resolution::link::function_type_index;
 
 /// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
@@ -45,6 +46,7 @@ pub fn image(
             mut code_offsets,
             mut code_offset,
             custom_strings,
+            custom_rows,
             custom_offsets,
         },
     ) = bald_wasm_image_layout::layout::prepare(par, input, provisional)?;
@@ -520,29 +522,24 @@ pub fn image(
     // As in wasm-ld, custom sections keep the order in which the inputs
     // first name them.
     let mut custom_output = patcher.with_customs(|sections| -> Result<Vec<Custom<'_>>> {
-        let mut parts = Vec::new();
-        let mut patches = Vec::new();
-        for source in sections.contributions() {
-            let Some(&start) = custom_offsets.get(&source.key()) else { continue };
-            let pooled = custom_strings.pool(source.key()).is_some();
-            parts.push((source.name(), start, pooled));
-            if !pooled {
-                patches.push(source);
-            }
-        }
+        let sources: Vec<_> = custom_rows.iter().map(|&row| sections.source(row)).collect();
         // Relocate every contribution at once (debug info is most of a -g
-        // image), then concatenate them in input order.
-        let patch = |source: &_| sections.patch(source, &code_offsets);
-        let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
+        // image), then concatenate them in input order. A pool has the
+        // contents of some.
+        let patch = |source: &_| {
+            let own = custom_strings.pool(CustomSource::key(source)).is_none();
+            own.then(|| sections.patch(source, &code_offsets)).transpose()
+        };
+        let contents: Vec<Result<Option<Vec<u8>>>> = match archive_pool.as_deref() {
             Some(pool) => par.install_in(pool, |par| {
                 use rayon::prelude::*;
-                par.iter(&patches).map(patch).collect()
+                par.iter(&sources).map(patch).collect()
             }),
-            None => patches.iter().map(patch).collect(),
+            None => sources.iter().map(patch).collect(),
         };
-        let mut patched = patched.into_iter().collect::<Result<Vec<_>>>()?.into_iter();
-        let parts =
-            parts.into_iter().map(|(name, start, pooled)| (name, start, if pooled { None } else { patched.next() }));
+        let contents = contents.into_iter().collect::<Result<Vec<_>>>()?;
+        let parts = sources.iter().zip(contents);
+        let parts = parts.map(|(source, contents)| (source.name(), custom_offsets[&source.key()], contents));
         Ok(bald_wasm_customs::parts::gather(parts))
     })?;
     for pool in custom_strings.pools() {

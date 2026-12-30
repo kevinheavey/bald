@@ -192,17 +192,10 @@ impl<'p> CustomSource<'_, 'p, '_> {
     }
 }
 impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
+    /// A section by its object and its place in `Object::custom`.
     #[inline]
-    pub fn contributions(self) -> impl Iterator<Item = CustomSource<'id, 'p, 'a>> {
-        self.patcher
-            .inputs
-            .objects()
-            .iter()
-            .enumerate()
-            .filter(move |(oi, _)| self.patcher.inputs.active()[*oi])
-            .flat_map(move |(owner, obj)| {
-                obj.custom.iter().map(move |custom| CustomSource { owner, custom, scope: self.scope })
-            })
+    pub fn source(self, (owner, place): Ref) -> CustomSource<'id, 'p, 'a> {
+        CustomSource { owner, custom: &self.patcher.inputs.objects()[owner].custom[place], scope: self.scope }
     }
     #[inline]
     pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
@@ -229,7 +222,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     /// use bald_wasm_compress::compress::locations::Locations;
     /// fn mix(a: &Patcher<'_, '_>, b: &Patcher<'_, '_>, offsets: &Locations) {
     ///     a.with_customs(|first| {
-    ///         let entry = first.contributions().next().unwrap();
+    ///         let entry = first.source((0, 0));
     ///         b.with_customs(|second| { let _ = second.patch(&entry, offsets); });
     ///     });
     /// }

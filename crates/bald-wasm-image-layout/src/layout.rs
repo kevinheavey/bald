@@ -50,6 +50,8 @@ pub struct Layout<'a> {
     pub code_offsets: bald_wasm_compress::compress::locations::Locations,
     pub code_offset: u32,
     pub custom_strings: bald_wasm_strings::strings::CustomStrings,
+    /// The custom sections of the inputs that go into the output, by object and place in `Object::custom`.
+    pub custom_rows: Vec<Ref>,
     pub custom_offsets: HashMap<Ref, u32>,
 }
 pub fn prepare<'ctx, 'a>(
@@ -402,20 +404,16 @@ pub fn prepare<'ctx, 'a>(
         let pool = input.memory.resolved.archive_pool.as_deref();
         crate::strings::Strings::custom(par, pool, opts, objects, active)?
     };
-    let mut custom_offsets = HashMap::new();
-    let mut customs = Vec::new();
-    for (oi, place) in bald_wasm_customs::rows::rows(objects, active, |name| opts.keep_custom(name)) {
+    let custom_rows = bald_wasm_customs::rows::rows(objects, active, |name| opts.keep_custom(name));
+    let mut customs = Vec::with_capacity(custom_rows.len());
+    for &(oi, place) in &custom_rows {
         let custom = &objects[oi].custom[place];
-        let key = (oi, custom.section);
-        if let Some(offset) = custom_strings.address(key, 0) {
-            custom_offsets.insert(key, u32::try_from(offset)?);
-        } else {
-            customs.push((key, custom.name.as_str(), custom.chunk.bytes.len()));
-        }
+        let pooled = custom_strings.address((oi, custom.section), 0).map(u32::try_from).transpose()?;
+        customs.push((custom.name.as_str(), custom.chunk.bytes.len(), pooled));
     }
-    let starts = bald_wasm_customs::parts::places(customs.iter().map(|&(_, name, len)| (name, len)))
-        .context("custom section overflow")?;
-    custom_offsets.extend(customs.iter().map(|&(key, ..)| key).zip(starts));
+    let starts = bald_wasm_customs::parts::places(customs.into_iter()).context("custom section overflow")?;
+    let keys = custom_rows.iter().map(|&(oi, place)| (oi, objects[oi].custom[place].section));
+    let custom_offsets = keys.zip(starts).collect();
     Ok((
         input,
         Layout {
@@ -434,6 +432,7 @@ pub fn prepare<'ctx, 'a>(
             code_offsets,
             code_offset,
             custom_strings,
+            custom_rows,
             custom_offsets,
         },
     ))

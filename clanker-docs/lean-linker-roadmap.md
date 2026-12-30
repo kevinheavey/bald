@@ -3707,6 +3707,7 @@ gives each fact, and which are left.
 
 1. That `parse_inner` makes an `Object` of these, with custom sections and exports. Then the object as `ObjectFile.held` and `ObjectFile.own` ask for it.
    `discarded::filter`, which skips relocations of debug information that `-strip-debug` drops, comes after that.
+   Stream 140 asks for `Sources` in [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) and `Reads` in [WasmCustomRows](../verification/aeneas/WasmCustomRows.lean).
 2. Archives (`bald_wasm_archive`) and `load::run`.
 3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 
@@ -3738,10 +3739,11 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
 Custom sections other than debug information, whose places the claim has in `Link.joins`:
 
 - `places` and `gather` in [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs) make one section for each name, with the part of each file where the claim looks for it
-  (`customs_exact`). They get the inputs' sections as rows, in the order of the link. `rows` in [rows.rs](../crates/bald-wasm-customs/src/rows.rs) lists those that go into the output,
-  which are `Link.contributions` (`contributions_ok`, `named_rows`), if objects have the sections of their files (`Reads` in
-  [WasmCustomRows](../verification/aeneas/WasmCustomRows.lean), for stream 139). For 763 links of the test scripts, 71 of them with such sections, both lists were the same on 2026-12-30. The names are UTF-8, as they are Rust strings.
+  (`customs_exact`). `rows` in [rows.rs](../crates/bald-wasm-customs/src/rows.rs) lists the inputs' sections that go into the output. They are `Link.contributions`, if objects have
+  the sections of their files (`Reads` in [WasmCustomRows](../verification/aeneas/WasmCustomRows.lean), for stream 139). For 763 links of the test scripts, 71 of them with such
+  sections, both lists were the same on 2026-12-30. The names are UTF-8, as they are Rust strings. `joins_ok` puts all this together.
 - `CustomSections::patch` in [bald-wasm-patch](../crates/bald-wasm-patch/src/lib.rs) fills in the fields of a part as the claim asks, given the numbers (`patch_ok`).
+- With `joins_ok`, that is the stage `Customs` ([customs_stage](../verification/WasmLinkCustomStage.lean)).
 
 `__start_x`, `__stop_x`, `__rodata_start` and `__rodata_end` are [where the claim wants them](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places), given the
 addresses of the segments, except in a section that mixes strings with other data.
@@ -3762,9 +3764,9 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 **Next:**
 
-1. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate, so their parts are functions of their own.
-   What is left between them are the arguments, and the numbers of stream 138. What `runs_counted` asks of the reader of objects (`Sources`).
-2. That `image::image` hands `gather` the patched contents of these rows, at the places that `prepare` found (`filled` in `customs_exact`).
+1. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate, so all that decides something is in functions of
+   their own. What is left between them are the arguments, and the numbers of stream 138.
+2. What the theorems ask of the reader of objects: `Sources` for `runs_counted`, and `Reads` for `rows`. That is for stream 139.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

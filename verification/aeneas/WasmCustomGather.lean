@@ -65,12 +65,15 @@ private theorem look_cons (m : Table V) (k q : Str) (v : V) : look (((k,v)::m : 
 
 /-! ## Places -/
 
-/-- What `places` is given and gives, for one name. -/
-def lensOf (label : Str) (rows : List (Str × Std.Usize)) : List Std.Usize := rows.filterMap fun r => if r.1 = label then some r.2 else none
-def startsOf (label : Str) (rows : List (Str × Std.Usize)) (starts : List Std.U32) : List Std.U32 :=
-  (rows.zip starts).filterMap fun r => if r.1.1 = label then some r.2 else none
+/-- An input's section for `places`: its name and size, and where it is if a pool of strings has it. -/
+abbrev Sized := Str × Std.Usize × Option Std.U32
 
-theorem places_exact {it : Iterator I (Str × Std.Usize)} {i : I} {rows : List (Str × Std.Usize)} (yields : it.Yields i rows)
+/-- What `places` is given and gives, for one name. -/
+def lensOf (label : Str) (rows : List Sized) : List Std.Usize := rows.filterMap fun r => if r.1 = label ∧ r.2.2 = none then some r.2.1 else none
+def startsOf (label : Str) (rows : List Sized) (starts : List Std.U32) : List Std.U32 :=
+  (rows.zip starts).filterMap fun r => if r.1.1 = label ∧ r.1.2.2 = none then some r.2 else none
+
+theorem places_exact {it : Iterator I Sized} {i : I} {rows : List Sized} (yields : it.Yields i rows)
     {v : alloc.vec.Vec Std.U32} (ran : parts.places it i = ok (some v)) :
     v.val.length = rows.length ∧ ∀ label, Places label 0#u32 (lensOf label rows) (startsOf label rows v.val) := by
   suffices go : ∀ {i rows}, it.Yields i rows → ∀ {sizes : Table Std.U32} {before v : alloc.vec.Vec Std.U32}, parts.places_loop it i sizes before = ok (some v) →
@@ -92,11 +95,20 @@ theorem places_exact {it : Iterator I (Str × Std.Usize)} {i : I} {rows : List (
     exact ⟨[],by simp,rfl,fun label => .nil⟩
   | cons step rest ih =>
     rename_i s t x xs
-    obtain ⟨label0,len⟩ := x
+    obtain ⟨label0,len,pooled⟩ := x
     intro sizes before v ran
     rw [parts.places_loop,loop.eq_def] at ran
     obtain ⟨c,body,ran⟩ := unbind ran
     simp only [parts.places_loop.body,step,bind_ok,uncurry,get_ok] at body
+    cases pooled with
+    | some there =>
+      obtain ⟨before',push,body⟩ := unbind body
+      cases equal body
+      obtain ⟨new,e,length,all⟩ := ih ran
+      refine ⟨there::new,by rw [e,pushed push]; simp,by simp [length],fun label => ?_⟩
+      simpa [lensOf,startsOf] using all label
+    | none =>
+    dsimp only at body
     obtain ⟨size,hs,body⟩ := unbind body
     have hs : size = (look sizes label0).getD 0#u32 := by
       cases h : look sizes label0 <;> rw [h] at hs <;> exact (equal hs).symm
@@ -121,9 +133,9 @@ theorem places_exact {it : Iterator I (Str × Std.Usize)} {i : I} {rows : List (
       rw [look_cons] at this
       by_cases same : label0 = label
       · subst same
-        simp only [lensOf,startsOf,List.filterMap_cons,List.zip_cons_cons,ite_true] at this ⊢
+        simp only [lensOf,startsOf,List.filterMap_cons,List.zip_cons_cons,and_self,ite_true] at this ⊢
         exact .cons (hs ▸ one) this
-      · simp only [lensOf,startsOf,List.filterMap_cons,List.zip_cons_cons,same,ite_false,Ne.symm same] at this ⊢
+      · simp only [lensOf,startsOf,List.filterMap_cons,List.zip_cons_cons,same,false_and,ite_false,Ne.symm same] at this ⊢
         exact this
 
 /-! ## Sections -/
@@ -363,54 +375,77 @@ theorem gather_exact {it : Iterator I Input} {i : I} {rows : List Input} (yields
 /-- An input's section that has a place: file, position there, name and contents. -/
 abbrev Placed := Nat × Nat × Str × Buffer
 
-private theorem zip_filter (label : Str) : ∀ {rows : List Placed} {starts : List Std.U32}, starts.length = rows.length →
-    (startsOf label (rows.map fun r => (r.2.2.1,r.2.2.2.len)) starts).zip ((rows.filter (·.2.2.1 = label)).map (·.2.2.2)) =
-      (rows.zip starts).filterMap fun r => if r.1.2.2.1 = label then some (r.2,r.1.2.2.2) else none
-  | [], _, _ => by simp [startsOf]
-  | r::rows, [], h => by simp at h
-  | r::rows, s::starts, h => by
-    have ih := zip_filter label (rows := rows) (starts := starts) (by simpa using h)
-    by_cases same : r.2.2.1 = label <;> simp [startsOf,same] at ih ⊢ <;> exact ih
+/-- What `places` gets for an input's section. -/
+def sized {K : Type} (which : K → Placed) (pooled : K → Option Std.U32) (k : K) : Sized := ((which k).2.2.1,(which k).2.2.2.len,pooled k)
 
-private theorem lens_filter (label : Str) : ∀ rows : List Placed,
-    lensOf label (rows.map fun r => (r.2.2.1,r.2.2.2.len)) = (rows.filter (·.2.2.1 = label)).map (·.2.2.2.len)
-  | [] => rfl
-  | r::rows => by
-    have ih := lens_filter label rows
+variable {K : Type} {which : K → Placed} {pooled : K → Option Std.U32}
+
+private theorem zip_filter (label : Str) : ∀ {rows : List K} {starts : List Std.U32}, starts.length = rows.length →
+    (∀ k ∈ rows, (which k).2.2.1 = label → pooled k = none) →
+    (startsOf label (rows.map (sized which pooled)) starts).zip (((rows.map which).filter (·.2.2.1 = label)).map (·.2.2.2)) =
+      (rows.zip starts).filterMap fun r => if (which r.1).2.2.1 = label then some (r.2,(which r.1).2.2.2) else none
+  | [], _, _, _ => by simp [startsOf]
+  | r::rows, [], h, _ => by simp at h
+  | r::rows, s::starts, h, own => by
+    have ih := zip_filter label (rows := rows) (starts := starts) (by simpa using h) fun r m => own r (List.mem_cons_of_mem _ m)
+    have here := own r List.mem_cons_self
+    by_cases same : (which r).2.2.1 = label
+    · simp [startsOf,sized,same,here same] at ih ⊢; exact ih
+    · simp [startsOf,sized,same] at ih ⊢; exact ih
+
+private theorem lens_filter (label : Str) : ∀ rows : List K, (∀ k ∈ rows, (which k).2.2.1 = label → pooled k = none) →
+    lensOf label (rows.map (sized which pooled)) = ((rows.map which).filter (·.2.2.1 = label)).map (·.2.2.2.len)
+  | [], _ => rfl
+  | r::rows, own => by
+    have ih := lens_filter label rows fun r m => own r (List.mem_cons_of_mem _ m)
     unfold lensOf at ih ⊢
-    rw [List.map_cons,List.filterMap_cons]
-    by_cases h : r.2.2.1 = label
+    rw [List.map_cons,List.filterMap_cons,List.map_cons]
+    by_cases h : (which r).2.2.1 = label
     · rw [List.filter_cons_of_pos (by simpa using h),List.map_cons,← ih]
-      simp only [h,ite_true]
+      simp only [sized,h,own r List.mem_cons_self h,and_self,ite_true]
     · rw [List.filter_cons_of_neg (by simpa using h),← ih]
-      simp only [h,ite_false]
+      simp only [sized,h,false_and,ite_false]
+
+/-- And what `gather` gets, once its place is known. -/
+def filled {K : Type} (which : K → Placed) (pooled : K → Option Std.U32) (r : K × Std.U32) : Input :=
+  ((which r.1).2.2.1,r.2,if (pooled r.1).isSome then none else some (which r.1).2.2.2)
 
 /-- **Custom sections.** For each name that the claim joins (`Link.joins`), `gather` makes a section. The contents of each input's section are in it, where the
-claim looks for them. `rows` are the inputs' sections that `places` got the names and lengths of, and `inputs` has their contents, filled in. -/
+claim looks for them. `rows` are the inputs' sections with their contents filled in. A pool can have those of other names. -/
 theorem customs_exact {l : Link} {strip : WasmLink.Strip} {j : Join} (mem : j ∈ l.joins strip) {label : Str} (named : Named j.name label)
-    {rows : List Placed} (all : ((rows.filter (·.2.2.1 = label)).map fun r => (r.1,r.2.1,r.2.2.2.val.length)) = rowsOf j.name (l.contributions strip))
-    {I₁ : Type} {it₁ : Iterator I₁ (Str × Std.Usize)} {i₁} (yields₁ : it₁.Yields i₁ (rows.map fun r => (r.2.2.1,r.2.2.2.len)))
+    {rows : List K} (all : (((rows.map which).filter (·.2.2.1 = label)).map fun r => (r.1,r.2.1,r.2.2.2.val.length)) = rowsOf j.name (l.contributions strip))
+    (own : ∀ k ∈ rows, (which k).2.2.1 = label → pooled k = none)
+    {I₁ : Type} {it₁ : Iterator I₁ Sized} {i₁} (yields₁ : it₁.Yields i₁ (rows.map (sized which pooled)))
     {starts : alloc.vec.Vec Std.U32} (placed : parts.places it₁ i₁ = ok (some starts))
-    {I₂ : Type} {it₂ : Iterator I₂ Input} {i₂ inputs} (yields₂ : it₂.Yields i₂ inputs)
-    (filled : partsOf label inputs = (rows.zip starts.val).filterMap fun r => if r.1.2.2.1 = label then some (r.2,r.1.2.2.2) else none)
+    {I₂ : Type} {it₂ : Iterator I₂ Input} {i₂} (yields₂ : it₂.Yields i₂ ((rows.zip starts.val).map (filled which pooled)))
     {v : alloc.vec.Vec Section} (ran : parts.gather it₂ i₂ = ok v) (count : 2*rows.length < Std.Usize.max) :
-    ∃ s ∈ v.val, s.«name» = label ∧ ∀ x ∈ j.parts, ∃ r ∈ rows, r.2.2.1 = label ∧ x.file = r.1 ∧ x.custom = r.2.1 ∧
-      ((contents s).drop x.start).take r.2.2.2.val.length = shown r.2.2.2.val := by
+    ∃ s ∈ v.val, s.«name» = label ∧ ∀ x ∈ j.parts, ∃ k ∈ rows, (which k).2.2.1 = label ∧ x.file = (which k).1 ∧ x.custom = (which k).2.1 ∧
+      ((contents s).drop x.start).take (which k).2.2.2.val.length = shown (which k).2.2.2.val := by
   obtain ⟨length,places⟩ := places_exact yields₁ placed
+  have filled_ : partsOf label ((rows.zip starts.val).map (filled which pooled)) =
+      (rows.zip starts.val).filterMap fun r => if (which r.1).2.2.1 = label then some (r.2,(which r.1).2.2.2) else none := by
+    unfold partsOf
+    rw [List.filterMap_map]
+    refine List.filterMap_congr fun r m => ?_
+    have : r.1 ∈ rows := (List.of_mem_zip m).1
+    simp only [Function.comp,filled]
+    by_cases e : (which r.1).2.2.1 = label
+    · simp [e,own _ this e]
+    · simp [e]
   obtain ⟨right,_,every⟩ := gather_exact yields₂ ran
-  let mine := (rows.filter (·.2.2.1 = label)).map fun r => (r.1,r.2.1,r.2.2.2)
-  have lens : lensOf label (rows.map fun r => (r.2.2.1,r.2.2.2.len)) = mine.map (·.2.2.len) := by
-    rw [lens_filter,List.map_map]
+  let mine := ((rows.map which).filter (·.2.2.1 = label)).map fun r => (r.1,r.2.1,r.2.2.2)
+  have lens : lensOf label (rows.map (sized which pooled)) = mine.map (·.2.2.len) := by
+    rw [lens_filter label rows own,List.map_map]
     rfl
-  have few : mine.length ≤ rows.length := by simp only [mine,List.length_map]; exact List.length_filter_le _ _
+  have few : mine.length ≤ rows.length := by simp only [mine,List.length_map]; exact (List.length_filter_le _ _).trans (by simp)
   obtain ⟨t,joined,called,bytes⟩ := parts_exact mem named (rows := mine) (by simpa [mine,List.map_map,Function.comp_def] using all)
     (starts := startsOf label _ starts.val) (by rw [← lens]; exact places label) (by omega)
-  have same : (startsOf label (rows.map fun r => (r.2.2.1,r.2.2.2.len)) starts.val).zip (mine.map (·.2.2)) = partsOf label inputs := by
-    rw [filled,← zip_filter label (by simpa using length)]
+  have same : (startsOf label (rows.map (sized which pooled)) starts.val).zip (mine.map (·.2.2)) = partsOf label ((rows.zip starts.val).map (filled which pooled)) := by
+    rw [filled_,← zip_filter label (by simpa using length) own]
     simp [mine,List.map_map,Function.comp_def]
   rw [same] at joined
-  obtain ⟨r,m,is⟩ : ∃ r ∈ inputs, r.1 = label := by
-    have : partsOf label inputs ≠ [] := by
+  obtain ⟨r,m,is⟩ : ∃ r ∈ (rows.zip starts.val).map (filled which pooled), r.1 = label := by
+    have : partsOf label ((rows.zip starts.val).map (filled which pooled)) ≠ [] := by
       intro e
       have none_ := e ▸ same
       have : mine ≠ [] := by
@@ -419,7 +454,7 @@ theorem customs_exact {l : Link} {strip : WasmLink.Strip} {j : Join} (mem : j �
         rw [← all]
         simpa [mine] using e
       have long := congrArg List.length none_
-      have : (startsOf label (rows.map fun r => (r.2.2.1,r.2.2.2.len)) starts.val).length = mine.length := by
+      have : (startsOf label (rows.map (sized which pooled)) starts.val).length = mine.length := by
         have := places label
         rw [lens] at this
         have go : ∀ {size lens starts}, Places label size lens starts → starts.length = lens.length := by
@@ -443,7 +478,9 @@ theorem customs_exact {l : Link} {strip : WasmLink.Strip} {j : Join} (mem : j �
   refine ⟨t,ms,is',fun x hx => ?_⟩
   obtain ⟨q,mq,h1,h2,h3⟩ := bytes x hx
   obtain ⟨r',mr,rfl⟩ := List.mem_map.mp mq
-  exact ⟨r',(List.mem_filter.mp mr).1,by simpa using (List.mem_filter.mp mr).2,h1,h2,h3⟩
+  obtain ⟨mr,is_⟩ := List.mem_filter.mp mr
+  obtain ⟨k,mk_,rfl⟩ := List.mem_map.mp mr
+  exact ⟨k,mk_,by simpa using is_,h1,h2,h3⟩
 
 #print axioms places_exact
 #print axioms gather_exact
