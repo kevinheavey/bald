@@ -86,10 +86,15 @@ type Repeats = rustc_hash::FxHashMap<usize, Vec<usize>>;
 pub struct ProviderRows {
     entries: Vec<(usize, Member)>,
     starts: Vec<usize>,
+    again: Vec<Again>,
 }
 impl ProviderRows {
     pub fn new(size: usize) -> Self {
-        Self { entries: Vec::new(), starts: vec![0; size + 1] }
+        Self { entries: Vec::new(), starts: vec![0; size + 1], again: Vec::new() }
+    }
+    /// Note that `member`'s archive has listed `id` before.
+    pub fn push_again(&mut self, id: usize, member: Member) {
+        self.again.push((member.0, id, member.1));
     }
     #[inline]
     pub fn push(&mut self, id: usize, member: Member) {
@@ -97,9 +102,12 @@ impl ProviderRows {
         self.entries.push((id, member));
     }
     pub fn finish(self, repeats: Repeats) -> ProviderCandidates {
-        ProviderCandidates::scatter(&self.entries, self.starts, repeats)
+        ProviderCandidates::scatter(&self.entries, self.starts, &self.again, repeats)
     }
 }
+
+/// A member that an archive lists for a name after another: the archive, the name, and the member's offset.
+pub type Again = (usize, usize, u64);
 
 /// Each name ID's providers past its first definer, with repeats derived at lookup.
 /// The directory and members must remain in the order computed together.
@@ -108,17 +116,20 @@ pub struct ProviderCandidates {
     starts: Vec<usize>,
     members: Vec<Member>,
     repeats: Repeats,
+    again: Vec<Again>,
+    /// Each repeated archive's first occurrence.
+    first_of: rustc_hash::FxHashMap<usize, usize>,
 }
 impl ProviderCandidates {
     /// Borrow the already filtered entries recorded during indexing.
-    pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: Repeats) -> Self {
+    pub fn from_entries(entries: &[(usize, Member)], size: usize, again: &[Again], repeats: Repeats) -> Self {
         let mut starts = vec![0; size + 1];
         for &(id, _) in entries {
             starts[id + 1] += 1;
         }
-        Self::scatter(entries, starts, repeats)
+        Self::scatter(entries, starts, again, repeats)
     }
-    fn scatter(entries: &[(usize, Member)], mut starts: Vec<usize>, repeats: Repeats) -> Self {
+    fn scatter(entries: &[(usize, Member)], mut starts: Vec<usize>, again: &[Again], repeats: Repeats) -> Self {
         for id in 1..starts.len() {
             starts[id] += starts[id - 1];
         }
@@ -127,7 +138,17 @@ impl ProviderCandidates {
             members[next[id]] = member;
             next[id] += 1;
         }
-        Self { starts, members, repeats }
+        let mut again = again.to_vec();
+        again.sort_unstable();
+        let first_of = repeats.iter().flat_map(|(&first, all)| all.iter().map(move |&repeat| (repeat, first)));
+        Self { starts, members, first_of: first_of.collect(), repeats, again }
+    }
+    /// The offsets of the members that archive `slot` lists for `id` after its first one, ascending.
+    pub fn again(&self, slot: usize, id: usize) -> impl Iterator<Item = u64> + '_ {
+        let slot = self.first_of.get(&slot).copied().unwrap_or(slot);
+        let at = self.again.partition_point(|&(archive, name, _)| (archive, name) < (slot, id));
+        let listed = self.again[at..].iter().take_while(move |&&(archive, name, _)| (archive, name) == (slot, id));
+        listed.map(|&(.., offset)| offset)
     }
     /// `id`'s providers beyond `first`, its first definer.
     pub fn providers(&self, id: usize, first: Option<Member>) -> impl Iterator<Item = Member> + '_ {
@@ -137,8 +158,17 @@ impl ProviderCandidates {
     }
 }
 
-/// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
-pub type ProviderEntries = (Vec<(usize, Member)>, Vec<usize>, Repeats);
+/// What indexing recorded of the providers beyond each name's first definer.
+#[derive(Default)]
+pub struct ProviderEntries {
+    /// Each (ID, provider), one for each archive, in slot order.
+    pub entries: Vec<(usize, Member)>,
+    /// Each ID's last archive in `entries`.
+    pub last: Vec<usize>,
+    /// The members that one archive lists for a name after another.
+    pub again: Vec<Again>,
+    pub repeats: Repeats,
+}
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {

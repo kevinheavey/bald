@@ -3876,6 +3876,13 @@ Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
+**The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
+gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
+links Bald now loads what GNU `ld` loads, except where an ordinary object defines an `__imp_` name:
+
+- GNU `ld` passes over `__imp_x` for the rest of the visit if `x` is defined when it comes to the entry, though a later member asks for `__imp_x` itself. Outside a group such a link fails. Bald loads the member.
+- Bald walks once more for automatic imports, and asks for their `__imp_` names at the start of the command line. The order of the objects can differ then.
+
 **Takes as given** what stream 145 says of each file. **It gives** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean): the list of objects, and what each name means.
 
 **Done when** Bald loads the same members and chooses the same definitions as the claim, for all inputs that it covers.

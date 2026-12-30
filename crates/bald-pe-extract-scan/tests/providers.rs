@@ -2,7 +2,7 @@ mod common;
 
 use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_scan::providers::Providers;
-use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
+use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, ProviderEntries};
 use rustc_hash::FxHashMap;
 use std::{path::PathBuf, sync::Arc};
 #[test]
@@ -131,7 +131,7 @@ fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
     let live = Providers::candidates(&archives, &fallback);
     let entries = vec![(2, (1, 10)), (0, (2, 11)), (2, (3, 12))];
     let repeats = [(0, vec![4]), (1, vec![5, 6])].into_iter().collect();
-    let recorded = (entries, vec![2, usize::MAX, 3], repeats);
+    let recorded = ProviderEntries { entries, last: vec![2, usize::MAX, 3], again: vec![(1, 2, 20)], repeats };
     let mut cache = None;
     let cached = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
     let reused = Providers::cached_candidates(&mut cache, archives.len(), &recorded);
@@ -141,6 +141,12 @@ fn live_and_cached_candidate_ranges_expand_repeats_after_direct_providers() {
         assert_eq!(rows.providers(1, None).next(), None);
         assert_eq!(rows.providers(2, fallback[2]).collect::<Vec<_>>(), [(1, 10), (3, 12), (4, 9), (5, 10), (6, 10)]);
         assert_eq!(rows.providers(3, None).next(), None);
+        // The second member of a library, also of one named again.
+        for slot in [1, 5, 6] {
+            assert_eq!(rows.again(slot, 2).collect::<Vec<_>>(), [20]);
+        }
+        assert_eq!(rows.again(0, 2).next(), None);
+        assert_eq!(rows.again(1, 0).next(), None);
     }
 }
 

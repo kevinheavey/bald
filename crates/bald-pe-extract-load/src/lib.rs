@@ -40,7 +40,7 @@ pub fn prepare<'a>(
         completed,
         rewrite_member,
         same_bytes,
-        provider_entries: (entries, last_entry, provider_repeats),
+        provider_entries,
         deferred_libraries,
         arm64ec,
         archive_origins,
@@ -196,6 +196,8 @@ pub fn prepare<'a>(
         };
         ids_of.push(index_ids);
     }
+    let bald_pe_extract_types::ProviderEntries { entries, last: last_entry, again, repeats: provider_repeats } =
+        provider_entries;
     last_entry.resize(providers.members.len(), usize::MAX);
     let firsts: Vec<usize> = parsed.iter().map(|&(i, ..)| i).collect();
     for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
@@ -222,9 +224,13 @@ pub fn prepare<'a>(
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
-                if repeat.is_none() && providers.members[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
-                    last_entry[id] = i;
-                    entries.push((id, (i, off)));
+                if repeat.is_none() {
+                    if providers.members[id].is_some_and(|first| first.0 == i) || last_entry[id] == i {
+                        again.push((i, id, off));
+                    } else {
+                        last_entry[id] = i;
+                        entries.push((id, (i, off)));
+                    }
                 }
             } else if !deferred_libraries.contains(&i)
                 && providers.members[id].is_some_and(|first| deferred_libraries.contains(&first.0))
