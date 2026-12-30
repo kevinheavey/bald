@@ -517,14 +517,14 @@ def declarations(root):
     work = root / "declarations"
     work.mkdir()
 
-    def coff(flags):
-        """A byte of `.data$a`, the declared `.data$b`, and code with the address of that."""
+    def coff(flags, name=b".data$b"):
+        """A byte of `.data$a`, the declared section, and code with the address of that."""
         section = lambda name, *fields: struct.pack("<8s6IHHI", name, 0, 0, *fields)
         symbol = lambda *fields: struct.pack("<8sIhHBB", *fields, 0)
         return b"".join((struct.pack("<HHIIIHH", 0x8664, 2, 0, 119, 2, 0, 0),
                          section(b".text", 8, 100, 108, 0, 1, 0, 0x60500020), section(b".data$a", 1, 118, 0, 0, 0, 0, 0xC0100040),
                          bytes(8), struct.pack("<IIH", 0, 1, 3), b"\xaa",
-                         symbol(b"start", 0, 1, 0x20, 2), symbol(b".data$b", flags, 0, 0, 104), struct.pack("<I", 4)))
+                         symbol(b"start", 0, 1, 0x20, 2), symbol(name, flags, 0, 0, 104), struct.pack("<I", 8) + b"far\0"))
 
     args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/fixed", "/out:app.exe", "main.obj"]
     # Flags by the alignment that they ask for.
@@ -544,6 +544,10 @@ def declarations(root):
                     (work / "main.obj").write_bytes(coff(flags))
                     expect(work, f"{linker}: a section declared with {group[-1]:#x}, not {flags:#x}", other < align, "app.exe", args)
                     good, bad = (good + 1, bad) if other < align else (good, bad + 1)
+        # LLD refuses such a name, whether the string table has it or not.
+        (work / "main.obj").write_bytes(coff(0, b"/4"))
+        expect(work, f"{linker}: a declared section `/4`", False, "app.exe", args)
+        bad += 1
     return f"declarations: {good} programs accepted, {bad} rejected"
 
 

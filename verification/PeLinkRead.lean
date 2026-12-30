@@ -212,9 +212,11 @@ def declared (r : Row) : Section where
   fixups := #[]
   comdat := none
 
-/-- `slot` is the section that a declaring symbol makes. -/
+/-- `slot` is the section that a declaring symbol makes. LLD refuses to use one whose name starts with a slash, as the names
+in the string table do. -/
 def locate (h : Header) (slot : Nat) (r : Row) : Result Location :=
-  if r.declares then .ok (.inside slot)
+  if r.declares then
+    if r.name.toList.head? = some '/' then .error s!"declared section {r.name}" else .ok (.inside slot)
   else if 0 < r.sect then
     if r.sect ≤ h.sections then .ok (.inside (r.sect.toNat-1))
     else .error s!"no section {r.sect}"

@@ -146,11 +146,11 @@ structure Object (data : Slice Std.U8) (obj : CoffObject) (o : PeLink.ObjectFile
     | some w => ∃ a b q, CoffObject.weak_external obj i = ok (some (a,b)) ∧ rows[w.fallback]? = some q ∧ a.val = q.place ∧ b.val = w.search
   sections : ∀ i : Std.Usize, i.val < h.sections → ∃ x s t, old[i.val]? = some x ∧ Section obj h i x s ∧
     o.sections[i.val]? = some t ∧ PeLink.Renumbered rows s t
-  /-- A declared section, unless its name starts with a slash. -/
+  /-- A declared section. -/
   declared_ : ∀ (i : Std.Usize) (j : Nat) (r : PeLink.Row), i.val = h.sections+j → (rows.toList.filter PeLink.Row.declares)[j]? = some r →
     ∃ x, new[j]? = some x ∧ Empty x ∧ PeLink.withoutAlign x.characteristics.val = (PeLink.declared r).flags ∧
       alignOf x.characteristics.val = (PeLink.declared r).align ∧
-      (x.name.val[0]? ≠ some 47#u8 → ∃ t, CoffObject.section_name_at obj i = ok t ∧ (PeLink.declared r).name = text t.val)
+      ∃ t, CoffObject.section_name_at obj i = ok t ∧ (PeLink.declared r).name = text t.val
 
 private theorem flag_kept (n : Nat) : PeLink.hasFlag (PeLink.withoutAlign n) 0x1000 = PeLink.hasFlag n 0x1000 := by
   have (n : Nat) : PeLink.hasFlag n 0x1000 = decide (n/2^12%2 = 1) := by
@@ -215,6 +215,30 @@ theorem decoded {name_ path : String} {data : Slice Std.U8} {p q : ParsedHeaders
   have few : h.sections+h.rows < 2^31 := by omega
   obtain ⟨s,n,q',new,run,cl,known⟩ := symbols_exact g reads.chain (sects reads) (by omega) few
   refine ⟨h,rows,first,f,reads,grouped,same,g,fun i x hx => same.first_ ▸ each i x hx,s,n,q',new,by simpa using symbols.symm.trans run,cl,known⟩
+
+/-- The Lean linker refuses a declared section whose name starts with a slash. -/
+private theorem no_slash {b : ByteArray} {o : PeLink.ObjectFile} {h : PeLink.Header} {rows : Array PeLink.Row} (reads : o.Reads b h rows) {r : PeLink.Row} (hr : r ∈ rows.toList)
+    (yes : r.declares = true) {x : bald_coff_types.SectionHeader} (dx : Declared r x) : x.name.val[0]? ≠ some 47#u8 := by
+  intro slash
+  obtain ⟨k,hk⟩ := List.getElem?_of_mem hr
+  obtain ⟨s,_,d⟩ := reads.symbols k r (by simpa using hk)
+  obtain ⟨slot,loc⟩ := d.location
+  unfold PeLink.locate at loc
+  rw [ite_eq_left yes] at loc
+  split at loc
+  · cases loc
+  · rename_i no
+    refine no ?_
+    have title := dx.title
+    obtain ⟨tail,is⟩ : ∃ tail, x.name.val = 47#u8 :: tail := by
+      cases e : x.name.val with
+      | nil => rw [e] at slash; simp at slash
+      | cons a t => rw [e] at slash; exact ⟨t,by simpa using slash⟩
+    have same := congrArg (fun s : String => s.toList.head?) title
+    simp only [PeLink.declared,String.toList_ofList,List.head?_take] at same
+    rw [is] at same
+    have slash : Char.ofNat (LinkBytes.raw 47#u8).toNat = '/' := by decide
+    simpa [cut,text,CoreLink.spell,CoreLink.ofLetters,bytes,slash] using same.symm
 
 /-- **If both linkers accept an object of less than 4 GiB, they read the same.** -/
 theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHeaders} {syms} {obj : CoffObject} {o : PeLink.ObjectFile}
@@ -312,7 +336,8 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
         exact this _ _ reads.chain r mem
       exact ⟨Usize.ofNatCore r.place (by scalar_tac),by simp⟩
     obtain ⟨_,x,hx,dx⟩ := known.declares j r hr w le
-    refine ⟨x,hx,dx.empty,dx.flags,dx.align,fun no => ?_⟩
+    refine ⟨x,hx,dx.empty,dx.flags,dx.align,?_⟩
+    have no := no_slash reads (List.mem_filter.mp (List.mem_of_getElem? hr)).1 (List.mem_filter.mp (List.mem_of_getElem? hr)).2 dx
     have here : (Sections.list q')[i.val]? = some x := by rw [cl,List.getElem?_append_right (by omega),oldlen,ij,Nat.add_sub_cancel_left]; exact hx
     obtain ⟨t,run,tv,_⟩ := CoffNamed.name_exact d kept i (by rw [sections_]; exact here) (good _ _ here)
     exact ⟨t,run,by rw [tv no]; exact dx.title.symm⟩

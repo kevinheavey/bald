@@ -399,6 +399,7 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 - **Sections** (`Section`): the same name, also a long one from the string table, flags, alignment, size and contents, and Bald's iterator gives the relocations of the Lean linker in order.
 - **Declared sections:** a symbol of class 104 without a section gets an empty one after those of the file, in both. The proof showed that the Lean linker gave all of them four-byte alignment. LLD and Bald only
   add the bits for that to the flags, so `0xc0400040` gives 64 bytes. The Lean linker does this now, and `declarations` in [pe_link_meaning.py](../verification/pe_link_meaning.py) tests it.
+  LLD refuses to use a declared section whose name starts with a slash, and the Lean linker refuses such an object. Bald accepts it.
 
 - **COMDAT groups** ([CoffGroups](../verification/aeneas/CoffGroups.lean)): Bald's list of definitions has an entry for each section with a group, in the order of the file, with the same selection and the same
   checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
@@ -411,7 +412,6 @@ Bald counts a definition only if its value and type are zero, as compilers write
 What is left before `Selected.Fits.same` follows:
 
 - `@feat.00` and the lists of exception handlers, which [bald-pe-security](../crates/bald-pe-security/src/lib.rs) reads for its tables.
-- The name of a declared section that starts with a slash, which Bald looks up in the string table and the Lean linker doesn't.
 - Files of 4 GiB and more, which the proof leaves out.
 
 ### Reading a library
