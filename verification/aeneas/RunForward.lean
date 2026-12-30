@@ -52,6 +52,13 @@ theorem next_ok {α : Type} (it : alloc.vec.into_iter.IntoIter α) : alloc.vec.i
     · rw [e]; rfl
     · exact alloc.vec.Vec.ext _ _ ((alloc.vec.Vec.from_val _ _).trans (by rw [vec_val, Slice.from_val]; simp [e]))
 
+theorem split_ok {α : Type} (s : Slice α) : core.slice.Slice.split_first s =
+    ok (s.val.head?.map fun x => (x, .from s.val.tail (by rw [List.length_tail]; exact (Nat.sub_le _ _).trans s.property))) := by
+  unfold core.slice.Slice.split_first
+  split
+  · next e => simp [e]
+  · next e => simp [e]
+
 /-- What is left as it is. The rest is arithmetic, which the lemmas below do, and `loop`. -/
 def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail, ``Aeneas.Std.Result.vis, ``Aeneas.Std.Result.div, ``Aeneas.Std.bind, ``Bind.bind, ``ite, ``dite, ``loop, ``lift,
   ``bald_par.sort.stable, ``bald_par.sort.unstable,
@@ -89,7 +96,8 @@ def opened (e : Expr) : SimpM Step := do
     let field := s.getArg! (c.numParams + info.i)
     let expr := (mkAppN field (args.extract (info.numParams+1) args.size)).headBeta
     return .visit { expr, proof? := some (← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e expr)) }
-  let known := if f == ``alloc.vec.into_iter.IteratorIntoIter.next then some ``next_ok else none
+  let known := if f == ``alloc.vec.into_iter.IteratorIntoIter.next then some ``next_ok else
+    if f == ``core.slice.Slice.split_first then some ``split_ok else none
   let some eqn ← known.elim (getUnfoldEqnFor? f (nonRec := true)) (pure ∘ some) | return .continue
   apply eqn e
 
@@ -142,7 +150,10 @@ def waits (e : Expr) : SimpM Step := do
   if e.getAppNumArgs < info.arity then return .continue
   if let some r ← simpMatchDiscrs? info e then return .visit r
   match ← simpMatchCore f e with
-  | .continue _ => return .done { expr := e }
+  | .continue _ =>
+    -- The equations of a match on numbers want a proof that this one is another. Evaluation needs none.
+    let .reduced expr ← withDefault <| reduceMatcher? e | return .done { expr := e }
+    return .visit { expr, proof? := some (← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e expr)) }
   | r => return r
 
 simproc_decl wait (_) := waits
@@ -207,6 +218,12 @@ theorem below {n : Nat} (h : n ≤ UScalar.max ty) : n < 2^ty.numBits := by
 
 theorem add {ha hb} (h : a+b ≤ UScalar.max ty) : (num ty a ha + num ty b hb : Result (UScalar ty)) = ok (num ty (a+b) (below h)) := by
   obtain ⟨z, run, is⟩ := Straight.result (UScalar.add_spec (x := num ty a ha) (y := num ty b hb) (by
+    rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact h))
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
+
+theorem times {ha hb} (h : a*b ≤ UScalar.max ty) : (num ty a ha * num ty b hb : Result (UScalar ty)) = ok (num ty (a*b) (below h)) := by
+  obtain ⟨z, run, is⟩ := Straight.result (UScalar.mul_spec (x := num ty a ha) (y := num ty b hb) (by
     rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact h))
   rw [run]
   exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
@@ -359,6 +376,28 @@ theorem signed_half {x : Std.I64} {i : Std.I32} (h : 0 ≤ i.val ∧ i.val < 64)
 theorem signed_half' {x : Std.I32} {i : Std.I32} (h : 0 ≤ i.val ∧ i.val < 32) : (x >>> i : Result Std.I32) = ok ⟨x.bv.sshiftRight i.toNat⟩ :=
   Straight.sar x i ⟨h.1, by show i.val.toNat < 32; omega⟩
 
+theorem top : core.num.U64.MAX = num .U64 18446744073709551615 (by decide) := UScalar.eq_of_val_eq (by simp [UScalar.ofNatCore_val_eq, Std.U64.rMax])
+
+theorem add128 {x y : Std.I128} (h : -170141183460469231731687303715884105728 ≤ x.val + y.val ∧ x.val + y.val < 170141183460469231731687303715884105728) : (x + y : Result Std.I128) = ok (Std.I128.wrapping_add x y) := by
+  obtain ⟨z, run, is⟩ := Straight.result (IScalar.add_spec (x := x) (y := y) (by simp [Std.I128.min, Std.I128.numBits]; omega) (by simp [Std.I128.max, Std.I128.numBits]; omega))
+  rw [run]
+  exact congrArg ok (IScalar.eq_of_val_eq (by rw [is, Std.I128.wrapping_add_val_eq, Int.bmod_eq_of_le (by omega) (by omega)]))
+
+theorem sub128 {x y : Std.I128} (h : -170141183460469231731687303715884105728 ≤ x.val - y.val ∧ x.val - y.val < 170141183460469231731687303715884105728) : (x - y : Result Std.I128) = ok (Std.I128.wrapping_sub x y) := by
+  obtain ⟨z, run, is⟩ := Straight.result (IScalar.sub_spec (x := x) (y := y) (by simp [Std.I128.min, Std.I128.numBits]; omega) (by simp [Std.I128.max, Std.I128.numBits]; omega))
+  rw [run]
+  exact congrArg ok (IScalar.eq_of_val_eq (by rw [is, Std.I128.wrapping_sub_val_eq, Int.bmod_eq_of_le (by omega) (by omega)]))
+
+theorem add64 {x y : Std.I64} (h : -9223372036854775808 ≤ x.val + y.val ∧ x.val + y.val < 9223372036854775808) : (x + y : Result Std.I64) = ok (Std.I64.wrapping_add x y) := by
+  obtain ⟨z, run, is⟩ := Straight.result (IScalar.add_spec (x := x) (y := y) (by simp [Std.I64.min, Std.I64.numBits]; omega) (by simp [Std.I64.max, Std.I64.numBits]; omega))
+  rw [run]
+  exact congrArg ok (IScalar.eq_of_val_eq (by rw [is, Std.I64.wrapping_add_val_eq, Int.bmod_eq_of_le (by omega) (by omega)]))
+
+theorem sub64 {x y : Std.I64} (h : -9223372036854775808 ≤ x.val - y.val ∧ x.val - y.val < 9223372036854775808) : (x - y : Result Std.I64) = ok (Std.I64.wrapping_sub x y) := by
+  obtain ⟨z, run, is⟩ := Straight.result (IScalar.sub_spec (x := x) (y := y) (by simp [Std.I64.min, Std.I64.numBits]; omega) (by simp [Std.I64.max, Std.I64.numBits]; omega))
+  rw [run]
+  exact congrArg ok (IScalar.eq_of_val_eq (by rw [is, Std.I64.wrapping_sub_val_eq, Int.bmod_eq_of_le (by omega) (by omega)]))
+
 theorem rest_ {ha hb} (h : b ≠ 0) : (num ty a ha % num ty b hb : Result (UScalar ty)) = ok (num ty (a%b) (Nat.lt_of_le_of_lt (Nat.mod_le _ _) ha)) := by
   obtain ⟨m, run, is⟩ := Straight.result (UScalar.rem_spec (num ty a ha) (y := num ty b hb) (by rw [UScalar.ofNatCore_val_eq]; exact h))
   rw [run]
@@ -392,15 +431,20 @@ simproc_decl words (_) := fixed
 theorem compare_less (h : a < b) : compare a b = .lt := Nat.compare_eq_lt.mpr h
 theorem compare_more (h : b < a) : compare a b = .gt := Nat.compare_eq_gt.mpr h
 
+theorem hcast_size {ha} (h : a ≤ 4294967295) : UScalar.hcast .I64 (num .Usize a ha) = IScalar.ofIntCore (ty := .I64) a (by simp only [IScalarTy.numBits]; omega) := by
+  apply IScalar.eq_of_val_eq
+  rw [UScalar.hcast_val_eq, IScalar.ofInt_val_eq, UScalar.ofNatCore_val_eq]
+  exact Int.bmod_eq_of_le (by simp only [IScalarTy.numBits]; omega) (by simp only [IScalarTy.numBits]; omega)
+
 /-- Run the program of the goal, as far as its numbers and lists are known. `ls` has the definitions of the example, and equations for calls
 whose code isn't there. A program that ends leaves an equation of results, or none. Otherwise the goal shows the step that `forward` can't
 do: it needs an equation, here or in the example. -/
 macro "forward" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
   simp [
-    ↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, double, signed_half,
+    ↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, double, times, signed_half,
     signed_half', RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub,
-    Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, least, words, List.findIdx?_cons,
-    List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set,
+    Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, top, add128, sub128, add64, sub64, least, words, List.findIdx?_cons,
+    List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, hcast_size, Slice.set,
     Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub',
     core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, lift, RunForward.add,
     RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num, Slice.from_val,

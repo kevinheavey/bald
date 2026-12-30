@@ -325,7 +325,7 @@ theorem emit_ok (l : Lengths) {par : Par} {input : Input} {output out p p' : Buf
     (room : output.val.length+16+input.code_offset.val+input.code_tail.val.length < 2^32)
     (run : emit par input output p = ok (.Ok (), out, p')) :
     if input.function_count.val = 0 then out = output else
-      ∃ base c, Contents input base c ∧ bytes out.val = bytes output.val ++ (CoreLink.single 10 ++ Codec.blob.put c) := by
+      ∃ base c, base.val < 2^32 ∧ Contents input base c ∧ bytes out.val = bytes output.val ++ (CoreLink.single 10 ++ Codec.blob.put c) := by
   have big : (2 : Nat)^32 ≤ Std.Usize.max+1 := by scalar_tac
   unfold emit at run
   unbind run with p1, hc
@@ -356,7 +356,7 @@ theorem emit_ok (l : Lengths) {par : Par} {input : Input} {output out p p' : Buf
     have deref_ : (alloc.vec.Vec.deref p').val = p'.val := Slice.from_val _ _
     have done := section_ok (by rw [deref_]; omega) (by rw [deref_]; omega) hs
     rw [deref_, wrote] at done
-    exact ⟨_, c, contents, done⟩
+    exact ⟨_, c, by decide, contents, done⟩
   · dsimp only at run
     unbind run with i1, h1
     unbind run with o1, h2
@@ -385,7 +385,7 @@ theorem emit_ok (l : Lengths) {par : Par} {input : Input} {output out p p' : Buf
     have few : c.size = size.val := by
       obtain ⟨_, _, _, _, _, few, _⟩ := contents
       rw [few, size_]
-    refine ⟨_, c, contents, ?_⟩
+    refine ⟨_, c, by rw [base_]; omega, contents, ?_⟩
     rw [wrote, three, two, bytes_append]
     show _ = _ ++ (_ ++ (Codec.u32.put c.size ++ c))
     rw [few]

@@ -211,7 +211,7 @@ arbitrary = true
 opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "crate::import_by_address", "crate::_::body", "crate::_::section_offset", "crate::_::emitted_value", "crate::_::named_global", "crate::_::debug_fields"]
 cases = "WasmPatchCases"
 models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
-modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"], ParLaws = [], WasmRun = [], RunForward = [], WasmPatchCases = [], WasmPatchExample = ["written"] }
 
 # The names that options ask to export lead to roots.
 [wasm-gc-roots]
@@ -715,7 +715,7 @@ parallel = true
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
 opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
 cases = "WasmBodyCases"
-modules = { Straight = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = ["code_placed"] }
+modules = { Straight = [], ParLaws = [], WasmRun = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = ["code_placed"], RunForward = [], WasmCodeExample = ["placed"] }
 
 # How data segments are written, and all of them as one in a movable module.
 [wasm-segments]
@@ -740,7 +740,7 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"], WasmDataWritten = ["static_covers", "shared_covers", "written_ok"], PartialLoop = [], EachMut = [], WasmSegmentNumber = ["number_ok"], RunForward = [], WasmSegmentCases = [], WasmDataExample = ["placed", "library_memory", "library_read"] }
 
 # A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
 [string-tail]

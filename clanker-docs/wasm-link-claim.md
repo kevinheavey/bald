@@ -232,6 +232,12 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
 
+**An example.** [WasmLinkSmall](../verification/WasmLinkSmall.lean) is a program of one file, with a function, a variable and a string: the `Link`, the module and
+the numbers of its things, with a proof of `Records.Fits`. [WasmPatchExample](../verification/aeneas/WasmPatchExample.lean) has the same program as Bald's
+`Patcher` and proves `Laid`. `patch_data` and `write` run on it, and so do `join` and `emit` in [WasmDataExample](../verification/aeneas/WasmDataExample.lean) and
+[WasmCodeExample](../verification/aeneas/WasmCodeExample.lean). So the function, the variable and the string are proved to be placed. Use it for other
+theorems about whole links too.
+
 **Which fields have a claim.** `Contents` asks for one for each field, and `Read.claims` assumes it. `Link.claim_exists` in
 [WasmLinkClaimed](../verification/WasmLinkClaimed.lean) proves it from `Link.Allows`: conditions on the symbol that a field names, one for each way to have no claim.
 Bald refuses links that don't meet them, or the claim leaves them out:
@@ -251,7 +257,7 @@ What the three functions of `bald-wasm-asks` get from their caller, which symbol
 **Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
 
 - `join_ok` in [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): `bald_wasm_image_data::join` patches each kept segment once, and adds common symbols and
-  pools of strings. The output segments then have each byte at its address and zeros between them. They are in order and don't overlap
+  pools of strings. Segments whose strings are in a pool are left out. The output segments then have each byte at its address and zeros between them. They are in order and don't overlap
   (`finish_ok` in [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean)).
 - `emit_ok` and `emit_movable_ok` ([WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean), [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean)): the
   data section that Bald appends. It reads as these segments (`pieces_read`, `moved_read`).

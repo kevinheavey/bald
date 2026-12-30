@@ -3608,6 +3608,7 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
   GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 - `bald_wasm_strings::merge` puts every string of a pool where it says, and `Strings::address` finds it there (`merge_ok`, `pools_ok`, `address_ok`).
   [These assume](wasm-link-claim.md#balds-functions) that each segment is in one group.
+- Each of these theorems [has an example](wasm-link-claim.md#balds-functions). Most use one small program ([WasmLinkSmall](../verification/WasmLinkSmall.lean)).
 
 **Next:**
 

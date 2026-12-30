@@ -38,7 +38,7 @@ structure Given (input : Input) (k : Key) (e : Entry) : Prop where
 theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key} (all : (IteratorSliceIter _).Yields i ks) {p q : pending.Pending}
     {offs offs'} (run : patched_loop input i b p offs input.patcher.inputs.objects = ok (.Ok (q, offs'))) {es : List Entry} (h : Holds p es) :
     ∃ (own : List Key) (new : List Entry), List.Forall₂ (Given input) own new ∧ own.Sublist ks ∧ Holds q (es ++ new) ∧ InOrder q = InOrder p ∧
-      ∀ k ∈ ks, ∃ b, Pooled input k b ∧ (b = false → k ∈ own) := by
+      (∀ k ∈ ks, ∃ b, Pooled input k b ∧ (b = false → k ∈ own)) ∧ ∀ k ∈ own, Pooled input k false := by
   induction ks generalizing i p offs es with
   | nil =>
     cases all with | nil stop =>
@@ -51,7 +51,7 @@ theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key
     rw [stop, bind_ok] at hx
     cases same hx
     cases same run
-    exact ⟨[], [], .nil, .slnil, by simpa using h, rfl, nofun⟩
+    exact ⟨[], [], .nil, .slnil, by simpa using h, rfl, nofun, nofun⟩
   | cons k ks ih =>
     cases all with | @cons _ t _ _ next_ rest =>
     have next_ : IteratorSliceIter.next i = _ := next_
@@ -78,8 +78,8 @@ theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key
     cases pooled with
     | true =>
       cases same hx
-      obtain ⟨own, new, given, sub, holds, kind, every⟩ := ih rest run h
-      refine ⟨own, new, given, sub.cons _, holds, kind, List.forall_mem_cons.mpr ⟨⟨true, pool, nofun⟩, every⟩⟩
+      obtain ⟨own, new, given, sub, holds, kind, every, others⟩ := ih rest run h
+      refine ⟨own, new, given, sub.cons _, holds, kind, List.forall_mem_cons.mpr ⟨⟨true, pool, nofun⟩, every⟩, others⟩
     | false =>
     simp only [Bool.false_eq_true, ite_false] at hx
     unbind hx with row, h4
@@ -125,11 +125,11 @@ theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key
         exact ⟨_, p', _, h13, (same hx).symm, ⟨row, h4, at_⟩, o, c, h1, h7, rfl, .inr ⟨h9, v, _, _, rfl, h10⟩⟩
     obtain ⟨e, p', offs1, push, rfl, given_⟩ := pushed_
     obtain ⟨holds', kind'⟩ := push_ok push h
-    obtain ⟨own, new, given, sub, holds, kind, every⟩ := ih rest run holds'
+    obtain ⟨own, new, given, sub, holds, kind, every, others⟩ := ih rest run holds'
     exact ⟨(oi, di) :: own, e :: new, .cons given_ given, sub.cons_cons _, by simpa using holds, kind.trans kind',
       List.forall_mem_cons.mpr ⟨⟨false, pool, fun _ => by simp⟩, fun k mem => by
         obtain ⟨b, a, c⟩ := every k mem
-        exact ⟨b, a, fun e => List.mem_cons_of_mem _ (c e)⟩⟩⟩
+        exact ⟨b, a, fun e => List.mem_cons_of_mem _ (c e)⟩⟩, List.forall_mem_cons.mpr ⟨pool, others⟩⟩
 
 /-- A common symbol is zeros. -/
 def IsCommon (c : Std.U64 × Std.U64) (e : Entry) : Prop := e.chunk = (c.1.val, List.replicate c.2.val 0#u8)
@@ -237,13 +237,14 @@ theorem common_loop {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List
     show (_, w.val) = _
     rw [zeros_, hn]
 
-/-- **What `join` returns has the bytes of all data at their addresses.** -/
+/-- **What `join` returns has the bytes of all data at their addresses.** Of the segments, only those of strings that a pool has are left out. -/
 theorem join_ok {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (Std.U64 × Std.U64)} {i : I} (all : it.Yields i cs)
     {input : Input} (count : input.commons.val = cs.length) {os offs} (run : join it input i = ok (.Ok (os, offs))) :
     ∃ (own : List Key) (one two three : List Entry) (pools : Slice bald_wasm_strings.strings.Pool),
       bald_wasm_strings.strings.Strings.pools input.strings = ok pools ∧
       List.Forall₂ (Given input) own one ∧ List.Forall₂ IsCommon cs two ∧ List.Forall₂ IsPool pools.val three ∧
       own.Sublist input.data.val ∧ (∀ k ∈ input.data.val, ∃ b, Pooled input k b ∧ (b = false → k ∈ own)) ∧
+      (∀ k ∈ own, Pooled input k false) ∧
       let es := one ++ two ++ three
       ((pools.val = [] → cs = [] → es.Pairwise Before) → (es.Pairwise fun a b => Before a b ∨ Before b a ∧ b.chunk.1 < a.chunk.1) →
         ∃ es' : List Entry, es'.Perm es ∧ es'.Pairwise Before ∧ Joined es' os.val) := by
@@ -290,9 +291,9 @@ theorem join_ok {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (St
   have objects_ : objects = input.patcher.inputs.objects := by
     simpa [bald_wasm_object.numbering.FinalInputs.impl.objects, eq_comm] using h7
   subst objects_
-  obtain ⟨own, one, given, sub, holds, kind, every⟩ := patched_loop_ok (by simpa using Iterator.Yields.ofSlice input.data 0) h5 start.1
+  obtain ⟨own, one, given, sub, holds, kind, every, others⟩ := patched_loop_ok (by simpa using Iterator.Yields.ofSlice input.data 0) h5 start.1
   obtain ⟨two, three, q, given', given'', holds', kind', fin, _⟩ := common_loop all h6 holds
-  refine ⟨own, one, two, three, pools, h1, given, given', given'', sub, every, fun order apart => ?_⟩
+  refine ⟨own, one, two, three, pools, h1, given, given', given'', sub, every, others, fun order apart => ?_⟩
   exact finish_ok fin (by simpa using holds') (fun yes => by
     obtain ⟨a, b⟩ := start.2 (by rw [← kind, ← kind']; exact yes)
     exact order a b) apart
