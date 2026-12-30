@@ -2807,8 +2807,18 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   32 bits, for `.plt` and for `.plt.sec` (`check_fits`), and it refuses no other link (`check_passes`). By `reaches`, this is what `PltWriter` assumes, if the sections have room for the entries.
 - [PropertyFold](../verification/aeneas/PropertyFold.lean) is about the processor features, such as IBT, that a program promises to support (`bald-gnu-property-fold`). By `shared`, it has
   a bit exactly if each input has it in one of its notes. By `claimed`, with the bits that the command forces these are the features that the claim asks for (`SystemLink.features`).
-  Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and
-  counts the inputs with code.
+  Assumed: the notes come in the order of their files, and say what the claim reads in each file.
+- [PropertyMerge](../verification/aeneas/PropertyMerge.lean): By `merges`, sorting the words of all inputs by the class of their property (`Merged::add` in `bald-gnu-properties`) keeps exactly this fold for the
+  features, whatever other properties there are. `merge` around it is not translated ("Cannot join branches with a non-fixed parent abstraction"). It reads the notes in parallel, puts them in the order
+  of the inputs, counts those with code and adds the bits that the command forces.
+- [PropertyRead](../verification/aeneas/PropertyRead.lean) is about reading them from an object (`read` in `bald-gnu-property-metadata`). By `words_read`, Bald keeps every property with a word,
+  in order, from any section that is a sequence of well-formed notes (`Notes`), also several notes and those of other owners. By `features_read`, the feature bits among them are those that the Lean linker
+  reads (`featureBits`), and by [ObjectFeatures](../verification/ObjectFeatures.lean), the object has a feature exactly if one of its sections does. This is GNU mode, for 64-bit little-endian sections that are aligned to 8 bytes. LLD mode also refuses a section with a partial note at its end. Of a malformed
+  section, Bald reads nothing and warns, and nothing is proved. [PropertyReadExample](../verification/aeneas/PropertyReadExample.lean) has a section with two notes.
+- [PropertyNote](../verification/aeneas/PropertyNote.lean) is about the note that Bald writes (`properties_note` in `bald-output-notes`). By `note_written`, it is a header and the merged properties in
+  order. By `note_seen`, a loader reads the merged feature bits from it, as the claim says (`Case.promised`), if the file has the note where `PT_GNU_PROPERTY` and a `PT_NOTE` say. The program in
+  [PropertyNoteExample](../verification/aeneas/PropertyNoteExample.lean) meets this. The entry `output-content` has the proof, since `output-notes` leaves the bytes of a property open
+  for the proofs about headers. LLD mode writes fewer kinds of properties in the same form.
 - [GotEntries](../verification/aeneas/GotEntries.lean) is about the words of the GOT for thread-local variables (`bald_got_types::words`). For each kind of entry this decides whether the
   linker stores a number or the loader writes one, and which. The writer of the GOT and the one of the relocations both ask it, so they can't disagree. By `thread_offset`, `index`, `own_index`
   and `descriptor`, the words then hold what the claim asks of such a slot (`Spots.holds`), in programs and shared libraries. Assumed: the file has these numbers and relocations, and the start of the
