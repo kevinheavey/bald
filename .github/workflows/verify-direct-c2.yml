@@ -29,7 +29,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Match ARM64EC CRT and SDK
+      - name: Match ARM64EC DLL runtime
         shell: python
         run: |
           import os,runpy,shutil,tempfile,subprocess as sp,struct
@@ -93,6 +93,12 @@ jobs:
                   crt=w/'arm64';crt.mkdir()
                   for name in z.namelist():
                       if '/lib/arm64/' in name.lower() and name.lower().endswith('.lib'):(crt/Path(name).name).write_bytes(z.read(name))
+                  stamp={'14.30.17.0': ['345acb51-da78-41d4-8999-2ee01b5a37b5', '39482f8c5d8a343d9cb415905ec3a33a46fedb601141ff6c63bb43ab94578c45'], '14.35.17.5': ['ef18d041-6b38-4a45-a542-31422dc8cd6e', 'b838deeb06d7f0d84febe9131b80d2ebc9f78903eb6004159f2a53f003df7d89']}[ver]
+                  storepkg=zipfile.ZipFile(io.BytesIO(stage.__globals__['_fetch_package'](ver,'CRT.ARM64.Store.base',*stamp)))
+                  for name in storepkg.namelist():
+                      if name.lower().endswith('.lib') and '/lib/arm64/' in name.lower() and not (crt/Path(name).name).exists():
+                          (crt/Path(name).name).write_bytes(storepkg.read(name))
+              print("LIBS",sorted(p.name for p in crt.glob("*.lib")))
               print("LIBS",len(list(crt.glob("*.lib"))),flush=True)
               def cmd(*a):
                   p=sp.run([tools/a[0],*a[1:]],env=env,cwd=w,capture_output=True,timeout=120)
@@ -102,13 +108,13 @@ jobs:
               names=['main']+[f'n{i}' for i in range(16)]
               for i,name in enumerate(names):
                   (w/(name+'.c')).write_text(f'volatile int v{i}; __declspec(noinline) int {name}(void){{return 42+v{i};}}')
-              if not cmd('cl.exe','/nologo','/c','/GL','/GS-','/O2','/Z7',*([] if cross else ['/arm64EC']),*[n+'.c' for n in names]):continue
+              if not cmd('cl.exe','/nologo','/c','/GL','/GS-','/O2','/MD','/Z7',*([] if cross else ['/arm64EC']),*[n+'.c' for n in names]):continue
               print('Machine',key,(w/'main.obj').read_bytes()[:8].hex())
               opts=['/nologo','/subsystem:console','/out:test.exe',*([] if cross else ['/machine:arm64ec']),*[n+'.obj' for n in names]]
 
               for ver,digest in [('10.0.22000.194','3a8b6d867c00645da50e5fa6b2bfac815d68166ae0a26994a77fca84e8ed7d9d'),('10.0.22621.1','224072da4e8da888f260aa464dbdfcf5064bb42c408ce477a59daff47a255c5c')]:
                   folder=kit(ver,digest)
-                  env['LIB']=str(crt)+';'+str(folder)
+                  env['LIB']=str(crt)+';'+str(folder)+';'+str(root/'lib'/'arm64')
                   print("Trying",key,ver)
                   if cmd('link.exe','/ltcg',*opts):print('Accepted',ver);break
               if cmd('link.exe','/ltcg:incremental','/debug','/ltcgout:test.iobj',*opts) and (w/'test.ipdb').exists():
