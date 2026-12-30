@@ -17,24 +17,23 @@ instance types : Foreign Unit where
   type8 := Unit
   type9 _ := Unit
 
-/-- No maximum is found, so an output segment starts at any address. All errors are one value, and there is no saved plan. -/
+/-- All errors are one value, and there is no saved plan. -/
 instance calls : Calls Unit where
-  function0 _ _ _ := ok none
-  function1 _ f := ok (.Ok (), f)
-  function2 _ _ h := ok h
-  function3 _ _ _ _ h := ok h
-  function4 f n := f n
-  function5 f n := do let a ← f n; ok (a, f)
-  function6 _ _ := fail .undef
-  function7 _ _ _ _ := ok ()
-  function8 _ _ _ := ok ()
-  function9 _ _ _ _ := ok ()
-  function10 _ _ _ := ok none
-  function11 _ := fail .undef
+  function0 _ f := ok (.Ok (), f)
+  function1 _ _ h := ok h
+  function2 _ _ _ _ h := ok h
+  function3 f n := f n
+  function4 f n := do let a ← f n; ok (a, f)
+  function5 _ _ := fail .undef
+  function6 _ _ _ _ := ok ()
+  function7 _ _ _ := ok ()
+  function8 _ _ _ _ := ok ()
+  function9 _ _ _ := ok none
+  function10 _ := fail .undef
+  function11 k _ := ok k
   function12 k _ := ok k
-  function13 k _ := ok k
-  function14 _ := ok ()
-  function15 _ _ := ok none
+  function13 _ := ok ()
+  function14 _ _ := ok none
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
@@ -79,6 +78,16 @@ def PlaceSequence := addresses
 def PlacePool := addresses
 def PlaceEnd := addresses
 def PlaceGap := addresses
+
+/-- The last output segment is one of thread-locals, from a multiple of 16 on. -/
+def PlaceThreads : Option (Option (Nat × Nat × Nat)) := do
+  let o := { object with
+    data := vec [{ chunk with bytes := bytes 5 }, { chunk with bytes := bytes 3, alignment_and_flags := 4#u8, tls := true }, { chunk with bytes := bytes 4, tls := true }]
+    data_strings := vec [false, false, false] }
+  let (r, _) ← get (place.segments (slice [o]) (slice [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize)]) (slice [0#usize, 1#usize, 3#usize]) strings none 1030#u64)
+  match r with
+  | .Ok p => return p.tls.map fun t => (t.1.val, t.2.1.val, t.2.2.val)
+  | .Err _ => none
 
 /-- Where the stack of 48 bytes is behind 1042 bytes of data, and the heap behind both and some room. -/
 def edges : Option (Nat × Nat × Nat) :=

@@ -520,6 +520,10 @@ They assume that each number lies in the range that `assign` passes for its segm
 that C can spell (`name_kept` in [WasmSegmentName](../verification/aeneas/WasmSegmentName.lean)). Not proved yet: the list of live segments is in the order of the files. In all links of the tests in `wasm_links`, segments of such a section without strings were next to each other, in this order and without gaps.
 A section in which only some segments have strings is left out.
 
+**The block of thread-locals.** `segments_ok` also says where the thread-locals are: the output segment from which `Placed.tls` is taken starts at an address that is aligned for each
+of them (`Threads`). With `grouped`, there is only one such segment, and `block_ok` in [WasmPlaceBlock](../verification/aeneas/WasmPlaceBlock.lean) gives `Begins.block`.
+It assumes that `__tls_base`, `__tls_size` and `__tls_align` are taken from this place.
+
 ## What is assumed
 
 - [What the meaning of a link assumes](wasm-link-meaning.md#what-is-assumed), such as which archive members wasm-ld loads. Tests compare that.

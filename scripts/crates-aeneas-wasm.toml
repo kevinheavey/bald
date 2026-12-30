@@ -513,8 +513,18 @@ include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceThreads = ["most_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceWalk = ["Run.walk", "Runs.run"], WasmPlaceBlock = ["Threads.spot", "block_ok"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
 [wasm-memory-layout.models]
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"
 # The catalog entry ragged-table is about the table itself.

@@ -3726,7 +3726,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 
 **Next:**
 
-1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
+1. The rest of `Begins`: memory that is imported (`written`).
 2. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
 3. The linker's own names.
 4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
