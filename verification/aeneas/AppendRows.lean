@@ -3,8 +3,8 @@ import DrainRun
 /-! What the drain queues for a loaded member, on the Rust that ships.
 `append_rows` goes through the rows of the member that it gets, and adds to the queue what
 `Appended` says. Three things are assumed. The rows give the strong references of the file in order
-(`Reads`). No name is defined later in a group (`group_shadow`). `note_defined` reports no
-contested name (`Quiet`); it does so through an atomic, which the translation does not show. -/
+(`Reads`). `note_defined` reports no contested name (`Quiet`); it does so through an atomic, which the translation does not show.
+A name that a later file of a group defines (`group_shadow`) can be left out (`rows_thin`). -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open LinkResolve (Object Demand Owners)
 namespace AppendRows
@@ -59,8 +59,8 @@ def Hides (metadata : Slice bald_input_facts.member.GsymMeta) (r : Std.Usize) : 
 /-- What one strong reference adds. -/
 def One (t : Table) (chosen : bald_resolve_extract_chosen.Chosen (σ := σ)) (flags : Slice Bool) (metadata : Slice bald_input_facts.member.GsymMeta) (r : Std.Usize) (i : Std.Usize) (e : Name) (qs : List Entry) : Prop :=
   ∃ F : Type, ∃ inst : core.ops.function.FnOnce F Unit Bool, ∃ hidden b, (¬Hides metadata r → inst.call_once hidden () = ok false) ∧ bald_resolve_lazy_table.EntryRef.unmet inst e t hidden = ok b ∧
-    if b then bald_resolve_extract_chosen.Chosen.group_shadow inst chosen t.order e i hidden = ok true ∧ qs = [] ∨
-      ∃ r, bald_resolve_extract_queue.QueueEntry.from_member t e i flags false = ok r ∧ qs = r.toList
+    if b then ∃ sh, bald_resolve_extract_chosen.Chosen.group_shadow inst chosen t.order e i hidden = ok sh ∧
+      if sh then qs = [] else ∃ r, bald_resolve_extract_queue.QueueEntry.from_member t e i flags false = ok r ∧ qs = r.toList
     else qs = []
 
 theorem reference {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize} {flags : Slice Bool}
@@ -126,13 +126,13 @@ theorem reference {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ :
     cases b with
     | true =>
       simp only [ite_true] at run
-      exact ⟨entries,causes,[],(ok_inj run).symm,by simp,_,_,_,true,shown _ _,unmet,by simp only [ite_true]; exact .inl ⟨shadow,trivial⟩⟩
+      exact ⟨entries,causes,[],(ok_inj run).symm,by simp,_,_,_,true,shown _ _,unmet,by simp only [ite_true]; exact ⟨true,shadow,by simp⟩⟩
     | false =>
       simp only [Bool.false_eq_true,ite_false,bind_ok] at run
       replace run := bound run
       obtain ⟨q,made,run⟩ := run
       have one (qs : List Entry) (e' : qs = q.toList) : One t chosen flags metadata r i e qs :=
-        ⟨_,_,_,true,shown _ _,unmet,by simp only [ite_true]; exact .inr ⟨q,made,e'⟩⟩
+        ⟨_,_,_,true,shown _ _,unmet,by simp only [ite_true]; exact ⟨false,shadow,by simpa using ⟨q,made,e'⟩⟩⟩
       cases q with
       | none => exact ⟨entries,causes,[],(ok_inj run).symm,by simp,one _ rfl⟩
       | some q =>
@@ -181,22 +181,81 @@ inductive Reads (a : Archives) (symbols : Slice Symbol) (metadata : Slice bald_i
   | ask {r rs d ds} {spelt : Slice Std.U8} : Slice.index_usize symbols r = ok (.StrongUndef spelt) →
       Slice.index_usize resolved r = ok (a.entry d.ref.key) → (Hides metadata r → ∀ e, a.entry d.ref.key = some e → SeedNeeds.Unshared a.base e) →
       Reads a symbols metadata resolved rs ds → Reads a symbols metadata resolved (r :: rs) (d :: ds)
+  /-- Bald took the entry away, since a file behind the archive serves the reference (`DsoShadows::hides`). -/
+  | cut {r rs ds} {spelt : Slice Std.U8} : Slice.index_usize symbols r = ok (.StrongUndef spelt) → Slice.index_usize resolved r = ok none →
+      Reads a symbols metadata resolved rs ds → Reads a symbols metadata resolved (r :: rs) ds
+
+/-- `es` has the elements of `ds` in order, but for some with `H`. The others have `K`. -/
+inductive Thin {T : Type} (K H : T → Prop) : List T → List T → Prop
+  | nil : Thin K H [] []
+  | keep {d ds es} : K d → Thin K H ds es → Thin K H (d :: ds) (d :: es)
+  | cut {d ds es} : H d → Thin K H ds es → Thin K H (d :: ds) es
+
+theorem Thin.all {T : Type} {K : T → Prop} : ∀ {ds : List T}, (∀ d ∈ ds, K d) → ∀ {H}, Thin K H ds ds
+  | [], _, _ => .nil
+  | _ :: _, h, _ => .keep (h _ (by simp)) (all fun d m => h d (by simp [m]))
+
+theorem Thin.same {T : Type} {K H : T → Prop} {ds es : List T} (h : Thin K H ds es) (no : ∀ d ∈ ds, ¬H d) : es = ds := by
+  induction h with
+  | nil => rfl
+  | keep _ _ ih => rw [ih fun d m => no d (by simp [m])]
+  | cut c _ _ => exact (no _ (by simp) c).elim
+
+theorem Thin.imp {T : Type} {K K' H : T → Prop} (f : ∀ d, K d → K' d) {ds es : List T} (h : Thin K H ds es) : Thin K' H ds es := by
+  induction h with
+  | nil => exact .nil
+  | cut c _ ih => exact .cut c ih
+  | keep k _ ih => exact .keep (f _ k) ih
+
+theorem Thin.mem {T : Type} {K H : T → Prop} {ds es : List T} (h : Thin K H ds es) : ∀ d ∈ es, d ∈ ds ∧ K d := by
+  induction h with
+  | nil => simp
+  | keep k _ ih =>
+    intro d m
+    rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨by simp,k⟩
+    · exact ⟨by simp [(ih d m).1],(ih d m).2⟩
+  | cut _ _ ih => exact fun d m => ⟨by simp [(ih d m).1],(ih d m).2⟩
+
+theorem Thin.trans {T : Type} {K H K' H' : T → Prop} {ds es fs : List T} (h : Thin K H ds es) (h' : Thin K' H' es fs) : Thin (fun d => K d ∧ K' d) (fun d => H d ∨ H' d) ds fs := by
+  induction h generalizing fs with
+  | nil => cases h'; exact .nil
+  | cut c _ ih => exact .cut (.inl c) (ih h')
+  | keep k _ ih =>
+    cases h' with
+    | keep k' rest => exact .keep ⟨k,k'⟩ (ih rest)
+    | cut c rest => exact .cut (.inr c) (ih rest)
 
 /-- `note_defined` reports nothing for this name. -/
 def Quiet (a : Archives) (t : Table) (own : Owners) (i : Std.Usize) (o : Object) (d : Demand) : Prop :=
   ∀ e, a.entry d.ref.key = some e → ProviderPick.several e = true → ∀ m c, own d.ref.key = some (m,c) →
     (∃ n, t.pick e i = ok n ∧ a.member (ProviderPick.number n) = some m) ∨ Back a m o
 
+/-- The file hides a reference to this name, so only an object can define it. -/
+def Local (a : Archives) (metadata : Slice bald_input_facts.member.GsymMeta) (resolved : Slice (Option Name)) (d : Demand) : Prop :=
+  ∃ r, Hides metadata r ∧ Slice.index_usize resolved r = ok (a.entry d.ref.key)
+
+/-- `append_rows` asked `group_shadow` about the reference, and this was the answer. `inst` tells whether the file hides the reference. -/
+def Told (a : Archives) (t : Table) (chosen : bald_resolve_extract_chosen.Chosen (σ := σ)) (i : Std.Usize) (metadata : Slice bald_input_facts.member.GsymMeta)
+    (resolved : Slice (Option Name)) (answer : Bool) (d : Demand) : Prop :=
+  ∃ e, a.entry d.ref.key = some e ∧ ∃ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) (hidden : F),
+    (inst.call_once hidden () = ok false ∨ Local a metadata resolved d) ∧ bald_resolve_extract_chosen.Chosen.group_shadow inst chosen t.order e i hidden = ok answer
+
+/-- Nobody asked, since no archive has the name or a file has defined it. -/
+def Unasked (a : Archives) (t : Table) (d : Demand) : Prop :=
+  ∀ e, a.entry d.ref.key = some e → ∃ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) (hidden : F),
+    (SeedNeeds.Unshared t e ∨ inst.call_once hidden () = ok false) ∧ bald_resolve_lazy_table.EntryRef.unmet inst e t hidden = ok false
+
 /-- The loop, from any point. -/
-theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize}
+theorem loop_thin {a : Archives} {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize}
     {flags : Slice Bool} {own : Owners} {o : Object} {symbols : Slice Symbol} {metadata resolved fi}
-    (open_ : ∀ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) e (h : F),
-      bald_resolve_extract_chosen.Chosen.group_shadow inst chosen t.order e i h ≠ ok true) :
+    :
     ∀ {list : List Std.Usize} {it : I} {ds : List Demand} {entries : alloc.vec.Vec Entry} {causes : Causes} {y}, Gives rows it list →
       Reads a symbols metadata resolved list ds → (∀ d ∈ ds, ∀ e, a.entry d.ref.key = some e → SeedNeeds.Unshared a.base e → SeedNeeds.Unshared t e) → (∀ d ∈ ds, Quiet a t own i o d) →
       loop (fun (it,entries,causes) => body names rows t chosen rename why i flags symbols metadata
         resolved fi it entries causes) (it,entries,causes) = ok y →
-      ∃ entries' causes' qs, y = (.Ok (),causes',entries') ∧ entries'.val = entries.val ++ qs.map Slot.entry ∧ Appended a t flags own i o ds qs := by
+      ∃ entries' causes' qs es, y = (.Ok (),causes',entries') ∧ entries'.val = entries.val ++ qs.map Slot.entry ∧
+        Thin (fun d => Unasked a t d ∨ Told a t chosen i metadata resolved false d) (Told a t chosen i metadata resolved true) ds es ∧ Appended a t flags own i o es qs := by
   intro list
   induction list with
   | nil =>
@@ -208,9 +267,21 @@ theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
     unfold body bald_resolve_extract_symbols.append_rows_loop.body at one
     simp only [next,bind_ok] at one
     cases ok_inj one
-    exact ⟨entries,causes,[],rest.symm,by simp,.nil⟩
+    exact ⟨entries,causes,[],[],rest.symm,by simp,.nil,.nil⟩
   | cons r rs ih =>
     intro it ds entries causes y gives reads shared quiet run
+    have gone {it' : I} {spelt : Slice Std.U8} {c} (next : rows.next it = ok (some r,it')) (symbol : Slice.index_usize symbols r = ok (.StrongUndef spelt))
+        (entry : Slice.index_usize resolved r = ok none) (one : body names rows t chosen rename why i flags symbols metadata resolved fi it entries causes = ok c) : c = .cont (it',entries,causes) := by
+      unfold body bald_resolve_extract_symbols.append_rows_loop.body at one
+      simp only [next,bind_ok] at one
+      replace one := bound one
+      obtain ⟨s,hs,one⟩ := one
+      rw [symbol] at hs; cases ok_inj hs
+      replace one := bound one
+      obtain ⟨u,hu,one⟩ := one
+      rw [entry] at hu; cases ok_inj hu
+      simp only [Bool.false_eq_true,ite_false] at one
+      exact (ok_inj one).symm
     cases gives with | @some _ it' _ _ next more =>
     obtain ⟨c,one,rest⟩ := loop_ok run
     dsimp only at one
@@ -218,44 +289,66 @@ theorem loop_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
     | skip symbol silent_ entry reads =>
       cases silent names rows next symbol silent_ entry one
       exact ih more reads shared quiet rest
+    | cut symbol entry reads =>
+      cases gone next symbol entry one
+      exact ih more reads shared quiet rest
     | @ask _ _ d ds spelt symbol entry hides reads =>
       cases found : a.entry d.ref.key with
       | none =>
         rw [found] at entry
-        have e : c = .cont (it',entries,causes) := by
-          unfold body bald_resolve_extract_symbols.append_rows_loop.body at one
-          simp only [next,bind_ok] at one
-          replace one := bound one
-          obtain ⟨s,hs,one⟩ := one
-          rw [symbol] at hs; cases ok_inj hs
-          replace one := bound one
-          obtain ⟨u,hu,one⟩ := one
-          rw [entry] at hu; cases ok_inj hu
-          simp only [Bool.false_eq_true,ite_false] at one
-          exact (ok_inj one).symm
-        cases e
-        obtain ⟨entries',causes',qs,e,all,adds⟩ := ih more reads (fun d m => shared d (by simp [m])) (fun d m => quiet d (by simp [m])) rest
-        exact ⟨entries',causes',qs,e,all,.cons (qs := []) (by unfold Appends; rw [found]) adds⟩
+        cases gone next symbol entry one
+        obtain ⟨entries',causes',qs,es,e,all,thin,adds⟩ := ih more reads (fun d m => shared d (by simp [m])) (fun d m => quiet d (by simp [m])) rest
+        exact ⟨entries',causes',qs,d :: es,e,all,.keep (.inl fun e h => by rw [found] at h; cases h) thin,.cons (qs := []) (by unfold Appends; rw [found]) adds⟩
       | some e =>
         rw [found] at entry
         obtain ⟨entries1,causes1,new,rfl,grown,F,inst,hidden,b,shown,unmet,what⟩ := reference names rows next symbol entry one
-        obtain ⟨entries',causes',qs,e',all,adds⟩ := ih more reads (fun d m => shared d (by simp [m])) (fun d m => quiet d (by simp [m])) rest
-        refine ⟨entries',causes',new.map (⟨o,d,·⟩) ++ qs,e',by rw [all,grown]; simp [Function.comp_def],.cons ?_ adds⟩
-        unfold Appends
-        rw [found]
-        refine ⟨F,inst,hidden,b,?_,unmet,?_⟩
-        · by_cases h : Hides metadata r
+        obtain ⟨entries',causes',qs,es,e',all,thin,adds⟩ := ih more reads (fun d m => shared d (by simp [m])) (fun d m => quiet d (by simp [m])) rest
+        have own_ : SeedNeeds.Unshared t e ∨ inst.call_once hidden () = ok false := by
+          by_cases h : Hides metadata r
           · exact .inl (shared _ (by simp) _ found (hides h e found))
           · exact .inr (shown h)
+        have lane : inst.call_once hidden () = ok false ∨ Local a metadata resolved d := by
+          by_cases h : Hides metadata r
+          · exact .inr ⟨r,h,by rw [found]; exact entry⟩
+          · exact .inl (shown h)
         cases b with
         | true =>
-          simp only [ite_true] at what ⊢
-          rcases what with ⟨shadow,_⟩ | ⟨res,made,e⟩
-          · exact (open_ F inst _ hidden shadow).elim
-          · exact ⟨res,made,by rw [e]⟩
+          simp only [ite_true] at what
+          obtain ⟨sh,shadow,what⟩ := what
+          cases sh with
+          | true =>
+            simp only [ite_true] at what
+            subst what
+            exact ⟨entries',causes',qs,es,e',by rw [all,grown]; simp,.cut ⟨e,found,F,inst,hidden,lane,shadow⟩ thin,adds⟩
+          | false =>
+            simp only [Bool.false_eq_true,ite_false] at what
+            obtain ⟨res,made,e⟩ := what
+            refine ⟨entries',causes',new.map (⟨o,d,·⟩) ++ qs,d :: es,e',by rw [all,grown]; simp [Function.comp_def],.keep (.inr ⟨_,found,F,inst,hidden,lane,shadow⟩) thin,.cons ?_ adds⟩
+            unfold Appends
+            rw [found]
+            exact ⟨F,inst,hidden,true,own_,unmet,by simp only [ite_true]; exact ⟨res,made,by rw [e]⟩⟩
         | false =>
-          simp only [Bool.false_eq_true,ite_false] at what ⊢
+          simp only [Bool.false_eq_true,ite_false] at what
+          refine ⟨entries',causes',new.map (⟨o,d,·⟩) ++ qs,d :: es,e',by rw [all,grown]; simp [Function.comp_def],
+            .keep (.inl fun e' h => by rw [found] at h; cases h; exact ⟨F,inst,hidden,own_,unmet⟩) thin,.cons ?_ adds⟩
+          unfold Appends
+          rw [found]
+          refine ⟨F,inst,hidden,false,own_,unmet,?_⟩
+          simp only [Bool.false_eq_true,ite_false]
           exact ⟨by rw [what]; rfl,quiet d (by simp) e found⟩
+
+/-- **What `append_rows` adds to the queue**, for the references `ds` that the rows have. It leaves out those for which `group_shadow` says so. -/
+theorem rows_thin {a : Archives} {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize}
+    {flags : Slice Bool} {own : Owners} {o : Object} {symbols : Slice Symbol} {metadata resolved} {it : I} {list : List Std.Usize} {ds : List Demand}
+    {entries : alloc.vec.Vec Entry} {causes : Causes} {y} (gives : Gives rows it list) (reads : Reads a symbols metadata resolved list ds)
+    (shared : ∀ d ∈ ds, ∀ e, a.entry d.ref.key = some e → SeedNeeds.Unshared a.base e → SeedNeeds.Unshared t e) (quiet : ∀ d ∈ ds, Quiet a t own i o d)
+    (run : bald_resolve_extract_symbols.append_rows false names rows t chosen (symbols,metadata,resolved) it rename why i flags entries causes = ok y) :
+    ∃ entries' causes' qs es, y = (.Ok (),causes',entries') ∧ entries'.val = entries.val ++ qs.map Slot.entry ∧
+      Thin (fun d => Unasked a t d ∨ Told a t chosen i metadata resolved false d) (Told a t chosen i metadata resolved true) ds es ∧ Appended a t flags own i o es qs := by
+  unfold bald_resolve_extract_symbols.append_rows at run
+  replace run := bound run
+  obtain ⟨fi,_,run⟩ := run
+  exact loop_thin names rows gives reads shared quiet run
 
 /-- **What `append_rows` adds to the queue is what the model of the drain adds.** -/
 theorem rows_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_chosen.Chosen (σ := σ)} {rename : R} {why : Bool} {i : Std.Usize}
@@ -267,10 +360,10 @@ theorem rows_exact {a : Archives} {t : Table} {chosen : bald_resolve_extract_cho
     (run : bald_resolve_extract_symbols.append_rows false names rows t chosen (symbols,metadata,resolved) it rename why i flags entries causes = ok y) :
     ∃ entries' causes' qs, y = (.Ok (),causes',entries') ∧ entries'.val = entries.val ++ qs.map Slot.entry ∧
       Appended a t flags own i o (hard o) qs := by
-  unfold bald_resolve_extract_symbols.append_rows at run
-  replace run := bound run
-  obtain ⟨fi,_,run⟩ := run
-  exact loop_exact names rows open_ gives reads shared quiet run
+  obtain ⟨entries',causes',qs,es,e,all,thin,adds⟩ := rows_thin names rows gives reads shared quiet run
+  cases thin.same fun d _ ⟨e,_,F,inst,h,_,shadow⟩ => open_ F inst e h shadow
+  exact ⟨entries',causes',qs,e,all,adds⟩
 end
 #print axioms rows_exact
+#print axioms rows_thin
 end AppendRows

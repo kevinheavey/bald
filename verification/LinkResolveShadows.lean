@@ -14,13 +14,13 @@ seeds/src/activation.rs (apply_input), shadows/src/lib.rs (activate,
 grouped and read_first), members/src/lib.rs (clearing the resolved slot)
 and symbols/src/lib.rs (the group_shadow check before from_member).
 
-The scan proof in verification/aeneas still requires DrainRun.At and
-Command.early, an empty group_shadows map and complete strong rows. The
-replay itself (LinkResolveReplay) no longer does: a named file counts there
-once it is read. Cell.raise covers the ordinary positive-byte invariant
+In the replay (LinkResolveReplay) a named file counts once it is read. The
+scan proof in verification/aeneas follows it (ScanLate): the rows of a member
+may lack references that a named file hides, and group_shadows may have
+entries. That Bald leaves out just those is an assumption there. Cell.raise covers the ordinary positive-byte invariant
 across a write. served_at dates that invariant for a single visit. look_eq
 compares a filtered sweep with the unfiltered reference. hidden and grouped
-say that the replay leaves out the rows that Bald omits. Threading these two views through Rounds remains open. -/
+say that the replay leaves out the rows that Bald omits. -/
 namespace LinkResolve.Shadows
 
 /-- A seed for one interned name. An ordinary early library writes the shared
@@ -508,5 +508,63 @@ theorem of_picks (target : Demand → Object)
   | group visit shadow u j => exact .inr ⟨visit,shadow,u,j⟩
 
 #print axioms of_picks
+
+/-- If `read_first` and `group_shadow` say nothing of the named file `g`, it is not read before the turn of the provider. -/
+theorem unread {t : Table} {now : Due} {g p y : Object} (loaded : now.At (t.size (t.place p).unit) (t.place p)) (out : g ∉ t.start)
+    (small : (t.place y).shelf < t.size (t.place y).unit) (own : (t.place g).unit = (t.place p).unit → (t.place g).shelf < t.size (t.place p).unit)
+    (up : (t.place p).unit ≤ (t.place y).unit) (other : (t.place g).unit = (t.place p).unit → (t.place g).shelf ≠ (t.place p).shelf)
+    (apart : (t.place g).unit = (t.place y).unit → (t.place g).shelf ≠ (t.place y).shelf)
+    (no : ¬readFirst (t.place g) (t.place p) (t.place y)) (quiet : ¬groupShadow (t.place g) (t.place p) ⟨now.unit,now.visit,0,0⟩) :
+    ¬Here t (now.next (t.size (t.place y).unit) (t.place y)) g := by
+  rintro (h | h)
+  · exact out h
+  obtain ⟨u,v,_⟩ := loaded
+  generalize t.place g = g at *
+  generalize t.place p = p at *
+  generalize t.place y = y at *
+  simp only [readFirst,groupShadow,Sooner,Place.group,Place.Lt,Due.Lt,Place.time] at no quiet
+  have low := Nat.mod_le now.visit (t.size p.unit)
+  by_cases same : y.unit = now.unit
+  · rw [same,u] at small
+    by_cases first : now.visit < t.size p.unit
+    · rw [Nat.mod_eq_of_lt first] at v
+      have e : (now.next (t.size y.unit) y).unit = y.unit ∧ ((now.next (t.size y.unit) y).visit = y.shelf ∨ y.shelf < p.shelf) := by
+        unfold Due.next
+        rw [ite_eq_left same,show t.size y.unit = t.size p.unit by rw [same,u],Nat.mod_eq_of_lt first]
+        split
+        · exact ⟨rfl,.inl (by dsimp only; omega)⟩
+        · by_cases lt : y.shelf < p.shelf
+          · exact ⟨rfl,.inr lt⟩
+          · refine ⟨rfl,.inl ?_⟩
+            dsimp only
+            rw [show y.shelf + t.size p.unit - now.visit = (y.shelf - now.visit) + t.size p.unit by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+            omega
+      generalize now.next (t.size y.unit) y = due at h e
+      split at no <;> split at no <;> (try split at no) <;> (try split at no) <;> (try split at quiet) <;> (try split at quiet) <;> omega
+    · have e : (now.next (t.size y.unit) y).unit = y.unit := by unfold Due.next; rw [ite_eq_left same]; split <;> rfl
+      generalize now.next (t.size y.unit) y = due at h e
+      split at no <;> split at no <;> (try split at no) <;> (try split at no) <;> (try split at quiet) <;> (try split at quiet) <;> omega
+  · have e : now.next (t.size y.unit) y = ⟨y.unit,y.shelf,0,y.row⟩ := by unfold Due.next; exact ite_eq_right same
+    rw [e] at h
+    dsimp only at h
+    split at no <;> split at no <;> (try split at no) <;> (try split at no) <;> (try split at quiet) <;> (try split at quiet) <;> omega
+
+/-- Bald looks at the first late file with the name only. If a later one is read before the turn, so is the first. -/
+theorem first_enough {g g' p y : Place} {visit : Due} (before : g.Lt g') (other : g.unit = p.unit → g.shelf ≠ p.shelf)
+    (h : readFirst g' p y ∨ groupShadow g' p visit) : readFirst g p y ∨ groupShadow g p visit := by
+  simp only [readFirst,groupShadow,Sooner,Place.group,Place.Lt,Due.Lt,Place.time] at *
+  rcases h with (h | h | h) | ⟨h1,h2,h3⟩
+  · exact .inl (.inl (by omega))
+  · exact .inl (.inr (.inl h))
+  · by_cases lt : g.unit < p.unit ∨ g.unit = p.unit ∧ (g.shelf < p.shelf ∨ g.shelf = p.shelf ∧ g.row < p.row)
+    · exact .inl (.inl lt)
+    · refine .inl (.inr (.inr ?_))
+      split at h <;> split at h <;> (try split at h) <;> (try split at h) <;> split <;> split <;> (try split) <;> (try split) <;> omega
+  · by_cases lt : g.unit < p.unit ∨ g.unit = p.unit ∧ (g.shelf < p.shelf ∨ g.shelf = p.shelf ∧ g.row < p.row)
+    · exact .inl (.inl lt)
+    · refine .inr ⟨by omega,?_,by omega⟩
+      split at h2 <;> split <;> (try split at h2) <;> (try split) <;> omega
+#print axioms unread
+#print axioms first_enough
 
 end LinkResolve.Shadows

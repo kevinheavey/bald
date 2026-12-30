@@ -27,15 +27,16 @@ theorem no_references {t : SeedNeeds.Table} {c : Chosen} {why : Bool} {i : Std.U
     (len : n = core.cmp.impls.OrdUsize.min r.1.len r.2.2.len)
     (run : bald_resolve_extract_symbols.append_rows false names ServeStep.range t c r { start := 0#usize, «end» := n } () why i fl queue cs = ok (res, cs', queue')) :
     queue'.val = queue.val := by
-  obtain ⟨o, ho⟩ := inputs.just _ _ there
-  obtain ⟨r', hr, reads⟩ := inputs.rows _ _ ho
+  obtain ⟨o, ho⟩ := (inputs (used := fun _ => True)).just _ _ there
+  obtain ⟨r', ds, hr, thin, reads⟩ := (inputs (used := fun _ => True)).rows _ _ ho
+  rw [hard_member ho] at thin; cases thin
   cases Option.some.inj (AppendRows.ok_inj (hr.symm.trans there))
   have size : n.val = min r.1.val.length r.2.2.val.length := by
     subst len
     simp only [core.cmp.impls.OrdUsize.min]
     split <;> simp_all [Slice.len]; omega
   obtain ⟨rs, gives_, rows_⟩ := ClaimRows.range_gives n (min r.1.val.length r.2.2.val.length) 0#usize (by rw [size]; simp)
-  obtain ⟨_, _, qs, e, all, adds⟩ := rows_exact names ServeStep.range (own := fun _ => none) gives_ (reads none rfl rs (rows_.trans List.range_eq_range'.symm))
+  obtain ⟨_, _, qs, e, all, adds⟩ := rows_exact names ServeStep.range (own := fun _ => none) gives_ (by rw [hard_member ho]; exact reads none rfl rs (rows_.trans List.range_eq_range'.symm))
     (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun d hd => by rw [hard_member ho] at hd; cases hd) (fun _ _ _ _ _ _ _ h => by cases h) run
   rw [hard_member ho] at adds
   cases adds
@@ -126,12 +127,14 @@ theorem world : SegmentServe.World (σ := Unit) members () raise archives units 
   free := rfl
   distinct := distinct
   once k e h := (plain_entry h).2
-  plain := inputs.plain
-  defs := inputs.defs
-  raises := inputs.raises
+  plain := (inputs (used := fun _ => True)).plain
+  defs := (inputs (used := fun _ => True)).defs
+  raises := (inputs (used := fun _ => True)).raises
   rows i o ho := by
-    obtain ⟨r, hr, reads⟩ := inputs.rows i o ho
-    refine ⟨r, hr, fun t _ rs ks _ _ k e u he many => ?_, reads none rfl⟩
+    obtain ⟨r, ds, hr, thin, reads⟩ := (inputs (used := fun _ => True)).rows i o ho
+    have none_ := hard_member ho
+    rw [none_] at thin; cases thin
+    refine ⟨r, hr, fun t _ rs ks _ _ k e u he many => ?_, by rw [none_]; exact reads none rfl⟩
     rw [(plain_entry he).1] at many; cases many
 
 /-! The run: one step loads the second member. -/
@@ -283,7 +286,7 @@ theorem drains_loads {linked : List Object} (reference : LinkResolve.Links [] un
   · intro q mem
     simp only [List.map_nil, List.append_nil, List.mem_singleton] at mem
     subst mem
-    exact ⟨seed.user, seed.ask, seed.hard, seed.open_⟩
+    exact ⟨seed.user, seed.ask, seed.hard, fun ⟨o, ho, x, hx, _⟩ => by cases List.mem_singleton.mp ho; cases hx⟩
   · intro p mp d md _ _ _
     simp only [List.mem_singleton] at mp
     subst mp

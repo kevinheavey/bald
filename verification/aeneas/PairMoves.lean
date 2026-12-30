@@ -75,7 +75,7 @@ theorem moves_none (t : LazyTable) (q : Slice SeedNeeds.Entry) (fl : Slice Bool)
 
 /-- The first visit of the last archive after input 1 is loaded. -/
 theorem visit_last : order.next_sweep 3#usize (near_visit, 0#u32) 1#usize = ok (last_visit, 0#u32) := by
-  have r : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank 3#usize = ok 4#u32 := by
+  have r : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank 3#usize = ok 5#u32 := by
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
   have a : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start 3#usize = ok 2#u32 := by
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec]
@@ -106,7 +106,7 @@ theorem moves_one (t : LazyTable) (order_ : t.order = order) (q : Slice SeedNeed
   have held : ScanTurn.Held order u [later_turn] := by
     refine ⟨good', by rw [none_] at perm; exact perm, fun x hx => ?_⟩
     cases List.mem_singleton.mp hx
-    exact ⟨by decide, by decide, by rw [length_.1]; decide, (ranks 3 (by decide)).symm, first.2.2.2.symm⟩
+    exact ⟨by decide, by decide, by rw [length_.1]; decide, (ranks 3 (by decide)).symm, first.2.2.2.1.symm⟩
   obtain ⟨c, back, cut, ec⟩ := cuts q 1#usize (by rw [eq]; decide)
   have ec : c.val = [next] := by rw [ec, eq]; rfl
   obtain ⟨restore, start⟩ := mut_first c next ec

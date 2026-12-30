@@ -76,8 +76,9 @@ assume the site's role as a call or pointer and the supplied placement.
   and a strong definition. The claims leave such links out (`Overtaken`).
   A named file defines a name there only once it is read, so a library or an object may come behind an archive that has the same name.
   Bald leaves out a reference if such a file comes before the provider's turn (`read_first`, `group_shadow`). `hidden` and `grouped` in
-  [LinkResolveShadows](../verification/LinkResolveShadows.lean) show that the replay does so too, and `between_replay` has a small link of that kind. The theorems
-  about Bald's own loop (`scan_loads`, `tracked_loads`) still ask that a named file comes before all archives with its names (`Command.early`).
+  [LinkResolveShadows](../verification/LinkResolveShadows.lean) show that the replay does so too, and `between_replay` has a small link of that kind. So do the theorems
+  about Bald's own loop (`scan_loads`, `tracked_loads`). They assume that Bald leaves out the right references (`Late` and `rows` in
+  [ScanReplay](../verification/aeneas/ScanReplay.lean)), and `members_exact` still asks that a named file comes before all archives with its names (`Command.early`).
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
   `finish` makes these searches, if the group has no group in it. The
   reference reads the files again for each stage and numbers them anew.

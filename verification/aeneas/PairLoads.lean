@@ -26,8 +26,8 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
   have big : 2 < Usize.max := by scalar_tac
   have own : (vec [ask]).val = [ask] := by simp [vec]
   have own' : (vec [ask]).deref.val = [ask] := own
-  let vs : alloc.vec.Vec Visit := vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]
-  have four : vs.val.length = 4 := by simp [vs, vec]
+  let vs : alloc.vec.Vec Visit := vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]
+  have five : vs.val.length = 5 := by simp [vs, vec]
   -- What the tracker answers.
   have state_ {t : LazyTable} {live : List Object} {fl : Slice Bool} (at_ : At archives t live fl) (e : EntryRef) (k : Nat) (h : archives.entry k = some e) : ∃ s, EntryRef.definition_state e t = ok s :=
     ⟨_, (SeedNeeds.state_exact (at_.bytes k { ask with entry := e } h)).2⟩
@@ -46,7 +46,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
   obtain ⟨p1, admits1, mine⟩ := (admitted (table 0#u8 0#u8) vs near_visit).1
   let fl1 := flags true false false
   have at1 : At archives (table 3#u8 0#u8) [user, near] fl1 := raised_to starts_at (i := 1) (o := near) rfl (by simp [fl1, flags]) (by decide +kernel) (by decide +kernel)
-  obtain ⟨queue1, cs1, asks1, eq1⟩ := appended at1 vs near_visit (vec [ask]) causes (by rw [own]; decide) (by simp [causes, vec])
+  obtain ⟨queue1, cs1, asks1, eq1⟩ := appended at1 vs (vec [ask]) causes (by rw [own]; decide) (by simp [causes, vec])
   have eq1 : queue1.val = [ask, next] := by rw [eq1, own]; rfl
   have same : queue1.deref.val = queue1.val := by simp [alloc.vec.Vec.deref]
   have eqd := same.trans eq1
@@ -54,7 +54,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
     (starts_in.1 1#usize rfl) (claims.1 _ _) (fl := flags false false false) (by simp [flags]) (show fl1.val = _ by simp [fl1, flags]) [0#usize, 1#usize]
     (by simp [ScanAppend.rowsOf, row, List.range, List.range.loop]) asks1 (.some rfl (.some rfl (.none rfl)))
   obtain ⟨g2, noted1, hg2⟩ := follows.member (i := 1#usize) (v := near_visit) hg1 (states at1 one [two] (by decide) (by simp)) (by simp only [row, Slice.from_val, List.length_cons, List.length_map, List.length_nil]; scalar_tac)
-  obtain ⟨vs1, len1, notes1⟩ := notes (table 3#u8 0#u8) p2 vs near_visit d2 w 1#usize (call.1 rfl) (by rw [four]; decide) (reads_visit.1 1#usize rfl) (.inl rfl) noted1
+  obtain ⟨vs1, len1, notes1⟩ := notes (table 3#u8 0#u8) p2 vs near_visit d2 w 1#usize (call.1 rfl) (by rw [five]; decide) (reads_visit.1 1#usize rfl) (.inl rfl) noted1
   obtain ⟨g3, allow2, hg3⟩ := follows.visit hg2 (v := last_visit) rfl
   obtain ⟨q1, u1, moves1, eq1', held1⟩ := moves_one (table 3#u8 0#u8) rfl queue1.deref eqd fl1 (last_apart at1) w held (by omega) (.Sparse ⟨d2⟩)
   let mid : Kept := ⟨2#usize, state g2 p2 vs1 near_visit, queue1, cs1, fl1, scanned u1 near_visit (.Sparse ⟨d2⟩)⟩
@@ -75,7 +75,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
     (starts_in.2 3#usize rfl) (claims.2 _) (fl := fl1) (by simp [fl1, flags]) (show fl2.val = _ by simp [fl1, fl2, flags]) [0#usize]
     (by simp [ScanAppend.rowsOf, row]) (fun _ => nothing_asked _ _ _ _ queue1 cs1 _) (.some rfl (.none rfl))
   obtain ⟨g4, noted2, _⟩ := follows.member (i := 3#usize) (v := last_visit) hg3 (states at2 two [] (by decide) (by simp)) (by simp only [row, Slice.from_val, List.length_cons, List.length_map, List.length_nil]; scalar_tac)
-  obtain ⟨vs2, _, notes2⟩ := notes (table 3#u8 3#u8) p3 vs1 last_visit d3 w2 3#usize (call.2.2 rfl) (by rw [len1, four]; decide) (reads_visit.2 3#usize rfl) (.inr rfl) noted2
+  obtain ⟨vs2, _, notes2⟩ := notes (table 3#u8 3#u8) p3 vs1 last_visit d3 w2 3#usize (call.2.2 rfl) (by rw [len1, five]; decide) (reads_visit.2 3#usize rfl) (.inr rfl) noted2
   obtain ⟨q2, moves2, eq2⟩ := moves_none (table 3#u8 3#u8) queue1.deref fl2 (scanned w2 last_visit (.Sparse ⟨d3⟩)) last_visit 0#u32 1#usize 3#usize 2#usize
     (by rw [eqd]; rfl)
   let done_ : Kept := ⟨2#usize, state g4 p3 vs2 last_visit, queue1, cs1, fl2, scanned w2 last_visit (.Sparse ⟨d3⟩)⟩
@@ -91,7 +91,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
 /-- The queue at the start, with the file and the demand of its entry. -/
 def slot : Slot := ⟨user, ⟨user, ⟨1, false⟩, false⟩, ask⟩
 
-theorem links : LinkResolve.Links [] units [user, near, last] :=
+theorem links : LinkResolve.Links [] units [user, near, last, lib] :=
   .unit (.more (live := []) (.stop (by decide +kernel))) .done
 
 theorem asked : bald_resolve_extract_queue.QueueEntry.reference_from (table 0#u8 0#u8) one 0#usize = ok ask := by
@@ -112,23 +112,106 @@ theorem no_provider (n : Std.Usize) : ClaimStep.got (chosen g) n = none := by
 
 theorem first_visits : ∃ vs, (chosen g).visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, archives.file i.val = some p → vs.val[i.val]? = some v →
     ScanVisits.To archives.base.order v i.val ∧ v.pass.val = 0 := by
-  refine ⟨(vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]).deref, ?_, fun i v p file at_ => ?_⟩
+  refine ⟨(vec [(⟨5#u32, 0#u32, 0#u32⟩ : Visit), ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]).deref, ?_, fun i v p file at_ => ?_⟩
   · unfold bald_resolve_extract_chosen.Chosen.visits
     rfl
-  · rcases files file with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> rw [e] at at_ ⊢ <;> cases at_
+  · rcases files file with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> rw [e] at at_ ⊢ <;> cases at_
     · exact ⟨⟨(ranks 0 (by decide)).symm, first.1.symm⟩, rfl⟩
     · exact ⟨⟨(ranks 1 (by decide)).symm, first.2.1.symm⟩, rfl⟩
     · exact ⟨⟨(ranks 2 (by decide)).symm, first.2.2.1.symm⟩, rfl⟩
-    · exact ⟨⟨(ranks 3 (by decide)).symm, first.2.2.2.symm⟩, rfl⟩
+    · exact ⟨⟨(ranks 3 (by decide)).symm, first.2.2.2.1.symm⟩, rfl⟩
+    · exact ⟨⟨(ranks 4 (by decide)).symm, first.2.2.2.2.symm⟩, rfl⟩
 
-theorem seed : Seed archives [] [user] causes.val 0 slot where
+theorem table_size (n : Nat) : (wide archives [] named units place).size n = if n = 0 then 4 else 0 := by
+  rcases n with - | n <;> simp [LinkResolve.Table.size, wide, units]
+
+/-- The library is behind an archive that has the name, for both names. -/
+theorem library_late {k : Nat} (known : k = 1 ∨ k = 2) (p : Object) : ¬LinkResolve.Early (wide archives [] named units place) ⟨p, ⟨k, false⟩, false⟩ := by
+  rintro ⟨g, mg, ⟨x, hx, -⟩, before⟩
+  rcases List.mem_cons.mp mg with rfl | mg
+  · cases hx
+  cases List.mem_singleton.mp mg
+  have before := before.resolve_left (by simp [wide])
+  rcases known with rfl | rfl
+  · have := before near ((lazy_iff _).mpr (.inl rfl)) ((ScanLate.offers_ rfl).mpr ((provides 1).1.mpr rfl))
+    revert this; show ¬(place lib).Lt (place near); rw [places.2.1, places.2.2.2.2]; simp [Place.Lt]
+  · have := before last ((lazy_iff _).mpr (.inr (.inr rfl))) ((ScanLate.offers_ rfl).mpr ((provides 2).2.2.mpr rfl))
+    revert this; show ¬(place lib).Lt (place last); rw [places.2.2.2.1, places.2.2.2.2]; simp [Place.Lt]
+
+theorem definer_is (l : Bool) : GroupShadow.definer shadows 1 l = some (if l then core.num.Usize.MAX else 4#usize) ∧ GroupShadow.definer shadows 2 l = some (if l then core.num.Usize.MAX else 4#usize) := by
+  cases l <;> simp [GroupShadow.definer, shadows, noted]
+
+/-- The table does not have the names of the library, and `group_shadows` does. -/
+theorem late {used : Object → Prop} : Late members () archives [] named [user] units place spot shadows used where
+  lies := ⟨seat.placed, seat.file, (built 0#u8 0#u8).within, rfl, fun o mo _ => by
+      rcases List.mem_cons.mp mo with rfl | mo
+      · exact ⟨0, rfl⟩
+      · cases List.mem_singleton.mp mo; exact ⟨4, rfl⟩,
+    fun _ mp out _ z => (command [] (by simp)).differ mp out z⟩
+  named := ⟨fun d _ _ ⟨o, ho, x, hx, _⟩ => (by cases List.mem_singleton.mp ho; cases hx), fun g h => (by cases h), fun o ho z => by
+    cases List.mem_singleton.mp ho
+    exact seat.apart _ z (by simp)⟩
+  shades := by
+    constructor
+    · intro k e l i he found real
+      have : i = 4#usize := by
+        have top : (core.num.Usize.MAX).val = Usize.max := by simp [core.num.Usize.MAX, Usize.max_def]
+        rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
+        · rw [show label one = 1 from by decide, (definer_is l).1] at found
+          cases l
+          · exact (Option.some.inj found).symm
+          · exact (real ((congrArg UScalar.val (Option.some.inj found)).symm.trans top)).elim
+        · rw [show label two = 2 from by decide, (definer_is l).2] at found
+          cases l
+          · exact (Option.some.inj found).symm
+          · exact (real ((congrArg UScalar.val (Option.some.inj found)).symm.trans top)).elim
+      subst this
+      refine ⟨lib, rfl, by simp, by simp, ?_⟩
+      rcases entries he with ⟨rfl, -⟩ | ⟨rfl, -⟩
+      · exact ⟨ScanWitness.define 1, by simp [lib, ScanWitness.object], rfl⟩
+      · exact ⟨ScanWitness.define 2, by simp [lib, ScanWitness.object], rfl⟩
+    · intro _ d e g p _ _ he _ _ mg _ has _ _
+      refine ⟨4#usize, lib, ?_, by scalar_tac, rfl, .inl ?_⟩
+      · rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
+        · exact (definer_is false).1
+        · exact (definer_is false).2
+      · rcases List.mem_cons.mp mg with rfl | mg
+        · obtain ⟨x, hx, -⟩ := has; cases hx
+        · exact (List.mem_singleton.mp mg).symm
+  lanes i o r d ho hr _ hides := by
+    obtain ⟨_, ⟨m, hm, -⟩, -⟩ := hides
+    rcases rows_ hr with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp [row] at hm
+
+theorem seed : Seed archives [] named units place causes.val 0 slot where
   user := by simp [slot]
   out := by simp
   ask := by decide +kernel
   hard := rfl
   open_ := by
-    rintro ⟨o, ho, x, hx, -⟩
-    simp at ho; subst ho; cases hx
+    constructor
+    · exact library_late (.inl rfl) user
+    · rintro ⟨o, ho, read_, x, hx, -⟩
+      rcases List.mem_cons.mp ho with rfl | ho
+      · cases hx
+      cases List.mem_singleton.mp ho
+      refine absurd (read_ (by simp [wide])) (?_ : ¬LinkResolve.Here _ _ _)
+      have near_ : (place (DrainRun.chosen archives user slot.demand)).unit = 0 ∧ 0 < (place (DrainRun.chosen archives user slot.demand)).shelf ∧ (place (DrainRun.chosen archives user slot.demand)).shelf < 3 := by
+        obtain ⟨z, -⟩ := ScanLate.chosen_lazy seated (built _ _) (p := user) (i := 0#usize) rfl (d := slot.demand)
+          ⟨near, (lazy_iff _).mpr (.inl rfl), (ScanLate.offers_ rfl).mpr ((provides 1).1.mpr rfl)⟩
+        rcases (lazy_iff _).mp z with e | e | e <;> rw [e] <;> decide
+      obtain ⟨unit, low, high⟩ := near_
+      generalize g : place (DrainRun.chosen archives user slot.demand) = x at unit low high
+      have now : (wide archives [] named units place).seed slot.user slot.demand = ⟨0, x.shelf, 0, x.row⟩ := by
+        unfold LinkResolve.Table.seed
+        rw [ite_eq_right (by simp [wide])]
+        change (place user).time.next ((wide archives [] named units place).size (place (DrainRun.chosen archives user slot.demand)).unit) (place (DrainRun.chosen archives user slot.demand)) = _
+        rw [g, unit, table_size, places.1]
+        simp [LinkResolve.Due.next, Place.time, unit, show x.shelf ≠ 0 by omega, Nat.mod_eq_of_lt (show x.shelf < 4 by omega)]
+      rw [now]
+      rintro (h | h | ⟨-, h⟩)
+      · cases h
+      · change (place lib).unit < 0 at h; omega
+      · change (place lib).shelf < x.shelf at h; rw [places.2.2.2.2] at h; dsimp only at h; omega
   made := ⟨0#usize, 0#u32, spelt, one, false, _, by simp [archives, slot], by simp [archives, slot], asked, rfl, .inl rfl, by simp [causes, vec], rfl⟩
   kept := fun h => by cases h
 
@@ -142,13 +225,16 @@ theorem pair_loads : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.wa
   obtain ⟨u, first_, held, few⟩ := first_turn (g := .Inactive) good none_ small
   obtain ⟨s', z, rounds, end_⟩ := loop_ends untracked (g := .Inactive) rfl held few
   have own : (vec [ask]).val = [ask] := by simp [vec]
-  obtain ⟨ys, at_, same, sorted⟩ := scan_loads inputs seat command (calm held) starts_at no_provider rfl rfl rfl first_visits
+  obtain ⟨ys, at_, same, sorted⟩ := scan_loads inputs seat late (fun ys h => command ys h) (calm held) starts_at no_provider rfl rfl rfl first_visits
     (qs := [slot]) own (fun n q h => by
       rcases n with - | n
       · cases h; exact seed
       · simp at h)
-    (fun p mp d md _ _ _ _ => by
-      simp at mp; subst mp
+    (fun p mp d md _ _ _ _ _ => by
+      rcases List.mem_cons.mp mp with rfl | mp
+      case inr =>
+        cases List.mem_singleton.mp mp
+        rw [show demands .gnu [lib] = [] by decide +kernel] at md; cases md
       have : d = slot.demand := by
         have e : demands .gnu [user] = [slot.demand] := by decide +kernel
         rw [e] at md; simpa using md
@@ -157,8 +243,8 @@ theorem pair_loads : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.wa
     ⟨by simp [scan, ScanNames.Fine], fun n h => by obtain ⟨x, hx, -⟩ := h; cases hx⟩ rfl (by rw [own]; rfl) first_ (.inl ⟨rfl, rfl⟩) rounds end_ links
   refine ⟨w, u, s', z, none_, first_, rounds, end_, ?_⟩
   have e : ys = [near, last] := by
-    rw [← sorted]; simp [List.filter, show near ≠ user by decide, show last ≠ user by decide]
-  rw [e] at at_; exact at_
+    rw [← sorted]; simp [List.filter, show near ≠ user by decide, show last ≠ user by decide, show near ≠ lib by decide, show last ≠ lib by decide]
+  rw [e] at at_; simpa [ScanAsks.tab, show near ≠ user by decide, show last ≠ user by decide, show near ≠ lib by decide, show last ≠ lib by decide] using at_
 
 #print axioms pair_loads
 end PairWitness

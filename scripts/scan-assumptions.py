@@ -179,7 +179,6 @@ FILES = r"""        for (index, file) in files.iter().enumerate() {
 CHOSEN = r"""impl Chosen<'_> {
     pub fn dump(&self, head: usize, read_definitions: usize) -> String {
         let clean = [
-            (self.group_shadows.is_empty(), "group_shadows"),
             (!self.map_walk.has_script(), "script"),
             (self.providers.is_empty(), "providers"),
             (self.walked.is_empty(), "walked"),
@@ -188,7 +187,11 @@ CHOSEN = r"""impl Chosen<'_> {
         ];
         let bad: Vec<_> = clean.iter().filter(|fact| !fact.0).map(|fact| fact.1).collect();
         let visits = self.visits().map(|visits| visits.to_vec());
-        format!("chosen\t{}\nvisits\t{visits:?}\n{}", bad.join(","), self.group_passes.dump())
+        let mut shadows = String::new();
+        for (name, first) in &self.group_shadows {
+            shadows += &format!("shadow\t{name}\t{:?}\n", first.map(|file| if file == usize::MAX { -1 } else { file as i64 }));
+        }
+        format!("chosen\t{}\nvisits\t{visits:?}\n{shadows}{}", bad.join(","), self.group_passes.dump())
     }
 }
 """
@@ -305,7 +308,7 @@ class Scan:
 
     def __init__(self, text, needed):
         self.files, self.libraries, self.left, self.members, self.rows = [], [], [], {}, defaultdict(list)
-        self.hidden, self.selected = [], set()
+        self.hidden, self.selected, self.shadows, self.local = [], set(), {}, defaultdict(set)
         self.lists, self.live, self.entries, self.after, self.queue, self.loads, self.eager = {}, {}, {}, {}, [], [], []
         for line in text.splitlines():
             kind, *rest = line.split("\t")
@@ -321,6 +324,7 @@ class Scan:
                 self.rows[int(rest[0])].append((rest[1], rest[2], value(rest[3]), value(rest[4]), rest[5] == "true"))
                 if rest[1] == "U" and rest[6:] == ["true"]:
                     self.hidden.append(value(rest[3]))
+                    self.local[int(rest[0])].add(rest[2])
             elif kind == "order":
                 self.rank, self.start = value(rest[0]), value(rest[1])
                 self.read_until, self.lld, self.skip_backward = (flag == "1" for flag in rest[2:])
@@ -328,6 +332,8 @@ class Scan:
                 self.guards, self.plain, self.filtered = map(int, rest)
             elif kind == "chosen":
                 self.chosen = [*filter(None, rest[0].split(","))]
+            elif kind == "shadow":
+                self.shadows[int(rest[0])] = value(rest[1])
             elif kind == "visits":
                 listed = rest[0].removeprefix("Some([").removesuffix("])")
                 self.visits = [visit(part.strip(", ") + "}") for part in listed.split("}") if part.strip(", ")]
@@ -400,6 +406,49 @@ def replay(s, named):
     return order
 
 
+class Places:
+    """The places of the inputs, and where a named file lies between a reference and its provider."""
+
+    def __init__(self, s, named, gives):
+        self.rank, self.start, self.gives = s.rank, s.start, gives
+        self.owners = defaultdict(list)
+        for i in named:
+            for kind, name, *_ in s.rows[i]:
+                if kind in LEVEL and i not in self.owners[name]:
+                    self.owners[name].append(i)
+
+    def key(self, i, origin):
+        """GNU ld comes from `origin` to the input with the least key first."""
+        rank, here = self.rank[i], self.rank[origin]
+        if rank == here:
+            return (0 if i >= origin or self.start[i] == self.start[origin] else 1), i
+        return (2 if rank > here else 3), i
+
+    def pick(self, name, origin):
+        """The provider: the next one in the same archive, or the first on the way."""
+        later = [i for i in self.gives[name] if i > origin and self.start[i] == self.start[origin]]
+        return later[0] if later else min(self.gives[name], key=lambda i: self.key(i, origin))
+
+    def early(self, name):
+        """`Early`: a named file has the name before all archives with it."""
+        return bool(self.owners[name]) and (not self.gives[name] or min(self.owners[name]) < min(self.gives[name]))
+
+    def hid(self, name, origin):
+        """`Hid`: a named file with the name is read before the scan comes from the member to the provider."""
+        if not self.owners[name]:
+            return False
+        pick = self.pick(name, origin)
+        return self.rank[pick] < self.rank[origin] or any(
+            file < origin or self.key(file, origin) < self.key(pick, origin) for file in self.owners[name])
+
+    def met(self, name, origin):
+        """`Met`: a named file with the name is read when the reference of the named file `origin` has its turn."""
+        pick = self.pick(name, origin)
+        again = self.rank[pick] == self.rank[origin] and pick < origin
+        return any(self.rank[file] < self.rank[pick] or self.rank[file] == self.rank[pick] and (again or file < pick)
+                   for file in self.owners[name])
+
+
 def failures(s):
     """Failed checks on a dump, including the independent selection comparison."""
     bad = list(s.chosen)
@@ -426,7 +475,19 @@ def failures(s):
     test(len(set(entry.values())) == len(entry), "distinct")
     test(set(entry.values()) == s.entries.keys() and all(key > 0 for key in s.entries), "entry labels")
     test(all(name in entry for name in gives if gives[name]), "missing")
-    test(all(key is not None or name not in entry for i in lazy for kind, name, key, _, _ in s.rows[i] if kind != "w"), "rows")
+    # `Inputs.rows`: Bald takes the entry of a reference away only if a named file hides it, and it does so for each loaded member (`used`).
+    places = Places(s, named, gives)
+    state = {name_: max(s.entries[key][2]) for name_, key in entry.items() if key in s.entries}
+    for i in lazy:
+        for kind, name, key, pick, _ in s.rows[i]:
+            if kind == "w" or name not in entry:
+                continue
+            if key is None:
+                test(kind == "U" and gives[name] and places.hid(name, i), "reference without an entry")
+            elif kind == "U" and gives[name]:
+                # The table has the first of several members with the name in one archive. The scan goes to the next one (`Later`).
+                test(pick == min(gives[name], key=lambda j: places.key(j, i)), "provider of a reference")
+                test(i not in s.selected or state.get(name, 0) > 0 or not places.hid(name, i), "hidden by a named file")
     for i in named:
         test(all(key == entry.get(name) for kind, name, key, _, _ in s.rows[i] if kind == "U"), "entry of a named file")
     # `Built`: the providers of a name, one for each archive.
@@ -446,31 +507,41 @@ def failures(s):
     test(all(s.start[i] in (i, s.start[i - 1]) for i in range(1, n)) and s.start[:1] in ([], [0]), "rowed")
     test(all(s.rank[i] <= s.rank[i + 1] for i in range(n - 1)), "rank order")
     test(all(s.rank[i] == s.rank[s.start[i]] for i in range(n)), "archive in one unit")
-    # `plain`, `early`: no COMMON symbol, and a named file that has a wanted name comes before the archives with it.
+    # `plain`: no COMMON symbol.
     test(not any(kind == "C" for i in named for kind, *_ in s.rows[i]), "COMMON in a named file")
     test(not any(kind == "C" for i in lazy for kind, *_ in s.rows[i]), "COMMON in a member")
-    own = {}
+    early = {name for name in places.owners if places.early(name)}
+    # `Shades`: what `note_group_shadow` wrote down.
+    grouped = {s.rank[i] for i in lazy}
+    needed = {name for i in s.selected.intersection(lazy) for kind, name, *_ in s.rows[i] if kind == "U"}
+    for key, files in s.shadows.items():
+        test(key not in name_of or all(file < 0 or file in places.owners[name_of[key]] for file in files), "group_shadows")
+    for name, files in places.owners.items():
+        late = [file for file in files if s.rank[file] in grouped] if name in needed and name in entry and name not in early else []
+        if late:
+            test(0 <= s.shadows.get(entry[name], [-1])[0] <= min(late), "file without a group shadow")
+    for i in lazy:
+        for name in s.local[i]:
+            first = s.shadows.get(entry.get(name))
+            test(not first or first[0] == first[1], "group shadow of a hidden reference")
+    # `At`: the bytes of the table before and after.
+    # `told` are the definitions that the table has at the start. The others are read later, or their library may be left out (`Named`).
+    def strength(i, kind):
+        # GNU seed inputs use Definition::Weak for shared definitions. Eager events still say StrongDefinition. Exports.gives
+        # only requires Provides, so model the library with weak definitions.
+        return LEVEL["W"] if i in s.libraries and kind == "T" else LEVEL.get(kind, 0)
+
+    levels, added = defaultdict(set), defaultdict(int)
     for i in named:
         for kind, name, *_ in s.rows[i]:
-            if kind in LEVEL:
-                own.setdefault(name, i)
-    for i in [*named, *lazy]:
+            levels[name].add(strength(i, kind))
+    for i, _ in s.loads:
         for kind, name, *_ in s.rows[i]:
-            if kind == "U" and name in own:
-                test(not gives[name] or own[name] < gives[name][0], "named file behind an archive with its name")
-    # `At`: the bytes of the table before and after.
-    def states(loaded, rows, what):
-        level = defaultdict(int)
-        for i in loaded:
-            for kind, name, *_ in s.rows[i]:
-                # GNU seed inputs use Definition::Weak for shared definitions.
-                # Eager events still say StrongDefinition. Exports.gives only
-                # requires Provides, so model the library with weak definitions.
-                strength = LEVEL["W"] if i in s.libraries and kind == "T" else LEVEL.get(kind, 0)
-                level[name] = max(level[name], strength)
-        test(all(max(row[2]) == level[name_of[key]] for key, row in rows.items()), what)
-    states(named, s.entries, "bytes at the start")
-    states([*named, *(i for i, _ in s.loads)], s.after, "bytes at the end")
+            added[name] = max(added[name], strength(i, kind))
+    for key, row in s.entries.items():
+        name, now = name_of[key], max(row[2])
+        test(now == 0 or now in levels[name] and name in early, "bytes at the start")
+        test(key in s.after and max(s.after[key][2]) == max(now, added[name]), "bytes at the end")
     test(not any(s.live[i] for i in lazy), "nothing loaded")
     # `writes`, `rows`: the prepared lists.
     for i, (definitions, references) in s.lists.items():
@@ -490,11 +561,11 @@ def failures(s):
                                                    for k, row in s.entries.items()), "shared state")
     asked = set()
     refs = {i: {name: (key, pick) for kind, name, key, pick, _ in s.rows[i] if kind == "U"} for i in [*named, *lazy]}
-    for key, member, file, (upgrade, after, group, blocked, expression, early, late, local) in s.queue:
+    for key, member, file, (upgrade, after, group, blocked, expression, first, last, local) in s.queue:
         name = name_of.get(key)
         test(not local or unshared(key), "hidden reference")
-        test(not upgrade and not blocked and not expression and not early and not late, "kind of a queued reference")
-        test(file in named and name in refs.get(file, {}) and name not in own, "seed")
+        test(not upgrade and not blocked and not expression and not first and not last, "kind of a queued reference")
+        test(file in named and name in refs.get(file, {}) and name not in early and not places.met(name, file), "seed")
         if file in named and name in refs[file]:
             pick = refs[file][name][1]
             test(member == pick, "member of a seed")
@@ -503,15 +574,15 @@ def failures(s):
         asked.add((file, name))
     for i in named:
         for name, (key, pick) in refs[i].items():
-            if key is not None and gives[name] and name not in own and s.rank[i] <= s.rank[pick]:
+            if key is not None and gives[name] and name not in early and not places.met(name, i) and s.rank[i] <= s.rank[pick]:
                 test((i, name) in asked, "cover")
     # `onward`: no open reference of a loaded member leads back.
-    live = set(own)
+    live = {name for name, level in state.items() if level}
     for i, _ in s.loads:
         live |= {name for kind, name, *_ in s.rows[i] if kind in LEVEL}
         for name, (key, pick) in refs[i].items():
             later = [j for j in gives[name] if j > i and s.start[j] == s.start[i]]
-            if name not in live and gives[name] and not later:
+            if name not in live and key is not None and gives[name] and not later:
                 test(s.rank[i] <= s.rank[pick], "reference that leads back")
     test(len(s.queue) <= s.size <= 2**32, "size")
     loads = [i for i, _ in s.loads]
@@ -529,7 +600,7 @@ def failures(s):
         for root in filter(None, s.tracker[1].split(",")):
             name, flags = root.split(":")
             test(flags == "1", "fresh tracker")
-            test(name in own or not gives[name], "root in an archive")
+            test(name in early or not gives[name], "root in an archive")
         want = [((s.rank[i], 0, s.start[i]), name, EVENT[kind]) for i in sorted(named, key=lambda i: (s.rank[i], s.start[i]))
                 for kind, name, *_ in s.rows[i]]
         test(s.eager == want, "eager list")

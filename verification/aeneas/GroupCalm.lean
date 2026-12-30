@@ -13,6 +13,9 @@ open ScanTurn (Spot Held)
 open ScanVisits (ScanOrder Visit Placed To rankOf startOf due)
 open SeedNeeds (Table Entry)
 open ServeStep (Member)
+open ScanAsks (Named tab tab_mem tab_served)
+open ScanLate (Line Hid)
+open GroupShadow (Shaded)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Passes := bald_resolve_group_passes.tracking.GroupTracking (σ := σ)
@@ -30,7 +33,7 @@ def later (u : Option Visit) (v : Visit) : Visit := match u with
 
 section
 variable {M R : Type} (members : core.ops.function.Fn M Std.Usize (Option Member)) (names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))) (m : M) (rename : R)
-  (a : Archives) (us : List (List Shelf)) (place : Object → Place) (start reg : List Object)
+  (a : Archives) (us : List (List Shelf)) (place : Object → Place) (start reg told : List Object)
 
 /-- **What is assumed about `GroupPasses`.** `K g s u` says that `g` has the notes `s` about the files up to the visit `u`. Before
 `allows` answers, it notes the named files up to its visit. `extracted` notes a loaded member. The names are those of the archives. -/
@@ -41,16 +44,16 @@ structure Tracks (K : Passes (σ := σ) → Notes → Option Visit → Prop) : P
       ps.Pairwise (fun p q => p.1 ≠ q.1 ∧ ¬(place q.1).time.Lt (place p.1).time) ∧
       ∀ i o, a.file i = some o → To a.base.order v i →
         (b = true ↔ (reads (wide a start reg us place) s ps).Made (wide a start reg us place).size (due (wide a start reg us place).size v.pass.val 0 (place o)))
-  extracted : ∀ {g s v t row g' live flags} {i : Std.Usize} {o}, K g s (some v) → a.member i.val = some o → members.call m i = ok (some row) → At a t live flags → o ∈ live → To a.base.order v i.val →
+  extracted : ∀ {g s v t row g' live flags} {i : Std.Usize} {o}, K g s (some v) → a.member i.val = some o → members.call m i = ok (some row) → At a t (tab told reg live) flags → o ∈ live → To a.base.order v i.val →
     bald_resolve_group_passes.tracking.GroupTracking.extracted names g t (i,v) row.1 row.2.1 row.2.2 rename = ok g' →
     ∃ es, (∀ sweep, Notes_ (wide a start reg us place) (due (wide a start reg us place).size v.pass.val sweep (place o)) live o es) ∧ K g' (es.foldl (Notes.event (wide a start reg us place).size (due (wide a start reg us place).size v.pass.val 0 (place o))) s) (some v)
 end
 
-variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg : List Object}
+variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg told : List Object} {G : Shaded} {used : Object → Prop}
 
 /-- What is assumed about the inputs holds for the replay's table. -/
 theorem whole {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {lists : Lists (σ := σ)} {m : M} {raise : Table → Member → Table → Prop}
-    (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl) (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Command a start us reg ys place) :
+    (w : Inputs members lists m raise a start reg told us place used) (seat : Placing a start reg us place pl) (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Line a start us reg ys place) :
     Whole (wide a start reg us place) where
   right ys h := (command ys h).ordered w.seated w.base h
   small o h := by
@@ -63,20 +66,12 @@ theorem whole {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Mem
     have := seat.placed.small i (w.base.within _ _ hi)
     rwa [seat.file _ _ hi] at this
   plain o h d hd := (command [] (by simp)).plain o (h.imp id .inl) d (List.mem_filter.mp hd).1
-  quiet p mp d hd open_ x := by
+  quiet p mp d hd late x := by
     rintro ⟨y, ly, py, -⟩
     obtain ⟨h1, h2⟩ := List.mem_filter.mp hd
     have flat := (command [] (by simp)).plain p (.inl (((command [] (by simp)).named p).mpr (.inl mp))) d h1
-    exact (command [] (by simp)).quiet p mp d h1 (by simpa using h2) (fun s => open_ ((served flat).mp s)) y ly ((offers flat).mpr py)
+    exact (command [] (by simp)).quiet p mp d h1 (by simpa using h2) late y ly ((offers flat).mpr py)
   apart := seat.apart
-  early o h d hd served := by
-    obtain ⟨h1, h2⟩ := List.mem_filter.mp hd
-    exact (command (if o ∈ reg then [] else [o]) (by
-      split
-      · simp
-      · intro y my
-        cases List.mem_singleton.mp my
-        exact h.resolve_left ‹_›)).early o (by split <;> simp [*]) d h1 (by simpa using h2) served
 
 theorem first_code {o : ScanOrder} {i : Nat} (h : i < o.rank.val.length) (same : o.start.val.length = o.rank.val.length) :
     ∃ v : Visit, To o v i ∧ v.pass.val = 0 ∧ ScanQueue.code v 0 = firstVisit o i := by

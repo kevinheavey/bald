@@ -6,10 +6,10 @@ named files are in its list in the order of the command, and the rows of a membe
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_input_facts.member (LazySym)
 open bald_resolve_extract_pipeline.bald_resolve_group_passes (GroupPasses)
-open LinkResolve (Object Demand Provides Shelf Place Lazy Due)
+open LinkResolve (Object Demand Offers Provides Shelf Place Lazy Due)
 namespace GroupTells
 open GroupTrack (Notes)
-open GroupScan (Notes_ reads Gone)
+open GroupScan (Notes_ reads Gone Sure served offers early_sure)
 open GroupCalm (Tracks Seen later firstVisit Passes)
 open GroupNotes (Eager Kind Rec Runs Replays Leads Tells noted time one seen last cutAt)
 open DrainRun (Archives hard wide At)
@@ -215,9 +215,9 @@ section
 variable {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {rename : R}
 
 /-- The notes of a loaded member. -/
-theorem member_notes {t : Table} {live : List Object} {flags : Slice Bool} (at_ : At a t live flags) {row : Member} {o : Object} (sp : Spelled names rename num a row o) {v : Visit} {ra rb rc : List Rec}
+theorem member_notes {o : Object} {t : Table} {live tabled : List Object} {flags : Slice Bool} (at_ : At a t tabled flags) {tb : LinkResolve.Table} (sure : ∀ now, ∀ d ∈ hard o, Gone tabled d.ref.key → Sure tb now live d.ref.key) {row : Member} (sp : Spelled names rename num a row o) {v : Visit} {ra rb rc : List Rec}
     (ha : GroupNotes.Each (GroupNotes.Asks names rename v) row.1.val ra) (hb : GroupNotes.Each (GroupNotes.Uses names rename t v) (row.1.val.zip row.2.2.val) rb) (hc : GroupNotes.Each (GroupNotes.Gives v) row.1.val rc)
-    {U U' : Notes} (runs : Runs num (ra ++ rb ++ rc) U U') : ∃ acts, U' = noted U v acts ∧ ∀ (tb : LinkResolve.Table) now, Notes_ tb now live o acts := by
+    {U U' : Notes} (runs : Runs num (ra ++ rb ++ rc) U U') : ∃ acts, U' = noted U v acts ∧ ∀ now, Notes_ tb now live o acts := by
   have one {n : Slice Std.U8} {k} {r : Rec} (h : r ∈ [((v, n, k) : Rec)]) : r.1 = v := congrArg Prod.fst (List.mem_singleton.mp h)
   have same : ∀ r ∈ ra ++ rb ++ rc, r.1 = v := by
     intro r hr
@@ -287,7 +287,7 @@ theorem member_notes {t : Table} {live : List Object} {flags : Slice Bool} (at_ 
         · exact .inr (.inr (.inr ⟨n, .inl my, List.mem_singleton.mp mx⟩))
         · cases mx
       | _ => cases p; cases mr
-  refine ⟨acts, rfl, fun tb now => ⟨fun k hk => ?_, fun d hd _ => ?_, fun k hk => ?_⟩⟩
+  refine ⟨acts, rfl, fun now => ⟨fun k hk => ?_, fun d hd _ => ?_, fun k hk => ?_⟩⟩
   · rcases source hk with ⟨_, _, _, h⟩ | ⟨_, _, _, _, h⟩ | ⟨_, _, h⟩ | ⟨n, mn, h⟩
     · cases h
     · cases h
@@ -298,7 +298,7 @@ theorem member_notes {t : Table} {live : List Object} {flags : Slice Bool} (at_ 
     obtain ⟨m, named, rfl | ⟨know, rfl⟩⟩ := p
     · obtain ⟨es', lead, inside⟩ := into _ (List.mem_append_left _ (List.mem_append_right _ (sub_ _ List.mem_cons_self)))
       exact .inl (inside _ (by rw [show es' = _ from lead, ← key m named]; exact List.mem_cons_self))
-    · exact .inr (.inl (known_gone at_ know))
+    · exact .inr (.inl (sure now d hd (known_gone at_ know)))
   · rcases source hk with ⟨_, _, _, h⟩ | ⟨n, m, mn, named, h⟩ | ⟨n, mn, h⟩ | ⟨_, _, h⟩
     · cases h
     · cases h; exact .inl (sp.strong n mn m named)
@@ -345,11 +345,21 @@ theorem listed_ordered (l : Listed num a start reg place E files visit tale) (pl
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hy
     exact first_order placed file within (l.each f mf).1 (l.each g mg).1 (l.first f mf) (l.first g mg) h.2
 
+/-- A name that the table has a definition for is defined whenever the scan looks at a member with it. -/
+theorem tabled_sure {told live : List Object} (laid : GroupCalm.Laid a us place pl start reg) (named : ScanAsks.Named a start reg us place told) {o : Object} (lazy_ : Lazy us o) (now : Due) {d : Demand} (hd : d ∈ hard o)
+    (h : Gone (ScanAsks.tab told reg live) d.ref.key) : Sure (wide a start reg us place) now live d.ref.key := by
+  have flat := laid.whole.plain o (.inr lazy_) d hd
+  rcases ScanAsks.tab_served.mp ((served flat).mpr h) with old | ⟨y, my, out, x, mx, a_⟩
+  · by_cases some_ : ∃ y, Lazy us y ∧ Offers .gnu d y
+    · exact early_sure laid.whole flat (named.sound d flat some_ old)
+    · exact .inr fun y ly py => (some_ ⟨y, ly, (offers flat).mpr py⟩).elim
+  · exact .inl ⟨y, my, out, x, mx, a_.1⟩
+
 /-- **`Tracks` holds for Bald's `GroupPasses`.** -/
 theorem tracks {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {m : M} {rename : R}
-    (inj : ∀ a b, num a = num b → a = b) (laid : GroupCalm.Laid a us place pl start reg) (one_file : ∀ i j o, a.file i = some o → a.file j = some o → i = j) (l : Listed num a start reg place E files visit tale)
+    (inj : ∀ a b, num a = num b → a = b) (laid : GroupCalm.Laid a us place pl start reg) {told : List Object} (named : ScanAsks.Named a start reg us place told) (one_file : ∀ i j o, a.file i = some o → a.file j = some o → i = j) (l : Listed num a start reg place E files visit tale)
     (spelled : ∀ (i : Std.Usize) o row, a.member i.val = some o → members.call m i = ok (some row) → Spelled names rename num a row o) :
-    Tracks (σ := σ) members names m rename a us place start reg (Keeps num a place E) := by
+    Tracks (σ := σ) members names m rename a us place start reg told (Keeps num a place E) := by
   have ordered := listed_ordered l laid.placed laid.file laid.within
   constructor
   · rintro g s u v b g' ⟨base, U, rfl, tells, same⟩ run
@@ -398,9 +408,9 @@ theorem tracks {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option 
     obtain ⟨base', ran, run⟩ := ParseRun.bind_ok.mp run
     cases ParseRun.same run
     obtain ⟨ra, rb, rc, U', ha, hb, hc, runs, tells'⟩ := GroupNotes.extracted_exact (σ := σ) inj tells ran
-    obtain ⟨acts, rfl, notes⟩ := member_notes at_ (spelled i o row ho call) ha hb hc runs
+    obtain ⟨acts, rfl, notes⟩ := member_notes at_ (tb := wide a start reg us place) (fun now d hd h => tabled_sure laid named ((laid.member o).mpr ⟨_, ho⟩) now hd h) (spelled i o row ho call) ha hb hc runs
     have m := meets laid.placed laid.file laid.within (laid.sub _ _ ho) to_
-    refine ⟨acts, fun sweep => notes _ _, ?_⟩
+    refine ⟨acts, fun sweep => notes _, ?_⟩
     apply Exists.intro base'
     apply Exists.intro (noted U v acts)
     exact ⟨rfl, tells', same.events m acts⟩

@@ -256,7 +256,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157, and the session helps there |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
-| [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Paused. Parts wait for 157 |
+| [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | ELF first. Parts for PE wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
@@ -498,11 +498,24 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   named files (`Seed`). The loop and its start are the translated Rust (`scan_run`), and each round is a step of `Replay`
   ([ScanReplay](../verification/aeneas/ScanReplay.lean)). The translation shows the table as the same value in every round, because its
   bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
-  script, that no input in a group defines a name after its first provider (`group_shadows` is empty), and in `Calm` that `GroupPasses`
+  script, and in `Calm` that `GroupPasses`
   skips no visit that the scan takes, that no named file has a deferred COMMON symbol, and that no open reference of a loaded member
   leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside.
   Without a script the archive walk (`MapWalk`) then [holds back nothing](../verification/aeneas/ScanScript.lean), and what `Chosen` notes
   for LLD and for messages [changes no choice](../verification/aeneas/PickNotes.lean).
+- **Named files between and behind archives.** Since 30 December 2026 `scan_loads` and `tracked_loads` cover libraries and objects that come behind an archive
+  with one of their names, also those of `--as-needed`. GNU ld knows such a name only once it has read the file, so what an archive
+  member needs depends on when it is loaded. Bald decides most of it before the scan, and the theorems assume that it does so rightly (`Late`, `rows` in `Inputs`,
+  `open_` in `Seed`):
+  - The table of names (`told`) has a definition of a named file only if the file comes before all archives with the name (`Named`). It may lack one, as
+    it does for `--as-needed`.
+  - The entry of a member's reference is missing only if GNU ld reads a named file with the name before it comes from the member to the provider (`Hid`), and it is missing
+    then, unless the table has the name. `DsoShadows::hides` decides this. The queue has the references of the named files by the same rule.
+  - `group_shadows` has the first file of a group with a name that a loaded member asks for (`Shades`). That `group_shadow` then answers as the replay needs is proved for the translated
+    Rust ([shadow_exact](../verification/aeneas/GroupShadow.lean), [ScanLate](../verification/aeneas/ScanLate.lean)).
+
+  Still to prove: how the seeds of the files fill the table, `first` and `group_shadows`, `hides` for libraries that may still go, and that `resolve_filtered` applies it to each row of
+  a member, which does not translate yet (157). The second example below has such a library, but Bald leaves nothing out there. That something is left out is only shown for the replay (`between_replay`).
 - For one small link all assumptions of these theorems are proved together, so they do not exclude each other: a named file, and an
   archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
   of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
@@ -510,7 +523,7 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The table
   of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
 - For `scan_loads` there is a [second example](../verification/aeneas/PairLoads.lean), with what every static C program has: a name that two
-  archives have, and a member that asks for a name. The translated loop makes two rounds. `members_exact` has no such example yet, and no
+  archives have, and a member that asks for a name. A library with both names lies behind the archives, in the same group. The translated loop makes two rounds. `members_exact` has no such example yet, and no
   example has a late reference.
 - [tracked_loads](../verification/aeneas/GroupLinks.lean) says the same as `scan_loads` without `Calm.open_`, which had said that `GroupPasses::allows`
   skips the pass of a reference only if a loaded file defines the name. It follows from what `GroupPasses` notes: the named files up to the
@@ -536,38 +549,23 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
   All its assumptions hold together for the second example ([tracked_pair](../verification/aeneas/TrackedPair.lean)), whose files are in one group.
   Its visits are all in a first pass, so it shows nothing about a group that is read again.
-- **GNU survey on 26 December 2026.** `python3 scripts/scan-assumptions.py --all` on 7e5a8c8cfe with the scanner changes here,
-  Debian 13, GCC 14.2, Clang 22.1.8 and rustc 1.99 for the survey. The instrumented build used Cargo's release profile
-  with optimization and LTO off. All 760 commands reached the GNU wrapper. The 214 freestanding links and the 480
+- **GNU survey on 30 December 2026.** `python3 scripts/scan-assumptions.py --all`, on Ubuntu 24.04 with GCC 13.3, Clang 18.1 and rustc 1.100, with
+  Cargo's release profile. All 760 commands reached the GNU wrapper. The 214 freestanding links and the 480
   freestanding links with archives had no scan. All 66 with libc ran the scan with `Mode::All`. The last scan of each
   skipped no pass for a still unloaded target. No replay was skipped.
 
-  | Links with libc | Links | Loaded members | Passed the checks |
-  | --- | ---: | --- | ---: |
-  | GCC and Clang, C, dynamic executables and shared objects | 28 | No | 28 |
-  | G++ and Clang++, shared objects | 2 | No | 2 |
-  | Clang++, dynamic executables | 3 | No | 3 |
-  | G++, dynamic executables | 3 | No | 0 |
-  | Static and static PIE, C, C++ and Rust | 24 | Yes | 24 |
-  | Rust, dynamic executables and shared objects | 6 | Yes | 0 |
+  The checks passed for **66 of 66**. 30 of these links loaded members: the static ones, and all of Rust. On 26 December it had been 57. The other nine were the dynamic executables of G++ and the links
+  of Rust without a static libc. There `libgcc_s.so.1` or `libc.so.6` comes behind an archive with one of its names, or Bald finds out late that it stays. Its
+  names are then not in the table, and references of members lack an entry. The theorems now allow for that.
 
-  The checks passed for **57 of 66**. All 66 agreed on the members with the scan's final live flags and on both members and
-  order with a Python replay of `LinkResolve.look` and `remainder .gnu` from the dumped names, archive boundaries and ranks.
-  For instance GCC's static hello loaded 431 members and G++'s static throw loaded 653. The eight shared outputs can set
+  All 66 agreed on the members with the scan's final live flags and on both members and
+  order with a Python replay of `LinkResolve.look` and `remainder .gnu` from the dumped names, archive boundaries and ranks. The shared outputs can set
   `skip_backward` because the scan checks the queued references themselves. The separate `members_exact` still restricts it.
 
-  - The checker had treated a library's `StrongDefinition` tracker event as a 3 in the table. GNU [seeding](../crates/bald-resolve-extract-seed-inputs/src/lib.rs)
-    uses `Weak` (1) for an unconditional library before the archive. `Exports.gives` requires that it provides the name,
-    so the survey models exports as weak definitions for extraction. This accounts for four Clang++ links. The hidden-reference
-    check now requires a zero shared byte even with a regular definition, for strong rows of **all** members and for local seeds.
-  - In all nine failures `At` fails at both ends. Conditional definitions can go to [shadows](../crates/bald-resolve-extract-seeds/src/activation.rs)
-    instead of the shared byte. In the default G++ link, `libgcc_s.so.1` is needed but 143 names including `__multi3` have
-    both bytes zero. No choice of positive definition strength fixes that.
-  - All six Rust links without static libc also have nonempty `group_shadows`, violate `Command.early` and have missing
-    entries in strong reference rows. In default Rust, member 284 offers `__udivti3` before library 371, and 43 unresolved
-    rows name exports of that library. [Member resolution](../crates/bald-resolve-extract-members/src/lib.rs) drops entries
-    hidden by shadows. The scan still loaded the same 15 members in order. Extending the proof to these links needs an account
-    of how conditional definitions become visible and suppress references.
+  - GNU [seeding](../crates/bald-resolve-extract-seed-inputs/src/lib.rs) uses `Weak` (1) in the table for an unconditional library before the archive. `Exports.gives` requires that it
+    provides the name, so the survey models exports as weak definitions for extraction.
+  - What Bald decides for members that it doesn't load can be wrong, and is in the three dynamic links of G++: no member is loaded there, so it doesn't look which
+    libraries stay. So the assumptions are only about loaded members (`used` in `Inputs`, `Late` and `Quiet`). `rounds_used` says that those at the end of the run will do.
 
   This is evidence about the last completed scan. It assumes the dumped rows and ranks, the identification of retained libraries
   by SONAME and DT_NEEDED, and ordinary unrenamed names without COMMON. It does not establish `Command.placed`, intermediate

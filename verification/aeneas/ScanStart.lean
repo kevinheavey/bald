@@ -1,4 +1,5 @@
 import ScanReplay
+import ScanLate
 import ScanFirst
 import ScanRounds
 import SeedRun
@@ -7,9 +8,12 @@ import SeedRun
 (`Seeds`). With the rounds of the loop, Bald then loads the members that the reference linker loads, in the same order. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_resolve_extract_chosen (Chosen)
-open LinkResolve (Object Demand Served Offers Provides Shelf Place Lazy Due Item Replay Seeds Links demands)
+open LinkResolve (Object Demand Served Offers Provides Shelf Place Lazy Due Item Replay Seeds Links Early Met demands)
 namespace ScanStart
 open DrainRun DrainStep ScanReplay
+open ScanAsks (Named tab tab_mem)
+open ScanLate (Line)
+open GroupShadow (Shaded)
 open AppendRows (bound ok_inj)
 open ScanTurn (Spot Held)
 open ScanVisits (Visit To due)
@@ -17,26 +21,7 @@ open SeedNeeds (Table Entry)
 open ServeStep (Member)
 open ProviderPick (number several label)
 variable {σ : Type} [Foreign σ] [Calls σ]
-variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start reg xs : List Object} {pl : Nat → Place}
-
-/-- A named file and an archive have two places in a group. -/
-theorem shelves_differ (c : Command a start us reg xs place) {p y : Object} (mp : p ∈ reg) (out : p ∉ start) (z : Lazy us y)
-    (same : (place p).unit = (place y).unit) : (place p).shelf ≠ (place y).shelf := by
-  have at_ {o : Object} {P : Shelf → Prop} (h : ∃ u ∈ us, ∃ b ∈ u, P b ∧ o ∈ b.rows) : ∃ u b, P b ∧ us[(place o).unit]? = some u ∧ u[(place o).shelf]? = some b := by
-    obtain ⟨u,mu,b,mb,yes,mo⟩ := h
-    obtain ⟨k,hk,ek⟩ := List.mem_iff_getElem.mp mu
-    obtain ⟨j,hj,ej⟩ := List.mem_iff_getElem.mp mb
-    obtain ⟨r,hr,er⟩ := List.mem_iff_getElem.mp mo
-    have h1 := List.getElem?_eq_some_iff.mpr ⟨hk,ek⟩
-    have h2 := List.getElem?_eq_some_iff.mpr ⟨hj,ej⟩
-    rw [c.placed k u j b r o h1 h2 (List.getElem?_eq_some_iff.mpr ⟨hr,er⟩)]
-    exact ⟨u,b,yes,h1,h2⟩
-  intro e
-  obtain ⟨u,b,kind,h1,h2⟩ := at_ (P := fun b => b.required = true) (((c.named p).mp mp).resolve_left out)
-  obtain ⟨v,d,kind',h3,h4⟩ := at_ (P := fun b => b.required = false) z
-  rw [same,h3] at h1; cases h1
-  rw [e,h4] at h2; cases h2
-  rw [kind] at kind'; cases kind'
+variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start reg told xs : List Object} {G : Shaded} {used : Object → Prop} {pl : Nat → Place}
 
 /-- The first visit after the one in which file `j` was read. -/
 theorem first_time (seat : Placing a start reg us place pl) {i j : Std.Usize} (hi : i.val < a.base.order.rank.val.length) (hj : j.val < a.base.order.rank.val.length)
@@ -80,12 +65,13 @@ theorem first_time (seat : Placing a start reg us place pl) {i j : Std.Usize} (h
     rw [ite_eq_right (by omega),pass,Nat.zero_mul,Nat.zero_add]
 
 /-- An open reference at place `n` of the queue. A named file makes it, and it is no reference to an archive that the scan has passed. -/
-structure Seed (a : Archives) (start reg : List Object) (causes : List ScanFirst.Cause) (n : Nat) (q : Slot) : Prop where
+structure Seed (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) (causes : List ScanFirst.Cause) (n : Nat) (q : Slot) : Prop where
   user : q.user ∈ reg
   out : q.user ∉ start
   ask : q.demand ∈ demands .gnu [q.user]
   hard : q.demand.ref.weak = false
-  open_ : ¬Served reg q.demand
+  /-- No named file has the name before all archives with it, and none is read before the reference has its turn (`DsoShadows::hides`). -/
+  open_ : ¬Early (wide a start reg us place) q.demand ∧ ¬Met (wide a start reg us place) ((wide a start reg us place).seed q.user q.demand) reg q.demand
   /-- The entry notes whether the file hides the reference (`l`). No shared library defines a name that a file hides. -/
   made : ∃ (i : Std.Usize) (f : bald_input_types.FileId) (spelt : Slice Std.U8) (e : Name) (l : Bool) (q0 : Entry), a.file i.val = some q.user ∧ a.entry q.demand.ref.key = some e ∧
     bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q0 ∧ q.entry = { q0 with «local» := l } ∧ (l = false ∨ SeedNeeds.Unshared a.base e) ∧ causes[n]? = some (spelt,.File f) ∧ bald_input_types.FileId.index f = ok i
@@ -95,17 +81,17 @@ variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member
   {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 
 /-- **The queue at the start of the loop.** Nothing is loaded, and no name has a provider. -/
-theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl) {t : Table} {flags : Slice Bool}
-    (at_ : At a t reg flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
-    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (clean : chosen0.walked.keys = []) (hg : chosen0.group_shadows.entries = []) (hw : ScanScript.Plain chosen0.map_walk)
+theorem starts (c : Line a start us reg xs place) (w : Inputs members lists m raise a start reg told us place used) (seat : Placing a start reg us place pl) (late : Late members m a start reg told us place pl G used) {t : Table} {flags : Slice Bool}
+    (at_ : At a t told flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
+    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (clean : chosen0.walked.keys = []) (hg : chosen0.group_shadows = G) (hw : ScanScript.Plain chosen0.map_walk)
     (visits : ∃ vs, chosen0.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, a.file i.val = some p → vs.val[i.val]? = some v → To a.base.order v i.val ∧ v.pass.val = 0)
-    (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg causes.val n q)
-    (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
+    (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg us place causes.val n q)
+    (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Early (wide a start reg us place) d → ¬Met (wide a start reg us place) ((wide a start reg us place).seed p d) reg d → a.entry d.ref.key ≠ none →
       (p ∈ start ∨ (place p).unit ≤ (place (chosen a p d)).unit) → ∃ q ∈ qs, q.user = p ∧ q.demand = d)
     (empty : Held a.base.order scan0.pending []) (fresh : ScanNames.Fine scan0.defined ∧ ∀ n, ¬ScanNames.Has scan0.defined n)
     (room : queue.val.length ≤ 2^32) (first_ : zero.val = 0) (last_ : head.val = queue.val.length)
     (run : bald_resolve_extract_drain.wait_for_first_visits t chosen0 queue.deref causes.deref flags scan0 zero = ok scan1) :
-    ∃ l, Now a us start reg place t ⟨head,chosen0,queue,causes,flags,scan1⟩ reg l ∧
+    ∃ l, Now a us start reg told place pl G t ⟨head,chosen0,queue,causes,flags,scan1⟩ reg l ∧
       Seeds (wide a start reg us place) (l.map (item a start reg us place pl)) := by
   obtain ⟨rows,rowEach,queued⟩ := ScanFirst.first_exact t chosen0 causes.deref run
   have defined_ := ScanFirst.first_names t chosen0 causes.deref run
@@ -115,7 +101,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
   rw [whole,List.forall₂_map_left_iff] at rowEach
   obtain ⟨z,ez,er,both⟩ := forall_zip rowEach
   -- Every reference is as `reference_from` makes it.
-  have seed : ∀ p ∈ z, p.1.1 ∈ qs ∧ Seed a start reg causes.val p.1.2 p.1.1 := by
+  have seed : ∀ p ∈ z, p.1.1 ∈ qs ∧ Seed a start reg us place causes.val p.1.2 p.1.1 := by
     intro p mp
     have : p.1 ∈ qs.zipIdx 0 := by rw [ez]; exact List.mem_map_of_mem mp
     have h := List.mem_zipIdx_iff_getElem?.mp this
@@ -126,7 +112,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     chosen_eq w.seated file entry run ho fun j ⟨⟨y,hy⟩,_⟩ => by
       cases Option.some.inj ((w.base.sub _ _ hy).symm.trans file)
       exact c.outside mp out ((w.seated.members p).mpr ⟨_,hy⟩) ⟨rfl,rfl⟩
-  have made {n q} (s : Seed a start reg causes.val n q) : Stands a start place q ∧
+  have made {n q} (s : Seed a start reg us place causes.val n q) : Stands a start place q ∧
       ((place (chosen a q.user q.demand)).Lt (place q.user) → q.entry.after_provider = true) ∧ (place q.user).unit ≤ (place (chosen a q.user q.demand)).unit := by
     obtain ⟨i,f,spelt,e,l,q0,file,entry,run,own,seen,_⟩ := s.made
     have kept := s.kept
@@ -137,7 +123,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     have st := st l seen
     rw [← own] at st
     exact ⟨st,by rw [own]; exact late,up kept⟩
-  have offers {n q} (s : Seed a start reg causes.val n q) : Provides q.demand.ref.key (chosen a q.user q.demand) := by
+  have offers {n q} (s : Seed a start reg us place causes.val n q) : Provides q.demand.ref.key (chosen a q.user q.demand) := by
     obtain ⟨i,_,_,e,_,_,file,entry,_⟩ := s.made
     obtain ⟨m,o,run,ho,has,_⟩ := w.base.pick w.seated entry file
     rw [picks s.user s.out file entry m o run ho]
@@ -179,7 +165,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     have lowj := w.base.within _ _ file
     have lazy_ : Lazy us (chosen a p1.1.user p1.1.demand) := (w.seated.members _).mpr ⟨_,mem⟩
     obtain ⟨u',run',to',due_⟩ := first_time (start := start) (reg := reg) seat lowk lowj to_ pass0 (by rw [seat.file _ _ file,seat.file _ _ fk]; exact up)
-      (by rw [seat.file _ _ file,seat.file _ _ fk]; exact shelves_differ c s.user s.out lazy_)
+      (by rw [seat.file _ _ file,seat.file _ _ fk]; exact c.differ s.user s.out lazy_)
     rw [at_.order] at h3
     cases ok_inj (run'.symm.trans h3)
     refine ⟨rfl,?_,fun k' hk' => ?_⟩
@@ -203,7 +189,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
   have timed_ : rows = (z.map fun p => (p.1.1,p.2.2)).map Timed.row := by
     rw [er,List.map_map]
     exact List.map_congr_left fun p mp => (time p mp).1
-  obtain ⟨l,idle,rfl,perm,loaded,places⟩ := added_items seat at_ added _ timed_ fun y my => by
+  obtain ⟨l,idle,rfl,perm,loaded,places⟩ := added_items seat at_ (fun y ly my => (late.named.apart _ my ly).elim) (fun i y h => (w.seated.members y).mpr ⟨i,h⟩) (live := []) added _ timed_ fun y my => by
     obtain ⟨p,mp,rfl⟩ := List.mem_map.mp my
     exact (made (seed p mp).2).1
   have itemOf : ∀ e, e ∈ (z.map fun p => (p.1.1,p.2.2)).map (Timed.item a start reg us place) ↔
@@ -218,12 +204,13 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
   have idle_ : idle = [] := by
     refine List.eq_nil_iff_forall_not_mem.mpr fun e me => ?_
     obtain ⟨p,mp,rfl⟩ := (itemOf e).mp (perm.symm.subset (List.mem_append_left _ me))
-    exact seat.apart _ (lazy_ (made (seed p mp).2).1) (loaded _ me)
+    exact absurd (loaded _ me) (by simp)
   subst idle_
   rw [List.nil_append] at perm
   refine ⟨l,?_,?_,fun e me => ?_⟩
-  · refine ⟨at_,fun k e u j cl _ _ _ h => ?_,fun _ _ _ y _ _ _ my out _ => (out my).elim,?_,fun k e _ h => ?_,by simpa using held,fun p mp => ?_,?_,last_,hg,hw,fun _ h => .inl h,fun _ h => h,
-      fun _ _ _ _ _ _ _ h => by (rw [show chosen0.walked.keys = [] from clean] at h; cases h),fun _ _ _ _ _ _ _ _ _ my out _ _ _ => (out my).elim⟩
+  · have only_ : tab told reg reg = told := by simp [tab]
+    refine ⟨by rw [only_]; exact at_,fun k e u j cl _ _ _ h => ?_,fun _ _ _ y _ _ _ my out _ => (out my).elim,?_,fun k e _ h => ?_,by simpa using held,fun p mp => ?_,?_,last_,hg,hw,fun _ h => .inl h,fun _ h => h,
+      fun _ _ _ _ _ _ _ h => by (rw [show chosen0.walked.keys = [] from clean] at h; cases h),fun _ _ _ _ _ _ _ _ _ my out _ _ _ => (out my).elim,?_,fun p mp => ?_⟩
     · rw [none_] at h; cases h
     · change ScanNames.Fine scan1.defined; rw [defined_]; exact fresh.1
     · have h : ScanNames.Has scan1.defined (label e) := h
@@ -239,19 +226,30 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
       subst e2
       have s := each _ _ hq
       obtain ⟨st,late,_⟩ := made s
-      refine { st with here := ?_, gives := offers s, number_ := h3, asked := s.open_, after_ := fun _ _ => late }
+      refine { st with here := ?_, gives := offers s, number_ := h3, after_ := fun _ _ => late }
       change queue.val[p.1.position]? = _
       rw [h2,first_,Nat.zero_add,slots,List.getElem?_map,hq]; rfl
     · have := added.short
       rw [List.length_map] at this
       exact Nat.le_trans this (Nat.le_of_eq len)
-  · intro p mp d ask hard late _ ⟨y,zy,offer⟩ near
-    have open_ : ¬Served reg d := fun served => late (c.early p (by simp [(show p ∈ reg from mp)]) d ask hard served)
+    · obtain ⟨vs,hv,_⟩ := visits
+      unfold Chosen.visits at hv
+      show ∃ vs, chosen0.order = .Scan vs
+      cases e : chosen0.order with
+      | Scan vs => exact ⟨vs,rfl⟩
+      | Speculative | LldDepthFirst | LldWatched => rw [e] at hv; cases ok_inj hv
+    · obtain ⟨p',mp',e⟩ := (itemOf _).mp (perm.symm.subset (List.mem_map_of_mem (f := item a start reg us place pl) mp))
+      obtain ⟨_,s⟩ := seed p' mp'
+      rw [e]
+      have ed : p.2.demand = p'.1.1.demand := congrArg (fun x : Item => x.wait.demand) e
+      rw [ed]
+      exact s.open_
+  · intro p mp d ask hard late_ unread ⟨y,zy,offer⟩ near
     have known : a.entry d.ref.key ≠ none := fun e => by
       obtain ⟨j,hj⟩ := (w.seated.members y).mp zy
       obtain ⟨x,row,hit⟩ := offer.answers
       exact w.base.missing _ e j ⟨y,hj,x,row,hit.1⟩
-    obtain ⟨q,mq,rfl,rfl⟩ := cover p mp d ask hard open_ known near
+    obtain ⟨q,mq,rfl,rfl⟩ := cover p mp d ask hard late_ unread known near
     obtain ⟨n,hn⟩ := List.mem_iff_getElem?.mp mq
     have : (q,n) ∈ qs.zipIdx 0 := List.mem_zipIdx_iff_getElem?.mpr hn
     rw [ez] at this
@@ -262,18 +260,18 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     obtain ⟨_,s⟩ := seed p mp
     obtain ⟨st,_,up⟩ := made s
     obtain ⟨x,row,key⟩ := offers s
-    exact ⟨_,s.user,_,s.ask,s.hard,fun ⟨g,m,has,_⟩ => s.open_ ⟨g,m,has⟩,⟨_,lazy_ st,.inl (by decide),x,row,⟨key,.inl st.plain⟩,.inl st.plain⟩,.inr up,rfl⟩
+    exact ⟨_,s.user,_,s.ask,s.hard,s.open_.1,⟨_,lazy_ st,.inl (by decide),x,row,⟨key,.inl st.plain⟩,.inl st.plain⟩,.inr up,rfl⟩
 
 /-- **Bald's scan loads the members that the reference linker loads, in the same order.** The queue holds the open references of the
 named files (`Seed`), and the loop ends when nothing waits. -/
-theorem scan_loads (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl)
-    (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Command a start us reg ys place)
-    {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {flags : Slice Bool}
-    (at_ : At a t reg flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
-    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (clean : chosen0.walked.keys = []) (hg : chosen0.group_shadows.entries = []) (hw : ScanScript.Plain chosen0.map_walk)
+theorem scan_loads (w : Inputs members lists m raise a start reg told us place used) (seat : Placing a start reg us place pl)
+    (late : Late members m a start reg told us place pl G used) (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Line a start us reg ys place)
+    {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a start reg us place used V) {t t' : Table} {flags : Slice Bool}
+    (at_ : At a t told flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
+    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (clean : chosen0.walked.keys = []) (hg : chosen0.group_shadows = G) (hw : ScanScript.Plain chosen0.map_walk)
     (visits : ∃ vs, chosen0.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, a.file i.val = some p → vs.val[i.val]? = some v → To a.base.order v i.val ∧ v.pass.val = 0)
-    (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg causes.val n q)
-    (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
+    (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg us place causes.val n q)
+    (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Early (wide a start reg us place) d → ¬Met (wide a start reg us place) ((wide a start reg us place).seed p d) reg d → a.entry d.ref.key ≠ none →
       (p ∈ start ∨ (place p).unit ≤ (place (chosen a p d)).unit) → ∃ q ∈ qs, q.user = p ∧ q.demand = d)
     (empty : Held a.base.order scan0.pending []) (fresh : ScanNames.Fine scan0.defined ∧ ∀ n, ¬ScanNames.Has scan0.defined n)
     (first_ : zero.val = 0) (last_ : head.val = queue.val.length)
@@ -281,10 +279,9 @@ theorem scan_loads (w : Inputs members lists m raise a us place) (seat : Placing
     (before : V t ⟨head,chosen0,queue,causes,flags,scan1⟩) {s' : State (σ := σ)}
     (run : Rounds members names lists m rename definitions raise t ⟨head,chosen0,queue,causes,flags,scan1⟩ t' s') {u} (end_ : s'.scan.pending.pop = ok (none,u))
     {linked : List Object} (reference : Links start us linked) :
-    ∃ ys, At a t' (reg ++ ys) s'.flags ∧ (∀ o, o ∈ linked ↔ o ∈ reg ++ ys) ∧ open Classical in linked.filter (· ∉ reg) = ys := by
-  obtain ⟨l,now,seeds⟩ := starts (command [] (by simp)) w seat at_ none_ clean hg hw visits slots each cover empty fresh (calm.size before) first_ last_ visit
-  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat (fun p z d hd served => (command [p] (by simpa using z)).early p (by simp) d (List.mem_filter.mp hd).1 (by simpa using (List.mem_filter.mp hd).2) served)
-    calm run end_ now before
+    ∃ ys, At a t' (tab told reg (reg ++ ys)) s'.flags ∧ (∀ o, o ∈ linked ↔ o ∈ reg ++ ys) ∧ open Classical in linked.filter (· ∉ reg) = ys := by
+  obtain ⟨l,now,seeds⟩ := starts (command [] (by simp)) w seat late at_ none_ clean hg hw visits slots each cover empty fresh (calm.size before) first_ last_ visit
+  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat late calm run end_ now before
   have right := (command ys lazy_).ordered w.seated w.base lazy_
   exact ⟨ys,done_,replay.exact right seeds reference⟩
 /-- **What `settle_in_scan_order` does.** It starts with an empty queue of turns, calls `wait_for_first_visits`, and makes rounds until

@@ -855,6 +855,8 @@ ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize
 ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return false };	else { return true };	some (false, true)	some (true, true)	ScanScript	visit_plain
 ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
 ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
+ShadowRead	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	order.read(definer) < self.visit	order.read(definer) > self.visit	[some false, some true, some false]	[some true, some false, some false]	GroupShadow	shadow_exact
+ShadowLocal	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	&first[usize::from(local)]	&first[usize::from(!local)]	[some false, some true, some false]	[some false, some false, some true]	GroupShadow	shadow_exact
 PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
 ShardArchive	resolve-lazy-shard	src/lib.rs	first.any_member.index() < archive	first.any_member.index() <= archive	some []	some [[(0, some 1)]]	NameShard	add_exact
 ShardReal	resolve-lazy-shard	src/lib.rs	if real && first.real_member.is_none()	if real	some ([15, 16], [some (0, some 1), some (0, some 0), none])	some ([15, 16], [some (0, some 4), some (0, some 0), none])	NameShard	add_exact

@@ -238,10 +238,11 @@ inductive Then (live : List Object) (now : Due) (o : Object) (d : Demand) : List
   | absent : (∀ y, Lazy t.units y → ¬Offers .gnu d y) → Then live now o d []
   | defined : Met t now live d → Then live now o d []
   | early : Early t d → Then live now o d []
+  /-- GNU ld has passed all archives with the name for good. -/
+  | passed : (t.place (t.pick o d)).unit < (t.place o).unit → Then live now o d []
   /-- A named file is read before the provider has its turn. -/
   | hidden : (t.place o).unit ≤ (t.place (t.pick o d)).unit → Met t (now.next (t.size (t.place (t.pick o d)).unit) (t.place (t.pick o d))) t.reg d →
       Then live now o d []
-  /-- The link needs no archive that GNU ld has passed for good. -/
   | queued : ¬Met t now live d → ¬Early t d → (∃ y, Lazy t.units y ∧ Offers .gnu d y) → (t.place o).unit ≤ (t.place (t.pick o d)).unit →
       Then live now o d [⟨⟨o,d,t.pick o d⟩,now.next (t.size (t.place (t.pick o d)).unit) (t.place (t.pick o d))⟩]
 
@@ -356,18 +357,18 @@ private structure Read (t : Table) (u n : Nat) (have_ ys : List Object) : Prop w
   only : ∀ o ∈ have_, o ∈ t.reg ∨ o ∈ ys
   past : ∀ y ∈ ys, (t.place y).unit ≤ u
 
-private theorem Here.mono {now later : Due} {p : Object} (h : Here t now p) (up : now.unit < later.unit ∨ (now.unit = later.unit ∧ now.visit ≤ later.visit)) : Here t later p := by
+theorem Here.mono {now later : Due} {p : Object} (h : Here t now p) (up : now.unit < later.unit ∨ (now.unit = later.unit ∧ now.visit ≤ later.visit)) : Here t later p := by
   unfold Here at *
   rcases h with h | h
   · exact .inl h
   · exact .inr (by omega)
 
-private theorem Met.mono {now later : Due} {live more : List Object} {d : Demand} (h : Met t now live d) (sub : ∀ o ∈ live, o ∈ more)
+theorem Met.mono {now later : Due} {live more : List Object} {d : Demand} (h : Met t now live d) (sub : ∀ o ∈ live, o ∈ more)
     (up : now.unit < later.unit ∨ (now.unit = later.unit ∧ now.visit ≤ later.visit)) : Met t later more d :=
   let ⟨o,mo,here,has⟩ := h
   ⟨o,sub o mo,fun r => (here r).mono up,has⟩
 
-private theorem Due.up {a b : Due} (h : ¬b.Lt a) : a.unit < b.unit ∨ (a.unit = b.unit ∧ a.visit ≤ b.visit) := by
+theorem Due.up {a b : Due} (h : ¬b.Lt a) : a.unit < b.unit ∨ (a.unit = b.unit ∧ a.visit ≤ b.visit) := by
   unfold Due.Lt at h; omega
 
 private theorem Pull.of_split {live front back : List Object} {o : Object} (hit : ∃ d ∈ demands .gnu live, Eligible .gnu live (d,o))
@@ -387,7 +388,7 @@ private theorem Pull.of_split {live front back : List Object} {o : Object} (hit 
 section
 variable {xs : List Object}
 
-private theorem spot (right : t.Ordered xs) {P : Shelf → Prop} {o : Object} (h : ∃ u ∈ t.units, ∃ b ∈ u, P b ∧ o ∈ b.rows) :
+theorem spot (right : t.Ordered xs) {P : Shelf → Prop} {o : Object} (h : ∃ u ∈ t.units, ∃ b ∈ u, P b ∧ o ∈ b.rows) :
     ∃ u b, P b ∧ t.units[(t.place o).unit]? = some u ∧ u[(t.place o).shelf]? = some b ∧ b.rows[(t.place o).row]? = some o ∧
       u.length = t.size (t.place o).unit ∧ (t.place o).shelf < t.size (t.place o).unit := by
   obtain ⟨u,mu,b,mb,yes,mo⟩ := h
@@ -403,7 +404,7 @@ private theorem spot (right : t.Ordered xs) {P : Shelf → Prop} {o : Object} (h
   exact hj
 
 /-- A named file and a member are not on one shelf. -/
-private theorem apart (right : t.Ordered xs) {g y : Object} (mg : g ∈ t.reg) (out : g ∉ t.start) (z : Lazy t.units y)
+theorem apart (right : t.Ordered xs) {g y : Object} (mg : g ∈ t.reg) (out : g ∉ t.start) (z : Lazy t.units y)
     (same : (t.place g).unit = (t.place y).unit) : (t.place g).shelf ≠ (t.place y).shelf := by
   intro e
   obtain ⟨u,b,kind,h1,h2,_⟩ := spot right (P := fun b => b.required = true) (((right.named g).mp mg).resolve_left out)
@@ -416,7 +417,7 @@ private theorem apart (right : t.Ordered xs) {g y : Object} (mg : g ∈ t.reg) (
   cases kind'
 
 /-- Such a name has its definition before any look at a member that offers it. -/
-private theorem Early.met (right : t.Ordered xs) {d : Demand} (h : Early t d) {y : Object} (z : Lazy t.units y) (offer : Offers .gnu d y) {at_ : Due}
+theorem Early.met (right : t.Ordered xs) {d : Demand} (h : Early t d) {y : Object} (z : Lazy t.units y) (offer : Offers .gnu d y) {at_ : Due}
     (look : at_.At (t.size (t.place y).unit) (t.place y)) : Met t at_ t.reg d := by
   obtain ⟨g,mg,has,which⟩ := h
   refine ⟨g,mg,fun _ => ?_,has⟩
@@ -525,7 +526,7 @@ private theorem Now.perm {now : Due} {live ys : List Object} {queue again : List
     ahead := fun p mp d ask hard missing y z offer => (h.ahead p mp d ask hard missing y z offer).imp id
       (Or.imp id fun ⟨e,me,h⟩ => ⟨e,same.mem_iff.mp me,h⟩)}
 
-private theorem not_named (right : t.Ordered xs) {x : Object} (z : Lazy t.units x) : x ∉ t.reg :=
+theorem not_named (right : t.Ordered xs) {x : Object} (z : Lazy t.units x) : x ∉ t.reg :=
   fun m => apart right m (right.lazy_start z) z rfl rfl
 
 private theorem Now.drop {now : Due} {live ys : List Object} {e : Item} {queue : List Item} (h : Now t now live ys (e :: queue)) (right : t.Ordered xs)
@@ -579,7 +580,7 @@ private theorem Now.waiting {now : Due} {live ys have_ : List Object} {queue : L
   · exact ⟨e,me,first _ look since seen⟩
 
 /-- Two members at one place are the same. -/
-private theorem same_place (right : t.Ordered xs) {x y : Object} (zx : Lazy t.units x) (zy : Lazy t.units y) (e : t.place x = t.place y) : x = y := by
+theorem same_place (right : t.Ordered xs) {x y : Object} (zx : Lazy t.units x) (zy : Lazy t.units y) (e : t.place x = t.place y) : x = y := by
   obtain ⟨u,b,_,h1,h2,h3,_⟩ := spot right (P := fun b => b.required = false) zx
   obtain ⟨v,c,_,h4,h5,h6,_⟩ := spot right (P := fun b => b.required = false) zy
   rw [e] at h1 h2 h3
@@ -763,7 +764,7 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
     obtain ⟨d,md,ws,one,mf⟩ := from_ f m
     obtain ⟨ask,hard⟩ : d ∈ demands .gnu [e.wait.provider] ∧ d.ref.weak = false := by simpa using md
     cases one with
-    | absent | defined | early | hidden => cases mf
+    | absent | defined | early | passed | hidden => cases mf
     | queued a late b c => exact ⟨d,ask,hard,a,late,b,c,List.mem_singleton.mp mf⟩
   refine ⟨by rw [h.parts]; simp,fun y m => ?_,fun f m => ?_,fun f m reg => ?_,fun f m missing => ?_,fun p mp d ask hard missing y z offer => ?_,
     fun y m => ?_,fun f m plain served => ?_⟩
@@ -866,6 +867,17 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
       | absent no => exact (no y z offer).elim
       | defined s => exact (missing (s.mono (fun _ m => m) back_)).elim
       | early e => exact (late e).elim
+      | passed far =>
+        obtain ⟨_,_,order⟩ := right.sooner _ mx d ask hard late y z offer
+        refine (back ?_).elim
+        rcases order with same | ⟨st,_⟩ | ⟨_,soon⟩
+        · rw [same]; exact far
+        · exact (xout st).elim
+        · unfold Ahead at soon
+          split at soon
+          · omega
+          · simp only [Sooner,Place.group,Place.Lt] at soon
+            split at soon <;> split at soon <;> (try split at soon) <;> (try split at soon) <;> omega
       | hidden up met => exact .inr (.inl fun at_ reach since _ => met.mono (fun _ m => m) (Due.up (next_ up at_ reach since)))
       | queued _ _ _ up =>
         exact .inr (.inr ⟨_,List.mem_append_right _ (sub _ (List.mem_singleton.mpr rfl)),rfl,rfl,fun at_ reach since _ => next_ up at_ reach since⟩)
