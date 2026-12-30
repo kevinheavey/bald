@@ -3284,10 +3284,10 @@ Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-
 and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
 [stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
 
-`Requests`, `Orders` and `Exports` are proved for a file (`requests_`, `orders_checked`, `exports_checked`). What they assume besides `Means`
-[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` and `ShortExportExample` meet all of it. Left are:
+`Requests`, `Orders`, `Exports` and the copied variables are proved for a file (`requests_`, `orders_checked`, `exports_checked`, `copied_`). What they assume besides `Means`
+[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample`, `ShortExportExample` and `ShortCopyExample` meet all of it. Left are:
 
-1. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file. The layout is there for files with a loader too (`LaidCase.laidout`). The proofs about references
+1. The step to `runs`, and one theorem that joins all parts for a whole file. The layout is there for files with a loader too (`LaidCase.laidout`). The proofs about references
    (`ShortNameProofs` to `ShortFileProofs`) are for programs without a loader (`Alone`). They need `Loaded` instead, and `bound` for the names that the loader finds.
 2. Fewer tests, where a proof is within reach: which definition wins in a link with libraries. `owner_same` and `joined` have this for links without libraries. The search goes by the same rules if
    no library has the name of a COMMON variable.

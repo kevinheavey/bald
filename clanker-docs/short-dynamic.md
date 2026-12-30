@@ -70,7 +70,10 @@ It reaches 1,544 lines of code and 500 of comments, static programs included.
 - [ShortExportExample](../verification/ShortExportExample.lean) has a real file that meets all premises of `exports_checked` at once: a shared library with a version script, a function that others
   find, one that they don't, a thread-local variable and a constructor.
 
-Still open are copies, the step from there to `runs`, and the step from the words of a command.
+- [ShortCopyProofs](../verification/ShortCopyProofs.lean) has the clause about copied variables (`Loaded.copied_`). That the copy has the address, size and alignment that the row says, can be read and
+  written, stays writable, and is a row that glibc finds all comes from the detailed description. [ShortCopyExample](../verification/ShortCopyExample.lean) has a real program with a copy that meets all premises.
+
+Still open are the step from there to `runs`, and the step from the words of a command.
 
 ### What the proof assumes
 
@@ -88,6 +91,7 @@ These are the conditions besides the detailed description. A file that breaks on
 | `Agree.honest` | Each row that defines a name is for such a definition, for one in a section that takes no memory, for another name of a copied variable, for a limit of the image such as `_end` with the right address, or for a version. | Linkers export nothing else. |
 | `Agree.sources` | Both have the same sections of the objects, with the same contents, relocations and groups, and COMMON storage has the size that the objects ask for. The proof leaves out old lists of constructors (`.ctors`). | Both read them from the same bytes, and compilers write `.init_array`. |
 | `Agree.addresses` | The conditions `flat`, `complete`, `entries` and `low` of [ShortConditions](../verification/ShortConditions.lean) for programs without a loader. Constants are never written or run, and only the inputs have thread-local data. | The same as there. |
+| `Agree.copies` | Both have the same library for a copied variable, which isn't protected there and has the alignment that both read. If the detailed description takes it for constant, the library can't write it. The other names of the variable, with their versions, lead to the copy if others can ask for them. | Both read the same library. Linkers export all names of a copied variable that they or the program can use. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
 For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,453 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the

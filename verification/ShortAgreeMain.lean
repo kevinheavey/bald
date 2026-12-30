@@ -2,6 +2,7 @@ import ShortAgree
 import ShortCheckDynamic
 import ShortRequestAgree
 import ShortSectionAgree
+import ShortCopyAgree
 import SystemLinkMeaningFind
 import LinkReferenceCommand
 import LinkReferenceSystem
@@ -62,8 +63,9 @@ def premises (path : String) (words : List String) : IO (List String) := do
   let drops := (Check.bind t_.objects).drops
   let exports := unlike t_ c ++ (List.range c.places.count).filterMap fun j =>
     if Agree.offered t_ c (storageOf c.link t_.objects.size) j then none else some s!"row of {String.ofList ((Short.nameRow b j).name.map Char.ofNat)}"
+  let known := (Check.names x r).strong
   return (([("a loader",c.loaded),("missing names",!c.options.tolerant && c.options.ignored.isEmpty),("optional names",c.separated x t)] ++ Agree.parts x r c first.files t.rows ++ Agree.dynamicSettings r c ++ [("versions of libraries",Agree.sameVersions x c)] ++
-    Agree.sources t_.objects c (fun o n => drops[o]!.getD n false) ++ Agree.addresses t_.objects c).filter (!·.2)).map (·.1) ++ exports.take 5
+    Agree.sources t_.objects c (fun o n => drops[o]!.getD n false) ++ Agree.addresses t_.objects c ++ [("copied variables",Agree.copies t_ c known.contains)]).filter (!·.2)).map (·.1) ++ exports.take 5
 
 def main (words : List String) : IO UInt32 := do
   try

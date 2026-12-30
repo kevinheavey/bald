@@ -15,6 +15,17 @@ theorem short_byte (b : ByteArray) (i : Nat) : Short.byte b i = bytes b i := (Sh
 attribute [cbv_opaque] Short.byte
 attribute [cbv_eval] short_byte
 
+/-- The definition with tests, which evaluate. -/
+theorem own_tests (x : Short.Inputs) (n : Short.Name) : Short.ownDefinition x n =
+    let raw := x.filter (!·.shared)
+    let y := Short.objects x
+    let all := (List.range raw.size).flatMap fun o => (List.range raw[o]!.symbols.size).filterMap fun i =>
+      let s := y[o]!.symbols[i]!
+      if s.name == n && Short.strength y o s != 0 then some (Short.strength y o s,s.kind,raw[o]!.symbols[i]!.name) else none
+    (all.find? (·.1 == Short.strongest y n)).map (·.2) := by
+  unfold Short.ownDefinition
+  simp only [Bool.and_eq_true,beq_iff_eq,bne_iff_ne]
+
 evaluated shortObject : Short.Object := Short.readObject mo false
 evaluated shortLibrary : Short.Object := (Short.readObject so false).opened
 noncomputable def shortInputs : Short.Inputs := #[shortObject,shortLibrary]

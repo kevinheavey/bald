@@ -12,6 +12,7 @@ import ShortRequestExamples
 import ShortRequestProofs
 import ShortLoaderExample
 import ShortExportExample
+import ShortCopyExample
 import ShortDecodeProofs
 import ShortAgreeProofs
 import Lean.Elab.Command
