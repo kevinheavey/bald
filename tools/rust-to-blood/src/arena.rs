@@ -65,6 +65,28 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Three functions look into it: two record an index and one reads it.
+    (
+        "bald_input_archive_index::catalog::Catalog",
+        &[(
+            "-entries",
+            "bald_par::Mutex<std::collections::HashMap<std::string::String, \
+             std::sync::Arc<bald_input_archive_index::catalog::Entry<'_>>>>",
+        )],
+    ),
+    // A file that a thread makes longer, for the program that writes the main output.
+    (
+        "bald_output_reservation::Reservation",
+        &[("-0", "bald_par::Mutex<std::option::Option<bald_output_reservation::Held>>")],
+    ),
+    // Its value takes the memory of its seed.
+    (
+        "bald_parallel_write::SeededOnce",
+        &[
+            ("-once", "bald_par::OnceFlag"),
+            ("-slot", "std::cell::UnsafeCell<bald_parallel_write::SeededOnceSlot<S, T>>"),
+        ],
+    ),
     // Where a table has its memory can't be observed.
     (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // The decoded rows are kept in the storage, at an address.
@@ -312,18 +334,32 @@ impl<'tcx> Cx<'_, 'tcx> {
                 kept.push(given);
                 continue;
             }
-            let empty = match &self.thir[self.peel(given.expr)].kind {
-                ExprKind::Call { fun, args, .. } if args.is_empty() => match self.et(*fun).kind() {
-                    ty::FnDef(def, _) => self.tr.tcx.item_name(*def).as_str() == "default",
-                    _ => false,
-                },
-                _ => false,
-            };
-            if !empty {
+            if !self.is_empty_value(given.expr) {
                 self.tr.kept_field(field, self.span(given.expr))?;
             }
         }
         Ok(kept)
+    }
+
+    /// Whether this is what `Default` or `new` give without arguments, in a lock or not, or the
+    /// raw memory of a `SeededOnce` with its seed. Nothing is lost with it but what can't be read.
+    fn is_empty_value(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+                let path = self.tr.path(*def);
+                match (&**args, self.tr.tcx.item_name(*def).as_str()) {
+                    ([], "default" | "new") => true,
+                    ([inner], "new") => {
+                        let within = ["bald_par::Mutex", "std::cell::UnsafeCell"];
+                        within.iter().any(|w| path.starts_with(w)) && self.is_empty_value(*inner)
+                    }
+                    _ => false,
+                }
+            }
+            ExprKind::Adt(adt) if adt.adt_def.is_union() => adt.fields.iter().all(|f| !self.effects(f.expr)),
+            _ => false,
+        }
     }
 
     /// The allocator of a new table, which Blood has no need of. It must be made for the table.
