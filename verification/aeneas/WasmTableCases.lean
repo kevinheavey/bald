@@ -15,8 +15,12 @@ instance types : Foreign Unit where
   type6 := Unit
 
 instance calls : Calls Unit where
-  function0 _ _ _ _ := ok ()
-  function1 x _ := ok (.Ok x)
+  function0 _ f := ok (.Ok (), f)
+  function1 _ _ _ := ok ()
+  function2 s := ok (.Borrowed s)
+  function3 _ _ _ _ := ok ()
+  function4 x _ := ok (.Ok x)
+  function5 _ := ok (.Ok false)
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
@@ -57,6 +61,19 @@ def imported : Option (List (Option Nat)) :=
   | .ok (.Ok (), _, values) => some (refs.map fun r => ((values : List ((Std.Usize × Std.Usize) × Std.U32)).find? (·.1 = r)).map (·.2.val))
   | _ => none
 
+/-- An object that imports the table of functions and has no symbol for it. -/
+def old : bald_wasm_object.object.Object := { object with tables := vec [import_ (toStr "__indirect_function_table")] }
+
+/-- Whether the old object may be in the link if the table of functions is table 0 or 1, and if it is left out of the link. -/
+def olds : List (Option Bool) :=
+  [(0#u32, true), (1#u32, true), (1#u32, false)].map fun (table, live) =>
+    match (tables.check_old (.from [object, old] (by simp; scalar_tac)) (.from [true, live] (by simp; scalar_tac)) (some table)).match with
+    | .ok (.Ok ()) => some true
+    | .ok (.Err _) => some false
+    | _ => none
+
+def TableOldNumber := olds
+def TableOldLive := olds
 def TableSymbol := imported
 def TableSpelling := imported
 def TableBase := numbers

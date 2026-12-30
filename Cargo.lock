@@ -28738,7 +28738,6 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
- "bald-input-archive",
  "bald-par",
  "bald-timing",
  "bald-wasm-binary",
@@ -29889,6 +29888,7 @@ name = "bald-wasm-tables"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-input-archive",
  "bald-wasm-binary",
  "bald-wasm-import-names",
  "bald-wasm-instructions",
