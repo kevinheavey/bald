@@ -30,7 +30,7 @@ def one : EntryRef := nameRef 5#usize
 def two : EntryRef := nameRef 8#usize
 
 def order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
-  ⟨vec [5#u32, 5#u32, 5#u32, 5#u32, 5#u32], none, vec [], vec [0#u32, 1#u32, 2#u32, 2#u32, 3#u32], false, false, false, false⟩
+  ⟨vec [5#u32, 5#u32, 5#u32, 5#u32, 5#u32], none, vec [], vec [0#u32, 1#u32, 2#u32, 2#u32, 4#u32], false, false, false, false⟩
 
 def providers : Slice Provider := Slice.from [⟨mem 2#u32, some (mem 2#u32)⟩, ⟨mem 3#u32, some (mem 3#u32)⟩] (by simp only [List.length_cons, List.length_nil]; scalar_tac)
 
@@ -157,7 +157,7 @@ theorem ranks (i : Nat) (h : i < 5) : ScanReach.rankOf (ProviderPick.scan order)
   have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl <;> simp [ScanReach.rankOf, ProviderPick.scan, order, vec]
 theorem first : ScanReach.startOf (ProviderPick.scan order) 0 = 0 ∧ ScanReach.startOf (ProviderPick.scan order) 1 = 1 ∧
-    ScanReach.startOf (ProviderPick.scan order) 2 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 3 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 4 = 3 := by
+    ScanReach.startOf (ProviderPick.scan order) 2 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 3 = 2 ∧ ScanReach.startOf (ProviderPick.scan order) 4 = 4 := by
   simp [ScanReach.startOf, ProviderPick.scan, order, vec]
 theorem places : place user = ⟨0, 0, 0⟩ ∧ place near = ⟨0, 1, 0⟩ ∧ place far = ⟨0, 2, 0⟩ ∧ place last = ⟨0, 2, 1⟩ ∧ place lib = ⟨0, 3, 0⟩ := ⟨rfl, rfl, rfl, rfl, rfl⟩
 theorem length_ : order.rank.val.length = 5 ∧ order.start.val.length = 5 := by simp [order, vec]
