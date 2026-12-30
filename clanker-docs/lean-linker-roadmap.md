@@ -4087,6 +4087,7 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. Of four rare differences, two were mistakes of Bald and are corrected: it keeps interposing
    tables and thread-local initializers, which dyld finds by their type, and an atom whose exported or pinned name lost to another file if it has a second name. Two are being measured with Apple's linkers:
    lists such as `__objc_classlist` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, and local symbols with `REFERENCED_DYNAMICALLY`. The claim keeps both.
+   What each object's roots are is proved (`roots_exact`). Left: that they include the claim's, and the names that `collect` looks up.
 4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).

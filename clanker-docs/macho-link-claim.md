@@ -478,7 +478,19 @@ as the link's. `leads_is` assumes what the proof of the link's table does, and:
 A walk's worker used to take the definitions of a name out of a shared table. Now names have marks as atoms do, which is as fast. Sections marked `S_ATTR_LIVE_SUPPORT` are tried once more at the
 end, and also stay if they use a name that is only used elsewhere, such as tentative storage.
 
-Not proved yet: the start, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What each object starts the walk with.** `roots_exact` in [MachoLiveRooted](../verification/aeneas/MachoLiveRooted.lean) proves what is among the roots that `object_roots` in
+[bald-macho-live-roots](../crates/bald-macho-live-roots/src/lib.rs) finds (`Rooted`):
+
+- the atom of a definition that is pinned, or that other images may find. For a weak one that is the atom of the definition that the link chose;
+- the atom of a replaced weak definition that is pinned or asked for, if a name that counts is there as well;
+- each section that dyld finds by its type or that has `S_ATTR_NO_DEAD_STRIP` (`forced`), and most sections of an object without `MH_SUBSECTIONS_VIA_SYMBOLS` (`whole`), unless replaced definitions alone
+  name them (`Only`);
+- the name of tentative storage or of a number that is pinned or that other images may find, if no atom defines it.
+
+It assumes that the names have the numbers that the table gives them, and what `collect` tells it of the command: which symbols other images may find, and which are labels (`Inputs`).
+Tests by a section's name (`root_by_name`, `cut_by_structure`) are not translated. The step from these roots to those of the claim is open.
+
+Not proved yet: that these are all roots of the claim, unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 

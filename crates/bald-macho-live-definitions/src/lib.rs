@@ -48,6 +48,16 @@ impl Definitions {
         }
     }
 
+    /// Whether `name` means something else than its definition in `atom`.
+    #[inline]
+    pub fn loses(&self, name: NameId, atom: AtomId) -> bool {
+        match self.targets.get(name.index()) {
+            Some(Some((chosen, _))) => *chosen != atom,
+            Some(None) => true,
+            None => false,
+        }
+    }
+
     pub fn is_weak(&self, name: NameId) -> bool {
         matches!(self.targets.get(name.index()), Some(Some((_, true))))
     }
