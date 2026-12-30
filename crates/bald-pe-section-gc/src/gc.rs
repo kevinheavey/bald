@@ -12,6 +12,7 @@ use bald_pe_gc_definitions::{Definition, Definitions};
 use bald_pe_names::names::{IdItem, NONE};
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
+use bald_script_claim::AnyOfFile;
 use bstr::ByteSlice;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -219,18 +220,18 @@ pub fn retain_reachable<'a>(
         let specs = script.commands().iter().flat_map(bald_script_sections::Command::input_specs);
         bald_script_claim::AnySpec::new(specs.filter(|spec| spec.keep).collect())
     });
-    let also = |oi: usize, si: usize| {
-        let object = &objects[oi];
-        kept_inputs.as_ref().is_some_and(|specs| {
-            let name = object.section_name_at(si);
-            specs.may_match(name) && specs.matches(object.origin.source(&object.name), name, 0)
-        })
+    let also = |specs: Option<&AnyOfFile>, oi: usize, si: usize| {
+        specs.is_some_and(|specs| specs.matches(objects[oi].section_name_at(si), 0))
     };
     let gnu_script =
         options.gnu_ld.then(|| options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes));
     let mut work: Vec<InputSectionRef> = par
         .into_iter(0..objects.len())
-        .flat_map_iter(|oi| start::sections(oi, &objects[oi], &kept[oi], &roles[oi], gnu_script, |si| also(oi, si)))
+        .flat_map_iter(|oi| {
+            let object = &objects[oi];
+            let specs = kept_inputs.as_ref().map(|specs| specs.of_file(object.origin.source(&object.name)));
+            start::sections(oi, object, &kept[oi], &roles[oi], gnu_script, |si| also(specs.as_ref(), oi, si))
+        })
         .collect();
     par.iter(&work).for_each(|&root| _ = walk.reach(root));
     let enqueue = |target: InputSectionRef, work: &mut Vec<InputSectionRef>| {

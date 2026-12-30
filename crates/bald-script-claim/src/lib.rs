@@ -2,11 +2,14 @@
 //! kept apart from the script's data so that changing them rebuilds only
 //! the crates that place sections.
 use bald_input_origin::Source;
+use bald_script_file_match::index::FileIndex;
 use bald_script_file_match::{FilePattern, excludes};
 use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
-use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits};
+use bald_script_spec_index::{
+    ByFile, Commons, Merged, ScriptIndex, SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits,
+};
 use bald_symbol_pattern::Pattern;
 use rustc_hash::FxHashMap;
 
@@ -54,10 +57,10 @@ impl Claim for Sections {
         }
     }
     fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
-        constrained_from(self, index(self), file.into(), section, flags, &mut Work::default())
+        constrained_from(self, (&index(self).all, None), file.into(), section, flags, &mut Work::default())
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
-        common_place(self, &common_takers(self, &|ci| self.dropped(ci)), file)
+        common_place(self, &common_takers(self, common_specs(self, file), &|ci| self.dropped(ci)), file)
     }
 }
 
@@ -71,29 +74,42 @@ struct CommonTaker<'s> {
     leftover: bool,
 }
 
-/// Those of a script without the output descriptions, by command index, that
-/// are `gone`.
-fn common_takers<'s>(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Vec<CommonTaker<'s>> {
-    if !script.claim_state().has_common || script.default_precedes && !script.common_before_default {
+/// In document order, the specs with a `COMMON` that can take those of `file`,
+/// or with none those of files no description names.
+fn common_specs(script: &Sections, file: Option<Source<'_>>) -> Vec<SpecAt> {
+    if !script.claim_state().has_common {
         return Vec::new();
     }
-    let takers = script.commands().iter().enumerate().flat_map(|(ci, command)| {
-        command.input_specs().filter(|spec| spec.common).filter_map(move |spec| {
-            let (place, leftover) = match command {
-                Command::Discard(_) => (Place::Discard, false),
-                Command::Output(output) if !gone(ci) => {
-                    let taken = spec.matches_flags(script.common_flags());
-                    if !taken && !spec.common_default {
-                        return None;
-                    }
-                    let name = output.name.as_bytes();
-                    (Place::Into { name, rank: spec.rank, sort: SortKind::None, keep: spec.keep }, !taken)
+    let Some(Commons { files, others, all }) = &index(script).commons else { return Vec::new() };
+    let Some(file) = file else { return all.clone() };
+    let mut specs = files.candidates(file);
+    specs.extend_from_slice(others);
+    specs.sort_unstable();
+    specs
+}
+
+/// `specs` without those in the output descriptions, by command index, that
+/// are `gone`.
+fn common_takers<'s>(script: &'s Sections, specs: Vec<SpecAt>, gone: &dyn Fn(usize) -> bool) -> Vec<CommonTaker<'s>> {
+    if script.default_precedes && !script.common_before_default {
+        return Vec::new();
+    }
+    let takers = specs.into_iter().filter_map(|at| {
+        let (spec, output) = spec_at(script, at)?;
+        let (place, leftover) = match output {
+            None => (Place::Discard, false),
+            Some(_) if gone(at.cmd_index as usize) => return None,
+            Some(output) => {
+                let taken = spec.matches_flags(script.common_flags());
+                if !taken && !spec.common_default {
+                    return None;
                 }
-                Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
-            };
-            let ordinary = !command.output().is_some_and(|output| output.overwrite);
-            Some(CommonTaker { spec, place, ordinary, leftover })
-        })
+                let name = output.name.as_bytes();
+                (Place::Into { name, rank: spec.rank, sort: SortKind::None, keep: spec.keep }, !taken)
+            }
+        };
+        let ordinary = !output.is_some_and(|output| output.overwrite);
+        Some(CommonTaker { spec, place, ordinary, leftover })
     });
     takers.collect()
 }
@@ -126,22 +142,22 @@ fn common_place<'s>(script: &'s Sections, takers: &[CommonTaker<'s>], file: Opti
 
 /// [`Claim::common_home`] for many files, when the link itself knows which
 /// output descriptions, by command index, are not there.
-pub struct CommonHomes<'s> {
+pub struct CommonHomes<'s, 'g> {
     script: &'s Sections,
-    takers: Vec<CommonTaker<'s>>,
+    gone: &'g dyn Fn(usize) -> bool,
     /// Those of files no description names.
     others: Option<Place<'s>>,
 }
 
-impl<'s> CommonHomes<'s> {
-    pub fn new(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Self {
-        let takers = common_takers(script, gone);
-        let others = common_place(script, &takers, None);
-        Self { script, takers, others }
+impl<'s, 'g> CommonHomes<'s, 'g> {
+    pub fn new(script: &'s Sections, gone: &'g dyn Fn(usize) -> bool) -> Self {
+        let others = common_place(script, &common_takers(script, common_specs(script, None), gone), None);
+        Self { script, gone, others }
     }
 
     pub fn of(&self, file: Source<'_>) -> Option<Place<'s>> {
-        common_place(self.script, &self.takers, Some(file)).or(self.others)
+        let takers = common_takers(self.script, common_specs(self.script, Some(file)), self.gone);
+        common_place(self.script, &takers, Some(file)).or(self.others)
     }
 }
 
@@ -178,6 +194,25 @@ pub struct AnySpec<'s> {
     names: NameFilter,
     /// Finds the specs that a name can match, once there are many.
     index: Option<SpecIndex>,
+    /// Finds those that can name a file, and the rest, once there are many.
+    by_file: Option<(FileIndex<usize>, Box<AnySpec<'s>>)>,
+}
+
+/// [`AnySpec`] for the sections of one file.
+pub struct AnyOfFile<'a, 's, 'f> {
+    file: Source<'f>,
+    /// Those that name the file, unless `others` holds them too.
+    named: Option<AnySpec<'s>>,
+    others: &'a AnySpec<'s>,
+}
+
+impl AnyOfFile<'_, '_, '_> {
+    /// As [`AnySpec::matches`] for this file.
+    #[inline]
+    pub fn matches(&self, section: &[u8], flags: u64) -> bool {
+        self.named.as_ref().is_some_and(|named| named.matches(self.file, section, flags))
+            || self.others.matches(self.file, section, flags)
+    }
 }
 
 impl<'s> AnySpec<'s> {
@@ -185,6 +220,23 @@ impl<'s> AnySpec<'s> {
     const FEW: usize = 32;
 
     pub fn new(specs: Vec<&'s InputSpec>) -> Self {
+        let mut all = Self::by_section(specs);
+        if all.specs.len() > Self::FEW {
+            let (files, rest) = FileIndex::new(all.specs.iter().enumerate().map(|(at, spec)| (&spec.file, at)));
+            all.by_file = (files.len() > Self::FEW)
+                .then(|| (files, Box::new(Self::by_section(rest.into_iter().map(|at| all.specs[at]).collect()))));
+        }
+        all
+    }
+
+    /// Those to try for each section of `file`.
+    pub fn of_file<'f>(&self, file: Source<'f>) -> AnyOfFile<'_, 's, 'f> {
+        let Some((files, others)) = &self.by_file else { return AnyOfFile { file, named: None, others: self } };
+        let named = files.candidates(file).into_iter().map(|at| self.specs[at]).filter(|spec| spec.matches_file(file));
+        AnyOfFile { file, named: Some(Self::by_section(named.collect())), others }
+    }
+
+    fn by_section(specs: Vec<&'s InputSpec>) -> Self {
         let names = NameFilter::of(specs.iter().copied());
         let index = (specs.len() > Self::FEW).then(|| {
             let mut index = SpecIndexBuilder::default();
@@ -193,7 +245,7 @@ impl<'s> AnySpec<'s> {
             }
             index.finish()
         });
-        Self { specs, names, index }
+        Self { specs, names, index, by_file: None }
     }
 
     /// Whether one could match a section of this name.
@@ -203,6 +255,9 @@ impl<'s> AnySpec<'s> {
     }
 
     pub fn matches(&self, file: Source<'_>, section: &[u8], flags: u64) -> bool {
+        if !self.may_match(section) {
+            return false;
+        }
         match &self.index {
             None => self.specs.iter().any(|spec| spec.matches(file, section, flags)),
             Some(index) => index.candidates(section).any(|at| self.specs[at.item_index].matches(file, section, flags)),
@@ -300,22 +355,29 @@ impl Work {
 /// The claims of one input file's sections.
 ///
 /// A script for firmware can have thousands of rules that name a file, and
-/// each section of a file would try the rules of all others. Once a file has
-/// tried as many as there are, the rest of its sections ask only those that
+/// each section of a file would try the rules of all others: it asks only
+/// those that the text they need may let name the file. Once a file has tried
+/// as many of the rest as there are, its other sections ask only those that
 /// can name it.
 pub struct FileClaims<'s, 'f> {
     script: &'s Sections,
     file: Source<'f>,
     work: Work,
+    /// The specs that name this file, of those the script has by file.
+    named: Option<SpecIndex>,
+    /// Of the rest, those that can take its sections.
     own: Option<SpecIndex>,
 }
+
+/// The specs to try, each in one of the two.
+type Specs<'a> = (&'a SpecIndex, Option<&'a SpecIndex>);
 
 impl<'s, 'f> FileClaims<'s, 'f> {
     /// Below this a file is not worth an index of its own.
     const FEW: usize = 256;
 
     pub fn new(script: &'s Sections, file: Source<'f>) -> Self {
-        Self { script, file, work: Work::default(), own: None }
+        Self { script, file, work: Work::default(), named: None, own: None }
     }
 
     /// As [`Claim::place`] for this file.
@@ -332,7 +394,7 @@ impl<'s, 'f> FileClaims<'s, 'f> {
             let (specs, work) = self.specs();
             claim_from::<true>(script, specs, &file, section, flags, work)
         } else {
-            claim_from::<false>(script, index(script), &file, section, flags, &mut Work::default())
+            claim_from::<false>(script, (&index(script).all, None), &file, section, flags, &mut Work::default())
         };
         claimed.or_else(|| Some((unclaimed(script)?, None)))
     }
@@ -345,14 +407,28 @@ impl<'s, 'f> FileClaims<'s, 'f> {
     }
 
     /// The specs to try for the next section, and the work done so far.
-    fn specs(&mut self) -> (&SpecIndex, &mut Work) {
+    fn specs(&mut self) -> (Specs<'_>, &mut Work) {
         let Self { script, file, .. } = *self;
-        let slow = self.own.is_none() && self.work.tried >= Self::FEW && script.file_sensitive();
-        if slow && self.work.tried >= index(script).entries() {
-            let names_file = |at| spec_at(script, at).is_some_and(|(spec, _)| spec.matches_file(file));
-            self.own = Some(index(script).narrowed(names_file));
+        let index = index(script);
+        let by_file = index.by_file.as_ref();
+        if self.named.is_none()
+            && let Some(by_file) = by_file
+        {
+            let mut named = SpecIndexBuilder::default();
+            for at in by_file.files.candidates(file) {
+                if let Some((spec, _)) = spec_at(script, at).filter(|(spec, _)| spec.matches_file(file)) {
+                    named.add(at, spec.sections());
+                }
+            }
+            self.named = Some(named.finish());
         }
-        (self.own.as_ref().unwrap_or_else(|| index(script)), &mut self.work)
+        let others = by_file.map_or(&index.all, |by_file| &by_file.others);
+        let slow = self.own.is_none() && self.work.tried >= Self::FEW && script.file_sensitive();
+        if slow && self.work.tried >= others.entries() {
+            let names_file = |at| spec_at(script, at).is_some_and(|(spec, _)| spec.matches_file(file));
+            self.own = Some(others.narrowed(names_file));
+        }
+        ((self.own.as_ref().unwrap_or(others), self.named.as_ref()), &mut self.work)
     }
 
     pub fn script(&self) -> &'s Sections {
@@ -381,13 +457,13 @@ fn claim_impl<'s, const FILE_SENSITIVE: bool>(
     section: &[u8],
     flags: u64,
 ) -> Option<Place<'s>> {
-    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut Work::default())
+    claim_from::<FILE_SENSITIVE>(script, (&index(script).all, None), file, section, flags, &mut Work::default())
         .map(|(place, _)| place)
 }
 
 fn claim_from<'s, const FILE_SENSITIVE: bool>(
     script: &'s Sections,
-    specs: &SpecIndex,
+    specs: Specs<'_>,
     file: &Source<'_>,
     section: &[u8],
     flags: u64,
@@ -396,9 +472,27 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
     if skipped(script, section) {
         return None;
     }
+    match specs {
+        (specs, None) => claim_among::<FILE_SENSITIVE>(script, specs.candidates(section), file, section, flags, work),
+        (first, second) => {
+            let specs = Merged::new(section, first, second);
+            claim_among::<FILE_SENSITIVE>(script, specs, file, section, flags, work)
+        }
+    }
+}
+
+#[inline]
+fn claim_among<'s, const FILE_SENSITIVE: bool>(
+    script: &'s Sections,
+    specs: impl Iterator<Item = SpecAt>,
+    file: &Source<'_>,
+    section: &[u8],
+    flags: u64,
+    work: &mut Work,
+) -> Option<(Place<'s>, Option<&'s OutputSection>)> {
     let writable = flags & SHF_WRITE != 0;
     let dropped = script.claim_state().decision;
-    for at in specs.candidates(section) {
+    for at in specs {
         if FILE_SENSITIVE {
             work.tried += 1;
         }
@@ -440,7 +534,7 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
 /// in any case.
 fn constrained_from(
     script: &Sections,
-    specs: &SpecIndex,
+    specs: Specs<'_>,
     file: Source<'_>,
     section: &[u8],
     flags: u64,
@@ -450,7 +544,7 @@ fn constrained_from(
         return None;
     }
     let mut met: Vec<u32> = Vec::new();
-    for at in specs.candidates(section) {
+    for at in Merged::new(section, specs.0, specs.1) {
         work.tried += 1;
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
@@ -500,7 +594,7 @@ fn spec_at(script: &Sections, at: SpecAt) -> Option<(&InputSpec, Option<&OutputS
 }
 
 #[inline]
-fn index(script: &Sections) -> &SpecIndex {
+fn index(script: &Sections) -> &ScriptIndex {
     let state = script.claim_state();
     state.index.get_or_init(|| build_index(script.commands(), state.index_source_order))
 }
@@ -508,9 +602,14 @@ fn index(script: &Sections) -> &SpecIndex {
 /// Candidates in first-match order. With section classes every reference of
 /// a class shares its specs' ranks: each is indexed once per flag filter, so
 /// a narrowed reference leaves the members it refuses to a later one.
-fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
+fn build_index(commands: &[Command], source_order: bool) -> ScriptIndex {
+    /// So few rules that name files are tried in turn.
+    const FEW: usize = 64;
     let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
     let mut index = SpecIndexBuilder::default();
+    // Specs that depend on the file, and what of the others `index` holds.
+    let (mut sensitive, mut others) = (Vec::new(), Vec::new());
+    let mut commons = Vec::new();
     let mut unconditional = rustc_hash::FxHashSet::default();
     let mut wildcards = rustc_hash::FxHashMap::default();
     for (ci, cmd) in commands.iter().enumerate() {
@@ -518,6 +617,9 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
         let overwrite = output.is_some_and(|os| os.overwrite);
         let dedup = classes && output.is_some_and(|os| os.only_if_write.is_none());
         for (item_index, spec) in cmd.indexed_specs() {
+            if spec.common {
+                commons.push((&spec.file, SpecAt { ordinary: true, priority: ci, cmd_index: ci as u32, item_index }));
+            }
             if dedup && !unconditional.insert((overwrite, spec.rank, spec.want_flags, spec.reject_flags)) {
                 continue;
             }
@@ -533,6 +635,11 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
                 || spec.file_sensitive()
             {
                 index.add(at, spec.sections());
+                if spec.file_sensitive() {
+                    sensitive.push((spec, at));
+                } else {
+                    others.push((at, spec.sections()));
+                }
                 continue;
             }
             for pattern in spec.sections() {
@@ -544,8 +651,21 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
                     }
                 }
                 index.add(at, std::slice::from_ref(pattern));
+                others.push((at, std::slice::from_ref(pattern)));
             }
         }
     }
-    index.finish()
+    let by_file = (sensitive.len() > FEW).then(|| {
+        let (files, rest) = FileIndex::new(sensitive.iter().map(|(spec, at)| (&spec.file, *at)));
+        (files.len() > FEW).then(|| {
+            let mut index = SpecIndexBuilder::default();
+            others.iter().for_each(|&(at, sections)| index.add(at, sections));
+            let rest: rustc_hash::FxHashSet<_> = rest.into_iter().collect();
+            sensitive.iter().filter(|(_, at)| rest.contains(at)).for_each(|&(spec, at)| index.add(at, spec.sections()));
+            ByFile { files, others: index.finish() }
+        })
+    });
+    let (files, others) = FileIndex::new(commons.iter().copied());
+    let commons = Some(Commons { files, others, all: commons.into_iter().map(|(_, at)| at).collect() });
+    ScriptIndex { all: index.finish(), by_file: by_file.flatten(), commons }
 }

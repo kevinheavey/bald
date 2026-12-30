@@ -65,7 +65,7 @@ pub fn script_kept(
     asked: impl Fn(&bald_elf_abi::Shdr) -> bool + Sync,
 ) -> Vec<InputSectionId> {
     let asked = &asked;
-    use bald_script_claim::FileClaims;
+    use bald_script_claim::{AnyOfFile, FileClaims};
     use bald_script_sections::{Command, Place};
     if !sc.has_keep() {
         return Vec::new();
@@ -77,16 +77,18 @@ pub fn script_kept(
         .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
         .collect();
     let keeps = bald_script_claim::AnySpec::new(keeps);
-    let keeps_section = |claims: &mut FileClaims<'_, '_>, obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
-        let (file, name) = (obj.origin.source(obj.name), obj.section_name(shdr));
-        keeps.may_match(name)
-            && (keeps.matches(file, name, shdr.sh_flags)
-                || matches!(claims.place(name, shdr.sh_flags), Some(Place::Into { keep: true, .. })))
-    };
+    let keeps_section =
+        |claims: &mut FileClaims<'_, '_>, kept: &AnyOfFile, obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
+            let name = obj.section_name(shdr);
+            keeps.may_match(name)
+                && (kept.matches(name, shdr.sh_flags)
+                    || matches!(claims.place(name, shdr.sh_flags), Some(Place::Into { keep: true, .. })))
+        };
     par.iter(files)
         .enumerate()
         .flat_map_iter(|(fi, obj)| {
-            let mut claims = FileClaims::new(sc, obj.origin.source(obj.name));
+            let file = obj.origin.source(obj.name);
+            let (mut claims, kept) = (FileClaims::new(sc, file), keeps.of_file(file));
             let keeps_section = &keeps_section;
             obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
                 (asked(shdr)
@@ -96,7 +98,7 @@ pub fn script_kept(
                             && obj.sec_class[si].named()
                             && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
                     && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                    && keeps_section(&mut claims, obj, shdr))
+                    && keeps_section(&mut claims, &kept, obj, shdr))
                 .then_some(InputSectionId::from_usize_unchecked(fi, si))
             })
         })
