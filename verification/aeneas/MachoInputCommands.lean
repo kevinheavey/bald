@@ -203,7 +203,7 @@ theorem loop_steps (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {hdr : bald_ma
 
 theorem commands_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {hdr : bald_macho_types.MachHeader64} {t : Tables} {head : MachoLink.Read.Header}
     (is : HeaderOf d.val hdr) (lean : readHeader (bytes d.val) = .ok head) (h : read_commands (σ := σ) nm d hdr = ok (.Ok t)) :
-    ∃ t0, Tables.Insts.CoreDefaultDefault.default (σ := σ) = ok t0 ∧ Steps σ nm d hdr t0 head.commands.toList t := by
+    ∃ t0, Tables.Insts.CoreDefaultDefault.default = ok t0 ∧ Steps σ nm d hdr t0 head.commands.toList t := by
   obtain ⟨cpu,subtype,size,count,table,magic,_,_,_,hs,ht,hn,walk,_,_⟩ := MachoLink.Read.header_walk lean
   unfold read_commands at h
   peel h with t0 fresh

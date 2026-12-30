@@ -9,8 +9,8 @@ structure Rest where
   options : List (List String)
   codes : List DataInCode
   hints : List (Nat × List Nat)
-  /-- The platform and the oldest system. -/
-  platform : Option (Nat × Nat)
+  /-- The platform and the oldest system, or zeros. -/
+  platform : Nat × Nat
 
 /-- The hints that Bald keeps, those that a linker can use: LOH_ARM64_* with the right number of addresses. -/
 def usable (h : Nat × List Nat) : Bool := [1,2,7,8].contains h.1 && h.2.length == 2 || [3,4,5,6].contains h.1 && h.2.length == 3
@@ -22,7 +22,7 @@ structure Rest.Means (r : Rest) (f : ObjectFile) : Prop where
   codes : r.codes = f.dataInCode.toList
   hints : r.hints = f.hints.toList.filter usable
   /-- The last of a file's platforms. Bald looks at the others in the file itself. -/
-  platform : r.platform = f.platforms.getLast?.map fun p => (p.id,p.minimum)
+  platform : r.platform = (f.platforms.getLast?.map fun p => (p.id,p.minimum)).getD (0,0)
 
 /-! ## The loops of the Lean linker's reader -/
 

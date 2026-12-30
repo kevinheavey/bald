@@ -497,12 +497,16 @@ MachoInputNumbers = ["uleb_ok"]
 MachoInputSections = ["section_pushed"]
 MachoInputSymbols = ["symbols_ok"]
 MachoInputTables = ["command_ok"]
+MachoInputHints = ["decode_ok"]
+MachoInputOptions = ["option_ok"]
+MachoInputRest = ["command_did"]
 MachoInputSlots = ["relocation_ok"]
 MachoInputFound = ["pointers_ok"]
 MachoInputPointers = ["add_slots_ok"]
 MachoInputHeld = ["section_ok"]
 CollectOnce = []
 MachoInputWhole = ["parse_ok", "parse_ready"]
+MachoInputOthers = ["parse_rest_ok"]
 MachoCutLoops = []
 MachoCutFind = ["piece_at_ok"]
 MachoCutNumber = ["order_ok", "number_ok"]
@@ -542,3 +546,4 @@ MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
 "U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val (by simpa using h)) else .Err ())"
 "U8.Insts.CoreConvertTryFromU64TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val (by simpa using h)) else .Err ())"
 "Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"Pair.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst1.default; ok (a, b)"
