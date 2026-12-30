@@ -263,7 +263,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Paused. The finished proof for PE on `claude/stream-149-families` waits for 157 |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused, also the ELF part. Three finished commits on a branch wait for 157 |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Stopped for [ELF](#elf-first) |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
@@ -3430,7 +3430,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    the PLT they go to `.rela.dyn` in the same way ([LoaderIfunc](../verification/aeneas/LoaderIfunc.lean), `written_dyn`, `kept_dyn`).
    For the relocations by name, `write_imports_and_ifuncs` writes `R_X86_64_GLOB_DAT` for each GOT word of a name that the loader finds, and `R_X86_64_COPY` for each copied variable and
    for each other name of it that needs one ([LoaderImports](../verification/aeneas/LoaderImports.lean), `by_name`; the claim reads them as meant, `LoaderRead`). [RelaTable](../verification/aeneas/RelaTable.lean) has a lemma for
-   any such loop. Next: the other writers of `.rela.dyn` in the same way, and `Proper` of `LoaderRows` for all of them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
+   any such loop. Next, in `write_dynamic_impl`:
+   `tls::write_impl` for thread-local entries (`TlsRecords` says what it should write, but [Aeneas refuses its array pattern](#stream-151-mach-o-fields)), `pie_file_relocations` and
+   `non_pie_file_symbolic` for words of input sections, and that these writers follow each other without a gap. Then `Proper` of `LoaderRows` for all rows. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
    in an input.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), and that
@@ -4487,6 +4489,16 @@ The other commits of that branch are on `main` in another form. `MachoKnownCells
    Left are that Bald's table has each weak name and that dead stripping leaves the names that are used (`Owes`), and what the placements owe: `Parted`, and `Shown`, that the image has the strings that Bald gave a place.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
+
+**ELF part, paused on 2026-12-30:** this stream also proves the loader's relocations of [stream 126](#stream-126-contents), items 1 and 2 there. About Bald's own code, for x86-64, it is proved that these
+functions write exactly the relocations that their tables ask for and change no other byte: `write_iplt`, `write_ifunc_records`, `write_imports_and_ifuncs` and `write_relr` (`output-dyn-relocs`), and
+`got::write_relative` (`output-dyn-records`). The tables themselves are hypotheses: that the GOT, the dynamic symbols and the list of copies are right for the link, that the sections have
+room, and that `bytemuck` gives the three numbers of a relocation (`Casts`). Nothing is proved yet about `write_dynamic_impl`,
+which calls the writers, so also nothing about the whole section `.rela.dyn`.
+
+[RelaTable](../verification/aeneas/RelaTable.lean) has what the next writer needs: `Holds` for a table in the file, and `Ends.loop` and `Ends.bind` for loops that write one. [LoaderImports](../verification/aeneas/LoaderImports.lean)
+shows how to use them. `tls::write_impl` waits for stream 157: the fork stops at `let [first, second] = slots.records(entry)?` with "Could not read a borrow". Stream 157 has a program of ten lines
+that shows it.
 
 ## Stream 152: Mach-O pointers, exports and startup
 
