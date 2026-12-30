@@ -610,14 +610,18 @@ Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device
 | `Slots` | One request for each cell of the linker | `share_is`, `slide_is`, `globals_is` and `threads_is` in [MachoSlotNamed](../verification/aeneas/MachoSlotNamed.lean) and [MachoSlotRows](../verification/aeneas/MachoSlotRows.lean) |
 | `Coalesced` | Names that images share get the form that dyld's version needs | `chain_is` and `repeat_is` in [MachoSlotMerge](../verification/aeneas/MachoSlotMerge.lean) |
 | `plan` | All of these reach the encoding, each once | `plan_is` in [MachoSlotPlan](../verification/aeneas/MachoSlotPlan.lean) |
+| `describe` in bald-macho-chained | Orders the segments, numbers the imports, writes the chains and the table | `segment_order_is`, `number_is`, `chain_segments_is` in [MachoChainedPlan](../verification/aeneas/MachoChainedPlan.lean) and [MachoChainedSpread](../verification/aeneas/MachoChainedSpread.lean), `describe_reads` in [MachoChainedWhole](../verification/aeneas/MachoChainedWhole.lean) |
+| `plan_chained`, `build_chained` | Each request gets one place in the chains, with its name's number, and a pointer into this image the address that the image holds | `planned_is` in [MachoSlotFixups](../verification/aeneas/MachoSlotFixups.lean), `chained_read` in [MachoSlotChained](../verification/aeneas/MachoSlotChained.lean) |
 | `encode_rebase_for_width`, `encode_bind`, `encode_weak_bind` | A reader of the older tables finds these rows, and the definitions that replace a library's | `rebases_right`, `binds_right` and `weak_right` in [MachoTableReads](../verification/aeneas/MachoTableReads.lean), `classic_read` in [MachoSlotTables](../verification/aeneas/MachoSlotTables.lean) |
 
 [MachoLinkBaldRequests](../verification/MachoLinkBaldRequests.lean) proves what dyld does with such requests in either form, and [MachoLinkBaldStage](../verification/MachoLinkBaldStage.lean) goes on
 from there to the claim. Taken as given:
 
-- For chains, a reader finds the rows that were encoded (`Holds`). [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) proves that of each segment. The table of imports in
-  front of the chains isn't proved.
-- The older tables are in the file where the header says, and it describes the segments as they are (`Filed`). There are at most 16 segments, and the tables fit into memory (`Small`).
+- The tables are in the file where the header says, and it describes the segments as they are (`Filed`, `Filled`). For the older tables there are at most 16 segments, and the tables fit into
+  memory (`Small`).
+- For chains, segments follow each other in memory and in the file (`Arranged`). Each pointer is in the file. Relocation has put the address of its definition there (`Told`), and nothing changes it
+  after the chains are written.
+- Each name has one number, and a weak definition of this image has no library (`Tables.one`, `Tables.mine`). Only arm64e has signed pointers.
 - Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.

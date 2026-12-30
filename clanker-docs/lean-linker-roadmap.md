@@ -4085,15 +4085,14 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 **Proved about Bald's Rust:**
 
 - Bald [asks dyld for the pointers that the claim wants](macho-link-claim.md#pointers-for-dyld), each once, and its cells lead to their symbols (`pointers_right`). That
-  covers the older tables up to their bytes in the file, and chains up to their rows.
+  covers chained fixups and the older tables, up to what dyld finds in the file.
 - [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), also under aliases (`MachoOfferChains.added`).
 - [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
 
 **Next:**
 
-1. `Holds` for chains: the table of imports in front of them, and all segments together. The older tables are done.
-2. `Same` and `Named` from what stream 150 proves about objects.
-3. The entry point in `Starting`, with stream 154.
+1. `Same` and `Named` from what stream 150 proves about objects.
+2. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 

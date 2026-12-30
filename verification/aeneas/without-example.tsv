@@ -24,7 +24,6 @@ macho	macho-chain-encoding	MachoChainReplace	MachoChainWhole.replace_imports	152
 macho	macho-chain-encoding	MachoChainWhole	MachoChainWhole.write_table	152
 macho	macho-chain-encoding	MachoChainWords	MachoChainWords.arm64e	152
 macho	macho-chain-encoding	MachoChainWords	MachoChainWords.plain	152
-macho	macho-chained	MachoChainedSegment	bald_macho_chained.MachoChainedSegment.segment_reads	152
 macho	macho-commands	MachoRpath	MachoRpath.rpath_exact	154
 macho	macho-commands	MachoRpath	MachoRpath.rpath_reference	154
 macho	macho-commands	MachoSegmentCommand	MachoSegmentCommand.segment_reference	154

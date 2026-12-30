@@ -84,10 +84,12 @@ macro "stops" h:ident : tactic => `(tactic| (obtain ⟨_,_,$h⟩ := bound $h; ca
 theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run : plan par input = ok (.Ok out))
     (dyld : bald_macho_core.OutputMode.has_dyld input.mode.output = ok true) (flat : input.context.interposable.len = 0#usize)
     (rooms : ∀ text size, text.val ≤ 1 → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size) :
-    ∃ text signed imports size p q binds, text.val ≤ 1 ∧ librariesOf input = ok imports ∧ bald_macho_core.Arch.ptr_size input.mode.arch = ok size ∧
+    ∃ text signed imports size p q binds, text.val ≤ 1 ∧ (input.image.layout.arm64e = false → signed.keys = []) ∧ librariesOf input = ok imports ∧ bald_macho_core.Arch.ptr_size input.mode.arch = ok size ∧
       Merged par input (slotsFor input text signed imports) size p q binds ∧ Encoded par input text q binds out.fixups := by
   unfold plan at run
-  obtain ⟨signed,_,run⟩ := bound run
+  obtain ⟨signed,signs,run⟩ := bound run
+  have signs : input.image.layout.arm64e = false → signed.keys = [] := fun h => by
+    rw [h] at signs; cases same signs; rfl
   obtain ⟨dylib,_,run⟩ := bound run
   obtain ⟨i,first_,run⟩ := bound run
   obtain ⟨text,text_,run⟩ := bound run
@@ -143,7 +145,7 @@ theorem plan_is {par : bald_par.Par} {input : DyldInput} {out : DyldPlan} (run :
   obtain ⟨ts,t1,t2⟩ := threads_is laid rooms.threads threads
   have d := used_is direct
   have own_ := local_is laid rooms.sized own
-  refine ⟨size,p,q,binds.val,low,libraries,size_,⟨collected,own_,gs,ts,?_,g2,t2⟩,?_⟩
+  refine ⟨size,p,q,binds.val,low,signs,libraries,size_,⟨collected,own_,gs,ts,?_,g2,t2⟩,?_⟩
   · have named : q.direct_binds = p.direct_binds := by obtain ⟨n,_,_⟩ := own_; exact n
     rw [d,t1,g1,← named]; simp [alloc.vec.Vec.new]
   obtain ⟨_,_,run⟩ := bound run
