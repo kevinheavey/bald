@@ -1058,6 +1058,8 @@ FrameAddedHeader	output-apply-eh	plt-unwind:src/lib.rs	if record == Some(standar
 FrameAddedNext	output-apply-eh	plt-unwind:src/lib.rs	plan.next = eh.generated.take();	plan.next = None;	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 0)])	FrameAdded	attached
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
 FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
+FramePreparedLazy	output-apply-eh	plt-unwind:src/lib.rs	    attach(eh, plt, sections, (arch, files, hints))?;	    attach(eh, PltSections { lazy: None, ..plt }, sections, (arch, files, hints))?;	some [(1, 0), (0, 16)]	some [(1, 0)]	FramePrepared	prepared
+FramePreparedCode	output-apply-eh	plt-unwind:src/lib.rs	PltSections { code: lazy, header_size	PltSections { code: plt.code, header_size	some [(1, 0), (0, 16)]	some [(1, 0), (1, 16)]	FramePrepared	attaches
 PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bits	some 3	some 0	PropertyFold	shared
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared

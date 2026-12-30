@@ -3442,7 +3442,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `write_eh_frame`, `write_records`, `clear_header_tail` | Translated, with theorems of 88 for links without PLT records (`FrameStored`), and for all links (`FrameBody`) |
 | `write` and `write_plan` in `bald-plt-unwind` | Translated, with theorems (`FramePlans`) |
 | `attach_one` in `bald-plt-unwind`, which adds the records to the layout | Translated, with theorems (`FrameAdded`, `FrameBooked`) |
-| `attach` and `prepare` in `bald-plt-unwind`, which call it | Not tried yet |
+| `attach` and `prepare` in `bald-plt-unwind`, which call it | Translated, with theorems for x86-64 (`FramePrepared`) |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No

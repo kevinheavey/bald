@@ -106,4 +106,18 @@ def FrameAddedSize : Option (List Nat × List (Nat × Nat)) := attach
 def FrameAddedNext : Option (List Nat × List (Nat × Nat)) := attach
 def FrameAddedHeader : Option (List Nat × List (Nat × Nat)) := attach
 
+/-- `.plt` and `.plt.sec`: the section and the header size of each plan, the last one first. -/
+def FramePreparedLazy : Option (List (Nat × Nat)) :=
+  let eh : bald_layout_script_types.EhFrames (σ := Unit) := { (by blank : bald_layout_script_types.EhFrames (σ := Unit)) with size := 104#u64, input := .Gnu }
+  let di : bald_layout_types.DynInfo (σ := Unit) := by blank
+  let plt : bald_layout_types.PltSections := { (by blank : bald_layout_types.PltSections) with lazy := some 0#u32, code := 1#u32 }
+  let di := { di with layout := { di.layout with plt := .Entries plt } }
+  match (bald_plt_unwind.prepare eh (some di) (slice []) layout.outsecs (.X86_64,⟨false,false⟩) false).match with
+  | .ok (.Ok (),eh) => some (match eh.generated with
+    | some (.mk (some q) _ code _ _ _ _ _ _ _ _ _ phase _ _) => [(code.val,phase.val),(q.section.val,q.phase.val)]
+    | some (.mk none _ code _ _ _ _ _ _ _ _ _ phase _ _) => [(code.val,phase.val)]
+    | none => [])
+  | _ => none
+def FramePreparedCode : Option (List (Nat × Nat)) := FramePreparedLazy
+
 end FrameSectionsCases

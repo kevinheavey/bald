@@ -695,7 +695,9 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
 - [FrameAdded](../verification/aeneas/FrameAdded.lean): `attach_one` changes nothing, or adds one plan at the end of the records and moves the end mark behind it (`attached`). It
   gives the plan the header of an input only if that has the bytes of `standard` and no relocations (`Picked`). By `booked` in
-  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `plt` in
+  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `prepared` in
+  [FramePrepared](../verification/aeneas/FramePrepared.lean), `prepare` adds one plan for each of `.plt` and `.plt.sec` that has entries, for all of its code, and no others. It needs an
+  `.eh_frame` in the link and no retpolines (`-z retpolineplt`, for which neither GNU ld nor Bald has records). By `plt` in
   [FrameReused](../verification/aeneas/FrameReused.lean), this gives all of `FrameRights.Plt`: the header is the usual one in the claim's input, too, if Bald reads the same bytes and
   relocations there (`Sees`). Still assumed: that the layout carries the collector's fragments (`Carries`), that no record is rewritten for other addresses, and that each plan reaches
   its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
