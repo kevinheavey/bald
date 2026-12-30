@@ -18,7 +18,7 @@ variable {g g' : Tracking}
 /-- The choices with these providers and visits. The run changes nothing else. -/
 def state (g : Tracking) (p : Provided) (vs : alloc.vec.Vec Visit) (v : Visit) : Chosen := { (chosen g) with providers := p, order := .Scan vs, visit := v }
 
-theorem chosen_state : (chosen g) = state g ⟨[]⟩ (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
+theorem chosen_state : (chosen g) = state g ⟨[]⟩ (vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 4#u32⟩]) ⟨0#u32, 0#u32, 0#u32⟩ := rfl
 
 /-- The reference of input 1. -/
 def next : SeedNeeds.Entry := ⟨two, some (mem 4#u32), mem 4#u32, false, false, false, false, false, false, false, false⟩

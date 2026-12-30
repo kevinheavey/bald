@@ -99,13 +99,13 @@ theorem Line.ordered {xs : List Object} (c : Line a start us reg xs place) (s : 
 def Hid (a : Archives) (start reg : List Object) (place : Object → Place) (o : Object) (d : Demand) : Prop :=
   ∃ g ∈ reg, g ∉ start ∧ (∃ x ∈ g.defs, Answers d x) ∧ readFirst (place g) (place o) (place (chosen a o d))
 
-/-- What `note_group_shadow` has written down before the scan. It only matters for the names that the loaded members (`used`) ask for. For a name that no named file has before all archives, it is the first file of
-a group with archives that has the name. -/
+/-- What `note_group_shadow` has written down before the scan. It only matters for the names that the loaded members (`used`) ask for. For a name that no named file has before all archives, it is the first file that
+has the name, if archives stand in a group with it. If the first one stands in no such group, nothing is written down, also if a later one does. -/
 structure Shades (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) (G : Shaded) (used : Object → Prop) : Prop where
   sound : ∀ k e l i, a.entry k = some e → definer G (label e) l = some i → i.val ≠ Usize.max → ∃ g, a.file i.val = some g ∧ g ∈ reg ∧ g ∉ start ∧ Provides k g
-  first : ∀ o d e g p, used o → d ∈ DrainRun.hard o → a.entry d.ref.key = some e → d.upgrade = false → ¬Early (wide a start reg us place) d → g ∈ reg → g ∉ start → Provides d.ref.key g →
-    Lazy us p → (place p).unit = (place g).unit →
-    ∃ i g0, definer G (label e) false = some i ∧ i.val ≠ Usize.max ∧ a.file i.val = some g0 ∧ (g0 = g ∨ (place g0).Lt (place g))
+  first : ∀ o d e g, used o → d ∈ DrainRun.hard o → a.entry d.ref.key = some e → d.upgrade = false → ¬Early (wide a start reg us place) d → g ∈ reg → g ∉ start → Provides d.ref.key g →
+    ∃ g0 ∈ reg, g0 ∉ start ∧ Provides d.ref.key g0 ∧ (g0 = g ∨ (place g0).Lt (place g)) ∧
+      ∀ p, Lazy us p → (place p).unit = (place g0).unit → ∃ i, definer G (label e) false = some i ∧ i.val ≠ Usize.max ∧ a.file i.val = some g0
 
 /-- Where the inputs are, as the replay sees them. -/
 structure Lies (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) (pl : Nat → Place) : Prop where
@@ -234,20 +234,22 @@ theorem kept_unread (lies : Lies a start reg us place pl) (seated : Seated a us 
       cases AppendRows.ok_inj (test'.symm.trans test)
       cases why.mpr open_
   · obtain ⟨e,f,no⟩ := asked lies seated at_.sub shades scan at_.order here to_ lanes told_
-    have unit : (place o).unit = (place g).unit := by
-      obtain ⟨_,same,_⟩ := sh
-      unfold Place.group at same
-      split at same
-      · rename_i u; exact u.symm
-      · split at same <;> omega
-    obtain ⟨i,g0,hd,real,h0,before⟩ := shades.first o d e g o use ask f plain late mg out ((provides plain).mp has) lazy_ unit
-    obtain ⟨g0',h0',r0,o0,p0⟩ := shades.sound _ e false i f hd real
-    cases Option.some.inj (h0.symm.trans h0')
+    obtain ⟨g0,r0,o0,p0,before,noted⟩ := shades.first o d e g use ask f plain late mg out ((provides plain).mp has)
+    have quiet : ¬groupShadow (place g0) (place o) ⟨(place o).unit,c.visit.pass.val * (wide a start reg us place).size (place o).unit + (place o).shelf,0,0⟩ := by
+      intro sh
+      have unit : (place o).unit = (place g0).unit := by
+        obtain ⟨_,same,_⟩ := sh
+        unfold Place.group at same
+        split at same
+        · rename_i u; exact u.symm
+        · split at same <;> omega
+      obtain ⟨i,hd,real,h0⟩ := noted o lazy_ unit
+      exact absurd (no.mpr ⟨i,g0,hd,real,h0,r0,o0,p0,sh⟩) (by decide)
     rcases before with rfl | lt
-    · exact absurd (no.mpr ⟨i,g0,hd,real,h0,r0,o0,p0,sh⟩) (by decide)
+    · exact quiet sh
     · rcases LinkResolve.Shadows.first_enough lt (lies.differ g0 r0 o0 o lazy_) (.inr sh) with h | h
       · exact shown ⟨g0,r0,o0,(provides plain).mpr p0,h⟩
-      · exact absurd (no.mpr ⟨i,g0,hd,real,h0,r0,o0,p0,h⟩) (by decide)
+      · exact quiet h
 
 /-- A reference that Bald leaves out. The replay does so, too. -/
 theorem cut_skips (lies : Lies a start reg us place pl) (seated : Seated a us place) {live : List Object} (keeps : ∀ o ∈ reg, o ∈ live) {flags : Slice Bool} {live' : List Object}

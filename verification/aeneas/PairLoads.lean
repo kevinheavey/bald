@@ -26,7 +26,7 @@ theorem loop_ends {G : Nat → Tracking → Prop} (follows : Follows G) (hg : G 
   have big : 2 < Usize.max := by scalar_tac
   have own : (vec [ask]).val = [ask] := by simp [vec]
   have own' : (vec [ask]).deref.val = [ask] := own
-  let vs : alloc.vec.Vec Visit := vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]
+  let vs : alloc.vec.Vec Visit := vec [⟨5#u32, 0#u32, 0#u32⟩, ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 4#u32⟩]
   have five : vs.val.length = 5 := by simp [vs, vec]
   -- What the tracker answers.
   have state_ {t : LazyTable} {live : List Object} {fl : Slice Bool} (at_ : At archives t live fl) (e : EntryRef) (k : Nat) (h : archives.entry k = some e) : ∃ s, EntryRef.definition_state e t = ok s :=
@@ -112,7 +112,7 @@ theorem no_provider (n : Std.Usize) : ClaimStep.got (chosen g) n = none := by
 
 theorem first_visits : ∃ vs, (chosen g).visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, archives.file i.val = some p → vs.val[i.val]? = some v →
     ScanVisits.To archives.base.order v i.val ∧ v.pass.val = 0 := by
-  refine ⟨(vec [(⟨5#u32, 0#u32, 0#u32⟩ : Visit), ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 3#u32⟩]).deref, ?_, fun i v p file at_ => ?_⟩
+  refine ⟨(vec [(⟨5#u32, 0#u32, 0#u32⟩ : Visit), ⟨5#u32, 0#u32, 1#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 2#u32⟩, ⟨5#u32, 0#u32, 4#u32⟩]).deref, ?_, fun i v p file at_ => ?_⟩
   · unfold bald_resolve_extract_chosen.Chosen.visits
     rfl
   · rcases files file with ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ | ⟨e, -⟩ <;> rw [e] at at_ ⊢ <;> cases at_
@@ -170,14 +170,15 @@ theorem late {used : Object → Prop} : Late members () archives [] named [user]
       rcases entries he with ⟨rfl, -⟩ | ⟨rfl, -⟩
       · exact ⟨ScanWitness.define 1, by simp [lib, ScanWitness.object], rfl⟩
       · exact ⟨ScanWitness.define 2, by simp [lib, ScanWitness.object], rfl⟩
-    · intro _ d e g p _ _ he _ _ mg _ has _ _
-      refine ⟨4#usize, lib, ?_, by scalar_tac, rfl, .inl ?_⟩
-      · rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
-        · exact (definer_is false).1
-        · exact (definer_is false).2
-      · rcases List.mem_cons.mp mg with rfl | mg
+    · intro _ d e g _ _ he _ _ mg out has
+      have is : lib = g := by
+        rcases List.mem_cons.mp mg with rfl | mg
         · obtain ⟨x, hx, -⟩ := has; cases hx
         · exact (List.mem_singleton.mp mg).symm
+      refine ⟨g, mg, out, has, .inl rfl, fun _ _ _ => ⟨4#usize, ?_, by scalar_tac, congrArg some is⟩⟩
+      rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
+      · exact (definer_is false).1
+      · exact (definer_is false).2
   lanes i o r d ho hr _ hides := by
     obtain ⟨_, ⟨m, hm, -⟩, -⟩ := hides
     rcases rows_ hr with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp [row] at hm
