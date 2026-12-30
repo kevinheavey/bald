@@ -265,7 +265,7 @@ private theorem supply_built {file : String → ObjectFile} {names : List String
     cases ok
     exact ih (load_built h he) hf
 
-private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : c.resolved.Built)
+theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : c.resolved.Built)
     (ok : c.step t = .ok (d,asked)) : d.resolved.Built := by
   cases t with
   | load x => exact load_built h ok
@@ -342,6 +342,11 @@ theorem Resolved.choose_built {fuel : Nat} {q : Request} {r : Resolved} (ok : Re
       · split at ok <;> cases ok
         exact run_built done
       · exact ih ok
+
+/-- The table finds each name. -/
+theorem Resolved.Built.finds {r : Resolved} (built : r.Built) : r.table.Exact := by
+  obtain ⟨_,sound,_⟩ := built.known
+  exact sound.exact
 
 /-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.Built.exact {r : Resolved} (built : r.Built)
