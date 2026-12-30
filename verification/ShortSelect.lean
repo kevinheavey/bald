@@ -108,8 +108,9 @@ structure Command where
 /-- Options that don't change what a program is, alone and with a value behind them. -/
 def ignored : List String :=
   ["-O1","--no-copy-dt-needed-entries","--no-undefined-version","--allow-shlib-undefined","--no-allow-shlib-undefined","--build-id",
-   "-nostdlib","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x"]
-def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads=","--compress-debug-sections="]
+   "-nostdlib","--trace","-t","--stats","--fatal-warnings","-s","-S","--strip-all","--strip-debug","--no-gc-sections","-X","-x",
+   "--sort-common","--warn-common","--no-warn-execstack","--no-warn-rwx-segments","--print-gc-sections","--print-memory-usage","--no-keep-memory","-no-keep-memory","--cref","--verbose","--no-relax","-q","--emit-relocs"]
+def ignoredPrefixes : List String := ["--hash-style=","-plugin-opt=","--build-id=","--sysroot=","-Map=","--threads=","--compress-debug-sections=","--sort-common=","--sort-section=","--package-metadata="]
 def ignoredValues : List String := ["-o","-m","-plugin","-Map","--sysroot","-rpath-link"]
 
 /-- The words of a small linker script, such as `GROUP ( /lib/libm-2.39.a /lib/libmvec.a )`, without comments. A sign is a word of its own. -/
