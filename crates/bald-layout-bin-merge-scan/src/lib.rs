@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod reduced;
 use std::hash::Hasher;
 
 use anyhow::{Result, bail};
