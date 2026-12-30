@@ -927,9 +927,10 @@ shows. It has a copy of the conditions, so change both together:
   This only says which part an input stands for.
 
 **Assumptions about the binner's table of recent names.** `Honest` in [RunLookup](../verification/aeneas/RunLookup.lean) says that
-two names at one address with one length have the same bytes, and that no name is at address 0. The names are slices of input files,
+two names of a link at one address with one length have the same bytes, and that no name is at address 0. The names are slices of input files,
 of constants and of memory that is freed only after binning. It also says that a `HintedName` stands for the bytes that it was made
 from. `gnu_section` and `lld_section` in [runs.rs](../crates/bald-layout-bin-serial/src/runs.rs) use nothing else about addresses.
+Until 2026-12-30 `Honest` said this of all names that there could be. That is false, so what followed about the parallel binner was empty.
 
 **Assumptions about merged strings and constants.** The [theorems](aeneas.md#merged-strings-and-constants)
 are about single functions. Stream 84 should remove the last of these:

@@ -379,7 +379,7 @@ modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned
 [layout-script-phdr-members]
 roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
 cases = "HeaderRoundsCases"
-modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"] }
+modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"], HeaderRoundsExample = ["example_table"] }
 
 [resolve-walk]
 roots = ["{impl crate::Report for crate::region::Clashes}"]

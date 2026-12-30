@@ -69,10 +69,11 @@ theorem members_alike {rs : List (Item × List Item)} {ps : List (OutputSectionI
   exact same o mo u mu (by rw [← ho,← hu]; exact near)
 
 /-- **GNU mode's parallel binner.** -/
-theorem gnu_alike {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {recent : bald_layout_bin_serial.runs.Recent} {out last : OutSecs}
+theorem gnu_alike {σ : Type} [Foreign σ] {names : Slice Std.U8 → Prop} (honest : RunLookup.Honest σ names) {recent : bald_layout_bin_serial.runs.Recent} {out last : OutSecs}
     {rs : List (Item × List Item)} {ps : List (OutputSectionId × Std.U64)} (new : bald_layout_bin_serial.runs.Recent.new = ok recent)
     (par : RunLoop.GnuRuns recent out (rs.map (·.1)) ps last) (start : Start out) (few : rs.length < 2^32)
-    (ready : ∀ q ∈ rs, StoreGnu.gnu.Fit q.1 ∧ RunLoop.Trim false q.1) (pure_ : ∀ q ∈ rs, Pure q) :
+    (ready : ∀ q ∈ rs, StoreGnu.gnu.Fit q.1 ∧ RunLoop.Trim false q.1) (pure_ : ∀ q ∈ rs, Pure q)
+    (mine : ∀ q ∈ rs, names q.1.called) :
     ∀ a ∈ inputs rs ps, ∀ c ∈ inputs rs ps, c.2.1 = a.2.1 → tls c.1.flags = tls a.1.flags := by
   obtain ⟨recent',new',rem⟩ := RunLookup.new_remembers honest out
   cases (by simpa using new.symm.trans new' : recent = recent')
@@ -81,6 +82,7 @@ theorem gnu_alike {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {recen
   have trim : ∀ x ∈ rs.map (·.1), RunLoop.Trim false x := fun x m => by obtain ⟨q,mq,rfl⟩ := each x m; exact (ready q mq).2
   have room : (rs.map (·.1)).length < 2^32 := by simpa using few
   have filled := RunLoop.gnu_filled honest par (start_stands start) rem (by simpa [start.1] using few) fit trim
+    fun x m => by obtain ⟨q,mq,rfl⟩ := each x m; exact mine q mq
   exact members_alike pure_ (alike StoreGnu.gnu_rule run_checks filled start room fit (fun x m _ _ _ => RunLoop.run_took (trim x m))
     fun x m => by obtain ⟨q,mq,rfl⟩ := each x m; exact (pure_ q mq).1)
 

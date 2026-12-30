@@ -1054,7 +1054,9 @@ The following properties are checked by the suite.
   [RunMembers](../verification/aeneas/RunMembers.lean) opens the runs: every section of a file gets the place that packing it
   alone would give (`runs_open`). [FileRuns](../verification/aeneas/FileRuns.lean) shows that `ChunkLookup::place` packs each
   file so (`file_exact`). Parallel and serial binning therefore make the same table of output sections and give each input the
-  same place (`gnu_agree`, `lld_agree`). In LLD mode this was false: with 8,192 sections or more, Bald put the notes of a file
+  same place (`gnu_agree`, `lld_agree`). [BinnerEnds](../verification/aeneas/BinnerEnds.lean): both get through every link whose
+  sections stay below 2^64 bytes and don't mix thread-local with other data (`serial_ends`, `runs_end`).
+  [BinnerExample](../verification/aeneas/BinnerExample.lean) applies all this to a link of two files. In LLD mode this was false: with 8,192 sections or more, Bald put the notes of a file
   behind the other inputs of their output section. Now a file, too, has one run for each name there, whatever the types are.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.

@@ -85,6 +85,13 @@ def StoreKind : Option Bool :=
   | .ok (.Err _,_) => some false
   | _ => none
 
+/-- Whether a section with an ordinary input takes another one. -/
+def StoreEnds : Option Bool :=
+  match (store {output 1#u32 4#u64 5#u64 with inputs := 1#u8} ⟨2#u64,1#u32,0#u64,4#u64,3#u64⟩ 62#u16 false false).match with
+  | .ok (.Ok _,_) => some true
+  | .ok (.Err _,_) => some false
+  | _ => none
+
 /-- LLD mode: the type of a section after an input without contents and one with contents. -/
 def LldType : Option (List Nat) :=
   let word := (Array.make 1#usize [9#u8]).to_slice
