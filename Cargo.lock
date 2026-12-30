@@ -17660,6 +17660,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-prepare",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]

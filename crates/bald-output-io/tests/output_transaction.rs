@@ -372,3 +372,32 @@ fn rollback_preserves_a_symlink_to_the_owned_inode() {
         assert_eq!(fs::read(&owned).unwrap(), b"candidate");
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn rollback_after_publishing_a_restarted_preparation() {
+    bald_test_support_par::par(|par| {
+        let directory = TestDirectory::new();
+        let path = directory.path("image");
+        for existing in [false, true] {
+            if existing {
+                fs::write(&path, b"previous").unwrap();
+            }
+            let transaction = OutputTransaction::default();
+            let working = transaction.staging().working_path(&path).unwrap();
+            let prepared = fs::File::create(&working).unwrap();
+            transaction.track_staged(&path, &working, &prepared).unwrap();
+            let mut fresh = transaction.restart_prepared(&path, &prepared).unwrap();
+            fresh.write_all(b"new").unwrap();
+            assert!(transaction.restart_prepared(&path, &prepared).is_none());
+            transaction.publish(par).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+            transaction.rollback().unwrap();
+            if existing {
+                assert_eq!(fs::read(&path).unwrap(), b"previous");
+            } else {
+                assert!(!path.exists());
+            }
+        }
+    });
+}
