@@ -118,6 +118,9 @@ the script would also accept an empty link.
 iterators included: `lay_out` and the merge of strings take seconds. It works in both overflow modes, and if it gets stuck the goal shows
 where. Copy [WasmStringExample](../verification/aeneas/WasmStringExample.lean). Functions of another crate need an instance of `Calls` with
 an answer for the one input that they get, and sorts an equation from `ParLaws` as in [EndShareExample](../verification/aeneas/EndShareExample.lean).
+[RunMore.lean](../verification/aeneas/RunMore.lean) adds a few lemmas for it: sorts of a few items, and more arithmetic. A whole walk over a PE link's files
+runs in [PeQueueWitness.lean](../verification/aeneas/PeQueueWitness.lean). The Lean linker runs by plain `simp`, as in
+[PeQueueJoinExample.lean](../verification/aeneas/PeQueueJoinExample.lean), and what it reads in a file by `decide +kernel`.
 
 ### Which proofs a change can break
 

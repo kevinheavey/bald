@@ -128,8 +128,6 @@ pe	pe-export-merge	ChosenKillAt	ChosenKillAt.definitions_cut	143
 pe	pe-export-merge	ChosenKillAt	ChosenKillAt.gnu_cut	143
 pe	pe-export-merge	ChosenKillAt	ChosenKillAt.gnu_single	143
 pe	pe-export-merge	ChosenKillAt	ChosenKillAt.windows_cut	143
-pe	pe-extract-queue	PeQueueJoin	PeQueueJoin.selects_same	144
-pe	pe-extract-queue	PeQueueWalk	PeQueueRust.walk_ok	144
 pe	pe-fast-reloc	ThunkJumps	ThunkJumps.amd64_jumps	143
 pe	pe-fast-reloc	ThunkJumps	ThunkJumps.arm64_jumps	143
 pe	pe-fast-reloc	ThunkJumps	ThunkJumps.i386_jumps	143

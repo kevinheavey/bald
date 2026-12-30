@@ -3905,7 +3905,9 @@ It assumes
 
 ARM64EC is left out.
 
-These can be true together: [all_hold](../verification/aeneas/PeQueueWitness.lean) shows it for a small link with a library member that brings new names. On 2026-12-30 a build of Bald that checks what `World.True` and
+These can be true together. [walked](../verification/aeneas/PeQueueWitness.lean) runs the translation on a small link with an alternate name and two libraries, whose members Bald loads,
+and applies `walk_ok` to it. [joined](../verification/aeneas/PeQueueJoinExample.lean) runs the Lean linker's selection on the same link, which loads the same members.
+On 2026-12-30 a build of Bald that checks what `World.True` and
 `Loads` say of each loaded member found nothing wrong in 112 links of real programs, with one thread and with four, nor in made-up links of 2,600 files that take members, objects and libraries together.
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
