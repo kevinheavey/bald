@@ -29,6 +29,14 @@ fn par_flatten_preserves_order_and_moves_owned_values() {
 }
 
 #[test]
+fn par_concat_keeps_the_order() {
+    let parts: Vec<Vec<u32>> = (0..50).map(|part| (0..part % 7).map(|i| part * 10 + i).collect()).collect();
+    let expected: Vec<u32> = parts.iter().flatten().copied().collect();
+    assert_eq!(bald_test_support_par::par(|par| bald_parallel_write::par_concat(par, &parts)), expected);
+    assert!(bald_test_support_par::par(|par| bald_parallel_write::par_concat::<u8>(par, &[])).is_empty());
+}
+
+#[test]
 fn parallel_flatten_leaves_room_for_trailing_records_even_without_input() {
     use bald_parallel_write::par_flatten_with_capacity;
     bald_test_support_par::par(|par| {

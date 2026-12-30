@@ -44,8 +44,6 @@ struct Run {
     groups: Vec<Group>,
     /// Of each section of its files.
     spots: Vec<Spot>,
-    /// Whether an atom is folded into one that is folded itself.
-    chained: bool,
     frames: u64,
 }
 
@@ -75,18 +73,20 @@ pub fn merge(
     } else {
         Default::default()
     };
-    fill(par, &mut output, &members, &counts, &super::Room { incremental, bounded, slack })?;
-    // With chains, the order in which folded atoms are placed counts.
-    let chained = runs.iter().any(|run| run.chained);
+    fill(par, &mut output, &members, &counts, &super::Room { incremental, bounded, slack }).ok()?;
     let homes = homes(objects, &files, length);
-    let sources =
-        Sources { homes: &homes, runs: &runs, spans: &spans, output: &output, folds: (!chained).then_some(folds) };
-    let entries = table(par, objects, length, &sources);
-    let lengths = objects.iter().map(|object| object.sections.len());
-    let mut placements = MachoPlacements { entries: RaggedTable::from_entries(lengths, entries) };
-    if chained {
+    let sources = Sources { homes: &homes, runs: &runs, spans: &spans, output: &output, folds: Some(folds) };
+    let lengths = || objects.iter().map(|object| object.sections.len());
+    let placements = table(par, objects, length, sources).map(|entries| RaggedTable::from_entries(lengths(), entries));
+    let mut placements = if let Some(entries) = placements {
+        MachoPlacements { entries }
+    } else {
+        // With chains, the order in which folded atoms are placed counts.
+        let entries = table(par, objects, length, Sources { folds: None, ..sources })?;
+        let mut placements = MachoPlacements { entries: RaggedTable::from_entries(lengths(), entries) };
         super::place_folded(&mut placements, folds.iter());
-    }
+        placements
+    };
     super::place_within(&mut placements, offsets);
     par.into_iter(runs).for_each(drop);
     Some(super::Plan { output, placements, symbol_order: None })
@@ -102,10 +102,11 @@ struct Rules<'a> {
 }
 
 fn gather<'a>(objects: &'a [MachoObject], files: &[usize], rules: Rules<'a>) -> Option<Run> {
-    let mut run = Run { groups: Vec::new(), spots: Vec::new(), chained: false, frames: 0 };
-    let mut routes = super::Routes::default();
+    let count = files.iter().map(|&file| objects[file].sections.len()).sum();
+    let mut run = Run { groups: Vec::new(), spots: Vec::with_capacity(count), frames: 0 };
+    let mut names = Names::default();
     for &file in files {
-        gather_file(&mut run, &mut routes, file, sections(objects, file), rules)?;
+        gather_file(&mut run, &mut names, file, sections(objects, file), rules)?;
     }
     Some(run)
 }
@@ -115,15 +116,26 @@ fn sections<'a>(objects: &'a [MachoObject], file: usize) -> &'a [MachoSection] {
     &objects[file].sections
 }
 
+/// What follows from the names of the section before. Most have the same.
+#[derive(Default)]
+struct Names<'a> {
+    key: Option<super::InputKey>,
+    dropped: bool,
+    frames: bool,
+    /// The group for sections of these names, once one stays.
+    group: Option<usize>,
+    routes: super::Routes<'a>,
+}
+
 fn gather_file<'a>(
     run: &mut Run,
-    routes: &mut super::Routes<'a>,
+    names: &mut Names<'a>,
     file: usize,
     sections: &'a [MachoSection],
     rules: Rules<'a>,
 ) -> Option<()> {
     for (index, section) in sections.iter().enumerate() {
-        let spot = visit(run, routes, AtomId::from_indices_unchecked(file, index), section, rules)?;
+        let spot = visit(run, names, AtomId::from_indices_unchecked(file, index), section, rules)?;
         run.spots.push(spot);
     }
     Some(())
@@ -133,29 +145,34 @@ fn gather_file<'a>(
 #[inline]
 fn visit<'a>(
     run: &mut Run,
-    routes: &mut super::Routes<'a>,
+    names: &mut Names<'a>,
     atom: AtomId,
     section: &'a MachoSection,
     rules: Rules<'a>,
 ) -> Option<Spot> {
     if rules.folds.contains_key(&atom) {
-        run.chained |= is_chained(rules.folds, atom);
         return Some(Spot::Folded);
     }
-    if super::is_dropped(section) || rules.live.is_some_and(|live| live.get(atom) != Some(true)) {
+    let key = super::input_key(section);
+    if names.key != Some(key) {
+        names.key = Some(key);
+        names.dropped = super::is_dropped(section);
+        names.frames = super::is_frames(section);
+        names.group = None;
+    }
+    if names.dropped || rules.live.is_some_and(|live| live.get(atom) != Some(true)) {
         return Some(Spot::None);
     }
-    if super::is_frames(section) {
+    if names.frames {
         run.frames += section.size;
     }
-    let group = routes.find(section, rules.separate_cstrings, rules.routing);
+    let group = if let Some(group) = names.group {
+        group
+    } else {
+        names.routes.look_up(key, section, rules.separate_cstrings, rules.routing)
+    };
+    names.group = Some(group);
     add(&mut run.groups, group, atom, section)
-}
-
-/// Whether an atom's representative is folded itself.
-#[cold]
-fn is_chained(folds: &Folds, atom: AtomId) -> bool {
-    folds.get(&atom).is_some_and(|to| folds.contains_key(to))
 }
 
 /// Add an atom to the group `index`, and start that if it isn't there.
@@ -235,6 +252,9 @@ fn admit<'r>(
     Some((index, start))
 }
 
+/// A section outgrows `u64`.
+struct TooLarge;
+
 /// Give the atoms their offsets, on a thread for each output section.
 fn fill(
     par: &bald_par::Par,
@@ -242,12 +262,12 @@ fn fill(
     members: &[Vec<&Group>],
     counts: &[usize],
     room: &super::Room<'_>,
-) -> Option<()> {
+) -> Result<(), TooLarge> {
     par.iter_mut(output)
         .zip(members)
         .zip(counts)
         .with_max_len(1)
-        .try_for_each(|((out, groups), &count)| fill_one(out, groups, count, room))
+        .try_for_each(|((out, groups), &count)| fill_one(out, groups, count, room).ok_or(TooLarge))
 }
 
 fn fill_one(out: &mut OutSec, groups: &[&Group], count: usize, room: &super::Room<'_>) -> Option<()> {
@@ -285,6 +305,7 @@ fn homes(objects: &[MachoObject], files: &[usize], length: usize) -> Vec<(usize,
 }
 
 /// What the places of atoms follow from.
+#[derive(Clone, Copy)]
 struct Sources<'r> {
     /// Of each file, as [`homes`] gives it.
     homes: &'r [(usize, usize)],
@@ -295,50 +316,89 @@ struct Sources<'r> {
     folds: Option<&'r Folds>,
 }
 
-impl Sources<'_> {
-    /// The place of an atom that isn't folded.
+/// An atom is folded into one that is folded itself.
+struct Chained;
+
+/// The parts of a group in its output section.
+#[derive(Clone, Copy)]
+struct Parts<'r> {
+    index: usize,
+    parts: &'r [(AtomId, u64)],
+}
+
+impl Parts<'_> {
     #[inline]
-    fn own(&self, run: usize, spot: Spot) -> Option<Placement> {
-        let Spot::Row(group, row) = spot else { return None };
+    fn place(&self, row: u32) -> Placement {
+        let (_, offset) = self.parts[row as usize];
+        Placement { out_sec: OutputSectionId::from_usize_unchecked(self.index), offset }
+    }
+}
+
+impl<'r> Sources<'r> {
+    fn parts(&self, run: usize, group: u32) -> Parts<'r> {
         let (index, first) = self.spans[run][group as usize];
-        let (_, offset) = self.output[index].parts[first + row as usize];
-        Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset })
+        Parts { index, parts: &self.output[index].parts[first..] }
     }
 
-    #[cold]
-    fn folded(&self, atom: AtomId) -> Option<Placement> {
-        let to = self.folds?.get(&atom)?;
+    /// The place that a folded atom shares.
+    fn folded(&self, atom: AtomId) -> Result<Option<Placement>, Chained> {
+        let Some(to) = self.folds.and_then(|folds| folds.get(&atom)) else { return Ok(None) };
         let (run, start) = self.homes[to.object().index()];
-        self.own(run, self.runs[run].spots[start + to.section().index()])
+        match self.runs[run].spots[start + to.section().index()] {
+            Spot::Row(group, row) => Ok(Some(self.parts(run, group).place(row))),
+            Spot::None => Ok(None),
+            Spot::Folded => Err(Chained),
+        }
     }
 
     /// Add the places of the sections of `file`.
-    fn file(&self, file: usize, sections: usize, places: &mut Vec<Option<Placement>>) {
+    fn file(&self, file: usize, sections: usize, places: &mut Vec<Option<Placement>>) -> Result<(), Chained> {
         let (run, start) = self.homes[file];
+        // Most sections are in the group of the one before.
+        let mut last = u32::MAX;
+        let mut parts = Parts { index: 0, parts: &[] };
         for (section, &spot) in self.runs[run].spots[start..start + sections].iter().enumerate() {
-            places.push(if let Spot::Folded = spot {
-                self.folded(AtomId::from_indices_unchecked(file, section))
-            } else {
-                self.own(run, spot)
+            places.push(match spot {
+                Spot::Row(group, row) => {
+                    if group != last {
+                        (last, parts) = (group, self.parts(run, group));
+                    }
+                    Some(parts.place(row))
+                }
+                Spot::None => None,
+                Spot::Folded => self.folded(AtomId::from_indices_unchecked(file, section))?,
             });
         }
+        Ok(())
     }
 }
 
 /// The places of all input sections, file by file, in parts of `length` files.
-fn table(par: &bald_par::Par, objects: &[MachoObject], length: usize, sources: &Sources<'_>) -> Vec<Option<Placement>> {
+fn table(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    length: usize,
+    sources: Sources<'_>,
+) -> Option<Vec<Option<Placement>>> {
     let parts = par
         .chunks(objects, length)
         .enumerate()
-        .map(|(part, objects)| {
-            let mut places = Vec::with_capacity(objects.iter().map(|object| object.sections.len()).sum());
-            for (at, object) in objects.iter().enumerate() {
-                sources.file(part * length + at, object.sections.len(), &mut places);
-            }
-            places
-        })
-        .collect();
-    bald_parallel_write::par_flatten(par, parts)
+        .map(|(part, objects)| part_of_table(objects, part * length, sources))
+        .collect::<Result<Vec<_>, Chained>>()
+        .ok()?;
+    Some(bald_parallel_write::par_concat(par, &parts))
+}
+
+fn part_of_table(
+    objects: &[MachoObject],
+    first: usize,
+    sources: Sources<'_>,
+) -> Result<Vec<Option<Placement>>, Chained> {
+    let mut places = Vec::with_capacity(objects.iter().map(|object| object.sections.len()).sum());
+    for (at, object) in objects.iter().enumerate() {
+        sources.file(first + at, object.sections.len(), &mut places)?;
+    }
+    Ok(places)
 }
 
 #[test]

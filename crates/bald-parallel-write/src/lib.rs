@@ -259,6 +259,24 @@ pub fn par_flatten_with_capacity<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>
     out
 }
 
+/// Concatenate `parts` in order with bulk copies, on several threads.
+pub fn par_concat<T: Copy + Send + Sync>(par: &bald_par::Par, parts: &[Vec<T>]) -> Vec<T> {
+    use rayon::prelude::*;
+    let mut out = UninitVec::new(parts.iter().map(Vec::len).sum());
+    let mut rest = out.slots_mut();
+    let mut targets = Vec::with_capacity(parts.len());
+    for part in parts {
+        let (target, others) = rest.split_at_mut(part.len());
+        targets.push(target);
+        rest = others;
+    }
+    par.into_iter(targets).zip(parts).for_each(|(target, part)| {
+        target.write_copy_of_slice(part);
+    });
+    // SAFETY: the targets are as long as the parts and cover all slots, and each was written.
+    unsafe { out.assume_init() }
+}
+
 /// Append `bytes` to `out`, a large copy across the pool.
 pub fn append_bytes(par: &bald_par::Par, out: &mut Vec<u8>, bytes: &[u8]) {
     use rayon::prelude::*;

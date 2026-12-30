@@ -379,7 +379,7 @@ modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [
 
 [macho-section-merge.models]
 "alloc.vec.Vec.reserve_exact" = "fun v _ => ok v"
-"bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))"
+"bald_parallel_write.par_concat" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))"
 "bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq" = "fun a b => core.str.traits.PartialEqStr.eq a b"
 "Bool.Insts.CoreCmpOrd.max" = "fun a b => ok (a || b)"
 "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
