@@ -69,6 +69,8 @@ theorem file_says : Says WasmLink.Small.object (said file) [] := by
     refine agree_cons ?_ (agree_cons ?_ (agree_cons ?_ agree_nil)) <;> constructor <;> simp [plainSymbol, kindOf, f, x, str] <;> decide
   case ordered => exact ⟨rfl, .nil⟩
   case comdats => exact agree_nil
+  case exports => rfl
+  case exported => intro e m; exact absurd (Array.mem_toList_iff.mpr m) (List.not_mem_nil)
   case names => simp only [said, file, vec_val, List.map_cons, List.map_nil, data_, rodata]; rfl
   all_goals simp [said, file, WasmPatchExample.file, vec_val]
   all_goals rfl
