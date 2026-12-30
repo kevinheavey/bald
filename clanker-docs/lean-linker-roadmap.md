@@ -510,7 +510,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - The table of names (`told`) has a definition of a named file only if the file comes before all archives with the name (`Named`). It may lack one, as
     it does for `--as-needed`.
   - The entry of a member's reference is missing only if GNU ld reads a named file with the name before it comes from the member to the provider (`Hid`), and it is missing
-    then, unless the table has the name. `DsoShadows::hides` decides this. The queue has the references of the named files by the same rule.
+    then, unless the table has the name. `DsoShadows::hides` decides this. [hides_exact](../verification/aeneas/ShadowHides.lean) proves what it answers from the number of the
+    first such file, and [hid_exact](../verification/aeneas/ScanHides.lean) that this is `Hid`. Both leave out `--as-needed` libraries that may still go, and the LTO plugin. The queue has the references of the named files by the same rule.
   - `group_shadows` has the first file of a group with a name that a loaded member asks for (`Shades`). That `group_shadow` then answers as the replay needs is proved for the translated
     Rust ([shadow_exact](../verification/aeneas/GroupShadow.lean), [ScanLate](../verification/aeneas/ScanLate.lean)).
 
