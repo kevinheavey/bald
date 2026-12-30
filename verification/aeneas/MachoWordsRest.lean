@@ -58,7 +58,9 @@ theorem alias_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
   have n := n1
   setting_run [u1.owned,taken it j1 n2,u2.owned]
   pushing
-  exact .inl ⟨rfl,{ M with aliases := by simp only [Out.state,pushed p,List.map_append,List.map_cons,List.map_nil,M.aliases] },c⟩
+  refine .inl ⟨rfl,{ M with aliases := fun texts lists f k => ?_ },c⟩
+  simp only [Out.state,pushed p,List.map_append,List.map_cons,List.map_nil]
+  exact ((M.aliases texts lists f k).append_right _).trans (by rw [List.append_assoc,List.append_assoc]; exact List.perm_append_comm.append_left o.aliases)
 
 /-- Options whose argument makes no difference. -/
 theorem pair_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0 s o) {w x : String} (k : w ∈ MachoLink.Options.quietPair) {a : Str} (t : Text a w)

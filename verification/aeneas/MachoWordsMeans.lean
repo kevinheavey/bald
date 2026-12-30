@@ -54,11 +54,19 @@ def Later (o : Option Operand) (n : Nat) : Prop :=
   | none => n = 0
   | some o => ∃ w, Text o.value w ∧ MachoLink.Read.readVersion w = .ok n
 
-/-- Patterns from the words that give them. -/
-def Patterns (ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))) (ws : List String) : Prop :=
+/-- A file has this text, as Rust reads it. -/
+def Content (file text : String) : Prop := ∃ (a : Str) (v : alloc.vec.Vec Std.U8), Text a file ∧ bald_args_macho_settings.lists.contents (σ := σ) a = ok (.Ok v) ∧ v.val = bytes text
+
+/-- A pattern from the word that gives it. -/
+def Pattern_ (p : bald_symbol_pattern.bytes.BytePattern (σ := σ)) (w : String) : Prop :=
+  ∃ v b, b.val = bytes v ∧ bald_symbol_pattern.bytes.BytePattern.parse b = ok (.Ok p) ∧ w = CoreLink.named v
+
+/-- Patterns from words, and from files with a text. Their order makes no difference, and Bald keeps that of the command. -/
+def Patterns (ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))) (ws files : List String) : Prop :=
   match ps with
-  | none => ws = []
-  | some ps => ws ≠ [] ∧ List.Forall₂ (fun p w => ∃ v b, b.val = bytes v ∧ bald_symbol_pattern.bytes.BytePattern.parse b = ok (.Ok p) ∧ w = CoreLink.named v) ps.val ws
+  | none => ws = [] ∧ files = []
+  | some ps => ¬ (ws = [] ∧ files = []) ∧ ∀ texts, List.Forall₂ (Content (σ := σ)) files texts →
+      ∃ all, all.Perm (ws ++ (texts.map MachoLink.Options.patterns).flatten) ∧ List.Forall₂ Pattern_ ps.val all
 
 /-- The platform. -/
 def Aimed (q : PlatformOptions) (o : MachoLink.Options) : Prop :=
@@ -71,7 +79,7 @@ def unchanged (m : MachoArgs (σ := σ)) : MachoArgs (σ := σ) :=
   { m with
     framework_dirs := .new _, arch := none, dead_strip := false, bundle := false, static_executable := false, objc_load := false, objc_stubs_small := false
     undefined := .Error, syslibroot := .new _, platform := ⟨(0#u32,0#u32,0#u32),none,none,.Default⟩, fixup_chains := none
-    exported_symbols := none, no_exported_symbols := false, unexported_symbols := none, search_dylibs_first := false, dead_strippable_dylib := false
+    exported_symbols := none, no_exported_symbols := false, unexported_symbols := none, reexported_symbols := none, search_dylibs_first := false, dead_strippable_dylib := false
     stack_size := none, dynamic_lookup := .new _, dead_strip_dylibs := false, reexport_inputs := .new _, upward_inputs := .new _
     bundle_loader := none, no_adhoc_codesign := none, all_load := false, no_default_search := false, client_name := none
     force_load_swift_libs := false, export_dynamic := false, no_implicit_dylibs := false, headerpad := none, headerpad_max := false
@@ -119,10 +127,11 @@ structure Means (m : MachoArgs (σ := σ)) (s : State σ) (o : MachoLink.Options
   all : s.macho.all_load = o.all
   stripDebug : s.common.args.strip_debug = o.stripDebug
   stripLocals : s.common.args.discard_locals = o.stripLocals
-  exported : Patterns s.macho.exported_symbols o.exported ∧ s.macho.no_exported_symbols = false
-  unexported : Patterns s.macho.unexported_symbols o.unexported
-  files : o.exportedFiles = [] ∧ o.unexportedFiles = [] ∧ o.reexportedFiles = [] ∧ o.aliasFiles = []
-  aliases : s.macho.aliases.val.map (fun p => (CoreLink.named p.1,CoreLink.named p.2)) = o.aliases
+  exported : Patterns s.macho.exported_symbols o.exported o.exportedFiles ∧ s.macho.no_exported_symbols = false
+  unexported : Patterns s.macho.unexported_symbols o.unexported o.unexportedFiles
+  reexported : Patterns s.macho.reexported_symbols [] o.reexportedFiles
+  aliases : ∀ texts lists, List.Forall₂ (Content (σ := σ)) o.aliasFiles texts → texts.mapM MachoLink.Options.aliasList = .ok lists →
+    (s.macho.aliases.val.map fun p => (CoreLink.named p.1,CoreLink.named p.2)).Perm (o.aliases ++ lists.flatten)
   padding : (match s.macho.headerpad with | none => 32 | some n => n.val) = o.padding
   longNames : s.macho.headerpad_max = o.longNames
   chains : s.macho.fixup_chains = o.chains

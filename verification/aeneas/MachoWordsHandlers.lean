@@ -84,7 +84,7 @@ theorem word_shared {a : Str} {w : String} (t : Text a w) (e : Option_ w) {s' : 
   simp [core.result.Result.Insts.CoreOpsTry.branch]
 
 theorem word_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
-    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames)
     (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho))
     {i' : I} {j : InputState} {m : MachoArgs (σ := σ)} (run : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok true,j,i',m)) :
     s.on it a i d = ok (.Ok true,j,s.common,s.versions,i',s.link,s.dynamic,m) := by
@@ -92,8 +92,8 @@ theorem word_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : 
   obtain ⟨p,q,r⟩ := dashed (e ▸ t) n
   simp only [State.on,word]
   simp only [p,q,r,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h),versions_skip it i a s.versions (t.not k),
-    setting_skips it i a s.common s.macho (t.not l),no,run]
-  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no,run]
+    setting_skips it i a s.common s.macho (t.not l).settings,lists_skip it i a s.common s.macho (t.not l),no,run]
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l).settings,lists_skip it i a s.common s.macho (t.not l),no,run]
 
 /-- The word is this literal. -/
 macro "word_is" t:ident : tactic => `(tactic| (have is := ($t).lit (small (by decide +kernel)); subst is))
@@ -195,8 +195,28 @@ theorem ran_setting {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w
     simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
     rw [← run]
 
-theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
+theorem ran_lists {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
     (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
+    (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho)) {r : Out σ I} (run : s.on it a i d = ok r) :
+    ∃ q, bald_args_macho_settings.lists.take it a i s.common s.macho = ok q ∧
+      (q.1 = .Ok true → r = (.Ok true,s.input,q.2.2.1,s.versions,q.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
+  obtain ⟨x,n,e⟩ := e
+  obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
+  simp only [State.on,word] at run
+  simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no] at run
+  peel run with z ze
+  obtain ⟨z,z1,z2,z3⟩ := z
+  refine ⟨_,ze,?_,?_⟩
+  · rintro rfl
+    simp at run
+    exact run.symm
+  · rintro e rfl
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
+    rw [← run]
+
+theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames)
     (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho)) {r : Out σ I} (run : s.on it a i d = ok r) :
     ∃ q, bald_args_macho_settings.library.take it a i s.input s.macho = ok q ∧
       (q.1 = .Ok true → r = (.Ok true,q.2.1,s.common,s.versions,q.2.2.1,s.link,s.dynamic,q.2.2.2)) ∧ ∀ e, q.1 = .Err e → r.1 = .Err e := by
@@ -204,7 +224,7 @@ theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w
   obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
   simp only [State.on,word] at run
   simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
-  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l).settings,lists_skip it i a s.common s.macho (t.not l),no] at run
   peel run with z ze
   obtain ⟨z,z1,z2,z3⟩ := z
   refine ⟨_,ze,?_,?_⟩

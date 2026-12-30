@@ -243,8 +243,10 @@ command, as compilers write it, has none. `command_ok` in [MachoWordsAll](../ver
 the Lean linker accepts the words too, Bald's state stands for the Lean linker's `Options` (`Means` in [MachoWordsMeans](../verification/aeneas/MachoWordsMeans.lean)). That includes each file and
 library with how it is loaded, the platform, folders, names, patterns and versions, that every other setting still has its default (`unchanged`), and the state that Bald begins with (`start_ok`).
 
-- **What Bald leaves out.** The reader stops at `-exported_symbols_list`, `-unexported_symbols_list`, `-reexported_symbols_list` and `-alias_list`, since these name files (`list_word`).
-  For a command with one of them the theorem says nothing, nor for one in which Bald refuses a value that the Lean linker takes, such as a pattern.
+- **Lists of symbols.** `-exported_symbols_list`, `-unexported_symbols_list`, `-reexported_symbols_list` and `-alias_list` name a file. `list_word` says that Bald finds the names in it that the
+  Lean linker finds, if the file is UTF-8 text, which the Lean linker demands (`Content`). [SymbolLines](../verification/aeneas/SymbolLines.lean) compares the lines byte by byte with the lines of characters.
+  The Lean linker puts the names of all files after those of the command, and Bald keeps the order, so the lists are equal up to their order.
+- **What the theorem leaves out.** It says nothing about a command in which Bald refuses a value that the Lean linker takes, such as a pattern.
 - **What is left for later.** Dylib versions are read after the last word, so `Means` has their text (`Later`). A pattern is a call of `BytePattern::parse`, whose meaning isn't proved here.
   `Options.settle`, which completes and checks the options of the Lean linker, comes after this too: the final `/` of a root and the SDK in the name of a root are not compared.
 - **`-needed_library`, `-needed-l` and `-needed_framework`** are ordinary requests to the Lean linker. Bald also notes that `-dead_strip_dylibs` must keep them, which `Means` leaves out.
@@ -254,10 +256,11 @@ A new option of the Lean linker goes into one of its tables, and then the proof 
 
 The proof led to these corrections:
 
+- Bald: a list of symbols may have bytes that are not UTF-8 in a comment. `-alias_list` refused them.
 - Bald: if a `.tbd` file names several parent umbrellas, it takes the first one for the target. It took the first of all.
 - The Lean linker: `-noall_load` and `-search_paths_first` undo `-all_load` and `-search_dylibs_first`. A command for two platforms, an empty word, an empty name of the output or entry point, and a
   number of more than 64 bits are errors. `-syslibroot /` at the end takes back all roots. `-lazy...` and `-load_hidden` are not libraries. With `-macos_version_min`, the SDK is the one in the
-  name of the root. `-no_weak_imports_warning` and `-ignore_auto_link_option_errors` are unknown, as in Bald and LLD.
+  name of the root. In a list of symbols, form feeds and vertical tabs are space too, as in LLVM. `-no_weak_imports_warning` and `-ignore_auto_link_option_errors` are unknown, as in Bald and LLD.
 
 Reading takes fewer instructions this way: 26 % fewer for a command of 19 words, and 63 % fewer with 100 more options (`parse_cost macho` in `bald-args`).
 

@@ -241,7 +241,7 @@ theorem library_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Me
     -- The eight options that start with how the library is loaded.
     have go {p y : String} {how : Use} (m : (p,how) ∈ [("-weak",Use.Weak),("-needed",Use.Needed),("-reexport",Use.Reexport),("-upward",Use.Upward)])
         (e : w = p ++ y) (yy : y = "_library" ∨ y = "_framework") (opt : Option_ w) (h1 : w ∉ sharedNames) (h2 : w ∉ versionNames)
-        (h3 : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (h4 : w ∉ libraryNames)
+        (h3 : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames) (h4 : w ∉ libraryNames)
         (h5 : (bytes "-O").isPrefixOf (bytes w) = false ∧ (bytes w).isPrefixOf (bytes "-O") = false) :
         ∃ q, used s how (if y = "_library" then .File (.Borrowed b) else .Framework x) j = ok q ∧
           (q.1 = .Ok true → r = (.Ok true,q.2.1,s.common,s.versions,q.2.2.1,s.link,s.dynamic,q.2.2.2)) := by
@@ -307,7 +307,7 @@ theorem apart {p x : String} {names : List String} (other : p ++ x ∉ MachoLink
 
 /-- What is left for `joined`. -/
 theorem ran_last {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
-    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames)
     (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho))
     (no' : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho))
     {r : Out σ I} (run : s.on it a i d = ok r) :
@@ -316,12 +316,12 @@ theorem ran_last {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w �
   obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
   simp only [State.on,word] at run
   simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
-  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no,no'] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l).settings,lists_skip it i a s.common s.macho (t.not l),no,no'] at run
   peel run with z ze
   exact ⟨_,ze,(given run).symm⟩
 
 theorem ran_joined {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
-    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (b : w ∉ libraryNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames) (b : w ∉ libraryNames)
     (no : bald_args_macho_settings.setting.optimize a s.common s.macho = ok (false,s.macho)) (none_ : Use.parse a = ok none)
     {r : Out σ I} (run : s.on it a i d = ok r) :
     ∃ q, joined a s.input s.common s.dynamic s.macho = ok q ∧ r = (.Ok q.1,q.2.1,q.2.2.1,s.versions,i,s.link,q.2.2.2.1,q.2.2.2.2) :=
@@ -348,7 +348,7 @@ theorem named_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
       Same passed up n x' (.named x false l) := fun _ _ _ _ k a => ⟨k.trans (by rw [e]),a⟩
   have go {q y : String} {how : Use} (m : (q,how) ∈ [("-weak",Use.Weak),("-needed",Use.Needed),("-reexport",Use.Reexport),("-upward",Use.Upward)])
       (e : p = q ++ "-l") (opt : Option_ (p ++ x)) (h1 : p ++ x ∉ sharedNames) (h2 : p ++ x ∉ versionNames)
-      (h3 : p ++ x ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (h4 : p ++ x ∉ libraryNames)
+      (h3 : p ++ x ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames) (h4 : p ++ x ∉ libraryNames)
       (h5 : (bytes "-O").isPrefixOf (bytes p) = false ∧ (bytes p).isPrefixOf (bytes "-O") = false) :
       ∃ z, used s how (.Lib x) i = ok z ∧ (z.1 = .Ok true → r = (.Ok true,z.2.1,s.common,s.versions,z.2.2.1,s.link,s.dynamic,z.2.2.2)) := by
     obtain ⟨z,c1,c2⟩ := parse_use m t (x := "-l" ++ x) (by rw [e,String.append_assoc])

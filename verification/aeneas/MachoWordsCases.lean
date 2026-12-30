@@ -5,7 +5,9 @@ open Aeneas Aeneas.Std Result
 open bald_args_macho_words bald_args_state bald_args_common bald_args_macho
 namespace MachoWordsCases
 
-/-- Patterns are only accepted, and names forgotten. -/
+def bytes (w : String) : Slice Std.U8 := .from ((w.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩).take 99) (by simp; scalar_tac)
+
+/-- Patterns are only accepted, and names forgotten. All files have one text. -/
 instance : Foreign Unit where
   type0 := Unit
   type1 := Unit
@@ -16,10 +18,13 @@ instance : Foreign Unit where
   type6 := Unit
   type7 := Unit
   type8 := Unit
-  function0 _ := ok ()
-  function1 _ _ := ok ()
-  function2 _ := ok (.Ok ())
-  function3 _ := ok ()
+  type9 := Unit
+  function0 _ := ok (.Ok ⟨bytes "a b # c\n\n d\te\n"⟩)
+  function1 _ := ok 0#u64
+  function2 _ := ok ()
+  function3 _ _ := ok ()
+  function4 _ := ok (.Ok ())
+  function5 _ := ok ()
 
 abbrev Left := InputState × CommonState (σ := Unit) × bald_args_parse_macho.dylib_versions.DylibVersions × MachoArgs (σ := Unit)
 
@@ -64,5 +69,10 @@ def WordsNamed := WordsWeak
 def WordsClient := left (words [toStr "-client_name",toStr "c",toStr "-install_name",toStr "i"]) fun l => (l.2.2.2.client_name,l.2.1.args.soname)
 def WordsQuiet := left (words [toStr "-dynamic",toStr "-O1"]) fun l => l.2.2.2.dead_strip
 def WordsLevel := WordsQuiet
+def WordsPairs := left (words [toStr "-alias_list",toStr "f"]) fun l => l.2.2.2.aliases.val
+def WordsComment := WordsPairs
+/-- Two names in the file, which only make patterns for one list. -/
+def WordsList := left (words [toStr "-unexported_symbols_list",toStr "f"]) fun l =>
+  (l.2.2.2.unexported_symbols.map (·.val.length),l.2.2.2.reexported_symbols.map (·.val.length))
 def WordsStart := left (words []) fun l => text l.2.1.args.output
 end MachoWordsCases

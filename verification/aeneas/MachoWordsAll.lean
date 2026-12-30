@@ -1,5 +1,5 @@
 import MachoWordsQuiet
-import MachoWordsRest
+import MachoWordsLists
 import MachoWordsFlags
 import MachoWordsStart
 import LoopRounds
@@ -15,54 +15,8 @@ set_option linter.unusedSectionVars false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 
-/-- The options that name a file with a list of symbols. Bald's reader stops at these. -/
-def listNames : List String := ["-exported_symbols_list","-unexported_symbols_list","-reexported_symbols_list","-alias_list"]
-
 section
 variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
-
-theorem list_word {w : String} (k : w ∈ listNames) {a : Str} (t : Text a w) {r : Out σ I} (run : s.on it a i d = ok r) : r.1 = .Ok false := by
-  simp only [listNames,List.mem_cons,List.not_mem_nil,or_false] at k
-  have go (q : String) (e : w = q ++ "") (opt : Option_ w) (h1 : w ∉ sharedNames) (h2 : w ∉ versionNames)
-      (h3 : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
-      (apart_ : ∀ p ∈ ["-O","-L","-F","-lazy","-l","--threads="], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false)
-      (z : w ≠ "-load_hidden") (no : bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho)) : r.1 = .Ok false := by
-    obtain ⟨q',e',rfl⟩ := ran_last it i d s t opt h1 h2 h3 (optimize_skips t e (apart_ _ (by simp)).1 (apart_ _ (by simp)).2 _ _) no run
-    have cuts (p : String) (m : p ∈ ["-O","-L","-F","-lazy","-l","--threads="]) (h) :
-        core.str.Str.strip_prefix core.str.pattern.PatternStr a (toStr p h) = ok none := uncut t e (apart_ p m).1 (apart_ p m).2
-    have old (h) : core.str.Str.starts_with core.str.pattern.PatternStr a (toStr "-lazy" h) = ok false := by
-      have := cuts "-lazy" (by simp) h
-      rw [strip] at this
-      rw [CliText.starts]
-      split at this
-      · exact absurd (given this) (by simp)
-      · rename_i no; exact congrArg ok (Bool.not_eq_true _ ▸ no)
-    have hidden (h) : ¬ a = toStr "-load_hidden" h := by
-      rintro rfl
-      exact z (t.eq (text_iff.mpr (toStr_bytes _ _)))
-    unfold joined at e'
-    simp only [cuts "-L" (by simp),cuts "-F" (by simp),cuts "-l" (by simp),cuts "--threads=" (by simp),old,bind_ok,bind_tc_ok,↓eq_bind,hidden] at e'
-    simp at e'
-    rw [← e']
-  have free (q : String) (e : w = q ++ "") (h : w ∉ libraryNames)
-      (apart_ : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false) :
-      bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := library_skips it i a s (t.not h) (not_library t e apart_)
-  rcases k with rfl | rfl | rfl | rfl
-  · exact go "-exported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-exported_symbols_list" (String.append_empty).symm (by decide) (by decide +kernel))
-  · exact go "-unexported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-unexported_symbols_list" (String.append_empty).symm (by decide) (by decide +kernel))
-  · refine go "-reexported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide) ?_
-    -- `-reexport` is how options for libraries start.
-    obtain ⟨z,c1,c2⟩ := parse_use (p := "-reexport") (x := "ed_symbols_list") (how := .Reexport) (by simp) t rfl
-    word_is c2
-    word_is t
-    unfold bald_args_macho_settings.library.take
-    have bare : core.str.Str.strip_prefix core.str.pattern.PatternStr (toStr "ed_symbols_list" (small (by decide +kernel))) (toStr "-l" (small (by decide +kernel))) = ok none :=
-      uncut c2 (String.append_empty).symm (by decide +kernel) (by decide +kernel)
-    simp [↓eq_bind,LiteralText.toStr_inj,c1,bare]
-  · exact go "-alias_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-alias_list" (String.append_empty).symm (by decide) (by decide +kernel))
 
 /-- One option. `r.1` is something else than `.Ok true` where Bald stops. -/
 theorem option_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Means m0 s o) {w : String} {ws ws' : List String} (k : MachoLink.Options.Takes o w ws o' ws')
@@ -82,7 +36,7 @@ theorem option_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     by_cases g : w ∈ parsed
     · exact so (parsed_ok it i d s M k g v t c run)
     by_cases g : w ∈ listNames
-    · exact .inr (by rw [list_word it i d s g t run]; simp)
+    · exact so (list_word it i d s M k g v t c run)
     obtain ⟨b,j,n,u,c⟩ := c
     have all : w ∈ MachoLink.Options.values.map Prod.fst := List.mem_map.mpr ⟨_,k,rfl⟩
     have all : w = "-force_load" ∨ w ∈ ["-dylib_current_version","-current_version"] ∨ w ∈ ["-dylib_compatibility_version","-compatibility_version"] := by

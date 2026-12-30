@@ -339,18 +339,34 @@ def matches_ (pattern name : String) : Bool :=
   if literal pattern then pattern == name
   else glob (2*(pattern.length+name.length)+2) pattern.toList name.toList
 
-/-- One name on each line. `#` starts a comment. -/
-def patterns (text : String) : List String :=
-  (text.splitOn "\n").filterMap fun line =>
-    let line := ((line.splitOn "#").headD "").trimAscii.toString
-    if line.isEmpty then none else some (named line)
+/-- What a list of symbols may have around a name: a space, a tab, or one of the ends of lines and pages. -/
+def space (c : Char) : Bool := c.toNat = 32 || (9 ≤ c.toNat && c.toNat ≤ 13)
+
+def lines : List Char → List (List Char)
+  | [] => [[]]
+  | c::cs => if c = '\n' then []::lines cs else match lines cs with
+    | l::ls => (c::l)::ls
+    | [] => [[c]]
+
+/-- The part of a line before `#`, without the space around it. -/
+def nameOn (line : List Char) : List Char := (((line.takeWhile (· ≠ '#')).dropWhile space).reverse.dropWhile space).reverse
+
+/-- The names in a list of symbols, one on each line. -/
+def names (text : String) : List (List Char) := ((lines text.toList).map nameOn).filter (!·.isEmpty)
+
+def patterns (text : String) : List String := (names text).map (named <| String.ofList ·)
+
+/-- Two names on a line with space between them. -/
+def pairOn (line : List Char) : Option (List Char × List Char) :=
+  let target := line.takeWhile (!space ·)
+  let name := (line.dropWhile (!space ·)).dropWhile space
+  if name.isEmpty || name.any space then none else some (target,name)
 
 /-- Two names on each line: a symbol and its alias. -/
 def aliasList (text : String) : Result (List (String × String)) :=
-  (patterns text).mapM fun line =>
-    match (line.split Char.isWhitespace).toList.map (·.toString) |>.filter (!·.isEmpty) with
-    | [target,name] => .ok (target,name)
-    | _ => .error s!"expected a symbol and its alias, not {line}"
+  (names text).mapM fun line => match pairOn line with
+    | some (target,name) => .ok (named (String.ofList target),named (String.ofList name))
+    | none => .error s!"expected a symbol and its alias, not {String.ofList line}"
 
 /-- Whether chained fixups are the default. Older systems cannot read them. -/
 def chained (arch : Arch) (p : Platform) : Bool :=

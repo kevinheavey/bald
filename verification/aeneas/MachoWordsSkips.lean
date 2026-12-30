@@ -40,6 +40,8 @@ def ignoredNames := ["-single_module","-prebind","-noprebind","-prebind_allow_ov
   "-seg_addr_table_filename","-random_uuid","-bitcode_bundle","-keep_dwarf_unwind","-no_keep_dwarf_unwind","-warn_compact_unwind","-no_eh_labels",
   "-merge_zero_fill_sections","-dirty_data_list","-order_file_statistics","-exported_symbols_order","-allow_dead_duplicates","-sectobjectsymbols"]
 def refusedNames := ["-objc_category_merging","-no_objc_category_merging","-objc_relative_method_lists","-no_objc_relative_method_lists"]
+/-- The options that name a file with a list of symbols. -/
+def listNames := ["-exported_symbols_list","-unexported_symbols_list","-reexported_symbols_list","-alias_list"]
 def libraryNames := ["-framework","-all_load","-ObjC","-force_load"]
 
 variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (a : Str)
@@ -96,6 +98,17 @@ theorem setting_skips (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) (h
   unfold bald_args_macho_settings.setting.take
   rw [switches_skip it i a m _ _ t]
   walk [b,minimum_skips a e,ignored_skips a f,refused_skips a _ _ g]
+
+/-- The names of `setting::take` and those of `lists::take`. -/
+theorem Not.settings {a : Str} (h : Not a (switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames)) :
+    Not a (switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) := fun n k => h n (List.mem_append_left _ k)
+
+theorem lists_skip (c : CommonState (σ := σ)) (m : MachoArgs (σ := σ)) (h : Not a (switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames ++ listNames)) :
+    bald_args_macho_settings.lists.take it a i c m = ok (.Ok false,i,c,m) := by
+  have h : Not a listNames := fun n k => h n (List.mem_append_right _ k)
+  simp only [listNames,Not,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at h
+  unfold bald_args_macho_settings.lists.take
+  walk [h]
 
 theorem library_skips (s : State σ) (h : Not a libraryNames) (n : bald_args_macho_settings.library.Use.parse a = ok none) :
     bald_args_macho_settings.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := by

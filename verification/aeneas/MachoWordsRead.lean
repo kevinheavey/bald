@@ -154,11 +154,12 @@ theorem copied {s : Slice Std.U8} {v} (h : alloc.slice.Slice.to_vec core.clone.C
   simp only [WP.spec_ok] at this
   rw [this]; rfl
 
-theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))} {ws : List String} (h : Patterns ps ws) {b : Str} {x : String} (u : Text b x) {q}
-    (run : bald_args_macho_settings.setting.add_pattern ps b = ok q) : q.1 = .Ok () ∧ Patterns q.2 (ws ++ [CoreLink.named x]) ∨ ∃ e, q.1 = .Err e := by
-  obtain ⟨b',e1,e2⟩ := asBytes b
+/-- One more pattern. -/
+theorem add_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))} {b : Slice Std.U8} {q}
+    (run : bald_args_macho_settings.setting.add_pattern ps b = ok q) :
+    (q.1 = .Ok () ∧ ∃ p qs, (∃ v : alloc.vec.Vec Std.U8, v.val = b.val ∧ bald_symbol_pattern.bytes.BytePattern.parse v = ok (.Ok p)) ∧ q.2 = some qs ∧ qs.val = (ps.elim [] (·.val)) ++ [p]) ∨
+      ∃ e, q.1 = .Err e := by
   unfold bald_args_macho_settings.setting.add_pattern at run
-  simp only [e1,bind_ok,bind_tc_ok] at run
   peel run with v ve
   peel run with p pe
   peel run with cf ce
@@ -168,13 +169,10 @@ theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePa
     obtain ⟨w,back⟩ := w
     peel run with w' wp
     rw [← given run]
-    refine ⟨rfl,?_⟩
-    have vb : v.val = bytes x := by rw [copied ve,e2,text_iff.mp u]
     have parse : bald_symbol_pattern.bytes.BytePattern.parse v = ok (.Ok y) := by
       unfold bald_args_macho_settings.setting.parse_pattern at pe
       peel pe with q' qe
       rw [qe,ParseRun.mapped pe]
-    have one : ∃ v b, b.val = bytes v ∧ bald_symbol_pattern.bytes.BytePattern.parse (σ := σ) b = ok (.Ok y) ∧ CoreLink.named x = CoreLink.named v := ⟨x,v,vb,parse,rfl⟩
     have added := pushed wp
     cases ps with
     | none =>
@@ -182,20 +180,34 @@ theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePa
       peel we with n0 ne
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (given we)
       have : n0.val = [] := by rw [← given ne]; rfl
-      obtain rfl : ws = [] := h
-      refine ⟨by simp,?_⟩
-      rw [added,this]
-      exact .cons one .nil
+      exact ⟨rfl,y,w',⟨v,copied ve,parse⟩,rfl,by rw [added,this]; rfl⟩
     | some ps =>
       simp [core.option.Option.get_or_insert_default] at we
       obtain ⟨rfl,rfl⟩ := we
-      refine ⟨by simp,?_⟩
-      rw [added]
-      exact List.rel_append h.2 (.cons one .nil)
+      exact ⟨rfl,y,w',⟨v,copied ve,parse⟩,rfl,added⟩
   · right
     dsimp only at run
     simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run
     exact ⟨_,by rw [← run]⟩
+
+theorem pattern_ok {ps : Option (alloc.vec.Vec (bald_symbol_pattern.bytes.BytePattern (σ := σ)))} {ws files : List String} (h : Patterns ps ws files) {b : Slice Std.U8} {x : String}
+    (u : b.val = bytes x) {q} (run : bald_args_macho_settings.setting.add_pattern ps b = ok q) : q.1 = .Ok () ∧ Patterns q.2 (ws ++ [CoreLink.named x]) files ∨ ∃ e, q.1 = .Err e := by
+  rcases add_ok run with ⟨e,p,qs,⟨v,v1,v2⟩,e1,e2⟩ | h
+  · refine .inl ⟨e,?_⟩
+    rw [e1]
+    refine ⟨by simp,fun texts f => ?_⟩
+    have one : Pattern_ p (CoreLink.named x) := ⟨x,v,v1.trans u,v2,rfl⟩
+    cases ps with
+    | none =>
+      obtain ⟨rfl,rfl⟩ := h
+      cases f
+      exact ⟨[CoreLink.named x],by simp,by rw [e2]; exact .cons one .nil⟩
+    | some ps =>
+      obtain ⟨all,perm,each⟩ := h.2 texts f
+      refine ⟨all ++ [CoreLink.named x],?_,by rw [e2]; exact List.rel_append each (.cons one .nil)⟩
+      rw [List.append_assoc]
+      exact (perm.append_right _).trans (by rw [List.append_assoc]; exact List.perm_append_comm.append_left ws)
+  · exact .inr h
 
 /-- Options that this proves. -/
 def parsed : List String := ["-arch","-undefined","-objc_abi_version","-headerpad","-stack_size","-exported_symbol","-unexported_symbol",
@@ -269,10 +281,11 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
       exact .inl ⟨rfl,{ M with stack := e2 _ rfl },c⟩
   · -- -exported_symbol
     cases v
-    setting_run [M.exported.2]
+    obtain ⟨b',e1,e2⟩ := asBytes b
+    setting_run [M.exported.2,e1]
     peel e with y ye
     obtain ⟨y1,y2⟩ := y
-    rcases pattern_ok M.exported.1 u ye with ⟨rfl,ps⟩ | ⟨e',rfl⟩
+    rcases pattern_ok M.exported.1 (e2.trans (text_iff.mp u)) ye with ⟨rfl,ps⟩ | ⟨e',rfl⟩
     · simp [core.result.Result.Insts.CoreOpsTry.branch] at e
       settled
       exact .inl ⟨rfl,{ M with exported := ⟨ps,rfl⟩ },c⟩
@@ -280,10 +293,11 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
       exact .inr ⟨_,no _ (by rw [← e])⟩
   · -- -unexported_symbol
     cases v
-    setting_run []
+    obtain ⟨b',e1,e2⟩ := asBytes b
+    setting_run [e1]
     peel e with y ye
     obtain ⟨y1,y2⟩ := y
-    rcases pattern_ok M.unexported u ye with ⟨rfl,ps⟩ | ⟨e',rfl⟩
+    rcases pattern_ok M.unexported (e2.trans (text_iff.mp u)) ye with ⟨rfl,ps⟩ | ⟨e',rfl⟩
     · simp [core.result.Result.Insts.CoreOpsTry.branch] at e
       settled
       exact .inl ⟨rfl,{ M with unexported := ps },c⟩

@@ -30,7 +30,7 @@ pub fn name_at(text: &[u8], at: usize) -> (&[u8], usize) {
     while start < end && is_space(text[end - 1]) {
         end -= 1;
     }
-    (&text[start..end], line + 1)
+    (&text[start..end], if line < text.len() { line + 1 } else { line })
 }
 
 /// The two names on a line.
@@ -53,12 +53,14 @@ fn pair(line: &[u8]) -> Option<(&[u8], &[u8])> {
     if start == line.len() { None } else { Some((&line[..end], &line[start..])) }
 }
 
+fn contents(file: &str) -> std::io::Result<Vec<u8>> {
+    std::fs::read(file)
+}
+
 /// Read the file of an option. A link over an earlier output depends on its content.
 pub fn read(common: &mut CommonState<'_>, option: &str, file: &str, rotate: u32) -> Result<Vec<u8>> {
-    let path = PathBuf::from(file);
-    let text =
-        std::fs::read(&path).map_err(|error| io_context_message(error, format!("cannot read {option} {file}")))?;
-    common.args.aux_files.push(path);
+    let text = contents(file).map_err(|error| io_context_message(error, format!("cannot read {option} {file}")))?;
+    common.args.aux_files.push(PathBuf::from(file));
     common.aux_hash = common.aux_hash.rotate_left(rotate) ^ content_hash(&text);
     Ok(text)
 }
@@ -77,6 +79,13 @@ pub fn add_patterns(list: &mut Option<Vec<BytePattern>>, text: &[u8]) -> Result<
     Ok(())
 }
 
+fn name(bytes: &[u8]) -> Result<String> {
+    match std::str::from_utf8(bytes) {
+        Ok(name) => Ok(name.to_owned()),
+        Err(_) => bail!("-alias_list: `{}` is not UTF-8", String::from_utf8_lossy(bytes)),
+    }
+}
+
 fn add_aliases(list: &mut Vec<(String, String)>, text: &[u8]) -> Result<()> {
     let mut at = 0;
     while at < text.len() {
@@ -85,7 +94,7 @@ fn add_aliases(list: &mut Vec<(String, String)>, text: &[u8]) -> Result<()> {
             let Some((real, alias)) = pair(line) else {
                 bail!("-alias_list: expected `<symbol> <alias>`, got `{}`", String::from_utf8_lossy(line));
             };
-            list.push((String::from_utf8(real.to_vec())?, String::from_utf8(alias.to_vec())?));
+            list.push((name(real)?, name(alias)?));
         }
         at = next;
     }

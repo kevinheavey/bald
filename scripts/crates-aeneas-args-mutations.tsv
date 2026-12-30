@@ -193,3 +193,6 @@ WordsClient	args-macho-words	args-macho-settings:src/setting.rs	"-client_name" =
 WordsQuiet	args-macho-words	args-macho-settings:src/setting.rs	"-dynamic" | "-bind_at_load" => {}	"-dynamic" | "-bind_at_load" => macho.dead_strip = true,	some (2, false)	some (2, true)	MachoWordsQuiet	quiet_word
 WordsLevel	args-macho-words	args-macho-settings:src/setting.rs	macho.optimize = *digit - b'0';	macho.dead_strip = *digit != b'0';	some (2, false)	some (2, true)	MachoWordsJoined	level_word
 WordsStart	args-macho-words	args-state:src/lib.rs	output: PathBuf::from("a.out")	output: PathBuf::from("b.out")	some (0, [97, 46, 111, 117, 116])	some (0, [98, 46, 111, 117, 116])	MachoWordsStart	start_ok
+WordsComment	args-macho-words	args-macho-settings:src/lists.rs	text[end] != b'#'	text[end] != b';'	some (2, [("a", "b"), ("d", "e")])	some (0, [])	MachoWordsLines	name_at_ok
+WordsPairs	args-macho-words	args-macho-settings:src/lists.rs	Some((&line[..end], &line[start..]))	Some((&line[start..], &line[..end]))	some (2, [("a", "b"), ("d", "e")])	some (2, [("b", "a"), ("e", "d")])	MachoWordsLines	pair_ok
+WordsList	args-macho-words	args-macho-settings:src/lists.rs	add_patterns(&mut macho.unexported_symbols, &text)?;	add_patterns(&mut macho.reexported_symbols, &text)?;	some (2, some 2, none)	some (2, none, some 2)	MachoWordsLists	list_word
