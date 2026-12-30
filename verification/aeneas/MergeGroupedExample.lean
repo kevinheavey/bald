@@ -148,6 +148,8 @@ theorem grouped_merged {merge out} (run : grouped_calls = ok (merge,out)) : ∃ 
     obtain ⟨hs,rows,named⟩ := _root_.bald_layout_bin_merge_names.names_read .alone many_in.storage many_in.files many_in.merge_inputs many_in.naming many_in.representatives many_in.fragments (by decide) room _ run1 _ rfl
     rw [named.merge_data,headers hs named.size named.reads]; rfl
 
+#guard grouped_shown == some ([1,1],[(1,some [0,0])])
+
 #print axioms read_whole
 #print axioms from_whole
 #print axioms grouped_merged
