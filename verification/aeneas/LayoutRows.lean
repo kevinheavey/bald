@@ -1,6 +1,5 @@
 import HeaderImage
 import LayoutStage
-import RelroPlace
 
 /-! The rows of the program header table describe what stage 85 placed. This joins the proof of the layout to that of the
 header writer, which has types of its own for the same Rust structures. -/
@@ -34,39 +33,6 @@ variable {l : bald_output_program_headers.ElfHeaderLayout} {a : BaldStage.Addres
 /-- What RELRO asks of the layout. `HeaderHandover.fenced` gives it for a finished layout. -/
 def Protected (l : bald_output_program_headers.ElfHeaderLayout) (a : BaldStage.Addresses) : Prop := ∀ r, l.relro = some r →
   Fence a r.addr.val r.offset.val
-
-/-- `RelroPlace` proves this for the start that the layout gives and the place that `file_offset` finds. -/
-theorem relro {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits}
-    {outs outs' : Slice Step.Section} {order : Slice LoadBody.Id} {ss ss' : List Step.Section}
-    {c c' : bald_layout_builtin_step.plain.Cursor} {start : Nat} {base : Std.U64}
-    (N : Numbered outs outs' order ss ss') (L : Laid (ss.map staged) (ss'.map staged) a start)
-    (is : a.outputs = outs'.val.map staged)
-    (ahead : RelroPlace.Ahead rules T ss ss') (starts : Starts rules T ss ss' c c') (none_ : c.relro_start = none)
-    (page : 0 < a.page) (wide : a.finish ≤ Std.U64.max)
-    (made : ∀ r, l.relro = some r → c'.relro_start = some r.addr ∧
-      ∀ p, bald_layout_builtin_step.relro.file_offset outs' r.addr base = ok p → UScalar.val (ty := .U64) p = r.offset.val) :
-    Protected l a := by
-  have listed : RelroPlace.Listed outs' ss' := fun s mem lives => by
-    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
-    by_cases here : k ∈ order.val.map LoadBody.number
-    · obtain ⟨i,-,-,q⟩ := N.at here
-      exact List.mem_of_getElem? (q.trans f)
-    · exact absurd (N.whole k s (by rw [← N.others.2 k here]; exact f) lives.1) here
-  have among : ∀ s ∈ ss', s ∈ outs'.val := fun s mem => by
-    have m : some s ∈ order.val.map fun id => outs'.val[LoadBody.number id]? := by rw [N.after.row]; exact List.mem_map_of_mem mem
-    obtain ⟨id,-,e⟩ := List.mem_map.mp m
-    exact List.mem_of_getElem? e
-  intro r there
-  obtain ⟨from_,offset⟩ := made r there
-  obtain ⟨k,s,s',-,at',live,e,-⟩ := starts none_ _ from_
-  obtain ⟨p,run,held,all_⟩ := RelroPlace.placed outs' ss' listed among L wide r.addr base (staged s')
-    (List.mem_map_of_mem (List.mem_of_getElem? at')) live e
-  refine ⟨fun o mem lives below => ?_,held,fun h mem lo hi => by rw [← offset p run]; exact all_ h mem lo hi⟩
-  rw [is] at mem
-  obtain ⟨t,mt,rfl⟩ := List.mem_map.mp mem
-  exact RelroPlace.alone ahead starts none_ from_ L page (staged t) (List.mem_map_of_mem (listed t mt lives)) lives below
-
-#print axioms relro
 
 /-- What the header proof assumes about the rows. `NoteStage.inside` bounds the notes. -/
 theorem rowed (d : HeaderStage.Described l a) (outputs : a.outputs = l.outsecs.val.map out) (guard : Protected l a)

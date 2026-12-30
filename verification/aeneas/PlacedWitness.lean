@@ -103,8 +103,8 @@ def outputs_ : List bald_layout_merge_types.OutputSection := [
 /-- One segment for the code, one for the data. -/
 def addresses : Addresses where
   outputs := outputs_
-  segments := [⟨5#u32,0#usize,1#usize,4198400#u64,4198400#u64,4096#u64,2#u64,2#u64,4096#u64⟩,
-    ⟨6#u32,1#usize,3#usize,4202496#u64,4202496#u64,8192#u64,2#u64,24#u64,4096#u64⟩]
+  segments := [⟨5#u32,0#usize,0#usize,4198400#u64,4198400#u64,4096#u64,2#u64,2#u64,4096#u64⟩,
+    ⟨6#u32,0#usize,0#usize,4202496#u64,4202496#u64,8192#u64,2#u64,24#u64,4096#u64⟩]
   page := 4096
   tls := none
   index := none

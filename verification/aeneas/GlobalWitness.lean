@@ -253,6 +253,33 @@ theorem ended : places.values 0 2 = 0x402009 := by
     | 2 => rfl
     | k + 3 => simp [Binding.of,files,file,binding] at found
 
+/-! ## Values for Bald's own names -/
+
+/-- The linker defines `_end`, at first with the value zero. -/
+def choice : Named.Choice := {symbols := [⟨ending,.memoryEnd⟩]}
+
+theorem given : (choice.request demand.request).options.definitions = [⟨ending,0,none⟩] := rfl
+
+/-- **The reference can give `_end` the value that Bald gives it.** All hypotheses of `GlobalStage.values_exist` and `GlobalStage.valued` hold. -/
+theorem revalued : ∃ v, (∀ k, v k < 2^64) ∧ v (key ending.bytes) = 0x402009 ∧
+    GlobalStage.Valued demand [object] files match_ binding places ((choice.give v fun _ => 0).request demand.request).options fun _ => True := by
+  have global_ (f k s u) (use : SameUse demand [object] match_ f k s) (found : binding.of files f k = some u) : s.binding ≠ 0 := by
+    obtain ⟨rfl,at_⟩ := uses use
+    intro zero
+    have here : (info.symbols.toList.map fun s => (s.name,s.binding))[k]? = some (s.name,s.binding) := by
+      rw [List.getElem?_map,Array.getElem?_toList,at_]; rfl
+    rw [symbols,zero] at here
+    match k with
+    | 0 => cases found
+    | 1 => simp at here
+    | 2 => simp at here
+    | k + 3 => simp at here
+  obtain ⟨v,leaves,small,own⟩ := GlobalStage.values_exist (used := fun _ => True) interned (c := choice) (news := finals) (Nat.le_refl _) taken_ global_
+    (by rw [given]; exact List.nodup_singleton _) (by rw [given]; decide) (fun _ no => nomatch no)
+  obtain ⟨s,at_,named,_⟩ := symbol (k := 2) (n := ending.bytes) (by rw [symbols]; rfl)
+  exact ⟨v,small,named ▸ own 0 2 s _ (used at_) trivial rfl rfl,GlobalStage.valued leaves own⟩
+
+#print axioms revalued
 #print axioms started
 #print axioms ended
 end GlobalWitness
