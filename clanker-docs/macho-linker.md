@@ -150,6 +150,7 @@ after the whole command line, as [Apple's linkers and Bald do](macho-link-claim.
 - **Aliases** come from `-alias`, `-alias_list` or an object's `N_INDR` symbol. No other name is ever
   bound, so an alias has the same stub and pointer as its target. It is global even if the target is
   hidden, as in Bald, while an alias in LLD is hidden with its target. A missing target is an error, where Bald only warns.
+  An alias in an object that competes with another definition [follows LLD](macho-link-claim.md#which-definition-a-name-has), or Apple's linkers with `Rules.aliasStrong`.
 - **Resolvers** (`.symbol_resolver`) are called by dyld when another image binds the name. Within the
   image, the name is a stub that calls the resolver the first time. Its address there is the stub's, so it
   differs from the one other images see. Bald refuses such symbols, and LLD links

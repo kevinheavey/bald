@@ -60,12 +60,13 @@ Linkers for macOS differ on what some commands select (`Rules`):
 | An archive member has data for a name that is only tentative storage so far | Stays out | Loaded | Loaded |
 | Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, or if the first rule loaded a member. Else in the order of loading |
 | Names that `-alias` renames load archive members | After the files | | Before them |
+| An alias in an object, against another definition of its name (`aliasStrong`) | [As weak as its target, and after all definitions](#which-definition-a-name-has) | A strong definition | As the linker whose name it has |
 | Public libraries that others only pass on are searched (`passedLast`) | Together with the first library that passes them on | [After the whole command line](#which-library-a-name-comes-from) | As Apple's |
 
 Bald ran the initializers of 35 small links in the same order as Apple's new linker (Xcode 26.6, 2026-12-30). In 33 of them a member replaces tentative storage. `ld-classic` also loads these
 members, but places all archive members after the objects, in the order in which it reads them.
 
-`Selects` allows each way for the first three. The last one could give a program another library than its command asks for, so the claim names the order: Bald has to follow Apple's,
+`Selects` allows each way for the others. The last one could give a program another library than its command asks for, so the claim names the order: Bald has to follow Apple's,
 and `EquivalentIf false` and `MachoLinkClaimMain --lld` judge LLD and the Lean linker by theirs. The Lean linker can follow either (`reference_equivalent`).
 
 If the first rule makes a link impossible, since that member needs something undefined, Bald refuses what the Lean linker links. Hence `accepts` asks only for
@@ -507,9 +508,23 @@ no alias (`Right`):
 - `right_is` in [MachoNamesRight](../verification/aeneas/MachoNamesRight.lean): so tables that hold what the steps above say (`Tables`) are `Right`.
 
 They assume that no object defines a name that the linker's own files define, that an alias in an object (`N_INDR`) is the one that counts for its name, and that there are no weak numbers and no weak labels as above.
-On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Linkers differ where an object's alias competes with another definition of its name: for the Lean linker
-the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
-objects, so the claim keeps the Lean linker's rule. Hand-written ones don't get a wrong program unnoticed: in the cases tried that day, Bald gave an error for an alias and a strong definition of the same name, and for one with a weak definition it did as LLD.
+On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Only an assembler makes such objects.
+
+**Aliases in objects.** Linkers differ if an alias in an object competes with another definition of its name. Measured on 2026-12-30 with ld-1167.5, its `-ld_classic`, and LLD 18 and 23.1.7, in every order of
+the files:
+
+| Competes with the alias | Apple's linkers | LLD, target strong | LLD, target weak |
+| --- | --- | --- | --- |
+| A strong definition | Error | Error | The definition |
+| A weak definition | The alias | The alias | The definition |
+| Tentative storage or a library | The alias | The alias | The alias |
+| Another alias of the name | Error | Error, unless one's target is weak | The first alias |
+
+So to Apple's linkers, an alias is a strong definition. To LLD it is as weak as its target and comes after everything else. Bald follows LLD if it is called `ld64.lld`, and otherwise Apple's linkers
+(`Rule` in [strength.rs](../crates/bald-macho-aliases/src/strength.rs)). The Lean linker can follow either (`Rules.aliasStrong`, `Job.yields`) and takes LLD's rule by itself. [The test](../verification/macho_link_claim.py) goes
+through the table for Bald under both names, the Lean linker and LLD. Where the alias gives way,
+LLD also leaves out the code of its weak target, so that the target's name leads to other code. Before, Bald let the first of a weak definition and an alias with a weak target win, whatever it was called, took two aliases of
+a weak target, and refused an alias together with tentative storage. The Lean linker had Apple's rule only.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by

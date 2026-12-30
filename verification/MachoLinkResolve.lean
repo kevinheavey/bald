@@ -62,7 +62,7 @@ def Symbol.claim (s : Symbol) : Option Claim :=
   if !s.external then none else
   match s.location with
   | .undefined => none
-  -- A strong definition of the name, although it is somewhere else.
+  -- A strong definition of the name, although it is somewhere else. LLD differs (`Job.yields`).
   | .alias _ => some { hidden := s.hidden }
   | .common size align => some { common := some (size,commonAlign size align), hidden := s.hidden }
   | .absolute | .inside _ => some { weak := s.weak, hidden := s.hidden || s.automatic }
@@ -94,6 +94,8 @@ structure Rules where
   byPlace : Bool := false
   /-- Names that `-alias` renames are looked up before the files are read. -/
   aliasFirst : Bool := false
+  /-- An alias in an object is a strong definition, as for Apple's linkers. Without this it is as weak as its target and comes after all other definitions, as for LLD. -/
+  aliasStrong : Bool := false
   /-- Public libraries that others only pass on are searched after the whole command line. -/
   passedLast : Bool := false
   deriving DecidableEq, Repr, Inhabited

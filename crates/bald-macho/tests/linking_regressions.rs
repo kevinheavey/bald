@@ -199,6 +199,64 @@ fn object_indirect_aliases_resolve_and_export_the_target() {
     assert!(!exports.contains("_hidden"));
 }
 
+/// Who gives `_a` its meaning if an alias of `_t` in an object competes with
+/// another definition, for Apple's linkers (ld-1167.5 and its ld_classic) and
+/// for ld64.lld (18 and 23.1.7), in every order of the files.
+#[cfg(unix)]
+#[test]
+fn object_aliases_compete_as_in_the_linker_that_the_program_is_called() {
+    use std::os::unix::process::CommandExt;
+    let Some(t) = Md::with_tools() else { return };
+    let function = |name: &str, weak: &str| {
+        t.cc(
+            &format!("{name}{}.s", weak.len()),
+            &format!(".text\n.globl {name}\n{weak}{name}: ret\n.subsections_via_symbols\n"),
+        )
+    };
+    let weak = |name: &str| function(name, &format!(".weak_definition {name}\n"));
+    let (strong_target, weak_target) = (function("_t", ""), weak("_t"));
+    let (strong_other, weak_other) = (function("_a", ""), weak("_a"));
+    let common = t.cc("common.s", ".comm _a,8,3\n");
+    let alias = t.cc("alias.s", ".globl _a\n_a = _t\n");
+    let again = t.cc("again.s", ".globl _a\n_a = _t\n.text\nnop\n");
+    let user = t.cc("user.s", ".text\n.globl _main\n_main: b _a\n");
+    // The target, what competes, and whether the name has the target's address with each linker, if it accepts this.
+    let cases = [
+        (&strong_target, &strong_other, None, None),
+        (&weak_target, &strong_other, None, Some(false)),
+        (&strong_target, &weak_other, Some(true), Some(true)),
+        (&weak_target, &weak_other, Some(true), Some(false)),
+        (&strong_target, &common, Some(true), Some(true)),
+        (&weak_target, &common, Some(true), Some(true)),
+        (&strong_target, &again, None, None),
+        (&weak_target, &again, None, Some(true)),
+    ];
+    for (case, (target, other, apple, lld)) in cases.into_iter().enumerate() {
+        for order in
+            [[target, &alias, other], [other, target, &alias], [&alias, other, target], [other, &alias, target]]
+        {
+            for (program, expected) in [("ld64", apple), ("bald", apple), ("ld64.lld", lld)] {
+                let image = t.path("competing");
+                let output = Command::new(env!("CARGO_BIN_EXE_bald-macho"))
+                    .arg0(program)
+                    .args(["--no-fork", "-arch", "arm64", "-platform_version", "macos", "11", "11", "-dylib", "-o"])
+                    .arg(&image)
+                    .arg(&user)
+                    .args(order)
+                    .output()
+                    .unwrap();
+                let what = format!("case {case}, {order:?}, {program}: {}", String::from_utf8_lossy(&output.stderr));
+                assert_eq!(output.status.success(), expected.is_some(), "{what}");
+                if let Some(expected) = expected {
+                    assert_eq!(sym_addr(&image, "_a") == sym_addr(&image, "_t"), expected, "{what}");
+                } else {
+                    assert!(what.contains("duplicate symbol"), "{what}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn archive_indirect_aliases_select_the_alias_and_target_members() {
     let Some(t) = Md::with_tools() else { return };

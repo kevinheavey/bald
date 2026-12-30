@@ -47,3 +47,14 @@ fn versioned_case_folded_unicode_and_executable_suffix_names_keep_their_flavor()
         assert_eq!(flavor(Some(OsStr::from_bytes(b"\xff-link"))), None);
     }
 }
+
+#[test]
+fn only_names_without_lld_are_those_of_apples_linker() {
+    use bald_args_spelling::program::names_apple_ld;
+    for name in ["ld64", "LD64.exe", "ld64-1167", "x86_64-apple-darwin-ld"] {
+        assert!(names_apple_ld(Some(OsStr::new(name))), "{name}");
+    }
+    for name in ["ld64.lld", "Ld64.LLD.EXE", "ld64.lld-23", "arm64-apple-darwin-ld64.lld", "ld", "bald", "ld.lld"] {
+        assert!(!names_apple_ld(Some(OsStr::new(name))), "{name}");
+    }
+}

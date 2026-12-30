@@ -325,6 +325,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             bald_args_parse_macho::finish_order(&mut state.common, &mut state.macho)?;
             let search_dirs = state.common.print_version;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
+            args.macho.lld = selected.lld_macho() && !bald_args_spelling::program::names_apple_ld(program);
             args.macho.print_search_dirs = args.macho.ld64_syntax && search_dirs;
             // ld64.lld also traces the dylib search when this is set, to any value.
             if args.macho.ld64_syntax && !args.macho.print_dylib_search {

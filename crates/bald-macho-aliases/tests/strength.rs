@@ -1,4 +1,4 @@
-use bald_macho_aliases::strength::select;
+use bald_macho_aliases::strength::{Rule, select};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 type Pairs = Vec<(String, String)>;
@@ -9,7 +9,17 @@ fn plain(
     aliases: &Pairs,
     positions: &[usize],
     definitions: &FxHashMap<String, (bool, usize)>,
+    rule: Rule,
 ) -> Result<Vec<usize>, String> {
+    let strong = |index: usize| rule == Rule::Apple && positions[index] > 0;
+    // An alias that counts as a strong definition is one for what leads to it.
+    let mut definitions = definitions.clone();
+    let own = definitions.clone();
+    for (index, (_, alias)) in aliases.iter().enumerate() {
+        if strong(index) {
+            definitions.insert(alias.clone(), (false, positions[index]));
+        }
+    }
     fn weak<'a>(
         name: &'a str,
         aliases: &'a Pairs,
@@ -45,10 +55,10 @@ fn plain(
     let (mut memo, mut active) = (FxHashMap::default(), FxHashSet::default());
     let mut chosen: FxHashMap<&str, (usize, bool)> = FxHashMap::default();
     for (index, (real, alias)) in aliases.iter().enumerate() {
-        let incoming = weak(real, aliases, definitions, &mut memo, &mut active).unwrap_or(false);
-        let taken = match (chosen.get(alias.as_str()), definitions.get(alias)) {
+        let incoming = !strong(index) && weak(real, aliases, &definitions, &mut memo, &mut active).unwrap_or(false);
+        let taken = match (chosen.get(alias.as_str()), own.get(alias)) {
             (Some(&(_, old)), _) => Some((old, incoming)),
-            (None, Some(&(old, position))) => Some((old, !old || incoming && position <= positions[index])),
+            (None, Some(&(old, position))) => Some((old, !old || incoming && (positions[index] > 0 || position == 0))),
             (None, None) => None,
         };
         if let Some((old, keeps)) = taken {
@@ -88,9 +98,10 @@ fn choices_are_those_of_a_plain_walk() {
                 definitions.insert(format!("_{name}"), (random(4) >= strong, 1 + random(3)));
             }
         }
-        let found = select(&aliases, &positions, |name| definitions.get(name).copied(), false);
+        let rule = if random(2) == 0 { Rule::Apple } else { Rule::Lld };
+        let found = select(&aliases, &positions, |name| definitions.get(name).copied(), rule, false);
         let found = found.map_err(|error| format!("{error:#}"));
-        assert_eq!(found, plain(&aliases, &positions, &definitions), "{aliases:?} {definitions:?}");
+        assert_eq!(found, plain(&aliases, &positions, &definitions, rule), "{rule:?} {aliases:?} {definitions:?}");
         *if found.is_ok() { &mut chosen } else { &mut refused } += 1;
     }
     assert!(chosen > 10_000 && refused > 10_000, "{chosen} {refused}");
@@ -107,10 +118,10 @@ fn undefined_ends_are_remembered() {
                 [(real.clone(), format!("_{at}")), (real, format!("_{at}"))]
             })
             .collect();
-        assert!(select(&aliases, &[0; 200], |_| None, false).is_err());
+        assert!(select(&aliases, &[0; 200], |_| None, Rule::Lld, false).is_err());
         // Aliases of a weak definition may repeat.
         let weak = |name: &str| (name == end).then_some((true, 1));
-        assert!(select(&aliases, &[0; 200], weak, false).is_ok());
+        assert!(select(&aliases, &[0; 200], weak, Rule::Lld, false).is_ok());
     }
 }
 
@@ -122,7 +133,7 @@ fn a_long_undefined_chain_is_walked_once() {
         let aliases: Pairs = (0..COUNT)
             .map(|at| (if at + 1 == COUNT { end.into() } else { format!("_{}", at + 1) }, format!("_{at}")))
             .collect();
-        let chosen = select(&aliases, &vec![0; COUNT], |_| None, false).unwrap();
+        let chosen = select(&aliases, &vec![0; COUNT], |_| None, Rule::Lld, false).unwrap();
         assert_eq!(chosen.len(), COUNT);
     }
 }

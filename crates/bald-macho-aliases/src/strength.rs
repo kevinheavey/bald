@@ -1,6 +1,6 @@
 //! Canonical alias definitions before GC, exports and resolution consume them.
 use anyhow::Result;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Whether `name` is weak, through the aliases it names: `Some(false)` once
 /// any source is strong, `None` when none has a definition. Iterative,
@@ -80,41 +80,61 @@ fn weak<'a>(
     }
 }
 
-/// Weak definitions coalesce in encounter order; a strong definition replaces
-/// a weak one. Keep one edge for every alias, so all downstream consumers agree.
+/// Whose rule decides about an alias of an object (`N_INDR`) that competes
+/// with another definition of its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// Apple's linkers: it is a strong definition, whatever its target is.
+    Apple,
+    /// ld64.lld: it is as weak as its target, and comes after everything that
+    /// is no alias.
+    Lld,
+}
+
+/// Which `aliases` stand for their names. `positions` has the object of each
+/// one, from 1, and 0 for those of the command, which are as weak as their
+/// targets and come first. Weak definitions coalesce in encounter order; a
+/// strong definition replaces a weak one. Keep one edge for every alias, so
+/// all downstream consumers agree.
 pub fn select(
     aliases: &[(String, String)],
     positions: &[usize],
     definition: impl Fn(&str) -> Option<(bool, usize)>,
+    rule: Rule,
     demangle: bool,
 ) -> Result<Vec<usize>> {
+    let strong = |index: usize| rule == Rule::Apple && positions[index] != 0;
     let mut edges: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
-    for (real, alias) in aliases {
+    let mut fixed: FxHashSet<&str> = FxHashSet::default();
+    for (index, (real, alias)) in aliases.iter().enumerate() {
+        if strong(index) {
+            fixed.insert(alias);
+        }
         edges.entry(alias).or_default().push(real);
     }
     let mut memo = FxHashMap::default();
     let mut chosen: FxHashMap<&str, (usize, bool)> = FxHashMap::default();
-    let strength = |name: &str| definition(name).map(|(weak, _)| weak);
+    let strength = |name: &str| if fixed.contains(name) { Some(false) } else { definition(name).map(|(weak, _)| weak) };
     for (index, (real, alias)) in aliases.iter().enumerate() {
-        let incoming = weak(real, &edges, &strength, &mut memo).unwrap_or(false);
-        if let Some(&(_, old)) = chosen.get(alias.as_str()) {
+        let incoming = !strong(index) && weak(real, &edges, &strength, &mut memo).unwrap_or(false);
+        let duplicate = |old: bool| -> Result<()> {
             if !old && !incoming {
                 return Err(bald_error::resolution(format!(
                     "duplicate symbol: {}",
                     bald_macho_names::diagnostic_symbol(alias.as_bytes(), demangle)
                 )));
             }
+            Ok(())
+        };
+        if let Some(&(_, old)) = chosen.get(alias.as_str()) {
+            duplicate(old)?;
             if incoming {
                 continue;
             }
         } else if let Some((old, position)) = definition(alias) {
-            if !old && !incoming {
-                return Err(bald_error::resolution(format!(
-                    "duplicate symbol: {}",
-                    bald_macho_names::diagnostic_symbol(alias.as_bytes(), demangle)
-                )));
-            }
-            if !old || incoming && position <= positions[index] {
+            duplicate(old)?;
+            let first = position <= positions[index] || positions[index] != 0;
+            if !old || incoming && first {
                 continue;
             }
         }

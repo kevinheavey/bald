@@ -92,6 +92,14 @@ pub fn names_lld(program: Option<&OsStr>) -> bool {
     flavor(program).is_some()
 }
 
+/// Whether the program's name is one of Apple's linker (`ld64`,
+/// `x86_64-apple-darwin-ld`) and not of ld64.lld, whose options both read.
+#[cold]
+pub fn names_apple_ld(program: Option<&OsStr>) -> bool {
+    flavor(program) == Some(Flavor::Macho)
+        && name(program).is_some_and(|name| !name.as_bytes().windows(3).any(|part| part.eq_ignore_ascii_case(b"lld")))
+}
+
 /// Configured GNU cross-linker name, including binutils' tooldir installation.
 pub fn target(program: Option<&OsStr>) -> Option<&str> {
     let path = Path::new(program?);

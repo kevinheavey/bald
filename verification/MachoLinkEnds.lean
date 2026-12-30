@@ -332,15 +332,47 @@ theorem Job.named_tidy {o : Options} {rules : Rules} : Yields (Job.named (m := S
     · exact .fail
   · exact .fail
 
-/-- **The files of every link.** They are those of `r`, but with relocations for unwind records (`explicit`). -/
-theorem Job.read_ends {o : Options} {rules : Rules} : Yields (Job.read (m := Snapshot) o rules) fun j => ∃ names r start chosen pools last needs,
+theorem Job.without_tidy {x : Inputs} (h : x.Tidy) (gone : List (String × String)) :
+    ({ x with pools := x.pools.map fun p => (p.1,p.2.map (·.without gone)) } : Inputs).Tidy := by
+  have all : ({ x with pools := x.pools.map fun p => (p.1,p.2.map (·.without gone)) } : Inputs).all = x.all.map (·.without gone) := by
+    unfold Inputs.all
+    simp only [Array.toList_map,List.flatMap_map,List.map_flatMap]
+  refine ⟨?_,?_,?_⟩
+  · rw [all]
+    intro c hc
+    obtain ⟨d,_,rfl⟩ := List.mem_map.mp hc
+    intro f hf
+    unfold Candidate.without at hf ⊢
+    dsimp only at hf ⊢
+    rw [hf]
+  · rw [all,List.filter_map]
+    exact List.pairwise_map.mpr h.sorted
+  · rw [all]
+    intro c hc a
+    obtain ⟨d,hd,rfl⟩ := List.mem_map.mp hc
+    exact h.low d hd a
+
+theorem Job.choose_ends {n : Job.Named} {rules : Rules} {gone} (hn : n.inputs.Tidy) : Yields (n.choose (m := Snapshot) rules gone) fun j => ∃ names r start chosen pools last needs,
     Chose rules names r start chosen pools last needs ∧ r.files.mapM ObjectFile.explicit = .ok j.resolved.files ∧ j.resolved = { r with files := j.resolved.files } := by
-  unfold Job.read
-  refine Yields.bind Job.named_tidy fun n hn => Yields.bind (Inputs.eager_tidy (Inputs.close_tidy hn)) fun s hs => ?_
+  unfold Job.Named.choose
+  have hn : (if gone.isEmpty then n.inputs else { n.inputs with pools := n.inputs.pools.map fun p => (p.1,p.2.map (·.without gone)) }).Tidy := by
+    split
+    · exact hn
+    · exact Job.without_tidy hn gone
+  refine Yields.bind (Inputs.eager_tidy (Inputs.close_tidy hn)) fun s hs => ?_
   refine Yields.bind (Inputs.settle_ends hs) fun s' ⟨start,chosen,pools,last,needs,h⟩ => ?_
   dsimp only
   refine Yields.bind (Yields.lift (P := fun files => s'.2.files.mapM ObjectFile.explicit = .ok files) fun _ h => h) fun files run => .pure ?_
   exact ⟨_,_,_,_,_,_,_,h,run,rfl⟩
+
+/-- **The files of every link.** They are those of `r`, but with relocations for unwind records (`explicit`). -/
+theorem Job.read_ends {o : Options} {rules : Rules} : Yields (Job.read (m := Snapshot) o rules) fun j => ∃ names r start chosen pools last needs,
+    Chose rules names r start chosen pools last needs ∧ r.files.mapM ObjectFile.explicit = .ok j.resolved.files ∧ j.resolved = { r with files := j.resolved.files } := by
+  unfold Job.read
+  refine Yields.bind Job.named_tidy fun n hn => ?_
+  split
+  · exact Job.choose_ends hn
+  · exact .after fun _ => Job.choose_ends hn
 
 theorem jobOf_ends {rules : Rules} {files : Files} {args : List String} {j : Job} (ok : Meaning.jobOf rules files args = .ok j) : ∃ names r start chosen pools last needs,
     Chose rules names r start chosen pools last needs ∧ r.files.mapM ObjectFile.explicit = .ok j.resolved.files ∧ j.resolved = { r with files := j.resolved.files } := by

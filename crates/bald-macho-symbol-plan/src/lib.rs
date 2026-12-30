@@ -108,6 +108,10 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         private || explicit.as_ref().is_none_or(|patterns| !patterns.matches(&names[name]))
     });
     let mut commons = common_symbols(par, objects, &globals, object_names, max_default_common_align);
+    // As a definition does, an alias replaces tentative storage.
+    for name in aliases.iter().filter_map(|(_, alias)| names.find(alias.as_bytes())) {
+        commons.remove(&name);
+    }
     // Resolution happens before GC. A common that later dies still
     // satisfied its original references without using a dylib export.
     resolved_imports =

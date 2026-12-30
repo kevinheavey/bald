@@ -211,10 +211,31 @@ theorem settle_loose {o p want loader roots} {rules : Rules} (strict : rules.lax
     · exact settle_loose strict
     · exact Under.refl _
 
+theorem choose_loose {n : Job.Named} {rules : Rules} {gone} (strict : rules.lax = false) :
+    Under (n.choose (m := Snapshot) rules gone) (n.choose { rules with lax := true } gone) := by
+  unfold Job.Named.choose
+  dsimp only
+  exact Under.bind (Under.refl _) fun _ => Under.bind (settle_loose strict) fun _ => Under.refl _
+
+theorem named_loose {o : Options} {rules : Rules} : Job.named (m := Snapshot) o { rules with lax := true } = Job.named o rules := by unfold Job.named; rfl
+theorem strongly_loose {n : Job.Named} {rules : Rules} : n.strongly (m := Snapshot) { rules with lax := true } = n.strongly rules := by unfold Job.Named.strongly; rfl
+
+theorem read_loose {o : Options} {rules : Rules} (strict : rules.lax = false) :
+    Under (Job.read (m := Snapshot) o rules) (Job.read o { rules with lax := true }) := by
+  unfold Job.read
+  rw [named_loose]
+  refine Under.bind (Under.refl _) fun n => ?_
+  by_cases h : (rules.aliasStrong || !n.renames) = true
+  · rw [ite_eq_left h,ite_eq_left (show (({ rules with lax := true } : Rules).aliasStrong || !n.renames) = true from h)]
+    exact choose_loose strict
+  · rw [ite_eq_right h,ite_eq_right (show ¬(({ rules with lax := true } : Rules).aliasStrong || !n.renames) = true from h)]
+    rw [strongly_loose]
+    exact Under.bind (Under.refl _) fun _ => choose_loose strict
+
 theorem readJob_loose {rules : Rules} {args : List String} (strict : rules.lax = false) :
-    Under (readJob rules args) (readJob { rules with lax := true } args) :=
-  Under.bind (Under.refl _) fun _ => Under.bind (Under.refl _) fun _ =>
-    Under.bind (Under.refl _) fun _ => Under.bind (Under.refl _) fun _ => Under.bind (settle_loose strict) fun _ => Under.refl _
+    Under (readJob rules args) (readJob { rules with lax := true } args) := by
+  unfold readJob
+  exact Under.bind (Under.refl _) fun _ => Under.bind (Under.refl _) fun _ => read_loose strict
 
 /-! ## The Lean linker meets the claim -/
 
