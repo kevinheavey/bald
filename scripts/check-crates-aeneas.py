@@ -628,6 +628,9 @@ def bind_models(path, models, own=()):
     # The trait's own name hides the type here.
     text = re.sub(r"(^structure anyhow\.__private\.not\.Bool .*\n  not : Self → Result) Bool$",
                   r"\1 _root_.Bool", text, flags=re.M)
+    # A variable called `bind` clashes with Lean's functions of that name in a pattern.
+    text = re.sub(r"^def\s(?:.+\n)+", lambda block: re.sub(r"(?<![\w.])bind\b(?!\s*:=)", "bind_", block[0])
+                  if "| some bind =>" in block[0] else block[0], text, flags=re.M)
     text = move_forward(text, own)
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 

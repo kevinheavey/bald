@@ -1,6 +1,7 @@
 use bald_macho_name_map::{NameMap, NameSet};
+use std::collections::hash_map::Entry;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode, SegOut};
 use bald_macho_dyld as macho_dyld;
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSegmentId, TlvpSlotId};
@@ -602,106 +603,60 @@ fn plan_chained(
     base: u64,
 ) -> Result<PlannedFixups> {
     use bald_macho_chain_encoding::{Fixup, FixupKind, Import, ImportId};
-    let count = binds.len() + rebases.len();
-    if u32::try_from(count).is_err() {
-        return Err(too_many_fixups());
-    }
     let mut imports = Vec::new();
-    let mut numbers: bald_name_table::KeyedMap<&[u8], ImportId> = Default::default();
+    let mut import_indices: bald_name_table::KeyedMap<&[u8], ImportId> = Default::default();
     let mut bind_fixups = Vec::with_capacity(binds.len());
-    let mut order: Vec<(u64, u32)> = Vec::with_capacity(count);
-    for request in &binds {
-        let next = imports.len();
-        let name: &[u8] = &request.name;
-        let import = *numbers.entry(name).or_insert(ImportId::new(next as u32));
-        if import.index() == next {
-            imports.push(Import { name: request.name.clone(), lib_ordinal: request.dylib_ordinal, weak: request.weak });
-        }
-        let offset = segment_address(layout, text_segment, request.seg).0 + request.seg_off - base;
-        order.push((offset, order.len() as u32));
+    for bind in &binds {
+        let import = match import_indices.entry(bind.name.as_slice()) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let import = ImportId::new(u32::try_from(imports.len())?);
+                imports.push(Import { name: bind.name.clone(), lib_ordinal: bind.dylib_ordinal, weak: bind.weak });
+                entry.insert(import);
+                import
+            }
+        };
         bind_fixups.push(Fixup {
-            offset,
-            kind: FixupKind::Bind { import, addend: request.addend },
-            auth: request.auth,
+            offset: segment_address(layout, text_segment, bind.seg).0 + bind.seg_off - base,
+            kind: FixupKind::Bind { import, addend: bind.addend },
+            auth: bind.auth,
         });
     }
-    order.extend(rebases.iter().enumerate().map(|(index, rebase)| {
-        let offset = segment_address(layout, text_segment, rebase.seg).0 + rebase.seg_off - base;
-        (offset, (binds.len() + index) as u32)
-    }));
+    let count = u32::try_from(bind_fixups.len() + rebases.len()).context("too many Mach-O chained fixups")?;
+    let rebase_offsets =
+        (rebases.iter()).map(|rebase| segment_address(layout, text_segment, rebase.seg).0 + rebase.seg_off - base);
+    let mut order: Vec<(u64, u32)> =
+        bind_fixups.iter().map(|fixup| fixup.offset).chain(rebase_offsets).zip(0..count).collect();
     par.sort_unstable(&mut order);
     Ok(PlannedFixups { binds: bind_fixups, imports, rebases, order })
-}
-
-#[cold]
-fn too_many_fixups() -> anyhow::Error {
-    anyhow::anyhow!("too many Mach-O chained fixups")
-}
-
-#[cold]
-fn field_outside(offset: usize) -> anyhow::Error {
-    anyhow::anyhow!("Mach-O rebase field at {offset:#x} is outside the output")
-}
-
-/// Where a rebase's field is in the output, which begins at `start`.
-fn rebase_field(layout: &ImageLayout, text_segment: OutputSegmentId, rebase: &Rebase, start: usize) -> usize {
-    let (_, segment_fileoff) = segment_address(layout, text_segment, rebase.seg);
-    ((segment_fileoff + rebase.seg_off) as usize).wrapping_sub(start)
-}
-
-/// The segments of an image whose pointers are chained, in the order of its
-/// load commands. The image begins at `base`, and the output at `start`.
-fn chained_spans(
-    layout: &ImageLayout,
-    text_segment: OutputSegmentId,
-    base: u64,
-    start: usize,
-) -> Vec<bald_macho_chain_encoding::SegmentSpan> {
-    use bald_macho_chain_encoding::{FileOffset, RuntimeOffset, SegmentSpan};
-    let file_offset = |offset: u64| FileOffset(offset.saturating_sub(start as u64));
-    let mut spans = Vec::with_capacity(layout.data_segs.len() + 3);
-    if text_segment.index() != 0 {
-        spans.push(SegmentSpan { offset: RuntimeOffset(0), size: 0, file_offset: FileOffset(0) });
-    }
-    spans.push(SegmentSpan { offset: RuntimeOffset(0), size: layout.text_vmsize, file_offset: FileOffset(0) });
-    let mut end = layout.data_fileoff;
-    for segment in &layout.data_segs {
-        spans.push(SegmentSpan {
-            offset: RuntimeOffset(segment.vmaddr - base),
-            size: segment.vmsize,
-            file_offset: file_offset(segment.fileoff),
-        });
-        end = segment.fileoff + segment.filesize;
-    }
-    spans.push(SegmentSpan {
-        offset: RuntimeOffset(layout.data_vmaddr - base + layout.data_vmsize),
-        size: 0,
-        file_offset: file_offset(end),
-    });
-    spans
 }
 
 fn build_chained(par: &bald_par::Par, output: &mut [u8], start: usize, input: ChainedInput<'_>) -> Result<Vec<u8>> {
     let ChainedInput { planned, layout, text_segment, base, page, legacy_chained } = input;
     let PlannedFixups { binds, imports, rebases, order } = planned;
-    use bald_macho_chain_encoding::{Fixup, FixupKind};
+    let data_segments = &layout.data_segs;
+    use bald_macho_chain_encoding::{FileOffset, Fixup, FixupKind, RuntimeOffset, SegmentSpan};
     use rayon::prelude::*;
+    let field_offset = |rebase: &Rebase| {
+        let (_, segment_fileoff) = segment_address(layout, text_segment, rebase.seg);
+        ((segment_fileoff + rebase.seg_off) as usize).wrapping_sub(start)
+    };
     // Every target must be inside the output; the first that is not, in
     // rebase order, is the error.
     for rebase in &rebases {
-        let at = rebase_field(layout, text_segment, rebase, start);
-        if at.checked_add(8).is_none_or(|end| end > output.len()) {
-            return Err(field_outside(at.wrapping_add(start)));
+        let file_offset = field_offset(rebase);
+        if file_offset.checked_add(8).is_none_or(|end| end > output.len()) {
+            anyhow::bail!("Mach-O rebase field at {:#x} is outside the output", file_offset.wrapping_add(start));
         }
     }
     let image: &[u8] = output;
     let mut fixups: Vec<Fixup> = par
         .iter(&order)
         .map(|&(offset, index)| match binds.get(index as usize) {
-            Some(fixup) => fixup.clone(),
+            Some(bind) => bind.clone(),
             None => {
                 let rebase = &rebases[index as usize - binds.len()];
-                let at = rebase_field(layout, text_segment, rebase, start);
+                let at = field_offset(rebase);
                 let target = u64::from_le_bytes(image[at..at + 8].try_into().expect("an eight-byte field"));
                 // Preserve an offset below the image base so the pointer
                 // encoder rejects it, rather than silently pointing at the header.
@@ -710,7 +665,25 @@ fn build_chained(par: &bald_par::Par, output: &mut [u8], start: usize, input: Ch
         })
         .collect();
     drop((binds, rebases, order));
-    let spans = chained_spans(layout, text_segment, base, start);
+    let file_offset = |offset: u64| FileOffset(offset.saturating_sub(start as u64));
+
+    let mut spans = Vec::new();
+    if text_segment.index() != 0 {
+        spans.push(SegmentSpan { offset: RuntimeOffset(0), size: 0, file_offset: FileOffset(0) });
+    }
+    spans.push(SegmentSpan { offset: RuntimeOffset(0), size: layout.text_vmsize, file_offset: FileOffset(0) });
+    spans.extend(data_segments.iter().map(|segment| SegmentSpan {
+        offset: RuntimeOffset(segment.vmaddr - base),
+        size: segment.vmsize,
+        file_offset: file_offset(segment.fileoff),
+    }));
+    spans.push(SegmentSpan {
+        offset: RuntimeOffset(layout.data_vmaddr - base + layout.data_vmsize),
+        size: 0,
+        file_offset: file_offset(
+            (data_segments.last()).map_or(layout.data_fileoff, |segment| segment.fileoff + segment.filesize),
+        ),
+    });
     bald_macho_chained::build_for_target(
         output,
         &spans,

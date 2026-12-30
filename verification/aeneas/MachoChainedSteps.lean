@@ -62,7 +62,7 @@ theorem strides {offset start left n : Std.U64} {next : Option bald_macho_chain_
         if b < 8#u64 then ok (.Err (.Stride offset g.offset s)) else do
           let m ← core.num.U64.is_multiple_of b s
           if m then do let q ← b / s; ok (.Ok q) else ok (.Err (.Stride offset g.offset s)) :
-          Result (core.result.Result Std.U64 SharedTypes.bald_macho_chain_encoding.error.ChainError)) = ok (.Ok n) →
+          Result (core.result.Result Std.U64 pages.ChainError)) = ok (.Ok n) →
         offset.val + 8 ≤ g.offset.val ∧ (g.offset.val - offset.val) % stride arm = 0 ∧
           n.val = (g.offset.val - offset.val) / stride arm ∧ n.val ≠ 0 := by
       intro s hs run

@@ -546,40 +546,6 @@ inductive bald_macho_chain_encoding.Unfit where
 | Offset : Std.U64 → Std.U32 → bald_macho_chain_encoding.Unfit
 | Authenticated : Std.U64 → bald_macho_chain_encoding.Unfit
 
-@[discriminant isize, rust_type "bald_macho_chain_encoding::error::ChainError"]
-inductive bald_macho_chain_encoding.error.ChainError where
-| Pages : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Start : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Stride :
-  Std.U64 →
-  Std.U64 →
-  Std.U64 →
-  bald_macho_chain_encoding.error.ChainError
-| Straddles : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Far : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Record : bald_macho_chain_encoding.error.ChainError
-| Outside : Std.U64 → bald_macho_chain_encoding.error.ChainError
-| Target :
-  bald_macho_chain_encoding.Unfit →
-  bald_macho_chain_encoding.error.ChainError
-
-@[discriminant isize, rust_type "bald_macho_chain_encoding::error::PlanError"]
-inductive bald_macho_chain_encoding.error.PlanError where
-| End : Std.U64 → Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Owners : Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Import :
-  Std.Usize →
-  Std.Usize →
-  bald_macho_chain_encoding.error.PlanError
-| Records : bald_macho_chain_encoding.error.PlanError
-| Before : Std.U64 → bald_macho_chain_encoding.error.PlanError
-| Left : Std.Usize → Std.Usize → bald_macho_chain_encoding.error.PlanError
-| Names : bald_macho_chain_encoding.error.PlanError
-| Ordinal : Std.I64 → bald_macho_chain_encoding.error.PlanError
-| Chain :
-  bald_macho_chain_encoding.error.ChainError →
-  bald_macho_chain_encoding.error.PlanError
-
 @[discriminant u32 [1,2,3], rust_type
   "bald_macho_chain_encoding::imports::ImportFormat"]
 inductive bald_macho_chain_encoding.imports.ImportFormat where
@@ -639,17 +605,5 @@ structure bald_macho_chain_encoding.Import where
   «name» : alloc.vec.Vec Std.U8
   lib_ordinal : bald_macho_ids.DylibOrdinal
   weak : Bool
-
-@[rust_type "bald_macho_chain_encoding::Encoding"]
-structure bald_macho_chain_encoding.Encoding where
-  absolute : Bool
-  page_size : Std.U64
-  arm64e : Bool
-  base : Std.U64
-
-@[rust_type "bald_macho_chain_encoding::Numbered"]
-structure bald_macho_chain_encoding.Numbered where
-  rows : alloc.vec.Vec (bald_macho_chain_encoding.ImportId × Std.I64)
-  records : alloc.vec.Vec (Option bald_macho_chain_encoding.ImportRecordId)
 
 end SharedTypes

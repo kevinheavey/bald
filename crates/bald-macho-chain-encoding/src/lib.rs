@@ -1,21 +1,19 @@
 use bald_macho_ids::DylibOrdinal;
 
-pub mod error;
 pub mod imports;
 pub mod relink;
 pub mod table;
 
-pub type Diagnostic = bald_error::Diagnostic;
-pub type DiagnosticResult<T> = std::result::Result<T, Diagnostic>;
+pub type DiagnosticResult<T> = std::result::Result<T, bald_error::Diagnostic>;
 
 #[cold]
-pub fn invariant(message: impl Into<String>) -> Diagnostic {
-    Diagnostic::new(bald_error_core::ErrorKind::InternalInvariant, message)
+pub fn invariant(message: impl Into<String>) -> bald_error::Diagnostic {
+    bald_error::Diagnostic::new(bald_error_core::ErrorKind::InternalInvariant, message)
 }
 
 #[cold]
-pub fn unsupported(message: impl Into<String>) -> Diagnostic {
-    Diagnostic::new(bald_error_core::ErrorKind::UnsupportedFeature, message)
+pub fn unsupported(message: impl Into<String>) -> bald_error::Diagnostic {
+    bald_error::Diagnostic::new(bald_error_core::ErrorKind::UnsupportedFeature, message)
 }
 
 /// Rebase/bind targets are runtime offsets from the image base, not vmaddrs.
@@ -88,10 +86,6 @@ impl ImportRecordId {
     fn raw(self) -> u32 {
         self.0
     }
-
-    pub fn index(self) -> usize {
-        self.0 as usize
-    }
 }
 
 /// The identity domains are resolved before packing a pointer. This private
@@ -156,36 +150,6 @@ pub struct Import {
     /// 1-based `LC_LOAD_DYLIB` index, or a negative special ordinal.
     pub lib_ordinal: DylibOrdinal,
     pub weak: bool,
-}
-
-/// What the words of the chains need: whether targets are `absolute`, bytes
-/// in a page, whether pointers are signed, and the image's base address.
-#[derive(Clone, Copy)]
-pub struct Encoding {
-    pub absolute: bool,
-    pub page_size: u64,
-    pub arm64e: bool,
-    pub base: u64,
-}
-
-impl Encoding {
-    pub fn pointer_format(self) -> u16 {
-        match (self.arm64e, self.absolute) {
-            (true, true) => 1, // DYLD_CHAINED_PTR_ARM64E
-            (true, false) => DYLD_CHAINED_PTR_ARM64E_USERLAND,
-            (false, true) => 2, // DYLD_CHAINED_PTR_64
-            (false, false) => DYLD_CHAINED_PTR_64_OFFSET,
-        }
-    }
-}
-
-/// Both formats' bind records have a 24-bit ordinal.
-pub const IMPORT_LIMIT: usize = 1 << 24;
-
-/// The records of an import table, and each fixup's.
-pub struct Numbered {
-    pub rows: Vec<(ImportId, i64)>,
-    pub records: Vec<Option<ImportRecordId>>,
 }
 
 const NEXT_SHIFT: u32 = 51;

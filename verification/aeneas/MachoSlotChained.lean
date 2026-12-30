@@ -1,6 +1,5 @@
 import MachoSlotFixups
-import MachoSlotSame
-import MachoChainedWhole
+import MachoChainedWanted
 import LinkFields
 
 /-! What dyld finds in an image with chained fixups: the rows that Bald planned. See clanker-docs/macho-link-claim.md. -/
@@ -13,7 +12,7 @@ open MachoLink.Image (Draft)
 open MachoLink.Tables (Holds)
 open MachoOctets (octets)
 open MachoStore (whole)
-open MachoChainedSpread (Within Separate)
+open MachoChainedWanted (Within Separate Reads)
 open SharedTypes.bald_macho_opcodes (Rebase Bind)
 open SharedTypes.bald_macho_chain_encoding (Fixup Import SegmentSpan)
 namespace MachoSlotChained
@@ -67,24 +66,27 @@ theorem long (n : Std.Usize) : (UScalar.cast .U64 n : Std.U64).val = n.val := by
 theorem minus_low (a b : Std.U64) : (core.num.U64.saturating_sub a b).val = a.val-b.val :=
   (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) a.bv.isLt))
 
-theorem moved_is {start : Std.Usize} {x : Std.U64} {y} (h : chained_spans.closure.Insts.CoreOpsFunctionFnTupleU64FileOffset.call start x = ok y) : y.val = x.val-start.val := by
-  unfold chained_spans.closure.Insts.CoreOpsFunctionFnTupleU64FileOffset.call at h
+theorem moved_is {start : Std.Usize} {x : Std.U64} {y} (h : build_chained.closure_3.Insts.CoreOpsFunctionFnTupleU64FileOffset.call start x = ok y) : y.val = x.val-start.val := by
+  unfold build_chained.closure_3.Insts.CoreOpsFunctionFnTupleU64FileOffset.call at h
   simp only [lift,bind_ok] at h
   rw [← same h,minus_low,long]
 
-theorem chained_spans_is {start : Std.Usize} {spans : alloc.vec.Vec SegmentSpan} {size : Nat} (laid : Arranged layout (segments layout text base) start.val size)
-    (run : chained_spans layout text base start = ok spans) :
+abbrev Cutting := build_chained.closure_4.Insts.CoreOpsFunctionFnMutTupleShared3SegOutSegmentSpan
+
+/-- The list of segments for the encoder: one or two before the data, then those for data, and an empty one at the end. -/
+theorem spans_are {start n : Std.Usize} {s1 s2 s3 spans : alloc.vec.Vec SegmentSpan} {p : SegmentSpan} {size : Nat} (laid : Arranged layout (segments layout text base) start.val size)
+    (index : bald_macho_ids.OutputSegmentId.index text = ok n)
+    (first : (if n != 0#usize then alloc.vec.Vec.push (alloc.vec.Vec.new SegmentSpan) ⟨0#u64,0#u64,0#u64⟩ else ok (alloc.vec.Vec.new SegmentSpan)) = ok s1)
+    (second : alloc.vec.Vec.push s1 ⟨0#u64,layout.text_vmsize,0#u64⟩ = ok s2)
+    (third : alloc.vec.Vec.extend (core.iter.traits.collect.IntoIterator.Blanket (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter bald_macho_core.SegOut) Cutting))
+      s2 ⟨⟨alloc.vec.Vec.deref layout.data_segs,0⟩,(base,start)⟩ = ok s3)
+    (last : alloc.vec.Vec.push s3 p = ok spans) (empty : p.size.val = 0) :
     ∃ l m r, spans.val = l++m++r ∧ Spanned layout (segments layout text base) start.val l m r := by
   have e2 (d) (m : d ∈ (segments layout text base).data.val) : base.val ≤ d.vmaddr.val := laid.rising.start d m
   have low : text.val ≤ 1 := laid.low
-  unfold chained_spans at run
-  try obtain ⟨_,_,run⟩ := bound run
-  try simp only [lift,bind_ok] at run
-  obtain ⟨n,index,run⟩ := bound run
   have index : n.val = text.val := by
     obtain ⟨i,ri,vi⟩ := index_is text
     rw [← same (ri.symm.trans index),vi]
-  obtain ⟨s1,first,run⟩ := bound run
   have first : s1.val = List.replicate text.val ⟨0#u64,0#u64,0#u64⟩ := by
     split at first
     · rename_i ne
@@ -92,61 +94,49 @@ theorem chained_spans_is {start : Std.Usize} {spans : alloc.vec.Vec SegmentSpan}
       have : text.val = 1 := by
         have : n.val ≠ 0 := fun h => by simp [UScalar.eq_of_val_eq (h.trans (show 0 = (0#usize : Std.Usize).val from rfl))] at ne
         omega
-      rw [is,this]; simp [alloc.vec.Vec.with_capacity,alloc.vec.Vec.new]
+      rw [is,this]; simp [alloc.vec.Vec.new]
     · rename_i ne
       have : text.val = 0 := by
         have : n.val = 0 := by simpa using ne
         omega
-      rw [← same first,this]; simp [alloc.vec.Vec.with_capacity,alloc.vec.Vec.new]
-  obtain ⟨s2,push,run⟩ := bound run
-  have second := pushed _ push
+      rw [← same first,this]; simp [alloc.vec.Vec.new]
+  have second := pushed _ second
   rw [first] at second
-  obtain ⟨i,at_,run⟩ := bound run
-  obtain rfl : ⟨alloc.vec.Vec.deref layout.data_segs,0⟩ = i := same at_
-  obtain ⟨⟨s3,e⟩,loops,run⟩ := bound run
-  have third : ∃ m, s3.val = s2.val++m ∧ List.Forall₂ (Spans (segments layout text base) start.val) layout.data_segs.val m := by
-    unfold chained_spans_loop at loops
-    refine PartialPicks.sweeps (it := core.iter.traits.iterator.IteratorSliceIter _) (xs := layout.data_segs.val)
-      (pack := fun i (s : alloc.vec.Vec SegmentSpan × Std.U64) => (i,s.1,s.2))
-      (fun rest s => ∃ pre m, layout.data_segs.val = pre++rest ∧ s.1.val = s2.val++m ∧ List.Forall₂ (Spans (segments layout text base) start.val) pre m)
-      (fun s => ∃ m, s.1.val = s2.val++m ∧ List.Forall₂ (Spans (segments layout text base) start.val) layout.data_segs.val m)
-      ?_ ?_ (each_yields layout.data_segs) (s := (s2,layout.data_fileoff)) ⟨[],[],rfl,by simp,.nil⟩ loops
-    · rintro i j d rest ⟨s,e⟩ r next ⟨pre,m,parts,is,each⟩ h
-      have h : chained_spans_loop.body base start i s e = ok r := h
-      have mem : d ∈ layout.data_segs.val := by rw [parts]; simp
-      obtain ⟨o,checked,wraps,vo⟩ := Straight.minus64 d.vmaddr base (e2 d (by simp only [segments,deref_is]; exact mem))
-      have e2 := e2 d (by simp only [segments,deref_is]; exact mem)
-      unfold chained_spans_loop.body at h
-      rw [show core.slice.iter.IteratorSliceIter.next i = _ from next] at h
-      simp only [bind_ok,uncurry_apply_pair,checked,wraps,lift] at h
-      obtain ⟨p,place,h⟩ := bound h
-      obtain ⟨s',push,h⟩ := bound h
-      try obtain ⟨_,_,h⟩ := bound h
-      cases same h
-      exact .inl ⟨(s',_),rfl,pre++[d],m++[⟨o,d.vmsize,p⟩],by rw [parts]; simp,by rw [pushed _ push,is]; simp,
-        snoc each ⟨by simp only [segments]; omega,rfl,moved_is place⟩⟩
-    · rintro i j ⟨s,e⟩ r next ⟨pre,m,parts,is,each⟩ h
-      have h : chained_spans_loop.body base start i s e = ok r := h
-      unfold chained_spans_loop.body at h
-      rw [show core.slice.iter.IteratorSliceIter.next i = _ from next] at h
-      simp only [bind_ok,uncurry_apply_pair] at h
-      exact ⟨_,(same h).symm,m,is,by rw [parts]; simpa using each⟩
-  obtain ⟨m,is,each⟩ := third
-  simp only [uncurry_apply_pair] at run
-  -- Only with overflow checks do the sums come first.
-  obtain ⟨p,run⟩ : ∃ p, alloc.vec.Vec.push s3 p = ok spans ∧ p.size.val = 0 := by
-    first
-      | (obtain ⟨_,_,run⟩ := bound run; obtain ⟨_,_,run⟩ := bound run; obtain ⟨_,_,run⟩ := bound run; exact ⟨_,run,rfl⟩)
-      | (obtain ⟨_,_,run⟩ := bound run; exact ⟨_,run,rfl⟩)
-  have last := pushed _ run.1
-  refine ⟨s2.val,m,_,by rw [last,is],⟨by rw [second]; simp [segments],?_⟩,by simpa only [segments,deref_is] using each,rfl,?_⟩
+  have one (d) (m : d ∈ layout.data_segs.val) : ∃ x, Cutting.call_mut (base,start) d = ok (x,(base,start)) ∧ Spans (segments layout text base) start.val d x := by
+    have e2 := e2 d (by simp only [segments,deref_is]; exact m)
+    obtain ⟨o,checked,wraps,vo⟩ := Straight.minus64 d.vmaddr base e2
+    refine ⟨⟨o,d.vmsize,core.num.U64.saturating_sub d.fileoff (UScalar.cast .U64 start)⟩,?_,by simp only [segments]; omega,rfl,?_⟩
+    · dsimp only [Cutting]
+      unfold build_chained.closure_4.Insts.CoreOpsFunctionFnMutTupleShared3SegOutSegmentSpan.call_mut build_chained.closure_3.Insts.CoreOpsFunctionFnTupleU64FileOffset.call
+      simp only [bind_ok,uncurry_apply_pair,checked,wraps,lift]
+      rfl
+    · simp only []; rw [minus_low,long]
+  classical
+  let cut (d : bald_macho_core.SegOut) : SegmentSpan := if m : d ∈ layout.data_segs.val then (one d m).choose else ⟨0#u64,0#u64,0#u64⟩
+  have is_ (d) (m : d ∈ layout.data_segs.val) : cut d = (one d m).choose := by simp only [cut,dite_eq_left m]
+  have yields := core.iter.traits.iterator.Iterator.Yields.map Cutting (base,start) cut (each_yields layout.data_segs) (by
+    intro d m; rw [is_ d m]; exact (one d m).choose_spec.1)
+  have third : s3.val = s2.val++layout.data_segs.val.map cut := by
+    have fits : (s2.val++layout.data_segs.val.map cut).length ≤ Std.Usize.max := by
+      have := laid.few
+      have big : 2^32-1 ≤ Std.Usize.max := by scalar_tac
+      simp only [segments,deref_is] at this
+      rw [second]; simp; omega
+    have is := alloc.vec.Vec.extend_eq (core.iter.traits.collect.IntoIterator.Blanket (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter bald_macho_core.SegOut) Cutting))
+      s2 _ rfl yields fits
+    rw [same (third.symm.trans is)]; exact alloc.vec.Vec.from_val _ _
+  have last := pushed _ last
+  refine ⟨s2.val,layout.data_segs.val.map cut,_,by rw [last,third],⟨by rw [second]; simp [segments],?_⟩,?_,rfl,?_⟩
   · intro x mx
     rw [second,List.mem_append] at mx
     rcases mx with mx | mx
     · rw [(List.mem_replicate.mp mx).2]; exact Nat.zero_le _
     · rw [List.mem_singleton.mp mx]; exact Nat.le_of_eq (Nat.zero_add _)
-  · intro x mx; rw [List.mem_singleton.mp mx]; exact run.2
-#print axioms chained_spans_is
+  · simp only [segments,deref_is]
+    rw [List.forall₂_map_right_iff,List.forall₂_same]
+    intro d m; rw [is_ d m]; exact (one d m).choose_spec.2
+  · intro x mx; rw [List.mem_singleton.mp mx]; exact empty
+#print axioms spans_are
 
 /-! ## One fixup after the other -/
 
@@ -169,7 +159,7 @@ theorem wraps_back {n a b : Nat} (lt : b < n) (le : b ≤ a) (small : a-b < n) :
 
 theorem field_place {start : Std.Usize} {size : Nat} (laid : Arranged layout (segments layout text base) start.val size) {r : Rebase}
     (whole_ : Whole (segments layout text base) r.seg.val r.seg_off.val) (kept : Kept (segments layout text base) r.seg.val r.seg_off.val) {p : Std.Usize}
-    (run : rebase_field layout text r start = ok p) :
+    (run : build_chained.closure.Insts.CoreOpsFunctionFnTupleShared6RebaseUsize.call (layout,text,start) r = ok p) :
     ∃ d ∈ (segments layout text base).data.val, r.seg_off.val+8 ≤ d.vmsize.val ∧ r.seg_off.val+8 ≤ d.filesize.val ∧ p.val = d.fileoff.val+r.seg_off.val-start.val ∧ p.val+8 ≤ size ∧
       placeOf (segments layout text base) r.seg r.seg_off = d.vmaddr.val+r.seg_off.val := by
   obtain ⟨d,past,at_,inside,place⟩ := whole_place whole_
@@ -180,7 +170,8 @@ theorem field_place {start : Std.Usize} {size : Nat} (laid : Arranged layout (se
   have max : Std.U64.max = 2^64-1 := by simp [Std.U64.max,Std.U64.numBits]
   obtain ⟨z,checked,wraps,vz⟩ := Straight.plus64 d.fileoff r.seg_off (by omega)
   have p_ : p.val = d.fileoff.val+r.seg_off.val-start.val := by
-    unfold rebase_field at run
+    unfold build_chained.closure.Insts.CoreOpsFunctionFnTupleShared6RebaseUsize.call at run
+    simp only [uncurry_apply_pair] at run
     rw [show segment_address layout text r.seg = _ from address_is past at_] at run
     simp only [bind_ok,uncurry_apply_pair,checked,wraps,lift] at run
     rw [← same run,core.num.Usize.wrapping_sub_val_eq,UScalar.cast_val_eq,UScalar.size_def]
@@ -194,7 +185,7 @@ theorem slid {start : Std.Usize} {output : Slice Std.U8} {binds : alloc.vec.Vec 
     (laid : Arranged layout (segments layout text base) start.val output.val.length) (told : Told (segments layout text base) now output start.val) {r : Rebase} {k : Nat}
     (there : rs.val[k]? = some r) (whole_ : Whole (segments layout text base) r.seg.val r.seg_off.val) (kept : Kept (segments layout text base) r.seg.val r.seg_off.val)
     {o : Std.U64 × Std.U32} (moves : Moves (segments layout text base) (r,binds.val.length+k) o) {f : Fixup}
-    (run : build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f) :
+    (run : build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f) :
     Slid (segments layout text base) now r f := by
   obtain ⟨off,index⟩ := o
   obtain ⟨here,number⟩ := moves
@@ -203,13 +194,14 @@ theorem slid {start : Std.Usize} {output : Slice Std.U8} {binds : alloc.vec.Vec 
     rw [UScalar.cast_val_eq]
     have : index.val < 2^32 := index.bv.isLt
     exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le this (Nat.pow_le_pow_right (by decide) (by rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits,h])))
-  unfold build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call at run
+  unfold build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call at run
   simp only [lift,bind_ok] at run
   have none_ : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Fixup) (alloc.vec.Vec.deref binds) (UScalar.cast .Usize index) = ok none := by
     simp only [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get]
     simp [Slice.getElem?_Usize_eq,deref_is,wide,number]
   simp only [uncurry_apply_pair] at run
-  rw [none_,bind_ok] at run
+  rw [none_] at run
+  simp only [bind_ok,uncurry_apply_pair] at run
   obtain ⟨n,checked,wraps,vn⟩ := Straight.minusSize (UScalar.cast .Usize index) (alloc.vec.Vec.len binds) (by rw [wide,number]; simp)
   simp only [checked,wraps,bind_ok] at run
   obtain ⟨r',got,run⟩ := bound run
@@ -251,121 +243,63 @@ theorem slid {start : Std.Usize} {output : Slice Std.U8} {binds : alloc.vec.Vec 
 /-- A fixup of a bind is the planned one. -/
 theorem kept_bind {start : Std.Usize} {output : Slice Std.U8} {binds : alloc.vec.Vec Fixup} {rs : alloc.vec.Vec Rebase} {o : Std.U64 × Std.U32} {f g : Fixup}
     (there : binds.val[o.2.val]? = some f)
-    (run : build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok g) : g = f := by
+    (run : build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok g) : g = f := by
   obtain ⟨off,index⟩ := o
   have wide : (UScalar.cast .Usize index : Std.Usize).val = index.val := by
     rw [UScalar.cast_val_eq]
     have : index.val < 2^32 := index.bv.isLt
     exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le this (Nat.pow_le_pow_right (by decide) (by rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits,h])))
-  unfold build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call at run
+  unfold build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call at run
   simp only [lift,bind_ok] at run
   have some_ : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Fixup) (alloc.vec.Vec.deref binds) (UScalar.cast .Usize index) = ok (some f) := by
     simp only [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get]
     simp only at there
     simp [Slice.getElem?_Usize_eq,deref_is,wide,there]
   simp only [uncurry_apply_pair] at run
-  rw [some_,bind_ok] at run
+  rw [some_] at run
+  simp only [bind_ok,uncurry_apply_pair] at run
   exact fixup_same run
 #print axioms kept_bind
 
 /-! ## The encoder -/
 
-theorem sorted_is {s out : Slice Fixup} (run : alloc.slice.Slice.sort_by_key
-      bald_macho_finish_dyld.bald_macho_chained.build_for_target.closure.Insts.CoreOpsFunctionFnMutTupleShared4FixupU64 core.cmp.OrdU64 s () = ok out) :
-    out.val.Perm s.val ∧ out.val.Pairwise fun f g => f.offset.val ≤ g.offset.val := by
-  have law : bald_par.sort.Order (fun a b : Fixup => do
-      let (x,_) ← bald_macho_finish_dyld.bald_macho_chained.build_for_target.closure.Insts.CoreOpsFunctionFnMutTupleShared4FixupU64.call_mut () a
-      let (y,_) ← bald_macho_finish_dyld.bald_macho_chained.build_for_target.closure.Insts.CoreOpsFunctionFnMutTupleShared4FixupU64.call_mut () b
-      core.cmp.OrdU64.cmp x y) s.val (fun a b => decide (a.offset.val < b.offset.val)) := by
-    refine ⟨?_,?_,?_⟩
-    · intro a _ b _
-      refine ⟨compare a.offset.val b.offset.val,?_,by simp [compare_lt_iff_lt]⟩
-      simp only [bald_macho_finish_dyld.bald_macho_chained.build_for_target.closure.Insts.CoreOpsFunctionFnMutTupleShared4FixupU64,
-        bald_macho_finish_dyld.bald_macho_chained.build_for_target.closure.Insts.CoreOpsFunctionFnMutTupleShared4FixupU64.call_mut,bind_ok,uncurry_apply_pair]
-    · intro a _ b _ lt
-      simp at lt ⊢; omega
-    · intro a _ b _ c _ ab bc
-      simp at ab bc ⊢; omega
-  obtain ⟨o,run',is⟩ := ParLaws.stable_ok law
-  have : o = out := same (run'.symm.trans run)
-  subst this
-  refine ⟨is ▸ List.mergeSort_perm ..,?_⟩
-  rw [is]
-  exact (ParLaws.mergeSort_ordered law.2.1 law.2.2).imp fun h => by simpa using h
+/-- **What bald-macho-chained owes**: if its caller sees to what `Sound` says, dyld finds the pointers in the chains that it writes. This is not proved: Aeneas can't
+translate `build_impl` yet. -/
+def Encoder (σ : Type) [Foreign σ] [Calls σ] : Prop :=
+  ∀ image segs fixups imports page arm base out image' fixups', bald_macho_chained.build_for_target (σ := σ) image segs fixups imports page arm base = ok (.Ok out,image',fixups') →
+    Reads image' segs.val fixups.val imports.val page.val arm base out.val
 
-theorem build_for_target_is {image image' : Slice Std.U8} {segs : Slice SegmentSpan} {fixups fixups' : Slice Fixup} {imports : Slice Import} {page : Std.U64} {arm : Bool}
-    {base : Option Std.U64} {out : alloc.vec.Vec Std.U8}
-    (run : bald_macho_finish_dyld.bald_macho_chained.build_for_target image segs fixups imports page arm base = ok (.Ok out,image',fixups')) :
-    ∃ (sorted : Slice Fixup) (page' : Std.U16) (absolute : Bool) (b : Std.U64), sorted.val.Perm fixups.val ∧ (sorted.val.Pairwise fun f g => f.offset.val ≤ g.offset.val) ∧ page'.val = page.val ∧
-      (absolute = true → base = some b) ∧ _root_.bald_macho_chained.describe image segs sorted imports page' arm absolute b = ok (.Ok (some out),image') := by
-  unfold bald_macho_finish_dyld.bald_macho_chained.build_for_target at run
-  obtain ⟨t,small,run⟩ := bound run
-  cases t with
-  | Err e =>
-    simp only at run
-    obtain ⟨_,_,run⟩ := bound run
-    cases same run
-  | Ok page' =>
-    simp only at run
-    split at run
-    · obtain ⟨_,_,run⟩ := bound run; cases same run
-    have size : page'.val = page.val := by
-      unfold bald_macho_finish_dyld.U16.Insts.CoreConvertTryFromU64TryFromIntError.try_from at small
-      have small := same small
-      split at small
-      · cases small; simp
-      · cases small
-    obtain ⟨sorted,sorts,run⟩ := bound run
-    obtain ⟨perm,up⟩ := sorted_is sorts
-    obtain ⟨⟨absolute,b⟩,at_,run⟩ := bound run
-    simp only [uncurry_apply_pair] at run
-    obtain ⟨⟨r,image2⟩,described,run⟩ := bound run
-    simp only [uncurry_apply_pair] at run
-    rw [MachoSlotSame.describe_same] at described
-    refine ⟨sorted,page',absolute,b,perm,up,size,fun yes => ?_,?_⟩
-    · cases base with
-      | none => cases same at_; cases yes
-      | some c => cases same at_; rfl
-    · cases r with
-      | Err e => simp only at run; obtain ⟨_,_,run⟩ := bound run; cases same run
-      | Ok t =>
-        cases t with
-        | none => simp only at run; obtain ⟨_,_,run⟩ := bound run; cases same run
-        | some t => cases same run; exact described
-#print axioms build_for_target_is
-
-/-- **What Bald gives the encoder**: a fixup for each place in the plan, in some order. -/
+/-- **What Bald gives the encoder**: a fixup for each place in the plan, and all segments. -/
 theorem build_chained_is {par : bald_par.Par} {output output' : Slice Std.U8} {start : Std.Usize} {input : ChainedInput} {out : alloc.vec.Vec Std.U8}
+    (laid : Arranged input.layout (segments input.layout input.text_segment input.base) start.val output.val.length)
     (run : build_chained par output start input = ok (.Ok out,output')) :
-    ∃ (fixups : List Fixup) (spans : alloc.vec.Vec SegmentSpan) (sorted : Slice Fixup) (page : Std.U16) (absolute : Bool) (b : Std.U64),
-      List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call
-        (input.planned.binds,input.planned.rebases,input.layout,input.text_segment,start,output,input.base) o = ok f) input.planned.order.val fixups ∧
-      chained_spans input.layout input.text_segment input.base start = ok spans ∧ sorted.val.Perm fixups ∧ (sorted.val.Pairwise fun f g => f.offset.val ≤ g.offset.val) ∧
-      page.val = input.page.val ∧ (absolute = true → b = input.base) ∧
-      _root_.bald_macho_chained.describe output (alloc.vec.Vec.deref spans) sorted (alloc.vec.Vec.deref input.planned.imports) page input.layout.arm64e absolute b =
-        ok (.Ok (some out),output') := by
+    ∃ (fixups fixups' : Slice Fixup) (spans : Slice SegmentSpan) (b : Option Std.U64),
+      List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call
+        (input.planned.binds,input.planned.rebases,(input.layout,input.text_segment,start),output,input.base) o = ok f) input.planned.order.val fixups.val ∧
+      (∃ l m r, spans.val = l++m++r ∧ Spanned input.layout (segments input.layout input.text_segment input.base) start.val l m r) ∧ (∀ c, b = some c → c = input.base) ∧
+      bald_macho_chained.build_for_target output spans fixups (alloc.vec.Vec.deref input.planned.imports) input.page input.layout.arm64e b = ok (.Ok out,output',fixups') := by
   unfold build_chained at run
   obtain ⟨i,at_,run⟩ := bound run
   obtain rfl : ⟨alloc.vec.Vec.deref input.planned.rebases,0⟩ = i := same at_
   unfold build_chained_loop at run
   refine PartialPicks.sweeps (S := Unit) (it := core.iter.traits.iterator.IteratorSliceIter _) (xs := input.planned.rebases.val) (pack := fun i _ => i) (fun _ _ => True)
-    (fun r => ∀ out output', r = (.Ok out,output') → ∃ (fixups : List Fixup) (spans : alloc.vec.Vec SegmentSpan) (sorted : Slice Fixup) (page : Std.U16) (absolute : Bool) (b : Std.U64),
-      List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call
-        (input.planned.binds,input.planned.rebases,input.layout,input.text_segment,start,output,input.base) o = ok f) input.planned.order.val fixups ∧
-      chained_spans input.layout input.text_segment input.base start = ok spans ∧ sorted.val.Perm fixups ∧ (sorted.val.Pairwise fun f g => f.offset.val ≤ g.offset.val) ∧
-      page.val = input.page.val ∧ (absolute = true → b = input.base) ∧
-      _root_.bald_macho_chained.describe output (alloc.vec.Vec.deref spans) sorted (alloc.vec.Vec.deref input.planned.imports) page input.layout.arm64e absolute b =
-        ok (.Ok (some out),output'))
+    (fun r => ∀ out output', r = (.Ok out,output') → ∃ (fixups fixups' : Slice Fixup) (spans : Slice SegmentSpan) (b : Option Std.U64),
+      List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call
+        (input.planned.binds,input.planned.rebases,(input.layout,input.text_segment,start),output,input.base) o = ok f) input.planned.order.val fixups.val ∧
+      (∃ l m r, spans.val = l++m++r ∧ Spanned input.layout (segments input.layout input.text_segment input.base) start.val l m r) ∧ (∀ c, b = some c → c = input.base) ∧
+      bald_macho_chained.build_for_target output spans fixups (alloc.vec.Vec.deref input.planned.imports) input.page input.layout.arm64e b = ok (.Ok out,output',fixups'))
     ?_ ?_ (each_yields input.planned.rebases) (s := ()) trivial run out output' rfl
   · intro i j r rest _ q next _ h
     unfold build_chained_loop.body at h
     rw [show core.slice.iter.IteratorSliceIter.next i = _ from next] at h
-    simp only [bind_ok,uncurry_apply_pair] at h
+    simp only [bind_ok,uncurry_apply_pair,lift] at h
     obtain ⟨p,_,h⟩ := bound h
-    obtain ⟨_,_,h⟩ := bound h
     obtain ⟨b,_,h⟩ := bound h
     split at h
     · obtain ⟨_,_,h⟩ := bound h
+      obtain ⟨_,_,h⟩ := bound h
+      obtain ⟨_,_,h⟩ := bound h
+      obtain ⟨_,_,h⟩ := bound h
       obtain ⟨_,_,h⟩ := bound h
       cases same h
       exact .inr ⟨_,rfl,nofun⟩
@@ -373,13 +307,30 @@ theorem build_chained_is {par : bald_par.Par} {output output' : Slice Std.U8} {s
   · intro i j _ q next _ h
     unfold build_chained_loop.body at h
     rw [show core.slice.iter.IteratorSliceIter.next i = _ from next] at h
-    simp only [bind_ok,uncurry_apply_pair] at h
+    simp only [bind_ok,uncurry_apply_pair,lift] at h
     obtain ⟨it,h1,h⟩ := bound h
     obtain ⟨m,h2,h⟩ := bound h
     obtain ⟨fixups,h3,h⟩ := bound h
     obtain ⟨_,_,h⟩ := bound h
-    obtain ⟨spans,h4,h⟩ := bound h
-    obtain ⟨⟨s,_⟩,h5,h⟩ := bound h
+    obtain ⟨n,index,h⟩ := bound h
+    obtain ⟨s1,first,h⟩ := bound h
+    obtain ⟨s2,second,h⟩ := bound h
+    obtain ⟨i1,at_,h⟩ := bound h
+    obtain rfl : ⟨alloc.vec.Vec.deref input.layout.data_segs,0⟩ = i1 := same at_
+    obtain ⟨i2,at_,h⟩ := bound h
+    obtain rfl : ⟨⟨alloc.vec.Vec.deref input.layout.data_segs,0⟩,(input.base,start)⟩ = i2 := same at_
+    obtain ⟨s3,third,h⟩ := bound h
+    -- Only with overflow checks do the sums come first.
+    obtain ⟨p,spans,last,empty,h⟩ : ∃ p spans, alloc.vec.Vec.push s3 p = ok spans ∧ p.size.val = 0 ∧ (do
+        let o ← core.bool.Bool.then_some input.legacy_chained input.base
+        let (r,output1,_) ← bald_macho_chained.build_for_target output (alloc.vec.Vec.deref spans) (alloc.vec.Vec.deref_mut fixups).1 (alloc.vec.Vec.deref input.planned.imports) input.page
+          input.layout.arm64e o
+        let r1 ← core.result.Result.map_err (P.Insts.CoreOpsFunctionFnOnceTupleMError bald_error.Diagnostic.Insts.CoreFmtDisplay bald_error.Diagnostic.Insts.CoreFmtDebug) r
+          (anyhow.error.Error.msg bald_error.Diagnostic.Insts.CoreFmtDisplay bald_error.Diagnostic.Insts.CoreFmtDebug)
+        ok (ControlFlow.done (r1,output1))) = ok q := by
+      first
+        | (obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,last,h⟩ := bound h; exact ⟨_,_,last,rfl,h⟩)
+        | (obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,_,h⟩ := bound h; obtain ⟨_,last,h⟩ := bound h; exact ⟨_,_,last,rfl,h⟩)
     obtain ⟨o,h6,h⟩ := bound h
     obtain ⟨⟨r,output2,x⟩,h7,h⟩ := bound h
     simp only [uncurry_apply_pair] at h
@@ -392,17 +343,13 @@ theorem build_chained_is {par : bald_par.Par} {output output' : Slice Std.U8} {s
     | Err e => unfold core.result.Result.map_err at h8; obtain ⟨_,_,h8⟩ := bound h8; cases same h8
     | Ok t =>
       cases same h8
-      obtain ⟨sorted,page,absolute,b,perm,up,size,at_,described⟩ := build_for_target_is h7
-      refine ⟨fixups.val,spans,sorted,page,absolute,b,?_,h4,?_,up,size,fun yes => ?_,described⟩
-      · cases same h1
+      refine ⟨_,x,_,o,?_,by rw [deref_is]; exact spans_are laid index first second third last empty,fun c yes => ?_,h7⟩
+      · have : (alloc.vec.Vec.deref_mut fixups).1.val = fixups.val := by simp [alloc.vec.Vec.deref_mut,alloc.vec.Vec.val]
+        rw [this]
+        cases same h1
         cases same h2
         exact ParFold.each_back (ParLaws.collect_map (ParLaws.gives_iter par input.planned.order.slice) _ _ h3)
-      · have : s.val = fixups.val := by
-          have := congrArg (·.1.val) (same h5)
-          simpa [alloc.vec.Vec.deref_mut,alloc.vec.Vec.val] using this.symm
-        rw [← this]; exact perm
-      · have at_ := at_ yes
-        subst at_
+      · subst yes
         cases e : input.legacy_chained <;> rw [e] at h6 <;> cases same h6
         rfl
 #print axioms build_chained_is
@@ -477,23 +424,23 @@ theorem within_is {layout : bald_macho_layout.ImageLayout} {s : SlotSegments} {s
 
 theorem bind_told {s : SlotSegments} {imports : List Import} {bs : List Bind} (rows : ∀ b ∈ bs, ∀ c ∈ bs, b.name = c.name → b.dylib_ordinal = c.dylib_ordinal ∧ b.weak = c.weak)
     (from_ : ∀ m ∈ imports, ∃ b ∈ bs, m = ⟨b.name,b.dylib_ordinal,b.weak⟩) {b : Bind} (mem : b ∈ bs) (plain : b.auth = none) {f : Fixup} (asks : Asks s imports b f) :
-    MachoChainedWhole.aimed s.base.val imports f = bindPointer s b := by
+    MachoChainedWanted.aimed s.base.val imports f = bindPointer s b := by
   obtain ⟨place,sign,i,m,kind,at_,called⟩ := asks
   obtain ⟨c,mc,rfl⟩ := from_ m (List.mem_of_getElem? at_)
   obtain ⟨lib,weak⟩ := rows c mc b mem called
   simp only at called
-  unfold MachoChainedWhole.aimed bindPointer
+  unfold MachoChainedWanted.aimed bindPointer
   rw [kind]
-  simp only [at_,sign,plain,MachoChainedWhole.signOf,Option.map_none,called,lib,weak]
+  simp only [at_,sign,plain,MachoChainedWanted.signOf,Option.map_none,called,lib,weak]
   rw [show s.base.val+f.offset.val = placeOf s b.seg b.seg_off by omega]
   rfl
 
 theorem slide_told {s : SlotSegments} {imports : List Import} {now : Nat → Int} {r : Rebase} (plain : r.auth = none) {f : Fixup} (slid : Slid s now r f) :
-    MachoChainedWhole.aimed s.base.val imports f = slidePointer s now r := by
+    MachoChainedWanted.aimed s.base.val imports f = slidePointer s now r := by
   obtain ⟨place,sign,t,kind,value⟩ := slid
-  unfold MachoChainedWhole.aimed slidePointer MachoLink.Bald.Requests.slide
+  unfold MachoChainedWanted.aimed slidePointer MachoLink.Bald.Requests.slide
   rw [kind]
-  simp only [value,sign,plain,MachoChainedWhole.signOf,Option.map_none]
+  simp only [value,sign,plain,MachoChainedWanted.signOf,Option.map_none]
   rw [show s.base.val+f.offset.val = placeOf s r.seg r.seg_off by omega]
 
 private theorem labelled {α : Type} {what : String} {r : CoreLink.Result α} {y : α} (h : CoreLink.label what r = .ok y) : r = .ok y := by
@@ -513,13 +460,13 @@ theorem fixups_are {start : Std.Usize} {output : Slice Std.U8} {s : SlotSegments
     (each : List.Forall₂ (Asks s imports) bs binds.val) (perm : order.Perm (os++ms)) (listed : Listed binds.val os)
     (moves : List.Forall₂ (Moves s) (rs.val.zipIdx bs.length) ms)
     (slides : ∀ k r o f, rs.val[k]? = some r → Moves s (r,binds.val.length+k) o →
-      build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f → Slid s now r f)
-    (all : List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f) order fixups) :
+      build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f → Slid s now r f)
+    (all : List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f) order fixups) :
     ∃ gs, fixups.Perm (binds.val++gs) ∧ List.Forall₂ (Slid s now) rs.val gs := by
-  obtain ⟨made,all',perm'⟩ : ∃ made, List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f)
+  obtain ⟨made,all',perm'⟩ : ∃ made, List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f)
       (os++ms) made ∧ made.Perm fixups := List.perm_comp_forall₂ perm.symm all
-  obtain ⟨xs,gs,h1,h2,rfl⟩ : ∃ xs gs, List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f) os xs ∧
-      List.Forall₂ (fun o f => build_chained.closure_1.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,layout,text,start,output,base) o = ok f) ms gs ∧ made = xs++gs := both all'
+  obtain ⟨xs,gs,h1,h2,rfl⟩ : ∃ xs gs, List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f) os xs ∧
+      List.Forall₂ (fun o f => build_chained.closure_2.Insts.CoreOpsFunctionFnTupleShared3PairU64U32Fixup.call (binds,rs,(layout,text,start),output,base) o = ok f) ms gs ∧ made = xs++gs := both all'
   have size := each.length_eq
   refine ⟨gs,?_,?_⟩
   · have : xs = binds.val := by
@@ -546,7 +493,7 @@ theorem fixups_are {start : Std.Usize} {output : Slice Std.U8} {s : SlotSegments
 /-- **dyld finds the rows that Bald planned, and no others.** -/
 theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.vec.Vec Rebase} {output output' : Slice Std.U8} {start : Std.Usize} {input : ChainedInput}
     {out : alloc.vec.Vec Std.U8} {file : ByteArray} {d : Draft} {v : View} {now : Nat → Int}
-    (run : build_chained par output start input = ok (.Ok out,output'))
+    (encoder : Encoder σ) (run : build_chained par output start input = ok (.Ok out,output'))
     (planned : plan_chained par bs rs input.layout input.text_segment input.base = ok (.Ok input.planned))
     (laid : Arranged input.layout (segments input.layout input.text_segment input.base) start.val output.val.length)
     (told : Told (segments input.layout input.text_segment input.base) now output start.val) (rows : Rows (segments input.layout input.text_segment input.base) rs.val bs.val)
@@ -554,15 +501,14 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
     v.pointers.toList.Perm (rs.val.map (slidePointer (segments input.layout input.text_segment input.base) now)++
       bs.val.map (bindPointer (segments input.layout input.text_segment input.base))) := by
   obtain ⟨moved,each,from_,few,os,ms,perm,listed,moves⟩ := planned_is laid.rising (fun b m => (rows.binds b m).1) (fun r m => (rows.rebases r m).1) rows.few planned
-  obtain ⟨fixups,spans,sorted,page,absolute,b,all,spanned,same_,up,size,at_,described⟩ := build_chained_is run
-  obtain ⟨l,m,r,is,spanned⟩ := chained_spans_is laid spanned
+  obtain ⟨sorted,_,spans,b,all,⟨l,m,r,is,spanned⟩,at_,described⟩ := build_chained_is laid run
   generalize s_ : segments input.layout input.text_segment input.base = s at *
   rw [moved] at all
   obtain ⟨gs,made,slid_⟩ := fixups_are each perm listed moves (fun k r o f there move call => by
     subst s_
     have mem := List.mem_of_getElem? there
     exact slid laid told there (rows.rebases r mem).1 (rows.rebases r mem).2.1 move call) all
-  have whole_ := same_.trans made
+  have whole_ := made
   have back (f : Fixup) (mf : f ∈ sorted.val) : (∃ k e o, Home s f k e o) ∧ f.auth = none := by
     rcases List.mem_append.mp (whole_.subset mf) with mf | mf
     · obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp mf
@@ -583,7 +529,7 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
     have h3 := spanned.after.1
     simp only [List.length_append]; omega
   have spots {i : Nat} {x : SegmentSpan} {f : Fixup} (there : (l++m++r)[i]? = some x) (mf : f ∈ sorted.val) (within : Within x f) :
-      ∃ k e off, i = s.text.val+1+k ∧ Spans s start.val e x ∧ Home s f k e off ∧ _root_.bald_macho_chained.MachoChainedPages.place x f = e.fileoff.val+off-start.val ∧ start.val ≤ e.fileoff.val ∧
+      ∃ k e off, i = s.text.val+1+k ∧ Spans s start.val e x ∧ Home s f k e off ∧ MachoChainedWanted.place x f = e.fileoff.val+off-start.val ∧ start.val ≤ e.fileoff.val ∧
         f.offset.val-x.offset.val = off := by
     obtain ⟨⟨k,e,off,home⟩,_⟩ := back f mf
     obtain ⟨at_,span⟩ := within_is laid spanned there home within
@@ -592,13 +538,12 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
     have h2 := span.place
     have h3 := home.2.1
     refine ⟨k,e,off,at_,span,home,?_,this,by omega⟩
-    unfold _root_.bald_macho_chained.MachoChainedPages.place
+    unfold MachoChainedWanted.place
     omega
-  obtain ⟨ps,read,found⟩ := MachoChainedWhole.describe_reads described (v := d.view) (b := file) (t := t) (start := start.val) {
-      sorted_ := up
+  obtain ⟨ps,read,found⟩ := encoder _ _ _ _ _ _ _ _ _ _ described {
       alone := fun _ f mf => (back f mf).2
       apart_ := fun i j x y f g hx hy ne mf mg wx wy => by
-        rw [deref_is,is] at hx hy
+        rw [is] at hx hy
         obtain ⟨k,e,o,ix,_,home,p1,s1,_⟩ := spots hx mf wx
         obtain ⟨n,e',o',iy,_,home',p2,s2,_⟩ := spots hy mg wy
         have r1 := home.2.2.2
@@ -621,11 +566,11 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
           | .negSucc 1 => exact ⟨_,rfl⟩
           | .negSucc 2 => exact ⟨_,rfl⟩
           | .negSucc (_+3) => omega⟩
-      few := by rw [deref_is,is,lengths]; have := laid.few; have := laid.low; omega }
-    filled.arch (size.trans filled.page) (by rw [filled.base.1]; exact filled.base.2) (fun yes => by rw [at_ yes,filled.base.1,← s_]; rfl) held fits inside {
-      count := by rw [filled.count,deref_is,is,lengths]
+      few := by rw [is,lengths]; have := laid.few; have := laid.low; omega }
+    d.view file t start.val filled.arch filled.page (by rw [filled.base.1]; exact filled.base.2) (fun c yes => by rw [at_ c yes,filled.base.1,← s_]; rfl) held fits inside {
+      count := by rw [filled.count,is,lengths]
       each := fun i x g hx hg f mf within => by
-        rw [deref_is,is] at hx
+        rw [is] at hx
         obtain ⟨k,e,off,ix,span,home,_,_,is_⟩ := spots hx mf within
         obtain ⟨g',there,h1,h2,h3,h4⟩ := filled.segments k e home.1
         rw [← ix] at there
@@ -640,7 +585,7 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
         refine ⟨by omega,by omega,by omega,?_⟩
         rw [is_,h2,h3]; omega
       kept := fun x hx f mf within l' eight holds => by
-        rw [deref_is,is] at hx
+        rw [is] at hx
         obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp hx
         obtain ⟨k,e,off,_,_,home,p,low,_⟩ := spots at_ mf within
         rw [p] at holds ⊢
@@ -669,12 +614,12 @@ theorem chained_read {par : bald_par.Par} {bs : alloc.vec.Vec Bind} {rs : alloc.
   rw [are]
   refine found.trans ((whole_.map _).trans ?_)
   rw [List.map_append,filled.base.1,deref_is]
-  have one : input.planned.binds.val.map (MachoChainedWhole.aimed s.base.val input.planned.imports.val) = bs.val.map (bindPointer s) := by
+  have one : input.planned.binds.val.map (MachoChainedWanted.aimed s.base.val input.planned.imports.val) = bs.val.map (bindPointer s) := by
     refine List.ext_getElem (by simp [each.length_eq]) fun k lt lt' => ?_
     simp only [List.length_map] at lt lt'
     simp only [List.getElem_map]
     exact bind_told rows.one from_ (List.getElem_mem lt') (rows.binds _ (List.getElem_mem lt')).2.2 (each.get lt' lt)
-  have two : gs.map (MachoChainedWhole.aimed s.base.val input.planned.imports.val) = rs.val.map (slidePointer s now) := by
+  have two : gs.map (MachoChainedWanted.aimed s.base.val input.planned.imports.val) = rs.val.map (slidePointer s now) := by
     refine List.ext_getElem (by simp [slid_.length_eq]) fun k lt lt' => ?_
     simp only [List.length_map] at lt lt'
     simp only [List.getElem_map]

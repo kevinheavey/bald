@@ -1,16 +1,61 @@
 //! The chain of each page, written into the pointers themselves.
 
-use bald_macho_chain_encoding::error::ChainError;
 use bald_macho_chain_encoding::{
     Auth, DYLD_CHAINED_PTR_START_MULTI, DYLD_CHAINED_PTR_START_NONE, Fixup, FixupKind, ImportRecordId,
-    PreparedFixupKind, SegmentSpan, Stride, inline_bind_addend_fits, next_max, pack, pack_arm64e,
+    PreparedFixupKind, SegmentSpan, Stride, Unfit, inline_bind_addend_fits, next_max, pack, pack_arm64e,
 };
+use std::fmt;
+
+/// Why a segment's fixups cannot be chained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainError {
+    Pages(u64),
+    Start(u64),
+    Stride { at: u64, following: u64, stride: u64 },
+    Straddles(u64),
+    Far { next: u64, limit: u64 },
+    Record,
+    Outside(u64),
+    Target(Unfit),
+}
+
+impl ChainError {
+    /// Whether the input is at fault rather than the layout.
+    pub fn unsupported(self) -> bool {
+        matches!(self, Self::Pages(_) | Self::Start(_) | Self::Straddles(_) | Self::Far { .. } | Self::Target(_))
+    }
+}
+
+impl fmt::Display for ChainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Pages(pages) => write!(f, "segment fixups span {pages} chained-fixup pages, exceeding u16"),
+            Self::Start(first) => {
+                write!(f, "chained-fixup page start {first:#x} collides with dyld's reserved values")
+            }
+            Self::Stride { at, following, stride } => write!(
+                f,
+                "chained fixups at {at:#x} and {following:#x} overlap or are not a multiple of {stride} bytes apart"
+            ),
+            Self::Straddles(offset) => write!(
+                f,
+                "chained fixup at {offset:#x} straddles a page boundary; \
+                 stop packing structs containing pointers or link with -no_fixup_chains"
+            ),
+            Self::Far { next, limit } => {
+                write!(f, "chained-fixup stride {next} exceeds the `next` field (limit {limit:#x})")
+            }
+            Self::Record => f.write_str("missing prepared chained-import record"),
+            Self::Outside(offset) => write!(f, "fixup at {offset:#x} lies outside the image"),
+            Self::Target(unfit) => unfit.fmt(f),
+        }
+    }
+}
 
 /// Write the chains of the pages of `span` and return where each starts, up
 /// to the last page with a fixup. `fixups` are those in the segment, in
 /// order of offset, and `records` their import records. `base` is added to
 /// unauthenticated targets where they are `ABSOLUTE`.
-#[inline(never)] // Its caller would leave its loop too few registers.
 pub fn chain_segment<const ABSOLUTE: bool>(
     image: &mut [u8],
     span: &SegmentSpan,
