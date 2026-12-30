@@ -272,7 +272,7 @@ so it needs facts from the others:
 | `dynamic symbols` | 124 | 123: which names a relocation asks for |
 | `copied variables` | 124 | 123: the copies. 125: their places |
 | `resolvers` | 126 | 123, and 125 for the addresses |
-| `protection` | 126 | 125: the segment and what lies in it. 126 decides which words are bound late |
+| `protection` | 126 | 125: the segment and what lies in it (`protection` in [ImageStageProtected](../verification/ImageStageProtected.lean)). 126 decides which words are bound late |
 | `program headers`, `pages` | 125 | |
 
 Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap and the lemma that puts the parts together,
@@ -644,6 +644,8 @@ Then the statement gives every condition that 125 owes, and more:
 - [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
 - [ImageStageEdges](../verification/ImageStageEdges.lean): `names of the linker` (`edges`), for every kind of output. [Its example](../verification/ImageStageEdgesExample.lean) has two files that meet all assumptions: a static
   program with a table of resolvers, and a library with a dynamic section.
+- [ImageStageProtected](../verification/ImageStageProtected.lean): `protection`, also for every kind of output. [Its example](../verification/ImageStageProtectedExample.lean) is a program with RELRO, a function that the
+  loader binds late, a word for the address of a symbol and a copied variable.
 - [ImageStageFewer](../verification/ImageStageFewer.lean): Bald can keep a section that the program does not need, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does.
   Data with a name that a library dropped by `--as-needed` defines too is another example.
   A layout that is right for these sections too is right for the program alone (`fewer`), if nothing looks for them by name.
@@ -658,6 +660,8 @@ Their hypotheses name what other streams have to supply:
 - `Edged` for the names of the linker. 83: a room is `.bss` or `.ldata` exactly if its inputs belong there by name (`called`). 124: DT_PLTGOT leads to the table of the slots (`slots`), and a file has tags exactly
   if it has a dynamic section (`tags`). 89: the first segment has all headers (`heads`). 126: a static program applies the relocations of its table of resolvers, and has no others (`startup`, `quiet`). Of the inputs it asks
   that none stores bytes in `.bss` and that `.ldata` has large data only (`usual`), and that a program which uses one end of the table of resolvers uses the other, too (`both`).
+- `Shielded` for `protection`. 128: the layout gets the options of the file (`relro`, `now`). 126: the loader's words are in the tables of the layout (`calls`, `words`). 123: a copied variable has a place of its own, unless
+  the library has it as a constant (`copies`). The Lean linker refuses `-z rodynamic`, so that is left out (`still`).
 - 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
 
 **The test.** A build with `--features bald-elf-header-symbols/layout-dump` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
@@ -665,6 +669,7 @@ The test compares it with the inputs and the options, for the programs of the te
 `-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
 means something in a proof, and tentative definitions are not listed. On 2026-12-25, 853 layouts were right, and each of 1,432 copies with one change broke exactly the condition that is about it.
 The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
+It checks three assumptions of `Edged` on each layout, too: `called`, `full` and `heads`.
 750 of 853 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
 a known way (`KNOWN` in the test).
 The test found two faults in GNU mode, which are fixed: a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss`, and in a program without any data `_end` lay before the last slots of a

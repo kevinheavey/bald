@@ -3449,8 +3449,10 @@ The same for one stub of an indirect function, if its word has the right relocat
    has the merged bits, but not the reading of the notes or the note that Bald writes. `GOT words` follows from the places of the
    sections (`slots_apart` in [GotApart](../verification/GotApart.lean)). `names of the linker`
    follows from the layout ([ImageStageEdges](../verification/ImageStageEdges.lean)), and what other streams have to supply for it is `Edged`. `startup routines` follows from the
-   layout, the no-ops that Bald writes and the tags for the loader ([CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean), `joined`). Next for it: that `write_gaps` finds all gaps. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program
-   from the rows that Bald writes. Not begun: `protection`.
+   layout, the no-ops that Bald writes and the tags for the loader ([CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean), `joined`). Next for it: that `write_gaps` in `bald-output-code-fill` finds all
+   gaps. It finds those between two files in the middle of a long function with callbacks, so only `FileFill::add` and `serial_gaps` could be proved as they stand. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program
+   from the rows that Bald writes. `protection` follows from the layout, too ([ImageStageProtected](../verification/ImageStageProtected.lean)), once the loader's words are in
+   the tables that the layout made for them (`Shielded`).
 
 ## Stream 127: unwinding and startup
 

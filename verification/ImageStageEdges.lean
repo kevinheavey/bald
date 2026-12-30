@@ -54,7 +54,7 @@ theorem Laid.named_at (h : Laid c kept x l more) (once : (l.names.map (·.1)).No
 theorem Laid.room (h : Laid c kept x l more) {i a : Nat} (mem : (i,a) ∈ c.present) (size : (c.data i).size ≠ 0) (one : whole (c.data i) = true) :
     ∃ z ∈ l.pairs c.program kept, ∃ r p, z.1 = i ∧ z.2.toLayoutPart = .of c.program i ∧ l.rooms[z.2.room]? = some r ∧ (r,p) ∈ l.image.all l.rooms ∧ p.size ≠ 0 ∧
       p.addr ≤ a ∧ a+(c.data i).size ≤ p.addr+p.size ∧ ((c.data i).code = true → r.code = true) ∧ (r.zero = true → (c.data i).zero = true) ∧
-      (c.data i).tls = r.thread ∧ ((c.data i).writes = true → r.change ≠ .never) := by
+      (c.data i).tls = r.thread ∧ r.head = 0 ∧ ((c.data i).writes = true → r.change = LayoutRooms.change z.2.toLayoutPart ∧ r.change ≠ .never) := by
   rw [data_source] at size one ⊢
   obtain ⟨k,s,is,piece,rfl⟩ := h.row mem one
   have mz : (i,s) ∈ l.pairs c.program kept := List.mem_iff_getElem?.mpr ⟨k,by unfold LayoutResult.pairs; rw [List.getElem?_zip_eq_some]; exact ⟨is,piece⟩⟩
@@ -69,7 +69,7 @@ theorem Laid.room (h : Laid c kept x l more) {i a : Nat} (mem : (i,a) ∈ c.pres
   have alike := alike.resolve_left (by rw [sized]; exact size)
   dsimp only at at_ fits sized
   rw [sized] at fits
-  refine ⟨(i,s),mz,r,p,rfl,part,hr,?_,by omega,by omega,by omega,?_,?_,?_,?_⟩
+  refine ⟨(i,s),mz,r,p,rfl,part,hr,?_,by omega,by omega,by omega,?_,?_,?_,alike.2,?_⟩
   · refine List.mem_iff_getElem?.mpr ⟨s.room,?_⟩
     unfold LayoutImage.all
     rw [List.getElem?_zip_eq_some]
@@ -79,14 +79,14 @@ theorem Laid.room (h : Laid c kept x l more) {i a : Nat} (mem : (i,a) ∈ c.pres
     exact alike.1.1.1.1.1.resolve_left (by simp [this])
   · exact fun z => (congrArg LayoutPart.zero part).symm.trans (zero z)
   · exact (congrArg LayoutPart.thread part).symm.trans thread
-  · intro writes never
+  · intro writes
     have w : s.writes = true := (congrArg LayoutPart.writes part).trans writes
-    rcases alike.1.2 with e|e
-    · rw [never] at e
-      unfold LayoutRooms.change at e
-      simp only [w,Bool.not_true,Bool.false_eq_true,ite_false] at e
-      split at e <;> cases e
-    · simp [LayoutRooms.drawn,w] at e
+    have same : LayoutRooms.change s.toLayoutPart = r.change := alike.1.2.resolve_right (by simp [LayoutRooms.drawn,w])
+    refine ⟨same.symm,fun never => ?_⟩
+    rw [never] at same
+    unfold LayoutRooms.change at same
+    simp only [w,Bool.not_true,Bool.false_eq_true,ite_false] at same
+    split at same <;> cases same
 
 /-- The table that a header leads to is where the header says. -/
 theorem Laid.headed (h : Laid c kept x l more) (shown : Shown c x.setting l.image) {t : Table} {kind : Nat} (header : t.header = some kind)
@@ -161,7 +161,7 @@ theorem edges (h : Laid c kept x l more) (shown : Shown c x.setting l.image) (e 
   have size_ {i b : Nat} (mem : (i,b) ∈ c.present) : i < c.program.atoms.size := h.small _ (h.present.mp mem)
   have ends {a : Nat} (k : ((l.image.solid l.rooms).all fun (r,p) => !r.code || decide (p.addr+p.size ≤ a)) = true) :=
     sides (c := c) (before := (·.code)) (after := fun _ => false) (a := a) fun i b mem size one => ⟨fun yes => by
-      obtain ⟨z,mz,r,p,-,-,-,mp,full,-,stop,code,zero,thread,-⟩ := h.room mem size one
+      obtain ⟨z,mz,r,p,-,-,-,mp,full,-,stop,code,zero,thread,-,-⟩ := h.room mem size one
       have there : (r.zero && r.thread) = false := by
         have := e.still i (size_ mem) yes
         rw [thread] at this
@@ -173,7 +173,7 @@ theorem edges (h : Laid c kept x l more) (shown : Shown c x.setting l.image) (e 
       omega,by simp⟩
   have all_ {a : Nat} (k : ((l.image.solid l.rooms).all fun (_,p) => decide (p.addr+p.size ≤ a)) = true) :=
     sides (c := c) (before := fun d => !(d.zero && d.tls)) (after := fun _ => false) (a := a) fun i b mem size one => ⟨fun yes => by
-      obtain ⟨z,mz,r,p,-,-,-,mp,full,-,stop,-,zero,thread,-⟩ := h.room mem size one
+      obtain ⟨z,mz,r,p,-,-,-,mp,full,-,stop,-,zero,thread,-,-⟩ := h.room mem size one
       have there : (r.zero && r.thread) = false := by
         rw [thread] at yes
         cases hz : r.zero with
@@ -185,7 +185,7 @@ theorem edges (h : Laid c kept x l more) (shown : Shown c x.setting l.image) (e 
   have splits {a : Nat} (k : ((l.image.solid l.rooms).all fun (r,p) =>
       (r.change == .never || r.zero || r.thread || r.name == ".ldata" || r.name == ".bss" || decide (p.addr+p.size ≤ a)) && (r.name != ".bss" || decide (a ≤ p.addr))) = true) :=
     sides (c := c) (before := lasting) (after := fun d => d.writes && d.zero && !d.tls && outputName d.name == ".bss") (a := a) fun i b mem size one => by
-      obtain ⟨z,mz,r,p,rfl,part,hr,mp,full,start,stop,-,zero,thread,change⟩ := h.room mem size one
+      obtain ⟨z,mz,r,p,rfl,part,hr,mp,full,start,stop,-,zero,thread,-,change⟩ := h.room mem size one
       have name : z.2.name = (c.data z.1).name := by rw [data_source]; exact congrArg LayoutPart.name part
       have facts : z.2.size = (c.data z.1).size ∧ z.2.writes = (c.data z.1).writes ∧ z.2.thread = (c.data z.1).tls := by
         rw [data_source]; exact ⟨congrArg LayoutPart.size part,congrArg LayoutPart.writes part,congrArg LayoutPart.thread part⟩
@@ -204,7 +204,7 @@ theorem edges (h : Laid c kept x l more) (shown : Shown c x.setting l.image) (e 
         have := List.all_eq_true.mp k _ (mem_solid mp full (by simp [hz]))
         have n1 : r.name ≠ ".bss" := fun n => own.1 ((called ".bss" (by simp)).mp n)
         have n2 : r.name ≠ ".ldata" := fun n => own.2 ((called ".ldata" (by simp)).mp n)
-        simp only [hz,ht,n1,n2,change yes.1.1.1,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true,false_or,or_false] at this
+        simp only [hz,ht,n1,n2,(change yes.1.1.1).2,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true,false_or,or_false] at this
         omega
       · intro yes
         simp only [Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq] at yes

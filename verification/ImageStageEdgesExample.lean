@@ -11,34 +11,34 @@ set_option synthInstance.maxHeartbeats 200000
 set_option synthInstance.maxSize 1000
 set_option cbv.maxSteps 12000000
 
-private def text : Contribution :=
+def text : Contribution :=
   {index := 1,name := ".text",kind := 1,flags := 6,align := 1,size := 2,stride := 0,link := 0,data := ⟨#[0xeb,0xfe]⟩,relocs := #[]}
-private def data : Contribution := {text with index := 2,name := ".data",flags := 3,align := 8,size := 8,data := ⟨#[7,0,0,0,0,0,0,0]⟩}
-private def bss : Contribution := {data with index := 3,name := ".bss",kind := 8,data := .empty}
+def data : Contribution := {text with index := 2,name := ".data",flags := 3,align := 8,size := 8,data := ⟨#[7,0,0,0,0,0,0,0]⟩}
+def bss : Contribution := {data with index := 3,name := ".bss",kind := 8,data := .empty}
 
-private def object : ObjectFile :=
+def object : ObjectFile :=
   {(default : ObjectFile) with
     path := "names.o",machine := .x86,sections := #[default,text,data,bss]
     symbols := #[default,{name := "_start",binding := 1,kind := 2,visibility := 0,location := .inside 1,value := 0,size := 2}]}
 
-private def program (options : Options) : Selection :=
+def program (options : Options) : Selection :=
   {options,atoms := #[⟨0,text⟩,⟨0,data⟩,⟨0,bss⟩],named := {0}
    link := {bases := #[2],source := {
      files := #[object],dropped := #[{}],names := #[#[none,some 0]]
      globals := #[{name := "_start",owner := .regular 0 1,regular := true,strong := true}],index := {("_start",0)}}}}
 
-private def kept : Section → Bool := fun _ => true
+def kept : Section → Bool := fun _ => true
 
-private def places (p : Selection) (l : LayoutResult) (startup : Option (Nat × Nat)) : Places :=
+def places (p : Selection) (l : LayoutResult) (startup : Option (Nat × Nat)) : Places :=
   {base := bases p (l.rows p kept ++ []),edge := .ofList l.names,startup}
 
 /-- What `Edged` asks of rooms and sections, as a computation. -/
-private def sorted (c : Case) (l : LayoutResult) : Bool :=
+def sorted (c : Case) (l : LayoutResult) : Bool :=
   (l.pairs c.program kept).all (fun z => (l.rooms[z.2.room]?).all fun r => [".bss",".ldata"].all fun n => (r.name == n) == (outputName z.2.name == n)) &&
   (List.range c.program.atoms.size).all fun i => (!lasting (c.data i) || outputName (c.data i).name != ".bss" && outputName (c.data i).name != ".ldata") &&
     (!(c.data i).code || !((c.data i).zero && (c.data i).tls))
 
-private theorem sorted_called {c : Case} {l : LayoutResult} (h : sorted c l = true) : ∀ z ∈ l.pairs c.program kept, ∀ r, l.rooms[z.2.room]? = some r →
+theorem sorted_called {c : Case} {l : LayoutResult} (h : sorted c l = true) : ∀ z ∈ l.pairs c.program kept, ∀ r, l.rooms[z.2.room]? = some r →
     ∀ n ∈ [".bss",".ldata"], (r.name = n ↔ outputName z.2.name = n) := by
   intro z mz r is n mn
   have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 z mz
@@ -46,7 +46,7 @@ private theorem sorted_called {c : Case} {l : LayoutResult} (h : sorted c l = tr
   have := beq_iff_eq.mp (List.all_eq_true.mp this n mn)
   rw [← beq_iff_eq,this,beq_iff_eq]
 
-private theorem sorted_inputs {c : Case} {l : LayoutResult} (h : sorted c l = true) : ∀ i < c.program.atoms.size,
+theorem sorted_inputs {c : Case} {l : LayoutResult} (h : sorted c l = true) : ∀ i < c.program.atoms.size,
     (lasting (c.data i) = true → outputName (c.data i).name ≠ ".bss" ∧ outputName (c.data i).name ≠ ".ldata") ∧
     ((c.data i).code = true → ((c.data i).zero && (c.data i).tls) = false) := by
   intro i lt
@@ -55,10 +55,10 @@ private theorem sorted_inputs {c : Case} {l : LayoutResult} (h : sorted c l = tr
   exact ⟨fun yes => this.1.resolve_left (by simp [yes]),fun yes => this.2.resolve_left (by simp [yes])⟩
 
 /-- What the headers and tags of a file have to say. -/
-private def heads (b : ByteArray) (startup : Option (Nat × Nat)) : Option (List Header × List Relr.Mapping.Segment × List (Nat × Nat) × Option (List Nat) × Nat) :=
+def heads (b : ByteArray) (startup : Option (Nat × Nat)) : Option (List Header × List Relr.Mapping.Segment × List (Nat × Nat) × Option (List Nat) × Nat) :=
   (View.read b .x86 startup).toOption.map fun v => (v.access,v.segments,v.tags,v.interp,v.entries.length)
 
-private theorem opens {b : ByteArray} {startup : Option (Nat × Nat)} {want} (h : heads b startup = some want) :
+theorem opens {b : ByteArray} {startup : Option (Nat × Nat)} {want} (h : heads b startup = some want) :
     ∃ f, File.open b startup = .ok f ∧ f.bytes = b ∧ (f.view.access,f.view.segments,f.view.tags,f.view.interp,f.view.entries.length) = want := by
   unfold heads at h
   unfold File.open
