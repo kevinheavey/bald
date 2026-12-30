@@ -4443,7 +4443,7 @@ Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Le
 
 **Paused since 2026-12-30.** Not proved on `main`: the command line, options in objects (`LC_LINKER_OPTION`), `.tbd` stubs, and which image `dylib_slice` takes from a universal file.
 Finished proofs of these are on the branch [`claude/stream-150-record`](https://github.com/kevinheavey/bald/tree/claude/stream-150-record), but not about the Rust on `main`. They are about rewrites made for
-them, which are not to land:
+them, and [such rewrites don't land](#streams-75-to-95-prove-an-elf-link). So none of this is proved about the readers that Bald ships:
 
 | On the branch | Theorems | In place of, on `main` |
 | --- | --- | --- |
@@ -4454,11 +4454,21 @@ them, which are not to land:
 | `run_paths` in `bald-macho-dylib` | `run_paths_ok` | `binary_rpaths` in `bald-macho-tbd-policy` |
 | `dylib_slice` in `bald-macho-fat` without `map_err` | `dylib_slice_ok` | `dylib_slice` as it is |
 
-REFUSED
+Tried on 2026-12-30 with the fork at e9982048c5 (`check-crates-aeneas.py --try --labels`):
+
+- `binary_rpaths`, `dylib_slice` and `autolinked_names` translate as they are on `main`, so the proofs about these can move over now.
+- `handle` and `parse_records` call `str::trim_matches`, for which Aeneas fails to extract the associated type `Pattern::Searcher`. `pub fn f(s: &str) -> &str { s.trim_matches('"') }` is
+  enough. Without `--labels`, `parse_records` needs more than 12 GB.
+- `parse_value`: "Found bottom while reading a place" at the pair `(compatibility_version, current_version)` in its loop.
+- `reachable`: "Unimplemented" for `iter_mut().map(std::mem::take)` in `pending.extend`.
+
+The rewrites are also faster, so they may be worth having for their own sake. Nobody has decided that. Instructions, compared with `main`: the reader of commands takes 26 % fewer for 19 words, and 63 % fewer
+with 100 more options (`parse_cost macho` in `bald-args`). The reader of stubs takes 31 % fewer for one YAML stub of 2.7 MB, 38 % fewer for one with 300 documents, 15 % fewer for three large JSON stubs and 5 % fewer for 300
+small ones. Both linkers agreed about 700 random stubs for three targets wherever both accept them, and Bald's old and new readers differed only in the umbrella and in the words of messages.
 
 **Next**, each for someone who takes this up:
 
-1. Move the proofs over to the functions on `main`, `run_paths_ok` and `dylib_slice_ok` first. The Lean side of the branch, which describes the lexer and tree of stubs and the options, stays as it is.
+1. Move the proofs over to the functions on `main`, `run_paths_ok`, `dylib_slice_ok` and `requests_ok` first. The Lean side of the branch, which describes the lexer and tree of stubs and the options, stays as it is.
    [The branch's documents](https://github.com/kevinheavey/bald/blob/claude/stream-150-record/clanker-docs/macho-link-claim.md#reading-the-command-line) describe each theorem. `claude/stream-150-settle` has the command line alone.
 2. Three fixes that are only on the branch, since they are in the rewrites or their proofs: `-alias_list` with bytes in a comment that are not UTF-8, which Bald refuses. The Lean linker's reader of stubs: an
    architecture with a dash and an entry without architectures are errors in versions 1 to 3, the clients of any target may link, and Mac Catalyst takes what is for macOS only from libraries that
