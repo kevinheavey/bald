@@ -1,3 +1,4 @@
+import LoaderIfunc
 import LoaderIpltRows
 
 /-! A file of 160 zeros with room for four relocations from 16 on. The last two are those of two indirect functions. -/
@@ -87,6 +88,27 @@ theorem chosen : ∃ out', write_iplt out layout dynamic = ok (.Ok (),out') ∧ 
 theorem other : ∃ out', write_iplt out { layout with ifunc_sections := some { functions with in_rela_dyn := true } } dynamic = ok (.Ok (),out') ∧ out'.bytes.ptr = out.bytes.ptr :=
   LoaderIplt.kept (.inr (.inr (.inr ⟨_,rfl,.inl rfl⟩)))
 
+def files : Slice (bald_input_types.ObjectFile (σ := Unit)) := slice []
+
+/-- `.rela.dyn` gets them from the place 40 on, and the next relocation can start at 88. -/
+theorem moved : ∃ out' next, write_ifunc_records out files { layout with ifunc_sections := some { functions with in_rela_dyn := true } } (slice []) 40#usize = ok (.Ok (),out',next) ∧ next.val = 88 ∧
+    FileRows.row (bytes out'.bytes.ptr.val) 40 = some ⟨0x5000,37,0,0x1100⟩ ∧ FileRows.row (bytes out'.bytes.ptr.val) 64 = some ⟨0x5008,37,0,0x1200⟩ := by
+  have resolvers : layout.iplt_resolvers.val = [0x1100#u64,0x1200#u64] := Slice.from_val _ _
+  have sections : layout.outsecs.val = [plt,igot_] := Slice.from_val _ _
+  have long : out.bytes.ptr.val.length = 160 := by rw [show out.bytes.ptr.val = List.replicate 160 0#u8 from Slice.from_val _ _]; rfl
+  have room : (40#usize : Std.Usize).val+24*layout.iplt_resolvers.val.length ≤ out.bytes.ptr.val.length := by rw [resolvers,long]; decide
+  obtain ⟨out',next,run,end_,rows⟩ := LoaderIfunc.written_dyn (layout := { layout with ifunc_sections := some { functions with in_rela_dyn := true } }) (out := out) (files := files) (imports := slice [])
+    (igot_ := igot_) casts rfl rfl rfl (by show layout.outsecs.val[1]? = _; rw [sections]; rfl) 40#usize room (by show _+8*layout.iplt_resolvers.val.length ≤ _; rw [resolvers]; decide)
+  have end_ : next.val = 40+24*layout.iplt_resolvers.val.length := end_
+  exact ⟨out',next,run,by rw [end_,resolvers]; rfl,LoaderIplt.listed rows room (k := 0) (r := 0x1100#u64) (by show layout.iplt_resolvers.val[0]? = _; rw [resolvers]; rfl),
+    LoaderIplt.listed rows room (k := 1) (r := 0x1200#u64) (by show layout.iplt_resolvers.val[1]? = _; rw [resolvers]; rfl)⟩
+
+/-- `write_iplt` has written them already. -/
+theorem stays : ∃ out', write_ifunc_records out files layout (slice []) 40#usize = ok (.Ok (),out',40#usize) ∧ out'.bytes.ptr = out.bytes.ptr :=
+  LoaderIfunc.kept_dyn rfl _ (.inr (.inr ⟨_,rfl,rfl⟩))
+
+#print axioms moved
+#print axioms stays
 #print axioms chosen
 #print axioms other
 end LoaderIpltExample

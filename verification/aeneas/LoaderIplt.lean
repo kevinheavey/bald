@@ -103,57 +103,83 @@ theorem record_is (g : bald_iplt_table.Igot) (i : Std.Usize) (kind : Std.U32) (r
     rw [same,wrapped]
     exact Int.toNat_natCast _
 
-/-- The loop writes a relocation for each resolver, in order. -/
-theorem loop_is (casts : Casts σ) {layout : Layout σ} (x64 : layout.arch = .X86_64) {f : bald_layout_types.IfuncSections} (g : bald_iplt_table.Igot) (eight : g.word.val = 8) :
-    ∀ (rs : List Std.U64) (i : Std.Usize) (out : Image) (at_ : Std.Usize), layout.iplt_resolvers.val.drop i.val = rs → at_.val+24*rs.length ≤ out.bytes.ptr.val.length →
+theorem kind_is : bald_elf_arch_dynamic.r_irelative (σ := σ) .X86_64 = ok 37#u32 := by
+  simp only [bald_elf_arch_dynamic.r_irelative,bald_elf_arch_dynamic.dynamic,bind_ok]
+  with_unfolding_all rfl
+
+omit [Calls σ] in
+theorem with_sections {l : Layout σ} {f : bald_layout_types.IfuncSections} (h : l.ifunc_sections = some f) : { l with ifunc_sections := some f } = l := by cases l; cases h; rfl
+omit [Calls σ] in
+theorem with_arch {l : Layout σ} {a : bald_elf_types.Arch} (h : l.arch = a) : { l with arch := a } = l := by cases l; cases h; rfl
+
+/-- What one round of a loop over the resolvers does: number `i` goes to `at_`. -/
+def Round (layout : Layout σ) (g : bald_iplt_table.Igot) (i : Std.Usize) (r : Std.U64) (out : Image) (at_ : Std.Usize) (mid : Image) (next : Std.Usize) : Prop :=
+  ∃ x, g.record i 37#u32 r = ok x ∧ layout.put out at_ x = ok (.Ok (),mid,next)
+
+/-- **A loop that writes a relocation for each resolver, in order.** `finish` is what it returns. -/
+theorem loop_rows {β : Type} (casts : Casts σ) {layout : Layout σ} (x64 : layout.arch = .X86_64) (g : bald_iplt_table.Igot) (eight : g.word.val = 8) {rows : Slice Std.U64}
+    {body : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U64) × Image × Std.Usize → Result (ControlFlow (core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Std.U64) × Image × Std.Usize) β)}
+    {finish : Image → Std.Usize → β} (last : ∀ i out at_, advance (enumerate rows i) = ok (none,enumerate rows i) → body (enumerate rows i,out,at_) = ok (.done (finish out at_)))
+    (more : ∀ i j r out at_ mid next, advance (enumerate rows i) = ok (some (i,r),enumerate rows j) → Round layout g i r out at_ mid next → body (enumerate rows i,out,at_) = ok (.cont (enumerate rows j,mid,next))) :
+    ∀ (rs : List Std.U64) (i : Std.Usize) (out : Image) (at_ : Std.Usize), rows.val.drop i.val = rs → at_.val+24*rs.length ≤ out.bytes.ptr.val.length →
       g.address.val+8*(i.val+rs.length) ≤ 2^64 →
-      ∃ out', write_iplt_loop (enumerate layout.iplt_resolvers i) out layout.compare_reused layout.cet layout.arch layout.lld
-          layout.outsecs layout.placements layout.got layout.got_addr layout.got_sec layout.iplt_resolvers layout.iplt f layout.eh layout.abs64_sites
-          layout.auth_data_sites layout.global_flags layout.merge layout.values layout.tls_base layout.pie layout.shared
-          layout.addends layout.deletions g at_ = ok (out',none) ∧ Rows out.bytes.ptr.val out'.bytes.ptr.val at_.val g.address.val i.val rs := by
+      ∃ out' next, loop body (enumerate rows i,out,at_) = ok (finish out' next) ∧ next.val = at_.val+24*rs.length ∧ Rows out.bytes.ptr.val out'.bytes.ptr.val at_.val g.address.val i.val rs := by
   intro rs
   induction rs with
   | nil =>
     intro i out at_ here _ _
-    refine ⟨{ bytes := { out.bytes with borrow := () } },?_,rfl,fun _ _ => rfl,fun _ _ no => by simp at no⟩
-    unfold write_iplt_loop
-    have over : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U64) (enumerate layout.iplt_resolvers i) = _ := stop _ i here
-    exact LoopRounds.last (by simp only [write_iplt_loop.body,over,bind_ok,uncurry])
+    exact ⟨out,at_,LoopRounds.last (last i out at_ (stop _ i here)),rfl,rfl,fun _ _ => rfl,fun _ _ no => by simp at no⟩
   | cons r rs ih =>
     intro i out at_ here room slots
     rw [List.length_cons] at room slots
-    obtain ⟨j,-,vj,next,rest,-⟩ := stepEnum layout.iplt_resolvers i r rs here
+    obtain ⟨j,-,vj,step,rest,-⟩ := stepEnum rows i r rs here
     obtain ⟨x,made,offset,info,addend⟩ := record_is g i 37#u32 r eight (by omega)
-    obtain ⟨mid,n,b,put,vn,stored,long,w0,w1,w2⟩ := put_is casts (layout := { layout with ifunc_sections := some f }) x64 out at_ x (by omega)
-    obtain ⟨out',run,done⟩ := ih j mid n rest (by rw [stored.long]; omega) (by omega)
-    have kind : bald_elf_arch_dynamic.r_irelative (σ := σ) .X86_64 = ok 37#u32 := by
-      simp only [bald_elf_arch_dynamic.r_irelative,bald_elf_arch_dynamic.dynamic,bind_ok]
-      with_unfolding_all rfl
-    refine ⟨out',?_,?_⟩
-    · unfold write_iplt_loop at run ⊢
-      refine (LoopRounds.more ?_).trans run
-      have next : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U64) (enumerate layout.iplt_resolvers i) = _ := next
+    obtain ⟨mid,n,b,put,vn,stored,long,w0,w1,w2⟩ := put_is casts x64 out at_ x (by omega)
+    obtain ⟨out',next,run,end_,done⟩ := ih j mid n rest (by rw [stored.long]; omega) (by omega)
+    refine ⟨out',next,(LoopRounds.more (more i j r out at_ mid n step ⟨x,made,put⟩)).trans run,by rw [end_,vn,List.length_cons]; omega,done.long.trans stored.long,fun k far => ?_,fun k y at_y => ?_⟩
+    · rw [List.length_cons] at far
+      rw [done.rest k (by omega),stored.rest k (by omega)]
+    · cases k with
+      | zero =>
+        simp only [List.getElem?_cons_zero,Option.some.injEq] at at_y
+        subst at_y
+        have own (q : Nat) (small : q+8 ≤ 24) : word out'.bytes.ptr.val (at_.val+q) = word b q := word_same fun t lt => by
+          rw [done.rest _ (by omega),Nat.add_assoc,stored.own _ (by omega)]
+        simp only [Nat.mul_zero,Nat.add_zero]
+        refine ⟨?_,?_,?_⟩
+        · rw [show at_.val = at_.val+0 from rfl,own 0 (by decide),w0,offset]
+        · rw [own 8 (by decide),w1,info]; rfl
+        · rw [own 16 (by decide),w2,addend]
+      | succ k =>
+        have := done.row k y (by simpa using at_y)
+        rw [vn,vj] at this
+        rw [show at_.val+24*(k+1) = at_.val+24+24*k by omega,show i.val+(k+1) = i.val+1+k by omega]
+        exact this
+
+/-- The loop of `write_iplt`. -/
+theorem loop_is (casts : Casts σ) {layout : Layout σ} (x64 : layout.arch = .X86_64) {f : bald_layout_types.IfuncSections} (sections : layout.ifunc_sections = some f) (g : bald_iplt_table.Igot)
+    (eight : g.word.val = 8) {rs : List Std.U64} (i : Std.Usize) (out : Image) (at_ : Std.Usize) (here : layout.iplt_resolvers.val.drop i.val = rs) (room : at_.val+24*rs.length ≤ out.bytes.ptr.val.length)
+    (slots : g.address.val+8*(i.val+rs.length) ≤ 2^64) :
+    ∃ out', write_iplt_loop (enumerate layout.iplt_resolvers i) out layout.compare_reused layout.cet layout.arch layout.lld
+          layout.outsecs layout.placements layout.got layout.got_addr layout.got_sec layout.iplt_resolvers layout.iplt f layout.eh layout.abs64_sites
+          layout.auth_data_sites layout.global_flags layout.merge layout.values layout.tls_base layout.pie layout.shared
+          layout.addends layout.deletions g at_ = ok (out',none) ∧ Rows out.bytes.ptr.val out'.bytes.ptr.val at_.val g.address.val i.val rs := by
+  obtain ⟨out',next,run,-,rows⟩ := loop_rows casts x64 g eight (rows := layout.iplt_resolvers)
+    (body := fun (iter1,out1,offset1) => write_iplt_loop.body layout.compare_reused layout.cet layout.arch layout.lld
+          layout.outsecs layout.placements layout.got layout.got_addr layout.got_sec layout.iplt_resolvers layout.iplt f layout.eh layout.abs64_sites
+          layout.auth_data_sites layout.global_flags layout.merge layout.values layout.tls_base layout.pie layout.shared
+          layout.addends layout.deletions g iter1 out1 offset1)
+    (finish := fun out _ => ({ bytes := { out.bytes with borrow := () } },none))
+    (fun i out at_ over => by
+      have over : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U64) (enumerate layout.iplt_resolvers i) = _ := over
+      simp only [write_iplt_loop.body,over,bind_ok,uncurry])
+    (fun i j r out at_ mid next step ⟨x,made,put⟩ => by
+      have step : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter Std.U64) (enumerate layout.iplt_resolvers i) = _ := step
+      have put : ({ layout with ifunc_sections := some f } : Layout σ).put out at_ x = ok (.Ok (),mid,next) := by rw [with_sections sections]; exact put
       rw [x64] at put
-      simp only [write_iplt_loop.body,uncurry,next,bind_ok,x64,kind,made,put,core.result.Result.Insts.CoreOpsTry.branch]
-    · refine ⟨done.long.trans stored.long,fun k far => ?_,fun k y at_y => ?_⟩
-      · rw [List.length_cons] at far
-        rw [done.rest k (by omega),stored.rest k (by omega)]
-      · cases k with
-        | zero =>
-          simp only [List.getElem?_cons_zero,Option.some.injEq] at at_y
-          subst at_y
-          have own (q : Nat) (small : q+8 ≤ 24) : word out'.bytes.ptr.val (at_.val+q) = word b q := word_same fun t lt => by
-            rw [done.rest _ (by omega),Nat.add_assoc,stored.own _ (by omega)]
-          simp only [Nat.mul_zero,Nat.add_zero]
-          refine ⟨?_,?_,?_⟩
-          · rw [show at_.val = at_.val+0 from rfl,own 0 (by decide),w0,offset]
-          · rw [own 8 (by decide),w1,info]; rfl
-          · rw [own 16 (by decide),w2,addend]
-        | succ k =>
-          have := done.row k y (by simpa using at_y)
-          rw [vn,vj] at this
-          rw [show at_.val+24*(k+1) = at_.val+24+24*k by omega,show i.val+(k+1) = i.val+1+k by omega]
-          exact this
+      simp only [write_iplt_loop.body,uncurry,step,bind_ok,x64,kind_is,made,put,core.result.Result.Insts.CoreOpsTry.branch])
+    rs i out at_ here room slots
+  exact ⟨_,run,rows⟩
 
 /-- How many relocations of `.rela.plt` come first: those of the PLT, and those of the descriptors of thread-local variables. -/
 def before (dynamic : Dynamic σ) : Nat := dynamic.plt_symbol_count.val+(dynamic.tlsdesc.elim 0 (·.count.val))
@@ -179,6 +205,12 @@ theorem at_section {s : Slice (Section)} {id : bald_layout_merge_types.OutputSec
 
 variable {layout : Layout σ} {dynamic : Dynamic σ} {out : Image} {p : bald_layout_merge_types.OutputSectionId} {f : bald_layout_types.IfuncSections} {rela igot_ : Section}
 
+/-- The words of the stubs have eight bytes. -/
+theorem cells_is (x64 : layout.arch = .X86_64) (at_g : layout.outsecs.val[f.igot.val]? = some igot_) : igot layout f.igot = ok ⟨igot_.addr,8#u64⟩ := by
+  have other : (Aeneas.Std.Discriminant.read_discriminant bald_elf_types.Arch.X86_64 = Aeneas.Std.Discriminant.read_discriminant bald_elf_types.Arch.Ppc64V1) = False := by
+    simp [Aeneas.Std.Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
+  simp [igot,x64,other,at_section at_g,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,bald_elf_types.Arch.got_entry_size,bald_elf_types.Arch.word_size,bald_elf_types.Arch.is_32bit]
+
 /-- **The table of the PLT then has a relocation for each indirect function**: that for the word of stub `k` gives the address of its resolver. No other byte of the file changes. -/
 theorem written (casts : Casts σ) (x64 : layout.arch = .X86_64) (plt : dynamic.rela_plt_sec = some p) (sections : layout.ifunc_sections = some f) (apart : f.in_rela_dyn = false)
     (none_ : f.rela_iplt = none) (at_p : layout.outsecs.val[p.val]? = some rela) (bits : rela.sh_type ≠ 8#u32) (at_g : layout.outsecs.val[f.igot.val]? = some igot_)
@@ -197,10 +229,7 @@ theorem written (casts : Casts σ) (x64 : layout.arch = .X86_64) (plt : dynamic.
     rw [x64]
     simp [bald_elf_types.Arch.reloc_entry_size,bald_elf_types.Arch.reloc_format,bald_elf_types.Arch.uses_rela,bald_elf_types.Arch.is_32bit]
     rfl
-  have other : (Aeneas.Std.Discriminant.read_discriminant bald_elf_types.Arch.X86_64 = Aeneas.Std.Discriminant.read_discriminant bald_elf_types.Arch.Ppc64V1) = False := by
-    simp [Aeneas.Std.Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
-  have cells : igot layout f.igot = ok ⟨igot_.addr,8#u64⟩ := by
-    simp [igot,x64,other,at_section at_g,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,bald_elf_types.Arch.got_entry_size,bald_elf_types.Arch.word_size,bald_elf_types.Arch.is_32bit]
+  have cells := cells_is x64 at_g
   obtain ⟨t,tls,vt⟩ := count_is dynamic
   have top : out.bytes.ptr.val.length ≤ Std.Usize.max := out.bytes.ptr.property
   have top64 : Std.Usize.max < 2^64 := by
@@ -215,7 +244,7 @@ theorem written (casts : Casts σ) (x64 : layout.arch = .X86_64) (plt : dynamic.
   obtain ⟨c,r3,w3,v3⟩ := Straight.plus64 rela.offset b (by scalar_tac)
   have start : (UScalar.cast .Usize c : Std.Usize).val = rela.offset.val+24*before dynamic := by
     rw [UScalar.cast_val_eq,Nat.mod_eq_of_lt (by omega)]; omega
-  obtain ⟨out',run,rows⟩ := loop_is casts x64 (f := f) ⟨igot_.addr,8#u64⟩ rfl layout.iplt_resolvers.val 0#usize { bytes := { out.bytes with borrow := () } } (UScalar.cast .Usize c)
+  obtain ⟨out',run,rows⟩ := loop_is casts x64 sections ⟨igot_.addr,8#u64⟩ rfl (rs := layout.iplt_resolvers.val) 0#usize { bytes := { out.bytes with borrow := () } } (UScalar.cast .Usize c)
     rfl (by rw [start]; exact room) (by simpa using slots)
   rw [start] at rows
   refine ⟨{ bytes := { out'.bytes with borrow := () } },?_,rows⟩
@@ -249,6 +278,7 @@ theorem kept (h : dynamic.rela_plt_sec = none ∨ layout.iplt_resolvers.val = []
 
 #print axioms put_is
 #print axioms kept
+#print axioms loop_rows
 #print axioms loop_is
 #print axioms written
 end LoaderIplt

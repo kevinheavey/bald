@@ -3400,8 +3400,9 @@ The same for one stub of an indirect function, if its word has the right relocat
 **Next**
 1. That the file has the `R_X86_64_IRELATIVE` relocations. If the loader applies them (stream 151), `write_iplt` in `bald-output-dyn-relocs` puts one for each resolver after those
    of the PLT and changes no other byte, and the claim reads them from the file as it should ([LoaderIplt](../verification/aeneas/LoaderIplt.lean), `written`, `kept`, `listed`). This is about
-   Bald's own loop, for x86-64, with the places of the sections given. [IpltRecords](../verification/aeneas/IpltRecords.lean) says what each does for its stub. Next: those that go to
-   `.rela.dyn` (`write_dynamic`), and `Proper` of `LoaderRows` for them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
+   Bald's own loop, for x86-64, with the places of the sections given. [IpltRecords](../verification/aeneas/IpltRecords.lean) says what each does for its stub. Without a table for
+   the PLT they go to `.rela.dyn` in the same way ([LoaderIfunc](../verification/aeneas/LoaderIfunc.lean), `written_dyn`, `kept_dyn`). Next: the relocations by name
+   (`write_imports_and_ifuncs`), and `Proper` of `LoaderRows` for all of them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
    in an input.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the

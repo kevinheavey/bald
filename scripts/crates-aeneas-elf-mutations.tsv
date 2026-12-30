@@ -1172,3 +1172,5 @@ RecordNow	layout-dyn-sections	src/lib.rs	policy.now || irelative_alone,	irelativ
 RecordCount	layout-dyn-sections	src/lib.rs	let relacount = plan.counts.relative - relr_relative;	let relacount = plan.counts.relative + relr_relative;	some 3	some 17	LayoutRecord	recorded
 StaticIfuncAddend	layout-dyn-got	src/static_ifunc.rs	relocation.r_addend == 0	relocation.r_addend != 0	some 2	some 1	StaticIfunc	counted
 StaticIfuncType	layout-dyn-got	src/static_ifunc.rs	relocation.rtype() == bald_elf_types::R_X86_64_64	relocation.rtype() != bald_elf_types::R_X86_64_64	some 2	some 1	StaticIfunc	counted
+LoaderIfuncAll	output-dyn-relocs	src/lib.rs	layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;	if index > 0 { layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?; }	some [(0, 40), (7, 48), (0, 72)]	some [(0, 40), (7, 24), (0, 96)]	LoaderIfunc	written_dyn
+LoaderIfuncOwn	output-dyn-relocs	src/lib.rs	layout.ifunc_sections.filter(|sections| sections.in_rela_dyn)	layout.ifunc_sections	some [(0, 160)]	some [(0, 40), (7, 48), (0, 72)]	LoaderIfunc	kept_dyn

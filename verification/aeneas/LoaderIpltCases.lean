@@ -53,4 +53,13 @@ def LoaderIpltTail := runs layout
 def LoaderIpltNext := runs layout
 /-- Another table has the relocations. -/
 def LoaderIpltOther := runs { layout with ifunc_sections := some { functions with in_rela_dyn := true } }
+
+/-- The same for `.rela.dyn`, where 40 bytes are taken. -/
+def moved (own : Bool) : Option (List (Nat × Nat)) := match (write_ifunc_records out (slice []) { layout with ifunc_sections := some { functions with in_rela_dyn := own } } (slice []) 40#usize).match with
+  | .ok (.Ok (),out,_) => some (out.bytes.ptr.val.foldr (fun b l => match l with | (c,n) :: l => if c = b.val then (c,n+1) :: l else (b.val,1) :: (c,n) :: l | [] => [(b.val,1)]) [])
+  | _ => none
+/-- Two relocations. -/
+def LoaderIfuncAll := moved true
+/-- The table of the PLT has them. -/
+def LoaderIfuncOwn := moved false
 end LoaderIpltCases
