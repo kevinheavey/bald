@@ -36,7 +36,7 @@ theorem fitted_replayed {v d} (run : whole = ok (v,d)) : ∃ file order parsed n
       (WasmFits.whole v'.val (look d') (o.list.val.map (·.val)) parsed st'.objects.val.length).Fits small := by
     refine WasmGiven.given_right (l := small) (objects := [caller',inline']) (placed := [(callee',0)]) (needs := []) WasmSmallFollowed.counted WasmSmallFollowed.links
       rfl (fun z => by simp [small]) WasmSmallOrder.agreed sets fresh WasmSmallFollowed.empty_ (WasmSmallFollowed.kept_ kept) WasmSmallFollowed.scanned given (WasmSmallOrder.native kept)
-      (by rw [given.definitions]; exact WasmSmallOrder.provides (WasmSmallFollowed.one kept)) (by simp [input]) rfl (by simp [input]) rfl (by simp) (by simp [input]) ran all
+      (by rw [given.definitions]; exact WasmSmallOrder.provides (WasmSmallFollowed.one kept)) (by simp [input]) rfl (by simp [input]) rfl (zs := []) (by simp [input]; exact ⟨[],.nil,rfl⟩) .nil ran all
       WasmSmallFollowed.once (WasmSmallFollowed.agree kept)
       ⟨lookup,numbered⟩ holds WasmSmallLink.native_rules (by simp [arrangement,WasmSteps.deref_val]) (by simp [arrangement,WasmSteps.deref_val]) (by simp [arrangement,WasmSteps.deref_val])
       follow (WasmSmallFollowed.tabled_exact table_) (fun z y h => by simpa [core.ops.function.Fn.dyn,eq_comm] using h) names add

@@ -587,7 +587,7 @@ def bind_rest(path, models, outer=frozenset(), base=None, counts=(0, 0)):
             field = f"{'type' if item is types else 'function'}{len(item) + counts[item is functions]}"
             item.append(f"  {field} {rest}\n")
             fields[i] = name, field, item is types
-    if not fields:
+    if not fields and not base:
         return
     front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
     for i, (name, _, is_type) in fields.items():

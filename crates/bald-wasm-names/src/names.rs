@@ -153,7 +153,7 @@ impl<'input> Names<'input> {
             Tables::Single(table) => table,
             Tables::Sharded(tables) => &tables[shard(hash, tables.len())],
         };
-        table.find(hash, |entry| self.values[entry.id] == name).map(|entry| entry.id)
+        table.find(hash, |entry| *self.values[entry.id] == *name).map(|entry| entry.id)
     }
     pub fn intern(&mut self, name: &str) -> usize {
         self.intern_with(name, || Cow::Owned(name.to_owned()))

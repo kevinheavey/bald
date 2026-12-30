@@ -36,6 +36,36 @@ pub struct Sources<'x, 'a> {
     pub met_names: &'x std::collections::HashSet<usize>,
 }
 
+/// The numbers of the names that the command asks for after its inputs, as wasm-ld asks. No file mentions the others.
+fn asked(
+    names: &bald_wasm_names::names::Names<'_>,
+    undefined: &[String],
+    exports: &[&str],
+    entry: Option<&str>,
+    dtors: bool,
+) -> Vec<usize> {
+    let mut known = Vec::with_capacity(undefined.len() + exports.len() + 2);
+    for name in undefined {
+        note(names, name, &mut known);
+    }
+    for name in exports {
+        note(names, name, &mut known);
+    }
+    if let Some(name) = entry {
+        note(names, name, &mut known);
+    }
+    if dtors {
+        note(names, "__wasm_call_dtors", &mut known);
+    }
+    known
+}
+
+fn note(names: &bald_wasm_names::names::Names<'_>, name: &str, known: &mut Vec<usize>) {
+    if let Some(id) = names.find(name) {
+        known.push(id);
+    }
+}
+
 /// Replay wasm-ld's load order, with `generated` LTO objects last.
 pub fn replay(
     sources: &Sources<'_, '_>,
@@ -48,16 +78,12 @@ pub fn replay(
     // Replay post-input roots before wrapping, in wasm-ld order.
     let exports =
         bald_llvm_string_set::string_set_order(opts.export_if_defined.iter().chain(&opts.exports).map(String::as_str));
-    let mut roots: Vec<&str> = opts.undefined.iter().map(String::as_str).collect();
-    roots.extend(&exports);
-    if !opts.relocatable() {
-        roots.extend(opts.module.entry.as_deref());
-        roots.extend(sources.dtors.then_some("__wasm_call_dtors"));
+    let entry = opts.module.entry.as_deref().filter(|_| !opts.relocatable());
+    let mut roots = asked(names, &opts.undefined, &exports, entry, sources.dtors);
+    for wrapped in sources.wrapped {
+        roots.extend(names.find(&format!("__real_{wrapped}")));
+        roots.extend(names.find(&format!("__wrap_{wrapped}")));
     }
-    let wrapped: Vec<_> =
-        sources.wrapped.iter().flat_map(|name| [format!("__real_{name}"), format!("__wrap_{name}")]).collect();
-    roots.extend(wrapped.iter().map(String::as_str));
-    let mut roots: Vec<_> = roots.into_iter().filter_map(|name| names.find(name)).collect();
     // Speculative runtime IR is loaded before codegen discovers references.
     // Replay those roots here so all definitions in their selected members
     // precede generated references to sibling libcalls.

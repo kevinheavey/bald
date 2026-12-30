@@ -417,3 +417,5 @@ ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!ma
 QueueEnds	wasm-input-queue	src/lib.rs	if !self.lazy.is_empty() {	if self.lazy.is_empty() {	some [0, 2, 2, 3]	some [3, 3, 3, 3]	WasmQueue	object_exact
 QueueSized	wasm-input-queue	src/lib.rs	self.positions.resize(self.members.len(), self.objects.len());	self.positions.resize(self.members.len(), self.members.len());	some [0, 2, 2, 3]	some [1, 3, 3, 3]	WasmQueue	flush_exact
 QueueMember	wasm-input-queue	src/lib.rs	self.positions.push(self.objects.len());	self.positions.push(self.members.len());	some [0, 2, 2, 3]	some [0, 2, 2, 4]	WasmQueue	member_exact
+AskedNote	wasm-archive-replay	src/lib.rs	known.push(id);	if known.is_empty() { known.push(id); }	some [1, 0, 2]	some [1]	WasmAsked	asked_exact
+AskedDtors	wasm-archive-replay	src/lib.rs	    if dtors {	    if !dtors {	some [1, 0, 2]	some [1, 0]	WasmAsked	asked_exact

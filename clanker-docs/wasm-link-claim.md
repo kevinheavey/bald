@@ -547,7 +547,8 @@ What they still ask for:
   These counts give the order of the inputs (`Counted.lists` in [WasmCount](../verification/aeneas/WasmCount.lean)). [`Queue`](../crates/bald-wasm-input-queue/src/lib.rs) keeps them while Bald
   reads the inputs in batches (`queue_exact` in [WasmQueue](../verification/aeneas/WasmQueue.lean)), and `counted_right` joins the two. **Open:** the loop over the inputs in `bald_wasm_load::load::run`
   gives the queue each input in turn (`Arrives`), and a batch comes back in its order (`Reads`).
-- The names that Bald asks for after the inputs are those of the Lean linker, in this order (`named`, `roots_`). **Open:** `replay` collects them.
+- The names that Bald asks for after the inputs are those of the Lean linker, in this order (`Asked`). `asked` in [bald-wasm-archive-replay](../crates/bald-wasm-archive-replay/src/lib.rs) numbers them
+  (`asked_exact` in [WasmAsked](../verification/aeneas/WasmAsked.lean)): those of `-u`, the exports, the entry, and `__wasm_call_dtors`. **Open:** its caller hands it these lists.
 - A reference to one of Bald's own names is to data (`data`), and all definitions of a name that the replay noted have one type (`typed`). **Open:** Bald refuses other links, or makes variants, but that is not proved.
 - `archive_resolve` and `prepare` hand the results of one of these functions to the next. They are not translated.
 

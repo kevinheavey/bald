@@ -1,4 +1,5 @@
 import WasmSetting
+import WasmAskedFor
 import WasmFitsReplayed
 
 /-! `Selected.Fits` for links with archives, from what Bald has after its last round and from the command alone. -/
@@ -28,7 +29,7 @@ variable {i : Input} {st : state.State} {rows : List (Slice Std.Usize)} {objects
 The files are as compilers make them (`once`, `agree`), and `scanned`, `held` and `reads` are for the readers. `typed` and `data` are about names whose kind or type files disagree on.
 Not here: links with bitcode, `--wrap`, shared or stub libraries, those where Bald has no table of definitions in the end, and those that need no replay although an archive is there. -/
 theorem given_right {l : Link} {inputs : List WasmLink.Input} {placed : List (WasmLink.ObjectFile × Nat)} (counted : Counted inputs 0 objects placed)
-    {needs : List (Option Nat × String)} (links : WasmReplay.CommandLine.Links inputs (needs.map (·.2)) l)
+    {needs : List String} (links : WasmReplay.CommandLine.Links inputs needs l)
     (wraps : l.options.wraps = []) (alone : ∀ z : String, l.supplied[z]? = none) (agreed : l.beyond = none)
     -- The last round.
     {o : Order} (sets : WasmGroups.Sets has) (fresh : ∀ s z, hashbrown_1.set.HashSetTRandomStateGlobal.new Str = ok s → ¬has s z) (new_ : WasmReplay.NewIsEmpty σ)
@@ -37,10 +38,7 @@ theorem given_right {l : Link} {inputs : List WasmLink.Input} {placed : List (Wa
     -- The replay.
     (given : Given i st rows) (single_ : WasmReplay.Native i) (provides : WasmReplay.Provides i (provider i.definitions.val)) (libraries : i.libraries.val = [])
     (eager_ : i.eager.val = objects.length) (positions_ : i.positions.val.map (·.val) = placed.map (·.2)) (members_ : lazy.length = placed.length)
-    (named : ∀ x ∈ needs, match x.1 with
-      | some id => ∃ z, Spells st.known.names id z ∧ Spelled z x.2
-      | none => ∀ id < i.names.val, ∃ z y, Spells st.known.names id z ∧ Spelled z y ∧ y ≠ x.2)
-    (roots_ : i.roots.val.map (·.val) = needs.filterMap (·.1))
+    {zs : List Str} (asked : WasmAskedFor.Asked st.known.names zs (i.roots.val.map (·.val))) (spelled : List.Forall₂ Spelled zs needs)
     (ran : bald_wasm_load_order.load_order.order i = ok o) (selected : o.unselected.val = [])
     (once : ∀ f ∈ objects ++ placed.map (·.1), ((seenOf f).filter isDefinition).Pairwise (·.name ≠ ·.name))
     (agree : ∀ e f, e < i.active.val.length → f < i.active.val.length → e ≠ f → WasmReplay.Agree (loaded i objects (placed.map (·.1)) e) (loaded i objects (placed.map (·.1)) f))
@@ -65,6 +63,7 @@ theorem given_right {l : Link} {inputs : List WasmLink.Input} {placed : List (Wa
   obtain ⟨places,q,es,good,lists,placed_,first_⟩ := WasmSetting.setting_good counted kept scanned given libraries eager_ positions_ members_ once agree
   let g := WasmSetting.setting i st.known.names objects (placed.map (·.1)) places q
   have handed_ : WasmRounds.Handed g st.known.names st.symbols st.objects.val st.members.val rows := WasmSetting.handed kept given
+  obtain ⟨needs,rfl,roots_,named⟩ := WasmAskedFor.needs_right kept.recorded.made asked spelled
   obtain ⟨multiple,pool,pool',work,s,shelved,walked,files_,groups_,chosen_,right⟩ := links
   rw [List.map_map] at walked
   refine WasmFitsReplayed.archives_fit (g := g) ran single_ provides new_ selected given.complete rfl rfl good lists placed_ (needs := needs) (fun x mx => ?_) roots_ shelved walked files_ groups_ chosen_ right
@@ -81,6 +80,7 @@ theorem given_right {l : Link} {inputs : List WasmLink.Input} {placed : List (Wa
     exact (List.getElem?_eq_some_iff.mp h).1
   | none =>
     intro id lt e
+    have lt : id < st.known.names.values.val.length := given.names ▸ lt
     obtain ⟨y,x,a,b,ne⟩ := this id lt
     exact ne (((WasmSetting.word_right a).name b).symm.trans e)
 
