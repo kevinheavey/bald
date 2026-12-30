@@ -65,6 +65,11 @@ theorem rows_ok {objects : Objects (σ := σ)} {type_maps : Slice (alloc.vec.Vec
 
 end
 
+#guard match (tables.Tables.layout (WasmTableExample.one WasmTableCases.both) (.from [(0#usize, 0#usize), (0#usize, 1#usize)] (by simp; scalar_tac)) WasmTableExample.types none
+    (some (false, WasmTableCases.table)) false).match with
+  | .ok (.Ok _) => true
+  | _ => false
+
 /-- **The table that `both` defines has a number.** Its first table is an import, so it has number 0 without imports. -/
 theorem read {t} (run : tables.Tables.layout (WasmTableExample.one WasmTableCases.both) (.from [(0#usize, 0#usize), (0#usize, 1#usize)] (by simp; scalar_tac)) WasmTableExample.types none
     (some (false, WasmTableCases.table)) false = ok (.Ok t)) : (number (WasmTableExample.one WasmTableCases.both) [(0#usize, 0#usize), (0#usize, 1#usize)] t.values (0, 0)).isSome = true := by

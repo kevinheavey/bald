@@ -19,6 +19,11 @@ theorem ready : Ready (up values) := ⟨by
 
 theorem one : objects.val = [file] := Slice.from_val _ _
 
+#guard match (number_symbols told objects (.from [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (0#usize, 3#usize)] (by simp; scalar_tac))
+    [[some 9#u32, some 10#u32]] [[some 40#u64, some 50#u64]] () () values).match with
+  | .ok (.Ok _, _) => true
+  | _ => false
+
 /-- **The caller says 5 for the first symbol, and that the last one has none.** So that keeps its 8. -/
 theorem symbols {w} (run : number_symbols told objects (.from [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (0#usize, 3#usize)] (by simp; scalar_tac))
     [[some 9#u32, some 10#u32]] [[some 40#u64, some 50#u64]] () () values = ok (.Ok (), w)) :
@@ -32,6 +37,10 @@ theorem symbols {w} (run : number_symbols told objects (.from [(0#usize, 0#usize
     ⟨file, _, ⟨by rw [one]; rfl, rfl⟩, .inl rfl⟩
   rw [is, is', gets.one _ _ _ _ _ _ first, gets'.one _ _ _ _ _ _ last]
   exact ⟨rfl, rfl⟩
+
+#guard match (number_items objects (.from [(0#usize, 0#usize), (0#usize, 3#usize)] (by simp; scalar_tac)) 2#u8 ⟨[[some 6#u32, some 7#u32, some 8#u32]]⟩ values).match with
+  | .ok _ => true
+  | _ => false
 
 /-- **The global of the file is number 6,** as its first own one, after two imports. -/
 theorem global {w} (run : number_items objects (.from [(0#usize, 0#usize), (0#usize, 3#usize)] (by simp; scalar_tac)) 2#u8 ⟨[[some 6#u32, some 7#u32, some 8#u32]]⟩ values = ok w) :
