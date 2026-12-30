@@ -777,3 +777,26 @@ where
 "std.collections.hash.set.HashSet.Insts.CoreCloneClone.clone" = "fun s => ok s"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
 "std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"
+
+# Which weak default a name keeps, for links that aren't called `ld`.
+[pe-weak]
+roots = ["crate::_::insert"]
+opaque = ["crate::_::supplant", "crate::nonzero_definitions"]
+include = ["bald_coff::CoffObject", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY", "bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS"]
+arbitrary = true
+cases = "PeWeakCases"
+modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"] }
+
+[pe-weak.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some v => ok (v, some) | none => do let v ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (v, some)"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"

@@ -368,3 +368,8 @@ ShelvesPlaces	pe-extract-queue	src/lib.rs	let start = starts[at];	let start = st
 GiveWanted	pe-extract-queue	pe-extract-level:src/providers.rs	if settled == 0 && wanted(id) {	if settled == 0 {	some ([17592186044426, 9223389629040820244, 9223372036854775807], [(1, 1)])	some ([9223389629040820234, 9223389629040820244, 9223372036854775807], [(0, 0), (1, 1)])	PeQueueGive	provide_part_ok
 AheadFirst	pe-extract-queue	pe-extract-fresh:src/lib.rs	if first.0[id] as usize >= starts.0 {	if first.0[id] as usize > starts.0 {	some ([1], [3])	some ([], [3])	PeQueueAhead	of_object_ok
 QuietEarlier	pe-extract-queue	pe-extract-fresh:src/rounds.rs	if other != name || at >= set {	if other != name || at > set {	some [0]	some [0, 1]	PeQueueNear	earlier_ok
+DefaultLast	pe-weak	src/lib.rs	if !self.last && !nonzero {	if self.last && !nonzero {	some [98]	some [97]	PeWeakKept	insert_keeps
+DefaultSearch	pe-weak	src/lib.rs	return !self.msvc || alias.search ==	return !self.msvc || alias.search !=	some [99]	some [98]	PeWeakKept	insert_keeps
+DefaultZero	pe-weak	src/lib.rs	alias, prefer_nonzero && !zero)	alias, prefer_nonzero)	some [97]	some [98]	PeWeakKept	insert_keeps
+DefaultStrong	pe-weak	src/lib.rs	nonzero_definitions(objects)).contains(old.fallback)	nonzero_definitions(objects)).contains(alias.fallback)	some [115]	some [98]	PeWeakKept	insert_keeps
+DefaultFirst	pe-weak	src/lib.rs	names.len() > known	names.len() >= known	some [98]	some [97]	PeWeakTables	first_ok

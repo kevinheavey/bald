@@ -3889,10 +3889,18 @@ These can be true together: [all_hold](../verification/aeneas/PeQueueWitness.lea
 
 The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
 
-**Next:** the loader (`Loads`), the state after the command line itself, from which both start, and the order for GNU `ld`.
-Then weak and alternate names, COMDAT selection and duplicates.
+**Next:** the rest of the weak names below, and alternate names. Then the loader (`Loads`), the state after the command line itself, from which both start, the order for GNU `ld`,
+COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
+
+**Weak names** (`bald-pe-weak`), for links that aren't called `ld`: [insert_keeps](../verification/aeneas/PeWeakKept.lean) says when a weak default takes the place of the one that its name has (`Wins`), and
+[chooses_same](../verification/aeneas/PeWeakRule.lean) that Bald ends with the fallback that the Lean linker's rules choose from the same list, if they don't refuse it. Both leave out ARM64EC. For MinGW's `ld.lld`
+nobody may define a fallback's name differently in another file: Bald asks for that, and the Lean linker goes by the file itself. Left are
+
+- the lists of all files together (`insert_groups`), where Bald first drops aliases that only repeat another one, and those whose name an import record defines (`is_imported`);
+- how an alias is read from an object, and `nonzero_definitions`;
+- `Lookup.Fits.weak` and `.alternate` for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
