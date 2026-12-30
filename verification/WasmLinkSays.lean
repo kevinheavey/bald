@@ -160,6 +160,15 @@ structure Says (file : ObjectFile) (o : Object) (numbers : List Nat) : Prop wher
   custom : o.custom = ((numbers.zip (file.module.customs.toList.zip file.custom.toList)).filter fun x => keeps x.2.1.name).map
     fun x => (x.2.1.name, x.1, chunk x.2.1.data x.2.2)
 
+/-- The chunk at a place, if the list `l` says what the file has in each. -/
+theorem chunk_at {α β γ : Type} {l : List β} {plain : β → γ} {items : List α} {all : List (Array Fixup)} {say : α → Array Fixup → γ}
+    (same : l.map plain = (items.zip all).map fun x => say x.1 x.2) {n : Nat} {item : α} {fs : Array Fixup} (one : items[n]? = some item) (at_ : all[n]? = some fs) :
+    ∃ c, l[n]? = some c ∧ plain c = say item fs := by
+  have pair : (items.zip all)[n]? = some (item, fs) := List.getElem?_zip_eq_some.mpr ⟨one, at_⟩
+  have here := congrArg (·[n]?) same
+  simp only [List.getElem?_map, pair] at here
+  exact Option.map_eq_some_iff.mp here
+
 /-- Most files have the symbols that they need. -/
 theorem Says.same_symbols {file : ObjectFile} {o : Object} {numbers : List Nat} (h : Says file o numbers) (all : ∀ i, ¬ Unsymboled file i) :
     Agree (SaysSymbol file numbers) o.symbols file.symbols.toList := by
