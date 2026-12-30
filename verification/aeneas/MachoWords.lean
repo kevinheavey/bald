@@ -1,270 +1,134 @@
-import MachoWordsQuiet
-import MachoWordsRest
-import MachoWordsFlags
-import MachoWordsStart
-import LoopRounds
+import MachoBytes
+import MachoLinkRelocField
+import MachoLinkTablesStubs
 
-/-! Bald reads the words of an ld64 command line as the Lean linker does. -/
+/-! What the reference linker writes for one arm64 instruction, as a bit
+vector. The proofs about stubs and thunks compare their words with these. -/
 open Aeneas Aeneas.Std Result
-namespace bald_args_macho_words
-open bald_args_state bald_args_common bald_args_macho
-open bald_args_parse_macho.dylib_versions (DylibVersions)
-set_option linter.unusedSimpArgs false
-set_option maxRecDepth 8000
-variable {σ : Type} [Foreign σ]
+open MachoLink.Reloc (Form insert pageOf fits)
+namespace MachoWords
 
-/-- The options that name a file with a list of symbols. Bald's reader stops at these. -/
-def listNames : List String := ["-exported_symbols_list","-unexported_symbols_list","-reexported_symbols_list","-alias_list"]
+private theorem even {b : Bool} (h : b = true) (m : String) : CoreLink.require b m = .ok () := by
+  subst h; rfl
 
-section
-variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+private theorem halves (w : BitVec 32) (j : Nat) (h : j < 21) :
+    (w.extractLsb' 5 19 ++ w.extractLsb' 29 2 : BitVec 21).getLsbD j =
+      if j < 2 then w.getLsbD (29 + j) else w.getLsbD (3 + j) := by
+  rw [BitVec.getLsbD_append]
+  split
+  · rename_i a; rw [BitVec.getLsbD_extractLsb']; simp [a]
+  · rename_i a
+    rw [BitVec.getLsbD_extractLsb',show 5 + (j - 2) = 3 + j by omega]
+    simp [show j - 2 < 19 by omega]
 
-theorem list_word {w : String} (k : w ∈ listNames) {a : Str} (t : Text a w) {r : Out σ I} (run : s.on it a i d = ok r) : r.1 = .Ok false := by
-  simp only [listNames,List.mem_cons,List.not_mem_nil,or_false] at k
-  have go (q : String) (e : w = q ++ "") (opt : Option_ w) (h1 : w ∉ sharedNames) (h2 : w ∉ versionNames)
-      (h3 : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
-      (apart_ : ∀ p ∈ ["-O","-L","-F","-lazy","-l","--threads="], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false)
-      (z : w ≠ "-load_hidden") (no : bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho)) : r.1 = .Ok false := by
-    obtain ⟨q',e',rfl⟩ := ran_last it i d s t opt h1 h2 h3 (optimize_skips t e (apart_ _ (by simp)).1 (apart_ _ (by simp)).2 _ _) no run
-    have cuts (p : String) (m : p ∈ ["-O","-L","-F","-lazy","-l","--threads="]) (h) :
-        core.str.Str.strip_prefix core.str.pattern.PatternStr a (toStr p h) = ok none := uncut t e (apart_ p m).1 (apart_ p m).2
-    have old (h) : core.str.Str.starts_with core.str.pattern.PatternStr a (toStr "-lazy" h) = ok false := by
-      have := cuts "-lazy" (by simp) h
-      rw [strip] at this
-      rw [CliText.starts]
-      split at this
-      · exact absurd (given this) (by simp)
-      · rename_i no; exact congrArg ok (Bool.not_eq_true _ ▸ no)
-    have hidden (h) : ¬ a = toStr "-load_hidden" h := by
-      rintro rfl
-      exact z (t.eq (text_iff.mpr (toStr_bytes _ _)))
-    unfold joined at e'
-    simp only [cuts "-L" (by simp),cuts "-F" (by simp),cuts "-l" (by simp),cuts "--threads=" (by simp),old,bind_ok,bind_tc_ok,↓eq_bind,hidden] at e'
-    simp at e'
-    rw [← e']
-  have free (q : String) (e : w = q ++ "") (h : w ∉ libraryNames)
-      (apart_ : ∀ p ∈ ["-weak","-needed","-reexport","-upward","-hidden"], (bytes p).isPrefixOf (bytes q) = false ∧ (bytes q).isPrefixOf (bytes p) = false) :
-      bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho) := library_skips it i a s (t.not h) (not_library t e apart_)
-  rcases k with rfl | rfl | rfl | rfl
-  · exact go "-exported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-exported_symbols_list" (String.append_empty).symm (by decide) (by decide +kernel))
-  · exact go "-unexported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-unexported_symbols_list" (String.append_empty).symm (by decide) (by decide +kernel))
-  · refine go "-reexported_symbols_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide) ?_
-    -- `-reexport` is how options for libraries start.
-    obtain ⟨z,c1,c2⟩ := parse_use (p := "-reexport") (x := "ed_symbols_list") (how := .Reexport) (by simp) t rfl
-    word_is c2
-    word_is t
-    unfold bald_args_parse_macho.library.take
-    have bare : core.str.Str.strip_prefix core.str.pattern.PatternStr (toStr "ed_symbols_list" (small (by decide +kernel))) (toStr "-l" (small (by decide +kernel))) = ok none :=
-      uncut c2 (String.append_empty).symm (by decide +kernel) (by decide +kernel)
-    simp [↓eq_bind,LiteralText.toStr_inj,c1,bare]
-  · exact go "-alias_list" (String.append_empty).symm (option (by decide +kernel)) (by decide) (by decide) (by decide) (by decide +kernel) (by decide)
-      (free "-alias_list" (String.append_empty).symm (by decide) (by decide +kernel))
+/-- `adrp` with the page distance that the reference computes. -/
+theorem page {base word : BitVec 32} {at_ target : Int}
+    (opcode : MachoLink.Reloc.isAdrp (BitVec.ofNat 32 base.toNat) = true)
+    (kept : word &&& 0x9f00001f#32 = base &&& 0x9f00001f#32)
+    (field : (word.extractLsb' 5 19 ++ word.extractLsb' 29 2 : BitVec 21) =
+      BitVec.ofInt 21 ((pageOf target - pageOf at_) / 4096))
+    (near : -1048576 ≤ (pageOf target - pageOf at_) / 4096 ∧ (pageOf target - pageOf at_) / 4096 < 1048576) :
+    Form.page.write base.toNat at_ target = .ok word.toNat := by
+  have fit : fits 21 ((pageOf target - pageOf at_) / 4096) = true := by
+    simp only [fits,decide_eq_true_eq]; exact near
+  simp only [Form.write,opcode,fit,even rfl]
+  change Except.ok _ = Except.ok _
+  rw [← field,BitVec.ofNat_toNat,BitVec.setWidth_eq]
+  clear opcode field near fit
+  congr 2
+  apply BitVec.eq_of_getLsbD_eq
+  intro k hk
+  have mask := congrArg (·.getLsbD k) kept
+  simp only [BitVec.getLsbD_and] at mask
+  rw [MachoLink.Reloc.insert_get _ _ _ _ hk,MachoLink.Reloc.insert_get _ _ _ _ hk,
+    BitVec.getLsbD_extractLsb',BitVec.getLsbD_extractLsb']
+  by_cases high : 5 ≤ k ∧ k < 5 + 19
+  · rw [ite_eq_left high,halves _ _ (by omega),ite_eq_right (by omega),show 3 + (2 + (k - 5)) = k by omega]
+    simp [show k - 5 < 19 by omega]
+  · by_cases top : 29 ≤ k ∧ k < 29 + 2
+    · rw [ite_eq_right high,ite_eq_left top,halves _ _ (by omega),ite_eq_left (by omega),show 29 + (0 + (k - 29)) = k by omega]
+      simp [show k - 29 < 2 by omega]
+    · rw [ite_eq_right high,ite_eq_right top]
+      interval_cases k <;> simp_all
 
-/-- One option. `r.1` is something else than `.Ok true` where Bald stops. -/
-theorem option_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Means m0 s o) {w : String} {ws ws' : List String} (k : MachoLink.Options.Takes o w ws o' ws')
-    {a : Str} (t : Text a w) (c : Sees it i ws) {r : Out σ I} (run : s.on it a i d = ok r) :
-    r.1 = .Ok true ∧ Means m0 r.state o' ∧ Sees it r.2.2.2.2.1 ws' ∨ r.1 ≠ .Ok true := by
-  have so {o' ws'} (h : Reads it m0 o' ws' r) : r.1 = .Ok true ∧ Means m0 r.state o' ∧ Sees it r.2.2.2.2.1 ws' ∨ r.1 ≠ .Ok true := by
-    rcases h with h | ⟨e,h⟩
-    · exact .inl h
-    · exact .inr (by rw [h]; simp)
-  cases k with
-  | file n h => exact so (file_word it i d s M n h t c run)
-  | quiet k => exact so (quiet_word it i d s M k t c run)
-  | flag k => exact so (flag_ok it i d s M k t c run)
-  | value k v =>
-    by_cases g : w ∈ kept
-    · exact so (kept_ok it i d s M k g v t c run)
-    by_cases g : w ∈ parsed
-    · exact so (parsed_ok it i d s M k g v t c run)
-    by_cases g : w ∈ listNames
-    · exact .inr (by rw [list_word it i d s g t run]; simp)
-    obtain ⟨b,j,n,u,c⟩ := c
-    have all : w ∈ MachoLink.Options.values.map Prod.fst := List.mem_map.mpr ⟨_,k,rfl⟩
-    have all : w = "-force_load" ∨ w ∈ ["-dylib_current_version","-current_version"] ∨ w ∈ ["-dylib_compatibility_version","-compatibility_version"] := by
-      have rest_ : ∀ w ∈ MachoLink.Options.values.map Prod.fst, w ∈ kept ∨ w ∈ parsed ∨ w ∈ listNames ∨ w = "-force_load" ∨
-          w ∈ ["-dylib_current_version","-current_version"] ∨ w ∈ ["-dylib_compatibility_version","-compatibility_version"] := by decide +kernel
-      have := rest_ w all
-      tauto
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at all
-    rcases all with rfl | (rfl | rfl) | (rfl | rfl) <;>
-      simp only [MachoLink.Options.values,List.mem_cons,Prod.mk.injEq,String.reduceEq,false_and,false_or,or_false,true_and,List.not_mem_nil] at k <;> subst k
-    · cases v
-      exact so (force_load it i d s M t ⟨b,j,n,u,c⟩ run)
-    · obtain ⟨m,z,rfl⟩ := gives v
-      exact so ((version_option it i d s M z t n u c run).1 (by simp))
-    · obtain ⟨m,z,rfl⟩ := gives v
-      exact so ((version_option it i d s M z t n u c run).1 (by simp))
-    · obtain ⟨m,z,rfl⟩ := gives v
-      exact so ((version_option it i d s M z t n u c run).2 (by simp))
-    · obtain ⟨m,z,rfl⟩ := gives v
-      exact so ((version_option it i d s M z t n u c run).2 (by simp))
-  | pair k => exact so (pair_word it i d s M k t c run)
-  | platform p v => exact so (platform_word it i d s M p v t c run)
-  | «alias» => exact so (alias_word it i d s M t c run)
-  | library k => exact so (library_word it i d s M k t c run)
-  | joined k n1 n2 n3 => exact so (named_word it i d s M k n1 n2 n3 t c run)
-  | directory n => exact so (directory_word it i d s M n t c run)
-  | framework n => exact so (framework_word it i d s M n t c run)
-  | level n => exact so (level_word it i d s M n t c run)
-  | threads =>
-    rcases threads_word it i d s M t c run with h | h
-    · exact so h
-    · exact .inr (by rw [h]; simp)
-end
+/-- The low twelve bits of the target, in an instruction that counts in units of `2 ^ size` bytes. -/
+theorem low {base word : BitVec 32} {at_ target : Int} (size : Nat)
+    (scale : MachoLink.Reloc.scale (BitVec.ofNat 32 base.toNat) = some size)
+    (aligned : target % 4096 % (2 ^ size : Nat) = 0)
+    (is : word = insert base 10 (BitVec.ofInt 12 (target % 4096 / (2 ^ size : Nat)))) :
+    Form.low.write base.toNat at_ target = .ok word.toNat := by
+  simp only [Form.write,scale,aligned,beq_self_eq_true,even rfl]
+  change Except.ok _ = Except.ok _
+  rw [is,BitVec.ofNat_toNat,BitVec.setWidth_eq]
 
-/-- The words of a command. -/
-def Spelled (s : Slice Str) (ws : List String) : Prop := List.Forall₂ Text s.val ws
+/-- `b` over a distance in words. -/
+theorem branch {word : BitVec 32} {at_ target : Int} (aligned : (target - at_) % 4 = 0)
+    (near : -134217728 ≤ target - at_ ∧ target - at_ < 134217728)
+    (is : word = 0x14000000#32 ||| (BitVec.ofInt 26 ((target - at_) / 4)).setWidth 32) :
+    Form.branch.write 0x14000000 at_ target = .ok word.toNat := by
+  have fit : fits 26 ((target - at_) / 4) = true := by
+    simp only [fits,decide_eq_true_eq]; change -33554432 ≤ _ ∧ _ < 33554432; omega
+  simp only [Form.write,aligned,fit,beq_self_eq_true,even rfl,
+    show MachoLink.Reloc.isBranch (BitVec.ofNat 32 0x14000000) = true by decide]
+  change Except.ok _ = Except.ok _
+  rw [is]
+  congr 2
+  apply BitVec.eq_of_getLsbD_eq
+  intro k hk
+  rw [MachoLink.Reloc.insert_get _ _ _ _ hk]
+  interval_cases k <;> simp
 
-variable (copy : core.marker.Copy Str) (d : bald_args_diagnostics.Diagnostics (σ := σ))
+/-- Every branch instruction can hold such a distance. -/
+theorem branch_fits {base : Nat} {at_ target : Int} (kind : MachoLink.Reloc.isBranch (BitVec.ofNat 32 base) = true)
+    (aligned : (target - at_) % 4 = 0) (near : -134217728 ≤ target - at_ ∧ target - at_ < 134217728) :
+    ∃ v, Form.branch.write base at_ target = .ok v := by
+  have fit : fits 26 ((target - at_) / 4) = true := by
+    simp only [fits,decide_eq_true_eq]; change -33554432 ≤ _ ∧ _ < 33554432; omega
+  simp only [Form.write,aligned,fit,kind,beq_self_eq_true,even rfl]
+  exact ⟨_,rfl⟩
 
-/-- `Rest` gives the words of a command. -/
-def rest : core.iter.traits.iterator.Iterator (Rest Str) Str := { next := Rest.Insts.CoreIterTraitsIteratorIterator.next copy }
+/-- Branches that the reference refuses. -/
+theorem branch_only {base v : Nat} {at_ target : Int} (h : Form.branch.write base at_ target = .ok v) :
+    (target - at_) % 4 = 0 ∧ -134217728 ≤ target - at_ ∧ target - at_ < 134217728 := by
+  obtain ⟨_,h⟩ := MachoLink.Reloc.require_then h
+  obtain ⟨a,h⟩ := MachoLink.Reloc.require_then h
+  obtain ⟨b,_⟩ := MachoLink.Reloc.require_then h
+  have a : (target - at_) % 4 = 0 := by simpa using a
+  have b : -33554432 ≤ (target - at_) / 4 ∧ (target - at_) / 4 < 33554432 := by simpa [fits] using b
+  omega
 
-def placed : Place (Rest Str) := { place := Rest.Insts.Bald_args_macho_wordsPlace.place }
+theorem page_only {base v : Nat} {at_ target : Int} (h : Form.page.write base at_ target = .ok v) :
+    -1048576 ≤ (pageOf target - pageOf at_) / 4096 ∧ (pageOf target - pageOf at_) / 4096 < 1048576 := by
+  obtain ⟨_,h⟩ := MachoLink.Reloc.require_then h
+  obtain ⟨a,_⟩ := MachoLink.Reloc.require_then h
+  simpa [fits] using a
 
-theorem at_word (words : Slice Str) (k : Std.Usize) (h : k.val < words.val.length) : Slice.index_usize words k = ok words.val[k.val] := by
-  simp [Slice.index_usize,h]
+theorem relative_only {base past v : Nat} {at_ target : Int} (h : (Form.relative past).write base at_ target = .ok v) :
+    v = (BitVec.ofInt 32 (target - (at_ + past))).toNat := by
+  obtain ⟨_,h⟩ := MachoLink.Reloc.require_then h
+  exact (Except.ok.inj h).symm
 
-theorem next_place (words : Slice Str) (k : Std.Usize) (h : k.val < words.val.length) :
-    ∃ m : Std.Usize, (do let i ← k + 1#usize; ok (some words.val[k.val],({ words := words, «at» := i } : Rest Str))) = ok (some words.val[k.val],⟨words,m⟩) ∧ m.val = k.val+1 := by
-  have := words.property
-  obtain ⟨m,m1,m2,m3⟩ := adds k 1#usize (by have := words.property; scalar_tac)
-  exact ⟨m,by first | simp only [m1,bind_ok,bind_tc_ok] | simp only [lift,Std.Usize.wrapping_add,m2,bind_ok,bind_tc_ok],m3⟩
+theorem quarter (x : BitVec 64) : BitVec.ofInt 26 (x.toInt / 4) = (x.sshiftRight 2).setWidth 26 := by
+  have e : x.toInt / 4 = (x.sshiftRight 2).toInt := by
+    rw [BitVec.toInt_sshiftRight,Int.shiftRight_eq_div_pow]; rfl
+  rw [e]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt,BitVec.toNat_setWidth,BitVec.toInt_eq_toNat_cond]
+  split_ifs <;> omega
 
-theorem sees (words : Slice Str) : ∀ (ws : List String) (k : Std.Usize), k.val ≤ words.val.length → List.Forall₂ Text (words.val.drop k.val) ws →
-    @Sees _ ⟨fun i => i.words = words ∧ i.at.val = words.val.length⟩ (rest copy) ⟨words,k⟩ ws := by
-  intro ws
-  induction ws with
-  | nil => 
-    intro k le h
-    have e : words.val.drop k.val = [] := List.forall₂_nil_right_iff.mp h
-    have := List.drop_eq_nil_iff.mp e
-    refine ⟨⟨rfl,by show k.val = _; omega⟩,⟨words,k⟩,?_⟩
-    have : ¬ k < Slice.len words := by simp [Slice.len]; omega
-    simp [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this]
-  | cons w ws step => 
-    intro k le h
-    cases e : words.val.drop k.val with
-    | nil => rw [e] at h; cases h
-    | cons a more =>
-      rw [e] at h
-      cases h with
-      | cons t h =>
-        have inside : k.val < words.val.length := by
-          by_contra out; rw [List.drop_eq_nil_of_le (by omega)] at e; cases e
-        have at_ : a = words.val[k.val] ∧ more = words.val.drop (k.val+1) := by
-          rw [List.drop_eq_getElem_cons inside,List.cons.injEq] at e
-          exact ⟨e.1.symm,e.2.symm⟩
-        obtain ⟨m,m1,m2⟩ := next_place words k inside
-        refine ⟨a,⟨words,m⟩,?_,t,step m (by omega) (by rw [m2,← at_.2]; exact h)⟩
-        have : k < Slice.len words := by simp [Slice.len]; omega
-        simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next,this,↓reduceIte,at_word words k inside,bind_ok,bind_tc_ok,m1]
-        rw [at_.1]
+/-- The word distance in a branch, as code that shifts a byte distance finds it. -/
+theorem branch_field (x : BitVec 64) :
+    (x.sshiftRight 2).setWidth 32 &&& 0x3ffffff#32 = (BitVec.ofInt 26 (x.toInt / 4)).setWidth 32 := by
+  rw [quarter]
+  apply BitVec.eq_of_getLsbD_eq
+  intro k hk
+  interval_cases k <;> simp
 
-/-- How far the iterator is. -/
-theorem seen {words : Slice Str} : ∀ {ws : List String} {i : Rest Str}, @Sees _ ⟨fun i => i.words = words ∧ i.at.val = words.val.length⟩ (rest copy) i ws →
-    i.words = words ∧ i.at.val + ws.length = words.val.length
-  | [], i, h => ⟨h.1.1,by simpa using h.1.2⟩
-  | w::ws, i, h => by
-    obtain ⟨a,j,n,_,h⟩ := h
-    obtain ⟨e1,e2⟩ := seen h
-    simp only [rest,Rest.Insts.CoreIterTraitsIteratorIterator.next] at n
-    split at n
-    · rename_i less
-      have inside : i.at.val < i.words.val.length := by simpa [Slice.len] using less
-      obtain ⟨m,m1,m2⟩ := next_place i.words i.at inside
-      simp only [at_word _ _ inside,bind_ok,bind_tc_ok] at n
-      cases given (m1.symm.trans n)
-      refine ⟨e1,?_⟩
-      simp only at e2
-      simp only [List.length_cons]
-      omega
-    · cases given n
+theorem fourth (x : BitVec 64) : x &&& 3#64 = 0#64 ↔ x.toInt % 4 = 0 := by
+  have low : (x &&& 3#64).toNat = x.toNat % 4 := by
+    rw [BitVec.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 2
+  rw [BitVec.toNat_inj.symm,low,BitVec.toInt_eq_toNat_cond]
+  change _ = 0 ↔ _
+  split_ifs <;> omega
 
-theorem words_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {s : State σ} {o o' : MachoLink.Options} {m0 : MachoArgs (σ := σ)} (M : Means m0 s o)
-    (accepted : o.from_ ws.length ws = .ok o') {q} (run : read (rest copy) placed ⟨words,0#usize⟩ d s.input s.common s.link s.dynamic s.macho s.versions = ok q)
-    (whole : q.1 = Slice.len words) : Means m0 ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o' := by
-  let _ : Ends (Rest Str) := ⟨fun i => i.words = words ∧ i.at.val = words.val.length⟩
-  have go : ∀ (n : Nat) (ws : List String) (i : Rest Str) (k : Std.Usize) (s : State σ) (o : MachoLink.Options), Sees (rest copy) i ws → (k.val = i.at.val) →
-      Means m0 s o → o.from_ n ws = .ok o' → ∀ {z}, read_loop (rest copy) placed i d s.input s.common s.link s.dynamic s.macho s.versions k = ok z →
-      z.2.2.2.2.2.2 = Slice.len words → Means m0 ⟨z.1,z.2.1,z.2.2.1,z.2.2.2.1,z.2.2.2.2.1,z.2.2.2.2.2.1⟩ o' := by
-    intro n
-    induction n with
-    | zero =>
-      intro ws i k s o c at_ M acc z run whole
-      cases ws with
-      | cons => cases acc
-      | nil =>
-        cases acc
-        obtain ⟨_,j,n⟩ := c
-        unfold read_loop at run
-        rw [LoopRounds.last (y := (s.input,s.common,s.link,s.dynamic,s.macho,s.versions,k)) (by simp only [read_loop.body,n,bind_ok,bind_tc_ok]; rfl)] at run
-        rw [← given run]
-        exact M
-    | succ n step =>
-      intro ws i k s o c at_ M acc z run whole
-      cases ws with
-      | nil =>
-        cases acc
-        obtain ⟨_,j,n⟩ := c
-        unfold read_loop at run
-        rw [LoopRounds.last (y := (s.input,s.common,s.link,s.dynamic,s.macho,s.versions,k)) (by simp only [read_loop.body,n,bind_ok,bind_tc_ok]; rfl)] at run
-        rw [← given run]
-        exact M
-      | cons w ws =>
-        obtain ⟨⟨o1,ws1⟩,taken_,acc⟩ := reads (m := o.step w ws) acc
-        have far := (seen copy c).2
-        obtain ⟨a,j,nx,t,c⟩ := c
-        unfold read_loop at run
-        rw [loop.eq_1] at run
-        peel run with b be
-        simp only [read_loop.body,nx,bind_ok,bind_tc_ok] at be
-        peel be with r e
-        have next_ := option_ok (rest copy) j d s M (MachoLink.Options.step_takes taken_) t c e
-        obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := r
-        -- Bald stops before the last word.
-        have stop (no : r1 ≠ .Ok true) : z.2.2.2.2.2.2 = k := by
-          rcases r1 with y | e'
-          · cases y with
-            | true => exact absurd rfl no
-            | false =>
-              simp at be
-              subst be
-              simp at run; rw [← run]
-          · simp at be
-            subst be
-            simp at run; rw [← run]
-        rcases next_ with ⟨y,M,c⟩ | no
-        · simp only at y
-          subst y
-          simp [placed,Rest.Insts.Bald_args_macho_wordsPlace.place] at be
-          subst be
-          exact step ws1 r5 r5.at ⟨r2,r3,r6,r7,r8,r4⟩ o1 c rfl M acc run whole
-        · have := stop no
-          rw [this] at whole
-          have := congrArg UScalar.val whole
-          simp [Slice.len] at this
-          simp only [List.length_cons] at far
-          omega
-  unfold read at run
-  peel run with z ze
-  rw [← given run] at whole ⊢
-  exact go _ _ _ _ _ _ (sees copy words ws 0#usize (Nat.zero_le _) (by show List.Forall₂ Text (words.val.drop 0) ws; rw [List.drop_zero]; exact spelled)) rfl M accepted ze whole
-#print axioms words_ok
-
-/-- The same from the state that the parser begins with. `common'` has the settings that the parser changes before the first word. -/
-theorem command_ok {words : Slice Str} {ws : List String} (spelled : Spelled words ws) {input : InputState} {common common' : CommonState (σ := σ)} {link : ElfLinkState}
-    {dynamic : ElfDynamicState (σ := σ)} {macho : MachoArgs (σ := σ)} {versions : DylibVersions}
-    (h1 : InputState.Insts.CoreDefaultDefault.default = ok input) (h2 : CommonState.Insts.CoreDefaultDefault.default = ok common)
-    (h3 : ElfDynamicState.Insts.CoreDefaultDefault.default = ok dynamic) (h4 : MachoArgs.Insts.CoreDefaultDefault.default = ok macho)
-    (h5 : DylibVersions.Insts.CoreDefaultDefault.default = ok versions) (args : common'.args = common.args) (mode : common'.mode = common.mode)
-    {o : MachoLink.Options} (accepted : ({} : MachoLink.Options).from_ ws.length ws = .ok o) {q}
-    (run : read (rest copy) placed ⟨words,0#usize⟩ d input common' link dynamic { macho with ld64_syntax := true } versions = ok q) (whole : q.1 = Slice.len words) :
-    Means { macho with ld64_syntax := true } ⟨q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2.1,q.2.2.2.2.2.2,q.2.2.2.1⟩ o :=
-  words_ok copy d spelled (start_ok h1 h2 h3 h4 h5 args mode) accepted run whole
-#print axioms command_ok
-
-end bald_args_macho_words
+end MachoWords
