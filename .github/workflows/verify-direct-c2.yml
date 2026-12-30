@@ -29,7 +29,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Check native and archived LINK profile formats
+      - name: Match ARM64EC CRT and SDK
         shell: python
         run: |
           import os,runpy,shutil,tempfile,subprocess as sp,struct
@@ -43,7 +43,22 @@ jobs:
           print("SDK",list(sdk.iterdir()),os.environ["LIB"])
           vs=Path(os.environ["VCToolsInstallDir"]).parent
           print("MSC",list(vs.iterdir()))
-          for key in ['installed','arm64-14.39','arm64-14.35','arm64-14.30','native29','native52','x64-29','x64-52']:
+          import zipfile,io,hashlib,urllib.request
+          sdks={}
+          def kit(v,digest):
+              if v not in sdks:
+                  name='microsoft.windows.sdk.cpp.arm64'
+                  u=f'https://api.nuget.org/v3-flatcontainer/{name}/{v}/{name}.{v}.nupkg'
+                  raw=urllib.request.urlopen(u,timeout=120).read()
+                  assert hashlib.sha256(raw).hexdigest()==digest
+                  folder=Path(tempfile.mkdtemp())
+                  z=zipfile.ZipFile(io.BytesIO(raw))
+                  for member in z.namelist():
+                      if member.lower().startswith(('c/um/arm64/','c/ucrt/arm64/')) and member.lower().endswith('.lib'):
+                          (folder/Path(member).name).write_bytes(z.read(member))
+                  sdks[v]=folder
+              return sdks[v]
+          for key in ['installed','arm64-14.30','arm64-14.35']:
            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
               w=Path(tmp)
               tools=w/'tools'
@@ -69,6 +84,16 @@ jobs:
                           if '/lib/arm64/' in name.lower() and name.lower().endswith('.lib'):(crt/Path(name).name).write_bytes(z.read(name))
                   print("CRT",crt,(crt/'libcmt.lib').exists())
                   env['LIB']=str(crt)+';'+env['LIB']
+
+              if key!='installed':
+                  ver,release,digest={
+                  'arm64-14.30':('14.30.17.0','345acb51-da78-41d4-8999-2ee01b5a37b5','3a089306b1816ae3b2c3377466e5d420bfbdae785a75d1560a095d093f4b75f5'),
+                  'arm64-14.35':('14.35.17.5','ef18d041-6b38-4a45-a542-31422dc8cd6e','08db7a9b48f737a0036bd2df4408eb8cd9a6fdb25801edee09430ee7d05942a1')}[key]
+                  z=zipfile.ZipFile(io.BytesIO(stage.__globals__['_fetch_package'](ver,'CRT.ARM64.Desktop.base',release,digest)))
+                  crt=w/'arm64';crt.mkdir()
+                  for name in z.namelist():
+                      if '/lib/arm64/' in name.lower() and name.lower().endswith('.lib'):(crt/Path(name).name).write_bytes(z.read(name))
+              print("LIBS",len(list(crt.glob("*.lib"))),flush=True)
               def cmd(*a):
                   p=sp.run([tools/a[0],*a[1:]],env=env,cwd=w,capture_output=True,timeout=120)
                   if p.returncode:print('Rejected',key,a[0],(p.stderr+p.stdout)[-480:])
@@ -80,12 +105,12 @@ jobs:
               if not cmd('cl.exe','/nologo','/c','/GL','/GS-','/O2','/Z7',*([] if cross else ['/arm64EC']),*[n+'.c' for n in names]):continue
               print('Machine',key,(w/'main.obj').read_bytes()[:8].hex())
               opts=['/nologo','/subsystem:console','/out:test.exe',*([] if cross else ['/machine:arm64ec']),*[n+'.obj' for n in names]]
-              if key=='installed':
-                  for ver in sdk.iterdir():
-                      if not (ver/'ucrt/arm64').exists():continue
-                      print("Trying",ver)
-                      if cmd('link.exe','/ltcg','/libpath:'+str(ver/'ucrt/arm64'),'/libpath:'+str(ver/'um/arm64'),*opts):
-                          env['LIB']=str(crt)+';'+str(ver/'ucrt/arm64')+';'+str(ver/'um/arm64');print('Accepted',ver);break
+
+              for ver,digest in [('10.0.22000.194','3a8b6d867c00645da50e5fa6b2bfac815d68166ae0a26994a77fca84e8ed7d9d'),('10.0.22621.1','224072da4e8da888f260aa464dbdfcf5064bb42c408ce477a59daff47a255c5c')]:
+                  folder=kit(ver,digest)
+                  env['LIB']=str(crt)+';'+str(folder)
+                  print("Trying",key,ver)
+                  if cmd('link.exe','/ltcg',*opts):print('Accepted',ver);break
               if cmd('link.exe','/ltcg:incremental','/debug','/ltcgout:test.iobj',*opts) and (w/'test.ipdb').exists():
                   db=(w/'test.ipdb').read_bytes()
                   print('Tables',key,list(struct.unpack_from('<6I',db)),[(i+struct.unpack_from('<I',db,i)[0],struct.unpack_from('<I',db,i+4)[0]) for i in range(48,80,8)],flush=True)
