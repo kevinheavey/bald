@@ -230,6 +230,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
 | Of two cells whose values are in use at once and that may be the same one, the second look compares them and refers to what the first took out; a third such cell is refused | A value can be taken out of its cell only once | B, R |
 | `retain` of a table whose keys are references makes a new table | Blood's `remove` takes no views as keys | B |
+| What a function with early ways out gives has a function in it only if each way out gives that same one, a parameter of the function around it, or none | Blood has to know which function a call means | P |
 | A `deref` that only gives a field of a struct with a function in it is that field | Blood loses track of the functions that would go with the call | B |
 | A key of more than four parts is a struct with `Eq` and `Hash` written here | Blood has neither for longer tuples | B |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |

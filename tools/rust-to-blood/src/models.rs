@@ -2216,9 +2216,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let root = text.split('.').next().unwrap_or("");
                 if method == "as_ref"
                     && !result
-                    && text.contains('.')
-                    && (self.is_path(&text) && text.matches('.').count() > 1
-                        || !self.is_param(root)
+                    && (self.is_path(&text) && (text.matches('.').count() > 1 || self.written_out())
+                        || text.contains('.')
+                            && !self.is_param(root)
                             && (self.items.contains(root)
                                 // A field of what a function gives.
                                 || text.rsplit_once(").").is_some_and(|(_, field)| self.is_path(field))
@@ -2327,10 +2327,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "unwrap" | "expect" if !result => {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
                 if !item.is_ref() {
-                    return Ok(Some(match message {
+                    let text = match message {
                         Some(m) => format!("rs.expect({subject}, {m})"),
                         None => format!("rs.unwrap({subject})"),
-                    }));
+                    };
+                    return self.with_functions(&subject, text, item, span).map(Some);
                 }
                 let message = message.unwrap_or("\"called `Option::unwrap()` on a `None` value\"".into());
                 self.fork(
@@ -2354,7 +2355,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (yes, no_) =
                     if method.ends_with("_err") { (("Err", "e"), ("Ok", "v")) } else { (("Ok", "v"), ("Err", "e")) };
                 let shown_t = if method.ends_with("_err") { item } else { error };
-                self.fork(
+                let text = self.fork(
                     &subject,
                     yes,
                     |cx, v| alone(cx, v),
@@ -2365,7 +2366,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         cx.show_plain("debug", e, shown_t, &text, span)?;
                         Ok(format!("rs.panic<{shown}>({text})"))
                     },
-                )?
+                )?;
+                if method.ends_with("_err") { text } else { self.with_functions(&subject, text, item, span)? }
             }
             "unwrap_or" => {
                 let other = self.second(&mut subject, args)?;

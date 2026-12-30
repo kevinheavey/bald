@@ -1741,13 +1741,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if discard {
             return Ok(if args.type_at(0).is_unit() && !same { result } else { format!("let _ = {result}") });
         }
-        if option && self.tr.maybe_signature(t).is_none() && !self.tr.function_places(t).is_empty() {
-            let shown = self.tr.ty(args.type_at(0), span)?;
-            let name = self.temp("asked", &shown, &result);
-            self.same_function(&text, &name);
-            return Ok(name);
-        }
-        Ok(result)
+        self.with_functions(&text, result, args.type_at(0), span)
     }
 
     /// `<to as From<from>>::from`
