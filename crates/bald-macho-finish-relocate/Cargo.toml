@@ -28,6 +28,7 @@ bald-macho-core.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
 bald-macho-reloc.workspace = true
+bald-macho-reloc-field.workspace = true
 bald-macho-thunks.workspace = true
 bald-macho-unwind.workspace = true
 bald-macho-unwind-write.workspace = true

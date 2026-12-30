@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arm64;
+pub mod descriptor;
 pub mod difference;
 pub mod section;
 pub mod x86_64;

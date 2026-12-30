@@ -13673,6 +13673,7 @@ dependencies = [
  "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc",
+ "bald-macho-reloc-field",
  "bald-macho-reloc-target",
  "bald-macho-sign",
  "bald-macho-symbol-errors",

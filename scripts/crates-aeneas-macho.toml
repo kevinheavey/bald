@@ -398,6 +398,11 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], S
 "I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
 
 # The text of an error is not observed.
+[macho-reloc-field]
+roots = ["crate::descriptor::offsets"]
+cases = "MachoDescriptorCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], MachoDescriptors = ["offsets_is", "descriptors_filled"] }
+
 [macho-reloc]
 roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64"]
 opaque = ["crate::probe"]
