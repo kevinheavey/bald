@@ -150,17 +150,11 @@ elf	gc-edges	GcRows	BaldStage.Reads.uses	155
 elf	gc-edges	LiveWitness	BaldStage.marks_met	155
 elf	gc-edges	Walk	Walk.closure	155
 elf	gc-edges	Walk	Walk.refused	155
-elf	gc-start-stop	DefinedMarker	DefinedMarker.plain	155
-elf	gc-start-stop	MarkerTable	DefinedMarker.number_exact	155
-elf	gc-start-stop	SelectedSections	SelectedSections.chosen	155
 elf	gnu-property-fold	PropertyFold	PropertyFold.claimed	156
 elf	got-types	GotEntries	GotEntries.descriptor	152
 elf	got-types	GotEntries	GotEntries.index	152
 elf	got-types	GotEntries	GotEntries.own_index	152
 elf	got-types	GotEntries	GotEntries.thread_offset	152
-elf	icf-refine	TargetRecords	TargetRecords.equal_exact	155
-elf	icf-refine	TargetRecords	TargetRecords.pool_exact	155
-elf	icf-refine	TargetRecords	TargetRecords.starts_exact	155
 elf	input-cache-index	DecodedRows	DecodedRows.collect_exact	later
 elf	input-cache-index	DecodedRows	DecodedRows.fill_exact	later
 elf	input-cache-index	RepeatedPaths	RepeatedPaths.replace_exact	later
@@ -749,8 +743,6 @@ shared	got-reach	GotRewrite	Got.Rewrite.classified	152
 shared	got-reach	GotRewrite	Got.Rewrite.rewrite_exact	152
 shared	got-reach	GotScan	Got.Scan.legacy_exact	152
 shared	got-reach	GotScan	Got.Scan.scan_covers	152
-shared	icf-partition	IcfClasses	IcfClasses.partitioned	155
-shared	icf-prefilter	IcfCounters	IcfCounters.keeps	155
 shared	input-cache-patch-plan	PcRebase	bald_input_patch_relocs.other_fields_are_refused	later
 shared	input-cache-patch-plan	PlanFitsExample	PlanFitsExample.fits	later
 shared	input-cache-patch-plan	PlanPatchExample	PlanPatchExample.applies	later

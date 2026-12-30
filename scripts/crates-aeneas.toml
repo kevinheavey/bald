@@ -102,7 +102,7 @@ modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "e
 [icf-partition]
 roots = ["crate::representative"]
 cases = "IcfClassesCases"
-modules = { Straight = [], IcfClasses = ["walked", "partitioned"] }
+modules = { Straight = [], IcfClasses = ["walked", "partitioned"], IcfClassesExample = ["sorted"] }
 
 [range-index]
 roots = ["crate::Index::build", "crate::Index::overlapping"]
@@ -117,7 +117,7 @@ modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "u
 [icf-prefilter]
 roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]
 cases = "IcfCountersCases"
-modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", "new_run"] }
+modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", "new_run"], IcfCountersExample = ["twice"] }
 
 [layout-relax-drift]
 roots = ["crate::align::retained", "crate::align::trim_padding"]
