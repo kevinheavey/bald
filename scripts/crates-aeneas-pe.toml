@@ -249,11 +249,13 @@ modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], 
 [pe-gnu-import-order.models]
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 
+# `parallel` is for RunForward, which the examples need.
 [pe-placements]
+parallel = true
 roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::Placements::spread", "crate::Placements::relocate", "crate::Slots::get", "crate::Slots::count", "crate::Writers::place", "crate::Writers::write"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_runs", "count_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "relocate_place"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"], MoveExample = ["merged", "sent", "spread_", "relocated", "ends"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_runs", "count_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "relocate_place"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"], MoveExample = ["merged", "spread_", "ends"], PeSteps = ["shift_step", "join_step", "Follows.merge", "Follows.send", "spread_all", "relocate_step", "fold_steps"], WasmRun = [], RunForward = [], StepsExample = ["shift", "join", "spread", "relocate", "merges", "fold"] }
 
 # What the slots had when the threads began, and which row each has once all are done: a write returns only if no other one replaces it.
 [pe-placements.models]

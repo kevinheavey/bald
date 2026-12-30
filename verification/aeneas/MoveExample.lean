@@ -23,37 +23,15 @@ theorem merged : Trail (moves.set 1 (some (0#u32,16#u64))) 2#u32 0#u32 ((16#u64 
   have := trail.merge (s := 1#u32) (d := 0#u32) (by_ := 16#u64) rfl rfl (by decide)
   rwa [ite_eq_left rfl] at this
 
-def moved : Slice (Std.U32 × Std.U64) := .from [(0#u32,0#u64),(1#u32,0#u64),(1#u32,8#u64)] (by simp; scalar_tac)
-
-theorem sent : Gives (before.send moved) fun r => r.1 = some () → ∀ n o q, place before n = some (o,q) →
-    ∃ (a t : Std.U32) (by_ : Nat), a.val = o ∧ Trail moves a t by_ ∧ place r.2 n = some (t.val,q+by_) := by
-  refine send_place before moved moves fun o t h => ?_
-  have cases_ : (o = 0#u32 ∧ t = (0#u32,0#u64)) ∨ (o = 1#u32 ∧ t = (1#u32,0#u64)) ∨ (o = 2#u32 ∧ t = (1#u32,8#u64)) := by
-    simp only [moved,Slice.from_val] at h
-    rcases Nat.lt_or_ge o.val 3 with lt | ge
-    · rcases (by omega : o.val = 0 ∨ o.val = 1 ∨ o.val = 2) with e | e | e <;> rw [e] at h <;> cases h
-      · exact .inl ⟨UScalar.eq_of_val_eq e,rfl⟩
-      · exact .inr (.inl ⟨UScalar.eq_of_val_eq e,rfl⟩)
-      · exact .inr (.inr ⟨UScalar.eq_of_val_eq e,rfl⟩)
-    · rw [List.getElem?_eq_none (by simpa using ge)] at h; cases h
-  rcases cases_ with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-  · exact .stays rfl
-  · exact .stays rfl
-  · exact trail
-
 /-- What is behind byte 4 of section 1 goes up by 10, and by 20 from byte 16 on. -/
 theorem spread_ : Gives (before.spread 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac))) fun r => r.1 = some () →
     ∀ n, place r.2 n = (place before n).map fun (o,q) => if o = (1#u32 : Std.U32).val then (o,q+far [(4#u64,10#u64),(16#u64,20#u64)] q) else (o,q) := by
   have h := spread_place before 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac)) (by simp)
   simpa only [Slice.from_val] using h
 
-/-- Each offset doubles, but those from 16 on have no new place. -/
-def twice (o : Std.U64) : Option Std.U64 := if o.val < 16 then some ⟨BitVec.ofNat 64 (2*o.val)⟩ else none
+/-- Each offset doubles, but those from 64 on have no new place. -/
+def twice (o : Std.U64) : Option Std.U64 := if o.val < 64 then some ⟨BitVec.ofNat 64 (2*o.val)⟩ else none
 def doubled : core.ops.function.Fn Unit Std.U64 (Option Std.U64) := ⟨⟨⟨fun _ i => ok (twice i)⟩,fun f i => ok (twice i,f)⟩,fun _ i => ok (twice i)⟩
-
-theorem relocated : Gives (before.relocate doubled 1#u32 0#u32 ()) fun r => ∀ n o q, place before n = some (o,q) →
-    ∃ a : Std.U64, a.val = q ∧ place r n = some (if o = 1 then (twice a).elim (o,q) fun b => (0,b.val) else (o,q)) :=
-  relocate_place (fn := doubled) (f := ()) (to_ := twice) (fun _ => rfl) before 1#u32 0#u32
 
 /-! ## Threads -/
 
@@ -61,7 +39,7 @@ theorem relocated : Gives (before.relocate doubled 1#u32 0#u32 ()) fun r => ∀ 
 def placed_ : Placements := object [at_ 1#u32 32#u64,at_ 2#u32 8#u64,at_ 1#u32 0#u64] (by simp; scalar_tac)
 def copied_ : Placements := object [at_ 1#u32 32#u64,at_ 1#u32 32#u64,at_ 1#u32 0#u64] (by simp; scalar_tac)
 
-private theorem three (l h) : sections 0 (object l h).slots.blocks.val = [0,2,64] := by
+theorem three (l h) : sections 0 (object l h).slots.blocks.val = [0,2,64] := by
   change sections 0 [(5#u64,0#u32),(1#u64,2#u32)] = _
   decide
 
@@ -123,7 +101,7 @@ private theorem numbered (n : Std.U32) (m : Nat) (is : (UScalar.cast .Usize n : 
   simp only [is]
   simp
 
-private theorem in_slot {n j : Nat} (h : [0,2,64].idxOf? n = some j) : [0,2,64][j]? = some n := by
+theorem in_slot {n j : Nat} (h : [0,2,64].idxOf? n = some j) : [0,2,64][j]? = some n := by
   obtain ⟨lt,is,_⟩ := List.findIdx?_eq_some_iff_getElem.mp h
   rw [List.getElem?_eq_getElem lt]
   simpa using is
@@ -187,8 +165,6 @@ theorem ends : spot [placed_] (0,64) = some (1,0) ∧ spot [copied_] (0,2) = som
   exact ⟨one,two⟩
 
 #print axioms merged
-#print axioms sent
 #print axioms spread_
-#print axioms relocated
 #print axioms ends
 end MoveExample
