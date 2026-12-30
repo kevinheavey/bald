@@ -49,7 +49,7 @@ structure Numbers (l : Link) (k : Kept) (im : Image) : Prop where
   distinct : ∀ t u n s, im.at t = some n → im.at u = some n → t.space? = some s → u.space? = some s → t = u
   apart : ∀ t u a b x y, im.at t = some a → im.at u = some b → t ≠ u → l.span? t a = some x → l.span? u b = some y → Apart x y
   stack : ∀ t a x s, im.at t = some a → l.span? t a = some x → l.stack im = some s → Apart x s
-  table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
+  table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → im.table = 0
   aligned : ∀ f s n info bytes fixups, im.at (.data f s 0) = some n → l.segment? f s = some (info, bytes, fixups) → n%2^info.align = 0
   /-- Neither data nor a function has a null address. -/
   address : l.options.movable = false → ∀ t n, im.at t = some n → (match t with | .data .. | .slot _ => True | _ => False) → 0 < n

@@ -44,7 +44,7 @@ structure Given (a : Assigned) (x : Selected) (l : Link) (k : Kept) (m : Memory)
       | none => n = b+p
       | some (j, _) => ∃ c q, m.base j = some c ∧ n = c+q ∧ q+pieceSize true bytes p ≤ m.rules.length j
   stack : ∀ top, a.stackTop = some top → l.options.stackSize ≤ top ∧ (top ≤ m.low ∨ m.high ≤ top-l.options.stackSize)
-  table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → a.table = 0
+  table : ∀ o ∈ l.files, (importsOf o.module isTable).size ≠ 0 → o.symbols.all (·.kind != .table) = true → a.table = 0
   low : l.options.movable = false → 0 < m.low ∧ ∀ t n, a.slot t = some n → 0 < n
 
 theorem piece_room (strings : Bool) (b : ByteArray) (p : Nat) (le : p ≤ b.size) : p+pieceSize strings b p ≤ b.size := by
