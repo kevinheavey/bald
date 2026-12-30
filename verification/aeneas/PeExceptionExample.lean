@@ -212,6 +212,12 @@ theorem right {σ : Type} [Foreign σ] (run : exceptions.write (σ := σ) .alone
   rw [ite_eq_right (by decide +kernel)]
   exact rowed
 
+/-- Nothing changes here outside the one row. -/
+theorem around {σ : Type} [Foreign σ] {out r} (run : exceptions.write (σ := σ) .alone file table false none = ok (.Ok r,out)) :
+    Edited (LinkBytes.bytes file.val) (LinkBytes.bytes out.val) [(table.file_off.val,ExceptionSort.used table+table.reserve.2.val)] :=
+  PeExceptionStage.table_edited rfl run
+
 #print axioms rowed
 #print axioms right
+#print axioms around
 end PeExceptionExample

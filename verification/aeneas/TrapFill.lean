@@ -1,7 +1,6 @@
 import PeWriteImage
 import YieldLoop
-import PeLinkEdited
-import LinkBytes
+import EditedBytes
 import ParLaws
 
 /-! Where Bald puts trap instructions before anything else is written: only in the raw data of code sections. So every other byte is still as the file began, which is zero. -/
@@ -20,10 +19,6 @@ def Code (p : Prepared (σ := σ)) (e : Nat × Nat) : Prop :=
   ∃ id ∈ p.order.val, ∃ s w, p.outsecs.val[UScalar.val (ty := .U32) id]? = some s ∧ s.has_raw = true ∧ s.chars &&& bald_coff_types.IMAGE_SCN_CNT_CODE ≠ 0#u32 ∧
     p.arm64ec = false ∧ (do let n ← bald_pe_write_plan.OutSec.raw_size s; bald_pe_write_plan.aligned_size n p.file_align) = ok (.Ok w) ∧ e = (s.file_off.val,w.val)
 
-private theorem at_place (l : List Std.U8) (i : Nat) : (bytes l).data[i]? = l[i]?.map LinkBytes.raw := by
-  unfold bytes
-  simp
-
 /-- Writing into a range of the file changes nothing else. -/
 theorem range_edited {s t u : Slice Std.U8} {r : core.ops.range.Range Std.Usize} {back}
     (cut : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s r = ok (t,back)) (len : u.val.length = t.val.length) :
@@ -40,10 +35,10 @@ theorem range_edited {s t u : Slice Std.U8} {r : core.ops.range.Range Std.Usize}
   obtain ⟨rfl,rfl⟩ := same
   rw [put]
   have tl : t.val.length = r.end.val-r.start.val := tl
-  refine ⟨by simp [LinkBytes.bytes_size],fun i free => ?_⟩
+  refine EditedBytes.edited (by simp) fun i free => ?_
   have free := free _ (.head _)
   dsimp only at free
-  rw [at_place,at_place,Slice.setSlice!_val]
+  rw [Slice.setSlice!_val]
   rcases free with lt | ge
   · rw [List.setSlice!_getElem?_prefix _ _ _ _ lt]
   · rw [List.setSlice!_getElem?_suffix _ _ _ _ (by have : (Slice.val u).length = u.val.length := rfl; omega)]

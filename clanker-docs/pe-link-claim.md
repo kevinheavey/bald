@@ -627,11 +627,11 @@ has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it 
 Gaps between sections, and the storage at the end of one, have to be zero in the file. [PeLinkEdited](../verification/PeLinkEdited.lean) derives that from the ranges that the writers touch (`Edited`): any other byte
 is as the file began, so a gap holds zeros (`shows_zeros`). Bald's file begins with zeros, and traps in the code sections and nowhere else (`trapped` in [TrapFill](../verification/aeneas/TrapFill.lean)).
 Around a list of constructors it writes one pointer at each end (`pointers` in [SentinelFill](../verification/aeneas/SentinelFill.lean)), and the debug directory only gets its own bytes and those of its record (`directory` in
-[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan.
+[DebugFill](../verification/aeneas/DebugFill.lean)), if the entries come first in its plan. The sort of the exception rows only changes the table (`table_edited`).
 Open:
 
 - The other writers, in their order: `zero_storage` in bald-pe-directory-merge, `zero_code_storage`, `apply_section` (stream 146), `write_imports` and `write_delay_imports`, local import pointers, base relocations with `finish_absolute_sections`, the tables in
-  bald-pe-security, corrections for MinGW, exports, exception rows, the thread-local directory, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
+  bald-pe-security, corrections for MinGW, exports, the thread-local directory, the headers, and `finish`. ARM64 also has thunks, and ARM64EC its own image. Each needs `Edited` with its own range.
 - That these ranges are the places that the layout gave.
 
 A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.

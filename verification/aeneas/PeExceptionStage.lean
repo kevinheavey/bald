@@ -2,6 +2,7 @@ import ExceptionSort
 import LeFields
 import PeLinkRowed
 import PeLinkRowsFilled
+import EditedBytes
 
 /-! The stage of exceptions of the claim about PE links (clanker-docs/pe-link-claim.md) for x64 and ARM64: Windows finds the rows that Bald has
 in `.pdata` before `exceptions::write` sorts them. -/
@@ -197,6 +198,21 @@ theorem table_rowed {l : PeLink.Meaning.Link} {im : PeLink.Meaning.Image} {t : e
     rwa [nothing] at all
   · exact all
 
+/-- **Only the table changes,** with the room for patches behind it. -/
+theorem table_edited {par : bald_par.Par} {file out : Slice Std.U8} {t : exceptions.Table} {mingw : Bool} {r} (wide : t.i386 = false)
+    (run : exceptions.write par file t mingw none = ok (.Ok r,out)) :
+    Edited (LinkBytes.bytes file.val) (LinkBytes.bytes out.val) [(t.file_off.val,used t+t.reserve.2.val)] := by
+  obtain ⟨r',out',run',all⟩ := write_sorts par file t mingw wide
+  have same := run.symm.trans run'
+  simp only [Result.ok.injEq,Prod.mk.injEq] at same
+  obtain ⟨rfl,rfl⟩ := same
+  have h := all r rfl
+  refine EditedBytes.edited h.length fun i free => h.others i ?_
+  have free := free _ (.head _)
+  dsimp only at free
+  omega
+
+#print axioms table_edited
 #print axioms exceptions_stage
 #print axioms table_rowed
 end PeExceptionStage
