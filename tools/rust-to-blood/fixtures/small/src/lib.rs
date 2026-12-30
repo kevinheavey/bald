@@ -959,3 +959,377 @@ fn the_bytes_of_one_of_some_texts() {
     let texts = [Text::Raw(b"ab".to_vec()), Text::Plain("cd".into()), Text::Any, Text::Plain(String::new())];
     assert_eq!(texts.iter().map(first_byte).collect::<Vec<_>>(), [Some(b'a'), Some(b'c'), Some(b'*'), None]);
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Node {
+    name: String,
+    children: Vec<Node>,
+}
+#[test]
+fn a_set_of_trees() {
+    let leaf = |name: &str| Node { name: name.into(), children: Vec::new() };
+    let tree = |a: &str, b: &str| Node { name: "root".into(), children: vec![leaf(a), leaf(b)] };
+    let mut seen = std::collections::HashSet::new();
+    assert!(seen.insert(tree("a", "b")) && seen.insert(tree("b", "a")) && !seen.insert(tree("a", "b")));
+    assert!(seen.contains(&tree("b", "a")) && !seen.contains(&leaf("root")));
+}
+
+struct Stretch {
+    first: u32,
+    last: u32,
+}
+#[test]
+fn arrays_of_values_that_move() {
+    let stretches = [Stretch { first: 1, last: 2 }, Stretch { first: 5, last: 9 }];
+    assert_eq!(stretches.map(|s| (s.last - s.first, s.first)), [(1, 1), (4, 5)]);
+    let (mut a, mut b) = (vec![1], vec![2, 3]);
+    let lengths = [&mut a, &mut b].map(|list| {
+        list.push(7);
+        list.len()
+    });
+    assert_eq!((lengths, a, b), ([2, 3], vec![1, 7], vec![2, 3, 7]));
+}
+
+struct Library {
+    name: String,
+    exports: Vec<u32>,
+}
+fn export(libraries: &mut Vec<Library>, name: &str, export: u32) {
+    let library = match libraries.iter_mut().position(|library| library.name == name) {
+        Some(index) => &mut libraries[index],
+        None => {
+            libraries.push(Library { name: name.into(), exports: Vec::new() });
+            libraries.last_mut().unwrap()
+        }
+    };
+    library.exports.push(export);
+}
+fn stretch(stretches: &mut Vec<Stretch>, end: &mut u32, to: u32) {
+    let last = match stretches.last_mut() {
+        Some(stretch) => &mut stretch.last,
+        None => &mut *end,
+    };
+    if to <= *last + 2 {
+        *last = to.max(*last);
+        return;
+    }
+    stretches.push(Stretch { first: to, last: to });
+}
+#[test]
+fn the_item_that_is_found_or_added() {
+    let mut libraries = Vec::new();
+    for (at, name) in ["b", "a", "b", "c", "a"].iter().enumerate() {
+        export(&mut libraries, name, at as u32);
+    }
+    let shown: Vec<_> = libraries.iter().map(|library| format!("{}{:?}", library.name, library.exports)).collect();
+    assert_eq!(shown, ["b[0, 2]", "a[1, 4]", "c[3]"]);
+    let (mut stretches, mut end) = (Vec::new(), 1);
+    for to in [2, 4, 8, 7, 10, 20] {
+        stretch(&mut stretches, &mut end, to);
+    }
+    assert_eq!((end, stretches.iter().map(|s| (s.first, s.last)).collect::<Vec<_>>()), (4, vec![(8, 10), (20, 20)]));
+}
+
+#[test]
+fn small_functions() {
+    assert_eq!([0u64, 1, 12, u64::MAX, 1 << 63].map(u64::isolate_lowest_one), [0, 1, 4, 1, 1 << 63]);
+    assert_eq!(("\t\u{b} a\u{a0} \x0c".trim_ascii(), " \r\n".trim_ascii_start()), ("\u{b} a\u{a0}", ""));
+    assert_eq!(" a ".trim_ascii_end(), " a");
+    let mut texts = ["a", "b", "c"].map(String::from).to_vec();
+    texts.splice(1..1, ["x", "y"].map(String::from));
+    texts.splice(3.., ["z".to_string()]);
+    assert_eq!((texts.iter().len(), texts.concat()), (4, "axyz".to_string()));
+}
+
+struct Import {
+    index: u32,
+    place: usize,
+}
+fn placed<'a>(imports: &mut std::collections::HashMap<&'a str, Import>, name: &str, place: usize) -> Option<(u32, usize)> {
+    let import = imports.get_mut(name)?;
+    if import.place == usize::MAX {
+        import.place = place;
+    }
+    Some((import.index, import.place))
+}
+#[test]
+fn a_struct_of_numbers_in_a_map_by_lent_names() {
+    let mut imports = std::collections::HashMap::from([("a", Import { index: 3, place: usize::MAX })]);
+    imports.insert("b", Import { index: 4, place: 1 });
+    let found = ["a", "b", "c", "a"].map(|name| placed(&mut imports, name, name.len() + 6));
+    assert_eq!(found, [Some((3, 7)), Some((4, 1)), None, Some((3, 7))]);
+}
+
+fn move_over(limit: usize, (from, to): (&mut Vec<u32>, &mut Vec<u32>), (moved, step, name): (&mut Option<usize>, usize, &str)) -> String {
+    if from.len() <= limit {
+        return format!("{name} is done");
+    }
+    let mut count = 0;
+    while count < step && let Some(x) = from.pop() {
+        to.push(x);
+        count += 1;
+    }
+    *moved = Some(moved.unwrap_or(0) + count);
+    move_over(limit, (from, to), (&mut *moved, step + 1, name))
+}
+fn words<'a>(text: &'a str, (seen, longest): (&mut Vec<&'a str>, &mut usize), (mut at, _): (usize, &mut u8)) -> &'a str {
+    let first = seen.len();
+    for word in text.split(' ') {
+        at += word.len();
+        *longest = word.len().max(*longest);
+        seen.push(word);
+    }
+    if at > 5 { seen[first] } else { seen[seen.len() - 1] }
+}
+#[test]
+fn tuples_with_a_mut_part() {
+    let (mut from, mut to) = ((1..9).collect::<Vec<u32>>(), Vec::new());
+    let mut moved = None;
+    assert_eq!(move_over(1, (&mut from, &mut to), (&mut moved, 2, "it")), "it is done");
+    assert_eq!((moved, from, to), (Some(8), vec![], vec![8, 7, 6, 5, 4, 3, 2, 1]));
+    let (mut seen, mut longest, mut none) = (Vec::new(), 0, 0);
+    let mut found = Vec::new();
+    for text in ["a bc", "def ghij k", "lm no"] {
+        found.push(words(text, (&mut seen, &mut longest), (found.len(), &mut none)));
+    }
+    assert_eq!((seen.len(), longest, found), (7, 4, vec!["bc", "def", "lm"]));
+}
+
+struct Region {
+    name: String,
+    room: u64,
+    size: u64,
+}
+fn make_room(regions: &mut [Region], name: &str, size: u64) -> bool {
+    let at = regions.iter().position(|region| region.name == name);
+    if let Some(region) = at.map(|i| &mut regions[i])
+        && region.room >= size
+    {
+        region.size = size;
+        return true;
+    }
+    false
+}
+fn range_mut(bytes: &mut [u8], at: usize, len: usize) -> Option<&mut [u8]> {
+    bytes.get_mut(at..at.checked_add(len)?)
+}
+#[test]
+fn places_that_may_be_there() {
+    let region = |name: &str, room| Region { name: name.into(), room, size: 0 };
+    let mut regions = [region("a", 4), region("b", 9)];
+    assert_eq!(["b", "c", "a", "a"].map(|name| make_room(&mut regions, name, 5)), [true, false, false, false]);
+    assert_eq!((regions[0].size, regions[1].size), (0, 5));
+    let mut bytes = [0u8; 6];
+    range_mut(&mut bytes, 1, 3).unwrap().fill(7);
+    if let Some(part) = range_mut(&mut bytes, 4, 2) {
+        part[1] = 9;
+    }
+    assert!(range_mut(&mut bytes, 2, usize::MAX).is_none() && range_mut(&mut bytes, 5, 2).is_none());
+    assert_eq!(bytes, [0, 7, 7, 7, 0, 9]);
+    assert_eq!(range_mut(&mut bytes, 1, 4).map(|part| part.len()), Some(4));
+    assert_eq!(bytes.first_mut().map(|byte| std::mem::replace(byte, 3)), Some(0));
+    assert_eq!((bytes[0], range_mut(&mut bytes, 9, 4).map(|part| part[0])), (3, None));
+}
+
+struct ByteRows {
+    rows: Vec<u8>,
+}
+impl ByteRows {
+    fn iter(&self) -> impl ExactSizeIterator<Item = (u8, u8)> + '_ {
+        self.rows.chunks_exact(2).map(|row| (row[0], row[1]))
+    }
+}
+fn joined_rows(ranges: impl ExactSizeIterator<Item = (u8, u8)>) -> Vec<(u8, u8)> {
+    let most = ranges.len();
+    let mut found: Vec<(u8, u8)> = Vec::with_capacity(most.min(1));
+    for (from, to) in ranges {
+        match found.last_mut() {
+            Some(last) if from <= last.1 => last.1 = to.max(last.1),
+            _ => {
+                if found.len() == found.capacity() {
+                    found.reserve_exact(most - found.len());
+                }
+                found.push((from, to));
+            }
+        }
+    }
+    found
+}
+#[test]
+fn lengths_of_iterators() {
+    let rows = ByteRows { rows: vec![1, 3, 2, 5, 7, 8, 9, 9, 4] };
+    assert_eq!((rows.iter().len(), joined_rows(rows.iter())), (4, vec![(1, 5), (7, 8), (9, 9)]));
+}
+
+enum Spans {
+    Listed(Vec<(u32, u32)>),
+    Even { count: u32 },
+    Nothing,
+}
+#[derive(Clone, Copy)]
+enum SpanView<'a> {
+    Listed(&'a [(u32, u32)]),
+    Even { count: u32 },
+}
+impl Spans {
+    fn view(&self) -> SpanView<'_> {
+        match self {
+            Self::Listed(spans) => SpanView::Listed(spans),
+            Self::Even { count } => SpanView::Even { count: *count },
+            Self::Nothing => SpanView::Listed(&[]),
+        }
+    }
+}
+fn covered(spans: SpanView<'_>) -> u32 {
+    match spans {
+        SpanView::Listed(list) => list.iter().map(|(from, to)| to - from).sum(),
+        SpanView::Even { count } => count * 2,
+    }
+}
+#[test]
+fn views_of_a_choice() {
+    let listed = Spans::Listed(vec![(1, 4), (6, 7)]);
+    let sizes = [covered(listed.view()), covered(Spans::Even { count: 3 }.view()), covered(Spans::Nothing.view())];
+    assert_eq!(sizes, [4, 6, 0]);
+}
+
+fn sorted_words<'a>(text: &'a str) -> (Vec<&'a str>, Vec<&'a str>) {
+    let mut lists: [Vec<&str>; 2] = Default::default();
+    for word in text.split(' ') {
+        lists[word.len() % 2].push(word);
+    }
+    let [even, odd] = lists;
+    (odd, even)
+}
+#[test]
+fn an_array_of_lists_taken_apart() {
+    let text = "to be a cat or fish".to_string();
+    assert_eq!(sorted_words(&text), (vec!["a", "cat"], vec!["to", "be", "or", "fish"]));
+    assert_eq!("a\tb\r\nc é\n".replace(['\t', '\r', '\n'], " "), "a b  c é ");
+    assert_eq!("/a//b".trim_start_matches(std::path::is_separator), "a//b");
+    let shared: std::sync::Arc<str> = "abc".into();
+    let whole: &str = &shared;
+    assert_eq!((whole.len(), &shared[1..]), (3, "bc"));
+}
+
+struct Down(u32);
+impl Iterator for Down {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.0 = self.0.checked_sub(1)?;
+        Some(self.0)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.0 as usize, Some(self.0 as usize))
+    }
+}
+impl ExactSizeIterator for Down {}
+struct Start(u32);
+impl Start {
+    fn iter(&self) -> Down {
+        Down(self.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+enum Width {
+    Two = 2,
+    Four = 4,
+}
+enum Field {
+    Fixed(Width),
+    Free,
+}
+#[test]
+fn an_iterator_that_says_its_size() {
+    let start = Start(4);
+    assert_eq!((start.iter().len(), start.iter().sum::<u32>()), (4, 6));
+    let fits = |field: &Field, width: u8| matches!(field, Field::Fixed(w) if *w as u8 == width);
+    let fields = [Field::Fixed(Width::Two), Field::Free, Field::Fixed(Width::Four)];
+    assert_eq!(fields.iter().map(|field| fits(field, 4)).collect::<Vec<_>>(), [false, false, true]);
+    let parts = [std::ffi::OsStr::new("lib"), std::ffi::OsStr::new("z.a")];
+    let name = std::ffi::OsString::from_iter(parts);
+    assert_eq!(name, "libz.a");
+}
+
+#[test]
+fn the_lists_of_two_tables() {
+    let table = |rows: &[(&'static str, &[u32])]| -> std::collections::HashMap<&'static str, Vec<u32>> {
+        rows.iter().map(|(name, list)| (*name, list.to_vec())).collect()
+    };
+    let mut all = table(&[("a", &[1, 2]), ("b", &[3])]);
+    for (name, list) in table(&[("b", &[4]), ("c", &[5, 6]), ("a", &[7])]) {
+        all.entry(name).or_default().extend(list);
+    }
+    assert_eq!(["a", "b", "c"].map(|name| all[name].len()), [3, 2, 2]);
+    assert_eq!((&all["a"], &all["b"]), (&vec![1, 2, 7], &vec![3, 4]));
+}
+
+struct Part {
+    exports: std::ops::Range<usize>,
+    names: std::ops::Range<usize>,
+}
+#[test]
+fn a_function_that_gives_a_range() {
+    let parts = [Part { exports: 0..2, names: 0..0 }, Part { exports: 2..5, names: 1..3 }];
+    let holder = |index: usize, range_of: fn(&Part) -> &std::ops::Range<usize>| {
+        parts.iter().position(|part| range_of(part).contains(&index))
+    };
+    assert_eq!((holder(3, |part| &part.exports), holder(0, |part| &part.names)), (Some(1), None));
+}
+
+#[test]
+fn the_start_and_the_end_of_a_list() {
+    let list: Vec<u8> = (0..9).collect();
+    let ends = [7u8, 8];
+    assert_eq!((&list[..3], &list[list.len() - ends.len()..]), (&[0u8, 1, 2][..], &ends[..]));
+}
+
+#[test]
+fn an_array_of_texts_is_mapped() {
+    struct Name(String);
+    let names = ["ab".repeat(2), "-".repeat(3) + "a"].map(Name);
+    assert_eq!(names.map(|name| name.0.len()), [4, 4]);
+}
+
+#[test]
+fn a_numbered_list_is_entered_later() {
+    let list = [3u32, 5, 7, 9];
+    let after = |n: usize| list.iter().enumerate().skip(n).map(|(at, x)| (at, *x)).collect::<Vec<_>>();
+    assert_eq!((after(0).len(), after(3), after(9)), (4, vec![(3, 9)], vec![]));
+    let mut seen = Vec::new();
+    for (at, x) in list[1..].iter().enumerate().skip(after(2).len()) {
+        seen.push((at, *x));
+    }
+    assert_eq!(seen, [(2, 9)]);
+    assert_eq!(list.iter().skip(1).enumerate().skip(1).find(|(_, x)| **x > 5), Some((1, &7)));
+}
+
+struct Commands {
+    items: Vec<u32>,
+}
+impl std::ops::Deref for Commands {
+    type Target = Vec<u32>;
+    fn deref(&self) -> &Vec<u32> {
+        &self.items
+    }
+}
+struct Script {
+    commands: Commands,
+    first: std::cell::OnceCell<usize>,
+}
+impl Script {
+    fn at(&self, x: u32) -> Option<usize> {
+        let first = *self.first.get_or_init(|| 1);
+        self.commands.iter().skip(first).position(|&c| c == x).map(|at| at + first)
+    }
+    fn command(&self, x: u32) -> Option<&u32> {
+        Some(&self.commands[self.at(x)?])
+    }
+}
+#[test]
+fn an_index_that_a_cell_gives() {
+    let script = Script { commands: Commands { items: vec![4, 6, 8] }, first: std::cell::OnceCell::new() };
+    assert_eq!((script.command(8), script.command(4)), (Some(&8), None));
+}

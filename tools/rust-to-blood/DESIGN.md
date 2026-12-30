@@ -244,6 +244,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns groups of `as_chunks` is written out at each call. Lists that its result views share one variable | The groups are copies in Blood, and it takes views of two variables in one value for views of either | P |
 | The body of a loop over a list of `&mut` is written out once for each | Blood has no such lists | B |
 | `let base = self.base` for a view, in a function that changes other fields, stands for the field | Blood takes the variable for a view of the struct | P |
+| A reserve that runs only where a list has too little capacity is left out, with the question | Blood gives no capacity, and neither the question nor the reserve can be seen | R, B |
+| A tuple parameter with a `&mut` in it becomes one parameter for each part | Blood has no `mut` in a tuple | B |
+| A function value that gives a `&Range` gives a copy of it | Blood lets it give no view of a part of its argument, and nothing changes the range meanwhile | B, P |
+| `len` on an iterator of the crate that says only its `size_hint` calls that, and checks that both bounds are the same | That is what Rust's own `len` does | R |
 | `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
 | `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
 | The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |

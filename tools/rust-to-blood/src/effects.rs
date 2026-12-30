@@ -87,12 +87,46 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
+    /// Whether the calls in an expression are a `deref` of this crate's that gives a field, which can
+    /// be read later: it stays lent while the index is evaluated.
+    fn only_derefs(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.only_derefs(*arg),
+            ExprKind::Field { lhs, .. } => self.only_derefs(*lhs),
+            ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } => true,
+            ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return false };
+                let Some(generic) = generic.no_bound_vars() else { return false };
+                let method = self.tr.tcx.item_name(def);
+                let found = self.resolve(def, generic, self.span(e)).ok();
+                let Some((thir, _)) =
+                    found.and_then(|(def, _)| def.as_local()).and_then(|def| self.tr.tcx.thir_body(def).ok())
+                else {
+                    return false;
+                };
+                let field = thir.borrow().exprs.iter().all(|x| {
+                    matches!(
+                        x.kind,
+                        ExprKind::Scope { .. }
+                            | ExprKind::Block { .. }
+                            | ExprKind::Borrow { .. }
+                            | ExprKind::Deref { .. }
+                            | ExprKind::Field { .. }
+                            | ExprKind::VarRef { .. }
+                    )
+                });
+                method.as_str() == "deref" && field && self.only_derefs(args[0])
+            }
+            _ => false,
+        }
+    }
+
     /// Indices of a place, evaluated here if that acts: a place can be read more than once.
-    pub fn once(&mut self, base: &str, index: ExprId, texts: [String; 2]) -> R<[String; 2]> {
+    pub fn once(&mut self, base: &str, list: ExprId, index: ExprId, texts: [String; 2]) -> R<[String; 2]> {
         if !texts.iter().any(|text| self.acts_in(index, text)) {
             return Ok(texts);
         }
-        if calls(base) {
+        if calls(base) && !self.only_derefs(list) {
             return no(self.span(index), "an index that changes something, into what a call gives");
         }
         Ok(texts.map(|text| {

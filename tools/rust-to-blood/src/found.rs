@@ -508,6 +508,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         })
     }
 
+    /// Whether all that is done with a variable is to lend it.
+    pub fn only_lent(&self, var: HirId) -> bool {
+        let is_var = |e: ExprId| matches!(&self.thir[e].kind, ExprKind::VarRef { id } if id.0 == var);
+        let shared = |e: &rustc_middle::thir::Expr<'tcx>| matches!(e.kind, ExprKind::Borrow { borrow_kind: rustc_middle::mir::BorrowKind::Shared, arg } if is_var(self.peel(arg)));
+        let uses = self.thir.exprs.indices().filter(|&e| is_var(e)).count();
+        uses == self.thir.exprs.iter().filter(|e| shared(e)).count()
+    }
+
     /// Whether all that is done with a `&mut` binding is to read through it.
     pub fn only_read(&self, var: HirId) -> bool {
         let is_var = |e: ExprId| matches!(&self.thir[e].kind, ExprKind::VarRef { id } if id.0 == var);
