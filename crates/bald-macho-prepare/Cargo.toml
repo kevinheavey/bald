@@ -41,6 +41,7 @@ bald-macho-core.workspace = true
 bald-macho-icf.workspace = true
 bald-macho-input.workspace = true
 bald-macho-live.workspace = true
+bald-macho-live-roots.workspace = true
 bald-macho-names.workspace = true
 bald-macho-link-synthetics.workspace = true
 

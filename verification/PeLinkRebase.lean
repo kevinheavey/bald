@@ -241,6 +241,58 @@ theorem collected {l : Link} {x : Selected} {a : Assigned} {im : Image} {kept : 
     · exact ⟨k,(sites_agree hx places lone site other).trans h⟩
     · exact absurd h (elsewhere _ _ _ _ _ _ _ _ site)
 
+/-- What one relocated field adds to the list. `FieldSection` proves that Bald adds this for each relocation of a section. -/
+def Link.adds (l : Link) (at_ : Nat) (q : Fixup) (m : Meant) : List (Nat × Nat) :=
+  match l.rule? q with
+  | .ok (some own) => match m.rebase own with | .ok (some k) => [(at_+q.offset,k)] | _ => []
+  | _ => []
+
+/-- A field with a rule that is not for the list of exception handlers, in one of these sections (file, number and address). -/
+def Link.Swept (l : Link) (parts : List (Nat × Nat × Nat)) (f n at_ p : Nat) (q : Fixup) : Prop :=
+  (f,n,at_) ∈ parts ∧ (∃ s, l.section? f n = some s ∧ q ∈ s.fixups.toList) ∧ (∃ rule, l.rule? q = .ok (some rule)) ∧ l.lists f q = false ∧ p = at_+q.offset
+
+/-- **The sections that Bald goes through** when it writes the file, and what it computes their fields for. -/
+structure Sweeps (l : Link) (x : Selected) (a : Assigned) (im : Image) (parts : List (Nat × Nat × Nat)) (mean : Nat → Nat → Fixup → Meant) : Prop where
+  /-- They are in the image, and the fields are computed for what their symbols stand for. -/
+  sites : ∀ f n at_ p q rule, l.Swept parts f n at_ p q → l.rule? q = .ok (some rule) → Site l x a im f n at_ p q rule (mean f n q)
+  /-- No field is left out. Of sections that are folded into one, Bald writes one copy. -/
+  every : ∀ f n at_ p q rule m, Site l x a im f n at_ p q rule m → ∃ f' n' at_' q', l.Swept parts f' n' at_' p q'
+  /-- A field for the list of exception handlers is not at the place of another. -/
+  handlers : ∀ f n at_ p q rule m, Site l x a im f n at_ p q rule m → ∀ f' n' at_' s q', (f',n',at_') ∈ parts → l.section? f' n' = some s →
+    q' ∈ s.fixups.toList → l.lists f' q' = true → at_'+q'.offset ≠ p
+
+/-- **The list is right if Bald goes through all sections,** each adds what its fields need, and the rest of the list is elsewhere. -/
+theorem swept_collected {l : Link} {x : Selected} {a : Assigned} {im : Image} {kept : Thing → Bool} {parts : List (Nat × Nat × Nat)}
+    {mean : Nat → Nat → Fixup → Meant} {moves others : List (Nat × Nat)} (hx : x.Fits l) (places : Places l kept im) (lone : Lone l x a im)
+    (sweeps : Sweeps l x a im parts mean) (fits : ∀ f n at_ p q rule m, Site l x a im f n at_ p q rule m → ∃ r, m.rebase rule = .ok r)
+    (list : ∀ e, e ∈ moves ↔ (∃ part ∈ parts, ∃ s, l.section? part.1 part.2.1 = some s ∧ ∃ q ∈ s.fixups.toList, e ∈ l.adds part.2.2 q (mean part.1 part.2.1 q)) ∨
+      e ∈ others)
+    (elsewhere : ∀ f n at_ p q rule m k, Site l x a im f n at_ p q rule m → (p,k) ∉ others) : Collected l x a im moves where
+  listed f n at_ p q rule m site := by
+    obtain ⟨r,hr⟩ := fits _ _ _ _ _ _ _ site
+    refine ⟨r,hr,fun k is => (list (p,k)).mpr (.inl ?_)⟩
+    subst is
+    obtain ⟨f',n',at_',q',swept⟩ := sweeps.every _ _ _ _ _ _ _ site
+    obtain ⟨mem,⟨s,hs,hq⟩,⟨rule',hr'⟩,_,at_eq⟩ := id swept
+    have same := (sites_agree hx places lone site (sweeps.sites _ _ _ _ _ _ swept hr')).symm.trans hr
+    exact ⟨_,mem,s,hs,q',hq,by simp [Link.adds,hr',same,at_eq]⟩
+  only f n at_ p q rule m k site mem := by
+    rcases (list (p,k)).mp mem with ⟨⟨f',n',at_'⟩,part,s,hs,q',hq,added⟩ | h
+    · unfold Link.adds at added
+      split at added
+      · rename_i rule' hr'
+        split at added
+        · rename_i j hj
+          obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp added)
+          cases listed : l.lists f' q' with
+          | true => exact absurd rfl (sweeps.handlers _ _ _ _ _ _ _ site _ _ _ _ _ part hs hq listed)
+          | false =>
+            have other := sweeps.sites f' n' at_' _ q' rule' ⟨part,⟨s,hs,hq⟩,⟨_,hr'⟩,listed,rfl⟩ hr'
+            exact ⟨k,(sites_agree hx places lone site other).trans hj⟩
+        · cases added
+      · cases added
+    · exact absurd h (elsewhere _ _ _ _ _ _ _ _ site)
+
 /-! ## Corrections -/
 
 /-- **What the list for MinGW's startup code owes.** The addresses of the layout have it (`Assigned.corrections`). -/

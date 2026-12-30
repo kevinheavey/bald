@@ -1,0 +1,20 @@
+[package]
+name = "bald-wasm-object-sections"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-wasm-binary.workspace = true
+bald-wasm-const-expr.workspace = true
+bald-wasm-object.workspace = true
+bald-wasm-types.workspace = true
+bald-wasm-value-types.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

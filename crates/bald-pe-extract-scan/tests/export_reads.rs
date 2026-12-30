@@ -21,8 +21,7 @@ fn selected(def_slot: usize) -> Vec<u64> {
         (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 1),
         &Symbols::default(),
         &[],
-        &[],
-        &[(providers.event(def_slot), id, false)],
+        &[(providers.event(def_slot), id)],
     )
     .unwrap();
     let mut selected = Vec::new();

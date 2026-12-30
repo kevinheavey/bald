@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 rayon.workspace = true
-bald-macho-live.workspace = true
+bald-macho-live-roots.workspace = true
 bald-macho-incr-import-strength.workspace = true
 bald-id.workspace = true
 bald-macho-incr-slots-state.workspace = true

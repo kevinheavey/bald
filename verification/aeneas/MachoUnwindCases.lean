@@ -179,6 +179,11 @@ def UnwindTableField := field 0#usize fun self i => do
   | .Ok (some n) => ok (some (UScalar.cast .U64 n))
   | _ => ok none
 
+/-- The relocation of the field at 8. -/
+def UnwindOffset : Option (List Int) := match (by_offset (Slice.from [⟨8#i32,0#u32⟩] (by scalar_tac))).match with
+  | .ok m => some (m.entries.map fun e => e.1.val)
+  | _ => none
+
 /-- The room behind an atom can be less than the function needs. -/
 def UnwindRoom := record 8#u8 (.Slots ⟨[(atom,24#u64)]⟩)
 

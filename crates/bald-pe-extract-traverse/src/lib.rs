@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_export_roots as export_roots;
-use bald_pe_extract_scan::command_line;
 use bald_pe_extract_scan::providers as gnu;
 use bald_pe_extract_types::{
     ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, cached_archive_symbols, cached_archive_symbols_all,
@@ -88,7 +87,6 @@ pub fn extract<'a>(
         script_defined,
         object_slots,
         definers: ar_index,
-        definer_ranks,
         archives,
         symbols: symbol_cache,
         objects: cached_objects,
@@ -264,12 +262,15 @@ pub fn extract<'a>(
         object_locs[eager_count + index] = Some(*loc);
     }
     let mut selection = None;
-    let keep_out: rustc_hash::FxHashSet<usize> =
-        (weak_defined.iter().copied()).chain(import_ids.iter().flat_map(|&(public, slot)| [public, slot])).collect();
     let mut gnu = exports
         .gnu
         .then(|| {
-            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives.len(), provider_entries);
+            let candidates = gnu::Providers::cached_candidates(
+                provider_candidates,
+                archives.len(),
+                provider_entries,
+                ar_index.len(),
+            );
             gnu::Providers::new(
                 paths,
                 scan_groups,
@@ -314,38 +315,12 @@ pub fn extract<'a>(
                 .map(|(id, position)| {
                     let event = g.event(gnu_export_slots.get(position).copied().unwrap_or(0));
                     g.reference_at(id, event);
-                    (event, id, false)
+                    (event, id)
                 })
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
-    // Only GNU's walk replays these. The command-line roots read only the
-    // names the eager objects reference.
-    let initial_definers = gnu.as_ref().map(|g| {
-        let mut definers = vec![None; ar_index.len()];
-        for &id in summaries[..eager_count].iter().flat_map(|s| &s.undefined) {
-            if let Some(definer) = definers.get_mut(id)
-                && definer.is_none()
-            {
-                *definer = g.resolve(id, ar_index);
-            }
-        }
-        definers
-    });
-    let command_line_roots = initial_definers.as_deref().map_or_else(Vec::new, |definers| {
-        command_line::roots(
-            command_line::Inputs {
-                summaries: &summaries[..eager_count],
-                slots: object_slots,
-                definition_slots: &definition_slots,
-                definers,
-                ranks: definer_ranks,
-                symbol_count: names.symbol_count(),
-            },
-            |id| keep_out.contains(&id),
-        )
-    });
     // Members already considered for speculative parsing.
     let mut speculated: rustc_hash::FxHashSet<(usize, u64)> = Default::default();
     // Thin members are files of their own: read them ahead in parallel too,
@@ -399,9 +374,6 @@ pub fn extract<'a>(
         // definitions, so it keeps the full restart.
         let previous = previous_state.take().filter(|state| state.can_extend());
         let initial = if previous.is_some() || !exports.gnu { Vec::new() } else { summaries.clone() };
-        // GNU's walk replays the command line's queue, then the members
-        // selected so far; continuation has nothing new to replay.
-        let command_line = if initial.len() >= eager_count { &command_line_roots[..] } else { &[][..] };
         let state = match previous {
             Some(state) => state,
             None => archive_extract::IdState::new(names.symbol_count())?,
@@ -410,7 +382,7 @@ pub fn extract<'a>(
             let timed: Vec<_> = gnu_exports
                 .iter()
                 .copied()
-                .chain(alternate_roots.ordered.iter().map(|&id| (g.reference(id), id, false)))
+                .chain(alternate_roots.ordered.iter().map(|&id| (g.reference(id), id)))
                 .collect();
             let reads = bald_pe_extract_scan::events::Reads::new(
                 g,
@@ -418,7 +390,6 @@ pub fn extract<'a>(
                 (&slots, &objects, &definition_slots, eager_count),
                 &eager,
                 &whole_names,
-                command_line,
                 &timed,
             )?;
             PreparedWalk::Gnu(g, reads)
@@ -574,8 +545,9 @@ pub fn extract<'a>(
                     |loc, id| gnu.arrival(id, loc.0),
                     |name, member| {
                         gnu.direct_after_import(name, member, ar_index)
-                            .or_else(|| gnu.after_weak(name, member, ar_index, archives))
+                            .or_else(|| gnu.after_weak(name, member, ar_index))
                     },
+                    |name, reader| gnu.after(name, reader, ar_index),
                 )
             }
             PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {

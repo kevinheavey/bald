@@ -52,36 +52,38 @@ theorem summed {x y z : Std.Usize} (h : x + y = ok z ∨ Std.Usize.wrapping_add 
       rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
       omega
 
+/-- What is written lies in the file. -/
+theorem put_room {out off} {b : Slice Std.U8} {out' off'} (run : bald_macho_core.put out off b = ok (out',off')) : off.val+b.val.length ≤ out.val.length := by
+  unfold bald_macho_core.put at run
+  have top : out.val.length ≤ Std.Usize.max := out.property
+  have small := off.hBounds
+  have bsmall : b.val.length ≤ Std.Usize.max := b.property
+  obtain ⟨e,add,run⟩ := step run
+  obtain ⟨⟨s,back⟩,cut,_⟩ := step run
+  have e_ : e.val = off.val+b.val.length ∨ e.val < off.val := by
+    have := summed (x := off) (y := Slice.len b) (z := e) (by first | exact .inl add | exact .inr (by simpa [lift] using add))
+    simpa using this
+  have lies : off.val ≤ e.val ∧ e.val ≤ out.val.length := by
+    by_contra no
+    have : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out { start := off, «end» := e } = fail .panic := by
+      change core.slice.index.SliceIndexRangeUsizeSlice.index_mut _ _ = _
+      unfold core.slice.index.SliceIndexRangeUsizeSlice.index_mut
+      rw [ite_eq_right (by simpa using no)]
+    rw [this] at cut
+    simp at cut
+  omega
+
 theorem put_did {z out off d} (h : On z out off d) {b : Slice Std.U8} {out' off'} (run : bald_macho_core.put out off b = ok (out',off')) :
     On z out' off' (d ++ octets b.val) := by
   have size := h.size
   have cursor := h.cursor
   have inside := h.inside
-  by_cases room : d.length + b.val.length ≤ z.length
-  · obtain ⟨e,add,wadd,s,back,c,cut,copied,done_⟩ := MachoWriteAt.copy (rest := z.drop d.length) ⟨h.bytes,cursor⟩ b (by simp; omega)
-    have is : bald_macho_core.put out off b = ok (back c,e) := by simp only [bald_macho_core.put,add,wadd,lift,bind_ok,cut,uncurry,copied]
-    rw [is] at run
-    obtain ⟨rfl,rfl⟩ : back c = out' ∧ e = off' := by simpa using run
-    exact .put (by simpa using room) (by simpa using done_)
-  · exfalso
-    unfold bald_macho_core.put at run
-    have top : out.val.length ≤ Std.Usize.max := out.property
-    have small := off.hBounds
-    have bsmall : b.val.length ≤ Std.Usize.max := b.property
-    obtain ⟨e,add,run⟩ := step run
-    obtain ⟨⟨s,back⟩,cut,_⟩ := step run
-    have e_ : e.val = off.val+b.val.length ∨ e.val < off.val := by
-      have := summed (x := off) (y := Slice.len b) (z := e) (by first | exact .inl add | exact .inr (by simpa [lift] using add))
-      simpa using this
-    have lies : off.val ≤ e.val ∧ e.val ≤ out.val.length := by
-      by_contra no
-      have : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out { start := off, «end» := e } = fail .panic := by
-        change core.slice.index.SliceIndexRangeUsizeSlice.index_mut _ _ = _
-        unfold core.slice.index.SliceIndexRangeUsizeSlice.index_mut
-        rw [ite_eq_right (by simpa using no)]
-      rw [this] at cut
-      simp at cut
-    omega
+  have room := put_room run
+  obtain ⟨e,add,wadd,s,back,c,cut,copied,done_⟩ := MachoWriteAt.copy (rest := z.drop d.length) ⟨h.bytes,cursor⟩ b (by simp; omega)
+  have is : bald_macho_core.put out off b = ok (back c,e) := by simp only [bald_macho_core.put,add,wadd,lift,bind_ok,cut,uncurry,copied]
+  rw [is] at run
+  obtain ⟨rfl,rfl⟩ : back c = out' ∧ e = off' := by simpa using run
+  exact .put (by simp; omega) (by simpa using done_)
 
 /-- Numbers of 32 bits as the fields of a record. -/
 def words (l : List Std.U32) : List (Nat × Nat) := l.map fun x => (4,x.val)
@@ -271,7 +273,7 @@ theorem goes {α : Type} (v : α) : core.result.Result.Insts.CoreOpsTry.branch (
 
 theorem stops {α : Type} (e : Refused) : core.result.Result.Insts.CoreOpsTry.branch (.Err e : core.result.Result α Refused) = ok (.Break (.Err e)) := rfl
 
-theorem fails (e : Refused) : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit (core.convert.FromSame Refused) (.Err e) =
+theorem fails {β : Type} (e : Refused) : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β (core.convert.FromSame Refused) (.Err e) =
     ok (.Err e) := Straight.pass (x := e) rfl _
 
 theorem string_bytes {s : String} {b : Str} (h : alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s = ok b) :

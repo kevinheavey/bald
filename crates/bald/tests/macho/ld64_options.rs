@@ -1993,6 +1993,41 @@ fn reexported_public_dylibs_are_linked_directly() {
     assert_eq!(command_strings(&image, 0xc), &loads[..2]);
 }
 
+/// A public library that several dylibs re-export loads weakly if any of them
+/// does, unless the command names it itself. Apple's linkers do this, checked
+/// with ld-1167.5 and its `-ld_classic`. LLD never loads it weakly.
+#[test]
+fn a_library_that_any_weak_one_reexports_loads_weakly() {
+    let Some((t, stub)) = stub_libsystem() else {
+        return;
+    };
+    let write = |name: &str, more: &str| {
+        let text = format!(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/lib{name}.dylib'\n{more}\
+             exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _{name} ]\n...\n"
+        );
+        std::fs::write(t.path(&format!("lib{name}.tbd")), text).unwrap();
+    };
+    let passes = "reexported-libraries:\n  - targets: [ arm64-macos ]\n    libraries: [ '/usr/lib/libshared.dylib' ]\n";
+    write("one", passes);
+    write("two", passes);
+    write("shared", "");
+    let object =
+        t.cc("uses.c", "int one(void), two(void), shared(void);\nint main(void) { return one() + two() + shared(); }");
+    let directory = format!("-L{}", t.path("").display());
+    for (flags, weak) in [
+        (&["-lone", "-ltwo"][..], &[][..]),
+        (&["-lone", "-weak-ltwo"], &["two", "shared"]),
+        (&["-weak-ltwo", "-lone"], &["two", "shared"]),
+        (&["-lone", "-weak-ltwo", "-lshared"], &["two"]),
+    ] {
+        let flags = [&[&*directory][..], flags].concat();
+        let image = ld64_link_ok(&t, "arm64", "a.out", &[&object, &stub], &flags);
+        let weak: Vec<_> = weak.iter().map(|name| format!("/usr/lib/lib{name}.dylib")).collect();
+        assert_eq!(command_strings(&image, 0x8000_0018), weak, "{flags:?}");
+    }
+}
+
 /// The export trie of `image`, as llvm-objdump prints it.
 fn exports_trie(image: &Path) -> Vec<String> {
     let output = llvm_tool("llvm-objdump")

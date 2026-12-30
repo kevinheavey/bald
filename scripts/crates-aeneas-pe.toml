@@ -27,6 +27,54 @@
 "bald_relink_reason.Decline.Insts.CoreConvertFromShared0Str.from" = "fun _ => ok { kind := .Proof, cause := .Other, detail := default }"
 "alloc.vec.Vec.append" = "fun x y => if h : x.val.length + y.val.length ≤ Std.Usize.max then ok (.from (x.val ++ y.val) (by simpa using h), alloc.vec.Vec.new _) else fail .undef"
 
+[coff]
+roots = ["crate::ParsedHeaders::read", "crate::ParsedHeaders::decode_symbols", "crate::CoffObject::weak_external", "crate::CoffObject::symbol_name", "crate::CoffObject::relocs", "crate::ParsedHeaders::finish", "crate::CoffObject::section_name_at", "crate::CoffObject::section_data", "bald_coff_archive::parse_short_import_ref"]
+include = ["bald_binary_read::_", "bald_coff_types::_", "bald_coff_index::_", "bald_coff_archive::is_bigobj", "bald_coff_archive::is_msvc_gl", "bald_coff_archive::MSVC_GL_CLASS", "bald_coff_archive::parse_short_import_ref", "bald_coff_archive::ShortImportRef", "bald_coff_archive::nul_terminated", "bald_coff_archive::IMPORT_TYPE_CONST", "bald_coff_archive::IMPORT_NAME_ORDINAL", "bald_coff_archive::IMPORT_NAME_EXPORTAS"]
+opaque = ["bald_coff_index::section_headers::_::read", "bald_coff_index::ahead::_", "crate::_::note"]
+cases = "CoffCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], LoopRounds = [], CoffRecords = ["row_exact", "decode_exact", "at_exact", "marks_exact", "new_exact"], CoffRelocs = ["parse_exact"], CoffSymbols = ["end_exact"], CoffNames = ["title_exact"], CoffDeclare = ["declare_exact"], CoffComdats = ["note_exact"], CoffLoop = [], CoffWalk = ["all_rounds"], CoffTable = ["finished"], CoffDecode = ["symbols_exact"], CoffHeader = ["header_exact"], CoffStrings = ["strings_exact", "last_zero"], CoffOpen = ["open_exact"], MarkHot = [], CoffLong = ["set_exact", "get_exact", "rank_exact"], CoffDigits = ["digits_exact", "digit_exact"], CoffInline = ["inline_exact"], CoffTitles = ["titled_exact", "spelled_exact"], CoffNamed = ["finish_exact", "name_exact"], CoffSections = ["headers_exact", "data_exact", "relocs_exact", "record_exact"], CoffGroups = ["all_entries", "group_exact"], CoffWeak = ["weak_exact", "first_exact"], CoffReads = ["section_exact", "object_exact"], ShortImport = ["cut_exact", "import_exact"] }
+
+[coff.models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"I32.Insts.CoreConvertFromU16.from" = "fun x => ok (UScalar.hcast .I32 x)"
+"I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if x.val < 2^31 then .Ok (UScalar.hcast .I32 x) else .Err ())"
+"Usize.Insts.CoreFmtLowerHex.fmt" = "fail"
+"U32.Insts.CoreFmtLowerHex.fmt" = "fail"
+"core.iter.traits.iterator.Iterator.for_each.default" = "fun _ _ => fail .panic"
+"core.mem.size_of" = "ok 40#usize"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.for_each" = "fun _ _ => fail .panic"
+"alloc.borrow.Cow.to_mut" = "fun c => match c with | .Owned o => ok (o, .Owned) | .Borrowed b => do let o ← ToOwnedInst.to_owned b; ok (o, .Owned)"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.error.Error.context" = "fun _ _ => ok ()"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"SectionNotes.note" = "fun notes _ _ _ _ => ok notes"
+"bald_coff_directive_option.DirectiveKinds" = "Unit"
+"bald_coff_directive_option.DirectiveKinds.of" = "fun _ => ok ()"
+"bald_coff_directive_sources.SourceDirective" = "Unit"
+"bald_coff_directive_sources.SourceDirective.name" = "fun _ => fail .panic"
+"bald_input_origin.Origin.Insts.CoreDefaultDefault.default" = "ok ()"
+"bald_coff_index.ahead.Ahead" = "Unit"
+"bald_coff_index.ahead.Ahead.Insts.CoreDefaultDefault.default" = "ok ()"
+"bald_par.Mutex" = "T"
+"bald_par.Mutex.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"core.any.TypeId" = "Unit"
+"bald_par.Once" = "Option T"
+"bald_par.Once.Insts.CoreDefaultDefault.default" = "ok none"
+"bald_par.Once.set" = "fun _ _ => ok (.Ok ())"
+"bald_error.unsupported" = "fun _ => ok ()"
+"bald_input_origin.Origin" = "Unit"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
+"bald_coff_index.section_headers.SectionHeaders.read" = "fun data offset count => ok (if h : offset.val + 40*count.val ≤ data.val.length then some (.Borrowed (.from ((List.range count.val).map fun i => let b := fun k => data.val.getD (offset.val + 40*i + k) 0#u8; let half := fun k => core.num.U16.from_le_bytes (Array.make 2#usize [b k, b (k+1)]); let word := fun k => core.num.U32.from_le_bytes (Array.make 4#usize [b k, b (k+1), b (k+2), b (k+3)]); { «name» := Array.make 8#usize [b 0, b 1, b 2, b 3, b 4, b 5, b 6, b 7], virtual_size := word 8, virtual_address := word 12, size_of_raw_data := word 16, pointer_to_raw_data := word 20, pointer_to_relocations := word 24, pointer_to_line_numbers := word 28, number_of_relocations := half 32, number_of_line_numbers := half 34, characteristics := word 36 }) (by simp; have := data.property; scalar_tac))) else none)"
+
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
@@ -189,13 +237,13 @@ where
 "far" = "fun _ => ok ()"
 
 [pe-export-merge]
-roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries", "crate::automatic::only_objects", "crate::automatic::add_automatic"]
+roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries", "crate::automatic::only_objects", "crate::automatic::add_automatic", "crate::kill_at::cut", "crate::kill_at::cut_requests", "crate::kill_at::cut_merged"]
 include = ["bald_pe_export_request::_", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_", "bstr::bstring::_", "bstr::impls::_"]
 opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ordinal", "crate::repeated_gnu", "crate::other_ordinal", "crate::claimed_ordinal", "crate::no_ordinal"]
 parallel = true
 labels = true
 cases = "ChosenCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"], ChosenAutomatic = ["only_objects_ok", "add_ok", "adds_ok", "joined_ok", "windows_all", "gnu_all"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"], ChosenAutomatic = ["only_objects_ok", "add_ok", "adds_ok", "joined_ok", "windows_all", "gnu_has", "gnu_all"], ChosenKillAt = ["cut_ok", "cut_requests_ok", "cut_merged_ok", "has_cut", "windows_cut", "definitions_cut", "gnu_single", "gnu_cut"] }
 
 [pe-export-merge.models]
 "bstr.bstr.BStr" = "Slice Std.U8"
@@ -311,33 +359,29 @@ where
 
 [pe-fast-reloc]
 roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::fields::apply_fields", "crate::corrections::write_corrections", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::discard_rewritten", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
-include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
+include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId", "bald_coff_types::_::get"]
 uses = ["pe-delay-import"]
+shared = true
 cases = "FastCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]
 include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
+shared = true
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
 
 # What a relocation's symbol leads to, by the tables of the layout.
 [pe-resolve-target]
-roots = ["crate::resolve_name", "crate::resolve_target"]
+roots = ["crate::resolve_name", "crate::resolve_target", "crate::guard::search"]
 include = ["bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff_types::SectionHeader", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_SCN_LNK_REMOVE", "bald_coff_types::IMAGE_SCN_LNK_INFO", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_SECTION", "bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff::CoffObject", "bald_pe_local_rvas::Locals", "bald_pe_local_rvas::_::in_image", "bald_pe_local_rvas::_::placed", "bald_pe_local_rvas::_::get", "bald_pe_local_rvas::value", "bald_pe_write_plan::NO_RVA", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_types::Disposition", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::_::discarded", "bald_pe_write_types::_::index"]
 labels = true
 arbitrary = true
 cases = "ResolveNameCases"
 models = { "Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())" }
 opaque = ["crate::discarded_symbol", "crate::dropped_local", "crate::listed", "crate::fallback_dropped"]
-modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolveTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"] }
-
-[pe-image-relocations]
-roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
-include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
-cases = "StepCacheCases"
-modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"] }
+modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolvePeTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"], GuardSearch = ["search_finds", "search_right"] }
 
 [pe-write-types]
 roots = ["crate::characteristics::ExtendedCharacteristics::set", "crate::characteristics::ExtendedCharacteristics::accepts_function_padding", "crate::characteristics::ExtendedCharacteristics::encoded"]
@@ -446,6 +490,7 @@ roots = [
     "bald_pe_output_field::thunk::jump",
 ]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_coff_types::_", "bald_pe_output_field::_"]
+shared = true
 cases = "PeRelocCases"
 [pe-reloc-field.modules]
 Straight = []
@@ -463,6 +508,26 @@ PeRelocDebug = ["kind_entry", "apply_debug", "rva_same"]
 PeRelocDiscarded = ["width_entry", "clear_follows"]
 PeRelocGnu = ["form_entry", "gnu_follows"]
 PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]
+PeRelocWhole = ["apply_fills", "null_fills", "gnu_fills"]
+LinkBytes = []
+LinkFields = []
+PeFieldPut = ["put_stored"]
+PeFieldMeant = ["computed", "moves"]
+
+[pe-image-relocations]
+roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "crate::relocations::section_fields", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
+include = ["bald_input_origin::Origin", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::maybe_write_range_thunk", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_reloc::apply_reloc_with_weak", "bald_pe_write_reloc::apply_reloc", "bald_pe_write_reloc::gnu_extensions::_", "bald_pe_write_reloc::apply_unresolved", "bald_pe_reloc_field::_", "bald_pe_output_field::_", "bald_aarch64_encoding::_", "bald_pe_gnu_reach::checked", "bald_pe_gnu_reach::apply_relative", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_binary_read::endian::_", "bald_pe_image_section_layout::next_section_number", "bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::_::unresolved", "bald_pe_write_types::_::out", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::Reloc", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff::CoffObject", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_plan::Disposition", "bald_pe_write_types::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_types::_::index", "bald_pe_write_prepare::Prepared", "bald_pe_write_prepare::_::canonical", "bald_pe_write_plan::OutSec", "bald_pe_write_types::OutSec", "bald_pe_write_plan::_::number", "bald_pe_incr_refs::RelocationOptions", "bald_pe_relocation_routing::target_section", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_reloc::section_relative", "bald_pe_gnu_reach::section_target", "bald_pe_gnu_reach::bind_unresolved", "bald_pe_gnu_reach::section_value", "bald_pe_fast_reloc::Fast", "bald_pe_fast_reloc::loaded_amd64", "bald_pe_resolve_target::DiscardedLocal", "bald_pe_resolve_target::ignored_local", "bald_pe_resolve_target::dropped_by_partial_link", "bald_pe_resolve_target::RelocTargetContext", "bald_parallel_write::SharedMut", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_pe_fast_reloc::fields::_", "bald_coff_types::SectionHeader", "bald_pe_write_types::InputSectionId", "bald_pe_write_types::ObjectId", "bald_pe_write_types::InputSectionRef", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_SCN_CNT_CODE", "bald_pe_fast_reloc::apply_fast"]
+labels = true
+arbitrary = true
+opaque = ["crate::relocations::_::without_target", "crate::relocations::_::gnu_offset", "crate::relocations::place", "crate::relocations::reach", "crate::relocations::record", "crate::relocations::unloaded_amd64", "crate::relocations::null_name"]
+shared = true
+uses = ["pe-reloc-field", "pe-fast-reloc", "pe-gnu-reach"]
+cases = "StepCacheCases"
+modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"], ParseRun = [], PlanRun = ["plan_run"], WriteRun = ["write_run"], PeStore = [], FieldOnce = ["fast_fills", "relative_fills"], FieldWrite = ["write_fills", "aim_is", "field_fills"], FieldSteps = ["start_good", "section_did"], FieldRefused = ["refused_no"], FieldRouted = ["unrouted", "offset_small"], FieldSection = ["step_plans", "ready_of", "section_filled", "section_wrote"] }
+
+[pe-image-relocations.models]
+"core.result.Result.Insts.AnyhowContext.context" = "fun r c => match r with | .Ok x => ok (.Ok x) | .Err e => do let e ← extStdErrorInst.ext_context corefmtDisplayInst e c; ok (.Err e)"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 
 [pe-tls-alignment]
 roots = ["crate::largest", "crate::characteristics"]
@@ -507,15 +572,16 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceS
 "std.collections.hash.set.HashSetTRandomStateGlobal.new" = "ok ⟨[]⟩"
 
 [pe-section-gc]
-roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at"]
+roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at", "bald_pe_gc_bindings::drop_dead_pointers", "bald_pe_gc_bindings::is_known", "bald_pe_gc_bindings::imported", "bald_pe_gc_definitions::scan::define", "bald_pe_gc_definitions::_::add"]
 opaque = ["crate::walk::symbol", "crate::walk::by_id"]
-include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_gc_bindings::_", "bald_pe_names::chains::_", "bald_pe_gc_definitions::Definitions", "bald_pe_gc_definitions::Definition", "bald_pe_gc_definitions::_::section", "bald_pe_gc_definitions::_::candidates", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
+include = ["bald_pe_write_types::_", "bald_pe_gnu_reach::keep::section", "bald_pe_gc_bindings::_", "bald_pe_names::chains::_", "bald_pe_gc_definitions::Definitions", "bald_pe_gc_definitions::Definition", "bald_pe_gc_definitions::_::section", "bald_pe_gc_definitions::_::candidates", "bald_pe_gc_definitions::_::add", "bald_pe_gc_definitions::scan::define", "bald_coff_index::External", "bald_coff_index::_::section", "bald_coff_index::_::is_reference", "bald_coff_types::IMAGE_SYM_UNDEFINED", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
 labels = true
 arbitrary = true
 cases = "PeWalkCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], SpelledOrder = [], PeKeepNames = ["keeps"], PeNameChains = ["chain_end", "chain_follow"], PeBindSearch = ["step_says", "resolve_finds", "resolve_at_finds"], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeBindRows = ["add_exact", "section_exact", "define_exact", "first_right", "known_exact", "imported_exact", "drop_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStart = ["sections_exact", "fixed_exact", "queue_exact"], PeWalkStage = ["walk_closed", "walk_refers", "Began.section", "fixed_starts", "Asks.wanted", "walk_keeps"], PeWalkCases = [] }
 
 [pe-section-gc.models]
+"Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 # A key has one entry, which `insert` replaces.
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
@@ -524,6 +590,10 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 "std.collections.hash.map.IntoIter" = "List (K × V)"
 "std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
 "std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.Iter" = "List (K × V)"
+"std.collections.hash.map.HashMap.iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
 "std.collections.hash.map.Keys" = "List K"
 "std.collections.hash.map.HashMap.keys" = "fun m => ok ((core.slice.Slice.ties m.entries).val.map (·.1))"
 "std.collections.hash.map.Keys.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun h => ok (h.head?, h.tail)"

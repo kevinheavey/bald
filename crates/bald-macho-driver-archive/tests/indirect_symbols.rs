@@ -3,7 +3,7 @@ use bald_macho_input::parse_bytes;
 use bald_macho_load_types::ArchiveMember;
 
 fn object(symbols: &[(u8, u64, u32)]) -> Vec<u8> {
-    let strings = b"\0_alias\0_target\0";
+    let strings = b"\0_alias\0_target\0_other\0";
     let mut bytes = Vec::new();
     for word in [
         0xfeedfacfu32,
@@ -57,5 +57,29 @@ fn parsed_and_lazy_alias_members_are_archive_providers() {
                 .unwrap();
         assert!(remaining.is_empty(), "lazy={lazy}");
         assert_eq!(objects.len(), 3);
+    }
+}
+
+#[test]
+fn the_order_of_loading_is_the_same_for_parsed_and_lazy_members() {
+    let user = object(&[(1, 0, 1)]);
+    // An alias of _target, and then a reference to _other at offset 16.
+    let alias = object(&[(0xb, 8, 1), (1, 0, 16)]);
+    let (target, other) = (object(&[(3, 42, 8)]), object(&[(3, 43, 16)]));
+    for lazy in [false, true] {
+        let mut objects = vec![parse_bytes("user.o".into(), &user).unwrap()];
+        let mut members = Vec::new();
+        for (name, bytes) in [("other.o", &other), ("target.o", &target), ("alias.o", &alias)] {
+            members.push(if lazy {
+                ArchiveMember::scan(name.into(), bytes).unwrap()
+            } else {
+                ArchiveMember::Parsed(parse_bytes(name.into(), bytes).unwrap())
+            });
+        }
+        bald_test_support_par::par(|par| extract_archive_members(par, &mut objects, members, false, false, &[]))
+            .unwrap();
+        // The others are known when the last member asks for them.
+        let names: Vec<_> = objects.iter().map(|object| object.name.as_str()).collect();
+        assert_eq!(names, ["user.o", "alias.o", "target.o", "other.o"], "lazy={lazy}");
     }
 }

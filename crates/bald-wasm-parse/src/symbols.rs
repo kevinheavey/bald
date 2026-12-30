@@ -3,6 +3,7 @@ use crate::object::{Chunk, Import, Object, Symbol};
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::binary::Reader;
 
+#[derive(Default)]
 pub(crate) struct Symbols<'a> {
     pub rows: Vec<Symbol<'a>>,
     /// Undefined declarations with an explicit import field or module.

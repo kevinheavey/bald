@@ -2907,7 +2907,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   [MachoCommandWriter](../verification/aeneas/MachoCommandWriter.lean) and
   [MachoCommandHeader](../verification/aeneas/MachoCommandHeader.lean).
   [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) goes on to
-  [the claim about links](macho-link-claim.md#header-and-load-commands). It is about 64-bit images that dyld loads, without the
+  [the claim about links](macho-link-claim.md#header-and-load-commands), and [MachoReadableStage](../verification/aeneas/MachoReadableStage.lean) proves that
+  [the file can be read](macho-link-claim.md#reading-the-file). Both are about 64-bit images that dyld loads, without the
   options in `Plain`.
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes.
@@ -2979,7 +2980,8 @@ relocations store.
 - [MachoPageHash](../verification/aeneas/MachoPageHash.lean): if Bald's SHA-256 is
   the reference's, so is each page hash. `page_hashes` gives the reference's hashes on any number of
   [threads](#parallel-code), and hashing an edited range of pages again
-  gives the hashes of the whole new file.
+  gives the hashes of the whole new file. Links hash pages in pairs, with the same results
+  ([MachoPagePairs](../verification/aeneas/MachoPagePairs.lean)).
   [MachoZeroPage](../verification/aeneas/MachoZeroPage.lean) computes the
   reference's hash of a page of zeros, which Bald stores as a constant.
 
@@ -3032,10 +3034,13 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [ChosenExports](../verification/aeneas/ChosenExports.lean): those entries are what [the PE claim](pe-link-claim.md#exports-that-are-asked-for-twice)
   leaves of all requests. There is one for each wish, with its name, target and number, and none for anything else, by the rules of
   LLD (`windows_ok`) and of GNU ld (`gnu_ok`). `windows_ok` assumes that the claim tells apart requests that Bald tells apart, which `plain_faithful` shows for requests without
-  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--kill-at` does is not covered.
+  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`.
   [ChosenAutomatic](../verification/aeneas/ChosenAutomatic.lean) adds definitions that nobody named, as `--export-all-symbols` does (`windows_all`, `gnu_all`). The first
   definition with a name gets it, unless a request has it that doesn't give way. LLD lets those give way that only an object made (`only_objects_ok`). It assumes that no request
   has another name in the table, and that one name leads to one symbol. Which definitions these are, `add_all_symbols` decides, and nothing is proved about that yet.
+  [ChosenKillAt](../verification/aeneas/ChosenKillAt.lean) adds `--kill-at`. A name is cut as [the claim](pe-link-claim.md#exports-that-are-asked-for-twice) says (`cut_ok`), and of several
+  that become one the first by spelling counts, whatever order the hash map has (`has_cut`). `windows_cut` and `definitions_cut` give `windows_all` what LLD's rules need, and `gnu_cut` has the
+  rows for GNU ld. That `plan` calls these functions in this order is not covered.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form
@@ -3047,7 +3052,7 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
   written again after `.reloc` is counted. Their SECTION fields do not
   grow twice, for any fields and any disjoint ranges in any order.
-- [ResolveTarget](../verification/aeneas/ResolveTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
+- [ResolvePeTarget](../verification/aeneas/ResolvePeTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
   what a search for its name finds. [ResolveName](../verification/aeneas/ResolveName.lean) proves that search for any tables, as
   [PeLinkNames](../verification/PeLinkNames.lean) describes it. If the tables hold what they should, the result is
   [what the claim asks for](pe-link-claim.md#contents) (`target_right` in [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). Lookups are arbitrary functions in
@@ -3183,10 +3188,8 @@ These parts of PE imports, exports and base relocations have no theorem:
   choose names and ordinals, or find spans, for the writers above, and work on whole
   `Prepared` links and hash maps.
 - `bald-pe-image-relocations` runs sections in parallel through shared raw memory and
-  looks symbols up in hash maps, which the fork cannot model. `StepCache` covers only
-  its cache. Each field it stores is
-  written by `bald-pe-fast-reloc` or, for range thunks and
-  every other relocation, `bald-pe-write-reloc`.
+  looks symbols up in hash maps, which the fork cannot model. The proofs cover its cache (`StepCache`) and
+  [each field that it writes](pe-link-claim.md#one-field), but not range thunks.
 - The callers in `bald-pe-write-image`, `bald-pe-image-metadata`, `bald-pe-local-imports` and
   `bald-pe-arm64ec-import-layout` look up addresses and copy finished tables and
   thunks into place.
@@ -3216,8 +3219,10 @@ within the end of the code.
 The entries themselves, from `bald-macho-unwind-write`. These theorems are about any link that Bald accepts:
 
 - [UnwindImage](../verification/aeneas/UnwindImage.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
-  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). The steps before owe where sections and cells are and what the compact records of the
+  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). The steps before owe what the compact records of the
   objects say (`Suits`, in [UnwindFits](../verification/aeneas/UnwindFits.lean)), and the records of the finished `__eh_frame` (`Framed`). Both hold on [real links](macho-link-claim.md#unwinding).
+- [UnwindSuits](../verification/aeneas/UnwindSuits.lean): `Suits` follows from how Bald reads and cuts objects and where it puts the pieces (`suits`).
+  [UnwindHeld](../verification/aeneas/UnwindHeld.lean) shows that Bald's code follows a relocation as the plain model of its objects says.
 - [UnwindListed](../verification/aeneas/UnwindListed.lean): `frames` returns one record of `__eh_frame` for each address of a function, with its offset and length,
   if the reference can read the section, and each object's part by itself. For one part, [UnwindFrames](../verification/aeneas/UnwindFrames.lean) shows that
   `fde_offsets` lists what the reference reads there. [UnwindCommon](../verification/aeneas/UnwindCommon.lean) does the CIEs.
@@ -3728,7 +3733,7 @@ visible only when there are no field errors. At most eight entries are
 pushed, assuming allocation succeeds.
 
 [LimitClaim](../verification/aeneas/LimitClaim.lean)`.limits_sized` joins this to [the claim](wasm-link-claim.md#stages): the memory has room for the
-initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`).
+initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`). It is also valid (`limits_valid`).
 [WasmLinkLimited](../verification/WasmLinkLimited.lean) turns that into `Limited`, if everything with a fixed place is below the heap's start (`Below`). The caller has to show that, and
 that options are read as the claim reads them (`Speaks`).
 

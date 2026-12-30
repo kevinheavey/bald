@@ -815,11 +815,18 @@ def Unwinding (x : Seen) (im : Image) : Prop :=
 
 /-! ## What the command says about the image -/
 
+/-- The platforms that an image can say it is for. Old simulators run Intel code, and images for them name the device instead: before
+LC_BUILD_VERSION, only the processor told them apart. -/
+def _root_.MachoLink.Job.platforms (j : Job) : List Platform :=
+  j.platform :: match j.arch, [(7,2,0xd0000),(8,3,0xd0000),(9,4,0x60000)].lookup j.platform.id with
+    | .x64, some (device,first) => if j.platform.minimum < first then [{ j.platform with id := device }] else []
+    | _, _ => []
+
 /-- **Header.** The image is of the kind that the command asks for. -/
 structure Asked (x : Seen) : Prop where
   arch : x.view.arch = l.job.arch
   kind : x.view.kind = l.job.options.kind.code
-  platforms : x.view.platforms = [l.job.platform]
+  platforms : ∃ p ∈ l.job.platforms, x.view.platforms = [p]
   loader : x.view.loader = if l.job.options.kind = .program then some "/usr/lib/dyld" else none
   install : x.view.install = if l.job.options.kind = .library then
       some ⟨named (l.job.options.install.getD l.job.options.output),.regular,l.job.options.current,l.job.options.compatibility⟩ else none
@@ -836,17 +843,25 @@ structure Asked (x : Seen) : Prop where
 def loads (y : Linked) : Bool :=
   y.loading == .reexport || !(y.implicit || y.library.deadStrippable || l.job.options.collectLibraries)
 
+/-- Whether some file refers to a name of the library that the program can't start without, though that reference may be in code that nothing uses. -/
+def insists (y : Linked) : Bool :=
+  l.strict.any fun name => match l.job.resolved.home (.global name) with
+    | .outside ⟨.library k,_,_⟩ => (l.job.linked[k]?).any (·.library.installName == y.library.installName)
+    | _ => false
+
 /-- **Libraries.** dyld loads those of the command, in its order. -/
 structure Libraries (x : Seen) : Prop where
   known : ∀ d ∈ x.view.dependencies.toList, ∃ y ∈ l.job.linked.toList,
     d.installName = y.library.installName ∧ d.current = y.library.current ∧ d.compatibility = y.library.compatibility ∧
       (d.loading = y.loading ∨ y.loading = .regular ∧ d.loading = .weak)
-  needed : ∀ y ∈ l.job.linked.toList, l.loads y = true → ∃ d ∈ x.view.dependencies.toList, d.installName = y.library.installName
-  /-- A library may be missing exactly if every use of it can do without. -/
+  /-- The newer home of a name is not needed if the image uses the older one. -/
+  needed : ∀ y ∈ l.job.linked.toList, l.loads y = true → ∃ d ∈ x.view.dependencies.toList, d.installName = y.library.installName ∨ d.installName ∈ y.older
+  /-- A library may be missing exactly if every use of it can do without. Linkers also insist on one if only unused code can't. -/
   optional : ∀ y ∈ l.job.linked.toList, y.loading = .regular → ∀ k < x.view.dependencies.size,
     (x.view.dependencies[k]?.any fun d => d.installName == y.library.installName) = true →
     let uses := x.view.imports.filter (·.2.1 == .library k)
-    uses = [] ∨ (uses.all (·.2.2) = (x.view.dependencies[k]?.any (·.loading == .weak)))
+    uses = [] ∨ (uses.all (·.2.2) = (x.view.dependencies[k]?.any (·.loading == .weak))) ∨
+      (x.view.dependencies[k]?.any (·.loading == .regular)) = true ∧ l.insists y = true
   /-- Nothing says how to order those that only objects ask for. -/
   order : ((x.view.dependencies.toList.map fun d => l.job.linked.toList.findIdx (·.library.installName == d.installName)).filter
     fun k => !(l.job.linked[k]?).any (·.implicit)).Pairwise (· < ·)

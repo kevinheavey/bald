@@ -58,14 +58,36 @@ pub fn drop_dead_pointers<'a>(alternate: &mut FxHashMap<&'a [u8], &'a [u8]>, kno
     // The names passed, and whether each leads to one that is known.
     let mut ends = FxHashMap::default();
     let step = |name| if known(name) { Err(true) } else { alternate.get(name).copied().ok_or(false) };
-    let pointers = alternate.iter().filter(|(name, _)| name.starts_with(b"__imp_"));
-    let dead: Vec<&[u8]> = pointers
-        .filter(|&(_, &target)| !bald_pe_names::chains::end(&mut ends, target, false, step))
-        .map(|(&name, _)| name)
-        .collect();
+    let mut dead = Vec::new();
+    for (&name, &target) in alternate.iter() {
+        if name.starts_with(b"__imp_") && !bald_pe_names::chains::end(&mut ends, target, false, step) {
+            dead.push(name);
+        }
+    }
     for name in dead {
         alternate.remove(name);
     }
+}
+
+/// Whether something defines `name`, an import record included, which counts
+/// for `__imp_X` and X.
+pub fn is_known(
+    name: &[u8],
+    definitions: &Definitions<'_>,
+    weak: &FxHashMap<&[u8], &[u8]>,
+    imports: &FxHashMap<&[u8], bool>,
+) -> bool {
+    let import = name.strip_prefix(b"__imp_").unwrap_or(name);
+    definitions.names.contains_key(name) || weak.contains_key(name) || imports.contains_key(import)
+}
+
+/// The names of these imports, each with whether one of them is code.
+pub fn imported<'n>(records: impl Iterator<Item = (&'n [u8], bool)>) -> FxHashMap<&'n [u8], bool> {
+    let mut imports = FxHashMap::default();
+    for (name, code) in records {
+        *imports.entry(name).or_insert(false) |= code;
+    }
+    imports
 }
 
 #[cfg(test)]

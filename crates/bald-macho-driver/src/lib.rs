@@ -650,6 +650,7 @@ fn link_inner<'scope, 'link: 'scope>(
     bald_macho_driver_ld64::warn_dylibs(diagnostics, macho_args, &parsed_dylibs.dylibs);
     paths.extend(parsed_dylibs.dependency_paths);
     let (dylibs, implicit_parents) = (parsed_dylibs.dylibs, parsed_dylibs.implicit_parents);
+    let other_parents = parsed_dylibs.other_parents;
     bald_macho_driver_ld64::commons(
         macho_args.commons,
         &mut objects,
@@ -842,6 +843,11 @@ fn link_inner<'scope, 'link: 'scope>(
             let parent = bald_macho_parent_umbrella::parent_umbrella(&path.to_string_lossy(), data, target_cputype);
             usage.reexport |= parent == Some(leaf);
         }
+    }
+    // As ld64: any weak library that passes a library on makes it weak,
+    // unless the command names it. The plan follows the first one alone.
+    for (index, parent) in other_parents {
+        dylib_uses[index].weak |= dylib_uses[index].autolinked && dylib_uses[parent].weak;
     }
     if let Some(owners) = parsed_dylibs.early_reexports {
         for (index, parent) in *owners {

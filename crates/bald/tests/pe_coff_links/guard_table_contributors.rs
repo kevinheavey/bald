@@ -218,6 +218,46 @@ fn each_guard_table_admits_the_targets_lld_admits() {
     }
 }
 
+/// An import library defines `__imp_hook`, whatever weak default another
+/// object has for it, so the table of address-taken imports lists its slot.
+/// Bald followed the default until 2026-12 and left the slot out.
+#[test]
+fn the_import_table_of_guards_lists_an_import_that_has_a_weak_default() {
+    let Some(twins) = Twins::new(&[]) else { return };
+    let provider = ".globl hook\nhook: ret\n.section .drectve,\"yn\"\n.ascii \" /export:hook\"\n";
+    let provider = twins.obj("provider", provider, "x86_64");
+    let dll = ["/dll", "/noentry", "/nodefaultlib", "/implib:provider.lib", &provider];
+    twins.link_ok(&twins.lld_link(), &dll, "provider");
+    let default = twins.obj("default", ".weak __imp_hook\n.set __imp_hook, hook\n", "x86_64");
+    let config = config(&twins, "x86_64", 0x140, 0xa0, "guard_iat", "", true);
+    let source = format!(
+        "{FEAT}.text\n.globl entry\nentry: movq __imp_hook(%rip), %rax\n callq *%rax\n ret\n\
+         .section .giats$y,\"dr\"\n.symidx __imp_hook\n"
+    );
+    let entry = twins.obj("entry", &source, "x86_64");
+    for objects in [[&entry, &default], [&default, &entry]] {
+        let args = [
+            "/entry:entry",
+            "/subsystem:console",
+            "/nodefaultlib",
+            "/guard:cf",
+            "/safeseh:no",
+            objects[0],
+            objects[1],
+            "provider.lib",
+            &config,
+        ];
+        twins.compare(&twins.bald("lld-link"), &args, true);
+        twins.link_ok(&twins.lld_link(), &args, "ref");
+        for image in ["out", "ref"] {
+            assert_eq!(config_field(image, &twins, 0xa8, 8).1, 1, "{objects:?} {image}");
+            let table = config_field(image, &twins, 0xa0, 8).1 - 0x1_4000_0000;
+            let loaded = Image::load(&twins.path(image));
+            assert_eq!(loaded.integer(table as u32, 4), u64::from(loaded.directory(12).0), "{objects:?} {image}");
+        }
+    }
+}
+
 /// The table's raw bytes in `object`: its symbol table offset and count,
 /// the index of the first auxiliary row, and the section header row and raw
 /// data offset of `name`.

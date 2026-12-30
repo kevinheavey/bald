@@ -129,7 +129,8 @@ impl ProviderCandidates {
         }
         Self { starts, members, repeats }
     }
-    /// `id`'s providers beyond `first`, its first definer.
+    /// `id`'s providers beyond `first`, its first definer: every member that
+    /// lists it, those of one archive in the order of its index.
     pub fn providers(&self, id: usize, first: Option<Member>) -> impl Iterator<Item = Member> + '_ {
         let stored = self.starts.get(id..id + 2).map_or(&[][..], |at| &self.members[at[0]..at[1]]).iter().copied();
         let repeats = |(slot, at)| self.repeats.get(&slot).into_iter().flatten().map(move |&repeat| (repeat, at));
@@ -137,8 +138,8 @@ impl ProviderCandidates {
     }
 }
 
-/// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
-pub type ProviderEntries = (Vec<(usize, Member)>, Vec<usize>, Repeats);
+/// As indexed: each (ID, provider) beyond the first definer, in slot order and that of the index, and repeats.
+pub type ProviderEntries = (Vec<(usize, Member)>, Repeats);
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {

@@ -81,7 +81,7 @@ theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
   obtain ⟨x,run',h⟩ := section_reads encodes kinds_ laid fresh numbers r room room'
   have same : (.Ok true,r',chunks',out') = x := by simpa using run.symm.trans run'
   subst same
-  rcases h with ⟨r2,xs,_,plain_,chunks2,out2,e,h⟩ | ⟨-,⟨e,he⟩ | he⟩
+  rcases h with ⟨r2,xs,_,plain_,chunks2,out2,e,h,_⟩ | ⟨-,⟨e,he⟩ | he⟩
   rotate_left
   · cases he
   · cases he
@@ -135,7 +135,37 @@ theorem relocs_held {R T : Type} {z : Section R T} {fits : Int → Bool} {means 
       rw [s2,s1,Nat.add_sub_cancel_left,rv,List.drop_append,List.drop_eq_nil_of_le (by omega),List.nil_append,Nat.add_sub_cancel_left]
       exact List.forall₂_take _ (List.forall₂_drop _ entries)
 
+/-- What Bald has of a list of relocations after `decode_section`. -/
+structure ListHeld {T : Type} (means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop) (number : Std.U8) (chunks : Slice Part)
+    (out : bald_wasm_input_relocs.input_relocs.Decoded T) (ys : List Fixup) (chunks' : Slice Part) (out' : bald_wasm_input_relocs.input_relocs.Decoded T) : Prop where
+  runs : out'.extra_runs = out.extra_runs
+  places_ : places chunks' = places chunks
+  records : out.records.val <+: out'.records.val
+  refs : out'.code_ref_funcs = (out.code_ref_funcs || ys.any (refers_to chunks (number = 10#u8)))
+  types : out'.custom_type_relocs = (out.custom_type_relocs || (number = 0#u8 && ys.any (·.kind == 6)))
+  each_ : ∀ (i : Nat) (c c' : Part), chunks.val[i]? = some c → chunks'.val[i]? = some c' →
+      (∃ s, c' = { flagged ((ys.filter (placed c).item.holds).any (tabled ·.kind)) c with relocs := s }) ∧
+      List.Forall₂ (Entry means) (records_of out'.records c'.relocs) ((placed c).item.share ys)
+  quiet : out.overlap = false → Clear ys → out'.overlap = false
+
+/-- Bald reads this list, or refuses the file, or has an addend that needs wide records. -/
+theorem relocs_meet {R T : Type} {z : Section R T} {fits : Int → Bool} {means : T → Std.U8 → Std.U32 → Std.U32 → Std.I64 → Prop}
+    (encodes : Encodes z.inst fits means) {kinds : List SymbolKind} (kinds_ : Kinds z.symbols kinds) {chunks : Slice Part} (laid : Laid chunks)
+    (fresh : ∀ c ∈ chunks.val, ¬ c.relocs.start.val < c.relocs.end.val) (numbers : z.base.val + chunks.val.length ≤ Std.Usize.max) {r : Reader}
+    {out : bald_wasm_input_relocs.input_relocs.Decoded T}
+    (room : out.records.val.length + r.bytes.val.length ≤ Std.Usize.max) (room' : out.extra_runs.val.length + r.bytes.val.length ≤ Std.Usize.max)
+    {ys : Array Fixup} {q : Nat} (reads : WasmLink.vec WasmLink.relocEntry (input r) r.pos.val = .ok (ys,q)) (up : Increasing ys.toList) :
+    ∃ x r' chunks' out', bald_wasm_input_relocs.input_relocs.decode_section z.inst r z.symbols z.types z.number z.base chunks out = ok (x,r',chunks',out') ∧
+      ((x = .Ok true ∧ r'.bytes = r.bytes ∧ r'.pos.val = q ∧ ListHeld means z.number chunks out ys.toList chunks' out') ∨ (∃ e, x = .Err e) ∨ x = .Ok false) := by
+  obtain ⟨⟨x,r',chunks',out'⟩,run,⟨r2,xs,same,plain_,chunks2,out2,e,h,quiet⟩ | ⟨-,no⟩⟩ := section_reads encodes kinds_ laid fresh numbers r room room'
+  · cases e
+    obtain ⟨rfl,rfl,-⟩ := WasmLink.Parse.list_agree (WasmLink.Parse.fieldList_list plain_).1 reads
+    obtain ⟨-,a,b,c,d,e,f⟩ := relocs_held encodes kinds_ laid fresh numbers room room' run reads up
+    exact ⟨_,_,_,_,run,.inl ⟨rfl,same,rfl,a,b,c,d,e,f,quiet⟩⟩
+  · exact ⟨_,_,_,_,run,.inr no⟩
+
 #print axioms narrow_encodes
 #print axioms wide_encodes
 #print axioms relocs_held
+#print axioms relocs_meet
 end WasmParse

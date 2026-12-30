@@ -1,6 +1,6 @@
 import WasmParse
 
-/-! Symbol tables and relocations at the borders of what Bald accepts. -/
+/-! Symbol tables, relocations and sections at the borders of what Bald accepts. -/
 open Aeneas Aeneas.Std Result bald_wasm_parse
 namespace WasmParseCases
 
@@ -105,5 +105,149 @@ def RelocType := relocs [1#u8, 6#u8,14#u8,2#u8]
 def RelocKind := relocs [1#u8, 7#u8,14#u8,2#u8]
 /-- An addend of 2^31. -/
 def RelocWide := relocs [1#u8, 16#u8,14#u8,1#u8,128#u8,128#u8,128#u8,128#u8,8#u8]
+
+/-- Whether these relocations can overlap. -/
+def overlap (bytes : List Std.U8) (h : bytes.length ≤ 100 := by decide) : Option Bool :=
+  match (bald_wasm_input_relocs.input_relocs.decode_section narrow { bytes := .from bytes (by scalar_tac), pos := 0#usize } targets 2#usize 10#u8
+      0#usize bodies { records := .new _, overlap := false, extra_runs := .new _, code_ref_funcs := false, custom_type_relocs := false }).match with
+  | .ok (.Ok true,_,_,out) => some out.overlap
+  | _ => none
+
+/-- Two fields of four bytes, one right after the other. -/
+def RelocClear := overlap [2#u8, 2#u8,10#u8,0#u8, 2#u8,14#u8,0#u8]
+
+/-! Whole sections. -/
+
+def reader (bytes : List Std.U8) (h : bytes.length ≤ 100) : bald_wasm_binary.binary.Reader :=
+  { bytes := .from bytes (by scalar_tac), pos := 0#usize }
+
+def accepted {α β γ : Type} (run : Result (core.result.Result α anyhow.Error × β)) (f : α → γ) : Option γ :=
+  match run.match with
+  | .ok (.Ok y,_) => some (f y)
+  | _ => none
+
+/-- Where the bodies of two functions start. The second has two local variables. -/
+def SectionBodies := accepted (bald_wasm_object_sections.bodies (reader [2#u8, 2#u8,0#u8,11#u8, 4#u8,1#u8,2#u8,0x7f#u8,11#u8] (by decide)))
+  fun v => v.val.map fun c => (c.start.val,c.bytes.val.length)
+
+/-- An active, a passive and another active segment with one byte each: where the bytes start, and which is passive. -/
+def SectionSegments := accepted (bald_wasm_object_sections.segments (reader [3#u8, 0#u8,0x41#u8,0#u8,11#u8,1#u8,7#u8, 1#u8,1#u8,7#u8,
+    2#u8,0#u8,0x41#u8,0#u8,11#u8,1#u8,7#u8] (by decide)) false)
+  fun o => (o.chunks.val.map (·.start.val),o.passive.val)
+
+/-- The same section with an address of 64 bits. -/
+def SectionOffset := accepted (bald_wasm_object_sections.segments (reader [1#u8, 0#u8,0x42#u8,0#u8,11#u8,1#u8,7#u8] (by decide)) true) fun o => o.chunks.val.map (·.start.val)
+
+/-- Alignment, name length and flags of a segment. -/
+def info (flags : Std.U8) : Option (List (Nat × Bool × Bool × Bool)) :=
+  match (bald_wasm_object_sections.segment_info (reader [1#u8, 1#u8,97#u8,3#u8,flags] (by simp)) (.from [segment] (by simp; scalar_tac)) false).match with
+  | .ok (.Ok (_,strings),_,chunks) => some ((chunks.val.zip strings.val).map fun (c,s) => (c.alignment_and_flags.val,s,c.tls,c.retain))
+  | _ => none
+
+def InfoThread := info 2#u8
+def InfoRetain := info 4#u8
+def InfoStrings := info 1#u8
+
+/-- A function, a memory, a tag and a global. -/
+def ParseImports := accepted (bald_wasm_object_sections.imports (reader [4#u8, 1#u8,97#u8,1#u8,98#u8,0#u8,5#u8, 0#u8,0#u8,2#u8,4#u8,1#u8, 0#u8,0#u8,4#u8,0#u8,6#u8,
+    0#u8,0#u8,3#u8,0x7f#u8,1#u8] (by decide)))
+  fun o => (o.functions.val.map (·.ty.val),o.globals.val.map (·.ty.val),o.tags.val.map (·.ty.val),o.memory)
+
+/-- The type of a reference to the third function type. -/
+def SectionValue := accepted (bald_wasm_value_types.read_value (reader [0x64#u8,2#u8] (by decide))) (·.val)
+
+/-- Two constructors. -/
+def SectionConstructors := accepted (bald_wasm_object_sections.constructors (reader [2#u8, 9#u8,1#u8, 100#u8,0#u8] (by decide)))
+  fun v => v.val.map fun x => (x.1.val,x.2.val)
+
+/-- One group with a function, a segment and the custom section 1. -/
+def SectionGroups := accepted (bald_wasm_object_sections.comdats (reader [1#u8, 1#u8,97#u8,0#u8, 3#u8, 1#u8,2#u8, 0#u8,0#u8, 5#u8,1#u8] (by decide))
+    { data := 1#usize, functions := ⟨2#usize,1#usize⟩, globals := ⟨0#usize,0#usize⟩, tags := ⟨0#usize,0#usize⟩, sections := .from [10#u8,0#u8] (by simp; scalar_tac) })
+  fun v => v.val.map fun g => g.entries.val.map fun e => (match e.1 with | .Data => 0 | .Function => 1 | .Global => 2 | .Tag => 3 | .Custom => 5,e.2.val)
+
+/-- A type section and a custom section, after the header. -/
+def framed : Option bald_wasm_object_sections.Frames :=
+  match (bald_wasm_object_sections.frames (.from [1#u8,1#u8,7#u8, 0#u8,2#u8,8#u8,9#u8] (by simp; scalar_tac))).match with
+  | .ok (.Ok f) => some f
+  | _ => none
+
+def FrameId := framed.map fun f => (f.ids.val.map (·.val),f.bodies.val.map (·.val.map (·.val)))
+/-- The contents of the type section. -/
+def FrameKnown := framed.bind fun f => match (bald_wasm_object_sections.Frames.known f 1#u8).match with | .ok (some b) => some (b.val.map (·.val)) | _ => none
+/-- Two memories, of which the first is 64-bit. -/
+def FrameMemory := accepted (bald_wasm_object_sections.memory (reader [2#u8, 4#u8,1#u8, 0#u8,1#u8] (by decide))) id
+
+def constants (bytes : List Std.U8) (h : bytes.length ≤ 100 := by decide) := accepted (bald_wasm_object_sections.globals (reader bytes h))
+  fun o => o.references.val.map (·.val.map fun a => (a.start.val,a.end.val,a.kind.val,a.index.val))
+
+/-- A global with the value of global 5. -/
+def ConstantPlace := constants [1#u8, 0x7f#u8,0#u8, 0x23#u8,5#u8,11#u8]
+/-- A null of the first type of the file. -/
+def ConstantType := constants [1#u8, 0x63#u8,0#u8,0#u8, 0xd0#u8,0#u8,11#u8]
+
+/-- An imported memory with addresses of 64 bits. -/
+def ModuleWide := match (bald_wasm_object_sections.module ⟨.from [2#u8] (by simp; scalar_tac),
+    .from [.from [1#u8, 1#u8,97#u8,1#u8,98#u8,2#u8,4#u8,1#u8] (by simp; scalar_tac)] (by simp; scalar_tac)⟩).match with
+  | .ok (.Ok o) => some o.memory64
+  | _ => none
+
+/-- An object with one segment, and nothing else. -/
+def object : bald_wasm_object.object.Object where
+  file := .from [] (by simp)
+  lazy := false
+  shared_weak := .new _
+  suspensions := .new _
+  import_constraints := .new _
+  lazy_offers := .new _
+  weak_offers := .new _
+  redirected_imports := .new _
+  relocations := .Compact (.new _)
+  direct_calls := none
+  initializer_symbols := none
+  «name» := ""
+  origins := []
+  memory64 := false
+  type_info := ()
+  imports := .new _
+  globals := .new _
+  tables := .new _
+  table_types := .new _
+  defined_globals := .new _
+  global_types := .new _
+  global_refs := .new _
+  tag_imports := .new _
+  tags := .new _
+  discarded_tags := .new _
+  functions := .new _
+  code := .new _
+  code_ref_funcs := false
+  custom_type_relocs := false
+  data := .from [segment] (by simp; scalar_tac)
+  data_passive := .new _
+  runtime_data_segments := .new _
+  code_data_refs := .new _
+  elements := .new _
+  runtime_element_segments := false
+  code_element_refs := .new _
+  data_names := .new _
+  data_strings := .new _
+  symbols := .new _
+  symbol_ranks := .new _
+  symbol_end_rank := none
+  constructors := .new _
+  comdats := .new _
+  rejected_comdats := []
+  features := .new _
+  exports := .new _
+  export_names := none
+  custom := .new _
+  producers := .new _
+  debug_names := .Sparse []
+
+/-- A linking section that names the segment, which has strings. -/
+def LinkingNames :=
+  match (parse.linking_section (.from [2#u8, 5#u8,5#u8, 1#u8, 1#u8,97#u8,0#u8,1#u8] (by simp; scalar_tac)) (.from [11#u8,0#u8] (by simp; scalar_tac)) object).match with
+  | .ok (.Ok _,o) => some o.data_strings.val
+  | _ => none
 
 end WasmParseCases

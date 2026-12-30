@@ -17,10 +17,9 @@ instance types : Foreign Unit where
   type8 := Unit
   type9 := Unit
   type10 := Unit
-  type11 := Unit
-  type12 := List Bool
-  type13 V := List Std.U8 → Option V
-  type14 := Slice Std.U8
+  type11 := List Bool
+  type12 V := List Std.U8 → Option V
+  type13 := Slice Std.U8
 
 def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
 
@@ -87,10 +86,13 @@ def context : RelocTargetContext where
   x64_import_slots := none
   null_weak := ⟨[]⟩
 
+instance : Inhabited bald_coff.CoffObject := ⟨by
+  repeat' first
+    | exact () | exact false | exact "" | exact none | exact alloc.vec.Vec.new _ | exact Slice.new _ | exact 0#u16 | exact 0#u32 | exact 0#usize
+    | exact symbols | constructor!⟩
+
 def object : bald_coff.CoffObject :=
-  ⟨"",(),Slice.new _,⟨0x8664#u16,0#u32,0#u32,0#u32,0#u32,0#u16,0#u16⟩,(),alloc.vec.Vec.new _,0#u32,false,none,symbols,(),Slice.new _,.Regular,0#usize,0#usize,
-    0#usize,(),alloc.vec.Vec.new _,false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,
-    0#usize,(),.Empty,(),(),(),()⟩
+  {(default : bald_coff.CoffObject) with header := ⟨0x8664#u16,0#u32,0#u32,0#u32,0#u32,0#u16,0#u16⟩, symbols}
 
 /-- Whether it is a number, and the address or the number. -/
 def target (i : Std.U32) : Option (Bool × Nat) :=
@@ -106,4 +108,20 @@ def ResolveOuter := target 3#u32
 def ResolveKept := (target 0#u32,target 4#u32)
 def ResolveThunk := target 6#u32
 def ResolveSlot := target 7#u32
+
+/-- No weak name has a fallback of its own here. -/
+def nowhere : core.ops.function.Fn Unit Name (Option bald_pe_write_plan.Def) where
+  FnMutInst := { FnOnceInst := { call_once := fun _ _ => ok none }, call_mut := fun _ _ => ok (none,()) }
+  call _ _ := ok none
+
+/-- What a table of handlers lists for a name. -/
+def listed (n : Name) : Option Nat :=
+  match (guard.search nowhere n context false ()).match with
+  | .ok (some (.Definition d)) => some d.rva.val
+  | .ok (some (.Import a)) => some a.val
+  | _ => none
+
+/-- `a` leads to the jump of `j`. Only a slot has the name `x`, and that is under `__imp_x`. -/
+def ListedNumber := listed (one 97#u8)
+def ListedThunk := listed (one 120#u8)
 end ResolveNameCases

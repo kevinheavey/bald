@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-input-archive.workspace = true
 bald-wasm-value-types.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-object-sections.workspace = true
 bald-wasm-input-relocs.workspace = true
 bald-wasm-instructions.workspace = true
 bald-wasm-types.workspace = true

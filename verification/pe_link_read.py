@@ -88,8 +88,9 @@ def expect_object(text, data):
                 comdats[sect][1] = k
         if storage == 104 and sect == 0:
             where = len(sections) + len(extra)
-            flags = value & ~0xF00000 if value else 0xC0000040
-            extra.append(f"S {flags} 4 0 0 1 - {name[:8]}")
+            flags = value & ~0x1F00000 if value else 0xC0000040
+            align = 1 if value & 8 else 1 << (value >> 20 & 15 | 3) - 1
+            extra.append(f"S {flags} {align} 0 0 1 - {name[:8]}")
             value = 0
         elif sect > 0:
             where = sect - 1
@@ -280,6 +281,7 @@ def handmade(work):
     return {
         "thin": (archive((b"thin.o/", b"")).replace(b"!<arch>", b"!<thin>"), "/thin.o\n"),
         "declared": (coff([], [symbol(b".idata$6", 0xC0000040, 0, 0, 104)]), "S 3221225536 4 0 0 1 - .idata$6"),
+        "declared and aligned": (coff([], [symbol(b".data$a", 0xC1500040, 0, 0, 104)]), "S 3221225536 64 0 0 1 - .data$a"),
         "pair": (coff([(b".text", TEXT, bytes(8), [(4, 0, 14), (4, 0xFFFFFFFE, 15)])], [MAIN]), "R 4 14 0 -2"),
         "base64": (coff([(b"//AAAAAE", TEXT, b"\xc3", [])], strings=b".text$long\0"), ".text$long"),
         "neutral": (coff([], [MAIN[:12] + b"\0\0" + MAIN[14:]], machine=0), "O - 0"),

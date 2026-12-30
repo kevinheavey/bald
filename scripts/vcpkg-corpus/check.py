@@ -3,7 +3,6 @@
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,36 +13,6 @@ import dataset
 import licences
 from corpus_scan import KNOWN, domains, endings, no_address, scan, works
 from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
-
-def members(data):
-    """The name and contents of each member of an archive but its indexes."""
-    at = 8
-    while at+60 <= len(data):
-        name, size = data[at:at+16].rstrip(), int(data[at+48:at+58])
-        if name not in (b"/", b"//", b"/<ECSYMBOLS>/", b"/<XFGHASHMAP>/"):
-            yield name, data[at+60:at+60+size]
-        at += 60+size+size % 2
-
-
-def only_names(member):
-    """Whether an archive's member is one of those that a linker makes for each DLL: names and tables, without code."""
-    if member[:4] == b"\0\0\xff\xff" and member[4:6] == b"\0\0":
-        return True
-    count, end = int.from_bytes(member[2:4], "little"), 20+int.from_bytes(member[16:18], "little")
-    return bool(count) and all(member[at:at+8].rstrip(b"\0") in (b".debug$S", b".idata$2", b".idata$3", b".idata$4", b".idata$5", b".idata$6")
-                               for at in range(end, end+40*count, 40))
-
-
-def look(path, theirs, parts):
-    """What is wrong with a file by itself."""
-    if not dataset.kind_of(path):
-        return ["is neither an object, a library, a resource, a type database nor text"]
-    data = path.read_bytes()
-    wrong = ["is a file of Microsoft's"] if path.name in theirs or path.name in parts and not only_names(data) else []
-    if data.startswith(b"!<arch>\n"):
-        wrong += [f"has Microsoft's {name.decode('latin-1')}" for name, member in members(data)
-                  if not only_names(member) and hashlib.sha256(member).hexdigest() in parts]
-    return wrong
 
 
 def one_pack(job):
@@ -58,7 +27,7 @@ def one_pack(job):
     plain, ports = work/"plain", defaultdict(set)
     for sha, kind in rows.items():
         if kind == "file":
-            wrong += [(sha, what) for what in look(plain/sha, theirs, parts)]
+            wrong += [(sha, what) for what in dataset.look(plain/sha, theirs, parts)]
             for port in licences.built_from((plain/sha).read_bytes()):
                 ports[port].add(sha)
     hits = scan(plain)
@@ -104,6 +73,9 @@ def check(place):
     for name, path in here.items():
         if not name.startswith("data/"):
             (work/name).write_bytes(gzip.decompress(path.read_bytes()) if name.endswith(".gz") else path.read_bytes())
+    # As JSON a line's end is the letters \n, and the n would belong to the word after it.
+    texts = work/"licenses.jsonl.gz"
+    texts.write_text("\n".join(str(value) for row in dataset.json_lines(texts.read_text()) for value in row.values()))
     hits |= scan(work)
     ports = sorted({row["port"] for row in dataset.json_lines((work/"units.jsonl.gz").read_text())})
     fresh(work).rmdir()

@@ -26,7 +26,7 @@ structure Fair {N K E : Type} (inst : rows.Numbers N K E) (n : N) (o : Object) (
   reference : ∀ {m k s id m'}, I m k → o.symbols.val[k]? = some s → undefined s = true → inst.reference n m s = ok (.Ok id,m') →
     P m' id.val s.«name» ∧ (∀ i z, P m i z → P m' i z) ∧ I m' (k+1)
   definition : ∀ {m k s i d id m'}, I m k → o.symbols.val[k]? = some s → undefined s = false → seen s = true →
-    bald_wasm_object.object.Object.discarded o s = ok d → inst.definition n m s i d = ok (.Ok id,m') →
+    bald_wasm_object.object.Object.discarded o s = ok d → i.val = k → inst.definition n m s i d = ok (.Ok id,m') →
     P m' id.val s.«name» ∧ (∀ i z, P m i z → P m' i z) ∧ I m' (k+1)
 
 /-- What a row says of the symbol with number `k`. -/
@@ -205,7 +205,7 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
     {f : Std.Usize} {m m' : K} (run : rows.record inst m t os f n = ok (.Ok (),m',t')) (sound : ∀ g : Nat, g ≠ f.val → (rangeOf t g).2.val ≤ t.symbols.val.length)
     {o : Object} (fair : Fair inst n o P I) (begin_ : I m 0) (ho : os.val[f.val]? = some o) (room : t.symbols.val.length + o.symbols.val.length < 2^32) :
     List.Forall₂ (Row P m' o) (symsOf t' f.val) (seenOf o) ∧ (∀ g : Nat, g ≠ f.val → symsOf t' g = symsOf t g) ∧ (∀ i z, P m i z → P m' i z) ∧
-      (∀ g : Nat, (rangeOf t' g).2.val ≤ t'.symbols.val.length) ∧ ∃ k, I m' k := by
+      (∀ g : Nat, (rangeOf t' g).2.val ≤ t'.symbols.val.length) ∧ I m' o.symbols.val.length := by
   unfold rows.record at run
   obtain ⟨⟨fs,back⟩,start,run⟩ := bind_ok.mp run
   obtain ⟨s1,s2,s3,s4,s5⟩ := start_exact start (by omega)
@@ -220,12 +220,12 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
   unfold rows.record_loop at run
   refine PartialLoop.returns (inv := fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter WasmWinner.Symbol) × (Syms → Syms) × K × Syms × Std.Usize =>
       ∃ k, x.1.iter = ⟨alloc.vec.Vec.deref o'.symbols,k⟩ ∧ x.1.count.val = k ∧ (∀ s, x.2.1 s = s) ∧ Made P t o' f.val k x.2.2.1 x.2.2.2.1 ∧ x.2.2.2.2 = f ∧
-        (∀ i z, P m i z → P x.2.2.1 i z) ∧ I x.2.2.1 k)
+        (∀ i z, P m i z → P x.2.2.1 i z) ∧ I x.2.2.1 k ∧ k ≤ o'.symbols.val.length)
     (post := fun r : core.result.Result Unit E × K × Syms => r.1 = .Ok () →
       List.Forall₂ (Row P r.2.1 o') (symsOf r.2.2 f.val) (seenOf o') ∧ (∀ g : Nat, g ≠ f.val → symsOf r.2.2 g = symsOf t g) ∧ (∀ i z, P m i z → P r.2.1 i z) ∧
-        (∀ g : Nat, (rangeOf r.2.2 g).2.val ≤ r.2.2.symbols.val.length) ∧ ∃ k, I r.2.1 k)
-    ?_ ⟨0,rfl,rfl,fun _ => rfl,⟨⟨[],by rw [s2]; simp,by simp,s3⟩,s4⟩,s1,fun _ _ h => h,begin_⟩ run rfl
-  rintro ⟨⟨it,c⟩,b,m1,s,file⟩ r ⟨k,rfl,c_,id_,made,rfl,more,turn⟩ one
+        (∀ g : Nat, (rangeOf r.2.2 g).2.val ≤ r.2.2.symbols.val.length) ∧ I r.2.1 o'.symbols.val.length)
+    ?_ ⟨0,rfl,rfl,fun _ => rfl,⟨⟨[],by rw [s2]; simp,by simp,s3⟩,s4⟩,s1,fun _ _ h => h,begin_,Nat.zero_le _⟩ run rfl
+  rintro ⟨⟨it,c⟩,b,m1,s,file⟩ r ⟨k,rfl,c_,id_,made,rfl,more,turn,upto⟩ one
   simp only at c_ id_ made more one
   unfold rows.record_loop.body at one
   obtain ⟨⟨q,e'⟩,next,one⟩ := bind_ok.mp one
@@ -237,7 +237,8 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
     simp only
     rw [id_]
     obtain ⟨a1,a2,a3⟩ := made.finish (by rw [← syms_]; exact full) sound
-    exact ⟨a1,a2,more,a3,k,turn⟩
+    have : k = o'.symbols.val.length := by rw [← syms_] at upto ⊢; exact Nat.le_antisymm upto full
+    exact ⟨a1,a2,more,a3,this ▸ turn⟩
   · rw [syms_] at at_
     simp only at one
     obtain ⟨b1,u,one⟩ := bind_ok.mp one
@@ -269,13 +270,13 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
         have row : Row P m2 o' ⟨i1,i2,false,w,false⟩ (x,k) :=
           ⟨by rw [cut_ cast1]; exact fair.wrap p1,by rw [narrowed cast2 (by omega)]; exact c_,by simp [un],weak_is weak_,by simp [un]⟩
         obtain ⟨n1,n2,n3⟩ := made.push p2 at_ (by simp [seen,un]) rfl push room row
-        exact ⟨k+1,rfl,c2,fun s => by simp only; rw [n3]; exact id_ _,n1,n2,fun i z h => p2 i z (more i z h),p3⟩
+        exact ⟨k+1,rfl,c2,fun s => by simp only; rw [n3]; exact id_ _,n1,n2,fun i z h => p2 i z (more i z h),p3,lt⟩
     · have un : undefined x = false := by rw [← u]; simpa using n
       obtain ⟨b2,l,one⟩ := bind_ok.mp one
       have l := local_is l
       rcases tested one with ⟨y,one⟩ | ⟨n2,one⟩
       · cases same one
-        exact ⟨k+1,rfl,c2,id_,made.skip at_ (by simp [seen,un,← l,y]),rfl,more,fair.skip turn at_ (by simp [seen,un,← l,y])⟩
+        exact ⟨k+1,rfl,c2,id_,made.skip at_ (by simp [seen,un,← l,y]),rfl,more,fair.skip turn at_ (by simp [seen,un,← l,y]),lt⟩
       · rcases tested one with ⟨sec,one⟩ | ⟨sec,one⟩
         · obtain ⟨o1,ho1,one⟩ := bind_ok.mp one
           have : o1 = o' := Option.some.inj ((index_slice ho1).symm.trans ho)
@@ -293,7 +294,7 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
           | Ok id =>
             have kind_ : x.kind.val ≠ 3 := fun e => (by simpa using sec : x.kind ≠ 3#u8) (UScalar.eq_of_val_eq e)
             have see : seen x = true := by simp [seen,un,kind_]; simpa [l] using n2
-            obtain ⟨p1,p2,p3⟩ := fair.definition turn at_ un see dis call
+            obtain ⟨p1,p2,p3⟩ := fair.definition turn at_ un see dis c_ call
             cases same br
             obtain ⟨y1,new_,one⟩ := bind_ok.mp one
             obtain ⟨w,weak_,one⟩ := bind_ok.mp one
@@ -310,11 +311,11 @@ theorem rows_exact {N K E : Type} {inst : rows.Numbers N K E} {n : N} {P : K →
             have row : Row P m2 o1 ⟨i1,i2,true,w,gr⟩ (x,k) :=
               ⟨by rw [cut_ cast1]; exact fair.wrap p1,by rw [narrowed cast2 (by omega)]; exact c_,by simp [un],weak_is weak_,by simp [un,grouped_]⟩
             obtain ⟨n1,n2',n3⟩ := made.push p2 at_ see rfl push room row
-            exact ⟨k+1,rfl,c2,fun s => by simp only; rw [n3]; exact id_ _,n1,n2',fun i z h => p2 i z (more i z h),p3⟩
+            exact ⟨k+1,rfl,c2,fun s => by simp only; rw [n3]; exact id_ _,n1,n2',fun i z h => p2 i z (more i z h),p3,lt⟩
         · cases same one
           have kind_ : x.kind.val = 3 := by
             simpa using sec
-          exact ⟨k+1,rfl,c2,id_,made.skip at_ (by simp [seen,un,kind_]),rfl,more,fair.skip turn at_ (by simp [seen,un,kind_])⟩
+          exact ⟨k+1,rfl,c2,id_,made.skip at_ (by simp [seen,un,kind_]),rfl,more,fair.skip turn at_ (by simp [seen,un,kind_]),lt⟩
 
 #print axioms rows_exact
 end WasmRows

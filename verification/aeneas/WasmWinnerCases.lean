@@ -33,8 +33,7 @@ instance : Calls Unit where
   function22 _ _ _ _ _ _ _ _ := ok false
   function23 _ := ok ()
   function24 _ _ _ _ _ _ _ _ := ok (false,())
-  function25 s _ _ _ _ := ok (false,s)
-  function26 n _ ids := ok (n,ids)
+  function25 n _ ids := ok (n,ids)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -263,6 +262,14 @@ def MeetName := met 16#u32 none
 /-- They define them, and the file's archive member has numbers for them. -/
 def MeetOffered := met 0#u32 (some (slice [5#usize,6#usize]))
 
+/-- Which symbols the table of definitions has afterwards. The names have the numbers 5 and 6. -/
+def entered : Option (List Nat) :=
+  let o := {object 0#u32 with symbols := vec [symbol 0#u32,{symbol 0#u32 with «name» := toStr "b"}]}
+  (result (meet.record ⟨vec [],vec []⟩ ⟨slice [o],0#usize,[],false,0#usize,0#usize,(),slice [],some (slice [5#usize,6#usize]),rules⟩
+    ⟨noNames,(),(),(),some (vec []),⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.1.slots.map fun t => t.val.filterMap fun e => e.map (·.2.2.val)).join
+def MeetEntered := entered
+def MeetKept := entered
+
 /-! The rounds of archive resolution. -/
 
 /-- These steps load the first archive member and then nothing. Its name has the number 7. -/
@@ -296,5 +303,24 @@ def StepsRecord : Option Nat := (played 1 [object 0#u32,object 0#u32]).map fun s
 def StepsLast : Option (Nat × Nat) := result (do let st ← begin_ [object 0#u32]; state.State.load st 0#usize (object 0#u32)) fun st => (st.last.1.val,st.last.2.val)
 /-- No object is recorded yet. -/
 def StepsNew : Option Nat := result (begin_ [object 0#u32]) (·.processed.val)
+
+/-! Arranging the objects. -/
+
+def ArrangeSorted : Option Bool := result (arrange.sorted (slice [0#usize,1#usize])) id
+
+/-- Two objects change places. Both define the name weakly, and the first has it. -/
+def moved (twice : Bool) : Option (List Nat) :=
+  (result (do
+    let st ← begin_ [object 1#u32,object 1#u32]
+    let table := some (vec [some (toStr "a",(0#usize,0#usize))])
+    arrange.arrange {st with
+      symbols := ⟨vec [global 0#u32 true,global 0#u32 true],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩
+      known := {st.known with slots := table, learned := {st.known.learned with duplicate_definitions := twice}}}
+      ⟨slice [0#usize,1#usize],slice [1#usize,0#usize],slice []⟩ rules)
+    fun r => r.2.known.slots.map fun t => t.val.filterMap fun e => e.map (·.2.1.val)).join
+/-- Its definition goes with it. -/
+def ArrangeMoves := moved false
+/-- If the name was defined twice, the object that comes first now gets it. -/
+def ArrangeAgain := moved true
 
 end WasmWinnerCases

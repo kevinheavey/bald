@@ -155,12 +155,48 @@ pub struct CommandLinkedit {
     pub code_sig: Payload<CodeSig>,
 }
 
+/// How many symbols of each kind an image has.
+pub struct SymbolCounts {
+    pub total: u32,
+    pub local: u32,
+    pub defined: u32,
+    pub undefined: u32,
+    pub indirect: u32,
+}
+
+impl CommandLinkedit {
+    /// The pieces of `LinkeditLayout`, by `places` and `sizes` in the order of
+    /// the file. Those of the strings and the signature are `last`.
+    pub fn new(places: [u32; 11], sizes: [u32; 9], last: [u32; 2], symbols: &SymbolCounts) -> Self {
+        Self {
+            rebase: Payload::new(places[0], sizes[0]),
+            bind: Payload::new(places[1], sizes[1]),
+            weak_bind: Payload::new(places[2], sizes[2]),
+            chained: Payload::new(places[3], sizes[3]),
+            export: Payload::new(places[4], sizes[4]),
+            func_starts: Payload::new(places[5], sizes[5]),
+            data_in_code: Payload::new(places[6], sizes[6]),
+            symoff: places[7],
+            nsyms: symbols.total,
+            nlocal: symbols.local,
+            ndef: symbols.defined,
+            nundef: symbols.undefined,
+            indirect_off: places[8],
+            nindirect: symbols.indirect,
+            stroff: places[9],
+            strsize: last[0],
+            code_sig: Payload::new(places[10], last[1]),
+        }
+    }
+}
+
+/// Returns where the UUID goes, if the image has one. It is zero until then.
 pub fn write_header_and_commands(
     out: &mut [u8],
     commands: &CommandInputs,
     out_secs: &[OutSec],
     text_out: &[OutputSectionId],
-) -> Result<()> {
+) -> Result<Option<usize>> {
     write_commands(out, commands, out_secs, text_out).map_err(refusal)
 }
 
@@ -169,7 +205,7 @@ fn write_commands(
     commands: &CommandInputs,
     out_secs: &[OutSec],
     text_out: &[OutputSectionId],
-) -> std::result::Result<(), Refused> {
+) -> std::result::Result<Option<usize>, Refused> {
     let CommandInputs { header, segments, linkedit } = commands;
     let header_size = header.arch.header_size() as usize;
     let commands_end = header_size.checked_add(segments.sizeofcmds as usize).ok_or(Refused::Range)?;
@@ -198,7 +234,7 @@ fn write_commands(
         linkedit.data_in_code.write_command(out, &mut offset);
     }
     write_encryption(out, &mut offset, header, segments.text_filesize, out_secs, text_out)?;
-    write_uuid_and_versions(out, &mut offset, header);
+    let uuid = write_uuid_and_versions(out, &mut offset, header);
     match header.mode {
         OutputMode::DynamicExecutable => write_dynamic_executable_commands(out, &mut offset, header, segments),
         OutputMode::StaticExecutable => write_unix_thread(out, &mut offset, header.arch, segments.entry_addr),
@@ -210,7 +246,7 @@ fn write_commands(
     if offset != commands_end {
         return Err(Refused::Written { reserved: segments.sizeofcmds, emitted: offset - header_size });
     }
-    Ok(())
+    Ok(uuid)
 }
 
 /// The size of a command with a name behind `head` bytes.
@@ -624,11 +660,21 @@ fn write_dependencies(out: &mut [u8], offset: &mut usize, header: &CommandHeader
     }
 }
 
-fn write_uuid_and_versions(out: &mut [u8], offset: &mut usize, header: &CommandHeader<'_>) {
-    if !header.options.no_uuid {
+/// Fill in the UUID, which depends on the rest of the file.
+pub fn put_uuid(out: &mut [u8], mut at: usize, uuid: &[u8; 16]) {
+    put(out, &mut at, uuid);
+}
+
+/// Returns where the UUID goes.
+fn write_uuid_and_versions(out: &mut [u8], offset: &mut usize, header: &CommandHeader<'_>) -> Option<usize> {
+    let uuid = if header.options.no_uuid {
+        None
+    } else {
         put_words(out, offset, &[LC_UUID, UUID_CMD_SIZE]);
+        let uuid = *offset;
         put(out, offset, &[0; 16]);
-    }
+        Some(uuid)
+    };
     if !header.options.no_version_command {
         write_version(out, offset, header, header.platform_version);
         if let Some(variant) = header.options.platform_variant {
@@ -639,6 +685,7 @@ fn write_uuid_and_versions(out: &mut [u8], offset: &mut usize, header: &CommandH
         put_words(out, offset, &[LC_SOURCE_VERSION, SOURCE_VERSION_CMD_SIZE]);
         put(out, offset, &header.options.source_version.to_le_bytes());
     }
+    uuid
 }
 
 fn write_version(

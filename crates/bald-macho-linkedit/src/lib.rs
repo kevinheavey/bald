@@ -4,20 +4,11 @@ use bald_macho_output_early::Part;
 use std::path::Path;
 
 pub struct LinkeditLayout {
-    pub rebase: u32,
-    pub bind: u32,
-    pub weak_bind: u32,
-    pub chained: u32,
-    pub export: u32,
-    pub function_starts: u32,
-    pub data_in_code: u32,
-    pub symtab: u32,
-    pub indirect: u32,
-    pub strtab: u32,
-    /// Encoded string-table and function-start sizes.
+    /// Where each piece is in the file, in its order.
+    pub places: [u32; 11],
+    /// The encoded sizes of the pieces before the string table.
+    pub sizes: [u32; 9],
     pub strtab_size: u32,
-    pub function_starts_size: u32,
-    pub code_signature: u32,
     pub code_signature_size: u32,
     pub linkedit_size: u64,
     pub file_end: u64,
@@ -135,32 +126,20 @@ impl LinkeditLayout {
         let p = payload;
         let strtab_size =
             u32::try_from(len).map_err(|e| int_context(e, "Mach-O string-table payload exceeds 4 GiB"))?;
-        let function_starts_size = payload_size(p.function_starts.len(), "function-starts")?;
         let sizes = [
             payload_size(p.rebase.len(), "rebase")?,
             payload_size(p.bind.len(), "bind")?,
             payload_size(p.weak_bind.len(), "weak-bind")?,
             payload_size(p.chained.len(), "chained-fixup")?,
             payload_size(p.export.len(), "export")?,
-            function_starts_size,
+            payload_size(p.function_starts.len(), "function-starts")?,
             payload_size(p.data_in_code.len(), "data-in-code")?,
             payload_size(p.symtab.len(), "symbol-table")?,
             payload_size(p.indirect.len(), "indirect-symbol")?,
         ];
-        let [
-            rebase_offset,
-            bind_offset,
-            weak_bind_offset,
-            chained_offset,
-            export_offset,
-            function_starts_offset,
-            data_in_code_offset,
-            symtab_offset,
-            indirect_offset,
-            strtab_offset,
-            code_signature,
-        ] = place(start, sizes, strings_at, strtab_size, signed)
+        let places = place(start, sizes, strings_at, strtab_size, signed)
             .map_err(|name| anyhow::anyhow!("Mach-O {name} offset exceeds u32"))?;
+        let code_signature = places[10];
         let signature_identifier = output.file_name().and_then(|name| name.to_str()).unwrap_or("a.out").to_string();
         let code_signature_size = if signed {
             let slots = bald_macho_sign::n_code_slots(u64::from(code_signature))?;
@@ -173,19 +152,9 @@ impl LinkeditLayout {
             .checked_add(u64::from(code_signature_size))
             .context("Mach-O file size overflows u64")?;
         Ok(Self {
-            rebase: rebase_offset,
-            bind: bind_offset,
-            weak_bind: weak_bind_offset,
-            chained: chained_offset,
-            export: export_offset,
-            function_starts: function_starts_offset,
-            data_in_code: data_in_code_offset,
-            symtab: symtab_offset,
-            indirect: indirect_offset,
-            strtab: strtab_offset,
+            places,
+            sizes,
             strtab_size,
-            function_starts_size,
-            code_signature,
             code_signature_size,
             linkedit_size: file_end.checked_sub(fileoff).context("Mach-O __LINKEDIT end precedes its start")?,
             file_end,
@@ -193,19 +162,63 @@ impl LinkeditLayout {
         })
     }
 
+    pub fn rebase(&self) -> u32 {
+        self.places[0]
+    }
+
+    pub fn bind(&self) -> u32 {
+        self.places[1]
+    }
+
+    pub fn weak_bind(&self) -> u32 {
+        self.places[2]
+    }
+
+    pub fn chained(&self) -> u32 {
+        self.places[3]
+    }
+
+    pub fn export(&self) -> u32 {
+        self.places[4]
+    }
+
+    pub fn function_starts(&self) -> u32 {
+        self.places[5]
+    }
+
+    pub fn data_in_code(&self) -> u32 {
+        self.places[6]
+    }
+
+    pub fn symtab(&self) -> u32 {
+        self.places[7]
+    }
+
+    pub fn indirect(&self) -> u32 {
+        self.places[8]
+    }
+
+    pub fn strtab(&self) -> u32 {
+        self.places[9]
+    }
+
+    pub fn code_signature(&self) -> u32 {
+        self.places[10]
+    }
+
     /// Each piece of `payload` at its file offset, in file order.
     pub fn pieces<'a>(&self, payload: &LinkeditPayload<'a>) -> [(usize, &'a [u8]); 10] {
         [
-            (self.rebase as usize, payload.rebase),
-            (self.bind as usize, payload.bind),
-            (self.weak_bind as usize, payload.weak_bind),
-            (self.chained as usize, payload.chained),
-            (self.export as usize, payload.export),
-            (self.function_starts as usize, payload.function_starts),
-            (self.data_in_code as usize, payload.data_in_code),
-            (self.symtab as usize, payload.symtab),
-            (self.indirect as usize, payload.indirect),
-            (self.strtab as usize, payload.strtab),
+            (self.places[0] as usize, payload.rebase),
+            (self.places[1] as usize, payload.bind),
+            (self.places[2] as usize, payload.weak_bind),
+            (self.places[3] as usize, payload.chained),
+            (self.places[4] as usize, payload.export),
+            (self.places[5] as usize, payload.function_starts),
+            (self.places[6] as usize, payload.data_in_code),
+            (self.places[7] as usize, payload.symtab),
+            (self.places[8] as usize, payload.indirect),
+            (self.places[9] as usize, payload.strtab),
         ]
     }
 
@@ -595,7 +608,7 @@ mod tests {
         p.strtab = b"\0name\0";
         for (reserved_start, expected) in [(0, 24), (32, 32), (33, 40)] {
             let layout = LinkeditLayout::with_strings_at(0, &p, Path::new("a.out"), false, reserved_start).unwrap();
-            assert_eq!(layout.strtab, expected);
+            assert_eq!(layout.strtab(), expected);
             assert_eq!(layout.file_end, u64::from(expected) + p.strtab.len() as u64);
         }
     }

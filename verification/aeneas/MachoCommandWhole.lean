@@ -206,13 +206,33 @@ theorem together (c : Commands) (h : List UInt8) :
   simp only [Commands.loads,MachoLink.Loads.bytes,List.flatMap_append,List.flatMap_map,List.append_assoc,List.nil_append,List.flatMap_cons,List.flatMap_nil,
     List.append_nil]
 
-/-- **The whole writer.** If it succeeds, the file starts with the header and the commands, and the rest is as it was. -/
-theorem commands_written {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
-    (r : Ready c sections.val) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+/-- Where the image's UUID is: behind its command's two words. -/
+def uuidAt (c : Commands) : Nat :=
+  32 + (MachoLink.Loads.bytes (c.segments.map (fun s => .segment s.1 s.2) ++ c.fixupLoads ++
+    [.symbols c.symbols.1 c.symbols.2.1 c.symbols.2.2.1 c.symbols.2.2.2,.kinds c.kinds.1 c.kinds.2.1 c.kinds.2.2.1 c.kinds.2.2.2] ++
+    c.install.toList.map (fun x => .install x.1 x.2.1 x.2.2) ++ (if c.main.isNone then c.libraryLoads else []) ++
+    [.table 0x26 c.starts.1 c.starts.2,.table 0x29 c.data.1 c.data.2])).length + 8
+
+theorem head_long (a b c d e f g h : Nat) : ([] ++ fields [(4,a),(4,b),(4,c),(4,d),(4,e),(4,f),(4,g),(4,h)]).length = 32 := by
+  simp [MachoLink.Loads.fields_length,MachoLink.Loads.widths]
+
+/-- The commands in front of the UUID, one after the other. -/
+theorem uuid_place (c : Commands) {head d : List UInt8} (h : head.length = 32) (is : d = head ++ c.segments.flatMap (fun s => (Load.segment s.1 s.2).bytes) ++ MachoLink.Loads.bytes c.fixupLoads ++
+      MachoLink.Loads.bytes [.symbols c.symbols.1 c.symbols.2.1 c.symbols.2.2.1 c.symbols.2.2.2,.kinds c.kinds.1 c.kinds.2.1 c.kinds.2.2.1 c.kinds.2.2.2] ++
+      MachoLink.Loads.bytes (c.install.toList.map fun x => .install x.1 x.2.1 x.2.2) ++ MachoLink.Loads.bytes (if c.main.isNone then c.libraryLoads else []) ++
+      (Load.table 0x26 c.starts.1 c.starts.2).bytes ++ (Load.table 0x29 c.data.1 c.data.2).bytes) : d.length+8 = uuidAt c := by
+  simp only [is,uuidAt,MachoLink.Loads.bytes,List.flatMap_append,List.flatMap_cons,List.flatMap_nil,List.flatMap_map,List.length_append,List.append_nil,h]
+  omega
+
+/-- **The whole writer.** If it succeeds, the file starts with the header and the commands, and the rest is as it was.
+`at_` is where the UUID goes. -/
+theorem commands_written {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32} {at_}
+    (r : Ready c sections.val) (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ flags,
       let all := commandsOf c sections.val text_out.val flags
       octets out'.val = all.bytes ++ (octets out.val).drop all.bytes.length ∧ all.bytes.length = 32+c.segments.sizeofcmds.val ∧
         (∀ k ∈ [2,7,15,16,20,21,22,23], MachoLink.Image.bit flags k = flagged c.header sections.val k) ∧ flags < 2^32 ∧
-        all.loads.length < 2^32 ∧ (c.header.mode = .DynamicExecutable → c.segments.base.val ≤ c.segments.entry_addr.val) := by
+        all.loads.length < 2^32 ∧ (c.header.mode = .DynamicExecutable → c.segments.base.val ≤ c.segments.entry_addr.val) ∧
+        ∃ p, at_ = some p ∧ p.val = uuidAt all := by
   have p := r.plain
   unfold write_commands at run
   obtain ⟨i,size_,run⟩ := step run
@@ -268,8 +288,8 @@ theorem commands_written {out out' : Slice Std.U8} {c : CommandInputs} {sections
   past run with p12 o12 f12
   simp only [write_encryption,p.encryptable,Bool.false_eq_true,ite_false] at p12
   obtain ⟨rfl,rfl⟩ : o11 = o12 ∧ f11 = f12 := by simpa using p12
-  obtain ⟨⟨o13,f13⟩,p13,run⟩ := step run
-  have h13 := uuid_did h11 p.variant p.uuid p.version p.source p13
+  obtain ⟨⟨said,o13,f13⟩,p13,run⟩ := step run
+  obtain ⟨⟨u,said,place⟩,h13⟩ := uuid_did h11 p.variant p.uuid p.version p.source p13
   obtain ⟨⟨o14,f14,q⟩,p14,run⟩ := step run
   simp only [uncurry] at run
   obtain ⟨⟨⟩⟩ | e := q
@@ -284,7 +304,7 @@ theorem commands_written {out out' : Slice Std.U8} {c : CommandInputs} {sections
   · first | (obtain ⟨_,_,run⟩ := step run; simp at run; done) | simp at run
   rename_i full
   have full : f15.val = end_.val := by simpa using full
-  obtain rfl : o15 = out' := congrArg Prod.snd (got run)
+  obtain ⟨rfl,rfl⟩ : _ = at_ ∧ o15 = out' := by simpa using run
   have number := count_loads (sections := sections.val) (text_out := text_out.val) (flags := flags.val) p count_
   have h1 : (fields [(4,0xfeedfacf),(4,all.cpu),(4,all.subtype),(4,all.kind),(4,all.loads.length),(4,c.segments.sizeofcmds.val),(4,all.flags),(4,0)]).length = 32 := by
     simp only [MachoLink.Loads.fields_length,MachoLink.Loads.widths,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.reduceAdd]
@@ -298,12 +318,13 @@ theorem commands_written {out out' : Slice Std.U8} {c : CommandInputs} {sections
   have same : all.bytes = fields [(4,0xfeedfacf),(4,all.cpu),(4,all.subtype),(4,all.kind),(4,all.loads.length),(4,c.segments.sizeofcmds.val),(4,all.flags),(4,0)] ++
     MachoLink.Loads.bytes all.loads := by
     simp only [Commands.bytes,MachoLink.Loads.file,size]
-  refine ⟨flags.val,?_,?_,flags_say p flags_,by scalar_tac,?_,low⟩
+  refine ⟨flags.val,?_,?_,flags_say p flags_,by scalar_tac,?_,low,u,said,?_⟩
   · show octets _ = all.bytes ++ _
     rw [same]; exact whole.bytes
   · show all.bytes.length = _
     rw [same,List.length_append,h1,size]
   · rw [number]; scalar_tac
+  · exact place.trans (uuid_place all (head_long ..) rfl)
 
 #print axioms count_loads
 #print axioms commands_written

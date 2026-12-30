@@ -87,6 +87,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
         return Ok(ParsedDylibs {
             dylibs: rows.dylibs,
             implicit_parents: rows.implicit_parents,
+            other_parents: rows.other_parents,
             early_reexports: None,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: Vec::new(),
@@ -105,12 +106,14 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
         let rows = Rows {
             dylibs: result.dylibs,
             implicit_parents: result.implicit_parents,
+            other_parents: result.other_parents,
             previous_dylibs: result.previous_dylibs,
         };
         ticket.store(context, &rows);
         return Ok(ParsedDylibs {
             dylibs: rows.dylibs,
             implicit_parents: rows.implicit_parents,
+            other_parents: rows.other_parents,
             early_reexports: None,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: result.dependency_paths,

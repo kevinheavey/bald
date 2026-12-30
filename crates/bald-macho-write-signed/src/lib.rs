@@ -54,7 +54,7 @@ pub fn write_signed(
         .with_context(|| format!("cannot size output file {}", path.display()))?;
     let in_file = image.in_file();
     let head = early.as_ref().map_or(image.len(), |early| early.remaining(&image).len());
-    let [uuid, blob] = signature.deferred(&image);
+    let [uuid, blob] = signature.deferred();
     // Everything but the UUID's pages and the signature is final; write it
     // while the page hashes are taken.
     let (written, mut hashes) = {

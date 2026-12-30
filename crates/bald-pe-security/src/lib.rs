@@ -6,6 +6,7 @@ use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_synthetic::{
     COUNT_NAMES, ENCLAVE_NAME, FLAGS_NAME, FLAGS_OWNED, Guard, Policies, TABLE_NAMES, mangle,
 };
+use bald_pe_resolve_target::guard::{Listed, search};
 use bald_pe_warning::{GuardField, LoadConfig, Warning};
 use bald_pe_write_plan::{Def, NO_RVA, PeOptions};
 use bald_pe_write_prepare::Prepared;
@@ -526,46 +527,22 @@ fn named(
     imports: &ImportAddresses,
 ) -> Option<u64> {
     // CFG is resolved before the general alias publication pass, because its
-    // table/count symbols must themselves be available to aliases. Follow only
-    // missing names here, preserving the direct-definition fast path.
-    let mut name = name;
-    for _ in 0..=prepared.symbols.alias_limit() {
-        let definition = symbols.definitions.get(name).copied().or_else(|| {
-            if symbols.absolutes.contains_key(name) {
-                return None;
-            }
-            let alias = &prepared.symbols.local_weak[*local_weak.get(name)?];
-            let symbol = &objects[alias.object].symbols.at(alias.target.index());
-            if symbol.section_number <= 0 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
-                return None;
-            }
-            let (oi, rvas) = (alias.object, &symbols.local_rvas);
-            let rva = rvas.object(oi, &objects[oi], &prepared.placements[oi])?.get(alias.target.index())?;
-            let placement = prepared.placements[alias.object][symbol.section_number as usize - 1];
-            (rva != NO_RVA).then(|| Def::from_input(rva, placement.out, alias.object, alias.target.index()))
-        });
-        if let Some(def) = definition {
-            return defined(def, kind, typed, objects, prepared, thunks);
-        }
-        if symbols.absolutes.contains_key(name) {
+    // table/count symbols must themselves be available to aliases.
+    let local = |name: &[u8]| {
+        let alias = &prepared.symbols.local_weak[*local_weak.get(name)?];
+        let symbol = &objects[alias.object].symbols.at(alias.target.index());
+        if symbol.section_number <= 0 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
             return None;
         }
-        if let Some(&fallback) = prepared.symbols.coff_weak_by_source.get(name) {
-            name = fallback;
-            continue;
-        }
-        let imported = if kind == 1 {
-            name.strip_prefix(b"__imp_").and_then(|name| imports.slots.get(name)).copied()
-        } else {
-            imports.thunks.get(name).copied()
-        };
-        if imported.is_some() {
-            return imported;
-        }
-        let &fallback = prepared.symbols.alternate_by_source.get(name)?;
-        name = fallback;
+        let (oi, rvas) = (alias.object, &symbols.local_rvas);
+        let rva = rvas.object(oi, &objects[oi], &prepared.placements[oi])?.get(alias.target.index())?;
+        let placement = prepared.placements[alias.object][symbol.section_number as usize - 1];
+        (rva != NO_RVA).then(|| Def::from_input(rva, placement.out, alias.object, alias.target.index()))
+    };
+    match search(name, &symbols.name_context(prepared, imports), kind == 1, local)? {
+        Listed::Definition(def) => defined(def, kind, typed, objects, prepared, thunks),
+        Listed::Import(rva) => Some(rva),
     }
-    None
 }
 
 impl Security {

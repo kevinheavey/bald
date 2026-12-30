@@ -298,6 +298,83 @@ def unnamed(work, machine):
             ERRORS.append(f"{name} as {called} {machine}, without the export in_library: {lost}")
 
 
+# Functions for `--kill-at` in the order of the file, the names that a definition file lists, and the exports of LLD and of GNU ld with their functions.
+# LLD goes by the order of the list, and GNU ld by that of the whole names. For definitions that nobody listed LLD has the order of a hash table, so
+# there is only one with each name.
+CUT = {
+    "listed": ("_z@4 _z@8 _x@4 _x _third", "z@8 z@4 x@4 x third", {"z": "_z@8", "x": "_x@4", "third": "_third"}, {"z": "_z@4", "x": "_x", "third": "_third"}),
+    "turned": ("_z@4 _z@8 _x@4 _x @z@4 _third", "x x@4 z@4 z@8 @z@4 third", {"z": "_z@4", "x": "_x", "third": "_third"}, {"z": "@z@4", "x": "_x", "third": "_third"}),
+    "all": ("_z@4 @x@8 _w@@4 _third", None, {"z": "_z@4", "x": "@x@8", "w": "_w@@4", "third": "_third"}, {"z": "_z@4", "x": "@x@8", "w@": "_w@@4", "third": "_third"}),
+    "all, two with one name": ("_z@8 _z@4 _third", None, None, {"z": "_z@4", "third": "_third"}),
+}
+
+
+def cut(item):
+    """`--kill-at` gives several functions one name, and one of them counts."""
+    root, what = item
+    work = root / what.replace(" ", "-")
+    work.mkdir()
+    functions, listed, *wanted = CUT[what]
+    functions = functions.split()
+    (work / "all.s").write_text(".text\n.globl \"_begin@12\"\n\"_begin@12\": ret\n" + "".join(f'.globl "{f}"\n"{f}": movl ${i}, %eax\n ret\n' for i, f in enumerate(functions)))
+    run(CLANG, "--target=i686-w64-mingw32", "-c", "all.s", "-o", "all.o", where=work)
+    args = ["-m", "i386pe", "--shared", "-e", "_begin@12", "--kill-at", "all.o", "-o", "out.dll"]
+    if listed:
+        (work / "all.def").write_text("EXPORTS\n" + "\n".join(listed.split()) + "\n")
+        args.append("all.def")
+    makers = [("bald", "ld.lld", BALD / "ld.lld"), ("lean", "ld.lld", LEAN / "PeLinkMain"), ("bald", "ld", BALD / "ld"), ("lean", "ld", LEAN / "PeLinkMain")]
+    if wanted[0]:
+        makers.append(("lld", "ld.lld", LLD / "ld.lld"))
+    # GNU ld leaves some names twice if more than two are the same.
+    if (gnu := shutil.which(MACHINES["x86"][2])) and "turned" not in what:
+        makers.append(("GNU", "ld", gnu))
+    for name, called, linker in makers:
+        program = work / name / called
+        program.parent.mkdir(exist_ok=True)
+        program.symlink_to(Path(linker).resolve())
+        subprocess.run([program, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        where = f"{name} as {called}, names that --kill-at cuts, {what}"
+        if (found := verdict(work, "out.dll", called, args)) != "right":
+            ERRORS.append(f"{where}: {found}")
+        data = (work / "out.dll").read_bytes()
+        exports = exported(data)
+        numbers = {n: struct.unpack_from("<I", data, at + 1)[0] for n, (_, at) in exports.items() if n != "begin"}
+        expected = wanted[called == "ld"] or {"z": "_z@4", "third": "_third"}
+        if name != "lld" and {n: functions[i] for n, i in numbers.items()} != expected:
+            ERRORS.append(f"{where}: exports {numbers}")
+        # A name must not lead to a third function, and must be there. GNU ld writes a checksum, and zero stands for none.
+        checksum = struct.unpack_from("<I", data, 0x3C)[0] + 88
+        cell, third = exports["z"][0], exports["third"][0]
+        for change in ("leads elsewhere", "is lost"):
+            made = bytearray(data)
+            made[checksum:checksum + 4] = bytes(4)
+            if change == "is lost":
+                made = made.replace(b"\0third\0", b"\0thirt\0")
+            else:
+                made[cell:cell + 4] = made[third:third + 4]
+            (work / "changed.dll").write_bytes(made)
+            if "is not exported, or leads elsewhere" not in (lost := verdict(work, "changed.dll", called, args)) and "was not asked for" not in lost:
+                ERRORS.append(f"{where}, an export that {change}: {lost}")
+
+
+def exported(data):
+    """The names that a PE32 file exports, each with the places in the file of its address and of what it leads to."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    sections = [struct.unpack_from("<4I", data, pe + 24 + size + 40 * k + 8) for k in range(count)]
+
+    def at(rva):
+        return next(rva - start + raw for length, start, _, raw in sections if start <= rva < start + length)
+
+    names, addresses, listed, ordinals = struct.unpack_from("<4I", data, at(struct.unpack_from("<I", data, pe + 24 + 96)[0]) + 24)
+    found = {}
+    for k in range(names):
+        name = at(struct.unpack_from("<I", data, at(listed) + 4 * k)[0])
+        cell = at(addresses) + 4 * struct.unpack_from("<H", data, at(ordinals) + 2 * k)[0]
+        found[data[name:data.index(0, name)].decode()] = (cell, at(struct.unpack_from("<I", data, cell)[0]))
+    return found
+
+
 def late(work):
     """A library member that is loaded for a name which a later object defines."""
     sources = {"main.c": "extern int n; int start(void) { return n; }", "later.c": "int n = 7;", "member.c": "int n = 1; int more = 2;",
@@ -709,6 +786,9 @@ def main():
         damage(root / "damage")
         (root / "late").mkdir()
         late(root / "late")
+        (root / "cut").mkdir()
+        for what in CUT:
+            cut((root / "cut", what))
         for machine in MACHINES:
             (root / f"hint-{machine}").mkdir()
             hinted(root / f"hint-{machine}", machine)

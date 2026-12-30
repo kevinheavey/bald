@@ -3,6 +3,8 @@ use bald_pe_externals::referred::Referred;
 use bald_pe_names::names::{IdItem, NameMap};
 use bald_pe_write_types::InputSectionRef;
 
+pub mod scan;
+
 /// A definition's input identity survives GC; ICF supplies candidate IDs later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Definition {
@@ -27,6 +29,20 @@ impl Definition {
             Self::Absolute(_) | Self::Common | Self::Alternatives(_) => None,
         }
     }
+
+    /// Remember another definition of the same name. Each name merges in input
+    /// order. Keep only conflicting histories: GC prefers the first section,
+    /// whereas ICF prefers the first surviving section or absolute, ignoring
+    /// commons.
+    fn add(&mut self, new: Self, alternatives: &mut Vec<Vec<Self>>) {
+        if let Self::Alternatives(index) = *self {
+            alternatives[index].push(new);
+        } else {
+            let index = alternatives.len();
+            alternatives.push(vec![*self, new]);
+            *self = Self::Alternatives(index);
+        }
+    }
 }
 
 pub struct Definitions<'a> {
@@ -44,21 +60,9 @@ impl<'a> Definitions<'a> {
     pub fn from_groups(par: &bald_par::Par, groups: Groups<'a>, table: bald_coff::Names<'a>) -> Self {
         let alternatives = bald_par::Mutex::new(Vec::<Vec<Definition>>::new());
         let merge = |old: &mut Definition, new: Definition| {
-            if *old == new {
-                return;
+            if *old != new {
+                alternatives.with(|alternatives| old.add(new, alternatives));
             }
-            // Each name merges in input order. Keep only conflicting
-            // histories: GC prefers the first section, whereas ICF prefers
-            // the first surviving section or absolute, ignoring commons.
-            alternatives.with(|alternatives| {
-                if let Definition::Alternatives(index) = *old {
-                    alternatives[index].push(new);
-                } else {
-                    let index = alternatives.len();
-                    alternatives.push(vec![*old, new]);
-                    *old = Definition::Alternatives(index);
-                }
-            });
         };
         let names = match table {
             Some(table) => NameMap::from_groups_merging(par, groups, table, merge),

@@ -21,6 +21,7 @@ bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-resolve-target.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-types.workspace = true

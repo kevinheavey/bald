@@ -85,7 +85,7 @@ theorem gnu_ok {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w w' m 
     (counted : assign_ordinals m true = ok (.Ok numbered)) (table : table_entries numbered.deref = ok entries) :
     (∀ x ∈ ChosenGnu.wishes requests.val n.val, ∃ r ∈ entries.val.map row, r.Grants {x with directive := false}) ∧
       ∀ r ∈ entries.val.map row, ∃ x ∈ ChosenGnu.wishes requests.val n.val, r.Grants {x with directive := false} := by
-  obtain ⟨_,_,all,none_else⟩ := ChosenGnu.gnu_merged plain merged
+  obtain ⟨_,_,all,none_else,_⟩ := ChosenGnu.gnu_merged plain merged
   obtain ⟨rs,perm,made⟩ := numbers_ok counted
   have listed_ := entries_ok table (rs := rs) (by rwa [PeBytes.viewed])
   constructor

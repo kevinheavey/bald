@@ -172,7 +172,7 @@ def Link.offers? (l : Link) (table mutable_ : Bool) : Result (List Offered) := d
   let (_, names) := names.foldl (fun (seen, out) n =>
     if seen.contains n then (seen, out) else (seen.insert n, n :: out)) ((∅ : Std.HashSet String), [])
   -- An `export_name` is not a symbol, so options cannot ask for one.
-  let symbol (name : String) := l.chosen.contains name || l.absent name || name != "__wasm_init_memory" &&
+  let symbol (name : String) := l.chosen.contains name || l.absent name || l.lent name || name != "__wasm_init_memory" &&
     [SymbolKind.func, .global, .data, .table].any (l.makes · name)
   for name in l.options.entry do
     require (symbol name) s!"entry symbol not defined (pass --no-entry to suppress): {name}"

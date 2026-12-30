@@ -40,7 +40,7 @@ pub fn prepare<'a>(
         completed,
         rewrite_member,
         same_bytes,
-        provider_entries: (entries, last_entry, provider_repeats),
+        provider_entries: (entries, provider_repeats),
         deferred_libraries,
         arm64ec,
         archive_origins,
@@ -196,7 +196,6 @@ pub fn prepare<'a>(
         };
         ids_of.push(index_ids);
     }
-    last_entry.resize(providers.members.len(), usize::MAX);
     let firsts: Vec<usize> = parsed.iter().map(|&(i, ..)| i).collect();
     for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
         parsed.into_iter().zip(ids_of).zip(&repeat_of)
@@ -222,8 +221,7 @@ pub fn prepare<'a>(
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
-                if repeat.is_none() && providers.members[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
-                    last_entry[id] = i;
+                if repeat.is_none() {
                     entries.push((id, (i, off)));
                 }
             } else if !deferred_libraries.contains(&i)

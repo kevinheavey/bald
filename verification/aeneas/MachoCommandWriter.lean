@@ -474,17 +474,25 @@ theorem version_did {z out off d} (h : On z out off d) {header : CommandHeader} 
 
 theorem uuid_did {z out off d} (h : On z out off d) {header : CommandHeader} (single : header.options.platform_variant = none) (o1 : header.options.no_uuid = false)
     (o2 : header.options.no_version_command = false) (o3 : header.options.no_source_version = false) {out' off'}
-    (run : write_uuid_and_versions out off header = ok (out',off')) :
-    On z out' off' (d ++ MachoLink.Loads.bytes [.uuid (List.replicate 16 0),versionOf header,.source header.options.source_version.val]) := by
+    {at_} (run : write_uuid_and_versions out off header = ok (at_,out',off')) :
+    (∃ p, at_ = some p ∧ p.val = d.length+8) ∧ On z out' off' (d ++ MachoLink.Loads.bytes [.uuid (List.replicate 16 0),versionOf header,.source header.options.source_version.val]) := by
   unfold write_uuid_and_versions at run
   simp only [o1,o2,o3,single,Bool.false_eq_true,ite_false,lift,bind_ok,uncurry] at run
-  obtain ⟨⟨a1,b1⟩,q1,run⟩ := step run
-  obtain ⟨⟨a2,b2⟩,q2,q1⟩ := step q1
+  obtain ⟨⟨a1,b1,said⟩,q0,run⟩ := step run
+  obtain ⟨⟨a2,b2⟩,q2,q0⟩ := step q0
+  obtain ⟨⟨a0,b0⟩,q1,q0⟩ := step q0
+  obtain ⟨rfl,rfl,rfl⟩ : a0 = a1 ∧ b0 = b1 ∧ some b2 = said := by simpa using q0
   obtain ⟨⟨a3,b3⟩,q3,run⟩ := step run
   obtain ⟨⟨a4,b4⟩,q4,q3⟩ := step q3
   obtain ⟨rfl,rfl⟩ : a4 = a3 ∧ b4 = b3 := by simpa using q3
   obtain ⟨⟨a5,b5⟩,q5,run⟩ := step run
-  have last := put_did (words_did (version_did (put_did (words_did h q2) q1) single q4) q5) run
+  obtain ⟨⟨a6,b6⟩,q6,run⟩ := step run
+  obtain ⟨rfl,rfl,rfl⟩ : some b2 = at_ ∧ a6 = out' ∧ b6 = off' := by simpa using run
+  have two := words_did h q2
+  refine ⟨⟨b2,rfl,?_⟩,?_⟩
+  · rw [two.cursor,List.length_append]
+    simp [words,Array.to_slice,MachoLink.Loads.fields_length,MachoLink.Loads.widths]
+  have last := put_did (words_did (version_did (put_did two q1) single q4) q5) q6
   rw [zeros_are,word64] at last
   refine last.as ?_
   simp [MachoLink.Loads.bytes,Load.bytes,words,Array.to_slice,fields,bald_macho_types.LC_UUID,bald_macho_types.UUID_CMD_SIZE,

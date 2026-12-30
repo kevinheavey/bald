@@ -229,19 +229,6 @@ pub const IMAGE_REL_ARM64_BRANCH19: u16 = 0x000F; // B.cond
 pub const IMAGE_REL_ARM64_BRANCH14: u16 = 0x0010; // TBZ/TBNZ
 pub const IMAGE_REL_ARM64_REL32: u16 = 0x0011;
 
-/// COFF file header — 20 bytes, naturally sized (no interior padding).
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-#[repr(C)]
-pub struct FileHeader {
-    machine: u16,
-    number_of_sections: u16,
-    time_date_stamp: u32,
-    pointer_to_symbol_table: u32,
-    number_of_symbols: u32,
-    pub size_of_optional_header: u16,
-    characteristics: u16,
-}
-
 /// Normalized object header, retaining bigobj's 32-bit section count.
 #[derive(Clone, Copy)]
 pub struct ObjectHeader {
@@ -252,20 +239,6 @@ pub struct ObjectHeader {
     pub number_of_symbols: u32,
     pub size_of_optional_header: u16,
     pub characteristics: u16,
-}
-
-impl From<FileHeader> for ObjectHeader {
-    fn from(h: FileHeader) -> Self {
-        Self {
-            machine: h.machine,
-            number_of_sections: h.number_of_sections.into(),
-            time_date_stamp: h.time_date_stamp,
-            pointer_to_symbol_table: h.pointer_to_symbol_table,
-            number_of_symbols: h.number_of_symbols,
-            size_of_optional_header: h.size_of_optional_header,
-            characteristics: h.characteristics,
-        }
-    }
 }
 
 /// Section header — 40 bytes, as in the file, at the even addresses that
@@ -284,6 +257,8 @@ pub struct SectionHeader {
     pub number_of_line_numbers: u16,
     pub characteristics: u32,
 }
+
+const _: [(); 40] = [(); std::mem::size_of::<SectionHeader>()];
 
 impl SectionHeader {
     /// Size contributed by an input section. Only uninitialized data can
@@ -359,6 +334,26 @@ pub enum RelocationTableError {
     OutOfBounds,
 }
 
+impl RelocationTableError {
+    /// What is wrong with the section with this header, in a file of `size` bytes.
+    #[cold]
+    pub fn describe(self, header: &SectionHeader, size: usize) -> String {
+        match self {
+            Self::MissingPointer => {
+                format!("has {} relocations but no relocation-table pointer", header.number_of_relocations)
+            }
+            Self::InvalidExtendedSentinel(actual) => {
+                format!("sets IMAGE_SCN_LNK_NRELOC_OVFL but its relocation count is {actual:#x}, not 0xffff")
+            }
+            Self::TruncatedExtendedCount => "has a truncated extended relocation count".into(),
+            Self::ExtendedCountTooSmall(count) => {
+                format!("extended relocation count {count:#x} represents fewer than 0xffff relocations")
+            }
+            Self::OutOfBounds => format!("relocation table extends past the end of the {size:#x}-byte object"),
+        }
+    }
+}
+
 impl<'a> RelocationTable<'a> {
     pub const fn empty() -> Self {
         Self { bytes: &[], first_real: 0 }
@@ -395,7 +390,7 @@ impl<'a> RelocationTable<'a> {
 
     #[inline(always)]
     pub fn iter(self) -> impl ExactSizeIterator<Item = Reloc> + 'a {
-        self.bytes.as_chunks::<RELOC_SIZE>().0.iter().skip(self.first_real as usize).map(|bytes| {
+        self.bytes.as_chunks::<RELOC_SIZE>().0[self.first_real as usize..].iter().map(|bytes| {
             let record = FixedRecord::new(bytes).expect("fixed-size relocation chunk");
             RelocationRecord(record).decode()
         })

@@ -822,23 +822,30 @@ def isAutomatic (name : String) (f k : Nat) : Bool :=
       !reserved.has (if l.options.bfd then l.bare name else name) && !l.options.excluded.any (fun n => name == m.decorate n) && !kept
 
 /-- The definitions that nobody has to name. -/
-def automatic : List Ask :=
+def definitions : List Ask :=
   if !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun g => do
     let (f,k) ← l.resolved.named g.name
     -- LLD leaves out weak definitions.
     if g.chosen.any (·.claim matches .fallback ..) then none
-    let name := l.bare g.name
-    if l.isAutomatic g.name f k then
-      some { name := if l.options.job.killAt && l.options.machine == .i386 then Offered.killAt name else name, target := .inr g.name } else none
+    if l.isAutomatic g.name f k then some { name := l.bare g.name, target := .inr g.name } else none
 
-/-- What the DLL has to export. -/
-def asked : List Ask :=
+/-- An `Ask` with a name that `--kill-at` has cut. -/
+def _root_.PeLink.Meaning.Ask.cut (last : Bool) (a : Ask) : Ask := {a with name := PeLink.Link.cut last a.name}
+
+/-- The names that these get. -/
+def automatic : List Ask := if l.options.cuts then cutNamed Ask.wish (Ask.cut false) l.definitions else l.definitions
+
+/-- What the DLL has to export, before GNU ld cuts names. -/
+def wanting : List Ask :=
   let own := l.automatic
   -- An export with a name that was asked for comes before one that nobody named. LLD forgets what only an object says of it.
   let replaced := if l.options.bfd then ∅ else HashSet.ofList (own.map (·.name))
   let chosen := l.options.exports.filter fun a => !(a.directive && replaced.contains a.name)
   let named := HashSet.ofList (chosen.map (·.name))
   chosen ++ own.filter fun a => !named.contains a.name
+
+/-- What the DLL has to export. -/
+def asked : List Ask := if l.options.bfd && l.options.job.killAt then cutNamed Ask.wish (Ask.cut true) l.wanting else l.wanting
 
 /-- An export leads to what was asked for. -/
 def Serves (im : Image) (e : Export) (a : Ask) : Prop :=

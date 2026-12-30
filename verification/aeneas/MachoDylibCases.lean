@@ -26,8 +26,10 @@ def DylibPlaces : Option (List (Option Nat)) :=
 /-! ## The steps of a link -/
 
 instance : Foreign Unit where
+  type0 := Unit
 instance : Calls Unit where
   function0 a _ := ok a
+  function1 _ s := ok (s.val[0]?.map fun b => UScalar.cast .U32 b)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
 def few {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : Slice α := .from l (by scalar_tac)
@@ -82,6 +84,22 @@ def LeaveSystem : Option (List Bool) :=
 def LeaveUses : Option (List Bool) :=
   match (remove (vec [library "a",library "b"]) (vec [usual,{ usual with weak := true }]) (few [true,false])).match with
   | .ok (_,_,r) => some (r.val.map (·.weak))
+  | _ => none
+
+/-- The second name was in the third library before. The first library has it now. -/
+def moved : Option (List Bool) :=
+  match (fulfil (few [⟨2#usize,0#usize,vec [vec [2#u8]]⟩]) spares ordinals () (few [usual,usual,usual])).match with
+  | .ok r => some (r.val.map (·.autolinked))
+  | _ => none
+
+def HomeUsed := moved
+def HomeParent := moved
+
+/-- As above, but the one that the first passes on comes last. -/
+def SpreadLast : Option (List Bool) :=
+  match (spread_weak (few [{ usual with weak := true },usual])
+    (few [{ usual with weak := true },{ usual with autolinked := true, reexport_parent := some 0#usize }]) (few [0#usize,1#usize])).match with
+  | .ok r => some (r.val.map (·.weak))
   | _ => none
 
 end MachoDylibCases

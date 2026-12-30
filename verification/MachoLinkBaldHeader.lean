@@ -145,7 +145,7 @@ structure Fits (l : Link) : Prop where
   kind : c.kind = l.job.options.kind.code
   /-- Programs start at LC_MAIN, and nothing else has one. -/
   program : c.main.isSome = (l.job.options.kind == .program)
-  platform : c.target = l.job.platform
+  platform : c.target ∈ l.job.platforms
   install : c.install.map (fun x => (Image.letters x.1,x.2.1,x.2.2)) = if l.job.options.kind = .library then
       some (CoreLink.named (l.job.options.install.getD l.job.options.output),l.job.options.current,l.job.options.compatibility) else none
   runpaths : c.runpaths.map Image.letters = l.job.options.runpaths.map CoreLink.named
@@ -166,7 +166,7 @@ theorem asked {l : Link} {x : Seen} {b : ByteArray} (g : c.Good) (fits : c.Fits 
   constructor <;> dsimp only [seen]
   · rw [is]; rfl
   · rw [is]; exact fits.kind
-  · rw [is,← fits.platform]; rfl
+  · rw [is]; exact ⟨_,fits.platform,rfl⟩
   · rw [is]
     change (c.main.map fun _ => "/usr/lib/dyld") = _
     revert program

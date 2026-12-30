@@ -1,5 +1,6 @@
 #![forbid(clippy::pub_use)]
 mod discarded;
+pub mod guard;
 pub mod import_rva;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;

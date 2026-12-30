@@ -326,8 +326,8 @@ does, also if a function has it as its `export_name`. `names_granted` in [WasmNa
 - A shared library has them.
 - `--export` asks, not `--entry`, and they have only weak references or options ignore missing exports.
 
-`Link.granted` gets `Walked.Roots.granted` from that. It leaves out names that only a shared library has: the claim wants an export for `--export=f`, but Bald and newer versions of wasm-ld
-export nothing then, and wasm-ld 18 refuses. What stays assumed is what the methods of `Exporting` say (`Holds`), and that the caller stops if it has errors.
+`Link.granted` gets `Walked.Roots.granted` from that. If only a shared library has a name that `--export` or `--entry` asks for, the claim wants no export (`Link.lent`):
+wasm-ld 23 and Bald then write none, though wasm-ld 18 refuses the link. What stays assumed is what the methods of `Exporting` say (`Holds`), and that the caller stops if it has errors.
 
 ### The order of the files
 
@@ -420,12 +420,21 @@ that it can change, so Rust's types say what the others would have to be read fo
 - Each object is that of a file of the command or of one archive member, and has the symbols and groups of that file (`Kept`).
 - The groups are decided on as in one go over the objects, in the order in which they came (`Kept.settled`).
 - The symbols of all objects are recorded with the numbers of their names before `order` gets them. Then the replay has what `order_right` asks for (`Kept.replays`).
+- While Bald keeps a table of definitions, it has the definitions of all recorded files in the order of the objects (`Kept.table_`), as `follows` asks. `replay_definitions` begins with that.
 
 It holds from the state that `State::new` makes (`started`). If no archive or library is there, `direct` ends the first round before anything is recorded (`Ended`).
 
-What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, reject no group, and compile nothing.
+What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, leave the table of definitions alone, reject no group, and compile nothing.
 **None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
 and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
+
+**Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again
+if that can change one, and moves the objects and the table of definitions. `arrange_right` in [WasmArrange](../verification/aeneas/WasmArrange.lean) proves that this ends in `Arranged`, which `chosen_right` and
+`nobody_right` begin with. It joins the state after the rounds, what `order_right` says of the order, and the theorems about each part. **Not proved yet:**
+
+- Before `arrange`, `archive_resolve` writes the ranks of symbols and `shared_weak` into the objects. No theorem says that this leaves the rest of them alone.
+- If the rounds end without a table of definitions, Bald looks for each definition once more (`select::definitions`). The theorems about [the winner](#the-definition-of-each-name) are not joined with that.
+- `archive_resolve` skips the replay if nothing can depend on it (`order` in [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs)): no member is loaded, no shared library is there, and so on. That the order is then the one on the command line is not proved.
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
 `selected_right` proves what `Selected.Fits` says about files, for links without `--wrap`: which symbol stands for which, and what it is. The reader of objects owes that a symbol of
@@ -436,8 +445,7 @@ chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the f
 that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
 (`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
 
-**Next:** what the last step does with the order (`reorder` in [archive_resolve.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve.rs)): that it calls `reselect_comdats`, `permute` and
-`replay_definitions` as the theorems above need (`Arranged`). That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**Next:** the three points under "Arranging the objects". That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

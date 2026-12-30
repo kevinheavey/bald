@@ -1,6 +1,6 @@
 use crate::discarded;
-use crate::object::{Chunk, Object, Reloc, relocations};
-use anyhow::{Context, Result, ensure};
+use crate::object::{Chunk, Custom, Object, Reloc, relocations};
+use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::binary::Reader;
 use bald_wasm_reloc_field::{Addend, Operand};
 
@@ -81,99 +81,135 @@ fn decode_relocations<R: relocations::Representation>(
     sections: &[u8],
     relocations: &[&[u8]],
 ) -> Result<bool> {
-    let mut custom_by_section = vec![None; sections.len()];
-    for (index, custom) in o.custom.iter().enumerate() {
-        custom_by_section[custom.section] = Some(index);
-    }
-    let data_base = o.code.len();
-    let global_base = data_base + o.data.len();
-    let custom_base = global_base + o.defined_globals.len();
+    let customs = customs_by_section(&o.custom, sections.len());
     let mut out = Decoded::default();
     let mut seen_targets = vec![false; sections.len()];
     for bytes in relocations {
-        let mut s = Reader::new(bytes);
-        let target = s.u32()? as usize;
-        let section = *sections.get(target).context("invalid relocation section index")?;
-        let custom = custom_by_section.get(target).copied().flatten();
-        if section == 0 && custom.is_none() {
-            // "linking", "producers" and the like are rebuilt, not relocated:
-            // these relocations were meant for another section.
-            ensure!(s.u32()? == 0, "relocations against a metadata section");
-            continue;
-        }
-        ensure!(matches!(section, 0 | 6 | 10 | 11), "invalid relocation target");
-        // The target section is constant for this entire relocation list.
-        let (base, chunks): (usize, &mut [Chunk]) = if let Some(index) = custom {
-            (custom_base + index, std::slice::from_mut(&mut o.custom[index].chunk))
-        } else if section == 6 {
-            (global_base, &mut o.defined_globals)
-        } else if section == 10 {
-            (0, &mut o.code)
-        } else {
-            (data_base, &mut o.data)
-        };
-        // A monotonic list proves disjointness while its bounds are hot.
-        // Repeated target sections and unordered records keep the general
-        // per-chunk check below, including its diagnostic precedence.
-        out.overlap |= std::mem::replace(&mut seen_targets[target], true);
-        if !decode_section::<R>(&mut s, &o.symbols, o.type_info.len(), section, base, chunks, &mut out)? {
+        if !decode_list::<R>(o, sections, &customs, bytes, &mut seen_targets, &mut out)? {
             return Ok(false);
         }
-        s.finish()?;
     }
-    let Decoded { records: mut decoded, overlap, extra_runs, code_ref_funcs, custom_type_relocs } = out;
-    o.code_ref_funcs |= code_ref_funcs;
-    o.custom_type_relocs |= custom_type_relocs;
-    // Ordinary chunks already have ranges into the final allocation.
-    // Only inputs that revisit a chunk need regrouping. Sort runs, rather
-    // than individual relocations, preserving original per-chunk order.
-    if !extra_runs.is_empty() {
-        let mut runs: Vec<_> = o
-            .code
-            .iter()
-            .chain(&o.data)
-            .chain(&o.defined_globals)
-            .chain(o.custom.iter().map(|custom| &custom.chunk))
-            .enumerate()
-            .filter(|(_, chunk)| !chunk.relocs.is_empty())
-            .map(|(index, chunk)| (index, chunk.relocs.clone()))
-            .collect();
-        runs.extend(extra_runs);
-        runs.sort_by_key(|(index, _)| *index);
-        let mut ordered_ranges = Vec::with_capacity(runs.len());
-        let mut position = 0;
-        let mut runs = runs.into_iter().peekable();
-        for (index, chunk) in o
-            .code
-            .iter_mut()
-            .chain(&mut o.data)
-            .chain(&mut o.defined_globals)
-            .chain(o.custom.iter_mut().map(|custom| &mut custom.chunk))
-            .enumerate()
-        {
-            let start = position;
-            while runs.peek().is_some_and(|(key, _)| *key == index) {
-                let (_, range) = runs.next().unwrap();
-                position += range.len();
-                ordered_ranges.push(range);
-            }
-            chunk.relocs = start..position;
-        }
-        debug_assert!(runs.next().is_none());
-        debug_assert_eq!(position, decoded.len());
-        let mut regrouped = Vec::with_capacity(decoded.len());
-        for range in ordered_ranges {
-            regrouped.extend_from_slice(&decoded[range]);
-        }
-        decoded = regrouped;
-    }
-    o.relocations = R::finish(decoded);
-    if !overlap {
+    o.code_ref_funcs |= out.code_ref_funcs;
+    o.custom_type_relocs |= out.custom_type_relocs;
+    if !out.extra_runs.is_empty() || out.overlap {
+        settle::<R>(o, &mut out)?;
         return Ok(true);
     }
-    // Preserve input relocation order, but validate overlap in offset
-    // order. Large C++ debug sections can have thousands of relocations;
-    // rescanning every earlier relocation for each one is quadratic.
+    o.relocations = R::finish(out.records);
+    Ok(true)
+}
+
+/// Relocations that are not in the order of their chunks and offsets.
+#[cold]
+fn settle<R: relocations::Representation>(o: &mut Object<'_>, out: &mut Decoded<R::Record>) -> Result<()> {
+    if !out.extra_runs.is_empty() {
+        regroup(o, out);
+    }
+    o.relocations = R::finish(std::mem::take(&mut out.records));
+    if out.overlap { check_overlaps(o) } else { Ok(()) }
+}
+
+/// The number of the custom section that each section is, if it is kept.
+fn customs_by_section(customs: &[Custom<'_>], sections: usize) -> Vec<Option<usize>> {
+    let mut found = vec![None; sections];
+    for (index, custom) in customs.iter().enumerate() {
+        found[custom.section] = Some(index);
+    }
+    found
+}
+
+/// Read one relocation section. Returns false if a record does not fit the
+/// representation.
+fn decode_list<R: relocations::Representation>(
+    o: &mut Object<'_>,
+    sections: &[u8],
+    customs: &[Option<usize>],
+    bytes: &[u8],
+    seen_targets: &mut [bool],
+    out: &mut Decoded<R::Record>,
+) -> Result<bool> {
+    let mut s = Reader::new(bytes);
+    let target = s.u32()? as usize;
+    let section = *sections.get(target).context("invalid relocation section index")?;
+    // A monotonic list proves disjointness while its bounds are hot.
+    // Repeated target sections and unordered records keep the general
+    // per-chunk check, including its diagnostic precedence.
+    out.overlap |= std::mem::replace(&mut seen_targets[target], true);
+    // Chunks are numbered in this order.
+    let data_base = o.code.len();
+    let global_base = data_base + o.data.len();
+    let custom_base = global_base + o.defined_globals.len();
+    let types = o.type_info.len();
+    let complete = match section {
+        10 => decode_section::<R>(&mut s, &o.symbols, types, section, 0, &mut o.code, out)?,
+        11 => decode_section::<R>(&mut s, &o.symbols, types, section, data_base, &mut o.data, out)?,
+        6 => decode_section::<R>(&mut s, &o.symbols, types, section, global_base, &mut o.defined_globals, out)?,
+        0 => {
+            let Some(index) = customs[target] else {
+                // "linking", "producers" and the like are rebuilt, not
+                // relocated: these relocations were meant for another section.
+                ensure!(s.u32()? == 0, "relocations against a metadata section");
+                return Ok(true);
+            };
+            let chunk = std::slice::from_mut(&mut o.custom[index].chunk);
+            decode_section::<R>(&mut s, &o.symbols, types, section, custom_base + index, chunk, out)?
+        }
+        _ => bail!("invalid relocation target"),
+    };
+    if complete {
+        s.finish()?;
+    }
+    Ok(complete)
+}
+
+/// Ordinary chunks already have ranges into the final allocation. Only inputs
+/// that revisit a chunk need regrouping. Sort runs, rather than individual
+/// relocations, preserving original per-chunk order.
+fn regroup<T: Clone>(o: &mut Object<'_>, out: &mut Decoded<T>) {
+    let mut runs: Vec<_> = o
+        .code
+        .iter()
+        .chain(&o.data)
+        .chain(&o.defined_globals)
+        .chain(o.custom.iter().map(|custom| &custom.chunk))
+        .enumerate()
+        .filter(|(_, chunk)| !chunk.relocs.is_empty())
+        .map(|(index, chunk)| (index, chunk.relocs.clone()))
+        .collect();
+    runs.append(&mut out.extra_runs);
+    runs.sort_by_key(|(index, _)| *index);
+    let mut ordered_ranges = Vec::with_capacity(runs.len());
+    let mut position = 0;
+    let mut runs = runs.into_iter().peekable();
+    for (index, chunk) in o
+        .code
+        .iter_mut()
+        .chain(&mut o.data)
+        .chain(&mut o.defined_globals)
+        .chain(o.custom.iter_mut().map(|custom| &mut custom.chunk))
+        .enumerate()
+    {
+        let start = position;
+        while runs.peek().is_some_and(|(key, _)| *key == index) {
+            let (_, range) = runs.next().unwrap();
+            position += range.len();
+            ordered_ranges.push(range);
+        }
+        chunk.relocs = start..position;
+    }
+    debug_assert!(runs.next().is_none());
+    debug_assert_eq!(position, out.records.len());
+    let mut regrouped = Vec::with_capacity(out.records.len());
+    for range in ordered_ranges {
+        regrouped.extend_from_slice(&out.records[range]);
+    }
+    out.records = regrouped;
+}
+
+/// Preserve input relocation order, but validate overlap in offset order.
+/// Large C++ debug sections can have thousands of relocations; rescanning
+/// every earlier relocation for each one is quadratic.
+fn check_overlaps(o: &Object<'_>) -> Result<()> {
     for chunk in
         o.code.iter().chain(&o.data).chain(&o.defined_globals).chain(o.custom.iter().map(|custom| &custom.chunk))
     {
@@ -193,7 +229,7 @@ fn decode_relocations<R: relocations::Representation>(
         ranges.sort_unstable();
         ensure!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0), "overlapping relocations");
     }
-    Ok(true)
+    Ok(())
 }
 
 /// What the relocation sections read so far say.

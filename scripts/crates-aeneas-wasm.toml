@@ -200,16 +200,23 @@ modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [],
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
 [wasm-parse]
-roots = ["crate::symbols::read_table", "bald_wasm_input_relocs::input_relocs::decode_section", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
-include = ["bald_wasm_object::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_"]
-uses = ["binary-read"]
+roots = ["crate::parse::linking_section", "bald_wasm_object_sections::frames", "bald_wasm_object_sections::module", "bald_wasm_input_relocs::input_relocs::decode_relocations", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+include = ["bald_wasm_object::_", "bald_wasm_object_sections::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_", "bald_wasm_types::table_type::_", "bald_wasm_value_types::_", "bald_wasm_const_expr::_"]
+uses = ["binary-read", "wasm-value-types"]
+opaque = ["bald_wasm_input_relocs::input_relocs::settle"]
+functions = ["bald_wasm_types.types.InputTypes.len"]
 cases = "WasmParseCases"
-modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held"] }
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held", "relocs_meet"], WasmParseMeets = [], WasmParseLists = ["functions_read", "tags_read", "constructors_read"], WasmParseValue = ["value_reads"], WasmParseTypes = ["memory_meets", "table_meets"], WasmParseSections = ["bodies_read", "segments_read", "infos_read"], WasmParseFrames = ["frames_read", "known_first", "tables_read", "memory_read"], WasmParseConstant = ["globals_read"], WasmParseGroups = ["comdats_read"], WasmParseImports = ["imports_read"], WasmParseModule = ["sections_read"], WasmParseObject = ["object_symbols", "laid_fresh"], WasmParseLinking = ["linking_held"] }
 
 [wasm-parse.models]
+"core.slice.raw.from_mut" = "fun x => ok (.from [x] (by simp; scalar_tac), fun s => s.val.headD x)"
+# The Lean linker refuses the lists that need this.
+"bald_wasm_input_relocs.input_relocs.settle" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
 "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
 "anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
@@ -218,6 +225,16 @@ modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmPa
 "alloc.vec.Vec.reserve" = "fun v _ => ok v"
 "core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
 "P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"U8.Insts.CoreFmtLowerHex.fmt" = "fail"
+"bald_par.Once" = "Option T"
+"bald_ragged_table.RaggedTable" = "Unit"
+"hashbrown_1.set.HashSet" = "List T"
+"foldhash.fast.RandomState" = "Unit"
+"bald_wasm_const_expr.BoundExpression" = "Unit"
+"bald_wasm_types.types.InputTypes" = "Unit"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
@@ -577,12 +594,12 @@ fun m k v => do
 # How archive resolution selects: groups, definitions, the replay's rows, numbers of names, and the members that become objects.
 [wasm-archive-rounds]
 uses = ["wasm-load-order"]
-roots = ["bald_wasm_resolution::link::resolve", "bald_wasm_resolution::winner::ordinary_winner", "bald_wasm_resolution::winner::record_definition", "bald_wasm_resolution::winner::keep_first_definitions", "bald_wasm_resolution::comdat::select_comdats", "bald_wasm_resolution::comdat::reselect_comdats", "bald_wasm_resolution::reorder::replay_definitions", "bald_wasm_resolution::reorder::first_definitions", "bald_wasm_resolution::reorder::activate", "bald_wasm_resolution::reorder::admit", "bald_wasm_resolution::reorder::positions", "bald_wasm_resolution::reorder::permute", "crate::meet::record", "crate::rounds", "crate::state::_::new", "crate::offers::number_all", "crate::offers::rows", "bald_wasm_names::names::_::intern", "bald_wasm_names::names::_::get"]
+roots = ["bald_wasm_resolution::link::resolve", "bald_wasm_resolution::winner::ordinary_winner", "bald_wasm_resolution::winner::record_definition", "bald_wasm_resolution::winner::keep_first_definitions", "bald_wasm_resolution::comdat::select_comdats", "bald_wasm_resolution::comdat::reselect_comdats", "bald_wasm_resolution::reorder::replay_definitions", "bald_wasm_resolution::reorder::first_definitions", "bald_wasm_resolution::reorder::activate", "bald_wasm_resolution::reorder::admit", "bald_wasm_resolution::reorder::positions", "bald_wasm_resolution::reorder::permute", "crate::meet::record", "crate::rounds", "crate::arrange::arrange", "crate::state::_::new", "crate::offers::number_all", "crate::offers::rows", "bald_wasm_names::names::_::intern", "bald_wasm_names::names::_::get"]
 include = ["bald_wasm_object::object::_", "bald_wasm_load_symbols::_", "bald_wasm_resolution::_", "bald_wasm_names::names::_", "bald_wasm_archive::archive::Lazy", "bald_wasm_archive::archive::Providers", "bald_wasm_archive::archive::_::is_native", "bald_wasm_archive::archive::_::native_definitions"]
-opaque = ["crate::meet::enter", "crate::offers::number_bitcode"]
+opaque = ["crate::offers::number_bitcode"]
 arbitrary = true
 cases = "WasmWinnerCases"
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "grouped_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmActive = ["activate_exact"], WasmAdmitted = ["start", "admit_exact"], WasmReorder = ["follows"], WasmRows = ["rows_exact"], WasmFirsts = ["firsts_right"], WasmChosen = ["discarded_is", "grouped_is", "resolve_exact", "rows_right", "shows_right", "arranged", "chosen_right", "nobody_right", "active_right"], WasmNamed = ["input_exact", "intern_exact", "get_exact", "fresh"], WasmMeet = ["fair", "met_exact"], WasmOffers = ["number_exact", "cut_exact", "offers_exact"], WasmRounds = ["Recorded.next", "decided", "offered_right", "good"], WasmSteps = ["Kept.select", "Kept.record", "Kept.load", "rounds_right", "started", "Kept.settled", "Kept.replays"], WasmSelected = ["table_right", "selected_right"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "grouped_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmActive = ["activate_exact"], WasmAdmitted = ["start", "admit_exact"], WasmReorder = ["follows"], WasmRows = ["rows_exact"], WasmFirsts = ["firsts_right"], WasmChosen = ["discarded_is", "grouped_is", "resolve_exact", "rows_right", "shows_right", "arranged", "chosen_right", "nobody_right", "active_right"], WasmNamed = ["input_exact", "intern_exact", "get_exact", "fresh"], WasmMeet = ["fair", "met_exact"], WasmOffers = ["number_exact", "cut_exact", "offers_exact"], WasmRounds = ["Recorded.next", "decided", "offered_right", "good"], WasmSteps = ["Kept.select", "Kept.record", "Kept.load", "rounds_right", "started", "Kept.settled", "Kept.named", "Kept.replays"], WasmArrange = ["rows_kept", "sorted_exact", "rebind_exact", "arrange_right"], WasmSelected = ["table_right", "selected_right"] }
 
 # A table is the list of its entries with the hashes that they were given,
 # latest first. An entry is only found by its own hash.

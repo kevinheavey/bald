@@ -65,9 +65,14 @@ pub fn record<'a>(symbols: &mut Symbols, meeting: &Meeting<'_, 'a>, known: &mut 
 /// Whether the name had one.
 #[inline]
 fn enter<'a>(slots: &mut Slots<'a>, id: usize, objects: &[Object<'a>], rules: Rules<'_>, at: (usize, usize)) -> bool {
-    let Some(table) = slots else { return false };
-    let duplicate = table.get(id).is_some_and(Option::is_some);
-    if record_definition(table, id, objects, rules, at).is_none() {
+    let (duplicate, clear) = match slots {
+        Some(table) => {
+            let duplicate = matches!(table.get(id), Some(Some(_)));
+            (duplicate, record_definition(table, id, objects, rules, at).is_some())
+        }
+        None => return false,
+    };
+    if !clear {
         *slots = None;
     }
     duplicate

@@ -108,21 +108,40 @@ pub fn code_page_hash(bytes: &[u8]) -> [u8; 32] {
     sha256(bytes)
 }
 
-/// `code_page_hash` of each of `pages`, two at a time.
-pub fn code_page_hashes<'a>(hashes: &mut [[u8; 32]], pages: impl IntoIterator<Item = &'a [u8]>) {
-    let mut waiting: Option<(&mut [u8; 32], &[u8])> = None;
-    for (hash, page) in hashes.iter_mut().zip(pages) {
-        // What may be padding is left to `code_page_hash`.
-        if page.len() != 4096 || [0, 2048, 4088].iter().all(|&at| page[at..at + 8] == [0; 8]) {
-            *hash = code_page_hash(page);
-        } else if let Some((other, first)) = waiting.take() {
-            [*other, *hash] = bald_sha256::sha256_pair([first, page]);
-        } else {
-            waiting = Some((hash, page));
-        }
+/// Whether a page is short or may be padding, both of which are left to
+/// `code_page_hash`.
+fn hashed_alone(page: &[u8]) -> bool {
+    if page.len() != 4096 {
+        return true;
     }
-    if let Some((hash, page)) = waiting {
-        *hash = sha256(page);
+    let words = page.as_chunks::<8>().0;
+    words[0] == [0; 8] && words[256] == [0; 8] && words[511] == [0; 8]
+}
+
+/// `code_page_hash` of each of `pages`, two at a time. A page waits for the
+/// next one that has to be hashed.
+pub fn code_page_hashes<'a>(hashes: &mut [[u8; 32]], pages: impl IntoIterator<Item = &'a [u8]>) {
+    let mut waiting: Option<(usize, &[u8])> = None;
+    let mut index = 0;
+    #[expect(clippy::explicit_counter_loop, reason = "the Lean proof counts the pages itself")]
+    for page in pages {
+        if index >= hashes.len() {
+            break;
+        }
+        if hashed_alone(page) {
+            hashes[index] = code_page_hash(page);
+        } else if let Some((other, first)) = waiting {
+            let pair = bald_sha256::sha256_pair([first, page]);
+            hashes[other] = pair[0];
+            hashes[index] = pair[1];
+            waiting = None;
+        } else {
+            waiting = Some((index, page));
+        }
+        index += 1;
+    }
+    if let Some((other, page)) = waiting {
+        hashes[other] = sha256(page);
     }
 }
 

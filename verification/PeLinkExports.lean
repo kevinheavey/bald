@@ -49,12 +49,6 @@ def decorate (e : Offered) (m : Machine) (gnu directive : Bool) : Offered :=
     { e with link, symbol := if e.forward.isSome then "" else full e.symbol
              name := if link.startsWith "_" && (gnu || !link.contains '@') then (link.drop 1).toString else link }
 
-/-- Drop the size of the arguments, and the `@` in front of a `__fastcall` function. -/
-def killAt (name : String) : String :=
-  if name.startsWith "?" then name else
-    let name := if name.startsWith "@" then (name.drop 1).toString else name
-    (name.splitOn "@").headD name
-
 def number (e : Offered) (s : String) : Result Offered :=
   match s.toNat? with
   | some n => if s.toList.all Char.isDigit && 0 < n && n < 65536 then .ok { e with ordinal := some n } else .error s!"invalid ordinal {s}"

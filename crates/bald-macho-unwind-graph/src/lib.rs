@@ -25,17 +25,24 @@ struct NamedLink {
     next: usize,
 }
 impl NamedEdges {
-    pub fn visit(&self, atom: AtomId, mut take: impl FnMut(&RelocationInfo)) {
-        let Some(Some(row)) = self.rows.get(atom.object().index()) else {
-            return;
-        };
-        let mut head = row.heads[atom.section().index()];
-        while head != 0 {
-            let link = &row.links[head - 1];
-            for relocation in &row.relocations[link.span.clone()] {
-                take(relocation);
+    /// Where the references of `atom` begin, for [`Self::next`].
+    #[inline]
+    pub fn first(&self, atom: AtomId) -> usize {
+        match self.rows.get(atom.object().index()) {
+            Some(Some(row)) => row.heads[atom.section().index()],
+            _ => 0,
+        }
+    }
+
+    /// Some references of `atom`, and where the others begin. None if there are no more.
+    #[inline]
+    pub fn next(&self, atom: AtomId, at: usize) -> Option<(&[RelocationInfo], usize)> {
+        match self.rows.get(atom.object().index()) {
+            Some(Some(row)) if at != 0 => {
+                let link = &row.links[at - 1];
+                Some((&row.relocations[link.span.start..link.span.end], link.next))
             }
-            head = link.next;
+            _ => None,
         }
     }
 }

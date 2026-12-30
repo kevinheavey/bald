@@ -348,16 +348,44 @@ pub fn fulfil_previous(
         return;
     }
     let imported: NameSet = imports.collect();
-    for edge in previous {
-        if edge.symbols.iter().any(|symbol| {
-            names.find(symbol).is_some_and(|id| {
-                imported.contains(&id)
-                    && import_ordinal.get(&id).is_some_and(|ordinal| ordinal.raw() == edge.provider as i64 + 1)
-            })
-        }) {
+    fulfil(previous, &imported, import_ordinal, names, uses);
+}
+
+fn fulfil(
+    previous: &[bald_macho_types::PreviousDylib],
+    imported: &NameSet,
+    import_ordinal: &NameMap<DylibOrdinal>,
+    names: &NameTable,
+    uses: &mut [DylibUse],
+) {
+    let mut index = 0;
+    while index < previous.len() {
+        let edge = &previous[index];
+        if provides(edge, imported, import_ordinal, names) {
             uses[edge.parent].autolinked = true;
         }
+        index += 1;
     }
+}
+
+/// Whether the image imports one of the names from their older home.
+fn provides(
+    edge: &bald_macho_types::PreviousDylib,
+    imported: &NameSet,
+    import_ordinal: &NameMap<DylibOrdinal>,
+    names: &NameTable,
+) -> bool {
+    let mut index = 0;
+    while index < edge.symbols.len() {
+        if let Some(name) = names.find(&edge.symbols[index])
+            && imported.contains(&name)
+            && import_ordinal.get(&name).is_some_and(|ordinal| ordinal.raw() == edge.provider as i64 + 1)
+        {
+            return true;
+        }
+        index += 1;
+    }
+    false
 }
 
 /// The install names of `dylibs`, but for those linked only as another's

@@ -8,6 +8,7 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
 use bald_pe_export_merge::automatic::{add_automatic, only_objects};
+use bald_pe_export_merge::kill_at::{cut, cut_merged, cut_requests};
 use bald_pe_export_merge::{assign_ordinals, merge_gnu_requests, merge_requests, table_entries};
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
 use bald_pe_names::prefixes::Prefixes;
@@ -163,6 +164,8 @@ pub fn plan(
         warnings.push("literal .edata sections override exports".to_owned().into());
     }
     let directives = requests.len().saturating_sub(opts.requests.len());
+    let lld_kills = opts.stdcall.kill_at && opts.stdcall.msvc && i386;
+    let requests = if lld_kills { cut_requests(requests) } else { requests };
     let mut replace_directives = rustc_hash::FxHashSet::default();
     // With an input `.edata` the auto-exports still name the import
     // library's and `--output-def`'s symbols; only the table is the input's.
@@ -192,7 +195,7 @@ pub fn plan(
                 (objects, placements),
                 commons,
                 opts.filter,
-                i386,
+                (i386, lld_kills),
                 &mut replace_directives,
             );
         } else {
@@ -202,15 +205,18 @@ pub fn plan(
                 (objects, placements),
                 commons,
                 opts.filter,
-                i386,
+                (i386, lld_kills),
                 &mut replace_directives,
             );
         }
     }
-    if i386 || !opts.stdcall.msvc {
-        stdcall_names(&mut requests, opts.stdcall);
+    if !opts.stdcall.msvc && opts.stdcall.add_alias {
+        add_stdcall_aliases(&mut requests, opts.stdcall.kill_at);
     }
-    let requests = assign_ordinals(requests, !opts.stdcall.msvc)?;
+    if !opts.stdcall.msvc && opts.stdcall.kill_at {
+        requests = cut_merged(requests, true);
+    }
+    let mut requests = assign_ordinals(requests, !opts.stdcall.msvc)?;
     // An input .edata supplies the table, so no temporary entries are needed.
     let entries = if input_edata { Vec::new() } else { table_entries(&requests) };
     // GNU ld lists a `.def` file's `name == other` beside an export of
@@ -224,6 +230,9 @@ pub fn plan(
             }
         })
         .transpose()?;
+    if opts.stdcall.kill_at && (i386 || !opts.stdcall.msvc) {
+        mark_killed(&mut requests, opts.stdcall);
+    }
     Ok(ExportPlan { requests, edata, warnings, dropped })
 }
 
@@ -233,7 +242,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
     (objects, placements): (&'a [CoffObject<'_>], &[Placements]),
     commons: &FxHashMap<&[u8], u64>,
     filter: bald_pe_auto_export::filter::AutoExportFilter<'_>,
-    i386: bool,
+    (i386, lld_kills): (bool, bool),
     replace_directives: &mut rustc_hash::FxHashSet<BString>,
 ) {
     // A symbol an import library defines comes with its `__imp_` pointer: it
@@ -329,6 +338,8 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
         exported
     };
     let exported: Vec<_> = par.iter(objects).enumerate().map(exported).collect();
+    // Definitions whose names `--kill-at` cuts.
+    let mut whole = FxHashMap::default();
     for (object, exported) in objects.iter().zip(exported) {
         for (symbol_name, data) in exported {
             let c_name = c_name(symbol_name, i386);
@@ -338,8 +349,15 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
                 .then(|| bald_pe_arm64ec_names::demangled(c_name))
                 .flatten();
             let name = plain.map_or_else(|| BString::from(c_name), BString::from);
-            add_automatic(requests, replace_directives, name, target, data);
+            if lld_kills {
+                add_automatic(&mut whole, &mut Default::default(), name, target, data);
+            } else {
+                add_automatic(requests, replace_directives, name, target, data);
+            }
         }
+    }
+    for (name, request) in cut_merged(whole, false) {
+        add_automatic(requests, replace_directives, name, request.target_name().clone(), request.data);
     }
 }
 
@@ -446,84 +464,45 @@ fn decorate_targets<const I386: bool>(
     Ok(())
 }
 
-/// `--kill-at` exports each `name@N` (or fastcall `@name@N`) as `name`;
-/// `--add-stdcall-alias` exports it as both. Whether `--kill-at` renamed
-/// any. Like GNU ld's `process_def_file_and_drectve`, C++ (`?`-mangled)
-/// names keep their `@`s.
-fn export_rename(name: &[u8], stdcall: StdcallExports) -> Option<&[u8]> {
-    if stdcall.msvc {
-        return kill_at(name);
+/// Export each `name@N` (or fastcall `@name@N`) as `name` too, as GNU ld's `--add-stdcall-alias` does: an export
+/// without the flags and the number of the decorated one. With `kill_at`, a name that is left of the decorated one
+/// needs no alias. Like GNU ld's `process_def_file_and_drectve`, C++ (`?`-mangled) names keep their `@`s.
+fn add_stdcall_aliases(requests: &mut FxHashMap<BString, ExportRequest>, kill_at: bool) {
+    let mut aliases: Vec<_> = requests
+        .values()
+        .filter_map(|request| {
+            let name = cut(&request.name, false);
+            if *name == *request.name || (kill_at && name == cut(&request.name, true)) {
+                return None;
+            }
+            let mut alias = request.clone();
+            alias.name = BString::from(name);
+            alias.numbering = ExportNumbering::Auto;
+            alias.renames = None;
+            alias.private = false;
+            alias.data = false;
+            alias.constant = false;
+            Some(alias)
+        })
+        .collect();
+    // Two functions can share an alias.
+    aliases.sort_unstable_by(|left, right| left.target_name().cmp(right.target_name()));
+    for alias in aliases {
+        requests.entry(alias.name.clone()).or_insert(alias);
     }
-    if name.starts_with(b"?") {
-        return None;
-    }
-    let name = name.strip_prefix(b"@").unwrap_or(name);
-    let at =
-        if stdcall.kill_at { name.iter().rposition(|&b| b == b'@') } else { name.iter().position(|&b| b == b'@') }?;
-    Some(&name[..at])
 }
 
-fn stdcall_names(requests: &mut FxHashMap<BString, ExportRequest>, stdcall: StdcallExports) -> bool {
-    if !stdcall.kill_at && !stdcall.add_alias {
-        return false;
-    }
-    if stdcall.add_alias && !stdcall.msvc {
-        let aliases: Vec<_> = requests
-            .values()
-            .filter_map(|request| {
-                let name = export_rename(&request.name, StdcallExports { kill_at: false, ..stdcall })?;
-                if stdcall.kill_at && export_rename(&request.name, stdcall) == Some(name) {
-                    return None;
-                }
-                let mut alias = request.clone();
-                alias.name = BString::from(name);
-                alias.numbering = ExportNumbering::Auto;
-                alias.renames = None;
-
-                alias.private = false;
-                alias.data = false;
-                alias.constant = false;
-                Some(alias)
-            })
-            .collect();
-        for alias in aliases {
-            requests.entry(alias.name.clone()).or_insert(alias);
-        }
-        if !stdcall.kill_at {
-            return false;
+/// Note for the import library which exports have a target whose name `--kill-at` cuts.
+fn mark_killed(requests: &mut [AssignedExport], stdcall: StdcallExports) {
+    for request in requests {
+        let target = request.target_name();
+        if !request.is_forwarder()
+            && *cut(target, !stdcall.msvc) != **target
+            && (stdcall.msvc || request.renames.as_ref().is_none_or(|r| r.mangled_from.is_none()))
+        {
+            request.renames.get_or_insert_default().killed = true;
         }
     }
-    // GNU ld kills the `@` of a `name == other` export's name, not of
-    // `other`.
-    let decorated: Vec<BString> =
-        requests.keys().filter(|name| export_rename(name, stdcall).is_some()).cloned().collect();
-    for name in &decorated {
-        let plain = BString::from(export_rename(name, stdcall).expect("listed above"));
-        let request =
-            if stdcall.kill_at { requests.remove(name).expect("listed above") } else { requests[name].clone() };
-        let (numbering, renames) = if stdcall.kill_at {
-            (request.numbering, request.renames.clone())
-        } else {
-            // GNU ld's alias is a plain export of the decorated one's target.
-            (ExportNumbering::gnu(None, request.noname()), None)
-        };
-        let mut alias = request;
-        alias.name = plain.clone();
-        alias.numbering = numbering;
-        alias.renames = renames;
-        requests.entry(plain).or_insert(alias);
-    }
-    if stdcall.kill_at {
-        for request in requests.values_mut() {
-            if !request.is_forwarder()
-                && export_rename(request.target_name(), stdcall).is_some()
-                && (stdcall.msvc || request.renames.as_ref().is_none_or(|r| r.mangled_from.is_none()))
-            {
-                request.renames.get_or_insert_default().killed = true;
-            }
-        }
-    }
-    stdcall.kill_at && !decorated.is_empty()
 }
 
 #[cfg(test)]

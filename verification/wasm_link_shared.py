@@ -479,7 +479,9 @@ def choices(work):
             ["-shared", "--initial-memory=1000"], ["-shared", "--import-undefined"], ["--no-entry", "--export=go", DYNAMIC],
             ["--no-entry", "--export=go", "-Bdynamic", so], ["--no-entry", so], ["-Bdynamic", "--no-entry", "-Bstatic", so],
             ["-shared", so], ["-shared", "-Bstatic", so], ["-shared", f"-L{work}", "-lboth"], ["-shared", f"-L{work}", "-Bstatic", "-lboth"],
-            ["--no-entry", f"-L{work}", "-lboth"], ["--no-entry", f"-L{work}", "-Bdynamic", "-lboth"], ["-pie", "--no-entry", f"-L{work}", "-lboth"])):
+            ["--no-entry", f"-L{work}", "-lboth"], ["--no-entry", f"-L{work}", "-Bdynamic", "-lboth"], ["-pie", "--no-entry", f"-L{work}", "-lboth"],
+            # Only the library has `f`, unless a file of the program does.
+            ["-pie", "--no-entry", "--export=f", so], ["-shared", "--export=f", so], ["-pie", "--entry=f", so])):
         for j, file in enumerate((use, maybe, strong, wrong)):
             outputs = [work / f"options{i}-{j}-{linker}.wasm" for linker in ALL]
             results = [attempt(path, [*args, file], o) for path, o in zip(ALL.values(), outputs)]

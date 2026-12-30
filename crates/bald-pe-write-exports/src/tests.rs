@@ -9,11 +9,21 @@ fn request(name: String, ordinal: Option<u16>) -> ExportRequest {
     )
 }
 
+/// GNU ld's names after `--kill-at` and `--add-stdcall-alias`.
+fn stdcall_names(requests: &mut FxHashMap<bstr::BString, ExportRequest>, stdcall: bald_pe_write_types::StdcallExports) {
+    if stdcall.add_alias {
+        super::add_stdcall_aliases(requests, stdcall.kill_at);
+    }
+    if stdcall.kill_at {
+        *requests = super::cut_merged(std::mem::take(requests), true);
+    }
+}
+
 #[test]
 fn vectorcall_stdcall_alias_keeps_the_original_target() {
     let original = request("vfa@@4".into(), None);
     let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
-    super::stdcall_names(&mut requests, bald_pe_write_types::StdcallExports { add_alias: true, ..Default::default() });
+    stdcall_names(&mut requests, bald_pe_write_types::StdcallExports { add_alias: true, ..Default::default() });
     assert!(requests.contains_key(b"vfa".as_slice()));
     assert!(!requests.contains_key(b"vfa@".as_slice()));
     assert_eq!(requests[b"vfa".as_slice()].target_name(), "vfa@@4");
@@ -27,7 +37,7 @@ fn gnu_export_renaming_uses_last_at_for_kill_and_first_for_alias() {
         for kill in [false, true] {
             let original = request(name.into(), None);
             let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
-            super::stdcall_names(
+            stdcall_names(
                 &mut requests,
                 bald_pe_write_types::StdcallExports { kill_at: kill, add_alias: !kill, ..Default::default() },
             );
@@ -42,10 +52,7 @@ fn gnu_kill_at_and_alias_leave_cxx_names_alone() {
     for (kill_at, add_alias) in [(true, false), (false, true), (true, true)] {
         let original = request("?foo@@YAXXZ".into(), None);
         let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
-        super::stdcall_names(
-            &mut requests,
-            bald_pe_write_types::StdcallExports { kill_at, add_alias, ..Default::default() },
-        );
+        stdcall_names(&mut requests, bald_pe_write_types::StdcallExports { kill_at, add_alias, ..Default::default() });
         assert_eq!(requests.keys().map(|k| k.to_string()).collect::<Vec<_>>(), ["?foo@@YAXXZ"]);
         assert!(requests[b"?foo@@YAXXZ".as_slice()].renames.as_ref().is_none_or(|r| !r.killed));
     }
@@ -61,7 +68,7 @@ fn gnu_aliases_are_plain_and_precede_kill_at() {
         original.data = true;
         original.constant = true;
         let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
-        super::stdcall_names(
+        stdcall_names(
             &mut requests,
             bald_pe_write_types::StdcallExports { kill_at, add_alias: true, ..Default::default() },
         );
@@ -83,7 +90,7 @@ fn killed_alias_preserves_explicit_export_metadata() {
         original.data = true;
         original.constant = true;
         let mut requests: FxHashMap<_, _> = [(original.name.clone(), original)].into_iter().collect();
-        super::stdcall_names(
+        stdcall_names(
             &mut requests,
             bald_pe_write_types::StdcallExports { kill_at: true, add_alias: true, ..Default::default() },
         );

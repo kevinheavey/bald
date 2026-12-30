@@ -1,12 +1,11 @@
 mod gnu;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use bald_binary_read::FixedRecord;
 use bald_coff_directive_option::{DirectiveKinds, DirectiveOption};
 use bald_coff_types::{
-    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
-    IMAGE_SCN_LNK_COMDAT, IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION,
-    IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE,
-    SectionHeader, Symbol, SymbolId,
+    CodeViewTypeSections, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_COMDAT,
+    IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION,
+    IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, SYMBOL_SIZE, SectionHeader, Symbol, SymbolId,
 };
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
@@ -39,26 +38,15 @@ pub struct CoffObject<'a> {
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     defined_external_count: usize,
-    comdat_sections: usize,
     string_table_off: usize,
     long_section_names: LongNames, // of the sections whose header's name starts with `/`
-    droppable_sections: Vec<u8>,
-    gnu_lto_sections: bool,
-    addrsig_sections: Vec<u32>,
-    zero_backed: Vec<u32>,
-    info_sections: Vec<u32>,
-    codeview_sections: Vec<u32>,
-    guard_sections: Vec<u32>,
-    directives: Vec<Directive<'a>>,
-    directive_start: usize,
-    directive_kinds: DirectiveKinds, // of the directives from directive_start
-    raw_directives: RawSectionsCache<'a>,
+    notes: SectionNotes<'a>,
+    directive_kinds: DirectiveKinds, // of the directives from notes.directive_start
     /// Each symbol's name ID in a link's name table, which `set_name_ids`
     /// names: `u32::MAX` where the table has none.
     name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
-    section_families: SectionFamilies,
     /// `has_non_gnu_directives`, once asked.
     non_gnu: bald_par::Once<bool>,
 }
@@ -129,24 +117,13 @@ impl<'a> CoffObject<'a> {
                 symbol_records: &[],
                 symbol_format,
                 defined_external_count: 0,
-                comdat_sections: 0,
                 string_table_off: 0,
                 long_section_names: LongNames::default(),
-                droppable_sections: Vec::new(),
-                gnu_lto_sections: false,
-                addrsig_sections: Vec::new(),
-                zero_backed: Vec::new(),
-                info_sections: Vec::new(),
-                codeview_sections: Vec::new(),
-                guard_sections: Vec::new(),
                 directive_kinds: DirectiveKinds::of(directives.iter().map(|d| d.name())),
-                directives,
-                directive_start: 0,
-                raw_directives,
+                notes: SectionNotes { directives, raw_directives, ..Default::default() },
                 name_ids: Default::default(),
                 ahead: Default::default(),
                 markers: Default::default(),
-                section_families: Default::default(),
                 non_gnu: Default::default(),
             })
         };
@@ -180,53 +157,7 @@ impl<'a> ParsedHeaders<'a> {
         };
         let sections =
             SectionHeaders::read(data, sec_off, nsec).with_context(|| format!("{name}: truncated section headers"))?;
-        for (i, sh) in sections.iter().enumerate() {
-            // A zero raw pointer denotes virtual zero-filled storage even
-            // when the input carries initialized-data characteristics.
-            if sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-                && sh.size_of_raw_data != 0
-                && sh.pointer_to_raw_data != 0
-                && bald_binary_read::range_end(data, sh.pointer_to_raw_data as usize, sh.size_of_raw_data as usize)
-                    .is_none()
-            {
-                bail!(
-                    "{name}: section {i} claims {} bytes of raw data at {:#x}, past the {:#x}-byte object",
-                    { sh.size_of_raw_data },
-                    { sh.pointer_to_raw_data },
-                    data.len()
-                );
-            }
-            // Checked here, read again by `relocs`: 24 bytes for each of a
-            // link's sections cost more to keep than to work out.
-            match RelocationTable::parse(data, sh) {
-                Ok(_) => {}
-                Err(RelocationTableError::MissingPointer) => {
-                    bail!(
-                        "{name}: section {i} has {} relocations but no relocation-table pointer",
-                        sh.number_of_relocations
-                    );
-                }
-                Err(RelocationTableError::InvalidExtendedSentinel(actual)) => {
-                    bail!(
-                        "{name}: section {i} sets IMAGE_SCN_LNK_NRELOC_OVFL but its relocation count is {actual:#x}, not 0xffff"
-                    );
-                }
-                Err(RelocationTableError::TruncatedExtendedCount) => {
-                    bail!("{name}: section {i} has a truncated extended relocation count");
-                }
-                Err(RelocationTableError::ExtendedCountTooSmall(count)) => {
-                    bail!(
-                        "{name}: section {i} extended relocation count {count:#x} represents fewer than 0xffff relocations"
-                    );
-                }
-                Err(RelocationTableError::OutOfBounds) => {
-                    bail!(
-                        "{name}: section {i} relocation table extends past the end of the {:#x}-byte object",
-                        data.len()
-                    );
-                }
-            }
-        }
+        check_sections(&name, data, &sections)?;
         // Symbol table + the string table immediately after it.
         let symtab = header.pointer_to_symbol_table as usize;
         let nsym = header.number_of_symbols as usize;
@@ -237,29 +168,14 @@ impl<'a> ParsedHeaders<'a> {
             bail!("{name}: symbol table is out of bounds in the {:#x}-byte object", data.len());
         };
         let symbol_records = &data[symtab..symbol_end];
-        let string_table_off = symbol_end;
         let has_long_section_name = sections.iter().any(|section| section.name[0] == b'/');
         // The string table follows the symbol table: without one, offset 0
         // would read the file header as names.
         if has_long_section_name && symtab == 0 {
             bail!("{name}: long section name without a COFF symbol and string table");
         }
-        let string_table_end = if nsym != 0 || symtab != 0 || has_long_section_name {
-            let size = bald_binary_read::read_u32_le(data, string_table_off)
-                .with_context(|| format!("{name}: missing COFF string-table header"))? as usize;
-            // cvtres emits zero for an empty string table. Long-name offsets
-            // are still validated against the resulting empty range below.
-            if size != 0 && size < 4 {
-                bail!("{name}: invalid COFF string-table size {size}");
-            }
-            let Some(end) = bald_binary_read::range_end(data, string_table_off, size) else {
-                bail!("{name}: string table is out of bounds in the {:#x}-byte object", data.len());
-            };
-            end
-        } else {
-            string_table_off
-        };
-        let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
+        let has_strings = nsym != 0 || symtab != 0;
+        let strings = StringTable::read(&name, data, symbol_end, has_strings)?;
         Ok(Self { name, data, header, sections, symbol_records, symbol_format, strings })
     }
     fn decode_symbols(&mut self) -> Result<(Symbols<'a>, usize)> {
@@ -277,20 +193,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut i = 0;
         while i < nsym {
             let mut sym = records.decode(i);
-            let naux = sym.aux_count as usize;
-            if sym.section_number > 0 && sym.section_number as usize > nsec {
-                bail!("{name}: symbol {i} names section {} but the object has {nsec}", sym.section_number);
-            }
-            let next = i.checked_add(1 + naux).context("COFF auxiliary-symbol count overflow")?;
-            if next > nsym {
-                bail!(
-                    "{name}: symbol {i} has {naux} auxiliary records but only {} symbol-table slots remain",
-                    nsym - i - 1
-                );
-            }
-            if let Some(offset) = sym.long_name_offset() {
-                strings.check(name, offset, "symbol", i)?;
-            }
+            let next = symbol_end(name, strings, &sym, i, (nsec, nsym))?;
             if sym.storage_class == IMAGE_SYM_CLASS_EXTERNAL && sym.section_number > 0 {
                 defined_external_count += 1;
             }
@@ -314,70 +217,9 @@ impl<'a> ParsedHeaders<'a> {
     }
     fn finish(self, (symbols, defined_external_count): (Symbols<'a>, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
-        let mut long_section_names = LongNames::default();
-        let mut droppable_sections = Vec::with_capacity(sections.len());
-        let mut gnu_lto_sections = false;
-        let mut addrsig_sections = Vec::new();
-        let mut zero_backed = Vec::new();
-        let mut info_sections = Vec::new();
-        let mut codeview_sections = Vec::new();
-        let mut guard_sections = Vec::new();
-        let mut section_families = SectionFamilies::default();
-        let mut comdat_sections = 0;
-        let mut directives = Vec::new();
-        let mut directive_start = 0;
-        let mut raw_directives = RawSectionsCache::default();
-        for (i, section) in sections.iter().enumerate() {
-            let section_name = if section.name[0] != b'/' {
-                inline_name(&section.name)
-            } else {
-                let digits = &section.name[1..];
-                let end = digits.iter().position(|&byte| byte == 0).unwrap_or(digits.len());
-                let text = std::str::from_utf8(&digits[..end])
-                    .with_context(|| format!("{name}: section {i} has a non-ASCII long-name offset"))?;
-                let offset = long_name_offset(text)
-                    .with_context(|| format!("{name}: section {i} has invalid long-name offset `{text}`"))?;
-                let string = strings.name(&name, offset, "section", i)?;
-                let start = strings.start + offset;
-                long_section_names.set(i, SectionName { start, end: start + string.len() });
-                string
-            };
-            if section_name == b".drectve" {
-                let raw = section_bytes(data, section);
-                raw_directives.push(raw);
-                // LLVM retains only the last directive section. GNU's raw
-                // directive grammar still reads the complete source stream.
-                directive_start = directives.len();
-                bald_coff_directive_sources::append_section(raw, i as u32, &mut directives);
-            }
-            droppable_sections.push(if section_is_droppable(section, section_name) {
-                // DWARF, which an image keeps only when asked (`keep_dwarf`).
-                1 + u8::from(
-                    bald_coff_types::section_family::is_dwarf(section_name)
-                        && section.characteristics & IMAGE_SCN_LNK_REMOVE == 0,
-                )
-            } else {
-                0
-            });
-            let families = SectionFamilies::of_section(section_name, section, section_bytes(data, section));
-            if section.characteristics & IMAGE_SCN_LNK_INFO != 0 {
-                info_sections.push(i as u32);
-            }
-            if families.contains(SectionFamilies::ZERO_BACKED) {
-                zero_backed.push(i as u32);
-            }
-            section_families.insert(families);
-            comdat_sections += usize::from(section.characteristics & IMAGE_SCN_LNK_COMDAT != 0);
-            gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
-            if section_name.starts_with(b".debug$") {
-                codeview_sections.push(i as u32);
-            } else if is_guard_table(section_name) {
-                guard_sections.push(i as u32);
-            }
-            if section_name == b".llvm_addrsig" {
-                addrsig_sections.push(i as u32);
-            }
-        }
+        let (long_section_names, notes) = note_sections(&name, data, strings, &sections)?;
+        let kinds = notes.directives[notes.directive_start..].iter().map(|directive| directive.name());
+        let directive_kinds = DirectiveKinds::of(kinds);
         Ok(CoffObject {
             origin: Default::default(),
             name,
@@ -392,30 +234,165 @@ impl<'a> ParsedHeaders<'a> {
             symbol_records,
             symbol_format,
             defined_external_count,
-            comdat_sections,
             string_table_off: strings.start,
             long_section_names,
-            droppable_sections,
-            gnu_lto_sections,
-            addrsig_sections,
-            zero_backed,
-            info_sections,
-            codeview_sections,
-            guard_sections,
-            directive_kinds: DirectiveKinds::of(directives[directive_start..].iter().map(|d| d.name())),
-            directives,
-            directive_start,
-            raw_directives,
+            notes,
+            directive_kinds,
             name_ids: Default::default(),
             ahead: Default::default(),
             markers: Default::default(),
-            section_families,
             non_gnu: Default::default(),
         })
     }
 }
+/// What parsing notes of an object's sections, by index.
+#[derive(Clone, Default)]
+struct SectionNotes<'a> {
+    droppable: Vec<u8>,
+    gnu_lto: bool,
+    addrsig: Vec<u32>,
+    zero_backed: Vec<u32>,
+    info: Vec<u32>,
+    codeview: Vec<u32>,
+    guard: Vec<u32>,
+    families: SectionFamilies,
+    comdats: usize,
+    directives: Vec<Directive<'a>>,
+    directive_start: usize,
+    raw_directives: RawSectionsCache<'a>,
+}
+impl<'a> SectionNotes<'a> {
+    #[inline]
+    fn note(&mut self, i: u32, section: &SectionHeader, name: &[u8], data: &'a [u8]) {
+        if name == b".drectve" {
+            let raw = section_bytes(data, section);
+            self.raw_directives.push(raw);
+            // LLVM retains only the last directive section. GNU's raw
+            // directive grammar still reads the complete source stream.
+            self.directive_start = self.directives.len();
+            bald_coff_directive_sources::append_section(raw, i, &mut self.directives);
+        }
+        self.droppable.push(if section_is_droppable(section, name) {
+            // DWARF, which an image keeps only when asked (`keep_dwarf`).
+            1 + u8::from(
+                bald_coff_types::section_family::is_dwarf(name) && section.characteristics & IMAGE_SCN_LNK_REMOVE == 0,
+            )
+        } else {
+            0
+        });
+        let families = SectionFamilies::of_section(name, section, section_bytes(data, section));
+        if section.characteristics & IMAGE_SCN_LNK_INFO != 0 {
+            self.info.push(i);
+        }
+        if families.contains(SectionFamilies::ZERO_BACKED) {
+            self.zero_backed.push(i);
+        }
+        self.families.insert(families);
+        self.comdats += usize::from(section.characteristics & IMAGE_SCN_LNK_COMDAT != 0);
+        self.gnu_lto |= name.starts_with(b".gnu.lto_");
+        if name.starts_with(b".debug$") {
+            self.codeview.push(i);
+        } else if is_guard_table(name) {
+            self.guard.push(i);
+        }
+        if name == b".llvm_addrsig" {
+            self.addrsig.push(i);
+        }
+    }
+}
+#[inline]
+fn check_sections(name: &str, data: &[u8], sections: &[SectionHeader]) -> Result<()> {
+    for (i, section) in sections.iter().enumerate() {
+        check_section(name, data, i, section)?;
+    }
+    Ok(())
+}
+/// Whether the file has what the header of section `i` describes.
+#[inline]
+fn check_section(name: &str, data: &[u8], i: usize, sh: &SectionHeader) -> Result<()> {
+    // A zero raw pointer denotes virtual zero-filled storage even
+    // when the input carries initialized-data characteristics.
+    if sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
+        && sh.size_of_raw_data != 0
+        && sh.pointer_to_raw_data != 0
+        && bald_binary_read::range_end(data, sh.pointer_to_raw_data as usize, sh.size_of_raw_data as usize).is_none()
+    {
+        bail!(
+            "{name}: section {i} claims {} bytes of raw data at {:#x}, past the {:#x}-byte object",
+            { sh.size_of_raw_data },
+            { sh.pointer_to_raw_data },
+            data.len()
+        );
+    }
+    // Checked here, read again by `relocs`: 24 bytes for each of a
+    // link's sections cost more to keep than to work out.
+    match RelocationTable::parse(data, sh) {
+        Ok(_) => Ok(()),
+        Err(error) => bail!("{name}: section {i} {}", error.describe(sh, data.len())),
+    }
+}
+#[inline]
+fn note_sections<'a>(
+    name: &str,
+    data: &'a [u8],
+    strings: StringTable<'_>,
+    sections: &[SectionHeader],
+) -> Result<(LongNames, SectionNotes<'a>)> {
+    let mut long = LongNames::default();
+    let mut notes = SectionNotes { droppable: Vec::with_capacity(sections.len()), ..Default::default() };
+    for (i, section) in sections.iter().enumerate() {
+        let section_name = read_section_name(name, strings, i, section, &mut long)?;
+        notes.note(i as u32, section, section_name, data);
+    }
+    Ok((long, notes))
+}
+/// The name of section `i`. `long` notes where one in the string table is.
+#[inline]
+fn read_section_name<'n>(
+    name: &str,
+    strings: StringTable<'n>,
+    i: usize,
+    section: &'n SectionHeader,
+    long: &mut LongNames,
+) -> Result<&'n [u8]> {
+    if section.name[0] != b'/' {
+        return Ok(inline_name(&section.name));
+    }
+    let digits = &inline_name(&section.name)[1..];
+    let text =
+        std::str::from_utf8(digits).with_context(|| format!("{name}: section {i} has a non-ASCII long-name offset"))?;
+    let offset =
+        long_name_offset(text).with_context(|| format!("{name}: section {i} has invalid long-name offset `{text}`"))?;
+    let string = strings.name(name, offset, "section", i)?;
+    let start = strings.start + offset;
+    long.set(i, SectionName { start, end: start + string.len() });
+    Ok(string)
+}
 fn is_guard_table(name: &[u8]) -> bool {
     matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata")
+}
+/// Where the symbol after the one at `i` is, which has to name a section and
+/// a string that there are.
+#[inline]
+fn symbol_end(
+    name: &str,
+    strings: StringTable<'_>,
+    sym: &Symbol,
+    i: usize,
+    (nsec, nsym): (usize, usize),
+) -> Result<usize> {
+    let naux = sym.aux_count as usize;
+    if sym.section_number > 0 && sym.section_number as usize > nsec {
+        bail!("{name}: symbol {i} names section {} but the object has {nsec}", sym.section_number);
+    }
+    let next = i.checked_add(1 + naux).context("COFF auxiliary-symbol count overflow")?;
+    if next > nsym {
+        bail!("{name}: symbol {i} has {naux} auxiliary records but only {} symbol-table slots remain", nsym - i - 1);
+    }
+    if let Some(offset) = sym.long_name_offset() {
+        strings.check(name, offset, "symbol", i)?;
+    }
+    Ok(next)
 }
 #[cold]
 fn declare_section(sections: &mut SectionHeaders<'_>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
@@ -538,13 +515,13 @@ impl<'a> CoffObject<'a> {
         &self.symbol_index().externals
     }
     pub fn has_sections(&self, family: SectionFamilies) -> bool {
-        self.section_families.contains(family)
+        self.notes.families.contains(family)
     }
     pub fn defined_external_count(&self) -> usize {
         self.defined_external_count
     }
     pub fn comdat_sections(&self) -> usize {
-        self.comdat_sections
+        self.notes.comdats
     }
     /// Section names use inline bytes or decimal/base64 string-table offsets.
     pub fn section_name<'s>(&'s self, sh: &'s SectionHeader) -> &'s [u8] {
@@ -564,14 +541,14 @@ impl<'a> CoffObject<'a> {
     /// Whether any section is named `.gnu.lto_*`, GCC's LTO GIMPLE.
     /// The sections with a size but no bytes in the file.
     pub fn zero_backed(&self) -> impl Iterator<Item = usize> + '_ {
-        self.zero_backed.iter().map(|&at| at as usize)
+        self.notes.zero_backed.iter().map(|&at| at as usize)
     }
     /// The `.llvm_addrsig` sections, which list symbols whose addresses matter.
     pub fn addrsig_sections(&self) -> impl ExactSizeIterator<Item = &SectionHeader> {
-        self.addrsig_sections.iter().map(|&at| &self.sections[at as usize])
+        self.notes.addrsig.iter().map(|&at| &self.sections[at as usize])
     }
     pub fn has_gnu_lto_sections(&self) -> bool {
-        self.gnu_lto_sections
+        self.notes.gnu_lto
     }
     /// A section's name: in its header, or from where parsing found it.
     #[inline]
@@ -585,13 +562,13 @@ impl<'a> CoffObject<'a> {
     }
     #[inline]
     pub fn is_droppable_section(&self, index: usize) -> bool {
-        self.droppable_sections[index] != 0
+        self.notes.droppable[index] != 0
     }
     /// Keep this object's DWARF `.debug_*` sections in the image, as GNU ld
     /// does. They stay droppable to COMDAT selection, GC and ICF, so debug
     /// information keeps nothing else alive.
     pub fn keep_dwarf(&mut self) {
-        for code in &mut self.droppable_sections {
+        for code in &mut self.notes.droppable {
             if *code == 2 {
                 *code = 3;
             }
@@ -608,20 +585,20 @@ impl<'a> CoffObject<'a> {
             self.sections[index].name[0] = b'/';
             self.sections[index].pointer_to_raw_data = contents.start;
             self.sections[index].size_of_raw_data = contents.end - contents.start;
-            self.droppable_sections[index] = 2;
+            self.notes.droppable[index] = 2;
         }
     }
     pub fn is_kept_dwarf(&self, index: usize) -> bool {
-        self.droppable_sections[index] == 3
+        self.notes.droppable[index] == 3
     }
     /// Drop the IMAGE_SCN_LNK_INFO sections, as lld-link does.
     pub fn discard_info_sections(&mut self) {
-        for &index in &self.info_sections {
-            self.droppable_sections[index as usize] = 1;
+        for &index in &self.notes.info {
+            self.notes.droppable[index as usize] = 1;
         }
     }
     pub fn discard_section(&mut self, index: usize) {
-        self.droppable_sections[index] = 1;
+        self.notes.droppable[index] = 1;
     }
     fn string_at(&self, off: usize) -> &'a [u8] {
         let s = &self.data[off.min(self.data.len())..];
@@ -685,27 +662,30 @@ impl<'a> CoffObject<'a> {
     /// The `.debug$` sections and their indices, in order.
     /// The `.gfids$y` tables and their kind, and `.sxdata`, in order.
     pub fn guard_sections(&self) -> impl Iterator<Item = usize> + '_ {
-        self.guard_sections.iter().map(|&at| at as usize)
+        self.notes.guard.iter().map(|&at| at as usize)
     }
     pub fn codeview_sections(&self) -> impl Iterator<Item = (usize, &SectionHeader)> {
-        self.codeview_sections.iter().map(|&at| (at as usize, &self.sections[at as usize]))
+        self.notes.codeview.iter().map(|&at| (at as usize, &self.sections[at as usize]))
     }
     /// COFF linker options in input order, with Windows quoting undone.
     pub fn directives(&self) -> impl ExactSizeIterator<Item = (&[u8], Option<&[u8]>)> + '_ {
-        (self.directives[self.directive_start..].iter()).map(|directive| (directive.name(), directive.value()))
+        (self.notes.directives[self.notes.directive_start..].iter())
+            .map(|directive| (directive.name(), directive.value()))
     }
     pub fn directive_sources(&self) -> impl Iterator<Item = &Directive<'a>> {
-        self.directives.iter()
+        self.notes.directives.iter()
     }
     pub fn raw_directives(&self) -> impl Iterator<Item = &[u8]> {
-        self.raw_directives
+        self.notes
+            .raw_directives
             .iter(self.sections.iter().filter(|s| self.section_name(s) == b".drectve").map(|s| self.section_data(s)))
     }
     /// Windows exports remain supported under GNU links; native GNU exports
     /// use their DEF grammar and are processed after archive extraction.
     #[inline(always)]
     pub fn export_directives(&self, gnu: bool) -> impl Iterator<Item = &[u8]> {
-        let sources = if gnu { &self.directives[..] } else { &self.directives[self.directive_start..] };
+        let sources =
+            if gnu { &self.notes.directives[..] } else { &self.notes.directives[self.notes.directive_start..] };
         sources.iter().filter_map(move |directive| {
             let (name, value) = (directive.name(), directive.value());
             (DirectiveOption::Export.is(name) && (!gnu || !directive.gnu_export())).then_some(value).flatten()
@@ -726,7 +706,7 @@ impl<'a> CoffObject<'a> {
     /// The directives that give any of the `options` (`DirectiveOption::mask`),
     /// in order.
     pub fn directives_of(&self, options: u32) -> impl Iterator<Item = (DirectiveOption, Option<&[u8]>)> + '_ {
-        let directives = &self.directives[self.directive_start..];
+        let directives = &self.notes.directives[self.notes.directive_start..];
         self.directive_kinds.positions(options).map(|(at, option)| (option, directives[at].value()))
     }
     /// Iterate a section's already-validated relocation records without
@@ -749,7 +729,8 @@ impl std::fmt::Display for MsvcGl {
 /// An object's file header, where its section headers start, and its
 /// symbol record size (bigobj's are 20 bytes).
 fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, SymbolFormat)> {
-    if data.len() < std::mem::size_of::<FileHeader>() {
+    const SIZE: usize = 20;
+    if data.len() < SIZE {
         bail!("{name}: too small for a COFF header");
     }
     // A crash or a full disk leaves these; they would link as empty objects.
@@ -783,26 +764,33 @@ fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, Sym
             SymbolFormat::BigObj,
         )
     } else {
-        let h: FileHeader =
-            bald_binary_read::pod(data, 0).with_context(|| format!("{name}: too small for a COFF header"))?;
-        let off =
-            20usize.checked_add(h.size_of_optional_header as usize).context("COFF section-header offset overflow")?;
-        (ObjectHeader::from(h), off, SymbolFormat::Regular)
+        let h = FixedRecord::<SIZE>::at(data, 0).context("truncated COFF header")?;
+        let header = ObjectHeader {
+            machine: h.u16_le::<0>(),
+            number_of_sections: h.u16_le::<2>().into(),
+            time_date_stamp: h.u32_le::<4>(),
+            pointer_to_symbol_table: h.u32_le::<8>(),
+            number_of_symbols: h.u32_le::<12>(),
+            size_of_optional_header: h.u16_le::<16>(),
+            characteristics: h.u16_le::<18>(),
+        };
+        (header, SIZE + usize::from(header.size_of_optional_header), SymbolFormat::Regular)
     };
     if header.machine != IMAGE_FILE_MACHINE_UNKNOWN && !bald_coff_types::is_object_machine(header.machine) {
-        // Another format's archive member: its first bytes are no machine.
-        let format = match data[..4] {
-            [0x7f, b'E', b'L', b'F'] => Some("ELF"),
-            [0xcf, 0xfa, 0xed, 0xfe] => Some("Mach-O"),
-            [0, b'a', b's', b'm'] => Some("WebAssembly"),
-            [..] => None,
-        };
-        if let Some(format) = format {
-            bail!("{name}: not a COFF object, but {format}");
-        }
-        return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
+        return Err(foreign_machine(name, data, header.machine));
     }
     Ok((header, sec_off, symbol_format))
+}
+#[cold]
+fn foreign_machine(name: &str, data: &[u8], machine: u16) -> anyhow::Error {
+    // Another format's archive member: its first bytes are no machine.
+    let format = match data {
+        [0x7f, b'E', b'L', b'F', ..] => "ELF",
+        [0xcf, 0xfa, 0xed, 0xfe, ..] => "Mach-O",
+        [0, b'a', b's', b'm', ..] => "WebAssembly",
+        [..] => return bald_error::unsupported(format!("{name}: unsupported COFF machine {machine:#06x}")),
+    };
+    anyhow!("{name}: not a COFF object, but {format}")
 }
 fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, SymbolFormat)> {
     object_header_at(name, data).map(|(header, _, symbol_format)| (header, symbol_format))
@@ -883,6 +871,24 @@ struct StringTable<'a> {
     last_nul: Option<usize>,
 }
 impl<'a> StringTable<'a> {
+    /// The table at `start`, or an empty one if the file has none.
+    #[inline]
+    fn read(name: &str, data: &'a [u8], start: usize, present: bool) -> Result<Self> {
+        if !present {
+            return Ok(Self::new(start, &[]));
+        }
+        let size = bald_binary_read::read_u32_le(data, start)
+            .with_context(|| format!("{name}: missing COFF string-table header"))? as usize;
+        // cvtres emits zero for an empty string table. Long-name offsets
+        // are still validated against the resulting empty range below.
+        if size != 0 && size < 4 {
+            bail!("{name}: invalid COFF string-table size {size}");
+        }
+        let Some(end) = bald_binary_read::range_end(data, start, size) else {
+            bail!("{name}: string table is out of bounds in the {:#x}-byte object", data.len());
+        };
+        Ok(Self::new(start, &data[start..end]))
+    }
     fn new(start: usize, bytes: &'a [u8]) -> Self {
         let last_nul = bytes.get(4..).and_then(|payload| memchr::memrchr(0, payload)).map(|at| at + 4);
         Self { start, bytes, last_nul }

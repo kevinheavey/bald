@@ -13650,7 +13650,6 @@ dependencies = [
  "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
- "bald-macho-read",
  "bald-macho-sign",
  "bald-macho-types",
  "bald-macho-write",
@@ -14117,6 +14116,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-literal-fold",
  "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
@@ -14134,7 +14134,7 @@ dependencies = [
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
  "bald-macho-input",
- "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-test-support-par",
  "rustc-hash",
 ]
@@ -14155,7 +14155,7 @@ dependencies = [
  "bald-macho-incr-slots-state",
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
- "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
  "bald-par",
@@ -14254,7 +14254,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-incr-symtab-stale",
  "bald-macho-literal-fold",
- "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
  "bald-macho-types",
@@ -14722,6 +14722,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-definitions",
+ "bald-macho-live-roots",
  "bald-macho-live-state",
  "bald-macho-names",
  "bald-macho-read",
@@ -14749,6 +14750,20 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+]
+
+[[package]]
+name = "bald-macho-live-roots"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-live-definitions",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -14816,6 +14831,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-macho-live-state",
  "bald-macho-load-types",
  "bald-macho-lto-settings",
@@ -15145,6 +15161,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-literal-fold",
  "bald-macho-live",
+ "bald-macho-live-roots",
  "bald-macho-live-state",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -20526,8 +20543,11 @@ dependencies = [
 name = "bald-pe-gc-definitions"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-coff",
+ "bald-coff-index",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-externals",
  "bald-pe-names",
  "bald-pe-write-types",
@@ -23285,6 +23305,7 @@ dependencies = [
  "bald-pe-guard-rows",
  "bald-pe-image-layout",
  "bald-pe-incr-synthetic",
+ "bald-pe-resolve-target",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -29227,6 +29248,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-object-sections"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-binary",
+ "bald-wasm-const-expr",
+ "bald-wasm-object",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
+]
+
+[[package]]
 name = "bald-wasm-options"
 version = "17.0.0"
 dependencies = [
@@ -29291,6 +29324,7 @@ dependencies = [
  "bald-wasm-input-relocs",
  "bald-wasm-instructions",
  "bald-wasm-object",
+ "bald-wasm-object-sections",
  "bald-wasm-options",
  "bald-wasm-output-kind",
  "bald-wasm-section-rank",

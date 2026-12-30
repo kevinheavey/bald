@@ -15,7 +15,7 @@ pub fn extend<D, I, F, S>(
 ) -> Result<(FxHashSet<Member>, IdState)>
 where
     D: IntoIterator<Item = usize>,
-    I: IntoIterator<Item = (usize, bool)>,
+    I: IntoIterator<Item = usize>,
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
     S: SymbolIds,
 {
@@ -33,8 +33,8 @@ where
 /// joins this pass. Sorted roots merge with a heap of dynamic references.
 #[derive(Default)]
 pub struct ScheduledMembers {
-    queue: BinaryHeap<Reverse<(Key, bool)>>,
-    roots: Vec<(Key, bool)>,
+    queue: BinaryHeap<Reverse<Key>>,
+    roots: Vec<Key>,
     pending: Vec<usize>,
     pulled: FxHashSet<Member>,
 }
@@ -44,17 +44,17 @@ impl ScheduledMembers {
     pub fn add_roots(
         &mut self,
         state: &mut IdState,
-        roots: impl IntoIterator<Item = (usize, bool)>,
+        roots: impl IntoIterator<Item = usize>,
         definer: &mut impl FnMut(usize) -> Option<Member>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) -> Result<()> {
         self.queue.extend(self.roots.drain(..).map(Reverse));
-        for (id, force) in roots {
+        for id in roots {
             if state.reference(id)?
-                && (force || !state.is_defined(id))
+                && !state.is_defined(id)
                 && let Some((archive, offset)) = definer(id)
             {
-                self.roots.push(((schedule((archive, offset), id), 0, archive, offset, id), force));
+                self.roots.push((schedule((archive, offset), id), 0, archive, offset, id));
                 self.pending.push(id);
             }
         }
@@ -64,8 +64,8 @@ impl ScheduledMembers {
 
     #[inline]
     pub fn next_event(&self) -> Option<u64> {
-        let root = self.roots.last().map(|entry| (entry.0).0);
-        let queued = self.queue.peek().map(|Reverse(entry)| (entry.0).0);
+        let root = self.roots.last().map(|key| key.0);
+        let queued = self.queue.peek().map(|Reverse(key)| key.0);
         match (root, queued) {
             (Some(root), Some(queued)) => Some(root.min(queued)),
             (root, queued) => root.or(queued),
@@ -82,10 +82,12 @@ impl ScheduledMembers {
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) -> Result<bool> {
-        self.step_with_retry(state, definer, load, schedule, |_, _| None)
+        self.step_with_retry(state, definer, load, schedule, |_, _| None, |_, _| None)
     }
 
     /// Allow a format to continue an unresolved claim at a later member.
+    /// `after`: the next member of the archive being read that provides a
+    /// name one of its members asks for, where `definer` names an earlier one.
     #[inline]
     pub fn step_with_retry<S: SymbolIds>(
         &mut self,
@@ -94,14 +96,15 @@ impl ScheduledMembers {
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
         mut retry: impl FnMut(usize, Member) -> Option<Member>,
+        mut after: impl FnMut(usize, Member) -> Option<Member>,
     ) -> Result<bool> {
         let next = if self.roots.last().is_some_and(|root| self.queue.peek().is_none_or(|member| *root <= member.0)) {
             self.roots.pop()
         } else {
             self.queue.pop().map(|Reverse(entry)| entry)
         };
-        let Some(((event, pass, archive, offset, name), force)) = next else { return Ok(false) };
-        if !force && state.is_defined(name) {
+        let Some((event, pass, archive, offset, name)) = next else { return Ok(false) };
+        if state.is_defined(name) {
             return Ok(true);
         }
         let member = (archive, offset);
@@ -119,12 +122,20 @@ impl ScheduledMembers {
         for &id in symbols.undefined() {
             if state.reference(id)?
                 && !state.is_defined(id)
-                && let Some(member) = definer(id)
+                && let Some(mut member) = definer(id)
             {
                 let next_event = schedule(member, id);
-                let next_pass =
-                    if next_event == event && member.0 == archive { pass + usize::from(member.1 < offset) } else { 0 };
-                self.queue.push(Reverse(((next_event, next_pass, member.0, member.1, id), false)));
+                let next_pass = if next_event == event && member.0 == archive {
+                    if member.1 < offset
+                        && let Some(next) = after(id, (archive, offset))
+                    {
+                        member = next;
+                    }
+                    pass + usize::from(member.1 < offset)
+                } else {
+                    0
+                };
+                self.queue.push(Reverse((next_event, next_pass, member.0, member.1, id)));
                 self.pending.push(id);
             }
         }
@@ -145,7 +156,7 @@ impl ScheduledMembers {
             let next_event = schedule(next, name);
             let next_pass =
                 if next_event == event && next.0 == member.0 { pass + usize::from(next.1 < member.1) } else { 0 };
-            self.queue.push(Reverse(((next_event, next_pass, next.0, next.1, name), false)));
+            self.queue.push(Reverse((next_event, next_pass, next.0, next.1, name)));
         } else {
             state.claim(name);
         }

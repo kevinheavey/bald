@@ -151,7 +151,7 @@ check_mode() (
         growthCheck formatCheck count all fast limits_eq length recorded diagnostics evaluate_eq \
         checkHeap clean format_ok silent accepts rejects scale growthCap pageCap byteCap cursor \
         initial_exact covers maximum_exact grows_iff valid heap_valid initial_valid explicit_bounds \
-        enough accepts_iff layout access publicLayout sameFields encodedLayout longest limits_sized
+        enough accepts_iff layout access publicLayout sameFields encodedLayout longest limits_sized limits_valid
     do
         grep -F "'Wasm.Limits.$theorem' depends on axioms: " audit.log |
             grep -Eq 'depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$' || {

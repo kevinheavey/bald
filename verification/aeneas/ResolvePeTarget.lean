@@ -2,7 +2,7 @@ import ResolveName
 
 /-! What `resolve_target` returns: the place of the symbol itself if the image keeps its section, a number, or what the name leads to. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_resolve_target PeLink.Meaning ResolveName
-namespace ResolveTarget
+namespace ResolvePeTarget
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -203,4 +203,4 @@ theorem target_from {o s i c d t} (run : resolve_target (σ := σ) o s i c d = o
 
 #print axioms in_image_ok
 #print axioms target_from
-end ResolveTarget
+end ResolvePeTarget

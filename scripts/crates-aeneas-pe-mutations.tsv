@@ -72,6 +72,7 @@ FastTail	pe-fast-reloc	src/lib.rs	i64::from(rva) - 4 - i64::from(	i64::from(rva)
 FastAddress	pe-fast-reloc	src/lib.rs	field.wrapping_add(address)	field.wrapping_add(address & 0xffff_ffff)	some (true, ([34, 16, 0, 64, 1, 0, 0, 0], [(4096, 10)]))	some (true, ([34, 16, 0, 64, 0, 0, 0, 0], [(4096, 10)]))	FastRelocs	apply_refines
 FastCount	pe-fast-reloc	src/lib.rs	value.wrapping_add(1)	value.saturating_add(1) & 0xff	some [0, 1, 9, 8, 0]	some [0, 0, 9, 8, 0]	FastRelocs	finish_counts
 FieldOrder	pe-fast-reloc	src/fields.rs	index, reloc, site, at	index, reloc, rva, at	some [(4112, 0), (4128, 1)]	some [(4096, 0), (4096, 1)]	FieldLoop	fields_each
+FieldPair	pe-fast-reloc	src/fields.rs	&& previous == pair	&& previous.0 == pair.0	some [(4112, 1), (4128, 2)]	some [(4112, 1), (4128, 1)]	FieldLoop	fields_each
 CorrectionRow	pe-fast-reloc	src/corrections.rs	Le::put_at::<u32>(bytes, at + 4, second);	Le::put_at::<u32>(bytes, at + 4, second ^ first);	some [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 32, 0, 0, 0]	some [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 32, 0, 0, 0]	CorrectionRows	corrections_written
 DelayRow	pe-delay-import	src/write.rs	sum(places.writable, dll.module)?	sum(places.data, dll.module)?	some [0, 32, 0, 0]	some [0, 16, 0, 0]	DelayWrites	row_runs
 DelayStub	pe-delay-import	src/write.rs	sum(places.base, sum(places.text, import.thunk)?)?	sum(places.base, import.thunk)?	some [120, 48, 64, 0, 0, 0, 0, 0]	some [120, 0, 64, 0, 0, 0, 0, 0]	DelayWrites	stubs_runs
@@ -110,6 +111,12 @@ CacheFill	pe-image-relocations	src/relocations.rs	= (generation, 0);	= (generati
 CacheKind	pe-image-relocations	src/relocations.rs	*kind == rtype	*kind >= rtype	some ([true, true, false], [none, some 0, some 1, none])	some ([true, true, false], [some 0, some 0, some 1, none])	StepCache	find_exact
 SectionLimit	pe-image-relocations	pe-image-section-layout:src/lib.rs	u16::try_from(index.saturating_add(1))	u16::try_from(index)	[some (some 65535), some none]	[some (some 65534), some (some 65535)]	SectionNumbers	next_exact
 SectionSentinel	pe-image-relocations	pe-relocation-routing:src/lib.rs	(count as u16).wrapping_add(1)	(count as u16).saturating_add(1)	[some (some 4), some (some 0), some none]	[some (some 4), some (some 65535), some none]	SectionNumbers	absolute_exact
+FieldPlanned	pe-image-relocations	src/relocations.rs	loaded_amd64(rtype, target.rva, opts.image_base)	loaded_amd64(rtype, target.rva, 0)	some (some 4198400)	some (some 4096)	PlanRun	plan_run
+FieldNumber	pe-image-relocations	src/relocations.rs	} else if target.absolute() {	} else if target.absolute() && opts.fixed {	some none	some (some 4194309)	PlanRun	plan_run
+FieldInput	pe-image-relocations	src/relocations.rs	image_base: opts.image_base,	image_base: 0,	some ([0, 0, 0, 0, 0, 16, 64, 0], [(8192, 3)])	some ([0, 0, 0, 0, 0, 16, 0, 0], [(8192, 3)])	WriteRun	write_run
+FieldAim	pe-image-relocations	src/relocations.rs	absolute && !plan.gnu_section_relative	absolute && plan.gnu_section_relative	some (5, true)	some (5, false)	FieldWrite	aim_is
+StepMemo	pe-image-relocations	src/relocations.rs	memo.insert((reloc.symbol.get(), reloc.rtype), at)	memo.insert((reloc.symbol.get(), 0), at)	some [some 0, none]	some [none, some 0]	FieldSteps	section_did
+FieldApplied	pe-image-relocations	src/relocations.rs	reloc, rva: site_rva }	reloc, rva: self.job.rva }	some [8192]	some [0]	FieldSteps	section_did
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact
@@ -234,11 +241,20 @@ UnnamedCommand	pe-export-merge	src/automatic.rs	names.remove(&request.name);	nam
 UnnamedWay	pe-export-merge	src/automatic.rs	if replaced.remove(&name) {	if !replaced.remove(&name) {	some [("a", some "_a", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	some [("a", some "z", 1, false, none), ("b", none, 2, false, none), ("c", some "y", 3, false, none)]	ChosenAutomatic	add_ok
 UnnamedOnce	pe-export-merge	src/automatic.rs	if replaced.remove(&name) {	if replaced.remove(&name) || data {	some [("a", some "_a", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	some [("a", some "z", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	ChosenAutomatic	add_ok
 UnnamedTarget	pe-export-merge	src/automatic.rs	ExportTarget::Local(target)	ExportTarget::Local(if data { target } else { free.key().clone() })	some [("a", some "_a", 1, false, none), ("b", some "x", 2, false, none), ("c", none, 3, false, none)]	some [("a", none, 1, false, none), ("b", none, 2, false, none), ("c", none, 3, false, none)]	ChosenAutomatic	add_ok
+KillLast	pe-export-merge	src/kill_at.rs	(last || end == name.len())	(last && end == name.len())	["w@", "w"]	["w", "w@@4"]	ChosenKillAt	cut_ok
+KillCxx	pe-export-merge	src/kill_at.rs	name[0] == b'?'	name[0] == b'!'	["?f@@Y"]	["?f"]	ChosenKillAt	cut_ok
+KillFast	pe-export-merge	src/kill_at.rs	if name[0] == b'@' { 1 }	if name[0] == b'_' { 1 }	["f"]	["@f@8"]	ChosenKillAt	cut_ok
+KillRequests	pe-export-merge	src/kill_at.rs	cut(&request.name, false)	cut(&request.name, true)	some [("f", some "x", 1, false, none)]	some [("f@", some "x", 1, false, none)]	ChosenKillAt	cut_requests_ok
+KillOrder	pe-export-merge	src/kill_at.rs	left.name.cmp(&right.name)	right.name.cmp(&left.name)	some [("f", some "b", 1, false, none)]	some [("f", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
+KillMerged	pe-export-merge	src/kill_at.rs	cut(&request.name, last)	cut(&request.name, !last)	some [("w@", some "a", 1, false, none)]	some [("w", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
+KillStays	pe-export-merge	src/kill_at.rs	request.name = free.key().clone();	request.private = true;	some [("f", some "a", 1, false, none)]	some [("f@4", some "a", 1, false, none)]	ChosenKillAt	cut_merged_ok
 ResolveNull	pe-resolve-target	src/lib.rs	fallback_name.strip_prefix(b"__imp_") != Some(name)	fallback_name.strip_prefix(b"__imp_") == Some(name)	some (true, 7)	some (false, 6000)	ResolveName	name_finds
-ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolveTarget	target_from
-ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolveTarget	in_image_ok
+ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolvePeTarget	target_from
+ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolvePeTarget	in_image_ok
 ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
 ResolveSlot	pe-resolve-target	src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
+ListedNumber	pe-resolve-target	src/guard.rs	if number.is_some() {	if number.is_none() {	some 8000	none	GuardSearch	search_finds
+ListedThunk	pe-resolve-target	src/guard.rs	context.thunk_rvas.get(name)	context.import_slot_rvas.get(name)	none	some 7000	GuardSearch	search_finds
 ResourceText	pe-resource-values	src/tree.rs	put32(out, at, place | 0x8000_0000);	put32(out, at, place);	some [2147483736, 2147483672, 1, 65]	some [88, 2147483672, 1, 65]	ResourceFill	write_reads
 ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);	put16(out, at + 14, count);	some [1, 0]	some [1, 1]	ResourceSteps	directory_step
 ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
@@ -274,6 +290,12 @@ PeBindWeak	pe-section-gc	pe-gc-bindings:src/lib.rs	if let Some(&fallback) = self
 PeBindPointer	pe-section-gc	pe-gc-bindings:src/lib.rs	Some(plain) => self.imports.contains_key(plain),	Some(plain) => !self.imports.contains_key(plain),	[some (some 5), some none, some (some 6), some (some 5), some (some 5), some none, some none, some (some 6), some (some 5), some none]	[some (some 5), some none, some (some 6), some (some 5), some (some 5), some none, some none, some (some 6), some none, some (some 6)]	PeBindSearch	step_says
 PeChainKept	pe-section-gc	pe-names:src/chains.rs	ends.extend(path.into_iter().map(|name| (name, end)));	ends.extend(path.into_iter().map(|name| (name, cyclic)));	some [([1], some 5), ([4], some 5), ([5], some 5)]	some [([1], none), ([4], none), ([5], none)]	PeNameChains	chain_end
 PeChainLong	pe-section-gc	pe-names:src/chains.rs	owned.insert(name.into(), end);	owned.insert(name.into(), cyclic);	some (some 5)	some none	PeNameChains	chain_follow
+PeDefineKept	pe-section-gc	pe-gc-definitions:src/scan.rs	if !kept[si] {	if kept[si] {	[some (some 0), some none, some (some 2), some none]	[some none, some (some 1), some none, some none]	PeBindRows	define_exact
+PeDefineLeader	pe-section-gc	pe-gc-definitions:src/scan.rs	&& role.replaces(object, index)	&& !role.replaces(object, index)	[some (some 0), some none, some (some 2), some none]	[some (some 0), some none, some none, some (some 2)]	PeBindRows	define_exact
+PeAddHistory	pe-section-gc	pe-gc-definitions:src/lib.rs	alternatives.push(vec![*self, new]);	alternatives.push(vec![new, *self]);	some (some 5)	some (some 6)	PeBindRows	add_exact
+PeImportCode	pe-section-gc	pe-gc-bindings:src/lib.rs	*imports.entry(name).or_insert(false) |= code;	*imports.entry(name).or_insert(false) &= code;	some [some true, some false]	some [some false, some false]	PeBindRows	imported_exact
+PeDropDead	pe-section-gc	pe-gc-bindings:src/lib.rs	if name.starts_with(b"__imp_") && !bald_pe_names	if name.starts_with(b"__imp_") && bald_pe_names	some [some 3, some 5]	some [some 4, some 5]	PeBindRows	drop_exact
+PeKnownImport	pe-section-gc	pe-gc-bindings:src/lib.rs	|| weak.contains_key(name)	|| !weak.contains_key(name)	[some true, some true, some true, some false, some false]	[some false, some true, some true, some true, some true]	PeBindRows	known_exact
 QueueDefined	pe-extract-queue	pe-extract-selection:src/lib.rs	if selection.state.is_defined(id) {	if !selection.state.is_defined(id) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[1]], [0, 3, 3, 0, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
 QueueSettled	pe-extract-queue	pe-extract-selection:src/lib.rs	selection.lazy.settle(id);	selection.lazy.grow_to(id);	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
 QueueLibrary	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.selection.read.insert(library) {	if !self.selection.read.insert(library) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueFile	parse_ok
@@ -295,3 +317,27 @@ ChainWaits	pe-extract-queue	src/lib.rs	|| queue.selection.lazy.provides(from)	||
 FillRead	pe-extract-queue	src/lib.rs	queue.selection.read.insert(slot);	_ = slot;	some [2, 0]	some [0]	PeQueueFill	fill_ok
 StageLibraries	pe-extract-queue	src/lib.rs	queue.queue_libraries(deferred_libraries);	_ = deferred_libraries;	some [2, 0]	some [0]	PeQueueWalk	walk_ok
 StageLate	pe-extract-queue	src/lib.rs	queue.references(stage_two.iter().copied())?;	_ = stage_two;	some [0, 2, 1, 0, 0, 0, 0, 2]	some [0, 2, 1, 0, 0, 0, 0, 0]	PeQueueWalk	walk_ok
+RecordPlace	coff	coff-index:src/symbols.rs	SymbolRecord(record).decode(self.start + at as u32)	SymbolRecord(record).decode(self.start + at as u32 + 1)	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -255, 32, 2, 1, 4], false)	CoffRecords	decode_exact
+BigSection	coff	coff-index:src/symbols.rs	section_number: word(12) as i32,	section_number: word(11) as i32,	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -65280, 32, 2, 1, 3], false)	CoffRecords	decode_exact
+AuxiliaryRecord	coff	coff-index:src/symbols.rs	1 << (at % 64)	0 << (at % 64)	some ([513, -255, 32, 2, 1, 3], false)	some ([513, -255, 32, 2, 1, 3], true)	CoffRecords	marks_exact
+HeaderRows	coff	src/lib.rs	number_of_symbols: h.u32_le::<12>(),	number_of_symbols: h.u32_le::<8>(),	some (2, 1, 2)	none	CoffHeader	header_exact
+DeclaredSection	coff	src/lib.rs	symbol.section_number = i32::try_from(sections.len())?;	symbol.section_number = i32::try_from(sections.len() - 1)?;	some (2, 1, 2)	some (2, 1, 1)	CoffDeclare	declare_exact
+AuxiliarySkip	coff	src/lib.rs	i.checked_add(1 + naux)	i.checked_add(1 + naux + naux)	some (2, 1, 2)	some (2, 1, 0)	CoffSymbols	end_exact
+DeclaredFlags	coff	coff-types:src/lib.rs	(characteristics | 0x0030_0000)	(characteristics | 0x0010_0000)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [1, 2, 3, 4], 3226468416)	CoffDeclare	declare_exact
+LongStart	coff	src/lib.rs	let start = strings.start + offset;	let start = strings.start + offset - 1;	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some ("\x00.text$lon", ".data$b", [1, 2, 3, 4], 3228565568)	CoffTitles	titled_exact
+LongRank	coff	coff-index:src/long_names.rs	before as usize + (long & (bit - 1))	before as usize + (long & bit)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	none	CoffLong	rank_exact
+InlineEnd	coff	coff-index:src/lib.rs	raw.wrapping_sub(ONES)	raw.wrapping_add(ONES)	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b\x00", [1, 2, 3, 4], 3228565568)	CoffInline	inline_exact
+VirtualData	coff	src/lib.rs	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 ||	if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 ||	some (".text$long", ".data$b", [1, 2, 3, 4], 3228565568)	some (".text$long", ".data$b", [], 3228565568)	CoffSections	data_exact
+RelocationType	coff	coff-types:src/lib.rs	rtype: self.0.u16_le::<8>(),	rtype: self.0.u16_le::<4>(),	some (1, 2, 4)	some (1, 2, 2)	CoffSections	record_exact
+Base64Digit	coff	coff-types:src/sections.rs	digit - b'a' + 26	digit - b'a' + 25	some (some 27)	some (some 26)	CoffDigits	digit_exact
+StringEnd	coff	src/lib.rs	.map(|at| at + 4)	.map(|at| at)	some (some 5)	some (some 1)	CoffStrings	last_zero
+ComdatSelection	coff	coff-index:src/comdats.rs	let selection = aux[14];	let selection = aux[13];	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 0, 1], [1, 0, 5, 0, 3]]	CoffComdats	note_exact
+ComdatParent	coff	coff-index:src/comdats.rs	[aux[12], aux[13], high[0], high[1]]	[aux[13], aux[12], high[0], high[1]]	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 2, 1], [1, 256, 5, 5, 3]]	CoffComdats	note_exact
+ComdatLeader	coff	coff-index:src/comdats.rs	last.next == at && last.section == section	last.next == at && last.section != section	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some [[0, 67305985, 2, 2, 3], [1, 1, 5, 5, 3]]	CoffComdats	note_exact
+ComdatStart	coff	coff-index:src/comdats.rs	symbol.value == 0	symbol.value != 0	some [[0, 67305985, 2, 2, 1], [1, 1, 5, 5, 3]]	some []	CoffComdats	note_exact
+WeakSearch	coff	src/lib.rs	u32::from_le_bytes([aux[4], aux[5], aux[6], aux[7]]),	u32::from_le_bytes([aux[0], aux[1], aux[2], aux[3]]),	some (some (2, 3))	some (some (2, 2))	CoffWeak	weak_exact
+WeakRecord	coff	src/lib.rs	index.checked_add(1)?	index.checked_add(0)?	some (some (2, 3))	some (some (119, 0))	CoffWeak	first_exact
+ImportHint	coff	coff-archive:src/lib.rs	let ordinal_or_hint = header.u16_le::<16>();	let ordinal_or_hint = header.u16_le::<14>();	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f", 0)	ShortImport	import_exact
+ImportDecorated	coff	coff-archive:src/lib.rs	position(|&b| b == b'@')	position(|&b| b == b'_')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "f@8", 7)	ShortImport	import_exact
+ImportPrefix	coff	coff-archive:src/lib.rs	matches!(name[0], b'?' | b'@' | b'_')	matches!(name[0], b'?' | b'@')	some ("_f@8", "a.dll", "f", 7)	some ("_f@8", "a.dll", "_f", 7)	ShortImport	import_exact
+ImportCut	coff	coff-archive:src/lib.rs	&text[end + 1..]	&text[end..]	some ("_f@8", "a.dll", "f", 7)	none	ShortImport	cut_exact

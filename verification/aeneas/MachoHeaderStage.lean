@@ -25,8 +25,7 @@ structure Stands (c : CommandInputs) (sections : List bald_macho_core.OutSec) (t
   arch : MachoLink.Image.imageArch (cpuOf c.header) (subtypeOf c.header) = some l.job.arch
   kind : kindOf c.header.mode = l.job.options.kind.code
   platform : (⟨c.header.platform_version.1.val,c.header.platform_version.2.1.val,c.header.platform_version.2.2.val⟩ : MachoLink.Platform) = l.job.platform
-  /-- Images for old simulators name the device instead. The claim does not allow that. -/
-  own : ∀ arm d, oldDevice c.header.platform_version.1.val c.header.platform_version.2.1.val arm = some d → d = c.header.platform_version.1.val
+  intel : (c.header.arch matches .Arm64) = false → l.job.arch = .x64
   install : l.job.options.kind = .library → octets c.header.install_name.val = text (l.job.options.install.getD l.job.options.output) ∧
     (c.header.current_version.getD 0#u32).val = l.job.options.current ∧ (c.header.compatibility_version.getD 0#u32).val = l.job.options.compatibility
   runpaths : (c.header.rpaths.val.map fun r => octets r.val) = l.job.options.runpaths.map text
@@ -102,17 +101,47 @@ theorem version_good (h : CommandHeader) : (versionOf h).Ready default ∧ (vers
     exact ⟨⟨device_fits eq,cons_small (u32 _) (cons_small (u32 _) nil_small),fun p hp => by cases hp⟩,rfl⟩
   · exact ⟨⟨cons_small (u32 _) (cons_small (u32 _) (cons_small (u32 _) nil_small)),fun p hp => by cases hp⟩,rfl⟩
 
-theorem target_is {c : Commands} {h : CommandHeader} (v : c.platform = versionOf h)
-    (own : ∀ arm d, oldDevice h.platform_version.1.val h.platform_version.2.1.val arm = some d → d = h.platform_version.1.val) :
-    c.target = ⟨h.platform_version.1.val,h.platform_version.2.1.val,h.platform_version.2.2.val⟩ := by
-  unfold Commands.target
-  obtain ⟨a,is⟩ : ∃ a, versionOf h = match oldDevice h.platform_version.1.val h.platform_version.2.1.val a with
+/-- The platform is the command's, or for an old simulator the device's. -/
+theorem target_is {c : Commands} {h : CommandHeader} {j : MachoLink.Job} (v : c.platform = versionOf h) (intel : (h.arch matches .Arm64) = false → j.arch = .x64)
+    (asked : (⟨h.platform_version.1.val,h.platform_version.2.1.val,h.platform_version.2.2.val⟩ : MachoLink.Platform) = j.platform) : c.target ∈ j.platforms := by
+  obtain ⟨arm,arm_,is⟩ : ∃ arm, arm = (h.arch matches .Arm64) ∧ versionOf h = match oldDevice h.platform_version.1.val h.platform_version.2.1.val arm with
       | some device => .old device h.platform_version.2.1.val h.platform_version.2.2.val
-      | none => .platform h.platform_version.1.val h.platform_version.2.1.val h.platform_version.2.2.val := ⟨_,rfl⟩
+      | none => .platform h.platform_version.1.val h.platform_version.2.1.val h.platform_version.2.2.val := ⟨_,rfl,rfl⟩
+  rw [← arm_] at intel
+  unfold Commands.target
   rw [v,is]
-  cases eq : oldDevice h.platform_version.1.val h.platform_version.2.1.val a with
-  | none => rfl
-  | some d => rw [own a d eq]
+  unfold MachoLink.Job.platforms
+  rw [← asked]
+  generalize h.platform_version.1.val = id
+  generalize h.platform_version.2.1.val = minimum
+  generalize h.platform_version.2.2.val = sdk
+  cases eq : oldDevice id minimum arm with
+  | none => exact List.mem_cons_self
+  | some d =>
+    show (⟨d,minimum,sdk⟩ : MachoLink.Platform) ∈ _
+    by_cases own : d = id
+    · rw [own]; exact List.mem_cons_self
+    · refine List.mem_cons_of_mem _ ?_
+      unfold oldDevice at eq
+      split at eq
+      · rename_i device first look
+        split at eq
+        · rename_i old
+          cases eq
+          obtain ⟨a,b,here,_⟩ := List.lookup_eq_some_iff.mp look
+          have : (id,d,first) ∈ [(1,(1,0xa0e00)),(2,(2,0xc0000)),(3,(3,0xc0000)),(4,(4,0x50000)),(7,(2,0xd0000)),(8,(3,0xd0000)),(9,(4,0x60000))] := by
+            rw [here]; simp
+          simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at this
+          have plain : arm = false := by
+            cases arm with
+            | false => rfl
+            | true => have := old.2 rfl; omega
+          rw [intel plain]
+          have less := old.1
+          rcases this with ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ <;>
+            first | exact absurd rfl own | (simp only [List.lookup]; simp [less])
+        · cases eq
+      · cases eq
 
 theorem segment_bytes {c : Commands} {s} (h : s ∈ c.segments) : (Load.segment s.1 s.2).bytes.length ≤ (MachoLink.Loads.bytes c.loads).length := by
   obtain ⟨a,b,e⟩ := List.append_of_mem h
@@ -211,13 +240,6 @@ theorem good {c : CommandInputs} {sections : List bald_macho_core.OutSec} {text_
 
 /-! ## The UUID -/
 
-/-- Where the image's UUID is: behind its command's two words. -/
-def uuidAt (c : Commands) : Nat :=
-  32 + (MachoLink.Loads.bytes (c.segments.map (fun s => .segment s.1 s.2) ++ c.fixupLoads ++
-    [.symbols c.symbols.1 c.symbols.2.1 c.symbols.2.2.1 c.symbols.2.2.2,.kinds c.kinds.1 c.kinds.2.1 c.kinds.2.2.1 c.kinds.2.2.2] ++
-    c.install.toList.map (fun x => .install x.1 x.2.1 x.2.2) ++ (if c.main.isNone then c.libraryLoads else []) ++
-    [.table 0x26 c.starts.1 c.starts.2,.table 0x29 c.data.1 c.data.2])).length + 8
-
 /-- **Another UUID.** Its 16 bytes at that place are all that changes. -/
 theorem stamp (c : Commands) {u : List UInt8} (u_ : u.length = 16) (old : c.uuid.length = 16) :
     ({c with uuid := u} : Commands).bytes = c.bytes.take (uuidAt c) ++ u ++ c.bytes.drop (uuidAt c+16) ∧ uuidAt c+16 ≤ c.bytes.length := by
@@ -260,44 +282,76 @@ structure Stamped (at_ : Nat) (u out rest : List UInt8) (b : ByteArray) : Prop w
   long : u.length = 16
   file : b.data.toList = out.take at_ ++ u ++ out.drop (at_+16) ++ rest
 
+/-- **Bald's `put_uuid`** changes nothing else. -/
+theorem uuid_put {out out' : Slice Std.U8} {at_ : Std.Usize} {u : Array Std.U8 16#usize} (run : put_uuid out at_ u = ok out') (rest : List UInt8) :
+    Stamped at_.val (octets u.val) (octets out.val) rest (MachoLink.Tables.file (octets out'.val ++ rest)) := by
+  unfold put_uuid at run
+  simp only [lift,bind_ok] at run
+  obtain ⟨⟨o,f⟩,wrote,run⟩ := LoopInverse.step run
+  obtain rfl : o = out' := by simpa using run
+  have long : (octets u.val).length = 16 := by simp
+  have room : at_.val+16 ≤ out.val.length := by simpa [Array.to_slice] using put_room wrote
+  have size : ((octets out.val).take at_.val).length = at_.val := by simp; omega
+  have h := put_did (z := octets out.val) (d := (octets out.val).take at_.val) ⟨by rw [size,List.take_append_drop],size.symm,by simp⟩ wrote
+  have h : octets o.val = _ := h.bytes
+  refine ⟨long,?_⟩
+  show octets o.val ++ rest = _
+  rw [h,List.length_append,size]
+  simp [Array.to_slice]
+
 /-! ## The stage -/
 
 theorem kinds {m : bald_macho_core.OutputMode} (loaded : Loaded m) {k : MachoLink.Kind} (h : kindOf m = k.code) :
     isProgram m = (k == .program) ∧ isDylib m = (k == .library) := by
   cases m <;> cases k <;> first | exact absurd rfl loaded | exact ⟨rfl,rfl⟩ | (exact absurd h (by decide))
 
-/-- **Bald's header does what the claim asks for.** Whatever UUID and signature the file gets, `x` is what the system finds in it. -/
-theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
-    {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+/-- **What the file starts with**, whatever UUID and signature it gets: the commands of `commandsOf`, whose numbers fit. -/
+theorem written_holds {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
+    {l : MachoLink.Meaning.Link} {at_} (m : Stands c sections.val text_out.val l)
+    (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ flags p, at_ = some p ∧
+      (∀ k ∈ [2,7,15,16,20,21,22,23], MachoLink.Image.bit flags k = flagged c.header sections.val k) ∧
       let all := commandsOf c sections.val text_out.val flags
-      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped (uuidAt all) u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
-        l.Asked x ∧ x.view.dependencies.toList = (librariesOf c.header).map fun y => ⟨MachoLink.Image.letters y.name,y.loading,y.current,y.compatibility⟩ := by
-  obtain ⟨flags,wrote,size,bits,small,count,_⟩ := commands_written m.ready run
-  refine ⟨flags,?_⟩
-  intro all u rest b x stamped readable
+      ∀ {u rest : List UInt8} {b : ByteArray}, Stamped p.val u (octets out'.val) rest b →
+        ({all with uuid := u} : Commands).Good ∧ MachoLink.Tables.Holds b 0 ({all with uuid := u} : Commands).bytes := by
+  obtain ⟨flags,wrote,size,bits,small,count,_,p,said,place⟩ := commands_written m.ready run
+  refine ⟨flags,p,said,bits,?_⟩
+  intro all u rest b stamped
   have few : (MachoLink.Loads.bytes all.loads).length < 2^32 := by
     have : all.bytes.length = 32+(MachoLink.Loads.bytes all.loads).length := by
       simp [Commands.bytes,MachoLink.Loads.file,MachoLink.Loads.fields_length,MachoLink.Loads.widths]
     have := size; have := c.segments.sizeofcmds.hBounds
     scalar_tac
   have g := good m small stamped.long count few
-  have p := m.ready.plain
+  refine ⟨g,?_⟩
+  have place : p.val = uuidAt all := place
+  rw [place] at stamped
   obtain ⟨marked,at_⟩ := stamp all stamped.long (by rfl)
-  have holds : MachoLink.Tables.Holds b 0 ({all with uuid := u} : Commands).bytes := by
-    have at_ : uuidAt all+16 ≤ (commandsOf c sections.val text_out.val flags).bytes.length := at_
-    have whole : b.data.toList = ({all with uuid := u} : Commands).bytes ++ ((octets out.val).drop all.bytes.length ++ rest) := by
-      rw [stamped.file,wrote,List.take_append_of_le_length (by omega),List.drop_append_of_le_length at_,marked]
-      simp only [List.append_assoc]; rfl
-    have : b = MachoLink.Tables.file b.data.toList := by simp [MachoLink.Tables.file]
-    rw [this,whole]
-    exact (MachoLink.Tables.holds_append.mp (MachoLink.Tables.holds_file _)).1
+  have at_ : uuidAt all+16 ≤ (commandsOf c sections.val text_out.val flags).bytes.length := at_
+  have whole : b.data.toList = ({all with uuid := u} : Commands).bytes ++ ((octets out.val).drop all.bytes.length ++ rest) := by
+    rw [stamped.file,wrote,List.take_append_of_le_length (by omega),List.drop_append_of_le_length at_,marked]
+    simp only [List.append_assoc]; rfl
+  have : b = MachoLink.Tables.file b.data.toList := by simp [MachoLink.Tables.file]
+  rw [this,whole]
+  exact (MachoLink.Tables.holds_append.mp (MachoLink.Tables.holds_file _)).1
+
+/-- **Bald's header does what the claim asks for.** Whatever UUID and signature the file gets, `x` is what the system finds in it. -/
+theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
+    {l : MachoLink.Meaning.Link} {at_} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ p, at_ = some p ∧
+      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped p.val u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
+        l.Asked x ∧ x.view.dependencies.toList = (librariesOf c.header).map fun y => ⟨MachoLink.Image.letters y.name,y.loading,y.current,y.compatibility⟩ := by
+  obtain ⟨flags,p,said,bits,all'⟩ := written_holds m run
+  refine ⟨p,said,?_⟩
+  intro u rest b x stamped readable
+  let all := commandsOf c sections.val text_out.val flags
+  obtain ⟨g,holds⟩ := all' stamped
+  have p := m.ready.plain
   obtain ⟨program,dylib⟩ := kinds p.loaded m.kind
   have flag (k) (h : k ∈ [2,7,15,16,20,21,22,23]) := bits k h
   have fits : ({all with uuid := u} : Commands).Fits l := {
     arch := m.arch
     kind := m.kind
     program := (main_some c.header c.segments).trans program
-    platform := (target_is (h := c.header) rfl m.own).trans m.platform
+    platform := target_is (h := c.header) rfl m.intel m.platform
     install := by
       show (installOf c.header).map _ = _
       unfold installOf
@@ -328,6 +382,7 @@ theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : S
 #print axioms good
 #print axioms target_is
 #print axioms stamp
+#print axioms uuid_put
 #print axioms header_asked
 
 end MachoHeaderStage

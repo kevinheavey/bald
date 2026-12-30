@@ -491,7 +491,6 @@ impl<'scope, 'r: 'scope, 'a: 'scope> Steps<'a> for Round<'_, 'scope, 'r, 'a> {
         if !replayed.unreached.is_empty() {
             replayed.unreached.iter().for_each(|&member| run.extraction.deselect(member));
             run.extraction_rows.retain(|(member, _)| !replayed.unreached.contains(member));
-            known.slots = None;
         }
         let mut lazy_data: HashSet<_> = (known.learned.weak_data)
             .iter()

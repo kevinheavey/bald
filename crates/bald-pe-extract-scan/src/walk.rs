@@ -15,7 +15,7 @@ where
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
     S: SymbolIds,
 {
-    extend_with_retry(state, reads, definer, load, schedule, |_, _| None)
+    extend_with_retry(state, reads, definer, load, schedule, |_, _| None, |_, _| None)
 }
 
 pub fn extend_with_retry<F, S>(
@@ -25,6 +25,7 @@ pub fn extend_with_retry<F, S>(
     mut load: F,
     mut schedule: impl FnMut(Member, usize) -> u64,
     mut retry: impl FnMut(usize, Member) -> Option<Member>,
+    mut after: impl FnMut(usize, Member) -> Option<Member>,
 ) -> Result<(FxHashSet<Member>, IdState)>
 where
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
@@ -46,10 +47,17 @@ where
             state.add_definitions(reads.definitions.drain(first..).map(|(_, id)| id))?;
             let roots = std::iter::from_fn(|| {
                 reads.references.last().filter(|read| read.0 == event)?;
-                reads.references.pop().map(|(_, id, force)| (id, force))
+                reads.references.pop().map(|(_, id)| id)
             });
             members.add_roots(&mut state, roots, &mut definer, &mut schedule)?;
-        } else if !members.step_with_retry(&mut state, &mut definer, &mut load, &mut schedule, &mut retry)? {
+        } else if !members.step_with_retry(
+            &mut state,
+            &mut definer,
+            &mut load,
+            &mut schedule,
+            &mut retry,
+            &mut after,
+        )? {
             break;
         }
     }

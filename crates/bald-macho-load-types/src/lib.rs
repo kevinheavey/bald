@@ -14,29 +14,29 @@ pub struct MemberNames<'a> {
     pub undefined: Cow<'a, [ArchiveName<'a>]>,
 }
 
-/// A parsed member's external definitions and references, which lazy archive
-/// extraction iterates to a fixpoint.
+/// A parsed member's external definitions and references in the order of its
+/// symbols, as `scan_archive_symbols` finds them. Extraction loads members in
+/// the order of the references.
 pub fn macho_archive_symbols<'a>(
     o: &'a macho_input::MachoObject<'_>,
 ) -> bald_archive_providers::Symbols<ArchiveName<'a>> {
     let mut symbols = bald_archive_providers::Symbols::default();
     for (index, s) in o.symbols.iter().enumerate() {
-        if s.is_stab() || !s.is_ext() || o.is_lto_weak_loser(index) {
+        if s.is_stab() || !s.is_ext() {
             continue;
         }
-        if s.is_defined_sect() || s.is_common() || s.is_absolute() || s.n_type_field() == bald_macho_types::N_INDR {
-            symbols.defined.push(o.sym_name_hashed(s));
-        } else if s.is_undef() {
-            symbols.undefined.push(o.sym_name_hashed(s));
-        }
-    }
-    if o.has_indirect_symbols {
-        for symbol in
-            o.symbols.iter().filter(|s| !s.is_stab() && s.is_ext() && s.n_type_field() == bald_macho_types::N_INDR)
-        {
+        let indirect = s.n_type_field() == bald_macho_types::N_INDR;
+        if indirect || s.is_defined_sect() || s.is_common() || s.is_absolute() {
+            if !o.is_lto_weak_loser(index) {
+                symbols.defined.push(o.sym_name_hashed(s));
+            }
             // N_INDR carries an implicit reference even when the assembler
             // omitted a separate undefined nlist for its target.
-            symbols.undefined.push(ArchiveName::new(o.indirect_target(symbol)));
+            if indirect {
+                symbols.undefined.push(ArchiveName::new(o.indirect_target(s)));
+            }
+        } else if s.is_undef() {
+            symbols.undefined.push(o.sym_name_hashed(s));
         }
     }
     symbols

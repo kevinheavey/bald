@@ -98,7 +98,7 @@ def of (x : Pieces) (r : Resolved) : Home → Option (Nat × Nat)
   | _ => none
 
 /-- The same from a record in `__eh_frame`. -/
-private def readFrame (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (y : FrameRecord) : Result Function := do
+def readFrame (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (y : FrameRecord) : Result Function := do
   let place := fun (symbol : Nat) => x.of r (Resolved.symbolHome file f.symbols[symbol]!)
   let some (piece,offset) := place y.function | throw s!"the function of the unwind record at {y.start} is not in the output"
   let some (record,0) := x.locate r file y.section_ (f.sections[y.section_]!.address+y.start)
@@ -111,7 +111,7 @@ private def readFrame (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) 
   return ⟨file,piece,offset,y.length,dwarfMode f.arch*2^24,y.personality.map (r.referent file),lsda,some (record,y.program)⟩
 
 /-- The function, personality and exception table of a record. -/
-private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (a : Atom) (data : ByteArray) :
+def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (a : Atom) (data : ByteArray) :
     Result (Option Function) := do
   let at_ := fun (offset : Nat) => a.fixups.find? (·.offset == offset)
   -- The record belongs to this file's own function, even if another file's one is chosen.

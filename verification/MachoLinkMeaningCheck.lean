@@ -308,7 +308,7 @@ def checkAsked (x : Seen) : Result (PLift (l.Asked x)) := do
 
 def checkLibraries (x : Seen) : Result (PLift (l.Libraries x)) := do
   let ⟨known⟩ ← needAll _ _ fun (d : Dependency) => s!"wrong library {repr d}"
-  let ⟨needed⟩ ← needAll l.job.linked.toList (fun y => l.loads y = true → ∃ d ∈ x.view.dependencies.toList, d.installName = y.library.installName) fun y =>
+  let ⟨needed⟩ ← needAll l.job.linked.toList (fun y => l.loads y = true → ∃ d ∈ x.view.dependencies.toList, d.installName = y.library.installName ∨ d.installName ∈ y.older) fun y =>
     s!"{y.library.installName} is not loaded"
   let ⟨optional⟩ ← needAll l.job.linked.toList _ fun y => s!"{y.library.installName} may be missing, or may not, against its uses"
   let ⟨order⟩ ← need _ "libraries are not in the order of the command"

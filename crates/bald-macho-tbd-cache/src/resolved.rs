@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub struct Rows {
     pub dylibs: Vec<MachoDylib>,
     pub implicit_parents: Vec<usize>,
+    pub other_parents: Vec<(usize, usize)>,
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
 }
 
@@ -54,6 +55,11 @@ fn encode(rows: &Rows, identity: u64, key: &[u8; 32]) -> Vec<u8> {
     for &index in &rows.implicit_parents {
         write_usize(&mut payload, index);
     }
+    write_usize(&mut payload, rows.other_parents.len());
+    for &(index, parent) in &rows.other_parents {
+        write_usize(&mut payload, index);
+        write_usize(&mut payload, parent);
+    }
     write_usize(&mut payload, rows.previous_dylibs.len());
     for edge in &rows.previous_dylibs {
         write_usize(&mut payload, edge.provider);
@@ -88,6 +94,10 @@ fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<
         })
     };
     let implicit_parents = indices()?;
+    let other_parents = reader.list::<16, _>(|r| {
+        let row = (r.num()?, r.num()?);
+        (row.0 < dylibs.len() && row.1 < inputs).then_some(row)
+    })?;
     let previous_dylibs = reader.list::<24, _>(|r| {
         let provider = r.num()?;
         let parent = r.num()?;
@@ -104,7 +114,7 @@ fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<
     {
         return None;
     }
-    Some(Rows { dylibs, implicit_parents, previous_dylibs })
+    Some(Rows { dylibs, implicit_parents, other_parents, previous_dylibs })
 }
 
 #[cfg(test)]
@@ -126,6 +136,7 @@ mod tests {
                 MachoDylib { install_name: "/inner".into(), ..MachoDylib::default() },
             ],
             implicit_parents: vec![0],
+            other_parents: vec![(1, 0)],
             previous_dylibs: vec![bald_macho_types::PreviousDylib {
                 provider: 1,
                 parent: 0,
@@ -158,6 +169,11 @@ mod tests {
         bad.implicit_parents[0] = 1;
         assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
         bad.implicit_parents[0] = 0;
+        for row in [(2, 0), (1, 1)] {
+            bad.other_parents[0] = row;
+            assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
+        }
+        bad.other_parents[0] = (1, 0);
         bad.dylibs[0].reexported.push("/external".into());
         assert!(decode(&encode(&bad, 17, &[3; 32]), 17, &[3; 32], 1).is_none());
     }
@@ -171,6 +187,7 @@ mod tests {
                     .map(|name| MachoDylib { install_name: name.into(), ..MachoDylib::default() })
                     .collect(),
                 implicit_parents: parents.to_vec(),
+                other_parents: Vec::new(),
                 previous_dylibs: vec![bald_macho_types::PreviousDylib {
                     provider: 3,
                     parent: parents[1],
