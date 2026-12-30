@@ -26,6 +26,11 @@ bald-layout-dyn-common.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+bald-input-storage = { path = "../bald-input-storage" }
+bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
+
 [lints]
 workspace = true
 
