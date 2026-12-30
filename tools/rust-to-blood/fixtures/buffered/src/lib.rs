@@ -110,6 +110,36 @@ fn streams() {
     writeln!(errors, "to the errors").unwrap();
 }
 
+fn report(path: Option<&Path>, lines: &[&str]) -> io::Result<()> {
+    let mut out: Box<dyn Write> = match path {
+        Some(path) => Box::new(BufWriter::new(fs::OpenOptions::new().append(true).open(path)?)),
+        None => Box::new(io::stderr().lock()),
+    };
+    for line in lines {
+        if line.is_empty() {
+            return Ok(());
+        }
+        writeln!(out, "- {line}")?;
+        out.write_all(b".")?;
+    }
+    out.flush().map_err(Into::into)
+}
+
+#[test]
+fn either_in_a_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a");
+    assert!(report(Some(&path), &["x"]).is_err());
+    fs::write(&path, "first\n").unwrap();
+    report(Some(&path), &["x", "y"]).unwrap();
+    report(Some(&path), &["z", "", "never"]).unwrap();
+    report(None, &["to the errors", ""]).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "first\n- x\n.- y\n.- z\n.");
+    let mut out: Box<dyn Write> = Box::new(io::stdout());
+    out.write_all(b"to the output\n").unwrap();
+    drop(out);
+}
+
 #[test]
 fn second_handles() {
     let mut first = tempfile::tempfile().unwrap();

@@ -80,7 +80,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// The locks because of which something was refused.
     pub fn refused_locks(&mut self, error: &str) {
-        if error.contains("must be dropped") {
+        if error.contains("must be dropped") || error.starts_with("dropping a ") || error.contains("beside an operand")
+        {
             self.wanted.extend(self.linear.borrow().iter().copied());
         }
     }

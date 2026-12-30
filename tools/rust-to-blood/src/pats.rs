@@ -201,7 +201,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let text = self.pattern_text(&sub.pattern, t, out)?;
-                    if self.tr.has_boxed_once(t) && borrows(&sub.pattern) {
+                    if !t.is_ref() && self.tr.has_boxed_once(t) && borrows(&sub.pattern) {
                         return no(span, format!("a pattern that refers to a `{t}`, a cell that Blood would copy"));
                     }
                     parts[sub.field.as_usize()] = Some(text).filter(|t| t != "_");
@@ -701,6 +701,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let t = self.et(scrutinee);
         if arms.is_empty() {
             return no(span, "a `match` without arms");
+        }
+        if self.tr.holds_pipe(t) {
+            if arms.iter().any(|&a| thir[a].guard.is_some()) {
+                return no(span, "a guard for an iterator inside a value");
+            }
+            let arms: Vec<_> = arms.iter().map(|&a| (Some(&*thir[a].pattern), Some(thir[a].body))).collect();
+            return self.choose_carried(scrutinee, &arms, self.et(e), discard, span).map(Option::unwrap_or_default);
         }
         if t.is_never() {
             self.discard(scrutinee)?;
@@ -1272,6 +1279,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn let_else(&mut self, pat: &Pat<'tcx>, init: ExprId, other: thir::BlockId) -> R<()> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
+        if self.let_else_carried(pat, init, other)? {
+            return Ok(());
+        }
         if let Some((cond, place)) = self.mut_lookup(init)? {
             let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
@@ -1452,20 +1462,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !self.tr.adt_is(output, "Option") {
                     return no(span, "`?` on an `Option` in this function");
                 }
-                (".None".to_owned(), self.buffer(|cx| cx.return_(Some(".None".into()), span))?.0)
+                (".None".to_owned(), {
+                    let item = self.tr.ty(args.type_at(0), span)?;
+                    let never = std::mem::replace(&mut self.never, item);
+                    let lines = self.buffer(|cx| cx.return_(Some(".None".into()), span));
+                    self.never = never;
+                    lines?.0
+                })
             } else {
                 let error = self.fresh("error");
                 let (from, to) = (args.type_at(1), out.type_at(1));
-                let lines = self
-                    .buffer(|cx| {
-                        let made = match from == to {
-                            true => cx.passed(&error, from),
-                            false => cx.convert(&error, from, to, span)?,
-                        };
-                        cx.return_(Some(format!(".Err({made})")), span)
-                    })?
-                    .0;
-                (format!(".Err({error})"), lines)
+                // A panic stands for the value.
+                let item = self.tr.ty(args.type_at(0), span)?;
+                let never = std::mem::replace(&mut self.never, item);
+                let lines = self.buffer(|cx| {
+                    let made = match from == to {
+                        true => cx.passed(&error, from),
+                        false => cx.convert(&error, from, to, span)?,
+                    };
+                    cx.return_(Some(format!(".Err({made})")), span)
+                });
+                self.never = never;
+                (format!(".Err({error})"), lines?.0)
             };
             let item = args.type_at(0);
             let (mut inner, mut give) = self.buffer(|cx| cx.handed(&name, item, span))?;

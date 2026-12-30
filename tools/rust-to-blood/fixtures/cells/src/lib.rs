@@ -269,6 +269,22 @@ fn in_an_option() {
     assert!(perhaps(false).is_none());
 }
 
+fn first_long(objects: &[Object]) -> Option<usize> {
+    let Some(o) = objects.iter().find(|o| o.sizes.len() > 1) else { return None };
+    o.kept.keep(vec![1]);
+    match objects.first() {
+        Some(first) if first.kept.is_empty() => Some(0),
+        Some(first) => first.kept.take().map(|list| list.len()),
+        None => None,
+    }
+}
+
+#[test]
+fn references_in_an_option() {
+    let objects = vec![object("a", &[]), object("b", &[1, 2])];
+    assert_eq!((first_long(&objects), first_long(&objects[1..]), first_long(&objects[..1])), (Some(0), Some(1), None));
+}
+
 /// Blood would copy the lock.
 #[test]
 fn matched() {

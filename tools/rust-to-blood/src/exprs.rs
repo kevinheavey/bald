@@ -93,6 +93,8 @@ pub struct Cx<'a, 'tcx> {
     pub held: Vec<String>,
     /// Set while a closure or function is expanded in place.
     pub returns: Option<u32>,
+    /// Where the errors go of functions that give an iterator inside a value.
+    pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
     /// What a closure captures, while its text is made: Blood moves nothing out of it.
     outside: HashSet<String>,
@@ -548,6 +550,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: HashMap::new(),
             asked: String::new(),
             scope: None,
+            failures: Vec::new(),
         }
     }
 
@@ -720,6 +723,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
             scope: self.scope.clone(),
+            failures: self.failures.clone(),
         })
     }
 
@@ -992,6 +996,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Continue { label } => self.leave(Target::Scope(*label), true, None, span),
             ExprKind::Return { value } => {
                 let value = match value {
+                    Some(v) if let Some(value) = self.returned_failure(*v, span)? => Some(value),
                     Some(v) if let Some(error) = self.error_for_place(*v) => {
                         let error = self.val(error)?;
                         Some(format!(".Err({})", unsuffixed(&error)))
@@ -1035,6 +1040,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn return_(&mut self, value: Option<String>, span: Span) -> R<()> {
         // A lookup only says what it finds.
         let value = value.filter(|v| v != ".None" || !self.output.is_some_and(|t| t.is_unit()));
+        if self.fails(value.as_deref(), span)? {
+            return Ok(());
+        }
         if let Some(n) = self.returns {
             return self.leave(Target::Return(n), false, value, span);
         }
@@ -1451,7 +1459,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
+        if self.bind_perhaps(pat, init)?
+            || self.bind_lazy(pat, init, pat.span)?
+            || self.bind_rows(pat, init)?
+            || self.bind_carried(pat, init)?
+        {
             return Ok(());
         }
         if self.bind_slot(pat, init)?
@@ -1882,6 +1894,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if other.is_none() && self.only_shrinks(cond, then) {
             return Ok((!discard).then(|| "()".into()));
+        }
+        if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
+            && self.tr.holds_pipe(self.et(*expr))
+        {
+            let whole = self.et(then);
+            let arms = [(Some(&**pat), Some(then)), (None, other)];
+            return self.choose_carried(*expr, &arms, whole, discard, self.span(cond));
         }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
@@ -2463,6 +2482,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                         self.val(*source)
                     }
+                    Unsize if let Some(text) = self.as_dyn_write(*source, t, span)? => Ok(text),
                     // To `dyn Error` without `Send` and `Sync`.
                     Unsize if self.tr.is_dyn_error(self.et(*source).peel_refs()) => self.val(*source),
                     Unsize if t.ref_mutability().is_some_and(|m| m.is_not()) && self.tr.is_dyn_error(t.peel_refs()) => {
@@ -3962,6 +3982,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let generic = generic.no_bound_vars().unwrap();
         if let Some((clo, given)) = self.called(fun, args, span)? {
             return self.apply(&clo, given, span);
+        }
+        if let Some(text) = self.ask_carried(e, args, span)? {
+            return Ok(text);
         }
         if self.tr.tcx.is_constructor(def) {
             return no(span, "a constructor call");
