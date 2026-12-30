@@ -60,6 +60,13 @@ impl<'b, 'tcx> Visitor<'b, 'tcx> for Looks<'_, 'b, 'tcx> {
 }
 
 impl<'tcx> Tr<'tcx> {
+    /// Whether this is a `Cell` of what can't be copied, which Blood's own doesn't take.
+    pub fn owning_cell(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.peel_refs().kind(), ty::Adt(def, args) if self.path(def.did()) == "std::cell::Cell"
+            && !self.is_copy(args.type_at(0))
+            && !self.refers(args.type_at(0)))
+    }
+
     fn cell_inner(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
         (self.path(def.did()) == "std::cell::RefCell").then(|| args.type_at(0))

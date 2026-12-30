@@ -545,8 +545,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(params) };
         let mut list = Vec::new();
-        for (_, name, of) in lent {
-            let name = self.fresh(&name);
+        for (_, field, of) in lent {
+            let name = self.fresh(&field);
+            // The functions beside what the field refers to.
+            self.same_function(&format!("{shown}.{field}"), &name);
             let (mode, text) = self.tr.beside_type(t, of, span)?;
             params.push(format!("{mode}{name}: {text}"));
             list.push(name);

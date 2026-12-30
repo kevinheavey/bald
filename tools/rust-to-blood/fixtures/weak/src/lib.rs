@@ -1,4 +1,4 @@
-//! A `Weak` that is kept, but that nothing here makes or looks through.
+//! A `Weak` that is kept, and that nothing makes from an `Arc`.
 use std::sync::{Arc, Weak};
 
 pub struct Report {

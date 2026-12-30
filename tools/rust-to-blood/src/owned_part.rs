@@ -52,11 +52,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ((pat, t), (rest, _)) = (behind(&thir[*some].pattern, t), behind(&thir[*other].pattern, t));
         let PatKind::Variant { variant_index, subpatterns, .. } = &pat.kind else { return Ok(None) };
         // Which arm is taken must not depend on their order, and the other one gets nothing.
+        let is_another = |pat: &rustc_middle::thir::Pat<'tcx>| {
+            matches!(&pat.kind, PatKind::Variant { variant_index: v, subpatterns, .. }
+                if v != variant_index && subpatterns.iter().all(|s| matches!(s.pattern.kind, PatKind::Wild)))
+        };
         let apart = match &rest.kind {
             PatKind::Wild => arms[0] == *some,
-            PatKind::Variant { variant_index: v, subpatterns, .. } => {
-                v != variant_index && subpatterns.iter().all(|s| matches!(s.pattern.kind, PatKind::Wild))
-            }
+            PatKind::Variant { .. } => is_another(rest),
+            PatKind::Or { pats } => pats.iter().all(|p| is_another(behind(p, t).0)),
             _ => false,
         };
         let (ty::Adt(def, args), [sub], true) = (*t.kind(), &subpatterns[..], apart) else { return Ok(None) };

@@ -68,15 +68,16 @@ impl<'tcx> Tr<'tcx> {
         matches!(t.kind(), ty::Dynamic(list, _) if list.principal().is_none())
     }
 
+    /// Whether this is a `Weak`. `downgrade` is not translated, so each comes from `Weak::new`, holds nothing and is `()`.
+    pub fn is_weak(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(def, _) = t.kind() else { return false };
+        matches!(self.path(def.did()).as_str(), "std::sync::Weak" | "std::rc::Weak")
+    }
+
     /// Whether this is an `Arc` or `Box` of a `dyn Send`, which only keeps something alive. It is `()`.
     pub fn is_keeper(&self, t: Ty<'tcx>) -> bool {
         let ty::Adt(_, args) = t.kind() else { return false };
         ["Arc", "Rc", "Box"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
-    }
-
-    /// Whether this is a `Weak`, which is `()`: making one and looking through one are refused.
-    pub fn is_weak(&self, t: Ty<'tcx>) -> bool {
-        self.adt_is(t, "Weak")
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
@@ -108,7 +109,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a value is only data: its end has no effect, and what can change in it
     /// through a shared reference is a cell or atomic, with which `cloneable` refuses a copy.
     fn is_plain(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
-        if !seen.insert(t) {
+        if !seen.insert(t) || self.is_weak(t) {
             return true;
         }
         match t.kind() {
@@ -169,7 +170,7 @@ impl<'tcx> Tr<'tcx> {
         if self.seeded_of(t).is_some() {
             return true;
         }
-        if !seen.insert(t) {
+        if !seen.insert(t) || self.is_weak(t) {
             return false;
         }
         match t.kind() {
@@ -491,6 +492,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             "Atomic" => return self.atomic_call(method, args, of, span),
             "BlockingSection" if method == "enter" => "()".into(),
+            "Weak" if method == "new" => "()".into(),
+            "Weak" if method == "upgrade" && self.tr.is_weak(of) => {
+                let given = self.val(args[0])?;
+                if !self.is_path(&given) {
+                    self.push(given);
+                }
+                format!("{}.None", self.tr.ty(output, span)?)
+            }
+            "Clone" if self.tr.is_weak(of) => "()".into(),
             "OnceCell" | "OnceLock" => {
                 let cell = if method == "new" { output } else { of };
                 let Some(inner) = self.tr.once_of(cell) else { return Ok(None) };

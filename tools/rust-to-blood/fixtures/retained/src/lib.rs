@@ -76,12 +76,6 @@ fn a_cell(storage: &LinkStorage) -> u32 {
     cell.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn a_weak_owner(storage: LinkStorage) -> bool {
-    let weak = storage.downgrade();
-    drop(storage);
-    weak.upgrade().is_none()
-}
-
 fn hashed(storage: &LinkStorage) -> bool {
     std::ptr::eq(storage.name_hash(), storage.name_hash())
 }
@@ -93,7 +87,13 @@ fn shared(storage: &LinkStorage) -> bool {
     storage.has_ifunc_definitions()
 }
 
-// Refused in the storage's own crate.
+// These are refused in the storage's own crate.
+fn a_weak_owner(storage: LinkStorage) -> bool {
+    let weak = storage.downgrade();
+    drop(storage);
+    weak.upgrade().is_none()
+}
+
 fn without_a_value(storage: &LinkStorage) -> usize {
     storage.slice_uninit::<u32>(3).len()
 }

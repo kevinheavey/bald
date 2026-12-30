@@ -629,7 +629,11 @@ impl<'tcx> Tr<'tcx> {
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
             return false;
         }
-        let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
+        let Ok((thir, body)) = self.tcx.thir_body(id) else { return false };
+        if ends_in_list(&thir.borrow(), body) {
+            self.copies.insert(def, true);
+            return true;
+        }
         let mut bodies = vec![thir];
         let mut at = 0;
         while at < bodies.len() {
@@ -656,6 +660,8 @@ impl<'tcx> Tr<'tcx> {
         let beside = self.stores_views(inputs);
         // Blood lets no view of a constant leave a function, nor one of `&[]` unless that can be `b""`.
         let constant = bodies.iter().flat_map(|b| b.exprs.iter()).any(|e| match &e.kind {
+            // Its value is worked out at each use.
+            rustc_middle::thir::ExprKind::StaticRef { .. } if self.lazy_of(e.ty).is_some() => true,
             rustc_middle::thir::ExprKind::NamedConst { .. } | rustc_middle::thir::ExprKind::StaticRef { .. } => {
                 let t = e.ty.builtin_deref(true).unwrap_or(e.ty);
                 !t.is_scalar() && lent.contains(&part(t))
@@ -944,6 +950,7 @@ impl<'tcx> Tr<'tcx> {
             "std::ops::Range" => format!("rs.Range<{}>", one(self)?),
             "std::ops::RangeInclusive" => format!("rs.RangeInclusive<{}>", one(self)?),
             "std::cmp::Ordering" => "Ordering".into(),
+            "std::cell::Cell" if self.owning_cell(t) => format!("rs.RefCell<{}>", one(self)?),
             "std::cell::Cell" => format!("std.cell.Cell<{}>", one(self)?),
             // Arithmetic wraps in all the code.
             "std::num::NonZero" | "std::num::Wrapping" => one(self)?,
@@ -2041,4 +2048,19 @@ fn indent(text: &str) -> String {
 fn moves_view(t: Ty<'_>) -> bool {
     let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return false };
     of.is_ref() && matches!(of.peel_refs().kind(), ty::Slice(_) | ty::Str)
+}
+
+/// Whether a body, or an arm at its end, gives a view of a list that is written there.
+fn ends_in_list(thir: &rustc_middle::thir::Thir<'_>, e: rustc_middle::thir::ExprId) -> bool {
+    use rustc_middle::thir::ExprKind;
+    let of = crate::exprs::inner(thir, e);
+    match &thir[of].kind {
+        ExprKind::Array { fields } => thir[e].ty.is_ref() && !fields.is_empty(),
+        ExprKind::Block { block } => thir[*block].expr.is_some_and(|e| ends_in_list(thir, e)),
+        ExprKind::If { then, else_opt, .. } => {
+            ends_in_list(thir, *then) || else_opt.is_some_and(|e| ends_in_list(thir, e))
+        }
+        ExprKind::Match { arms, .. } => arms.iter().any(|&arm| ends_in_list(thir, thir[arm].body)),
+        _ => false,
+    }
 }

@@ -1370,6 +1370,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let count = self.temp("count", "u64", &len);
             pipe.stages[at] = Stage::Enumerate(count, true);
         }
+        if let (Src::Range { lo, hi, inclusive: false, t, back: false, open }, Some(Stage::Skip(count)), false) =
+            (&mut pipe.src, pipe.stages.first(), pipe.live)
+            && t == "u64"
+            && open.is_empty()
+        {
+            // The same numbers without the first ones; an end before the start gives none.
+            let from = format!("{lo} + rs.min_u64({count}, rs.max_u64({hi}, {lo}) - {lo})");
+            *lo = self.temp("from", "u64", &from);
+            pipe.stages.remove(0);
+        }
         let plain = |s: &Stage<'_>| {
             matches!(
                 s,
@@ -2680,7 +2690,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             from = args[1];
         }
-        if self.loop_over_places(from, pat, body, &scopes, span)? {
+        if self.loop_over_places(from, pat, body, &scopes, span)?
+            || self.loop_over_children(from, pat, body, &scopes, span)?
+        {
             return Ok(());
         }
         let hint = name_of(pat);

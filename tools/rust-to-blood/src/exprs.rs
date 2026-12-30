@@ -206,6 +206,12 @@ pub struct Cx<'a, 'tcx> {
     pub nest: Vec<u32>,
     /// The refill of the arm that this is in, and how deep the arm's own statements are.
     pub arm_taken: Option<(usize, usize)>,
+    /// A variable for the value that some way through that arm gives the place, and its type.
+    pub arm_next: Option<(String, String)>,
+    pub spreads: Vec<crate::spread::Spread<'tcx>>,
+    /// What a `match` looks at, once that is in a variable.
+    pub subject: Option<(Rc<Thir<'tcx>>, ExprId, String)>,
+    pub children: Vec<crate::children::Children<'tcx>>,
     /// Where those variables are made.
     pub holders: Vec<String>,
     /// Those that a reference left a function with, which is written out.
@@ -674,6 +680,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             sure_at: HashMap::new(),
             nest: Vec::new(),
             arm_taken: None,
+            arm_next: None,
+            spreads: Vec::new(),
+            subject: None,
+            children: Vec::new(),
             holders: Vec::new(),
             leaving: HashSet::new(),
             unread: HashMap::new(),
@@ -941,6 +951,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             sure_at: self.sure_at.clone(),
             nest: self.nest.clone(),
             arm_taken: None,
+            arm_next: None,
+            spreads: Vec::new(),
+            subject: None,
+            children: Vec::new(),
             holders: self.holders.clone(),
             leaving: self.leaving.clone(),
             unread: self.unread.clone(),
@@ -1132,7 +1146,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
-        if self.lands(e)? {
+        if self.lands(e)? || self.meets_children(e)? {
             return Ok(());
         }
         if self.loose_thread(e)? {
@@ -1242,7 +1256,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     value
                 };
-                self.end_taken(*lhs)?;
+                if let Some(next) = self.end_taken(*lhs)? {
+                    self.push(format!("{next} = .Some({value})"));
+                    return Ok(());
+                }
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
                 if self.drops && self.tr.dropped(self.et(*lhs)) != crate::host::Dropped::Never {
                     return self.replace_dropped(*lhs, &place, more, &value, span);
@@ -2948,6 +2965,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(number) = self.chosen(e)? {
             return Ok(number);
         }
+        if let Some(name) = self.known_subject(e) {
+            return Ok(name);
+        }
         if self.makes_message(e) {
             let text = self.format_text(e)?;
             return Ok(if text.contains("${") { self.temp("message", "str", &text) } else { text });
@@ -2993,8 +3013,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && let ExprKind::Deref { arg } = thir[e].kind
                     && self.et(arg).boxed_ty().is_some_and(|of| !self.tr.is_object(of))
                     && let Some(boxed) = text.strip_suffix(".view()")
-                    && self.is_path(boxed)
+                    && (self.is_path(boxed) || matches!(thir[self.peel(arg)].kind, ExprKind::Call { .. }))
                 {
+                    let boxed = match self.is_path(boxed) {
+                        true => boxed.to_owned(),
+                        false => {
+                            let shown = self.tr.ty(self.et(arg), span)?;
+                            self.temp("boxed", &shown, boxed)
+                        }
+                    };
                     return Ok(format!("std.Box.take(mut {boxed})"));
                 }
                 if let Some(text) = self.moved_out(&text, t, Some(e), span)? {
@@ -3420,11 +3447,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })?;
         let mut fields: Vec<(usize, String)> =
             given.iter().map(|f| f.name.as_usize()).zip(texts.into_iter().map(|t| unsuffixed(&t))).collect();
+        let mut behind: Vec<(String, String)> = Vec::new();
         if !lent.is_empty() {
             let place = |i: &usize| fields.iter().find(|f| f.0 == *i).map(|f| f.1.clone());
-            let Some(list) = lent.iter().map(place).collect() else {
+            let Some(list) = lent.iter().map(place).collect::<Option<Vec<String>>>() else {
                 return no(span, "a `&mut` field from another struct");
             };
+            behind = self.tr.lent_fields(t).into_iter().map(|field| field.1).zip(list.iter().cloned()).collect();
             self.made_with(t, list);
             fields.retain(|f| !lent.contains(&f.0));
         }
@@ -3487,6 +3516,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.temp("made", &shown, &value);
         for ((field, _), text) in parts {
             self.same_function(&text, &format!("{name}.{field}"));
+        }
+        for (field, place) in behind {
+            self.same_function(&place, &format!("{name}.{field}"));
         }
         if let Some(Some(places)) = self.sources.last().filter(|_| !lent.is_empty()).cloned() {
             self.beside.insert(name.clone(), Some(places));
@@ -3831,7 +3863,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(text)
     }
 
+    fn known_subject(&self, e: ExprId) -> Option<String> {
+        let (thir, of, name) = self.subject.as_ref()?;
+        (Rc::ptr_eq(thir, &self.thir) && self.peel(e) == *of).then(|| name.clone())
+    }
+
     fn place_(&mut self, e: ExprId) -> R<String> {
+        if let Some(name) = self.known_subject(e) {
+            return Ok(name);
+        }
         let span = self.span(e);
         let thir = self.thir.clone();
         match &thir[e].kind {
@@ -3888,6 +3928,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 let (field, _) = self.field(t, name.as_usize(), span)?;
                 Ok(format!("{base}.{field}"))
+            }
+            // The parts of such a pair are places of their own.
+            ExprKind::Field { lhs, name, .. }
+                if let ty::Tuple(ts) = self.et(*lhs).kind()
+                    && ts.iter().any(crate::pats::is_mut_ref)
+                    && let ExprKind::VarRef { id } | ExprKind::UpvarRef { var_hir_id: id, .. } =
+                        &thir[self.peel(*lhs)].kind
+                    && let Some(Var::Text(text)) = self.vars.get(&id.0)
+                    && let Some(parts) = split_tuple(text) =>
+            {
+                Ok(parts[name.as_usize()].clone())
             }
             ExprKind::Field { lhs, .. } if self.tr.adt_is(self.et(*lhs), "Wrapping") => {
                 let text = self.place_(*lhs)?;
@@ -4263,6 +4314,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn mut_place(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
         let inner = self.peel(e);
+        if let Some(given) = self.spread_part(inner) {
+            return self.mut_place(given);
+        }
         match &self.thir.clone()[inner].kind {
             ExprKind::Borrow { arg, .. } => {
                 let mut arg = self.peel(*arg);
@@ -4290,6 +4344,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let value = self.val(arg)?;
                 let t = self.et(arg);
+                let made = value.trim_start_matches("move ");
+                if matches!(self.thir[arg].kind, ExprKind::Adt(_)) && self.tr.carries(t) && is_name(made) {
+                    // It was put into a variable of its own, for what is beside it.
+                    return Ok(made.to_owned());
+                }
                 let shown = self.tr.ty(t, span)?;
                 Ok(self.temp("lent", &shown, &value))
             }
@@ -4325,6 +4384,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Some(place) => Ok(place),
                     None => no(span, "`?` on this `Option<&mut T>`"),
                 }
+            }
+            ExprKind::Call { args, .. }
+                if !self.reading
+                    && self.lookup_call(inner).is_some_and(|(name, _)| name == "AsMut::as_mut")
+                    && let Some(of) = self.et(args[0]).peel_refs().boxed_ty()
+                    && self.et(inner).peel_refs() == of
+                    && !of.is_slice()
+                    && !of.is_str() =>
+            {
+                let place = self.mut_place(args[0])?;
+                self.unboxed(&place, of, span)
             }
             ExprKind::Call { fun, args, .. } => match self.mut_call(*fun, args, span)? {
                 Some(place) => Ok(place),
@@ -4568,6 +4638,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let ExprKind::Call { fun, args, .. } = &self.thir.clone()[inner].kind else {
                         return no(span, "a computed function value");
                     };
+                    if self.lends_box(*fun, args) {
+                        return self.closure_of(args[0]);
+                    }
                     if self.tr.called_type(self.et(inner)) != self.et(inner).peel_refs() && self.is_box_new(*fun) {
                         return self.closure_of(args[0]);
                     }
@@ -4865,6 +4938,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !matches!(self.tr.tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) {
             return Ok((def, args));
         }
+        if let Some(of) = args.types().next()
+            && of.is_ref()
+            && let ty::Adt(adt, _) = of.peel_refs().kind()
+            && (adt.did().is_local(), self.tr.tcx.item_name(def).as_str()) == (true, "as_ref")
+            && self.std_name(def) == "AsRef::as_ref"
+        {
+            // That of `&T` only calls that of `T`, and a reference stands for what it refers to.
+            let rest = args.iter().skip(1);
+            let args = std::iter::once(of.peel_refs().into()).chain(rest);
+            return self.resolve(def, self.tr.tcx.mk_args_from_iter(args), span);
+        }
         match ty::Instance::try_resolve(self.tr.tcx, self.tr.env(), def, args) {
             Ok(Some(found)) => match found.def {
                 ty::InstanceKind::Item(def) => Ok((def, found.args)),
@@ -4880,6 +4964,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.call_pointer(fun, args, span);
         };
         let generic = generic.no_bound_vars().unwrap();
+        if let Some(text) = self.spread_call(e, args)? {
+            return Ok(text);
+        }
         if let Some((clo, mut given)) = self.called(fun, args, span)? {
             // Rust reads the item of a list even for a parameter without a name, after what stands before it.
             let plain = |cx: &Self, t: Ty<'tcx>| cx.tr.is_copy(t) && !t.is_ref();
@@ -4910,6 +4997,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let forwards =
             Some(def) == self.tr.tcx.lang_items().next_fn() && self.tr.two_ways(generic.type_at(0)).is_some();
         if found.is_local() && !self.derived(found) && !forwards {
+            if let [cell] = args
+                && matches!(self.std_name(found).as_str(), "Deref::deref" | "Lazy::force")
+                && let Some(value) = self.lazy_static(*cell, span)?
+            {
+                return Ok(value);
+            }
             return self.with_payloads(e, args, |cx| cx.call_local(found, found_args, args, span));
         }
         let outer = std::mem::take(&mut self.takes_payloads);
@@ -4946,7 +5039,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.lends(sig.output()) {
             return no(span, "a `&mut` inside a returned value");
         }
-        let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
+        let bound = !self.loops.is_empty() && self.tr.binds_view(&sig)
+            // One that calls itself can't be written out, and Blood checks the view.
+            || self.tr.captures_beside(&sig) && !self.tr.recurs(def);
         let made = self.tr.carries(sig.output());
         let bound = bound
             || self.tr.runs_thread(def, sig.inputs())
@@ -4960,7 +5055,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     || self.tr.lists_tree(&sig)
                     || self.passes_static_text(def, &sig, args)
                     || self.seems_stored(sig.inputs(), args)
-                    || self.reads_for_result(def, &sig, args));
+                    || self.reads_for_result(def, &sig, args)
+                    || !self.is_returned(span)
+                        && self
+                            .tr
+                            .untied(def, &sig)
+                            .iter()
+                            .any(|&i| self.changed_after(args[i], args[args.len() - 1])));
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");

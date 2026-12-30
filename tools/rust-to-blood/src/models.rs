@@ -1093,6 +1093,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "ToOwned::to_owned" | "slice::to_vec" | "slice::into_vec" => {
                 self.clone_text(&a[0], first.unwrap(), span)?
             }
+            "Option::as_ref" => {
+                let item = generic_first(first.unwrap());
+                match self.tr.by_value(item) || item.is_ref() {
+                    true => a[0].clone(),
+                    false => format!("rs.as_ref({})", a[0]),
+                }
+            }
             "ToString::to_string" | "str::to_string" | "str::to_owned" | "str::into_string"
                 if a[0].starts_with('"') =>
             {
@@ -1393,6 +1400,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Duration::from_micros" => format!("rs.nanoseconds({}, 1000)", a[0]),
             "Duration::from_millis" => format!("rs.nanoseconds({}, 1000000)", a[0]),
             "Duration::from_secs" => format!("rs.nanoseconds({}, 1000000000)", a[0]),
+            "Cell::set" | "Cell::take" | "Cell::replace" if self.tr.owning_cell(ts[0]) => {
+                let new = match name {
+                    "Cell::take" => self.default_of(output, span)?,
+                    _ => self.passed(&a[1], ts[1]),
+                };
+                if name == "Cell::set" && self.tr.dropped(ts[1]) != crate::host::Dropped::Never {
+                    return no(span, "`Cell::set` where the old value must be dropped");
+                }
+                let of = self.tr.ty(generic_first(ts[0].peel_refs()), span)?;
+                let old = format!("rs.RefCell.replace<{of}>({}, {new})", a[0]);
+                if name != "Cell::set" {
+                    return Ok(old);
+                }
+                self.push(format!("let _ = {old}"));
+                "()".into()
+            }
+            "Cell::new" if self.tr.owning_cell(output) => {
+                let of = self.tr.ty(ts[0], span)?;
+                format!("rs.RefCell.new<{of}>({})", self.passed(&a[0], ts[0]))
+            }
             "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
             "Cell::get" => format!("{}.get()", atom(&a[0])),
             "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
@@ -2188,6 +2215,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(same) = self.same_option(method, args[0], whole)? {
             return Ok(Some(same));
         }
+        if method == "map"
+            && let Some(found) = self.function_within(args, whole, output, span)?
+        {
+            return Ok(Some(found));
+        }
         let result = self.tr.adt_is(whole, "Result");
         let good = if result { "Ok" } else { "Some" };
         let error = if result { Some(generic.type_at(1)) } else { None };
@@ -2372,6 +2404,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let given = self.is_param(root);
                 let kept = !given
                     && (self.items.contains(root)
+                        || self.is_view(root)
                         || text.contains(").")
                         || self.output().is_some_and(|t| self.tr.refers(t)));
                 if method == "as_ref"
@@ -4211,6 +4244,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.format_text(args[0])?;
                 self.needs.insert("std.sys.Stdio");
                 return unit(self, format!("rs.{}({text})", if name.ends_with("eprint") { "eprint" } else { "print" }));
+            }
+            "Vec::into_flattened" => {
+                let row = generic_first(self.et(args[0]));
+                let Some(of) = row.builtin_index().filter(|t| self.tr.is_copy(*t)) else {
+                    return no(span, format!("`into_flattened` of a list of `{row}`"));
+                };
+                let of = self.tr.ty(of, span)?;
+                let list = self.tr.ty(self.et(args[0]), span)?;
+                let mut rows = self.val(args[0])?.trim_start_matches("move ").to_owned();
+                if !self.is_path(&rows) {
+                    rows = self.temp("rows", &list, &rows);
+                }
+                let flat = self.temp("flat", &format!("Vec<{of}>"), "[]");
+                let at = self.fresh("row");
+                self.push(format!("for {at} in {rows} {{ {} }}", extend(of == "u8", &flat, &format!("{at}[..]"))));
+                format!("move {flat}")
             }
             "Instant::now" | "time::now" => "std.perf.now_ns()".into(),
             "Instant::elapsed" => format!("std.perf.now_ns() - {}", atom(&self.val(args[0])?)),

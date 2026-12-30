@@ -184,6 +184,43 @@ impl<'tcx> Tr<'tcx> {
         out
     }
 
+    /// The functions named in the closures that this function is given, through all its callers. A caller
+    /// whose text doesn't show what it gives stands for all that it calls.
+    fn given_to<'a>(&'a self, name: &'a str) -> BTreeSet<&'a str> {
+        let (mut found, mut from, mut at) = (BTreeSet::new(), vec![name], 0);
+        while let Some(&name) = from.get(at) {
+            at += 1;
+            for g in self.fns.iter().filter(|g| g.calls.contains(name)) {
+                let mut shown = 0;
+                for (start, _) in g.body.match_indices(name) {
+                    let before = g.body[..start].chars().next_back();
+                    let after = &g.body[start + name.len()..];
+                    if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') || !after.starts_with('(') {
+                        continue;
+                    }
+                    let args = split_args(&after[1..]);
+                    // A closure in a variable is written elsewhere.
+                    let kept = |w: &str| {
+                        ["fn(", "("].iter().any(|t| g.body.contains(&format!("let {w}: {t}")))
+                            || g.body.contains(&format!("let {w} = {{"))
+                    };
+                    shown += usize::from(!args.is_empty() && !args.iter().any(|arg| words(arg).any(kept)));
+                    for arg in args {
+                        found.extend(words(arg).filter(|w| g.calls.contains(*w)));
+                        // Its own closure comes from its callers.
+                        if words(arg).any(|w| is_closure(&g.head, w)) && !from.contains(&g.name.as_str()) {
+                            from.push(&g.name);
+                        }
+                    }
+                }
+                if shown != words(&g.body).filter(|w| *w == name).count() {
+                    found.insert(g.name.as_str());
+                }
+            }
+        }
+        found
+    }
+
     /// Refuse a function that calls, while it has a value out of a cell, what could look into a
     /// cell with the same type of value. The generated text shows both.
     pub fn check_held(&mut self) {
@@ -203,10 +240,8 @@ impl<'tcx> Tr<'tcx> {
                 let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
                 let mut seen: BTreeSet<&str> = words(span).filter(|w| f.calls.contains(*w)).collect();
                 // A closure that is given to it comes from a caller.
-                let given = |w: &str| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("));
-                if words(&self.without_unused(span)).any(given) {
-                    let callers = self.fns.iter().filter(|g| g.calls.contains(&f.name));
-                    seen.extend(callers.map(|g| g.name.as_str()));
+                if words(&self.without_unused(span)).any(|w| is_closure(&f.head, w)) {
+                    seen.extend(self.given_to(&f.name));
                 }
                 let marks = ["hold", "held", "hold_beside"].map(|call| format!("rs.{call}<{kind}>("));
                 loop {
@@ -234,6 +269,11 @@ impl<'tcx> Tr<'tcx> {
         self.fns.retain(|f| !self.failed.contains(&f.name));
         self.drop_failed();
     }
+}
+
+/// Whether a function has this parameter, which is a function itself.
+fn is_closure(head: &str, name: &str) -> bool {
+    head.contains(&format!("{name}: (")) || head.contains(&format!("{name}: fn("))
 }
 
 /// The variable of a path.

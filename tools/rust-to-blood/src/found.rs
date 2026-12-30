@@ -309,7 +309,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The value of a place that a `match` puts back. Blood does not move out of an element of a list,
-    /// so a variant without fields takes its place there.
+    /// so a variant that holds nothing takes its place there.
     pub fn taken_whole(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<String> {
         if self.tr.is_copy(t) {
             return Ok(place.to_owned());
@@ -321,8 +321,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(def, _) if def.is_enum() => def.variants().iter_enumerated().find(|v| v.1.fields.is_empty()),
             _ => None,
         };
-        let Some((empty, _)) = empty else { return no(span, "changing a part of an enum in a list") };
-        let filler = self.tr.construct(t, empty, Vec::new(), span)?;
+        let filler = match empty {
+            Some((empty, _)) => self.tr.construct(t, empty, Vec::new(), span)?,
+            None => self.empty_variant(t, span)?,
+        };
         let shown = self.tr.ty(t, span)?;
         let whole = self.temp("whole", &shown, &format!("std.mem.replace(mut {place}, {filler})"));
         Ok(format!("move {whole}"))

@@ -60,6 +60,26 @@ impl<'tcx> Tr<'tcx> {
             && whole.walk().any(|part| part.as_region() == lent)
     }
 
+    /// The `&mut` parameters that the views in an `Option` or `Result` of a function can't come from, by its
+    /// lifetimes. Blood takes them for views of these, whatever `from` says.
+    pub fn untied(&self, def: DefId, sig: &ty::FnSig<'tcx>) -> Vec<usize> {
+        let output = sig.output();
+        if !["Option", "Result"].iter().any(|n| self.adt_is(output, n))
+            || !self.holds_view(output)
+            || !matches!(self.tcx.def_kind(def), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn)
+        {
+            return Vec::new();
+        }
+        let own = self.tcx.fn_sig(def).skip_binder().skip_binder();
+        let wanted = parts(own.output());
+        (0..sig.inputs().len())
+            .filter(|&i| {
+                sig.inputs()[i].ref_mutability() == Some(ty::Mutability::Mut)
+                    && !parts(own.inputs()[i]).iter().any(|part| wanted.contains(part))
+            })
+            .collect()
+    }
+
     /// The parameters that the views in a function's result can come from, by its lifetimes. Only for a function
     /// that takes a closure and is lent something to change that they can't come from: Blood takes them for views of it.
     pub fn sources(&self, def: DefId, sig: &ty::FnSig<'tcx>) -> Option<Vec<usize>> {
@@ -74,15 +94,6 @@ impl<'tcx> Tr<'tcx> {
             return None;
         }
         let own = self.tcx.fn_sig(def).skip_binder().skip_binder();
-        let parts = |t: Ty<'tcx>| {
-            t.walk()
-                .filter(|part| match part.kind() {
-                    ty::GenericArgKind::Lifetime(region) => !region.is_static(),
-                    ty::GenericArgKind::Type(t) => matches!(t.kind(), ty::Param(_) | ty::Alias(..)),
-                    _ => false,
-                })
-                .collect::<Vec<_>>()
-        };
         let wanted = parts(own.output());
         let gives = |t: Ty<'tcx>| parts(t).iter().any(|part| wanted.contains(part));
         let mut from = Vec::new();
@@ -396,6 +407,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// Whether the value at this place is what a `return` gives, so that no code comes after it.
+    pub fn is_returned(&self, span: Span) -> bool {
+        self.thir
+            .exprs
+            .iter()
+            .any(|e| matches!(&e.kind, ExprKind::Return { value: Some(value) } if self.span(self.peel(*value)) == span))
+    }
+
     /// Whether the code after `end` changes the variable that the place `of` is in.
     pub fn changed_after(&self, of: ExprId, end: ExprId) -> bool {
         let Some(var) = self.lender(of) else { return false };
@@ -665,4 +684,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         Ok(lines)
     }
+}
+
+/// The lifetimes and type parameters in a type.
+fn parts<'tcx>(t: Ty<'tcx>) -> Vec<ty::GenericArg<'tcx>> {
+    t.walk()
+        .filter(|part| match part.kind() {
+            ty::GenericArgKind::Lifetime(region) => !region.is_static(),
+            ty::GenericArgKind::Type(t) => matches!(t.kind(), ty::Param(_) | ty::Alias(..)),
+            _ => false,
+        })
+        .collect()
 }

@@ -447,6 +447,38 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.place(self.borrowed_arg(of)).map(Some)
     }
 
+    /// `option.map(|x| &x.function)`, where the struct in the `Option` has its function beside it, and
+    /// `option.map(|f| f.as_ref())` for a box.
+    pub fn function_within(
+        &mut self,
+        args: &[ExprId],
+        whole: Ty<'tcx>,
+        output: Ty<'tcx>,
+        span: Span,
+    ) -> R<Option<String>> {
+        if self.tr.maybe_signature(output).is_none() || self.tr.function_places(whole).is_empty() {
+            return Ok(None);
+        }
+        let place = self.val(args[0])?;
+        if !self.is_path(&place) {
+            return no(span, "a function of a struct that is no variable");
+        }
+        let clo = self.closure_of(args[1])?;
+        let item = crate::models::generic_first(whole);
+        // It only says where the function is, so nothing of it stays.
+        let (_, token) = self.buffer(|cx| {
+            cx.apply_with(&clo, vec![(place.clone(), item)], span, |cx, body| match cx.leads_to_function(body) {
+                true => cx.function_token(body),
+                false => no(span, "a function that a closure works out"),
+            })
+        })?;
+        let found = self.function_of(&token, output, span)?;
+        let name =
+            self.temp("given", "Option<()>", &format!("if {place} is .Some(_) {{ .Some(()) }} else {{ .None }}"));
+        self.functions.insert(name.clone(), found);
+        Ok(Some(name))
+    }
+
     /// The function in `option?`.
     pub fn function_or_return(&mut self, scrutinee: ExprId, span: Span) -> R<Clo<'tcx>> {
         let ExprKind::Call { args, .. } = &self.thir.clone()[self.peel(scrutinee)].kind else {
@@ -460,6 +492,33 @@ impl<'tcx> Cx<'_, 'tcx> {
         let (lines, _) = self.buffer(|cx| cx.return_(Some(".None".into()), span))?;
         self.push(format!("if {text} is .None {}", braces(&lines)));
         Ok(clo)
+    }
+
+    /// Whether this only names a part of a variable.
+    fn leads_to_function(&self, e: ExprId) -> bool {
+        let e = self.peel(e);
+        match &self.thir[e].kind {
+            ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } => true,
+            ExprKind::Field { lhs: of, .. }
+            | ExprKind::Borrow { arg: of, .. }
+            | ExprKind::Deref { arg: of }
+            | ExprKind::PointerCoercion { source: of, .. } => self.leads_to_function(*of),
+            ExprKind::Block { block } => {
+                let block = &self.thir[*block];
+                block.stmts.is_empty() && block.expr.is_some_and(|e| self.leads_to_function(e))
+            }
+            ExprKind::Call { fun, args, .. } => self.lends_box(*fun, args) && self.leads_to_function(args[0]),
+            _ => false,
+        }
+    }
+
+    /// Whether this is `as_ref` or `as_mut` of the box of a function.
+    pub fn lends_box(&self, fun: ExprId, args: &[ExprId]) -> bool {
+        let &[of] = args else { return false };
+        let of = self.et(of).peel_refs();
+        of.boxed_ty().is_some_and(|t| self.tr.is_callable(t))
+            && matches!(*self.et(fun).kind(), ty::FnDef(def, _)
+                if ["std::convert::AsRef::as_ref", "std::convert::AsMut::as_mut"].contains(&self.tr.path(def).as_str()))
     }
 
     /// Whether this is `Box::new`.

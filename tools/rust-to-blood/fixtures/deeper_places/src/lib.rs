@@ -81,6 +81,7 @@ pub fn from_a_function<'a>(mut a: Pair<'a>, mut b: Pair<'a>, left: bool) {
     put(given(&mut a, &mut b, left));
 }
 
+/// The call is written for each of the two.
 pub fn by_an_argument<'a>(mut a: Pair<'a>, mut b: Pair<'a>, left: bool) {
     put(if left { &mut a } else { &mut b });
 }
@@ -279,4 +280,37 @@ fn an_option() {
     let mut log = vec![4];
     assert_eq!(taken(Some(Writer { log: &mut log, n: 9 })), 3);
     assert_eq!(log, [4, 9]);
+}
+
+fn put_and_count(pair: &mut Pair<'_>, more: u32) -> u32 {
+    pair.first.log.push(pair.n + more);
+    pair.first.n += more;
+    pair.first.n
+}
+
+pub fn by_an_argument_twice<'a>(mut a: Pair<'a>, mut b: Pair<'a>, left: bool) -> (u32, u32, u32) {
+    let one = put_and_count(if left { &mut a } else { &mut b }, 5);
+    let two = put_and_count(if left { &mut b } else { &mut a }, one);
+    put(&mut a);
+    (one, two, a.first.n * 100 + b.first.n)
+}
+
+#[test]
+fn each_call_reaches_its_own() {
+    for (left, x, y) in [(true, vec![9, 3], vec![9]), (false, vec![9], vec![9, 4])] {
+        let (mut a, mut b) = (vec![9], vec![9]);
+        let pair = |log, n| Pair { first: Writer { log, n }, n };
+        by_an_argument(pair(&mut a, 3), pair(&mut b, 4), left);
+        assert_eq!((a, b), (x, y));
+    }
+    for (left, x, y, found) in [
+        (true, vec![8, 3], vec![12], (8, 12, 912)),
+        (false, vec![12, 3], vec![9], (9, 12, 1309)),
+    ] {
+        let (mut a, mut b) = (vec![], vec![]);
+        let one = Pair { first: Writer { log: &mut a, n: 3 }, n: 3 };
+        let two = Pair { first: Writer { log: &mut b, n: 4 }, n: 4 };
+        let got = by_an_argument_twice(one, two, left);
+        assert_eq!((a, b, got), (x, y, found));
+    }
 }

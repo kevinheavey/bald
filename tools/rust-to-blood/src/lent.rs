@@ -104,6 +104,21 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
+    /// Whether a variable with a tuple is only used for its parts.
+    fn only_parts(&self, var: rustc_hir::HirId) -> bool {
+        let is = |e: ExprId| matches!(&self.thir[self.peel(e)].kind, ExprKind::VarRef { id } if id.0 == var);
+        let parts: HashSet<_> = (self.thir.exprs.iter())
+            .filter_map(|e| match &e.kind {
+                ExprKind::Field { lhs, .. } if is(*lhs) => Some(self.peel(*lhs)),
+                _ => None,
+            })
+            .collect();
+        self.thir
+            .exprs
+            .iter_enumerated()
+            .all(|(id, e)| !matches!(&e.kind, ExprKind::VarRef { id } if id.0 == var) || parts.contains(&id))
+    }
+
     /// Bind a `&mut`, or a tuple with some, that a `match` or `if` chooses.
     /// `false` if `init` is something else.
     pub fn bind_choice(&mut self, pat: &Pat<'tcx>, init: ExprId) -> R<bool> {
@@ -128,8 +143,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 subpatterns.iter().map(|s| (s.field.as_usize(), &s.pattern)).collect()
             }
             _ if !whole => vec![(0, pat)],
+            // `let both = if …`: each part as if it had a name of its own.
+            PatKind::Binding { var, subpattern: None, .. } if self.only_parts(var.0) => {
+                (0..parts.len()).map(|i| (i, pat)).collect()
+            }
             _ => return no(span, "a tuple with a `&mut` in a variable"),
         };
+        let together = matches!(&pat.kind, PatKind::Binding { .. } if whole);
+        let mut named = Vec::new();
         let mut options = HashMap::new();
         self.options(inner, whole, &mut options)?;
         let byte = self.tr.tcx.types.u8;
@@ -173,6 +194,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         for (i, sub) in subs {
             let part = if whole { format!("{chosen}.{i}") } else { chosen.clone() };
             if !is_mut_ref(parts[i]) {
+                if together {
+                    named.push(part);
+                    continue;
+                }
                 let owned = !self.tr.is_copy(parts[i]) && self.moves(sub);
                 let part = if owned { format!("move {part}") } else { part };
                 self.bind(sub, &part, parts[i])?;
@@ -192,7 +217,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             let views = self.tr.holds_view(item)
                 && !(self.tr.is_copy(item) && choice.places.iter().all(|p| is_name(p) && !self.in_param(p)));
             let copies = item.is_slice() && self.tr.is_copy(item.builtin_index().unwrap());
-            let turned = item.ref_mutability() == Some(ty::Mutability::Not) && self.only_turned(var, init);
+            let turned = !together && item.ref_mutability() == Some(ty::Mutability::Not) && self.only_turned(var, init);
             if item.is_ref() && !turned || views && !turned || !item.is_sized(self.tr.tcx, self.tr.env()) && !copies {
                 return no(span, format!("a choice between places of type `{item}`"));
             }
@@ -214,7 +239,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                     self.push(swap.clone());
                     self.keep_lent(swap);
                 }
-                if !first.contains('.') {
+                if !first.contains('.') && !together {
                     // It can stay there. Blood lets no closure move it out.
                     self.vars.insert(var, Var::Text(first));
                     self.staying.insert(var);
@@ -222,7 +247,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 let lent = self.temp(name.as_str(), &shown, &format!("move {first}"));
                 self.keep_lent(format!("{first} = move {lent}"));
-                self.vars.insert(var, Var::Text(lent));
+                if together {
+                    named.push(lent);
+                } else {
+                    self.vars.insert(var, Var::Text(lent));
+                }
                 continue;
             }
             let last = places.len() - 1;
@@ -250,7 +279,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                     format!("if {part} == {n} {{ {place} = {} }}", atom(&lent))
                 });
             }
-            self.vars.insert(var, Var::Text(lent));
+            if together {
+                named.push(lent);
+            } else {
+                self.vars.insert(var, Var::Text(lent));
+            }
+        }
+        if let (true, PatKind::Binding { var, .. }) = (together, &pat.kind) {
+            self.vars.insert(var.0, Var::Text(format!("({})", named.join(", "))));
         }
         Ok(true)
     }
