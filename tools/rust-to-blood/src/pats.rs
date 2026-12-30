@@ -1190,7 +1190,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn guard(&mut self, guard: ExprId) -> R<String> {
-        let (lines, text) = self.buffer(|cx| cx.cond(guard))?;
+        let outer = std::mem::replace(&mut self.in_guard, true);
+        let done = self.buffer(|cx| cx.cond(guard));
+        self.in_guard = outer;
+        let (lines, text) = done?;
         match text {
             Some(text) if lines.is_empty() => Ok(if text.contains("||") { format!("({text})") } else { text }),
             _ => no(self.span(guard), "a guard that takes statements"),

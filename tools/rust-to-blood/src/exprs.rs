@@ -87,6 +87,8 @@ pub struct Cx<'a, 'tcx> {
     /// Constants in variables, and the statements that make those.
     pub tables: HashMap<String, String>,
     pub tops: Vec<String>,
+    /// Whether this is in a guard of a `match`.
+    pub in_guard: bool,
     /// Parameters and variables that never change.
     pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -574,6 +576,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: HashSet::new(),
             tables: HashMap::new(),
             tops: Vec::new(),
+            in_guard: false,
             fixed: HashSet::new(),
             loops: Vec::new(),
             refills: Vec::new(),
@@ -808,6 +811,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: self.used.clone(),
             tables: self.tables.clone(),
             tops: self.tops.clone(),
+            in_guard: self.in_guard,
             fixed: self.fixed.clone(),
             loops: self.loops.clone(),
             refills: self.refills.clone(),
@@ -926,6 +930,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => return e,
             };
         }
+    }
+
+    /// Blood makes no slice of a constant's part in a guard, so that is in a variable of the function.
+    fn part_in_guard(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<String> {
+        let part = text.split_once('.').is_some_and(|(of, _)| self.tr.constant_types.contains_key(of));
+        if !self.in_guard || !part || !self.is_path(&text) {
+            return Ok(text);
+        }
+        if let Some(name) = self.tables.get(&text) {
+            return Ok(name.clone());
+        }
+        let name = self.fresh(text.rsplit('.').next().unwrap());
+        let shown = self.tr.ty(t, span)?;
+        self.tops.push(format!("let {name}: {shown} = {text}"));
+        self.tables.insert(text, name.clone());
+        Ok(name)
     }
 
     pub fn is_place(&self, e: ExprId) -> bool {
@@ -1235,7 +1255,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let shown = self.output.filter(|_| value.is_some()).map(|t| self.tr.ty(t, span)).transpose()?;
         self.refill_to(0, value, shown, |v| match v {
-            Some(v) => format!("return {}", unsuffixed(&v)),
+            Some(v) => {
+                let mut line = [format!("return {}", unsuffixed(&v))];
+                crate::gaps::given_back(&mut line);
+                line.concat()
+            }
             None => "return".into(),
         })
     }
@@ -2973,7 +2997,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         if self.is_no_bytes(*source) {
                             return Ok(self.no_bytes());
                         }
-                        self.val(*source)
+                        let text = self.val(*source)?;
+                        self.part_in_guard(text, t, span)
                     }
                     Unsize if let Some(text) = self.as_dyn_write(*source, t, span)? => Ok(text),
                     // To `dyn Error` without `Send` and `Sync`.
@@ -3731,6 +3756,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return Ok(Some(place));
                 }
+                if !path.ends_with("mut")
+                    && let Some(part) = self.tr.deref_part(t)
+                {
+                    return Ok(Some(format!("{}{part}", atom(&self.place(args[0])?))));
+                }
                 if ["Vec", "String", "Mmap"].iter().any(|n| self.tr.adt_is(t, n)) {
                     if path.ends_with("mut") {
                         return self.mut_place(args[0]).map(Some);
@@ -3750,7 +3780,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
  if !["core", "alloc", "std"].contains(&cx.tr.tcx.crate_name(def.krate).as_str())))
                     };
                     if self.tr.adt_is(t, "Vec") && !self.is_path(&place) && asked(self) {
-                        let shown = format!("view {}", self.tr.ty(t, span)?);
+                        let mut made = self.peel(args[0]);
+                        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[made].kind {
+                            made = self.peel(*arg);
+                        }
+                        let view = if self.et(made).is_ref() { "view " } else { "" };
+                        let shown = format!("{view}{}", self.tr.ty(t, span)?);
                         return Ok(Some(format!("{}[..]", self.temp("list", &shown, &place))));
                     }
                     let vector = self.is_view(&place) && !self.tr.adt_is(t, "String");

@@ -15,7 +15,7 @@ use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Without scopes, borrows and blocks that hold only a value.
-fn bare(thir: &thir::Thir<'_>, e: ExprId) -> ExprId {
+pub fn bare(thir: &thir::Thir<'_>, e: ExprId) -> ExprId {
     match &thir[e].kind {
         ExprKind::Scope { value, .. } => bare(thir, *value),
         ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => bare(thir, *arg),

@@ -2218,8 +2218,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if method == "as_ref"
                     && !result
                     && text.contains('.')
-                    && !self.is_param(root)
-                    && (self.items.contains(root) || self.output().is_some_and(|t| self.tr.refers(t)))
+                    && (self.is_path(&text) && text.matches('.').count() > 1
+                        || !self.is_param(root)
+                            && (self.items.contains(root)
+                                // A field of what a function gives.
+                                || text.rsplit_once(").").is_some_and(|(_, field)| self.is_path(field))
+                                || self.output().is_some_and(|t| self.tr.refers(t))))
                     && !self.tr.holds_view(item)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
@@ -3671,7 +3675,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = self.place(args[0])?;
                 let of = item(self, args[0]).peel_refs();
                 if !(of.is_str() || self.tr.adt_is(of, "String")) {
-                    return no(span, "`join` of slices");
+                    // Between lists of numbers: `join(&x)` with one, or `join(&[x, y][..])` with more.
+                    let number = generic_first(t);
+                    if !matches!(number.kind(), ty::Uint(_) | ty::Int(_)) || !self.is_path(&base) {
+                        return no(span, "`join` of slices");
+                    }
+                    let separator = self.et(args[1]).peel_refs();
+                    let list = separator.is_slice();
+                    if !list && separator != number {
+                        return no(span, "`join` of slices");
+                    }
+                    let given = if list { self.place(args[1])? } else { self.val(args[1])? };
+                    let shown = self.tr.ty(number, span)?;
+                    let kind = if list { format!("[{shown}]") } else { shown.clone() };
+                    let given = self.temp("separator", &kind, &unsuffixed(&given));
+                    let bytes = number == self.tr.tcx.types.u8;
+                    let out = self.temp("list", &format!("Vec<{shown}>"), "[]");
+                    let first = self.temp("first", "bool", "true");
+                    let between = if list { extend(bytes, &out, &given) } else { format!("{out}.push({given})") };
+                    let part = extend(bytes, &out, "part");
+                    self.push(format!(
+                        "for part in {base} {{\nif !{first} {{ {between} }}\n{first} = false\n{part}\n}}"
+                    ));
+                    return Ok(Some(format!("move {out}")));
                 }
                 let separator = self.val(args[1])?;
                 let out = self.temp("text", "str", "\"\"");
