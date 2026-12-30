@@ -384,6 +384,23 @@ private theorem shl32 (x : Std.U32) (s : Std.U32) (h : s.val < 32) : Std.U32.wra
   (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg x.bv.shiftLeft (Nat.mod_eq_of_lt h))
 
 set_option linter.unusedSimpArgs false in
+/-- The mask on a power-of-two table and the remainder on other
+tables select the same word as the specification. -/
+theorem word_index_exact (q : Std.U32) (n : Std.Usize) (pos : 0 < n.val) :
+    ∃ k, GnuHash.may_have.word_index q n = ok k ∧ k.val = q.val % n.val := by
+  unfold GnuHash.may_have.word_index
+  by_cases power : n.val.isPowerOfTwo
+  · obtain ⟨m,sub1,sub2,isM⟩ := Straight.minusSize n 1#usize pos
+    refine ⟨UScalar.cast .Usize q &&& m,?_,?_⟩
+    · simp [core.num.Usize.is_power_of_two,UScalar.is_power_of_two,power,lift,sub1,sub2]
+    · obtain ⟨k,isN⟩ := power
+      have cast : (UScalar.cast .Usize q : Std.Usize).val = q.val := by simp
+      have isM : m.val = n.val - 1 := isM
+      rw [UScalar.val_and,cast,isM,isN,Nat.and_two_pow_sub_one_eq_mod]
+  · obtain ⟨k,rem,isK⟩ := Straight.result (Std.Usize.rem_spec (UScalar.cast .Usize q) (y := n) (by omega))
+    exact ⟨k,by simp [core.num.Usize.is_power_of_two,UScalar.is_power_of_two,power,lift,rem],by simpa using isK⟩
+
+set_option linter.unusedSimpArgs false in
 /-- The filter lets a hash through if its word has both bits. -/
 theorem admits_exact (g : GnuHash) (t : Table g) (h : Std.U32) : g.may_have h = ok (admits g h) := by
   let v : Std.U32 := ⟨h.bv >>> g.shift.val⟩
@@ -403,7 +420,7 @@ theorem admits_exact (g : GnuHash) (t : Table g) (h : Std.U32) : g.may_have h = 
     have isR : r.val = h.val % 64 := isR
     have isU : u.val = v.val % 64 := isU
     have some_ : 0 < b.val.length := List.length_pos_iff.mpr t
-    obtain ⟨k,rem3,isK⟩ := Straight.result (Std.Usize.rem_spec (UScalar.cast .Usize q) (y := Slice.len b) (by simpa using t))
+    obtain ⟨k,rem3,isK⟩ := word_index_exact q (Slice.len b) (by simpa using some_)
     have isK : k.val = h.val / 64 % b.val.length := by rw [isK]; simp [isQ]
     have inside : k.val < b.val.length := by rw [isK]; exact Nat.mod_lt _ some_
     obtain ⟨w,read,isW⟩ := Straight.result (Slice.index_usize_spec b k inside)
@@ -425,7 +442,7 @@ theorem admits_exact (g : GnuHash) (t : Table g) (h : Std.U32) : g.may_have h = 
     have isR : r.val = h.val % 32 := isR
     have isU : u.val = v.val % 32 := isU
     have some_ : 0 < b.val.length := List.length_pos_iff.mpr t
-    obtain ⟨k,rem3,isK⟩ := Straight.result (Std.Usize.rem_spec (UScalar.cast .Usize q) (y := Slice.len b) (by simpa using t))
+    obtain ⟨k,rem3,isK⟩ := word_index_exact q (Slice.len b) (by simpa using some_)
     have isK : k.val = h.val / 32 % b.val.length := by rw [isK]; simp [isQ]
     have inside : k.val < b.val.length := by rw [isK]; exact Nat.mod_lt _ some_
     obtain ⟨w,read,isW⟩ := Straight.result (Slice.index_usize_spec b k inside)
@@ -446,9 +463,11 @@ def found (g : GnuHash) (h : Std.U32) : List Nat :=
   if admits g h = true ∧ g.symoffset.val ≤ start ∧ start ≠ 0 then matching h (chain start (g.chains.val.drop (start - g.symoffset.val)))
   else []
 
+/-- Looking through the bucket only on a Bloom hit gives exactly the
+symbols in `found`, even when the table includes an empty bucket. -/
 theorem found_exact (g : GnuHash) (t : Table g) (h : Std.U32) :
-    ∃ c xs, g.candidates h = ok c ∧ Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.Yields c xs ∧
-      xs.map UScalar.val = found g h := by
+    ∃ c xs, g.bucket h = ok c ∧ Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.Yields c xs ∧
+      (if admits g h then xs.map UScalar.val else []) = found g h := by
   have few := t.buckets
   have count : (UScalar.cast .U32 (Slice.len g.buckets)).val = g.buckets.val.length := by simp; exact few.2
   obtain ⟨r,rem,isR⟩ := Straight.result (Std.U32.rem_spec h (y := UScalar.cast .U32 (Slice.len g.buckets)) (by rw [count]; omega))
@@ -459,30 +478,25 @@ theorem found_exact (g : GnuHash) (t : Table g) (h : Std.U32) :
   have isStart : g.buckets.val.getD (h.val % g.buckets.val.length) 0#u32 = start := by
     rw [← isR,List.getD_eq_getElem?_getD,List.getElem?_eq_getElem inside,isStart]; simp
   have stop : ∃ c xs, (ok ⟨g.chains,UScalar.cast .Usize g.symoffset,none,h⟩ : Result Candidates) = ok c ∧
-      Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.Yields c xs ∧ xs.map UScalar.val = [] :=
-    ⟨_,[],rfl,.nil (candidates_none _ _ h),rfl⟩
-  unfold GnuHash.candidates found
-  simp only [admits_exact g t h,bind_ok,isStart]
-  cases pass : admits g h with
-  | false =>
-    simpa [lift,core.bool.Bool.then_some] using stop
-  | true =>
-    simp only [ite_true,lift,bind_ok,rem,read]
-    by_cases low : g.symoffset.val ≤ start.val
-    · by_cases zero : start = 0#u32
-      · simpa [zero,core.bool.Bool.then_some] using stop
-      · have nonzero : start.val ≠ 0 := fun h => zero (UScalar.eq_of_val_eq h)
-        obtain ⟨xs,yields,are⟩ := chain_exact g.chains (UScalar.cast .Usize g.symoffset) h (by rw [wide]; exact t.chains) _
-          (UScalar.cast .Usize start) (by rw [wide,wide]; exact low) rfl
-        rw [wide,wide] at are
-        refine ⟨_,xs,?_,yields,by rw [are,ite_eq_left ⟨trivial,low,nonzero⟩]⟩
-        rw [ite_eq_left (show UScalar.cast .Usize start ≥ UScalar.cast .Usize g.symoffset by
-          show (UScalar.cast .Usize g.symoffset : Std.Usize).val ≤ (UScalar.cast .Usize start : Std.Usize).val; rw [wide,wide]; exact low)]
-        simp [core.bool.Bool.then_some,zero]
-    · have : ¬ UScalar.cast .Usize start ≥ (UScalar.cast .Usize g.symoffset : Std.Usize) := fun h => low (by
-        have h : (UScalar.cast .Usize g.symoffset : Std.Usize).val ≤ (UScalar.cast .Usize start : Std.Usize).val := h
-        rwa [wide,wide] at h)
-      simpa [low,this,core.bool.Bool.then_some] using stop
+      Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.Yields c xs ∧ (if admits g h then xs.map UScalar.val else []) = [] :=
+    ⟨_,[],rfl,.nil (candidates_none _ _ h),by simp⟩
+  unfold GnuHash.bucket found
+  simp only [isStart,lift,bind_ok,rem,read]
+  by_cases low : g.symoffset.val ≤ start.val
+  · by_cases zero : start = 0#u32
+    · simpa [zero,core.bool.Bool.then_some] using stop
+    · have nonzero : start.val ≠ 0 := fun h => zero (UScalar.eq_of_val_eq h)
+      obtain ⟨xs,yields,are⟩ := chain_exact g.chains (UScalar.cast .Usize g.symoffset) h (by rw [wide]; exact t.chains) _
+        (UScalar.cast .Usize start) (by rw [wide,wide]; exact low) rfl
+      rw [wide,wide] at are
+      refine ⟨_,xs,?_,yields,by simp [are,low,nonzero]⟩
+      rw [ite_eq_left (show UScalar.cast .Usize start ≥ UScalar.cast .Usize g.symoffset by
+        show (UScalar.cast .Usize g.symoffset : Std.Usize).val ≤ (UScalar.cast .Usize start : Std.Usize).val; rw [wide,wide]; exact low)]
+      simp [core.bool.Bool.then_some,zero]
+  · have : ¬ UScalar.cast .Usize start ≥ (UScalar.cast .Usize g.symoffset : Std.Usize) := fun h => low (by
+      have h : (UScalar.cast .Usize g.symoffset : Std.Usize).val ≤ (UScalar.cast .Usize start : Std.Usize).val := h
+      rwa [wide,wide] at h)
+    simpa [low,this,core.bool.Bool.then_some] using stop
 
 private theorem chain_from (i : Nat) (vs : List Std.U32) : (∀ p ∈ chain i vs, i ≤ p.1) ∧ (chain i vs).Pairwise fun p q => p.1 < q.1 := by
   induction vs generalizing i with
@@ -533,9 +547,9 @@ theorem name_exact (l : Lookup) (n : Std.U16) : ∃ o, l.version_name n = ok o �
   | some o => exact ⟨o,by simp [core.option.OptionOption.flatten],by cases o <;> rfl⟩
 
 private theorem version_test (l : Lookup) (base version : Slice Std.U8) (x : Std.Usize) :
-    Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool.call_mut (l,base,version) x =
+    Lookup.find_in_bucket.closure.Insts.CoreOpsFunctionFnMutTupleShared9UsizeBool.call_mut (l,base,version) x =
       ok (versioned l base.val version.val x.val,(l,base,version)) := by
-  unfold Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool.call_mut versioned
+  unfold Lookup.find_in_bucket.closure.Insts.CoreOpsFunctionFnMutTupleShared9UsizeBool.call_mut versioned
   refine (Straight.pass (named_exact l x base) _).trans ?_
   cases entry l base.val x.val with
   | none => exact Straight.pass (x := false) rfl _
@@ -558,9 +572,9 @@ private theorem version_test (l : Lookup) (base version : Slice Std.U8) (x : Std
         by_cases h : y.val = version.val <;> simp [h,same]
     have above : (raw &&& ~~~ 32768#u16) > 1#u16 ↔ 1 < raw.val % 2^15 := by
       rw [← index]; exact Iff.rfl
-    have test : Lookup.find_parts.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once (l,version) raw =
+    have test : Lookup.find_in_bucket.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once (l,version) raw =
         ok (decide (1 < raw.val % 2^15 ∧ called l (raw.val % 2^15) = some version.val)) := by
-      unfold Lookup.find_parts.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once
+      unfold Lookup.find_in_bucket.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once
       simp only [bald_elf_types.VERSYM_HIDDEN,bald_elf_types.VER_NDX_GLOBAL,lift,bind_ok]
       show (if raw &&& ~~~ 32768#u16 > 1#u16 then _ else _) = _
       by_cases big : 1 < raw.val % 2^15
@@ -616,8 +630,14 @@ theorem find_exact (l : Lookup) (g : GnuHash) (has : l.hash = some g) (t : Table
       rw [List.findIdx?_eq_none_iff_findIdx_eq.mp where_]; exact Nat.lt_irrefl _
     obtain ⟨c,xs,start,yields,are⟩ := found_exact g t (hash text.val)
     obtain ⟨r,run,isR⟩ := choice_exact _ c xs yields l text
-    refine ⟨r,?_,by rw [← are]; exact isR⟩
-    simp [past,core.option.Option.is_some,Lookup.find_parts,has,core.option.Try.branch,start,run]
+    refine ⟨if admits g (hash text.val) then r else none,?_,?_⟩
+    · cases pass : admits g (hash text.val) <;>
+        simp [past,core.option.Option.is_some,Lookup.find_parts,has,core.option.Try.branch,
+          admits_exact g t,pass,Lookup.find_in_bucket,start,run]
+    · rw [← are]
+      cases admits g (hash text.val)
+      · rfl
+      · exact isR
   | some at_ =>
     obtain ⟨inside,is⟩ := List.findIdx?_eq_some_iff_findIdx_eq.mp where_
     have here : text.val.findIdx (· == 64#u8) < text.val.length := by rw [is]; exact inside
@@ -638,18 +658,21 @@ theorem find_exact (l : Lookup) (g : GnuHash) (has : l.hash = some g) (t : Table
         show n.val ≤ text.val.length; omega),?_⟩
       simp [isN]
     obtain ⟨c1,ys,start1,yields1,are1⟩ := found_exact g t (hash (text.val.take at_))
-    obtain ⟨j,look,_⟩ := yields1.find Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool (l,base,version)
+    obtain ⟨j,look,_⟩ := yields1.find Lookup.find_in_bucket.closure.Insts.CoreOpsFunctionFnMutTupleShared9UsizeBool (l,base,version)
       (fun x => versioned l base.val version.val x.val) (fun x _ => version_test l base version x)
-    refine ⟨ys.find? fun x => versioned l base.val version.val x.val,?_,?_⟩
+    refine ⟨if admits g (hash (text.val.take at_)) then ys.find? (fun x => versioned l base.val version.val x.val) else none,?_,?_⟩
     · simp only [bind_ok,cut1,add1,add2,lift,cut2]
       change (do let code ← bald_elf_hash.gnu_hash base
                  l.find_parts base (some version) code) = _
       refine (Straight.pass (hashes base) _).trans ?_
-      simp only [isBase,bind_ok,Lookup.find_parts,has,core.option.Try.branch,start1]
       rw [isBase] at look
-      rw [look]; simp
+      cases pass : admits g (hash (text.val.take at_)) <;>
+        simp [isBase,Lookup.find_parts,has,core.option.Try.branch,admits_exact g t,pass,Lookup.find_in_bucket,start1,look]
     · dsimp only
-      rw [← are1,List.find?_map,isBase,isVersion]; rfl
+      rw [← are1,isBase,isVersion]
+      cases admits g (hash (text.val.take at_))
+      · rfl
+      · rw [ite_eq_left rfl,ite_eq_left rfl,List.find?_map]; rfl
 
 private theorem filter_all (xs : List Nat) (n : Nat) (p : Nat → Bool) (sorted : xs.Pairwise (· < ·))
     (all : ∀ i, p i = true → i ∈ xs ∧ i < n) : xs.filter p = (List.range n).filter p := by
@@ -684,6 +707,7 @@ theorem scans_agree (l : Lookup) (g : GnuHash) (hash : List Std.U8 → Std.U32)
 #print axioms chain_exact
 #print axioms named_exact
 #print axioms choice_exact
+#print axioms word_index_exact
 #print axioms admits_exact
 #print axioms found_exact
 #print axioms find_exact

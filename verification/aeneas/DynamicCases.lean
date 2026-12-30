@@ -72,7 +72,7 @@ def RES6 : Option (Option Nat) := seen (lookup.find_hashed (σ := Unit) text 100
 /-- The first three candidates for the hash. -/
 def HashChain : Option (List (Option Nat)) :=
   seen (do
-    let c ← buckets.candidates 100#u32
+    let c ← buckets.bucket 100#u32
     let (a,c) ← Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.next c
     let (b,c) ← Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.next c
     let (d,_) ← Candidates.Insts.CoreIterTraitsIteratorIteratorUsize.next c
@@ -84,6 +84,10 @@ def HashPrefix : Option Bool := seen (lookup.named 1#usize text) (·.isSome)
 /-- Whether a filter word with bits 0 and 32 lets a hash through that has bits 1 and 32. -/
 def HashFilter : Option Bool :=
   seen (GnuHash.may_have { buckets with bloom := .Wide (Array.make 1#usize [4294967297#u64]).to_slice } 32#u32) id
+
+/-- Hash 64 asks for bits 0 and 2 of the second 64-bit word. -/
+def HashWord : Option Bool :=
+  seen (GnuHash.may_have { buckets with bloom := .Wide (Array.make 2#usize [0#u64,5#u64]).to_slice } 64#u32) id
 
 /-- Whether no name has two definitions. `A` has two. -/
 def HashRepeat : Option Bool := seen lookup.distinct id

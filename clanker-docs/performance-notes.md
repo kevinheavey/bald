@@ -4,6 +4,21 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reject shared-library misses at the GNU Bloom filter (2026-12-29)
+
+When a link asks many libraries about one name, most can rule it
+out with the Bloom filter in `.gnu.hash`. Return at that point,
+before constructing the iterator over a bucket. Use a mask for a
+power-of-two word count. Other accepted sizes keep the remainder
+calculation. A possible hit still needs the name and version checks.
+
+On Linux x86-64 at `6ba0ec8d68`, this reduced user instructions
+in GNU mode by 7.4% on the OpenCV video capture example, 4.3%
+on FFmpeg and ffprobe and 4.2% on gdalinfo. These are five runs
+per executable with prebuilt inputs, release builds without debug
+info, one worker, no fork, no cache and no incremental linking.
+On LLD-mode FFmpeg and Surf the difference was under 1%.
+
 ## Check both ends of export names before hashing (2026-12-29)
 
 A small program can link against libraries with tens of thousands
