@@ -294,11 +294,6 @@ fn patch(
     if options.repro || options.release || !options.order.is_empty() {
         return Err("/brepro, /release and /order links are always full".into());
     }
-    // The recorded paths are names under the root. Looked up as they are, they
-    // could be other files.
-    if cache.read().chroot().is_some() {
-        return Err("a PE link under a root is not patched".into());
-    }
     let loaded = context.cache_read().loaded().ok_or(CACHE)?;
     let (generation, revision) = loaded.pe_identity();
     let args = bald_input_cache_state::args_identity(context.cache_read()).ok_or(CACHE)?;
