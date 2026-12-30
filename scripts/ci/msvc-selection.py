@@ -25,7 +25,12 @@ def check(bald, work):
     for i in (1, 2):
         compile_unit(f"pick{i}", f"__declspec(selectany) volatile int selected={40+i};", "/GL")
     cases = [("pick1.obj", "pick2.obj")]
-    for name in ("same_size", "same_contents", "largest"):
+    # Two distinct sizes and an identical definition, all from real /GL
+    # objects. Type information, data and initializer bytes differ.
+    for size, value in [(1, 41), (8, 42)]:
+        compile_unit(f"array{size}", f"__declspec(selectany) volatile int selected[{size}]={{{value}}};", "/GL", "/Gw")
+    cases.extend([("array1.obj", "array8.obj"), ("pick1.obj", "array1.obj")])
+    for name in ("same_size", "same_contents", "largest", "one_only"):
         (work / "data.s").write_text(f'.section .data$selected,"dw",{name},selected\n.globl selected\nselected:\n.long 41\n')
         call("clang.exe", "--target=x86_64-pc-windows-msvc", "-c", "data.s", "-o", name + ".obj")
         cases.append(("pick1.obj", name + ".obj"))
@@ -43,6 +48,23 @@ def check(bald, work):
             print("COMDAT", order, outcomes, flush=True)
             if outcomes != [outcomes[0]] * 3 or outcomes[0] not in (41, 42, "reject"):
                 raise RuntimeError(f"selection mismatch: {order} {outcomes}")
+
+    # Inline definitions are COMDATs in both compiler IR modules.
+    (work / "caller.cpp").write_text("int fun(); int main(){return fun();}")
+    call("cl.exe", "/nologo", "/GL", "/O2", "/Gy", "/c", "caller.cpp")
+    for i in (1, 2):
+        (work / f"inline{i}.cpp").write_text(
+            f"__declspec(noinline) inline int fun(){{return {40+i};}} int (*const keep{i})() = fun;"
+            f"int from{i}(){{return fun();}}")
+        call("cl.exe", "/nologo", "/GL", "/O2", "/Gy", "/c", f"inline{i}.cpp")
+    for order in [(1, 2), (2, 1)]:
+        results = []
+        for args in drivers:
+            call(*args, "/ltcg", "/out:inline.exe", "caller.obj", *(f"inline{i}.obj" for i in order))
+            results.append(call(work / "inline.exe", expected=None).returncode)
+        if results[0] not in (41, 42) or results != [results[0]] * 3:
+            raise RuntimeError(f"inline COMDAT selection mismatch: {order} {results}")
+        print("Inline COMDAT", order, results, flush=True)
 
     compile_unit("main", "int (*get(void))(void); int main(void) {return get()();}", "/GL")
     compile_unit("cb", "int step(void); int (*get(void))(void){return step;}")

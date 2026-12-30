@@ -12,7 +12,6 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const INFO_SIZE: usize = 288;
-const VERSION_44: &[u8] = b"POGO\x2c\0\0\0";
 
 pub fn check_paths(database: &Path) -> impl Fn(&Path) -> Result<()> + '_ {
     let meta = database.metadata().ok();
@@ -36,15 +35,23 @@ pub fn check_paths(database: &Path) -> impl Fn(&Path) -> Result<()> + '_ {
 
 fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
     let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
-    let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
+    let &[(start, INFO_SIZE)] = runs.as_slice() else {
+        anyhow::bail!("invalid MSVC PGD info size (expected {INFO_SIZE} bytes in a single extent)");
+    };
     let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
+    validate(&info, machine)?;
+    Ok((start, info))
+}
+
+fn validate(info: &[u8; INFO_SIZE], machine: u16) -> Result<()> {
+    ensure!(&info[..4] == b"POGO", "invalid MSVC PGD signature");
+    let version = u32::from_le_bytes(info[4..8].try_into()?);
+    ensure!(version == 44, "unsupported MSVC PGD version {version} (expected 44), retrain with matching tools");
     // C2 uses ARM64X in EC databases even for a pure ARM64EC program.
     let target = if machine == 0xa641 { 0xa64e } else { machine };
-    ensure!(
-        info.starts_with(VERSION_44) && info[12..16] == u32::from(target).to_le_bytes(),
-        "unsupported MSVC PGD info"
-    );
-    Ok((start, info))
+    let actual = u32::from_le_bytes(info[12..16].try_into()?);
+    ensure!(actual == u32::from(target), "MSVC PGD machine {actual:#x} does not match target {target:#x}");
+    Ok(())
 }
 
 // Check for merged data before C2 can open the database exclusively.
@@ -87,25 +94,19 @@ pub fn merge_for_link<'a>(
 }
 
 /// The native driver owns the host path. Only the Windows programs see
-/// Wine's Z: mapping, including when the companion runs in a staging dir.
+/// Wine's drive mapping, including when the companion runs in a staging dir.
 pub fn compiler_path(path: &Path) -> Result<std::path::PathBuf> {
     ensure!(path.is_absolute(), "expected an absolute MSVC profile path");
-    if cfg!(windows) {
-        return Ok(path.to_owned());
-    }
-    let path = path.to_str().context("non-UTF-8 profile path")?;
-    ensure!(!path.contains(['\\', ':']), "invalid Wine profile path");
-    Ok(format!("Z:{}", path.replace('/', "\\")).into())
+    #[cfg(unix)]
+    return bald_c2_artifacts::wine::Drives::current().windows(path).context("unmapped Wine profile path");
+    #[cfg(not(unix))]
+    Ok(path.to_owned())
 }
 
 fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     let dll = bald_c2_toolset::compiler(machine)?;
-    // The existing Wine probe also accepts an already mapped C2 path.
     #[cfg(unix)]
-    let dll = match dll.to_str().and_then(|s| s.strip_prefix("Z:").or_else(|| s.strip_prefix("z:"))) {
-        Some(path) => std::path::PathBuf::from(path.replace('\\', "/")),
-        None => dll,
-    };
+    let dll = bald_c2_artifacts::wine::Drives::current().host(&dll).context("unmapped Wine compiler path")?;
     ensure!(dll.is_absolute(), "expected an absolute MSVC compiler path");
     let tool = dll.with_file_name("pgomgr.exe");
     let mut cmd = if cfg!(windows) {

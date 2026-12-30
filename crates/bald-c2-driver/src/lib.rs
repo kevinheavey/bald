@@ -110,8 +110,7 @@ fn wine(machine: u16) -> Result<Command> {
     let mut cmd = Command::new("wine64");
     cmd.arg(helper);
     if dll.is_absolute() {
-        let path = dll.to_str().context("non-Unicode MSVC compiler path")?;
-        cmd.env("BALD_C2_DLL", format!("Z:{}", path.replace('/', "\\")));
+        cmd.env("BALD_C2_DLL", profile::compiler_path(&dll)?);
     }
     Ok(cmd)
 }

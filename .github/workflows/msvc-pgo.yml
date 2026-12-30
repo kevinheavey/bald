@@ -119,7 +119,7 @@ jobs:
         run: python -u scripts/ci/msvc-selection.py target/debug/bald-pe.exe
       - name: Validate an unlisted native ARM64 compiler patch
         if: matrix.arch == 'arm64'
-        run: python -u scripts/ci/msvc-patch.py target/debug/bald-pe.exe arm64-x64-14.42
+        run: python -u scripts/ci/msvc-patch.py target/debug/bald-pe.exe arm64-x64-14.41
       - name: Check ARM64EC LTCG with the hybrid CRT
         if: matrix.arch == 'arm64'
         run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
@@ -352,6 +352,7 @@ jobs:
           export LIB="$(echo "$MSLIB"|tr ':' ';')"
           export WINEPATH="$(printf "Z:%s" "$MSVCBIN" | tr '/' '\\')"
           wine64 cmd /c ver
-          python3 "$here/scripts/probe-msvc-ltcg.py" --direct-c2 --profile --bald /root/bald-pe --wine-msvc-bin "$MSVCBIN"
+          ln -s "$MSVCBIN" /root/.wine/dosdevices/m:
+          python3 "$here/scripts/probe-msvc-ltcg.py" --direct-c2 --profile --bald /root/bald-pe --wine-msvc-bin "$MSVCBIN" --wine-msvc-drive m
           '@.Replace("\r","") | Set-Content -Encoding ascii verify.sh
           wsl -d WineTest -u root -- bash -ec 'sed -i "s/\r$//" verify.sh; bash verify.sh'

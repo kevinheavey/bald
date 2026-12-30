@@ -181,6 +181,8 @@ vars! {
     VcToolsInstallDir = "VCToolsInstallDir",
     /// A file for the layout of an ELF link, which `verification/image_stage.py` checks.
     InternalTestLayoutDump = "BALD_INTERNAL_TEST_LAYOUT_DUMP",
+    /// Prefix containing Wine DOS drive symlinks.
+    WinePrefix = "WINEPREFIX",
 }
 
 impl Var {

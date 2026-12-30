@@ -46,14 +46,15 @@ and ARM64. Use the matching target's DLL and libraries.
 
 Native Windows ARM64 Bald accepts Hostarm64 C2 **19.44.35230.0** and
 **19.52.37032.0** for ARM64 and x64 output. Hostarm64 also accepts
-**19.43.34810.0** for x64 output. Native Arm hosts can also
+**19.42.34444.0** and **19.43.34810.0** for x64 output. Native Arm hosts can also
 target x86 with **19.52.37032.0**. Select the target tools and matching
 libraries in the Native Tools environment. Compiler file versions are checked separately for each
 host. Even for the same ARM64 output and toolset, changing the compiler
 host triggers a fresh incremental build.
 
 The ARM64 compiler also accepts `/arm64EC /GL` with C2 **19.44.35230.0**
-and **19.52.37032.0** on both hosts. Hostx64 also accepts **19.41.34123.0**, **19.42.34444.0**
+and **19.52.37032.0** on both hosts. Hostx64 also accepts **19.40.33821.0**,
+**19.41.34123.0**, **19.42.34444.0**
 and **19.43.34810.0** for ARM64EC. Use `/machine:arm64ec` at link
 time and select the ARM64 CRT and SDK libraries with EC indexes.
 The compiler's profile database identifies this target as ARM64X.
@@ -132,7 +133,7 @@ cp target/x86_64-pc-windows-msvc/release/bald-c2.exe target/release/
 ```
 
 Set `VCToolsInstallDir` to the absolute Linux toolset root or `BALD_C2_DLL`
-to the compiler path. Linux paths use Wine's standard Z: mapping.
+to the compiler path. Linux paths use drive mappings from the active Wine prefix.
 Bald launches the companion automatically for `/LTCG` with IR inputs.
 There is no wrapper script. Set `LIB` to semicolon-separated Linux library
 directories for Bald's native library lookup.
@@ -304,7 +305,7 @@ library requests in a checksummed `.c2sel` file beside the object cache.
 Windows hosts check the compiler version. The key includes the identity
 of an embedded worker or separately validated patch companion. Under Wine,
 Bald checks the worker, compiler DLL and recorded compiler version. This requires
-a host absolute DLL path or the standard Wine `Z:` mapping. If Bald cannot
+an absolute host path or a mapped Wine drive for the DLL. If Bald cannot
 identify the compiler it runs normal selection. Replay checks the version,
 manifest, selected IR and compiler PDBs again. Before each request, the
 hash of the preceding inputs must match. Each answer comes from the
@@ -572,13 +573,19 @@ accepts bigobj input and can generate bigobj debug objects per module.
   There is no automatic fallback to LINK.
 - The selection pass handles ordinary indexed libraries, mixed archives,
   thin archives, `/wholearchive`, `/start-lib`, local exports and includes.
-  Competing IR definitions with unusual COMDAT policies can be rejected.
+  The selection tests compare both input orders with LINK for inline
+  functions, selectany arrays of different sizes, and mixed native and
+  IR policies including SAME_SIZE, EXACT_MATCH, LARGEST and NODUPLICATES.
+  Some conflicts cause LINK and Bald to reject the input.
   Coverage of CRT startup, delayed imports and C++ runtime libraries is
   most extensive on x64.
 - The COFF writer stores long section and symbol names in one string
   table. The final PE truncates mapped section names to eight bytes.
-  Uncommon auxiliary symbol types and objects of 4 GiB or larger remain
-  unsupported.
+  A generated object can exceed 4 GiB when its file offsets fit in 32
+  bits. If necessary Bald places the largest section or relocation block
+  after the symbol and string tables. The writer accepts legacy undefined
+  weak externals and section class 104. It rejects unknown C2 auxiliary
+  records and symbols that require multiple auxiliary slots.
 - Use `--direct-c2` in the probe below to test automatic selection. The
   probe runs LINK for independent comparison builds and sets `BALD_C2_DLL`
   to the matching compiler for its staged-toolset tests.
@@ -635,7 +642,10 @@ bald-pe @flags /USEPROFILE
 On Linux use the automatic Windows companion as for ordinary LTCG.
 Set `BALD_C2_DLL` to the absolute host path to the selected `c2.dll`,
 put `wine64` on PATH and pass host paths for the PGD and library directories.
-The driver uses the default Wine mapping of `Z:` to `/` for the database.
+The driver reads drive symlinks in `$WINEPREFIX/dosdevices` (default
+`~/.wine/dosdevices`). It prefers Z: for database names when that mapping
+covers the host path. The default Z: mapping to / also works before
+Wine creates a new prefix. UNC paths and relative drive paths are unsupported.
 Run the training executable under Wine with the matching runtime DLL.
 Bald launches the toolset's adjacent `pgomgr.exe` under Wine for new counts.
 With `LIB` set to the host CRT and SDK library directories, test this path using
@@ -691,7 +701,8 @@ to `pgomgr.exe`. Bald still rejects an untrained database.
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training always runs C2 and reads the stream 9 counter table directly
 into the COFF object. Both paths check the version 44 format and target
-machine. An older BC26 companion may reject the profile record. Update
+machine. A version or machine mismatch reports the actual value before
+Bald writes any changes. An older BC26 companion may reject the profile record. Update
 it together with Bald.
 
 On an automatic link using an existing profile, Bald can reuse
@@ -725,7 +736,7 @@ fixed local NTFS or ReFS volume. The PDB may be outside the build tree.
 Bald hashes each shared PDB once per path per selection or index batch
 and holds a read guard while the compiler uses it. Unrecognized, remote,
 missing or busy dependencies prevent a hit. Linux hosts translate absolute
-Wine `Z:` compiler PDB paths through the standard drive mapping.
+Wine compiler PDB paths through the active drive mappings.
 
 Bald passes the database and probe options during C2 initialization,
 before C2 reads any IR. Like LINK, it uses `-pgi` for training and `-pgu`
@@ -857,15 +868,19 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
 - The [IPDB reader](../crates/bald-pe-msvc-ltcg/src/ipdb.rs) recognizes
   x64 layouts 0x41b (19.16.27054), 0x41f (19.29–19.44, 19.50 and 19.51)
   and 0x420 (19.52–19.53). Format 0x41f has three x64 record layouts.
-  The reader checks table spans against the selected record sizes.
-  x86 and ARM64 use target-specific strides. The LINK backend's automatic
-  `/Zi` probe uses one shared compiler PDB on x64.
-- Discovery depends on LINK's English search diagnostics and ordinary
-  library filenames. Bald checks for conflicting basenames and verifies
-  the resolved library path against the staged LINK search. Keep the
-  search paths in sync. Under Wine use host paths for Bald's library directories and the
-  normal Z: drive mapping. If LINK reports a missing library filename
-  on Z:, Bald accepts a single ASCII case match in the selected directory
+  The reader checks table spans against target-specific record sizes.
+  ARM64EC uses 56-byte module records in 19.40, 60 in 19.41–44 and 64
+  in 19.52. For an unknown layout, a separate C2 owner map can supply
+  module assignments without interpreting the tables. Bald excludes
+  these assignments from IPDB replay. LINK needs a known layout when
+  there is no separate owner map.
+- Discovery accepts English LINK search records, UTF-8 and BOM-marked
+  UTF-16 logs, and selected German, French, Spanish, Italian, Chinese
+  and Japanese prefixes. Other localized diagnostics can still fail.
+  Bald checks for conflicting basenames and verifies the resolved path
+  against LINK's search. Keep the search paths in sync. Under Wine use
+  host paths for Bald's library directories. If a filename on a mapped
+  drive is missing, Bald accepts a single ASCII case match in the directory
   and verifies that the new spelling resolves to the same library. Several
   matches without an exact spelling are ambiguous.
 - Explicit LINK requires ordinary private archives. On Windows with a
@@ -873,8 +888,9 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   asks LINK which slots it needs. Temporary objects advertise each
   member's indexed names and request distinct unresolved symbols.
   Bald replaces selected slots with their real bodies and repeats the
-  search for new dependencies. After four rounds of extraction it tries
-  the remaining members together to limit repeated LINK launches.
+  search while new dependencies or roots remain. A native member with
+  no unresolved or weak references and no new library requests can end
+  the search immediately. Long dependency chains stay selective.
   No search object reaches the real link. Selecting a missing member
   fails. Other complete indexes use eager packaging and tolerate absent
   unused members. Incomplete indexes and `/wholearchive` require every
@@ -882,8 +898,10 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
 - Optional roots and globs include command-line defaults and native
   object directives. Staged LTCG and LINK-owned PGO follow LINK's
   library search for additional defaults, including ones requested by
-  newly selected members. The PGO discovery pass uses a private response
-  file and an unresolved root to stop LINK before code generation.
+  newly selected members. On Windows a private response file and an
+  unresolved root stop discovery before code generation. The real
+  pass checks for further search changes. The ordinary staged backend
+  reports `codegen_passes` with `/time`.
   Only the final invocation receives profile options and user output
   paths. Bald reads the first linker member of indexed libraries for
   their names. Use `/time` to report librarian launches, member copies,
@@ -892,14 +910,18 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   matching main pushes and pull requests. To repeat it manually, run
   `gh workflow run msvc-pgo.yml --ref main`. The x64 and ARM64 builds
   produce binaries once for the project and cross-host tests. The
-  MSBuild LZ4 release test uses `/DEBUG:NONE`. In full debug generation
+  MSBuild LZ4 release test uses `/DEBUG:FULL`. In full debug generation
   C2 may omit the owner of a static function. Bald checks the procedure ID and name
   against every module, including `/Zi` compiler PDBs at their recorded
   paths. It validates the GUID and age and reads the IPI stream once
   per server on demand. All procedure records must agree on one module.
-  A shared compiler PDB cannot distinguish two users of the same ID.
-  Conflicting matches, missing types and precompiled type prefixes
-  cannot establish ownership. Use explicit Microsoft LINK for ambiguous
+  When modules share a compiler PDB, the same ID can occur in several
+  files. For that case the known owners of executable sections must
+  follow input order, and the closest known assignments on both sides
+  must agree on a module that uses that PDB. At the beginning or end,
+  the first or last module number supplies the outer bound. Inferred
+  owners never extend those bounds. Conflicting matches, missing types and
+  precompiled type prefixes cannot establish ownership. Use explicit Microsoft LINK for ambiguous
   debug PGO inputs.
 - This toolset's documented LINK options expose the incremental object
   through `/LTCGOUT` and still perform image layout. The backend exports

@@ -68,16 +68,15 @@ impl Compiler {
         };
         #[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
         let (path, version) = {
-            let name = path.to_str()?;
-            let (host, windows) = if path.is_absolute() {
-                (path.clone(), PathBuf::from(format!("Z:{}", name.replace('/', "\\"))))
-            } else {
-                let local = name.strip_prefix("Z:").or_else(|| name.strip_prefix("z:"))?;
-                (PathBuf::from(local.replace('\\', "/")), path)
+            #[cfg(unix)]
+            let (host, windows) = {
+                let drives = bald_c2_artifacts::wine::Drives::current();
+                let host = drives.host(&path)?;
+                let windows = if path.is_absolute() { drives.windows(&path)? } else { path };
+                (host, windows)
             };
-            if !host.is_absolute() {
-                return None;
-            }
+            #[cfg(not(unix))]
+            let (host, windows) = (path.clone(), path);
             hash_file(&mut hash, &host, base, "c2dll")?;
             if helper.is_none() {
                 hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-c2.exe"), base, "c2worker")?;

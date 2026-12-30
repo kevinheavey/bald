@@ -976,6 +976,7 @@ def profile(directory, tools, bald, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", default="bald.exe")
+    parser.add_argument("--wine-msvc-drive", help="Wine drive mapped to the MSVC binary directory")
     parser.add_argument("--wine-msvc-bin", type=Path,
                         help="MSVC Hostx64 target tools directory for wine64")
     parser.add_argument("--work-dir", type=Path, help="parent directory for a fresh run and its logs")
@@ -1007,6 +1008,8 @@ def main():
         parser.error("Bald executable missing")
     bald = Path(bald).resolve()
     env = os.environ.copy()
+    if args.wine_msvc_drive and not args.wine_msvc_bin:
+        parser.error("--wine-msvc-drive needs --wine-msvc-bin")
     if args.wine_msvc_bin:
         if os.name == "nt" or not shutil.which("wine64"):
             parser.error("Wine mode requires wine64 on a Linux host")
@@ -1038,6 +1041,13 @@ def main():
     if args.direct_c2:
         dll = str(tools / "c2.dll")
         env["BALD_C2_DLL"] = "Z:" + dll.replace("/", "\\") if args.wine_msvc_bin else dll
+    if args.wine_msvc_drive:
+        letter = args.wine_msvc_drive.lower()
+        prefix = Path(os.environ.get("WINEPREFIX", Path.home() / ".wine"))
+        if len(letter) != 1 or not "a" <= letter <= "z" or not (prefix / "dosdevices" / (letter + ":")).samefile(tools):
+            parser.error("Wine drive must map to the selected MSVC binary directory")
+        env["BALD_C2_DLL"] = letter.upper() + r":\c2.dll"
+        print("Using mapped C2", env["BALD_C2_DLL"], flush=True)
     root = Path(tempfile.mkdtemp(prefix="bald-ltcg-", dir=args.work_dir)).resolve()
     print("Results and logs in", root, flush=True)
     print("MSVC toolset", tools)

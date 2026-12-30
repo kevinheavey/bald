@@ -134,8 +134,13 @@ fn no_counts_skips_the_external_tool_but_still_validates_the_database() {
     let mut data = database(640);
     fs::write(&path, &data).unwrap();
     merge(&path, X64).unwrap();
-    assert!(merge(&path, 0xaa64).is_err());
+    assert!(merge(&path, 0xaa64).unwrap_err().to_string().contains("0x8664 does not match target 0xaa64"));
     let start = Reader::new(&data).unwrap().stream_runs(6).unwrap()[0].0;
+    data[start + 4] = 45;
+    fs::write(&path, &data).unwrap();
+    assert!(merge(&path, X64).unwrap_err().to_string().contains("version 45"));
+    assert_eq!(fs::read(&path).unwrap(), data);
+    data[start + 4] = 44;
     data[start + 19] = 0x10;
     fs::write(&path, data).unwrap();
     assert!(merge(&path, X64).unwrap_err().to_string().contains("no execution counts merged"));

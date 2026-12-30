@@ -1616,7 +1616,9 @@ dependencies = [
 name = "bald-c2-artifacts"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-default-cache",
+ "bald-env",
  "bald-file-ranges",
  "bald-input-name",
  "bald-msvc-profile",
@@ -15926,8 +15928,10 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
+ "bald-c2-artifacts",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-env",
  "bald-input-file-name",
  "bald-pe-implib-archive",

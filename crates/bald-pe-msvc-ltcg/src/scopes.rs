@@ -124,10 +124,8 @@ pub(super) fn header(obj: &CoffObject<'_>, i: usize) -> Option<std::ops::Range<u
         .then_some(i..i + 1)
 }
 
-/// The section of the function that C2 copied as `copy`, for callers that give
-/// it constants: `walk$s$0` is a copy of `walk`, whose source file C2 does say.
-/// C2 writes the copies behind the original, before the next file's functions,
-/// so of static functions with the same name it is the nearest one.
+/// C2 emits specialized copies like walk$s$0 after their original
+/// within a compiland. Find the nearest preceding matching definition.
 fn original(obj: &CoffObject<'_>, copy: &Symbol) -> Option<usize> {
     let name = obj.symbol_name(copy);
     let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit()).count();
@@ -139,10 +137,8 @@ fn original(obj: &CoffObject<'_>, copy: &Symbol) -> Option<usize> {
         .max()
 }
 
-// Full generation includes C2's fallback for /Gy-. Module headers in
-// the generated COFF are in input order, independent of the IPDB's sort.
-// C2 does not say the module of unused static data with a name that several
-// have (harfbuzz). Type numbers need the module, so the PDB omits the `unknown`.
+// Full generation (including /Gy- fallback) emits headers in input order.
+// Omit unused static data with ambiguous owners, as seen in harfbuzz.
 pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut Vec<usize>) -> Result<Vec<Vec<usize>>> {
     let mut units = Vec::new();
     let mut extra = Vec::new();
@@ -163,6 +159,7 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             sections.len() == 4 * (obj.sections.len() + 1) && u32_at(sections, 0)? as usize == units.len(),
             "inconsistent C2 module map"
         );
+        let runs = std::cell::OnceCell::new();
         let lookup = std::cell::OnceCell::new();
         for section in extra {
             let first = obj.relocs(section).next().context("unowned C2 debug section")?;
@@ -182,7 +179,12 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
                 }
                 // PGO can omit static code owners. Index types only on the first omission.
                 let resolve = lookup.get_or_init(|| procedures(obj, &units, true));
-                if let Some(unit) = resolve.as_ref().ok().and_then(|find| find(section).ok()) {
+                let code = runs.get_or_init(|| {
+                    bald_pdb_type_server::procedures::CodeRuns::new(sections, units.len(), |i| {
+                        obj.sections[i].characteristics & IMAGE_SCN_MEM_EXECUTE != 0
+                    })
+                });
+                if let Some(unit) = resolve.as_ref().ok().and_then(|find| find(section, code.between(target)).ok()) {
                     index = unit + 1;
                 }
             }
@@ -197,7 +199,7 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
     } else if !extra.is_empty() {
         let find = procedures(obj, &units, false)?;
         for section in extra {
-            units[find(section)?].push(section);
+            units[find(section, None)?].push(section);
         }
     }
     Ok(units)
@@ -209,7 +211,7 @@ fn procedures<'a>(
     obj: &'a CoffObject<'_>,
     units: &[Vec<usize>],
     strict: bool,
-) -> Result<impl Fn(usize) -> Result<usize> + 'a> {
+) -> Result<impl Fn(usize, Option<usize>) -> Result<usize> + 'a> {
     let mut owners = bald_pdb_type_server::procedures::Procedures::default();
     for (index, unit) in units.iter().enumerate() {
         let has_types = unit.get(1).is_some_and(|&i| obj.section_name_at(i) == b".debug$T");
@@ -218,7 +220,7 @@ fn procedures<'a>(
         let types = obj.section_data(&obj.sections[slot]);
         owners.add(index, types, strict)?;
     }
-    Ok(move |section: usize| {
+    Ok(move |section: usize, bracket| {
         let symbols = obj.section_data(&obj.sections[section]);
         let mut owner = None;
         subsections(symbols, |kind, _, body| {
@@ -226,7 +228,7 @@ fn procedures<'a>(
                 for record in record_iter(body) {
                     let record = record?;
                     if matches!(u16_at(record, 2)?, 0x1146 | 0x1147) {
-                        let unit = owners.owner(u32_at(record, 28)?, string(record, 39)?)?;
+                        let unit = owners.owner_in(u32_at(record, 28)?, string(record, 39)?, bracket)?;
                         ensure!(owner.is_none_or(|old| old == unit), "conflicting LTCG procedure owners");
                         owner = Some(unit);
                     }
