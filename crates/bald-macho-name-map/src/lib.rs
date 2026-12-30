@@ -82,10 +82,10 @@ impl<V> NameMap<V> {
     }
 
     pub fn insert(&mut self, name: NameId, value: V) -> Option<V> {
-        match self.entry(name) {
-            Entry::Occupied(mut entry) => Some(entry.insert(value)),
-            Entry::Vacant(entry) => {
-                entry.insert(value);
+        match self.find(name) {
+            Some(index) => Some(std::mem::replace(&mut self.entries[index].1, value)),
+            None => {
+                VacantEntry { map: self, name }.insert(value);
                 None
             }
         }
@@ -256,7 +256,7 @@ impl<'a, V> OccupiedEntry<'a, V> {
     }
 
     pub fn insert(&mut self, value: V) -> V {
-        std::mem::replace(self.get_mut(), value)
+        std::mem::replace(&mut self.map.entries[self.index].1, value)
     }
 }
 

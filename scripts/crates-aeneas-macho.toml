@@ -186,7 +186,7 @@ modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["sa
 "bald_macho_section_name.SectionName" = "Str"
 
 [macho-driver-selection]
-roots = ["crate::extract", "crate::ordered::extract"]
+roots = ["crate::extract", "crate::ordered::extract", "crate::shadow::enter", "crate::shadow::again", "crate::shadow::hides"]
 cases = "MachoLoadCases"
 
 [macho-driver-selection.modules]
@@ -205,6 +205,7 @@ MachoNameTable = ["entered_all"]
 MachoLoadRun = ["files_are"]
 MachoLoadMixed = ["run_is"]
 MachoLoadLink = ["link_is", "mixed_is"]
+MachoShadow = ["firsts_are", "hides_is"]
 
 [macho-archive-numbers]
 roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
@@ -216,6 +217,25 @@ MachoNameInsert = ["entry_is", "settle_is", "insert_is"]
 MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_find", "threads_is"]
 MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 MachoNameDriver = ["driver_is", "driver_line"]
+
+# Bald's table from names to anything else.
+[macho-name-map]
+include = ["bald_macho_names::NameId", "bald_macho_names::_::index"]
+roots = ["crate::_::get", "crate::_::contains_key", "crate::_::insert", "crate::_::remove"]
+cases = "MachoNameMapCases"
+modules = { Straight = [], MachoNameMaps = ["get_is", "contains_is", "insert_is", "remove_is"] }
+
+[macho-name-map.models]
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"alloc.vec.Vec.swap_remove" = "fun v i => match v.val[i.val]? with | some x => ok (x, .from (v.val.set i.val (v.val.getLast?.getD x)).dropLast (by rw [List.length_dropLast, List.length_set]; exact (Nat.sub_le _ _).trans v.property)) | none => fail .panic"
+
+# Which symbols of an object the search of archives looks at.
+[macho-object-checks]
+include = ["bald_macho_types::_"]
+roots = ["crate::linkage::linkage"]
+cases = "MachoLinkageCases"
+uses = ["macho-archive-numbers"]
+modules = { Straight = [], MachoLinkage = ["linkage_is", "names_searched"] }
 
 [macho-aliases]
 roots = ["crate::settle::settle"]

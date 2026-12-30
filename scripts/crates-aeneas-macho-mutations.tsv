@@ -350,3 +350,16 @@ TableStride	macho-dyld	src/lib.rs	rest, width as u64	rest, width as u64 / 2	some
 TableOne	macho-dyld	src/lib.rs	    if binds.is_empty() {	    if binds.len() < 2 {	some [81, 32, 1, 65, 97, 0, 113, 8, 144, 0, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	binds_right
 TableEither	macho-dyld	src/lib.rs	binds.is_empty() && strong_definitions	binds.is_empty() || strong_definitions	some [72, 97, 0, 0, 0, 0, 0, 0]	some []	MachoTableReads	weak_right
 TableSorted	macho-dyld	src/lib.rs	strong.sort_unstable();	strong.reverse();	some [72, 97, 0, 72, 98, 0, 0, 0]	some [72, 98, 0, 72, 97, 0, 0, 0]	MachoTableReads	weak_right
+Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some .Undefined	some .Defined	MachoLinkage	linkage_is
+Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some .Indirect	some .Defined	MachoLinkage	linkage_is
+Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some .Own	some .Defined	MachoLinkage	linkage_is
+Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_value != 0 {	some 3	some 1	MachoLinkage	linkage_is
+Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some 2	some 1	MachoLinkage	linkage_is
+Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some 0	some 1	MachoLinkage	linkage_is
+HideWeak	macho-driver-selection	src/shadow.rs	if !weak(name)	if weak(name)	some [(7, 4)]	some [(8, 4)]	MachoShadow	firsts_are
+HideMixed	macho-driver-selection	src/shadow.rs	        return true;	        return false;	some (true, 5)	some (false, 5)	MachoShadow	firsts_are
+HideAfter	macho-driver-selection	src/shadow.rs	first < before	first <= before	some false	some true	MachoShadow	hides_is
+MapFind	macho-name-map	src/lib.rs	Some(&slot) => Some(slot as usize - 1),	Some(&slot) => Some(slot as usize),	some (some 10, some 30)	none	MachoNameMaps	get_is
+MapInsert	macho-name-map	src/lib.rs	slots[at] = entries.len() as u32;	slots[at] = 1;	some (some 10, some 30)	some (some 10, some 10)	MachoNameMaps	insert_is
+MapRemove	macho-name-map	src/lib.rs	self.slots[name.index()] = 0;	self.slots[name.index()] = 1;	some (none, some 30)	some (some 30, some 30)	MachoNameMaps	remove_is
+MapMoved	macho-name-map	src/lib.rs	= index as u32 + 1;	= index as u32;	some (none, some 30)	some (none, none)	MachoNameMaps	remove_is

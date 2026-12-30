@@ -19,6 +19,7 @@ bald-args-common.workspace = true
 bald-args-macho.workspace = true
 bald-llvm-lto.workspace = true
 bald-macho-input.workspace = true
+bald-macho-object-checks.workspace = true
 bald-name-table.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

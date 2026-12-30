@@ -53,4 +53,31 @@ def LoadBack := ordered [1#usize,2#usize] []
 def LoadAhead := ordered [2#usize,1#usize] []
 def LoadLate := ordered [1#usize,2#usize] []
 def LoadPlace := ordered [3#usize,0#usize,1#usize,2#usize] [1#usize]
+
+/-! Names that libraries hide. -/
+
+def firsts : shadow.Firsts (List (Nat × Nat)) Std.Usize where
+  enter w n i := ok (w ++ [(n.val,i.val)])
+
+def isWeak : core.ops.function.Fn Std.Usize Std.Usize Bool where
+  FnMutInst := { FnOnceInst := { call_once := fun w n => ok (w = n) }, call_mut := fun w n => ok (decide (w = n),w) }
+  call w n := ok (w = n)
+
+/-- Input 4 exports 7 and 8, and 8 is weak. -/
+def HideWeak : Option (List (Nat × Nat)) :=
+  match (shadow.enter core.marker.CopyUsize firsts (core.iter.traits.iterator.IteratorSliceIter Std.Usize) isWeak [] ⟨few [7#usize,8#usize],0⟩ 8#usize 4#usize).match with
+  | .ok w => some w
+  | _ => none
+
+/-- An input with weak exports after one without. -/
+def HideMixed : Option (Bool × Nat) :=
+  match (shadow.again 5#usize true 9#usize).match with
+  | .ok (b,e) => some (b,e.val)
+  | _ => none
+
+/-- The library comes after the archive. -/
+def HideAfter : Option Bool :=
+  match (shadow.hides (some 1#usize) (some 1#usize)).match with
+  | .ok b => some b
+  | _ => none
 end MachoLoadCases

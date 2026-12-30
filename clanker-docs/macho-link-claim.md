@@ -322,10 +322,17 @@ They assume that archives come in the order of their places, that a name's numbe
 `driver_is` and `driver_line` in [MachoNameDriver](../verification/aeneas/MachoNameDriver.lean) join this with `link_is` and `mixed_is`. What the driver has to pass is there in plain lists of names (`Passes`, `PassesLine`):
 what each file defines and refers to, the names of the command, and the first definers without those that a library hides (`Hides`).
 
+What the driver puts in those lists is proved in two more places:
+
+- [MachoLinkage](../verification/aeneas/MachoLinkage.lean): [`linkage`](../crates/bald-macho-object-checks/src/linkage.rs) says what a symbol means to the search. Bald asks it both when it parses a file and when it
+  only scans an archive member. The names that files define and ask for by it are those of the Lean linker (`names_searched`). Undefined symbols have section 0, or else Bald takes no notice of them.
+- [MachoShadow](../verification/aeneas/MachoShadow.lean): [`shadow`](../crates/bald-macho-driver-selection/src/shadow.rs) keeps the first library that exports each name other than weakly. Bald enters the exports that
+  several stubs share only once if it can (`firsts_are`). It loads no member for a name just when the Lean linker takes the name from a library before the archive (`hides_is`). That is `Hides`, without `-bundle_loader`.
+
 Not proved yet:
 
 - the passes in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
-- that `extract_archive_members_in` passes these lists on, which it makes with one iterator each. It also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
+- that the loops around these functions pass the lists on, with one iterator each. The driver also lets calls that pass on a selector (`_objc_msgSend$`) load an archive's own `_objc_msgSend`, which the proofs leave out;
 - that names have the hash of their bytes (`SymbolName`).
 
 ### Which definition a name has
@@ -366,7 +373,10 @@ objects, so the claim keeps the Lean linker's rule.
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order.
 
-Not proved yet: that Bald's tables (`NameMap`) hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
+Bald keeps the results in tables from names to anything else, [`NameMap`](../crates/bald-macho-name-map/src/lib.rs). [MachoNameMaps](../verification/aeneas/MachoNameMaps.lean) proves that this is a map: `get` returns
+the value that `insert` last gave a name, until `remove` takes it out (`get_is`, `insert_is`, `remove_is`). It holds for names below 2^31 and fewer than 2^32 entries. `from_distinct`, which threads fill together, isn't covered.
+
+Not proved yet: that the tables hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
 is in `__LLVM` (`ignored_label`).
 
 ### What stays

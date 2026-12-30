@@ -1,6 +1,8 @@
 //! Reads and checks single sections and symbols of a Mach-O object, and the
 //! names in its string table.
 
+pub mod linkage;
+
 use anyhow::{Result, bail};
 use bald_error::implementation::integer_context_message;
 use bald_macho_read::array_bounds;

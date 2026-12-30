@@ -3756,8 +3756,8 @@ the first of a link: it needs no other stage.
 
 **Next:** stage A, selection. [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members) is proved for `extract` and `ordered::extract` (`link_is`, `mixed_is`).
 
-1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. Left are the iterators in
-   `extract_archive_members_in` that make these lists, `Shadow`, and the threads' last passes.
+1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. So are
+   the names of each file (`names_searched`) and which names libraries hide (`hides_is`). Left are the loops around these functions, and the threads' last passes.
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
 3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. Left is
    that Bald's tables hold what the steps say (`MachoNamesRight.Tables`): `NameMap::from_distinct`, the Mach header, the order of libraries in `plan_with_previous`, and names of `-bundle_loader`.

@@ -1,5 +1,6 @@
 //! Register lazy names in input order and resolve loaded members immediately.
 pub mod ordered;
+pub mod shadow;
 
 /// Issued once per member by the first successful insertion into `pulled`.
 /// The handle travels down the reference stack until all dependencies finish.

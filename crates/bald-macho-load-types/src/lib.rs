@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_args_common::CommonArgs;
 use bald_args_macho::MachoArgs;
 use bald_macho_input as macho_input;
+use bald_macho_object_checks::linkage::{Linkage, linkage};
 use std::borrow::Cow;
 use std::path::PathBuf;
 
@@ -22,21 +23,18 @@ pub fn macho_archive_symbols<'a>(
 ) -> bald_archive_providers::Symbols<ArchiveName<'a>> {
     let mut symbols = bald_archive_providers::Symbols::default();
     for (index, s) in o.symbols.iter().enumerate() {
-        if s.is_stab() || !s.is_ext() {
-            continue;
-        }
-        let indirect = s.n_type_field() == bald_macho_types::N_INDR;
-        if indirect || s.is_defined_sect() || s.is_common() || s.is_absolute() {
-            if !o.is_lto_weak_loser(index) {
-                symbols.defined.push(o.sym_name_hashed(s));
+        let kind = linkage(s);
+        match kind {
+            Linkage::Own => {}
+            Linkage::Defined | Linkage::Indirect => {
+                if !o.is_lto_weak_loser(index) {
+                    symbols.defined.push(o.sym_name_hashed(s));
+                }
+                if kind == Linkage::Indirect {
+                    symbols.undefined.push(ArchiveName::new(o.indirect_target(s)));
+                }
             }
-            // N_INDR carries an implicit reference even when the assembler
-            // omitted a separate undefined nlist for its target.
-            if indirect {
-                symbols.undefined.push(ArchiveName::new(o.indirect_target(s)));
-            }
-        } else if s.is_undef() {
-            symbols.undefined.push(o.sym_name_hashed(s));
+            Linkage::Undefined => symbols.undefined.push(o.sym_name_hashed(s)),
         }
     }
     symbols

@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_input_load::{InputContext, mmap_input_opened};
 use bald_macho_core::Arch;
+use bald_macho_driver_selection::shadow;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_input::MachoObject;
 use bald_macho_load_types::DylibKind;
@@ -84,37 +85,38 @@ pub struct ParsedDylibs {
     shared: Vec<Shared>,
 }
 
+/// The position of the first library that exports each name.
+struct Exporters<'a>(FxHashMap<&'a [u8], usize>);
+
+impl<'a> shadow::Firsts<&'a [u8]> for Exporters<'a> {
+    #[inline]
+    fn enter(&mut self, name: &'a [u8], input: usize) {
+        let first = self.0.entry(name).or_insert(input);
+        *first = (*first).min(input);
+    }
+}
+
 impl ParsedDylibs {
     /// The first of the dylibs that exports each name, by its command-line
     /// position. Names borrow from the parse, so mapping a large umbrella such
     /// as libSystem copies none of its exports.
     pub fn first_exporters(&self, inputs: usize) -> FxHashMap<&[u8], usize> {
         let exports = self.dylibs.iter().map(|dylib| dylib.exports.len()).sum();
-        let mut first = FxHashMap::with_capacity_and_hasher(exports, Default::default());
+        let mut first = Exporters(FxHashMap::with_capacity_and_hasher(exports, Default::default()));
         // The position each shared library's exports were entered at.
         let mut entered: FxHashMap<*const MachoDylib, usize> = FxHashMap::default();
         for (index, dylib) in self.dylibs.iter().enumerate() {
             let parent = self.early_reexports.as_deref().and_then(|parents| parents.get(&index)).copied();
             let position = parent
                 .unwrap_or_else(|| index.checked_sub(inputs).map_or(index, |implicit| self.implicit_parents[implicit]));
-            let weak: FxHashSet<_> = dylib.weak_exports.iter().collect();
+            let weak: FxHashSet<&[u8]> = dylib.weak_exports.iter().map(Vec::as_slice).collect();
             let shared = (self.shared.get(index).into_iter().flatten()).filter(|library| {
-                let entered = entered.entry(Arc::as_ptr(library)).or_insert(usize::MAX);
-                let new = !weak.is_empty() || position < *entered;
-                if weak.is_empty() {
-                    *entered = position.min(*entered);
-                }
-                new
+                shadow::again(entered.entry(Arc::as_ptr(library)).or_insert(usize::MAX), !weak.is_empty(), position)
             });
-            for name in dylib.exports.iter().chain(shared.flat_map(|library| &library.exports)) {
-                if weak.contains(name) {
-                    continue;
-                }
-                let entry = first.entry(name.as_slice()).or_insert(position);
-                *entry = (*entry).min(position);
-            }
+            let names = dylib.exports.iter().chain(shared.flat_map(|library| &library.exports));
+            shadow::enter(&mut first, names.map(Vec::as_slice), |name| weak.contains(name), position);
         }
-        first
+        first.0
     }
 
     /// Give an input its further exports.
