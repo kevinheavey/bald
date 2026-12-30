@@ -686,6 +686,19 @@ parallel = true
 cases = "TrapCases"
 modules = { Straight = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], LinkBytes = [], EditedBytes = [], TrapFill = ["trapped"], SentinelFill = ["pointers"], DebugFill = ["directory"], ByName = [], TrapCases = [], TrapExample = ["rest_zero"], SentinelExample = ["between"], DebugExample = ["with_word", "with_record"] }
 
+[pe-comdat]
+roots = ["crate::led", "crate::follows_suffix"]
+opaque = ["crate::fault", "crate::autortfm::has_prefix", "bald_coff_types::section_family::is_dwarf", "bald_error::unsupported"]
+include = ["crate::_", "bald_coff_index::comdats::ComdatDefinition", "bald_coff_index::comdats::Leader", "bald_coff_index::comdats::_::eq", "bald_coff::CoffObject", "bald_coff_types::SectionHeader", "bald_coff_types::FileHeader", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_STATIC", "bald_coff_types::IMAGE_SYM_CLASS_LABEL"]
+labels = true
+arbitrary = true
+cases = "PeLedCases"
+modules = { Straight = [], PartialLoop = [], PeLed = ["table_exact", "unled_follows"], PeLedCases = [], WasmRun = [], RunForward = [], PeLedExample = ["follows_own"] }
+
+[pe-comdat.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
 [pe-section-gc]
 roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children", "crate::start::fixed", "crate::start::sections", "crate::start::queue", "bald_pe_gc_bindings::_::resolve_at", "bald_pe_gc_bindings::drop_dead_pointers", "bald_pe_gc_bindings::is_known", "bald_pe_gc_bindings::imported", "bald_pe_gc_definitions::scan::define", "bald_pe_gc_definitions::_::add", "bald_pe_comdat::roles"]
 opaque = ["crate::walk::symbol", "crate::walk::by_id", "bald_pe_comdat::count", "bald_pe_comdat::are_final", "bald_pe_comdat::select", "bald_pe_comdat::fault", "bald_pe_comdat::no_parent", "bald_pe_comdat::selected", "bald_pe_comdat::led", "bald_pe_comdat::is_comdat", "bald_pe_comdat::has_thunk"]

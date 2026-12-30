@@ -4028,8 +4028,8 @@ symbol that a live section refers to (`walk_refers`), which stream 143 needs. Wh
 1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`). Stream 144
    has the choice between weak and alternate names (`bald_pe_weak::Selection`).
 2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
-3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. Left there is that a definition without a leader names its group after the section (`led` in
-   `bald-pe-comdat`).
+3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
+   (`PeLed`), if no symbol leads the section (`Alone`).
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
 

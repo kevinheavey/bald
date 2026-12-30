@@ -51,7 +51,7 @@ def graph : walk.Graph (σ := Unit) := ⟨slice [one, two], slice [keep1, keep2]
 def definition (n : Std.U32) (selection parent : Std.U8) : bald_coff_index.comdats.ComdatDefinition :=
   ⟨n, .make 4#usize [parent, 0#u8, 0#u8, 0#u8], 0#u32, selection, .Elsewhere⟩
 def noted1 : Slice bald_coff_index.comdats.ComdatDefinition := slice [definition 2#u32 2#u8 0#u8]
-def noted2 : Slice bald_coff_index.comdats.ComdatDefinition := slice [definition 0#u32 2#u8 0#u8, definition 1#u32 5#u8 1#u8, definition 3#u32 5#u8 1#u8]
+def noted2 : Slice bald_coff_index.comdats.ComdatDefinition := slice [definition 0#u32 2#u8 0#u8, definition 1#u32 5#u8 1#u8, definition 2#u32 2#u8 0#u8, definition 3#u32 5#u8 1#u8]
 
 /-! ## The roles of the sections -/
 
@@ -658,21 +658,43 @@ theorem read2 : PeWalkRoles.Read two noted2.val second where
   comdats d mem := by
     rw [noted2, slice, Slice.from_val] at mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl <;> exact ⟨_, _, rfl, by decide, rfl⟩
+    rcases mem with rfl | rfl | rfl | rfl <;> exact ⟨_, _, rfl, by decide, rfl⟩
   groups n s c h is := by
     rw [noted2, slice, Slice.from_val]
     match n with
     | 0 => cases h; cases is; exact ⟨_, .head _, rfl, fun p e => by (cases e), fun _ => by decide⟩
     | 1 => cases h; cases is; exact ⟨_, .tail _ (.head _), rfl, fun p e => by cases e; exact ⟨rfl, by decide⟩, fun no => absurd rfl (no 0)⟩
-    | 2 => cases h; cases is
-    | 3 => cases h; cases is; exact ⟨_, .tail _ (.tail _ (.head _)), rfl, fun p e => by cases e; exact ⟨rfl, by decide⟩, fun no => absurd rfl (no 0)⟩
+    | 2 => cases h; cases is; exact ⟨_, .tail _ (.tail _ (.head _)), rfl, fun p e => by (cases e), fun _ => by decide⟩
+    | 3 => cases h; cases is; exact ⟨_, .tail _ (.tail _ (.tail _ (.head _))), rfl, fun p e => by cases e; exact ⟨rfl, by decide⟩, fun no => absurd rfl (no 0)⟩
     | _+4 => simp [second] at h
   unled d mem s h no := by
     rw [noted2, slice, Slice.from_val] at mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl <;> cases h
+    rcases mem with rfl | rfl | rfl | rfl <;> cases h
     · cases (no.2 _ rfl).1
     · exact absurd rfl ((no.2 _ rfl).2 0)
+    -- The key of the group is the section, whose name the group has.
+    · intro si t e ht _ _ c ⟨T, inst, fallback, fallback', note, note', _, run⟩
+      obtain rfl : si = 2#usize := UScalar.eq_of_val_eq e
+      have is : c = led 0x80000002#u32 := by
+        have made : bald_pe_comdat.led inst two (definition 2#u32 2#u8 0#u8) fallback note = ok (.Ok (led 0x80000002#u32), fallback, note) := by
+          forward [definition, ↓top, or2, massert, calls, led]
+        have := (made.symm.trans run)
+        cases ok_injective this
+        rfl
+      subst is
+      show (do let s ← bald_pe_comdat.Key.name 0x80000002#u32 two; core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s t) = _
+      have name_ : bald_pe_comdat.Key.name 0x80000002#u32 two = ok t := by
+        have set : (0x80000002#u32 &&& 0x80000000#u32 != 0#u32) = true := by decide
+        have clear : (UScalar.cast .Usize (0x80000002#u32 &&& ~~~0x80000000#u32) : Std.Usize) = 2#usize := by
+          rw [show 0x80000002#u32 &&& ~~~0x80000000#u32 = 2#u32 from by decide]
+          exact UScalar.eq_of_val_eq (by simp)
+        unfold bald_pe_comdat.Key.name
+        rw [top]
+        simp only [bind_ok, bind_tc_ok, lift, set, clear, ite_true]
+        exact ht
+      rw [name_, bind_tc_ok, core.slice.cmp.PartialEqSlice.eq_u8]
+      simp
     · exact absurd rfl ((no.2 _ rfl).2 0)
   lto := ⟨fun _ _ h => (ok_injective h).symm, fun _ _ h => (ok_injective h).symm⟩
   final k h := (not_final _ _ h).elim

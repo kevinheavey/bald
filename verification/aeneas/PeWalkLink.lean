@@ -17,7 +17,7 @@ def list : Section := ⟨".CRT$XCU", 0x40000040, none, 8, ⟨.replicate 8 0⟩, 
 def spare : Section := ⟨".data", 0xc0001040, none, 8, ⟨.replicate 8 0⟩, #[], some ⟨.any, some 2, 8, 0⟩⟩
 def function : Section := ⟨".text$f", 0x60001020, none, 8, ⟨.replicate 8 0⟩, #[], some ⟨.any, some 0, 8, 0⟩⟩
 def row : Section := ⟨".pdata", 0x40001040, none, 12, ⟨.replicate 12 0⟩, #[⟨0, 3, 0, 0⟩, ⟨4, 3, 0, 8⟩, ⟨8, 3, 0, 0⟩], some ⟨.associative 0, none, 12, 0⟩⟩
-def unwind : Section := ⟨".xdata$f", 0x40001040, none, 4, ⟨.replicate 4 0⟩, #[], none⟩
+def unwind : Section := ⟨".xdata$f", 0x40001040, none, 4, ⟨.replicate 4 0⟩, #[], some ⟨.any, none, 4, 0⟩⟩
 def member : Section := ⟨".CRT$XCU", 0x40001040, none, 8, ⟨.replicate 8 0⟩, #[⟨0, 1, 0, 0⟩], some ⟨.associative 0, none, 8, 0⟩⟩
 
 def s : Symbol := ⟨"s", .inside 0, 0, 2, true, none⟩

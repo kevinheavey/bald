@@ -281,6 +281,9 @@ image has no address for it. The layers:
 - [PeWalkRoles](../verification/aeneas/PeWalkRoles.lean): the role that `bald_pe_comdat::roles` gives each section of an object (`roles_exact`). One that is no COMDAT
   has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
   a section goes with in the claim, it goes with for Bald (`Right.parent`).
+- [PeLed](../verification/aeneas/PeLed.lean): a definition without a leader, as assemblers write them for unwind information. `led` gives the section a group with
+  its own name if no symbol of the object leads it (`unled_follows`), so that the suffix of the name can say what function it goes with. That holds after any
+  number of definitions, with the table of leaders that `led` makes once (`table_exact`).
 
 [PeWalkExample](../verification/aeneas/PeWalkExample.lean) shows that all assumptions hold together: it runs the translated code for the link of two objects in
 [PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a function in a group with its exception row and unwind data,
@@ -297,8 +300,8 @@ What it assumes:
   what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
   definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. A definition without
-  a leader names its group after the section, and LTO selected nothing. The name of a function leads to its first `.text$` section. In 384 real links that was so for
+- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. LTO
+  selected nothing. For a definition that has no leader in the claim, no symbol leads the section for Bald either (`Alone` in `PeLed`). The name of a function leads to its first `.text$` section. In 384 real links that was so for
   all 113,727 sections in question (2026-12-30).
 - **Selection** (`Graded`, `Whole` and `chosen`, `company`, `functions` of `walk_keeps`): the copies that count are the same, and a copy that lost still goes with the
   same section. Nothing refers to a local symbol of such a copy. This is only about lists of the C runtime that are in use and rows of functions that
