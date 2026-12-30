@@ -3974,8 +3974,8 @@ puts code sections apart. `apply_relocs` leaves the bytes that the claim compute
 
 **Next:**
 
-1. From Bald's tables to the claim's context: `Ready` for each relocation. [MachoLinkBaldPlaces](../verification/MachoLinkBaldPlaces.lean) has the cells and stubs (`choice_fits`) and
-   what a name resolves to (`resolve_is`), on top of the records of streams 150 and 141. How sections are cut into pieces is stream 150's.
+1. From Bald's tables to the claim's context: `Ready` for each relocation. Symbols are done (`answers_is`), on top of the records of streams 150 and 141. Sections,
+   differences, strings and calls of selector stubs are next. How sections are cut into pieces is stream 150's.
 2. That gives `Cells`, `Fields` and `Bytes`. `apply_covers` leads back to the claim's context.
 3. Each stub, thunk and cell leads to its symbol.
 

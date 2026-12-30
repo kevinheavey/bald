@@ -8,6 +8,11 @@ says that both agree, and `chosen_fits` that the cells and stubs which Bald give
 namespace MachoLink.Bald
 open CoreLink MachoLink.Meaning
 
+/-- The definition is a thread-local descriptor. -/
+def describes (l : Link) : Home → Bool
+  | .inside f k _ => ((l.files[f]?).bind (·.sections[k]?)).any (·.type == 0x13)
+  | _ => false
+
 /-- What the claim resolves a referent to. -/
 theorem resolve_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Referent} {d : Reloc.Resolved} (known : l.resolve im base c r = some d) :
     d.coalesced = l.shared r ∧ d.stub = c.stub.map Int.ofNat ∧ d.slot = c.slot.map Int.ofNat ∧ d.thread = c.thread.map Int.ofNat ∧
@@ -16,7 +21,8 @@ theorem resolve_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Refere
     | .outside p => d.home = .outside ∧ d.descriptor = p.threadLocal
     | .absolute v => d.home = .constant v ∧ d.descriptor = false
     | .header => d.home = .image base ∧ d.descriptor = false
-    | h => ∃ i offset b, l.pieces.of l.job.resolved h = some (i,offset) ∧ im.at i = some b ∧ d.home = .image (b+offset : Nat) := by
+    | h => ∃ i offset b, l.pieces.of l.job.resolved h = some (i,offset) ∧ im.at i = some b ∧ d.home = .image (b+offset : Nat) ∧
+        d.descriptor = describes l h := by
   unfold Link.resolve at known
   cases e : l.job.resolved.home r with
   | missing => rw [e] at known; cases known
@@ -30,7 +36,7 @@ theorem resolve_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Refere
     obtain ⟨a,spot,made⟩ := Option.bind_eq_some_iff.mp rest
     obtain ⟨b,there,is⟩ := Option.map_eq_some_iff.mp (show (im.at q.1).map (·+q.2) = some a from spot)
     cases made
-    exact ⟨rfl,rfl,rfl,rfl,q.1,q.2,b,of_,there,by rw [is]⟩
+    exact ⟨rfl,rfl,rfl,rfl,q.1,q.2,b,of_,there,by rw [is],rfl⟩
 
 /-- The cells and the stub that Bald gives out for a name or a local symbol. -/
 def Assigned.choice (a : Assigned) (k : Key) : Choice where

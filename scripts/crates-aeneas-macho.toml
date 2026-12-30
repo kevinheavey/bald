@@ -412,6 +412,7 @@ MachoRelocApart = ["plus_is"]
 MachoRelocEnds = ["ends_law", "check_total"]
 MachoRelocThreads = ["threaded_is", "valid_is"]
 MachoRelocAsks = ["check_is", "site_is", "refusal_is", "refuse_is", "route_is"]
+MachoRelocWorld = ["home_is", "answers_is"]
 MachoRelocApply = ["apply_is"]
 
 [macho-reloc.models]

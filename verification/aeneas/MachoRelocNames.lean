@@ -28,9 +28,9 @@ structure Symbol (c : Context) (i : Nat) (r : Resolved) (reach : Reach) (addend 
   plain : find.section names = ok none
   imported : find.imported names = ok (decide (r.home = .outside))
   address : At find names r.home
-  /-- Only a symbol of this image has strings after it. -/
+  /-- Only a symbol of this image has strings after it. Bald doesn't say so if they moved together. -/
   apart : ∀ a : Std.I64, a ≠ 0#i64 → ∃ o, find.apart names a = ok o ∧ (∀ u ∈ o, Low u) ∧
-    o.map (fun u => (u.val : Int)) = match r.home with | .image _ => c.apart i a.val | _ => none
+    match r.home with | .image s => (o.map (fun u => (u.val : Int))).getD (s+a.val) = c.offset i s a.val | _ => o = none
   start : c.apart i 0 = none
   /-- Bald refuses any other reference to a thread-local variable beforehand. -/
   ordinary : reach ≠ .thread → r.descriptor = false
@@ -160,8 +160,7 @@ theorem offset_is {c : Context} {i : Nat} {d : Resolved} {reach : Reach} {addend
       rw [constant_bits u v _ is,zero,Int.add_zero,Int.emod_eq_of_lt (by omega) (small64 u)]
     · obtain ⟨o,found,_,is'⟩ := sym.apart a h
       rw [home] at is'
-      have : o = none := by simpa using is'
-      subst this
+      subst is'
       exact ⟨_,_,placed,by simp only [offset,h,ite_false,found,bind_ok]; rfl,by rw [wrapped,constant_bits u v _ is]⟩
   | image x =>
     rw [home] at at_
@@ -176,14 +175,13 @@ theorem offset_is {c : Context} {i : Nat} {d : Resolved} {reach : Reach} {addend
       exact (Int.emod_eq_of_lt (Int.natCast_nonneg _) (small64 u)).symm
     · obtain ⟨o,found,_,is'⟩ := sym.apart a h
       rw [home] at is'
-      replace is' : o.map (fun u => (u.val : Int)) = c.apart i a.val := is'
       cases o with
       | none =>
         refine ⟨_,_,placed,by simp only [offset,h,ite_false,found,bind_ok]; rfl,?_⟩
-        rw [Context.offset,← is',wrapped,is]; rfl
+        rw [← is',wrapped,is]; rfl
       | some t =>
         refine ⟨_,_,placed,by simp only [offset,h,ite_false,found,bind_ok]; rfl,?_⟩
-        rw [Context.offset,← is']
+        rw [← is']
         exact (Int.emod_eq_of_lt (Int.natCast_nonneg _) (small64 t)).symm
 
 #print axioms applyVia_id
