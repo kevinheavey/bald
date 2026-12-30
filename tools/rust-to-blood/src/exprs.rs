@@ -447,6 +447,11 @@ pub fn in_parentheses(text: &str) -> Option<&str> {
     Some(inner)
 }
 
+/// Whether the code of a value can change something, so that it matters when it runs.
+pub fn acts(text: &str) -> bool {
+    text.strip_prefix("mut ").unwrap_or(text).contains("mut ")
+}
+
 pub fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -907,7 +912,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return self.replace_dropped(*lhs, &place, more, &value, span);
                 }
                 let boxed = place.contains(".view()") && !is_literal(&value);
-                let value = if more.is_empty() && !boxed && !(place.contains('[') && self.effects(*rhs)) {
+                // Rust finds the place last.
+                let value = if (more.is_empty() || is_literal(&value))
+                    && !boxed
+                    && !(place.contains('[') && self.effects(*rhs))
+                    && (!self.acts_in(*lhs, &place) || is_literal(&value))
+                {
                     value
                 } else {
                     let t = self.et(*rhs);
@@ -1336,7 +1346,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             match &part.pattern.kind {
                 thir::PatKind::Wild => {}
                 thir::PatKind::Binding { var, subpattern: None, .. } => {
-                    let pipe = self.chunk_pipe(base.clone(), item, size, false, self.tr.tcx);
+                    let mut pipe = self.chunk_pipe(base.clone(), item, size, false, self.tr.tcx);
+                    self.pin(&mut pipe, None, span)?;
                     self.vars.insert(var.0, Var::Pipe(pipe));
                 }
                 _ => return no(span, "a pattern for the groups of `as_chunks`"),
@@ -1434,7 +1445,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if let Some((slice, size)) = self.chunk_groups(init)
                 && self.et(slice).ref_mutability() != Some(ty::Mutability::Mut)
             {
-                let pipe = self.chunks(slice, size, span)?;
+                let mut pipe = self.chunks(slice, size, span)?;
+                self.pin(&mut pipe, None, span)?;
                 self.vars.insert(var, Var::Pipe(pipe));
                 return Ok(());
             }
@@ -1477,6 +1489,32 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let thir::PatKind::Wild = pat.kind {
             // This leaves a variable as it is, while `x;` moves out of it.
+            // Rust still looks for the item of a list.
+            let mut at = self.peel(init);
+            let looks = loop {
+                match self.thir[at].kind {
+                    ExprKind::Index { .. } => break true,
+                    ExprKind::Deref { arg } if matches!(self.thir[self.peel(arg)].kind, ExprKind::Call { .. }) => {
+                        break true;
+                    }
+                    ExprKind::Field { lhs, .. } | ExprKind::Deref { arg: lhs } | ExprKind::Borrow { arg: lhs, .. } => {
+                        at = self.peel(lhs);
+                    }
+                    _ => break false,
+                }
+            };
+            if looks {
+                let place = self.place(at)?;
+                let of = self.et(at);
+                if self.tr.is_copy(of) || of.is_str() || of.is_slice() {
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("looked", &shown, &place);
+                } else {
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("looked", &format!("view {shown}"), &place);
+                }
+                return Ok(());
+            }
             return if self.is_place(init) { Ok(()) } else { self.discard(init) };
         }
         if t.is_never() {
@@ -2129,8 +2167,76 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     // Values
 
-    /// The texts of several operands, evaluated in order.
+    /// The texts of several operands, whatever uses them how often and in what order.
     pub fn operands(&mut self, es: &[ExprId], f: impl Fn(&mut Self, usize, ExprId) -> R<String>) -> R<Vec<String>> {
+        let mut texts = self.operands_in_order(es, f)?;
+        let plain = |cx: &Self, j: usize, text: &str| {
+            is_literal(text)
+                || text.is_empty()
+                || !cx.acts_in(es[j], text) && (cx.et(es[j]).is_ref() || text.starts_with("mut "))
+        };
+        let others = |i: usize| (0..texts.len()).any(|j| j != i && !plain(self, j, &texts[j]));
+        if (0..texts.len()).any(|i| self.acts_in(es[i], &texts[i]) && others(i)) {
+            for (j, text) in texts.iter_mut().enumerate() {
+                if !plain(self, j, text) {
+                    self.settle_operand(es[j], text)?;
+                }
+            }
+        }
+        Ok(texts)
+    }
+
+    /// Evaluate an operand here, of which later code may change something.
+    pub fn settle_operand(&mut self, e: ExprId, text: &mut String) -> R<()> {
+        let t = self.et(e);
+        if self.is_path(text)
+            && !is_literal(text)
+            && let Some(of) = self.lent_copy(e)
+        {
+            let shown = self.tr.ty(of, self.span(e))?;
+            *text = self.temp("first", &shown, text);
+            return Ok(());
+        }
+        if self.drops && self.tr.dropped(t) != crate::host::Dropped::Never {
+            // `keep_operand` saw to it.
+            return Ok(());
+        }
+        let fixed =
+            is_literal(text) || text.starts_with("mut ") || text.starts_with("move ") || self.items.contains(text);
+        let borrowed = t.is_ref() && !matches!(t.kind(), ty::Ref(_, i, _) if self.tr.by_value(*i));
+        let mutable = t.ref_mutability() == Some(ty::Mutability::Mut);
+        if (mutable || borrowed) && text.contains('[') {
+            *text = self.settled_place(text)?;
+            return Ok(());
+        }
+        if fixed || mutable || borrowed && self.is_path(text) || self.tr.is_fn(t) || self.tr.perhaps(t).is_some() {
+            return Ok(());
+        }
+        let shown = self.tr.ty(t, self.span(e))?;
+        let name = self.temp("first", &shown, text);
+        *text = if self.tr.is_copy(t) { name } else { format!("move {name}") };
+        Ok(())
+    }
+
+    /// The type of a copy that is lent, such as `&{ n += 1; n }`, whose text can be the variable's.
+    pub fn lent_copy(&self, e: ExprId) -> Option<Ty<'tcx>> {
+        let ExprKind::Borrow { arg, .. } = self.thir[self.peel(e)].kind else { return None };
+        let of = self.et(arg);
+        let of = Some(of).filter(|&of| !self.is_place(arg) && !of.is_ref() && self.tr.is_copy(of));
+        of.filter(|_| {
+            matches!(
+                self.thir[self.peel(arg)].kind,
+                ExprKind::Block { .. } | ExprKind::If { .. } | ExprKind::Match { .. }
+            )
+        })
+    }
+
+    /// The texts of several operands, each to be used once and in this order.
+    pub fn operands_in_order(
+        &mut self,
+        es: &[ExprId],
+        f: impl Fn(&mut Self, usize, ExprId) -> R<String>,
+    ) -> R<Vec<String>> {
         let mut texts: Vec<String> = Vec::new();
         let mut kept = false;
         let mut leaving = Vec::new();
@@ -2138,32 +2244,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let (lines, text) = self.buffer(|cx| f(cx, i, e))?;
             if !lines.is_empty() {
                 for (j, earlier) in texts.iter_mut().enumerate() {
-                    let t = self.et(es[j]);
-                    if self.drops && self.tr.dropped(t) != crate::host::Dropped::Never {
-                        // `keep_operand` saw to it.
-                        continue;
-                    }
-                    let fixed = is_literal(earlier)
-                        || earlier.starts_with("mut ")
-                        || earlier.starts_with("move ")
-                        || self.items.contains(earlier);
-                    let borrowed = t.is_ref() && !matches!(t.kind(), ty::Ref(_, i, _) if self.tr.by_value(*i));
-                    let mutable = t.ref_mutability() == Some(ty::Mutability::Mut);
-                    if (mutable || borrowed) && earlier.contains('[') {
-                        *earlier = self.settled_place(earlier)?;
-                        continue;
-                    }
-                    if fixed
-                        || mutable
-                        || borrowed && self.is_path(earlier)
-                        || self.tr.is_fn(t)
-                        || self.tr.perhaps(t).is_some()
-                    {
-                        continue;
-                    }
-                    let shown = self.tr.ty(t, self.span(es[j]))?;
-                    let name = self.temp("first", &shown, earlier);
-                    *earlier = if self.tr.is_copy(t) { name } else { format!("move {name}") };
+                    self.settle_operand(es[j], earlier)?;
                 }
             }
             self.out.extend(lines);
@@ -2442,11 +2523,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(spelled) = self.spelled(fields, t)? {
                     return Ok(spelled);
                 }
-                let texts = self.operands(fields, |cx, _, e| cx.val(e))?;
+                let texts = self.operands_in_order(fields, |cx, _, e| cx.val(e))?;
                 Ok(format!("[{}]", texts.join(", ")))
             }
             ExprKind::Tuple { fields } => {
-                let texts = self.operands(fields, |cx, _, e| cx.val(e))?;
+                let texts = self.operands_in_order(fields, |cx, _, e| cx.val(e))?;
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
@@ -2503,7 +2584,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let ids: Vec<_> = adt.fields.iter().map(|f| f.expr).collect();
         let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
-        let texts = self.operands(&ids, |cx, i, e| {
+        let texts = self.operands_in_order(&ids, |cx, i, e| {
             if !lent.contains(&adt.fields[i].name.as_usize()) {
                 return cx.val(e);
             }
@@ -2529,7 +2610,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let from = if self.is_place(base.base) {
                     self.place(base.base)?
                 } else {
-                    let value = self.val(base.base)?;
+                    let (lines, value) = self.buffer(|cx| cx.val(base.base))?;
+                    if !lines.is_empty()
+                        || self.acts_in(base.base, &value)
+                        || fields.iter().zip(&ids).any(|(f, &e)| self.acts_in(e, &f.1))
+                    {
+                        for (i, (_, text)) in fields.iter_mut().enumerate() {
+                            self.settle_operand(ids[i], text)?;
+                        }
+                    }
+                    self.out.extend(lines);
                     let shown = self.tr.ty(t, span)?;
                     self.temp("base", &shown, &value)
                 };
@@ -2792,9 +2882,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = cx.out_of_box(lhs, place, span)?;
             Ok(cx.flat(place))
         })?;
-        let value = if more.is_empty() || is_literal(&value) {
+        let value = if more.is_empty() && !self.acts_in(rhs, &value) && !self.acts_in(lhs, &place) || is_literal(&value)
+        {
             value
         } else {
+            // Rust reads the place last.
             let shown = self.tr.ty(r, span)?;
             self.temp("value", &shown, &value)
         };
@@ -2958,8 +3050,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(self.et(*lhs), span)?;
                     base = self.temp("items", &shown, &base);
                 }
-                let index = self.val(*index)?;
-                Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
+                let text = self.val(*index)?;
+                let [text, _] = self.once(&base, *index, [text, String::new()])?;
+                Ok(format!("{}[{}]", atom(&base), unsuffixed(&text)))
             }
             ExprKind::Block { .. } if self.peel(e) != e => self.place_(self.peel(e)),
             _ => match self.lent_value(e)? {
@@ -2993,9 +3086,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = atom(&self.row(base, container, span)?);
                 if index.is_usize() {
                     let index = self.val(args[1])?;
+                    let [index, _] = self.once(&base, args[1], [index, String::new()])?;
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
+                let [low, high] = self.once(&base, args[1], [low, high])?;
                 let whole = low.is_empty() && high.is_empty();
                 if whole && container.is_array() {
                     return Ok(Some(format!("{base}[..]")));
@@ -3543,7 +3638,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         let inputs = self.closure_sig(&clo, span)?.0;
         let inline = matches!(clo, Clo::Inline { .. });
-        let texts = self.operands(fields, |cx, i, e| match inline && cx.tr.is_fn(inputs[i]) {
+        let texts = self.operands_in_order(fields, |cx, i, e| match inline && cx.tr.is_fn(inputs[i]) {
             true => cx.lent_function(e),
             false => cx.arg(e, inputs[i]),
         })?;
@@ -3817,7 +3912,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.tr.instance(def, generic);
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
-        let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let mut texts = self.operands_in_order(args, |cx, i, e| cx.arg(e, inputs[i]))?;
         let views = |t: Ty<'tcx>, cx: &Self| t.is_ref() || cx.tr.holds_view(t);
         // Blood takes a result that lives for ever for a view of what the function may change.
         let lasts = !self.tr.recurs(def)

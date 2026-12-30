@@ -900,7 +900,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && self.thir.exprs.iter().any(|e| {
                 matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
             });
-        !owned && varies(place) || bounds.into_iter().any(varies)
+        !owned && varies(place) || bounds.into_iter().any(|text| varies(text) || crate::effects::calls(text))
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.

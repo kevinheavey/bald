@@ -313,7 +313,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Acts { tr: self.tr, seen: HashSet::new(), outside: Vec::new(), bodies: Vec::new() }.callable(t)
     }
 
-    fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
+    pub fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
         let tcx = self.tr.tcx;
         let t = match clo {
             Clo::Inline { def, args, .. } => {

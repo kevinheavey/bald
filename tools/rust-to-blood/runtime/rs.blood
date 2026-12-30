@@ -1993,13 +1993,13 @@ pub fn insert<T>(mut v: Vec<T>, i: u64, move x: T) {
 }
 
 /// Remove `v[from..to]` and return it.
-pub fn drain<T>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
+pub fn drain<T: std.Storable>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
     if from > to { panic<()>("slice index starts at $from but ends at $to") }
     if to > v.len() { panic<()>("range end index $to out of range for slice of length ${v.len()}") }
     let kept: Vec<T> = Vec.with_capacity(v.len() - (to - from))
     let out: Vec<T> = Vec.with_capacity(to - from)
     let i: u64 = 0
-    for x in move v {
+    for x in move std.mem.take(mut v) {
         if i >= from && i < to { out.push(x) } else { kept.push(x) }
         i += 1
     }

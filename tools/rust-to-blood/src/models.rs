@@ -436,7 +436,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let (sa, sb) = (self.tr.ty(ta, span)?, self.tr.ty(tb, span)?);
         let (ia, ib) = (generic_first(ta), generic_first(tb));
-        let key = format!("equal {sa} {sb}");
+        let key = format!("equal {sa} {sb}{}{}", self.tr.marks(ta), self.tr.marks(tb));
         let name = match self.tr.known_helper(&key) {
             Some(name) => name,
             None => {
@@ -559,7 +559,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `None` is the least.
     fn option_order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let shown = self.tr.ty(t, span)?;
-        let key = format!("order {shown}");
+        let key = format!("order {shown}{}", self.tr.marks(t));
         let name = match self.tr.known_helper(&key) {
             Some(name) => name,
             None => {
@@ -610,7 +610,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(None);
         }
-        let key = format!("equal {sa} {sb}");
+        let key = format!("equal {sa} {sb}{}{}", self.tr.marks(ia), self.tr.marks(ib));
         let name = match self.tr.known_helper(&key) {
             Some(name) => name,
             None => {
@@ -687,7 +687,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Tuple(ts) => {
                 let shown = self.tr.ty(t, span)?;
                 let ts: Vec<_> = ts.iter().collect();
-                let key = format!("order {shown}");
+                let key = format!("order {shown}{}", self.tr.marks(t));
                 let name = match self.tr.known_helper(&key) {
                     Some(name) => name,
                     None => {
@@ -725,7 +725,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The order of two sequences whose items Blood can't order.
     fn order_items(&mut self, item: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let shown = self.tr.ty(item, span)?;
-        let key = format!("order [{shown}]");
+        let key = format!("order [{shown}]{}", self.tr.marks(item));
         let name = match self.tr.known_helper(&key) {
             Some(name) => name,
             None => {
@@ -1849,6 +1849,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(format!("match {} {{\n{first}\n{second}\n}}", on(subject)))
     }
 
+    /// The second argument of a method, after the first one.
+    fn second(&mut self, first: &mut String, args: &[ExprId]) -> R<String> {
+        let (lines, text) = self.buffer(|cx| cx.val(args[1]))?;
+        if !lines.is_empty() || (self.acts_in(args[1], &text) || self.acts_in(args[0], first)) && !is_literal(&text) {
+            self.settle_operand(args[0], first)?;
+        }
+        self.out.extend(lines);
+        Ok(text)
+    }
+
     fn option_call(&mut self, method: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let of = self.et(args[0]);
         let whole = of.peel_refs();
@@ -2106,7 +2116,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 )?
             }
             "unwrap_or" => {
-                let other = self.val(args[1])?;
+                let other = self.second(&mut subject, args)?;
                 if is_literal(&other) || self.is_path(&other) {
                     self.fork(
                         &subject,
@@ -2178,7 +2188,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let list = item.is_ref() && self.tr.adt_is(item.peel_refs(), "Vec");
                 let slice = list && output.is_ref() && output.peel_refs().is_slice();
                 let other = if method == "map_or" {
-                    let other = self.val(args[1])?;
+                    let other = self.second(&mut subject, args)?;
                     Ok(if is_literal(&other) || self.is_path(&other) {
                         unsuffixed(&other)
                     } else {
@@ -2224,7 +2234,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("kept", &shown, &text, output)
             }
             "or" => {
-                let other = self.val(args[1])?;
+                let other = self.second(&mut subject, args)?;
                 let other = self.kept("other", &shown, &other, output);
                 let text = self.fork(
                     &subject,
@@ -2250,7 +2260,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("either", &shown, &text, output)
             }
             "ok_or" => {
-                let other = self.val(args[1])?;
+                let other = self.second(&mut subject, args)?;
                 let t = self.et(args[1]);
                 let other = self.hold(&other, t, "error", span)?;
                 let text = self.fork(
@@ -2306,7 +2316,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("found", &shown, &text, output)
             }
             "zip" => {
-                let other = self.val(args[1])?;
+                let other = self.second(&mut subject, args)?;
                 let t = self.et(args[1]);
                 let (ty::Adt(_, o), true) = (t.kind(), self.tr.is_copy(t) && self.tr.is_copy(whole)) else {
                     return no(span, "`Option::zip`");
@@ -3285,6 +3295,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if {first} == .Equal {}", braces(&lines)));
                 first
             }
+            "mem::swap" | "mem::replace"
+                if self
+                    .et(args[0])
+                    .builtin_deref(true)
+                    .is_some_and(|t| t.ref_mutability().is_some_and(|m| m.is_mut())) =>
+            {
+                return no(span, "pointing a `&mut` variable at another place");
+            }
             "mem::swap" => {
                 let a = texts!();
                 return unit(self, format!("std.mem.swap(mut {}, mut {})", a[0], a[1]));
@@ -3342,8 +3360,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     ExprKind::Call { args, .. } => args.to_vec(),
                     _ => return no(span, format!("`{name}`")),
                 };
-                let ends = self.operands(&ids, |cx, _, e| cx.val(e))?;
-                let x = self.view(args[1])?;
+                let all: Vec<_> = ids.iter().copied().chain([args[1]]).collect();
+                let mut ends = self.operands(&all, |cx, i, e| if i == ids.len() { cx.view(e) } else { cx.val(e) })?;
+                let x = ends.pop().unwrap();
                 let of = self.et(args[1]).peel_refs();
                 let x = self.hold(&x, of, "x", span)?;
                 let side = |t: &str| atom(&unsuffixed(t));

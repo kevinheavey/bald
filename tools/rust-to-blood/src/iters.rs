@@ -829,8 +829,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && !self.is_used_after(var.0, span)
     }
 
+    /// Whether it shows that a `zip` evaluates one more of its first part before the second one ends.
+    /// In Rust `for` does, and `collect` and `sum` don't if both lengths are known.
+    fn zip_acts(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        match &pipe.src {
+            Src::Zip(a, b) => {
+                let acts = |cx: &mut Self, s: &Stage<'tcx>| match s {
+                    Stage::Map(clo, _) | Stage::Inspect(clo) => cx.closure_acts(clo),
+                    _ => false,
+                };
+                a.stages.iter().any(|s| acts(self, s)) || self.zip_acts(a) || self.zip_acts(b)
+            }
+            Src::Chain(a, b) => self.zip_acts(a) || self.zip_acts(b),
+            _ => false,
+        }
+    }
+
     fn zip(&mut self, a: ExprId, b: ExprId, item: Ty<'tcx>) -> R<Pipe<'tcx>> {
-        let first = self.pipeline(a)?;
+        let mut first = self.pipeline(a)?;
+        self.pin_before(&mut first, b, self.span(b))?;
         let second = self.into_pipe_any(b)?;
         Ok(Pipe { src: Src::Zip(Box::new(first), Box::new(second)), stages: Vec::new(), item, from: item, live: false })
     }
@@ -869,6 +886,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.zip(args[0], args[1], item).map(Some);
         }
         let mut pipe = self.pipeline(args[0])?;
+        if matches!(method, "skip" | "take" | "step_by" | "chain") {
+            self.pin_before(&mut pipe, args[1], span)?;
+        }
         // What the closure captures, and the counts, are fixed before the first item.
         let stage = match method {
             "map" => Stage::Map(self.closure_of(args[1])?, item),
@@ -1699,7 +1719,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
         body: Body<'_, 'a, 'tcx>,
     ) -> R<()> {
+        if continues.is_none() && breaks.is_empty() && self.zip_acts(&pipe) {
+            return no(span, "a `zip` whose first part changes something for each item");
+        }
         let mut pipe = pipe;
+        if continues.is_none() {
+            self.pin(&mut pipe, Some(span), span)?;
+        }
         self.prepare(&mut pipe);
         let pipe = pipe;
         let done = self.made();
@@ -2073,7 +2099,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { unreachable!() };
         let pat = &subpatterns[0].pattern;
         let scopes = self.scopes_of(whole);
-        let pipe = self.into_pipe_any(args[0])?;
+        let mut pipe = self.into_pipe_any(args[0])?;
+        self.pin(&mut pipe, Some(thir[whole].span), span)?;
         let item = pipe.item;
         let hint = name_of(pat);
         let vars = self.vars.clone();

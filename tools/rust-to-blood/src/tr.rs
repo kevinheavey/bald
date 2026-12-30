@@ -407,6 +407,16 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// The Rust type, if Blood has another type for a part of it: a `char` is a `u32` there, and a path a list.
+    pub fn marks(&self, t: Ty<'tcx>) -> String {
+        let differs = |t: Ty<'tcx>| t.is_char() || self.named(t).is_some();
+        if t.walk().any(|part| part.as_type().is_some_and(differs)) {
+            format!(" {}", self.tcx.erase_and_anonymize_regions(t))
+        } else {
+            String::new()
+        }
+    }
+
     pub fn is_copy(&self, t: Ty<'tcx>) -> bool {
         self.tcx.type_is_copy_modulo_regions(self.env(), t)
     }
