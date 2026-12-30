@@ -425,11 +425,12 @@ If an object has several such sections, LLD obeys only the last and GNU ld only 
 at one address disagree. Places that overlap are only those that ICF has folded.
 
 `swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded (`Sweeps`), and each adds `Link.adds` for its fields.
-`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. Two parts of the way through all sections are proved in [SectionLoop](../verification/aeneas/SectionLoop.lean):
+`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. Three parts of the way through all sections are proved, in [KeptSections](../verification/aeneas/KeptSections.lean) and [SectionLoop](../verification/aeneas/SectionLoop.lean):
+- `kept_gives`: `Placements::kept` gives the sections that the image keeps, each once and with its place. They ascend (`sections_ascend`).
 - `jobs_visited`: `object_jobs` goes through what the image keeps of an object, in order. It hands on each section once, unless the section is folded or has no bytes in the file.
 - `lists_joined`: `concat` puts the lists of the workers one after the other.
 
-Still open: that `Placements::kept` gives exactly the kept sections, `relocations::apply` around these two, and a comparison of `Sweeps` with real links.
+Still open: `relocations::apply` around them, and a comparison of `Sweeps` with real links.
 
 **What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
 
