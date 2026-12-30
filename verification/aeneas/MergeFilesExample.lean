@@ -28,9 +28,12 @@ def names : List Std.U8 := [0#u8,46#u8,116#u8,101#u8,120#u8,116#u8,0#u8,95#u8,11
 theorem size : MergeStageExample.object.size = 488 := by decide +kernel
 
 /-- The object, as Bald reads it. -/
-def object : Parsed Unit := SharedObjects.object MergeStageExample.object (by rw [size]; decide) headers names [SharedObjects.null,⟨7#u32,16#u8,0#u8,2#u16,0#u64,0#u64⟩]
+def object : Parsed Unit :=
+  let u := SharedObjects.object MergeStageExample.object (by rw [size]; decide) headers names [SharedObjects.null,⟨7#u32,16#u8,0#u8,2#u16,0#u64,0#u64⟩]
+  { u with file.gsym_meta := FinishSample.slice [⟨6#u32,0#u32,6#u64,2829526883#u64⟩] }
 
-theorem bytes_same : bytesOf object.file.data = MergeStageExample.object := SharedObjects.bytes_same ..
+theorem bytes_same : bytesOf object.file.data = MergeStageExample.object := by
+  simp only [object,SharedObjects.bytes_same]
 
 /-- **Both linkers read the same in it.** -/
 theorem reading : SameReading [object] [MergeStageExample.object] := by
@@ -38,6 +41,14 @@ theorem reading : SameReading [object] [MergeStageExample.object] := by
   have h : (readInfoAs 8 1 MergeStageExample.object).toOption.map (ReadsCheck.agree object MergeStageExample.object) = some true := by decide +kernel
   rw [read] at h
   exact ReadsCheck.reads read bytes_same (Option.some.inj h)
+
+def look : Lookup := ⟨fun n => n.foldl (fun h c => (h*31+c) % 2^64) 0,fun n => n.length % 16⟩
+
+/-- Bald indexes the file's one global, `_start`, in shard six. -/
+theorem start_indexed : ∃ f, (readInfoAs 8 1 MergeStageExample.object).toOption = some f ∧ Indexed look object MergeStageExample.object f := by
+  have h : (readInfoAs 8 1 MergeStageExample.object).toOption.map (ReadsCheck.tabled look object MergeStageExample.object) = some true := by decide +kernel
+  obtain ⟨f,read,tables⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨f,read,ReadsCheck.indexed (fun _ => Nat.mod_lt _ (by decide)) tables⟩
 
 theorem same_files {i} (files : (LinkResolve.select i).map LinkResolve.Object.fileSlot = [none,some 0]) : SameFiles settings demand [MergeStageExample.object] matching i where
   length := rfl
@@ -124,6 +135,7 @@ theorem is_section : ∃ f s got, IsSection [MergeStageExample.object] 0 3 f s �
     · rw [is]; exact ⟨by decide,by decide,by decide,by decide,fun no => absurd rfl no⟩
 
 #print axioms reading
+#print axioms start_indexed
 #print axioms seen
 #print axioms is_section
 end bald_layout_bin_merge_finish.Files
