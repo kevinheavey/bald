@@ -334,6 +334,70 @@ theorem tasks_fine {cs : List Candidate} (m : Nat) (h : .start m ∈ tasks mixed
       · exact ((ends m).mp (by simpa using h)).1
     simpa using (MachoLoadMixed.order_once cs).2 m this
 
+/-- A file that is read after all others and has the last place is the last in the image. -/
+theorem order_last {c : Choosing} {t : State} {g : Nat → Candidate} {byPlace : Bool} (kept : MachoLoadRun.Kept c t g) {ls ps : List Nat} {m : Nat} (loaded : t.loaded = ls ++ [m]) (placed : t.placed = ps ++ [m])
+    (new : m ∉ ls ∧ m ∉ ps) (after : ∀ k ∈ ls, (g k).place < (g m).place) : (c.order byPlace).toList.getLast? = some ls.length := by
+  have done := kept.done
+  rw [placed,List.map_append] at done
+  obtain ⟨ds,l,split,front,back⟩ := List.map_eq_append_iff.mp done
+  obtain ⟨n,rfl,at_⟩ := List.map_eq_singleton_iff.mp back
+  have at_ : t.loaded[n]? = some m := at_
+  have is : n = ls.length := by
+    rw [loaded] at at_
+    by_contra no
+    by_cases lt : n < ls.length
+    · rw [List.getElem?_append_left lt] at at_; exact new.1 (List.mem_of_getElem? at_)
+    · rw [List.getElem?_eq_none (by simp; omega)] at at_; cases at_
+  subst is
+  have single : ls.length ∉ ds := fun h => by
+    have := List.mem_map_of_mem (f := fun k : Nat => t.loaded[k]?) h
+    rw [front] at this
+    obtain ⟨k,hk,e⟩ := List.mem_map.mp this
+    rw [at_] at e; cases e; exact new.2 hk
+  unfold Choosing.order
+  cases byPlace with
+  | false => simp only [Bool.false_eq_true,ite_false]; rw [split]; simp
+  | true =>
+    simp only [ite_true]
+    let by_ := fun f g : Nat => decide (c.places.getD f 0 ≤ c.places.getD g 0)
+    have perm : (c.done.toList.mergeSort by_).Perm (ds ++ [ls.length]) := split ▸ List.mergeSort_perm _ _
+    have ordered : (c.done.toList.mergeSort by_).Pairwise fun a b => by_ a b = true :=
+      List.pairwise_mergeSort (by intro a b c x y; simp only [by_,decide_eq_true_eq] at *; omega) (by intro a b; simp only [by_,Bool.or_eq_true,decide_eq_true_eq]; omega) _
+    change (c.done.toList.mergeSort by_).toArray.toList.getLast? = _
+    generalize c.done.toList.mergeSort by_ = l at perm ordered
+    obtain ⟨a,b,rfl⟩ := List.append_of_mem (perm.mem_iff.mpr (List.mem_append_right _ (List.mem_singleton_self _)))
+    cases b with
+    | nil => simp
+    | cons k b =>
+      exfalso
+      have place (k m : Nat) (h : t.loaded[k]? = some m) : c.places.getD k 0 = (g m).place := by
+        have : c.places.toList[k]? = some (g m).place := by rw [kept.places,List.getElem?_map,h]; rfl
+        rw [Array.getD_eq_getD_getElem?,← Array.getElem?_toList,this]; rfl
+      have le := (List.pairwise_cons.mp (List.pairwise_append.mp ordered).2.1).1 k List.mem_cons_self
+      simp only [by_,decide_eq_true_eq] at le
+      have once : (a ++ k :: b).Perm ds := by
+        have : (ls.length :: (a ++ k :: b)).Perm (ls.length :: ds) := (List.perm_middle.symm.trans perm).trans List.perm_append_comm
+        exact this.cons_inv
+      have hk : k ∈ ds := once.mem_iff.mp (by simp)
+      have : t.loaded[k]? ∈ ps.map some := front ▸ List.mem_map_of_mem (f := fun k : Nat => t.loaded[k]?) hk
+      obtain ⟨m',_,e⟩ := List.mem_map.mp this
+      have there : t.loaded[k]? = some m' := e.symm
+      have lt : k < ls.length := by
+        have := (List.getElem?_eq_some_iff.mp there).1
+        rw [loaded,List.length_append,List.length_singleton] at this
+        have : k ≠ ls.length := fun h => single (h ▸ hk)
+        omega
+      rw [place _ _ at_,place _ _ there] at le
+      have := after m' (by rw [loaded,List.getElem?_append_left lt] at there; exact List.mem_of_getElem? there)
+      omega
+
+/-- The place of a file is that on the command line. -/
+theorem line_places {l all : List Candidate} (split : l.zipIdx.map (fun (c,place) => { c with place }) = all) {i : Nat} {c : Candidate} (at_ : all[i]? = some c) : c.place = i := by
+  rw [← split,List.getElem?_map,List.getElem?_zipIdx] at at_
+  cases x : l[i]? with
+  | none => simp [x] at at_
+  | some d => simp [x] at at_; rw [← at_]
+
 /-- **What the Lean linker reads is such a run**: its files, in the order of reading and in that of the image. The first decides between weak definitions. The linker can have files of its own after all others
 (`last`), if they ask for no archive member. -/
 theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : Rules} {cs final : List Candidate} (idle : start.Idle pools roots rules)
@@ -341,7 +405,8 @@ theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : 
     (quiet : ∀ c ∈ final, ∀ d ∈ c.summary.demands.toList, d.pulls = true → d.name ∉ names (members cs))
     (line : rules.byPlace = false → cs = objects cs ++ members cs) (sorted : (offers (members cs)).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[])
     (ok : Resolved.run start pools roots rules = .ok r) : ∃ x, Reads rules.byPlace start roots cs x ∧
-      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = (x.read ++ final).map (·.file.toOption)) ∧
+      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = (x.read ++ final).map (·.file.toOption) ∧
+        ∀ f, final = [f] → (c.order rules.byPlace).toList.getLast? = some x.read.length) ∧
       if rules.byPlace then ∃ l : List Candidate, l.Perm (x.placed ++ final) ∧ (l.Pairwise fun a b => a.place ≤ b.place) ∧ r.files.toList.map some = l.map (·.file.toOption)
       else r.files.toList.map some = (x.placed ++ final).map (·.file.toOption) := by
   have ok := idle.plain ok
@@ -355,35 +420,58 @@ theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : 
   -- The work for the last files comes after all other work.
   have done {t : State} {pool : Pool MachoLoading.Task} {es : List MachoLoading.Task} (is : es = tasks rules.byPlace start roots cs) (run : (setting start (e ++ final) z).w.walk.go {} ((setting start (e ++ final) z).w.pool z.length)
       (es ++ (List.range' (z.length+e.length) final.length).flatMap (setting start (e ++ final) z).w.work) [] = .ok (t,pool)) :
-      ∃ x, Reads rules.byPlace start roots cs x ∧ t.loaded.map (file (e ++ final) z) = x.read ++ final ∧ t.placed.map (file (e ++ final) z) = x.placed ++ final := by
+      ∃ x, Reads rules.byPlace start roots cs x ∧ t.loaded.map (file (e ++ final) z) = x.read ++ final ∧ t.placed.map (file (e ++ final) z) = x.placed ++ final ∧
+        ∀ c, MachoLoadRun.Kept c t (file (e ++ final) z) → c.resolved.files.toList.map some = (x.read ++ final).map (·.file.toOption) ∧ ∀ f, final = [f] → (c.order rules.byPlace).toList.getLast? = some x.read.length := by
     rw [is] at run
     obtain ⟨s,run,a,b,inside⟩ := MachoLoadLast.without_last quiet tasks_fine run
-    exact ⟨_,⟨s,pool,run,rfl⟩,both a fun m h => inside m (.inl h),both b fun m h => inside m (.inr h)⟩
+    have a' := both a fun m h => inside m (.inl h)
+    refine ⟨_,⟨s,pool,run,rfl⟩,a',both b fun m h => inside m (.inr h),fun c kept => ⟨by rw [kept.files,← a',List.map_map]; rfl,fun f single => ?_⟩⟩
+    have one : List.range' (z.length+e.length) final.length = [z.length+e.length] := by rw [single]; rfl
+    rw [one] at a b
+    have := order_last (byPlace := rules.byPlace) kept a b ⟨fun h => Nat.lt_irrefl _ (inside _ (.inl h)),fun h => Nat.lt_irrefl _ (inside _ (.inr h))⟩ fun k hk => by
+      have lt := inside k (.inl hk)
+      have own_place : (file (e ++ final) z (z.length+e.length)).place = cs.length := by
+        have there : file (e ++ final) z (z.length+e.length) = f := by
+          have := MachoLoadLast.last_files (e := e) (z := z) (last := final)
+          rw [one] at this
+          exact List.singleton_inj.mp (this.trans single)
+        rw [there]
+        exact line_places split (by rw [single]; simp)
+      rw [own_place,MachoLoadLast.file_before lt]
+      have mem : file e z k ∈ cs := by
+        unfold file
+        rw [List.getElem?_eq_getElem (by simpa using lt)]
+        rcases List.mem_append.mp (List.getElem_mem (l := z ++ e) (n := k) (by simpa using lt)) with h | h
+        · exact (List.mem_filter.mp h).1
+        · exact (List.mem_filter.mp h).1
+      obtain ⟨i,hi⟩ := List.getElem?_of_mem mem
+      have lt := (List.getElem?_eq_some_iff.mp hi).1
+      rw [line_places split (by rw [List.getElem?_append_left lt]; exact hi)]; exact lt
+    simpa using this
   cases by_ : rules.byPlace with
   | false =>
     obtain ⟨t,pool,run,read,files⟩ := MachoLoadRun.run_is few by_ (split.trans (congrArg (· ++ final) (line by_))) (fun c hc => (List.mem_filter.mp hc).2) (fun c hc => by simpa using (List.mem_filter.mp hc).2)
       own sorted new none_ ok
     rw [by_] at done
-    obtain ⟨x,is,a,b⟩ := done (by
+    obtain ⟨x,is,a,b,kept_⟩ := done (by
       unfold tasks
       simp only [Bool.false_eq_true,ite_false]
       congr 2
       exact List.flatMap_congr fun m hm => MachoLoadLast.work_before (List.mem_range'_1.mp hm).2) run
-    refine ⟨x,is,fun c pool h => ?_,?_⟩
-    · rw [read c pool h,← a,List.map_map]; rfl
+    refine ⟨x,is,fun c pool h => kept_ c (read c pool h),?_⟩
     · simp only [Bool.false_eq_true,ite_false]; rw [files,← b,List.map_map]; rfl
   | true =>
     have mem : members (cs ++ final) = z := by rw [members_append,no,List.append_nil]
     have obj : objects (cs ++ final) = e ++ final := by rw [objects_append,own_]
-    obtain ⟨t,pool,run,⟨c,p,walked,_,size,read⟩,l,perm,places,files⟩ := MachoLoadMixed.run_is few by_ split (by rw [mem]; exact sorted) new none_ ok
-    rw [mem,obj] at run read places files
+    obtain ⟨t,pool,run,⟨c,p,walked,kept⟩,l,perm,places,files⟩ := MachoLoadMixed.run_is few by_ split (by rw [mem]; exact sorted) new none_ ok
+    rw [mem,obj] at run kept places files
     rw [by_] at done
     rw [order_append,ord,List.flatMap_append,← List.append_assoc] at run
     rw [List.flatMap_congr (l := List.range' _ final.length) (g := (setting start (e ++ final) z).w.work) fun m hm => by
       have := (List.mem_range'_1.mp hm).1
       unfold World.entry; rw [ite_eq_left (by simp; omega)]] at run
     have reads_ := fun h => done h run
-    obtain ⟨x,is,a,b⟩ := reads_ (by
+    obtain ⟨x,is,a,b,kept_⟩ := reads_ (by
       unfold tasks
       simp only [ite_true]
       congr 1
@@ -392,7 +480,7 @@ theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : 
     refine ⟨x,is,fun c' pool h => ?_,?_⟩
     · rw [walked] at h
       cases h
-      rw [← a,List.map_map]; exact MachoLoadRun.files_read size read
+      exact kept_ c kept
     · simp only [ite_true]
       refine ⟨l.map (file (e ++ final) z),by rw [← b]; exact perm.map _,List.pairwise_map.mpr places,?_⟩
       rw [files,List.map_map]; rfl

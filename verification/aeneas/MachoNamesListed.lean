@@ -1,8 +1,8 @@
 import MachoNamesRight
 import MachoNameKinds
-import MachoLinkBaldFile
+import MachoLinkGrown
 
-/-! Bald's definitions are those of the files (`MachoNamesRight.Listed`), since what it reads from each object stands for the claim's file (`Held.Means`). -/
+/-! Bald's definitions are those of the files (`MachoNamesRight.Listed`), since what it reads from each object stands for the claim's file (`Held.Reads`). -/
 open Aeneas Aeneas.Std Result bald_macho_symbol_plan
 open MachoLink (ObjectFile Symbol)
 open MachoLink.Read (Row readSymbol numbering numbering_kept)
@@ -41,10 +41,10 @@ theorem numbers_grow : ∀ {rows : List Row} {next a b i j : Nat}, (numbering ro
 
 /-- **Bald's objects.** `held o` is what it read of object `o`, whose rows are `sym o`. Each stands for its file, and they come in the order of reading. -/
 structure Objects (x : Selected) (read : List ObjectFile) (to_ : Nat → Nat) (held : Nat → Held) (sym : Nat → Nat → Option Nlist64) : Prop where
-  means : ∀ (i : Nat) (p : ObjectFile) o, read[i]? = some p → x.object (to_ i) = some o → (held o).Means p
+  means : ∀ (i : Nat) (p : ObjectFile) o, read[i]? = some p → x.object (to_ i) = some o → (held o).Reads p
   rows : ∀ o k y, sym o k = some y ↔ ∃ r, (held o).rows[k]? = some r ∧ MachoNameKinds.Same y r ∧ sym o k = some y
   long : ∀ (o k : Nat) r, (held o).rows[k]? = some r → (sym o k).isSome = true
-  order : ∀ i i' o o', i < i' → x.object (to_ i) = some o → x.object (to_ i') = some o' → o < o'
+  order : ∀ i i' o o', i < i' → i' < read.length → x.object (to_ i) = some o → x.object (to_ i') = some o' → o < o'
 
 variable {F : Type} {fn : core.ops.function.Fn F Unit Std.U8} {letter : Nat → Nat → F} {x : Selected} {read : List ObjectFile} {to_ : Nat → Nat} {held : Nat → Held}
   {sym : Nat → Nat → Option Nlist64} {id : String → Nat}
@@ -85,15 +85,15 @@ theorem rowOf_is {h : Held} {k j : Nat} (at_ : h.number k = some j) : rowOf h j 
   omega
 
 /-- The row of a symbol, and what Bald reads there. -/
-theorem symbol_row (objs : Objects x read to_ held sym) {i j o : Nat} {p : ObjectFile} {s : Symbol} (hp : read[i]? = some p) (ob : x.object (to_ i) = some o) (hs : p.symbols[j]? = some s) :
+theorem symbol_row (objs : Objects x read to_ held sym) {i j o : Nat} {p : ObjectFile} {s : Symbol} (hp : read[i]? = some p) (ob : x.object (to_ i) = some o) (hs : p.symbols[j]? = some s) (ext : s.external = true) :
     ∃ k r y, (held o).number k = some j ∧ (held o).rows[k]? = some r ∧ sym o k = some y ∧ MachoNameKinds.Same y r ∧ r.stab = false ∧ readSymbol r (held o).sections.toArray = .ok s ∧ r.name = s.name := by
   have means := objs.means i p o hp ob
-  obtain ⟨k,hk⟩ := (means.numbered j).mp (Array.getElem?_eq_some_iff.mp hs).1
+  obtain ⟨k,hk⟩ := means.numbered hs ext
   obtain ⟨_,r,hr,stab,_⟩ := numbering_kept (number_iff.mp hk)
   obtain ⟨y,hy⟩ := Option.isSome_iff_exists.mp (objs.long o k r hr)
   obtain ⟨r',hr',same,_⟩ := (objs.rows o k y).mp hy
   rw [hr] at hr'; cases hr'
-  obtain ⟨j',s',hj,hs',run⟩ := means.symbols k r hr stab
+  obtain ⟨j',s',hj,hs',run⟩ := means.symbols hr stab
   rw [hk] at hj; cases hj
   rw [hs] at hs'; cases hs'
   refine ⟨k,r,y,hk,hr,hy,same,stab,run,?_⟩
@@ -111,7 +111,7 @@ theorem listed_is (objs : Objects x read to_ held sym) {ds : List Def} (rows : R
   have into : ∀ i j s o, Defines read i j s → x.object (to_ i) = some o → ∃ k y, (held o).number k = some j ∧ rowOf (held o) j = k ∧ sym o k = some y ∧
       entry fn letter held sym id o k ∈ ds ∧ (entry fn letter held sym id o k).named = id s.name ∧ ((entry fn letter held sym id o k).strong = true ↔ s.weak = false) := by
     rintro i j s o ⟨p,hp,hs,ext,pl⟩ ob
-    obtain ⟨k,r,y,hk,hr,hy,same,stab,run,name_⟩ := symbol_row objs hp ob hs
+    obtain ⟨k,r,y,hk,hr,hy,same,stab,run,name_⟩ := symbol_row objs hp ob hs ext
     have def_ := MachoNameKinds.defines_is same run
     rw [stab,ext,← placed_same,pl] at def_
     obtain ⟨v,hv⟩ := usual.first o k
@@ -136,7 +136,7 @@ theorem listed_is (objs : Objects x read to_ held sym) {ds : List Def} (rows : R
     obtain ⟨r,hr,same,_⟩ := (objs.rows o k y).mp hy
     have means := objs.means i _ o hp ob
     have stab := MachoNameKinds.defines_plain same def_
-    obtain ⟨j,s,hj,hs,run⟩ := means.symbols k r hr stab
+    obtain ⟨j,s,hj,hs,run⟩ := means.symbols hr stab
     have := MachoNameKinds.defines_is same run
     rw [def_,stab] at this
     simp only [ok.injEq,Bool.not_false,Bool.true_and] at this
@@ -152,7 +152,8 @@ theorem listed_is (objs : Objects x read to_ held sym) {ds : List Def} (rows : R
     unfold Def.place
     change o * 2^32 + k < o' * 2^32 + k'
     rcases lt with lt | ⟨rfl,lt⟩
-    · have := objs.order i i' o o' lt ob ob'; omega
+    · obtain ⟨_,hp',_⟩ := d'
+      have := objs.order i i' o o' lt (List.getElem?_eq_some_iff.mp hp').1 ob ob'; omega
     · rw [ob] at ob'; cases ob'
       have := (numbers_grow (number_iff.mp hk) (number_iff.mp hk')).mpr lt
       omega

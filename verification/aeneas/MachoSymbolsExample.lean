@@ -68,8 +68,8 @@ theorem objects (now : String → Option Sense) : Objects (selected now) files _
     simp only [selected] at h
     split at h <;> cases h
     exact ⟨rfl,by assumption⟩
-  refine ⟨fun i p o hp ob => ?_,fun o k y => ⟨fun h => ?_,fun ⟨_,_,_,h⟩ => h⟩,fun o k r hr => ?_,fun i j a b lt ha hb => ?_⟩
-  · obtain ⟨rfl,lt⟩ := object ob; exact means i lt p hp
+  refine ⟨fun i p o hp ob => ?_,fun o k y => ⟨fun h => ?_,fun ⟨_,_,_,h⟩ => h⟩,fun o k r hr => ?_,fun i j a b lt _ ha hb => ?_⟩
+  · obtain ⟨rfl,lt⟩ := object ob; exact ⟨p,means i lt p hp,.refl p⟩
   · obtain ⟨⟨n,y⟩,at_,rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨_,by simp only [held,List.getElem?_map,at_]; rfl,⟨rfl,rfl⟩,h⟩
   · simp only [held,List.getElem?_map] at hr

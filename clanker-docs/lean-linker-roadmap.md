@@ -3883,6 +3883,7 @@ the first of a link: it needs no other stage.
 1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. So are
    the names of each file (`names_searched`) and which names libraries hide (`hides_is`), and the lists made from them (`passes_hold`, `line_holds`).
    Any number of rounds of loading gives the same as one (`loop_is`). That the driver's loop does such rounds is read, not proved.
+   What is loaded is [`Selected.Fits`](macho-link-claim.md#from-loading-to-the-later-steps), apart from the names (`chose_reads`, `Ordered.fits`). Left is that the arguments give the walk the same files, names and libraries.
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`, and links where it finds none are covered (`run_idle`).
 3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. So is
    what the table of definitions holds before the aliases (`tables_hold`). [The order in which libraries are searched](macho-link-claim.md#which-library-a-name-comes-from) follows Apple's linker, and its levels are proved (`order_is`). Left are the rounds around them, for which Aeneas needs a fix

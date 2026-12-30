@@ -51,7 +51,7 @@ variable {σ : Type} [bald_macho_live_definitions.Foreign σ]
 /-- **How the walk's objects stand for the files.** `held o` is what Bald read of object `o`. An object of Bald's own has no file, and defines nothing. -/
 structure Stands (x : Selected) (read : List ObjectFile) (to_ : Nat → Nat) (id : String → Nat) (at_ : Nat → Nat → Def) (objects : List (Object (σ := σ))) (held : Nat → Held)
     (called : Nat → Nat → Nat) : Prop where
-  means : ∀ (i o : Nat) p, read[i]? = some p → x.object (to_ i) = some o → (held o).Means p ∧ ∃ y, objects[o]? = some y
+  means : ∀ (i o : Nat) p, read[i]? = some p → x.object (to_ i) = some o → (held o).Reads p ∧ ∃ y, objects[o]? = some y
   rows : ∀ (o : Nat) y, objects[o]? = some y → ∀ k : Nat, ((held o).rows[k]? = none ↔ y.symbols.val[k]? = none) ∧
     ∀ r z, (held o).rows[k]? = some r → y.symbols.val[k]? = some z → r.type = z.n_type.val ∧ r.desc = z.n_desc.val ∧ called o k = id r.name
   /-- A symbol in a section is in one of its atoms. -/
@@ -73,7 +73,7 @@ theorem shares_is {x : Selected} {read : List ObjectFile} {to_ : Nat → Nat} {i
     intro i o j k p s y hp ob hy num hs
     obtain ⟨means,_⟩ := stands.means i o p hp ob
     obtain ⟨_,r,hr,stab,_⟩ := numbering_kept (MachoNamesListed.number_iff.mp num)
-    obtain ⟨j',s',hj,hs',run⟩ := means.symbols k r hr stab
+    obtain ⟨j',s',hj,hs',run⟩ := means.symbols hr stab
     cases num.symm.trans hj
     cases hs.symm.trans hs'
     obtain ⟨name_,ext,desc,place⟩ := inside_is run
@@ -109,7 +109,7 @@ theorem shares_is {x : Selected} {read : List ObjectFile} {to_ : Nat → Nat} {i
       | none => rw [((stands.rows o y hy k).1).mp hr] at hz; cases hz
       | some r =>
         obtain ⟨type,_,_⟩ := (stands.rows o y hy k).2 r z hr hz
-        obtain ⟨j,s,num,hs,_⟩ := means.symbols k r hr (by unfold MachoLiveNamed.stab at stab; rw [← type] at stab; exact stab)
+        obtain ⟨j,s,num,hs,_⟩ := means.symbols hr (by unfold MachoLiveNamed.stab at stab; rw [← type] at stab; exact stab)
         obtain ⟨z',hz',call,_,ext',ins',wk⟩ := row hp ob hy num hs
         cases hz.symm.trans hz'
         obtain ⟨m,loc⟩ := ins'.mp ins

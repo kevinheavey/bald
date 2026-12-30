@@ -434,6 +434,22 @@ Not proved yet:
   on 2026-12-30. The Lean linker loads it after everything else, so the same files come in another order;
 - that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
+### From loading to the later steps
+
+[MachoSelected](../verification/aeneas/MachoSelected.lean) leads from the walk that Bald follows to `Selected.Fits`:
+
+1. For every command, the Lean linker's choice ends with one run on all files that it has found (`jobOf_ends` in [MachoLinkEnds](../verification/MachoLinkEnds.lean)). In that run archives come in the order of their places, each
+   file offers what it defines, and the only file of the linker's own that comes last asks for nothing but `_objc_msgSend`.
+2. `chose_reads`: so if the command is `Plain`, the walk reads the files of the link, and `Ordered` says which one each is. `Plain` has three conditions: no member replaces tentative storage, the image has the order of the
+   command if an object follows an archive, and no archive has `_objc_msgSend` if the link needs selector stubs.
+3. `Ordered.fits` gives `Selected.Fits`, if each of Bald's objects stands for its file ([`parse_ok`](#reading-objects)) and the names mean the right things ([`names_fit`](#which-definition-a-name-has)). `Ordered.stands` gives
+   what the proofs about names assume of the objects (`Objects`).
+
+The Lean linker gives unwind records in `__eh_frame` relocations, and for those a file gets new symbols that only it sees. So a file of the link isn't quite what Bald read (`Held.Means`). `Held.Reads` in
+[MachoLinkGrown](../verification/MachoLinkGrown.lean) allows for that, and proofs about files of the link should use it.
+
+Left are that Bald's command gives the walk the same files, names and libraries, and links with `-alias`, for which the Lean linker makes an object that Bald doesn't have.
+
 ### Which definition a name has
 
 A name gets its first strong definition, or else its first weak one, in the order of the files. [`choose`](../crates/bald-macho-symbol-plan/src/choose.rs) finds it for objects that
