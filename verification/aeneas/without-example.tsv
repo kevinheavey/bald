@@ -65,17 +65,10 @@ macho	macho-opcodes	MachoOpcodeRebase	MachoOpcodeRebase.put_rebases	152
 macho	macho-opcodes	MachoOpcodeSorted	MachoOpcodeSorted.steps_sorted	152
 macho	macho-opcodes	MachoOpcodeWeak	MachoOpcodeWeak.put_weak_binds	152
 macho	macho-reloc	MachoKnown	MachoKnown.known_own	151
-macho	macho-reloc	MachoRelocEnds	MachoRelocEnds.check_total	151
-macho	macho-reloc	MachoRelocFilled	MachoRelocFilled.through_plain	151
 macho	macho-reloc	MachoRelocMinus	MachoRelocMinus.far_is	151
-macho	macho-reloc	MachoRelocPairReady	MachoRelocPairReady.away_section	151
-macho	macho-reloc	MachoRelocPairReady	MachoRelocPairReady.away_symbol	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_pair_serves	151
-macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.selector_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_pair_serves	151
-macho	macho-reloc	MachoRelocServes	MachoRelocServes.thunk_serves	151
-macho	macho-reloc	MachoRelocShape	MachoRelocShape.fold_checked	151
 macho	macho-reloc-field	MachoDescriptors	MachoDescriptors.descriptors_filled	151
 macho	macho-symbol-plan	MachoGlobals	MachoGlobals.table_is	141
 macho	macho-symbol-plan	MachoNameChoice	MachoNameChoice.chosen_are	141
