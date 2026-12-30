@@ -146,6 +146,25 @@ def ComdatStart := definitions
 def WeakSearch := weak
 def WeakRecord := weak
 
+/-! ### Rare sections -/
+
+/-- Sections `.tls`, `.text` and `.rsrc`, without contents. -/
+def rareBytes : List Std.U8 :=
+  let part (name_ : String) := letters name_ 8 ++ little 32 0
+  little 2 0x8664 ++ little 2 3 ++ little 4 0 ++ little 4 140 ++ little 4 0 ++ little 4 0 ++ part ".tls" ++ part ".text" ++ part ".rsrc" ++ little 4 4
+
+def rare : Slice Std.U8 := if h : rareBytes.length ≤ Std.Usize.max then .from rareBytes h else .from [] (by simp)
+
+/-- Whether it says that it has thread-local data and resources. -/
+def families : Option (Bool × Bool) := value do
+  let o ← parsed rare
+  let a ← CoffObject.has_sections o bald_coff_index.SectionFamilies.TLS
+  let b ← CoffObject.has_sections o bald_coff_index.SectionFamilies.RSRC
+  ok (a,b)
+
+def FamilyName := families
+def FamilyNoted := families
+
 /-! ### An import record -/
 
 /-- `_f@8` of `a.dll`, whose export has the name without decoration. -/

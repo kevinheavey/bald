@@ -71,10 +71,10 @@ theorem align_exact {flags : Nat} {a : Option Nat} (h : PeLink.alignment flags =
 
 theorem section_exact {data : Slice Std.U8} {h : PeLink.Header} {obj : CoffObject} {n i : Nat} {j : Std.Usize} {f} {x : bald_coff_types.SectionHeader}
     {s : PeLink.Section} (is : obj.data = data) (kept : CoffLong.Kept obj.long_section_names n f) (ji : j.val = i)
-    (here : (Sections.list obj.sections)[i]? = some x) (good : CoffNamed.Good data h x (f i)) (at_ : At data (h.first+40*i) x)
+    (here : (Sections.list obj.sections)[i]? = some x) (good : CoffNamed.Good data h obj.notes.families x (f i)) (at_ : At data (h.first+40*i) x)
     (lean : PeLink.sectionAt (bytes data.val) h i = .ok s) : Section obj h j x s := by
   subst ji
-  obtain ⟨t,named,_,same⟩ := CoffNamed.name_exact is kept j here good
+  obtain ⟨t,named,_,same,_⟩ := CoffNamed.name_exact is kept j here good
   unfold PeLink.sectionAt at lean
   dsimp only at lean
   obtain ⟨title,ht,lean⟩ := CoreLink.bind_ok.mp lean
@@ -145,6 +145,10 @@ structure Object (data : Slice Std.U8) (obj : CoffObject) (o : PeLink.ObjectFile
     ∃ x, new[j]? = some x ∧ Empty x ∧ PeLink.withoutAlign x.characteristics.val = (PeLink.declared r).flags ∧
       alignOf x.characteristics.val = (PeLink.declared r).align ∧
       (x.name.val[0]? ≠ some 47#u8 → ∃ t, CoffObject.section_name_at obj i = ok t ∧ (PeLink.declared r).name = text t.val)
+  /-- Bald never overlooks thread-local data or resources: an object with a section `.tls…` or `.rsrc…` says so. -/
+  families : ∀ (i : Std.Usize) t, i.val < (Sections.list obj.sections).length → CoffObject.section_name_at obj i = ok t →
+    (CoffFamilies.tls <+: t.val → CoffObject.has_sections obj bald_coff_index.SectionFamilies.TLS = ok true) ∧
+      (CoffFamilies.rsrc <+: t.val → CoffObject.has_sections obj bald_coff_index.SectionFamilies.RSRC = ok true)
 
 private theorem flag_kept (n : Nat) : PeLink.hasFlag (PeLink.withoutAlign n) 0x1000 = PeLink.hasFlag n 0x1000 := by
   have (n : Nat) : PeLink.hasFlag n 0x1000 = decide (n/2^12%2 = 1) := by
@@ -219,7 +223,7 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
   have symbols_ : obj.symbols = s := symbols_
   have oldlen := g.sections
   refine ⟨h,rows,Sections.list p.sections,new,?_⟩
-  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_ }
+  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_, families := fun i t lt named => CoffNamed.families_exact (p := { p with sections := q' }) g.data_ g.strings g.window total finish_ lt named }
   · rw [show obj.header = p.header from header_,reads.machine]; exact same.machine
   · intro none_
     obtain ⟨defs,is,all⟩ := known.comdats fun r hr => none_ r (Array.mem_toList_iff.mp hr)
@@ -293,7 +297,7 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
     obtain ⟨_,x,hx,dx⟩ := known.declares j r hr w le
     refine ⟨x,hx,dx.empty,dx.flags,dx.align,fun no => ?_⟩
     have here : (Sections.list q')[i.val]? = some x := by rw [cl,List.getElem?_append_right (by omega),oldlen,ij,Nat.add_sub_cancel_left]; exact hx
-    obtain ⟨t,run,tv,_⟩ := CoffNamed.name_exact d kept i (by rw [sections_]; exact here) (good _ _ here)
+    obtain ⟨t,run,tv,_,_⟩ := CoffNamed.name_exact d kept i (by rw [sections_]; exact here) (good _ _ here)
     exact ⟨t,run,by rw [tv no]; exact dx.title.symm⟩
 
 #print axioms section_exact

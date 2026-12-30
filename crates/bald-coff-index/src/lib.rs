@@ -142,13 +142,18 @@ impl SectionFamilies {
 
     /// The family of a section called `name`; empty for most.
     pub fn of(name: &[u8]) -> Self {
-        match name {
-            [b'.', b'i', b'd', b'a', b't', b'a', ..] | [b'.', b'd', b'i', b'd', b'a', b't', ..] => Self::IDATA,
-            b".edata" => Self::EDATA,
-            [b'.', b'r', b's', b'r', b'c', ..] => Self::RSRC,
-            [b'.', b't', b'l', b's', ..] => Self::TLS,
-            b".eh_frame" => Self::EH_FRAME,
-            b".llvm.call-graph-profile" => Self::CALL_GRAPH_PROFILE,
+        if name.len() < 2 || name[0] != b'.' {
+            return Self(0);
+        }
+        // The second byte leaves one or two names to compare with.
+        match name[1] {
+            b'i' if name.starts_with(b".idata") => Self::IDATA,
+            b'd' if name.starts_with(b".didat") => Self::IDATA,
+            b'e' if name == b".edata" => Self::EDATA,
+            b'e' if name == b".eh_frame" => Self::EH_FRAME,
+            b'r' if name.starts_with(b".rsrc") => Self::RSRC,
+            b't' if name.starts_with(b".tls") => Self::TLS,
+            b'l' if name == b".llvm.call-graph-profile" => Self::CALL_GRAPH_PROFILE,
             _ => Self(0),
         }
     }

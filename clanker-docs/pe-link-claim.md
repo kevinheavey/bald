@@ -368,6 +368,7 @@ numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 
 - **COMDAT groups** ([CoffGroups](../verification/aeneas/CoffGroups.lean)): Bald's list of definitions has an entry for each section with a group, in the order of the file, with the same selection and the same
   checksum or parent (`Says`). If the next symbol is in the section, it leads the group in both. Otherwise Bald looks for a leader when it chooses, which is not part of this.
   [PeLinkGroups](../verification/PeLinkGroups.lean) says which row the Lean linker takes.
+- **Rare sections** ([CoffFamilies](../verification/aeneas/CoffFamilies.lean)): an object with a section whose name starts with `.tls` or `.rsrc` says so (`has_sections`), so no pass overlooks it.
 - **Weak symbols** ([CoffWeak](../verification/aeneas/CoffWeak.lean)): the same fallback and the same way to look for the name.
 
 Bald counts a definition only if its value and type are zero, as compilers write it, and the Lean linker doesn't look at either. `groups` says so.
@@ -500,7 +501,7 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
 - `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
   field. Full links and relinks use the same two functions. In full links [`placed`](../crates/bald-pe-tls-alignment/src/lib.rs) looks for the sections of an object, and `enough_placed` says that it leaves out
-  no thread-local section that is in the image. That each object has its number in the list, and that the flag for objects without such sections (`SectionFamilies::TLS`) is right, is read off the code.
+  no thread-local section that is in the image. Objects without such sections are skipped by a flag, which is [right](#reading-an-object). That each object has its number in the list is read off the code.
 
 - `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
   that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
