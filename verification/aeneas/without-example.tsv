@@ -284,15 +284,12 @@ elf	layout-bin-serial	FileRuns	FileRuns.gnu_fits	147
 elf	layout-bin-serial	FileRuns	FileRuns.gnu_ready	147
 elf	layout-bin-serial	FileRuns	FileRuns.lld_fits	147
 elf	layout-bin-serial	FileRuns	FileRuns.lld_ready	147
-elf	layout-bin-serial	LayoutContents	LayoutContents.packed	147
 elf	layout-bin-serial	LayoutKinds	LayoutContents.in_order	147
-elf	layout-bin-serial	LayoutKinds	LayoutContents.toned	147
 elf	layout-bin-serial	LinkedRows	LinkedRows.rows_packed	147
 elf	layout-bin-serial	NamesApart	OutputLookup.names_apart	147
 elf	layout-bin-serial	OutputLookup	OutputLookup.binned_total	147
 elf	layout-bin-serial	OutputLookup	OutputLookup.order_exact	147
 elf	layout-bin-serial	PlacedClasses	PlacedClasses.class_placed	147
-elf	layout-bin-serial	RoomNames	RoomNames.unclaimed	147
 elf	layout-bin-serial	RunKinds	RunKinds.file_pure	147
 elf	layout-bin-serial	RunKinds	RunKinds.gnu_alike	147
 elf	layout-bin-serial	RunMembers	RunMembers.files_append	147
