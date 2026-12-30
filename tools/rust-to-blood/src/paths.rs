@@ -65,6 +65,16 @@ impl<'tcx> Tr<'tcx> {
         t.walk().any(|a| a.as_type().is_some_and(|t| self.cow_of(t).is_some()))
     }
 
+    /// Whether this is a struct with a `Cow` in it, or in a struct in it.
+    pub fn keeps_cow(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, args) if def.is_struct() && def.did().is_local() && {
+            def.all_fields().any(|f| {
+                let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                self.cow_of(of).is_some() || self.keeps_cow(of)
+            })
+        })
+    }
+
     pub fn is_io_error(&self, t: Ty<'tcx>) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "std::io::Error")
     }
@@ -108,6 +118,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.tr.adt_is(of, "Component") {
             let x = self.named_value(x, of, span)?;
             return Ok(format!("rs.Component.view({x})"));
+        }
+        if ["TempDir", "TempPath", "NamedTempFile"].iter().any(|n| self.tr.adt_is(of, n)) {
+            // It would be gone before its name is used.
+            if !self.is_path(x) {
+                return no(span, format!("the name of a `{of}` that is made here"));
+            }
+            return Ok(format!("rs.PathBuf.view({x}.path)"));
         }
         match self.tr.named(of) {
             Some(Named::Path | Named::OsStr | Named::BStr) => Ok(x.to_owned()),
@@ -531,7 +548,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn lent_copy(&self, inner: Ty<'tcx>, x: &str) -> String {
         match self.named(inner) {
             _ if inner.is_str() && x.starts_with('"') => x.to_owned(),
-            _ if inner.is_str() => format!("{}.to_owned()", atom(x)),
+            _ if inner.is_str() => format!("rs.own_text({x})"),
             Some(Named::Path) => format!("rs.PathBuf.new({x})"),
             _ => format!("std.slice.to_vec({x})"),
         }

@@ -15,6 +15,7 @@ bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-macho
 bald-args-macho-switches
+bald-args-pe-gnu
 bald-args-pe-values
 bald-args-targets
 bald-args-threads
@@ -65,6 +66,7 @@ bald-dwarf-retire
 bald-eh-field
 bald-eh-frame-collect
 bald-eh-frame-hdr
+bald-eh-frame-live
 bald-eh-frame-pc-begin
 bald-eh-frame-rewrite
 bald-eh-frame-runs
@@ -130,6 +132,7 @@ bald-elf-section-table
 bald-elf-sh4
 bald-elf-sparc64
 bald-elf-sparc64-plt
+bald-elf-stack-policy
 bald-elf-string-table
 bald-elf-symbol-trace
 bald-elf-types
@@ -192,7 +195,9 @@ bald-jobserver-tokens
 bald-layout-address-dependence
 bald-layout-assign-finish
 bald-layout-assign-sections
+bald-layout-bin-active-set
 bald-layout-bin-constructors
+bald-layout-bin-hosted
 bald-layout-bin-merge-finish
 bald-layout-builtin-order
 bald-layout-control
@@ -306,6 +311,7 @@ bald-output-stat
 bald-output-synthetic
 bald-output-tail-compare
 bald-output-windows-map
+bald-parallel-reads
 bald-patch-ledger
 bald-pauth-relr
 bald-pdb-incremental-frames
@@ -335,9 +341,11 @@ bald-pe-implib-names
 bald-pe-incr-budget
 bald-pe-incr-collected
 bald-pe-incr-dependencies
+bald-pe-incr-export-state
 bald-pe-incr-load-order
 bald-pe-incr-memo
 bald-pe-incr-narrow
+bald-pe-incr-place
 bald-pe-incr-place-aliases
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
@@ -460,6 +468,7 @@ bald-wasm-binary
 bald-wasm-compress
 bald-wasm-data-order
 bald-wasm-dwarf
+bald-wasm-global-order
 bald-wasm-got-module
 bald-wasm-image-layout
 bald-wasm-import-identities

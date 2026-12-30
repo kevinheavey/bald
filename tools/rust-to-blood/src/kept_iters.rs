@@ -76,7 +76,7 @@ fn texts<'p>(pipe: &'p mut Pipe<'_>) -> Option<Vec<&'p mut String>> {
                         }
                     }
                 }
-                Clo::Param { .. } => return None,
+                Clo::Param { .. } | Clo::Runs { .. } => return None,
             },
             Stage::Enumerate(at, _) => found.push(at),
             Stage::Cloned | Stage::Lent => {}
@@ -137,7 +137,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let reads = match clo {
             Clo::Inline { def, .. } => self.tr.tcx.closure_captures(*def).iter().any(|c| self.tr.changes(c.place.ty())),
             Clo::Item { .. } => false,
-            Clo::Param { .. } => true,
+            Clo::Param { .. } | Clo::Runs { .. } => true,
         };
         !reads && !self.closure_acts(clo)
     }

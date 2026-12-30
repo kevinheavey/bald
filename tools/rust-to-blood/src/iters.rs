@@ -196,6 +196,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
+                // Whether it is lent to be changed can only be seen here.
+                if let Some(pipe) = self.kept_slice_iter(e, t)? {
+                    return Ok(pipe);
+                }
                 return self.pipeline(*arg);
             }
             ExprKind::Call { .. } if let Some(pipe) = self.perhaps_pipe(inner) => return Ok(pipe),
@@ -204,9 +208,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
             }
+            ExprKind::Match { .. } if self.tr.two_ways(t).is_some() => return self.two_ways_pipe(e, span),
             // To a `dyn Iterator`.
             ExprKind::PointerCoercion { source, .. } if self.tr.dyn_item(t.peel_refs()).is_some() => {
                 return self.pipeline(*source);
+            }
+            ExprKind::Adt(adt) if self.tr.is_runs(t) => {
+                let [runs, offset] = &adt.fields[..] else { return no(span, "an iterator") };
+                let item = self.item_of(t);
+                return self.runs_pipe(runs.expr, offset.expr, item, span);
             }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
@@ -359,6 +369,44 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// An iterator over a slice that is kept in a value: its position is there.
+    fn kept_slice_iter(&mut self, e: ExprId, t: Ty<'tcx>) -> R<Option<Pipe<'tcx>>> {
+        let mut inner = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = self.thir[inner].kind {
+            inner = self.peel(arg);
+        }
+        let kept = self.tr.kept_iter(t.peel_refs())
+            && matches!(
+                self.thir[inner].kind,
+                ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } | ExprKind::Field { .. }
+            )
+            && self.pipe_place(inner).is_none();
+        if !kept {
+            return Ok(None);
+        }
+        let place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
+        let item = self.item_of(t.peel_refs());
+        let (lo, hi) = (format!("{place}.from"), format!("{place}.to"));
+        let src = Src::Slice { base: format!("{place}.items"), lo, hi, back: false };
+        Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: is_mut(t) }))
+    }
+
+    /// A `slice::Iter` that a value keeps.
+    pub fn slice_iter_value(&mut self, e: ExprId, span: Span) -> R<String> {
+        let pipe = self.pipeline(e)?;
+        // What is kept gives copies of the items by its type.
+        let whole = pipe.stages.iter().all(|s| matches!(s, Stage::Cloned));
+        if whole && matches!(pipe.src, Src::Maybe { .. }) && self.tr.adt_is(self.et(e), "Empty") {
+            return Ok("rs.SliceIter { items: [], from: 0, to: 0 }".into());
+        }
+        let (Src::Slice { base, lo, hi, back: false }, true) = (&pipe.src, whole) else {
+            return no(span, "this iterator as a value");
+        };
+        let lo = if zero_or_empty(lo) { "0".to_owned() } else { lo.clone() };
+        let hi = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
+        Ok(format!("rs.SliceIter {{ items: {base}, from: {lo}, to: {hi} }}"))
+    }
+
     /// `IntoIterator::into_iter`
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
@@ -366,10 +414,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(pipe) = self.joined_list(e)? {
             return Ok(pipe);
         }
+        if let Some(pipe) = self.lent_list_pipe(e) {
+            return Ok(pipe);
+        }
         if let Some((call, size)) = self.chunk_groups(e) {
             return self.chunks(call, size, span);
         }
         if let Some(pipe) = self.pipe_place(e) {
+            return Ok(pipe);
+        }
+        if let Some(pipe) = self.kept_slice_iter(e, t)? {
             return Ok(pipe);
         }
         if let Some(crate::carried::Part::Pipe(pipe)) = self.unwrapped(e)? {
@@ -639,7 +693,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
-        if (self.tr.moves_lent(def) || self.tr.copies_text(def)) && !self.tr.recurs(def) {
+        if self.in_lazy || (self.tr.moves_lent(def) || self.tr.copies_text(def)) && !self.tr.recurs(def) {
             let given = vec![(place, sig.inputs()[0])];
             let src = Src::Calls { step: Clo::Item { def, args }, given };
             return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
@@ -1041,6 +1095,56 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Pipe { src: Src::Zip(Box::new(first), Box::new(second)), stages: Vec::new(), item, from: item, live: false })
     }
 
+    /// The condition and the closure in `c.then(|| iterator).into_iter()`.
+    fn chosen_or_none(&self, e: ExprId) -> Option<(ExprId, ExprId)> {
+        let (name, args) = self.lookup_call(e)?;
+        let (then, parts) = self.lookup_call(args[0])?;
+        let fits = name.ends_with("::into_iter")
+            && then == "bool::then"
+            && self.tr.adt_is(self.et(args[0]), "Option")
+            && self.tr.is_iterator(crate::models::generic_first(self.et(args[0])));
+        fits.then(|| (parts[0], parts[1]))
+    }
+
+    /// `c.then(|| iterator).into_iter().flatten()`: without `c`, what the iterator goes through is empty,
+    /// and nothing of what makes it is evaluated.
+    fn made_if(&mut self, cond: ExprId, make: ExprId, item: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        let text = self.val(cond)?;
+        let cond = self.temp("chosen", "bool", &text);
+        let clo = self.closure_of(make)?;
+        let (lines, pipe) =
+            self.buffer(|cx| cx.apply_with(&clo, Vec::new(), span, |cx, body| cx.into_pipe_any(body)))?;
+        let Src::Slice { base, lo, hi, back: false } = &pipe.src else {
+            return no(span, "an iterator that is made on a condition from this");
+        };
+        let start = format!("let {base}: [");
+        if !zero_or_empty(lo) || !hi.is_empty() || !lines.iter().any(|line| line.starts_with(&start)) {
+            return no(span, "an iterator that is made on a condition from this part");
+        }
+        for line in lines {
+            let parts = line.strip_prefix("let ").and_then(|l| l.split_once(": ")).and_then(|(name, rest)| {
+                let (shown, value) = rest.split_once(" = ")?;
+                Some((name.to_owned(), shown.to_owned(), value.to_owned()))
+            });
+            let Some((name, shown, value)) = parts.filter(|p| self.is_path(&p.0)) else {
+                return no(span, "an iterator that is made on a condition, in these steps");
+            };
+            if self.is_path(&value) && !value.contains('[') {
+                // Another name evaluates nothing.
+                self.push(line);
+                continue;
+            }
+            let empty = match shown.as_str() {
+                "bool" => "false",
+                "u64" | "u32" | "u16" | "u8" => "0",
+                _ if shown.starts_with('[') && shown.ends_with(']') && !shown.contains(';') => "[]",
+                _ => return no(span, format!("an iterator that is made on a condition with a `{shown}`")),
+            };
+            self.push(format!("let {name}: {shown} = if {cond} {{ {value} }} else {{ {empty} }}"));
+        }
+        Ok(Pipe { item, ..pipe })
+    }
+
     pub fn into_pipe_any(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         if self.tr.is_iterator(self.et(e)) { self.pipeline(e) } else { self.into_pipe(e) }
     }
@@ -1078,6 +1182,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && let Some(src) = self.items_inside(args[0], span)?
         {
             return Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: false }));
+        }
+        if method == "flatten"
+            && let Some((cond, make)) = self.chosen_or_none(args[0])
+        {
+            return self.made_if(cond, make, item, span).map(Some);
         }
         let mut pipe = self.pipeline(args[0])?;
         if matches!(method, "skip" | "take" | "step_by" | "chain") {
@@ -1599,7 +1708,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let again = matches!(stage, Stage::FilterMap(..));
                     t = *to;
                     let (lines, ()) = self.buffer(|cx| cx.leave(if again { skip } else { done }, again, None, span))?;
-                    let text = if text.starts_with("match ") && text.contains("=> .") && !is_mut(t) {
+                    let arms = text.starts_with("match ") && text.contains("=> .") || crate::models::bare_choice(&text);
+                    let text = if arms && !is_mut(t) {
                         // Only a variable says which enum the arms are of.
                         let shown = self.tr.ty(t, span)?;
                         let found = self.temp("found", &format!("Option<{shown}>"), &text);
@@ -1868,7 +1978,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.taken(&found, done, span)
             }
             Src::Fields { .. } if !from_back => {
-                let next = self.next_of_fields(pipe, span)?;
+                let mut next = self.next_of_fields(pipe, span)?;
+                if next.starts_with("if ") {
+                    // Blood knows the type of such branches only from a variable.
+                    let shown = self.tr.ty(t, span)?;
+                    next = self.temp("next", &format!("Option<{shown}>"), &next);
+                }
                 self.taken(&next, done, span)
             }
             Src::Calls { step, given } if !from_back => {
@@ -2180,7 +2295,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
                 let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
                 let cows = t.is_ref()
-                    && matches!(of.kind(), ty::Tuple(ts) if ts.iter().any(|t| self.tr.holds_cow(t)))
+                    && (self.tr.cow_of(of).is_some()
+                        || self.tr.keeps_cow(of)
+                        || matches!(of.kind(), ty::Tuple(ts) if ts.iter().any(|t| self.tr.holds_cow(t))))
                     && self.tr.refers(pipe.item);
                 let beside = whole && t.is_ref() && self.changes_beside(&whole_base);
                 if whole && (of_refs || cells || cows || beside) && self.is_path(&whole_base) {
@@ -2190,9 +2307,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     // It would copy an item of a slice of a slice, too.
-                    let whole_base = match cells && whole_base.contains("..") {
-                        true => self.temp("part", &format!("[{shown}]"), &whole_base),
-                        false => whole_base,
+                    let whole_base = if cells && whole_base.contains("..") || cows && whole_base.ends_with("..]") {
+                        self.temp("part", &format!("[{shown}]"), &whole_base)
+                    } else {
+                        whole_base
                     };
                     let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
@@ -2238,7 +2356,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = if self.tr.is_unsized_name(of) { "[u8]".into() } else { self.tr.ty(of, span)? };
                     self.note_turn(&name, t, shown);
                 }
-                lines!(format!("for {name} in {whole_base}"), |_cx| name)
+                // Blood takes a loop over the list itself for one that could move its items.
+                let part = if whole && self.referred.contains(base) { "[..]" } else { "" };
+                lines!(format!("for {name} in {whole_base}{part}"), |_cx| name)
             }
             Src::Range { lo, hi, inclusive, t: shown, back, .. } => {
                 let start =
@@ -2407,6 +2527,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     body(cx, item)
                 })
             }
+            // Blood ties the views in an item to the list it is popped from, so the loop goes over the list.
+            Src::Zip(a, b)
+                if matches!((&a.src, &b.src), (Src::Slice { .. }, Src::Owned { .. }))
+                    && !b.live
+                    && b.stages.is_empty()
+                    && a.stages.iter().all(|s| matches!(s, Stage::Cloned))
+                    && self.tr.refers(b.item)
+                    && self.tr.dropped(b.item) == crate::host::Dropped::Never =>
+            {
+                let mut a = (**a).clone();
+                self.settle(&mut a)?;
+                self.each((**b).clone(), breaks, Some(skip), "x", span, &mut |cx, item| {
+                    cx.heads(&pipe, done, span)?;
+                    let other = cx.live_item(&a, done, span)?;
+                    let (item, _) = cx.through(&pipe, format!("({other}, {item})"), t, skip, done, hint, span)?;
+                    body(cx, item)
+                })
+            }
             _ => {
                 let mut pipe = pipe.clone();
                 self.settle(&mut pipe)?;
@@ -2422,6 +2560,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The iterator that a `flat_map` closure returns.
     pub fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        if let Clo::Runs { run, offset, at } = clo {
+            return self.checked_run((run, offset, at), item, t, span);
+        }
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
         if let Clo::Item { def, .. } = clo
@@ -2431,6 +2572,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let base = self.temp("parts", "Vec<view str>", &format!("{make}({item})"));
             let src = Src::Slice { base, lo: String::new(), hi: String::new(), back: false };
             return Ok(Pipe { src, stages: Vec::new(), item: given, from: given, live: false });
+        }
+        if matches!(clo, Clo::Item { def, .. } if self.std_name(*def) == "IntoIterator::into_iter") && t.is_adt() {
+            return self.item_pipe(item, t, span);
         }
         if matches!(clo, Clo::Inline { .. }) || whole && matches!(clo, Clo::Item { .. }) {
             return self.apply_with(clo, vec![(item, t)], span, |cx, body| cx.into_pipe_any(body));
@@ -2662,12 +2806,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if {slot} is .None {}", braces(&lines)));
                 let shown = self.tr.ty(t, span)?;
                 if !copy {
-                    let v = self.fresh("v");
-                    return Ok(Some(self.temp(
-                        "peek",
-                        &shown,
-                        &format!("match {slot} {{\n.Some(.Some({v})) => .Some({v})\n.Some(.None) => .None\n.None => .None\n}}"),
-                    )));
+                    let of = self.tr.ty(item, span)?;
+                    // An arm that makes a new `Option` can't lend what it matched.
+                    return Ok(Some(self.temp("peek", &shown, &format!("rs.look_ahead<{of}>({slot})"))));
                 }
                 let some = "found";
                 self.temp("peek", &shown, &format!("match {slot} {{\n.Some({some}) => {some}\n.None => .None\n}}"))
@@ -2703,7 +2844,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "collect" => self.collect(pipe, t, span)?,
             "len" => match self.length(&pipe)? {
                 Some(text) => text,
-                None => return no(span, "the length of this iterator"),
+                None => match self.own_length(&pipe, self.et(args[0]).peel_refs(), span)? {
+                    Some(text) => text,
+                    None => return no(span, "the length of this iterator"),
+                },
             },
             "size_hint" => match self.length(&pipe)? {
                 Some(n) => format!("({n}, Option<u64>.Some({n}))"),
@@ -3130,6 +3274,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
+        let item = pipe_element(self.source_item(&pipe));
+        let referred = match &pipe.src {
+            Src::Slice { base, .. } if self.tr.refers(t) && !item.is_str() && !self.tr.is_copy(item) => {
+                Some(base.clone()).filter(|base| self.is_path(base))
+            }
+            _ => None,
+        };
+        let list = self.collect_all(pipe, t, span)?;
+        self.referred.extend(referred);
+        Ok(list)
+    }
+
+    fn collect_all(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
         let name = self.tr.tcx.item_name(def.did()).to_string();
         let item = pipe.item;

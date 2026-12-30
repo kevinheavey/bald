@@ -110,10 +110,14 @@ impl<'tcx> Tr<'tcx> {
     /// The trait of all parallel iterators, if `t` is one.
     fn parallel_trait(&self, t: Ty<'tcx>) -> Option<DefId> {
         let ty::Adt(def, _) = t.kind() else { return None };
+        let of = |id: &DefId| self.tcx.item_name(*id).as_str() == "ParallelIterator";
+        if self.is_runs(t) {
+            let rayon = self.tcx.crates(()).iter().find(|c| self.tcx.crate_name(**c).as_str() == "rayon")?;
+            return self.tcx.traits(*rayon).iter().copied().find(of);
+        }
         if !self.is_rayon(def.did().krate) {
             return None;
         }
-        let of = |id: &DefId| self.tcx.item_name(*id).as_str() == "ParallelIterator";
         let found = self.tcx.traits(def.did().krate).iter().copied().find(of)?;
         let holds = self.tcx.all_impls(found).any(|i| {
             matches!(self.tcx.type_of(i).instantiate_identity().skip_norm_wip().kind(), ty::Adt(of, _) if of.did() == def.did())
@@ -258,7 +262,7 @@ impl<'tcx> Tr<'tcx> {
     /// than atomics.
     fn runs_in_task(&self, clo: &Clo<'tcx>) -> bool {
         let (def, args, env) = match clo {
-            Clo::Param { .. } => return false,
+            Clo::Param { .. } | Clo::Runs { .. } => return false,
             Clo::Item { def, .. } => return !self.leads_back(*def),
             Clo::Inline { def, args, env } => (*def, *args, env),
         };
@@ -1095,7 +1099,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let lone = matches!(pipe.src, Src::Slice { .. } | Src::Pieces { exact: false, .. });
         let Some(count) = self.count_of(pipe)? else { return Ok(false) };
         self.needs.insert(TASKS);
-        let shown = self.tr.ty(of, span)?;
+        // A list of `&mut [T]` owns its parts in Blood.
+        let parts = list.from.builtin_deref(true).filter(|t| is_mut(*t)).and_then(|t| t.peel_refs().builtin_index());
+        let shown = match parts.filter(|_| !pieces) {
+            Some(item) => format!("Vec<{}>", self.tr.ty(item, span)?),
+            None => self.tr.ty(of, span)?,
+        };
         let count = self.temp("count", "u64", crate::exprs::in_parentheses(&count).unwrap_or(&count));
         let run_len = match &size {
             Some(size) => size.clone(),

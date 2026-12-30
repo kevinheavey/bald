@@ -113,6 +113,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// Between two slices of bytes, and what a third expression gives.
     fn distance_of(&mut self, given: &[ExprId]) -> R<(String, Option<String>)> {
+        if let Some(e) = given[..2].iter().find(|&&e| self.in_cow(e)) {
+            return no(self.span(*e), "where the text of a `Cow` lies, which is always a copy in Blood");
+        }
         let texts = self.operands(given, |cx, i, e| match i {
             2 => cx.val(e),
             _ if cx.tr.adt_is(cx.et(e).peel_refs(), "Vec") => cx.place(e).map(|v| format!("{v}[..]")),

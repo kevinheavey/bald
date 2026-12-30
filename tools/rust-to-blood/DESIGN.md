@@ -70,6 +70,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `lines`, a `split` by a text and iteration over a tree collect their items first; a `split` by a closure doesn't | Blood's own versions collect too. A closure can have effects, so it must not run early | B, P |
 | A panic is a failed `assert` under `RecordAsserts` | It needs no `needs` clause on every caller | B, P |
 | `catch_unwind(f).is_err()` runs `f` with `std.test.run_child` | A trap ends the process | B, P |
+| A `catch_unwind(f)` whose panic can only go on to `resume_unwind` is `f()`. Other uses are refused | A trap ends the process where Rust ends it a little later: a second job that Rust still runs before that is not run, as with `join` | B, P |
 | `u128` and `i128` are pairs of `u64` | Blood has no 128-bit integers | P |
 | A constant with text inside is a function | Blood's constants hold no texts | P |
 | `anyhow::Error` is a list of links, each with its text and its typed value; `&dyn Error` is the rest of that list, and one made from a reference to an error is a new list with a copy | Blood has failure types, but nothing that holds any error with its contexts. Bald finds typed markers in a chain, so text alone is not enough. What it shows and finds was learnt by running it | B, P, C |
@@ -103,6 +104,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that is written out in its caller is refused if a value with a `Drop` is left at its end | Its drop would come after more of the caller | R, P |
 | A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| A `Weak<T>` is `()`; making one, looking through one and counting are refused | Then nothing can show what is in it. Many structs only carry one | R |
+| `ManuallyDrop<T>` is `T` if dropping a `T` does nothing, and is refused otherwise | The two differ only in the drop | R |
+| A `tempfile::Builder` is only a prefix and a suffix, in one chain up to what it makes. `TempPath::keep` never fails | It can fail only on Windows | C |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
 | `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |
@@ -121,7 +125,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. A service can hold one, but every caller must name it, and it would complete no crate by itself | B, P |
 | `env::remove_var` is refused | Blood's library cannot remove a variable. Bald does so only on Windows, in a function that other platforms' builds do not have | B, C |
-| Iterating over a hash table, and a heap's `into_vec`, is accepted only where the order can't be seen: counts, sums of integers, `min` and `max`, `all`, `any` and folds that combine integers in one way, `retain`, loops that only add to numbers and sets, remove from tables or store under the key at hand, collecting into a tree, heap or other table, or into a list that is only measured, emptied, filtered or sorted whole before any other use. Every closure on the way may only give a value, and equal items must be the same | The order differs between the languages. If closures panic for several items, which panic comes first can differ | B |
+| Iterating over a hash table, and a heap's `into_vec`, is accepted only where the order can't be seen: counts, sums of integers, `min` and `max`, `all`, `any` and folds that combine integers in one way, `retain`, loops that only add to numbers and sets, remove from tables, store under the key at hand or change that key's own entry, collecting into a tree, heap or other table, or into a list that is only measured, emptied, filtered or sorted whole before any other use. Every closure on the way may only give a value, and equal items must be the same | The order differs between the languages. If closures panic for several items, which panic comes first can differ | B |
 | A set of keys that hash as the text they lend is a `std.Map` with nothing for values | Blood finds a key by another type's hash only in its maps | P |
 | rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
 | A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
@@ -217,6 +221,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
 | The index of a `&mut v[i]` in a variable, a value or for a closure is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
 | An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
+| A parameter with such structs deeper in it takes the places of all of them beside it. One that can hold two of a type at once, as a list or two fields do, is refused | The places are known by the struct's type, and two `&mut` never refer to the same one. Only one variant of an enum is there at a time | P, R |
+| A pattern that takes a `&mut` field out of a struct gives the place that the field refers to | Nothing is copied, and a write reaches the original | P |
+| Text that a branch of an `if` checks is kept in a variable before the `if`, if the value can refer to it | Blood lets no view leave the block of what it is of | P |
+| A loop over a list whose items another list refers to goes over `list[..]` | Blood takes a loop over the list itself for one that could move its items | P |
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
@@ -236,7 +244,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `fold` and the `_init` forms make one state for each task, or one for all in a loop | Rayon makes one wherever it splits the items, so callers can't rely on their number | R |
 | Parallel sorts are Blood's sorts | Blood has none that is parallel. The stable ones give the same order | B, P |
 | A `ThreadPool` is a number that `install` gives to `Tasks.width()`; its other options are refused | Blood has one pool | B, P |
-| `find_any`, `current_thread_index`, a sum of floats, `spawn` without a scope, `broadcast` and `yield_now` are refused | They show the threads or how Rayon splits the items | R |
+| `current_thread_index().is_some() && c` is `c` where it only chooses between the same iterator with and without Rayon | No caller can see which it was | R, P |
+| `find_any`, any other use of `current_thread_index`, a sum of floats, `spawn` without a scope, `broadcast` and `yield_now` are refused | They show the threads or how Rayon splits the items | R |
 | `in_blocking_section()` is `false`, and a section from which parallel work can be reached is refused | Rayon panics there. The calls are known, so nothing has to be counted when the program runs | R |
 | `Mutex` is Blood's `Mutex`. A guard that a `let` takes is the block of `with`, up to the end of the guard's block; the lock is used up at each exit of its own block | Blood's lock is linear and lends its value only to a block | B, P |
 | No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
@@ -249,7 +258,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A clone of an `Arc<Mutex<T>>` is refused | Blood's `Shared` must be used up by hand on every path | B, P |
 | `thread::scope` is Blood's `scope`, each thread a `fork` that calls a function with what the closure captures, and a `join` is `Task.join_ok`. The threads that nothing joins are joined at the end | Each `fork` gives a linear task. A panic in one ends the process, as it ends the test in Rust | B, P |
 | A list of threads is joined whole where the program starts to go over it | A thread does nothing else that shows, so the order of the joins doesn't either | P |
-| Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files | Otherwise the result could depend on the order of the threads | P, T |
+| Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files, but may read a file at places it gives | Otherwise the result could depend on the order of the threads | P, T |
 | A thread that owns a value it captures, or whose failure is looked at, and `thread::spawn` without a `join` are refused | A `fork` only borrows, a trap ends the process, and the thread could outlive its function | B, P |
 | `&[u8; N]` up to 64 bytes is passed as the array | Blood makes no view of an array from a slice, and the records of file formats fit | B, C |
 | A `LazyCell` in a variable is an `Option`, filled at each place that reads it | Its closure is known there, so it is written out | B, C |
@@ -283,9 +292,6 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A tuple parameter with a `&mut` in it becomes one parameter for each part | Blood has no `mut` in a tuple | B |
 | A function value that gives a `&Range` gives a copy of it | Blood lets it give no view of a part of its argument, and nothing changes the range meanwhile | B, P |
 | `len` on an iterator of the crate that says only its `size_hint` calls that, and checks that both bounds are the same | That is what Rust's own `len` does | R |
-| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
-| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
-| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
 | A part of an enum that is changed in place is moved out by a function and put back at every exit; so is what `Cow::to_mut` lends. Refused in a list if the enum holds references | Blood lends no part of an enum, and swaps no value with a view in it | B, P |
 | A function that changes one field of a struct it is lent, while it has views out of others, is written out where it is called | Blood takes those views for views of the whole struct, unless the struct is a variable there | P |
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
@@ -294,6 +300,14 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
 | In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
 | The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
+| `slice::Iter` in a struct or a result, and an iterator that gives copies, is a view of its list with two positions | Blood's own has no position that can be copied | B |
+| `c.then(\|\| iterator).into_iter().flatten()` is that iterator, which stops at once if `c` is false | Nothing else of the `Option` is seen | P |
+| `if c { return a; } b` is `if c { a } else { b }` where the result refers to an argument beside a `mut` one | Blood takes the early result for one that outlives the change in `b` | P |
+| The `next` that the closure of a `LazyCell` calls is written out if the value refers to its items | Blood takes them for views of the iterator, which ends with the closure | P |
+| The places that the `&mut` fields of an enum refer to go beside it, as for a struct; another variant gets empty ones, which nothing reads | Blood has no fields that refer to something that changes | B |
+| `bald_parallel_write::Runs` is a loop over the runs, which checks the length of each before it takes the items. A `Vec<Vec<&T>>` that a function only goes over is lent, and its items are copied | Blood's tasks can't each fill a part of one list, and Rust leaves open which wrong length is found first. The views in a list that was given away end with it | B, P |
+| An enum of two iterators, one an `Option`'s, whose `next` only asks the one in it, is both, one after the other, of which one gives nothing | Blood has no value for an iterator; one that does more in `next` is refused | B |
+| `Cow<str>` is equal and hashes by its text, and where that text lies is refused | It is always a copy in Blood | B, P |
 
 ## Rejected alternatives
 
