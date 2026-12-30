@@ -64,10 +64,13 @@ def works(work):
 def no_address(text, domains):
     """Whether what looks like an address cannot be one: compiled data has such rows of letters by chance.
 
+    Microsoft's compiler names a precompiled header by the path of its object with the alphabet reversed, U for a
+    backslash and O for a dot: `...Olyq@name` is `....obj`. Such a path may not be in a user's directory.
+
     No address has a dot right before the @. The rest is only for names of one or two letters: a longer one is always
     reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
-    if user.endswith("."):
+    if user.endswith(".") or user.endswith("Olyq") and "UfhvihU" not in user:
         return True
     last = domain.split(".")[-1].upper()
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
