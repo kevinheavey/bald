@@ -209,7 +209,7 @@ def scatter (st : Search) (name : String) (ms : List Member) : Search := Id.run 
 /-- Place what follows a known member of a table, then what comes before one. -/
 def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.run do
   if l.loose name then return scatter l x st name ms
-  let ms := (ms.mergeSort fun p q => p.before q || !q.before p).toArray
+  let ms := (ms.mergeSort fun p q => l.sorted p q || !l.sorted q p).toArray
   let mut st := st
   let mut last : Option Nat := none
   for m in ms do

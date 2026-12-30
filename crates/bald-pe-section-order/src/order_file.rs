@@ -1,9 +1,10 @@
 //! `/ORDER:@file`: lay COMDAT functions out in the order a file lists them.
 use super::{CoffObject, Contribution, FxHashMap, FxHashSet, InputSectionRef};
-use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_STATIC};
+use bald_coff_types::{IMAGE_COMDAT_SELECT_ASSOCIATIVE, IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_CLASS_STATIC};
 
 /// Each COMDAT section's leader: the symbol after its section definition
-/// that names the section, which lld-link and link.exe order by.
+/// that names the section, which lld-link and link.exe order by. A section
+/// that goes with another has none, whatever symbols it defines.
 fn comdat_leaders<'a>(object: &'a CoffObject<'a>) -> Vec<(usize, &'a [u8])> {
     let mut leaders = Vec::new();
     let mut seen = FxHashSet::default();
@@ -15,6 +16,13 @@ fn comdat_leaders<'a>(object: &'a CoffObject<'a>) -> Vec<(usize, &'a [u8])> {
             continue;
         };
         let definition = symbol.storage_class == IMAGE_SYM_CLASS_STATIC && symbol.aux_count > 0;
+        if definition
+            && symbol.value == 0
+            && symbol.sym_type == 0
+            && object.first_aux_record(index).and_then(|aux| aux.get(14)) == Some(&IMAGE_COMDAT_SELECT_ASSOCIATIVE)
+        {
+            seen.insert(section);
+        }
         if header.characteristics & IMAGE_SCN_LNK_COMDAT == 0 || definition || seen.contains(&section) {
             continue;
         }

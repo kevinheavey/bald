@@ -524,7 +524,7 @@ Not proved either:
   has the number of the list in place of the first byte of `.CRT$` (`keyed_ok`). [PeListed](../verification/aeneas/PeListed.lean): of each object, it lists every kept section once, by number, but for folded ones, and notes the key of
   each long name (`add_ok`, `Lists.ordered`), if its loop goes through the sections by number. [PeRanked](../verification/aeneas/PeRanked.lean): an order file and the
   call graph sort only runs of one output section and name (`ranked_ok`), so the names keep their places (`Ranked.shared_same`), and a table whose sections have equal ranks stays as it is (`Ranked.same`). The call graph ranks only
-  code. An order file that names COMDAT symbols in a table does reorder it, as with LLD. Left: that the lists of the objects are joined in order, and that merging keeps neighbors.
+  code. An order file does change the order in tables, and the claim reads it (`Link.rank`). Left: that the lists of the objects are joined in order, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
 
@@ -535,7 +535,7 @@ Things to know about the Rust:
 
 - GNU `ld`'s script has the sections of one name together in `.text` and `.data` where Bald until 2026-12-30 mixed some with those of other files in GNU mode: `.jcr`, `.data2`, `.gcc_exc` and `.glue_7*`. A program walks the list in
   `.jcr` up to a null pointer. The keys in `gnu_placement` keep each name apart now.
-- GNU's script also puts `.tls$AAA` ahead of `.tls`, while the claim orders the table `.tls` by name.
+- For GNU ld the claim has `.tls$AAA` ahead of `.tls`, as in the script (`Link.earlier`). A `.tls$b` comes after `.tls$ZZZ`.
 - An empty section can be a marker, such as `.CRT$XCA`. With `/merge:.CRT=.rdata` its offset can equal that of the list behind it, so `repack_native` keeps empty ones ahead, in the order of their names. Until 2026-12-29 a marker
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).

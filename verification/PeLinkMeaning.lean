@@ -762,10 +762,23 @@ def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := l.tabl
 /-- `p` is one of `ms`, whether it is needed or not. -/
 def Member.Among (p : Member) (ms : List Member) : Prop := ∃ m ∈ ms, m.file = p.file ∧ m.number = p.number ∧ m.section_ = p.section_
 
-/-- `p` may come before `q`. Groups are in no order within a file. -/
+/-- `p` may come before `q`, which has the same name, by the order of the inputs. Groups are in no order within a file. -/
 def Member.before (p q : Member) : Bool :=
-  decide (p.section_.name < q.section_.name) || p.section_.name == q.section_.name && (decide (p.file < q.file) || p.file == q.file &&
-    (decide (p.number < q.number) || p.section_.comdat.isSome || q.section_.comdat.isSome))
+  decide (p.file < q.file) || p.file == q.file && (decide (p.number < q.number) || p.section_.comdat.isSome || q.section_.comdat.isSome)
+
+/-- Whether the sections `a` come before the sections `b`. GNU ld's script has `.tls$AAA` ahead of `.tls`, and all others by name. -/
+def Link.earlier (l : Link) (a b : String) : Bool :=
+  if l.options.bfd && a == ".tls$AAA" then !decide (b < ".tls") else if l.options.bfd && b == ".tls$AAA" then decide (a < ".tls") else decide (a < b)
+
+/-- The place of a section among those of its name, if there is an order file. Those that it doesn't list come last. -/
+def Link.rank (l : Link) (m : Member) : Nat :=
+  let ranks := l.options.ranks
+  if ranks.isEmpty then 0 else (((l.object? m.file).bind (headOf · m.section_)).bind (ranks[·]?)).getD (ranks.size+1)
+
+/-- `p` may come before `q`, by the names, then the order file and then the inputs. -/
+def Link.sorted (l : Link) (p q : Member) : Bool :=
+  if p.section_.name != q.section_.name then l.earlier p.section_.name q.section_.name else
+  decide (l.rank p < l.rank q) || l.rank p == l.rank q && p.before q
 
 /-- Lists of functions that a program calls may have null pointers in between. Any table may
 have zeros in between if the command asks for an incremental link. -/
@@ -779,7 +792,7 @@ def Link.loose (l : Link) (name : String) : Bool :=
 /-- `p` may come before `q` in the table `name`. -/
 def Link.before (l : Link) (name : String) (p q : Member) : Bool :=
   let library := fun (m : Member) => (l.object? m.file).any (·.path.endsWith ")")
-  p.before q || l.loose name && p.section_.name == q.section_.name && library p && library q
+  l.sorted p q || l.loose name && p.section_.name == q.section_.name && library p && library q
 
 /-- The members follow each other from `a` on. -/
 def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member × Nat) → Prop

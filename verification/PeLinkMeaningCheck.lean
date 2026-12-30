@@ -205,7 +205,8 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
     if h : ∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true then
       let places := (t.2.filterMap fun m => (im.at (.part m.file m.number)).map (m,·)).mergeSort fun p q =>
         if l.loose t.1 then decide (p.2 ≤ q.2) else
-          decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
+          if p.1.section_.name != q.1.section_.name then l.earlier p.1.section_.name q.1.section_.name else
+          decide (l.rank p.1 < l.rank q.1) || l.rank p.1 == l.rank q.1 &&
             (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
       have own : ∀ p ∈ places, p.1.Among t.2 := by
         intro p mem
