@@ -4,6 +4,18 @@ use bald_args_state::ParseState;
 /// Take an LLVM LTO option every format shares: `-mllvm` (and lld-link's
 /// `/mllvm:`), `--lto-O<n>`, `--lto-adapter` and ld.lld's LTO options as
 /// LLVMgold plugin options.
+/// Pass on the value of `-mllvm`, spelled `arg` here, to LLVM.
+pub fn backend_option(arg: &str, option: &str, llvm: &mut Vec<String>, plugin: &mut Vec<String>) -> Result<()> {
+    ensure!(!option.is_empty() && !option.as_bytes().contains(&0), "{arg}: empty or invalid LLVM option");
+    // LLVM's options start with `-`; lld rejects anything else, IR or not.
+    ensure!(option.starts_with('-'), "{arg}: Unknown command line argument '{option}'");
+    llvm.push(option.to_owned());
+    // ELF uses the linker-plugin interface; native Mach-O/PE LTO uses
+    // common.llvm_options. Keep ELF aliases interleaved with -plugin-opt.
+    plugin.push(option.to_owned());
+    Ok(())
+}
+
 pub fn handle<'a>(
     arg: &str,
     argv: &mut impl Iterator<Item = &'a str>,
@@ -68,13 +80,7 @@ pub fn handle<'a>(
         })
     };
     if let Some(option) = backend {
-        ensure!(!option.is_empty() && !option.as_bytes().contains(&0), "{arg}: empty or invalid LLVM option");
-        // LLVM's options start with `-`; lld rejects anything else, IR or not.
-        ensure!(option.starts_with('-'), "{arg}: Unknown command line argument '{option}'");
-        state.common.args.llvm_options.push(option.to_owned());
-        // ELF uses the linker-plugin interface; native Mach-O/PE LTO uses
-        // common.llvm_options. Keep ELF aliases interleaved with -plugin-opt.
-        state.elf_link.args.plugin_opts.push(option.to_owned());
+        backend_option(arg, option, &mut state.common.args.llvm_options, &mut state.elf_link.args.plugin_opts)?;
         return Ok(true);
     }
     // LLD spells it with two dashes only: `-lto-O2` is `-l to-O2`, as in GNU ld.

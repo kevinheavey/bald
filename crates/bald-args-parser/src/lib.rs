@@ -116,9 +116,17 @@ pub fn parse_options<'arg>(
         settle_package(&mut state, diagnostics)?;
         return Ok(ControlFlow::Continue(state));
     }
+    state.macho.ld64_syntax = driver == Driver::Macho;
+    state.common.lld_macho = selected.lld_macho();
+    state.common.llvm_grammar = driver.llvm();
+    let mut dylib_versions = Default::default();
+    let read = if driver == Driver::Macho {
+        bald_args_macho_words::front(words, diagnostics, &mut state, &mut dylib_versions)
+    } else {
+        read
+    };
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
-    state.common.llvm_grammar = driver.llvm();
     // The native driver follows LLD, which reads LLD_REPRODUCE.
     if driver.llvm() || driver == Driver::Native {
         state.common.args.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
@@ -127,11 +135,8 @@ pub fn parse_options<'arg>(
         !pe_gnu && matches!(driver, Driver::Ld | Driver::Native) && bald_args_native::gold_or_mold(program);
     state.common.gold =
         state.common.gold_or_mold && bald_args_spelling::program::name(program).is_some_and(|s| s.ends_with(".gold"));
-    state.macho.ld64_syntax = driver == Driver::Macho;
-    state.common.lld_macho = selected.lld_macho();
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;
-    let mut dylib_versions = Default::default();
     let mut empty_input = false;
     let mut foreign = None;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();

@@ -2,18 +2,21 @@
 //! prefix rules can misread them: `-bundle_loader` as `-b undle_loader`,
 //! `-macos_version_min` as an `-m` emulation, `-oso_prefix` as `-o`.
 
-use bald_error::implementation::{anyhow_context as context_error_literal, anyhow_context_message as context_error};
+use bald_error::implementation::anyhow_context_message as context_error;
 pub mod dylib_versions;
+pub mod library;
 mod more;
 mod operands;
+pub mod setting;
 
 use anyhow::{Result, bail};
 use bald_args_macho::MachoArgs;
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_values::{fnv1a, parse_deployment_version, parse_macho_platform, parse_prot};
+use bald_args_values::{fnv1a, parse_deployment_version, parse_prot};
 use bald_driver_options::macho_arity as arity;
 use bald_error::implementation::io_context_message as io_msg;
 use operands::required_operands;
+use setting::{hex_size, parse_pattern};
 use std::path::PathBuf;
 
 pub struct State<'state, 'arg> {
@@ -23,11 +26,7 @@ pub struct State<'state, 'arg> {
 }
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
-    let common = &mut *state.common;
-    if bald_args_macho_switches::take(arg, argv, state.macho, &mut common.icf, &mut common.deferred_print)? {
-        if matches!(arg, "--call-graph-profile-sort" | "--no-call-graph-profile-sort") {
-            common.orders.explicit_call_graph = !state.macho.no_call_graph_profile_sort;
-        }
+    if setting::take(arg, argv, state.common, state.macho)? {
         return Ok(true);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
@@ -60,47 +59,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         // ld64 spells the link map `-map <file>`; GNU spells it `-Map`.
         "-map" => state.common.args.map_file = bald_driver_options::report_path(next(arg)?),
-        // ld64 replaces the current output kind with these options.
-        "-dylib" | "--dylib" | "-bundle" | "-execute" => {
-            state.macho.output_option = Some(match arg {
-                "-bundle" => "-bundle",
-                "-execute" => "-execute",
-                "--dylib" => "--dylib",
-                _ => "-dylib",
-            });
-            state.common.mode.set_macho_output(arg != "-execute");
-            state.macho.bundle = arg == "-bundle";
-            state.macho.static_executable &= arg == "-execute";
-        }
-        "-install_name" | "--install_name" | "-dylib_install_name" | "-dylinker_install_name" => {
-            state.common.args.soname = Some(next(arg)?.to_string())
-        }
-        // Select the Mach-O target and the slice of universal inputs.
-        "-arch" => {
-            let arch = next(arg)?;
-            let Some(arch) = bald_args_macho::TargetArch::parse(arch) else {
-                bail!("missing or unsupported -arch {arch}");
-            };
-            state.macho.arch = Some(arch);
-            state.macho.ld64_syntax = true;
-        }
-        "-platform_version" => {
-            state.macho.ld64_syntax = true;
-            // clang's Mach-O driver passes: -platform_version <plat> <min> <sdk>
-            let platform = parse_macho_platform(next(arg)?)?;
-            let minos = parse_deployment_version(next(arg)?)
-                .map_err(|e| context_error_literal(e, "-platform_version minimum"))?;
-            let sdk =
-                parse_deployment_version(next(arg)?).map_err(|e| context_error_literal(e, "-platform_version SDK"))?;
-            state.macho.set_platform_version((platform, minos, sdk))?;
-        }
         "-soname" | "-h" | "--soname" => state.common.args.soname = Some(next(arg)?.to_string()),
         "-E" | "--export-dynamic" | "-export-dynamic" => state.elf_link.args.export_dynamic = true,
         "--no-export-dynamic" => state.elf_link.args.export_dynamic = false,
-        "-syslibroot" => state.macho.syslibroot.push(PathBuf::from(next("-syslibroot")?)),
-        // Driver defaults that bald already follows. Imports are bound at
-        // load time, none lazily.
-        "-dynamic" | "-bind_at_load" => {}
         "-no_dead_strip_inits_and_terms" => state.macho.warnings.push(
             "option -no_dead_strip_inits_and_terms is deprecated and unnecessary: \
              initializers and terminators are never dead stripped"
@@ -116,23 +77,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 other => bail!("-commons: unknown treatment {other}"),
             }
         }
-        s if s.len() == 3 && s.starts_with("-O") && s.as_bytes()[2].is_ascii_digit() => {
-            state.macho.optimize = s.as_bytes()[2] - b'0';
-        }
-        // clang 21 passes its own level on (`-Os`, `-Oz`, `-Ofast`, `-Og`).
-        // Apple's ld takes any spelling, and every one but `-O0` deduplicates.
-        // A bare `-O` has no value there, but ld64.lld reads one, which the shared handler does.
-        "-O" if common.lld_macho => return Ok(false),
-        s if s.starts_with("-O") && s != "-ObjC" && state.macho.uses_macho_options() => state.macho.optimize = 1,
-        // Room reserved after the load commands, so install_name_tool can
-        // rewrite an install name to a longer path in place.
-        "-headerpad" => state.macho.headerpad = Some(hex_size(arg, next(arg)?)?),
-        // ld64.lld consumes this compatibility argument without loading it.
-        "-lto_library" => {
-            next(arg)?;
-        }
         "-object_path_lto" => state.macho.object_path_lto = Some(PathBuf::from(next(arg)?)),
-        "-add_ast_path" => state.macho.ast_paths.push(next(arg)?.to_string()),
         "-dylib_file" => {
             let value = next(arg)?;
             let (install, path) = value
@@ -169,12 +114,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 bail!("-sectalign {seg},{sect}: alignment {v} is not a power of two");
             }
             state.macho.sectalign.push((seg.to_owned(), sect.to_owned(), n.trailing_zeros()));
-        }
-        // -alias <symbol> <alias>: a second external name for the same
-        // address.
-        "-alias" => {
-            let [real, alias] = required_operands::<{ arity::ALIAS }>(argv, arg)?;
-            state.macho.aliases.push((real.to_owned(), alias.to_owned()));
         }
         // The same pairs from a file, one `<symbol> <alias>` per line.
         "-alias_list" => {
@@ -236,27 +175,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         // with an architecture and/or the object it came from
         // (`arm64:foo.o:_main`); bald keys on the symbol alone.
         "-order_file" => state.common.orders.macho_order(next(arg)?),
-        "-rpath" | "--rpath" => state.common.args.rpath.push(next(arg)?.to_string()),
-        // One name at a time, the same lists as the `_list` files.
-        "-exported_symbol" => {
-            let name = next(arg)?;
-            if state.macho.no_exported_symbols {
-                bail!("cannot use both -exported_symbol* and -no_exported_symbols");
-            }
-            (state.macho.exported_symbols.get_or_insert_default()).push(parse_pattern(name.as_bytes().to_vec())?)
-        }
-        "-unexported_symbol" => (state.macho.unexported_symbols.get_or_insert_default())
-            .push(parse_pattern(next(arg)?.as_bytes().to_vec())?),
-        // The pre-LC_BUILD_VERSION spellings of the deployment target,
-        // which clang's Darwin driver passes when it does not know the
-        // linker takes -platform_version, as on non-Apple hosts. With no
-        // -sdk_version given, ld64 records the minimum as the SDK too.
-        s if version_min_platform(s).is_some() => {
-            state.macho.ld64_syntax = true;
-            let platform = version_min_platform(s).unwrap_or(1);
-            let minos = parse_deployment_version(next(arg)?).map_err(|e| context_error(e, arg.to_owned()))?;
-            state.macho.set_legacy_version(platform, minos)?;
-        }
         // ld64 ignores -sdk_version beside -platform_version, which names
         // the SDK itself.
         "-sdk_version" => {
@@ -267,13 +185,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.platform.sdk_version = Some(sdk);
             if state.macho.platform.source != bald_args_macho::PlatformSource::Explicit {
                 state.macho.platform.version.2 = sdk;
-            }
-        }
-        // Only version 2 exists on 64-bit targets; nothing to choose.
-        "-objc_abi_version" => {
-            let version = next(arg)?;
-            if version != "2" {
-                bail!("-objc_abi_version {version}: only version 2 exists for 64-bit targets");
             }
         }
         "-fatal_warnings" => state.common.args.fatal_warnings = true,
@@ -307,15 +218,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.source_version = packed;
         }
         "-why_live" => state.macho.why_live.push(next(arg)?.to_string()),
-        "-stack_size" => state.macho.stack_size = Some(hex_size(arg, next(arg)?)?),
         "-umbrella" => state.macho.umbrella = Some(next(arg)?.to_string()),
         "-add_empty_section" => {
             let [segment, section] = required_operands::<{ arity::ADD_EMPTY_SECTION }>(argv, arg)?;
             state.macho.empty_sections.push((segment.to_owned(), section.to_owned()));
         }
         "-oso_prefix" => state.macho.oso_prefix = Some(next(arg)?.to_string()),
-        "-U" => state.macho.dynamic_lookup.push(next(arg)?.to_string()),
-        "-bundle_loader" => state.macho.bundle_loader = Some(PathBuf::from(next(arg)?)),
         _ => {
             if more::handle(arg, argv, &mut state)? {
                 return Ok(true);
@@ -325,44 +233,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
     }
     Ok(true)
-}
-
-/// The `LC_BUILD_VERSION` platform a `-<platform>_version_min` option
-/// names, with ld64's older aliases.
-fn version_min_platform(option: &str) -> Option<u32> {
-    Some(match option {
-        "-macos_version_min" | "-macosx_version_min" => 1,
-        "-ios_version_min" | "-iphoneos_version_min" => 2,
-        "-tvos_version_min" => 3,
-        "-watchos_version_min" => 4,
-        "-bridgeos_version_min" => 5,
-        "-maccatalyst_version_min" | "-iosmac_version_min" | "-uikitformac_version_min" => 6,
-        "-ios_simulator_version_min" => 7,
-        "-tvos_simulator_version_min" => 8,
-        "-watchos_simulator_version_min" => 9,
-        "-driverkit_version_min" => 10,
-        _ => return None,
-    })
-}
-
-/// ld64 reads sizes as hexadecimal, with or without an 0x prefix.
-fn hex_size(option: &str, value: &str) -> Result<u64> {
-    let digits = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
-    // LLD strips the radix prefix before reading these two options as signed
-    // 64-bit integers. Preserve their bit patterns for checked layout arithmetic;
-    // in particular, negative zero is an ordinary zero-sized request.
-    if matches!(option, "-headerpad" | "-pagezero_size") {
-        return i64::from_str_radix(digits, 16)
-            .ok()
-            .filter(|_| !digits.starts_with('+'))
-            .map(|size| size as u64)
-            .ok_or_else(|| anyhow::anyhow!("{option} {value}: not a hexadecimal size"));
-    }
-    // Keep -stack_size's existing grammar: LLD does not implement it.
-    if option != "-stack_size" && digits.starts_with('+') {
-        bail!("{option} {value}: not a hexadecimal size");
-    }
-    u64::from_str_radix(digits, 16).map_err(|_| anyhow::anyhow!("{option} {value}: not a hexadecimal size"))
 }
 
 /// The non-empty, `#`-comment-stripped lines of a symbol list file. Its
@@ -410,11 +280,6 @@ fn read_symbol_list(
             (!name.is_empty()).then(|| bald_symbol_pattern::bytes::BytePattern::new(name.to_vec()))
         })
         .collect())
-}
-
-fn parse_pattern(bytes: Vec<u8>) -> Result<bald_symbol_pattern::bytes::BytePattern> {
-    bald_symbol_pattern::bytes::BytePattern::parse(bytes)
-        .map_err(|error| anyhow::anyhow!("invalid symbol-name pattern: {error}"))
 }
 
 fn read_pattern_list<const ROTATE: u32>(

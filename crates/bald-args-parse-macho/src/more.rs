@@ -3,7 +3,7 @@ use anyhow::{Result, bail};
 use bald_driver_options::macho_arity as arity;
 
 use crate::State;
-use bald_args_macho::option_policy::{already, ignored, unsupported};
+use bald_args_macho::option_policy::{already, unsupported};
 use bald_args_macho_switches::UNKNOWN_ICF;
 
 pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -15,9 +15,6 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         Some((name, value)) if name.starts_with("--") => (name, Some(value)),
         _ => (arg, None),
     };
-    if state.macho.negatable_refusals.take(arg, state.macho.ld64_syntax) {
-        return Ok(true);
-    }
     if state.macho.ld64_syntax
         && let Some((option, why)) = unsupported(name)
     {
@@ -37,16 +34,14 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     if already(arg) {
         return Ok(true);
     }
-    if let Some((count, why)) = ignored(arg).or_else(|| {
-        bald_args_macho::obsolete::ignored(arg, state.macho.ld64_syntax).map(|count| (count, "ignored by ld64.lld"))
-    }) {
+    if let Some(count) = bald_args_macho::obsolete::ignored(arg, state.macho.ld64_syntax) {
         if arg == "-preload" {
             state.macho.preload = true;
         }
         for _ in 0..count {
             bald_args_values::required_value(argv, arg)?;
         }
-        (state.macho.warnings).push(format!("option {arg} is ignored by bald: {why}"));
+        (state.macho.warnings).push(format!("option {arg} is ignored by bald: ignored by ld64.lld"));
         return Ok(true);
     }
     let mut value = |flag: &str| -> Result<String> {
@@ -133,13 +128,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-no_encryption" => macho.encryptable = Some(false),
         "-data_const" => macho.data_const = Some(true),
         "-no_data_const" => macho.data_const = Some(false),
-        "-function_starts" => macho.no_function_starts = Some(false),
-        "-data_in_code_info" => macho.no_data_in_code = Some(false),
         "-no_data_in_code_info" => macho.no_data_in_code = Some(true),
-        // Obsolete in ld64; in lld it undoes -all_load.
-        "-noall_load" => macho.all_load = false,
-        "-Z" => macho.no_default_search = true,
-        "-export_dynamic" => macho.export_dynamic = true,
         "-dyld_env" => {
             let entry = value(name)?;
             if !entry.split_once('=').is_some_and(|(var, _)| !var.is_empty()) {
@@ -170,9 +159,6 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-sub_library" => macho.sub_reexports.push((value(name)?, false)),
         "-sub_umbrella" => macho.sub_reexports.push((value(name)?, true)),
-        // Names this image for a dylib's -allowable_client list, which Bald,
-        // like lld, does not enforce.
-        "-client_name" => macho.client_name = Some(value(name)?),
         // The install name of a dyld build (-dylinker), which Bald does not
         // make; ld64 ignores it for every other output.
         "-non_global_symbols_strip_list" | "-non_global_symbols_no_strip_list" => {
@@ -185,7 +171,6 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             (macho.local_symbols.get_or_insert_with(|| (keep, Vec::new())).1).extend(patterns);
         }
         "-arch_errors_fatal" => macho.arch_errors_fatal = true,
-        "-no_implicit_dylibs" => macho.no_implicit_dylibs = true,
         // Dylib symbols to re-export, one name or pattern per line.
         "-reexported_symbols_list" => {
             let names = crate::read_pattern_list::<21>(state.common, name, &value(name)?)?;
@@ -244,7 +229,6 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-ignore_auto_link" => macho.ignore_auto_link = true,
         "--ignore-auto-link-option" => macho.ignore_auto_link_options.push(value(name)?),
         "--strict-auto-link" => macho.strict_auto_link = true,
-        "-force_load_swift_libs" => macho.force_load_swift_libs = true,
         "--warn-duplicate-rpath" => macho.no_warn_duplicate_rpath = false,
         "--no-warn-duplicate-rpath" => macho.no_warn_duplicate_rpath = true,
         "--warn-dylib-install-name" => macho.warn_dylib_install_name = true,

@@ -1,4 +1,4 @@
-use super::{CommonState, Input, InputKind, Result, State, bail, check_input_format};
+use super::{CommonState, InputKind, Result, State, bail, check_input_format};
 use bald_args_plain::{Grammar, Refusal, Step};
 use bald_args_state::ParseAction;
 use bald_args_threads::Request;
@@ -39,8 +39,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         set_threads(state.common, request)?;
         return Ok(ParseAction::Handled);
     }
-    let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     let macho = crate::takes_macho_options(state.common, state.macho);
+    if macho && bald_args_parse_macho::library::take(arg, argv, state.input, state.macho)? {
+        return Ok(ParseAction::Handled);
+    }
+    let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         // LLD parses this tuning option on all targets. Bald has no MIPS
         // backend, but the operand still takes precedence over joined -m.
@@ -68,10 +71,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--just-symbols" => symbols_or_rpath(next(arg)?, false, state),
         s if s.starts_with("--just-symbols=") => symbols_or_rpath(&s["--just-symbols=".len()..], false, state),
-        "-framework" | "-weak_framework" if macho => {
-            let kind = InputKind::Framework(next(arg)?.to_string());
-            state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input::<false>(kind) });
-        }
         "-b" | "--format" => set_input_format(state, next(arg)?)?,
         s if s.starts_with("--format=") => set_input_format(state, &s[9..])?,
         s if s.starts_with("-b") && s.len() > 2 => set_input_format(state, &s[2..])?,
@@ -97,18 +96,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // leak checkers) run.
         "--quick-exit" | "-quick-exit" => state.common.args.quick_exit = true,
         "--no-quick-exit" | "-no-quick-exit" => state.common.args.quick_exit = false,
-        // Not positional: ld64 loads every archive in full, wherever the
-        // flag appears.
-        "-all_load" if macho => state.macho.all_load = true,
-        // A library whose absence at runtime is tolerated.
-        "-weak_library" if macho => {
-            let kind = InputKind::File(next("-weak_library")?.into());
-            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
-        }
-        s if macho && s.starts_with("-weak-l") => {
-            let kind = InputKind::Lib(s["-weak-l".len()..].to_string());
-            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
-        }
         // Deprecated in ld64, which links these as -l, a path and
         // -framework would, warning.
         "-lazy_library" if macho => {
@@ -123,50 +110,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.macho.warnings.push("-lazy-l is deprecated, changing to regular link".into());
             state.input.push(InputKind::Lib(s[7..].to_string()));
         }
-        // Libraries the output keeps whatever -dead_strip_dylibs finds, or
-        // re-exports: each an input like -l, -framework or a path, whose
-        // index says which.
-        // -hidden-l is -l for an archive whose globals become private
-        // externs. An -upward_* dylib gets LC_LOAD_UPWARD_DYLIB.
-        s if macho
-            && (s.starts_with("-needed")
-                || s.starts_with("-reexport")
-                || s.starts_with("-hidden-l")
-                || s.starts_with("-upward")) =>
-        {
-            let (list, rest) = if let Some(rest) = s.strip_prefix("-needed") {
-                (Some(&mut state.macho.needed_inputs), rest)
-            } else if let Some(rest) = s.strip_prefix("-reexport") {
-                (Some(&mut state.macho.reexport_inputs), rest)
-            } else if let Some(rest) = s.strip_prefix("-upward") {
-                (Some(&mut state.macho.upward_inputs), rest)
-            } else {
-                (Some(&mut state.macho.hidden_inputs), &s["-hidden".len()..])
-            };
-            let kind = match rest {
-                "_library" => InputKind::File(next(s)?.into()),
-                "_framework" => InputKind::Framework(next(s)?.to_string()),
-                lib if lib.starts_with("-l") => InputKind::Lib(lib[2..].to_string()),
-                _ => return Ok(ParseAction::Unrecognized),
-            };
-            if let Some(list) = list {
-                list.push(state.input.inputs.len());
-            }
-            state.input.push(kind);
-        }
         // An archive, like -hidden-l, named by its path.
         "-load_hidden" if macho => {
             let kind = InputKind::File(next(arg)?.into());
             state.macho.hidden_inputs.push(state.input.inputs.len());
             state.input.push(kind);
         }
-        // ld64's -ObjC: pull every archive member that defines an
-        // Objective-C class or category, even if nothing references it.
-        // A category adds methods to a class that already exists, so
-        // nothing ever refers to the member by symbol and normal archive
-        // extraction leaves it out — the program then fails at runtime
-        // with an unrecognised selector.
-        "-ObjC" if macho => state.macho.objc_load = true,
         "-filelist" if macho => {
             let (spec, first) = (next("-filelist")?, state.input.inputs.len());
             bald_args_macho::for_filelist(spec, |path| {
@@ -185,14 +134,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             .map_err(|error| anyhow::anyhow!("-filelist {spec}: {error}"))?;
             state.macho.filelist_given = true;
             state.macho.filelist_inputs.push(first..state.input.inputs.len());
-        }
-        "-force_load" if macho => {
-            let value = next("-force_load")?;
-            let kind = match state.input.native_argv.operand(value).map_err(anyhow::Error::msg)? {
-                Some(path) => InputKind::NativeFile(path),
-                None => InputKind::File(value.into()),
-            };
-            state.input.inputs.push(Input { whole_archive: true, ..state.input.input::<false>(kind) });
         }
         _ => {
             return Ok(ParseAction::information(

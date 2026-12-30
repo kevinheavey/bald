@@ -587,6 +587,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-macho-words"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-args-common",
+ "bald-args-diagnostics",
+ "bald-args-lto",
+ "bald-args-macho",
+ "bald-args-parse-macho",
+ "bald-args-state",
+ "bald-args-threads",
+ "bald-args-values",
+ "bald-pool-policy",
+]
+
+[[package]]
 name = "bald-args-native"
 version = "21.0.0"
 dependencies = [
@@ -778,6 +794,7 @@ dependencies = [
  "bald-args-gnu-defaults",
  "bald-args-last-wins",
  "bald-args-lto",
+ "bald-args-macho-words",
  "bald-args-native",
  "bald-args-package-metadata",
  "bald-args-parse-a",

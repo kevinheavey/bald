@@ -3,7 +3,7 @@ mod elf;
 mod reporting;
 pub mod unresolved_action;
 use anyhow::{Result, bail};
-use bald_args_common::{Input, InputKind};
+use bald_args_common::InputKind;
 use bald_args_elf::SectionOrder;
 use bald_args_macho::MachoArgs;
 use bald_args_script::{load_dynamic_list, load_version_script};
