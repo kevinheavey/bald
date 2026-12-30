@@ -410,13 +410,21 @@ modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
-roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add", "crate::numbers::_::new", "crate::numbers::_::finish"]
-include = []
+roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::insert", "crate::values::_::numbered", "crate::numbers::intern", "crate::numbers::_::add", "crate::numbers::_::new", "crate::numbers::_::finish"]
+include = ["bald_ragged_table::_::iter"]
 labels = true
 cases = "WasmSlotCases"
-modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"] }
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "add_ok", "numbered_ok"], WasmOwnAddresses = ["Homes.new", "address_ok", "Homes.apart"], WasmSymbolMap = ["get_ok", "insert_ok"] }
 
 [wasm-values.models]
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.row" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.row_count" = "fun t => if h : t.length ≤ Usize.max then ok (.ofNatCore t.length (by scalar_tac)) else fail .panic"
 # An entry of a sorted map is its place: what comes before and after it.
 "alloc.collections.btree.map.entry.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
 # And the value once there is one.
