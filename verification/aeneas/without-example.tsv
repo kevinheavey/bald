@@ -55,8 +55,6 @@ args	response-bytes	ResponseFiles	CliResponse.Extracted.written_word_reads_back	
 args	response-bytes	ResponseMark	CliResponse.Extracted.mark_is_dropped	140
 args	response-bytes	ResponseReference	CliResponse.Extracted.reads_reference	140
 elf	aarch64-errata	ErrataStub	ErrataStub.write_exact	later
-elf	android-relocs	PackedRows	PackedRows.encode_exact	139
-elf	android-relocs	PackedRows	PackedRows.partial_refused	139
 elf	archive-providers	ProviderChoice	ProviderLists.choose_exact	145
 elf	archive-providers	ProviderChoice	ProviderLists.first_exact	145
 elf	archive-providers	ProviderLists	ProviderLists.group_exact	145
@@ -80,8 +78,6 @@ elf	arm-exidx	ExidxRows	ExidxRows.same_program	later
 elf	atomic-write	PublishOnce	PublishOnce.exchanged	133
 elf	atomic-write	PublishOnce	PublishOnce.fallback	133
 elf	atomic-write	PublishOnce	PublishOnce.irregular	133
-elf	binary-read	ForwardCursor	bald_binary_read.find_is_first	139
-elf	binary-read	ForwardCursor	bald_binary_read.new_is_ready	139
 elf	dynamic	DsoComplete	bald_dynamic.claim	132
 elf	dynamic	DsoDistinct	bald_dynamic.bald_dso_definitions.exact_gives	150
 elf	dynamic	DsoFirst	bald_dynamic.first_answer	150
@@ -139,8 +135,6 @@ elf	elf-finish-resolution	DriverEarlyClassifyConnect	LinkReference.Equivalence.D
 elf	elf-finish-resolution	DriverEarlyClassifyConnect	LinkReference.Equivalence.DriverEarlyClassify.ordinary_witness	driver
 elf	elf-finish-resolution	DriverPreparedPairNative	LinkReference.Equivalence.DriverPreparedPair.preparedPair	driver
 elf	elf-lto-diagnostics	DriverQuietLtoCheck	bald_elf_lto_diagnostics.DriverQuietLto.emptyNames	driver
-elf	elf-map	MapDispatch	MapDispatch.requested	139
-elf	elf-map	MapDispatch	MapDispatch.unwritten	139
 elf	elf-partial-policy	DriverPostPolicy	DriverPostPolicy.validateFinal	driver
 elf	elf-reserved-symbols	DriverReservedState	LinkReference.Equivalence.DriverReservedState.first_x86	driver
 elf	elf-stack-policy	StackPolicy	StackPolicy.verdict_exact	156
@@ -200,11 +194,6 @@ elf	input-cache-index	RepeatedPaths	RepeatedPaths.replace_exact	later
 elf	input-cache-index	RepeatedPaths	RepeatedPaths.walk_exact	later
 elf	input-cache-io	ExactRead	bald_input_cache_io.read_exact	later
 elf	input-cache-io	WholeWrite	bald_input_cache_io.WholeWrite.write_exact	later
-elf	input-dedup	KeptInputs	bald_input_dedup.boundaries_follow_the_kept_inputs	139
-elf	input-dedup	KeptInputs	bald_input_dedup.only_the_removed_inputs_go	139
-elf	input-elf32	SymbolRecords	SymbolRecords.read_back	139
-elf	input-facts	StandaloneShape	bald_input_facts.standalone_exact	139
-elf	input-materialize	MaterializeExtract	MaterializeExtract.direct_objects	139
 elf	input-parse	CacheJoin	bald_input_parse.cache_holds	139
 elf	input-parse	CacheJoin	bald_input_parse.object_gives	139
 elf	input-parse	ContentsRefuse	bald_input_parse.loaded_kept	139
@@ -710,7 +699,6 @@ shared	input-patch-relocs	PcRebase	bald_input_patch_relocs.other_fields_are_refu
 shared	input-patch-relocs	PcRebase	bald_input_patch_relocs.pc16_keeps_its_target	later
 shared	input-patch-relocs	PcRebase	bald_input_patch_relocs.pc32_keeps_its_target	later
 shared	input-patch-relocs	PcRebase	bald_input_patch_relocs.pc64_keeps_its_target	later
-shared	input-rank	ScriptRanks	ScriptRanks.next_outer	139
 shared	jobserver-tokens	TokenStream	bald_jobserver_tokens.cancellation_exact	133
 shared	jobserver-tokens	TokenStream	bald_jobserver_tokens.send_retries	133
 shared	layout-bin-sframe	SframeInputs	SframeInputs.tables_exact	153

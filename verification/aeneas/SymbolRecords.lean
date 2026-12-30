@@ -210,6 +210,14 @@ theorem read_back (s : bald_elf_abi.Sym) (fits : Fits s) :
     UScalar.eq_of_val_eq ((b.trans nb).trans (isV.trans low.symm)),UScalar.eq_of_val_eq ((c.trans nc).trans isZ)⟩
 
 
+/-- A function at address 0x1000 with 16 bytes. -/
+theorem function_back : ∃ r, bald_elf_abi.Sym32.Insts.CoreConvertTryFromShared0SymElf32RangeError.try_from ⟨5#u32,18#u8,0#u8,1#u16,0x1000#u64,16#u64⟩ = ok (.Ok r) ∧
+    ∀ e : Array Std.U8 16#usize, e.val = record r → ∃ t, widened false e = ok (.Ok t) ∧ t.st_size.val = 16 := by
+  obtain ⟨r,run,back⟩ := read_back ⟨5#u32,18#u8,0#u8,1#u16,0x1000#u64,16#u64⟩ (by simp [Fits])
+  refine ⟨r,run,fun e is => ?_⟩
+  obtain ⟨t,read,rfl⟩ := back e is
+  exact ⟨_,read,by simp⟩
+
 #print axioms narrow_exact
 #print axioms widened_exact
 #print axioms read_back
