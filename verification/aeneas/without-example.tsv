@@ -117,7 +117,6 @@ macho	macho-unwind-write	UnwindSuits	UnwindSuits.suits	153
 pe	bucket-sort	SortFew	SortFew.sort_by_few_stable	147
 pe	bucket-sort	SortScatter	SortScatter.scatter_ok	147
 pe	coff	CoffReads	CoffReads.object_exact	145
-pe	coff	ShortImport	ShortImport.import_exact	145
 pe	coff-tail-merge	TailOrder	TailOrder.compared	146
 pe	coff-tail-merge	TailOrder	TailOrder.keyed	146
 pe	coff-tail-merge	TailPack	TailPack.packed	146

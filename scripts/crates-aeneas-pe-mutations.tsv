@@ -379,3 +379,7 @@ PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => tr
 PeRoleSuffix	pe-section-gc	pe-comdat:src/lib.rs	Some((&name[at + 1..], true))	Some((&name[at..], true))	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 4, 100, 0, 100, 100]	PeWalkRoles	function_exact
 PeRolePlain	pe-section-gc	pe-comdat:src/lib.rs	if !is_comdat(o, section) {	if is_comdat(o, section) {	some [100, 1, 4, 100, 0, 7, 100]	none	PeWalkRoles	settle_exact
 PeRoleNamed	pe-section-gc	pe-comdat:src/lib.rs	if !are_final(o, noted.len()) {	if are_final(o, noted.len()) {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 0, 4, 100, 0, 100, 100]	PeWalkRoles	roles_exact
+ArchiveTable	coff	coff-archive:src/lib.rs	            | b"//"	            | b"/x"	some ("//", 3, true, 72)	some ("//", 3, false, 72)	ArchiveTables	linker_member_exact
+ArchiveSize	coff	ar:src/lib.rs	value.checked_mul(10)?	value.checked_mul(8)?	some ("a.o/", 12, false, 144)	some ("a.o/", 10, false, 142)	ArchiveHeader	prefix_run
+ArchiveNext	coff	ar:src/lib.rs	|next| next & !1	|next| next	some ("a.o/", 12, false, 144)	some ("a.o/", 12, false, 145)	ArchiveHeader	even_exact
+ArchiveImport	coff	coff-archive:src/lib.rs	prefix.u16_le::<2>() == 0xffff	prefix.u16_le::<2>() != 0xffff	some 2	some 1	ArchiveContents	contents_exact
