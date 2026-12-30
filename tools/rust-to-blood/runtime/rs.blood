@@ -4743,3 +4743,32 @@ pub fn Searcher.memory_usage(s: Searcher) -> u64 {
 pub fn SearcherMatch.pattern(m: SearcherMatch) -> u64 { m.pattern }
 pub fn SearcherMatch.start(m: SearcherMatch) -> u64 { m.start }
 pub fn SearcherMatch.end(m: SearcherMatch) -> u64 { m.end }
+
+/// `isatty`: whether the request for the settings of a terminal succeeds. The number is Linux's `TCGETS`.
+pub fn is_terminal(fd: i32) -> bool needs { std.os.Libc } {
+    let settings = std.os.SockValue { bytes: [0u8; 128] }
+    let r: Result<i32, std.os.Errno> = try std.os.Libc.ioctl(fd, 0x5401, mut settings)
+    r is .Ok(_)
+}
+
+/// `getrandom::Error`, always the system's.
+@derive(Copy)
+pub struct RandomError { code: i32 }
+
+pub fn RandomError.code(e: RandomError) -> Option<i32> { .Some(e.code) }
+
+pub fn RandomError.debug(mut out: str, e: RandomError, alternate: bool) {
+    if alternate { panic<()>("a pretty `getrandom::Error` is not translated") }
+    std.text.push(mut out, "Error { os_error: ${e.code} }")
+}
+
+pub fn fill_random(mut into: [u8]) -> Result<(), RandomError> needs { std.sys.Random } {
+    let r: Result<Vec<u8>, std.os.Errno> = try std.sys.Random.bytes(into.len())
+    match r {
+        .Ok(bytes) => {
+            for i in 0..into.len() { into[i] = bytes[i] }
+            .Ok(())
+        }
+        .Err(e) => .Err(RandomError { code: e.code })
+    }
+}
