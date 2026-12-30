@@ -60,6 +60,7 @@ bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
 bald-elf-replace-first-copy
+bald-elf-replace-merged
 bald-elf-replace-reloc
 bald-elf-replace-reloc-aarch64
 bald-elf-replace-reloc-riscv64
@@ -142,6 +143,7 @@ bald-macho-incr-thunks
 bald-macho-indirect-slots
 bald-macho-known-addresses
 bald-macho-live
+bald-macho-profile-chain
 bald-macho-read
 bald-macho-references
 bald-macho-rel
@@ -185,11 +187,13 @@ bald-pe-arm64ec-names
 bald-pe-asan-libs
 bald-pe-fast-reloc
 bald-pe-icf-types
+bald-pe-incr-collected
 bald-pe-incr-dependencies
 bald-pe-incr-load-order
 bald-pe-incr-place-aliases
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
+bald-pe-incr-sections
 bald-pe-incr-unwinds
 bald-pe-library-machine
 bald-pe-output-field

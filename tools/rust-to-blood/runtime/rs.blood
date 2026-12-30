@@ -430,6 +430,19 @@ pub fn PathBuf.pop(mut p: PathBuf) -> bool {
     false
 }
 
+/// Adds to the file name, after which nothing stays.
+pub fn PathBuf.add_extension(mut p: PathBuf, ext: [u8]) -> bool {
+    if std.bytes.find_byte_opt(ext, 47) is .Some(_) { panic<()>("extension cannot contain path separators") }
+    if Path.file_name(PathBuf.view(p)) is .None { return false }
+    if ext.len > 0 {
+        let whole: Vec<u8> = std.slice.to_vec(path_trim(PathBuf.view(p)))
+        whole.push(46)
+        whole.push_bytes(ext)
+        p = PathBuf.new(whole)
+    }
+    true
+}
+
 pub fn Path.with_extension(p: [u8], ext: [u8]) -> PathBuf {
     if Path.file_name(p) is .None { return PathBuf.new(p) }
     let whole = path_trim(p)
@@ -2144,6 +2157,16 @@ pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
 }
 
 /// Blood can reverse a `Vec`, but no slice.
+pub fn rotate_left<T>(mut xs: [T], mid: u64) {
+    if mid > xs.len() { panic<()>("assertion failed: mid <= self.len()") }
+    std.slice.rotate(mut xs, 0, mid, xs.len())
+}
+
+pub fn rotate_right<T>(mut xs: [T], k: u64) {
+    if k > xs.len() { panic<()>("assertion failed: k <= self.len()") }
+    std.slice.rotate(mut xs, 0, xs.len() - k, xs.len())
+}
+
 pub fn reverse<T>(mut xs: [T]) {
     for i in 0..xs.len() / 2 {
         std.slice.swap(mut xs, i, xs.len() - 1 - i)
@@ -3300,6 +3323,10 @@ fn read_u64(b: [u8], at: u64) -> u64 {
         x |= b[at + i].to_u64() << (8 * i)
     }
     x
+}
+
+pub fn U128.from_be_bytes(b: [u8; 16]) -> U128 {
+    U128 { hi: std.u64.swap_bytes(read_u64(b, 0)), lo: std.u64.swap_bytes(read_u64(b, 8)) }
 }
 
 pub fn U128.from_le_bytes(b: [u8; 16]) -> U128 {
@@ -4771,4 +4798,13 @@ pub fn fill_random(mut into: [u8]) -> Result<(), RandomError> needs { std.sys.Ra
         }
         .Err(e) => .Err(RandomError { code: e.code })
     }
+}
+
+/// `f64::total_cmp`: the order of the bits, where those of a negative number count down.
+pub fn total_cmp(a: f64, b: f64) -> Ordering {
+    let x: i64 = std.f64.to_bits(a).to_i64()
+    let y: i64 = std.f64.to_bits(b).to_i64()
+    if x < 0 { x = x ^ std.i64.MAX }
+    if y < 0 { y = y ^ std.i64.MAX }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
 }

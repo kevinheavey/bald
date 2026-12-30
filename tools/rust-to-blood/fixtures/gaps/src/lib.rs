@@ -861,7 +861,7 @@ fn a_value_that_a_map_does_not_have() {
     books.row(b"b").size += 1;
 }
 
-/// Blood's trees lend no value to change.
+/// Blood's trees lend no value to change: it is taken out and put back.
 fn sell_in_order(sold: &mut std::collections::BTreeMap<u32, u64>, id: u32) {
     *sold.get_mut(&id).unwrap() += 1;
 }

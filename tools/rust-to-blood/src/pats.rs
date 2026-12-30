@@ -767,6 +767,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         lets: Vec<String>,
         changed: bool,
         value: bool,
+        shown: Option<String>,
         f: impl FnOnce(&mut Self) -> R<Vec<String>>,
     ) -> R<Vec<String>> {
         let mut lines = lets;
@@ -776,27 +777,51 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lines.extend(f(self)?);
             return Ok(lines);
         }
-        let body = self.with_refill(back.clone(), f)?;
-        lines.extend(body);
+        self.refills.push((self.loops.len(), back.clone()));
+        let outer = self.arm_taken.replace((self.refills.len() - 1, self.nest.len() + 1));
+        let body = f(self);
+        self.arm_taken = outer;
+        // The arm may have given the place another value.
+        let back = self.refills.pop().unwrap().1;
+        lines.extend(body?);
         let last = lines.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         if ["return", "break", "continue"].iter().any(|k| last.starts_with(k)) {
             return Ok(lines);
         }
         if value {
             let result = lines.pop().unwrap();
-            if is_literal(&result) {
+            if back.is_empty() {
+                lines.push(result);
+            } else if is_literal(&result) {
                 lines.push(back);
                 lines.push(result);
             } else {
                 let name = self.fresh("result");
-                lines.push(format!("let {name} = {result}"));
+                // Blood takes the type of a bare variant from the variable.
+                let shown = shown.filter(|_| result.starts_with('.')).map_or(String::new(), |t| format!(": {t}"));
+                lines.push(format!("let {name}{shown} = {result}"));
                 lines.push(back);
                 lines.push(format!("move {name}"));
             }
-        } else {
+        } else if !back.is_empty() {
             lines.push(back);
         }
         Ok(lines)
+    }
+
+    /// An arm that assigns to what its pattern took apart, which nothing refers to any more.
+    pub fn end_taken(&mut self, lhs: ExprId) -> R<()> {
+        let Some((at, _)) = self.arm_taken.filter(|a| a.1 == self.nest.len()) else { return Ok(()) };
+        let (lines, place) = self.buffer(|cx| {
+            let taken = std::mem::take(&mut cx.refills[at].1);
+            let place = cx.place(lhs);
+            cx.refills[at].1 = taken;
+            place
+        })?;
+        if lines.is_empty() && self.refills[at].1.starts_with(&format!("{place} = ")) {
+            self.refills[at].1.clear();
+        }
+        Ok(())
     }
 
     /// `match` and what rustc turns into it.
@@ -1003,7 +1028,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                         conds.push(self.guard(guard)?);
                     }
-                    lines = self.taken_arm(back, lets, changed, value, |cx| cx.body(a.body, discard))?;
+                    let of = self.et(a.body);
+                    let shown = if value && !of.is_never() { Some(self.tr.ty(of, span)?) } else { None };
+                    lines = self.taken_arm(back, lets, changed, value, shown, |cx| cx.body(a.body, discard))?;
                 }
             }
             self.vars = vars;
@@ -1429,7 +1456,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Mut(place, t) => {
                 let (shown, conds, back, lets, changed) = self.taking(pat, &place, t)?;
                 let shown = if conds.is_empty() { shown } else { format!("{shown} if {}", conds.join(" && ")) };
-                let lines = self.taken_arm(back, lets, changed, value, yes)?;
+                let lines = self.taken_arm(back, lets, changed, value, None, yes)?;
                 first = arm(&shown, lines, value);
                 self.vars = vars;
                 let rest = self.fresh("rest");
