@@ -231,6 +231,9 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 - `Linked` says that the patcher that `emit` calls is the one of the other proof. Each translation has its own copy of the types.
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
+For the last, `rewrite_ok` in [WasmShortenAll](../verification/aeneas/WasmShortenAll.lean) proves that `bald_wasm_compress::compress::rewrite` returns the body that the Lean
+linker writes with short numbers, and `Records.Fits.contents_short` in [WasmLinkShort](../verification/WasmLinkShort.lean) that this body is what the claim asks for.
+`finished_stage` in [WasmCodeShort](../verification/aeneas/WasmCodeShort.lean) proves stage `Code` from such bodies. The loop between them is not proved yet.
 
 **An example.** [WasmLinkSmall](../verification/WasmLinkSmall.lean) is a program of one file, with a function, a variable and a string: the `Link`, the module and
 the numbers of its things, with a proof of `Records.Fits`. [WasmPatchExample](../verification/aeneas/WasmPatchExample.lean) has the same program as Bald's

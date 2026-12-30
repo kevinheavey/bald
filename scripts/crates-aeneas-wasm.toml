@@ -185,8 +185,10 @@ modules = { Straight = [], StubBytes = [], LeFields = [], WasmFieldKinds = ["enc
 roots = ["crate::compress::rewrite", "crate::compress::locations::Locations::try_shift", "crate::compress::locations::Locations::insert", "crate::compress::locations::Locations::get", "crate::compress::locations::Locations::unchanged_row"]
 include = ["bald_ragged_table::_", "bald_binary_write::_", "bald_wasm_binary::binary::uint_bytes", "bald_wasm_binary::binary::uint_len", "bald_wasm_reloc_field::_", "bald_wasm_object::object::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field"]
+parallel = true
+models = { "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmCompressCases"
-modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"], WasmRaggedRows = [], WasmLocations = ["get_exact", "insert_exact", "shift_exact", "row_exact"], WasmCompressExample = ["shortens", "shifted", "inserted", "found"] }
+modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"], ParLaws = [], WasmRun = [], WasmFieldCopy = [], WasmShortenAll = ["rewrite_ok"], WasmRaggedRows = [], WasmLocations = ["get_exact", "insert_exact", "shift_exact", "row_exact"], RunForward = [], WasmCompressExample = ["shortens", "rewritten", "shifted", "inserted", "found"] }
 
 [wasm-incr-state]
 roots = ["crate::offsets::PatchField::value"]
@@ -718,7 +720,7 @@ parallel = true
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
 opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
 cases = "WasmBodyCases"
-modules = { Straight = [], ParLaws = [], WasmRun = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = [], WasmCodeStage = ["code_stage"], RunForward = [], WasmCodeExample = ["placed"] }
+modules = { Straight = [], ParLaws = [], WasmRun = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = [], WasmCodeStage = ["code_stage"], WasmCodeShort = ["emit_finished", "finished_stage"], RunForward = [], WasmCodeExample = ["placed"], WasmCodeShortExample = ["shortened"] }
 
 # How data segments are written, and all of them as one in a movable module.
 [wasm-segments]

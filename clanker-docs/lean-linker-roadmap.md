@@ -3623,7 +3623,9 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
    `Answers`, and that `imports::run` refuses undefined names.
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
-Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.
+Left out so far: padding for incremental links, data fields that hold a place in the code section, and `--compress-relocations`. For the last, `rewrite_ok` and
+`Records.Fits.contents_short` prove that a shortened body has the contents that the claim asks for, and `finished_stage` that `emit` puts finished bodies in
+their places. The loop that shortens each function, in a crate where Aeneas can see it, is on `claude/stream-135-compress` and waits for [stream 157](#shared-parts).
 
 **Done when** both stages are proved about Bald, given the numbers.
 

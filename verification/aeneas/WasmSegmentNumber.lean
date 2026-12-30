@@ -3,7 +3,7 @@ import EachMut
 
 /-! The numbers of the data segments that a module stores. `number` counts them after those that code names itself. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop EachMut
-open bald_wasm_image_data bald_wasm_segments
+open bald_wasm_image_data bald_wasm_image_data.bald_wasm_segments
 namespace WasmSegmentNumber
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
