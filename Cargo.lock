@@ -23280,6 +23280,7 @@ dependencies = [
  "bald-pe-guard-rows",
  "bald-pe-image-layout",
  "bald-pe-incr-synthetic",
+ "bald-pe-resolve-target",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",

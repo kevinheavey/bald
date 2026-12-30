@@ -235,8 +235,8 @@ pub fn direct<'a, 'p: 'a>(
             && !local_weak.contains(name)
             && !aliases().contains(name)
     };
-    // The full resolver's `named`: a definition; else a weak name's
-    // fallback, an import, then an /ALTERNATENAME target. A name that
+    // The full resolver's `search`: a definition or an import's slot; else a
+    // weak name's fallback, an import's thunk, then an /ALTERNATENAME target. A name that
     // resolves to none of them keeps the full resolver.
     let steps = symbols.alias_limit();
     let by_name = |start: Name<'a>, kind: usize, typed: bool| -> Option<Option<u64>> {
@@ -251,17 +251,20 @@ pub fn direct<'a, 'p: 'a>(
             if local_weak.contains(name) {
                 return None;
             }
+            if name == b"__ImageBase" {
+                return undefined(name).then_some(None);
+            }
+            if let Some(&slot) = name.strip_prefix(b"__imp_").and_then(|name| imports.slots.get(name)) {
+                return Some((kind == 1).then_some(slot));
+            }
             if let Some(&fallback) = symbols.coff_weak_by_source.get(name) {
                 next = wanted.name(fallback);
                 continue;
             }
-            let imported = if kind == 1 {
-                name.strip_prefix(b"__imp_").and_then(|name| imports.slots.get(name))
-            } else {
-                imports.thunks.get(name)
-            };
-            if let Some(&rva) = imported {
-                return Some(Some(rva));
+            if kind != 1
+                && let Some(&thunk) = imports.thunks.get(name)
+            {
+                return Some(Some(thunk));
             }
             match symbols.alternate_by_source.get(name) {
                 Some(&alternate) => next = wanted.name(alternate),
