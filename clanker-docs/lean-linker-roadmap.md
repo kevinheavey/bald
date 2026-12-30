@@ -2250,7 +2250,7 @@ of versions to stream 143. After that comes `CommandEnd.Ready` (below).
   parser and `finish_parse`, which chooses the emulation, reads order files and prints versions. Move them into the crate in the same way.
   Aeneas repeats the rest of a function after each branch, so each function there has few of them.
 - `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
-  assumptions about the driver (`CommandClaim.Driver`) can hold. Prove them about Bald: its search for libraries, and two steps for library scripts,
+  assumptions about the driver (`CommandClaim.Driver`) can hold. `CommandExample` runs the parser and `finish` on real commands. Prove them about Bald: its search for libraries, and two steps for library scripts,
   to look in one more directory and to open the file of an INCLUDE (`CommandFiles.Scripts`). `ScriptReader` has the rest of the reader.
 
 ### Options that the reference refuses

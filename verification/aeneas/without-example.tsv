@@ -14,14 +14,6 @@ elf	archive-providers	ProviderChoice	ProviderLists.choose_exact	145
 elf	archive-providers	ProviderChoice	ProviderLists.first_exact	145
 elf	archive-providers	ProviderLists	ProviderLists.group_exact	145
 elf	archive-providers	ProviderLists	ProviderLists.unique_exact	145
-elf	args	BaldStageCommand	BaldStageCommand.archives	140
-elf	args	BaldStageCommand	BaldStageCommand.builds	140
-elf	args	CommandAsked	CommandAsked.agrees	140
-elf	args	CommandComplete	CommandComplete.settings_claim	140
-elf	args	CommandEnd	CommandEnd.end_agrees	140
-elf	args	CommandHanded	CommandHanded.checks	140
-elf	args	CommandHanded	CommandHanded.told_agrees	140
-elf	args	CommandSettle	CommandSettle.defined	140
 elf	args-types	DriverPostEditInputs	DriverPostEdit.common_projection	driver
 elf	arm-be8	ArmPieces	ArmPieces.every_range	later
 elf	arm-be8	ArmPieces	ArmPieces.restored	later

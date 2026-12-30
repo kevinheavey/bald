@@ -4234,7 +4234,9 @@ do for a covered line.
   [CommandApplied](../verification/aeneas/CommandApplied.lean) applies `claim` and `arguments_claim` to one real command, `ld -static -o out c.o lib.a`.
 - [CommandAsked](../verification/aeneas/CommandAsked.lean): the same for the options of every kind of x86-64 output. `asked` turns the state of the
   parser into the [settings](claim-stages.md#arguments) of the claim for system links, and `options_claim` shows that they are those of the Lean linker for all
-  commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim` if `Handled` holds for all of them. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold. `agrees` goes from the relation `Carries` to the 43 conditions, and
+  commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim` if `Handled` holds for all of them. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold.
+  [CommandExample](../verification/aeneas/CommandExample.lean) runs the translated parser and its last steps on real commands with `run_def`, so it has the states that the theorems
+  about them assume (`Carries`, `CommandEnd.Ready`), and the options in the end. `agrees` goes from the relation `Carries` to the 43 conditions, and
   `settings_made` says what options the reference makes of a job. This is about the parser's state. The `LinkArgs` that `ElfBuildStates` makes of it
   are only tested, by `argument_stage.py`, apart from the fields in `BaldStageCommand.builds`.
 - [CommandComplete](../verification/aeneas/CommandComplete.lean): `arguments_claim` is **`ArgumentsClaim` for the parser, without the condition `Handled`**.
