@@ -256,7 +256,7 @@ some of them, and Emscripten reads JavaScript from there. -/
 def Link.offerBounds (l : Link) (offers : List Offered) (r : Reached) : List Offered × Reached :=
   let sections := r.things.foldl (fun names t => match t with
     | .data f s _ => match l.segment? f s with
-      | some (info, _) => if isIdentifier info.name ∧ !names.contains info.name then names.push info.name else names
+      | some (info, _) => if isIdentifier info.name ∧ info.flags &&& 2 = 0 ∧ !names.contains info.name then names.push info.name else names
       | none => names
     | _ => names) #[]
   let bounds := (sections.toList.flatMap fun x => ["__start_" ++ x, "__stop_" ++ x]).filter fun n =>

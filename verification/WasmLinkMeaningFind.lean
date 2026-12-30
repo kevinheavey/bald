@@ -1,4 +1,4 @@
-import WasmLinkMeaningMemory
+import WasmLinkMeaningBounds
 
 /-! Find the number of each thing in a finished module by following it from
 its exports. Nothing depends on this being right, because `check` decides
@@ -85,6 +85,22 @@ partial def Link.reach (l : Link) (locals : Bool) (roots : List Thing) : List Na
         go (seen.insert t) live (more ++ l.leads live t ++ rest)
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap (fun f => run f ++ retained f) ++ roots)
 
+/-- Where the segments of a section are if it starts at `a`, and its end. Strings are one after another, or with `share`, each is there once. -/
+def Link.bounded (l : Link) (memory : ByteArray) (kept : Thing → Bool) (share : Bool) (a : Nat) (section_ : String) : Option (List (Thing × Nat) × Nat) := do
+  let segments ← ((l.section_ section_).filter fun (f, s) => match l.segment? f s with
+    | some (info, bytes, _) => if Segment.strings info then (stringsOf bytes).any fun q => kept (.data f s q.1) else kept (.data f s 0)
+    | none => false).mapM fun (f, s) => (l.segment? f s).map ((f, s), ·)
+  let (apart, stop) := segments.foldl (fun (found, a) ((f, s), info, bytes, _) =>
+    let a := (a+2^info.align-1)/2^info.align*2^info.align
+    (((f, s), info, bytes, a) :: found, a+bytes.size)) ([], a)
+  if !share then
+    guard (apart.all fun (_, info, bytes, a) => !Segment.strings info || sameBytes memory bytes a 0 bytes.size)
+    return (apart.map fun ((f, s), _, _, a) => (.data f s 0, a), stop)
+  let shared ← segments.mapM fun ((f, s), _, bytes, _) => do
+    let at_ ← (stringsOf bytes).mapM fun q => ((List.range (stop-a)).find? fun i => sameBytes memory bytes (a+i) q.1 q.2).map fun i => (a+i, a+i+q.2)
+    return ((Thing.data f s 0, (at_.head?.elim a (·.1))), at_.foldl (fun e q => max e q.2) a)
+  return (shared.map (·.1), shared.foldl (fun e x => max e x.2) a)
+
 /-- Give numbers to the things that `t` leads to, knowing its own. `kept` says what the module has, as far as `reach` can tell. -/
 def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Thing → Bool) (t : Thing)
     (n : Nat) : List (Thing × Nat) :=
@@ -98,12 +114,8 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
   let calls := ((functionAt out n).bind fun (_, body) => ops? body).getD [] |>.filterMap fun
     | .call i => some i
     | _ => none
-  let walk (a : Nat) (section_ : String) : List (Thing × Nat) × Nat :=
-    ((l.section_ section_).filter fun (f, s) => kept (.data f s 0)).foldl (fun (found, a) (f, s) => match l.segment? f s with
-      | some (info, bytes, _) =>
-        let a := (a+2^info.align-1)/2^info.align*2^info.align
-        ((.data f s 0, a) :: found, a+bytes.size)
-      | none => (found, a)) ([], a)
+  let walk := fun a section_ => l.bounded memory kept false a section_
+  let shares := fun a section_ => l.bounded memory kept true a section_
   match t with
   | .func f i => (do
       let o ← l.files[f]?
@@ -129,15 +141,16 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
   | .made name =>
     if name.startsWith "__start_" then
       let section_ := (name.drop 8).toString
-      let (found, stop) := walk n section_
+      let (found, stop) := (walk n section_ <|> shares n section_).getD ([], n)
       (.made ("__stop_" ++ section_), stop) :: found
     else if name.startsWith "__stop_" then
       let section_ := (name.drop 7).toString
-      let size := (walk 0 section_).2
-      -- Padding depends on the start, so try the few that are possible.
-      ((List.range 4096).findSome? fun i =>
-        let start := n-size+i
-        if (walk start section_).2 = n then some [(.made ("__start_" ++ section_), start)] else none).getD []
+      let size := ((l.section_ section_).map fun p => (l.segment? p.1 p.2).elim 0 (·.2.1.size)).sum
+      -- Padding depends on the start, and strings may be shared, so try what is possible.
+      let start (walk : Nat → String → Option (List (Thing × Nat) × Nat)) := (List.range (size+4096)).findSome? fun i =>
+        (walk (n-i) section_).bind fun (found, stop) =>
+          if i ≤ n ∧ stop = n then some ((.made ("__start_" ++ section_), n-i) :: found) else none
+      (start walk <|> start shares).getD []
     else []
   | _ => []
 

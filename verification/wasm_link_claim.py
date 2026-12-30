@@ -484,6 +484,66 @@ def references(work):
     print("a function that no table has")
 
 
+# Tables of strings, which linkers may merge, between `__start_` and `__stop_`.
+BOUNDED = """
+.section .text.main{i},"",@
+.globl main{i}
+.type main{i},@function
+main{i}:
+  .functype main{i} () -> (i32)
+  i32.const __stop_table
+  i32.const __start_table
+  i32.sub
+  end_function
+.section table,"S",@
+.Lnames{i}:
+  .asciz "{first}"
+  .asciz "{second}"
+  .size .Lnames{i}, {size}
+.section .data.use{i},"",@
+.globl use{i}
+use{i}:
+  .int32 .Lnames{i}
+  .size use{i}, 4
+"""
+
+
+def bounded(work):
+    """What `__start_` and `__stop_` bound: strings that several files share, and not the thread-locals in a section of the same name."""
+    files = []
+    for i, (first, second) in enumerate((("hello", "!"), ("lo", "world"), ("world", "hello"))):
+        source, object_ = work / f"strings{i}.s", work / f"strings{i}.o"
+        source.write_text(BOUNDED.format(i=i, first=first, second=second, size=len(first + second) + 2))
+        run(CLANG, "--target=wasm32", "-c", source, "-o", object_)
+        files += [object_, f"--export=main{i}", f"--export=use{i}"]
+    (work / "threads.c").write_text('''
+extern int __start_table[], __stop_table[];
+__attribute__((section("table"))) _Thread_local int mine = 3;
+int count(void) { return __stop_table - __start_table + mine; }
+''')
+    (work / "plain.c").write_text('__attribute__((section("table"))) int one = 1, two = 2;\n')
+    for name in ("threads", "plain"):
+        run(CLANG, "--target=wasm32", "-matomics", "-mbulk-memory", "-O1", "-c", work / f"{name}.c", "-o", work / f"{name}.o")
+    mixed = ["--export=count", "--export=one", work / "threads.o", work / "plain.o"]
+    commands = 0
+    for args in (*([*files, *options] for options in product(("-O0", "-O1", "-O2"), ("--gc-sections", "--no-gc-sections"))), mixed,
+                 [*mixed, "--no-gc-sections"]):
+        args = ["--no-entry", *args]
+        commands += 1
+        for linker, path in ALL.items():
+            output = work / f"{linker}.wasm"
+            run(path, *args, "-o", output)
+            if (found := verdict(output, args)) != "right":
+                ERRORS.append(f"{linker}, bounds of a section {args[-2:]}: {found}")
+            elif files[0] in args:
+                # Only the bounds lead to this string.
+                data = output.read_bytes()
+                output.write_bytes(replaced(data, data.index(b"!\0"), b"?"))
+                if "a string is missing" not in (found := verdict(output, args)):
+                    ERRORS.append(f"{linker}, another string between the bounds: {found}")
+    print(f"{commands} commands with bounds of sections")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -498,6 +558,8 @@ def main():
         described(root / "described")
         (root / "numbered").mkdir()
         numbered(root / "numbered")
+        (root / "bounded").mkdir()
+        bounded(root / "bounded")
         (root / "threads").mkdir()
         threads(root / "threads")
         (root / "references").mkdir()

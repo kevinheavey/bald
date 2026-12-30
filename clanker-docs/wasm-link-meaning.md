@@ -79,6 +79,8 @@ does anything else, the module is refused. The start function may also clear mem
   `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given. Without shared memory,
   thread-locals are not among them, as a loader cannot tell their addresses.
 - The bounds `__start_x` and `__stop_x` of a section with nothing in the module may be left to the loader, as wasm-ld does.
+- If segments `x` consist of strings, linkers may merge these. Then `__start_x` to `__stop_x` covers each of the strings and nothing else but zeros, in any order
+  (`Link.Encloses`). A thread-local segment `x` is not between the bounds, since it is part of the threads' block.
 - A name that a shared library on the command line supplies takes the place of a weak definition.
 
 `global_exact` draws out what this means for code that reads an address from a global. That the loader puts the right

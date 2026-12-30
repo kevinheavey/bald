@@ -1,4 +1,4 @@
-import WasmLinkMeaningMemory
+import WasmLinkMeaningBounds
 
 /-! Decide `Preserves` for given numbers. `check_sound` says that a module
 which passes does preserve its inputs. -/
@@ -19,12 +19,6 @@ theorem checkAll_sound {test : α → Result Unit} {l : List α} (h : checkAll t
     rcases List.mem_cons.mp ha with rfl | ha
     · exact hb
     · exact ih hr a ha
-
-theorem require_iff {p : Prop} {_ : Decidable p} {reason u} (h : require (decide p) reason = .ok u) : p := by
-  simpa using require_ok.mp h
-
-theorem mem_place {im : Image} {t n} (h : im.at t = some n) : (t, n) ∈ im.place.toList :=
-  Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr h
 
 def checkGlobal (out : Module) (n value : Nat) (mutable : Bool) : Result Unit := do
   let g ← must (defined? out isGlobal out.globals n) s!"no global {n}"
@@ -211,38 +205,6 @@ theorem Link.mem_spans {l : Link} {im : Image} {t a x} (h : im.at t = some a) (h
     x ∈ l.spans im :=
   List.mem_filterMap.mpr ⟨(t, a), mem_place h, hs⟩
 
-def Link.checkWalk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → Result Unit
-  | a, [], b => require (a = b) s!"ends at {a} instead of {b}"
-  | a, (f, s) :: rest, b => do
-    let (info, bytes, _) ← must (l.segment? f s) "missing segment"
-    let n ← must (im.at (.data f s 0)) s!"segment {s} of file {f} has no address"
-    require (n = (a+2^info.align-1)/2^info.align*2^info.align) s!"a gap at {n} after {a}"
-    l.checkWalk im (n+bytes.size) rest b
-
-theorem Link.checkWalk_sound {l : Link} {im a segments b}
-    (h : l.checkWalk im a segments b = .ok ()) : Walk l im a segments b := by
-  induction segments generalizing a with
-  | nil =>
-    have : a = b := require_iff h
-    exact this ▸ .done
-  | cons p rest ih =>
-    obtain ⟨f, s⟩ := p
-    obtain ⟨⟨info, bytes, fixups⟩, hs, h⟩ := bind_ok.mp h
-    obtain ⟨n, hn, h⟩ := bind_ok.mp h
-    obtain ⟨_, ha, h⟩ := bind_ok.mp h
-    exact .next (must_ok hs) (must_ok hn) (require_iff ha) (ih h)
-
-def Link.checkBounds (l : Link) (im : Image) (name : String) (a b : Nat) : Result Unit := do
-  require ((l.section_ name).all fun p => !l.retains im.live p || im.places p) s!"a segment of {name} is missing"
-  l.checkWalk im a ((l.section_ name).filter im.places) b
-
-theorem Link.checkBounds_sound {l : Link} {im name a b}
-    (h : l.checkBounds im name a b = .ok ()) : l.Bounds im name a b := by
-  obtain ⟨_, hr, h⟩ := bind_ok.mp h
-  refine ⟨fun p hp hk => ?_, Link.checkWalk_sound h⟩
-  have := List.all_eq_true.mp (require_ok.mp hr) p hp
-  simpa [hk] using this
-
 /-- The addresses that code stores to for the fields of a thing at `n`. -/
 def Link.storedBy (l : Link) (im : Image) (t : Thing) (n : Nat) : List Nat :=
   match t with
@@ -377,10 +339,10 @@ def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (
   | _ =>
     if name.startsWith "__start_" then do
       let stop ← must (im.at (.made ("__stop_" ++ name.drop 8))) "the section has no end"
-      l.checkBounds im (name.drop 8).toString n stop
+      l.checkBounds out memory im (name.drop 8).toString n stop
     else if name.startsWith "__stop_" then do
       let start ← must (im.at (.made ("__start_" ++ name.drop 7))) "the section has no start"
-      l.checkBounds im (name.drop 7).toString start n
+      l.checkBounds out memory im (name.drop 7).toString start n
     else .error s!"unknown symbol {name}"
 
 theorem Link.checkMade_sound {l : Link} {out im n name}
