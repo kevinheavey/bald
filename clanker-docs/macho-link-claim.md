@@ -371,10 +371,11 @@ same places in the same order, with the same contents. The names agree too if th
 They also agree if they stand in the table of a GNU archive, as long as there is one table and each line ends with a slash and a newline, as `ar` writes them.
 [ArchiveWalkExample](../verification/aeneas/ArchiveWalkExample.lean) applies the theorem to such an archive.
 
-The theorem leaves out:
+`thin_ok` in [ArchiveOrigin](../verification/aeneas/ArchiveOrigin.lean) proves the same about thin archives, which have paths instead of contents: both linkers find the same members in the same order,
+with the same paths if the lines of the table end as `ar` writes them, and the same place in another archive for a member that comes from one (`/POSITION:PLACE`).
+[ArchiveThinExample](../verification/aeneas/ArchiveThinExample.lean) has one of each. The first name must not start with `__.SYMDEF`, since no tool writes the index of BSD into a thin archive.
 
-- thin archives.
-- the code around it, which slices the contents out on several threads and makes the names for messages.
+The theorems leave out the code around them, which slices the contents out on several threads, opens the files of thin archives and makes the names for messages.
 
 Its conditions are true of ordinary files. If the first name is written into the header and starts with `__.SYMDEF`, it has to be one of the three that tools write for an index, and
 Bald must not imitate LLD, which takes it for a member. Every member's name has to be readable, or Bald refuses the archive.

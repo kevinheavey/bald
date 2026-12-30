@@ -393,6 +393,31 @@ theorem at_front {l : List Nat} {x : List Nat} {n i c : Nat} (h : l.take n = x) 
   rw [← h,List.getElem?_take_of_lt lt] at e
   exact e
 
+/-- Bald refuses an entry of the archive's own that it takes for a member. -/
+theorem own_bad {d : Slice Std.U8} {p sz : Std.Usize} (fits : p.val+60 ≤ d.val.length) (kind : CoreLink.Archive.Own (name16 d.val p.val)) (no2 : ¬ascii "/SYM64/" <+: name16 d.val p.val) : Bad d (p,sz) := by
+  have long : (name16 d.val p.val).length = 16 := by simp [name16,nums,ArchiveFields.field_length (show p.val+16 ≤ d.val.length by omega)]
+  intro names m run
+  have read := (member_ok fits run).slash
+  obtain ⟨front,ws,whole,blank,fronts⟩ := kind
+  rcases fronts with rfl | rfl | rfl | ⟨rest,rfl⟩
+  · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
+    cases ws with
+    | nil => rw [whole] at long; cases long
+    | cons w ws =>
+      rw [whole] at e
+      cases e
+      have := blank c (by simp)
+      omega
+  · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
+    rw [whole] at e
+    have : c = 47 := Option.some.inj (e.symm.trans rfl)
+    omega
+  · exact no2 ⟨ws,whole.symm⟩
+  · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
+    rw [whole] at e
+    have : c = 60 := Option.some.inj (e.symm.trans rfl)
+    omega
+
 theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_archive_walk.Entry} {s : CoreLink.Archive.Step} {names} (h : bald_archive_walk.entry d p false short = ok (.Ok e))
     (lean : step false (bytes d.val) names p.val = .ok s) (even : p.val % 2 = 0) (first : p.val = 8 → names = none)
     (odd : p.val = 8 → Short8 (name16 d.val p.val) → short = true ∧ name16 d.val p.val ∈ shortNames) :
@@ -539,30 +564,7 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
     show (∃ y, s.entry = some y ∧ s.names = names ∧ Held d.val p.val sz.val y ∧ _) ∨ Bad d (p,sz)
     obtain ⟨no1,no2,no3,no4⟩ := told.no rfl
     cases said with
-    | own kind _ =>
-      right
-      intro names m run
-      have read := (member_ok fits run).slash
-      obtain ⟨front,ws,whole,blank,fronts⟩ := kind
-      rw [nm] at whole
-      rcases fronts with rfl | rfl | rfl | ⟨rest,rfl⟩
-      · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
-        cases ws with
-        | nil => rw [whole] at long; cases long
-        | cons w ws =>
-          rw [whole] at e
-          cases e
-          have := blank c (by simp)
-          omega
-      · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
-        rw [whole] at e
-        have : c = 47 := Option.some.inj (e.symm.trans rfl)
-        omega
-      · exact no2 ⟨ws,whole.symm⟩
-      · obtain ⟨c,e,digit⟩ := read (by rw [whole]; rfl)
-        rw [whole] at e
-        have : c = 60 := Option.some.inj (e.symm.trans rfl)
-        omega
+    | own kind _ => exact .inr (own_bad fits (nm ▸ kind) no2)
     | bsd n kind length le same entry =>
       rw [nm] at kind length
       have n_ : n = value ((name16 d.val p.val).drop 3) := by obtain ⟨_,_,_,_,_,_,v⟩ := length; exact v

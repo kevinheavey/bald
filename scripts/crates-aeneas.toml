@@ -411,8 +411,12 @@ ArchiveFields = ["decimal_ok", "next_ok"]
 ArchiveEntry = ["index_ok"]
 ArchiveLongNames = ["line_ok", "long_ok"]
 ArchiveMembers = ["short_ok", "member_ok", "members_ok"]
+ArchiveThinSteps = []
+ArchiveThin = ["thin_step"]
+ArchiveOrigin = ["origin_ok", "thin_ok"]
 Evaluate = []
 ArchiveWalkExample = ["both"]
+ArchiveThinExample = ["both"]
 
 [archive-walk.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"

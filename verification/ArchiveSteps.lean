@@ -158,6 +158,45 @@ theorem last_kept (s : String) (l : List Char) (c : Char) (h : s.trimAsciiEnd.to
 def Spelt (field : List Nat) (name : String) : Prop := ∃ ws, Blank ws ∧
   (field = name.toList.map Char.toNat ++ 47 :: ws ∨ (field = name.toList.map Char.toNat ++ ws ∧ ∀ l c, name.toList.map Char.toNat = l ++ [c] → c ≠ 32))
 
+/-- The names of the entries that are the archive's own. -/
+theorem fronts_of {raw : String} (own_ : special raw = true) :
+    raw.toList.map Char.toNat = ascii "/" ∨ raw.toList.map Char.toNat = ascii "//" ∨ raw.toList.map Char.toNat = ascii "/SYM64/" ∨ ∃ rest, raw.toList.map Char.toNat = ascii "/<" ++ rest := by
+  unfold special at own_
+  simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq,Bool.and_eq_true] at own_
+  rcases own_ with (rfl | rfl | rfl) | ⟨no,_⟩
+  · exact .inl rfl
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr (.inl rfl))
+  · obtain ⟨r,e⟩ := String.startsWith_string_iff.mp no
+    exact .inr (.inr (.inr ⟨r.map Char.toNat,by rw [← e,List.map_append]; rfl⟩))
+
+/-- Another name than that of BSD tools before the contents. -/
+theorem not_bsd {raw : String} {ws : List Char} {f : List Nat} (codes : raw.toList.map Char.toNat ++ ws.map Char.toNat = f) (blank : Blank (ws.map Char.toNat)) (no : raw.dropPrefix? "#1/" = none) :
+    f.take 3 ≠ ascii "#1/" := by
+  intro eq
+  have three : ∃ more, raw.toList = "#1/".toList ++ more := by
+    rw [← codes] at eq
+    have blank_ (c : Char) (m : c ∈ ws) := blank c.toNat (List.mem_map_of_mem m)
+    have same {c : Char} {n : Nat} (d : Char) (e : c.toNat = n) (h : d.toNat = n) : c = d := Char.toNat_inj.mp (e.trans h.symm)
+    match r : raw.toList, ws, blank_ with
+    | c1 :: c2 :: c3 :: more, _, _ =>
+      rw [r] at eq
+      simp [ascii] at eq
+      exact ⟨more,by rw [same '#' eq.1 rfl,same '1' eq.2.1 rfl,same '/' eq.2.2 rfl]; rfl⟩
+    | [], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+    | [_], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+    | [_,_], [], _ => rw [r] at eq; simp [ascii] at eq
+    | [_,_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
+  obtain ⟨more,e'⟩ := three
+  cases e2 : raw.dropPrefix? "#1/" with
+  | some r => rw [no] at e2; cases e2
+  | none =>
+    rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e2
+    have : raw.startsWith "#1/" = true := String.startsWith_string_iff.mpr ⟨more,e'.symm⟩
+    rw [this] at e2; cases e2
+
 /-- What the header at `p` says. -/
 inductive Says (b : ByteArray) (names : Option ByteArray) (p size : Nat) (s : Step) : Prop
   | own (kind : Own (slice b p 16)) (none_ : s.entry = none) (table : ∃ front ws, slice b p 16 = front ++ ws ∧ Blank ws ∧
@@ -205,15 +244,7 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
     obtain ⟨_,cut,ok⟩ := bind_ok.mp ok
     obtain ⟨room,rfl⟩ := slice_ok cut
     cases ok
-    have fronts : raw.toList.map Char.toNat = ascii "/" ∨ raw.toList.map Char.toNat = ascii "//" ∨ raw.toList.map Char.toNat = ascii "/SYM64/" ∨ ∃ rest, raw.toList.map Char.toNat = ascii "/<" ++ rest := by
-      unfold special at own_
-      simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq,Bool.and_eq_true] at own_
-      rcases own_ with (rfl | rfl | rfl) | ⟨no,_⟩
-      · exact .inl rfl
-      · exact .inr (.inl rfl)
-      · exact .inr (.inr (.inl rfl))
-      · obtain ⟨r,e⟩ := String.startsWith_string_iff.mp no
-        exact .inr (.inr (.inr ⟨r.map Char.toNat,by rw [← e,List.map_append]; rfl⟩))
+    have fronts := fronts_of own_
     refine ⟨room,rfl,.own ⟨_,_,codes.symm,blank,fronts⟩ rfl ⟨_,_,codes.symm,blank,fronts,?_⟩⟩
     have same_ : (raw == "//") = decide (raw.toList.map Char.toNat = ascii "//") := by
       rw [Bool.eq_iff_iff,beq_iff_eq,decide_eq_true_eq]
@@ -326,29 +357,7 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
             rw [← codes,e]
             simp
         refine .short no_slash ?_ rfl _ spelt ?_ ?_ rfl
-        · intro eq
-          have three : ∃ more, raw.toList = "#1/".toList ++ more := by
-            rw [← codes] at eq
-            have blank_ (c : Char) (m : c ∈ ws) := blank c.toNat (List.mem_map_of_mem m)
-            have same {c : Char} {n : Nat} (d : Char) (e : c.toNat = n) (h : d.toNat = n) : c = d := Char.toNat_inj.mp (e.trans h.symm)
-            match r : raw.toList, ws, blank_ with
-            | c1 :: c2 :: c3 :: more, _, _ =>
-              rw [r] at eq
-              simp [ascii] at eq
-              exact ⟨more,by rw [same '#' eq.1 rfl,same '1' eq.2.1 rfl,same '/' eq.2.2 rfl]; rfl⟩
-            | [], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-            | [_], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-            | [_,_], [], _ => rw [r] at eq; simp [ascii] at eq
-            | [_,_], c :: _, h => rw [r] at eq; simp [ascii] at eq; have := h c (by simp); omega
-          obtain ⟨more,e'⟩ := three
-          cases e2 : raw.dropPrefix? "#1/" with
-          | some r => exact no _ e2
-          | none =>
-            rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e2
-            have : raw.startsWith "#1/" = true := String.startsWith_string_iff.mpr ⟨more,e'.symm⟩
-            rw [this] at e2; cases e2
+        · exact not_bsd codes blank (Option.eq_none_iff_forall_ne_some.mpr no)
         · by_cases is : bsdIndex (raw.dropSuffix "/").toString = true
           · left
             unfold bsdIndex at is

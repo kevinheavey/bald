@@ -4400,14 +4400,12 @@ The other stages take for granted that Bald's records say what is in the command
 **Proved:** what Bald reads from an object stands for what the Lean linker reads: [sections, relocations and symbols](macho-link-claim.md#reading-objects) (`parse_ok`), and
 options, hints, data in code and platforms (`parse_rest_ok`). Bald
 [cuts sections](macho-link-claim.md#cutting-sections-into-pieces) only where the Lean linker does, and the pieces keep their contents, fixups and symbols (`read_split_ok`).
-Both find the same members in an [archive](macho-link-claim.md#reading-archives) (`members_ok`), which streams 139 and 145 can use as it is.
+Both find the same members in an [archive](macho-link-claim.md#reading-archives) (`members_ok`, `thin_ok`), which streams 139 and 145 can use as it is.
 Bald's record of a [dylib](macho-link-claim.md#reading-dylibs) stands for the Lean linker's too (`read_dylib_ok`, `run_paths_ok`), also out of a universal file (`dylib_slice_ok`), and so does what it reads from a
 [command line](macho-link-claim.md#reading-the-command-line) (`parsed_command_ok`) and from the options of an object (`requests_ok`).
 Both find the same libraries in a [text stub](macho-link-claim.md#reading-text-stubs) in the layout that Apple's tools write (`stub_ok`, `tree_ok`), and the driver's record of it says the same (`record_ok`).
 
-**Next:**
-
-1. What the theorem about archives leaves out: thin archives.
+**Next:** nothing is left but what the sections of the claim name as left out.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
 

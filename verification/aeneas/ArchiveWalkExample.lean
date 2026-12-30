@@ -16,7 +16,27 @@ def file (called size data : List Nat) : List Nat := spaced called 48++spaced si
 def octets : List Std.U8 := ([33,60,97,114,99,104,62,10]++file [47,47] [54] [98,46,111,47,10,10]++file [47,48] [50] [1,2]).map fun n => ⟨BitVec.ofNat _ n⟩
 def data : Slice Std.U8 := .from octets (by rw [show octets.length = 136 by decide +kernel]; scalar_tac)
 
-/-- Where the next header is, with even numbers of any size of `usize`. -/
+/-- Even numbers of any size of `usize`. -/
+theorem aligns (p : Std.Usize) (small : p.val+p.val%2 < 2^32) : bald_ar.align2 p = ok (some (UScalar.ofNatCore (p.val+p.val%2) (Evaluate.wide small))) := by
+  have sum := Usize.checked_add_bv_spec p 1#usize
+  have one : (1#usize : Std.Usize).val = 1 := rfl
+  have wide := Nat.pow_le_pow_right (n := 2) (by decide) Evaluate.bits32
+  have top : Std.Usize.max = 2^UScalarTy.Usize.numBits - 1 := by simp [Std.Usize.max,Std.Usize.numBits]
+  unfold bald_ar.align2
+  cases e : Usize.checked_add p 1#usize with
+  | none =>
+    rw [e] at sum
+    have : Std.Usize.max < p.val+1 := sum
+    omega
+  | some t =>
+    rw [e] at sum
+    have t_ : t.val = p.val+1 := sum.2.1
+    simp only [lift,Std.bind_ok,bind_tc_ok,core.option.Option.map,bald_ar.align2.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeUsize.call_once]
+    refine congrArg (fun x => ok (some x)) (UScalar.eq_of_val_eq ?_)
+    rw [even_ok,UScalar.ofNatCore_val_eq,t_]
+    omega
+
+/-- Where the next header is. -/
 theorem nexts (p n : Std.Usize) (small : p.val+n.val+(p.val+n.val)%2 < 2^32) :
     bald_ar.next_member p n = ok (some (UScalar.ofNatCore (p.val+n.val+(p.val+n.val)%2) (Evaluate.wide small))) := by
   have sum := Usize.checked_add_bv_spec p n
@@ -28,24 +48,10 @@ theorem nexts (p n : Std.Usize) (small : p.val+n.val+(p.val+n.val)%2 < 2^32) :
   | some s =>
     rw [e] at sum
     have s_ : s.val = p.val+n.val := sum.2.1
-    have sum2 := Usize.checked_add_bv_spec s 1#usize
-    have one : (1#usize : Std.Usize).val = 1 := rfl
     simp only [lift,Std.bind_ok,core.option.Try.branch]
-    unfold bald_ar.align2
-    cases e2 : Usize.checked_add s 1#usize with
-    | none =>
-      rw [e2] at sum2
-      have : Std.Usize.max < s.val+1 := sum2
-      have : 32 ≤ UScalarTy.Usize.numBits := Evaluate.bits32
-      have := Nat.pow_le_pow_right (n := 2) (by decide) this
-      omega
-    | some t =>
-      rw [e2] at sum2
-      have t_ : t.val = s.val+1 := sum2.2.1
-      simp only [lift,Std.bind_ok,bind_tc_ok,core.option.Option.map,bald_ar.align2.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeUsize.call_once]
-      refine congrArg (fun x => ok (some x)) (UScalar.eq_of_val_eq ?_)
-      rw [even_ok,UScalar.ofNatCore_val_eq,t_,s_]
-      omega
+    rw [aligns s (by rw [s_]; exact small)]
+    refine congrArg (fun x => ok (some x)) (UScalar.eq_of_val_eq ?_)
+    rw [UScalar.ofNatCore_val_eq,UScalar.ofNatCore_val_eq,s_]
 
 run_def found : walk data false true using nexts
 run_def member_ : member data (74#usize,2#usize) found.long_names
