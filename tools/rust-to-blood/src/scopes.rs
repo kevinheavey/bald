@@ -423,7 +423,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let thir = cx.thir.clone();
                 let mut last = cx.peel(body);
                 if let ExprKind::Block { block } = &thir[last].kind {
-                    cx.statements(&thir[*block].stmts)?;
+                    cx.statements(&thir[*block].stmts, thir[*block].span)?;
                     let Some(e) = thir[*block].expr else { return no(span, refused) };
                     last = e;
                 }

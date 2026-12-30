@@ -92,8 +92,60 @@ impl<'tcx> Tr<'tcx> {
                 _ => false,
             })
         });
+        let found = found || self.keeps_fields(&thir);
         self.moved.insert(def, found);
         found
+    }
+
+    /// Whether a function changes one field of a struct that it is lent while it still has views that it
+    /// took out of others. Blood takes those for views of the struct, unless it sees where the struct is.
+    pub fn keeps_fields(&self, thir: &Thir<'tcx>) -> bool {
+        let lent = |t: Ty<'tcx>| {
+            let of = t.peel_refs();
+            t.ref_mutability() == Some(ty::Mutability::Mut) && of.is_adt() && !of.has_param() && self.holds_view(of)
+        };
+        let params: Vec<HirId> = (thir.params.iter().filter(|p| lent(p.ty)))
+            .filter_map(|p| match &p.pat.as_ref()?.kind {
+                PatKind::Binding { var, .. } => Some(var.0),
+                _ => None,
+            })
+            .collect();
+        params.into_iter().any(|param| {
+            let mut views = Vec::new();
+            for stmt in thir.stmts.iter() {
+                let StmtKind::Let { pattern, initializer: Some(from), .. } = &stmt.kind else { continue };
+                if bare_name(thir, *from) != Some(param) {
+                    continue;
+                }
+                pattern.walk_always(|p| match &p.kind {
+                    PatKind::Binding { var, ty, .. } if self.views(*ty) => views.push(var.0),
+                    _ => {}
+                });
+            }
+            if views.is_empty() {
+                return false;
+            }
+            let changed = |x: &rustc_middle::thir::Expr<'tcx>| {
+                let place = match &x.kind {
+                    ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                    ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. } } => *arg,
+                    _ => return false,
+                };
+                lent_field(thir, place).is_some_and(|(var, _)| var == param)
+            };
+            let loops: Vec<_> =
+                thir.exprs.iter().filter(|x| matches!(x.kind, ExprKind::Loop { .. })).map(|x| x.span).collect();
+            thir.exprs.iter().filter(|&x| changed(x)).any(|x| {
+                let at = x.span.source_callsite();
+                // What is before it in a loop comes after it too.
+                let around = loops.iter().map(|l| l.source_callsite()).filter(|l| l.contains(at));
+                let from = around.map(|l| l.lo()).min().unwrap_or(at.lo());
+                thir.exprs.iter().any(|e| {
+                    matches!(&e.kind, ExprKind::VarRef { id } if views.contains(&id.0))
+                        && e.span.source_callsite().lo() >= from
+                })
+            })
+        })
     }
 
     /// The function that a call by this name reaches, if its types are known.
@@ -189,6 +241,30 @@ impl<'tcx> Cx<'_, 'tcx> {
             place.is_some_and(|(_, at)| at == field)
         });
         lent && !whole && !closed && other && !same
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether the function changes another field of the struct with views that `place` is a field of.
+    pub fn changes_beside(&self, place: &str) -> bool {
+        let Some((of, field)) = place.split_once('.') else { return false };
+        let lent = |t: Ty<'tcx>| t.ref_mutability() == Some(ty::Mutability::Mut) && self.tr.holds_view(t.peel_refs());
+        let Some(&(_, t)) = self.params.iter().find(|(name, t)| name == of && lent(*t)) else { return false };
+        let ty::Adt(def, _) = t.peel_refs().kind() else { return false };
+        if !def.is_struct() {
+            return false;
+        }
+        let names: Vec<_> = def.non_enum_variant().fields.iter().map(crate::tr::field_name).collect();
+        self.thir.exprs.iter().any(|x| {
+            let changed = match &x.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. } } => *arg,
+                _ => return false,
+            };
+            lent_field(&self.thir, changed).is_some_and(|(var, at)| {
+                names[at] != field && matches!(self.vars.get(&var), Some(crate::exprs::Var::Text(name)) if name == of)
+            })
+        })
     }
 }
 

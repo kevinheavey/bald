@@ -87,7 +87,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match &thir[e].kind {
             ExprKind::Block { block } => {
                 let block = &thir[*block];
-                self.statements(&block.stmts)?;
+                self.statements(&block.stmts, block.span)?;
                 match block.expr {
                     Some(e) => self.placed(e),
                     None => no(span, "a block without a value"),

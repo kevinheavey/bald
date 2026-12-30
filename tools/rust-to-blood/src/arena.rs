@@ -65,6 +65,20 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // A file that a thread makes longer, for the program that writes the main output. Its `Drop`
+    // looks into it, and finds nothing.
+    (
+        "bald_output_reservation::Reservation",
+        &[("-0", "bald_par::Mutex<std::option::Option<bald_output_reservation::Held>>")],
+    ),
+    // Its value takes the memory of its seed.
+    (
+        "bald_parallel_write::SeededOnce",
+        &[
+            ("-once", "bald_par::OnceFlag"),
+            ("-slot", "std::cell::UnsafeCell<bald_parallel_write::SeededOnceSlot<S, T>>"),
+        ],
+    ),
     // Where a table has its memory can't be observed.
     (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // Two functions look into it: one copies all of an input's records, the other gives them away.
@@ -268,7 +282,12 @@ impl<'tcx> Tr<'tcx> {
         if !f.did.is_local() || self.tcx.def_kind(of) != DefKind::Struct {
             return false;
         }
-        let known = self.storage_struct(self.tcx.adt_def(of));
+        self.in_table(f) || self.has_closed_lock(f)
+    }
+
+    /// Whether `STRUCTS` leaves this field of a struct out.
+    fn in_table(&self, f: &ty::FieldDef) -> bool {
+        let known = self.storage_struct(self.tcx.adt_def(self.tcx.parent(f.did)));
         known.is_some_and(|k| k.iter().any(|(name, _)| name.strip_prefix('-') == Some(f.name.as_str())))
     }
 
@@ -333,7 +352,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 kept.push(given);
                 continue;
             }
-            if !self.is_empty_value(given.expr) {
+            if !self.is_empty_value(given.expr, self.tr.in_table(field)) {
                 self.tr.kept_field(field, self.span(given.expr))?;
             }
         }
@@ -400,17 +419,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return no(span, "this function"),
         }))
-    }
-
-    /// Whether this is what `Default` or `new` give without arguments, in a lock or not.
-    fn is_empty_value(&self, e: ExprId) -> bool {
-        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return false };
-        let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
-        match (&**args, self.tr.tcx.item_name(*def).as_str()) {
-            ([], "default" | "new") => true,
-            ([inner], "new") => self.tr.path(*def).starts_with("bald_par::Mutex") && self.is_empty_value(*inner),
-            _ => false,
-        }
     }
 
     /// A call that Blood's arena answers: the place of what the storage keeps, or a value.

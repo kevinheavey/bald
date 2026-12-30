@@ -216,7 +216,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         };
         for stage in &mut pipe.stages {
-            if let Stage::Skip(n) | Stage::Take(n) | Stage::StepBy(n, _) = stage {
+            if let Stage::Skip(n) | Stage::Take(n) | Stage::Together(n) | Stage::StepBy(n, _) = stage {
                 number(self, n, "u64");
             }
         }

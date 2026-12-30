@@ -97,6 +97,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |
 | `if let` and `let` with an `else` are refused where their value makes a temporary with a `Drop` | Rust drops it before the `else`, a Blood drop stands at the end of a block | R, P |
 | What an iterator goes over is evaluated where it is made if that could panic and its items could stay unread | Rust evaluates it there, a Blood loop only when it starts | R, P |
+| A function that is written out in its caller is refused if a value with a `Drop` is left at its end | Its drop would come after more of the caller | R, P |
 | A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
@@ -166,7 +167,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | What a loop or a kept iterator goes over gets a name if it is found by something that changes meanwhile | Rust finds it once, and a loop that counts would find it again | R, P |
 | An index that changes something, or that a call gives where a name is bound to the place, gets a name | A place can be read more than once | P |
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
-| `collect`, `sum` and so on of a `zip` whose first part changes something is refused | Whether Rust evaluates one item more of it depends on what uses the `zip` | P |
+| `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
+| Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
+| `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
 | Text checked in a loop and kept after it stays rejected | Blood has no view of bytes as text, so the checked text is a copy that ends with the loop's turn | P |
 | A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
@@ -177,6 +181,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
+| So are the catalog of archive indexes, the reservation of an output and the memory of a `SeededOnce`. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
+| A field with a lock of references, or of what must be dropped, is left out of its struct. It may only be given an empty value without effects, and what looks into it is refused. | Blood's locks can't hold these, and most crates only pass the structs on. | B, T |
+| So are the reservation of an output, whose `Drop` was checked by hand, and the memory of a `SeededOnce`. | As above. | C, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
 | A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
@@ -187,7 +194,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
 | `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
 | A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
-| The index of a `&mut v[i]` in a variable is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
+| The index of a `&mut v[i]` in a variable, a value or for a closure is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
 | An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
@@ -234,8 +241,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
 | A constant with lists in its items is written in each function that uses it | Blood takes no list of lists in a `const` or as a result | P |
 | A local list of `&str`, some of them checked in a loop, owns its texts if it is only pushed to, searched and counted | Blood takes the texts of all turns for one place. The copies don't show | P |
-| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, or copies of a tree's items | Blood ties a result to its arguments by their types | P |
+| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, copies of a tree's items, or a constant list of lists | Blood ties a result to its arguments by their types | P |
 | An item that is a copyable value with views in it is changed with `fill` on a range of one | Blood takes the views in the old item for views of its place, but not across a call | P |
+| A loop whose items own what the function keeps views of goes by index and uses the place `list[i]`, except for texts that an item has itself | Blood ties such a view to the variable of the loop; with the texts it is the other way round | P |
+| A call that changes something with a list, beside a struct with views that the code after it changes, is written out | Blood takes it that the list has those views then, whatever its type | P |
+| A function that gives a `&'static str` in a `Result` or `Option` is written out, with all that it calls, where it is lent a value of a function that passes the text on | Blood heeds `from {}` only for a text by itself | P |
 | `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
 | `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
 | The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
@@ -251,6 +261,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
 | `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
 | The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
+| A part of an enum that is changed in place is moved out by a function and put back at every exit; so is what `Cow::to_mut` lends. Refused in a list if the enum holds references | Blood lends no part of an enum, and swaps no value with a view in it | B, P |
+| A function that changes one field of a struct it is lent, while it has views out of others, is written out where it is called | Blood takes those views for views of the whole struct, unless the struct is a variable there | P |
+| A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
+| `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
+| The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
 
 ## Rejected alternatives
 
@@ -276,6 +291,9 @@ the same result in both languages. A crate whose tests are missing or all ignore
 is not counted. [T]
 
 A function that depends on its caller, and has none in its crate, must be
-translated as part of another crate whose package builds, and that crate's own
-translated code must lead to it: one whose caller is refused does not count.
-Whether a test runs it there is not checked.
+translated with the types of a call in another crate. If that call is in
+translated code, the function is part of that crate's package, which must build.
+If the caller is refused, what it calls goes into a package of its own, with the
+types that rustc gives for the call. Either way Blood must accept the function
+and all that it calls. Whether a test runs it is not checked, and nothing runs
+one whose callers are all refused, so `check.py` counts those crates apart too.

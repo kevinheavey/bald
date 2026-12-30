@@ -522,9 +522,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.is_random_error(t) && spec.plain() => {
                     Some(format!("\"OS Error: ${{{x}.code}}\""))
                 }
-                ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
-                    Some("\"out of range integral type conversion attempted\"".into())
-                }
+                ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => Some(format!("rs.TryFromIntError.text({x})")),
                 _ => None,
             };
             if let Some(text) = text {
