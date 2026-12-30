@@ -23,7 +23,6 @@ instance calls : Calls Unit where
   function5 _ _ _ _ := ok ()
   function6 x _ := ok (.Ok x)
   function7 _ := ok (.Ok false)
-  function8 _ _ _ := ok (.Ok false)
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
