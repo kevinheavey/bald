@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -298,6 +299,76 @@ def unnamed(work, machine):
             ERRORS.append(f"{name} as {called} {machine}, without the export in_library: {lost}")
 
 
+def shared(work, machine):
+    """Which definitions a DLL exports if it names none, for every name that a linker knows and some like them. The names are of symbols, files and libraries."""
+    decorated = "_" if machine == "x86" else ""
+    text = (Path(__file__).parent / "PeLinkReserved.lean").read_text().split("def lldReserved")[1].split("def Reserved.has")[0]
+    words = {word for quoted in re.findall(r'"((?:[^"\\]|\\\s)*)"', text) for word in quoted.replace("\\", " ").split()}
+    startup = sorted(word for word in words if word.endswith(".o"))
+    libraries = sorted(word for word in words if word.startswith("lib") and "{" not in word) + ["libclang_rt.builtins-x86_64"]
+    names = {name for word in words - {*startup, *libraries} if re.fullmatch(r"\.?[A-Za-z_][\w@]*", word)
+             for name in (word, f"{word}x", f"x{word}", f"_{word}", f"__{word}", word.removeprefix("_"), f"{word}@4", word.split("@")[0], f"@{word}@4")}
+    # Bald leaves out the names that linkers define for ARM64EC, and LLD doesn't. Linkers define or read the others themselves.
+    own = "load_config_used|chpe_metadata|os_arm64x|ImageBase|image_base|^__imp_|^_?begin$"
+    names = sorted(name for name in names if name and not re.search(own, name) and (machine != "x86" or name[0] in "_@"))
+    files, wanted = {}, []
+
+    def unit(path, symbols):
+        (work / path).parent.mkdir(exist_ok=True)
+        (work / "unit.s").write_text(".text\n" + "".join(f'.globl "{s}"\n"{s}": ret\n' for s in symbols))
+        run(CLANG, f"--target={MACHINES[machine][0]}-w64-mingw32", "-c", "unit.s", "-o", path, where=work)
+
+    def define(member, library=None):
+        """A function in a file of its own, perhaps in a library."""
+        wanted.append(f"{decorated}u{len(wanted)}")
+        unit(f"in/{member}" if library else member, wanted[-1:])
+        if library:
+            run(AR, "rcs", library, f"in/{member}", where=work)
+        files[library or member] = None
+
+    unit("names.o", [f"{decorated}begin", *names])
+    for file in startup:
+        define(file)
+        define(f"x{file}")
+        define(file, f"startup{len(wanted)}.a")
+    for library in libraries:
+        for ending in (".a", ".dll.a", ".x.a", ".lib", "x.a", "-x.a", "") if library in ("libgcc", "libc++") else (".a",):
+            define("member.o", library + ending)
+    few = ["names.o", *list(files)[:6], "libgccx.a"]
+    chosen = lambda count: [option for name in wanted[:count] for option in ("-u", name)]
+    every = ["names.o", *files]
+    ways = {"by name": [*chosen(None), *every], "whole": ["--whole-archive", *every], "without names": [*chosen(6), "--exclude-symbols", "u1,u2:u3,u4", *few]}
+    gnu = shutil.which(MACHINES[machine][2])
+    for given in ("libgccx.a", "startup2.a:libgccx.a", "startup2.a,libgccx.a", "all", "./startup2.a", "startup2") if gnu else ():
+        ways[f"without {given}"] = ["--exclude-libs", given, "--whole-archive", *few]
+
+    def link(item):
+        (what, inputs), called = item
+        if called == "ld.lld" and "--exclude-libs" in inputs:
+            return
+        found = {}
+        for name, linker in (("theirs", gnu if called == "ld" else LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+            if not linker:
+                continue
+            home = work / f"{list(ways).index(what)}-{name}"
+            home.mkdir(exist_ok=True)
+            (home / called).symlink_to(Path(linker).resolve())
+            out = f"{home.name}/{called}.dll"
+            args = ["-m", MACHINES[machine][1], "--shared", "-e", f"{decorated}begin", "-o", out, *inputs]
+            subprocess.run([home / called, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL)
+            found[name] = set(exported((work / out).read_bytes()))
+            if (result := verdict(work, out, called, args)) != "right":
+                ERRORS.append(f"{name} as {called} {machine}, exports of every definition, {what}: {result}")
+        for name, exports in found.items():
+            if other := exports ^ found.get("theirs", exports):
+                ERRORS.append(f"{name} as {called} {machine}, exports of every definition, {what}: differs in {sorted(other)[:9]}")
+        if len(found["bald"]) < 50:
+            ERRORS.append(f"{called} {machine}, {what}: only {len(found['bald'])} exports")
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(link, ((way, called) for way in ways.items() for called in ("ld", "ld.lld"))))
+
+
 # Functions for `--kill-at` in the order of the file, the names that a definition file lists, and the exports of LLD and of GNU ld with their functions.
 # LLD goes by the order of the list, and GNU ld by that of the whole names. For definitions that nobody listed LLD has the order of a hash table, so
 # there is only one with each name.
@@ -358,7 +429,7 @@ def cut(item):
 
 
 def exported(data):
-    """The names that a PE32 file exports, each with the places in the file of its address and of what it leads to."""
+    """The names that a file exports, each with the places in the file of its address and of what it leads to."""
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
     sections = [struct.unpack_from("<4I", data, pe + 24 + size + 40 * k + 8) for k in range(count)]
@@ -366,7 +437,8 @@ def exported(data):
     def at(rva):
         return next(rva - start + raw for length, start, _, raw in sections if start <= rva < start + length)
 
-    names, addresses, listed, ordinals = struct.unpack_from("<4I", data, at(struct.unpack_from("<I", data, pe + 24 + 96)[0]) + 24)
+    directories = pe + 24 + (112 if struct.unpack_from("<H", data, pe + 24)[0] == 0x20B else 96)
+    names, addresses, listed, ordinals = struct.unpack_from("<4I", data, at(struct.unpack_from("<I", data, directories)[0]) + 24)
     found = {}
     for k in range(names):
         name = at(struct.unpack_from("<I", data, at(listed) + 4 * k)[0])
@@ -794,6 +866,9 @@ def main():
             hinted(root / f"hint-{machine}", machine)
             (root / f"unnamed-{machine}").mkdir()
             unnamed(root / f"unnamed-{machine}", machine)
+        for machine in ("x64", "x86"):
+            (root / f"shared-{machine}").mkdir()
+            shared(root / f"shared-{machine}", machine)
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)

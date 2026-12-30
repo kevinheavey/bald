@@ -55,7 +55,11 @@ impl AutoExportFilter<'_> {
             && let Some((archive, _)) = object.rsplit_once('(')
         {
             let basename = archive.rsplit(['/', '\\']).next().unwrap_or(archive);
-            if self.libraries.iter().any(|name| name == "ALL" || name == basename || self.lld && name == archive) {
+            if self
+                .libraries
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case("ALL") || name == basename || self.lld && name == archive)
+            {
                 return false;
             }
         }
@@ -122,5 +126,20 @@ mod tests {
         assert!(!AutoExportFilter { lld: true, ..filter }.allows("./libapi.a(api.o)", b"api"));
         let libraries = vec!["libapi.a".to_owned()];
         assert!(!AutoExportFilter { libraries: &libraries, ..filter }.allows("./libapi.a(api.o)", b"api"));
+        let libraries = vec!["all".to_owned()];
+        assert!(!AutoExportFilter { libraries: &libraries, ..filter }.allows("./libapi.a(api.o)", b"api"));
+    }
+    /// `auto_export` of pe-dll.c: a runtime library's name ends at a dot, and a startup file is one in a library too.
+    #[test]
+    fn gnu_runtime_files_go_by_the_name_before_the_dot_and_by_the_member() {
+        let filter = AutoExportFilter::default();
+        for object in ["libgcc.a(x.o)", "a/libgcc.dll.a(x.o)", "libgcc.6.a(x.o)", "libapi.a(crt2.o)", "a/crt2.o"] {
+            assert!(!filter.allows(object, b"api"), "{object}");
+        }
+        for object in ["libgcc(x.o)", "libgccx.a(x.o)", "libapi.a(crt.o)", "crt2.obj"] {
+            assert!(filter.allows(object, b"api"), "{object}");
+        }
+        assert!(filter.allows("a.o", b"DllMain@12"));
+        assert!(!AutoExportFilter { i386: true, ..filter }.allows("a.o", b"_DllMain@12"));
     }
 }

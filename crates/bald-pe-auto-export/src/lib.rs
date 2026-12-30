@@ -60,11 +60,9 @@ fn gnu_allows(object: &str, symbol: &[u8], i386: bool) -> bool {
         || (i386 && name == b"cygwin_attach_dll")
         || (!i386 && name == b"DllEntryPoint")
         || (!i386 && matches!(name, b"DllMain" | b"DllMainCRTStartup"))
-        || name == b"DllEntryPoint@0"
+        || (i386 && matches!(name, b"DllEntryPoint@0" | b"DllMain@12" | b"DllMainCRTStartup@12"))
         || [
-            b"DllMain@12".as_slice(),
-            b"DllMainCRTStartup@12",
-            b"cygwin_crt0",
+            b"cygwin_crt0".as_slice(),
             b"cygwin_premain0",
             b"cygwin_premain1",
             b"cygwin_premain2",
@@ -93,29 +91,32 @@ fn gnu_allows(object: &str, symbol: &[u8], i386: bool) -> bool {
     fn base(path: &str) -> &str {
         path.rsplit(['/', '\\']).next().unwrap_or(path)
     }
-    if let Some((archive, _)) = object.strip_suffix(')').and_then(|o| o.rsplit_once('(')) {
-        let archive = base(archive);
-        let library = archive.strip_suffix(".a").or_else(|| archive.strip_suffix(".lib")).unwrap_or(archive);
-        let library = library.strip_suffix(".dll").unwrap_or(library);
-        ![
-            "libgcc",
-            "libgcc_s",
-            "libstdc++",
-            "libmingw32",
-            "libmingwex",
-            "libg2c",
-            "libsupc++",
-            "libobjc",
-            "libgcj",
-            "libmsvcrt",
-            "libmsvcrt-os",
-            "libucrt",
-            "libucrtbase",
-            "libcygwin",
-        ]
-        .contains(&library)
-    } else {
-        ![
+    let member = object.strip_suffix(')').and_then(|o| o.rsplit_once('('));
+    // Whatever follows the dot: `libgcc.a`, `libgcc.dll.a`, `libgcc.lib`.
+    let runtime = member.is_some_and(|(archive, _)| {
+        base(archive).split_once('.').is_some_and(|(library, _)| {
+            [
+                "libgcc",
+                "libgcc_s",
+                "libstdc++",
+                "libmingw32",
+                "libmingwex",
+                "libg2c",
+                "libsupc++",
+                "libobjc",
+                "libgcj",
+                "libmsvcrt",
+                "libmsvcrt-os",
+                "libucrt",
+                "libucrtbase",
+                "libcygwin",
+            ]
+            .contains(&library)
+        })
+    });
+    // Startup files count in a library too.
+    !runtime
+        && ![
             "crt0.o",
             "crt1.o",
             "crt2.o",
@@ -127,8 +128,7 @@ fn gnu_allows(object: &str, symbol: &[u8], i386: bool) -> bool {
             "crtbegin.o",
             "crtend.o",
         ]
-        .contains(&base(object))
-    }
+        .contains(&base(member.map_or(object, |(_, member)| member)))
 }
 #[cfg(test)]
 mod packed_tests {

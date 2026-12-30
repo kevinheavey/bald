@@ -101,6 +101,14 @@ If options, definition files and objects ask for several exports by one name, on
   ([PeLinkReserved](../verification/PeLinkReserved.lean)). GNU `ld` exports what `libwinpthread.a` defines, and LLD doesn't. Until 2026-12-29 the claim had a list of its own. It
   called every C++ DLL wrong that was linked with `-static` and named no exports, since all linkers export what `libgcc_eh.a` defines. It also missed tentative definitions
   and wanted the `_head_` names of import libraries. `unnamed` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
+  - A runtime library goes by its name before the first dot for GNU `ld`, and before the last one for LLD. GNU `ld` leaves out members with the name of a startup file (`crt2.o`) in any
+    library.
+  - LLD exports everything that members of `--whole-archive` libraries define, also of the runtime.
+  - `--exclude-libs` is GNU `ld`'s alone. It takes exact file names, or `ALL` in upper or lower case. Only GNU `ld` splits `--exclude-symbols` at colons.
+  - Bald leaves out names like `__os_arm64x_…`, which linkers define for ARM64EC. LLD exports them, so the claim calls its file wrong if a program has such a name.
+
+  The claim had the first three wrong until 2026-12-30, and Bald the ones of GNU `ld`. `shared` in pe_link_claim.py now compares GNU `ld`, LLD, Bald and the Lean linker on every name that the rules
+  know and on names like them.
 - **`--kill-at`** cuts names (`cut`), and several exports can then get one name, such as `f@4` and `f@8`. **LLD** cuts at the first `@` before it merges the requests, and only on
   i386. **GNU `ld`** cuts at the last `@` for every machine, after merging. It exports the first by the spelling of the names before, so `x` counts and not `x@4`. The claim uses
   this order for LLD's definitions that nobody named too (`cutNamed`). LLD's own order there is that of a hash table, so **the claim can call LLD's file wrong if two such

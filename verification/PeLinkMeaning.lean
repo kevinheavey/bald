@@ -813,13 +813,10 @@ def isAutomatic (name : String) (f k : Nat) : Bool :=
   (l.object? f).any fun o => (o.symbols[k]?).any fun s =>
     let m := l.options.machine
     let reserved := Reserved.of m l.options.bfd
-    -- A member of an archive is `libx.a(member.o)`.
-    let kept := match ((o.path.splitOn "/").getLast!).splitOn "(" with
-      | [archive,_] => reserved.keeps archive
-      | parts => reserved.objects.contains parts.head!
     f != 0 && s.isGlobal && (match s.location with | .inside n => !l.resolved.discarded f o n | .common => true | _ => false) &&
-      !["__imp_","__IMPORT_DESCRIPTOR_","__NULL_IMPORT_DESCRIPTOR"].any (name.startsWith ·) && !((l.resolved.table.find? ("__imp_" ++ name)).any (·.chosen.isSome)) &&
-      !reserved.has (if l.options.bfd then l.bare name else name) && !l.options.excluded.any (fun n => name == m.decorate n) && !kept
+      !name.startsWith "__imp_" && !((l.resolved.table.find? ("__imp_" ++ name)).any (·.chosen.isSome)) &&
+      !reserved.has (if l.options.bfd then l.bare name else name) && !l.options.excluded.any (fun n => name == m.decorate n) &&
+      !reserved.hides l.options.job.privates l.options.job.wholes o.path
 
 /-- The definitions that nobody has to name. -/
 def definitions : List Ask :=
