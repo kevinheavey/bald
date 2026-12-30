@@ -108,15 +108,11 @@ elf	gc-mark	NamedRoots	NamedRoots.names_exact	155
 elf	gc-mark	OwnedSections	OwnedSections.group_exact	155
 elf	gc-mark	PreparedScan	PreparedScan.prepared	155
 elf	gc-mark	PreparedScan	PreparedScan.serial_step	155
-elf	gc-mark	RecordGroups	RecordGroups.cut_exact	155
-elf	gc-mark	RecordTarget	RecordTarget.arm_exact	155
-elf	gc-mark	RecordWords	RecordWords.read_back	155
 elf	gc-mark	ReplayWitness	ReplayWitness.replay_holds	155
 elf	gc-mark	SameTargets	SameTargets.tables_agree	155
 elf	gc-mark	SharedMarks	SharedMarks.answers_expand	155
 elf	gc-mark	SharedMarks	SharedMarks.answers_live	155
 elf	gc-mark	SharedMarks	SharedMarks.answers_mark	155
-elf	gc-mark	SweepFile	SweepFile.sweep_exact	155
 elf	gc-mark	SweepFile	SweepFile.sweeps_exact	155
 elf	gc-mark	TargetRows	TargetRows.table_exact	155
 elf	gc-mark	UndefinedFunctions	UndefinedFunctions.undefined_exact	155
