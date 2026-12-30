@@ -3,7 +3,7 @@ use rayon::prelude::*;
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 #[derive(Default)]
 pub struct Lock<T: ?Sized>(Mutex<T>);
@@ -314,6 +314,45 @@ fn on_some_ways() {
     assert_eq!((moved_sometimes(4), moved_sometimes(2)), (5, 1));
     assert_eq!((returns_under_it(&lock), returns_under_it(&Mutex::new(3)), returns_under_it(&lock)), (7, 3, 7));
     assert_eq!((a_list_of_locks(4), locks_on_the_way(&[1, 2, 3])), (6, 2));
+}
+
+#[derive(Default)]
+struct State {
+    messages: Vec<String>,
+    claimed: Vec<(u32, String)>,
+}
+
+/// Has a lock once it is used.
+#[derive(Default)]
+struct Later(OnceLock<Box<Lock<State>>>);
+
+impl Later {
+    fn state(&self) -> &Lock<State> {
+        self.0.get_or_init(|| Box::new(Lock::new(State::default())))
+    }
+
+    fn push(&self, text: &str) {
+        self.state().with(|state| state.messages.push(text.to_owned()));
+    }
+
+    fn claim(&self, name: &str, kind: u32) -> bool {
+        self.state().with(|state| {
+            if state.claimed.iter().any(|(k, n)| *k == kind && n == name) {
+                return false;
+            }
+            state.claimed.push((kind, name.into()));
+            true
+        })
+    }
+}
+
+#[test]
+fn a_lock_in_a_cell() {
+    let later = Later::default();
+    assert_eq!((later.claim("a", 1), later.claim("a", 1), later.claim("a", 2)), (true, false, true));
+    later.push("x");
+    later.push("y");
+    assert_eq!(later.state().with(|s| (s.messages.concat(), s.claimed.len())), ("xy".to_owned(), 2));
 }
 
 /// Blood's own `Mutex` does here.

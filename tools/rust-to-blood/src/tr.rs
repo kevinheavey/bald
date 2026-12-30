@@ -157,6 +157,8 @@ pub struct Tr<'tcx> {
     helpers: HashMap<String, String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
+    /// The structs with a `Hash` written out, by their names or by the key each stands for.
+    pub table_keys: HashMap<String, String>,
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
@@ -208,6 +210,7 @@ impl<'tcx> Tr<'tcx> {
             failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
+            table_keys: HashMap::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
             sharing: Default::default(),
@@ -229,7 +232,11 @@ impl<'tcx> Tr<'tcx> {
 
     /// The path of an item, the same with and without `no_std`.
     pub fn path(&self, id: DefId) -> String {
-        let path = self.tcx.def_path_str(id);
+        let mut path = self.tcx.def_path_str(id);
+        // `bytemuck` exports `core` again, which can be the way that rustc shows.
+        if let Some(rest) = path.strip_prefix("bytemuck::core::") {
+            path = format!("std::{rest}");
+        }
         match path.split_once("::") {
             Some(("core" | "alloc", rest)) if !id.is_local() => format!("std::{rest}"),
             _ => path,
@@ -339,7 +346,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn signature(&self, def: DefId, args: GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
         let sig = self.tcx.fn_sig(def).instantiate(self.tcx, args).skip_norm_wip();
         let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
-        self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig))
+        self.messages(self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig)))
     }
 
     pub fn instance(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
@@ -466,6 +473,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function takes or returns an iterator, or returns a closure.
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || self.holds_pipe(sig.output())
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
             || sig.inputs().iter().any(|&t| {
                 self.closure_lends(t)
@@ -613,10 +621,13 @@ impl<'tcx> Tr<'tcx> {
             if d.is_local() {
                 self.copies_text(d)
             } else {
-                deep && matches!(
-                    self.path(d).as_str(),
-                    "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
-                )
+                // The bytes of values are a copy too.
+                !lent.is_empty() && self.path(d).starts_with("bytemuck::")
+                    || deep
+                        && matches!(
+                            self.path(d).as_str(),
+                            "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
+                        )
             }
         });
         self.copies.insert(def, copies);
@@ -675,6 +686,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::btree_map::")
                     || path.contains("::btree_set::")
                     || path.contains("::hash_set::")
+                    || path.contains("::hash_table::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || crate::host::is_host_iterator(&path)
@@ -683,10 +695,8 @@ impl<'tcx> Tr<'tcx> {
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
                     )
-                    || matches!(
-                        path.as_str(),
-                        "std::char::ToUppercase" | "std::char::ToLowercase" | "memchr::Memchr" | "memchr::Memchr2"
-                    );
+                    || matches!(path.as_str(), "std::char::ToUppercase" | "std::char::ToLowercase")
+                    || path.starts_with("memchr::") && !path.ends_with("Finder");
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -732,6 +742,8 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::PathBuf) => "rs.PathBuf".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::OsString) => "Vec<u8>".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -758,6 +770,9 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        if let Some(shown) = self.writer_type(t, span)? {
+            return Ok(shown);
+        }
         let path = self.path(def.did());
         let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
         if let Some(text) = self.shared_type(t, &path, args, span)? {
@@ -794,9 +809,9 @@ impl<'tcx> Tr<'tcx> {
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
             "std::collections::TryReserveError" => "rs.TryReserveError".into(),
+            "bytemuck::PodCastError" => "rs.PodCastError".into(),
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             path if path.starts_with("twox_hash::") && path.ends_with("::OneshotWithSecretError") => "()".into(),
-            "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.Xxh3".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
@@ -810,6 +825,7 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::sync::Arc" | "std::rc::Rc" if self.is_keeper(t) => "()".into(),
             "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
@@ -826,8 +842,8 @@ impl<'tcx> Tr<'tcx> {
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
+            _ if let Some(shown) = self.table_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
-            _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -959,7 +975,12 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood's `==` on this type means what Rust's does.
     pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t) && !self.lacks(t, false)
+        self.same_parts(t) && !self.keeps_text(t) && !self.lacks(t, false)
+    }
+
+    /// Whether Rust's `==` on this type compares each part.
+    pub fn same_parts(&self, t: Ty<'tcx>) -> bool {
+        self.structural(t, self.tcx.lang_items().eq_trait(), true)
     }
 
     /// Whether both have a derived `==`, and it is the one between them: a type of the crate can
@@ -1023,7 +1044,7 @@ impl<'tcx> Tr<'tcx> {
                 // A tree holds copies, and a writer to a lent file its number.
                 ty::Adt(_, args) => {
                     !self.is_tree(t)
-                        && self.buffered(t).is_none()
+                        && !self.is_writer(t)
                         && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
                 }
                 _ => false,
@@ -1086,7 +1107,7 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
-                    "bstr::BString" | "bstr::BStr" => two,
+                    "bstr::BString" | "bstr::BStr" | "bytemuck::PodCastError" => two,
                     "std::option::Option"
                     | "std::result::Result"
                     | "std::ops::ControlFlow"
@@ -1349,6 +1370,9 @@ impl<'tcx> Tr<'tcx> {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             ty::Ref(_, inner, _) => {
+                if let Some(text) = self.lent_bytes(*inner, value.valtree) {
+                    return Ok(text);
+                }
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             _ => {}

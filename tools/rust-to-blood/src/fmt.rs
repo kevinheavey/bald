@@ -2,11 +2,12 @@
 //!
 //! rustc has already parsed the format string. Each piece appends to a text.
 use crate::exprs::{Cx, atom, is_literal};
-use crate::tr::{FnOut, R, field_name, no, quote, unsuffixed};
-use rustc_hir::def::CtorKind;
+use crate::tr::{FnOut, R, Tr, field_name, no, quote, unsuffixed};
+use rustc_hir::attrs::LangItem;
+use rustc_hir::def::{CtorKind, DefKind};
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{ExprId, ExprKind};
-use rustc_middle::ty::{self, Ty};
+use rustc_middle::ty::{self, Ty, TyCtxt, TypeFoldable, TypeFolder, TypeSuperFoldable};
 use rustc_span::Span;
 use std::collections::BTreeSet;
 
@@ -25,6 +26,11 @@ impl Spec {
     }
     fn plain(&self) -> bool {
         self.flags == DEFAULT
+    }
+    /// The digits after the point, if that is all that is asked for. Blood has up to 18.
+    fn digits(&self) -> Option<u8> {
+        let only = self.flags & !(1 << 28) == DEFAULT && self.width.is_none();
+        self.precision.as_ref().filter(|_| only)?.parse().ok().filter(|n| *n <= 18)
     }
     fn alternate(&self) -> bool {
         self.flags >> 23 & 1 == 1
@@ -92,7 +98,56 @@ fn decode(bytes: &[u8]) -> Vec<Piece> {
     out
 }
 
+/// Puts `&str` in the place of `fmt::Arguments`.
+struct Messages<'a, 'tcx>(&'a Tr<'tcx>);
+
+impl<'tcx> TypeFolder<TyCtxt<'tcx>> for Messages<'_, 'tcx> {
+    fn cx(&self) -> TyCtxt<'tcx> {
+        self.0.tcx
+    }
+
+    fn fold_ty(&mut self, t: Ty<'tcx>) -> Ty<'tcx> {
+        match t.kind() {
+            // Their traits are looked up by the types that Rust has.
+            ty::FnDef(..) | ty::Closure(..) => t,
+            _ if self.0.is_message(t) => {
+                Ty::new_imm_ref(self.0.tcx, self.0.tcx.lifetimes.re_erased, self.0.tcx.types.str_)
+            }
+            _ => t.super_fold_with(self),
+        }
+    }
+}
+
+impl<'tcx> Tr<'tcx> {
+    fn is_message(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.tcx.is_lang_item(def.did(), LangItem::FormatArguments))
+    }
+
+    /// The same types with a text for each `fmt::Arguments`, which is written where it is made.
+    pub fn messages<T: TypeFoldable<TyCtxt<'tcx>>>(&self, value: T) -> T {
+        value.fold_with(&mut Messages(self))
+    }
+}
+
 impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this is a `format_args!` itself.
+    pub fn makes_message(&self, e: ExprId) -> bool {
+        if !self.tr.is_message(self.thir[e].ty) {
+            return false;
+        }
+        let mut e = self.peel(e);
+        while let ExprKind::Block { block } = &self.thir[e].kind {
+            let Some(tail) = self.thir[*block].expr else { return false };
+            e = self.peel(tail);
+        }
+        matches!(&self.thir[e].kind, ExprKind::Call { fun, .. }
+        if matches!(self.et(*fun).kind(), ty::FnDef(def, _)
+            if self.tr.tcx.opt_parent(*def).is_some_and(|p| {
+                matches!(self.tr.tcx.def_kind(p), DefKind::Impl { .. })
+                    && self.tr.is_message(self.tr.tcx.type_of(p).instantiate_identity().skip_norm_wip())
+            })))
+    }
+
     /// The text of a `fmt::Arguments`.
     pub fn format_text(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
@@ -157,6 +212,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &thir[inner].kind {
             inner = self.peel(*arg);
         }
+        if self.tr.is_message(thir[inner].ty) && !self.makes_message(inner) {
+            let (text, t) = (self.val(inner)?, self.et(inner));
+            let piece = Piece::Value { spec: Spec::plain_spec(), width_at: None, precision_at: None, arg: 0 };
+            return Ok((vec![piece], vec![("display".into(), text, t)]));
+        }
         let mut stmts = Vec::new();
         while let ExprKind::Block { block } = &thir[inner].kind {
             let b = &thir[*block];
@@ -188,11 +248,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         });
         let (tuple, array) = (inits.next(), inits.next());
         let mut values: Vec<(String, Ty<'tcx>)> = Vec::new();
+        let mut messages = Vec::new();
         if let Some(tuple) = tuple {
             let ExprKind::Tuple { fields } = &thir[self.peel(tuple)].kind else { return no(span, "format arguments") };
             let texts = self.operands(fields, |cx, _, e| cx.view(cx.borrowed(e)))?;
             for (e, text) in fields.iter().zip(texts) {
                 let t = self.et(*e).builtin_deref(true).unwrap();
+                messages.push(self.tr.is_message(thir[*e].ty.peel_refs()));
                 values.push((text, t));
             }
         }
@@ -223,6 +285,17 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
             };
             list.push((kind, index));
+        }
+        // Rust shows a message with `{:?}` as with `{}`, and ignores a width.
+        for piece in &pieces {
+            if let Piece::Value { spec, arg, .. } = piece
+                && messages.get(list[*arg].1) == Some(&true)
+            {
+                if !spec.plain() || !matches!(list[*arg].0.as_str(), "display" | "debug") {
+                    return no(span, "this format of a `fmt::Arguments`");
+                }
+                list[*arg].0 = "display".into();
+            }
         }
         // One that is used twice or takes statements to show is evaluated once.
         for (i, (text, t)) in values.iter_mut().enumerate() {
@@ -393,11 +466,20 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if spec.plain() && self.tr.adt_is(t, "EscapeAscii") => Some(x.to_owned()),
                 ty::Bool => Some(format!("rs.bool_text({x})")),
                 ty::Char => Some(format!("std.text.from_scalar({x})")),
+                ty::Float(ty::FloatTy::F64) if spec.digits().is_some() => {
+                    let text = format!("std.text.push_f64_ties_even(mut {out}, {x}, {})", spec.digits().unwrap());
+                    self.push(text);
+                    return Ok(());
+                }
                 ty::Adt(..)
                     if self.tr.adt_is(t, "String")
                         || self.tr.adt_is(t, "Box") && t.walk().nth(1).is_some_and(|a| a.expect_ty().is_str()) =>
                 {
                     Some(x.to_owned())
+                }
+                // It ignores a width that has no alignment.
+                ty::Adt(..) if self.tr.is_byte_text(t) && spec.plain() => {
+                    Some(format!("rs.lossy({})", self.name_bytes(x, t, span)?))
                 }
                 ty::Adt(..) if self.file_text(x, t).is_some() => self.file_text(x, t),
                 ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
@@ -409,6 +491,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 ty::Adt(..) if self.tr.adt_is(t, "FromUtf16Error") => {
                     Some("\"invalid utf-16: lone surrogate found\"".into())
+                }
+                // It ignores a width.
+                ty::Adt(..) if self.tr.adt_is(t, "PodCastError") && spec.plain() => {
+                    Some(format!("rs.PodCastError.text({x})"))
                 }
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
@@ -601,6 +687,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")
             }
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
+            ty::Adt(..) if self.tr.adt_is(t, "PodCastError") => {
+                format!("std.text.push(mut {out}, rs.PodCastError.text({x}))")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                 format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
             }
@@ -718,6 +807,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let item = match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),
+            ty::Adt(_, args) if self.tr.is_shared_list(t) => args.type_at(0).builtin_index(),
             ty::Adt(_, args) if self.tr.adt_is(t, "Vec") || self.tr.adt_is(t, "Box") && args.type_at(0).is_slice() => {
                 Some(args.type_at(0).builtin_index().filter(|_| self.tr.adt_is(t, "Box")).unwrap_or(args.type_at(0)))
             }
@@ -728,8 +818,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             && self.tr.adt_is(t, "HashSet")
             && self.tr.adt_is(args.type_at(1), "RandomState")
             && self.tr.text_key(args.type_at(0)).is_none());
+        let mut part = "[i]";
         if let (true, ty::Adt(_, args)) = (table, t.kind()) {
-            let shown = self.tr.ty(args.type_at(0), span)?;
+            let key = self.tr.table_key(args.type_at(0), span)?;
+            part = if key.is_some() { "[i].key" } else { "[i]" };
+            let shown = key.map_or_else(|| self.tr.ty(args.type_at(0), span), Ok)?;
             self.push(format!("let items: [{shown}] = std.Set.items_view(x)"));
         }
         let (item, x, open, close) = match t.kind() {
@@ -737,8 +830,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => (item, "x", "[", "]"),
         };
         if let Some(item) = item {
-            let plain = self.debug_line(&format!("{x}[i]"), item, "false", "out", span)?;
-            let pretty = self.debug_line(&format!("{x}[i]"), item, "true", "part", span)?;
+            let plain = self.debug_line(&format!("{x}{part}"), item, "false", "out", span)?;
+            let pretty = self.debug_line(&format!("{x}{part}"), item, "true", "part", span)?;
             self.push(format!("std.text.push(mut out, \"{open}\")"));
             self.push(format!("if alternate && {x}.len() > 0 {{ std.text.push(mut out, \"\\n\") }}"));
             self.push(format!(

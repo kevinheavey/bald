@@ -318,6 +318,9 @@ def main():
     parser.add_argument("--stage", action="store_true", help="also check what no test reaches, and crates without tests")
     parser.add_argument("crates", nargs="+")
     args = parser.parse_args()
+    if args.json:
+        # A run that is cut off leaves no older answer behind.
+        args.json.unlink(missing_ok=True)
     version = run(["blood", "--version"], env=ENV).stdout
     if BLOOD not in version:
         sys.exit(f"Blood {BLOOD} is needed, found {version!r}")
@@ -371,7 +374,9 @@ def main():
         if r.get("fail"):
             print(f"{r['crate']}: these agree because they fail in Rust too: {', '.join(r['fail'])}")
     if args.json:
-        args.json.write_text(json.dumps(results, indent=1) + "\n")
+        partly = args.json.with_name(f"{args.json.name}.part")
+        partly.write_text(json.dumps(results, indent=1) + "\n")
+        partly.replace(args.json)
     sys.exit(any(r["stage"] not in ("pass", "builds") for r in results))
 
 
