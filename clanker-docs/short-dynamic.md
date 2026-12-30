@@ -246,7 +246,7 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
   right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
   linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader (`Plan.exempt`).
   `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, COMMON storage for a variable that a library has too, and the binding of `__wrap_f`.
-  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 283 of Bald and 153 of LLD. The test names the reason for each of the others.
+  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 283 of Bald and 153 of LLD. The test names the reason for each of the others. How Bald selects members depends on whether a CPU core runs two threads, so the numbers are from one kind of host; link 614 failed only on the other until Bald checked again whether `__wrap_f` is defined.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 139 of them. The description
   accepts 101 files, has no meaning for the options of 32, and refuses 6 because of the faults of GNU ld below.
 - **COMMON storage and libraries:** 13 orders of storage, a weak definition and two libraries that have the same variable, each with and without `--as-needed`, are linked, run and judged.
