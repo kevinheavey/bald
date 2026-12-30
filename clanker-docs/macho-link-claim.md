@@ -426,6 +426,19 @@ With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExporte
 
 [MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.
 
+### Initializers
+
+With `-init_offsets`, [bald-macho-init-offsets](../crates/bald-macho-init-offsets/src/lib.rs) turns the tables of pointers in `__mod_init_func` into offsets.
+`convert_is` in [MachoStartOrder](../verification/aeneas/MachoStartOrder.lean) proves that it takes each table that stays once, in the order of the inputs, and each function in it once, by its
+place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/MachoStartWrite.lean) proves that the image then holds how far each function is from the header, and that nothing else changes.
+
+`initializers_right` in [MachoStartStage](../verification/aeneas/MachoStartStage.lean) goes on from there to the claim: dyld runs the initializers of the inputs in their order, each once. Taken as given:
+
+- The records of a table are the claim's initializers, and an address that Bald takes for a function leads there (`Reads`). Reading and the places of functions and stubs owe that.
+- Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
+
+Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
+
 ### Libraries
 
 `libraries_right` in [MachoLibraryStage](../verification/aeneas/MachoLibraryStage.lean) proves the stage `Libraries` about

@@ -307,3 +307,9 @@ SlotOptional	macho-finish-dyld	src/lib.rs	weak: self.weak_imports.contains(&name
 SlotDefault	macho-finish-dyld	src/lib.rs	if self.imports.is_empty() {	if !self.imports.is_empty() {	some true	some false	MachoSlotMerge	repeat_is
 SlotEverywhere	macho-finish-dyld	src/lib.rs	row.dylib_ordinal = weak_lookup;	row.dylib_ordinal = DylibOrdinal::SELF;	some true	some false	MachoSlotMerge	chain_is
 SlotStart	macho-finish-dyld	src/lib.rs	slots.globals(got_names, got_addr, 	slots.globals(got_names, got_addr + tlvp_addr, 	some true	some false	MachoSlotPlan	plan_is
+StartSort	macho-init-offsets	src/lib.rs	relocations.sort_by_key(|relocation| relocation.r_address);	relocations.sort_by_key(|relocation| relocation.r_info);	some [[1, 0], [3]]	none	MachoStartRead	functions_is
+StartGap	macho-init-offsets	src/lib.rs	if relocation.r_address as usize != at {	if relocation.r_address as usize != at && i == 0 {	true	false	MachoStartRead	functions_is
+StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if bytes[..8] != [0; 8] {	true	false	MachoStartRead	functions_is
+StartLive	macho-init-offsets	src/lib.rs	if is_live(live, atom) {	if !is_live(live, atom) {	some [[1, 0], [3]]	some [[2]]	MachoStartOrder	convert_is
+StartPlace	macho-init-offsets	src/lib.rs	destination + i * 4	destination + i * 8	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 6144, 0, 2048, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
+StartBase	macho-init-offsets	src/lib.rs	let distance = target - base;	let distance = target;	some [0, 0, 0, 0, 6144, 2048, 0, 0, 14336, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 8192, 4096, 0, 0, 16384, 0, 0, 0, 0, 0, 0, 0]	MachoStartWrite	write_is
