@@ -1,7 +1,7 @@
 //! Locks whose value is lent to a closure, and what holds them.
 use std::cell::Cell;
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Default)]
 pub struct Lock<T: ?Sized>(Mutex<T>);
@@ -470,4 +470,64 @@ fn refused_reference() {
 #[test]
 fn refused_guard() {
     assert_eq!(a_guard_that_moves(&Mutex::new(1)), 2);
+}
+
+/// Owners of the same value in a table under a lock and outside of it.
+#[derive(Debug, PartialEq)]
+pub struct Name {
+    pub bytes: Vec<u8>,
+    pub at: Option<(usize, usize)>,
+}
+#[derive(Default)]
+pub struct Names {
+    table: Mutex<HashMap<(usize, usize), Arc<Name>>>,
+}
+impl Names {
+    pub fn register(&self, key: (usize, usize), bytes: Vec<u8>) -> Arc<Name> {
+        let value = Arc::new(Name { bytes, at: Some(key) });
+        {
+            let mut table = self.table.lock().unwrap();
+            table.insert(key, value.clone());
+        }
+        value
+    }
+    pub fn get(&self, key: (usize, usize)) -> Option<Arc<Name>> {
+        let table = self.table.lock().unwrap();
+        table.get(&key).cloned()
+    }
+    pub fn release(&self, key: (usize, usize), value: &Arc<Name>) -> bool {
+        let mut table = self.table.lock().unwrap();
+        if table.get(&key).is_some_and(|v| Arc::ptr_eq(v, value)) {
+            table.remove(&key);
+            true
+        } else {
+            false
+        }
+    }
+    /// The first value stays.
+    pub fn made(&self, key: (usize, usize)) -> Arc<Name> {
+        let mut table = self.table.lock().unwrap();
+        Arc::clone(table.entry(key).or_insert_with(|| Arc::new(Name { bytes: vec![key.0 as u8], at: None })))
+    }
+    pub fn count(&self) -> usize {
+        let table = self.table.lock().unwrap();
+        table.len()
+    }
+}
+#[test]
+fn names() {
+    let names = Names::default();
+    let a = names.register((1, 2), b"one".to_vec());
+    assert_eq!(names.get((1, 2)).as_deref(), Some(&*a));
+    assert!(names.get((2, 1)).is_none());
+    let b = names.register((1, 2), b"one".to_vec());
+    assert_eq!(a, b);
+    assert!(!names.release((1, 2), &a));
+    assert_eq!(names.count(), 1);
+    assert!(names.release((1, 2), &b));
+    assert_eq!(names.count(), 0);
+    let c = names.made((7, 8));
+    let d = names.made((7, 8));
+    assert!(Arc::ptr_eq(&c, &d));
+    assert_eq!(c.bytes, [7]);
 }

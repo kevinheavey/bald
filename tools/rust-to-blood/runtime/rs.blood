@@ -2159,6 +2159,11 @@ pub fn contains_view<T: std.Eq>(xs: [T], x: view T) -> bool {
     std.slice.any(xs, { (y: T) -> bool => y == x })
 }
 
+/// The same for a list of texts, which already are views.
+pub fn contains_text(xs: [view str], x: view str) -> bool {
+    std.slice.any(xs, { (y: view str) -> bool => y == x })
+}
+
 pub fn starts_with<T: std.Eq>(xs: [T], ys: [T]) -> bool {
     ys.len() <= xs.len() && xs[0..ys.len()] == ys
 }
@@ -3421,6 +3426,11 @@ pub fn I128.rem(a: I128, b: I128) -> I128 {
     if a.hi < 0 { I128.neg(r) } else { r }
 }
 
+pub fn I128.rem_euclid(a: I128, b: I128) -> I128 {
+    let r = I128.rem(a, b)
+    if r.hi < 0 { I128.add(r, I128.of(I128.magnitude(b))) } else { r }
+}
+
 pub fn FromUtf8Error.debug(mut out: str, e: FromUtf8Error, alternate: bool) {
     if alternate { panic<()>("a pretty `FromUtf8Error` is not translated") }
     std.text.push(mut out, "FromUtf8Error { bytes: [")
@@ -3600,16 +3610,20 @@ pub fn is_boundary(s: str, at: u64) -> bool {
 }
 
 /// `std.bytes.trim_ascii_end` also takes vertical tabs away.
-pub fn trim_ascii_start(b: [u8]) -> [u8] {
-    let at: u64 = 0
-    while at < b.len() && std.text.is_ascii_space(b[at]) { at += 1 }
-    b[at..b.len()]
-}
-
 pub fn trim_ascii_end(b: [u8]) -> [u8] {
     let end = b.len()
     while end > 0 && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
     b[0..end]
+}
+
+pub fn trim_ascii_start(b: [u8]) -> [u8] {
+    let start: u64 = 0
+    while start < b.len() && std.text.is_ascii_space(b[start]) { start += 1 }
+    b[start..]
+}
+
+pub fn as_secs_f64(nanoseconds: u64) -> f64 {
+    (nanoseconds / 1000000000).to_f64() + (nanoseconds % 1000000000).to_f64() / 1000000000.0
 }
 
 /// The next place at or after `at` that has one of two bytes.
@@ -3945,7 +3959,7 @@ fn fx_word(bytes: [u8], at: u64, size: u64) -> u64 {
     x
 }
 
-// twox-hash's 128-bit XXH3, without its SIMD code
+// twox-hash's XXH3, without its SIMD code
 // (https://github.com/shepmaster/twox-hash, copyright (c) 2015 Jake Goulding, MIT licence in LICENSE-twox-hash)
 
 const XXH3_SECRET: [u8; 192] = [
@@ -3963,7 +3977,8 @@ const XXH3_SECRET: [u8; 192] = [
 pub fn xxh3_128(seed: u64, input: [u8]) -> U128 {
     let len: u64 = input.len()
     if len > 240 {
-        xxh3_long(xxh3_secret(seed), input)
+        let secret: [u8; 192] = xxh3_secret(seed)
+        xxh3_whole(xxh3_long(secret, input), len, secret)
     } else if len > 128 {
         xxh3_to_240(seed, input)
     } else if len > 16 {
@@ -4125,28 +4140,238 @@ fn xxh3_merge(acc: [u64; 8], start: u64, secret: [u8], from_: u64) -> u64 {
     xxh3_avalanche(result)
 }
 
+const XXH3_START: [u64; 8] = [
+    0xc2b2ae3d, 0x9e3779b185ebca87, 0xc2b2ae3d27d4eb4f, 0x165667b19e3779f9,
+    0x85ebca77c2b2ae63, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1,
+]
+
+/// A block of 16 stripes of 64 bytes.
 @overflow(wrap)
-fn xxh3_long(secret: [u8; 192], input: [u8]) -> U128 {
-    let len: u64 = input.len()
-    let acc: [u64; 8] = [
-        0xc2b2ae3d, 0x9e3779b185ebca87, 0xc2b2ae3d27d4eb4f, 0x165667b19e3779f9,
-        0x85ebca77c2b2ae63, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1,
-    ]
-    // Blocks of 16 stripes of 64 bytes. The last block is never empty.
-    let blocks: u64 = (len - 1) / 1024
-    for block in 0..blocks {
-        for i in 0..16 { xxh3_accumulate(mut acc, input, block * 1024 + i * 64, secret, i * 8) }
-        for i in 0..8 {
-            acc[i] = (acc[i] ^ (acc[i] >> 47) ^ std.bytes.load_u64_le(secret, 128 + 8 * i)) * 0x9e3779b1
-        }
+fn xxh3_block(mut acc: [u64; 8], input: [u8], at: u64, secret: [u8]) {
+    for i in 0..16 { xxh3_accumulate(mut acc, input, at + i * 64, secret, i * 8) }
+    for i in 0..8 {
+        acc[i] = (acc[i] ^ (acc[i] >> 47) ^ std.bytes.load_u64_le(secret, 128 + 8 * i)) * 0x9e3779b1
     }
-    let rest: u64 = len - blocks * 1024
-    for i in 0..(rest - 1) / 64 { xxh3_accumulate(mut acc, input, blocks * 1024 + i * 64, secret, i * 8) }
-    xxh3_accumulate(mut acc, input, len - 64, secret, 121)
+}
+
+/// The last block, which is never empty and may not be whole, and the last 64 bytes.
+fn xxh3_last(mut acc: [u64; 8], input: [u8], at: u64, secret: [u8]) {
+    for i in 0..(input.len() - at - 1) / 64 { xxh3_accumulate(mut acc, input, at + i * 64, secret, i * 8) }
+    xxh3_accumulate(mut acc, input, input.len() - 64, secret, 121)
+}
+
+fn xxh3_long(secret: [u8; 192], input: [u8]) -> [u64; 8] {
+    let acc: [u64; 8] = XXH3_START
+    let blocks: u64 = (input.len() - 1) / 1024
+    for block in 0..blocks { xxh3_block(mut acc, input, block * 1024, secret) }
+    xxh3_last(mut acc, input, blocks * 1024, secret)
+    acc
+}
+
+@overflow(wrap)
+fn xxh3_whole(acc: [u64; 8], len: u64, secret: [u8]) -> U128 {
     xxh3_halves(
         xxh3_merge(acc, len * 0x9e3779b185ebca87, secret, 11),
         xxh3_merge(acc, (len * 0xc2b2ae3d27d4eb4f) ^ std.u64.MAX, secret, 117),
     )
+}
+
+/// A hasher of either width, which gets its input in parts.
+pub struct XxHash3 {
+    seed: u64,
+    len: u64,
+    acc: [u64; 8],
+    // What `acc` doesn't have yet. From the first whole block on, the 64 bytes before that stay in front.
+    rest: Vec<u8>,
+    front: u64,
+}
+
+pub fn XxHash3.new(seed: u64) -> XxHash3 {
+    XxHash3 { seed: seed, len: 0, acc: XXH3_START, rest: [], front: 0 }
+}
+
+pub fn XxHash3.write(mut h: XxHash3, input: [u8]) {
+    let at: u64 = 0
+    let secret: [u8; 192] = xxh3_secret(h.seed)
+    while at < input.len() {
+        let end: u64 = if input.len() - at > 65536 { at + 65536 } else { input.len() }
+        h.rest.push_bytes(input[at..end])
+        at = end
+        let from_: u64 = h.front
+        while h.rest.len() - from_ > 1024 {
+            xxh3_block(mut h.acc, h.rest, from_, secret)
+            from_ = from_ + 1024
+        }
+        if from_ > h.front {
+            h.rest = std.slice.to_vec(h.rest[from_ - 64..])
+            h.front = 64
+        }
+    }
+    h.len = h.len + input.len()
+}
+
+fn XxHash3.last(h: XxHash3, secret: [u8]) -> [u64; 8] {
+    let acc: [u64; 8] = h.acc
+    xxh3_last(mut acc, h.rest, h.front, secret)
+    acc
+}
+
+pub fn XxHash3.finish_128(h: XxHash3) -> U128 {
+    if h.len <= 240 { return xxh3_128(h.seed, h.rest) }
+    let secret: [u8; 192] = xxh3_secret(h.seed)
+    xxh3_whole(XxHash3.last(h, secret), h.len, secret)
+}
+
+@overflow(wrap)
+pub fn XxHash3.finish_64(h: XxHash3) -> u64 {
+    if h.len <= 240 { return xxh3_64(h.seed, h.rest) }
+    let secret: [u8; 192] = xxh3_secret(h.seed)
+    xxh3_merge(XxHash3.last(h, secret), h.len * 0x9e3779b185ebca87, secret, 11)
+}
+
+// `hashbrown::HashTable`
+
+/// Items by a hash that the caller gives. Each is followed by the next with the same hash.
+pub struct HashTable<T> {
+    first: std.Map<u64, u64>,
+    items: Vec<T>,
+    hashes: Vec<u64>,
+    next: Vec<u64>,
+}
+
+pub fn HashTable.new<T>() -> HashTable<T> {
+    HashTable { first: std.Map.new(), items: [], hashes: [], next: [] }
+}
+
+pub fn HashTable.len<T>(t: HashTable<T>) -> u64 { t.items.len() }
+
+pub fn HashTable.clear<T>(mut t: HashTable<T>) {
+    std.Map.clear(mut t.first)
+    t.items.clear()
+    t.hashes.clear()
+    t.next.clear()
+}
+
+/// The index of the first item with this hash that `is` accepts, or `std.u64.MAX`.
+pub fn HashTable.slot<T>(t: HashTable<T>, hash: u64, is: T -> bool) -> u64 {
+    let at: u64 = std.Map.get_cloned(t.first, hash) ?? std.u64.MAX
+    while at != std.u64.MAX && !is(t.items[at]) { at = t.next[at] }
+    at
+}
+
+/// Add an item; where it is.
+pub fn HashTable.add<T>(mut t: HashTable<T>, hash: u64, move item: T) -> u64 {
+    let at = t.items.len()
+    match std.Map.get_cloned(t.first, hash) {
+        .None => std.Map.insert(mut t.first, hash, at)
+        .Some(start) => {
+            let last: u64 = start
+            while t.next[last] != std.u64.MAX { last = t.next[last] }
+            t.next[last] = at
+        }
+    }
+    t.items.push(item)
+    t.hashes.push(hash)
+    t.next.push(std.u64.MAX)
+    at
+}
+
+/// Make whatever leads to `at` lead to `to`.
+fn HashTable.relink<T>(mut t: HashTable<T>, at: u64, to: u64) {
+    let hash = t.hashes[at]
+    let before = match std.Map.get_cloned(t.first, hash) {
+        .Some(start) => start
+        .None => return
+    }
+    if before == at {
+        if to == std.u64.MAX {
+            let _ = std.Map.remove(mut t.first, hash)
+        } else {
+            std.Map.insert(mut t.first, hash, to)
+        }
+        return
+    }
+    while t.next[before] != at { before = t.next[before] }
+    t.next[before] = to
+}
+
+/// Take an item out. The last one goes where it was.
+pub fn HashTable.remove<T>(mut t: HashTable<T>, at: u64) -> T {
+    let to = t.next[at]
+    HashTable.relink(mut t, at, to)
+    let last = t.items.len() - 1
+    if at != last { HashTable.relink(mut t, last, at) }
+    let _ = swap_remove(mut t.hashes, at)
+    let _ = swap_remove(mut t.next, at)
+    swap_remove(mut t.items, at)
+}
+
+// `bytemuck`
+
+@derive(Copy, Eq)
+pub enum PodCastError {
+    TargetAlignmentGreaterAndInputNotAligned
+    OutputSliceWouldHaveSlop
+    SizeMismatch
+    AlignmentMismatch
+}
+
+/// What both `Display` and `Debug` give.
+pub fn PodCastError.text(e: PodCastError) -> str {
+    match e {
+        .TargetAlignmentGreaterAndInputNotAligned => "TargetAlignmentGreaterAndInputNotAligned"
+        .OutputSliceWouldHaveSlop => "OutputSliceWouldHaveSlop"
+        .SizeMismatch => "SizeMismatch"
+        .AlignmentMismatch => "AlignmentMismatch"
+    }
+}
+
+// `memchr` and `bstr`
+
+fn found(at: u64, end: u64) -> Option<u64> {
+    if at == end { .None } else { .Some(at) }
+}
+
+pub fn find_byte3(b: [u8], x: u8, y: u8, z: u8) -> Option<u64> {
+    found(std.bytes.find_byte3(b, 0, b.len(), x, y, z), b.len())
+}
+
+pub fn rfind_byte2(b: [u8], x: u8, y: u8) -> Option<u64> {
+    let at: u64 = b.len()
+    while at > 0 {
+        at = at - 1
+        if b[at] == x || b[at] == y { return .Some(at) }
+    }
+    .None
+}
+
+pub fn next_byte3(mut at: u64, b: [u8], x: u8, y: u8, z: u8) -> Option<u64> {
+    let place = std.bytes.find_byte3(b, at, b.len(), x, y, z)
+    at = if place == b.len() { place } else { place + 1 }
+    found(place, b.len())
+}
+
+fn find_from(b: [u8], from_: u64, needle: [u8]) -> Option<u64> {
+    if needle.len() == 0 { return .Some(from_) }
+    if b.len() - from_ < needle.len() { return .None }
+    let at = std.bytes.find(b, from_, b.len(), needle)
+    if at + needle.len() > b.len() { .None } else { .Some(at) }
+}
+
+pub fn find_bytes(b: [u8], needle: [u8]) -> Option<u64> {
+    find_from(b, 0, needle)
+}
+
+
+/// The next place that doesn't overlap the last one. No bytes are found everywhere, at the end too.
+pub fn next_bytes(mut at: u64, b: [u8], needle: [u8]) -> Option<u64> {
+    if at > b.len() { return .None }
+    let place = find_from(b, at, needle)
+    at = match place {
+        .Some(p) => p + (if needle.len() == 0 { 1 } else { needle.len() })
+        .None => b.len() + 1
+    }
+    place
 }
 
 // Cells that are filled once with a value that Blood's own don't take
@@ -4255,6 +4480,13 @@ pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
     }
 }
 
+/// `Option::as_deref` of an `Option<Arc<T>>`.
+pub fn Arc.lent<T>(x: Option<Arc<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Arc<T> = payload<Arc<T>>(x)
+    .Some(own.value.view())
+}
+
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
 pub struct Lock<T> { raw: std.cell.Cell<u64> }
@@ -4292,12 +4524,6 @@ pub fn Lock.back<T: std.Storable>(lock: Lock<T>, move value: Option<T>) {
         .Some(v) => std.hot.box_new<T>(move v)
         .None => 0
     })
-}
-
-/// The hashers of `twox_hash`, which give the same for all that was written as for its parts.
-pub struct Xxh3 {
-    seed: u64
-    data: Vec<u8>
 }
 
 /// `XxHash3_64::oneshot_with_seed`; `oneshot` has the seed 0.

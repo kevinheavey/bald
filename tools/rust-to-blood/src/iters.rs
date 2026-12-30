@@ -1846,7 +1846,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
-                if self.tr.has_boxed_once(of.peel_refs()) && self.is_path(&whole_base) {
+                // A view of a path that leaves the function is one of the list only if the place says so.
+                let leaves = self.tr.named(of) == Some(crate::paths::Named::PathBuf)
+                    && t.is_ref()
+                    && self.output.is_some_and(|t| self.tr.refers(t));
+                if (leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
@@ -2080,14 +2084,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Pipe { src, stages: Vec::new(), item: shown, from: shown, live: false })
     }
 
-    /// `for pat in e { body }`
-    pub fn for_loop(&mut self, e: ExprId) -> R<()> {
-        let span = self.span(e);
+    /// What a `for` loop goes through, the pattern for an item, the body and the scopes of the loop.
+    pub fn loop_parts(&self, e: &thir::Expr<'tcx>) -> Option<(ExprId, thir::Pat<'tcx>, ExprId, Vec<Target>)> {
         let thir = self.thir.clone();
-        let ExprKind::Match { scrutinee, arms, .. } = &thir[e].kind else { unreachable!() };
-        let ExprKind::Call { args, .. } = &thir[self.peel(*scrutinee)].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Match { scrutinee, arms, .. } = &e.kind else { return None };
+        let ExprKind::Call { args, .. } = &thir[self.peel(*scrutinee)].kind else { return None };
         let whole = self.peel(thir[arms[0]].body);
-        let ExprKind::Loop { body } = &thir[whole].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Loop { body } = &thir[whole].kind else { return None };
         // loop { match next(&mut iter) { None => break, Some(pat) => body } }
         let mut turn = self.peel(*body);
         while let ExprKind::Block { block } = &thir[turn].kind {
@@ -2096,35 +2099,41 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 (_, Some(e)) => self.peel(e),
                 (Some(s), None) => match &thir[*s].kind {
                     thir::StmtKind::Expr { expr, .. } => self.peel(*expr),
-                    _ => return no(span, "a `for` loop"),
+                    _ => return None,
                 },
-                _ => return no(span, "a `for` loop"),
+                _ => return None,
             };
         }
-        let ExprKind::Match { arms: inner, .. } = &thir[turn].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Match { arms: inner, .. } = &thir[turn].kind else { return None };
         let some = inner
             .iter()
             .map(|a| &thir[*a])
             .find(|a| matches!(&a.pattern.kind, PatKind::Variant { subpatterns, .. } if !subpatterns.is_empty()));
-        let Some(some) = some else { return no(span, "a `for` loop") };
-        let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { unreachable!() };
-        let pat = &subpatterns[0].pattern;
-        let scopes = self.scopes_of(whole);
+        let some = some?;
+        let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { return None };
+        Some((args[0], subpatterns[0].pattern.clone(), some.body, self.scopes_of(whole)))
+    }
+
+    /// `for pat in e { body }`
+    pub fn for_loop(&mut self, e: ExprId) -> R<()> {
+        let span = self.span(e);
+        let Some((from, pat, body, scopes)) = self.loop_parts(&self.thir[e]) else { return no(span, "a `for` loop") };
+        let pat = &pat;
         let hint = name_of(pat);
         let turns = |cx: &mut Self, pipe: Pipe<'tcx>| {
-            let pipe = cx.marked(pipe, some.body, span)?;
+            let pipe = cx.looped(pipe, from, pat, body, &scopes, span)?;
             let item = pipe.item;
             cx.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
                 cx.bind(pat, &text, item)?;
-                let lines = cx.body(some.body, true)?;
+                let lines = cx.body(body, true)?;
                 cx.out.extend(lines);
                 Ok(())
             })
         };
-        if let Some(perhaps) = self.flattened(args[0]) {
+        if let Some(perhaps) = self.flattened(from) {
             return self.each_carried(perhaps, span, turns);
         }
-        let pipe = self.into_pipe_any(args[0])?;
+        let pipe = self.into_pipe_any(from)?;
         let vars = self.vars.clone();
         turns(self, pipe)?;
         self.vars = vars;
@@ -2713,7 +2722,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(list);
         }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" if shown.starts_with("Vec") => "[]",
+            "Vec" | "Box" | "Arc" | "Rc" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
             _ => return no(span, format!("collecting into `{t}`")),
@@ -2741,11 +2750,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             // A literal is text of its own, not a view, and so can a field or an item of a loop be.
             self.temp("part", "view str", x)
+        } else if lent && self.tr.holds_view(item.peel_refs()) {
+            // So is a tuple with views in it.
+            self.copy_of(x)
         } else {
             self.passed(x, item)
         };
         let line = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" => {
+            "Vec" | "Box" | "Arc" | "Rc" => {
                 // `Vec<T>` can be extended with `&T`.
                 format!("{place}.push({})", unsuffixed(&given))
             }

@@ -34,7 +34,7 @@ impl<'tcx> Tr<'tcx> {
         let ty::Tuple(inputs) = given.kind() else { return None };
         let output = list.projection_bounds().next()?;
         let output = self.tcx.instantiate_bound_regions_with_erased(output).term.as_type()?;
-        Some((inputs.to_vec(), output))
+        Some((self.messages(inputs.to_vec()), self.messages(output)))
     }
 
     /// The type of the items of a `dyn Iterator`. What takes one is written out where the iterator is known.

@@ -26,6 +26,7 @@ const PLAIN: &[&str] = &[
     "std::collections::HashSet",
     "std::path::PathBuf",
     "std::ffi::OsString",
+    "bstr::BString",
     "std::borrow::Cow",
     "std::ops::Range",
     "std::ops::RangeInclusive",
@@ -37,6 +38,8 @@ const PLAIN: &[&str] = &[
     "std::sync::Arc",
     "std::rc::Rc",
     "memmap2::Mmap",
+    "memchr::memmem::Finder",
+    "bstr::BString",
 ];
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
@@ -52,13 +55,32 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
+        Some(args.type_at(0))
+            .filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t) && !self.is_map(*t))
+            .filter(|t| !self.is_unsized_name(*t) && !self.is_unknown(*t))
+    }
+
+    /// Whether this is `dyn Send + Sync` or the like, with which nothing can be done.
+    fn is_unknown(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Dynamic(list, _) if list.principal().is_none())
+    }
+
+    /// Whether this is an `Arc<dyn Send + Sync>`, which only keeps something alive. It is `()`.
+    pub fn is_keeper(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(_, args) = t.kind() else { return false };
+        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && self.is_unknown(args.type_at(0))
     }
 
     /// `T` of an `Arc<T>` or `Rc<T>` of what must be dropped. No clone of one is translated, so it
     /// has one owner, and Blood's type for it is the one of `T`: it ends when `T` does.
     pub fn sole_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         self.shared_of(t).filter(|inner| self.dropped(*inner) != Dropped::Never)
+    }
+
+    /// Whether this is an `Arc<[T]>`, which is a `Vec<T>`.
+    pub fn is_shared_list(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(_, args) = t.kind() else { return false };
+        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && args.type_at(0).is_slice()
     }
 
     /// Whether this is an `Arc<dyn AsRef<[u8]>>`, which is a `Vec<u8>` as an `Arc<[u8]>` is.
@@ -100,7 +122,7 @@ impl<'tcx> Tr<'tcx> {
                 (PLAIN.contains(&path.as_str()) || CELLS.contains(&path.as_str()))
                     && args.types().filter(|t| !helper(*t)).all(|t| self.is_plain(t, seen))
             }
-            _ => self.is_bytes_object(t) || self.is_any(t),
+            _ => self.is_bytes_object(t) || self.is_any(t) || self.is_unknown(t),
         }
     }
 
@@ -457,6 +479,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// An `Arc<T>` as an `Arc<dyn Send + Sync>`.
+    pub fn keeper(&mut self, source: ExprId, span: Span) -> R<String> {
+        let from = self.et(source);
+        self.tr.ty(from, span)?;
+        if self.tr.dropped(from) != Dropped::Never {
+            return no(span, format!("`{from}`, which must be dropped, as something that is kept alive"));
+        }
+        self.discard(source)?;
+        Ok("()".into())
     }
 
     /// An `Arc<T>` as an `Arc<dyn AsRef<[u8]>>`.
