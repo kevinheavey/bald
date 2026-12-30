@@ -9,6 +9,9 @@ open PartialLoop (pushed)
 open AssembledTables
 namespace PipelinedTables
 set_option linter.unusedSimpArgs false
+-- Some steps are for one of the two overflow modes only.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What a thread left for the input with this number. -/
@@ -28,17 +31,25 @@ private theorem slice_step {T : Type} {s : Slice T} {i : Nat} {r} (h : core.slic
     rw [(LoopRounds.item s i x xs here).1] at h
     exact .inr ⟨x,by rw [← List.head?_drop,here]; rfl,(ok_injective h).symm⟩
 
+/-! Only with overflow checks, the loop also returns the tables that are left over, since Bald asserts that there are none. -/
+
+private class Ends (T : Type) where
+  tables : T → alloc.vec.Vec FilePre
+  stopped : T → Option (core.result.Result GcPre anyhow.Error)
+private instance {I : Type} : Ends (I × alloc.vec.Vec FilePre × Option (core.result.Result GcPre anyhow.Error)) := ⟨fun x => x.2.1,fun x => x.2.2⟩
+private instance : Ends (alloc.vec.Vec FilePre × Option (core.result.Result GcPre anyhow.Error)) := ⟨fun x => x.1,fun x => x.2⟩
+
 /-- The loop that puts the tables together. -/
 private theorem merged {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : List ObjectFile} {indices : Slice Std.Usize}
     {slots : alloc.vec.Vec (RaceOnce (Option FilePre))} (same : indices.val.length = files.length)
     (filled : ∀ (i : Nat) obj input f, files[i]? = some obj → indices.val[i]? = some input → left_ slots input = some f → Scan storage cache obj f)
     {computed per_file : alloc.vec.Vec FilePre} (empty : per_file.val = []) (scans : List.Forall₂ (Scan storage cache) (rest slots (files.zip indices.val)) computed.val)
     {out} (run : precompute_pipelined_loop0_loop0 ⟨indices,0⟩ slots computed per_file = ok out) :
-    (∃ e, out.2.2 = some (.Err e)) ∨ out.2.2 = none ∧ List.Forall₂ (Scan storage cache) files out.2.1.val := by
+    (∃ e, Ends.stopped out = some (.Err e)) ∨ Ends.stopped out = none ∧ List.Forall₂ (Scan storage cache) files (Ends.tables out).val := by
   unfold precompute_pipelined_loop0_loop0 at run
   refine PartialLoop.returns (inv := fun (x : core.slice.iter.Iter Std.Usize × alloc.vec.Vec FilePre × alloc.vec.Vec FilePre) => x.1.slice = indices ∧ x.1.i ≤ files.length ∧ List.Forall₂ (Scan storage cache) (files.take x.1.i) x.2.2.val ∧
       List.Forall₂ (Scan storage cache) (rest slots ((files.zip indices.val).drop x.1.i)) x.2.1.val)
-    (post := fun out => (∃ e, out.2.2 = some (.Err e)) ∨ out.2.2 = none ∧ List.Forall₂ (Scan storage cache) files out.2.1.val) ?_
+    (post := fun out => (∃ e, Ends.stopped out = some (.Err e)) ∨ Ends.stopped out = none ∧ List.Forall₂ (Scan storage cache) files (Ends.tables out).val) ?_
     ⟨rfl,Nat.zero_le _,by simp [empty],by simpa using scans⟩ run
   rintro ⟨⟨s,k⟩,computed,per_file⟩ r ⟨rfl,le,done_,more⟩ one
   dsimp only at le done_ more one
@@ -100,6 +111,28 @@ private theorem merged {storage : bald_input_storage.LinkStorage (σ := σ)} {ca
       rw [take_,pushed _ push]
       exact List.rel_append done_ (.cons (filled k obj input f ho here is) .nil)
 
+set_option hygiene false in
+/-- What follows the loop. -/
+local macro "told" : tactic => `(tactic| (
+  rcases ends with ⟨e,eq⟩ | ⟨eq,all⟩
+  · change o1 = _ at eq
+    subst eq
+    cases ok_injective one
+    rintro _ ⟨⟩
+  · change o1 = _ at eq
+    subst eq
+    first
+    | (obtain ⟨_,_,one⟩ := split one
+       obtain ⟨_,_,one⟩ := split one
+       obtain ⟨r1,ran,one⟩ := split one
+       cases ok_injective one
+       rintro pre rfl
+       exact from_scans few fine all ran)
+    | (obtain ⟨r1,ran,one⟩ := split one
+       cases ok_injective one
+       rintro pre rfl
+       exact from_scans few fine all ran)))
+
 /-- **`precompute_pipelined` keeps what one scan of each file finds**, if every table that a thread left is one of a scan. `IndexedFiles::new` checks that there are as
 many numbers as files. -/
 theorem pipelined {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {files : Slice ObjectFile}
@@ -158,20 +191,13 @@ theorem pipelined {par : Par} {storage : bald_input_storage.LinkStorage (σ := �
       cases ok_injective same1
       obtain ⟨_,same1,one⟩ := split one
       cases ok_injective same1
-      obtain ⟨⟨computed1,per_file,o1⟩,looped,one⟩ := split one
-      rcases merged same filled (by simp [alloc.vec.Vec.with_capacity]) scans looped with ⟨e,eq⟩ | ⟨eq,all⟩
-      · dsimp only at eq
-        subst eq
-        cases ok_injective one
-        rintro _ ⟨⟩
-      · dsimp only at eq
-        subst eq
-        obtain ⟨_,_,one⟩ := split one
-        obtain ⟨_,_,one⟩ := split one
-        obtain ⟨r1,ran,one⟩ := split one
-        cases ok_injective one
-        rintro pre rfl
-        exact from_scans few fine all ran
+      obtain ⟨out,looped,one⟩ := split one
+      have ends := merged same filled (by simp [alloc.vec.Vec.with_capacity]) scans looped
+      first
+      | obtain ⟨computed1,per_file,o1⟩ : _ × alloc.vec.Vec FilePre × Option _ := out
+        told
+      | obtain ⟨per_file,o1⟩ : alloc.vec.Vec FilePre × Option _ := out
+        told
   · cases eq
     obtain ⟨⟨ob,b'⟩,step2,step⟩ := split step
     rcases slice_step step2 with ⟨eq,past⟩ | ⟨input,here,eq⟩

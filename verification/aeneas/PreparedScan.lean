@@ -104,19 +104,23 @@ theorem any_symbol {obj : bald_input_types.ObjectFile (σ := σ)} {stop : Std.Us
 
 variable {obj : bald_input_types.ObjectFile (σ := σ)} {w : Writers} {g : bald_gc_edges.GcFileEdges}
 
+/-- What the scan of all sections adds, and that the tables hold it. -/
+theorem Made.scanned (m : Made obj w g) : ∃ rows f, Scanned obj obj.sections.val.length 0 ([],none_) (rows,f) ∧ Fills w (rows,f) ∧ AllCovered obj rows f := by
+  obtain ⟨start,stop,w0,zero,all,fresh,run⟩ := m.scan
+  have small : stop.val ≤ 2^32 := by rw [all]; exact m.few
+  have under : ∀ si : Std.Usize, si.val < stop.val → Under (σ := σ) obj si := fun si lt => m.under si (by omega)
+  rw [← all]
+  obtain run | run := run
+  · have := file_exact m.sound start stop small under fresh run
+    rwa [zero] at this
+  · exact ReplayTables.parallel_exact m.sound zero small under fresh run
+
 /-- **The calls of `file_pre` for one file give its edges.** `table` is about the table of targets, which comes later. -/
 theorem prepared (m : Made obj w g) {targets : Slice GcTarget} {goes : Nat → Option bald_input_types.InputSectionId}
     (table : ∀ n, bit w.referenced.words.val n = true →
       ∃ t, targets.val[before w.referenced.words.val n]? = some t ∧ sectionOf t = goes n) :
     ∃ c rows f, Fills w (rows,f) ∧ GraphEdges.Prepared obj w.referenced.words.val c g targets goes rows f := by
-  obtain ⟨start,stop,w0,zero,all,fresh,run⟩ := m.scan
-  have small : stop.val ≤ 2^32 := by rw [all]; exact m.few
-  have under : ∀ si : Std.Usize, si.val < stop.val → Under (σ := σ) obj si := fun si lt => m.under si (by omega)
-  obtain ⟨rows,f,scanned,fills,covered⟩ : ∃ rows f, Scanned obj stop.val 0 ([],none_) (rows,f) ∧ Fills w (rows,f) ∧ AllCovered obj rows f := by
-    obtain run | run := run
-    · have := file_exact m.sound start stop small under fresh run
-      rwa [zero] at this
-    · exact ReplayTables.parallel_exact m.sound zero small under fresh run
+  obtain ⟨rows,f,scanned,fills,covered⟩ := m.scanned
   obtain ⟨cs,flat,members_,count,starts⟩ := fills.cuts
   obtain ⟨edges,rank,rank',edges_,length,call⟩ := m.renumber
   have known : ∀ e ∈ edges.val, Edge.raw e < 2^31 + 64 * w.referenced.words.val.length := by
@@ -126,7 +130,7 @@ theorem prepared (m : Made obj w g) {targets : Slice GcTarget} {goes : Nat → O
     have inside : Edge.raw e ∈ cs.flatten := by rw [← flat,← edges_]; exact List.mem_map_of_mem mem
     obtain ⟨c,row,there⟩ := List.mem_flatten.mp inside
     have row' : members c ∈ rows ++ [f.edges] := by rw [members_]; exact List.mem_map_of_mem row
-    obtain ⟨k,target⟩ := any_symbol scanned row' (n := Edge.raw e) there
+    obtain ⟨k,target⟩ := any_symbol (stop := Slice.len obj.sections) (by simpa using scanned) row' (n := Edge.raw e) there
     obtain ⟨global,own⟩ := GraphEdges.word_known m.sound target high
     have seen := covered _ row' _ _ global own there
     have seen : _ ∈ f.seen := seen
@@ -163,7 +167,7 @@ theorem prepared (m : Made obj w g) {targets : Slice GcTarget} {goes : Nat → O
   have edges' : c.edges.val = edges.val := Slice.from_val _ edges.property
   have edges_length : c.edges.val.length = w.edges.initialized.val := by rw [edges',edges_,List.length_take,Nat.min_eq_left fills.edges]
   refine ⟨c,rows,f,fills,?_,⟨⟨cs,?_,members_,?_,fun k n at_ => ?_⟩,?_,?_,fills.pins,fills.words⟩,covered,?_,?_,?_,fun n mem => ?_⟩
-  · rw [← all]; exact scanned
+  · exact scanned
   · rw [edges',edges_]; exact flat
   · rw [starts_,List.length_take,Nat.min_eq_left fills.offsets,count]
   · rw [starts_] at at_
