@@ -248,9 +248,9 @@ InputAlign	macho-atoms	macho-object-checks:src/lib.rs	S_4BYTE_LITERALS => sc.ali
 InputDebug	macho-atoms	macho-read:src/relocations.rs	if is_dwarf(section) {	if !is_dwarf(section) {	[some 1, some 0]	[some 0, some 1]	MachoInputSections	section_pushed
 InputRecord	macho-atoms	macho-read:src/relocations.rs	start + index * 8, "relocation"	start + index * 8 + 8, "relocation"	some [(0, 754974722)]	none	MachoInputSections	section_pushed
 InputName	macho-atoms	macho-section-name:src/lib.rs	unwrap_or(16)	unwrap_or(15)	some [95, 95, 108, 105, 116, 101, 114, 97, 108, 52, 95, 110, 97, 109, 101, 100]	some [95, 95, 108, 105, 116, 101, 114, 97, 108, 52, 95, 110, 97, 109, 101, 0]	MachoInputNames	name_kept
-InputCommand	macho-atoms	macho-read:src/lib.rs	self.remaining -= 1;	self.remaining -= self.remaining;	some 5	none	MachoInputCommands	commands_ok
+InputCommand	macho-atoms	macho-read:src/lib.rs	self.remaining -= 1;	self.remaining -= self.remaining;	some 5	none	MachoReadCommands	next_ok
 InputStrings	macho-atoms	macho-input:src/lib.rs	tables.strings = (start, size);	tables.strings = (start, size - 1);	some (856, 24)	some (856, 23)	MachoInputTables	command_ok
-InputRow	macho-atoms	macho-read:src/lib.rs	start + i * 16, "symbol"	start + i * 8, "symbol"	some [(0, 100, 1), (1, 15, 1), (4, 1, 0)]	some [(0, 100, 1), (0, 0, 0), (1, 15, 1)]	MachoInputSymbols	symbols_ok
+InputRow	macho-atoms	macho-read:src/lib.rs	start + i * 16, "symbol"	start + i * 8, "symbol"	some [(0, 100, 1), (1, 15, 1), (4, 1, 0)]	some [(0, 100, 1), (0, 0, 0), (1, 15, 1)]	MachoReadRows	rows_next_ok
 InputListed	macho-atoms	macho-indirect-slots:src/lib.rs	object.indirect.0 as usize + index * 4,	object.indirect.0 as usize + index * 4 - 4,	some [(0, 234881025), (8, 234881026), (16, 234881026)]	some [(0, 234881024), (8, 234881025), (16, 234881026)]	MachoInputSlots	relocation_ok
 InputExternal	macho-atoms	macho-indirect-slots:src/lib.rs	(1 << 27) | entry	(1 << 26) | entry	some [(0, 234881025), (8, 234881026), (16, 234881026)]	some [(0, 100663297), (8, 100663298), (16, 100663298)]	MachoInputSlots	relocation_ok
 InputLocal	macho-atoms	macho-indirect-slots:src/lib.rs	(section as u32 + 1)	(section as u32 + 2)	some [(0, 100663297), (8, 234881025)]	some [(0, 100663298), (8, 234881025)]	MachoInputSlots	relocation_ok

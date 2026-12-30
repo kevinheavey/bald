@@ -160,4 +160,5 @@ theorem rows_open {d : Slice Std.U8} {start n : Std.Usize} {what : Str} {it} (op
   cases same map
   exact ⟨room,rfl,rfl,rfl,rfl,rfl⟩
 
+#print axioms rows_next_ok
 end MachoInput
