@@ -3802,10 +3802,13 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

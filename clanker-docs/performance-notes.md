@@ -4,6 +4,24 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Index repeated dependency lookups on long GNU command lines (2026-12-30)
+
+When many shared libraries also name each other, even checking the
+name first leaves one walk of the command line per dependency.
+After 16 distinct searches with at least 32 libraries, look up the
+raw SONAME or input name in a table. Count indirect searches too.
+A retained library under either spelling wins. Otherwise try the
+first matching input that was set aside. For copying, remember
+the first occurrence of each input by address. Equal spellings
+alone cannot tell us which occurrence the caller retained.
+
+On Linux x86-64, a parent with 1,024 small dependencies on the
+command line used 22% fewer instructions in the whole one-thread
+link, 37% fewer with `--copy-dt-needed-entries` and 58% fewer
+with copying and `--as-needed`. A parent that only indirectly reached the
+same dependency list also saved 58% with both options. Nine
+application links stayed within 0.4% in both copying modes.
+
 ## Release an oversized output without leaving its name behind (2026-12-30)
 
 When section GC leaves a tiny image, the linker can start again with

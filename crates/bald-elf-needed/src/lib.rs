@@ -125,10 +125,8 @@ pub fn copied<'link>(
     dsos: &[&SharedObject<'link>],
     kept: &[bool],
 ) -> Result<Vec<SharedObject<'link>>> {
-    let retained = |dso: &SharedObject<'link>| {
-        dsos.iter().position(|other| std::ptr::eq(*other, dso)).is_some_and(|index| kept[index])
-    };
-    let found = search(par, input_context, args, dsos, |dso| dso.copy_needed && retained(dso), retained)?;
+    let retained = first_retention(dsos, kept);
+    let found = search(par, input_context, args, dsos, |dso| dso.copy_needed && retained(dso), &retained)?;
     let mut libraries = found.libraries;
     for library in &mut libraries {
         library.as_needed = true;
@@ -136,6 +134,78 @@ pub fn copied<'link>(
     }
     Ok(libraries)
 }
+
+// Extra tables on a small command line cost more than walking it.
+const INDEX_LIBRARIES: usize = 32;
+
+/// A repeated reference to the same input gets its first decision.
+fn first_retention<'link>(dsos: &[&SharedObject<'link>], kept: &[bool]) -> impl Fn(&SharedObject<'link>) -> bool {
+    let mut positions = FxHashMap::default();
+    if dsos.len() >= INDEX_LIBRARIES {
+        positions.reserve(dsos.len());
+        for (i, &dso) in dsos.iter().enumerate() {
+            positions.entry(std::ptr::from_ref(dso)).or_insert(i);
+        }
+    }
+    move |dso| {
+        let index = if positions.is_empty() {
+            dsos.iter().position(|other| std::ptr::eq(*other, dso))
+        } else {
+            positions.get(&std::ptr::from_ref(dso)).copied()
+        };
+        index.is_some_and(|i| kept[i])
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Provider {
+    Retained,
+    SetAside(usize),
+}
+
+/// A retained library wins under either spelling. Otherwise GNU ld
+/// tries the first matching input, even if it was set aside.
+fn line_providers<'link>(
+    dsos: &[&SharedObject<'link>],
+    retained: &impl Fn(&SharedObject<'link>) -> bool,
+) -> impl FnMut(&[u8], usize) -> Option<Provider> {
+    let build = move || {
+        let mut line = FxHashMap::default();
+        line.reserve(dsos.len().saturating_mul(2));
+        for (index, &dso) in dsos.iter().enumerate() {
+            let present = retained(dso);
+            let name = dso.name.as_bytes();
+            let soname = dso.soname.as_slice();
+            for spelling in std::iter::once(soname).chain((name != soname).then_some(name)) {
+                if present {
+                    line.insert(spelling, Provider::Retained);
+                } else {
+                    line.entry(spelling).or_insert(Provider::SetAside(index));
+                }
+            }
+        }
+        line
+    };
+    let mut index = None;
+    move |name, probes| {
+        // Count distinct searches, including those from indirect inputs.
+        // A long dependency list can name the same library repeatedly.
+        if dsos.len() >= INDEX_LIBRARIES && probes >= 16 {
+            return index.get_or_insert_with(&build).get(name).copied();
+        }
+        let mut first = None;
+        for (index, &dso) in dsos.iter().enumerate() {
+            if dso.soname.as_slice() == name || dso.name.as_bytes() == name {
+                if retained(dso) {
+                    return Some(Provider::Retained);
+                }
+                first.get_or_insert(Provider::SetAside(index));
+            }
+        }
+        first
+    }
+}
+
 /// Look for the DT_NEEDED entries of the libraries `seed` picks, and of
 /// what they load.
 fn search<'link>(
@@ -210,6 +280,7 @@ fn search<'link>(
         .flat_map(|(index, dso)| dso.needed.iter().map(move |&name| (name, By::Line(index))))
         .collect();
     let mut loaded_paths: Vec<PathBuf> = Vec::new();
+    let mut provider = line_providers(dsos, &retained);
     let mut seen = FxHashMap::default();
     while let Some((name, by)) = queue.pop_front() {
         let parent = match by {
@@ -223,17 +294,12 @@ fn search<'link>(
         };
         let runpath = parent.runpath.join(&b':');
         let place = speculative.then(|| (parent_path.parent().unwrap_or(Path::new("")).to_path_buf(), runpath.clone()));
-        let found = match seen.get(&(name, place.clone())) {
-            Some(&found) => found,
-            // One a library on the line answers to (by soname, or by the
-            // name it was given) is not looked for. Check the names
-            // first. For copied dependencies, retained walks the line.
-            None if (dsos.iter())
-                .any(|dso| (dso.soname.as_slice() == name || dso.name.as_bytes() == name) && retained(dso)) =>
-            {
-                Found::Line
-            }
-            None => {
+        let cached = seen.get(&(name, place.clone()));
+        let from_line = if cached.is_none() { provider(name, seen.len()) } else { None };
+        let found = match (cached, from_line) {
+            (Some(&found), _) => found,
+            (_, Some(Provider::Retained)) => Found::Line,
+            (_, source) => {
                 let text = String::from_utf8_lossy(name).into_owned();
                 if input_context.verbose() {
                     let _ = writeln!(std::io::stderr(), "bald: {text} needed by {}", parent.name);
@@ -244,11 +310,14 @@ fn search<'link>(
                 // GNU ld first tries the file of a line library that answers
                 // to the entry but was set aside (`--as-needed`): loaded again
                 // as a dependency, it binds weak references with no DT_NEEDED.
-                let set_aside =
-                    (dsos.iter()).find(|dso| dso.soname.as_slice() == name || dso.name.as_bytes() == name).map(|dso| {
+                let set_aside = match source {
+                    Some(Provider::SetAside(index)) => {
+                        let dso = dsos[index];
                         let native = input_context.native_sources().get(dso.source_identity(), &dso.name);
-                        native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf)
-                    });
+                        Some(native.as_deref().map_or_else(|| PathBuf::from(&dso.name), Path::to_path_buf))
+                    }
+                    _ => None,
+                };
                 // It answers under the entry's name, as GNU ld's input does
                 // under its soname: the file may be a dev symlink (`libA.so`)
                 // that names neither the library nor what runs.
@@ -698,5 +767,52 @@ mod tests {
         let names = |n| Directory::collect((0..n).map(|i| Ok(format!("lib{i}.so").into())));
         assert!(names(256).is_some());
         assert!(names(257).is_none());
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::{Provider, first_retention, line_providers};
+    use bald_dynamic::SharedObject;
+    use bald_input_storage::LinkStorage;
+
+    #[test]
+    fn retained_spelling_wins_and_the_first_input_decides() {
+        let storage = LinkStorage::new();
+        let image = bald_test_support_elf_images::shared_image(0x12);
+        bald_test_support_par::par(|par| {
+            let input = SharedObject::parse(par, &storage, "base".into(), "base", &image, false).unwrap();
+            let make = |name: &str, soname: &[u8]| {
+                let mut dso = input.clone();
+                dso.name = name.to_string();
+                dso.soname = soname.to_vec();
+                dso
+            };
+            let first = make("libA.so", b"libB.so");
+            let second = make("libC.so", b"libA.so");
+            let last = make("libD.so", b"libB.so");
+            let raw = make("dev", b"\xff");
+            let padding = make("other", b"other");
+            for count in [4, 30, 31, 32, 64] {
+                let mut line = vec![&first, &second, &last, &raw];
+                line.resize(count, &padding);
+                line.push(&first);
+                let mut kept = vec![false; line.len()];
+                kept[count] = true;
+                kept[1] = true;
+                let retained = first_retention(&line, &kept);
+                assert!(!retained(&first));
+                assert!(retained(&second));
+                let mut lookup = line_providers(&line, &retained);
+                for n in [0, 15, 16, 17, 100] {
+                    assert_eq!(lookup(b"libA.so", n), Some(Provider::Retained));
+                    assert_eq!(lookup(b"libC.so", n), Some(Provider::Retained));
+                    assert_eq!(lookup(b"libB.so", n), Some(Provider::SetAside(0)));
+                    assert_eq!(lookup(b"libD.so", n), Some(Provider::SetAside(2)));
+                    assert_eq!(lookup(b"\xff", n), Some(Provider::SetAside(3)));
+                    assert_eq!(lookup("\u{fffd}".as_bytes(), n), None);
+                }
+            }
+        });
     }
 }
