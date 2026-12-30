@@ -673,10 +673,11 @@ Around a list of constructors it writes one pointer at each end (`pointers` in [
 plan (`late_written` in [LateFill](../verification/aeneas/LateFill.lean)). The sort of the exception rows only changes the table (`table_edited`), and in the thread-local
 directory Bald only writes the word with the alignment (`alone` in [ThreadFill](../verification/aeneas/ThreadFill.lean)). The headers end with the section table
 (`headers_alone` in [HeaderWrites](../verification/aeneas/HeaderWrites.lean)). When the image is complete, the load flags, the hash in place of timestamps and the checksum only touch their own fields
-([HeaderSeal](../verification/aeneas/HeaderSeal.lean)).
+([HeaderSeal](../verification/aeneas/HeaderSeal.lean)). So does the last pass over fields with the number of a section behind all others
+(`sections_alone` in [FinalEdited](../verification/aeneas/FinalEdited.lean)).
 Open:
 
-- `apply_section` (stream 146) and base relocations with `finish_absolute_sections`. Each needs `Edited` with its own range.
+- `apply_section` (stream 146) and the table of base relocations. Each needs `Edited` with its own range.
   ARM64 also has thunks, and ARM64EC its own image.
 - Writers that Aeneas can't translate as of 2026-12-30: `zero_storage` in bald-pe-directory-merge and `zero_code_storage`, which only write zeros, `write_imports`, `write_exports`, local import pointers, the tables in
   bald-pe-security and the corrections for MinGW. Stream 157 has a reduced program for each refusal. Bald isn't rewritten for them.
