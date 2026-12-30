@@ -4566,7 +4566,111 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
   takes the closure in `is_some_and` that writes to a borrowed slice for one that can't. Translating the body of `is_some_and` instead fails too, since the closure's argument has
   borrows ("Nested borrows are not supported yet"). `is_some_and_mut` of the fork is for another case: it gives back what the option holds, not what the closure wrote. The stand-in is `someAndState`. To land it: use the real name, run
   `pe-image-relocations` in both modes, add mutants, and delete the last three lines of this stream in [without-example.tsv](../verification/aeneas/without-example.tsv), whose theorems the example covers.
-- For names that a program and a library define as different kinds, function and data, the file may export the name or not since 2026-12-30 ([the rule](link-claim.md)).
+- **To be undone on `main`:** `named` in bald-pe-resolve-target has a condition inside its branch for `Err(error)`. It was a guard, and was rewritten only for the proof (`target_right`). `claude/stream-146-guard`
+  takes that back. Aeneas rejects a guard after `Err(_)` in the code of another crate ("There should be no bottoms in the value"). When the fork takes it, merge the branch and check `pe-resolve-target` again.
+
+**Next**, in this order:
+
+1. Bald writes only inside a section's own range (`Edited` in [PeLinkEdited](../verification/PeLinkEdited.lean)), which [the bytes that no section covers](pe-link-claim.md#bytes-that-no-section-covers) need. It
+   follows from `Leaves` in `apply_wrote`, except for ARM64's thunks.
+2. `Owed`: `apply` goes through every section in the file (stream 142), the places don't overlap (with stream 147), and later writers stay out of them.
+3. What `ready_of` assumes of a real link: that Bald's record of each relocation and symbol is the claim's.
+4. The narrow fields that MinGW's startup code corrects, and SECTION and SECREL to a number under the name `ld`.
+5. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
+
+**Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
+
+## Stream 146: the GOT and the PLT
+
+The words of the GOT and the PLT, and the processor features, as parts of the [contents of ELF links](#stream-126-contents). Items 2, 4 and 6 there say what is proved and what each part
+needs. **Stopped on 2026-12-30.** Nothing is begun, except for what waits for the fork.
+
+**Waits for [stream 157](#shared-parts).** Four faults of the Aeneas fork are in the way. The branch `claude/stream-146-got` has a small program for each in `for-157`, and a README that says which is which:
+
+1. `context` on an option that holds a writable borrow. The quick writer of addresses (`got::write_addresses`) needs it. Its proof, `GotAddresses.lean` on the same branch, was checked only against a translation
+   corrected by hand, and only with overflow checks. So it isn't proved yet. To land it: translate `output-content-tables` with the fixed fork, use the real name for `context_mut`, check both modes, and add an example, mutants and a
+   line in [the list of crates](aeneas.md#small-crates-from-one-catalog).
+2. `&mut ImageMut<'_>` in a closure or structure: `write_x86_64` in bald-output-dyn-tables and `write_iplt` in bald-output-synthetic.
+3. An internal error (`mk_aignored`): the loops of `got::write`.
+4. `map` on an option beside writable borrows ("Key already registered"): the start of `got::write`.
+
+**Next**, in this order:
+
+1. With 1, 3 and 4 fixed, `got::write`: it stores `first` and `second` of `Slots::stored` for each entry, and nothing else. That gives `GotStores.Put` for all entries. `GotStores`, `GotFilled`, `GotSpan` and
+   `GlobalSets` are ready for it.
+2. With 2 fixed, the writers of the PLT, joined with `PltCalls.delivers`, `PltCalls.stub` and `PltReach`.
+3. That later writers leave the GOT, the PLT and the note with the processor features as they are (`bald-output-content` decides the order).
+4. For the processor features: the rest of `merge` in bald-gnu-properties, which doesn't translate as a whole ("Cannot join branches with a non-fixed parent abstraction"). Nobody has reduced this yet.
+
+## Stream 147: PE places
+
+Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Paused on 2026-12-30 [for ELF](#elf-first), with everything finished on `main`. The session goes on with [the output sections of ELF links](#the-steps-between-the-binners-and-arrange).
+
+**Proved.** `Packed.placed` in [PeLinkRoom](../verification/PeLinkRoom.lean) gives the stage from: first offsets that don't overlap, any number of steps, and addresses. [The table](pe-link-claim.md#places) names the
+theorem for each function of Bald that gives offsets, takes a step or gives addresses. All of them are about Bald's own code. The table is the place to start.
+
+**Owed,** in the order that seems best:
+
+1. `destination` and `shift_but` in [bald-pe-placements](../crates/bald-pe-placements/src/lib.rs). They wait for the Aeneas fork (stream 157): a `match` on an element of a table of options, and a loop over `zip` whose
+   second side is mutable. The branch `claude/stream-147-held` has proofs of both for loops written another way, `destination_ok` in PeMoves and `shift_but_ok` in PeStays. Adapt them to Bald's loops.
+2. `runs::collect` in [bald-parallel-write](../crates/bald-parallel-write/src/lib.rs), which joins the lists of the objects, and `regroup` in
+   [merge.rs](../crates/bald-pe-section-placement/src/merge.rs), which keeps neighbors together when sections merge. `regroup` waits for the fork (stream 157), which gives a closure of `Iterator::scan` ill-typed Lean. The branch `claude/stream-147-regroup` proves
+   it for blocks cut by hand. Everything else in Bald's own version translates since the pin of 2026-12-30. With both, `all_ordered` and `once` say that no section is listed twice, and `Rows` follows for tables such as `.CRT`.
+3. One theorem for the calls in `place_with_roots`, `merge::apply` and the driver after them: that they are these steps in this order, that the sizes of output sections change along with the placements
+   (`Behind.merge` and `Between.put` in [PeAppend](../verification/aeneas/PeAppend.lean) with `join_step` and `shift_step` in [PeSteps](../verification/aeneas/PeSteps.lean)), and that nothing else moves a section.
+4. A `Key.own` for each thing that the linker adds, with its offset and size: import slots, jumps, tentative storage, corrections, moved pointers, handlers. That is `Laid.Holds` in
+   [PeLinkApart](../verification/PeLinkApart.lean), and stream 149 gets `Clear` from it. The addresses of slots and jumps serve stream 143 too.
+5. `RowTable` in [PeLinkRowsKept](../verification/PeLinkRowsKept.lean) for stream 149: where each `.pdata` section lies in the table of exception rows, without gaps.
+
+Assumed for good: that `strongest` finds the most aligned member of a class of folded sections, and that threads write only the placements that they own.
+
+**Done when** the stage and `Assigned.Fits` are proved about Bald, given the kept sections.
+
+## Stream 148: PE liveness
+
+Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Proved:** [the walk](pe-link-claim.md#what-stays), also with several threads, starts with every root and every name that the command asks for and reaches all that
+they lead to. The stage follows (`walk_keeps`). Its search for a name finds the section that the link means, if each row of its tables is right, and it notes each
+symbol that a live section refers to (`walk_refers`), which stream 143 needs. What a section goes with in the claim, it goes with for Bald (`Right.parent` in
+`PeWalkRoles`). `PeWalkExample` shows for a link of two objects that all assumptions of the stage can hold.
+
+What the rows of the walk's tables mean (`Lookup.Fits`) follows from what Bald reads in the files (`Lookup.Hears.fits` in `PeLinkAlternate`), for weak and alternate names and the
+names that the linker adds. A weak row has the fallback that counts in the link (`weak_table`, and `weak_table_gnu` for links called `ld`).
+
+**Stopped on 2026-12-30** for [ELF](#elf-first). Nothing is begun. **Next**, by what is ready:
+
+1. `Lined` in `PeWeakHeard`: Bald has the objects in the order of the link (stream 144) and reads their weak rows as the Lean linker does (stream 145 proves this
+   for the readers, as `weaks` of `Object` in `CoffReads`). `weak_table` takes its result (`heard_tells`).
+2. The other fields of `Lookup.Hears`. `definition` needs the choice among copies of a COMDAT group (stream 144) and `PeBindRows`. `objects` and `records` say that Bald's tables have
+   every name that a file defines. `has` says that they have each `/alternatename` pair: `key_value` is proved (`DirectiveValues`), but Aeneas doesn't translate `alternate_names` and
+   `firsts` yet. `kept` is proved (`keeps_pairs`).
+3. `stop_anti_chains`, which changes the weak table after `weak_table`, for all links but those called `ld`. It waits for Aeneas too. [Stream 157](#shared-parts) has small programs for these.
+4. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
+5. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
+   (`PeLed`), if no symbol leads the section (`Alone`).
+6. Weak names in links called `ld` with objects from link-time optimization or with automatic imports, which `insert_groups_gnu` leaves out.
+
+**Done when** the stage is proved about Bald, given `Selected.Fits`.
+
+### ELF: winners, COMMON and COMDAT groups
+
+This is the part of stream 148 in [ELF names](#elf-first). Visibility and versions belong to stream 131. **Paused on 2026-12-30.** Nothing is begun beyond what is on `main`.
+
+**Proved** for every kind of output, in both modes: after the walk over the objects each name has the definition that the Lean linker picks, and both drop the same sections with COMDAT groups.
+[What this assumes](claim-stages.md#winners-common-and-comdat-groups).
+
+**Next:**
+
+1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away.
+   - LLD mode: `grow_exact` says what Bald does. Left: that `Claim.join` with the libraries behind the objects gives the same (`marked` in [SystemLinkLazy](../verification/SystemLinkLazy.lean) says which
+     storage gives way). For hidden storage Bald's size can be greater, which the claim allows. Names that also have a weak definition in an object are outside the claim (`overtaken`).
+   - GNU mode waits for the [Aeneas fork](#shared-parts). Stream 157 has a reduced program for functions that take `&mut Resolution`, such as `simple::bind`: a mutable and a shared borrow with one lifetime,
+     the shared one inside a type argument. `replay::bind` doesn't finish in 400 seconds, `late::enlarge` has nested borrows and compares addresses, and `references::after_gc` has mutable borrows inside shared ones.
+   - In GNU mode the Lean linker lets [a library's weak variable replace storage](claim-stages.md#selection) in a step after the collection of sections (`Fate.lend`, 2026-12-30). Left: a theorem that `references::after_gc` decides the same,
+     and `fills` and `replacer` of the short description ([stream 158](short-dynamic.md)).
+   - If a variable of the program has the name of a function in a library, or the other way round, the file may export it or not since 2026-12-30 ([the rule](link-claim.md)).
 2. The names that the walk leaves open: which library defines them. Stream 141 has which libraries stay.
    Aeneas translates all of `bald_resolve_bind_undefined::classify` since the pin e9982048, so what `Handled` ([BindFinish](../verification/aeneas/BindFinish.lean)) assumes about `pending`, `bind_all` and the uses of lost definitions can be proved now.
 3. From the finished table to `Chosen.home` in [SelectionStage](../verification/SelectionStage.lean), with the names that the linker defines.
