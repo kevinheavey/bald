@@ -3954,7 +3954,7 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 **Next:**
 
 1. `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows), and `RowsIn` from D and C. From E: a row section stays exactly if its functions do.
-2. For the handlers of i386, that `target_rva` gives each its address (`resolved`). [The table itself is proved](pe-link-claim.md#tables-of-the-c-runtime). Also which sections `set_tls_alignment` counts.
+2. Which sections `set_tls_alignment` counts. [The table of the handlers of i386, and the search for their names, are proved](pe-link-claim.md#tables-of-the-c-runtime).
 3. `Link.Follows` for lists of functions, given the order from D.
 4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs): the data that relocations lead to, and the code that joins the parts.
    [The reader, the merge, the writer of the trees and the object around them are proved](pe-link-claim.md#resources).

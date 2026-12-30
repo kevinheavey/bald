@@ -423,8 +423,10 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 - `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
   that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
 
-  - `resolved`: the entry for each handler resolves to the handler's address. `target_rva` in [`Security`](../crates/bald-pe-security/src/lib.rs) does that. It runs before weak names are published, so it
-    can't use [`resolve_target`](../verification/aeneas/ResolveMeant.lean), which is proved. Nobody has proved it yet.
+  - `resolved`: the entry for each handler resolves to the handler's address. `handlers_found` in [PeLinkRegistered](../verification/PeLinkRegistered.lean) gets it from the entries for the symbols that
+    objects register. For a symbol that goes by its name, `target_rva` in [`Security`](../crates/bald-pe-security/src/lib.rs) runs `guard::search`, and what that returns is
+    the address (`search_right` in [GuardSearch](../verification/aeneas/GuardSearch.lean)). It runs before weak names are published, so it finds their local fallbacks itself. Assumed are `Tables.Fits` for
+    those tables, that a symbol's own section has its place, and that the search misses no name with a meaning.
     On 2026-12-29 Bald and LLD listed the same addresses for handlers that are local, in another object, weak, renamed by `/alternatename` (also through a weak name), in a COMDAT group that
     two objects have, imported, or removed as unused.
   - `config`: the two fields of the load configuration have the address and the number of rows. The contents owe that, for the names `___safe_se_handler_table` and `___safe_se_handler_count`.

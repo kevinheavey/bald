@@ -246,6 +246,8 @@ ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABS
 ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolvePeTarget	in_image_ok
 ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
 ResolveSlot	pe-resolve-target	src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
+ListedNumber	pe-resolve-target	src/guard.rs	if number.is_some() {	if number.is_none() {	some 8000	none	GuardSearch	search_finds
+ListedThunk	pe-resolve-target	src/guard.rs	context.thunk_rvas.get(name)	context.import_slot_rvas.get(name)	none	some 7000	GuardSearch	search_finds
 ResourceText	pe-resource-values	src/tree.rs	put32(out, at, place | 0x8000_0000);	put32(out, at, place);	some [2147483736, 2147483672, 1, 65]	some [88, 2147483672, 1, 65]	ResourceFill	write_reads
 ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);	put16(out, at + 14, count);	some [1, 0]	some [1, 1]	ResourceSteps	directory_step
 ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
