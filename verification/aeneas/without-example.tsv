@@ -417,7 +417,6 @@ elf	layout-dyn-strings	LoaderNames	LoaderNames.grown_exact	143
 elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.copied	143
 elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.own_	143
 elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.provided	143
-elf	layout-dyn-strings	WantedVersions	WantedVersions.numbers_recorded	143
 elf	layout-gnu-notes	NotePlaces	NotePlaces.property_exact	147
 elf	layout-gnu-notes	OrderNotes	OrderNotes.ahead	147
 elf	layout-gnu-notes	OrderNotes	OrderNotes.arranged	147

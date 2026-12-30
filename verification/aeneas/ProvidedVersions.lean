@@ -29,9 +29,25 @@ def Provided (s : symbols.Symbols (σ := σ)) (g : GlobalId) (d : DsoId) (v : Sl
   (∃ source, chosen s g = some source ∧ source.val = d.val + 1) ∧ Offers s g d v
 
 /-- The number that `.symver` gives, else that of the symbol's node in the version script. -/
-def ownNumber (s : symbols.Symbols (σ := σ)) (g : GlobalId) : Std.U16 :=
+def mapped (s : symbols.Symbols (σ := σ)) (g : GlobalId) : Std.U16 :=
   (look s.definitions.explicit_versions g).getD
     ((((s.nodes.nodes.val[g.val]?).filter (· ≠ core.num.U32.MAX)).bind fun n => s.definitions.node_versions.val[n.val]?).getD 1#u16)
+
+/-- Only a symbol that the file defines has one of the file's own versions. -/
+def ownNumber (s : symbols.Symbols (σ := σ)) (g : GlobalId) : Std.U16 :=
+  if chosen s g = none then mapped s g else 1#u16
+
+/-- The file defines the symbol: neither a library nor the loader has to find it. -/
+def Defines (s : symbols.Symbols (σ := σ)) (g : GlobalId) : Prop :=
+  chosen s g = none ∧ ∀ x, s.resolution.globals.val[g.val]? = some x →
+    x.def ≠ .WeakUndef ∧ x.def ≠ .DeferredUndef ∧ ∀ source type size weak, x.def ≠ .Dynamic source type size weak
+
+omit [Calls σ] in
+theorem defines {s : symbols.Symbols (σ := σ)} {g : GlobalId} (h : chosen s g = none) : Defines s g := by
+  refine ⟨h,fun x at_ => ?_⟩
+  unfold chosen at h
+  rw [at_,Option.or_eq_none_iff] at h
+  refine ⟨fun d => ?_,fun d => ?_,fun _ _ _ _ d => ?_⟩ <;> simp [d] at h
 
 /-- What `needs::assign` has to number. LLD gives a symbol that nothing defines the number 0. -/
 def Right (s : symbols.Symbols (σ := σ)) (g : GlobalId) : core.result.Result (DsoId × Slice Std.U8) Std.U16 → Prop
@@ -65,9 +81,9 @@ theorem source_right (source : DynamicSource) : Gives source.dso fun o => ∀ d 
     · intro h; exact congrArg some (UScalar.eq_of_val_eq (by omega))
 
 omit [Calls σ] in
-theorem own_right (s : symbols.Symbols (σ := σ)) (g : GlobalId) :
-    Gives (symbols.Definitions.version s.definitions s.nodes g) fun n => n = ownNumber s g := by
-  unfold symbols.Definitions.version ownNumber
+theorem mapped_right (s : symbols.Symbols (σ := σ)) (g : GlobalId) :
+    Gives (symbols.Definitions.version s.definitions s.nodes g) fun n => n = mapped s g := by
+  unfold symbols.Definitions.version mapped
   simp only [std.collections.hash.map.HashMap.get,MapLooks.found _ _ _ (same g),bind_ok]
   cases look s.definitions.explicit_versions g with
   | some n => exact Gives.ret rfl
@@ -183,63 +199,58 @@ theorem version_right (s : symbols.Symbols (σ := σ)) (g : GlobalId) : Gives (s
   unfold symbols.Symbols.version
   refine Gives.step fun metadata ran => ?_
   have is := metadata_right s g _ ran
-  refine Gives.step fun provider ran => ?_
-  have from_ : ∀ d : DsoId, provider = some d ↔ ∃ source, chosen s g = some source ∧ source.val = d.val + 1 := by
-    rw [← is]
-    cases metadata with
-    | none =>
-      obtain rfl : none = provider := by simpa [core.option.Option.and_then] using ran
-      simp
-    | some e =>
-      have ran : bald_resolve_types.DynamicSource.dso e.source = ok provider := by
-        simpa [core.option.Option.and_then,symbols.Symbols.version.closure.Insts.CoreOpsFunctionFnOnceTupleEffectiveDynamicOptionDsoId,
-          symbols.Symbols.version.closure.Insts.CoreOpsFunctionFnOnceTupleEffectiveDynamicOptionDsoId.call_once] using ran
-      intro d
-      simpa using source_right _ _ ran d
-  cases provider with
-  | some d =>
-    refine Gives.step fun o ran => ?_
-    have offers := offered s d g _ ran
-    have found := (from_ d).1 rfl
-    cases o with
-    | some v => exact Gives.ret ⟨found,(offers v).2 rfl⟩
-    | none =>
-      refine Gives.step fun n ran => Gives.ret ⟨fun d' v ⟨h,offer⟩ => ?_,?_⟩
-      · obtain rfl := Option.some.inj ((from_ d').2 h)
-        cases (offers v).1 offer
-      · obtain ⟨source,h,num⟩ := found
-        rw [ite_eq_right (by rintro ⟨-,zero⟩; rw [h] at zero; obtain rfl := Option.some.inj zero; simp at num)]
-        exact own_right s g _ ran
+  cases metadata with
   | none =>
-    have nowhere : ∀ d v, ¬Provided s g d v := fun d v ⟨h,_⟩ => by cases (from_ d).2 h
-    have zero : metadata.isSome = decide (chosen s g = some 0#u32) := by
-      rw [← is]
-      cases metadata with
-      | none => simp
-      | some e =>
-        simp only [Option.map_some,Option.isSome_some]
-        refine (decide_eq_true ?_).symm
+    have is : chosen s g = none := is.symm
+    refine Gives.step fun n ran => Gives.ret ⟨fun d v given => ?_,?_⟩
+    · obtain ⟨⟨_,h,-⟩,-⟩ := given
+      rw [is] at h; cases h
+    rw [ite_eq_right (by rw [is]; simp),ownNumber,ite_eq_left is]
+    exact mapped_right s g _ ran
+  | some e =>
+    have is : chosen s g = some e.source := is.symm
+    have elsewhere : ownNumber s g = 1#u16 := ite_eq_right (by rw [is]; simp)
+    refine Gives.step fun provider ran => ?_
+    have from_ := source_right _ _ ran
+    cases provider with
+    | none =>
+      have zero : e.source = 0#u32 := by
         by_contra no
-        have pos : e.source.val ≠ 0 := fun h => no (congrArg some (UScalar.eq_of_val_eq (by simpa using h)))
+        have pos : e.source.val ≠ 0 := fun h => no (UScalar.eq_of_val_eq (by simpa using h))
         have small := e.source.hBounds
-        have := (from_ (Std.U32.ofNat (e.source.val - 1) (by scalar_tac))).2 ⟨e.source,by rw [← is]; rfl,by simp; omega⟩
+        have := (from_ (Std.U32.ofNat (e.source.val - 1) (by scalar_tac))).2 (by simp; omega)
         cases this
-    have own (no : ¬(s.lld = true ∧ chosen s g = some 0#u32)) : Gives (do
-        let i ← symbols.Definitions.version s.definitions s.nodes g
-        ok (core.result.Result.Err i)) (Right s g) := by
-      refine Gives.step fun n ran => Gives.ret ⟨nowhere,?_⟩
-      rw [ite_eq_right no]
-      exact own_right s g _ ran
-    cases lld : s.lld with
-    | false => exact own (by simp [lld])
-    | true =>
-      by_cases here : chosen s g = some 0#u32
-      · have : metadata.isSome = true := by rw [zero]; exact decide_eq_true here
-        simp only [core.option.Option.is_some,this]
-        exact Gives.ret ⟨nowhere,by rw [ite_eq_left ⟨lld,here⟩]; simp [bald_elf_types.VER_NDX_LOCAL]⟩
-      · have : metadata.isSome = false := by rw [zero]; exact decide_eq_false here
-        simp only [core.option.Option.is_some,this]
-        exact own fun h => here h.2
+      have nowhere : ∀ d v, ¬Provided s g d v := fun d v ⟨⟨source,h,num⟩,_⟩ => by
+        rw [is] at h; obtain rfl := Option.some.inj h; cases (from_ d).2 num
+      dsimp only
+      cases lld : s.lld with
+      | true => exact Gives.ret ⟨nowhere,by rw [ite_eq_left ⟨lld,by rw [is,zero]⟩]; simp [bald_elf_types.VER_NDX_LOCAL]⟩
+      | false => exact Gives.ret ⟨nowhere,by rw [ite_eq_right (by simp [lld]),elsewhere]; simp [bald_elf_types.VER_NDX_GLOBAL]⟩
+    | some d =>
+      have num := (from_ d).1 rfl
+      refine Gives.step fun o ran => ?_
+      have offers := offered s d g _ ran
+      cases o with
+      | some v =>
+        refine Gives.step fun p ran => ?_
+        obtain rfl : some (d,v) = p := by
+          simpa [core.option.Option.map,symbols.Symbols.version.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8PairDsoIdShared3SliceU8,
+            symbols.Symbols.version.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8PairDsoIdShared3SliceU8.call_once] using ran
+        exact Gives.ret ⟨⟨e.source,is,num⟩,(offers v).2 rfl⟩
+      | none =>
+        refine Gives.step fun p ran => ?_
+        obtain rfl : none = p := by simpa [core.option.Option.map] using ran
+        refine Gives.ret ⟨fun d' v ⟨⟨source,h,num'⟩,offer⟩ => ?_,?_⟩
+        · rw [is] at h
+          obtain rfl := Option.some.inj h
+          obtain rfl := Option.some.inj ((from_ d').2 num')
+          cases (offers v).1 offer
+        · rw [ite_eq_right,elsewhere]
+          · simp [bald_elf_types.VER_NDX_GLOBAL]
+          · rintro ⟨-,zero⟩
+            rw [is] at zero
+            obtain h := Option.some.inj zero
+            rw [h] at num; simp at num
 
 theorem each_right {α β : Type} {f : α → Result β} {P : α → β → Prop} (one : ∀ x, Gives (f x) (P x)) :
     ∀ {xs : List α} {ys : List β}, bald_par.each f xs = ok ys → List.Forall₂ P xs ys
