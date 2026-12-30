@@ -13642,7 +13642,6 @@ dependencies = [
  "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
- "bald-macho-read",
  "bald-macho-sign",
  "bald-macho-types",
  "bald-macho-write",

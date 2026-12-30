@@ -220,7 +220,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Now |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
-| [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Now |
+| [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
 | [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
 
 Streams 10 and 11 join
@@ -4038,9 +4038,7 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 - [The file can be read](macho-link-claim.md#reading-the-file), as `Readable` wants (`header_readable`), given what the stages for addresses and tables owe. The kernel accepts the
   signature (`signature_accepted`).
 
-**Next:**
-
-[What is left of `Readable`](macho-link-claim.md#reading-the-file) between Bald's crates: the UUID's place, and who passes the numbers on.
+[That `emit_parts` passes the numbers on](macho-link-claim.md#reading-the-file) is checked by reading.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 

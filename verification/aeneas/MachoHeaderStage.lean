@@ -240,13 +240,6 @@ theorem good {c : CommandInputs} {sections : List bald_macho_core.OutSec} {text_
 
 /-! ## The UUID -/
 
-/-- Where the image's UUID is: behind its command's two words. -/
-def uuidAt (c : Commands) : Nat :=
-  32 + (MachoLink.Loads.bytes (c.segments.map (fun s => .segment s.1 s.2) ++ c.fixupLoads ++
-    [.symbols c.symbols.1 c.symbols.2.1 c.symbols.2.2.1 c.symbols.2.2.2,.kinds c.kinds.1 c.kinds.2.1 c.kinds.2.2.1 c.kinds.2.2.2] ++
-    c.install.toList.map (fun x => .install x.1 x.2.1 x.2.2) ++ (if c.main.isNone then c.libraryLoads else []) ++
-    [.table 0x26 c.starts.1 c.starts.2,.table 0x29 c.data.1 c.data.2])).length + 8
-
 /-- **Another UUID.** Its 16 bytes at that place are all that changes. -/
 theorem stamp (c : Commands) {u : List UInt8} (u_ : u.length = 16) (old : c.uuid.length = 16) :
     ({c with uuid := u} : Commands).bytes = c.bytes.take (uuidAt c) ++ u ++ c.bytes.drop (uuidAt c+16) ∧ uuidAt c+16 ≤ c.bytes.length := by
@@ -289,6 +282,23 @@ structure Stamped (at_ : Nat) (u out rest : List UInt8) (b : ByteArray) : Prop w
   long : u.length = 16
   file : b.data.toList = out.take at_ ++ u ++ out.drop (at_+16) ++ rest
 
+/-- **Bald's `put_uuid`** changes nothing else. -/
+theorem uuid_put {out out' : Slice Std.U8} {at_ : Std.Usize} {u : Array Std.U8 16#usize} (run : put_uuid out at_ u = ok out') (rest : List UInt8) :
+    Stamped at_.val (octets u.val) (octets out.val) rest (MachoLink.Tables.file (octets out'.val ++ rest)) := by
+  unfold put_uuid at run
+  simp only [lift,bind_ok] at run
+  obtain ⟨⟨o,f⟩,wrote,run⟩ := LoopInverse.step run
+  obtain rfl : o = out' := by simpa using run
+  have long : (octets u.val).length = 16 := by simp
+  have room : at_.val+16 ≤ out.val.length := by simpa [Array.to_slice] using put_room wrote
+  have size : ((octets out.val).take at_.val).length = at_.val := by simp; omega
+  have h := put_did (z := octets out.val) (d := (octets out.val).take at_.val) ⟨by rw [size,List.take_append_drop],size.symm,by simp⟩ wrote
+  have h : octets o.val = _ := h.bytes
+  refine ⟨long,?_⟩
+  show octets o.val ++ rest = _
+  rw [h,List.length_append,size]
+  simp [Array.to_slice]
+
 /-! ## The stage -/
 
 theorem kinds {m : bald_macho_core.OutputMode} (loaded : Loaded m) {k : MachoLink.Kind} (h : kindOf m = k.code) :
@@ -297,13 +307,14 @@ theorem kinds {m : bald_macho_core.OutputMode} (loaded : Loaded m) {k : MachoLin
 
 /-- **What the file starts with**, whatever UUID and signature it gets: the commands of `commandsOf`, whose numbers fit. -/
 theorem written_holds {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
-    {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+    {l : MachoLink.Meaning.Link} {at_} (m : Stands c sections.val text_out.val l)
+    (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ flags p, at_ = some p ∧
       (∀ k ∈ [2,7,15,16,20,21,22,23], MachoLink.Image.bit flags k = flagged c.header sections.val k) ∧
       let all := commandsOf c sections.val text_out.val flags
-      ∀ {u rest : List UInt8} {b : ByteArray}, Stamped (uuidAt all) u (octets out'.val) rest b →
+      ∀ {u rest : List UInt8} {b : ByteArray}, Stamped p.val u (octets out'.val) rest b →
         ({all with uuid := u} : Commands).Good ∧ MachoLink.Tables.Holds b 0 ({all with uuid := u} : Commands).bytes := by
-  obtain ⟨flags,wrote,size,bits,small,count,_⟩ := commands_written m.ready run
-  refine ⟨flags,bits,?_⟩
+  obtain ⟨flags,wrote,size,bits,small,count,_,p,said,place⟩ := commands_written m.ready run
+  refine ⟨flags,p,said,bits,?_⟩
   intro all u rest b stamped
   have few : (MachoLink.Loads.bytes all.loads).length < 2^32 := by
     have : all.bytes.length = 32+(MachoLink.Loads.bytes all.loads).length := by
@@ -312,6 +323,8 @@ theorem written_holds {out out' : Slice Std.U8} {c : CommandInputs} {sections : 
     scalar_tac
   have g := good m small stamped.long count few
   refine ⟨g,?_⟩
+  have place : p.val = uuidAt all := place
+  rw [place] at stamped
   obtain ⟨marked,at_⟩ := stamp all stamped.long (by rfl)
   have at_ : uuidAt all+16 ≤ (commandsOf c sections.val text_out.val flags).bytes.length := at_
   have whole : b.data.toList = ({all with uuid := u} : Commands).bytes ++ ((octets out.val).drop all.bytes.length ++ rest) := by
@@ -323,13 +336,13 @@ theorem written_holds {out out' : Slice Std.U8} {c : CommandInputs} {sections : 
 
 /-- **Bald's header does what the claim asks for.** Whatever UUID and signature the file gets, `x` is what the system finds in it. -/
 theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
-    {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
-      let all := commandsOf c sections.val text_out.val flags
-      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped (uuidAt all) u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
+    {l : MachoLink.Meaning.Link} {at_} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ p, at_ = some p ∧
+      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped p.val u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
         l.Asked x ∧ x.view.dependencies.toList = (librariesOf c.header).map fun y => ⟨MachoLink.Image.letters y.name,y.loading,y.current,y.compatibility⟩ := by
-  obtain ⟨flags,bits,all'⟩ := written_holds m run
-  refine ⟨flags,?_⟩
-  intro all u rest b x stamped readable
+  obtain ⟨flags,p,said,bits,all'⟩ := written_holds m run
+  refine ⟨p,said,?_⟩
+  intro u rest b x stamped readable
+  let all := commandsOf c sections.val text_out.val flags
   obtain ⟨g,holds⟩ := all' stamped
   have p := m.ready.plain
   obtain ⟨program,dylib⟩ := kinds p.loaded m.kind
@@ -369,6 +382,7 @@ theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : S
 #print axioms good
 #print axioms target_is
 #print axioms stamp
+#print axioms uuid_put
 #print axioms header_asked
 
 end MachoHeaderStage

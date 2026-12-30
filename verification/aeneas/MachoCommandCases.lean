@@ -66,7 +66,7 @@ def section_ : bald_macho_core.OutSec :=
 /-- What the writer leaves, or the size that the commands need. -/
 def wrote (c : CommandInputs) : Except (Option Nat) (List Nat) :=
   match (write_commands (Array.to_slice (Array.repeat 1500#usize 255#u8)) c (few [section_]) (few [0#u32])).match with
-  | .ok (.Ok (),out) => .ok (out.val.map (·.val))
+  | .ok (.Ok _,out) => .ok (out.val.map (·.val))
   | .ok (.Err (.Written _ n),_) => .error (some n.val)
   | _ => .error none
 
@@ -74,6 +74,12 @@ def wrote (c : CommandInputs) : Except (Option Nat) (List Nat) :=
 def at_ (c : CommandInputs) (places : List Nat) : Option (List Nat) := do
   let out ← (wrote c).toOption
   places.mapM fun p => return (← out[p]?)+256*(← out[p+1]?)+2^16*(← out[p+2]?)+2^24*(← out[p+3]?)
+
+/-- Where the writer says that the UUID goes. -/
+def stamped (c : CommandInputs) : Option Nat :=
+  match (write_commands (Array.to_slice (Array.repeat 1500#usize 255#u8)) c (few [section_]) (few [0#u32])).match with
+  | .ok (.Ok p,_) => p.map (·.val)
+  | _ => none
 
 def library := sample .Dylib 656#u32
 def program := sample .DynamicExecutable 752#u32
@@ -91,6 +97,12 @@ def SegPage := at_ library [256+32]
 /-! Empty tables, and the import range of the symbol table. -/
 def TabEmpty := at_ bundle [328+24]
 def TabData := at_ library [592+8]
+def TabSizes :=
+  let row (n : Nat) (a : Nat) (h : n = n := rfl) : List Std.U32 := (List.range n).map fun k => (Std.U32.ofNat ((a+k)%2^32) (by scalar_tac))
+  match (CommandLinkedit.new (Array.make 11#usize (row 11 1) (by simp [row])) (Array.make 9#usize (row 9 21) (by simp [row]))
+    (Array.make 2#usize (row 2 31) (by simp [row])) ⟨1#u32,1#u32,0#u32,0#u32,1#u32⟩).match with
+  | .ok l => some l.chained.size.val
+  | _ => none
 def TabImports := at_ library [384+24]
 /-! A library's own versions, and those of the libraries it loads. -/
 def LibOwn := at_ library [464+16,464+20]
@@ -100,6 +112,8 @@ def LibSecond := at_ library [528+16]
 /-! The system's version, the loader's name, the start of a program, and the source version. -/
 def VerOld := at_ bundle [616,616+8]
 def VerSource := at_ library [656+8]
+/-! Where the UUID goes, behind the words of its command. -/
+def VerStamp := stamped library
 def MainName := at_ program [632+8]
 def MainStart := at_ program [664+8]
 /-! Commands that need less than the header says. -/

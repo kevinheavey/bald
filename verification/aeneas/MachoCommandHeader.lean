@@ -232,15 +232,11 @@ theorem change_is {h : CommandHeader} {s : CommandSegments} (p : Plain h s) {d :
     by_cases z : h.options.pagezero_size = some 0#u64 <;> cases c : h.options.no_code_signature <;>
       simp only [z,c,decide_true,decide_false,ite_true,Bool.false_eq_true,ite_false,z0,z1,z2,z3,bind_ok] at run <;> rw [← got run] <;> simp [isProgram,z]
 
-/-- A `?` on an error in a function that returns something else. -/
-theorem failsTo {β : Type} (e : Refused) : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β (core.convert.FromSame Refused) (.Err e) =
-    ok (.Err e) := Straight.pass (x := e) rfl _
-
 /-- Go on with the value behind a `?`. -/
 macro "take " run:ident " with " x:ident w:ident : tactic => `(tactic| (
   obtain ⟨$x | e,$w,$run⟩ := step $run
   rotate_left
-  · simp only [stops,failsTo,bind_ok] at $run:ident
+  · simp only [stops,fails,bind_ok] at $run:ident
     simp at $run:ident
   simp only [goes,bind_ok] at $run:ident))
 

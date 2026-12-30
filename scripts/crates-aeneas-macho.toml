@@ -363,9 +363,9 @@ arbitrary = true
 
 [macho-commands]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
-roots = ["crate::put_segment_with_sects", "crate::write_commands"]
+roots = ["crate::put_segment_with_sects", "crate::write_commands", "crate::put_uuid", "crate::CommandLinkedit::new"]
 cases = "MachoCommandCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"], MachoReadableStage = ["text_found", "header_readable"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "uuid_put", "header_asked"], MachoReadableStage = ["tables_follow", "text_found", "header_readable"] }
 
 [macho-commands.models]
 "bald_symbol_pattern.bytes.BytePattern" = "Unit"

@@ -30,6 +30,40 @@ structure Sound (c : CommandInputs) (arch : MachoLink.Arch) (size : Nat) : Prop 
   ends : c.segments.linkedit_fileoff.val+c.segments.linkedit_size.val = size
   symbols : c.linkedit.symoff.val ≤ size
 
+/-- **The writer gets the places that the layout chose** (`Sound.tables`). `is` and `f` are what `place_follows` in `MachoLinkeditPlace` says of them. An entry of the
+symbol table has 16 bytes, and an indirect one has 4. -/
+theorem tables_follow {places : Array Std.U32 11#usize} {sizes : Array Std.U32 9#usize} {last : Array Std.U32 2#usize} {symbols : SymbolCounts} {l : CommandLinkedit}
+    (run : CommandLinkedit.new places sizes last symbols = ok l) {at_ : List Nat} {names final start e : Nat} {signed : Bool}
+    (is : places.val.map (·.val) = at_ ++ [names,final]) (counts : (sizes.val.map (·.val)).drop 7 = [16*symbols.total.val,4*symbols.indirect.val])
+    (f : ∀ strings signature : Nat, last.val.map (·.val) = [strings,signature] →
+      Follow start (at_.zip (sizes.val.map (·.val)) ++ [(names,strings)] ++ (if signed then [(final,signature)] else [])) e) :
+    Follow start (tabled l signed) e := by
+  match places, sizes, last, run, is, counts, f with
+  | ⟨.cons p0 (.cons p1 (.cons p2 (.cons p3 (.cons p4 (.cons p5 (.cons p6 (.cons p7 (.cons p8 (.cons p9 (.cons p10 .nil))))))))))⟩,
+    ⟨.cons s0 (.cons s1 (.cons s2 (.cons s3 (.cons s4 (.cons s5 (.cons s6 (.cons s7 (.cons s8 .nil))))))))⟩, ⟨.cons l0 (.cons l1 .nil)⟩, run, is, counts, f =>
+    have f : Follow start (at_.zip [s0.val,s1.val,s2.val,s3.val,s4.val,s5.val,s6.val,s7.val,s8.val] ++ [(names,l0.val)] ++
+      (if signed then [(final,l1.val)] else [])) e := f l0.val l1.val rfl
+    have is : at_ ++ [names,final] = [p0.val,p1.val,p2.val,p3.val,p4.val,p5.val,p6.val,p7.val,p8.val] ++ [p9.val,p10.val] := is.symm
+    obtain ⟨rfl,is⟩ := List.append_inj' is rfl
+    obtain ⟨rfl,rfl⟩ : names = p9.val ∧ final = p10.val := by simpa using is
+    obtain ⟨c7,c8⟩ : s7.val = 16*symbols.total.val ∧ s8.val = 4*symbols.indirect.val := by
+      have counts : [s7.val,s8.val] = _ := counts
+      simpa using counts
+    have next_ {β} {n : Std.Usize} {v : Array Std.U32 n} {i : Std.Usize} {f : Std.U32 → Result β} {r : β} (x) (h : v.val[i.val]? = some x)
+        (run : (Array.index_usize v i >>= f) = ok r) : f x = ok r := by
+      obtain ⟨y,picked,run⟩ := LoopInverse.step run
+      unfold Array.index_usize at picked
+      rw [show v[i]? = some x from h] at picked
+      exact got picked ▸ run
+    simp only [CommandLinkedit.new,Payload.new,bind_ok] at run
+    replace run := next_ p0 rfl run; replace run := next_ s0 rfl run; replace run := next_ p1 rfl run; replace run := next_ s1 rfl run
+    replace run := next_ p2 rfl run; replace run := next_ s2 rfl run; replace run := next_ p3 rfl run; replace run := next_ s3 rfl run
+    replace run := next_ p4 rfl run; replace run := next_ s4 rfl run; replace run := next_ p5 rfl run; replace run := next_ s5 rfl run
+    replace run := next_ p6 rfl run; replace run := next_ s6 rfl run; replace run := next_ p7 rfl run; replace run := next_ p8 rfl run
+    replace run := next_ p9 rfl run; replace run := next_ l0 rfl run; replace run := next_ p10 rfl run; replace run := next_ l1 rfl run
+    obtain rfl := got run
+    simpa [tabled,c7,c8] using f
+
 theorem placed_same (a b : Std.U32) {n : Nat} (h : n = 0 ↔ b.val = 0) : n ≠ 0 → place a b = a.val := by
   intro some_
   unfold place
@@ -204,18 +238,20 @@ theorem text_found {c : CommandInputs} {sections : List bald_macho_core.OutSec} 
 /-- **The file can be read.** `Stands` says what the writer's input stands for and `Sound` that its numbers are in order. The layout owes `Laid`, and those who
 make the tables owe `Listed` and `Used`. -/
 theorem header_readable {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
-    {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+    {l : MachoLink.Meaning.Link} {at_} (m : Stands c sections.val text_out.val l)
+    (run : write_commands out c sections text_out = ok (.Ok at_,out')) : ∃ flags p, at_ = some p ∧
       let all := commandsOf c sections.val text_out.val flags
-      ∀ {u rest : List UInt8} {b : ByteArray} {v : MachoLink.View} {r : MachoLink.Runtime.Contents}, Stamped (uuidAt all) u (octets out'.val) rest b →
+      ∀ {u rest : List UInt8} {b : ByteArray} {v : MachoLink.View} {r : MachoLink.Runtime.Contents}, Stamped p.val u (octets out'.val) rest b →
         MachoLink.Image.read b = .ok v → Sound c l.job.arch b.size → ({all with uuid := u} : Commands).Laid l.job.arch b → Listed b v →
         r.header = ({all with uuid := u} : Commands).runtime l.job.arch b → Commands.Used r b (v.pointers.toList.filter (·.stage == .start)) →
         MachoLink.Meaning.Readable (MachoLink.Meaning.seen b v r) b := by
-  obtain ⟨flags,bits,all⟩ := written_holds m run
-  refine ⟨flags,?_⟩
+  obtain ⟨flags,p,said,bits,all⟩ := written_holds m run
+  refine ⟨flags,p,said,?_⟩
   intro all' u rest b v r stamped read sound laid listed same used
   obtain ⟨g,holds⟩ := all stamped
   exact Commands.readable g m.arch holds read laid (guarded sound) (closed sound) (marked m.ready.plain bits) listed same used
 
+#print axioms tables_follow
 #print axioms text_found
 #print axioms header_readable
 

@@ -3,7 +3,9 @@ use bald_arithmetic::align_up_pow2 as align_up;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_atom_lookup::AtomLookup;
-use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, CommandSegments, write_header_and_commands};
+use bald_macho_commands::{
+    CommandHeader, CommandInputs, CommandLinkedit, CommandSegments, SymbolCounts, put_uuid, write_header_and_commands,
+};
 use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_finish_dyld::{DyldBlobs, FixupBlobs};
@@ -18,7 +20,6 @@ use bald_macho_map::{MapInputs, render_map};
 use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_output_early::{EarlyOutput, ImageBytes};
-use bald_macho_read::uuid_field;
 use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT, N_WEAK_DEF};
 use bald_macho_write::{BuiltSymtab, DefinedSymbols};
 use bald_macho_write_inputs::ImportedSymbols;
@@ -158,6 +159,8 @@ pub struct PendingSignature {
     size: usize,
     exec_limit: u64,
     main_binary: bool,
+    /// Where the UUID goes, among the load commands.
+    uuid: Option<usize>,
 }
 impl PendingSignature {
     /// Unsigned images retain their page hashes in the incremental cache.
@@ -167,9 +170,9 @@ impl PendingSignature {
 
     /// The bytes `complete_signature` writes: whole hashing pages holding the
     /// UUID field, and the signature. Every other byte is final already.
-    pub fn deferred(&self, image: &[u8]) -> [std::ops::Range<usize>; 2] {
+    pub fn deferred(&self) -> [std::ops::Range<usize>; 2] {
         let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-        let uuid = uuid_field(image).map_or(0..0, |field| {
+        let uuid = self.uuid.map_or(0..0, |field| {
             let start = field / page * page;
             start..(field + 16).div_ceil(page).saturating_mul(page).min(self.code_signature)
         });
@@ -188,7 +191,7 @@ pub fn complete_signature(
     hashes: &mut [[u8; 32]],
 ) -> Result<Option<[u8; 16]>> {
     let code_signature = signature.code_signature;
-    let uuid_field = write_uuid(image, hashes)?;
+    let uuid_field = write_uuid(image, signature.uuid, hashes);
     let uuid = uuid_field.as_ref().and_then(|field| image.get(field.clone())?.try_into().ok());
     if signature.size == 0 {
         return Ok(uuid);
@@ -411,7 +414,7 @@ fn emit_parts(
     let signature_path = if mode == OutputMode::Dylib { Path::new(&install_name) } else { output };
     let before_layout = LinkeditLayout::new(linkedit_fileoff, &before_symtab, signature_path, signed)?;
     let before_pieces = before_layout.pieces(&before_symtab);
-    let symtab_at = before_layout.symtab as usize;
+    let symtab_at = before_layout.symtab() as usize;
     let symtab_page = symtab_at / page_size * page_size;
     bald_execution::threads::scope(|scope| -> Result<Parts> {
         let first = early_file.map(|file| {
@@ -571,12 +574,12 @@ fn emit_parts(
             LinkeditPayload { symtab: symbol_bytes, indirect: indirect_bytes, strtab: &strtab, ..before_symtab };
         let mut layout = LinkeditLayout::new(linkedit_fileoff, &payload, signature_path, signed)?;
         if options.commands.header.incremental {
-            let strings_at = layout.strtab + bald_macho_linkedit::incremental_strings_room(payload.symtab.len());
+            let strings_at = layout.strtab() + bald_macho_linkedit::incremental_strings_room(payload.symtab.len());
             layout = LinkeditLayout::with_strings_at(linkedit_fileoff, &payload, signature_path, signed, strings_at)?;
         }
         let file_end =
             usize::try_from(layout.file_end).map_err(|e| int_context(e, "Mach-O output size exceeds usize"))?;
-        let code_signature = usize::try_from(layout.code_signature)
+        let code_signature = usize::try_from(layout.code_signature())
             .map_err(|e| int_context(e, "Mach-O code-signature offset exceeds usize"))?;
         let mut linkedit = Vec::new();
         let mut linkedit_start = image_len;
@@ -586,23 +589,13 @@ fn emit_parts(
         // The rest follows while the load commands are built, the tables moved
         // to the writer, with a copy of what precedes them on their first page.
         let boundary = early_file.map(|_| bald_macho_linkedit::gather(&before_pieces, symtab_page..symtab_at));
-        let rebase_size =
-            u32::try_from(rebase.len()).map_err(|e| int_context(e, "Mach-O rebase info exceeds 4 GiB"))?;
-        let bind_size = u32::try_from(bind.len()).map_err(|e| int_context(e, "Mach-O bind info exceeds 4 GiB"))?;
-        let weak_bind_size =
-            u32::try_from(weak_bind.len()).map_err(|e| int_context(e, "Mach-O weak-bind info exceeds 4 GiB"))?;
-        let export_size = u32::try_from(export.len()).map_err(|e| int_context(e, "Mach-O exports exceed 4 GiB"))?;
-        let chained_size =
-            u32::try_from(chained_fixups.len()).map_err(|e| int_context(e, "Mach-O chained fixups exceed 4 GiB"))?;
-        let function_starts_size = layout.function_starts_size;
         let symbol_count =
             u32::try_from(nlists.len()).map_err(|e| int_context(e, "Mach-O symbol count exceeds u32"))?;
         let undefined_count = u32::try_from(import_symbols.len())
             .map_err(|e| int_context(e, "Mach-O undefined-symbol count exceeds u32"))?;
         let indirect_count =
             u32::try_from(indirect.len()).map_err(|e| int_context(e, "Mach-O indirect-symbol count exceeds u32"))?;
-        let string_table_size = layout.strtab_size;
-        let (indirect_at, strtab_at) = (layout.indirect as usize, layout.strtab as usize);
+        let (indirect_at, strtab_at) = (layout.indirect() as usize, layout.strtab() as usize);
         let rest = early_file.zip(boundary).map(|(file, boundary)| {
             linkedit_start = code_signature;
             linkedit = vec![0; file_end - code_signature];
@@ -690,31 +683,20 @@ fn emit_parts(
                 base,
                 page,
             },
-            linkedit: CommandLinkedit {
-                rebase: bald_macho_commands::Payload::new(layout.rebase, rebase_size),
-                bind: bald_macho_commands::Payload::new(layout.bind, bind_size),
-                weak_bind: bald_macho_commands::Payload::new(layout.weak_bind, weak_bind_size),
-                export: bald_macho_commands::Payload::new(layout.export, export_size),
-                chained: bald_macho_commands::Payload::new(layout.chained, chained_size),
-                func_starts: bald_macho_commands::Payload::new(layout.function_starts, function_starts_size),
-                data_in_code: bald_macho_commands::Payload::new(
-                    layout.data_in_code,
-                    u32::try_from(data_in_code.len())
-                        .map_err(|error| int_context(error, "Mach-O data-in-code entries exceed 4 GiB"))?,
-                ),
-                symoff: layout.symtab,
-                nsyms: symbol_count,
-                nlocal,
-                ndef,
-                nundef: undefined_count,
-                indirect_off: layout.indirect,
-                nindirect: indirect_count,
-                stroff: layout.strtab,
-                strsize: string_table_size,
-                code_sig: bald_macho_commands::Payload::new(layout.code_signature, layout.code_signature_size),
-            },
+            linkedit: CommandLinkedit::new(
+                layout.places,
+                layout.sizes,
+                [layout.strtab_size, layout.code_signature_size],
+                &SymbolCounts {
+                    total: symbol_count,
+                    local: nlocal,
+                    defined: ndef,
+                    undefined: undefined_count,
+                    indirect: indirect_count,
+                },
+            ),
         };
-        write_header_and_commands(head, &commands, &sections, &text_sections)?;
+        let uuid = write_header_and_commands(head, &commands, &sections, &text_sections)?;
         let signature = PendingSignature {
             identifier: layout.signature_identifier.clone(),
             code_signature,
@@ -722,6 +704,7 @@ fn emit_parts(
                 .map_err(|e| int_context(e, "Mach-O code-signature size exceeds usize"))?,
             exec_limit: text_filesize,
             main_binary: !dylib,
+            uuid,
         };
         anyhow::ensure!(
             code_signature >= image_len && code_signature + signature.size <= linkedit_start + linkedit.len(),
@@ -884,16 +867,12 @@ pub fn uuid_from_page_hashes(page_hashes: &[[u8; 32]]) -> [u8; 16] {
     uuid[8] = (uuid[8] & 0x3f) | 0x80;
     uuid
 }
-/// Write the UUID derived from `page_hashes` and return its byte range, or
-/// `None` when the image has no LC_UUID.
-fn write_uuid(output: &mut [u8], page_hashes: &[[u8; 32]]) -> Result<Option<std::ops::Range<usize>>> {
-    let Some(offset) = uuid_field(output) else {
-        return Ok(None);
-    };
-    let uuid = uuid_from_page_hashes(page_hashes);
-    let end = offset.checked_add(16).context("Mach-O UUID range overflows usize")?;
-    output.get_mut(offset..end).context("Mach-O UUID field exceeds the image")?.copy_from_slice(&uuid);
-    Ok(Some(offset..end))
+/// Write the UUID derived from `page_hashes` at `field`, if the image has one,
+/// and return its byte range.
+fn write_uuid(output: &mut [u8], field: Option<usize>, page_hashes: &[[u8; 32]]) -> Option<std::ops::Range<usize>> {
+    let at = field?;
+    put_uuid(output, at, &uuid_from_page_hashes(page_hashes));
+    Some(at..at + 16)
 }
 #[cfg(test)]
 mod tests {

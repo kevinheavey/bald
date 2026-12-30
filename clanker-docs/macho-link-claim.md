@@ -440,7 +440,7 @@ libraries in the image are those of the writer's list, in its order and with its
 - [MachoLinkLoads](../verification/MachoLinkLoads.lean) and [MachoLinkCommands](../verification/MachoLinkCommands.lean) say what the checker reads from load
   commands with given numbers (`read_view`), and [MachoLinkBaldHeader](../verification/MachoLinkBaldHeader.lean) that this is what `Asked` wants.
 - `commands_written` in [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean) says that the Rust writes these commands.
-- `stamp`: a file with another UUID is still right. Bald fills that in when it signs.
+- `stamp`: a file with another UUID is still right. Bald fills that in when it signs, with `put_uuid` (`uuid_put`) at the place that `write_commands` returns.
 
 It assumes `Stands`: the writer gets the kind, platform, name, versions, run paths and flags of the command, sections are listed under the segment that they
 name, and names have no zero byte. The file has to be [`Readable`](#reading-the-file). Options that the claim leaves out are left out here as well (`Plain`).
@@ -507,7 +507,7 @@ images for dyld and one for the kernel, the unwinder and debuggers. Both find th
 | --- | --- | --- |
 | `Marked` | Flags, entry point, and name of a dylib | Proved (`marked`) |
 | `Guarded` | What a program may do with its memory | Proved (`guarded`), given that of segments with data (`Sound.access`) and that nothing lies on the first page |
-| `Closed` | Tables lie one behind the other in `__LINKEDIT`, which ends the file | Proved (`closed`). `place_follows` in [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean) gives the places |
+| `Closed` | Tables lie one behind the other in `__LINKEDIT`, which ends the file | Proved (`closed`). `place_follows` in [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean) gives the places, and `CommandLinkedit::new` hands them to the writer (`tables_follow`) |
 | `Used.signature` | The kernel accepts each page | Proved for `encode` in [bald-macho-sign](../crates/bald-macho-sign/src/lib.rs) (`signature_accepted` in [MachoSealAccepted](../verification/aeneas/MachoSealAccepted.lean)) |
 | `Laid` | Segments and sections are apart, on pages, and in the file | Addresses |
 | `Listed` | Pointers, exports, symbols, stubs and initializers | Fields, and pointers and startup |
@@ -518,7 +518,8 @@ On 2026-12-30 all 179 images that Bald makes for the [programs](../verification/
 The hashes in the signature are those of the file's pages (`paired_are` in [MachoPagePairs](../verification/aeneas/MachoPagePairs.lean), and `rehash` for the pages with the UUID), if
 Bald's SHA-256 is right.
 
-Not proved: that the numbers get from `LinkeditLayout` to the writer and to the signer, and that `write_uuid` finds the UUID's place.
+By reading only: `emit_parts` in [bald-macho-finish-emit](../crates/bald-macho-finish-emit/src/lib.rs) and `with_strings` in [bald-macho-linkedit](../crates/bald-macho-linkedit/src/lib.rs)
+call these functions with each other's results, and the signer gets the size of `__TEXT` and the kind of the image that the writer got.
 
 ### Libraries
 
