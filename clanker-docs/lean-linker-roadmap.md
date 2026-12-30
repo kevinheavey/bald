@@ -258,7 +258,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | [Paused](#where-stream-144-stopped) on 30 December 2026. Parts wait for 157 |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does. Objects, options in objects and the header options of `lld-link` are proved | Stopped for [ELF](#elf-first): the archive reader and its indexes. Parts wait for 157 |
-| [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
+| [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks. For ELF, [the GOT and the PLT](#stream-146-the-got-and-the-plt) | Stopped on 2026-12-30. Two parts for PE and four faults for ELF wait for 157 |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Paused. The finished proof for PE on `claude/stream-149-families` waits for 157 |
@@ -3482,8 +3482,8 @@ The same for one stub of an indirect function, if its word has the right relocat
    the encoder into `.relr.dyn`, with padding behind it, and the claim's reader gets all addresses back ([LoaderPackedRead](../verification/aeneas/LoaderPackedRead.lean), `in_file`). It refuses a
    section that a retry of the layout kept although no address was left, which a loader would accept. Next: `Packed` of `GotFilled` from this and from the list of addresses that `bald-relr-collect`
    gives the encoder. The loops that write the words are not translated.
-   The quick way to write 64 or more addresses (`write_addresses`) is proved on `claude/stream-146-got`: each word gets the number of its entry, and nothing else changes. To land, it waits for
-   [stream 157](#shared-parts) to translate `context` on an option with a writable borrow. The rest of `got::write` fails with an internal error of Aeneas, which 157 has too.
+   The quick way to write 64 or more addresses (`write_addresses`) isn't proved yet. A proof is on `claude/stream-146-got`: each word gets the number of its entry, and nothing else changes. But it was checked only against a
+   translation corrected by hand. This and the rest of `got::write` [wait for the Aeneas fork](#stream-146-the-got-and-the-plt).
    That it writes nothing if the loader fills the whole table is right ([GotSpan](../verification/aeneas/GotSpan.lean)).
    Of the crates that call `got::write`, `bald-output-content-gate` only counts writes and hashes finished pieces, and `bald-output` maps the file and starts the writers.
    `bald-output-content` decides the order of the writers and copies the input sections, so it needs a proof that no later writer changes a word.
@@ -4476,8 +4476,10 @@ cuts an argument into name and value. Files of 4 GiB and more are left out.
 
 ## Stream 146: PE contents
 
-Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given. Its session has moved to
-[the GOT and the PLT of ELF links](#elf-first).
+Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given. The session of this stream also had
+[the GOT and the PLT of ELF links](#stream-146-the-got-and-the-plt).
+
+**Stopped on 2026-12-30.** Everything that is finished is on `main`, and two branches wait for the fork.
 
 **Proved:** the stage follows from what the writers do for each part (`Wrote`), `resolve_target` returns what a relocation means (`target_right`), and
 [one field](pe-link-claim.md#one-field) gets the number of its rule and the list its base relocation (`field_fills`). A whole section is filled, and its list grows, as the claim asks (`section_filled`), if each relocation is `Ready`.
@@ -4485,12 +4487,12 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 
 **Waits for [stream 157](#shared-parts):**
 
-- `apply_section` copies the bytes and runs the loop over the fields. The proof for the code as it is (`apply_wrote`, `filled`), with an example, is finished on `claude/stream-146-fill`. Aeneas
+- `apply_section` copies the bytes and runs the loop over the fields. A proof for the code as it is (`apply_wrote`, `filled`), with an example, is on `claude/stream-146-fill`, but was checked only with a stand-in for one function. Aeneas
   takes the closure in `is_some_and` that writes to a borrowed slice for one that can't. Translating the body of `is_some_and` instead fails too, since the closure's argument has
-  borrows ("Nested borrows are not supported yet"). On the branch, `someAndState` stands for the right translation. To land it: use the real name, run
+  borrows ("Nested borrows are not supported yet"). `is_some_and_mut` of the fork is for another case: it gives back what the option holds, not what the closure wrote. The stand-in is `someAndState`. To land it: use the real name, run
   `pe-image-relocations` in both modes, add mutants, and delete the last three lines of this stream in [without-example.tsv](../verification/aeneas/without-example.tsv), whose theorems the example covers.
-- `named` in bald-pe-resolve-target has a condition inside a branch that was a guard, for the proof's sake. `claude/stream-146-guard` takes that back. Aeneas rejects a guard after `Err(_)` in the code of
-  another crate ("There should be no bottoms in the value").
+- **To be undone on `main`:** `named` in bald-pe-resolve-target has a condition inside its branch for `Err(error)`. It was a guard, and was rewritten only for the proof (`target_right`). `claude/stream-146-guard`
+  takes that back. Aeneas rejects a guard after `Err(_)` in the code of another crate ("There should be no bottoms in the value"). When the fork takes it, merge the branch and check `pe-resolve-target` again.
 
 **Next**, in this order:
 
@@ -4502,6 +4504,28 @@ Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of str
 5. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
+
+## Stream 146: the GOT and the PLT
+
+The words of the GOT and the PLT, and the processor features, as parts of the [contents of ELF links](#stream-126-contents). Items 2, 4 and 6 there say what is proved and what each part
+needs. **Stopped on 2026-12-30.** Nothing is begun, except for what waits for the fork.
+
+**Waits for [stream 157](#shared-parts).** Four faults of the Aeneas fork are in the way. The branch `claude/stream-146-got` has a small program for each in `for-157`, and a README that says which is which:
+
+1. `context` on an option that holds a writable borrow. The quick writer of addresses (`got::write_addresses`) needs it. Its proof, `GotAddresses.lean` on the same branch, was checked only against a translation
+   corrected by hand, and only with overflow checks. So it isn't proved yet. To land it: translate `output-content-tables` with the fixed fork, use the real name for `context_mut`, check both modes, and add an example, mutants and a
+   line in [the list of crates](aeneas.md#small-crates-from-one-catalog).
+2. `&mut ImageMut<'_>` in a closure or structure: `write_x86_64` in bald-output-dyn-tables and `write_iplt` in bald-output-synthetic.
+3. An internal error (`mk_aignored`): the loops of `got::write`.
+4. `map` on an option beside writable borrows ("Key already registered"): the start of `got::write`.
+
+**Next**, in this order:
+
+1. With 1, 3 and 4 fixed, `got::write`: it stores `first` and `second` of `Slots::stored` for each entry, and nothing else. That gives `GotStores.Put` for all entries. `GotStores`, `GotFilled`, `GotSpan` and
+   `GlobalSets` are ready for it.
+2. With 2 fixed, the writers of the PLT, joined with `PltCalls.delivers`, `PltCalls.stub` and `PltReach`.
+3. That later writers leave the GOT, the PLT and the note with the processor features as they are (`bald-output-content` decides the order).
+4. For the processor features: the rest of `merge` in bald-gnu-properties, which doesn't translate as a whole ("Cannot join branches with a non-fixed parent abstraction"). Nobody has reduced this yet.
 
 ## Stream 147: PE places
 
