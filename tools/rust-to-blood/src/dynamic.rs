@@ -758,6 +758,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
         let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        self.copied_beside(args, &mut texts, &inputs);
         let beside = self.function_args(&texts[0], receiver, span)?;
         texts.splice(1..1, beside);
         Ok(format!("{name}({})", texts.join(", ")))

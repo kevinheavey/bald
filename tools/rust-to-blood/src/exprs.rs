@@ -591,6 +591,12 @@ pub fn is_name(text: &str) -> bool {
         && !text.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// `-300i32.to_u8()` would be a negative number and a call of it.
+pub fn negated(text: &str) -> String {
+    let called = text.starts_with(|c: char| c.is_ascii_digit()) && text.contains('(');
+    if called { format!("-({text})") } else { format!("-{}", atom(text)) }
+}
+
 pub fn is_literal(text: &str) -> bool {
     let t = text.trim_start_matches('-');
     t.starts_with(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -3179,7 +3185,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     UnOp::Not if self.is_wide(t) => Ok(format!("{}.not({text})", wide(t))),
                     UnOp::Neg if self.is_wide(t) => Ok(format!("rs.I128.neg({text})")),
                     UnOp::Not => Ok(format!("~{}", atom(&text))),
-                    UnOp::Neg => Ok(format!("-{}", atom(&text))),
+                    UnOp::Neg => Ok(negated(&text)),
                     _ => no(span, "this unary operator"),
                 }
             }
@@ -4310,12 +4316,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let inner = self.peel(e);
         match &self.thir.clone()[inner].kind {
             ExprKind::Borrow { arg, .. } => {
+                if let Some(name) = self.lent_block(*arg)? {
+                    return Ok(name);
+                }
                 let mut arg = self.peel(*arg);
                 // `&mut *&mut x`
                 while let ExprKind::Deref { arg: lent } = &self.thir[arg].kind
-                    && let ExprKind::Borrow { arg: of, .. } = &self.thir[self.peel(*lent)].kind
+                    && let ExprKind::Borrow { arg: of, .. } = self.thir[self.peel(*lent)].kind
                 {
-                    arg = self.peel(*of);
+                    if let Some(name) = self.lent_block(of)? {
+                        return Ok(name);
+                    }
+                    arg = self.peel(of);
                 }
                 // `&mut *{ statements; place }`
                 if let ExprKind::Deref { arg: lent } = &self.thir[arg].kind
@@ -4551,6 +4563,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 for (capture, upvar) in self.tr.tcx.closure_captures(c.closure_id).iter().zip(&c.upvars) {
                     let t = self.et(*upvar);
                     let root = capture.get_root_variable();
+                    if !capture.is_by_ref()
+                        && !capture.place.projections.is_empty()
+                        && self.tr.is_copy(t)
+                        && !t.is_ref()
+                        && self.is_mutable(root)
+                        && (self.assigned_after(root, inner, true) || self.closure_changes(c.closure_id, root))
+                    {
+                        let whole = self.mono(capture.place.base_ty);
+                        let known = self.vars.get(&root).cloned();
+                        let Some(Var::Text(text)) = known.filter(|_| self.tr.is_copy(whole)) else {
+                            return no(span, "a `move` closure with a part of a variable that changes");
+                        };
+                        let shown = self.tr.ty(whole, span)?;
+                        let name = self.temp("kept", &shown, &text);
+                        env.insert(root, Var::Text(name));
+                        continue;
+                    }
                     if !capture.is_by_ref() && self.assigned_after(root, inner, self.tr.is_copy(t)) {
                         let whole = capture.place.projections.is_empty();
                         let Some(Var::Text(text)) = env.get(&root).cloned().filter(|_| whole) else {
@@ -4663,11 +4692,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return no(span, "a call with a tuple");
         };
         let inputs = self.closure_sig(&clo, span)?.0;
-        let texts = self.operands_in_order(fields, |cx, i, e| match inputs[i] {
+        let mut texts = self.operands_in_order(fields, |cx, i, e| match inputs[i] {
             t if cx.tr.is_callable(t) => cx.function_token(e),
             t if cx.tr.dyn_item(t.peel_refs()).is_some() => cx.iterator_token(e),
             t => cx.arg(e, t),
         })?;
+        if !matches!(clo, Clo::Inline { .. }) {
+            self.copied_beside(fields, &mut texts, &inputs);
+        }
         let texts = texts.into_iter().map(|t| t.strip_prefix("mut ").map(str::to_owned).unwrap_or(t));
         let mut given: Vec<_> = texts.zip(inputs).collect();
         for (place, _) in given.iter_mut().filter(|(place, t)| crate::pats::is_mut_ref(*t) && place.ends_with(']')) {
@@ -5049,6 +5081,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let written = self.out.len();
         let mut texts = self.operands_in_order(args, |cx, i, e| cx.struct_arg(e, inputs[i]))?;
         self.read_before_lent(&mut texts, &inputs, span)?;
+        self.copied_beside(args, &mut texts, &inputs);
         for (i, text) in texts.iter_mut().enumerate() {
             if let Some(of) = self.tr.owned_option(def, &sig, i) {
                 *text = self.owned_argument(text, of, span)?;

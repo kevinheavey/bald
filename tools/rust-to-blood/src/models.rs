@@ -73,7 +73,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn std_const(&mut self, def: DefId, _: GenericArgsRef<'tcx>, t: Ty<'tcx>) -> Option<String> {
-        if def.is_local() || self.is_wide(t) {
+        // The number of a variant has no name.
+        if def.is_local() || self.is_wide(t) || self.tr.tcx.opt_item_name(def).is_none() {
             return None;
         }
         let name = self.std_name(def);
@@ -1421,7 +1422,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("~{}", atom(&a[0]))
                 }
             }
-            "Neg::neg" => format!("-{}", atom(&a[0])),
+            "Neg::neg" => crate::exprs::negated(&a[0]),
             "Box::new" => format!("Box.new({})", a[0]),
             "Ordering::reverse" => format!("rs.Order.reverse({})", a[0]),
             "Ordering::then" => format!("rs.Order.then({}, {})", a[0], a[1]),
@@ -1764,7 +1765,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if t.starts_with('u') {
                     format!("0{t} - {x}")
                 } else {
-                    format!("-{x}")
+                    crate::exprs::negated(&x)
                 }
             }
             "wrapping_shl" => self.binary(BinOp::Shl, own, ts[1], &a[0], &a[1], span)?,
@@ -3978,8 +3979,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         names
                     }
                     _ => {
-                        let xs = self.val(args[0])?;
-                        let xs = self.hold(&xs, of, "items", span)?;
+                        let xs = if self.tr.is_copy(of) && self.is_place(self.peel(args[0])) {
+                            self.taken_list(args[0])?
+                        } else {
+                            let xs = self.val(args[0])?;
+                            self.hold(&xs, of, "items", span)?
+                        };
                         (0..n).map(|i| format!("{xs}[{i}]")).collect()
                     }
                 };

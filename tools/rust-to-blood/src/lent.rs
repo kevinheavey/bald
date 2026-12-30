@@ -926,7 +926,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let ExprKind::VarRef { id } = &self.thir[self.peel(fun)].kind
             && let Some(Var::Closure(clo)) = self.vars.get(&id.0).cloned()
         {
-            let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+            let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+            self.copied_beside(args, &mut texts, &inputs);
             let texts = texts.into_iter().map(|t| t.strip_prefix("mut ").map(str::to_owned).unwrap_or(t));
             return self.apply(&clo, texts.zip(inputs).collect(), span);
         }
@@ -935,6 +936,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         // The pointer is read before the arguments change what holds it.
         let run = self.temp("run", &shown, &text);
         let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        self.copied_beside(args, &mut texts, &inputs);
         for (i, (text, &t)) in texts.iter_mut().zip(&inputs).enumerate() {
             if self.tr.pointer_looks(self.et(fun), i) && !is_literal(text) && !text.starts_with('"') {
                 *text = format!("rs.own_text({text})");

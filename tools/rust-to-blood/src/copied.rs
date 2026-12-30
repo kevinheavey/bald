@@ -1,0 +1,124 @@
+//! What Rust copies out of a place that then changes, where Blood would go on to look at the place.
+
+use rustc_hir::HirId;
+use rustc_hir::def_id::LocalDefId;
+use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::ty::{self, Ty};
+
+use crate::effects::{paths, within};
+use crate::exprs::Cx;
+use crate::tr::{R, no};
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Blood lends a function every struct, list and tuple. One that Rust copies is copied here if another
+    /// argument is lent the place that it is in, or changes it.
+    pub fn copied_beside(&mut self, es: &[ExprId], texts: &mut [String], inputs: &[Ty<'tcx>]) {
+        let place = |cx: &Self, text: &str| {
+            cx.is_path(text) || text.ends_with(']') && text.split_once('[').is_some_and(|(of, _)| cx.is_path(of))
+        };
+        for i in 0..texts.len() {
+            let t = inputs[i];
+            let single = t.is_primitive() || t.is_ref() || t.is_raw_ptr() || self.tr.is_callable(t);
+            if single || !self.tr.is_copy(t) || !place(self, &texts[i]) {
+                continue;
+            }
+            let names = |text: &str| -> Vec<String> {
+                text.split(|c: char| !c.is_alphanumeric() && c != '_').map(str::to_owned).collect()
+            };
+            let root = names(&texts[i]).swap_remove(0);
+            let changed = (0..texts.len()).any(|j| {
+                let lent = texts[j].starts_with("mut ")
+                    || inputs[j].ref_mutability() == Some(ty::Mutability::Mut)
+                    || self.tr.is_callable(inputs[j]);
+                j != i && (lent || j > i && self.acts_in(es[j], &texts[j])) && names(&texts[j]).contains(&root)
+            });
+            if changed {
+                texts[i] = self.copy_of(&texts[i]);
+            }
+        }
+    }
+
+    /// The place of a list that an iterator takes by value, or a variable for the list if this function
+    /// changes the place after that.
+    pub fn taken_list(&mut self, e: ExprId) -> R<String> {
+        let place = self.steady(e)?;
+        if !self.is_place(self.peel(e)) || !self.changes_later(e, &place) {
+            return Ok(place);
+        }
+        let t = self.et(e);
+        let shown = self.tr.ty(t, self.span(e))?;
+        let value = self.passed(&place, t);
+        Ok(self.temp("items", &shown, &value))
+    }
+
+    fn changes_later(&mut self, e: ExprId, place: &str) -> bool {
+        let place = paths(place).next().unwrap_or_default().to_owned();
+        let (root, taken) = (crate::order::root(&self.thir, e), self.span(e).source_callsite());
+        let thir = self.thir.clone();
+        thir.exprs.iter().any(|x| {
+            let mut changed = match &x.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                ExprKind::Borrow { borrow_kind, arg } if borrow_kind.mutability().is_mut() => *arg,
+                _ => return false,
+            };
+            if x.span.source_callsite().hi() <= taken.hi() {
+                return false;
+            }
+            while let ExprKind::Index { lhs, .. } | ExprKind::Field { lhs, .. } = thir[self.peel(changed)].kind
+                && self.path_of(changed).is_none()
+            {
+                changed = lhs;
+            }
+            match self.path_of(changed) {
+                Some(path) => within(&place, &path),
+                None => root.is_some() && crate::order::root(&thir, changed) == root,
+            }
+        })
+    }
+
+    /// `&mut { x }` lends a copy.
+    pub fn lent_block(&mut self, e: ExprId) -> R<Option<String>> {
+        let mut at = e;
+        loop {
+            at = match self.thir[at].kind {
+                ExprKind::Scope { value, .. } => value,
+                ExprKind::PlaceTypeAscription { source, .. } | ExprKind::ValueTypeAscription { source, .. } => source,
+                ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => lhs,
+                ExprKind::Block { .. } => break,
+                _ => return Ok(None),
+            };
+        }
+        let of = self.peel(at);
+        if !self.is_place(of) || !self.tr.is_copy(self.et(of)) || self.et(of).is_ref() {
+            return Ok(None);
+        }
+        let span = self.span(e);
+        if !matches!(self.thir[self.scoped(e)].kind, ExprKind::Block { .. }) {
+            return no(span, "a `&mut` to a part of a block's value");
+        }
+        let value = self.val(of)?;
+        let shown = self.tr.ty(self.et(of), span)?;
+        Ok(Some(self.temp("lent", &shown, &value)))
+    }
+
+    fn scoped(&self, mut e: ExprId) -> ExprId {
+        while let ExprKind::Scope { value, .. } = self.thir[e].kind {
+            e = value;
+        }
+        e
+    }
+
+    /// Whether a closure changes a variable that it captures.
+    pub fn closure_changes(&self, closure: LocalDefId, var: HirId) -> bool {
+        let Ok((thir, _)) = self.tr.tcx.thir_body(closure) else { return true };
+        let thir = thir.borrow();
+        thir.exprs.iter().any(|x| {
+            let changed = match &x.kind {
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => *lhs,
+                ExprKind::Borrow { borrow_kind, arg } if borrow_kind.mutability().is_mut() => *arg,
+                _ => return false,
+            };
+            crate::order::root(&thir, changed) == Some(var)
+        })
+    }
+}

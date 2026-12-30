@@ -57,6 +57,17 @@ pub fn same(a: &Box<E>, b: &Box<E>) -> bool {
 pub fn divide(a: i64, b: i64) -> i64 {
     a.wrapping_div(b) + a.wrapping_rem(b)
 }
+/// The minus sign belongs to what the casts and calls give.
+pub fn below_zero() -> [i32; 5] {
+    [
+        -(300i32 as u8 as i32),
+        -(200u8 as i8 as i32),
+        (300i32 as u8 as i32).wrapping_neg(),
+        -(2i32.pow(2)),
+        std::cmp::Ordering::Less as i32,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +287,9 @@ mod ask_tests {
         let mut out = Vec::new();
         whole.reads(&mut out);
         assert_eq!(out, [&b"b"[..], b"c", b"a", b"b"]);
+    }
+    #[test]
+    fn signs() {
+        assert_eq!(below_zero(), [-44, 56, -44, -4, -1]);
     }
 }

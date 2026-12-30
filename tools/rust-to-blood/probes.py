@@ -20,7 +20,7 @@ from check import ENV, HERE, blood, run, rust_binaries
 
 RUSTC = ["rustc", "--edition=2024", "-Awarnings", "-Aunconditional_panic", "-Aarithmetic_overflow"]
 # Forms of random functions that may be left out when rustc rejects them.
-OWN = re.compile(r"(?:pub )?(?:impl Q \{ )?fn (?:c_[a-z]|[fu])(\d+)\b")
+OWN = re.compile(r"(?:pub )?(?:impl Q \{ )?fn (?:c_[a-z]?|[fu])(\d+)\b")
 
 
 def compiled(source, root, libraries):
@@ -108,7 +108,8 @@ def compare(source, tool, root, libraries, merged):
         done = run([out / "program", name], 60, cwd=out)
         if (done.returncode == 0) != (wanted[case] is not None):
             said = (re.findall(r"^ *left: (.*)", done.stderr, re.M) or [done.stderr.strip()[-200:] or "no error"])[-1]
-            wrong.append((case, wanted[case], said, next(l for l in text.split("\n") if l.startswith(f"pub fn {case}()"))))
+            names = f"pub fn {case}()", f"fn u{case[3:]}("
+            wrong.append((case, wanted[case], said, "\n    ".join(l for l in text.split("\n") if l.startswith(names))))
     return len(wanted), len(bad), ran, wrong, collections.Counter(refused), reasons
 
 
@@ -135,6 +136,9 @@ def main():
             # A crate that depends on nothing but the storage.
             _, tool, rust = rust_binaries(["bald-merge-radix"])
             libraries, merged = rust["bald-merge-radix"][0], tool["bald-merge-radix"]
+        if file.stem == "parallel":
+            wanted = [a for a in rust_binaries(["bald-par"])[1]["bald-par"] if a.startswith(("rayon=", "dependency="))]
+            libraries = merged = [x for a in wanted for x in ("-L" if a[0] == "d" else "--extern", a)]
         for seed in seeds if file.suffix == ".py" else [None]:
             source = file.read_text() if seed is None else subprocess.check_output([sys.executable, file, str(seed)], text=True)
             with tempfile.TemporaryDirectory() as root:
