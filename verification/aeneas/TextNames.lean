@@ -1,5 +1,6 @@
 import LayoutBinOrdering
 import ParLaws
+import Straight
 
 /-! `sort_by_name` orders inputs by a key of their section's name. It keeps every input, and equal keys keep the order of offsets, files and
 sections. The list for `.text` that it gets has all inputs of the section (`GnuTextSort`). -/
@@ -77,6 +78,17 @@ private theorem compared {ord : core.cmp.Ord K} (is : ∀ a b, ord.cmp a b = ok 
     bald_input_types.FileId.Insts.CoreCmpOrd.cmp,bald_input_types.SectionId.Insts.CoreCmpOrd.cmp,small]
   cases c k l <;> cases compare a.val b.val <;> cases compare f.val g.val <;> simp
 
+private theorem ordered [Std.TransCmp c] {ord : core.cmp.Ord K} (is : ∀ a b, ord.cmp a b = ok (c a b)) (keyed : List (K × Entry)) :
+    bald_par.sort.Order (TupleVUT.Insts.CoreCmpOrd ord core.cmp.OrdU64 bald_input_types.InputSectionId.Insts.CoreCmpOrd).cmp
+      keyed fun x y => decide (order c x y = .lt) := by
+  obtain ⟨swap,trans⟩ := laws c
+  have flip : ∀ x y, order c y x ≠ .lt ↔ order c x y ≠ .gt := fun x y => by rw [swap x y]; cases order c y x <;> decide
+  refine ⟨fun x _ y _ => ⟨_,compared c is x y,by simp⟩,fun x _ y _ h => ?_,fun x _ y _ z _ h k => ?_⟩
+  · simp only [decide_eq_true_eq,decide_eq_false_iff_not] at h ⊢
+    rw [swap y x,h]; decide
+  · simp only [decide_eq_false_iff_not] at h k ⊢
+    exact (flip x z).mpr (trans x y z ((flip x y).mp h) ((flip y z).mp k))
+
 private theorem same_ok {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
 
 private theorem first {α β : Type} {x : Result α} {f : α → Result β} {y : β} (h : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
@@ -139,15 +151,7 @@ theorem names_exact [Std.TransCmp c] {T : Type} {ord : core.cmp.Ord K} (is : ∀
   obtain ⟨same,keys⟩ := gathered ord inst files key _ _ (ParLaws.collect_map (ParLaws.gives_iter par list.slice) _ _ made)
   simp only [lift,bind_ok,uncurry,alloc.vec.Vec.deref_mut] at run
   obtain ⟨sorted,ran,run⟩ := first run
-  obtain ⟨swap,trans⟩ := laws c
-  have ordered : bald_par.sort.Order (TupleVUT.Insts.CoreCmpOrd ord core.cmp.OrdU64 bald_input_types.InputSectionId.Insts.CoreCmpOrd).cmp
-      keyed.slice.val fun x y => decide (order c x y = .lt) := by
-    have flip : ∀ x y, order c y x ≠ .lt ↔ order c x y ≠ .gt := fun x y => by rw [swap x y]; cases order c y x <;> decide
-    refine ⟨fun x _ y _ => ⟨_,compared c is x y,by simp⟩,fun x _ y _ h => ?_,fun x _ y _ z _ h k => ?_⟩
-    · simp only [decide_eq_true_eq,decide_eq_false_iff_not] at h ⊢
-      rw [swap y x,h]; decide
-    · simp only [decide_eq_false_iff_not] at h k ⊢
-      exact (flip x z).mpr (trans x y z ((flip x y).mp h) ((flip y z).mp k))
+  have ordered := ordered c is (ord := ord) keyed.slice.val
   obtain ⟨out',done_,perm,rising⟩ := ParLaws.unstable_ok ordered
   cases (by simpa using ran.symm.trans done_ : sorted = out')
   simp only [alloc.vec.Vec.clear,core.iter.traits.iterator.Iterator.map.default,bind_ok] at run
@@ -165,9 +169,35 @@ theorem names_exact [Std.TransCmp c] {T : Type} {ord : core.cmp.Ord K} (is : ∀
     exact same ▸ perm.map Prod.snd
   · rw [alloc.vec.Vec.from_val]; rfl
   · rw [decide_eq_false_iff_not] at h
-    rw [swap x y]
+    rw [(laws c).1 x y]
     revert h
     cases order c y x <;> simp
 
+/-- It ends if each input has a header, and its name a key. `g` gives the keys. -/
+theorem names_end [Std.TransCmp c] {T : Type} {ord : core.cmp.Ord K} (is : ∀ a b, ord.cmp a b = ok (c a b))
+    {inst : core.ops.function.Fn T (Slice Std.U8) K} {par : bald_par.Par} {files : Slice bald_input_types.ObjectFile} {list : alloc.vec.Vec Entry} {key : T}
+    {g : Entry → K} (gives : ∀ x ∈ list.val,
+      gnu_text.sort_by_name.closure.Insts.CoreOpsFunctionFnTupleShared3PairU64InputSectionIdTupleKU64InputSectionId.call ord inst (files,key) x = ok (g x,x)) :
+    ∃ out, gnu_text.sort_by_name ord inst par files list key = ok out := by
+  have items := ParLaws.gives_map (gnu_text.sort_by_name.closure.Insts.CoreOpsFunctionFnTupleShared3PairU64InputSectionIdTupleKU64InputSectionId ord inst) (files,key)
+    (ParLaws.gives_iter par list.slice) (ParLaws.each_pure _ (fun x => (g x,x)) list.slice.val gives)
+  obtain ⟨keyed,made,same⟩ := ParLaws.collect_ok items (by simp)
+  obtain ⟨sorted,ran,perm,-⟩ := ParLaws.unstable_ok (s := keyed.slice) (ordered c is keyed.slice.val)
+  have ran : bald_par.Par.sort_unstable (TupleVUT.Insts.CoreCmpOrd ord core.cmp.OrdU64 bald_input_types.InputSectionId.Insts.CoreCmpOrd) par
+    (alloc.vec.Vec.deref_mut keyed).1 = ok sorted := ran
+  have yields := (Iterator.Yields.ofVec (⟨sorted⟩ : alloc.vec.Vec (K × Entry))).map
+    (gnu_text.sort_by_name.closure_1.Insts.CoreOpsFunctionFnMutTupleTupleKU64InputSectionIdPairU64InputSectionId ord inst) () Prod.snd fun _ _ => rfl
+  have moved := alloc.vec.Vec.extend_eq (core.iter.traits.collect.IntoIterator.Blanket _) (alloc.vec.Vec.from ([] : List Entry) (Nat.zero_le _)) _ rfl yields (by simp)
+  refine ⟨_,Eq.trans ?_ moved⟩
+  unfold gnu_text.sort_by_name
+  refine (Straight.pass (x := (⟨par,list.slice⟩ : rayon.slice.Iter Entry)) rfl _).trans ?_
+  simp only [rayon.iter.ParallelIterator.map.default,bind_ok]
+  refine (Straight.pass made _).trans ?_
+  simp only [lift,bind_ok,uncurry]
+  refine (Straight.pass ran _).trans ?_
+  simp only [alloc.vec.Vec.clear,core.iter.traits.iterator.Iterator.map.default,bind_ok]
+  exact (Straight.pass (x := (⟨sorted⟩ : alloc.vec.into_iter.IntoIter (K × Entry))) rfl _).trans rfl
+
 #print axioms names_exact
+#print axioms names_end
 end TextNames

@@ -2,14 +2,15 @@ import BinnerEnds
 import FileRuns
 import RunKinds
 import ArrangeWitness
+import ChunkExample
 
-/-! The theorems about the two binners say something about a real link: two files, each with a `.text`, a `.data` and another `.text`. -/
+/-! The theorems about the two binners say something about a real link: two files that are each like the one of `ChunkExample`. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_bin_chunks (Chunk)
 open bald_layout_bin_chunks.lookup (ChunkLookup)
 open bald_layout_bin_serial
 open bald_layout_script_types (OutSecs)
-open ArrangeWitness (text data)
+open ChunkExample (text data apart look section_ chunk log chunks all placed)
 open ChunkPlaces (Entry Placed)
 open StoreInput StoreLink RunMembers
 namespace BinnerExample
@@ -24,8 +25,6 @@ instance : Foreign World where
   function2 _ := ok text
 
 def names (n : Slice Std.U8) : Prop := n = text ∨ n = data
-
-theorem apart : text ≠ data := by decide
 
 theorem honest : RunLookup.Honest World names where
   spot n _ := by
@@ -46,60 +45,6 @@ theorem honest : RunLookup.Honest World names where
     split at is
     · cases is; rename_i e; exact ⟨by decide,by rw [e]; rfl⟩
     · cases is⟩
-
-/-! ## One file -/
-
-def look (lld : Bool) : ChunkLookup := ⟨lld,!lld,none⟩
-
-def section_ (n : Slice Std.U8) (flags : Std.U64) (run offset : Nat) : Entry := ⟨⟨n,none,flags,1#u32⟩,⟨1,1⟩,run,offset,flags⟩
-def chunk (n : Slice Std.U8) (flags size : Std.U64) : Chunk := ⟨n,none,flags,flags,1#u32,size,1#u64,none,false⟩
-
-def log : List Entry := [section_ text 6#u64 0 0,section_ data 3#u64 1 0,section_ text 6#u64 0 1]
-def chunks : List Chunk := [chunk text 6#u64 2#u64,chunk data 3#u64 1#u64]
-
-private theorem each {P : Nat → Chunk → Prop} (a : P 0 (chunk text 6#u64 2#u64)) (b : P 1 (chunk data 3#u64 1#u64)) : ∀ (i : Nat) (c : Chunk), chunks[i]? = some c → P i c := by
-  intro i c h
-  rcases i with _ | _ | i
-  · cases h; exact a
-  · cases h; exact b
-  · simp [chunks] at h
-
-private theorem all {P : Entry → Prop} (a : P (section_ text 6#u64 0 0)) (b : P (section_ data 3#u64 1 0)) (c : P (section_ text 6#u64 0 1)) : ∀ e ∈ log, P e := by
-  simpa [log] using ⟨a,b,c⟩
-
-theorem one : AlignUp.Power 1#u64 := ⟨0,by decide,rfl⟩
-
-private theorem joins (lld : Bool) (n : Slice Std.U8) (flags size : Std.U64) : ChunkOwners.Joins (look lld) (chunk n flags size) ⟨n,none,flags,1#u32⟩ :=
-  ⟨rfl,rfl,.inr (ChunkOwners.together_refl _ _ _)⟩
-
-theorem placed (lld : Bool) : Placed (look lld) chunks log id fun _ => False where
-  ready := by
-    refine ⟨by cases lld <;> decide,?_,each ⟨0,_,Nat.le_refl _,rfl,rfl,rfl,rfl⟩ ⟨1,_,Nat.le_refl _,rfl,rfl,rfl,rfl⟩,(by intro m h; cases h),(by intro m h; cases h)⟩
-    intro i j c d hi hj _ _ joined
-    have same : c.name = d.name := joined.1
-    revert hi hj same
-    refine fun hi => each (P := fun i c => ∀ hj : chunks[j]? = some d, c.name = d.name → i = j) (fun hj e => ?_) (fun hj e => ?_) i c hi
-    · exact each (P := fun j d => text = d.name → 0 = j) (fun _ => rfl) (fun e => absurd e apart) j d hj e
-    · exact each (P := fun j d => data = d.name → 1 = j) (fun e => absurd e.symm apart) (fun _ => rfl) j d hj e
-  power := each one one
-  filled := each (.inl ⟨⟨⟨⟨1,1⟩,[⟨1,1⟩],rfl,by decide⟩,⟨_,_,rfl,rfl⟩,by decide⟩,by decide⟩) (.inl ⟨⟨⟨⟨1,1⟩,[],rfl,by decide⟩,⟨_,_,rfl,rfl⟩,by decide⟩,by decide⟩)
-  heads := each ⟨Nat.le_refl _,fun _ => rfl,_,rfl,rfl,joins _ _ _ _⟩ ⟨Nat.le_refl _,fun _ => rfl,_,rfl,rfl,joins _ _ _ _⟩
-  newest := each (fun _ => ⟨by decide,rfl,fun j _ h => Nat.le_of_eq h⟩) (fun _ => ⟨by decide,rfl,fun j _ h => Nat.le_of_eq h⟩)
-  owned := all ⟨by decide,_,rfl,rfl,joins _ _ _ _⟩ ⟨by decide,_,rfl,rfl,joins _ _ _ _⟩ ⟨by decide,_,rfl,rfl,joins _ _ _ _⟩
-  order := by simp [log,section_]
-  marks := by
-    refine ⟨all (fun c h => ?_) (fun c h => ?_) (fun c h => ?_),each ⟨_,List.mem_cons_self,rfl,fun _ h => h⟩ ⟨section_ data 3#u64 1 0,by simp [log],rfl,fun _ h => h⟩,
-      each (fun _ h => ⟨_,List.mem_cons_self,joins _ _ _ _,h⟩) (fun _ h => ⟨section_ data 3#u64 1 0,by simp [log],joins _ _ _ _,h⟩),
-      each (fun _ => ⟨_,List.mem_cons_self,joins _ _ _ _,by decide⟩) (fun _ => ⟨section_ data 3#u64 1 0,by simp [log],joins _ _ _ _,by decide⟩),
-      fun K _ key _ => ?_,all (fun c h => ?_) (fun c h => ?_) (fun c h => ?_),fun _ => each rfl rfl⟩
-    · cases h; exact ⟨fun _ h => h,fun h => absurd h (by decide)⟩
-    · cases h; exact ⟨fun _ h => h,fun h => absurd h (by decide)⟩
-    · cases h; exact ⟨fun _ h => h,fun h => absurd h (by decide)⟩
-    · show [key ⟨text,none,6#u64,1#u32⟩,key ⟨data,none,3#u64,1#u32⟩].eraseDups = [key ⟨text,none,6#u64,1#u32⟩,key ⟨data,none,3#u64,1#u32⟩,key ⟨text,none,6#u64,1#u32⟩].eraseDups
-      by_cases e : key ⟨data,none,3#u64,1#u32⟩ = key ⟨text,none,6#u64,1#u32⟩ <;> simp [List.eraseDups_cons,e]
-    · cases h; rfl
-    · cases h; rfl
-    · cases h; rfl
 
 /-! ## What the binners are given -/
 

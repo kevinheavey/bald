@@ -402,7 +402,7 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DefinedMarker = ["
 roots = ["crate::is_pinned", "crate::keeps_pin", "crate::pin_is_root"]
 include = ["bald_elf_types::_", "bald_elf_abi::_"]
 cases = "SectionClassCases"
-modules = { Straight = [], RelrOctets = [], SectionPins = ["keep_exact", "pinned_exact", "noted", "keeps_pinned", "root_exact", "covers_name", "within_name"] }
+modules = { Straight = [], RelrOctets = [], SectionPins = ["keep_exact", "pinned_exact", "noted", "keeps_pinned", "root_exact", "covers_name", "within_name"], SectionPinsExample = ["example_pinned"] }
 
 [resolve-demand-state]
 roots = ["crate::focus"]
@@ -732,7 +732,7 @@ include = ["bald_elf_abi::_", "bald_elf_types::_", "bald_input_types::is_eh_fram
 opaque = ["bald_layout_bin_names::is_crt_list_file"]
 cases = "KeptTextCases"
 seconds = 450
-modules = { Straight = [], KeptText = ["default_exact"], KeptHint = ["hint_exact"] }
+modules = { Straight = [], KeptText = ["default_exact"], KeptHint = ["hint_exact"], TextPrefixExample = ["example_kept", "example_hint"] }
 
 [atomic-write]
 roots = ["crate::publish"]
@@ -902,7 +902,7 @@ roots = ["crate::lookup::_::place", "crate::lookup::_::merge_type", "crate::look
 include = ["bald_arithmetic::_", "bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_layout_bin_script::_::spec", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq", "bald_script_sections::_::from_u32", "bald_script_sections::_::get"]
 opaque = ["crate::lookup::same_name", "crate::Chunks", "crate::_::push", "crate::_::as_slice", "crate::_::as_mut_slice"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], FoldedNames = ["folded_exact"], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ChunkOwners = [], ChunkSearch = ["first_run_exact"], ChunkTable = ["inserted_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"], RunTypes = ["fill_type"], ChunkMarks = [], ChunkPlaces = ["place_exact", "in_order", "one_pass", "placed_empty"] }
+modules = { Straight = [], FoldedNames = ["folded_exact"], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ChunkOwners = [], ChunkSearch = ["first_run_exact"], ChunkTable = ["inserted_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"], RunTypes = ["fill_type"], ChunkMarks = [], ChunkPlaces = ["place_exact", "in_order", "one_pass", "placed_empty"], ChunkExample = ["example_runs", "example_first", "example_words", "example_type", "example_folded"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -1264,13 +1264,13 @@ roots = ["crate::_::section", "crate::_::new"]
 include = ["bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_section_hints::HintedName", "bald_section_hints::_::index"]
 functions = ["bald_section_hints.HintedName.bytes"]
 cases = "HintedNamesCases"
-modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"] }
+modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"], HintedNamesExample = ["example_hints"] }
 
 [layout-default-names]
 include = ["bald_elf_types::_"]
 roots = ["crate::output_name", "crate::gnu_extra_output_name", "crate::small_name"]
 cases = "OutputNamesCases"
-modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"], GnuNames = ["gnu_exact", "small_exact"] }
+modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"], GnuNames = ["gnu_exact", "small_exact"], OutputNamesExample = ["example_name"] }
 
 [layout-bin-names]
 roots = ["crate::default_orphan_name"]
@@ -1279,7 +1279,7 @@ functions = ["bald_layout_default_names.small_name", "bald_layout_default_names.
 opaque = ["crate::is_crt_list_file"]
 cases = "OrphanNamesCases"
 uses = ["layout-default-names"]
-modules = { Straight = [], OrphanNames = ["orphan_exact", "Titled.exact"] }
+modules = { Straight = [], OrphanNames = ["orphan_exact", "Titled.exact"], OrphanNamesExample = ["example_title"] }
 
 [layout-script-order]
 roots = ["crate::rank::section_rank"]
@@ -1312,7 +1312,7 @@ roots = ["crate::pack_section"]
 include = ["bald_input_types::SectionId", "bald_input_types::InputSectionId", "bald_input_types::ComdatGroupId", "bald_input_types::SectionNameLength", "bald_input_types::CacheRecordId", "bald_input_types::FileId", "bald_input_types::_::section", "bald_input_types::_::index", "bald_input_types::_::section_geometry", "bald_elf_abi::_", "bald_elf_types::_", "bald_id::_", "bald_arithmetic::_", "bald_layout_bin_chunks::PackedClass", "bald_layout_bin_chunks::_::new", "bald_layout_bin_chunks::_::get", "bald_layout_bin_chunks::_::MAX_CHUNKS", "bald_layout_bin_chunks::_::NORMAL", "bald_layout_bin_chunks::PRIVATE_FLAGS", "bald_layout_bin_chunks::SecClass", "bald_layout_bin_chunks::ChunkId", "bald_layout_bin_chunks::FileMergeId", "bald_layout_bin_chunks::_::from_usize_unchecked", "bald_layout_bin_names::FoldedSection", "bald_layout_bin_names::_::classify", "bald_layout_bin_names::section_prefix", "bald_layout_default_names::section_prefix", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::spec", "bald_script_sections::InputSpecId", "bald_script_sections::_::from_u32", "bald_script_sections::_::get"]
 arbitrary = true
 cases = "PackedInputCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed_exact"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed_exact"], PackedInputExample = ["example_packed"] }
 
 [layout-bin-classify.models]
 "Str.Insts.CoreFmtDebug.fmt" = "fail"
@@ -1330,7 +1330,7 @@ types = ["bald_layout_placement.SortedRebases", "anyhow.Error", "bald_input_deco
 functions = ["slot_advance", "bald_input_decompress.sections.Overrides.geometry"]
 models = { "bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))", "Bool.Insts.CoreCmpOrd.max" = "fun a b => ok (a || b)" }
 cases = "StoredOffsetsCases"
-modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"], GnuTextSort = ["inputs_exact", "held_iff", "held_once"] }
+modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"], GnuTextSort = ["inputs_exact", "inputs_end", "held_iff", "held_once"], LaidOutEnds = ["lay_out_ends", "lay_out_reordered_ends"], LaidOutExample = ["example_laid", "example_reordered", "example_linked", "example_inputs"] }
 
 [layout-default-order]
 roots = ["crate::arrange"]
@@ -1403,7 +1403,7 @@ include = ["bald_input_types::ObjectFile", "bald_input_types::InputSectionId", "
 types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_input_types.ComdatGroupId", "bald_input_types.SectionNameLength", "bald_input_types.CacheRecordId", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_input_types.ObjectFile.section_name"]
 cases = "GnuTextCases"
-modules = { TextNames = ["names_exact"] }
+modules = { Straight = [], TextNames = ["names_exact", "names_end"], TextNamesExample = ["example_names"] }
 
 # The inputs that wait while the linker sizes its own bytes in their sections. `place_after` puts them back; it takes tables of mutable borrows, which Aeneas doesn't translate.
 # The names of the linker's own sections stay arbitrary: the theorem holds for every table, and Lean needs more than 13 GB to read this one as Aeneas writes it.
@@ -1441,7 +1441,7 @@ include = ["bald_layout_bin_hinted::_", "bald_section_hints::HintedName", "bald_
 opaque = ["crate::runs::spot", "crate::runs::packed"]
 functions = ["runs.spot", "bald_section_hints.HintedName.from_output", "bald_section_hints.HintedName.bytes"]
 cases = "SectionAppendCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"], LoopRounds = [], OffsetAssign = ["assign_exact", "assign_apart"], OutputLookup = ["compatible_exact", "same_class_exact", "get_exact", "binned_exact", "order_exact", "binned_total"], NamesApart = ["names_apart"], StoreInput = ["add_exact", "store_exact", "store_kind", "holds_step"], StoreLink = ["next_stands", "filled_stands", "filled_laid", "laid_unique", "next_exact"], StoreGnu = ["gnu_rule", "gnu_laid"], BinRows = ["key_together", "meets", "zeros", "permits"], BinOrderKeys = ["orderKeys"], BinFills = ["fills", "once"], BinDelivers = ["holds_align", "rows_of_delivered"], RoomNames = ["called", "unclaimed"], ConstructorOrder = [], ArrayRows = [], DeliverSteps = ["family_together", "arrays_delivered", "room_appended", "places_appended"], DeliverRoutines = ["routines_delivered"], PlacedRows = ["placed_exact", "row_spot"], TableRows = ["slots_binned", "rows_binned", "spots", "tables"], SerialRows = ["write_exact", "filed_rows", "serial_exact", "row_kept"], SortedRows = ["rows_sorted"], PlacedClasses = ["class_placed"], StoreLld = ["lld_rule", "lld_laid"], RunLookup = ["new_remembers", "gnu_same", "new_hints", "lld_same"], RunLoop = ["run_took", "gnu_runs", "lld_runs"], ThreadSections = ["alike", "serial_checks", "run_checks"], RunMembers = ["files_append", "runs_open", "gnu_agree", "lld_agree"], FileRuns = ["file_exact", "gnu_fits", "lld_fits", "gnu_ready", "lld_ready"], RunKinds = ["file_pure", "members_alike", "gnu_alike"], CommonRows = ["block_spots"], SharedSections = ["Kept.gathered", "Kept.spare", "Kept.usual", "Kept.alone", "Kept.lodged", "Kept.routine"], LeftOut = ["Decoded.has", "Understood.left"], ArrangeClaims = ["whole", "numbered"], RowNames = ["array_name", "unframed_inputs", "request_name"], RowOrigin = ["original_name", "selected_ids", "bound_ids"], ArrangeInputs = ["Ran.counted_once", "Ran.counted_iff", "Ran.counted_exact", "Ran.leading", "Ran.thin", "Ran.follows", "Ran.ordinary"], ArrangeArrays = ["Ran.array_inputs"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SharedCommand = ["arguments"], ArrangeWitness = ["example_runs", "example_holds"], PlacedWitness = ["merged", "arranged", "addressed", "understood", "placed"], SharedBytes = ["filled"], OutputWitness = ["complete", "witness_meets"], LayoutContents = ["packed"], LayoutKinds = ["toned", "in_order"], LinkedRows = ["rows_packed"], StageExamples = ["rows_numbered", "owners_kept", "code_selected", "spots_found", "layout_found", "files_in_order"], LaidExample = ["example_unclaimed", "example_packed", "example_toned"], BinnerEnds = ["serial_ends", "runs_end", "gnu_caches", "lld_caches"], BinnerExample = ["example_gnu", "example_lld"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"], LoopRounds = [], OffsetAssign = ["assign_exact", "assign_apart"], OutputLookup = ["compatible_exact", "same_class_exact", "get_exact", "binned_exact", "order_exact", "binned_total"], NamesApart = ["names_apart"], StoreInput = ["add_exact", "store_exact", "store_kind", "holds_step"], StoreLink = ["next_stands", "filled_stands", "filled_laid", "laid_unique", "next_exact"], StoreGnu = ["gnu_rule", "gnu_laid"], BinRows = ["key_together", "meets", "zeros", "permits"], BinOrderKeys = ["orderKeys"], BinFills = ["fills", "once"], BinDelivers = ["holds_align", "rows_of_delivered"], RoomNames = ["called", "unclaimed"], ConstructorOrder = [], ArrayRows = [], DeliverSteps = ["family_together", "arrays_delivered", "room_appended", "places_appended"], DeliverRoutines = ["routines_delivered"], PlacedRows = ["placed_exact", "row_spot"], TableRows = ["slots_binned", "rows_binned", "spots", "tables"], SerialRows = ["write_exact", "filed_rows", "serial_exact", "row_kept"], SortedRows = ["rows_sorted"], PlacedClasses = ["class_placed"], StoreLld = ["lld_rule", "lld_laid"], RunLookup = ["new_remembers", "gnu_same", "new_hints", "lld_same"], RunLoop = ["run_took", "gnu_runs", "lld_runs"], ThreadSections = ["alike", "serial_checks", "run_checks"], RunMembers = ["files_append", "runs_open", "gnu_agree", "lld_agree"], FileRuns = ["file_exact", "gnu_fits", "lld_fits", "gnu_ready", "lld_ready"], RunKinds = ["file_pure", "members_alike", "gnu_alike"], CommonRows = ["block_spots"], SharedSections = ["Kept.gathered", "Kept.spare", "Kept.usual", "Kept.alone", "Kept.lodged", "Kept.routine"], LeftOut = ["Decoded.has", "Understood.left"], ArrangeClaims = ["whole", "numbered"], RowNames = ["array_name", "unframed_inputs", "request_name"], RowOrigin = ["original_name", "selected_ids", "bound_ids"], ArrangeInputs = ["Ran.counted_once", "Ran.counted_iff", "Ran.counted_exact", "Ran.leading", "Ran.thin", "Ran.follows", "Ran.ordinary"], ArrangeArrays = ["Ran.array_inputs"], ReadsCheck = ["reads"], SharedObjects = ["both_read"], SharedCommand = ["arguments"], ArrangeWitness = ["example_runs", "example_holds"], PlacedWitness = ["merged", "arranged", "addressed", "understood", "placed"], SharedBytes = ["filled"], OutputWitness = ["complete", "witness_meets"], LayoutContents = ["packed"], LayoutKinds = ["toned", "in_order"], LinkedRows = ["rows_packed"], StageExamples = ["rows_numbered", "owners_kept", "code_selected", "spots_found", "layout_found", "files_in_order"], LaidExample = ["example_unclaimed", "example_packed", "example_toned"], BinnerEnds = ["serial_ends", "runs_end", "gnu_caches", "lld_caches"], BinnerExample = ["example_gnu", "example_lld"], StoreExample = ["example_next", "example_order", "example_filled", "example_fills", "example_once", "example_bins", "example_serial", "example_kept", "example_common", "example_arrays", "example_class"], SortedExample = ["example_sorted", "example_records"] }
 
 [got-reach]
 roots = ["crate::x86_in_reach", "bald_x86_got_relax::classify_gotpcrel_for", "bald_x86_got_relax::gotpcrel_reach", "bald_x86_got_relax::rewrite_immediate"]
@@ -1643,13 +1643,13 @@ include = ["bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types:
 opaque = ["bald_layout_script_input_order::tree_order"]
 parallel = true
 cases = "ConstructorOrderCases"
-modules = { Straight = [], LoopRounds = [], ConstructorLists = ["lists_exact"], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"] }
+modules = { Straight = [], LoopRounds = [], ConstructorLists = ["lists_exact"], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"], ConstructorExample = ["example_lists", "example_order"] }
 
 [layout-script-input-order]
 roots = ["crate::init_priority_of", "crate::compare_sections"]
 include = ["bald_script_sort_kind::_"]
 cases = "InitPrioritiesCases"
-modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"], PartialLoop = [], SectionSorts = ["order_exact"] }
+modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"], PartialLoop = [], SectionSorts = ["order_exact"], PrioritiesExample = ["example_number", "example_sorted"] }
 
 [layout-script-input-order.models]
 "core.cmp.Ordering.reverse" = "fun o => ok o.swap"
