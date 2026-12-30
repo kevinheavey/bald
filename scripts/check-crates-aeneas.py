@@ -738,6 +738,8 @@ def bind_parallel(path):
     text = re.sub(r"(let \(\w+, \w+_back\) ←\s+)(bald_par\.Par\.into_iter|rayon\.iter\.ParallelIterator\.map)(?:\.default)?\s", r"\1\2.lent ", text)
     text = re.sub(r"(let \(\w+, \w+\) ←\s+rayon\.iter\.ParallelIterator\.collect)\.default(\s+\()"
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
+    # A provided method of an iterator whose type is a parameter.
+    text = re.sub(r"(\w+\.ParallelIteratorInst)\.map\s", r"rayon.iter.ParallelIterator.map.default \1 ", text)
     # Aeneas also expects borrows back from `enumerate` on shared borrows of `&mut` borrows. There are none.
     text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
     # Closures that write to their items and return a value, with `reduce` or `collect` at the end. A filter before them looks at the same items.
