@@ -186,6 +186,13 @@ def State.step (a : Aim) (s : State) : Event → Option State
     let sec ← s.section_
     if !s.opened || c != s.column then none else s.field a sec k v
 
+def State.run (a : Aim) (s : State) (es : List Event) : Option State := es.foldlM (State.step a) s
+
+/-- An entry's keys are further to the right than its dash. -/
+def Event.fine : Event → Prop
+  | item d c .. => d < c
+  | _ => True
+
 /-- The first state of a library. -/
 def State.new (version : Nat) (root implicit : Bool) : State := { version, root, implicit }
 
