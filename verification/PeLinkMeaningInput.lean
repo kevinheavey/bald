@@ -63,6 +63,10 @@ structure Options where
   bfd : Bool := false
   /-- Later links may patch the file, so there can be room for more between the parts of a table. -/
   incremental : Bool := false
+  /-- The file that lists symbols in the order that their sections shall have. -/
+  orderFile : Option String := none
+  /-- What it says about the inputs (`rankOf`). -/
+  ranks : HashMap String Nat := {}
   deriving Inhabited
 
 /-- The machine of the output, once the inputs are read. -/
@@ -224,7 +228,7 @@ private partial def splitGnu (s : Split) : List String → Result Split
 
 private def windowsIgnored : List String :=
   ["debug","map","mapinfo","manifest","manifestuac","manifestfile","manifestdependency","manifestinput","lldmap","implib","release",
-   "build-id","debugtype","opt:lldtailmerge","order","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin",
+   "build-id","debugtype","opt:lldtailmerge","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin",
    "auto-import","runtime-pseudo-reloc","demangle","pdbstream","pdbsourcepath","swaprun","reproduce","linkrepro","delay","driver","emitpogophaseinfo"]
 
 private def splitWindows (s : Split) (arg : String) : Result Split := do
@@ -241,6 +245,7 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
   | "def", some v | "deffile", some v => return {s with definitions := [v]}
   | "delayload", some v => return {s with options := o.lower [v]}
   | "guard", some v => if v.toLower == "no" then return keep else throw s!"unsupported option {arg}"
+  | "order", some v => if v.startsWith "@" then return {s with options := {o with orderFile := some (v.drop 1).toString}} else throw s!"unsupported option {arg}"
   | "stats", none | "no-fork", none => return s
   | "debug", some "dwarf" => return keep
   | "opt", some v =>
@@ -394,6 +399,20 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let job ← Disk.lift (movable job (all.library || !exports.isEmpty || all.exportAll))
   return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved,none⟩
 
+/-- The place of each name in an order file, given the names that lead a group. The other names don't count. LLD gives a name the
+number of those before it, so one that is listed twice counts where it is last, and one after it can get the same number. -/
+def rankOf (leads : String → Bool) (names : List String) : HashMap String Nat :=
+  names.foldl (init := {}) fun ranks name => if leads name then ranks.insert name ranks.size else ranks
+
+/-- The names in an order file. Those of C functions lack the underscore of i386. -/
+def orderNames (o : Options) (text : String) : List String :=
+  ((text.splitOn "\n").map fun line => line.trimAscii.toString).filterMap fun name =>
+    if name.isEmpty || name.startsWith "#" then none else
+    some (if o.machine != .i386 || name.startsWith "@" || name.startsWith "?" || (name.splitOn "@@").length > 1 || !o.job.mingw && name.contains '@' then name else "_" ++ name)
+
+/-- The symbol that names the group of a section. One that goes with another section has none. -/
+def headOf (o : ObjectFile) (s : Section) : Option String := do return (← o.symbols[← (← s.comdat).leader]?).name
+
 /-- Read the inputs of the link that `args` describes. With `bfd` they are for GNU ld and with `visual` for Microsoft's
 linker, where LLD would read them differently. With `lax`, definitions that contradict each other are no error. -/
 def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List String) (lax : Bool := false) : m Gathered := do
@@ -403,7 +422,15 @@ def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List Stri
   for path in definitions do
     o ← Disk.lift (label path (o.define (← Disk.text path)))
   let g ← o.gather lax
+  let ranks ← match g.options.orderFile with
+    | none => pure {}
+    | some path => do
+      let text ← Disk.text path
+      let heads := g.resolved.files.foldl (init := (∅ : HashSet String)) fun heads f => match f with
+        | .object o => o.sections.foldl (init := heads) fun heads s => (headOf o s).elim heads heads.insert
+        | .import _ => heads
+      pure (rankOf heads.contains (orderNames g.options text))
   let limit := if !bfd then 32 else if g.options.job.target == .x64 then 16 else 4
-  return {g with clash := g.resolved.clash, resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
+  return {g with clash := g.resolved.clash, options.ranks := ranks, resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
 
 end PeLink.Meaning
