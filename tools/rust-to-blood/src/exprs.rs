@@ -87,6 +87,10 @@ pub struct Cx<'a, 'tcx> {
     /// Constants in variables, and the statements that make those.
     pub tables: HashMap<String, String>,
     pub tops: Vec<String>,
+    /// Whether this is in a guard of a `match`.
+    pub in_guard: bool,
+    /// Whether this makes the value of a `LazyCell`, which outlasts what the closure makes.
+    pub in_lazy: bool,
     /// Parameters and variables that never change.
     pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -416,6 +420,9 @@ fn written<'tcx>(
     let mut own = cx.body(body, false)?;
     cx.with_copies(&mut own);
     crate::gaps::given_back(&mut own);
+    if cx.tr.refers(sig.output()) && params.iter().any(|p| p.starts_with("mut ")) {
+        crate::gaps::return_in_else(&mut own);
+    }
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
     cx.count_turns(&mut own);
@@ -581,6 +588,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: HashSet::new(),
             tables: HashMap::new(),
             tops: Vec::new(),
+            in_guard: false,
+            in_lazy: false,
             fixed: HashSet::new(),
             loops: Vec::new(),
             refills: Vec::new(),
@@ -746,6 +755,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             line.push_str("[..]");
         }
+        // A copy of a record that `?` finds in a list.
+        if let Some((name, shown, of)) = line
+            .strip_prefix("let ")
+            .and_then(|l| l.split_once(": "))
+            .and_then(|(name, l)| l.split_once(" = (if ").map(|(shown, of)| (name.to_owned(), shown.to_owned(), of)))
+            && of.ends_with(")?")
+            && of.contains(&format!("Option<view {shown}>.Some("))
+        {
+            let seen = self.temp("seen", &format!("view {shown}"), &format!("(if {of}"));
+            line = format!("let {name}: {shown} = {seen}.to_owned()");
+        }
+        // A copy of a record that an arm finds in a list.
+        if let Some((shown, of)) = line.strip_prefix("let ").and_then(|l| l.split_once(": ")?.1.split_once(" = match "))
+            && of.split_once('\n').is_some_and(|(head, _)| head.contains(&format!("Option<view {shown}>.Some(")))
+            && let Some(found) = of.lines().nth(1).and_then(|l| l.trim().strip_prefix(".Some(")?.split_once(") => "))
+            && found.0 == found.1
+        {
+            line = line.replacen(
+                &format!(".Some({0}) => {0}", found.0),
+                &format!(".Some({0}) => {0}.to_owned()", found.0),
+                1,
+            );
+        }
         if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
             && is_name(name)
         {
@@ -815,6 +847,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: self.used.clone(),
             tables: self.tables.clone(),
             tops: self.tops.clone(),
+            in_guard: self.in_guard,
+            in_lazy: self.in_lazy,
             fixed: self.fixed.clone(),
             loops: self.loops.clone(),
             refills: self.refills.clone(),
@@ -935,6 +969,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// Blood makes no slice of a constant's part in a guard, so that is in a variable of the function.
+    fn part_in_guard(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<String> {
+        let part = text.split_once('.').is_some_and(|(of, _)| self.tr.constant_types.contains_key(of));
+        if !self.in_guard || !part || !self.is_path(&text) {
+            return Ok(text);
+        }
+        if let Some(name) = self.tables.get(&text) {
+            return Ok(name.clone());
+        }
+        let name = self.fresh(text.rsplit('.').next().unwrap());
+        let shown = self.tr.ty(t, span)?;
+        self.tops.push(format!("let {name}: {shown} = {text}"));
+        self.tables.insert(text, name.clone());
+        Ok(name)
+    }
+
     pub fn is_place(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
             ExprKind::VarRef { .. }
@@ -942,6 +992,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | ExprKind::Deref { .. }
             | ExprKind::StaticRef { .. } => true,
             ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => self.is_place(*lhs),
+            _ => false,
+        }
+    }
+
+    /// Whether this is an item of a constant list, or a part of one, which lasts as long as the program.
+    fn in_a_constant(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Index { lhs, .. } => matches!(self.thir[self.peel(*lhs)].kind, ExprKind::NamedConst { .. }),
+            ExprKind::Field { lhs, .. } => self.in_a_constant(*lhs),
             _ => false,
         }
     }
@@ -1242,7 +1301,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let shown = self.output.filter(|_| value.is_some()).map(|t| self.tr.ty(t, span)).transpose()?;
         self.refill_to(0, value, shown, |v| match v {
-            Some(v) => format!("return {}", unsuffixed(&v)),
+            Some(v) => {
+                let mut line = [format!("return {}", unsuffixed(&v))];
+                crate::gaps::given_back(&mut line);
+                line.concat()
+            }
             None => "return".into(),
         })
     }
@@ -1854,6 +1917,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && let arg = *arg
             && let ty::Ref(_, referent, _) = t.kind()
             && !self.is_place(arg)
+            && !(self.in_a_constant(arg) && referent.is_freeze(self.tr.tcx, self.tr.env()))
             && !self.is_overloaded_place(arg)
             && !self.tr.by_value(*referent)
             && let Some((name, mode, var)) = binding
@@ -1937,7 +2001,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.vars.insert(var, Var::Text(name));
             return Ok(());
         }
-        self.bind(pat, &value, t)
+        self.bind(pat, &value, t)?;
+        if let Some((.., var)) = binding
+            && let Some(name) = self.var_text(var)
+        {
+            self.note_no_functions(init, &name, t, span)?;
+        }
+        Ok(())
     }
 
     /// Bind an irrefutable pattern to the value or place `text` of type `t`.
@@ -2002,6 +2072,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.note_places(pat);
                     return Ok(());
                 }
+                let whole = format!("{text}[..]");
+                // Blood ends a second view of a `mut` parameter with the first, but not that of a part.
+                let lent = t.is_ref()
+                    && t.peel_refs().is_slice()
+                    && self.params.iter().any(|p| p.0 == text && p.1.ref_mutability() == Some(ty::Mutability::Mut));
+                let text = if lent { &whole } else { text };
                 let owns = self.lists_made_texts(var.0, t);
                 let shown = if mode.0 != rustc_ast::ByRef::No && !self.tr.by_value(t) && !t.is_ref() {
                     let inner = self.tr.ty(t, span)?;
@@ -2799,6 +2875,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let thir = self.thir.clone();
         let t = self.et(e);
+        if !self.tr.iters_unread && self.tr.kept_iter(t) && self.peel(e) == e {
+            return self.slice_iter_value(e, span);
+        }
         match &thir[e].kind {
             ExprKind::Scope { value, .. } => self.val(*value),
             ExprKind::PlaceTypeAscription { source, .. }
@@ -3032,7 +3111,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         if self.is_no_bytes(*source) {
                             return Ok(self.no_bytes());
                         }
-                        self.val(*source)
+                        let text = self.val(*source)?;
+                        self.part_in_guard(text, t, span)
                     }
                     Unsize if let Some(text) = self.as_dyn_write(*source, t, span)? => Ok(text),
                     // To `dyn Error` without `Send` and `Sync`.
@@ -3136,8 +3216,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.function_tuple(fields, t, span)
             }
             ExprKind::Tuple { fields } => {
-                let texts =
-                    self.operands_in_order(fields, |cx, _, e| cx.val(e).map(|text| cx.whole_list(text, cx.et(e))))?;
+                let texts = self.operands_in_order(fields, |cx, _, e| {
+                    let (text, t) = (cx.val(e)?, cx.et(e));
+                    // Blood knows the type of `[]` in an arm only from a variable.
+                    if t.is_ref()
+                        && cx.tr.adt_is(t.peel_refs(), "Vec")
+                        && text.starts_with("if ")
+                        && text.lines().any(|line| line.trim() == "[]")
+                    {
+                        let shown = cx.tr.ty(t.peel_refs(), span)?;
+                        return Ok(cx.temp("list", &shown, &text));
+                    }
+                    Ok(cx.whole_list(text, t))
+                })?;
                 if texts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
@@ -3223,7 +3314,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return cx.function_token(e);
             }
             if !lent.contains(&given[i].name.as_usize()) {
-                return cx.val(e);
+                let text = cx.val(e)?;
+                // Blood makes a slice of an array here, but not of a view of one.
+                let of_array = |cx: &Self| cx.et(cx.uncoerced(e)).builtin_deref(true).is_some_and(|t| t.is_array());
+                let whole = cx.et(e).is_ref() && cx.et(e).peel_refs().is_slice() && cx.is_view(&text) && of_array(cx);
+                return Ok(if whole { format!("{text}[..]") } else { text });
             }
             let place = cx.mut_place(e)?;
             if !cx.is_path(&place) && !place.contains('[') {
@@ -3272,6 +3367,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             thir::AdtExprBase::DefaultFields(_) => return no(span, "default field values"),
         }
         if !functions {
+            if self.tr.adt_is(t, "Option")
+                && let [(_, text)] = &mut fields[..]
+                && let ty::Tuple(parts) = crate::models::generic_first(t).kind()
+                && !parts.is_empty()
+                && parts.iter().all(|t| t.is_scalar())
+                && self.is_path(text)
+                && text.split_once('.').is_some_and(|(of, _)| self.is_view(of))
+            {
+                // Blood takes the whole pair for a view of what it was read from.
+                *text = format!("({})", (0..parts.len()).map(|i| format!("{text}.{i}")).collect::<Vec<_>>().join(", "));
+            }
             return self.tr.construct(t, adt.variant_index, fields, span);
         }
         // In a variable that has the functions.
@@ -3801,17 +3907,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return Ok(Some(place));
                 }
+                if !path.ends_with("mut")
+                    && let Some(part) = self.tr.deref_part(t)
+                {
+                    return Ok(Some(format!("{}{part}", atom(&self.place(args[0])?))));
+                }
                 if ["Vec", "String", "Mmap"].iter().any(|n| self.tr.adt_is(t, n)) {
                     if path.ends_with("mut") {
                         return self.mut_place(args[0]).map(Some);
                     }
                     let place = self.place(args[0])?;
+                    let mut arg = self.peel(args[0]);
+                    while let ExprKind::Borrow { arg: of, .. } | ExprKind::Deref { arg: of } = &self.thir[arg].kind {
+                        arg = self.peel(*of);
+                    }
                     // Blood takes no `view Vec` where it wants a slice.
                     let asked = |cx: &Self| {
-                        let mut arg = cx.peel(args[0]);
-                        while let ExprKind::Borrow { arg: of, .. } | ExprKind::Deref { arg: of } = &cx.thir[arg].kind {
-                            arg = cx.peel(*of);
-                        }
                         matches!(
                             cx.thir[arg].kind,
                             ExprKind::Match { match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
@@ -3820,7 +3931,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
  if !["core", "alloc", "std"].contains(&cx.tr.tcx.crate_name(def.krate).as_str())))
                     };
                     if self.tr.adt_is(t, "Vec") && !self.is_path(&place) && asked(self) {
-                        let shown = format!("view {}", self.tr.ty(t, span)?);
+                        let mut made = self.peel(args[0]);
+                        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[made].kind {
+                            made = self.peel(*arg);
+                        }
+                        let view = if self.et(made).is_ref() { "view " } else { "" };
+                        let shown = format!("{view}{}", self.tr.ty(t, span)?);
                         return Ok(Some(format!("{}[..]", self.temp("list", &shown, &place))));
                     }
                     let vector = self.is_view(&place) && !self.tr.adt_is(t, "String");
@@ -3846,7 +3962,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let place = self.steady(args[0])?;
                     return self.name_bytes(&place, t, span).map(Some);
                 }
-                Ok(None)
+                self.field_of_deref(fun, args[0], span)
             }
             _ => Ok(None),
         }
@@ -4827,6 +4943,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         }
         self.lent_beside(&mut texts);
+        if let (Some(&e), Some(&t)) = (args.first(), inputs.first()) {
+            // It was made here and is used once, so the other arguments can't see it.
+            texts[0] = self.without_functions(e, std::mem::take(&mut texts[0]), t, span)?;
+        }
         let texts = self.beside_args(texts, &inputs, span)?;
         let made = format!("{name}({})", texts.join(", "));
         let lends_copy = inputs.iter().any(|t| !t.is_ref() && self.tr.owns_text(*t));

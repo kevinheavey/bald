@@ -126,6 +126,10 @@ impl<'tcx> Tr<'tcx> {
             let parts = ts.iter().enumerate().map(|(i, t)| self.copied(&format!("{x}.{i}"), t, keep, calls, span));
             return Ok(format!("({})", parts.collect::<R<Vec<_>>>()?.join(", ")));
         }
+        if let Some((item, n)) = self.few_items(t) {
+            let items = (0..n).map(|i| self.copied(&format!("{x}[{i}]"), item, keep, calls, span));
+            return Ok(format!("[{}]", items.collect::<R<Vec<_>>>()?.join(", ")));
+        }
         let of = t.peel_refs();
         if !t.is_ref() {
             if let Some(name) = self.container_copy(t, keep, span)? {

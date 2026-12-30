@@ -102,6 +102,22 @@ pub fn whole_literals(line: &str) -> String {
     out + rest
 }
 
+/// `if c { return x }` before the result as `if c { x } else { .. }`. After a `return` of what refers to
+/// one argument Blood lets nothing change another one that the result may refer to.
+pub fn return_in_else(lines: &mut Vec<String>) {
+    let [.., choice, last] = &lines[..] else { return };
+    let given = choice.strip_prefix("if ").and_then(|rest| rest.strip_suffix("\n}"));
+    let Some((cond, value)) = given.and_then(|rest| rest.rsplit_once(" {\nreturn ")) else { return };
+    // The branch is the first one, and not in another.
+    let first = !cond.contains("} else") && cond.matches('{').count() == cond.matches('}').count();
+    if !first || value.contains('\n') || last.contains('\n') || last.starts_with("return ") {
+        return;
+    }
+    let whole = format!("if {cond} {{\n{value}\n}} else {{\n{last}\n}}");
+    lines.truncate(lines.len() - 2);
+    lines.push(whole);
+}
+
 /// A function gives back a literal, but no part of one.
 pub fn given_back(lines: &mut [String]) {
     let Some(last) = lines.last_mut() else { return };
@@ -574,6 +590,30 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return false,
             }
         }
+    }
+
+    /// `[a, b].map(f)` for values that are not `Copy`: each has a name until `f` takes it.
+    pub fn map_made_array(&mut self, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let (ty::Array(item, _), ty::Array(to, _)) = (self.et(args[0]).kind(), t.kind()) else { return Ok(None) };
+        let (item, to) = (*item, *to);
+        let ExprKind::Array { fields } = &self.thir.clone()[self.peel(args[0])].kind else { return Ok(None) };
+        if self.tr.is_copy(item) || self.tr.dropped(item) != Dropped::Never || self.tr.dropped(to) != Dropped::Never {
+            return Ok(None);
+        }
+        let shown = self.tr.ty(item, span)?;
+        let mut names = Vec::new();
+        for &e in fields {
+            let text = self.val(e)?;
+            names.push(self.temp("item", &shown, &text));
+        }
+        let clo = self.closure_of(args[1])?;
+        let mut list = Vec::new();
+        for name in names {
+            let text = self.apply(&clo, vec![(name, item)], span)?;
+            let held = self.hold(&text, to, "x", span)?;
+            list.push(self.passed(&held, to));
+        }
+        Ok(Some(format!("[{}]", list.join(", "))))
     }
 
     /// A field that is moved out of a box, as the last use of the box: Blood takes the whole value out.

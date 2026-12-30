@@ -442,9 +442,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.place(lock)?
         };
         let t = tail.map(|e| self.et(e)).filter(|t| !t.is_unit() && !t.is_never());
-        if t.is_some_and(|t| self.tr.refers(t)) {
-            return no(span, format!("a `{}` from under a lock", t.unwrap()));
-        }
         let name = self.fresh(&hint);
         self.vars.insert(var, Var::Text(name.clone()));
         if let Some(inner) = self.tr.cell_lock(self.et(lock).peel_refs()) {
@@ -453,6 +450,14 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.push(taken);
             self.refills.push((self.loops.len(), back));
             return Ok(Locked::Cell);
+        }
+        if let Some(t) = t.filter(|&t| self.tr.refers(t)) {
+            // Blood takes it for something in the locked value. A cell lends its value to no block.
+            let inner = self.tr.lock_of(self.et(lock).peel_refs()).unwrap();
+            self.tr.lock_type(inner, span)?;
+            let inner = self.tr.tcx.erase_and_anonymize_regions(inner);
+            self.tr.wanted.push(inner);
+            return no(span, format!("a `{t}` from under a lock that threads may share"));
         }
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);

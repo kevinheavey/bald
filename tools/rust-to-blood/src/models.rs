@@ -476,6 +476,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Err(refused) = self.cloneable(t, span) {
                     return self.clone_parts(x, t, span)?.ok_or(refused);
                 }
+                if self.tr.copies_iter(t) {
+                    return Ok(x.to_owned());
+                }
                 Ok(self.copy_of(x))
             }
         }
@@ -532,6 +535,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.derived_both(ta, tb) {
             return Ok(None);
         }
+        let (mut a, mut b) = (a.to_owned(), b.to_owned());
+        if let (ty::Tuple(ts), ty::Tuple(us)) = (ta.kind(), tb.kind())
+            && ts.iter().chain(us.iter()).all(|t| self.tr.by_value(t))
+        {
+            for (text, t) in [(&mut a, ta), (&mut b, tb)] {
+                if !self.is_path(text) {
+                    let shown = self.tr.ty(t, span)?;
+                    *text = self.temp("parts", &shown, text);
+                }
+            }
+        }
+        let (a, b) = (a.as_str(), b.as_str());
         if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
             let mut out = Vec::new();
             for (i, (t, u)) in ts.iter().zip(us.iter()).enumerate() {
@@ -957,6 +972,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if self.expands(&sig)
                 || self.tr.copies_text(found)
                 || self.tr.moves_lent(found)
+                || self.in_lazy && self.tr.tcx.item_name(found).as_str() == "next" && self.tr.refers(sig.output())
                 || self.tr.carries(sig.output())
             {
                 if self.tr.is_iterator(sig.output()) {
@@ -2298,11 +2314,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     text
                 };
                 let root = text.split('.').next().unwrap_or("");
+                let given = self.is_param(root);
+                let kept = !given
+                    && (self.items.contains(root)
+                        || text.contains(").")
+                        || self.output().is_some_and(|t| self.tr.refers(t)));
                 if method == "as_ref"
                     && !result
-                    && text.contains('.')
-                    && !self.is_param(root)
-                    && (self.items.contains(root) || self.output().is_some_and(|t| self.tr.refers(t)))
+                    && (text.contains('.')
+                        && (kept || !self.loops.is_empty() || self.is_path(&text) && text.matches('.').count() > 1)
+                        || !given && self.returns.is_some())
                     && !self.tr.holds_view(item)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
@@ -2380,6 +2401,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some(place) if matches!(method, "is_some_and" | "and_then") && item.peel_refs().is_box() => {
                 self.val(place)?
             }
+            // Nor of a list.
+            Some(place) if method == "is_some_and" && self.tr.adt_is(item.peel_refs(), "Vec") => self.val(place)?,
             _ => self.val(args[0])?,
         };
         if subject.starts_with('.') {
@@ -3769,7 +3792,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = self.place(args[0])?;
                 let of = item(self, args[0]).peel_refs();
                 if !(of.is_str() || self.tr.adt_is(of, "String")) {
-                    return no(span, "`join` of slices");
+                    // Between lists of numbers: `join(&x)` with one, or `join(&[x, y][..])` with more.
+                    let number = generic_first(t);
+                    if !matches!(number.kind(), ty::Uint(_) | ty::Int(_)) || !self.is_path(&base) {
+                        return no(span, "`join` of slices");
+                    }
+                    let separator = self.et(args[1]).peel_refs();
+                    let list = separator.is_slice();
+                    if !list && separator != number {
+                        return no(span, "`join` of slices");
+                    }
+                    let given = if list { self.place(args[1])? } else { self.val(args[1])? };
+                    let shown = self.tr.ty(number, span)?;
+                    let kind = if list { format!("[{shown}]") } else { shown.clone() };
+                    let given = self.temp("separator", &kind, &unsuffixed(&given));
+                    let bytes = number == self.tr.tcx.types.u8;
+                    let out = self.temp("list", &format!("Vec<{shown}>"), "[]");
+                    let first = self.temp("first", "bool", "true");
+                    let between = if list { extend(bytes, &out, &given) } else { format!("{out}.push({given})") };
+                    let part = extend(bytes, &out, "part");
+                    self.push(format!(
+                        "for part in {base} {{\nif !{first} {{ {between} }}\n{first} = false\n{part}\n}}"
+                    ));
+                    return Ok(Some(format!("move {out}")));
                 }
                 let separator = self.val(args[1])?;
                 let out = self.temp("text", "str", "\"\"");
@@ -3821,6 +3866,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(text) = self.lent_array_map(args, t, span)? {
                     return Ok(Some(text));
                 }
+                if let Some(text) = self.map_made_array(args, t, span)? {
+                    return Ok(Some(text));
+                }
                 let of = self.et(args[0]);
                 let (ty::Array(item, n), ty::Array(to, _)) = (of.kind(), t.kind()) else {
                     return no(span, "`map` on an array");
@@ -3831,27 +3879,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !self.tr.is_copy(*item) && self.tr.dropped(*item) != crate::host::Dropped::Never {
                     return no(span, "`map` on an array of values that are not `Copy`");
                 }
-                let items: Vec<String> = match &self.thir.clone()[self.peel(args[0])].kind {
-                    // Blood moves no item out of an array.
-                    ExprKind::Array { fields } if !self.tr.is_copy(*item) => {
-                        let shown = self.tr.ty(*item, span)?;
-                        let mut names = Vec::new();
-                        for &field in fields {
-                            let x = self.val(field)?;
-                            names.push(self.temp("item", &shown, &x));
-                        }
-                        names
-                    }
-                    _ => {
-                        let xs = self.val(args[0])?;
-                        let xs = self.hold(&xs, of, "items", span)?;
-                        (0..n).map(|i| format!("{xs}[{i}]")).collect()
-                    }
-                };
+                let xs = self.val(args[0])?;
+                let xs = self.hold(&xs, of, "items", span)?;
                 let clo = self.closure_of(args[1])?;
                 let mut list = Vec::new();
-                for x in items {
-                    let text = self.apply(&clo, vec![(x, *item)], span)?;
+                for i in 0..n {
+                    let text = self.apply(&clo, vec![(format!("{xs}[{i}]"), *item)], span)?;
                     let held = self.hold(&text, *to, "x", span)?;
                     list.push(self.passed(&held, *to));
                 }
@@ -3914,6 +3947,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
+            "ptr::eq" => self.same_place(args, span)?,
+            "mem::needs_drop" => generic.type_at(0).needs_drop(self.tr.tcx, self.tr.env()).to_string(),
             "mem::size_of" | "mem::size_of_val" => {
                 let whole = generic.type_at(0);
                 let list = whole.is_slice() || whole.is_str();

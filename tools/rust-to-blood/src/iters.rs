@@ -186,6 +186,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
+                // Whether it is lent to be changed can only be seen here.
+                if let Some(pipe) = self.kept_slice_iter(e, t)? {
+                    return Ok(pipe);
+                }
                 return self.pipeline(*arg);
             }
             ExprKind::Call { .. } if let Some(pipe) = self.perhaps_pipe(inner) => return Ok(pipe),
@@ -270,6 +274,30 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The items of a place, to be changed. Blood changes no item of a slice of a slice.
+    /// The items of the list in `option.iter_mut()`, which is taken out for as long as they are changed.
+    fn items_inside(&mut self, e: ExprId, span: Span) -> R<Option<Src<'tcx>>> {
+        let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
+        let list = crate::models::generic_first(self.et(args[0]).peel_refs());
+        if name != "Option::iter_mut" || !self.tr.adt_is(list, "Vec") {
+            return Ok(None);
+        }
+        if self.tr.dropped(list) != crate::host::Dropped::Never {
+            return no(span, format!("`iter_mut` on an `Option` of `{list}`"));
+        }
+        let place = self.mut_place(args[0])?;
+        let place = self.settled_place(&place)?;
+        if place.contains('[') {
+            return no(span, "`iter_mut` on an `Option` in a list");
+        }
+        let there = self.temp("there", "bool", &format!("{place} is .Some(_)"));
+        let shown = self.tr.ty(list, span)?;
+        let items = self.temp("items", &shown, &format!("match move {place} {{\n.Some(v) => move v\n.None => []\n}}"));
+        let back = format!("{place} = if {there} {{ .Some(move {items}) }} else {{ .None }}");
+        self.found_in.insert(back.clone(), vec![place]);
+        self.keep_lent(back);
+        self.mut_items(&items).map(Some)
+    }
+
     fn mut_items(&mut self, place: &str) -> R<Src<'tcx>> {
         let base = self.settled_place(place)?;
         let (base, lo, hi) = match crate::exprs::split_slice(&base) {
@@ -317,6 +345,44 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// An iterator over a slice that is kept in a value: its position is there.
+    fn kept_slice_iter(&mut self, e: ExprId, t: Ty<'tcx>) -> R<Option<Pipe<'tcx>>> {
+        let mut inner = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = self.thir[inner].kind {
+            inner = self.peel(arg);
+        }
+        let kept = self.tr.kept_iter(t.peel_refs())
+            && matches!(
+                self.thir[inner].kind,
+                ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } | ExprKind::Field { .. }
+            )
+            && self.pipe_place(inner).is_none();
+        if !kept {
+            return Ok(None);
+        }
+        let place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
+        let item = self.item_of(t.peel_refs());
+        let (lo, hi) = (format!("{place}.from"), format!("{place}.to"));
+        let src = Src::Slice { base: format!("{place}.items"), lo, hi, back: false };
+        Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: is_mut(t) }))
+    }
+
+    /// A `slice::Iter` that a value keeps.
+    pub fn slice_iter_value(&mut self, e: ExprId, span: Span) -> R<String> {
+        let pipe = self.pipeline(e)?;
+        // What is kept gives copies of the items by its type.
+        let whole = pipe.stages.iter().all(|s| matches!(s, Stage::Cloned));
+        if whole && matches!(pipe.src, Src::Maybe { .. }) && self.tr.adt_is(self.et(e), "Empty") {
+            return Ok("rs.SliceIter { items: [], from: 0, to: 0 }".into());
+        }
+        let (Src::Slice { base, lo, hi, back: false }, true) = (&pipe.src, whole) else {
+            return no(span, "this iterator as a value");
+        };
+        let lo = if zero_or_empty(lo) { "0".to_owned() } else { lo.clone() };
+        let hi = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
+        Ok(format!("rs.SliceIter {{ items: {base}, from: {lo}, to: {hi} }}"))
+    }
+
     /// `IntoIterator::into_iter`
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
@@ -328,6 +394,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.chunks(call, size, span);
         }
         if let Some(pipe) = self.pipe_place(e) {
+            return Ok(pipe);
+        }
+        if let Some(pipe) = self.kept_slice_iter(e, t)? {
             return Ok(pipe);
         }
         if let Some(crate::carried::Part::Pipe(pipe)) = self.unwrapped(e)? {
@@ -583,7 +652,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
-        if self.tr.moves_lent(def) && !self.tr.recurs(def) {
+        if self.in_lazy || self.tr.moves_lent(def) && !self.tr.recurs(def) {
             let given = vec![(place, sig.inputs()[0])];
             let src = Src::Calls { step: Clo::Item { def, args }, given };
             return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
@@ -954,6 +1023,56 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Pipe { src: Src::Zip(Box::new(first), Box::new(second)), stages: Vec::new(), item, from: item, live: false })
     }
 
+    /// The condition and the closure in `c.then(|| iterator).into_iter()`.
+    fn chosen_or_none(&self, e: ExprId) -> Option<(ExprId, ExprId)> {
+        let (name, args) = self.lookup_call(e)?;
+        let (then, parts) = self.lookup_call(args[0])?;
+        let fits = name.ends_with("::into_iter")
+            && then == "bool::then"
+            && self.tr.adt_is(self.et(args[0]), "Option")
+            && self.tr.is_iterator(crate::models::generic_first(self.et(args[0])));
+        fits.then(|| (parts[0], parts[1]))
+    }
+
+    /// `c.then(|| iterator).into_iter().flatten()`: without `c`, what the iterator goes through is empty,
+    /// and nothing of what makes it is evaluated.
+    fn made_if(&mut self, cond: ExprId, make: ExprId, item: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        let text = self.val(cond)?;
+        let cond = self.temp("chosen", "bool", &text);
+        let clo = self.closure_of(make)?;
+        let (lines, pipe) =
+            self.buffer(|cx| cx.apply_with(&clo, Vec::new(), span, |cx, body| cx.into_pipe_any(body)))?;
+        let Src::Slice { base, lo, hi, back: false } = &pipe.src else {
+            return no(span, "an iterator that is made on a condition from this");
+        };
+        let start = format!("let {base}: [");
+        if !zero_or_empty(lo) || !hi.is_empty() || !lines.iter().any(|line| line.starts_with(&start)) {
+            return no(span, "an iterator that is made on a condition from this part");
+        }
+        for line in lines {
+            let parts = line.strip_prefix("let ").and_then(|l| l.split_once(": ")).and_then(|(name, rest)| {
+                let (shown, value) = rest.split_once(" = ")?;
+                Some((name.to_owned(), shown.to_owned(), value.to_owned()))
+            });
+            let Some((name, shown, value)) = parts.filter(|p| self.is_path(&p.0)) else {
+                return no(span, "an iterator that is made on a condition, in these steps");
+            };
+            if self.is_path(&value) && !value.contains('[') {
+                // Another name evaluates nothing.
+                self.push(line);
+                continue;
+            }
+            let empty = match shown.as_str() {
+                "bool" => "false",
+                "u64" | "u32" | "u16" | "u8" => "0",
+                _ if shown.starts_with('[') && shown.ends_with(']') && !shown.contains(';') => "[]",
+                _ => return no(span, format!("an iterator that is made on a condition with a `{shown}`")),
+            };
+            self.push(format!("let {name}: {shown} = if {cond} {{ {value} }} else {{ {empty} }}"));
+        }
+        Ok(Pipe { item, ..pipe })
+    }
+
     pub fn into_pipe_any(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         if self.tr.is_iterator(self.et(e)) { self.pipeline(e) } else { self.into_pipe(e) }
     }
@@ -986,6 +1105,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if method == "zip" {
             return self.zip(args[0], args[1], item).map(Some);
+        }
+        if method == "flatten"
+            && let Some(src) = self.items_inside(args[0], span)?
+        {
+            return Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: false }));
+        }
+        if method == "flatten"
+            && let Some((cond, make)) = self.chosen_or_none(args[0])
+        {
+            return self.made_if(cond, make, item, span).map(Some);
         }
         let mut pipe = self.pipeline(args[0])?;
         if matches!(method, "skip" | "take" | "step_by" | "chain") {
@@ -1475,7 +1604,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let again = matches!(stage, Stage::FilterMap(..));
                     t = *to;
                     let (lines, ()) = self.buffer(|cx| cx.leave(if again { skip } else { done }, again, None, span))?;
-                    let text = if text.starts_with("match ") && text.contains("=> .") && !is_mut(t) {
+                    let arms = text.starts_with("match ") && text.contains("=> .") || crate::models::bare_choice(&text);
+                    let text = if arms && !is_mut(t) {
                         // Only a variable says which enum the arms are of.
                         let shown = self.tr.ty(t, span)?;
                         let found = self.temp("found", &format!("Option<{shown}>"), &text);
@@ -2481,12 +2611,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if {slot} is .None {}", braces(&lines)));
                 let shown = self.tr.ty(t, span)?;
                 if !copy {
-                    let v = self.fresh("v");
-                    return Ok(Some(self.temp(
-                        "peek",
-                        &shown,
-                        &format!("match {slot} {{\n.Some(.Some({v})) => .Some({v})\n.Some(.None) => .None\n.None => .None\n}}"),
-                    )));
+                    let of = self.tr.ty(item, span)?;
+                    // An arm that makes a new `Option` can't lend what it matched.
+                    return Ok(Some(self.temp("peek", &shown, &format!("rs.look_ahead<{of}>({slot})"))));
                 }
                 let some = "found";
                 self.temp("peek", &shown, &format!("match {slot} {{\n.Some({some}) => {some}\n.None => .None\n}}"))

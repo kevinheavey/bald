@@ -13,11 +13,13 @@ bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-macho
 bald-args-macho-switches
+bald-args-pe-gnu
 bald-args-threads
 bald-args-words
 bald-args-z-switches
 bald-arithmetic
 bald-arm-exidx-walk
+bald-arm-purecode
 bald-available-memory
 bald-balanced-order-types
 bald-balanced-partition
@@ -49,6 +51,7 @@ bald-dwarf-read
 bald-dwarf-retire
 bald-eh-frame-collect
 bald-eh-frame-hdr
+bald-eh-frame-live
 bald-eh-frame-pc-begin
 bald-eh-frame-rewrite
 bald-eh-frame-runs
@@ -77,6 +80,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
+bald-elf-replace-arrays
 bald-elf-replace-filter
 bald-elf-replace-first-copy
 bald-elf-replace-headers
@@ -103,6 +107,7 @@ bald-elf-section-table
 bald-elf-sh4
 bald-elf-sparc64
 bald-elf-sparc64-plt
+bald-elf-stack-policy
 bald-elf-symbol-trace
 bald-elf-types
 bald-elf-x86-64
@@ -158,7 +163,9 @@ bald-jobserver-tokens
 bald-layout-address-dependence
 bald-layout-assign-finish
 bald-layout-assign-sections
+bald-layout-bin-active-set
 bald-layout-bin-constructors
+bald-layout-bin-hosted
 bald-layout-bin-merge-finish
 bald-layout-builtin-order
 bald-layout-control
@@ -191,6 +198,7 @@ bald-lto-control
 bald-lto-request
 bald-macho-arm
 bald-macho-atom-pieces
+bald-macho-call-graph-order
 bald-macho-chain-encoding
 bald-macho-copy-shape
 bald-macho-driver-selection
@@ -198,6 +206,7 @@ bald-macho-dylib-merge
 bald-macho-export-trie
 bald-macho-ids
 bald-macho-incr-chain-imports
+bald-macho-incr-chain-pages
 bald-macho-incr-import-strength
 bald-macho-incr-pull
 bald-macho-incr-ranges
@@ -207,6 +216,7 @@ bald-macho-incr-thunks
 bald-macho-indirect-slots
 bald-macho-known-addresses
 bald-macho-lib
+bald-macho-link-util
 bald-macho-live
 bald-macho-lto-live
 bald-macho-name-map
@@ -263,6 +273,7 @@ bald-pe-asan-libs
 bald-pe-comdat
 bald-pe-common-chunks
 bald-pe-definition-types
+bald-pe-driver-search
 bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
@@ -270,9 +281,11 @@ bald-pe-implib-names
 bald-pe-incr-budget
 bald-pe-incr-collected
 bald-pe-incr-dependencies
+bald-pe-incr-export-state
 bald-pe-incr-load-order
 bald-pe-incr-memo
 bald-pe-incr-narrow
+bald-pe-incr-place
 bald-pe-incr-place-aliases
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
@@ -321,6 +334,7 @@ bald-riscv-eflags
 bald-riscv-encoding
 bald-riscv-isa-implications
 bald-rustc-unit-name
+bald-script-class-spill-types
 bald-script-class-state
 bald-script-clause-policy
 bald-script-decls
@@ -363,6 +377,7 @@ bald-wasm-binary
 bald-wasm-compress
 bald-wasm-data-order
 bald-wasm-dwarf
+bald-wasm-global-order
 bald-wasm-image-layout
 bald-wasm-import-identities
 bald-wasm-imports

@@ -104,7 +104,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
 | `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |
 | One whose value holds references is an `Option` if it is a local that only its own function and closures look into. Any other has a copy that owns what the references refer to, and each look copies the value back | A `std.hot` box takes no views, and Blood changes no field behind a shared borrow | B, P |
-| Such a value is refused with a cell in it, with an `Arc` of references, or with lists of lists of them | A copy would miss changes; Blood's `Box` takes no views, and a function returns no nested lists of them | B |
+| Such a value is refused with a cell in it, with an `Arc` of references, or with lists of lists of them, but for a short array | A copy would miss changes; Blood's `Box` takes no views, and a function returns no nested lists of them | B |
 | A function that returns early what a cell has already runs its other statements only if the cell is empty, and looks once at the end | Blood ties a value that is taken out to both ways out | B, P |
 | The value of such a box is taken out where Rust borrows it and goes back after the last statement that can refer to it. A function that returns a reference into one is written out | Blood lends nothing from a box but to a callback. This makes no copy | B, P |
 | Refused meanwhile: a second cell with the same type of value, and calls that could look into one | It could be the same cell, and taking a value out twice stops the program | P |
@@ -147,6 +147,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
+| In tests, `ptr::eq` of bytes or texts asks whether they are equal, and stops the program where equal ones lie in two places | Values that Rust lends may be copies in Blood, and two clones of a Blood text share an address | B, P |
+| A value whose struct has an `Option` of a function has none if the function that made it, and all that it calls, only ever writes `None` there | Otherwise the caller of a constructor such as `Image::parse` would not know what to pass beside it | C |
+| An own `deref` that only gives a field is written as that field | It is the same place, and Blood ties what comes from a call to the call | P |
 | `ptr::eq(a, b) \|\| a == b` for bytes or texts is `a == b`. A listed `if` with `ptr::eq` that returns early what the rest of its function finds is left out | The address only saves time; `src/same_address.rs` compares the text of that `if` | C |
 | Another `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
 | A thread is translated only if it is joined where it is started: `rs.on_stack` runs a function that gets copies of what the closure captures | Bald uses it for a deep stack. A Blood thread captures nothing and takes and gives nothing that holds a view; with no code beside it, nothing can change what was copied | B, R, P |
@@ -219,7 +222,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Mutex` is Blood's `Mutex`. A guard that a `let` takes is the block of `with`, up to the end of the guard's block; the lock is used up at each exit of its own block | Blood's lock is linear and lends its value only to a block | B, P |
 | No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
 | A function that calls a given closure under a lock, such as `bald_par::Mutex::with`, is written out where it is called | Blood refuses to pass a closure parameter on into `with` | P |
-| A lock of something that refers to a value or must be dropped, one that moves on some paths only before more code, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
+| A lock of something that refers to a value or must be dropped, a reference that comes out from under a lock of lists that threads may share, one that moves on some paths only before more code, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
 | Where a lock gets a function refused because what holds it would be linear, the package is translated again with locks of that type as cells with the number of a `std.hot` box. A guard takes the value out, and each exit of its block puts it back. This is kept if more tests, or else more functions, are translated | Lists, options and closures can then hold it. Blood lets no task or thread have such a cell, so only one user at a time can have the value | B, P |
 | A guard that no variable keeps is one of a lock that is a cell, and goes back at the end of its statement or condition. One in an `if let` or `let` whose `else` may lock, or left of an `=` whose value may, is refused | Blood's `Mutex` lends its value only to a block. Rust ends the guard before that `else`, and takes the lock after that value | B, P, R |
 | Such a lock with `None` has no box, and one that its own thread takes twice stops the program | There may be more than 65,535 objects, most of them without a value. Rust waits for ever | B, P, R |
@@ -236,6 +239,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Pairs from a hash table may go into another one if their keys stay the same | No two are equal, so none replaces another | C |
 | A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
 | Of two cells whose values are in use at once and that may be the same one, the second look compares them and refers to what the first took out; a third such cell is refused | A value can be taken out of its cell only once | B, R |
+| `retain` of a table whose keys are references makes a new table | Blood's `remove` takes no views as keys | B |
+| A `deref` that only gives a field of a struct with a function in it is that field | Blood loses track of the functions that would go with the call | B |
 | A key of more than four parts is a struct with `Eq` and `Hash` written here | Blood has neither for longer tuples | B |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
@@ -258,14 +263,15 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A tuple parameter with a `&mut` in it becomes one parameter for each part | Blood has no `mut` in a tuple | B |
 | A function value that gives a `&Range` gives a copy of it | Blood lets it give no view of a part of its argument, and nothing changes the range meanwhile | B, P |
 | `len` on an iterator of the crate that says only its `size_hint` calls that, and checks that both bounds are the same | That is what Rust's own `len` does | R |
-| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
-| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
-| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
 | A part of an enum that is changed in place is moved out by a function and put back at every exit; so is what `Cow::to_mut` lends. Refused in a list if the enum holds references | Blood lends no part of an enum, and swaps no value with a view in it | B, P |
 | A function that changes one field of a struct it is lent, while it has views out of others, is written out where it is called | Blood takes those views for views of the whole struct, unless the struct is a variable there | P |
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
 | `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
 | The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
+| `slice::Iter` in a struct or a result, and an iterator that gives copies, is a view of its list with two positions | Blood's own has no position that can be copied | B |
+| `c.then(\|\| iterator).into_iter().flatten()` is that iterator, which stops at once if `c` is false | Nothing else of the `Option` is seen | P |
+| `if c { return a; } b` is `if c { a } else { b }` where the result refers to an argument beside a `mut` one | Blood takes the early result for one that outlives the change in `b` | P |
+| The `next` that the closure of a `LazyCell` calls is written out if the value refers to its items | Blood takes them for views of the iterator, which ends with the closure | P |
 
 ## Rejected alternatives
 

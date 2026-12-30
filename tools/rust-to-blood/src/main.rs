@@ -63,6 +63,7 @@ mod maps;
 mod merge;
 mod models;
 mod moved;
+mod no_functions;
 mod object_functions;
 mod once;
 mod once_refs;

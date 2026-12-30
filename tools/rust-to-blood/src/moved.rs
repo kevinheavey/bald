@@ -82,6 +82,15 @@ impl<'tcx> Tr<'tcx> {
                         && matches!(t.peel_refs().kind(), ty::Slice(_) | ty::Str)
                         && mentions(&thir, thir[*rhs].span, &parts)
                 }
+                // An iterator in an enum moves along as the enum is given another value.
+                ExprKind::Call { args, .. }
+                    if let Some(&first) = args.first()
+                        && !e.span.is_desugaring(rustc_span::DesugaringKind::ForLoop)
+                        && let ty::Ref(_, of, ty::Mutability::Mut) = *thir[first].ty.kind()
+                        && self.kept_iter(of) =>
+                {
+                    root(&thir, first).is_some_and(|r| r != param && parts.contains(&r))
+                }
                 ExprKind::Call { ty, args, .. } => {
                     matches!(ty.kind(), ty::FnDef(..))
                         && args.iter().any(|&a| {
