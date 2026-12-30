@@ -65,6 +65,8 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Where a table has its memory can't be observed.
+    (ARENA_ALLOC, &[("-storage", "bald_input_storage::LinkStorage")]),
     // The decoded rows are kept in the storage, at an address.
     (
         "bald_input_relocations::lazy::LazyRelocations",
@@ -79,6 +81,7 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
     (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
 
+const ARENA_ALLOC: &str = "bald_input_storage::ArenaAlloc";
 const SHORT_BYTES: &str = "bald_global_name::ShortBytes";
 
 /// The functions that are replaced here, with their types. Blood's arena keeps the values of most.
@@ -267,6 +270,11 @@ impl<'tcx> Tr<'tcx> {
         t.ty_adt_def().is_some_and(|def| def.did().is_local() && self.full_path(def.did()) == SHORT_BYTES)
     }
 
+    /// Whether this only says that a table has its memory in the arena.
+    pub fn is_arena_alloc(&self, t: Ty<'tcx>) -> bool {
+        t.ty_adt_def().is_some_and(|def| def.did().is_local() && self.full_path(def.did()) == ARENA_ALLOC)
+    }
+
     /// The function of these crates that is replaced here.
     pub fn storage_function(&self, def: DefId) -> Option<&'static str> {
         if !def.is_local() {
@@ -311,6 +319,19 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         Ok(kept)
+    }
+
+    /// The allocator of a new table, which Blood has no need of. It must be made for the table.
+    pub fn arena_alloc(&mut self, e: ExprId) -> R<()> {
+        if let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind
+            && let ty::FnDef(def, _) = self.et(*fun).kind()
+            && self.tr.tcx.item_name(*def).as_str() == "new"
+            && self.tr.is_arena_alloc(self.et(e))
+            && self.is_path_to_storage(args[0])
+        {
+            return Ok(());
+        }
+        no(self.span(e), "an allocator from elsewhere")
     }
 
     /// `section_name` relies on it that the lengths of an object are those of its names. The parser
