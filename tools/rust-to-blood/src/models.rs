@@ -899,6 +899,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return self.io_error(".Other", x, *t, span);
         }
+        if let ("Arc::new", [(x, t)]) = (name.as_str(), &args[..])
+            && self.tr.is_shared_map(output)
+        {
+            return Ok(format!("rs.SharedMap.new({})", self.passed(x, *t)));
+        }
         if let Some(text) = self.name_item(&name, &args, span)? {
             return Ok(text);
         }
@@ -955,7 +960,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let t = self.tr.ty(ts[0], span)?;
                         self.temp("x", &t, &a[0])
                     };
-                    self.temp("nonzero", &shown, &format!("if {x} == 0 {{ .None }} else {{ .Some({x}) }}"))
+                    let zero =
+                        if self.is_wide(ts[0]) { format!("({})", self.tr.scalar(ts[0], 0)) } else { "0".to_owned() };
+                    self.temp("nonzero", &shown, &format!("if {x} == {zero} {{ .None }} else {{ .Some({x}) }}"))
                 }
                 "trailing_zeros" | "leading_zeros" | "ilog2" | "checked_add" | "is_power_of_two" if t.is_some() => {
                     return self.int_call(method, generic, a, ts, output, span);
@@ -2131,6 +2138,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let mut subject = match self.lent_option(args[0]) {
             Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
+            // Blood gives no view of a box out of an arm.
+            Some(place) if method == "is_some_and" && item.peel_refs().is_box() => self.val(place)?,
             _ => self.val(args[0])?,
         };
         if subject.starts_with('.') {
@@ -2867,7 +2876,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     self.stored(&a[1], of, span)?
                 };
-                let x = self.passed(&x, of);
+                let copied = self.is_view(&crate::texts::own_texts(&a[0]));
+                let x = if copied {
+                    crate::gaps::owned_text(x.strip_suffix(".clone()").unwrap_or(&x))
+                } else {
+                    self.passed(&x, of)
+                };
                 return unit(self, format!("{}.push({x})", a[0]));
             }
             "Vec::split_off" => {
@@ -3123,6 +3137,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 let lent = item(self, args[0]).is_ref() && !is_literal(&a[1]);
                 let of = match lent {
+                    true if self.is_view(&crate::texts::own_texts(&list)) => "contains_view",
                     true if item(self, args[0]).peel_refs().is_str() => "contains_text",
                     true => "contains_view",
                     false => "contains",
@@ -3256,6 +3271,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "slice::binary_search_by_key"
             | "slice::binary_search" => {
                 let base = self.place(args[0])?;
+                let base = if base.ends_with(".view()") { format!("{base}[..]") } else { base };
                 let of = item(self, args[0]);
                 let shown = self.tr.ty(of, span)?;
                 let x = self.fresh("probe");

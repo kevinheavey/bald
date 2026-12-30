@@ -74,6 +74,7 @@ mod shared;
 mod statics;
 mod system;
 mod tables;
+mod texts;
 mod threads;
 mod times;
 mod tr;
