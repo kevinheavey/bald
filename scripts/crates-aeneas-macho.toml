@@ -155,6 +155,8 @@ UnwindFrames = ["frames_read"]
 ParFold = []
 UnwindListed = ["frames_run"]
 UnwindImage = ["unwinding"]
+UnwindHeld = ["leads_iff"]
+UnwindSuits = ["suits"]
 
 [macho-thunks]
 roots = ["crate::encode", "crate::direct"]

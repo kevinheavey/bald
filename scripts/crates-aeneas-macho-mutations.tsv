@@ -103,6 +103,7 @@ UnwindCell	macho-unwind-write	src/lib.rs	slot.checked_sub(base)	slot.checked_sub
 UnwindPersonNumber	macho-unwind-write	src/lib.rs	Ok(index + 1)	Ok(index)	some 1	some 0	UnwindPerson	personality_run
 UnwindRebase	macho-unwind-write	src/lib.rs	field_val.checked_sub(in_sec.addr)?	field_val.checked_sub(in_sec.addr & 0)?	some 22	some 26	UnwindFields	resolve_run
 UnwindTableField	macho-unwind-write	src/lib.rs	match self.resolve(at + 24) {	match self.resolve(at) {	some 22	some 0	UnwindFields	lsda_run
+UnwindOffset	macho-unwind-write	src/lib.rs	found.insert(i64::from(relocation.r_address), *relocation);	found.insert(i64::from(relocation.r_address & 0), *relocation);	some [8]	some [0]	UnwindHeld	leads_iff
 UnwindRoom	macho-unwind-write	src/lib.rs	Ok(room) => end.max(room),	Ok(room) => room,	some [20,28]	some [20,24]	UnwindWhole	whole_run
 FrameFactor	macho-unwind-write	macho-unwind:src/lib.rs	*body.get(at)? >= 0x80	*body.get(at)? > 0x80	some 27	some 1	UnwindDigits	number_end_run
 FramePerson	macho-unwind-write	macho-unwind:src/lib.rs	at += encoded_size(encoding)?;	at += encoded_size(encoding)? & 1;	some 27	some 0	UnwindCommon	encoding_read

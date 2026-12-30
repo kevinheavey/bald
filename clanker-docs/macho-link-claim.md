@@ -170,27 +170,32 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 
 ### Unwinding
 
-By [`UnwindImage.unwinding`](../verification/aeneas/UnwindImage.lean), the stage `Unwinding` holds for each image whose `__unwind_info` is what `unwind_info` returns and whose `__eh_frame` is what `frames` read before. The proof has four parts:
+By [`UnwindImage.unwinding`](../verification/aeneas/UnwindImage.lean), the stage `Unwinding` holds for each image whose `__unwind_info` is what `unwind_info` returns and whose `__eh_frame` is what `frames` read before. The proof has five parts:
 
 1. [MachoLinkUnwindIndex](../verification/MachoLinkUnwindIndex.lean) and [MachoLinkUnwound](../verification/MachoLinkUnwound.lean) are about any linker: libunwind's search finds each row of a
    table that is made of pages like Bald's or LLD's, and it is enough that each function has the entry that the claim asks for (`Asked`), even if several functions share it.
 2. `UnwindWhole.whole_run` says which entries Bald's table has.
 3. `UnwindFits.answers` says that these are the ones that the claim asks for, if `Suits` holds and Bald's list of the records in `__eh_frame` is right.
 4. `UnwindListed.frames_run` says that this list has one record of the finished section for each address, with its true offset and length. `Framed` is then about the section alone.
+5. `UnwindSuits.suits` gives `Suits`. In the words of the claim, [MachoLinkCompact](../verification/MachoLinkCompact.lean) says which functions of a file its compact records are about, and
+   [MachoLinkBaldUnwind](../verification/MachoLinkBaldUnwind.lean) where a pointer leads after Bald has cut the file's sections. `UnwindHeld.leads_iff` says that the Rust follows it there.
 
 These conditions are what other stages owe:
 
 | Condition | Who gives it |
 | --- | --- |
-| `Suits.records`, `Suits.has`: a compact record that Bald keeps says what the claim reads from the object, and each function has one or doesn't need it | Reading, and the addresses of sections |
+| `Known.object`, `means`: Bald's object is the one that the claim reads, cut where the Lean linker cuts, but `__compact_unwind` stays whole | [Reading](#reading-objects) |
+| `Known.pointers`, `bare`, `tidy`, `once`, `agree`: each compact record has pointers of 8 bytes that lead into code or a table, and is the only one of its function; one in `__eh_frame` for the same function has the same length | Compilers. The Lean linker does not check all of this |
+| `Known.sits`, `kept`, `Linked.above`, `merged`: pieces of the image are where Bald put their sections; the record of a merged function is left out only if an equal one stays | Addresses |
 | `apart`, `rooms`: functions don't overlap, and those that were merged unwind alike | Addresses |
-| `numbers`, `below`, and in `records` the cell of each personality function | The search for personality functions, and who writes the cells |
+| `numbers`, `below`, and in `Known.cells` the cell of each personality function | The search for personality functions, and who writes the cells |
 | `Framed`: `__eh_frame` in the file has the record of each function that needs it, and only records of functions of the link | Who writes `__eh_frame` |
 | `Comes.apart`: the reference can read each object's part of `__eh_frame` by itself, since a part never uses a CIE of another | Who writes and pads `__eh_frame` |
 
 On 2026-12-29 a temporary build of Bald printed its tables, and a Lean program compared them and the finished image with `Fits`: for all 179 images of Bald in [the corpus](macho-programs.md),
 with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `--icf=all`, which merged up to 83 functions of a program. All fit. The next day, a script read each object's part of
-`__eh_frame` by itself, in the 100 images that have one. No part needed another.
+`__eh_frame` by itself, in the 100 images that have one. No part needed another. That day, the objects, addresses and dropped records of Bald were compared with `Known` and `Linked` in the same way, for the same images,
+and also with `-dead_strip --icf=safe`. All fit, apart from the cells, which the first comparison had already confirmed.
 
 The proof found a mistake in Bald: a compact record can name a personality function or an exception table without saying how to unwind (encoding 0). Then
 the unwinder could not get past the function, although `__eh_frame` has its rules. Bald now
