@@ -28,7 +28,7 @@ theorem shelved : WasmReplay.shelveAll (#[],[]) inputs = .ok (pool,[Meaning.read
   rw [WasmReplay.offersOf_eq,show ((WasmReplay.seenOf callee').filter WasmReplay.isDefinition).map (·.name) = ["f"] by decide +kernel]
   rfl
 
-theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} pool work = .ok (s,pool') ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
+theorem taken : ∃ s : Loading, Loading.walk.run {} pool work = .ok (s,#[none]) ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
     ∀ z : String, (s.names.getD z {}).row = small.chosen[z]? := by
   let s1 : Loading := {names := ({} : Std.HashMap String Known).insert "f" {member := some 0}}
   let s2 := s1.start caller' true
@@ -43,7 +43,7 @@ theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} po
   let s11 : Loading := {s10 with listed := s10.listed.push 2, reading := []}
   have known : ∀ (z : String) (w : String) (k : Known) (m : Std.HashMap String Known), (m.insert w k).getD z {} = if w = z then k else m.getD z {} := by
     intro z w k m; rw [Std.HashMap.getD_insert]; simp only [beq_iff_eq]
-  refine ⟨s11,#[none],?_,rfl,?_,?_⟩
+  refine ⟨s11,?_,rfl,?_,?_⟩
   · refine does (t := s1) (asked := []) (by simp [s1,Loading.step,Loading.offer,Known.found]) ?_
     refine does (t := s2) (asked := []) rfl ?_
     refine does (t := s3) (asked := []) ?_ ?_
@@ -69,6 +69,9 @@ theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} po
     simp only [WasmSmallLink.chosen_,s11,s10,s9,s8,s7,s6,s5,s4,s3,s2,s1,Loading.start,known,eq_comm (b := z)]
     repeat' split
     all_goals simp_all
+
+theorem selected : ∃ (s : Loading) (pool' : Pool Task), Loading.walk.run {} pool work = .ok (s,pool') ∧ s.files = #[caller',callee',inline'] ∧ small.groups = s.groups ∧
+    ∀ z : String, (s.names.getD z {}).row = small.chosen[z]? := by obtain ⟨s,h⟩ := taken; exact ⟨s,_,h⟩
 
 /-- What a symbol of the link offers. -/
 theorem offers_ {z : String} {r : Row} (h : small.offers z r = true) : z = "main" ∧ r = (0,0) ∨ z = "f" ∧ r = (1,0) ∨ z = "g" ∧ r = (2,0) := by
@@ -104,11 +107,52 @@ theorem right : Chosen small where
     rw [WasmSmallLink.chosen_]
     rcases offers_ h with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> decide
 
+/-- Uses of a name agree if all have one value. -/
+theorem split_none {α : Type} [DecidableEq α] {l : Link} {f : Row → Option α} {pairs : List (String × α)}
+    (all_ : (l.rows.flatMap fun r => match l.symbol? r, f r with | some s, some x => (l.speaks s).map (·, x) | _, _ => []) = pairs)
+    (one : ∀ p ∈ pairs, ∀ q ∈ pairs, p.1 = q.1 → p.2 = q.2) : l.split f = none := by
+  have : ∀ (ps : List (String × α)) (m : Std.HashMap String α), (∀ p ∈ ps, p ∈ pairs) → (∀ n x, m[n]? = some x → (n,x) ∈ pairs) →
+      (ps.foldl (fun (s : Std.HashMap String α × Option String) (p : String × α) => match s.1[p.1]? with | some y => (s.1,if p.2 = y then s.2 else s.2 <|> some p.1) | none => (s.1.insert p.1 p.2,s.2)) (m,none)).2 = none := by
+    intro ps
+    induction ps with
+    | nil => intros; rfl
+    | cons p ps ih =>
+      intro m sub held
+      have mp := sub p (List.mem_cons_self ..)
+      rw [List.foldl_cons]
+      simp only
+      cases e : m[p.1]? with
+      | some y =>
+        simp only
+        rw [ite_eq_left (one _ mp _ (held _ _ e) rfl)]
+        exact ih m (fun q m => sub q (List.mem_cons_of_mem _ m)) held
+      | none =>
+        refine ih _ (fun q m => sub q (List.mem_cons_of_mem _ m)) fun n x h => ?_
+        rw [Std.HashMap.getElem?_insert] at h
+        split at h
+        · rename_i c; cases h; rw [← beq_iff_eq.mp c]; exact mp
+        · exact held n x h
+  have := this pairs ∅ (fun _ m => m) (by simp)
+  rw [← all_] at this
+  exact this
+
+/-- The claim is about this link. -/
+theorem agreed : small.beyond = none := by
+  have a : small.split small.signature = none := split_none rfl (by decide +kernel)
+  have b : small.split small.imports = none := split_none rfl (by decide +kernel)
+  have c : small.hides = none := by decide +kernel
+  have d : small.numbered = none := by decide +kernel
+  have e : small.split small.perThread = none := split_none rfl (by decide +kernel)
+  have f : small.mismarked = none := by decide +kernel
+  have g : small.stretched = none := by decide +kernel
+  simp [Link.beyond,a,b,c,d,f,g,Link.disputed,e]
+
 /-! ## Bald's replay -/
 
 section
 open Aeneas Aeneas.Std Aeneas.Std.Result ParseRun
-open WasmSmallLink (slice vec setting provider)
+open WasmSmallLink (slice vec setting)
+open WasmSetting (provider)
 
 instance : bald_wasm_load_order.Foreign WasmModel.Plain := ⟨Unit,fun _ _ => Unit,Unit,Unit,Unit⟩
 
@@ -200,17 +244,19 @@ theorem provides (one : rows.val.length = 1) : WasmReplay.Provides (input st row
   | none => simp
   | some m => cases small_ m e; simp
 
+theorem symbols (st : bald_wasm_archive_rounds.state.State) (rows) (f : Nat) :
+    (WasmReplay.rows (input st rows) f).map WasmReplay.sym = (WasmReorder.symsOf st.symbols f).map WasmChosen.replayed := by
+  unfold WasmReorder.symsOf WasmReplay.rows
+  simp only [input]
+  rw [alloc.vec.Vec.from_val]
+  simp only [List.slice,List.map_take,List.map_drop,List.map_map]
+  rfl
+
 theorem world_ (kept : WasmSteps.Kept WasmModel.has files (fun _ => callee') 2 [WasmSmallLink.library] rows.val st [WasmSmallLink.caller,WasmSmallLink.inline,WasmSmallLink.callee] file 3 3) :
     (setting st rows.val).w = WasmReplay.world (input st rows) (provider rows.val) := by
   have size : st.active.val.length = 3 := kept.admitted.size.trans kept.length_
   have one : rows.val.length = 1 := kept.offers_.length_eq.symm
-  have rows_ : ∀ f, (WasmReorder.symsOf st.symbols f).map WasmChosen.replayed = (WasmReplay.rows (input st rows) f).map WasmReplay.sym := by
-    intro f
-    unfold WasmReorder.symsOf WasmReplay.rows
-    simp only [input]
-    rw [alloc.vec.Vec.from_val]
-    simp only [List.slice,List.map_take,List.map_drop,List.map_map]
-    rfl
+  have rows_ : ∀ f, (WasmReorder.symsOf st.symbols f).map WasmChosen.replayed = (WasmReplay.rows (input st rows) f).map WasmReplay.sym := fun f => (symbols st rows f).symm
   unfold WasmReplay.world setting
   simp only [rows_]
   have first : (rows.val.map fun _ => 0) = [0] := by obtain ⟨x,e⟩ := List.length_eq_one_iff.mp one; rw [e]; rfl

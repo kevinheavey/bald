@@ -6,7 +6,8 @@
 # model, which become arbitrary parameters of the translation. `functions` does
 # the same for foreign functions. `exclude` names items to leave out of it, and
 # `opaque` items whose body stays out. `parallel = true` binds bald-par and Rayon
-# to verification/aeneas/ParModel.lean.
+# to verification/aeneas/ParModel.lean. `extends` names an entry for another crate
+# whose translation this one builds on (clanker-docs/aeneas.md).
 
 # Foreign functions by what they compute.
 [models]

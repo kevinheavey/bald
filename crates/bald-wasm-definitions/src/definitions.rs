@@ -69,6 +69,17 @@ impl<'a> Definitions<'a> {
             Self::Interned { .. } => unreachable!(),
         }
     }
+    /// Give the key this value, or return the one that it has.
+    #[inline]
+    pub fn meet(&mut self, key: &'a str, value: Ref) -> Option<&mut Ref> {
+        match self.entry(key) {
+            Entry::Occupied(entry) => Some(entry.into_mut()),
+            Entry::Vacant(entry) => {
+                entry.insert(value);
+                None
+            }
+        }
+    }
     #[inline]
     pub fn get_key_value(&self, key: &str) -> Option<(&&'a str, &Ref)> {
         match self {

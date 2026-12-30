@@ -4,7 +4,7 @@ import WasmArchiveRounds
 open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution
 namespace WasmWinnerCases
 
-instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit,Unit,fun _ _ _ => Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit,fun _ _ _ => Unit,Unit,Unit,Unit,Unit⟩
 
 /-- The table has the second definition, no name is from bitcode, no other object has a COMDAT group, and all names have one hash. -/
 instance : Calls Unit where
@@ -22,18 +22,22 @@ instance : Calls Unit where
   function11 s _ := ok (.Ok true,s)
   function12 _ _ := ok none
   function13 _ := ok 7#u64
-  function14 _ w _ := ok w
+  function14 w _ := ok w
   function15 stubs w _ := ok (stubs,w)
-  function16 _ _ := ok (some (1#usize,0#usize))
-  function17 _ z r := ok (none,.Serial [(z,r)])
-  function18 _ _ _ _ _ _ := ok (true,())
-  function19 _ _ _ _ _ _ _ _ := ok false
-  function20 _ _ _ _ := ok true
-  function21 := ok ()
-  function22 _ _ _ _ _ _ _ _ := ok false
-  function23 _ := ok ()
-  function24 _ _ _ _ _ _ _ _ := ok (false,())
-  function25 n _ ids := ok (n,ids)
+  function16 d z r := match d with
+    | .Serial ((_,old)::_) => ok (some old,fun new => .Serial [(z,new.getD old)])
+    | _ => ok (none,fun _ => .Serial [(z,r)])
+  function17 _ _ := ok (some (1#usize,0#usize))
+  function18 _ z r := ok (none,.Serial [(z,r)])
+  function19 _ := ok []
+  function20 _ _ _ _ _ _ := ok (true,())
+  function21 _ _ _ _ _ _ _ _ := ok false
+  function22 _ _ _ _ := ok true
+  function23 := ok ()
+  function24 _ _ _ _ _ _ _ _ := ok false
+  function25 _ := ok ()
+  function26 _ _ _ _ _ _ _ _ := ok (false,())
+  function27 n _ ids := ok (n,ids)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -130,6 +134,19 @@ def kept (flags : Std.U32) : Option Bool :=
 def WinnerKept := kept 1#u32
 /-- One that counts does. -/
 def WinnerDropped := kept 0#u32
+
+/-- Which file has the name when the table is made from two files. -/
+def chosen (flags : Std.U32) (active : List Bool) (h : active.length ≤ Usize.max := by scalar_tac) : Option (List Nat) :=
+  result (winner.ordinary_definitions (slice [object flags,object 0#u32]) (slice active h) rules (.Serial [])) fun
+    | (_,.Serial l) => l.map (·.2.1.val)
+    | _ => []
+
+/-- A local symbol defines no name for other files. -/
+def DefinesLocal := chosen 2#u32 [true,false]
+/-- The second file has the stronger definition. -/
+def DefinesPlace := chosen 1#u32 [true,true]
+/-- The first file is not in the link. -/
+def DefinesActive := chosen 1#u32 [false,false]
 
 def chunk (discarded : Bool) : bald_wasm_object.object.Chunk where
   bytes := slice []
@@ -255,7 +272,7 @@ def OffersCut : Option (List (List Nat)) :=
 def met (flags : Std.U32) (provided : Option (Slice Std.Usize)) : Option (List Nat) :=
   let o := {object flags with symbols := vec [symbol flags,{symbol flags with «name» := toStr "b"}]}
   result (meet.record ⟨vec [],vec []⟩ ⟨slice [o],0#usize,[],false,0#usize,0#usize,(),slice [],provided,rules⟩
-    ⟨noNames,(),(),(),none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.2.symbols.val.map (·.id.val)
+    ⟨noNames,(),(),⟨(),(),0#usize,.new _,.new _,0#usize,false⟩,none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.2.symbols.val.map (·.id.val)
 
 /-- They refer to the names. -/
 def MeetName := met 16#u32 none
@@ -266,7 +283,7 @@ def MeetOffered := met 0#u32 (some (slice [5#usize,6#usize]))
 def entered : Option (List Nat) :=
   let o := {object 0#u32 with symbols := vec [symbol 0#u32,{symbol 0#u32 with «name» := toStr "b"}]}
   (result (meet.record ⟨vec [],vec []⟩ ⟨slice [o],0#usize,[],false,0#usize,0#usize,(),slice [],some (slice [5#usize,6#usize]),rules⟩
-    ⟨noNames,(),(),(),some (vec []),⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.1.slots.map fun t => t.val.filterMap fun e => e.map (·.2.2.val)).join
+    ⟨noNames,(),(),⟨(),(),0#usize,.new _,.new _,0#usize,false⟩,some (vec []),⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.1.slots.map fun t => t.val.filterMap fun e => e.map (·.2.2.val)).join
 def MeetEntered := entered
 def MeetKept := entered
 
@@ -274,22 +291,22 @@ def MeetKept := entered
 
 /-- These steps load the first archive member and then nothing. Its name has the number 7. -/
 def steps : Steps Nat Unit Unit where
-  reject n os _ := ok (os,n)
+  reject n os _ := ok (n,os)
   direct n _ := ok (.Ok none,n)
   context _ := ok ⟨false,0#usize,0#usize,(),slice [],slice [slice [7#usize]],true,rules⟩
-  choose n k h := ok (.Ok (if n = 0 then some 0#usize else none),k,n+1,h)
-  load n _ _ _ k := ok (.Ok (some (object 0#u32)),k,n)
-  widen n _ _ k := ok (false,k,n)
-  generate n st := ok (.Ok .Nothing,st,n)
+  choose n k h := ok (.Ok (if n = 0 then some 0#usize else none),n+1,k,h)
+  load n _ _ _ k := ok (.Ok (some (object 0#u32)),n,k)
+  widen n _ _ k := ok (false,n,k)
+  generate n st := ok (.Ok .Nothing,n,st)
   order n _ := ok (.Ok (some ()),n)
-  finish n st _ := ok (.Ok (),st,n)
+  finish n st _ := ok (.Ok (),n,st)
 
 def begin_ (objects : List bald_wasm_object.object.Object) (h : objects.length ≤ Usize.max := by scalar_tac) : Result state.State :=
-  state.State.new (vec objects h) 1#usize ⟨noNames,(),(),(),none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩ []
+  state.State.new (vec objects h) 1#usize ⟨noNames,(),(),⟨(),(),0#usize,.new _,.new _,0#usize,false⟩,none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩ []
 
 /-- All steps after some objects of the command, or none that loads a member. -/
 def played (start : Nat) (objects : List bald_wasm_object.object.Object) (h : objects.length ≤ Usize.max := by scalar_tac) : Option state.State :=
-  result (do let st ← begin_ objects h; rounds steps start st) (·.2.1)
+  result (do let st ← begin_ objects h; rounds steps start st) (·.2.2)
 
 def function : bald_wasm_object.object.Object := {grouped false with symbols := vec [{symbol 0#u32 with kind := 0#u8}]}
 
@@ -322,6 +339,15 @@ def moved (twice : Bool) : Option (List Nat) :=
 def ArrangeMoves := moved false
 /-- If the name was defined twice, the object that comes first now gets it. -/
 def ArrangeAgain := moved true
+
+/-- The first two objects change places. wasm-ld met the definition in the second one first. -/
+def FollowNoted : Option (List Nat) :=
+  result (do
+    let st ← begin_ [object 1#u32,object 1#u32]
+    let none_ : bald_wasm_symbol_ranks.Insertion := ⟨vec [],vec [],vec [],vec [],vec [],none⟩
+    arrange.follow {st with symbols := ⟨vec [global 0#u32 true,global 0#u32 true],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩}
+      ⟨slice [0#usize,1#usize],slice [1#usize,0#usize],slice []⟩ (slice [(0#usize,1#usize)]) (slice [none_,none_]) rules)
+    fun r => r.1.1.val.map (·.1.val)
 
 /-- The order gives the object's symbols a rank, which is not in another field of it. -/
 def ArrangeInsert : Option (List Nat) :=

@@ -3,7 +3,6 @@ mod made;
 mod names;
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
-use bald_wasm_binary::binary::{blob, name, section, uint};
 use bald_wasm_object::object::Object;
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
@@ -297,61 +296,11 @@ pub fn prepare<'ctx, 'a>(
         }
     }
     let address_limit = if memory64 { u64::MAX } else { u64::from(u32::MAX) };
-    use bald_wasm_options::LinkerSymbol as L;
-    let mut linker_names: BTreeSet<String> = [
-        L::HeapBase,
-        L::HeapEnd,
-        L::DataEnd,
-        L::GlobalBase,
-        L::StackLow,
-        L::StackHigh,
-        L::DsoHandle,
-        L::FirstPageEnd,
-        L::RodataStart,
-        L::RodataEnd,
-    ]
-    .into_iter()
-    .filter(|&symbol| made::defines(symbol, opts.pic(), opts.shared()))
-    .map(|symbol| symbol.name().to_owned())
-    .collect();
-    let mut section_bounds = HashMap::new();
-    for section in made::bounded(&objects, &active) {
-        for prefix in ["__start_", "__stop_"] {
-            let symbol = format!("{prefix}{section}");
-            linker_names.insert(symbol.clone());
-            section_bounds.insert(symbol, section);
-        }
-    }
-    linker_names.retain(|name| !defs.contains_key(name.as_str()));
+    let made::Made { names: linker_names, bounds: section_bounds } =
+        made::names(&objects, &active, (opts.pic(), opts.shared()), &defs);
     let synthetic_object = objects.len();
-    if !linker_names.is_empty() {
-        let mut symbols = Vec::new();
-        uint(&mut symbols, linker_names.len() as u32);
-        for name_ in &linker_names {
-            symbols.push(1);
-            uint(&mut symbols, 0x204);
-            name(&mut symbols, name_);
-            uint(&mut symbols, 0);
-            uint(&mut symbols, 0);
-            uint(&mut symbols, 0);
-        }
-        let mut metadata = Vec::new();
-        name(&mut metadata, "linking");
-        uint(&mut metadata, 2);
-        metadata.push(8);
-        blob(&mut metadata, &symbols);
-        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-        section(&mut bytes, 0, &metadata);
-        objects.push(bald_wasm_reports::reports::parse(
-            opts,
-            "<linker-defined symbols>".into(),
-            storage.retain(bytes),
-        )?);
-        active.push(true);
-        for (si, symbol) in objects[synthetic_object].symbols.iter().enumerate() {
-            defs.insert(symbol.name, (synthetic_object, si));
-        }
-    }
+    let retain = |name: &str| storage.retain(name.to_owned()).as_str();
+    made::add(&linker_names, (&mut objects, &mut active, &mut defs), &retain);
     let mut resolution_cache = bald_wasm_values::values::ResolutionCache::new(
         objects.iter().enumerate().map(|(i, o)| if active[i] { o.symbols.len() } else { 0 }),
     );

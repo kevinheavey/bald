@@ -93,7 +93,7 @@ impl<'a> Numbers<'a> for Meeting<'_, 'a> {
         if symbol.weak() {
             if self.stubs.contains_key(symbol.name) {
                 known.learned.weak_stubs.insert(id);
-                known.waiting_stubs.note([id]);
+                known.waiting_stubs.note(&[id]);
             }
             let hidden_function = symbol.kind == 0 && symbol.flags & 4 != 0 && !self.lazy_positions.is_empty();
             if self.record_lazy_data && symbol.kind == 1 || hidden_function {

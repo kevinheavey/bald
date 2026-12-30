@@ -33,15 +33,101 @@ impl Waiting {
     }
 
     /// Names that became needed or weakly referenced, or lost a provider.
-    pub fn note(&mut self, names: impl IntoIterator<Item = usize>) {
+    pub fn note(&mut self, names: &[usize]) {
         if !self.stubs.is_empty() {
-            self.changed.extend(names);
+            self.changed.extend_from_slice(names);
         }
     }
 
     /// The names needed or defined were computed afresh.
     pub fn rescan(&mut self) {
         self.rescan = true;
+    }
+}
+
+/// What decides whether a use asks for the dependencies of a stub symbol.
+#[derive(Clone, Copy)]
+struct Uses<'x, 'a> {
+    weak: &'x HashSet<usize>,
+    lto: &'x bald_wasm_lto::lto::Lto<'a>,
+    shared: &'x HashMap<String, usize>,
+    native: &'x IdState,
+    extraction: &'x IdMemberOrder,
+    wrapped: &'x [String],
+}
+
+impl Uses<'_, '_> {
+    /// As in wasm-ld, a stub's dependencies apply only to a symbol that
+    /// stays undefined: one an archive member can still define is left
+    /// to extraction.
+    fn pending(self, id: usize) -> bool {
+        self.extraction.first_unselected_provider(&id).is_none()
+    }
+
+    fn undefined(self, id: usize, names: &Names<'_>) -> bool {
+        !self.native.is_defined(id)
+            && !self.lto.has_extraction_definition(id)
+            && !self.shared.contains_key(names.get(id))
+    }
+
+    /// The names in use that can be stubs.
+    fn first(self, waiting: &mut Waiting, names: &Names<'_>, needed: &HashSet<usize>) -> Vec<usize> {
+        let Self { weak, lto, wrapped, .. } = self;
+        let lto_weak = lto.weak_references();
+        let mut changed = std::mem::take(&mut waiting.changed);
+        changed.extend(waiting.inherited.drain(..).filter_map(|name| names.find(&name)));
+        if lto_weak.len() != waiting.lto_weak {
+            changed.extend(lto_weak);
+            waiting.lto_weak = lto_weak.len();
+        }
+        let is_used = |id: usize| {
+            needed.contains(&id) && self.pending(id)
+                || (weak.contains(&id) || lto_weak.contains(&id)) && self.undefined(id, names)
+        };
+        let used = if wrapped.is_empty() && !waiting.rescan {
+            // Every call leaves no waiting name in use, so only these can be.
+            changed.retain(|&id| is_used(id) && waiting.stubs.contains(names.get(id)));
+            changed
+        } else if wrapped.is_empty() && waiting.stubs.len() < needed.len() {
+            let ids = waiting.stubs.iter().filter_map(|name| names.find(name));
+            ids.filter(|&id| is_used(id)).collect()
+        } else {
+            let weak = weak.iter().chain(lto_weak).filter(|&&id| self.undefined(id, names));
+            needed.iter().filter(|&&id| self.pending(id)).chain(weak).copied().collect()
+        };
+        waiting.rescan = !wrapped.is_empty();
+        used
+    }
+
+    /// The dependencies of the stubs among `used`, which it empties.
+    fn dependencies(
+        self,
+        used: &mut Vec<usize>,
+        (stubs, waiting): (&mut HashMap<String, Vec<String>>, &mut Waiting),
+        requests: &mut Vec<Request>,
+        names: &Names<'_>,
+        needed: &HashSet<usize>,
+    ) -> Vec<String> {
+        let mut dependencies = Vec::new();
+        // The sets have no fixed order. Weak uses come last.
+        used.sort_by_cached_key(|&id| (!needed.contains(&id) || !self.pending(id), id));
+        for id in used.drain(..) {
+            let name = names.get(id);
+            let real = name.strip_prefix("__real_").filter(|&name| self.wrapped.iter().any(|wrapped| wrapped == name));
+            // `__real_` of a defined name is that definition, not the stub.
+            if real.and_then(|real| names.find(real)).is_some_and(|id| !self.undefined(id, names) || !self.pending(id))
+            {
+                continue;
+            }
+            let name = real.unwrap_or(name);
+            if waiting.stubs.remove(name)
+                && let Some(pending) = stubs.get_mut(name)
+            {
+                requests.extend(pending.iter().map(|dependency| (name.to_owned(), dependency.clone())));
+                dependencies.append(pending);
+            }
+        }
+        dependencies
     }
 }
 
@@ -63,59 +149,16 @@ pub fn activate(
     if waiting.stubs.is_empty() {
         return;
     }
-    // As in wasm-ld, a stub's dependencies apply only to a symbol that
-    // stays undefined: one an archive member can still define is left
-    // to extraction.
-    let pending = |id: &usize| extraction.first_unselected_provider(id).is_none();
-    let lto_weak = lto.weak_references();
-    let undefined = |id: &usize, names: &Names<'_>| {
-        !native.is_defined(*id) && !lto.has_extraction_definition(*id) && !shared.contains_key(names.get(*id))
-    };
-    let mut changed = std::mem::take(&mut waiting.changed);
-    changed.extend(waiting.inherited.drain(..).filter_map(|name| names.find(&name)));
-    if lto_weak.len() != waiting.lto_weak {
-        changed.extend(lto_weak);
-        waiting.lto_weak = lto_weak.len();
-    }
-    let is_used = |id: &usize, names: &Names<'_>| {
-        needed.contains(id) && pending(id) || (weak.contains(id) || lto_weak.contains(id)) && undefined(id, names)
-    };
-    let mut used: Vec<usize> = if wrapped.is_empty() && !waiting.rescan {
-        // Every call leaves no waiting name in use, so only these can be.
-        changed.retain(|id| is_used(id, names) && waiting.stubs.contains(names.get(*id)));
-        changed
-    } else if wrapped.is_empty() && waiting.stubs.len() < needed.len() {
-        let ids = waiting.stubs.iter().filter_map(|name| names.find(name));
-        ids.filter(|id| is_used(id, names)).collect()
-    } else {
-        let weak = weak.iter().chain(lto_weak).filter(|id| undefined(id, names));
-        needed.iter().filter(|id| pending(id)).chain(weak).copied().collect()
-    };
-    waiting.rescan = !wrapped.is_empty();
-    let wrapped: HashSet<&str> = wrapped.iter().map(String::as_str).collect();
+    let uses = Uses { weak, lto, shared, native, extraction, wrapped };
+    let mut used = uses.first(waiting, names, needed);
     while !used.is_empty() {
-        let mut dependencies = Vec::new();
-        // The sets above have no fixed order. Weak uses come last.
-        used.sort_by_cached_key(|id| (!needed.contains(id) || !pending(id), *id));
-        for id in used.drain(..) {
-            let name = names.get(id);
-            let real = name.strip_prefix("__real_").filter(|name| wrapped.contains(name));
-            // `__real_` of a defined name is that definition, not the stub.
-            if real.and_then(|real| names.find(real)).is_some_and(|id| !undefined(&id, names) || !pending(&id)) {
-                continue;
-            }
-            let name = real.unwrap_or(name);
-            if waiting.stubs.remove(name)
-                && let Some(pending) = stubs.get_mut(name)
-            {
-                requests.extend(pending.iter().map(|dependency| (name.to_owned(), dependency.clone())));
-                dependencies.append(pending);
-            }
-        }
+        let dependencies = uses.dependencies(&mut used, (stubs, waiting), requests, names, needed);
         if dependencies.is_empty() {
             break;
         }
-        waiting.roots.extend(roots[waiting.seen..].iter().cloned());
+        for name in &roots[waiting.seen..] {
+            waiting.roots.insert(name.clone());
+        }
         for name in dependencies {
             let id = names.intern(&name);
             if !waiting.roots.contains(&name) {
@@ -125,7 +168,7 @@ pub fn activate(
             // Only these can ask for more.
             if !native.is_defined(id) && !lto.has_extraction_definition(id) && needed.insert(id) {
                 queue.push(extraction, id);
-                if pending(&id) {
+                if uses.pending(id) {
                     used.push(id);
                 }
             }
@@ -273,25 +316,4 @@ pub fn strong_references<'a>(
         declarations.push(proxy);
     }
     declarations
-}
-
-/// COMDAT ownership is decided when a module joins, before following its refs.
-pub fn comdat_order(lto: &bald_wasm_lto::lto::Lto<'_>, order: &[usize], first: &mut HashMap<String, Option<usize>>) {
-    if first.is_empty() {
-        return;
-    }
-    let inputs: Vec<_> = lto.input_symbols().collect();
-    let mut seen = HashSet::new();
-    for &input in order {
-        for (name, flags) in inputs[input] {
-            if !matches!(flags & 0x700, 0x400 | 0x500)
-                && let Ok(name) = std::str::from_utf8(name)
-                && first.get(name).is_some_and(Option::is_some)
-                && seen.insert(name)
-                && flags & bald_llvm_wasm_metadata::wasm_metadata::COMDAT != 0
-            {
-                first.insert(name.to_owned(), Some(input));
-            }
-        }
-    }
 }

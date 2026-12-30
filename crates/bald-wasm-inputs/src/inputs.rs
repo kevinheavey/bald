@@ -229,17 +229,17 @@ mod archive_pool_tests {
     }
 }
 
+/// Whether it pays to parse these inputs in parallel.
+pub fn substantial(inputs: &[(String, &[u8])]) -> bool {
+    inputs.len() > 1 && inputs.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() >= PARSE_MIN_BYTES
+}
+
 /// Consecutive eager native inputs can be parsed independently. Drain at input
 /// kind boundaries so archives, stubs, LTO and diagnostics retain their order.
-#[derive(Default)]
-pub struct EagerInputs<'a>(pub Vec<(String, &'a [u8])>);
+struct EagerInputs<'x, 'a>(&'x mut Vec<(String, &'a [u8])>);
 
-impl<'a> EagerInputs<'a> {
-    pub fn substantial(&self) -> bool {
-        self.0.len() > 1 && self.0.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() >= PARSE_MIN_BYTES
-    }
-
-    pub fn parse(
+impl<'a> EagerInputs<'_, 'a> {
+    fn parse(
         &mut self,
         par: &bald_par::Par,
         opts: &Options,
@@ -273,7 +273,7 @@ impl<'a> EagerInputs<'a> {
         use rayon::prelude::*;
         if let Some((par, pool)) = pool.filter(|(_, pool)| pool.current_num_threads() > 1) {
             // Publish and diagnose in input order, even when several parses fail.
-            let inputs = std::mem::take(&mut self.0);
+            let inputs = std::mem::take(self.0);
             let parse = |(name, bytes)| crate::parse::parse_for_link(opts, name, bytes);
             let publish = |object: Result<Object<'a>>| {
                 let object = object?;
@@ -322,7 +322,8 @@ fn largest_first_jobs_publish_in_input_order() {
             let order: Vec<_> =
                 ordered_batch(par, &pool, inputs.clone(), |(_, bytes)| Ok(bytes.len())).collect::<Result<_>>().unwrap();
             assert_eq!(order, [1, 8, 4]);
-            let mut eager = EagerInputs(inputs);
+            let mut inputs = inputs;
+            let mut eager = EagerInputs(&mut inputs);
             let err = eager.parse_in_pool(&Options::default(), Some((par, &pool))).err().unwrap();
             assert!(err.to_string().contains("first"));
             assert!(eager.0.is_empty());
@@ -330,10 +331,9 @@ fn largest_first_jobs_publish_in_input_order() {
     }
 }
 
-#[derive(Default)]
-pub struct LazyInputs<'a>(pub Vec<(&'a str, &'a [u8])>);
+struct LazyInputs<'x, 'a>(&'x mut Vec<(&'a str, &'a [u8])>);
 
-impl<'a> LazyInputs<'a> {
+impl<'a> LazyInputs<'_, 'a> {
     fn parse(
         &mut self,
         memory64: bool,
@@ -397,14 +397,15 @@ impl<'a> LazyInputs<'a> {
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn parse_native_inputs<'a>(
     par: &bald_par::Par,
-    eager: &mut EagerInputs<'a>,
-    pending_lazy: &mut LazyInputs<'a>,
+    eager: &mut Vec<(String, &'a [u8])>,
+    pending_lazy: &mut Vec<(&'a str, &'a [u8])>,
     objects: &mut Vec<Object<'a>>,
     lazy: &mut Vec<crate::archive::Lazy<'a>>,
     opts: &Options,
     environment: bald_env::WorkerConfig,
     pool: &mut Option<ArchivePool>,
 ) -> Result<()> {
+    let (mut eager, mut pending_lazy) = (EagerInputs(eager), LazyInputs(pending_lazy));
     // A single substantial member also needs the later emission/validation
     // budget, even though its input parsing cannot fan out.
     if pool.is_none() && !pending_lazy.0.is_empty() {
@@ -415,7 +416,7 @@ pub fn parse_native_inputs<'a>(
     }
     if let Some(workers) = pool
         .as_deref()
-        .filter(|workers| workers.current_num_threads() > 1 && eager.substantial() && !pending_lazy.0.is_empty())
+        .filter(|workers| workers.current_num_threads() > 1 && substantial(eager.0) && !pending_lazy.0.is_empty())
     {
         let (eager_result, lazy_result) = par.install_in(workers, |par| {
             par.join(

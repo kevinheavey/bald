@@ -1695,6 +1695,7 @@ bald-vfs-overlay = { path = "crates/bald-vfs-overlay", version = "1.0.1" }
 bald-wasm-archive = { path = "crates/bald-wasm-archive", version = "6.0.0" }
 bald-wasm-archive-lto = { path = "crates/bald-wasm-archive-lto", version = "3.0.0" }
 bald-wasm-archive-prefetch = { path = "crates/bald-wasm-archive-prefetch", version = "5.0.0" }
+bald-wasm-archive-replay = { path = "crates/bald-wasm-archive-replay", version = "1.0.0" }
 bald-wasm-archive-resolve = { path = "crates/bald-wasm-archive-resolve", version = "3.0.0" }
 bald-wasm-archive-rounds = { path = "crates/bald-wasm-archive-rounds", version = "1.0.0" }
 bald-wasm-args = { path = "crates/bald-wasm-args", version = "10.0.0" }
@@ -1733,6 +1734,7 @@ bald-wasm-incr-reframe = { path = "crates/bald-wasm-incr-reframe", version = "5.
 bald-wasm-incr-snapshot = { path = "crates/bald-wasm-incr-snapshot", version = "4.0.0" }
 bald-wasm-incr-state = { path = "crates/bald-wasm-incr-state", version = "6.0.0" }
 bald-wasm-index-sections = { path = "crates/bald-wasm-index-sections", version = "3.0.0" }
+bald-wasm-input-queue = { path = "crates/bald-wasm-input-queue", version = "1.0.0" }
 bald-wasm-input-relocs = { path = "crates/bald-wasm-input-relocs", version = "14.0.0" }
 bald-wasm-inputs = { path = "crates/bald-wasm-inputs", version = "5.0.0" }
 bald-wasm-instructions = { path = "crates/bald-wasm-instructions", version = "9.0.0" }

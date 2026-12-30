@@ -182,7 +182,7 @@ theorem all_of (found : g.Found l parsed listed firsts) (others_ : others = (Lis
       · exact .inr ⟨lt,m⟩
 
 theorem rebind_exact {s s' : state.State} {layout : Slice Std.Usize} {rebound : Bool} {rules} (run : arrange.rebind s layout rebound rules = ok s') :
-    s'.symbols = s.symbols ∧ s'.members = s.members ∧ s'.objects = s.objects ∧ s'.active = s.active ∧ ∀ t', s'.known.slots = some t' → ∃ t, s.known.slots = some t ∧
+    (s'.symbols = s.symbols ∧ s'.known.names = s.known.names) ∧ s'.members = s.members ∧ s'.objects = s.objects ∧ s'.active = s.active ∧ ∀ t', s'.known.slots = some t' → ∃ t, s.known.slots = some t ∧
       bald_wasm_resolution.reorder.replay_definitions t layout (s.known.learned.duplicate_definitions || rebound) s.symbols (alloc.vec.Vec.deref s.objects)
         (alloc.vec.Vec.deref s.active) rules = ok (some (),t') := by
   unfold arrange.rebind at run
@@ -196,19 +196,19 @@ theorem rebind_exact {s s' : state.State} {layout : Slice Std.Usize} {rebound : 
   | none =>
     rw [slots] at run
     cases same run
-    exact ⟨rfl,rfl,rfl,rfl,fun t' e => by rw [slots] at e; cases e⟩
+    exact ⟨⟨rfl,rfl⟩,rfl,rfl,rfl,fun t' e => by rw [slots] at e; cases e⟩
   | some t =>
     rw [slots] at run
     obtain ⟨⟨o,t1⟩,replay_,run⟩ := bind_ok.mp run
     rcases tested run with ⟨some_,run⟩ | ⟨_,run⟩
     · cases same run
-      refine ⟨rfl,rfl,rfl,rfl,fun t' e => ?_⟩
+      refine ⟨⟨rfl,rfl⟩,rfl,rfl,rfl,fun t' e => ?_⟩
       cases e
       cases o with
       | none => cases some_
       | some u => exact ⟨t,rfl,replay_⟩
     · cases same run
-      exact ⟨rfl,rfl,rfl,rfl,fun t' e => by cases e⟩
+      exact ⟨⟨rfl,rfl⟩,rfl,rfl,rfl,fun t' e => by cases e⟩
 
 /-- **Bald arranges its objects and the table of definitions as the replayed order says.** The premises about the order are what `order_right` proves of it. Without a table,
 Bald looks for the definition of each name once more. -/
@@ -219,7 +219,7 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
     (others_ : others = (List.range g.w.objects).filter (· ∉ parsed)) (members_ : ∀ m, g.w.member m = (st.members.val[m]?).join.map (·.val))
     (left_ : ∀ m, m ∈ order.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed)
     (rows_ : ∀ f ∈ parsed, Rows g.spell g.names (g.file f) (symsOf st.symbols f)) (run : arrange.arrange st order rules = ok (b,st')) :
-    (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ st'.objects.val.length = os0.length ∧
+    ((st'.symbols = st.symbols ∧ st'.known.names = st.known.names ∧ (b = false → order.layout.val.map (·.val) = List.range os0.length)) ∧ st'.members = st.members) ∧ st'.objects.val.length = os0.length ∧
     (∀ (p : Nat) (s : Std.Usize), order.layout.val[p]? = some s → ∃ o0 o1, os0[s.val]? = some o0 ∧ st'.objects.val[p]? = some o1 ∧ Decided o0 o1) ∧
     ∀ t, st'.known.slots = some t →
       ∃ calls, WasmChosen.Arranged g l parsed listed others (alloc.vec.Vec.deref st'.objects) (order.layout.val.map (·.val)) st.symbols calls (winnerOf t) := by
@@ -359,7 +359,7 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
       exact ⟨rfl,rfl⟩
   obtain ⟨placed,unmoved,wide_⟩ := placed
   -- What is left is the table.
-  suffices table : (st'.symbols = st.symbols ∧ st'.members = st.members) ∧ st'.objects = v2 ∧ ∀ t, st'.known.slots = some t → st'.objects = v2 ∧
+  suffices table : ((st'.symbols = st.symbols ∧ st'.known.names = st.known.names ∧ (b = false → order.layout.val.map (·.val) = List.range os0.length)) ∧ st'.members = st.members) ∧ st'.objects = v2 ∧ ∀ t, st'.known.slots = some t → st'.objects = v2 ∧
       ∃ calls : List Call, Each (WasmWinner.Records (alloc.vec.Vec.deref v2)) (fun _ => none) calls (winnerOf t) ∧ calls.map plain = callsOf st.symbols v3.val (order.layout.val.map (·.val)) by
     refine ⟨table.1,by rw [table.2.1,wide_,size1],fun p s h => ?_,fun t e => ?_⟩
     · have lt := layouts.within s (List.mem_of_getElem? h)
@@ -379,7 +379,7 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
     obtain ⟨calls,a,b⟩ := kept.table_ t e
     have : alloc.vec.Vec.deref v = alloc.vec.Vec.deref st.objects := Slice.eq_iff _ _ |>.mpr (by rw [deref_val,deref_val]; exact quiet n)
     exact ⟨calls,by rw [this]; exact a,by rw [v1_,still k]; exact b⟩
-  have renewed : ∀ {s : state.State}, keeps = true → arrange.rebind {st with objects := v2, active := v3} order.layout rebound rules = ok s → (s.symbols = st.symbols ∧ s.members = st.members) ∧ s.objects = v2 ∧
+  have renewed : ∀ {s : state.State}, keeps = true → arrange.rebind {st with objects := v2, active := v3} order.layout rebound rules = ok s → ((s.symbols = st.symbols ∧ s.known.names = st.known.names) ∧ s.members = st.members) ∧ s.objects = v2 ∧
       ∀ t, s.known.slots = some t → s.objects = v2 ∧ ∃ calls : List Call, Each (WasmWinner.Records (alloc.vec.Vec.deref v2)) (fun _ => none) calls (winnerOf t) ∧
         calls.map plain = callsOf st.symbols v3.val (order.layout.val.map (·.val)) := by
     intro s k run_
@@ -405,19 +405,21 @@ theorem arrange_right (found : g.Found l parsed listed firsts) (sets : Sets has)
   · rcases tested run with ⟨_,run⟩ | ⟨yes,run⟩
     · obtain ⟨s,run_,run⟩ := bind_ok.mp run
       cases same run
-      exact renewed k run_
+      obtain ⟨⟨⟨x1,x2⟩,x3⟩,x4⟩ := renewed k run_
+      exact ⟨⟨⟨x1,x2,fun e => stay (by simpa using e)⟩,x3⟩,x4⟩
     · rcases tested run with ⟨_,run⟩ | ⟨no,run⟩
       · obtain ⟨s,run_,run⟩ := bind_ok.mp run
         cases same run
-        exact renewed k run_
+        obtain ⟨⟨⟨x1,x2⟩,x3⟩,x4⟩ := renewed k run_
+        exact ⟨⟨⟨x1,x2,fun e => stay (by simpa using e)⟩,x3⟩,x4⟩
       · cases same run
         have yes : up = true := by simpa using yes
         obtain ⟨rfl,rfl⟩ := unmoved yes
-        refine ⟨⟨rfl,rfl⟩,rfl,fun t e => ⟨rfl,?_⟩⟩
+        refine ⟨⟨⟨rfl,rfl,fun e => stay (by simpa using e)⟩,rfl⟩,rfl,fun t e => ⟨rfl,?_⟩⟩
         obtain ⟨calls,a,b⟩ := old t e (by simpa using no) k
         exact ⟨calls,WasmMeet.Each.imp (fun _ _ _ h => h.1) a,by rw [stay yes]; exact b⟩
   · cases same run
-    exact ⟨⟨rfl,rfl⟩,rfl,fun t e => by cases e⟩
+    exact ⟨⟨⟨rfl,rfl,fun e => stay (by simpa using e)⟩,rfl⟩,rfl,fun t e => by cases e⟩
 
 /-- The recorded rows are those that `arrange_right` asks for. -/
 theorem rows_kept {st : state.State} {os0} (found : g.Found l parsed listed firsts)

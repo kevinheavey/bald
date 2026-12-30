@@ -1,4 +1,5 @@
 import WasmModel
+import WasmSetting
 
 /-! A small link, on which the theorems about selection are shown to say something: `main` calls `f`, which only an archive member defines, and
 another object has a function in a COMDAT group. So one member is loaded, and the linker has names that the command's files don't define. -/
@@ -6,6 +7,7 @@ open Aeneas Aeneas.Std Result bald_wasm_archive_rounds ParseRun WasmModel
 open WasmChosen (Spelled Stands Read SameFlags Owned placeOf)
 open WasmGroups (Tidy)
 open WasmWinner (Object)
+open WasmSetting (provider word word_right)
 open WasmReplay (isGlobal isDefinition groupsOf)
 namespace WasmSmallLink
 -- The overflow modes differ in one step.
@@ -244,7 +246,7 @@ def known (n : bald_wasm_names.names.Names) : meet.Known where
   names := n
   native := ()
   needed := []
-  waiting_stubs := ()
+  waiting_stubs := ⟨[],[],0#usize,.new _,.new _,0#usize,false⟩
   slots := some (.new _)
   learned := ⟨.new _,false,[],.new _,false,false,false⟩
   provided := 0#usize
@@ -276,20 +278,6 @@ def files (f : Nat) : WasmLink.ObjectFile := match f with
   | 0 => caller'
   | 1 => inline'
   | _ => callee'
-
-/-- The first member that defines a name. -/
-def provider (rows : List (Slice Std.Usize)) (id : Nat) : Option Nat :=
-  (List.range rows.length).find? fun m => (((rows[m]?).map fun s => s.val.map (·.val)).getD []).contains id
-
-open Classical in
-/-- The name with a number, letter by letter. -/
-noncomputable def word (n : bald_wasm_names.names.Names) (i : Nat) : String :=
-  if h : ∃ z, WasmNamed.Spells n i z then CoreLink.ofLetters (h.choose.val.map (·.val)) else ""
-
-theorem word_right {n : bald_wasm_names.names.Names} {i z} (h : WasmNamed.Spells n i z) : Spelled z (word n i) := by
-  have there : ∃ z, WasmNamed.Spells n i z := ⟨z,h⟩
-  unfold word Spelled
-  rw [dite_eq_left_of_eq_true (eq_true there),there.choose_spec.one h]
 
 /-- What Bald's numbers and members stand for. -/
 noncomputable def setting (st : state.State) (rows : List (Slice Std.Usize)) : WasmReplay.Setting where
@@ -370,7 +358,7 @@ theorem loaded (all : offers.number_all unnamed (slice [library]) (.new _) = ok 
     ∃ file, WasmSteps.Kept has files (fun _ => callee') 2 [library] rows.val st5 [caller,inline,callee] file 3 3 := by
   obtain ⟨made,_,offers_⟩ := WasmOffers.offers_exact WasmNamed.fresh (fun l m => ⟨vec [f_],by simp at m; rw [m]; rfl⟩) all cut
   rw [slice_val] at offers_
-  have kept0 := WasmSteps.started (eager := 2) (first := files) (member := fun _ => callee') (lazy := [library]) (rows := rows.val) (has := has) new_ fresh (by simp) two made
+  have kept0 := WasmSteps.started (eager := 2) (first := files) (member := fun _ => callee') (lazy := [library]) (rows := rows.val) (has := has) new_ fresh (by simp) rfl two made
     (fun t e => by simp [known] at e; rw [← e]; simp) offers_
   rw [vec_val] at kept0
   obtain ⟨kept1,same1⟩ := kept0.select sets select1
@@ -464,6 +452,7 @@ theorem found : (setting st5 rows.val).Found small [0,2,1] [2,0,1] [] where
     · subst c; decide +kernel
     · simp [List.findIdx?_cons,files,caller',callee',inline',file,c,Ne.symm c]
   notes := by simp
+  named := by simp
   wins := by
     intro id a k _ ch
     have alone : ∀ {f i : Nat} {sy b}, (setting st5 rows.val).Offered [0,2,1] small.groups id f i sy b →
@@ -669,24 +658,8 @@ theorem linked_by (all : offers.number_all unnamed (slice [library]) (.new _) = 
       rw [WasmSteps.deref_val,h1] at h2; cases h2
       refine ⟨s.val,o0,?_,h0,like d a⟩
       rw [← layout_,List.getElem?_map,hs]; rfl
-  have spots : ∀ {r : Std.Usize × Std.Usize} {s}, WasmWinner.symbol? os.val (WasmWinner.row r) = some s →
-      s.kind = 0#u8 ∧ ∃ t, bald_wasm_resolution.link.function_type_index os r = ok (.Ok t) := by
-    intro r s h
-    obtain ⟨o,ho,hs⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨f,o0,_,h0,l⟩ := like_ ho
-    rw [l.symbols] at hs
-    exact ⟨functions h0 (List.mem_of_getElem? hs),typed h0 ho l (List.getElem?_eq_some_iff.mp hs).1⟩
-  have table := WasmSelected.table_right good found arr (by simp; scalar_tac) (look := lookup_ (setting st5 rows.val) (WasmWinner.winnerOf t)) (notes := []) .nil (by simp) (fun c d s a hc hd _ _ _ => by
-    obtain ⟨k,x,hx⟩ := spots hc
-    obtain ⟨k',y,hy⟩ := spots hd
-    refine ⟨k'.trans k.symm,fun _ => ?_⟩
-    obtain ⟨oc,oc_,_⟩ := Option.bind_eq_some_iff.mp hc
-    obtain ⟨od,od_,_⟩ := Option.bind_eq_some_iff.mp hd
-    unfold bald_wasm_resolution.link.same_function_type
-    refine bind_ok.mpr ⟨oc,WasmNamed.index_slice.mpr oc_,bind_ok.mpr ⟨_,hx,bind_ok.mpr ⟨_,rfl,?_⟩⟩⟩
-    refine bind_ok.mpr ⟨od,WasmNamed.index_slice.mpr od_,bind_ok.mpr ⟨_,hy,bind_ok.mpr ⟨_,rfl,?_⟩⟩⟩
-    exact bind_ok.mpr ⟨true,rfl,rfl⟩) (fun _ _ lt sp => lookup_right good lt sp)
-  have all_ := WasmSelected.selected_right good found arr table (fun p f i o s sy hp _ ho hs hy _ => by
+  have table := WasmSelected.table_right good found arr (by simp; scalar_tac) (look := lookup_ (setting st5 rows.val) (WasmWinner.winnerOf t)) (notes := []) .nil (by simp) (fun _ _ _ _ m => by cases m) (fun _ _ lt sp => lookup_right good lt sp)
+  obtain ⟨all_,_⟩ := WasmSelected.selected_right good found (arr.laid good) table (fun p f i o s sy hp _ ho hs hy _ => by
     obtain ⟨f',o0,hp',h0,l⟩ := like_ ho
     rw [hp] at hp'; cases hp'
     rw [l.held]
@@ -778,17 +751,17 @@ def places (st : state.State) : Option (List (Option (Nat × Nat))) := st.known.
 
 /-- The first round loads the member, and the second finds that nothing is left to load. -/
 def steps (rows : Slice (Slice Std.Usize)) : Steps Bool arrange.Arrangement Unit where
-  reject late os _ := ok (os,late)
+  reject late os _ := ok (late,os)
   direct late _ := ok (.Ok none,late)
   context _ := ok (context rows)
-  choose late k stubs := ok (.Ok (if late then none else some 0#usize),k,true,stubs)
-  load late _ _ _ k := ok (.Ok (some callee),k,late)
-  widen late _ _ k := ok (false,k,late)
-  generate late st := ok (.Ok .Nothing,st,late)
+  choose late k stubs := ok (.Ok (if late then none else some 0#usize),true,k,stubs)
+  load late _ _ _ k := ok (.Ok (some callee),late,k)
+  widen late _ _ k := ok (false,late,k)
+  generate late st := ok (.Ok .Nothing,late,st)
   order late _ := ok (.Ok (some order),late)
   finish late st order := do
     let (_,st) ← arrange.arrange st order rules
-    ok (.Ok (),st,late)
+    ok (.Ok (),late,st)
 
 theorem native (rows : alloc.vec.Vec (Slice Std.Usize)) : WasmSteps.Native (fun _ => callee') rows.val (steps (alloc.vec.Vec.deref rows)) fun _ => True where
   reject _ h := by cases same h; exact ⟨rfl,trivial⟩
@@ -802,12 +775,12 @@ theorem native (rows : alloc.vec.Vec (Slice Std.Usize)) : WasmSteps.Native (fun 
 
 theorem driven_by {n lengths ids rows} {st0 st : state.State} {late : Bool} (all : offers.number_all unnamed (slice [library]) (.new _) = ok (lengths,n,ids))
     (cut : offers.rows (alloc.vec.Vec.deref ids) (alloc.vec.Vec.deref lengths) = ok rows) (new_ : state.State.new (vec [caller,inline]) 1#usize (known n) [] = ok st0)
-    (run : rounds (steps (alloc.vec.Vec.deref rows)) false st0 = ok (.Ok (),st,late)) :
+    (run : rounds (steps (alloc.vec.Vec.deref rows)) false st0 = ok (.Ok (),late,st)) :
     ∃ (st1 : state.State) (os0 : List Object) (file : Nat → WasmLink.ObjectFile), st1.processed.val = os0.length ∧
       WasmSteps.Kept has files (fun _ => callee') 2 [library] rows.val st1 os0 file os0.length os0.length ∧ ∃ b, arrange.arrange st1 order rules = ok (b,st) := by
   obtain ⟨made,_,offers_⟩ := WasmOffers.offers_exact WasmNamed.fresh (fun l m => ⟨vec [f_],by simp at m; rw [m]; rfl⟩) all cut
   rw [slice_val] at offers_
-  have kept0 := WasmSteps.started (eager := 2) (first := files) (member := fun _ => callee') (lazy := [library]) (rows := rows.val) (has := has) new_ fresh (by simp) two made
+  have kept0 := WasmSteps.started (eager := 2) (first := files) (member := fun _ => callee') (lazy := [library]) (rows := rows.val) (has := has) new_ fresh (by simp) rfl two made
     (fun t e => by simp [known] at e; rw [← e]; simp) offers_
   obtain ⟨st1,os0,file,_,_,kept,h⟩ := WasmSteps.rounds_right sets (native rows) (fun m l h => scanned m l h) kept0 trivial run
   rcases h with ⟨h,_⟩ | ⟨all_,order_,h,finish_⟩
@@ -821,7 +794,7 @@ def in_rounds : Result (alloc.vec.Vec (Slice Std.Usize) × core.result.Result Un
   let (lengths,n,ids) ← offers.number_all unnamed (slice [library]) (.new _)
   let rows ← offers.rows (alloc.vec.Vec.deref ids) (alloc.vec.Vec.deref lengths)
   let st ← state.State.new (vec [caller,inline]) 1#usize (known n) []
-  let (r,st,_) ← rounds (steps (alloc.vec.Vec.deref rows)) false st
+  let (r,_,st) ← rounds (steps (alloc.vec.Vec.deref rows)) false st
   ok (rows,r,st)
 
 /-- **The rounds end as `rounds_right` says,** here with an order and nothing left to record. -/
@@ -832,7 +805,7 @@ theorem driven {rows} {st : state.State} (run : in_rounds = ok (rows,.Ok (),st))
   obtain ⟨⟨lengths,n,ids⟩,all,run⟩ := bind_ok.mp run
   obtain ⟨rows,cut,run⟩ := bind_ok.mp run
   obtain ⟨st0,new_,run⟩ := bind_ok.mp run
-  obtain ⟨⟨r,st1,late⟩,run_,run⟩ := bind_ok.mp run
+  obtain ⟨⟨r,late,st1⟩,run_,run⟩ := bind_ok.mp run
   cases same run
   exact driven_by all cut new_ run_
 

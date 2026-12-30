@@ -328,6 +328,9 @@ ReorderMoves	wasm-archive-rounds	wasm-resolution:src/reorder.rs	&& definition ==
 ReorderAgain	wasm-archive-rounds	wasm-resolution:src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
 FirstsScan	wasm-archive-rounds	wasm-resolution:src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
 FirstsRepeat	wasm-archive-rounds	wasm-resolution:src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right
+DefinesLocal	wasm-archive-rounds	wasm-resolution:src/winner.rs	&& !symbol.local() &&	&& symbol.local() &&	some []	some [0]	WasmDirect	offering_exact
+DefinesPlace	wasm-archive-rounds	wasm-resolution:src/winner.rs	symbol.name, (index, at))	symbol.name, (at, index))	some [1]	none	WasmDirect	definitions_exact
+DefinesActive	wasm-archive-rounds	wasm-resolution:src/winner.rs	if active[index] {	if !active[index] {	some []	some [1]	WasmDirect	definitions_exact
 ResolveLocal	wasm-archive-rounds	wasm-resolution:src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 0)	WasmChosen	resolve_exact
 DiscardedChunk	wasm-archive-rounds	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.discarded)	.is_some_and(|chunk| chunk.grouped)	some true	some false	WasmChosen	discarded_is
 DiscardedTag	wasm-archive-rounds	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
@@ -370,8 +373,15 @@ ArrangeSorted	wasm-archive-rounds	src/arrange.rs	if object < last {	if object <=
 ArrangeMoves	wasm-archive-rounds	src/arrange.rs	if !keeps {	if keeps {	some [1]	none	WasmArrange	arrange_right
 ArrangeAgain	wasm-archive-rounds	src/arrange.rs	duplicate_definitions || rebound	duplicate_definitions && rebound	some [0]	some [1]	WasmArrange	rebind_exact
 ArrangeInsert	wasm-archive-rounds	src/arrange.rs	&mut object.symbol_ranks,	&mut object.redirected_imports,	some []	some [5]	WasmArrange	insert_exact
+FollowNoted	wasm-archive-rounds	src/arrange.rs	*object = position[*object];	*object = position[position[*object]];	some [0]	some [1]	WasmFollow	shift_exact
+StepsNothing	wasm-archive-resolve	src/archive_resolve/steps.rs	if !self.lto.dirty() {	if self.lto.dirty() {	some true	none	WasmStepsNative	native
+StepsOffers	wasm-archive-resolve	src/archive_resolve/steps.rs	offers: run.member_definitions,	offers: &run.member_definitions[..0],	some 1	some 0	WasmStepsNative	native
+StepsReferences	wasm-archive-resolve	wasm-lto:src/lto.rs	if self.extraction_processed == self.inputs.len() {	if self.extraction_processed != self.inputs.len() {	some 0	none	WasmStepsNative	native
 MadeName	wasm-gc-roots	src/made.rs	*byte != b'_'	*byte != b'.'	some false	some true	WasmMade	identifier_exact
 MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shared && !pic	some true	some false	WasmMade	defines_exact
+MadeDefined	wasm-gc-roots	src/made.rs	if !defs.contains_key(name) {	if defs.contains_key(name) {	some ["__stop_x", "__start_x", "__wasm_first_page_end"]	some ["__dso_handle"]	WasmMadeNames	made_exact
+MadeBounds	wasm-gc-roots	src/made.rs	for prefix in ["__start_", "__stop_"] {	for prefix in ["__start_", "__start_"] {	some ["__stop_x", "__start_x", "__wasm_first_page_end"]	some ["__start_x", "__start_x", "__wasm_first_page_end"]	WasmMadeNames	made_exact
+MadePlace	wasm-gc-roots	src/made.rs	define(defs, &object, objects.len());	define(defs, &object, 0);	some [1]	some [0]	WasmMadeNames	added_exact
 RangeAround	wasm-memory-values	src/range.rs	if last > end {	if last < end {	some (some (8, 20))	some (some (8, 12))	WasmRange	ranges_exact
 RangeSection	wasm-memory-values	src/range.rs	|| name.is_empty() || tls {	|| name.is_empty() {	some (some (8, 20))	some (some (8, 28))	WasmRange	ranges_exact
 RangeBound	wasm-memory-values	src/range.rs	            if first {	            if !first {	some 3	some 5	WasmRange	bound_exact
@@ -404,3 +414,6 @@ ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)
 ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
 ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
 ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok
+QueueEnds	wasm-input-queue	src/lib.rs	if !self.lazy.is_empty() {	if self.lazy.is_empty() {	some [0, 2, 2, 3]	some [3, 3, 3, 3]	WasmQueue	object_exact
+QueueSized	wasm-input-queue	src/lib.rs	self.positions.resize(self.members.len(), self.objects.len());	self.positions.resize(self.members.len(), self.members.len());	some [0, 2, 2, 3]	some [1, 3, 3, 3]	WasmQueue	flush_exact
+QueueMember	wasm-input-queue	src/lib.rs	self.positions.push(self.objects.len());	self.positions.push(self.members.len());	some [0, 2, 2, 3]	some [0, 2, 2, 4]	WasmQueue	member_exact

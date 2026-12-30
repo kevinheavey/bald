@@ -40,14 +40,11 @@ fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
             lto.generated.push(1);
             lto.winning_bitcode.extend((0..symbols_per_object).map(|si| format!("symbol-{si}")));
         }
-        let serial = select_definitions(&objects, &active, &opts, &mut vec![], &lto, Pass::Ordinary(()))
-            .unwrap()
-            .continue_value();
+        let mut defs = table(&objects, &active);
+        let serial = ordinary_definitions(&objects, &active, rules(&opts, &lto), &mut defs).map(|()| defs);
         if mode == 4 && symbols_per_object == 17 {
             assert!(serial.is_none());
-            let variants = BTreeMap::new();
-            let pass = Pass::<std::convert::Infallible>::Resolved(&variants);
-            assert!(select_definitions(&objects, &active, &opts, &mut vec![], &lto, pass).is_err());
+            assert!(select_definitions(&objects, &active, &opts, &mut vec![], &lto, &BTreeMap::new()).is_err());
         }
         let expected = serial.as_ref().map(|defs| defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>());
         let mut names = crate::names::Names::default();

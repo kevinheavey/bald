@@ -2,12 +2,14 @@ import WasmGcRoots
 import ParseRun
 import PartialLoop
 import WasmLinkMeaning
+import WasmChosen
 
 /-! The names of data that Bald defines itself (`bald_wasm_gc_roots::made`). Each is one that the claim lets the linker define. -/
-open Aeneas Aeneas.Std Result bald_wasm_gc_roots ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_gc_roots ParseRun
 namespace WasmMade
+open WasmChosen (Spelled)
 set_option linter.unusedSectionVars false
-variable {σ : Type} [Foreign σ] [Calls σ]
+variable {σ : Type} [bald_wasm_gc_roots.Foreign σ] [bald_wasm_gc_roots.Calls σ]
 
 theorem next_zip {α β : Type} {l : Slice α} {b : Slice β} {k : Nat} {o z'}
     (run : core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next (core.iter.traits.iterator.IteratorSliceIter α)
@@ -304,8 +306,8 @@ theorem fixed_made {l : Link} {n : String} (listed : l.options.madeData.contains
 name that it has in its file, and a file of the link keeps a segment of that name. -/
 theorem bounds_right {os : Aeneas.Std.Slice bald_wasm_object.object.Object} {active : Aeneas.Std.Slice Bool} {out} (run : made.bounded os active = Aeneas.Std.Result.ok out)
     {l : Link} (reads : ∀ (p i : Nat) (o : bald_wasm_object.object.Object) (c : bald_wasm_object.object.Chunk) z, os.val[p]? = some o → active.val[p]? = some true →
-      o.data_names.val[i]? = some z → o.data.val[i]? = some c → c.tls = false → ∃ x : String, z.val.map (·.val) = x.toByteArray.toList.map UInt8.toNat ∧ l.section_ x ≠ [])
-    {z : Str} (m : z ∈ out.val) : ∃ x : String, z.val.map (·.val) = x.toByteArray.toList.map UInt8.toNat ∧
+      o.data_names.val[i]? = some z → o.data.val[i]? = some c → c.tls = false → ∃ x, Spelled z x ∧ l.section_ x ≠ [])
+    {z : Str} (m : z ∈ out.val) : ∃ x, Spelled z x ∧
       l.makes .data ("__start_" ++ x) = true ∧ l.makes .data ("__stop_" ++ x) = true := by
   obtain ⟨p,o,a,b,i,c,hn,hc,t,_⟩ := (bounded_exact run z).mp m
   obtain ⟨x,e,there⟩ := reads p i o c z a b hn hc t
@@ -322,7 +324,7 @@ theorem heap_named : segment_link.makes .data "__heap_base" = true := fixed_made
 theorem section_named {o : bald_wasm_object.object.Object} {c : bald_wasm_object.object.Chunk} {out}
     (run : made.bounded (.from [{o with data_names := .from [toStr "x"] (by simp; scalar_tac), data := .from [c] (by simp; scalar_tac)}] (by simp; scalar_tac))
       (.from [true] (by simp; scalar_tac)) = Aeneas.Std.Result.ok out)
-    {z : Str} (m : z ∈ out.val) : ∃ x : String, z.val.map (·.val) = x.toByteArray.toList.map UInt8.toNat ∧
+    {z : Str} (m : z ∈ out.val) : ∃ x, Spelled z x ∧
       segment_link.makes .data ("__start_" ++ x) = true ∧ segment_link.makes .data ("__stop_" ++ x) = true := by
   refine bounds_right run (fun p i o' c' z hp _ hn _ _ => ⟨"x",?_,by simp [Link.section_,segment_link,Link.keeps,show (default : WasmLink.ObjectFile).comdats = [] from rfl]⟩) m
   match p with
@@ -330,7 +332,7 @@ theorem section_named {o : bald_wasm_object.object.Object} {c : bald_wasm_object
     simp at hp
     subst hp
     match i with
-    | 0 => simp at hn; subst hn; decide +kernel
+    | 0 => simp at hn; subst hn; unfold Spelled; decide +kernel
     | _+1 => simp at hn
   | _+1 => simp at hp
 end

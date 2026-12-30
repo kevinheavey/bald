@@ -3,7 +3,7 @@ import PartialLoop
 
 /-! The names that options ask to export. Bald queues the definition of each, unless the name needs none.
 It refuses names that nothing defines, but for a few that can stay missing. -/
-open Aeneas Aeneas.Std Result bald_wasm_gc_roots
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_gc_roots
 namespace WasmNames
 
 abbrev Ref := Std.Usize × Std.Usize

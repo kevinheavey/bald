@@ -462,7 +462,8 @@ structure Wins (os : Slice Object) (z : Str) (definers notes : List (Std.Usize �
   others : ∀ d ∈ definers, d ≠ c → force os d = 0
   before : force os c = 0 → c ∈ notes ∨ ∃ rest, definers = c :: rest
   noted : ∀ n ∈ notes, Named os z n → Counts os n → n ∈ definers ∧ (force os c = 0 → n = c)
-  fits : ∀ d ∈ definers, ∃ a s, symbol? os.val (row d) = some a ∧ symbol? os.val (row c) = some s ∧ a.kind = s.kind ∧ Typed os s c d
+  /-- Only a definition that the replay noted is compared with others again. -/
+  fits : c ∈ notes → ∀ d ∈ definers, ∃ a s, symbol? os.val (row d) = some a ∧ symbol? os.val (row c) = some s ∧ a.kind = s.kind ∧ Typed os s c d
 
 theorem Counts.mine {os : Slice Object} {calls id c} (h : c ∈ definers os calls id) : Counts os c := by
   obtain ⟨x,m,rfl⟩ := List.mem_map.mp h
@@ -474,24 +475,25 @@ theorem force_of {os : Slice Object} {r s} (h : symbol? os.val (row r) = some s)
 
 /-- The notes leave a strong definition alone, and give a weak one its name back. -/
 theorem notes_end {os : Slice Object} {ds : List (Std.Usize × Std.Usize)} {c : Std.Usize × Std.Usize} {z : Str} (counts : Counts os c)
-    (others : ∀ d ∈ ds, d ≠ c → force os d = 0) (fits : ∀ d ∈ ds, ∃ a s, symbol? os.val (row d) = some a ∧ symbol? os.val (row c) = some s ∧
-      a.kind = s.kind ∧ Typed os s c d) (named : Named os z c) {notes : List (Std.Usize × Std.Usize)} :
+    (others : ∀ d ∈ ds, d ≠ c → force os d = 0) (named : Named os z c) {notes : List (Std.Usize × Std.Usize)} :
     ∀ {look look' : Str → Option Row} {w}, Each (KeepsFirst os) look notes look' → look z = some (row w) → w ∈ ds →
       (force os c ≠ 0 → w = c) → (force os c = 0 → c ∈ notes ∨ w = c) →
-      (∀ n ∈ notes, Named os z n → Counts os n → n ∈ ds ∧ (force os c = 0 → n = c)) → look' z = some (row c) := by
+      (∀ n ∈ notes, Named os z n → Counts os n → n ∈ ds ∧ (force os c = 0 → n = c)) →
+      (c ∈ notes → ∀ d ∈ ds, ∃ a s, symbol? os.val (row d) = some a ∧ symbol? os.val (row c) = some s ∧ a.kind = s.kind ∧ Typed os s c d) → look' z = some (row c) := by
   induction notes with
   | nil =>
-    intro look look' w keep start _ strong weak _
+    intro look look' w keep start _ strong weak _ _
     cases keep
     rw [start]
     by_cases s : force os c = 0
     · rw [(weak s).resolve_left (by simp)]
     · rw [strong s]
   | cons n notes ih =>
-    intro look look' w keep start mw strong weak noted
+    intro look look' w keep start mw strong weak noted fits
     cases keep with
     | @cons _ next _ _ _ one rest =>
     have noted' := fun m h => noted m (List.mem_cons_of_mem _ h)
+    have fits' := fun h => fits (List.mem_cons_of_mem n h)
     obtain ⟨o,s,ho,hs,one⟩ := one
     have hn : symbol? os.val (row n) = some s := by simp [symbol?,row,ho,hs]
     by_cases mine : s.«name» = z
@@ -507,7 +509,7 @@ theorem notes_end {os : Slice Object} {ds : List (Std.Usize × Std.Usize)} {c : 
       subst this
       rcases one with ⟨takes,rfl⟩ | ⟨no,rfl⟩
       · obtain ⟨mn,wn⟩ := noted n (List.mem_cons_self ..) ⟨s,hn,rfl⟩ ⟨o,s,ho,hs,takes.counts⟩
-        refine ih rest (w := n) (by simp) mn (fun f => ?_) (fun f => .inr (wn f)) noted'
+        refine ih rest (w := n) (by simp) mn (fun f => ?_) (fun f => .inr (wn f)) noted' fits'
         exfalso
         have e := strong f
         subst e
@@ -515,12 +517,12 @@ theorem notes_end {os : Slice Object} {ds : List (Std.Usize × Std.Usize)} {c : 
         have := takes.strong
         rw [← force_of ha,← force_of hn] at this
         omega
-      · refine ih rest start mw strong (fun f => ?_) noted'
+      · refine ih rest start mw strong (fun f => ?_) noted' fits'
         rcases weak f with m | e
         · rcases List.mem_cons.mp m with e | m
           · right
             by_contra ne
-            obtain ⟨a',s',ha',hs',kinds,typed⟩ := fits w' mw
+            obtain ⟨a',s',ha',hs',kinds,typed⟩ := fits (e ▸ List.mem_cons_self ..) w' mw
             rw [ha] at ha'; cases ha'
             subst e
             rw [hn] at hs'; cases hs'
@@ -536,7 +538,7 @@ theorem notes_end {os : Slice Object} {ds : List (Std.Usize × Std.Usize)} {c : 
         · rfl
         · exact ite_eq_right (Ne.symm mine)
         · rfl
-      refine ih rest (same_.trans start) mw strong (fun f => (weak f).imp (fun m => ?_) (fun x => x)) noted'
+      refine ih rest (same_.trans start) mw strong (fun f => (weak f).imp (fun m => ?_) (fun x => x)) noted' fits'
       rcases List.mem_cons.mp m with e | m
       · subst e
         obtain ⟨s',hs',nz⟩ := named
@@ -589,7 +591,7 @@ theorem winner_right {os : Slice Object} {calls} {t : Nat → Option Row} {look 
     · by_cases h : d = c
       · rw [h]
       · rw [wins.others d (by rw [e]; exact List.mem_cons_of_mem _ m) h]; exact Nat.zero_le _
-  exact notes_end (Counts.mine wins.here) wins.others wins.fits named keep (by rw [start,t_,w_]; rfl) wm strong weak wins.noted
+  exact notes_end (Counts.mine wins.here) wins.others named keep (by rw [start,t_,w_]; rfl) wm strong weak wins.noted wins.fits
 
 #print axioms ordinary_exact
 #print axioms record_exact

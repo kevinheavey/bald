@@ -416,7 +416,7 @@ the first stays. That is wrong if a member that ended earlier was loaded in the 
 - `definitions_right` in [WasmWins](../verification/aeneas/WasmWins.lean): what `order` returns says which definition the Lean linker chose. All other definitions of the name
   are weak. If the chosen one is weak too, the replay noted its file, or that file ended before all others that define the name. This has the premises of `order_right`.
 - `winner_right` in [WasmWinner](../verification/aeneas/WasmWinner.lean): if that holds (`Wins`), then the two functions of Bald end with this definition. It needs a map from names to
-  definitions that works (`Lookup`), no definitions from bitcode (`Native`), and files that agree on the kind and type of the name.
+  definitions that works (`Lookup`), no definitions from bitcode (`Native`), and, if the replay noted the definition, files that agree on the kind and type of the name.
 
 Definitions that a COMDAT group takes away count for neither. In Bald, `select_comdats` in [comdat.rs](../crates/bald-wasm-resolution/src/comdat.rs) says which these are.
 `groups_right` in [WasmGroups](../verification/aeneas/WasmGroups.lean) proves that an object loses a member of a group exactly if an earlier object of the link has the group, as
@@ -449,7 +449,7 @@ to what the table has for its name (`resolve_exact`). The premises are left for 
   that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`).
   They are also the rows that `order_right` asks for (`Setting.Good.rows`, proved by `shows_right`): `select_comdats` marks exactly the members of groups (`grouped_right`), and `Object.grouped` reads
   that off (`grouped_is`).
-- Definitions of one name have one kind and type, as in every link that the claim is about.
+- A definition that the replay noted has the kind and type of all others of its name, as in every link that the claim is about.
 - No library offers the name, for `nobody_right`.
 
 **Active objects.** Bald loads members ahead of the replay, some of which wasm-ld doesn't extract. `order` lists them in `unreached`, and `activate` drops them.
@@ -478,10 +478,10 @@ that it can change, so Rust's types say what the others would have to be read fo
 
 It holds from the state that `State::new` makes (`started`). If no archive or library is there, `direct` ends the first round before anything is recorded (`Ended`).
 
-What it asks of the steps is `Native`, for links without bitcode: they load what the reader of objects makes of the member, only add to the names, leave the table of definitions alone, reject no group, and compile nothing.
-`Native` is about the states of the steps that this link can have (`ours`), which each step has to keep: in a state with a rejected group, `reject` does more.
-**None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
-and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
+What it asks of the steps is `Native`: they load what the reader of objects makes of the member, only add to the names, leave the table of definitions alone, reject no group, and compile nothing.
+It is about the states of the steps that a link can have (`ours`), which each step has to keep. `native` in [WasmStepsNative](../verification/aeneas/WasmStepsNative.lean) proves it for Bald's own
+[steps](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs) in a link without bitcode, `--wrap` and rejected groups (`Quiet`), whatever members they choose. That covers stub libraries. The parser owes that the object of
+a member stands for its file, also if another thread parsed it ahead (`Parses`). The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
 Two premises are about files, and hold for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`), and Bald adds no symbol of its own to an object (`Read.size`). It adds one if a
 file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. **Open:** that this reference does no harm.
@@ -490,14 +490,31 @@ The reader also owes that a new object has no rejected groups (`Tidy.unrejected`
 **Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again
 if that can change one, and moves the objects and the table of definitions. `arrange_right` in [WasmArrange](../verification/aeneas/WasmArrange.lean) proves that this ends in `Arranged`, which `chosen_right` and
 `nobody_right` begin with. It joins the state after the rounds, what `order_right` says of the order, and the theorems about each part. Last, `insert` writes into each object what the order says of its symbols, and changes nothing else
-(`insert_exact`), so the objects stay arranged (`Arranged.apart`). **Not proved yet:**
+(`insert_exact`), so the objects stay arranged (`Arranged.apart`).
 
-- If the rounds end without a table of definitions, Bald looks for each definition once more (`select::definitions`). The theorems about [the winner](#the-definition-of-each-name) are not joined with that.
-- `archive_resolve` skips the replay if nothing can depend on it (`order` in [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs)): no member is loaded, no shared library is there, and so on. That the order is then the one on the command line is not proved.
+`follow` does all of this and moves the definitions that the replay noted along. `table` then takes the table of definitions and gives those their names back.
+`replayed_right` in [WasmFollow](../verification/aeneas/WasmFollow.lean) proves that after both, names mean what they mean in the Lean linker's link.
+
+**Links without a replay.** If no library has to be searched, `Steps::direct` ends the first round: Bald decides on the COMDAT groups and goes through the symbols of the objects in the order of the
+command (`ordinary_definitions` in [winner.rs](../crates/bald-wasm-resolution/src/winner.rs)). 43 of the 90 links of the corpus are such links, and the other 47 replay the order. In 2 of the 43, files disagree about the type of a function, and Bald has to make variants of it. `link_right` in
+[WasmAlone](../verification/aeneas/WasmAlone.lean) proves that names then mean what they mean in the Lean linker's link. It covers objects and archives that are taken whole. These parts lead to it:
+
+- `found_in_order` in [WasmInOrder](../verification/aeneas/WasmInOrder.lean): if nothing can load a member, wasm-ld's order is that of the command.
+- `found` in [WasmCommandLine](../verification/aeneas/WasmCommandLine.lean): so it is for these links. Bald gives their names no numbers, so the proof does.
+- `definitions_exact` in [WasmDirect](../verification/aeneas/WasmDirect.lean): the table learns of all definitions in the order of the objects.
+
+What `chosen_right` asks of the objects is now `Laid`, which says it in terms of the files. `Arranged` implies it, and so do these links.
+
+**Not proved yet:**
+
+- If a replayed link ends without a table of definitions, Bald looks for each definition once more (`select::definitions`, from `define`). No native link does this without `--wrap` or `-r`, except those whose definitions disagree.
+- With 16,384 symbols and several threads, `select::definitions` shares the work (`parallel_definitions`).
+- `archive_resolve` also skips the replay if there are libraries, but nothing can depend on them (`order` in [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs)). No link of the corpus does this.
 
 **An example.** [WasmSmallLink](../verification/aeneas/WasmSmallLink.lean) and [WasmSmallOrder](../verification/aeneas/WasmSmallOrder.lean) take one link through all of this: `main` calls `f`, which a member of an archive defines, and a second
 object has a COMDAT group. Every hypothesis of the theorems above is proved for it, given only that Bald's functions return, and running them in Lean shows that they do (`#guard`). [WasmModel](../verification/aeneas/WasmModel.lean) has the
 sets and maps for that. The example ends with `linked`: the call goes to the function of the member. `ordered` says that Bald's replay finds the link that the Lean linker selects.
+[WasmSmallAlone](../verification/aeneas/WasmSmallAlone.lean) takes the same archive whole, for `link_right`.
 Looking for it showed that two hypotheses were wrong: `Sets` held for no set, and `Native` was about all states of the steps.
 
 **For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
@@ -505,11 +522,39 @@ Looking for it showed that two hypotheses were wrong: `Sets` held for no set, an
 Bald's object stands for what it does in its file (`held`).
 
 **Names of the linker's own.** For data that no file defines, `bald_wasm_gc_roots::prepare` adds an object with names of its own. [made.rs](../crates/bald-wasm-gc-roots/src/made.rs)
-chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the fixed names are those that the claim has for each kind of output (`defines_exact`, `called_right`), and
+chooses them and makes the object. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the fixed names are those that the claim has for each kind of output (`defines_exact`, `called_right`), and
 that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
-(`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
+(`fixed_made`, `bounds_right`). [WasmMadeNames](../verification/aeneas/WasmMadeNames.lean) proves that Bald adds these names and no others, unless a file defines them (`made_exact`), and that
+only they lead to the new object (`added_exact`). The reader owes that a data segment has the name that it has in its file.
 
-**Next:** the two points under "Arranging the objects". That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**All of selection.** `selection_fits` in [WasmFits](../verification/aeneas/WasmFits.lean) puts both together: `Selected.Fits` holds with Bald's own names (`whole`), given what `selected_right` says of the
+objects. There is one theorem for each way through archive resolution. They go from the files and the Lean linker's link to `Selected.Fits`, over what Bald's functions return:
+
+- `objects_fit`: links without a replay.
+- **`given_right`** in [WasmGiven](../verification/aeneas/WasmGiven.lean): links with archives. It begins with what Bald has after its last round, which `rounds_right` describes (`Kept`), and with
+  what `reorder` tells the replay of that (`Given`). `setting_good` in [WasmSetting](../verification/aeneas/WasmSetting.lean) derives from this what the theorems about the order ask for, and
+  `archives_fit` in [WasmFitsReplayed](../verification/aeneas/WasmFitsReplayed.lean) goes on from there.
+
+The Lean linker's part is `Links`. `resolved` in [WasmResolved](../verification/aeneas/WasmResolved.lean) proves it of each link that `resolveIn` returns, without `--wrap`, shared libraries and stub libraries, and
+says which names are asked for after the inputs.
+
+What they still ask for:
+
+- The files are as compilers make them: no file defines a name twice (`once`), and files agree about shared COMDAT groups (`agree`). All final links of the corpus meet this.
+- The reader of objects does its part (`Stands`, `Read`, `held`, `reads`).
+- The link has no `--wrap`, no shared or stub library and no bitcode, and the claim is about it (`agreed`).
+- What Bald read is what the command has (`Counted`): the objects in turn, and the archive members in turn, each with the number of objects before it. Members that define nothing may be missing.
+  These counts give the order of the inputs (`Counted.lists` in [WasmCount](../verification/aeneas/WasmCount.lean)). [`Queue`](../crates/bald-wasm-input-queue/src/lib.rs) keeps them while Bald
+  reads the inputs in batches (`queue_exact` in [WasmQueue](../verification/aeneas/WasmQueue.lean)), and `counted_right` joins the two. **Open:** the loop over the inputs in `bald_wasm_load::load::run`
+  gives the queue each input in turn (`Arrives`), and a batch comes back in its order (`Reads`).
+- The names that Bald asks for after the inputs are those of the Lean linker, in this order (`named`, `roots_`). **Open:** `replay` collects them.
+- A reference to one of Bald's own names is to data (`data`), and all definitions of a name that the replay noted have one type (`typed`). **Open:** Bald refuses other links, or makes variants, but that is not proved.
+- `archive_resolve` and `prepare` hand the results of one of these functions to the next. They are not translated.
+
+[WasmSmallFits](../verification/aeneas/WasmSmallFits.lean) and [WasmSmallReplayed](../verification/aeneas/WasmSmallReplayed.lean) prove all hypotheses for one small link each (`fitted`, `fitted_replayed`).
+[WasmSmallFollowed](../verification/aeneas/WasmSmallFollowed.lean) has the part about files, and [WasmSmallResolved](../verification/aeneas/WasmSmallResolved.lean) shows that the Lean linker makes this link (`resolves`).
+
+**Next:** the open points above.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

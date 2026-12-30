@@ -1,0 +1,25 @@
+[package]
+name = "bald-wasm-archive-replay"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-archive-providers.workspace = true
+bald-llvm-string-set.workspace = true
+bald-llvm-wasm-metadata.workspace = true
+bald-wasm-load-order.workspace = true
+bald-wasm-load-order-types.workspace = true
+bald-wasm-load-symbols.workspace = true
+bald-wasm-lto.workspace = true
+bald-wasm-names.workspace = true
+bald-wasm-options.workspace = true
+bald-wasm-signature-variants.workspace = true
+hashbrown.workspace = true
+
+[lints]
+workspace = true

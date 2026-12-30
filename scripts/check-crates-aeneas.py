@@ -86,13 +86,16 @@ def catalog(form):
             raise ValueError(f"{name} uses a crate without an earlier entry")
         # The proofs of a used crate import those of the crates it uses itself.
         crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared", "like"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared", "like", "extends"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if (like := crate.get("like")) and like not in list(crates)[:i]:
             raise ValueError(f"{name} is like a crate without an earlier entry")
         crate["name"] = name
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
+        if "extends" in crate and not (crate["extends"] in crate["uses"] and crate.get("arbitrary") and crates[crate["extends"]].get("arbitrary")
+                                       and not crate.get("shared") and "extends" not in crates[crate["extends"]]):
+            raise ValueError(f"{name} can only extend an entry that it uses, if both leave foreign items arbitrary")
         there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
             generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL, TYPES}
         # The report about the axioms finds a theorem by its name alone.
@@ -437,6 +440,51 @@ class SharedTypes:
         return taken
 
 
+def extend(path, base, raw, models, own_models):
+    """Take from the translation of another crate, whose name is `base` and which Aeneas wrote as `raw`, all that it declares too.
+    So the theorems about it hold for this one. An item without a body here is the one that has one there, but if both have one, they
+    must be the same text. Return the names here that depend on foreign items there, and how many types and functions its classes have."""
+    declared, needs = {}, {}
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    # Only an item of another crate has an attribute with its Rust name.
+    bare = lambda code: re.sub(r"^(?:@\[.*?\] ?)+", "", code)
+    for block in split_blocks(raw)[1]:
+        kind, name, code = declaration(block)
+        if name:
+            declared[name] = kind, bare(code)
+            needs[name] = set(word.findall(re.sub(r"[\w«»']+ ?:(?!=)", ":", code))) - {name}
+    own = {f"{base}.{name}" for name in declared}
+    prefix = re.compile(rf"(?<![\w.]){base}\.(?=([\w.«»']+))")
+    # What stands in the namespace of the other crate has its name in front here.
+    plain = lambda text: prefix.sub(lambda found: "" if found[0] + found[1].rstrip(".") in own or any(
+        found[1].startswith(f"{name}.") for name in declared) else found[0], text)
+    head, blocks, end = split_blocks(path.read_text())
+    kept, taken = [], {}
+    for block in blocks:
+        kind, name, code = declaration(block)
+        there = plain(name) if name else ""
+        if there not in declared:
+            kept.append(block)
+            continue
+        if own_models.get(name) != models.get(there) and name in own_models:
+            raise ValueError(f"{path.name} has another model of {name} than {base}")
+        if kind != "axiom" and declared[there][0] == "axiom":
+            raise ValueError(f"{path.name} defines {name}, but {base} leaves it without a body: leave it out here")
+        if kind != "axiom" and plain(bare(code)) != declared[there][1]:
+            raise ValueError(f"{name} differs between {base} and {path.name}:\n{declared[there][1]}\n{plain(bare(code))}")
+        taken[name] = there
+    foreign = {name for name, (kind, _) in declared.items() if kind == "axiom" and name not in models}
+    bound, todo = set(foreign), True
+    while todo:
+        todo = {name for name, words in needs.items() if name not in bound and words & bound}
+        bound |= todo
+    is_type = lambda name: re.search(r": Type$", declared[name][1])
+    counts = sum(1 for name in foreign if is_type(name)), sum(1 for name in foreign if not is_type(name))
+    head = head.replace("public import Aeneas\n", f"public import Aeneas\npublic import {generated_name(base.removeprefix('bald_').replace('_', '-'))}\n", 1)
+    path.write_text(f"{head}open {base}\n" + "\n".join(kept) + end)
+    return {name for name, there in taken.items() if there in bound}, counts
+
+
 def late_calls(text, types, functions):
     """Give foreign functions a class of their own, before their first use, if
     their signatures name translated types. Those follow the class for foreign types."""
@@ -515,10 +563,11 @@ def without_unused(signature):
     return signature
 
 
-def bind_rest(path, models, outer=frozenset()):
+def bind_rest(path, models, outer=frozenset(), base=None, counts=(0, 0)):
     """Make every foreign item without a model an arbitrary parameter. The types that the
     signatures name move to the front, so one class can hold all of the functions. `outer` has
-    the shared declarations that depend on foreign types."""
+    the shared declarations that depend on foreign types. The classes extend those of the translation
+    `base`, if there is one, which have `counts` types and functions."""
     text = path.read_text()
     start = re.search(r"^namespace .*\n", text, re.M).end()
     blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
@@ -535,7 +584,7 @@ def bind_rest(path, models, outer=frozenset()):
         if kind == "axiom" and name not in models:
             rest = without_unused(re.sub(r"\bType _", "Type", rest).strip())
             item = types if re.search(r":\s+Type$", rest) else functions
-            field = f"{'type' if item is types else 'function'}{len(item)}"
+            field = f"{'type' if item is types else 'function'}{len(item) + counts[item is functions]}"
             item.append(f"  {field} {rest}\n")
             fields[i] = name, field, item is types
     if not fields:
@@ -559,10 +608,11 @@ def bind_rest(path, models, outer=frozenset()):
     for i, (name, field, is_type) in fields.items():
         blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
                      else f"def {name} := @Calls.{field} σ _ _\n")
-    base = f" extends {TYPES}.Foreign model" if outer else ""
-    foreign = (f"class Foreign (model : outParam Type){base} where\n" + "".join(types)
+    extends = f" extends {base}.Foreign model" if base else f" extends {TYPES}.Foreign model" if outer else ""
+    foreign = (f"class Foreign (model : outParam Type){extends} where\n" + "".join(types)
                + "variable {σ : Type} [Foreign σ]\n")
-    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+    extends = f" extends {base}.Calls model" if base else ""
+    calls = (f"class Calls (model : outParam Type) [Foreign model]{extends} where\n" + "".join(functions)
              + "variable [Calls σ]\n")
     # `impl_def` leaves out the section's variables, so one that uses them binds its own.
     bound = {name for name, _, _ in fields.values()} | outer
@@ -573,7 +623,7 @@ def bind_rest(path, models, outer=frozenset()):
             bound.add(found[2])
             if found[1] == "impl_def":
                 blocks[i] = block[:found.end()] + " {σ : Type} [Foreign σ] [Calls σ]" + block[found.end():]
-    aliases, blocks[0] = re.match(r"((?:export .*\n)*)(.*)", blocks[0], re.S).groups()
+    aliases, blocks[0] = re.match(r"((?:(?:export|open) .*\n)*)(.*)", blocks[0], re.S).groups()
     order = ([aliases + foreign] + [blocks[i] for i in sorted(front)] + [calls]
              + [block for i, block in enumerate(blocks) if i not in front])
     path.write_text(text[:start] + "\n".join(order) + end)
@@ -973,6 +1023,8 @@ class Mode:
         # Aeneas leaves a short axiom on the line of its attribute.
         path = cwd / f"{generated_name(name)}.lean"
         path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
+        if any(other.get("extends") == name for other in self.shared.crates.values()):
+            (cwd / "raw.txt").write_text(path.read_text())
         return path
 
     def translate(self, name, crate, cwd):
@@ -991,9 +1043,15 @@ class Mode:
             self.taken[name] = shared.text(taken)
             types, functions = ([item for item in items if item not in taken] for items in (types, functions))
             outer = shared.bound() & taken
+        base, counts = crate.get("extends"), (0, 0)
+        if base:
+            # Its text is there once its own job has begun to prove it.
+            self.clean[base].result()
+            raw, base = (self.out / base / "clean/raw.txt").read_text(), f"bald_{base.replace('-', '_')}"
+            outer, counts = extend(path, base, raw, self.shared.crates[crate["extends"]]["models"], crate["models"])
         bind_foreign(path, types, functions, bool(crate.get("shared")) and not crate.get("arbitrary"))
         if crate.get("arbitrary"):
-            bind_rest(path, crate["models"], frozenset(outer))
+            bind_rest(path, crate["models"], frozenset(outer), base, counts)
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"],
                         [item.removeprefix("crate::").replace("::", ".") for item in crate.get("opaque", [])])

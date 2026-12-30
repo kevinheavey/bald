@@ -76,6 +76,57 @@ pub fn record_definition<'a>(
     Some(())
 }
 
+/// Put the definitions of the active objects in the table, which is empty.
+/// None as for `ordinary_winner`.
+pub fn ordinary_definitions<'a>(
+    objects: &[Object<'a>],
+    active: &[bool],
+    rules: Rules<'_>,
+    defs: &mut Definitions<'a>,
+) -> Option<()> {
+    for (index, object) in objects.iter().enumerate() {
+        if active[index] {
+            object_definitions(objects, rules, defs, index, object)?;
+        }
+    }
+    Some(())
+}
+
+fn object_definitions<'a>(
+    objects: &[Object<'a>],
+    rules: Rules<'_>,
+    defs: &mut Definitions<'a>,
+    index: usize,
+    object: &Object<'a>,
+) -> Option<()> {
+    for (at, symbol) in object.symbols.iter().enumerate() {
+        if offers(object, symbol) {
+            meet_definition(objects, rules, defs, symbol.name, (index, at))?;
+        }
+    }
+    Some(())
+}
+
+/// Whether the symbol defines its name for other objects.
+#[inline]
+pub fn offers(object: &Object<'_>, symbol: &Symbol<'_>) -> bool {
+    !symbol.undefined() && !symbol.local() && symbol.kind != 3 && !object.discarded(symbol)
+}
+
+#[inline]
+fn meet_definition<'a>(
+    objects: &[Object<'a>],
+    rules: Rules<'_>,
+    defs: &mut Definitions<'a>,
+    name: &'a str,
+    new: Ref,
+) -> Option<()> {
+    if let Some(old) = defs.meet(name, new) {
+        *old = ordinary_winner(objects, rules, *old, new)?;
+    }
+    Some(())
+}
+
 /// As in wasm-ld, a definition met first keeps its name against an equally
 /// strong one listed before it: one in a member that its own object, still
 /// being parsed, extracted (see load_order::Order::first_definitions).

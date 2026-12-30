@@ -94,6 +94,16 @@ theorem admit_exact {load : Nat → T → Prop} {eager : Nat} {objects objects' 
       refine ⟨m,(holds f m).mpr ?_⟩
       rw [ite_eq_right (by rintro rfl; exact old f h)]; exact h
     · exact ⟨member.val,(holds _ _).mpr (by rw [ite_eq_left rfl])⟩
+/-- Every member keeps its place. -/
+theorem admit_length {objects objects' : alloc.vec.Vec T} {active active' : alloc.vec.Vec Bool} {members members' : Slice (Option Std.Usize)} {member : Std.Usize} {object : T}
+    (run : reorder.admit (objects,active,members) member object = ok (objects',active',members')) : members'.val.length = members.val.length := by
+  unfold reorder.admit at run
+  obtain ⟨m1,mark,run⟩ := bind_ok.mp run
+  obtain ⟨o1,push1,run⟩ := bind_ok.mp run
+  obtain ⟨a1,push2,run⟩ := bind_ok.mp run
+  cases same run
+  rw [(updated mark).2,List.length_set]
+
 #print axioms start
 #print axioms admit_exact
 end WasmAdmitted

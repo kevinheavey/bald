@@ -1,30 +1,11 @@
 mod support;
 
-use bald_llvm_wasm_metadata::wasm_metadata::COMDAT;
-use bald_wasm_archive_lto::stubs::comdat_order;
 use bald_wasm_lto::lto::Lto;
 use bald_wasm_object::object::{Import, Object, Symbol};
 use bald_wasm_options::Options;
 use bald_wasm_replay_variants::imports::defined_before_constraints;
 use hashbrown::HashMap;
 use support::input;
-
-#[test]
-fn a_later_comdat_does_not_override_an_earlier_non_comdat_weak_definition() {
-    let opts = Options::default();
-    let mut lto = Lto::new();
-    for (name, flags) in [("weak.bc", 0x300), ("inline.bc", 0x300 | COMDAT)] {
-        lto.add_metadata(name, b"", input(flags), &opts).unwrap();
-    }
-    let mut first = HashMap::from([("hook".to_owned(), Some(0))]);
-    comdat_order(&lto, &[0, 1], &mut first);
-    assert_eq!(first["hook"], Some(0));
-    comdat_order(&lto, &[1, 0], &mut first);
-    assert_eq!(first["hook"], Some(1), "a COMDAT met first still owns its symbol");
-    first.insert("hook".to_owned(), None);
-    comdat_order(&lto, &[1, 0], &mut first);
-    assert_eq!(first["hook"], None, "an earlier native definition remains first");
-}
 
 fn object(name: &str, module: &'static str) -> Object<'static> {
     Object {

@@ -173,10 +173,31 @@ structure Setting.Found (g : Setting) (l : Link) (parsed listed : List Nat) (fir
   /-- A group is with the first file that has it. -/
   groups : ∀ z, l.groups[z]? = parsed.findIdx? fun f => (g.file f).comdats.any (·.name == z)
   notes : ∀ p ∈ first, p.2 ∈ parsed
+  named : ∀ p ∈ first, ∃ f, ∃ x ∈ g.w.rows f, x.id = p.1
   /-- For each name that a file defines, `Wins` says which definition it has. -/
   wins : ∀ id a k, id < g.names → l.chosen[g.spell id]? = some (a,k) → ∃ f, parsed[a]? = some f ∧ g.Wins parsed listed first l.groups id f k
   /-- If a name has no definition, no file defines it, or only a library's is used. -/
   lacks : ∀ id e i sy b, l.chosen[g.spell id]? = none → g.Offered parsed l.groups id e i sy b → (l.supplied[g.spell id]?).isSome = true
+
+/-- What both linkers did, once they are known to agree step by step. -/
+theorem Sim.found {g : Setting} {v : View} {s : Loading} {pool : Pool Meaning.Task} {n} (sim : Sim g true n [] v s pool) (empty : v.stack = []) (good : g.Good)
+    (eager : ∀ f < g.w.eager, f ∈ v.parsed) {l : Link} (files : l.files = s.files) (groups : l.groups = s.groups)
+    (chosen : ∀ z, l.chosen[z]? = (s.names.getD z {}).row) (right : Chosen l) : g.Found l v.parsed v.listed v.first := by
+  refine ⟨by rw [files]; exact sim.files,sim.once,sim.within,eager,by simpa [empty] using sim.sorted,
+    by rw [groups]; exact sim.groups,fun p m => (sim.notes p m).1,fun p m => (sim.notes p m).2,fun id a k lt c => ?_,fun id e i sy b none_ o => ?_⟩
+  rotate_left
+  · obtain ⟨at_,offers⟩ := sim.known_chosen files groups (by rw [← groups]; exact o)
+    rcases right.best _ _ _ offers at_ with ⟨c,d,some_,_⟩ | ⟨_,h⟩
+    · rw [none_] at some_; cases some_
+    · exact h
+  have offered := right.offered _ _ c
+  have within : a < v.parsed.length := by
+    simp only [Link.offers,Bool.and_eq_true] at offered
+    obtain ⟨sy,at_,_⟩ := (Option.any_eq_true _ _).mp offered.2
+    obtain ⟨_,file,_⟩ := Option.bind_eq_some_iff.mp at_
+    rw [files,← Array.getElem?_toList,sim.files] at file
+    simpa using (List.getElem?_eq_some_iff.mp file).1
+  exact ⟨_,List.getElem?_eq_getElem within,by rw [groups]; exact wins sim good empty files groups right lt ((chosen _).symm.trans c) c (List.getElem?_eq_getElem within)⟩
 
 /-- **What Bald's replay returns determines the definition of each name.** The premises are those of `order_right`, and `l` is what the Lean
 linker selects. -/
@@ -192,14 +213,15 @@ theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.I
     {l : Link} (files : l.files = s.files) (groups : l.groups = s.groups) (chosen : ∀ z, l.chosen[z]? = (s.names.getD z {}).row) (right : Chosen l) :
     ∃ parsed listed others, o.list.val.map (·.val) = listed ++ others ∧ o.parse.val.map (·.val) = parsed ++ others ∧
       g.Found l parsed listed (o.first_definitions.val.map pair) ∧
-      (i.complete = true → ∀ m, m ∈ o.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed) := by
+      (i.complete = true → ∀ m, m ∈ o.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed) ∧
+      others = (List.range g.w.objects).filter (· ∉ parsed) := by
   obtain ⟨v,v',follows,rooted,parse,list,first,none_,left_⟩ := order_exact ran native provides fresh
   rw [← world_,← names] at follows
   rw [← world_] at rooted parse list left_
   obtain ⟨sim,empty⟩ := same_order good lists placed named numbers follows rooted (by rw [← none_,selected]; rfl) shelved run
   have eager_ : ∀ f < g.w.eager, f ∈ v'.parsed := fun f lt => Classical.byContradiction fun no =>
     (each_grows Rooted.grows rooted).begun f (follows.eager f (Nat.zero_le _) lt) ((sim.fresh f (Nat.lt_of_lt_of_le lt good.eager)).mpr no)
-  refine ⟨v'.parsed,v'.listed,_,list,parse,?_,fun complete m => ?_⟩
+  refine ⟨v'.parsed,v'.listed,_,list,parse,?_,fun complete m => ?_,List.filter_congr fun f m => by simpa using sim.fresh f (by simpa using m)⟩
   rotate_left
   · have small : ∀ f, g.w.member m = some f → m < i.members.val.length := by
       intro f h
@@ -214,21 +236,8 @@ theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.I
       exact ⟨f,hf,(sim.fresh f (good.member m f hf).2.2).mp (of_decide_eq_true h)⟩
     · rintro ⟨f,hf,no⟩
       exact ⟨small f hf,(Option.any_eq_true _ _).mpr ⟨f,hf,decide_eq_true ((sim.fresh f (good.member m f hf).2.2).mpr no)⟩⟩
-  refine ⟨by rw [files]; exact sim.files,sim.once,sim.within,eager_,by simpa [empty] using sim.sorted,
-    by rw [groups]; exact sim.groups,by rw [first]; exact sim.notes,fun id a k lt c => ?_,fun id e i sy b none_ o => ?_⟩
-  rotate_left
-  · obtain ⟨at_,offers⟩ := sim.known_chosen files groups (by rw [← groups]; exact o)
-    rcases right.best _ _ _ offers at_ with ⟨c,d,some_,_⟩ | ⟨_,h⟩
-    · rw [none_] at some_; cases some_
-    · exact h
-  have offered := right.offered _ _ c
-  have within : a < v'.parsed.length := by
-    simp only [Link.offers,Bool.and_eq_true] at offered
-    obtain ⟨sy,at_,_⟩ := (Option.any_eq_true _ _).mp offered.2
-    obtain ⟨_,file,_⟩ := Option.bind_eq_some_iff.mp at_
-    rw [files,← Array.getElem?_toList,sim.files] at file
-    simpa using (List.getElem?_eq_some_iff.mp file).1
-  exact ⟨_,List.getElem?_eq_getElem within,by rw [first,groups]; exact wins sim good empty files groups right lt ((chosen _).symm.trans c) c (List.getElem?_eq_getElem within)⟩
+  rw [first]
+  exact sim.found empty good eager_ files groups chosen right
 end
 
 #print axioms wins

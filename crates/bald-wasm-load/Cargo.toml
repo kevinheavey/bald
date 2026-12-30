@@ -15,6 +15,7 @@ bald-input-file-name.workspace = true
 bald-alloc-pages.workspace = true
 bald-wasm-incr-snapshot.workspace = true
 bald-ar.workspace = true
+bald-wasm-input-queue.workspace = true
 bald-wasm-inputs.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-output-kind.workspace = true

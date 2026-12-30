@@ -291,6 +291,42 @@ class Shared(unittest.TestCase):
             self.types.renew([path], ["files.Other"])
 
 
+class Extended(unittest.TestCase):
+    """An entry that takes what the translation of another crate has."""
+
+    BASE = "\n".join(["/-- [names::Bytes] -/\naxiom names.Bytes : Type\n", "/-- [bald_base::Pair] -/\nstructure Pair where\n  left : names.Bytes\n",
+                      "/-- [bald_base::swap] -/\ndef swap (p : Pair) : Result Pair := do\n  ok p\n"])
+
+    def extend(self, *blocks, models=None, own=None):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Entry.lean"
+            path.write_text(HEAD + "namespace bald_entry\n\n" + "\n".join(blocks) + "\nend bald_entry\n")
+            raw = HEAD + f"namespace bald_base\n\n{self.BASE}\nend bald_base\n"
+            return *start(Path(temp)).extend(path, "bald_base", raw, models or {}, own or {}), path.read_text()
+
+    def test_same(self):
+        pair = '/-- [bald_base::Pair] -/\n@[rust_type "bald_base::Pair"]\nstructure bald_base.Pair where\n  left : names.Bytes\n'
+        # A function without a body here is the one with a body there.
+        swap = "/-- [bald_base::swap] -/\naxiom bald_base.swap : bald_base.Pair → Result bald_base.Pair\n"
+        own = "/-- [bald_entry::twice] -/\ndef twice (p : bald_base.Pair) : Result bald_base.Pair := do\n  bald_base.swap p\n"
+        outer, counts, text = self.extend(BYTES, pair, swap, own)
+        self.assertEqual(outer, {"names.Bytes", "bald_base.Pair", "bald_base.swap"})
+        self.assertEqual(counts, (1, 0))
+        self.assertIn("public import Base\n", text)
+        self.assertIn("open bald_base\n", text)
+        self.assertIn("def twice", text)
+        self.assertNotIn("axiom", text)
+        self.assertNotIn("structure", text)
+
+    def test_refused(self):
+        with self.assertRaisesRegex(ValueError, "Pair differs"):
+            self.extend("/-- [bald_base::Pair] -/\nstructure bald_base.Pair where\n  right : names.Bytes\n")
+        with self.assertRaisesRegex(ValueError, "leaves it without a body"):
+            self.extend("/-- [names::Bytes] -/\ndef names.Bytes := Unit\n")
+        with self.assertRaisesRegex(ValueError, "has another model of names.Bytes"):
+            self.extend(BYTES, own={"names.Bytes": "Unit"})
+
+
 class Examples(unittest.TestCase):
     def test_list(self):
         """A theorem without an example has to be listed, and a listed one has to lack it."""

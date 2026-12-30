@@ -246,7 +246,7 @@ structure Sim (g : Setting) (late : Bool) (turn : Nat) (left : List Nat) (v : Vi
   reads : ∀ e ∈ v.stack, e.1 ∉ v.listed
   /-- Each file that was begun either ended or is still being read. -/
   sorted : (v.listed ++ v.stack.map (·.1)).Perm v.parsed
-  notes : ∀ p ∈ v.first, p.2 ∈ v.parsed
+  notes : ∀ p ∈ v.first, p.2 ∈ v.parsed ∧ ∃ f, ∃ x ∈ g.w.rows f, x.id = p.1
 
 /-- The work that is left of the files that are being read, innermost first. -/
 inductive Work (g : Setting) (rest : List Task) : List (Nat × Nat) → List Task → Prop
@@ -601,7 +601,7 @@ theorem Sim.start {g : Setting} {late turn left v s pool} (h : Sim g late turn l
     · exact h.reads e m
     · rw [List.mem_singleton.mp m]; exact fun c => new (h.finished c)
   case sorted => simpa [← List.append_assoc] using h.sorted.append_right [f]
-  case notes => exact fun p m => List.mem_append_left _ (h.notes p m)
+  case notes => exact fun p m => (h.notes p m).imp (List.mem_append_left _) (fun x => x)
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.members | exact h.pool | exact h.turns | exact h.supplier | exact h.offers |
     exact h.pending | exact h.loads
 
@@ -1407,7 +1407,7 @@ theorem symbol_exact {s t : Loading} {j i : Nat} {js asked : List Nat} {sy : Sym
 /-- Another file can take a name over that has a definition. -/
 theorem Sim.relabel {g : Setting} {late turn left v s pool} (h : Sim g late turn left v s pool) {id a b c d} {first : List (Nat × Nat)}
     (at_ : v.state[id]? = some (.defined a b)) (more : ∀ p ∈ first, p ∈ v.first ∨ p.1 = id) (all : ∀ p ∈ v.first, p ∈ first)
-    (there : ∀ p ∈ first, p.2 ∈ v.parsed) (holds : g.Holds v.parsed v.listed v.stack first s.groups (g.known s id).row id (.defined c d)) :
+    (there : ∀ p ∈ first, p.2 ∈ v.parsed ∧ ∃ f, ∃ x ∈ g.w.rows f, x.id = p.1) (holds : g.Holds v.parsed v.listed v.stack first s.groups (g.known s id).row id (.defined c d)) :
     Sim g late turn left ({v with state := v.state.set id (.defined c d), first := first} : View) s pool := by
   have lt := (List.getElem?_eq_some_iff.mp at_).1
   have get : ∀ i, (v.state.set id (.defined c d))[i]? = if i = id then some (.defined c d) else v.state[i]? := by
@@ -1690,7 +1690,8 @@ theorem At.next {g : Setting} {late turn left begun rest r} {v : View} (h : At g
           split
           · exact List.mem_append_left _ m
           · exact m
-        have there_ : ∀ p ∈ (View.redefined {v with stack := outer ++ [(f,k+1)]} f x old oldweak).first, p.2 ∈ v.parsed := by
+        have named : ∃ f, ∃ y ∈ g.w.rows f, y.id = x.id := ⟨f,x,List.mem_of_getElem? row,rfl⟩
+        have there_ : ∀ p ∈ (View.redefined {v with stack := outer ++ [(f,k+1)]} f x old oldweak).first, p.2 ∈ v.parsed ∧ ∃ f, ∃ x ∈ g.w.rows f, x.id = p.1 := by
           intro p m
           rw [first_] at m
           split at m
@@ -1700,7 +1701,7 @@ theorem At.next {g : Setting} {late turn left begun rest r} {v : View} (h : At g
             · rw [List.mem_singleton.mp m]
               have lt := (List.getElem?_eq_some_iff.mp open_).1
               rw [sim.progress] at lt
-              exact Classical.not_not.mp fun c => by have := (sim.fresh old lt).mpr c; rw [open_] at this; cases this
+              exact ⟨Classical.not_not.mp fun c => (by have := (sim.fresh old lt).mpr c; rw [open_] at this; cases this),named⟩
           · exact sim.notes p m
         have before := sim.holds x.id _ at_id
         have here : x.weak = false → g.Strong v.parsed x.id := fun w => ⟨f,List.mem_of_getElem? hj,x,List.mem_of_getElem? row,rfl,defs,w⟩

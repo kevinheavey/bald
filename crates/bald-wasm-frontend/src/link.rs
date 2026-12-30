@@ -242,6 +242,7 @@ fn link_impl<'a>(
         let dependencies = context.dependencies();
         outputs.inputs.with(|inputs| *inputs = dependencies);
     }
+    let phases = std::cell::RefCell::new(&mut *timer);
     let Some(bald_wasm_archive_resolve::archive_resolve::Resolved {
         lazy_data,
         stubs,
@@ -281,7 +282,7 @@ fn link_impl<'a>(
             shared_definitions,
             storage,
             stubs,
-            timer,
+            phase: &|name| phases.borrow_mut().phase(name),
         },
     )?
     else {
@@ -393,8 +394,7 @@ fn link_impl<'a>(
     })?;
     if opts.relocatable() {
         recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, (None, None), &ir_references)?;
-        // As in wasm-ld, a partial link holds --export to the same
-        // unresolved-symbol policy as a final link.
+        // As in wasm-ld, a partial link holds --export to the same unresolved-symbol policy as a final link.
         let mut export_errors = Vec::new();
         let defined = |name: &str| defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
         let mut exports = None;

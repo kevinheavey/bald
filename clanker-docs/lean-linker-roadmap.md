@@ -3500,15 +3500,19 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 [Together](../verification/aeneas/WasmChosen.lean) they say that Bald's table of definitions is the Lean linker's (`chosen_right`, `nobody_right`).
 [Its records](wasm-link-claim.md#balds-records) are read in one way by all streams (`WasmLinkBald`), and real links fit that reading.
 
-**Next:** the rest of selection, which ends in `Selected.Fits`.
+**Next:** what `Selected.Fits` still asks for.
 
 The rows of symbols that the replay reads are right (`rows_right`, `shows_right`), and an object is active exactly if its file is in the link (`active_right`). So are
 the numbers of their names (`met_exact`), the names that each archive member offers (`offers_exact`), and the object that each member gets (`admit_exact`). Together
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
 data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
 [true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`), and then Bald arranges the objects and their definitions as the replayed order
-says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`). Open: what those steps do (`Native`), the ways in which
-`archive_resolve` can go around the replay or the table of definitions, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
+says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`fitted_replayed`). Without bitcode and `--wrap`, Bald's
+own steps are such steps (`native`). Links that search no library need no replay, and there Bald's names are right too (`link_right`). Bald adds the names that it
+defines itself and no others (`made_exact`). All of this gives `Selected.Fits`, for links that search no library
+(`objects_fit`) and for those with archives (`given_right`). [What they still ask for](wasm-link-claim.md#the-definition-of-each-name) is listed there. Bald's
+queue of inputs keeps their order (`queue_exact`). The largest open point is what no translation covers yet: the loop that reads the inputs, and the code that hands results from one step to the next.
+With that, `Job.Selects`. [Three kinds of links](wasm-link-claim.md#the-definition-of-each-name) are left out so far.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 

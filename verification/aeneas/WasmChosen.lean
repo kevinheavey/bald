@@ -680,14 +680,40 @@ structure Arranged (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed othe
   calls_ : ∀ id p i, (id,(p,i)) ∈ calls.map plain ↔ ∃ f, order[p]? = some f ∧ f ∈ parsed ∧ ∃ x ∈ symsOf syms f, x.definition = true ∧ x.id.val = id ∧ x.index.val = i
   sorted : (calls.map plain).Pairwise fun a b => a.2.1 ≤ b.2.1
 
-theorem Arranged.symbol {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab) {p f i : Nat} {sy}
+/-- The same in terms of the files alone, which is all that the choice depends on. -/
+structure Laid (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed others : List Nat) (os : Slice Object) (order : List Nat) (calls : List Call)
+    (tab : Nat → Option Row) : Prop where
+  order_ : order = listed ++ others
+  once : order.Nodup
+  object : ∀ {p f : Nat}, order[p]? = some f → f ∈ parsed → ∃ o, os.val[p]? = some o ∧
+    (∀ (i : Nat) sy, (g.file f).symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧
+      SameFlags s.flags.val sy.flags) ∧
+    ∀ (b i : Nat) s sy, parsed[b]? = some f → o.symbols.val[i]? = some s → (g.file f).symbols[i]? = some sy → isGlobal sy = true → isDefinition sy = true →
+      (bald_wasm_object.object.Object.discarded o s = ok false ↔ ∀ z ∈ groupsOf (g.file f) sy, l.groups[z]? = some b)
+  table : Each (Records os) (fun _ => none) calls tab
+  calls_ : ∀ id p i, (id,(p,i)) ∈ calls.map plain ↔ id < g.names ∧ ∃ f sy, order[p]? = some f ∧ f ∈ parsed ∧ (g.file f).symbols[i]? = some sy ∧ isGlobal sy = true ∧
+    isDefinition sy = true ∧ g.spell id = sy.name
+  sorted : (calls.map plain).Pairwise fun a b => a.2.1 ≤ b.2.1
+
+theorem Arranged.laid (good : g.Good) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab) : Laid g l parsed listed others os order calls tab := by
+  refine ⟨h.order_,h.once,h.object,h.table,fun id p i => ?_,h.sorted⟩
+  rw [h.calls_]
+  constructor
+  · rintro ⟨f,hp,mem,x,mx,d,rfl,rfl⟩
+    obtain ⟨small,sy,hy,seen,def_,name_⟩ := (h.rows f mem).of_row x mx d
+    exact ⟨small,f,sy,hp,mem,hy,seen,def_,name_⟩
+  · rintro ⟨lt,f,sy,hp,mem,hy,seen,def_,name_⟩
+    obtain ⟨x,mx,d,index_,name'⟩ := (h.rows f mem).to_row _ sy hy seen def_
+    exact ⟨f,hp,mem,x,mx,d,good.distinct _ _ ((h.rows f mem).of_row x mx d).1 lt (name'.trans name_.symm),index_⟩
+
+theorem Laid.symbol {os order calls tab} (h : Laid g l parsed listed others os order calls tab) {p f i : Nat} {sy}
     (hp : order[p]? = some f) (mem : f ∈ parsed) (hy : (g.file f).symbols[i]? = some sy) :
     ∃ s, symbol? os.val (p,i) = some s ∧ (sy.kind ≠ .section_ → Spelled s.«name» sy.name) ∧ SameFlags s.flags.val sy.flags := by
   obtain ⟨o,ho,all,_⟩ := h.object hp mem
   obtain ⟨s,hs,a,b⟩ := all i sy hy
   exact ⟨s,by simp [symbol?,ho,hs],a,b⟩
 
-theorem Arranged.offered {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab) (good : g.Good) {id : Nat} (lt : id < g.names)
+theorem Laid.offered {os order calls tab} (h : Laid g l parsed listed others os order calls tab) {id : Nat} (lt : id < g.names)
     {c : Std.Usize × Std.Usize} :
     c ∈ definers os calls id ↔ ∃ f sy b, order[c.1.val]? = some f ∧ g.Offered parsed l.groups id f c.2.val sy b := by
   rw [in_definers]
@@ -695,21 +721,16 @@ theorem Arranged.offered {os order syms calls tab} (h : Arranged g l parsed list
   change (id,(c1.val,c2.val)) ∈ _ ∧ _ ↔ _
   rw [h.calls_]
   constructor
-  · rintro ⟨⟨f,hp,mem,x,mx,d,rfl,index_⟩,o,s,ho,hs,run⟩
-    obtain ⟨_,sy,hy,seen,def_,name_⟩ := (h.rows f mem).of_row x mx d
-    rw [index_] at hy
+  · rintro ⟨⟨_,f,sy,hp,mem,hy,seen,def_,name_⟩,o,s,ho,hs,run⟩
     obtain ⟨b,hb⟩ := List.mem_iff_getElem?.mp mem
     obtain ⟨o',ho',_,kept⟩ := h.object hp mem
     rw [ho] at ho'; cases ho'
     exact ⟨f,sy,b,hp,hb,hy,seen,def_,name_.symm,(kept b c2.val s sy hb hs hy seen def_).mp run⟩
   · rintro ⟨f,sy,b,hp,off⟩
     have mem := List.mem_of_getElem? off.file
-    obtain ⟨x,mx,d,index_,name_⟩ := (h.rows f mem).to_row _ sy off.symbol off.seen off.definition
-    have small := ((h.rows f mem).of_row x mx d).1
-    have id_ := good.distinct _ _ small lt (name_.trans off.called)
     obtain ⟨o,ho,all,kept⟩ := h.object hp mem
     obtain ⟨s,hs,_,_⟩ := all _ sy off.symbol
-    exact ⟨⟨f,hp,mem,x,mx,d,id_,index_⟩,o,s,ho,hs,(kept b _ s sy off.file hs off.symbol off.seen off.definition).mpr off.kept⟩
+    exact ⟨⟨lt,f,sy,hp,mem,off.symbol,off.seen,off.definition,off.called.symm⟩,o,s,ho,hs,(kept b _ s sy off.file hs off.symbol off.seen off.definition).mpr off.kept⟩
 
 theorem weak_strength {s : WasmWinner.Symbol} {sy : WasmLink.Symbol} (h : SameFlags s.flags.val sy.flags) : strength s = 0 ↔ WasmLink.Meaning.Symbol.weak sy = true := by
   unfold strength WasmLink.Meaning.Symbol.weak
@@ -721,10 +742,11 @@ theorem weak_strength {s : WasmWinner.Symbol} {sy : WasmLink.Symbol} (h : SameFl
     split at e <;> cases e
 
 /-- **Bald's definition of each name is the Lean linker's.** -/
-theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab)
+theorem Laid.chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os order calls tab} (h : Laid g l parsed listed others os order calls tab)
     (small : order.length ≤ Std.Usize.max) {look look' : Str → Option Row} {notes : List (Std.Usize × Std.Usize)} (keep : Each (KeepsFirst os) look notes look')
-    (noted : ∀ r, r ∈ notes ↔ ∃ f, order[r.1.val]? = some f ∧ ∃ id, (id,f) ∈ first ∧ (WasmFirsts.firstOf (symsOf syms f) id).map (·.index.val) = some r.2.val)
-    (typed : ∀ (c d : Std.Usize × Std.Usize) s a, symbol? os.val (row c) = some s → symbol? os.val (row d) = some a → s.«name» = a.«name» → Counts os c → Counts os d →
+    (noted : ∀ r, r ∈ notes ↔ ∃ f, order[r.1.val]? = some f ∧ ∃ id, (id,f) ∈ first ∧ ∃ sy, (g.file f).symbols[r.2.val]? = some sy ∧ isGlobal sy = true ∧
+      isDefinition sy = true ∧ id < g.names ∧ g.spell id = sy.name)
+    (typed : ∀ (c d : Std.Usize × Std.Usize) s a, c ∈ notes → symbol? os.val (row c) = some s → symbol? os.val (row d) = some a → s.«name» = a.«name» → Counts os c → Counts os d →
       a.kind = s.kind ∧ Typed os s c d)
     {id : Nat} (lt : id < g.names) {z : Str} (spelled : Spelled z (g.spell id)) (start : look z = tab id) {a k : Nat} (chosen : l.chosen[g.spell id]? = some (a,k)) :
     ∃ p f, parsed[a]? = some f ∧ order[p]? = some f ∧ look' z = some (p,k) := by
@@ -736,58 +758,42 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
   have sole : ∀ {q e : Nat}, order[q]? = some e → e = f → q = p := by
     rintro q e hq rfl
     exact (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp hq).1 h.once).mp (hq.trans hp.symm)
-  obtain ⟨x,mx,xd,index_,name_⟩ := (h.rows f mem).to_row _ sy off.symbol off.seen off.definition
+  obtain ⟨x,hx,_⟩ := h.symbol hp mem off.symbol
+  obtain ⟨ob,_,hx⟩ := Option.bind_eq_some_iff.mp hx
+  have inside_ : k < ob.symbols.val.length := (List.getElem?_eq_some_iff.mp hx).1
   obtain ⟨c,c1,c2⟩ : ∃ c : Std.Usize × Std.Usize, c.1.val = p ∧ c.2.val = k := by
     have := (List.getElem?_eq_some_iff.mp hp).1
-    exact ⟨(Std.Usize.ofNatCore p (by scalar_tac),UScalar.cast .Usize x.index),by simp,by rw [← index_]; exact ParseRun.widened _⟩
+    exact ⟨(Std.Usize.ofNatCore p (by scalar_tac),Std.Usize.ofNatCore k (by have := ob.symbols.property; scalar_tac)),by simp,by simp⟩
   have row_ : row c = (p,k) := by simp [row,c1,c2]
   have named_ : ∀ {d : Std.Usize × Std.Usize}, d ∈ definers os calls id → Named os z d := by
     intro d m
-    obtain ⟨e,sy',b',hq,off'⟩ := (h.offered good lt).mp m
+    obtain ⟨e,sy',b',hq,off'⟩ := (h.offered lt).mp m
     obtain ⟨s,hs,sp,_⟩ := h.symbol hq (List.mem_of_getElem? off'.file) off'.symbol
     exact ⟨s,hs,((sp (seen_kind off'.seen)).bytes (by rw [off'.called]; exact spelled))⟩
   -- A file has one definition of the name.
   have once : ∀ {e i i' : Nat} {sy sy'}, e ∈ parsed → (g.file e).symbols[i]? = some sy → (g.file e).symbols[i']? = some sy' → isGlobal sy = true → isGlobal sy' = true →
       isDefinition sy = true → isDefinition sy' = true → sy.name = sy'.name → i = i' := fun m ha hb sa sb da db n =>
     good.sole (found.within _ m) ha hb sa sb da db n
-  have firstly : ∀ {e : Nat} {x : WasmReorder.Sym} {i : Nat}, e ∈ parsed → x ∈ symsOf syms e → x.definition = true → x.id.val = id → x.index.val = i →
-      (WasmFirsts.firstOf (symsOf syms e) id).map (·.index.val) = some i := by
-    intro e x i m mx d id_ index_
-    cases found_ : WasmFirsts.firstOf (symsOf syms e) id with
-    | none =>
-      have := List.find?_eq_none.mp found_ x mx
-      simp [d,id_] at this
-    | some y =>
-      have my := List.mem_of_find?_eq_some found_
-      have hy := List.find?_some found_
-      simp only [Bool.and_eq_true,decide_eq_true_eq] at hy
-      obtain ⟨_,s1,h1,g1,d1,n1⟩ := (h.rows e m).of_row x mx d
-      obtain ⟨_,s2,h2,g2,d2,n2⟩ := (h.rows e m).of_row y my hy.1
-      simp only [Option.map_some,Option.some.injEq]
-      rw [← index_]
-      exact once m h2 h1 g2 g1 d2 d1 (by rw [← n1,← n2,id_,hy.2])
   have weak_c : force os c = 0 → ∀ s, (g.file f).symbols[k]? = some s → WasmLink.Meaning.Symbol.weak s = true := by
     intro zero s hs
     obtain ⟨t,ht,_,flags⟩ := h.symbol hp mem hs
     rw [← weak_strength flags]
     have := WasmWinner.force_of (os := os) (r := c) (s := t) (by rw [row_]; exact ht)
     rw [← this]; exact zero
-  have here : c ∈ definers os calls id := (h.offered good lt).mpr ⟨f,sy,b,by rw [c1]; exact hp,by rw [c2]; exact off⟩
+  have here : c ∈ definers os calls id := (h.offered lt).mpr ⟨f,sy,b,by rw [c1]; exact hp,by rw [c2]; exact off⟩
   have apart : ∀ {d : Std.Usize × Std.Usize} {e : Nat}, order[d.1.val]? = some e → d ≠ c → (e,d.2.val) ≠ (f,k) := by
     intro d e hq ne eq
     simp only [Prod.mk.injEq] at eq
     exact ne (Prod.ext (UScalar.eq_of_val_eq ((sole hq eq.1).trans c1.symm)) (UScalar.eq_of_val_eq (eq.2.trans c2.symm)))
   refine ⟨p,f,hb,hp,?_⟩
   rw [← row_]
-  refine winner_right h.table start keep (named_ here) ⟨here,fun d m ne => ?_,fun zero => ?_,fun n m nm counts => ?_,fun d m => ?_⟩
-  · obtain ⟨e,sy',b',hq,off'⟩ := (h.offered good lt).mp m
+  refine winner_right h.table start keep (named_ here) ⟨here,fun d m ne => ?_,fun zero => ?_,fun n m nm counts => ?_,?_⟩
+  · obtain ⟨e,sy',b',hq,off'⟩ := (h.offered lt).mp m
     obtain ⟨s,hs,_,flags⟩ := h.symbol hq (List.mem_of_getElem? off'.file) off'.symbol
     rw [WasmWinner.force_of (os := os) (r := d) hs,weak_strength flags]
     exact (wins.others e _ sy' b' off' (apart hq ne)).1
   · by_cases note : (id,f) ∈ first
-    · refine .inl ((noted c).mpr ⟨f,by rw [c1]; exact hp,id,note,?_⟩)
-      rw [c2]
-      exact firstly mem mx xd (good.distinct _ _ ((h.rows f mem).of_row x mx xd).1 lt (name_.trans off.called)) index_
+    · refine .inl ((noted c).mpr ⟨f,by rw [c1]; exact hp,id,note,sy,by rw [c2]; exact off.symbol,off.seen,off.definition,lt,off.called.symm⟩)
     · right
       cases list : definers os calls id with
       | nil => rw [list] at here; cases here
@@ -796,7 +802,7 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
         · exact ⟨rest,by rw [ne]⟩
         exfalso
         have md : d ∈ definers os calls id := by rw [list]; exact List.mem_cons_self ..
-        obtain ⟨e,sy',b',hq,off'⟩ := (h.offered good lt).mp md
+        obtain ⟨e,sy',b',hq,off'⟩ := (h.offered lt).mp md
         have me := List.mem_of_getElem? off'.file
         obtain ⟨before,after,split_,no⟩ := ((wins.others e _ sy' b' off' (apart hq ne)).2 (weak_c zero)).resolve_left note
         have le : d.1.val ≤ c.1.val := by
@@ -818,30 +824,60 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
           · rw [e',c1,hp] at hq; exact absurd (Option.some.inj hq).symm ef
         rw [h.order_,split_,List.append_assoc,List.getElem?_append_left lt'] at hq
         exact no (List.mem_of_getElem? hq)
-  · obtain ⟨e,hq,id',note,first_⟩ := (noted n).mp m
+  · obtain ⟨e,hq,id',note,s2,h2,g2,d2,small',n2⟩ := (noted n).mp m
     have me := found.notes _ note
-    -- The row that gave the note.
-    obtain ⟨y,fy,iy⟩ := Option.map_eq_some_iff.mp first_
-    have my := List.mem_of_find?_eq_some fy
-    have hy := List.find?_some fy
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at hy
-    obtain ⟨small',s2,h2,g2,d2,n2⟩ := (h.rows e me).of_row y my hy.1
-    rw [iy] at h2
     obtain ⟨t,ht,sp,_⟩ := h.symbol hq me h2
     obtain ⟨t',ht',tz⟩ := nm
     have : t' = t := Option.some.inj (ht'.symm.trans ht)
     subst this
-    have id_ : y.id.val = id := good.distinct _ _ small' lt (n2.trans ((sp (seen_kind g2)).name (by rw [tz]; exact spelled)))
-    have inside : n ∈ definers os calls id := in_definers.mpr ⟨(h.calls_ _ _ _).mpr ⟨e,hq,me,y,my,hy.1,id_,iy⟩,counts⟩
+    have id_ : id' = id := good.distinct _ _ small' lt (n2.trans ((sp (seen_kind g2)).name (by rw [tz]; exact spelled)))
+    have inside : n ∈ definers os calls id := in_definers.mpr ⟨(h.calls_ _ _ _).mpr ⟨lt,e,s2,hq,me,h2,g2,d2,by rw [← id_]; exact n2⟩,counts⟩
     refine ⟨inside,fun zero => ?_⟩
-    have ef := wins.notes e (by rw [← id_,hy.2]; exact note) (weak_c zero)
+    have ef := wins.notes e (by rw [← id_]; exact note) (weak_c zero)
     subst ef
     exact Prod.ext (UScalar.eq_of_val_eq ((sole hq rfl).trans c1.symm)) (UScalar.eq_of_val_eq ((once me h2 off.symbol g2 off.seen d2 off.definition
       (by rw [← n2,id_]; exact off.called.symm)).trans c2.symm))
-  · obtain ⟨s,hs,sz⟩ := named_ here
+  · intro noted_ d m
+    obtain ⟨s,hs,sz⟩ := named_ here
     obtain ⟨a,ha,az⟩ := named_ m
-    obtain ⟨e1,e2⟩ := typed c d s a hs ha (sz.trans az.symm) (WasmWinner.Counts.mine here) (WasmWinner.Counts.mine m)
+    obtain ⟨e1,e2⟩ := typed c d s a noted_ hs ha (sz.trans az.symm) (WasmWinner.Counts.mine here) (WasmWinner.Counts.mine m)
     exact ⟨a,s,ha,hs,e1,e2⟩
+/-- The first definition of a name in a file is its only one. -/
+theorem Arranged.noted (good : g.Good) (found : g.Found l parsed listed first) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab)
+    {f id i : Nat} (hp : f ∈ parsed) : (WasmFirsts.firstOf (symsOf syms f) id).map (·.index.val) = some i ↔
+      ∃ sy, (g.file f).symbols[i]? = some sy ∧ isGlobal sy = true ∧ isDefinition sy = true ∧ id < g.names ∧ g.spell id = sy.name := by
+  have one : ∀ {y}, WasmFirsts.firstOf (symsOf syms f) id = some y → ∃ sy, (g.file f).symbols[y.index.val]? = some sy ∧ isGlobal sy = true ∧ isDefinition sy = true ∧
+      id < g.names ∧ g.spell id = sy.name := by
+    intro y found_
+    have hy := List.find?_some found_
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at hy
+    obtain ⟨small,sy,a,b,c,d⟩ := (h.rows f hp).of_row y (List.mem_of_find?_eq_some found_) hy.1
+    rw [hy.2] at small d
+    exact ⟨sy,a,b,c,small,d⟩
+  constructor
+  · intro e
+    obtain ⟨y,fy,rfl⟩ := Option.map_eq_some_iff.mp e
+    exact one fy
+  · rintro ⟨sy,hy,seen,def_,lt,name_⟩
+    cases found_ : WasmFirsts.firstOf (symsOf syms f) id with
+    | none =>
+      obtain ⟨x,mx,d,_,name'⟩ := (h.rows f hp).to_row _ sy hy seen def_
+      have := List.find?_eq_none.mp found_ x mx
+      simp [d,good.distinct _ _ ((h.rows f hp).of_row x mx d).1 lt (name'.trans name_.symm)] at this
+    | some y =>
+      obtain ⟨s2,h2,g2,d2,_,n2⟩ := one found_
+      exact congrArg some (good.sole (found.within _ hp) h2 hy g2 seen d2 def_ (n2.symm.trans name_))
+
+theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab)
+    (small : order.length ≤ Std.Usize.max) {look look' : Str → Option Row} {notes : List (Std.Usize × Std.Usize)} (keep : Each (KeepsFirst os) look notes look')
+    (noted : ∀ r, r ∈ notes ↔ ∃ f, order[r.1.val]? = some f ∧ ∃ id, (id,f) ∈ first ∧ (WasmFirsts.firstOf (symsOf syms f) id).map (·.index.val) = some r.2.val)
+    (typed : ∀ (c d : Std.Usize × Std.Usize) s a, c ∈ notes → symbol? os.val (row c) = some s → symbol? os.val (row d) = some a → s.«name» = a.«name» → Counts os c → Counts os d →
+      a.kind = s.kind ∧ Typed os s c d)
+    {id : Nat} (lt : id < g.names) {z : Str} (spelled : Spelled z (g.spell id)) (start : look z = tab id) {a k : Nat} (chosen : l.chosen[g.spell id]? = some (a,k)) :
+    ∃ p f, parsed[a]? = some f ∧ order[p]? = some f ∧ look' z = some (p,k) :=
+  (h.laid good).chosen_right good found small keep (fun r => (noted r).trans (exists_congr fun _ => and_congr_right fun _ => exists_congr fun _ => and_congr_right fun m =>
+    h.noted good found (found.notes _ m))) typed lt spelled start chosen
+
 #print axioms discarded_is
 #print axioms resolve_exact
 #print axioms grouped_is
@@ -894,17 +930,23 @@ theorem keeps_none {os : Slice Object} {z : Str} {notes : List (Std.Usize × Std
     · exact none_
 
 /-- **And a name that no file defines has no definition in Bald.** -/
-theorem nobody_right (good : g.Good) (found : g.Found l parsed listed first) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab)
+theorem Laid.nobody_right (found : g.Found l parsed listed first) {os order calls tab} (h : Laid g l parsed listed others os order calls tab)
     {look look' : Str → Option Row} {notes : List (Std.Usize × Std.Usize)} (keep : Each (KeepsFirst os) look notes look')
     {id : Nat} (lt : id < g.names) {z : Str} (start : look z = tab id) (none_ : l.chosen[g.spell id]? = none) (supplied : l.supplied[g.spell id]? = none) :
     look' z = none := by
   refine keeps_none keep ?_
   have empty_ : definers os calls id = [] := by
     refine List.eq_nil_iff_forall_not_mem.mpr fun c m => ?_
-    obtain ⟨f,sy,b,_,off⟩ := (h.offered good lt).mp m
+    obtain ⟨f,sy,b,_,off⟩ := (h.offered lt).mp m
     have := found.lacks id f _ sy b none_ off
     rw [supplied] at this; cases this
   rw [start,WasmWinner.filled (id := id) (start := none) h.table rfl,empty_]; rfl
+
+theorem nobody_right (good : g.Good) (found : g.Found l parsed listed first) {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab)
+    {look look' : Str → Option Row} {notes : List (Std.Usize × Std.Usize)} (keep : Each (KeepsFirst os) look notes look')
+    {id : Nat} (lt : id < g.names) {z : Str} (start : look z = tab id) (none_ : l.chosen[g.spell id]? = none) (supplied : l.supplied[g.spell id]? = none) :
+    look' z = none :=
+  (h.laid good).nobody_right found keep lt start none_ supplied
 #print axioms arranged
 #print axioms nobody_right
 /-- **An object is active exactly if the Lean linker read its file.** `covers` says that objects which the command doesn't name are members. -/

@@ -1,9 +1,11 @@
 //! Put the objects in the order in which wasm-ld lists them.
 use crate::state::State;
+use bald_wasm_binary::Ref;
+use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::Object;
 use bald_wasm_resolution::comdat::reselect_comdats;
-use bald_wasm_resolution::reorder::{activate, permute, replay_definitions};
-use bald_wasm_resolution::winner::Rules;
+use bald_wasm_resolution::reorder::{activate, first_definitions, permute, positions, replay_definitions};
+use bald_wasm_resolution::winner::{Rules, keep_first_definitions};
 use bald_wasm_symbol_ranks::Insertion;
 use hashbrown::HashSet;
 
@@ -15,6 +17,42 @@ pub struct Arrangement<'x> {
     pub layout: &'x [usize],
     /// Archive members with objects that it does not extract.
     pub unreached: &'x [usize],
+}
+
+/// Put the objects into the replayed order. `first` has the names that
+/// wasm-ld met first in a file that is not the first in its list, by number.
+/// Returns their definitions, and the new place of each object unless none
+/// has moved.
+pub fn follow(
+    state: &mut State<'_>,
+    order: &Arrangement<'_>,
+    first: &[(usize, usize)],
+    insertions: &mut [Insertion],
+    rules: Rules<'_>,
+) -> (Vec<Ref>, Option<Vec<usize>>) {
+    let mut first = first_definitions(&state.symbols, first);
+    let moves = arrange(state, order, rules);
+    let position = if moves { Some(positions(order.layout)) } else { None };
+    if let Some(position) = &position {
+        shift(&mut first, position);
+    }
+    insert(&mut state.objects, order.layout, insertions);
+    (first, position)
+}
+
+fn shift(first: &mut [Ref], position: &[usize]) {
+    for (object, _) in first {
+        *object = position[*object];
+    }
+}
+
+/// Take the table of definitions, if there is one, and let those that
+/// wasm-ld met first have their names.
+pub fn table<'a>(state: &mut State<'a>, rules: Rules<'_>, first: &[Ref]) -> Option<Definitions<'a>> {
+    let slots = state.known.slots.take()?;
+    let mut defs = Definitions::Interned { names: std::mem::take(&mut state.known.names), slots };
+    keep_first_definitions(&state.objects, rules, &mut defs, first);
+    Some(defs)
 }
 
 fn sorted(order: &[usize]) -> bool {
@@ -31,7 +69,7 @@ fn sorted(order: &[usize]) -> bool {
 /// Leave out the objects of unreached members, decide on COMDAT groups
 /// again if that can change one, and move the objects and their
 /// definitions. Whether objects have moved.
-pub fn arrange(state: &mut State<'_>, order: &Arrangement<'_>, rules: Rules<'_>) -> bool {
+fn arrange(state: &mut State<'_>, order: &Arrangement<'_>, rules: Rules<'_>) -> bool {
     activate(&mut state.active, &state.members, order.unreached);
     let keeps = order.unreached.is_empty();
     // Parse starts can differ even when all objects finish in input order.
@@ -69,7 +107,7 @@ fn rebind(state: &mut State<'_>, layout: &[usize], rebound: bool, rules: Rules<'
 /// Tell the arranged objects what the order says of their symbols.
 /// `insertions` has them by the old numbers, and what the objects had before
 /// afterwards.
-pub fn insert(objects: &mut [Object<'_>], layout: &[usize], insertions: &mut [Insertion]) {
+fn insert(objects: &mut [Object<'_>], layout: &[usize], insertions: &mut [Insertion]) {
     for (object, &old) in objects.iter_mut().zip(layout) {
         let insertion = &mut insertions[old];
         std::mem::swap(&mut object.shared_weak, &mut insertion.shared_weak);

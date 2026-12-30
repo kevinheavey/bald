@@ -3,10 +3,9 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
-use bald_wasm_resolution::winner::{Rules, ordinary_winner, rank};
+use bald_wasm_resolution::winner::{Rules, offers, ordinary_definitions, ordinary_winner, rank};
 use hashbrown::HashMap;
 use std::collections::BTreeMap;
-use std::ops::ControlFlow;
 
 /// The bitcode file behind each symbol of a compiled object: the first that
 /// refers to an undefined one, or the only one that defines it.
@@ -58,11 +57,11 @@ pub fn definitions<'a>(
     // signatures agree. Avoid building another full name table just to find
     // that there are no variants. Exceptional inputs retain the variant pass
     // first, including its precedence over ordinary duplicate diagnostics.
-    if wrapped_ir.is_empty()
-        && let ControlFlow::Continue(defs) =
-            select_definitions(objects, active, opts, warnings, lto, Pass::Ordinary(()))?
-    {
-        return Ok((defs, BTreeMap::new()));
+    if wrapped_ir.is_empty() {
+        let mut defs = table(objects, active);
+        if ordinary_definitions(objects, active, rules(opts, lto), &mut defs).is_some() {
+            return Ok((defs, BTreeMap::new()));
+        }
     }
     // wasm-ld meets a prevailing IR definition where its bitcode file is,
     // past what earlier symbols of that file extracted.
@@ -81,11 +80,7 @@ pub fn definitions<'a>(
         },
         &wrapped_ir,
     )?;
-    let pass = Pass::<std::convert::Infallible>::Resolved(&variants);
-    let defs = match select_definitions(objects, active, opts, warnings, lto, pass)? {
-        ControlFlow::Continue(defs) => defs,
-        ControlFlow::Break(never) => match never {},
-    };
+    let defs = select_definitions(objects, active, opts, warnings, lto, &variants)?;
     Ok((defs, variants))
 }
 
@@ -139,7 +134,7 @@ fn parallel_definitions<'a>(
                 let mut buckets: Vec<_> = (0..count).map(|_| Vec::with_capacity(size.div_ceil(count) + 16)).collect();
                 for &(oi, start, symbols) in group {
                     for (offset, symbol) in symbols.iter().enumerate() {
-                        if symbol.undefined() || symbol.local() || symbol.kind == 3 || objects[oi].discarded(symbol) {
+                        if !offers(&objects[oi], symbol) {
                             continue;
                         }
                         let hash = hasher.hash_one(symbol.name);
@@ -176,46 +171,33 @@ fn parallel_definitions<'a>(
     })
 }
 
-// Only the ordinary pass carries a token authorizing a retry.
-#[derive(Clone, Copy)]
-enum Pass<'v, Retry> {
-    Ordinary(Retry),
-    Resolved(&'v BTreeMap<String, crate::variants::Resolution>),
+/// A table for the definitions of these objects.
+fn table<'a>(objects: &[Object<'a>], active: &[bool]) -> Definitions<'a> {
+    // Large tables otherwise repeatedly rehash long names while growing.
+    // Count eligible definitions, not all symbols (Rust has many locals and
+    // declarations). Small inputs retain the single-pass allocation policy.
+    if objects.iter().map(|o| o.symbols.len()).sum::<usize>() < 16 * 1024 {
+        return Definitions::new();
+    }
+    let active = objects.iter().zip(active).filter(|(_, active)| **active);
+    let count = active.map(|(o, _)| o.symbols.iter().filter(|s| offers(o, s)).count()).sum();
+    Definitions::with_capacity(count)
 }
 
-fn select_definitions<'a, Retry: Copy>(
+/// Selects definitions with the functions that have variants, and reports duplicates.
+fn select_definitions<'a>(
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
     warnings: &mut Vec<String>,
     lto: &crate::lto::Lto,
-    pass: Pass<'_, Retry>,
-) -> Result<ControlFlow<Retry, Definitions<'a>>> {
-    // Large tables otherwise repeatedly rehash long names while growing.
-    // Count eligible definitions, not all symbols (Rust has many locals and
-    // declarations). Small inputs retain the single-pass allocation policy.
-    let mut defs = if objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024 {
-        let count = objects
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| active[*i])
-            .map(|(_, o)| {
-                o.symbols.iter().filter(|s| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s)).count()
-            })
-            .sum();
-        Definitions::with_capacity(count)
-    } else {
-        Definitions::new()
-    };
+    variants: &BTreeMap<String, crate::variants::Resolution>,
+) -> Result<Definitions<'a>> {
+    let mut defs = table(objects, active);
     let mut duplicates = Vec::new();
     for (oi, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-        for (si, s) in
-            o.symbols.iter().enumerate().filter(|(_, s)| !s.undefined() && !s.local() && s.kind != 3 && !o.discarded(s))
-        {
-            let variant = match pass {
-                Pass::Resolved(variants) if s.kind == 0 => variants.get(s.name),
-                Pass::Ordinary(_) | Pass::Resolved(_) => None,
-            };
+        for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| offers(o, s)) {
+            let variant = if s.kind == 0 { variants.get(s.name) } else { None };
             let mut entry = match defs.entry(s.name) {
                 hashbrown::hash_map::Entry::Occupied(entry) => entry,
                 hashbrown::hash_map::Entry::Vacant(entry) => {
@@ -225,13 +207,6 @@ fn select_definitions<'a, Retry: Copy>(
             };
             let (pi, ps) = *entry.get();
             let prev = &objects[pi].symbols[ps];
-            if let Pass::Ordinary(retry) = pass {
-                let Some(winner) = ordinary_winner(objects, rules(opts, lto), (pi, ps), (oi, si)) else {
-                    return Ok(ControlFlow::Break(retry));
-                };
-                entry.insert(winner);
-                continue;
-            }
             if prev.kind != s.kind {
                 return Err(bald_wasm_resolution::link::kind_mismatch(objects, (pi, ps), (oi, si)));
             }
@@ -269,7 +244,7 @@ fn select_definitions<'a, Retry: Copy>(
         let shown = bald_wasm_output_kind::limit_errors(duplicates.into_iter(), opts.diagnostics.error_limit);
         return Err(bald_error::resolution(shown.collect::<Vec<_>>().join("\n\n")));
     }
-    Ok(ControlFlow::Continue(defs))
+    Ok(defs)
 }
 
 /// A promoted missing-export warning consumes the same error budget as a hard error.

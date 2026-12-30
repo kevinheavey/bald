@@ -1761,6 +1761,21 @@ the entry. Two entries that translate the same function now agree by `rfl`:
 - A change of the file concerns the entries that take one of the changed types, and those whose proofs use them.
   `changed-proofs.py` lists all that could be, and `--compare` finds them.
 
+### An entry on top of another one
+
+Say one crate calls another, and an entry has theorems about the second. An entry for the first with `extends = "SECOND"` gets the types and
+functions of the second from there, so those theorems hold for its calls. `wasm-archive-resolve` does that. Both entries need `arbitrary = true`, and the
+new one lists the other under `uses`.
+
+- What both translations declare comes from the older entry. If both have a body, the bodies must be the same text. Aeneas names local
+  variables differently in another crate, so leave out the functions of the older crate and include only the types that the new code takes apart.
+  A function without a body here is the one that has a body there.
+- What the older entry leaves arbitrary can't get a definition here. Give it one there, and the cases of that entry need an edit.
+- `Foreign` and `Calls` here extend the two classes there, and their numbers go on from those.
+- Aeneas returns the changed `&mut` arguments of a trait's method in an order that depends on the lifetimes that it sees, so the trait and an
+  implementation for a type with lifetimes can differ. Lean then rejects the instance. A bound such as `where 'a: 's` for `&'s mut self` in the trait makes
+  them the same (`Steps` in `bald-wasm-archive-rounds`).
+
 ### Parallel code
 
 Aeneas cannot give Rayon a useful translation: its traits are recursive in a way that Lean

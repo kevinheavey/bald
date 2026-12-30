@@ -6893,14 +6893,11 @@ dependencies = [
  "bald-env",
  "bald-input-storage",
  "bald-llvm-lto",
- "bald-llvm-wasm-metadata",
  "bald-par",
  "bald-pool",
- "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
- "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -6930,6 +6927,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-archive-replay"
+version = "1.0.0"
+dependencies = [
+ "bald-archive-providers",
+ "bald-llvm-string-set",
+ "bald-llvm-wasm-metadata",
+ "bald-wasm-load-order",
+ "bald-wasm-load-order-types",
+ "bald-wasm-load-symbols",
+ "bald-wasm-lto",
+ "bald-wasm-names",
+ "bald-wasm-options",
+ "bald-wasm-signature-variants",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-archive-resolve"
 version = "3.0.0"
 dependencies = [
@@ -6939,20 +6953,17 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-env",
  "bald-input-storage",
- "bald-llvm-string-set",
  "bald-par",
  "bald-rayon",
- "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-archive-lto",
  "bald-wasm-archive-prefetch",
+ "bald-wasm-archive-replay",
  "bald-wasm-archive-rounds",
  "bald-wasm-definitions",
  "bald-wasm-got-module",
  "bald-wasm-inputs",
- "bald-wasm-load-order",
  "bald-wasm-load-order-types",
- "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -6962,7 +6973,6 @@ dependencies = [
  "bald-wasm-reports",
  "bald-wasm-resolution",
  "bald-wasm-select",
- "bald-wasm-signature-variants",
  "bald-wasm-symbol-ranks",
  "bald-wasm-variants",
  "bald-wasm-why-replay",
@@ -6980,6 +6990,8 @@ dependencies = [
  "bald-par",
  "bald-wasm-archive",
  "bald-wasm-archive-lto",
+ "bald-wasm-binary",
+ "bald-wasm-definitions",
  "bald-wasm-inputs",
  "bald-wasm-load-symbols",
  "bald-wasm-names",
@@ -7686,6 +7698,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-input-queue"
+version = "1.0.0"
+
+[[package]]
 name = "bald-wasm-input-relocs"
 version = "14.0.0"
 dependencies = [
@@ -7767,6 +7783,7 @@ dependencies = [
  "bald-wasm-archive",
  "bald-wasm-dso",
  "bald-wasm-incr-snapshot",
+ "bald-wasm-input-queue",
  "bald-wasm-inputs",
  "bald-wasm-lto",
  "bald-wasm-object",

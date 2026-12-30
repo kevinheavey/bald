@@ -30,7 +30,8 @@ pub struct Round<'view, 'ctx, 'a> {
     pub environment: bald_env::WorkerConfig,
     pub diagnostics: &'ctx bald_args_diagnostics::Diagnostics,
     pub storage: &'a bald_input_storage::LinkStorage,
-    pub timer: &'view mut bald_timing::Timer,
+    /// Reports a phase of the link.
+    pub phase: &'view dyn Fn(&str),
     pub archive_pool: &'view Option<ArchivePool>,
     pub objects: &'view mut Vec<Object<'a>>,
     pub active: &'view mut Vec<bool>,
@@ -60,7 +61,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         environment,
         diagnostics,
         storage,
-        timer,
+        phase,
         archive_pool,
         objects,
         active,
@@ -224,7 +225,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         )
         .collect();
     bald_wasm_replay_variants::imports::defined_before_constraints(objects, active, lto, input_order);
-    timer.phase("wasm-lto-prepare");
+    phase("wasm-lto-prepare");
     let mut parse_rank = vec![usize::MAX; objects.len() + lto.input_count()];
     for (rank, &file) in file_parse.iter().enumerate() {
         parse_rank[file] = rank;
@@ -281,7 +282,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         &skipped,
         diagnostics,
     )?;
-    timer.phase("wasm-lto-adapter");
+    phase("wasm-lto-adapter");
     for (object, active) in objects.iter_mut().zip(active.iter()) {
         if *active {
             object.rejected_comdats.extend(

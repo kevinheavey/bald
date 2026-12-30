@@ -455,6 +455,9 @@ impl<'a> Lto<'a> {
         names: &mut crate::names::Names<'_>,
         needed: &mut HashSet<usize>,
     ) -> Result<Vec<usize>> {
+        if self.extraction_processed == self.inputs.len() { Ok(Vec::new()) } else { self.intern_new(names, needed) }
+    }
+    fn intern_new(&mut self, names: &mut crate::names::Names<'_>, needed: &mut HashSet<usize>) -> Result<Vec<usize>> {
         let mut references = Vec::new();
         // Selected bitcode only accumulates, even when generated native objects
         // are retired. Intern each module's extraction symbols once; native
