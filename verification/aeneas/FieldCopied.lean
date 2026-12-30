@@ -123,7 +123,7 @@ macro "copy_over " run:ident : tactic => `(tactic| (
   clear run9 run10 run11 run12 run13 run14 run15 again
   suffices is : ∃ file, _ from
     let ⟨file,is⟩ := is
-    ⟨rows_,row,machine,source,range,room,relocs,n,file,h6,h7,h8,h9,h10,h11,fits,h12,h13,is⟩
+    ⟨file,rows_,row,machine,source,range,room,relocs,n,h6,h7,h8,h9,h10,h11,fits,h12,h13,is⟩
   obtain ⟨zero,run17⟩ | ⟨_,run17⟩ := tested run16
   · cases ok_inj run17
     exact ⟨_,.inl ⟨zero,rfl,rfl⟩⟩
@@ -274,8 +274,8 @@ def Quick (inputs : relocations.RelocationInputs) (object : bald_coff.CoffObject
 
 /-- The bytes of the section go to its range in the output, and `file` is what is there at the end. -/
 def Leaves (output : bald_parallel_write.SharedMut Std.U8) (inputs : relocations.RelocationInputs) (job : relocations.SectionJob) (stage : Bool) (oi si : Std.Usize)
-    (object : bald_coff.CoffObject) (dwarf : Bool) (before after : relocations.Work) : Prop :=
-  ∃ rows_ row machine source range room relocs n file,
+    (object : bald_coff.CoffObject) (dwarf : Bool) (before after : relocations.Work) (file : Slice Std.U8) : Prop :=
+  ∃ rows_ row machine source range room relocs n,
     bald_coff_index.section_headers.SectionHeaders.Insts.CoreOpsDerefDerefSliceSectionHeader.deref object.sections = ok rows_ ∧ Slice.index_usize rows_ si = ok row ∧
     bald_coff_types.relocation_machine inputs.opts.machine object.header.machine row = ok machine ∧ bald_coff.CoffObject.section_data object row = ok source ∧
     core.ops.range.CloneRange.clone core.clone.CloneUsize job.file = ok range ∧ bald_parallel_write.SharedMut.range {output with borrow := ()} range = ok room ∧
@@ -293,7 +293,7 @@ theorem section_wrote {output : bald_parallel_write.SharedMut Std.U8} {inputs : 
     {stage : Bool} (fresh : Fresh before.state.slots) (run : relocations.apply_section output inputs job before stage = ok (.Ok (),after)) :
     ∃ oi si object kept dwarf, Of job.input oi si ∧ Slice.index_usize inputs.objects oi = ok object ∧ bald_coff.CoffObject.is_kept_dwarf object si = ok kept ∧
       (kept = false → dwarf = false) ∧ (dwarf = true → after.applied.base_relocations = before.applied.base_relocations) ∧
-      ((stage = true ∧ dwarf = true) ∨ Leaves output inputs job stage oi si object dwarf before after) := by
+      ((stage = true ∧ dwarf = true) ∨ ∃ file, Leaves output inputs job stage oi si object dwarf before after file) := by
   unfold relocations.apply_section at run
   obtain ⟨o,h1,run1⟩ := bound run
   obtain ⟨oi,h2,run2⟩ := bound run1
@@ -311,7 +311,7 @@ theorem section_wrote {output : bald_parallel_write.SharedMut Std.U8} {inputs : 
     rintro rfl
     exact (ok_inj known).symm
   clear known
-  suffices is : (stage = true ∧ dwarf = true ∧ after.applied.base_relocations = before.applied.base_relocations) ∨ Leaves output inputs job stage oi si object dwarf before after by
+  suffices is : (stage = true ∧ dwarf = true ∧ after.applied.base_relocations = before.applied.base_relocations) ∨ ∃ file, Leaves output inputs job stage oi si object dwarf before after file by
     refine ⟨oi,si,object,kept,dwarf,⟨o,s,h1,h2,h3,h4⟩,h5,h14,loads,fun debug => ?_,is.imp_left fun h => ⟨h.1,h.2.1⟩⟩
     obtain ⟨_,_,same⟩ | ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,⟨_,_,same⟩ | ⟨_,same⟩ | ⟨f,is⟩⟩ := is
     · exact same
