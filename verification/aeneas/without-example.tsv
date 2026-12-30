@@ -1,7 +1,4 @@
 format	entry	module	theorem	stream
-macho	macho-arm	MachoBranch	MachoBranch.imported	151
-macho	macho-arm	MachoBranch	MachoBranch.read	151
-macho	macho-arm	MachoBranch	MachoBranch.retarget	151
 macho	macho-atom-cut	MachoCutWhole	MachoCut.read_cut_ok	150
 macho	macho-atoms	MachoCutSplit	MachoCut.read_split_ok	150
 macho	macho-atoms	MachoCutWhole	MachoCut.read_cut_ok	150
@@ -16,11 +13,6 @@ macho	macho-linkedit	MachoLinkeditPlan	MachoLinkeditPlan.plan_exact	154
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_pair_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.selector_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_pair_serves	151
-macho	macho-reloc-field	MachoDescriptors	MachoDescriptors.descriptors_filled	151
-macho	macho-stubs	MachoSelectorStub	MachoSelectorStub.selector_arm64	151
-macho	macho-stubs	MachoSelectorStub	MachoSelectorStub.selector_small	151
-macho	macho-stubs	MachoStubTable	MachoStubTable.import_arm64	151
-macho	macho-thunks	MachoThunk	MachoThunk.direct_iff	151
 macho	macho-unwind-write	UnwindImage	UnwindImage.unwinding	153
 macho	macho-unwind-write	UnwindSuits	UnwindSuits.suits	153
 pe	bucket-sort	SortFew	SortFew.sort_by_few_stable	147
