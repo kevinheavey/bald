@@ -68,4 +68,33 @@ theorem each {T : Type} (s : Slice T) (R : T → T → Prop)
     rw [List.drop_eq_nil_of_le past,List.append_nil]
     exact made
 
+/-- A loop that changes each element by `R`, and never gives up. -/
+theorem each_all {T : Type} (s : Slice T) (R : T → T → Prop)
+    {body : core.slice.iter.IterMut T × (core.slice.iter.IterMut T → core.slice.iter.IterMut T) →
+      Result (ControlFlow (core.slice.iter.IterMut T × (core.slice.iter.IterMut T → core.slice.iter.IterMut T)) (core.slice.iter.IterMut T))}
+    (step : ∀ i back, Gives (body (⟨s,i⟩,back)) fun r => match r with
+      | cont y => ∃ a b, s.val[i]? = some a ∧ R a b ∧ y = (⟨s,i+1⟩,fun t => back (put i t (some b)))
+      | done r => s.val.length ≤ i ∧ r = back ⟨s,i⟩) :
+    Gives (loop body (⟨s,0⟩,fun x => x)) fun r => List.Forall₂ R s.val r.slice.val := by
+  refine Gives.loops (fun x => x.1.slice = s ∧ ∃ out, List.Forall₂ R (s.val.take x.1.i) out ∧ Ahead x.2 x.1.i s.val.length out) ?_ ⟨rfl,[],by simp,Ahead.start _⟩
+  rintro ⟨⟨s',i⟩,back⟩ ⟨rfl,out,made,returns⟩
+  refine (step i back).imp ?_
+  intro r h
+  cases r with
+  | cont y =>
+    obtain ⟨a,b,here,rel,rfl⟩ := h
+    obtain ⟨lt,at_⟩ := List.getElem?_eq_some_iff.mp here
+    refine ⟨rfl,out ++ [b],?_,returns.more lt b⟩
+    dsimp only
+    rw [List.take_succ_eq_append_getElem lt,at_]
+    exact List.rel_append made (.cons rel .nil)
+  | done r =>
+    obtain ⟨past,e⟩ := h
+    subst e
+    dsimp only at made ⊢
+    rw [returns ⟨s',i⟩ rfl]
+    rw [List.take_of_length_le past] at made
+    rw [List.drop_eq_nil_of_le past,List.append_nil]
+    exact made
+
 end EachMut
