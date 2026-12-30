@@ -158,6 +158,7 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         seen.push(def);
+        // A trait's method may have none.
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
             return false;
         }
