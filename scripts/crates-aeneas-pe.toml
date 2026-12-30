@@ -79,7 +79,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
 cases = "DirectoryAliasCases"
-modules = { Straight = [], DirectoryAlias = ["placed"], PartialLoop = [], EachMut = [], PePack = ["pack_ok"] }
+modules = { Straight = [], DirectoryAlias = ["placed"], PartialLoop = [], EachMut = [], PePack = ["pack_ok"], PackExample = ["packed"] }
 
 [coff-tail-merge]
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
@@ -164,7 +164,7 @@ roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", 
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
 parallel = true
 cases = "OffsetCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "laid_aligned", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "laid_aligned", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"], TurnExample = ["given", "stepped"] }
 
 [pe-section-offsets.models]
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"
@@ -175,7 +175,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], Offse
 parallel = true
 roots = ["crate::deal"]
 cases = "DealCases"
-modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], PeDeal = ["deal_ok"] }
+modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], PeDeal = ["deal_ok"], DealExample = ["dealt"] }
 
 [pe-gnu-import-order.models]
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
@@ -184,7 +184,7 @@ modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], 
 roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread", "crate::Placements::shift_but", "crate::Placements::relocate", "crate::Slots::get", "crate::Slots::count", "crate::Writers::place", "crate::Writers::write"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], PeStays = ["block_ok", "shift_but_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "shift_but_place", "relocate_place"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_ok", "count_ok"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], PeStays = ["block_ok", "shift_but_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "shift_but_place", "relocate_place"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_runs", "count_ok"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"], MoveExample = ["merged", "sent", "spread_", "shifted_but", "relocated", "ends"] }
 
 # What the slots had when the threads began, and which row each has once all are done: a write returns only if no other one replaces it.
 [pe-placements.models]
@@ -200,7 +200,7 @@ opaque = ["crate::place"]
 functions = ["rayon_core.current_num_threads"]
 parallel = true
 cases = "SortFewCases"
-modules = { Straight = [], LoopRounds = [], ScatterSlots = [], SortedLists = [], SortScatter = [], PartialLoop = [], SortFew = ["find_ok", "distinct_ok", "ranks_ok", "spread_ok", "gather_ok", "sort_by_few_ok", "sort_by_few_stable"] }
+modules = { Straight = [], LoopRounds = [], ScatterSlots = [], SortedLists = [], SortScatter = [], PartialLoop = [], SortFew = ["find_ok", "distinct_ok", "ranks_ok", "spread_ok", "gather_ok", "sort_by_few_ok", "sort_by_few_stable"], FewExample = ["sorted", "scattered"] }
 
 [bucket-sort.models]
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
@@ -238,7 +238,7 @@ roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key"
 include = ["bald_pe_write_types::_"]
 parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], SliceParts = ["first_ones", "search_ok"], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"], PeRanked = ["ranked_ok"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], SliceParts = ["first_ones", "search_ok"], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"], PeImportRole = ["scan_ok", "role_ok", "ranks_ok"], PeImportPieces = ["contiguous", "filter_sorted", "split_sorted", "table_order", "pieces", "same_objects"], PeRanked = ["ranked_ok"], PeNameExample = ["sorted", "ordered"], RankedExample = ["ran", "names_stay", "unlisted"] }
 
 [pe-section-order.models]
 "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
@@ -269,14 +269,14 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 roots = ["crate::output_of", "crate::_::add"]
 include = ["bald_pe_write_types::_", "bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
 cases = "OutputNameCases"
-modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok"] }
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok"], ListedExample = ["added", "ordered"] }
 
 [pe-icf-refine]
 roots = ["crate::represent", "crate::rows"]
 include = ["bald_pe_write_types::_", "bald_pe_icf_types::Node"]
 parallel = true
 cases = "FoldCases"
-modules = { Straight = [], PartialLoop = [], SliceParts = [], PeFolds = ["represent_ok", "rows_ok", "folds_ok"] }
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeFolds = ["represent_ok", "rows_ok", "folds_ok"], FoldExample = ["folded"] }
 
 [pe-icf-refine.models]
 "core.sync.atomic.Atomic" = "T × (T → T)"
@@ -466,7 +466,7 @@ modules = { Straight = [], ExtendedBits = ["set_exact", "encoded_exact", "paddin
 roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::insert"]
 include = ["bald_pe_write_types::_", "bald_arithmetic::_"]
 cases = "ImagePlanCases"
-modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok", "insert_ok"] }
+modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok", "insert_ok"], AppendExample = ["appended", "merged", "inserted"] }
 
 [pe-definition-types]
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]
@@ -532,7 +532,7 @@ modules = { HeaderWidths = ["wide_exact"] }
 roots = ["crate::write_headers_inner", "crate::write_dependent_load_flags"]
 include = ["bald_coff_types::_", "bald_binary_read::endian::_", "bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_warning::_", "bstr::bstring::_"]
 cases = "HeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], LoadFlags = ["flags_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact", "directories_exact", "sections_exact"], PeHeaderStage = ["headers_stage"], PeSections = ["regions_read"], PeDirectories = ["directory_read"], LoadFlags = ["flags_exact"], LoadFlagsExample = ["stored"] }
 
 [codeview-reindex]
 roots = ["crate::check_indices", "crate::rewrite_references"]
