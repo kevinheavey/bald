@@ -268,20 +268,17 @@ pub fn prepare<'ctx, 'a>(
     let is_stub = |value: u64| {
         (u64::from(weak_start)..u64::from(weak_end)).contains(&value) || signature_stub_ids.contains(&value)
     };
-    let mut table_functions = Vec::new();
+    let mut entries = bald_wasm_values::numbers::Entries::default();
     let mut got = dynamic_got.clone();
     let mut local_got_count = 0;
     // Both tables depend on the same live relocations. Preserve their input
     // order in one walk, without materializing a temporary list of chunks.
-    let mut tabled = HashSet::new();
     let mut pinned_slots = HashSet::new();
     let mut pin = |s: &bald_wasm_object::object::Symbol<'_>, value: u64| {
         if !(s.weak() && !s.local() && s.flags & 4 == 0) {
             pinned_slots.insert(value);
         }
     };
-    let mut imported_slots = HashMap::new();
-    let mut undefined_slots = HashMap::new();
     let mut undefined_got = HashMap::new();
     for (i, chunk) in chunks.filter(|(_, chunk)| chunk.needs_table_or_got()) {
         for r in objects[i].relocs(chunk) {
@@ -298,30 +295,10 @@ pub fn prepare<'ctx, 'a>(
                 if let Some(&value) = values.get(&target)
                     && !is_stub(value)
                     && !(served && dynamic_got.contains_key(&target))
-                    && if objects[target.0].symbols[target.1].undefined() {
-                        let slot = bald_wasm_output_kind::table::Extent::new(
-                            opts.module.table_base,
-                            table_functions.len() as u64,
-                            table64,
-                        )
-                        .map_err(anyhow::Error::msg)?
-                        .minimum();
-                        let name = objects[target.0].symbols[target.1].name;
-                        let first = match undefined_slots.entry(name) {
-                            hashbrown::hash_map::Entry::Vacant(entry) => {
-                                entry.insert(slot);
-                                true
-                            }
-                            hashbrown::hash_map::Entry::Occupied(_) => false,
-                        };
-                        imported_slots.insert(target, undefined_slots[&name]);
-                        first
-                    } else {
-                        pin(&objects[target.0].symbols[target.1], value);
-                        tabled.insert(value)
-                    }
                 {
-                    table_functions.push(value);
+                    // An import has one entry, whatever its names (see PARITY.md).
+                    pin(&objects[target.0].symbols[target.1], value);
+                    entries.add(value);
                 }
             }
             if matches!(r.kind, 7 | 13) {
@@ -354,12 +331,11 @@ pub fn prepare<'ctx, 'a>(
                 let target = resolve((oi, si));
                 let value = values[&target];
                 pin(&objects[target.0].symbols[target.1], value);
-                if tabled.insert(value) {
-                    table_functions.push(value);
-                }
+                entries.add(value);
             }
         }
     }
+    let table_functions = entries.functions();
     let table_size =
         bald_wasm_output_kind::table::Extent::new(opts.module.table_base, table_functions.len() as u64, table64)
             .map_err(anyhow::Error::msg)?
@@ -425,8 +401,7 @@ pub fn prepare<'ctx, 'a>(
     for (&r, &index) in &tables.values {
         values.insert(r, u64::from(index));
     }
-    let table_ids =
-        crate::values::TableIndices::new(&table_functions, opts.module.table_base).with_symbols(imported_slots);
+    let table_ids = crate::values::TableIndices::new(table_functions, opts.module.table_base);
     debug_assert_eq!(
         emit_global_relocs,
         opts.pic() && (local_got_count != 0 || opts.startup_tls_base(synthetic_globals))
@@ -501,7 +476,7 @@ pub fn prepare<'ctx, 'a>(
         input,
         Layout {
             signature_stub_ids,
-            table_functions,
+            table_functions: entries.into_functions(),
             pinned_slots,
             got,
             local_got_count,

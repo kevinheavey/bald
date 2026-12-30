@@ -18,6 +18,12 @@ def slots (functions : Slice Std.U64) : Option (List (Option Nat)) := do
 def dense := slots (.from [9#u64, 7#u64, 8#u64] (by simp; scalar_tac))
 def sparse := slots (.from [9#u64, 1000#u64, 8#u64] (by simp; scalar_tac))
 
+/-- One function comes twice. -/
+def entries : Option (List Nat) := do
+  let e ← [9#u64, 7#u64, 9#u64].foldlM (init := (⟨alloc.vec.Vec.new Std.U64, ([] : List Std.U64)⟩ : numbers.Entries)) fun e f => get (numbers.Entries.add e f)
+  return e.functions.val.map (·.val)
+def EntryTwice := entries
+
 def lengths : alloc.vec.Vec Std.Usize := ⟨.from [3#usize, 2#usize] (by simp; scalar_tac)⟩
 def items : alloc.vec.Vec (Std.Usize × Std.Usize) := ⟨.from [(0#usize, 0#usize), (0#usize, 2#usize), (1#usize, 1#usize)] (by simp; scalar_tac)⟩
 
