@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 mod reexports;
 mod tbd_v5;
 mod yaml;
@@ -11,7 +11,7 @@ use bald_macho_tbd_json_schema::values::is_json_tbd;
 use bald_macho_types::{
     DyldInfoCommand, DylibCommand, LC_DYLD_EXPORTS_TRIE, LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_ID_DYLIB,
     LC_REEXPORT_DYLIB, LC_SUB_CLIENT, LC_SUB_FRAMEWORK, LC_SYMTAB, LinkeditDataCommand, MH_BUNDLE, MH_EXECUTE,
-    MachHeader64, SymtabCommand,
+    MachHeader64, Nlist64, SymtabCommand,
 };
 /// A shared library on the link line: its install name (recorded as an
 /// `LC_LOAD_DYLIB` dependency) and the set of symbols it exports.
@@ -41,30 +41,6 @@ pub struct MachoDylib {
     /// Exports taken from dependencies `-flat_namespace` loads, not re-exports.
     pub flat_inherited: Vec<Vec<u8>>,
 }
-/// Search result for a library inlined in a stub. Only a hit through
-/// an explicit library or framework directory overrides that document.
-#[derive(Debug, PartialEq, Eq)]
-pub enum ExternalStub {
-    Missing,
-    UserDirectory(PathBuf),
-    Fallback(PathBuf),
-}
-
-impl ExternalStub {
-    #[inline]
-    pub fn path(&self) -> Option<&Path> {
-        match self {
-            Self::Missing => None,
-            Self::UserDirectory(path) | Self::Fallback(path) => Some(path),
-        }
-    }
-
-    #[inline]
-    pub fn overrides_inline(&self) -> bool {
-        matches!(self, Self::UserDirectory(_))
-    }
-}
-
 /// A library inlined in a later stub document.
 #[derive(Clone, Debug, Default)]
 pub struct Inlined {
@@ -103,164 +79,189 @@ pub fn parse_loader_bytes(
         .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
         .with_kind(ErrorKind::InvalidInput)
 }
-/// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
-/// needs them, so they are read on that miss rather than with the exports.
-pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
-    if is_json_tbd(whole) {
-        return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
-    }
-    bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
-}
 fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     read_dylib(name, data, cputype).map_err(|error| bald_macho_read::error_in(name, error))
 }
 
+/// What the load commands of a dylib say.
+#[derive(Default)]
+struct Found {
+    dylib: MachoDylib,
+    install_name: Option<String>,
+    /// An export command is authoritative even when it exports nothing.
+    has_export_trie: bool,
+    symtab: Option<SymtabCommand>,
+}
+
 fn read_dylib(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     let hdr: MachHeader64 = bald_macho_read::read_header(data)?;
-    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");
     }
-    let commands = command_iter(data, &hdr)?;
-    let mut install_name = None;
-    let mut reexported = Vec::new();
-    let mut allowable_clients = Vec::new();
-    let mut parent_umbrella = None;
-    let mut compatibility_version = 0x1_0000u32;
-    let mut current_version = 0x1_0000u32;
-    let mut exports: Vec<Vec<u8>> = Vec::new();
-    let mut weak_exports: Vec<Vec<u8>> = Vec::new();
-    let mut thread_local_exports = Vec::new();
-    let mut has_export_trie = false;
-    let mut section_kinds = Vec::new();
-    let mut symtab: Option<(usize, usize, usize, usize)> = None; // symoff,nsyms,stroff,strsize
-    for (off, lc, command) in commands {
-        let cmdsize = command.len();
-        match lc.cmd {
-            LC_SUB_CLIENT | LC_SUB_FRAMEWORK => {
-                let start = read_at::<u32>(command, 8, "LC_SUB_CLIENT")? as usize;
-                let rest = command.get(start..).filter(|_| start >= 12).context("invalid LC_SUB_CLIENT offset")?;
-                let end = memchr::memchr(0, rest).context("unterminated LC_SUB_CLIENT")?;
-                let text = std::str::from_utf8(&rest[..end])?.to_owned();
-                match lc.cmd {
-                    LC_SUB_CLIENT => allowable_clients.push(text),
-                    _ => parent_umbrella = Some(text),
-                }
-            }
-            LC_ID_DYLIB | LC_REEXPORT_DYLIB => {
-                let dc: DylibCommand = read_at(command, 0, "LC_ID_DYLIB")?;
-                if lc.cmd == LC_ID_DYLIB {
-                    compatibility_version = dc.compatibility_version;
-                    current_version = dc.current_version;
-                }
-                let command_end = off + cmdsize;
-                let nstart = off
-                    .checked_add(dc.name_off as usize)
-                    .filter(|&start| start >= off + std::mem::size_of::<DylibCommand>() && start < command_end)
-                    .with_context(|| format!("{name}: bad LC_ID_DYLIB name offset"))?;
-                let rest = &data[nstart..command_end];
-                let end = rest
-                    .iter()
-                    .position(|&byte| byte == 0)
-                    .with_context(|| format!("{name}: unterminated LC_ID_DYLIB name"))?;
-                let dylib_name = std::str::from_utf8(&rest[..end])
-                    .with_context(|| format!("{name}: LC_ID_DYLIB name is not UTF-8"))?
-                    .to_owned();
-                if lc.cmd == LC_ID_DYLIB {
-                    install_name = Some(dylib_name);
-                } else if hdr.flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {
-                    // As ld64.lld: the flag promises dyld no re-exports.
-                    reexported.push(dylib_name);
-                }
-            }
-            LC_DYLD_INFO_ONLY | LC_DYLD_INFO | LC_DYLD_EXPORTS_TRIE => {
-                let (start, size) = if lc.cmd == LC_DYLD_EXPORTS_TRIE {
-                    let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
-                    (trie.dataoff as usize, trie.datasize as usize)
-                } else {
-                    let info: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
-                    (info.export_off as usize, info.export_size as usize)
-                };
-                has_export_trie = true;
-                if size > 0 {
-                    let end = array_bounds::<1>(data, start, size, "export trie")?;
-                    let names = bald_macho_export_trie::decode(&data[start..end])
-                        .with_context(|| format!("{name}: malformed export trie"))?;
-                    exports.extend(names.all);
-                    weak_exports.extend(names.weak);
-                    thread_local_exports.extend(names.tlv);
-                }
-            }
-            LC_SYMTAB => {
-                let st: SymtabCommand = read_at(command, 0, "LC_SYMTAB")?;
-                symtab = Some((st.symoff as usize, st.nsyms as usize, st.stroff as usize, st.strsize as usize));
-            }
-            _ => {}
-        }
-    }
-    let install_name = match install_name {
+    let Found { mut dylib, install_name, has_export_trie, symtab } = read_commands(name, data, &hdr)?;
+    dylib.install_name = match install_name {
         Some(install_name) => install_name,
-        None if matches!(bald_macho_read::filetype(data), MH_EXECUTE | MH_BUNDLE) => name.to_owned(),
+        None if matches!(hdr.filetype, MH_EXECUTE | MH_BUNDLE) => name.to_owned(),
         None => bail!("{name}: dylib missing LC_ID_DYLIB load command"),
     };
-    // An export command is authoritative even when it exports nothing.
-    // Only older dylibs without one use the external-defined symbol table.
-    if let Some((symoff, nsyms, stroff, strsize)) = symtab.filter(|_| !has_export_trie) {
-        let segment = if arm { bald_macho_types::LC_SEGMENT } else { bald_macho_types::LC_SEGMENT_64 };
-        for (_, lc, command) in command_iter(data, &hdr)? {
-            if lc.cmd == segment {
-                for section in bald_macho_read::section_headers(command, arm)? {
-                    section_kinds.push(section?.flags & bald_macho_types::SECTION_TYPE);
-                }
+    // Only older dylibs without a trie use the external-defined symbol table.
+    if let Some(symtab) = symtab.filter(|_| !has_export_trie) {
+        symbol_exports(name, data, &hdr, &symtab, &mut dylib)?;
+    }
+    dylib.app_extension_unsafe = hdr.flags & bald_macho_types::MH_APP_EXTENSION_SAFE == 0;
+    dylib.dead_strippable = hdr.flags & bald_macho_types::MH_DEAD_STRIPPABLE_DYLIB != 0;
+    dylib.own_exports = dylib.exports.len();
+    Ok(dylib)
+}
+
+fn read_commands(name: &str, data: &[u8], hdr: &MachHeader64) -> Result<Found> {
+    let mut found = Found::default();
+    found.dylib.compatibility_version = 0x1_0000;
+    found.dylib.current_version = 0x1_0000;
+    for (_, lc, command) in command_iter(data, hdr)? {
+        read_command(name, data, hdr.flags, lc.cmd, command, &mut found)?;
+    }
+    Ok(found)
+}
+
+fn read_command(name: &str, data: &[u8], flags: u32, code: u32, command: &[u8], found: &mut Found) -> Result<()> {
+    match code {
+        LC_SUB_CLIENT => found.dylib.allowable_clients.push(command_text(command, 12, "LC_SUB_CLIENT")?),
+        LC_SUB_FRAMEWORK => found.dylib.parent_umbrella = Some(command_text(command, 12, "LC_SUB_FRAMEWORK")?),
+        LC_ID_DYLIB => {
+            let id: DylibCommand = read_at(command, 0, "LC_ID_DYLIB")?;
+            found.dylib.compatibility_version = id.compatibility_version;
+            found.dylib.current_version = id.current_version;
+            found.install_name = Some(command_text(command, size_of::<DylibCommand>(), "LC_ID_DYLIB")?);
+        }
+        LC_REEXPORT_DYLIB => {
+            let library = command_text(command, size_of::<DylibCommand>(), "LC_REEXPORT_DYLIB")?;
+            // As ld64.lld: the flag promises dyld no re-exports.
+            if flags & bald_macho_types::MH_NO_REEXPORTED_DYLIBS == 0 {
+                found.dylib.reexported.push(library);
             }
         }
-        let strtab_end = array_bounds::<1>(data, stroff, strsize, "dylib string table")?;
-        let strtab = &data[stroff..strtab_end];
-        validate_string_table(name, strtab, "dylib string table")?;
-        let entries = bald_macho_read::symbols(data, symoff, nsyms, arm, "dylib symbol table")?;
-        for (i, sym) in entries.enumerate() {
-            let sym = sym?;
-            if sym.n_strx as usize >= strtab.len() {
-                let offset = sym.n_strx;
-                bail!("{name}: dylib symbol {i} name offset {offset} is outside its string table");
-            }
-            if sym.is_stab() || !sym.is_ext() || !(sym.is_defined_sect() || sym.is_absolute()) {
-                continue;
-            }
-            if sym.n_strx == 0 {
-                bail!("{name}: exported dylib symbol {i} has an empty name");
-            }
-            let base = stroff + sym.n_strx as usize;
-            let rest = &data[base..strtab_end];
-            let end = rest.iter().position(|&b| b == 0).unwrap();
-            if sym.is_weak_def() {
-                weak_exports.push(rest[..end].to_vec());
-            }
-            if sym.is_defined_sect()
-                && section_kinds.get(sym.n_sect.saturating_sub(1) as usize)
-                    == Some(&bald_macho_types::S_THREAD_LOCAL_VARIABLES)
-            {
-                thread_local_exports.push(rest[..end].to_vec());
-            }
-            exports.push(rest[..end].to_vec());
+        LC_DYLD_EXPORTS_TRIE => {
+            let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
+            trie_exports(name, data, trie.dataoff, trie.datasize, found)?;
+        }
+        LC_DYLD_INFO_ONLY | LC_DYLD_INFO => {
+            let info: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
+            trie_exports(name, data, info.export_off, info.export_size, found)?;
+        }
+        LC_SYMTAB => found.symtab = Some(read_at(command, 0, "LC_SYMTAB")?),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The text of a load command, whose offset is at 8, after its fixed part.
+fn command_text(command: &[u8], fixed: usize, what: &str) -> Result<String> {
+    let start = read_at::<u32>(command, 8, what)? as usize;
+    let rest = command.get(start..).filter(|_| start >= fixed).with_context(|| format!("invalid {what} offset"))?;
+    let end = memchr::memchr(0, rest).with_context(|| format!("unterminated {what}"))?;
+    let text = std::str::from_utf8(&rest[..end]).with_context(|| format!("{what} name is not UTF-8"))?;
+    Ok(text.to_owned())
+}
+
+fn trie_exports(name: &str, data: &[u8], start: u32, size: u32, found: &mut Found) -> Result<()> {
+    found.has_export_trie = true;
+    if size > 0 {
+        let start = start as usize;
+        let end = array_bounds::<1>(data, start, size as usize, "export trie")?;
+        let names = bald_macho_export_trie::decode(&data[start..end])
+            .with_context(|| format!("{name}: malformed export trie"))?;
+        found.dylib.exports.extend(names.all);
+        found.dylib.weak_exports.extend(names.weak);
+        found.dylib.thread_local_exports.extend(names.tlv);
+    }
+    Ok(())
+}
+
+/// The type of each section.
+fn section_kinds(data: &[u8], hdr: &MachHeader64) -> Result<Vec<u32>> {
+    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
+    let segment = if arm { bald_macho_types::LC_SEGMENT } else { bald_macho_types::LC_SEGMENT_64 };
+    let mut kinds = Vec::new();
+    for (_, lc, command) in command_iter(data, hdr)? {
+        if lc.cmd == segment {
+            segment_kinds(command, arm, &mut kinds)?;
         }
     }
-    Ok(MachoDylib {
-        app_extension_unsafe: hdr.flags & bald_macho_types::MH_APP_EXTENSION_SAFE == 0,
-        dead_strippable: hdr.flags & bald_macho_types::MH_DEAD_STRIPPABLE_DYLIB != 0,
-        thread_local_exports,
-        install_name,
-        own_exports: exports.len(),
-        exports,
-        weak_exports,
-        reexported,
-        compatibility_version,
-        current_version,
-        allowable_clients,
-        parent_umbrella,
-        ..MachoDylib::default()
-    })
+    Ok(kinds)
 }
+
+fn segment_kinds(command: &[u8], arm: bool, kinds: &mut Vec<u32>) -> Result<()> {
+    for section in bald_macho_read::section_headers(command, arm)? {
+        let section = section?;
+        kinds.push(section.flags & bald_macho_types::SECTION_TYPE);
+    }
+    Ok(())
+}
+
+/// Export what the symbol table defines for others.
+fn symbol_exports(
+    name: &str,
+    data: &[u8],
+    hdr: &MachHeader64,
+    symtab: &SymtabCommand,
+    dylib: &mut MachoDylib,
+) -> Result<()> {
+    let kinds = section_kinds(data, hdr)?;
+    let arm = hdr.magic == bald_macho_types::MH_MAGIC;
+    let start = symtab.stroff as usize;
+    let end = array_bounds::<1>(data, start, symtab.strsize as usize, "dylib string table")?;
+    let strings = &data[start..end];
+    validate_string_table(name, strings, "dylib string table")?;
+    let rows =
+        bald_macho_read::symbols(data, symtab.symoff as usize, symtab.nsyms as usize, arm, "dylib symbol table")?;
+    for (i, row) in rows.enumerate() {
+        symbol_export(name, strings, &kinds, i, &row?, dylib)?;
+    }
+    Ok(())
+}
+
+#[inline]
+fn is_export(sym: &Nlist64) -> bool {
+    !sym.is_stab() && sym.is_ext() && (sym.is_defined_sect() || sym.is_absolute())
+}
+
+#[inline]
+fn symbol_export(
+    name: &str,
+    strings: &[u8],
+    kinds: &[u32],
+    i: usize,
+    sym: &Nlist64,
+    dylib: &mut MachoDylib,
+) -> Result<()> {
+    let offset = sym.n_strx as usize;
+    if offset >= strings.len() {
+        bail!("{name}: dylib symbol {i} name offset {offset} is outside its string table");
+    }
+    if !is_export(sym) {
+        return Ok(());
+    }
+    if offset == 0 {
+        bail!("{name}: exported dylib symbol {i} has an empty name");
+    }
+    let rest = &strings[offset..];
+    let end = memchr::memchr(0, rest).context("unterminated dylib symbol name")?;
+    let symbol = &rest[..end];
+    // As in ld64 and LLD, the bit also counts for an absolute symbol.
+    if sym.n_desc & bald_macho_types::N_WEAK_DEF != 0 {
+        dylib.weak_exports.push(symbol.to_vec());
+    }
+    if sym.is_defined_sect()
+        && sym.n_sect != 0
+        && kinds.get(usize::from(sym.n_sect) - 1) == Some(&bald_macho_types::S_THREAD_LOCAL_VARIABLES)
+    {
+        dylib.thread_local_exports.push(symbol.to_vec());
+    }
+    dylib.exports.push(symbol.to_vec());
+    Ok(())
+}
+
 pub fn is_tbd(data: &[u8]) -> bool {
     // Bytes, not text: 64 bytes may end inside a UTF-8 sequence. TAPI v1
     // opens with a bare `---`; the later YAML versions name their tag.

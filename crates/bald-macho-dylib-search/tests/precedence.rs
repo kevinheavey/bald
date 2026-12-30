@@ -1,6 +1,5 @@
 use bald_macho_driver_paths::Search;
-use bald_macho_dylib::ExternalStub;
-use bald_macho_dylib_search::find_outside_stub;
+use bald_macho_dylib_search::{ExternalStub, find_outside_stub};
 use std::path::{Path, PathBuf};
 
 fn probe(install: &str, available: &[&str]) -> (ExternalStub, Vec<PathBuf>) {

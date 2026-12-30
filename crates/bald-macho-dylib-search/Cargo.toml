@@ -9,7 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 bald-input-cache-state.workspace = true
-bald-macho-dylib.workspace = true
+bald-macho-tbd-json-schema.workspace = true
+bald-macho-tbd-policy.workspace = true
 bald-macho-driver-paths.workspace = true
 bald-macho-read.workspace = true
 bald-macho-fat.workspace = true

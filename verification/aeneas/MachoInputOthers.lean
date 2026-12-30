@@ -188,7 +188,7 @@ theorem parse_rest_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoO
   obtain ⟨head,parts,rows,indirect,all⟩ := MachoLink.Bald.parsed lean
   obtain ⟨cpu,subtype,_,_,_,magic,hc,hs,known,_,_,_,_,_,hf⟩ := MachoLink.Read.header_walk all.header
   have magic := (field_num magic).symm
-  obtain ⟨_,is⟩ := header_ok pods head_ magic
+  obtain ⟨_,is⟩ := header_ok pods.toReads head_ magic
   obtain ⟨t0,fresh,steps⟩ := commands_ok pods is all.header commands
   have none_ : t0.linker_options.val = [] ∧ t0.optimization_hints.val = [] ∧ t0.data_in_code.2.val = 0 ∧ t0.platform.val = 0 ∧ t0.minimum_os.val = 0 := by
     unfold Tables.Insts.CoreDefaultDefault.default at fresh

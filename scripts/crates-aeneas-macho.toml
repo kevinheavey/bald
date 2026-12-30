@@ -529,8 +529,14 @@ LinkBytes = []
 LinkFields = []
 ParseRun = []
 ParseLoops = []
+MachoReadBytes = []
+MachoReadNames = []
+MachoReadCommands = []
+MachoReadRows = []
+MachoReadTable = []
 MachoInputBytes = []
 RecordSize = []
+MachoReadWitness = []
 MachoInputWitness = ["pods"]
 MachoInputCommands = ["commands_ok"]
 MachoInputNames = ["name_kept"]
@@ -747,3 +753,51 @@ modules = { Straight = [], PartialLoop = [], MachoLiveCases = [], MachoLiveVisit
 
 [macho-live.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+
+# What Bald reads from a dylib.
+[macho-dylib]
+uses = ["binary-read"]
+like = "macho-atoms"
+arbitrary = true
+labels = true
+roots = ["crate::read_dylib"]
+include = ["bald_macho_export_trie::_", "bald_binary_read::_", "bald_macho_types::_", "bald_macho_read::_"]
+cases = "MachoDylibReadCases"
+
+[macho-dylib.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+LinkBytes = []
+LinkFields = []
+ParseRun = []
+ParseLoops = []
+RecordSize = []
+MachoReadBytes = []
+MachoReadNames = []
+MachoReadCommands = []
+MachoReadRows = []
+MachoReadTable = []
+MachoInputNumbers = ["uleb_ok"]
+VecRuns = []
+MachoDylibTrie = ["decode_ok"]
+MachoDylibCommands = ["read_command_ok", "commands_ok"]
+MachoReadWitness = []
+MachoDylibWitness = ["pods"]
+MachoDylibSymbols = ["symbol_export_ok", "symbol_exports_ok"]
+MachoDylibRead = ["read_dylib_ok"]
+
+[macho-dylib.models]
+"anyhow.Error" = "Unit"
+"Usize.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "fun e => ok e"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"

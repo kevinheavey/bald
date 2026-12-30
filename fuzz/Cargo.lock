@@ -133,6 +133,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-archive-walk"
+version = "0.1.0"
+dependencies = [
+ "bald-ar",
+]
+
+[[package]]
 name = "bald-arena-core"
 version = "4.1.0"
 dependencies = [
@@ -2858,6 +2865,7 @@ version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
+ "bald-archive-walk",
  "bald-error",
  "bald-input-archive-index",
  "bald-input-cache-state",

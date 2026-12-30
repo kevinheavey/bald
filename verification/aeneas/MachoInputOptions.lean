@@ -12,15 +12,6 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-theorem upto_length (l : List Std.U8) : (upto l).length = l.findIdx (fun x => decide (x = 0#u8)) := by
-  unfold upto
-  induction l with
-  | nil => rfl
-  | cons b l ih =>
-    rw [List.takeWhile_cons,List.findIdx_cons]
-    by_cases h : b = 0#u8 <;> simp [h]
-    simpa using ih
-
 /-- A word from `p` on, which a zero ends. -/
 theorem word_ok {l : List Std.U8} {p : Nat} {w} (h : MachoLink.Read.name (bytes l) p (bytes l).size = .ok w) (le : p ≤ l.length) :
     w = CoreLink.spell (bytes (upto (l.drop p))) ∧ CoreLink.findZero (bytes l) p (bytes l).size = p + (upto (l.drop p)).length := by
@@ -31,23 +22,6 @@ theorem word_ok {l : List Std.U8} {p : Nat} {w} (h : MachoLink.Read.name (bytes 
   cases h
   rw [Nat.min_self,size,cut_name l p _ (by omega),zero_found l _ _ (by omega),all]
   exact ⟨rfl,rfl⟩
-
-theorem owned_ok {s : Str} {t : String} (valid : (Str.utf8 s).validateUTF8 = true) (h : Str.Insts.AllocBorrowToOwnedString.to_owned s = ok t) : CoreLink.named t = CoreLink.spell (bytes (Slice.val s)) := by
-  have spec := Str.Insts.AllocBorrowToOwnedString.to_owned.spec s (ByteArray.validateUTF8_eq_true_iff.mp valid)
-  rw [h] at spec
-  simp only [WP.spec_ok] at spec
-  unfold CoreLink.named
-  rw [show t.toUTF8 = _ from spec]
-  congr 1
-  apply ByteArray.ext
-  unfold Str.utf8 bytes raw
-  simp only [List.data_toByteArray]
-  congr 1
-  apply List.map_congr_left
-  intro b _
-  apply UInt8.toNat_inj.mp
-  show b.val % 256 = b.bv.toNat
-  exact Nat.mod_eq_of_lt b.bv.isLt
 
 theorem option_ok (pods : Pods σ) {nm : Str} {command : Slice Std.U8} {args} (h : linker_option (σ := σ) nm command = ok (.Ok args)) :
     ∀ words, Worded (bytes command.val) (num command.val 8 4) 12 words → args.val.map CoreLink.named = words := by

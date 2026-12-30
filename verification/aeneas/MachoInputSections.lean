@@ -1,5 +1,6 @@
 import MachoInputNames
 import MachoInputCommands
+import MachoReadRows
 
 /-! Sections and their relocation records. -/
 open Aeneas Aeneas.Std Result bald_macho_atoms bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
@@ -289,57 +290,6 @@ theorem section_pushed (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {sc : Sect
 
 /-! ## The sections of a segment -/
 
-/-- The headers of a segment, before the one at `i`. -/
-structure Headers (command : List Std.U8) (n i : Nat) (it : core.iter.adapters.map.Map (core.ops.range.Range Std.Usize) bald_macho_read.section_headers.closure) : Prop where
-  room : 72 + 80*n ≤ command.length
-  stop : it.iter.end.val = n
-  start : it.iter.start.val = i
-  first : it.f.1 = 72#usize
-  stride : it.f.2.1 = 80#usize
-  wide : it.f.2.2.1 = false
-  bytes : it.f.2.2.2.val = command
-
-abbrev headers_next := core.iter.adapters.map.Map.next (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
-  (bald_macho_read.section_headers.closure.Insts.CoreOpsFunctionFnMutTupleUsizeResultSection64Error (σ := σ))
-
-theorem headers_ok (pods : Pods σ) {command : List Std.U8} {n i : Nat} {it it' o} (at_ : Headers command n i it) (h : headers_next (σ := σ) it = ok (o,it')) :
-    (o = none ∧ n ≤ i) ∨ i < n ∧ ((∃ e, o = some (.Err e)) ∨ ∃ sc, o = some (.Ok sc) ∧ SectionOf (field command (72+80*i) 80) sc ∧ Headers command n (i+1) it') := by
-  obtain ⟨it,f1,f2,f3,f4⟩ := it
-  obtain ⟨room,stop,start,rfl,rfl,rfl,rfl⟩ := at_
-  unfold headers_next core.iter.adapters.map.Map.next at h
-  peel h with x go
-  obtain ⟨y,it1⟩ := x
-  rcases ParseRun.range_ok go with ⟨rfl,past⟩ | ⟨rfl,lt,stop1,next⟩
-  · cases same h
-    exact .inl ⟨rfl,by simp only at past stop start; omega⟩
-  · simp only at lt stop1 next stop start room
-    refine .inr ⟨by omega,?_⟩
-    peel h with z run
-    obtain ⟨r,f⟩ := z
-    cases same h
-    unfold bald_macho_read.section_headers.closure.Insts.CoreOpsFunctionFnMutTupleUsizeResultSection64Error.call_mut at run
-    dsimp only at run
-    peel run with a times
-    have times : a.val = it.start.val * 80 := by
-      have : a.val = it.start.val * (80#usize : Std.Usize).val := by
-        first
-        | exact ParseRun.times times
-        | exact ParseRun.scaled times (Nat.le_trans (by simp; omega) f4.property)
-      simpa using this
-    peel run with p sum
-    have sum : p.val = 72 + a.val := by
-      have : p.val = (72#usize : Std.Usize).val + a.val := by sum sum under f4.len
-      simpa using this
-    simp only [Bool.false_eq_true,ite_false] at run
-    peel run with r1 read
-    cases same run
-    cases r with
-    | Err e => exact .inl ⟨e,rfl⟩
-    | Ok sc =>
-      obtain ⟨_,is⟩ := read_ok pods.section_ read
-      refine .inr ⟨sc,rfl,?_,room,by rw [stop1]; exact stop,by simp only; omega,rfl,rfl,rfl,rfl⟩
-      rwa [show 72+80*i = p.val by omega]
-
 /-- One section after another, from header `i` on. -/
 def Added (d command : List Std.U8) (n i : Nat) (t t' : List MachoSection) (r r' : List Std.U32) : Prop :=
   ∃ more slots, t' = t ++ more ∧ r' = r ++ slots ∧ more.length = n-i ∧ slots.length = n-i ∧ ∀ (k : Nat) (s : MachoSection), more[k]? = some s →
@@ -358,7 +308,7 @@ theorem sections_loop (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {command : 
     unfold read_sections_loop.body at step
     peel step with x go
     obtain ⟨y,it1⟩ := x
-    rcases headers_ok pods at_ go with ⟨rfl,_⟩ | ⟨lt,_⟩
+    rcases headers_ok pods.toReads at_ go with ⟨rfl,_⟩ | ⟨lt,_⟩
     · cases same step
       cases same h
       exact .inr ⟨rfl,[],[],by simp,by simp,by simp [left],by simp [left],by simp⟩
@@ -381,7 +331,7 @@ theorem sections_loop (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {command : 
       cases same h
       obtain ⟨e,rfl⟩ := residual_is back
       exact ⟨e,rfl⟩
-    rcases headers_ok pods at_ go with ⟨_,past⟩ | ⟨lt,⟨e,rfl⟩ | ⟨sc,rfl,is,more⟩⟩
+    rcases headers_ok pods.toReads at_ go with ⟨_,past⟩ | ⟨lt,⟨e,rfl⟩ | ⟨sc,rfl,is,more⟩⟩
     · omega
     · peel step with cf tried
       rcases branched.mp tried with ⟨_,no,_⟩ | ⟨_,_,rfl⟩
@@ -434,41 +384,12 @@ theorem segment_ok (pods : Pods σ) {nm : Str} {d command : Slice Std.U8} {t t' 
     peel h with r1 back
     cases same h
     exact (residual_ok back).elim
-  unfold bald_macho_read.section_headers at head
-  simp only [Bool.false_eq_true,ite_false] at head
-  peel head with y read
-  pass head with seg is
-  subst is
-  obtain ⟨_,count⟩ := read_ok pods.segment read
-  rw [show (0#usize : Std.Usize).val = 0 from rfl,num_part _ _ _ _ _ (by decide)] at count
-  peel head with c wide
-  obtain rfl := same wide
-  peel head with o size
-  peel head with r1 fine
-  pass head with bytes_ is
-  subst is
-  peel head with r2 bound
-  pass head with e is
-  subst is
-  obtain ⟨sum,le⟩ := array_ok bound
-  have product := Usize.checked_mul_bv_spec (UScalar.cast .Usize seg.nsects) 80#usize
-  have size : Usize.checked_mul (UScalar.cast .Usize seg.nsects) 80#usize = some bytes_ := by
-    rw [same size]
-    cases o with
-    | none => simp [core.option.Option.Insts.AnyhowContextTNever.context] at fine
-    | some x => simpa [core.option.Option.Insts.AnyhowContextTNever.context] using fine
-  rw [size] at product
-  have product := product.2.1
-  rw [widened,count] at product
-  have room : 72 + 80*num command.val 64 4 ≤ command.val.length := by simp at sum product; omega
+  obtain ⟨room,at_⟩ := headers_open pods.toReads head
   refine ⟨room,?_⟩
-  peel head with m map
-  cases same head
-  cases same map
   dsimp only at h
   peel h with z run
   obtain ⟨t1,r1,o⟩ := z
-  rcases sections_loop pods _ 0 rfl ⟨room,by rw [widened]; exact count,rfl,rfl,rfl,rfl,rfl⟩ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
+  rcases sections_loop pods _ 0 rfl at_ run with ⟨e,rfl⟩ | ⟨rfl,added_⟩
   · cases same h
   · cases same h
     exact added_

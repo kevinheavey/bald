@@ -83,8 +83,11 @@ def catalog(form):
             raise ValueError(f"{name} uses a crate without an earlier entry")
         # The proofs of a used crate import those of the crates it uses itself.
         crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared", "like"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
+        if (like := crate.get("like")) and like not in list(crates)[:i]:
+            raise ValueError(f"{name} is like a crate without an earlier entry")
+        crate["name"] = name
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
         there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
@@ -263,6 +266,15 @@ def references(crates):
 
 def generated_name(crate):
     return "".join(part.capitalize() for part in crate.split("-"))
+
+
+def proof(crate, module):
+    """The text of a proof module. If it is about the entry that this one is `like`, it is about this one instead."""
+    text = (SRC / f"{module}.lean").read_text()
+    if like := crate.get("like"):
+        text = re.sub(rf"^import {generated_name(like)}$", f"import {generated_name(crate['name'])}", text, flags=re.M)
+        text = re.sub(rf"\bbald_{like.replace('-', '_')}\b", f"bald_{crate['name'].replace('-', '_')}", text)
+    return text
 
 
 def dependencies(target, modules):
@@ -962,7 +974,7 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
-        if name in {"dynamic", "input-parse", "macho-atoms"}:
+        if name in {"dynamic", "input-parse", "macho-atoms", "macho-dylib"}:
             bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
@@ -988,8 +1000,8 @@ class Mode:
         return self.run(cwd, self.tools["lean"], "-DwarningAsError=true", "-o", f"{module}.olean", f"{module}.lean",
                         LEAN_PATH=self.path(cwd, crate))
 
-    def copy(self, cwd, module):
-        text = (SRC / f"{module}.lean").read_text()
+    def copy(self, cwd, crate, module):
+        text = proof(crate, module)
         if FORBIDDEN.search(text):
             raise ValueError(f"unexpected declaration in {module}")
         (cwd / f"{module}.lean").write_text(text)
@@ -998,7 +1010,7 @@ class Mode:
         def check(cwd, module):
             if self.shared.build and self.shared.references.intersection(imports(SRC / f"{module}.lean")):
                 self.shared.join()
-            self.copy(cwd, module)
+            self.copy(cwd, crate, module)
             return self.lean(cwd, crate, module)
 
         def once(module):
@@ -1053,9 +1065,9 @@ class Mode:
                 return done.returncode, f"{report}error: stopped at {name}\n"
         return 0, report
 
-    def skip_unused(self, cwd, module, unused):
+    def skip_unused(self, cwd, crate, module, unused):
         """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
-        text, skipped = (SRC / f"{module}.lean").read_text(), set()
+        text, skipped = proof(crate, module), set()
         lines = text.split("\n")
         # Lean takes no option for a single declaration of a mutual block.
         blocks = [(text.count("\n", 0, block.start()), text.count("\n", 0, block.end()))
@@ -1074,7 +1086,7 @@ class Mode:
         # The crate's own modules are not compiled yet, so one that the cases import first becomes part of them.
         # Those that read no translation are.
         for module in filter(self.shared.reads_code, set(crate["modules"]) & set(imports(SRC / f"{crate['cases']}.lean"))):
-            text = text.replace(f"import {module}\n", (SRC / f"{module}.lean").read_text())
+            text = text.replace(f"import {module}\n", proof(crate, module))
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
 
     def baseline(self, name, crate, rows, edited, pool):
@@ -1133,7 +1145,7 @@ class Mode:
         report = self.prove(cwd, crate, [module for module in crate["modules"] if module not in own])
         self.shared.join()
         for module in own:
-            self.copy(cwd, module)
+            self.copy(cwd, crate, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
         files = [generated, "Observe?", *own]
         if compiled and not edited:
@@ -1246,8 +1258,8 @@ class Mode:
         unused = self.unused[name][f"{module}:{theorem}"]
         used = list(filter(self.shared.reads_code, dependencies(module, list(crate["modules"]))))
         for other in used:
-            self.skip_unused(cwd, other, unused)
-        skipped = self.skip_unused(cwd, module, unused)
+            self.skip_unused(cwd, crate, other, unused)
+        skipped = self.skip_unused(cwd, crate, module, unused)
         # A skipped proof leaves hypotheses, tactics and `termination_by` unused. The
         # proofs of the crate as shipped were already checked without warnings.
         check = self.apart if self.alone[name] else self.together

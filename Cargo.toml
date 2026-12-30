@@ -59,6 +59,7 @@ bald-android-relocs = { path = "crates/bald-android-relocs", version = "16.0.0" 
 bald-ar = { path = "crates/bald-ar", version = "2.4.0" }
 bald-archive-extract = { path = "crates/bald-archive-extract", version = "1.8.0" }
 bald-archive-providers = { path = "crates/bald-archive-providers", version = "1.2.0" }
+bald-archive-walk = { path = "crates/bald-archive-walk", version = "0.1.0" }
 bald-arena-core = { path = "crates/bald-arena-core", version = "4.1.0" }
 bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
 bald-arena-stock = { path = "crates/bald-arena-stock", version = "3.0.0" }

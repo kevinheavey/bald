@@ -1,5 +1,28 @@
-use bald_macho_dylib::ExternalStub;
 use std::path::{Path, PathBuf};
+
+/// Search result for a library inlined in a stub. Only a hit through
+/// an explicit library or framework directory overrides that document.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExternalStub {
+    Missing,
+    UserDirectory(PathBuf),
+    Fallback(PathBuf),
+}
+
+impl ExternalStub {
+    #[inline]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Missing => None,
+            Self::UserDirectory(path) | Self::Fallback(path) => Some(path),
+        }
+    }
+
+    #[inline]
+    pub fn overrides_inline(&self) -> bool {
+        matches!(self, Self::UserDirectory(_))
+    }
+}
 
 /// Where ld64 keeps public libraries, which a client links directly when a
 /// library it links re-exports one: `/usr/lib/<name>`, or the top level of
@@ -149,7 +172,7 @@ pub fn find_reexport_fallback(
         }
     };
     let candidates: Vec<PathBuf> = match install.strip_prefix("@rpath/") {
-        Some(rest) => bald_macho_dylib::rpaths(from_data, cputype, subtype, arch)
+        Some(rest) => rpaths(from_data, cputype, subtype, arch)
             .iter()
             .chain(runtime_paths)
             .filter_map(|rpath| match rpath.starts_with(b"@") {
@@ -304,4 +327,13 @@ fn dependencies_with_minimum(
         }
     }
     Ok((dependencies, children, minimum))
+}
+
+/// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
+/// needs them, so they are read on that miss rather than with the exports.
+fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&str>) -> Vec<Vec<u8>> {
+    if bald_macho_tbd_json_schema::values::is_json_tbd(whole) {
+        return bald_macho_tbd_json_schema::rpaths(whole, arch).into_iter().map(String::into_bytes).collect();
+    }
+    bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }

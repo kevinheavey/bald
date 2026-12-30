@@ -262,6 +262,46 @@ On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 obj
 - **Options.** Bald leaves out a command without arguments.
 - **Platforms.** A file can have several. Bald's record has the last one, and the driver looks for the others in the file.
 
+### Reading dylibs
+
+`read_dylib_ok` in [MachoDylibRead](../verification/aeneas/MachoDylibRead.lean) says about the Rust: if `read_dylib` and the Lean linker's `Library.readImage` both accept a dylib,
+Bald's record stands for the Lean linker's ([`Dylib.Means`](../verification/MachoLinkBaldDylib.lean)): the install name, the versions, the libraries that it passes on, who may link it, its umbrella,
+whether an unused one may be dropped, and the names that it exports, with those of weak definitions and of thread-local variables.
+
+- **Export tries.** Both linkers walk the tree, but the Lean linker takes the children of a node from last to first. So the lists have the same names, the same number of times, in another order.
+  `decode_ok` in [MachoDylibTrie](../verification/aeneas/MachoDylibTrie.lean) proves that Bald's walk, which has a stack and one buffer for the name, gives the names of the tree in the file's order.
+  Bald also accepts tries that share nodes. The Lean linker refuses them.
+- **Old dylibs.** One without a trie exports what its symbol table defines for others.
+- **Not covered.** The claim has run paths and platforms, which Bald reads elsewhere, and universal files, from which `dylib_slice` takes one part. Several commands
+  that each name an umbrella are left out: Bald takes the last name, and the Lean linker the first.
+
+The assumptions about records are those for objects, for two more commands. [MachoDylibWitness](../verification/aeneas/MachoDylibWitness.lean) shows that they can hold.
+
+The proof led to two small corrections, both for dylibs without a trie. A symbol with an absolute value can be a weak definition, as in ld64 and LLD. One without a section isn't thread-local,
+whatever the first section holds.
+
+On 2026-12-30 both readers agreed about 48 dylibs for both processors: some that LLD wrote for old and new systems, the same ones without their tries, and all of these again with a client and an umbrella added.
+
+### Reading archives
+
+[bald-archive-walk](../crates/bald-archive-walk/src/lib.rs) finds the members of an archive for all formats, and `bald-input-archive` reads each one through it. `members_ok` in
+[ArchiveMembers](../verification/aeneas/ArchiveMembers.lean) proves about the Rust: where Bald and the Lean linker's `Archive.read` both accept a regular archive, they find the same members, at the
+same places in the same order, with the same contents. The names agree too if they stand in front of the contents, as Apple's `ar` writes long ones, or in the header itself.
+
+The theorem leaves out:
+
+- names that a GNU archive keeps in a table. Bald and the Lean linker end them differently if a line of the table has no slash. The members and contents are the same.
+- thin archives.
+- the code around it, which slices the contents out on several threads and makes the names for messages.
+
+Its conditions are true of ordinary files. If the first name is written into the header and starts with `__.SYMDEF`, it has to be one of the three that tools write for an index, and
+Bald must not imitate LLD, which takes it for a member. Every member's name has to be readable, or Bald refuses the archive.
+
+The proof led to a correction. Bald left out a member whose name only starts like that of an index, such as `__.SYMDEFx.o`. LLD keeps it, as does the Lean linker.
+
+On 2026-12-30 both readers agreed about 68 archives, with the 54 libraries that Rust has for both processors: places, sizes, sums of the contents and names of 1,993 members.
+For 8,037 archives of this and other systems, Bald found the same members before and after the change, except in the ones written to show the mistake.
+
 ### Cutting sections into pieces
 
 The Lean linker always cuts sections at symbols and around records (`ObjectFile.divide`). Bald cuts there too for `-dead_strip`, and otherwise only around what can be merged. So each
