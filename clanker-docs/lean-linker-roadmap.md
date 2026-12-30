@@ -4486,12 +4486,24 @@ Stages `Laid` and `Places` of [the Mach-O claim](macho-link-claim.md#stages): ea
 Merging on one thread gives each atom one place, in a section with the names that `section_names` gives, and the table of places agrees (`settle_is`). The claim allows that section (`names_in`, `kind_in`). Folded atoms share the place of another (`folded_is`).
 Layout gives every output section an address apart from the others, and only makes sections larger and more aligned than `merge` left them (`layout_is`).
 
+**Temporary split:** for these proofs, `merge` in bald-macho-section-merge and `layout` in bald-macho-layout were cut into smaller functions. That goes back once Aeneas takes the originals, which are on
+branch `claude/stream-156-original` (715c690c62). A link takes as many instructions either way (strip: 890.53 million). With the Aeneas commit e9982048 and `core::ops::try_trait::Residual` excluded, both nearly
+translate whole. Stream 157 has a small program for each of these but the last:
+
+- a structure with a borrow of a borrow and a mutable borrow of the same lifetime (`LayoutRequest`): "Unreachable"
+- a loop that returns early, and `?` later on a call that takes a borrow from inside another one: "Unexpected return"
+- a closure within a closure that puts a borrowed name into a map: "Internal error"
+- a loop that keeps what a function returned from a structure with a borrow: "Can not join values which contain ended borrows"
+- a type of the crate with the name `Ordering`: "Name clash"
+- all of `layout`, also without the first two: "There should be no bottoms in the value". Cut off behind `let chained`, Aeneas doesn't end.
+
 **Next:**
 
-1. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
-2. The merge with many threads, which large links use, gives the same places.
-3. What the linker adds between merging and layout, such as stubs and common symbols, leaves the atoms where they are. Then `Assigned.Fits` follows.
-4. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
+1. The original code with these proofs moved over to it, as soon as Aeneas takes it.
+2. The list of atoms that `merge` places has each kept atom once (`bald_macho_order_file::order`).
+3. The merge with many threads, which large links use, gives the same places.
+4. What the linker adds between merging and layout, such as stubs and common symbols, leaves the atoms where they are. Then `Assigned.Fits` follows.
+5. Pieces that unwinding needs: `put`, `goes` and `room` of `Sits`, and `merged` of `Linked`.
 
 **Done when** both stages and `Assigned.Fits` are proved of Bald's Rust from `Selected.Fits` and the kept pieces, and the hypotheses hold on the real links of the Mach-O tests.
 

@@ -61,16 +61,16 @@ theorem Span.kept {page : Nat} {secs new : List bald_macho_core.OutSec} {l : Lis
     (still : ∀ x ∈ l, ∀ s, secs[x]? = some s → new[x]? = some s) : Span page new l v z f :=
   ⟨h.paged,h.stored,fun k hk => by obtain ⟨s,s_,rest⟩ := h.inside k hk; exact ⟨s,still k hk s s_,rest⟩⟩
 
-/-- Going up to a page. -/
-theorem aligned {page e : Std.U64} (pow : AlignUp.Power page) {r} (run : place_data.closure.Insts.CoreOpsFunctionFnTupleU64ResultU64Misfit.call page e = ok r) :
-    (∃ w, r = .Err w) ∨ ∃ p : Std.U64, r = .Ok p ∧ e.val ≤ p.val ∧ page.val ∣ p.val ∧ p.val < e.val+page.val := by
-  unfold place_data.closure.Insts.CoreOpsFunctionFnTupleU64ResultU64Misfit.call at run
-  obtain ⟨o,up,spec,_⟩ := upward e page pow
-  obtain ⟨o',same,run⟩ := step run
-  obtain rfl := got (up.symm.trans same)
-  cases o with
-  | none => exact .inl ⟨_,(got (show ok (core.result.Result.Err Misfit.Page) = ok r from run)).symm⟩
-  | some p => exact .inr ⟨p,(got (show ok (core.result.Result.Ok p) = ok r from run)).symm,spec p rfl⟩
+/-- Going up to a page, or an error. -/
+theorem aligned {page e : Std.U64} (pow : AlignUp.Power page) {o} (run : place_data.closure.Insts.CoreOpsFunctionFnTupleU64OptionU64.call page e = ok o) {w : Misfit} {r}
+    (or_ : core.option.Option.ok_or o w = ok r) :
+    r = .Err w ∨ ∃ p : Std.U64, r = .Ok p ∧ e.val ≤ p.val ∧ page.val ∣ p.val ∧ p.val < e.val+page.val := by
+  unfold place_data.closure.Insts.CoreOpsFunctionFnTupleU64OptionU64.call at run
+  obtain ⟨o',up,spec,_⟩ := upward e page pow
+  obtain rfl := got (up.symm.trans run)
+  cases o' with
+  | none => exact .inl (got (show ok (core.result.Result.Err w) = ok r from or_)).symm
+  | some p => exact .inr ⟨p,(got (show ok (core.result.Result.Ok p) = ok r from or_)).symm,spec p rfl⟩
 
 /-- The row of a segment. -/
 abbrev Row := Std.U64 × Std.U64 × Std.U64
@@ -141,8 +141,9 @@ theorem place_data_is {old new : Slice bald_macho_core.OutSec} {segments : Slice
     rw [sl] at m_
     have less : it.i < segments.val.length := (List.getElem?_eq_some_iff.mp m_).1
     have so : So page.val start.val old.val secs.val (segments.val.take it.i) v.val e.val := so
-    obtain ⟨r,r_,one2⟩ := step one1
-    rcases aligned pow r_ with ⟨w,rfl⟩ | ⟨p,rfl,p1,p2,p3⟩
+    obtain ⟨o1,o1_,one2⟩ := step one1
+    obtain ⟨r,r_,one2⟩ := step one2
+    rcases aligned pow o1_ r_ with rfl | ⟨p,rfl,p1,p2,p3⟩
     · simp [core.result.Result.Insts.CoreOpsTry.branch,fails] at one2
     simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at one2
     obtain ⟨⟨r1,secs1⟩,stacked,one3⟩ := step one2
@@ -171,8 +172,9 @@ theorem place_data_is {old new : Slice bald_macho_core.OutSec} {segments : Slice
       first
       | exact got (s1.symm.trans d_)
       | exact s2.symm.trans (got d_)
-    obtain ⟨r2,r2_,one5⟩ := step one4
-    rcases aligned pow r2_ with ⟨w,rfl⟩ | ⟨z,rfl,z1,z2,z3⟩
+    obtain ⟨o2,o2_,one5⟩ := step one4
+    obtain ⟨r2,r2_,one5⟩ := step one5
+    rcases aligned pow o2_ r2_ with rfl | ⟨z,rfl,z1,z2,z3⟩
     · simp [core.result.Result.Insts.CoreOpsTry.branch,fails] at one5
     simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at one5
     obtain ⟨g,g_,one6⟩ := step one5
@@ -199,8 +201,9 @@ theorem place_data_is {old new : Slice bald_macho_core.OutSec} {segments : Slice
       rw [List.take_of_length_le (by rw [← sl]; exact past)] at so
       exact ⟨_,so⟩
     · exfalso
-      obtain ⟨r,r_,one2⟩ := step one1
-      rcases aligned pow r_ with ⟨w,rfl⟩ | ⟨p,rfl,_⟩
+      obtain ⟨o1,o1_,one2⟩ := step one1
+      obtain ⟨r,r_,one2⟩ := step one2
+      rcases aligned pow o1_ r_ with rfl | ⟨p,rfl,_⟩
       · simp [core.result.Result.Insts.CoreOpsTry.branch,fails] at one2
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at one2
       obtain ⟨⟨r1,secs1⟩,_,one3⟩ := step one2
@@ -209,8 +212,9 @@ theorem place_data_is {old new : Slice bald_macho_core.OutSec} {segments : Slice
       | Ok ef =>
       simp only [uncurry,bind_ok] at one3
       obtain ⟨d,_,one4⟩ := step one3
-      obtain ⟨r2,r2_,one5⟩ := step one4
-      rcases aligned pow r2_ with ⟨w,rfl⟩ | ⟨z,rfl,_⟩
+      obtain ⟨o2,o2_,one5⟩ := step one4
+      obtain ⟨r2,r2_,one5⟩ := step one5
+      rcases aligned pow o2_ r2_ with rfl | ⟨z,rfl,_⟩
       · simp [core.result.Result.Insts.CoreOpsTry.branch,fails] at one5
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at one5
       obtain ⟨g,_,one6⟩ := step one5

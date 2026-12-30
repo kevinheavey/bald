@@ -670,7 +670,10 @@ proves what follows for the image: an atom's address leaves the remainder that i
 
 `folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
 On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
-a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
+functions of different alignment can share an address, which then has the strictest alignment of all copies. ld64.lld 18 does the same: for two functions of 4 and 128 bytes alignment, in either order of
+the files, both linkers chose the same addresses. The Lean linker doesn't support that option.
+
+The functions that these proofs are about are a temporary split of Bald's `merge` and `layout`, because Aeneas refused the originals. See [stream 156](lean-linker-roadmap.md#stream-156-mach-o-addresses).
 
 Not proved yet: the merge with many threads, that the list has each kept atom, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
 `Assigned.Fits` follow.

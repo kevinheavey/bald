@@ -271,7 +271,10 @@ enum Misfit {
     Exponent,
     Start,
     End,
+    Header,
+    Next,
     Page,
+    Size,
 }
 
 impl Misfit {
@@ -280,7 +283,10 @@ impl Misfit {
             Self::Exponent => anyhow::anyhow!("Mach-O section alignment exponent is too large"),
             Self::Start => anyhow::anyhow!("Mach-O {segment}-section address overflows while aligning"),
             Self::End => anyhow::anyhow!("Mach-O {segment}-section addresses exceed u64"),
-            Self::Page => anyhow::anyhow!("Mach-O {segment}-segment address exceeds u64"),
+            Self::Header => anyhow::anyhow!("Mach-O image base plus header size exceeds u64"),
+            Self::Next => anyhow::anyhow!("Mach-O {segment}-segment address exceeds u64"),
+            Self::Page => anyhow::anyhow!("Mach-O {segment}-segment address overflows while aligning"),
+            Self::Size => anyhow::anyhow!("Mach-O {segment}-segment size overflows while aligning"),
         }
     }
 }
@@ -313,14 +319,14 @@ fn place_data(
     start: u64,
     page: u64,
 ) -> std::result::Result<Vec<Span>, Misfit> {
-    let align = |address| bald_arithmetic::checked_align_up_pow2(address, page).ok_or(Misfit::Page);
+    let align = |address| bald_arithmetic::checked_align_up_pow2(address, page);
     let mut spans = Vec::with_capacity(segments.len());
     let mut end = start;
     for members in segments {
-        let first = align(end)?;
+        let first = align(end).ok_or(Misfit::Page)?;
         let filled;
         (end, filled) = stack(out_secs, members, first)?;
-        spans.push((first, align(end - first)?, filled - first));
+        spans.push((first, align(end - first).ok_or(Misfit::Size)?, filled - first));
     }
     Ok(spans)
 }
@@ -334,10 +340,10 @@ fn place(
     (base, header): (u64, u64),
     page: u64,
 ) -> std::result::Result<(u64, Vec<Span>), (&'static str, Misfit)> {
-    let start = base.checked_add(header).ok_or(("text", Misfit::Page))?;
+    let start = base.checked_add(header).ok_or(("text", Misfit::Header))?;
     let (end, _) = stack(out_secs, text, start).map_err(|misfit| ("text", misfit))?;
-    let size = bald_arithmetic::checked_align_up_pow2(end - base, page).ok_or(("text", Misfit::Page))?;
-    let next = base.checked_add(size).ok_or(("data", Misfit::Page))?;
+    let size = bald_arithmetic::checked_align_up_pow2(end - base, page).ok_or(("text", Misfit::Size))?;
+    let next = base.checked_add(size).ok_or(("data", Misfit::Next))?;
     let spans = place_data(out_secs, data, next, page).map_err(|misfit| ("data", misfit))?;
     Ok((size, spans))
 }
