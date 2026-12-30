@@ -10,8 +10,8 @@ open StoredRows (Table offset)
 open LayoutContents (Row Stands)
 
 def text : Slice Std.U8 := .from (OutputLookup.word ".init_array") (by simp [OutputLookup.word]; scalar_tac)
-def three : StoreInput.Item := ⟨text,3#u64,3#u64,14#u32,14#u32,0#u64,8#u64,3#u64,⟨3,by decide⟩⟩
-def five : StoreInput.Item := ⟨text,3#u64,3#u64,14#u32,14#u32,0#u64,4#u64,5#u64,⟨2,by decide⟩⟩
+def three : StoreInput.Item := ⟨text,3#u64,3#u64,14#u32,14#u32,0#u64,8#u64,3#u64,(0,1),⟨3,by decide⟩⟩
+def five : StoreInput.Item := ⟨text,3#u64,3#u64,14#u32,14#u32,0#u64,4#u64,5#u64,(0,0),⟨2,by decide⟩⟩
 
 /-- The new order. Each piece has the offset that Bald's table has afterwards. -/
 def mine (new : Table) : List Row := [

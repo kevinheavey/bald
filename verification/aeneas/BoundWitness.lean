@@ -18,7 +18,7 @@ set_option maxRecDepth 100000
 def array : Slice Std.U8 := letters ".init_array"
 
 /-- The two inputs with their output sections and offsets. -/
-def all : List StoreInput.Place := [(⟨text,6#u64,6#u64,1#u32,1#u32,0#u64,1#u64,11#u64,0,by decide,rfl⟩,0,0),(⟨array,3#u64,3#u64,14#u32,14#u32,0#u64,8#u64,8#u64,3,by decide,rfl⟩,1,0)]
+def all : List StoreInput.Place := [(⟨text,6#u64,6#u64,1#u32,1#u32,0#u64,1#u64,11#u64,(0,1),0,by decide,rfl⟩,0,0),(⟨array,3#u64,3#u64,14#u32,14#u32,0#u64,8#u64,8#u64,(0,2),3,by decide,rfl⟩,1,0)]
 def last : bald_layout_bin_serial.bald_layout_script_types.OutSecs :=
   ⟨false,.from [binned text 6#u64 1#u32 11#u64,{binned array 3#u64 14#u32 8#u64 with align := 8#u64}] (by simp; scalar_tac),[],⟨[]⟩⟩
 
