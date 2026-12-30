@@ -3575,6 +3575,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
   For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
+  First join the functions that `build_dyn_info` calls one after another: what `dynsym::build` and `build_requirements` leave is what `order` may assume (`ExportTable.Given`),
+  with the names (`SpelledSymbols`) and version numbers (`RecordedVersions`) of the same symbols. Each part is proved in its own entry, so their types have to be the same first.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
   (Session of 136.) Its flags follow from the command's bits by `ToldFlags.flags_told`. [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded` says that `configure_dynamic_sections` puts these flags into `DynInfo`, keeps the offsets of all names, and counts for DT_RELACOUNT all relative

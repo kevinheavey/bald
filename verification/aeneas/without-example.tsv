@@ -296,13 +296,6 @@ elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.all_from	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.copy_seated	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.seated	143
 elf	layout-dyn-imports	ImportEntries	ImportEntries.one_address	143
-elf	layout-dyn-strings	LoadedVersions	LoadedVersions.explicit_tag	143
-elf	layout-dyn-strings	LoadedVersions	LoadedVersions.node_tag	143
-elf	layout-dyn-strings	LoaderNames	LoaderNames.each_readable	143
-elf	layout-dyn-strings	LoaderNames	LoaderNames.grown_exact	143
-elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.copied	143
-elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.own_	143
-elf	layout-dyn-strings	SymbolNumbers	SymbolNumbers.provided	143
 elf	layout-gnu-notes	NotePlaces	NotePlaces.property_exact	147
 elf	layout-gnu-notes	OrderNotes	OrderNotes.ahead	147
 elf	layout-gnu-notes	OrderNotes	OrderNotes.arranged	147
@@ -404,13 +397,7 @@ elf	output-apply-types	ScannedRows	BaldStage.scan_complete_of	135
 elf	output-apply-types	TlsParts	BaldStage.Selects.unthreaded	see layout-bin-serial
 elf	output-apply-x86-64-section	ApplyClaims	ApplyClaims.claim	135
 elf	output-apply-x86-64-section	DriverFieldTransfer	DriverFieldTransfer.transfer	driver
-elf	output-dyn-symbols	DynamicPayload	DynamicPayload.stored	143
 elf	output-dyn-symbols	SeatedRows	SeatedRows.met	143
-elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_common	143
-elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_linker	143
-elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_section	143
-elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_thread	143
-elf	output-dyn-symbols	SeatedRows	SeatedRows.selected_undefined	143
 elf	output-dyn-symbols	SeatedRows	SeatedRows.tables_claim	143
 elf	output-dyn-symbols	SelectedWitness	SelectedWitness.replay_right	143
 elf	output-eh-record	FrameCopied	FrameCopied.copied	153
