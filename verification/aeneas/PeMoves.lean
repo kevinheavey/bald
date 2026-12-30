@@ -347,6 +347,56 @@ theorem spread_ok (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 × S
 
 #print axioms distance_ok
 #print axioms spread_ok
+/-- What is in section `source` goes to `target`, where `place` has an offset for its own. -/
+def Relocated (source target : Std.U32) (place : Std.U64 → Option Std.U64) (p q : Placement) : Prop :=
+  (∀ o, Kept p → p.out = source → place p.off = some o → q = {p with out := target, off := o}) ∧ (¬(Kept p ∧ p.out = source ∧ (place p.off).isSome = true) → q = p)
+
+/-- **Each thing in a section gets a place of its own in another.** This is `Packed.Step.repack`, with what `pack_ok` says of the places. -/
+theorem relocate_ok {F : Type} {fn : core.ops.function.Fn F Std.U64 (Option Std.U64)} {f : F} {place : Std.U64 → Option Std.U64} (call : ∀ o, fn.call f o = ok (place o)) (p : Placements)
+    (source target : Std.U32) : Gives (p.relocate fn source target f) fun r => List.Forall₂ (Relocated source target place) p.stored.val r.stored.val ∧ r.slots = p.slots ∧ r.collected = p.collected := by
+  unfold Placements.relocate
+  refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
+  cases ok_inj hit
+  refine Gives.step fun back hr => Gives.ret ⟨?_,rfl,rfl⟩
+  refine each_all p.stored.slice (Relocated source target place) ?_ _ hr
+  intro i back
+  unfold Placements.relocate_loop.body
+  refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
+  rw [next_mut] at hn
+  cases here : p.stored.slice.val[i]? with
+  | none =>
+    rw [here] at hn
+    cases ok_inj hn
+    exact Gives.ret ⟨List.getElem?_eq_none_iff.mp here,rfl⟩
+  | some x =>
+    rw [here] at hn
+    cases ok_inj hn
+    dsimp only
+    obtain ⟨b,run,kept_⟩ := dropped x
+    refine Gives.step (m := x.dropped) fun b' hb => ?_
+    cases ok_inj (run.symm.trans hb)
+    split
+    · rename_i gone
+      exact Gives.ret ⟨x,x,rfl,⟨fun _ k => (kept_.mp gone k).elim,fun _ => rfl⟩,rfl⟩
+    · rename_i kept
+      refine Gives.step (m := bald_pe_write_types.OutputSectionId.Insts.CoreCmpPartialEqOutputSectionId.eq x.out source) fun s hs => ?_
+      have hs : decide (x.out = source) = s := ok_inj hs
+      split
+      · rename_i same
+        have same : x.out = source := by simpa [← hs] using same
+        refine Gives.step fun o1 ho1 => ?_
+        obtain rfl := ok_inj ((call x.off).symm.trans ho1)
+        split
+        · rename_i none_
+          exact Gives.ret ⟨x,x,rfl,⟨fun _ _ _ e => (by rw [none_] at e; cases e),fun _ => rfl⟩,rfl⟩
+        · rename_i off some_
+          exact Gives.ret ⟨x,{x with out := target, off := off},rfl,⟨fun _ _ _ e => (by rw [some_] at e; cases e; rfl),
+            fun no => (no ⟨Classical.not_not.mp fun h => kept (kept_.mpr h),same,by rw [some_]; rfl⟩).elim⟩,rfl⟩
+      · rename_i other
+        have other : ¬_ := of_decide_eq_false (hs.trans (by simpa using other))
+        exact Gives.ret ⟨x,x,rfl,⟨fun _ _ e => (other e).elim,fun _ => rfl⟩,rfl⟩
+
+#print axioms relocate_ok
 /-- Where that leaves a section, as `Packed.Step.shift` has it. -/
 theorem Shifted.place {out : Std.U32} {start by_ : Nat} {p q : Placement} (h : Shifted out start by_ p q) (kept : Kept p) :
     Kept q ∧ (q.out,q.off.val) = if p.out = out ∧ start ≤ p.off.val then (p.out,p.off.val+by_) else (p.out,p.off.val) := by

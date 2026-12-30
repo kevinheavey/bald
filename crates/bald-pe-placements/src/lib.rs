@@ -221,6 +221,18 @@ impl Placements {
         }
         Some(())
     }
+    /// Sends what is in `from` to `to`, where `place` has an offset for its own.
+    pub fn relocate(&mut self, from: OutputSectionId, to: OutputSectionId, place: impl Fn(u64) -> Option<u64>) {
+        for placement in &mut self.stored {
+            if !placement.dropped()
+                && placement.out == from
+                && let Some(off) = place(placement.off)
+            {
+                placement.out = to;
+                placement.off = off;
+            }
+        }
+    }
     /// Moves up what is in `out` at `from` or behind, but for the sections
     /// that stay.
     pub fn shift_but(&mut self, out: OutputSectionId, from: u64, by: u64, stays: impl Fn(usize) -> bool) -> Option<()> {
