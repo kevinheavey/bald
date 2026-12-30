@@ -46,12 +46,12 @@ theorem f_called : bald_macho_names.ObjectNames.get context.object_names ⟨0#u3
 
 theorem f_named : MachoRelocReady.Named context world 0#u32 0 object 1#u32 1 f_ 2#u32 file first := by
   obtain ⟨j,s,number,named⟩ : ∃ j s, held.number 1 = some j ∧ MachoRelocReady.Named context world 0#u32 0 object 1#u32 j f_ 2#u32 file s := by
-    refine MachoRelocRead.named_read (parts := parts) cuts means (by rw [context_objects]; rfl) rfl rfl
+    refine MachoRelocRead.named_read (parts := parts) cuts means chosen (by rw [context_objects]; rfl) rfl rfl
       (by rw [symbols_]; rfl) (by decide) f_called fun j s number at_ => ?_
     cases number
     cases at_
-    exact ⟨rfl,by decide,fun no => absurd no (by decide),fun no => absurd no (by decide),fun _ _ _ _ no => absurd no (by decide),
-      fun _ no => absurd no (by decide),fun weak => absurd weak (by unfold MachoTargets.weak; decide),fun no => no⟩
+    exact ⟨rfl,by decide,fun no => absurd no (by decide),fun no => absurd no (by decide),fun no => absurd no (by decide),fun _ _ _ _ no => absurd no (by decide),
+      fun weak => absurd weak (by unfold MachoTargets.weak; decide),fun no => no⟩
   cases number
   have : s = first := Option.some.inj (named.same.symbol.symm.trans rfl)
   subst this

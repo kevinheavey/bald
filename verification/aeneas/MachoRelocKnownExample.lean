@@ -57,26 +57,6 @@ theorem tidy : Tidy context := by
       · obtain rfl : id = 2#u32 := UScalar.eq_of_val_eq h
         subst is; exact ⟨_,rfl⟩
 
-/-! ### What the names mean -/
-
-theorem chosen_main : link.job.resolved.chosen "_main" = some ⟨0,0,{}⟩ := by
-  simp [MachoLink.Resolved.chosen,CoreLink.Table.find?,link]
-theorem chosen_f : link.job.resolved.chosen "_f" = none := by
-  simp [MachoLink.Resolved.chosen,CoreLink.Table.find?,link]
-theorem named_main : link.job.resolved.named "_main" = .global "_main" := by
-  have : link.job.resolved.aliased "_main" = none := by unfold MachoLink.Resolved.aliased; rw [chosen_main]; rfl
-  change MachoLink.Referent.global (match link.job.resolved.aliased "_main" with | some t => _ | none => "_main") = _
-  rw [this]
-theorem named_f : link.job.resolved.named "_f" = .global "_f" := by
-  have : link.job.resolved.aliased "_f" = none := by unfold MachoLink.Resolved.aliased; rw [chosen_f]; rfl
-  change MachoLink.Referent.global (match link.job.resolved.aliased "_f" with | some t => _ | none => "_f") = _
-  rw [this]
-theorem home_main : link.job.resolved.home (.global "_main") = .inside 0 0 0 := by
-  simp only [MachoLink.Resolved.home,chosen_main]; rfl
-theorem home_f : link.job.resolved.home (.global "_f") = .outside ⟨.library 0,false,false⟩ := by
-  simp [MachoLink.Resolved.home,chosen_f,MachoLink.headerNames]
-  simp [link]
-
 theorem first_file {f o : Nat} (h : world.sel.object f = some o) : f = 0 ∧ o = 0 := by
   change (if f = 0 then some 0 else none) = some o at h
   split at h

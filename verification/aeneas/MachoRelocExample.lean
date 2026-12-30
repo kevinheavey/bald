@@ -385,17 +385,57 @@ theorem searched : MachoRelocApart.Cut object ∧ (∃ j, held.number 2 = some j
     cases List.mem_singleton.mp mem
     rfl)
 
+/-! ### What the names mean -/
+
+theorem chosen_main : link.job.resolved.chosen "_main" = some ⟨0,0,{}⟩ := by
+  simp [MachoLink.Resolved.chosen,CoreLink.Table.find?,link]
+theorem chosen_f : link.job.resolved.chosen "_f" = none := by
+  simp [MachoLink.Resolved.chosen,CoreLink.Table.find?,link]
+theorem named_main : link.job.resolved.named "_main" = .global "_main" := by
+  have : link.job.resolved.aliased "_main" = none := by unfold MachoLink.Resolved.aliased; rw [chosen_main]; rfl
+  change MachoLink.Referent.global (match link.job.resolved.aliased "_main" with | some t => _ | none => "_main") = _
+  rw [this]
+theorem named_f : link.job.resolved.named "_f" = .global "_f" := by
+  have : link.job.resolved.aliased "_f" = none := by unfold MachoLink.Resolved.aliased; rw [chosen_f]; rfl
+  change MachoLink.Referent.global (match link.job.resolved.aliased "_f" with | some t => _ | none => "_f") = _
+  rw [this]
+theorem home_main : link.job.resolved.home (.global "_main") = .inside 0 0 0 := by
+  simp only [MachoLink.Resolved.home,chosen_main]; rfl
+theorem home_f : link.job.resolved.home (.global "_f") = .outside ⟨.library 0,false,false⟩ := by
+  simp [MachoLink.Resolved.home,chosen_f,MachoLink.headerNames]
+  simp [link]
+
+/-- The table has the one definition that others can use, and it is honest. -/
+theorem chosen : world.l.Chosen where
+  strong f k s own strong := by
+    match f with
+    | 0 =>
+      match k with
+      | 0 => cases own; exact ⟨_,chosen_main,rfl,rfl⟩
+      | 1 => cases own; cases strong
+      | 2 => cases own; cases strong
+      | _+3 => cases own
+    | _+1 => cases own
+  honest g mem := by
+    cases List.mem_singleton.mp mem
+    exact ⟨_,rfl,rfl,rfl,rfl⟩
+  follows g mem := by
+    cases List.mem_singleton.mp mem
+    intro target alias_
+    have : link.job.resolved.aliased "_main" = none := by unfold MachoLink.Resolved.aliased; rw [chosen_main]; rfl
+    cases (this.symm.trans alias_)
+
 theorem called : bald_macho_names.ObjectNames.get context.object_names ⟨0#u32,2#u32⟩ = ok 0#u32 := by
   set_option maxRecDepth 100000 in
   forward [context,slice,vec]
 
 /-- The string's symbol is what the pointer asks for. -/
 theorem named : ∃ j s, held.number 2 = some j ∧ MachoRelocReady.Named context world 0#u32 0 object 2#u32 j b_ 0#u32 file s := by
-  refine named_read (parts := parts) cuts means (by rw [show context.objects.val = [object] from Slice.from_val _ _]; rfl) rfl rfl
+  refine named_read (parts := parts) cuts means chosen (by rw [show context.objects.val = [object] from Slice.from_val _ _]; rfl) rfl rfl
     (by rw [symbols_]; rfl) (by decide) called fun j s number at_ => ?_
   cases number
   cases at_
-  refine ⟨rfl,by decide,fun _ => by decide,fun _ => by decide,fun k p hk hp _ _ => ?_,fun shared => absurd shared (by decide),fun weak => absurd weak (by unfold MachoTargets.weak; decide),fun no => no⟩
+  refine ⟨rfl,by decide,fun _ => by decide,fun _ => by decide,fun _ => by decide,fun k p hk hp _ _ => ?_,fun weak => absurd weak (by unfold MachoTargets.weak; decide),fun no => no⟩
   rw [show object.sym_sect.val = [0#u32,0#u32,2#u32] from Slice.from_val _ _] at hk
   cases hk
   rw [sections_] at hp

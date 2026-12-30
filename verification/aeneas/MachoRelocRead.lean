@@ -1,5 +1,6 @@
 import MachoRelocServes
 import MachoLinkBaldPieces
+import MachoLinkStrong
 
 /-! What the relocation of fields takes for granted about an object, from what reading and cutting prove about it (`Held.Means` and `CutFrom`). -/
 open Aeneas Aeneas.Std Result
@@ -618,29 +619,47 @@ structure Owes (C : RelocContext) (w : World) (f : Nat) (x : Object) (i : Nat) (
   /-- Addresses are below 2^62, and numbers below 2^63. -/
   low : type y = 7 → y.n_value.val < 2^62
   number : type y = 1 → y.n_value.val < 2^63
+  /-- Bald and LLD ignore N_WEAK_DEF on a number: another definition is an error. Compilers never set it. -/
+  firm : type y = 1 → y.n_desc.val/2^7 % 2 = 0
   /-- No symbol lies past the last string of a piece. -/
   strings : ∀ (k : bald_macho_ids.InputSectionId) (p : Sect), x.sym_sect.val[i]? = some k → x.sections.val[k.val]? = some p → type y = 7 →
     p.flags.val % 256 = 2 → y.n_value.val ≠ p.addr.val+p.size.val
-  strong : shared y → type y = 7 ∨ type y = 1 → ¬weak y →
-    w.l.job.resolved.home (w.l.job.resolved.named s.name) = MachoLink.Resolved.symbolHome f s
   listed : weak y → lookup (targets C) id ≠ none
   used : ¬w.sel.dropped s.name
 
 /-- **Each row that a relocation names stands for a symbol of the claim's file.** -/
 theorem named_read {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} {f : Nat} {i : Std.U32} {y : Entry} {id : bald_macho_names.NameId}
-    (cuts : Cuts x h parts allowed) (means : h.Means file) (object : C.objects.val[o.val]? = some x) (selected : w.sel.object f = some o.val) (held : w.l.files[f]? = some file)
+    (cuts : Cuts x h parts allowed) (means : h.Means file) (chosen : w.l.Chosen) (object : C.objects.val[o.val]? = some x) (selected : w.sel.object f = some o.val) (held : w.l.files[f]? = some file)
     (at_ : x.symbols.val[i.val]? = some y) (plain : y.n_type.val &&& 0xe0 = 0) (called : bald_macho_names.ObjectNames.get C.object_names ⟨o,i⟩ = ok id)
     (owes : ∀ j s, h.number i.val = some j → file.symbols[j]? = some s → Owes C w f x i.val y id s) :
     ∃ j s, h.number i.val = some j ∧ MachoRelocReady.Named C w o f x i j y id file s := by
   obtain ⟨j,s,number,sym,out,value,desc,location,piece⟩ := symbol_read cuts means at_ plain
   have owes := owes j s number sym
+  have weak_ : s.desc &&& 0x80 ≠ 0 ↔ y.n_desc.val/2^7 % 2 = 1 := by
+    rw [desc]
+    change y.n_desc.bv.toNat &&& 0x80 ≠ 0 ↔ y.n_desc.bv.toNat/2^7 % 2 = 1
+    rw [show 0x80 = 2^7 from rfl,Nat.and_two_pow,Nat.testBit_eq_decide_div_mod_eq]
+    by_cases b : y.n_desc.bv.toNat/2^7 % 2 = 1 <;> simp
   refine ⟨j,s,number,?_⟩
   constructor
   · refine ⟨object,at_,⟨id,called⟩,fun seven => ?_⟩
     obtain ⟨k,p,sect,there⟩ := home_is cuts means at_ plain seven
     exact ⟨k,p,sect,⟨x,object,there⟩,(piece k p sect there seven).2.1,owes.low seven⟩
   · exact called
-  · refine ⟨selected,held,sym,out,value,owes.text,?_,owes.strong,owes.listed,owes.used⟩
+  · refine ⟨selected,held,sym,out,value,owes.text,?_,fun open_ here strong =>
+      MachoLink.Bald.strong_home chosen held sym (out.mpr open_) ?_ (by
+        have : ¬y.n_desc.val/2^7 % 2 = 1 := by
+          rcases here with seven | one
+          · exact fun set => strong ⟨seven,set⟩
+          · rw [owes.firm one]; decide
+        simpa [MachoLink.Symbol.weak] using mt weak_.mp this),owes.listed,owes.used⟩
+    rotate_left
+    · cases place : s.location with
+      | inside i => exact .inr ⟨i,rfl⟩
+      | absolute => exact .inl rfl
+      | undefined => rw [place] at location; omega
+      | common => rw [place] at location; omega
+      | «alias» => rw [place] at location; exact absurd location (by have := owes.plain; omega)
     cases place : s.location with
     | inside => rw [place] at location; exact location
     | absolute => rw [place] at location; exact ⟨location,owes.number location⟩
@@ -649,10 +668,7 @@ theorem named_read {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} 
     | «alias» => rw [place] at location; exact owes.plain location
   · refine ⟨?_,?_,fun k p sect there seven => ?_⟩
     · rw [means.arch,← (show parts.held.arch = h.arch from cuts.from_.arch)]; exact cuts.reads.arch
-    · rw [desc]
-      change y.n_desc.bv.toNat &&& 0x80 ≠ 0 ↔ y.n_desc.bv.toNat/2^7 % 2 = 1
-      rw [show 0x80 = 2^7 from rfl,Nat.and_two_pow,Nat.testBit_eq_decide_div_mod_eq]
-      by_cases b : y.n_desc.bv.toNat/2^7 % 2 = 1 <;> simp
+    · exact weak_
     · obtain ⟨place,low,high⟩ := piece k p sect there seven
       exact ⟨place,low,fun kind => Nat.lt_of_le_of_ne high (owes.strings k p sect there seven kind)⟩
 
