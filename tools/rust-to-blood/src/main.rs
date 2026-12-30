@@ -23,6 +23,7 @@ mod bounds;
 mod carried;
 mod chosen_iter;
 mod clones;
+mod closed_locks;
 mod collections;
 mod commutes;
 mod copied_list;
