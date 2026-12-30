@@ -25,7 +25,7 @@ theorem not_err {α : Type} {e : anyhow.Error} {b : α} (h : (ok (core.result.Re
 theorem find_ok {α : Type} {r : Result (Option α)} {o : Option α} (h : r = ok o) : find r = o := by
   subst h; simp [find]
 
-private theorem contains (m : alloc.collections.btree.map.BTreeMap Key Std.U32 alloc.alloc.Global) (k : Key) {b : Bool}
+theorem contains (m : alloc.collections.btree.map.BTreeMap Key Std.U32 alloc.alloc.Global) (k : Key) {b : Bool}
     (h : alloc.collections.btree.map.BTreeMap.contains_key core.alloc.AllocatorCloneGlobal (core.borrow.Borrow.Blanket Key)
       (Pair.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize) (Pair.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize) m k = ok b) :
     (find (global m k)).isSome = b := by

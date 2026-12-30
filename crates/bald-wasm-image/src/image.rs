@@ -327,16 +327,7 @@ pub fn image(
         movable_count = bald_wasm_image_data::number(&mut output_segments, movable_count, true);
     }
     let segments: Vec<_> = output_segments.iter().map(|s| s.runtime.clone()).collect();
-    let tls_got: Vec<_> = got
-        .iter()
-        .filter(|(r, _)| {
-            opts.multithreaded()
-                && !dynamic_got.contains_key(r)
-                && !objects[r.0].symbols[r.1].undefined()
-                && objects[r.0].symbols[r.1].flags & 0x100 != 0
-        })
-        .map(|(&r, &index)| (index, values[&r] - tls_base))
-        .collect();
+    let tls_got = patcher.thread_addresses();
     let tls_stores = if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
         patcher.stores(&bases, &data, true)?
     } else {
@@ -429,15 +420,7 @@ pub fn image(
         let tls_base = bald_wasm_shared::shared::Address::BasePlus { global: memory_base, offset: tls_base };
         let mut initializers: Vec<_> = startup_tls_base.then_some((tls.global, tls_base)).into_iter().collect();
         let internal = initializers.len();
-        // As in wasm-ld, a stub function's entry is a constant null.
-        for (&r, &index) in &got {
-            if !dynamic_got.contains_key(&r)
-                && !(objects[r.0].symbols[r.1].kind == 0 && values.get(&r).is_some_and(|&v| patcher.is_stub(v)))
-                && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
-            {
-                initializers.push((index, patcher.target_address(&bases, r, 0)?));
-            }
-        }
+        patcher.global_addresses(&bases, &mut initializers)?;
         // As in wasm-ld, internal GOT entries are set in global order.
         initializers[internal..].sort_unstable_by_key(|&(index, _)| index);
         initializers.dedup_by_key(|&mut (index, _)| index);

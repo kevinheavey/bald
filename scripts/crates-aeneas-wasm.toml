@@ -206,15 +206,25 @@ modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmR
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
-roots = ["crate::_::value", "crate::_::image_fields", "crate::_::mentions", "crate::_::custom_fields", "crate::_::patch", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code", "crate::Patcher::stores"]
+roots = ["crate::_::value", "crate::_::image_fields", "crate::_::mentions", "crate::_::custom_fields", "crate::_::patch", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code", "crate::Patcher::stores", "crate::_::global_addresses", "crate::_::thread_addresses"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_", "bald_wasm_reloc_field::_", "bald_wasm_options::_", "bald_wasm_output_kind::_", "bald_wasm_shared::shared::Address"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress"]
 labels = true
 arbitrary = true
 opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "crate::import_by_address", "crate::_::body", "crate::_::section_offset", "crate::_::emitted_value", "crate::_::named_global", "crate::_::debug_fields"]
 cases = "WasmPatchCases"
-models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
-modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"], ParLaws = [], WasmRun = [], RunForward = [], WasmPatchCases = [], WasmPatchFiles = [], WasmPatchExample = ["written"], WasmStoresExample = ["listed"], WasmMentionExample = ["patched"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmPatchSaid = ["files_said"], WasmPatchSmall = ["files"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"], PartialLoop = [], EachMut = [], WasmPatchStores = ["target_ok", "stores_ok", "listed_ok", "others_ok", "apart_ok"], ParLaws = [], WasmRun = [], RunForward = [], WasmPatchCases = [], WasmPatchFiles = [], WasmPatchExample = ["written"], ParseRun = [], CollectOnce = [], CollectKept = [], WasmPatchAddresses = ["late_ok", "sets_ok", "places_ok", "lists_ok", "settles"], WasmAddressesExample = ["lists"], WasmStoresExample = ["listed"], WasmMentionExample = ["patched"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmPatchSaid = ["files_said"], WasmPatchSmall = ["files"] }
+
+[wasm-patch.models]
+"core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"hashbrown_1.set.HashSet" = "List T"
+"hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)"
+"alloc.collections.btree.map.Iter" = "List (K × V)"
+"alloc.collections.btree.map.BTreeMap.iter" = "fun m => ok m.entries"
+"SharedABTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter" = "fun m => ok m.entries"
+"alloc.collections.btree.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.collections.btree.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.size_hint" = "fun l => if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h, some (Usize.ofNatCore l.length h)) else fail .panic"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.size_hint" = "fun s => do let (_, most) ← traitsiteratorIteratorInst.size_hint s.inner; ok (0#usize, most)"
 
 # The names that options ask to export lead to roots.
 [wasm-gc-roots]

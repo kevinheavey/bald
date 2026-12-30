@@ -172,4 +172,24 @@ def StoreGiven := target 5#usize
 def StorePlace := stored false
 def StoreBlock := stored true
 
+/-- It has a global for the address of each symbol but the last, which a loader supplies. -/
+def owning : Patcher := { movable with
+  got := ⟨[((0#usize, 0#usize), 6#u32), ((0#usize, 1#usize), 2#u32), ((0#usize, 2#usize), 3#u32), ((0#usize, 3#usize), 4#u32), ((0#usize, 4#usize), 7#u32),
+    ((0#usize, 5#usize), 1#u32)], true⟩ }
+
+def GlobalLate : Option (List (Nat × List Nat)) :=
+  (get (addresses.Patcher.global_addresses owning bases (.new _))).bind fun
+    | (.Ok _, l) => some (l.val.map fun x => (x.1.val, parts x.2))
+    | (.Err _, _) => none
+def GlobalTarget := GlobalLate
+def GlobalOuter := GlobalLate
+
+def placed (p : Patcher) : Option (List (Nat × Nat)) :=
+  (get (addresses.Patcher.thread_addresses p)).map (·.val.map fun x => (x.1.val, x.2.val))
+def GlobalPlace := placed owning
+/-- Here the thread-local is missing. -/
+def GlobalMissing :=
+  let symbols := vec [symbol, symbol, symbol, { symbol with kind := 1#u8, flags := 272#u32 }, symbol, symbol]
+  placed { owning with inputs := ⟨vec [{ file with symbols }], slice [vec [9#u32]], vec [true]⟩ }
+
 end WasmPatchCases

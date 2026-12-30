@@ -3828,6 +3828,7 @@ The linker's own globals hold [what the claim asks of their names](../verificati
 The linker's own functions are in the code section at the numbers that they have (`parts_placed`), and code finds each data segment by its number (`Numbered.data`).
 
 [The addresses that start-up code stores](wasm-link-claim.md#addresses-that-start-up-code-stores) are those that the claim asks for, no more and no fewer (`listed_ok`, `others_ok`, `stores_hold`).
+So are [those in globals](wasm-link-claim.md#globals-that-hold-the-addresses-of-symbols) (`lists_ok`, `Pointers.hold`), given the list of these globals from stream 138.
 
 **[All this together is the stage `Starting`](wasm-link-claim.md#from-startup-code-to-the-stage)**, if Bald passes the right numbers (`starting_alone`, `starting_shared`). The table
 there says which.
@@ -3841,11 +3842,12 @@ variable in its data and in a thread-local.
 
 **Next:**
 
-1. The branch `claude/stream-140` has proofs that the inputs' custom sections in the output are those that the claim lists, at the right places, and that the globals for
-   addresses get the right values. It also has the example for `customs_exact`. But its three commits rewrite Rust, partly to suit Aeneas. They wait for stream 157 to
-   say whether the fork can translate the original shapes.
+1. The inputs' custom sections in the output are those that the claim lists, at the right places. The proofs and the example for `customs_exact` are on the branch
+   `claude/stream-140`, for Rust that was rewritten. They wait for stream 157: Aeneas refuses the original loops in `layout::prepare` and `image::image`, which collect the
+   names of sections that also hold borrowed bytes.
 2. That `image::image` and `layout::prepare` pass on what these theorems are about. Both are too long to translate. What is left between the functions that decide something are
-   the arguments, and the numbers of stream 138.
+   the arguments, and the numbers of stream 138. After `global_addresses`, `image::image` also sorts the list and drops repeats itself: Aeneas gives the closure of
+   `dedup_by_key` a wrong type. `settles` is about that step as a list.
 3. `Sources`, which `runs_counted` asks of the reader of objects, is for stream 139.
 
 **Done when** both stages are proved about Bald, given the numbers.
