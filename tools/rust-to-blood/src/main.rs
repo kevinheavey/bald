@@ -51,6 +51,7 @@ mod models;
 mod moved;
 mod object_functions;
 mod once;
+mod once_refs;
 mod or_insert;
 mod order;
 mod outside;
