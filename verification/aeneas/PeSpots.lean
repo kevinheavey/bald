@@ -68,6 +68,29 @@ theorem seen {R : Placement → Placement → Prop} {p q : Placements} (slots : 
         exact ⟨x,y,kept,rfl,rfl,rel,by rw [hy]; simp only [Option.bind_some]; rw [ite_eq_left (keeps x y rel kept)]⟩
       · cases at_
 
+/-- What had no place gets none. -/
+theorem unseen {R : Placement → Placement → Prop} {p q : Placements} (slots : q.slots = p.slots) (all : List.Forall₂ R p.stored.val q.stored.val) (back : ∀ x y, R x y → Kept y → Kept x)
+    {n : Nat} (h : place p n = none) : place q n = none := by
+  unfold place at h ⊢
+  rw [slots]
+  cases hj : (sections 0 p.slots.blocks.val).idxOf? n with
+  | none => rfl
+  | some j =>
+    rw [hj] at h
+    simp only [Option.bind_some] at h ⊢
+    cases hy : q.stored.val[j]? with
+    | none => rfl
+    | some y =>
+      have lt := (List.getElem?_eq_some_iff.mp hy).1
+      obtain ⟨y',hy',rel⟩ := related all j _ (List.getElem?_eq_getElem (all.length_eq ▸ lt))
+      cases hy.symm.trans hy'
+      rw [List.getElem?_eq_getElem (all.length_eq ▸ lt)] at h
+      simp only [Option.bind_some] at h ⊢
+      split at h
+      · cases h
+      · rename_i no
+        exact ite_eq_right fun k => no (back _ _ rel k)
+
 /-- `Placements::shift` is `Packed.Step.shift` for the sections of an object. -/
 theorem shift_place (p : Placements) (out : Std.U32) (start by_ : Std.U64) : Gives (p.shift out start by_) fun r => r.1 = some () →
     ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = out.val ∧ start.val ≤ q then (o,q+by_.val) else (o,q) := by
@@ -103,10 +126,12 @@ theorem join_place (p : Placements) (source target : Std.U32) (by_ : Std.U64) : 
 /-- `Placements::send` follows many merges at once. By `Trail.merge` that is one `Packed.Step.merge` after another. -/
 theorem send_place (p : Placements) (moved : Slice (Std.U32 × Std.U64)) (moves : List (Option (Std.U32 × Std.U64)))
     (trails : ∀ (o : Std.U32) (t : Std.U32 × Std.U64), moved.val[o.val]? = some t → Trail moves o t.1 t.2.val) : Gives (p.send moved) fun r => r.1 = some () →
-    ∀ n o q, place p n = some (o,q) → ∃ (a t : Std.U32) (by_ : Nat), a.val = o ∧ Trail moves a t by_ ∧ place r.2 n = some (t.val,q+by_) := by
+    ∀ n, (place p n = none → place r.2 n = none) ∧
+      ∀ o q, place p n = some (o,q) → ∃ (a t : Std.U32) (by_ : Nat), a.val = o ∧ Trail moves a t by_ ∧ place r.2 n = some (t.val,q+by_) := by
   refine (send_ok p moved).imp fun r h some_ => ?_
   obtain ⟨all,slots,_⟩ := h some_
-  intro n o q at_
+  intro n
+  refine ⟨unseen slots all fun x y rel k => Classical.byContradiction fun no => no (rel.2 no ▸ k),fun o q at_ => ?_⟩
   obtain ⟨x,y,kept,rfl,rfl,rel,now⟩ := seen slots all (fun x y rel k => by obtain ⟨t,_,e,_⟩ := rel.1 k; rw [e]; exact k) at_
   obtain ⟨t,ht,e,sum⟩ := rel.1 kept
   exact ⟨x.out,t.1,t.2.val,rfl,trails _ _ ht,by rw [now,sum,e]⟩
@@ -130,8 +155,10 @@ theorem spread_place (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 �
 /-- `Placements::relocate` is `Packed.Step.repack`, with the places that `pack` gave. -/
 theorem relocate_place {F : Type} {fn : core.ops.function.Fn F Std.U64 (Option Std.U64)} {f : F} {to_ : Std.U64 → Option Std.U64} (call : ∀ o, fn.call f o = ok (to_ o)) (p : Placements)
     (source target : Std.U32) : Gives (p.relocate fn source target f) fun r =>
-    ∀ n o q, place p n = some (o,q) → ∃ a : Std.U64, a.val = q ∧ place r n = some (if o = source.val then (to_ a).elim (o,q) fun b => (target.val,b.val) else (o,q)) := by
-  refine (relocate_ok call p source target).imp fun r ⟨all,slots,_⟩ n o q at_ => ?_
+    ∀ n, (place p n = none → place r n = none) ∧
+      ∀ o q, place p n = some (o,q) → ∃ a : Std.U64, a.val = q ∧ place r n = some (if o = source.val then (to_ a).elim (o,q) fun b => (target.val,b.val) else (o,q)) := by
+  refine (relocate_ok call p source target).imp fun r ⟨all,slots,_⟩ n =>
+    ⟨unseen slots all fun x y rel k => Classical.byContradiction fun no => no (rel.2 (fun h => no h.1) ▸ k),fun o q at_ => ?_⟩
   have keeps : ∀ x y, Relocated source target to_ x y → Kept x → Kept y := fun x y rel k => by
     by_cases c : x.out = source
     · cases h : to_ x.off with

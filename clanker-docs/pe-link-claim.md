@@ -563,6 +563,8 @@ Not proved either:
   many at once (`Trail.merge`: following all merges at once is the same as one after another). `spread` moves up what is behind each of several breaks, for ARM64 range thunks and the pages of
   ARM64EC code (`far_last`: one more break is one more `shift`). `relocate` gives each thing the place that `repack_native` packed for it.
   [PeSpots](../verification/aeneas/PeSpots.lean) says the same of the number of each section, in the form that the claim's steps have (`shift_place` and so on).
+  [PeSteps](../verification/aeneas/PeSteps.lean) puts the objects together: `layout` is the claim's `Packed` for the placements of all objects and for all else that has a place, and each call for all objects is a
+  `Step` or several (`shift_step`, `join_step`, `Follows.send`, `spread_all`, `relocate_step`, `fold_steps`), if the sizes of the output sections and the places of all else change along with it.
   Left, until the Aeneas fork can translate them: `destination`, which follows the merges of a section (`send_place` takes its result as given, `trails`), and `shift_but`, which moves zero storage behind new data, but for
   empty sections that mark the end of a table. The first matches an element of a table of options, the second changes what is behind a `zip` that starts with an immutable iterator.
 - That discovery goes through the sections of each object by number, and that the lists of the objects are joined in order. Then no section is there twice, and whatever sorts the list keeps it so (`all_ordered`, `once` in
