@@ -9,6 +9,7 @@ open bald_input_types (InputSectionId ObjectFile)
 open ScanFrames (split)
 open ParLaws
 namespace SweptFiles
+set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]
 
 private theorem each_at {α β : Type} {f : α → Result β} : ∀ {xs : List α} {ys : List β}, each f xs = ok ys →

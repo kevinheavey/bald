@@ -461,7 +461,7 @@ structure Prepared (obj : bald_input_types.ObjectFile (σ := σ)) (f : FilePre) 
   /-- Each symbol of the file has a bit. -/
   room : obj.symbols.val.length ≤ 64 * f.referenced.val.length
 
-theorem made {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {obj : bald_input_types.ObjectFile} {f : FilePre}
+theorem file_made {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {cache : bald_input_cache_state.CacheRecorder} {obj : bald_input_types.ObjectFile} {f : FilePre}
     (cold : Uncached cache obj) (sound : ScanRows.Sound obj) (under : ∀ si : Std.Usize, si.val < obj.sections.val.length → Under (σ := σ) obj si)
     (run : file_pre par storage cache obj = ok (.Ok f)) : ∃ w, Prepared obj f w := by
   unfold file_pre at run
@@ -671,6 +671,6 @@ theorem made {par : Par} {storage : bald_input_storage.LinkStorage (σ := σ)} {
     · serially
   · serially
 
-#print axioms made
+#print axioms file_made
 
 end PreparedFile

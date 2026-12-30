@@ -461,7 +461,7 @@ theorem from_scans {par : Par} {storage : bald_input_storage.LinkStorage (σ := 
     (run : assemble par files fs = ok (.Ok pre)) : Kept pre files.val := by
   have count : files.val.length = fs.val.length := calls.length_eq
   obtain ⟨ws,len,scans⟩ := chosen (P := fun obj f w => PreparedFile.Prepared obj f w) calls fun obj mem f ⟨par,ran⟩ =>
-    PreparedFile.made (fine obj mem).cold (fine obj mem).sound (fine obj mem).under ran
+    PreparedFile.file_made (fine obj mem).cold (fine obj mem).sound (fine obj mem).under ran
   obtain ⟨one,two,three,four,five,six,groups,seven,total,cuts⟩ := together (by omega) run
   have file_ {i : Nat} (low : i < files.val.length) : ∃ f, fs.val[i]? = some f := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   refine ⟨ws,len,fun i obj w ho hw => ?_,?_,groups,seven,by omega,fun i records g hr hg => ?_⟩
