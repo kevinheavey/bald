@@ -56,8 +56,10 @@ def Shown (C : RelocContext) (w : World) (o : bald_macho_ids.ObjectId) (f : Nat)
     w.l.pieces.locate w.l.job.resolved f p.input_section.val t = some (i,off) → ((w.im.at i).isSome = true ↔ ∃ start, MachoTargets.Went (MachoRelocLookups.targets C) o q start)
 
 /-- **Bald and the claim mean the same by a place in a string.** -/
-theorem strings_is {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} {f : Nat} (cuts : Cuts x h parts allowed) (means : h.Means file) (well : file.WellFormed)
-    (held : w.l.files[f]? = some file) (low : ∀ s ∈ x.sections.val, s.addr.val+s.size.val < 2^63) (many : x.sections.val.length ≤ U32.max) (spots : MachoRelocSpots.Spots C w o f x) (shown : Shown C w o f x)
+theorem strings_is {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} {f : Nat} (cuts : Cuts x h parts allowed) (means : h.Reads file) (well : file.WellFormed)
+    (held : w.l.files[f]? = some file)
+    /- No section of strings is called `__eh_frame`. -/
+    (plain : ∀ s ∈ file.sections, s.flags % 256 = 2 → MachoLink.Read.isFrames s = false) (low : ∀ s ∈ x.sections.val, s.addr.val+s.size.val < 2^63) (many : x.sections.val.length ≤ U32.max) (spots : MachoRelocSpots.Spots C w o f x) (shown : Shown C w o f x)
     /- How the claim numbers the atoms of a section with strings. -/
     (numbered : ∀ (q : Nat) (p : Sect), x.sections.val[q]? = some p → p.flags.val % 256 = 2 → 0 < p.size.val ∧ ∃ sc atoms first, file.sections[p.input_section.val]? = some sc ∧
       Numbered w.l.pieces w.l.job.resolved f p.input_section.val sc atoms first ∧ Atoms allowed p.input_section.val sc atoms) :
@@ -65,7 +67,10 @@ theorem strings_is {C : RelocContext} {w : World} {o : bald_macho_ids.ObjectId} 
   run q p at_ kind := by
     obtain ⟨_,sc,atoms,first,sect,num,cut⟩ := numbered q p at_ kind
     obtain ⟨file1,rows,divided⟩ := num.divided
-    exact ⟨sc,atoms,first,num,run_is cuts means well at_ kind sect divided cut.may⟩
+    refine ⟨sc,atoms,first,num,run_is cuts means well at_ kind sect divided cut.may (plain sc (Array.mem_of_getElem? sect) ?_)⟩
+    obtain ⟨sc1,_,_,_,_,hsc,_,_,_,_,_,_,flags,_⟩ := piece_is cuts means at_
+    rw [sect] at hsc; cases hsc
+    rw [← flags]; exact kind
   small q p at_ := low p (List.mem_of_getElem? at_)
   kinds q p at_ := by
     obtain ⟨sc,_,_,_,_,hsc,_,_,_,_,_,_,flags,_⟩ := piece_is cuts means at_

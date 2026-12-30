@@ -176,5 +176,22 @@ theorem Bald.Held.Reads.numbered {h : Bald.Held} {f : ObjectFile} (reads : h.Rea
   obtain ⟨a,b⟩ := own s (List.mem_of_getElem? at_)
   rw [a,b] at kind; simp at kind
 
+theorem Bald.Held.Reads.arch {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) : f.arch = h.arch := by
+  obtain ⟨g,means,grown⟩ := reads; exact grown.arch.trans means.arch
+theorem Bald.Held.Reads.atoms {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) : f.atoms = h.atoms := by
+  obtain ⟨g,means,grown⟩ := reads; exact grown.atoms.trans means.atoms
+theorem Bald.Held.Reads.count {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) : f.sections.size = h.sections.length := by
+  obtain ⟨g,means,grown⟩ := reads; exact grown.count.trans means.count
+
+/-- A section is as Bald read it, but the bytes of unwind records can have changed. -/
+theorem Bald.Held.Reads.sections {h : Bald.Held} {f : ObjectFile} (reads : h.Reads f) (n : Nat) (s p : Section) (hs : h.sections[n]? = some s) (hp : f.sections[n]? = some p) :
+    p.flags = s.flags ∧ p.address = s.address ∧ p.size = s.size ∧ (Read.isFrames p = false → Bald.SameSection s p) := by
+  obtain ⟨g,means,grown⟩ := reads
+  have ⟨q,hq⟩ : ∃ q, g.sections[n]? = some q := ⟨_,Array.getElem?_eq_getElem (by rw [← grown.count]; exact (Array.getElem?_eq_some_iff.mp hp).1)⟩
+  have same := means.sections n s q hs hq
+  obtain ⟨is,plain⟩ := grown.sections n q p hq hp
+  refine ⟨by rw [is]; exact same.flags,by rw [is]; exact same.address,by rw [is]; exact same.size,fun no => ?_⟩
+  rw [plain (by rw [is] at no; exact no)]; exact same
+
 #print axioms ObjectFile.explicit_grown
 end MachoLink
