@@ -138,6 +138,9 @@ def SectionSegments := accepted (bald_wasm_object_sections.segments (reader [3#u
 /-- The same section with an address of 64 bits. -/
 def SectionOffset := accepted (bald_wasm_object_sections.segments (reader [1#u8, 0#u8,0x42#u8,0#u8,11#u8,1#u8,7#u8] (by decide)) true) fun o => o.chunks.val.map (·.start.val)
 
+/-- An address that is a sum. -/
+def SectionAddress := accepted (bald_wasm_object_sections.segments (reader [1#u8, 0#u8,0x41#u8,1#u8,0x41#u8,2#u8,0x6a#u8,11#u8,1#u8,7#u8] (by decide)) false) fun o => o.chunks.val.map (·.start.val)
+
 /-- Alignment, name length and flags of a segment. -/
 def info (flags : Std.U8) : Option (List (Nat × Bool × Bool × Bool)) :=
   match (bald_wasm_object_sections.segment_info (reader [1#u8, 1#u8,97#u8,3#u8,flags] (by simp)) (.from [segment] (by simp; scalar_tac)) false).match with

@@ -340,10 +340,22 @@ fn placement(s: &mut Reader<'_>, flags: u32, memory64: bool) -> Result<()> {
 /// Skip the address of a segment in the object, which means nothing in the output.
 #[inline(always)]
 fn data_offset(s: &mut Reader<'_>, memory64: bool) -> Result<()> {
-    let opcode = s.byte()?;
-    ensure!(opcode == if memory64 { 0x42 } else { 0x41 }, "unsupported data offset");
-    constant(s, memory64)?;
-    ensure!(s.byte()? == 0x0b, "invalid data offset");
+    let start = s.pos;
+    if s.byte()? == if memory64 { 0x42 } else { 0x41 } {
+        constant(s, memory64)?;
+        if s.byte()? == 0x0b {
+            return Ok(());
+        }
+    }
+    s.pos = start;
+    address(s)
+}
+
+/// Any constant expression. LLVM writes only numbers.
+#[cold]
+#[inline(never)]
+fn address(s: &mut Reader<'_>) -> Result<()> {
+    bald_wasm_const_expr::global::read(s)?;
     Ok(())
 }
 
