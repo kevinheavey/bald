@@ -372,6 +372,8 @@ that members define. Proved about the Rust is that Bald loads the members that t
 - `round_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean): if no object follows an archive, `extract` finds them. In the image they come after the objects, in the order in which `extract` gives them.
 - `round_line`: on any other command line, `ordered::extract` gives all files in the order of reading. In the image they have the order of the command.
 - `run_reads` in [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean): those are the files that the Lean linker reads (`Reads`), in both orders. The order of reading decides between weak definitions.
+  The Lean linker reads a file of its own after all others, if a link needs selector stubs or a record in `__objc_imageinfo`. It makes no difference to the others (`without_last` in [MachoLoadLast](../verification/aeneas/MachoLoadLast.lean)),
+  unless an archive has `_objc_msgSend`.
 
 The steps:
 

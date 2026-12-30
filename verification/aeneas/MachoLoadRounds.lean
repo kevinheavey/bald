@@ -1,4 +1,4 @@
-import MachoLoadTails
+import MachoLoadLast
 
 /-! Bald searches archives in rounds. After each round, the objects that were read can ask for more archives. The next round begins with all files that were read, the archive members that are
 left, and those of the new archives. `loop_is` proves that this gives the same files, in the same orders, as one run with all archives, which is what the Lean linker does after each round. -/
@@ -317,29 +317,84 @@ theorem loop_is : ∀ {more : List (Resolved × List Candidate)} {r : Resolved} 
     have loop : Loop mixed roots ⟨x.read ++ new,x.placed ++ newP,x'.left⟩ more y := by rw [← a,← b]; exact loop
     exact ⟨x,first,.next round loop,fun z h => loop_only h (.next round loop)⟩
 
-/-- **What the Lean linker reads is such a run**: its files, in the order of reading and in that of the image. The first decides between weak definitions. -/
-theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : Rules} {all : List Candidate} (idle : start.Idle pools roots rules) (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = all)
-    (line : rules.byPlace = false → all = objects all ++ members all) (sorted : (offers (members all)).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[])
-    (ok : Resolved.run start pools roots rules = .ok r) : ∃ x, Reads rules.byPlace start roots all x ∧
-      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = x.read.map (·.file.toOption)) ∧
-      if rules.byPlace then ∃ l : List Candidate, l.Perm x.placed ∧ (l.Pairwise fun a b => a.place ≤ b.place) ∧ r.files.toList.map some = l.map (·.file.toOption)
-      else r.files.toList.map some = x.placed.map (·.file.toOption) := by
+/-- Every file that a run reads is one of the command. -/
+theorem tasks_fine {cs : List Candidate} (m : Nat) (h : .start m ∈ tasks mixed r roots cs ∨ .finish m ∈ tasks mixed r roots cs) : m < (members cs).length + (objects cs).length := by
+  unfold tasks at h
+  cases mixed with
+  | false =>
+    simp only [Bool.false_eq_true,ite_false] at h
+    have : m ∈ others (objects cs) (members cs) := by simpa [World.work] using h
+    exact (List.mem_range'_1.mp this).2
+  | true =>
+    simp only [ite_true] at h
+    obtain ⟨_,starts,ends,_⟩ := entries (w := (setting r (objects cs) (members cs)).w) (len := (members cs).length) (ord := order cs 0 (members cs).length)
+    have : m ∈ order cs 0 (members cs).length := by
+      rcases h with h | h
+      · exact ((starts m).mp (by simpa using h)).1
+      · exact ((ends m).mp (by simpa using h)).1
+    simpa using (MachoLoadMixed.order_once cs).2 m this
+
+/-- **What the Lean linker reads is such a run**: its files, in the order of reading and in that of the image. The first decides between weak definitions. The linker can have files of its own after all others
+(`last`), if they ask for no archive member. -/
+theorem run_reads {start r : Resolved} {pools : List (List Candidate)} {rules : Rules} {cs final : List Candidate} (idle : start.Idle pools roots rules)
+    (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = cs ++ final) (own : ∀ c ∈ final, c.always = true)
+    (quiet : ∀ c ∈ final, ∀ d ∈ c.summary.demands.toList, d.pulls = true → d.name ∉ names (members cs))
+    (line : rules.byPlace = false → cs = objects cs ++ members cs) (sorted : (offers (members cs)).Pairwise fun a b => a.2.2 ≤ b.2.2) (new : start.table = {}) (none_ : start.files = #[])
+    (ok : Resolved.run start pools roots rules = .ok r) : ∃ x, Reads rules.byPlace start roots cs x ∧
+      (∀ c pool, start.walked pools roots rules.lax = .ok (c,pool) → c.resolved.files.toList.map some = (x.read ++ final).map (·.file.toOption)) ∧
+      if rules.byPlace then ∃ l : List Candidate, l.Perm (x.placed ++ final) ∧ (l.Pairwise fun a b => a.place ≤ b.place) ∧ r.files.toList.map some = l.map (·.file.toOption)
+      else r.files.toList.map some = (x.placed ++ final).map (·.file.toOption) := by
   have ok := idle.plain ok
   have few : { rules with overrides := false }.overrides = false := rfl
+  let e := objects cs
+  let z := members cs
+  obtain ⟨no,own_,ord⟩ := only_objects own
+  have both {ms ls : List Nat} (h : ms = ls ++ List.range' (z.length+e.length) final.length) (fine : ∀ m ∈ ls, m < z.length+e.length) :
+      ms.map (file (e ++ final) z) = ls.map (file e z) ++ final := by
+    rw [h,List.map_append,MachoLoadLast.last_files,List.map_congr_left fun m hm => MachoLoadLast.file_before (fine m hm)]
+  -- The work for the last files comes after all other work.
+  have done {t : State} {pool : Pool MachoLoading.Task} {es : List MachoLoading.Task} (is : es = tasks rules.byPlace start roots cs) (run : (setting start (e ++ final) z).w.walk.go {} ((setting start (e ++ final) z).w.pool z.length)
+      (es ++ (List.range' (z.length+e.length) final.length).flatMap (setting start (e ++ final) z).w.work) [] = .ok (t,pool)) :
+      ∃ x, Reads rules.byPlace start roots cs x ∧ t.loaded.map (file (e ++ final) z) = x.read ++ final ∧ t.placed.map (file (e ++ final) z) = x.placed ++ final := by
+    rw [is] at run
+    obtain ⟨s,run,a,b,inside⟩ := MachoLoadLast.without_last quiet tasks_fine run
+    exact ⟨_,⟨s,pool,run,rfl⟩,both a fun m h => inside m (.inl h),both b fun m h => inside m (.inr h)⟩
   cases by_ : rules.byPlace with
   | false =>
-    obtain ⟨t,pool,run,read,files⟩ := MachoLoadRun.run_is few by_ (split.trans (line by_)) (fun c hc => (List.mem_filter.mp hc).2) (fun c hc => by simpa using (List.mem_filter.mp hc).2) sorted new none_ ok
-    refine ⟨_,⟨t,pool,run,rfl⟩,fun c pool h => ?_,?_⟩
-    · rw [read c pool h,List.map_map]; rfl
-    · simp only [Bool.false_eq_true,ite_false]; rw [files,List.map_map]; rfl
+    obtain ⟨t,pool,run,read,files⟩ := MachoLoadRun.run_is few by_ (split.trans (congrArg (· ++ final) (line by_))) (fun c hc => (List.mem_filter.mp hc).2) (fun c hc => by simpa using (List.mem_filter.mp hc).2)
+      own sorted new none_ ok
+    rw [by_] at done
+    obtain ⟨x,is,a,b⟩ := done (by
+      unfold tasks
+      simp only [Bool.false_eq_true,ite_false]
+      congr 2
+      exact List.flatMap_congr fun m hm => MachoLoadLast.work_before (List.mem_range'_1.mp hm).2) run
+    refine ⟨x,is,fun c pool h => ?_,?_⟩
+    · rw [read c pool h,← a,List.map_map]; rfl
+    · simp only [Bool.false_eq_true,ite_false]; rw [files,← b,List.map_map]; rfl
   | true =>
-    obtain ⟨t,pool,run,⟨c,p,walked,_,size,read⟩,l,perm,places,files⟩ := MachoLoadMixed.run_is few by_ split sorted new none_ ok
-    refine ⟨_,⟨t,pool,run,rfl⟩,fun c' pool h => ?_,?_⟩
+    have mem : members (cs ++ final) = z := by rw [members_append,no,List.append_nil]
+    have obj : objects (cs ++ final) = e ++ final := by rw [objects_append,own_]
+    obtain ⟨t,pool,run,⟨c,p,walked,_,size,read⟩,l,perm,places,files⟩ := MachoLoadMixed.run_is few by_ split (by rw [mem]; exact sorted) new none_ ok
+    rw [mem,obj] at run read places files
+    rw [by_] at done
+    rw [order_append,ord,List.flatMap_append,← List.append_assoc] at run
+    rw [List.flatMap_congr (l := List.range' _ final.length) (g := (setting start (e ++ final) z).w.work) fun m hm => by
+      have := (List.mem_range'_1.mp hm).1
+      unfold World.entry; rw [ite_eq_left (by simp; omega)]] at run
+    have reads_ := fun h => done h run
+    obtain ⟨x,is,a,b⟩ := reads_ (by
+      unfold tasks
+      simp only [ite_true]
+      congr 1
+      refine List.flatMap_congr fun m hm => MachoLoadLast.entry_before ?_ _
+      simpa using (MachoLoadMixed.order_once cs).2 m hm)
+    refine ⟨x,is,fun c' pool h => ?_,?_⟩
     · rw [walked] at h
       cases h
-      rw [List.map_map]; exact MachoLoadRun.files_read size read
+      rw [← a,List.map_map]; exact MachoLoadRun.files_read size read
     · simp only [ite_true]
-      refine ⟨l.map (file (objects all) (members all)),perm.map _,List.pairwise_map.mpr places,?_⟩
+      refine ⟨l.map (file (e ++ final) z),by rw [← b]; exact perm.map _,List.pairwise_map.mpr places,?_⟩
       rw [files,List.map_map]; rfl
 
 #print axioms loop_is
