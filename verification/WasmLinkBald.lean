@@ -261,8 +261,12 @@ structure Fits (a : Assigned) (x : Selected) (l : Link) (im : Image) : Prop wher
   stackTop : im.stackTop = a.stackTop
   /-- The value of the symbol that a reference goes to is the number of what the reference means. The addresses that a loader supplies
   are in globals. For those, the value is not an address. -/
-  means : ∀ f i t offset v, l.referent f i = .ok (.thing t offset) → (l.vacated im t).isLoaderAddress = false →
-    a.value (x.to f i) = some v → ∃ n, im.at t = some n ∧ v = n+offset
+  means : ∀ f i t offset v n, l.referent f i = .ok (.thing t offset) → (l.vacated im t).isLoaderAddress = false →
+    a.value (x.to f i) = some v → im.at t = some n → v = n+offset
+  /-- What a symbol with a value means is in the image. This isn't about data: without `--gc-sections`, Bald gives a value to the symbol of a
+  string that nothing uses, but the image has only strings that something asks for. -/
+  there : ∀ f i t offset, l.referent f i = .ok (.thing t offset) → (l.vacated im t).isLoaderAddress = false →
+    (a.value (x.to f i)).isSome = true → (∀ g s p, t ≠ .data g s p) → (im.at t).isSome = true
   fixed : ∀ f i n v, l.referent f i = .ok (.number n) → a.value (x.to f i) = some v → v = n
   /-- Data that nothing defines is at zero. -/
   null : ∀ f i s v, l.symbol? (f, i) = some s → s.kind = .data → l.referent f i = .ok .null → a.value (x.to f i) = some v → v = 0

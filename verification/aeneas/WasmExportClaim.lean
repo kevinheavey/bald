@@ -130,7 +130,9 @@ structure Stands (input : Input) (es : List (String × Ref)) (rs : List (bald_wa
       (∀ n, r = .thing (.made n) 0 → found symbols.wrapper_ids e.2 = none ∧ (l.vacated im (.made n)).isLoaderAddress = false) ∧
       (∀ t offset, r = .thing t offset → s.kind = .data → (y.flags &&& 256#u32 != 0#u32) = l.threadLocal t) ∧
       (∀ n, r = .number n → (y.flags &&& 256#u32 != 0#u32) = false) ∧
-      ((y.flags &&& 256#u32 != 0#u32) = true → im.threadBase ≤ v.val)
+      ((y.flags &&& 256#u32 != 0#u32) = true → im.threadBase ≤ v.val) ∧
+      -- Data that an export asks for stays.
+      (∀ g i p offset, r = .thing (.data g i p) offset → (im.at (.data g i p)).isSome = true)
   fixed : ∀ n v, StartsAt m n v false → WasmLink.Meaning.HoldsAddress m n ⟨.fixed,v⟩
   memory : ∀ n s, memory = some n → Named s n → CoreLink.named s ∈ l.options.memoryNames
   all : input.patcher.opts.export_all = l.options.exportAll
@@ -189,11 +191,11 @@ theorem why_right {input es rs memory table runtime symbols gs l m im a x} {row 
       | table => exact WasmLink.Meaning.meant_made_table there made_ number small
       | tag => simp [WasmLink.Meaning.isMade] at made_
       | data starts => exact WasmLink.Meaning.meant_made_data there (WasmLink.Meaning.made_apart made_) made_ number (by simpa using starts)
-    obtain ⟨f,i,s,r,hs,means,named,kind,value,commands,wrapped,own,threads,fixed,above⟩ := which
+    obtain ⟨f,i,s,r,hs,means,named,kind,value,commands,wrapped,own,threads,fixed,above,placed⟩ := which
     rw [is.1]
     rw [h.base] at refers
     refine .inr (.inr (.inr (WasmLink.Meaning.refers_meant h.fits hs means named value (kind ▸ refers) small commands wrapped
-      (fun n e => by simp [(own n e).1]) threads fixed (fun e => ⟨above e,by scalar_tac⟩) h.fixed (fun n e => (own n e).2))))
+      (fun n e => by simp [(own n e).1]) threads fixed (fun e => ⟨above e,by scalar_tac⟩) h.fixed placed (fun n e => (own n e).2))))
   | flag at_ all name_ kind points =>
     obtain ⟨label,k,i⟩ := row
     unfold exports.FLAG at name_
