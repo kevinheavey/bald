@@ -254,6 +254,28 @@ fn if_it_is_there() {
     assert_eq!(listed(&files, 2), [100, 100, 1]);
 }
 
+/// The one command, whose bytes are kept in a pair.
+fn only(data: &[u8]) -> Option<(usize, &[u8])> {
+    let mut found = None;
+    for (at, bytes) in commands(data).ok()? {
+        if found.replace((at, bytes)).is_some() {
+            return None;
+        }
+    }
+    found
+}
+#[test]
+fn replaced() {
+    assert_eq!((only(&[1, 2, 6]), only(&GOOD), only(&ZERO)), (Some((1, &[6][..])), None, None));
+    let (one, two) = ([1u8, 2], [3u8]);
+    let mut kept = (1, &one[..]);
+    let old = std::mem::replace(&mut kept, (2, &two[..]));
+    assert_eq!((old, kept), ((1, &one[..]), (2, &two[..])));
+    let mut perhaps = Some(kept);
+    let taken = perhaps.take();
+    assert_eq!((taken, perhaps), (Some((2, &two[..])), None));
+}
+
 // Refused.
 pub fn chosen(data: &[u8]) -> String {
     match commands(data) {

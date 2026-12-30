@@ -1300,6 +1300,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         text = self.named_none(text, t, span)?;
         let ty::Adt(_, args) = t.kind() else { return no(span, "`?` on this type") };
+        if self.tr.adt_is(t, "ControlFlow") && self.tr.adt_is(output, "ControlFlow") {
+            // Rust converts nothing here.
+            let (name, end) = (self.fresh("value"), self.fresh("end"));
+            let lines = self.buffer(|cx| {
+                let end = cx.passed(&end, args.type_at(0));
+                let shown = cx.tr.ty(output, span)?;
+                cx.return_(Some(format!("{shown}.Break({end})")), span)
+            })?;
+            let give = self.passed(&name, args.type_at(1));
+            let text = format!(
+                "match {} {{\n.Continue({name}) => {give}\n.Break({end}) => {}\n}}",
+                header(&text),
+                braces(&lines.0)
+            );
+            if discard {
+                self.push(text);
+                return Ok(String::new());
+            }
+            return Ok(text);
+        }
         let option = self.tr.adt_is(t, "Option");
         if !option && !self.tr.adt_is(t, "Result") {
             return no(span, format!("`?` on `{t}`"));

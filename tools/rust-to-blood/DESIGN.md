@@ -34,6 +34,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Of a dependency, only what is used is translated | The rest is that crate's own work | T |
 | Translate each function once for each set of type arguments | Blood has no const generics or associated types | B, P |
 | A function that takes or returns an iterator or closure, or returns `&mut`, is written out where it is called | Blood has no type for these | P |
+| So is a function that gives an iterator inside a `Result`, an `Option` or a tuple. Its early `None` or error goes to the `?`, `else`, arm or method that looks at the result, once for each place it can come from. Keeping such a result in a variable and an early `return Ok(iterator)` are refused | The iterator's state has to stay in the caller's variables | P |
 | So is one that returns a view of a constant, or of text made from bytes | Blood lets no such view leave a function | P |
 | `@overflow(wrap)` on each function | Bald's release profile has no overflow checks | B, C, P |
 | A shared reference to a small `Copy` value is the value | Only its address differs | R |
@@ -68,6 +69,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A panic runs no `Drop` implementation and leaves temporary files behind, so `catch_unwind` of a function that makes such values is refused | A trap ends the process without unwinding | B, P |
 | `Duration` and `Instant` are nanoseconds in a `u64`, `SystemTime` in an `i64`; what does not fit stops the program | Blood's `Timestamp` holds the years 1677 to 2262, and its `Duration` is signed | B, R |
 | `available_parallelism` is `std.os.cpu_count`, which leaves out a CPU quota of a control group | It is Blood's equivalent. Rust itself calls the number an estimate | B, R |
+| `slice::from_ref` of a value that is not `Copy` makes a copy of it | Blood has no slice of one value elsewhere. A value with a cell or a drop is refused, so nobody can tell | E |
+| `process::Child`, `renameat2` and file systems' numbers are refused | Blood's `exchange` takes only UTF-8, and it has no `statvfs`. Bald's libraries with a `Child` also need signals, process groups or sockets | B, E |
+| `stdout()` writes at once, as `print!` does here | Rust holds back an unfinished line until it ends, is flushed or the program exits. What is written is the same | B, E |
+| `fs::copy` reads and writes the file here | Blood's copy puts a new file in the place of the old one and refuses links; Rust writes into the file that is there | B, E |
 | `fs::set_permissions` calls C's `chmod`, declared only in packages that need it | Blood's library changes only an open file, and a file need not be readable | B |
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
@@ -79,6 +84,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Refused meanwhile: a second cell with the same type of value, and calls that could look into one | It could be the same cell, and taking a value out twice stops the program | P |
 | Such a cell whose value holds references is refused | Blood keeps none in a box | P |
 | A box stays when its cell is dropped, and the program stops at 65,535 of them | Rust shows no difference: a value with a destructor is refused. The rest is only memory | B, P |
+| A read-only `memmap2::Mmap` is a list with the bytes that the file has then, with the errors of a map. A file that is changed or cut while Rust maps it differs; where the function that maps it writes to it afterwards, it is refused | Blood's maps must be closed by hand, on every path | B, R, P |
+| A `MmapMut`, `MmapRaw`, anonymous map or advice, a map of a device, and one that goes past its file are refused, the last two when the program runs | Such maps change, or end the program with a signal | R |
+| An `Arc<Mmap>` is the number of a `std.hot` box, one for each file, so names that share a script don't copy it. The boxes stay, and the program stops at 65,535 of them | Rust shows no difference when a map goes away | B, P |
+| What a function reads of such a map is copied into a variable of its own, only the range that is asked for. A function that returns a reference into one is written out where it is called. Keeping a part while a loop reads the next is refused | Blood lends nothing from what a number stands for. This costs an allocation for each read, and the whole file for each function that goes over all of it | B, P |
 | A second owner of a value that can change is refused | Blood's `Shared` lends its value only to a callback, and must be released by hand | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. A service can hold one, but every caller must name it, and it would complete no crate by itself | B, P |
@@ -111,6 +120,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
 | A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
+| A text that `find` gives from a list in an item of a list is a copy, unless it can leave the function | Blood ties a view of it to the loop | P |
+| A list that a parameter lends to a struct is read by the parameter's name where another field of the struct changes later | Blood ties what is found by the struct to all of the struct | P |
+| Text checked in a loop and kept after it stays rejected | Blood has no view of bytes as text, so the checked text is a copy that ends with the loop's turn | P |
 | A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
@@ -144,6 +156,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A list of threads is joined whole where the program starts to go over it | A thread does nothing else that shows, so the order of the joins doesn't either | P |
 | Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files | Otherwise the result could depend on the order of the threads | P, T |
 | A thread that owns a value it captures, or whose failure is looked at, and `thread::spawn` without a `join` are refused | A `fork` only borrows, a trap ends the process, and the thread could outlive its function | B, P |
+| `&[u8; N]` up to 64 bytes is passed as the array | Blood makes no view of an array from a slice, and the records of file formats fit | B, C |
+| A `LazyCell` in a variable is an `Option`, filled at each place that reads it | Its closure is known there, so it is written out | B, C |
+| `BString` and `BStr` are `Vec<u8>` and `[u8]`, with `bstr`'s `Debug` in the runtime | They are bytes, and only how they are shown differs | A, C |
+| `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
+| A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
+| An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
 
 ## Rejected alternatives
 
