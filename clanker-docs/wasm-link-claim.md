@@ -503,6 +503,15 @@ Given, but not proved yet: each global and tag is in its list once.
 All numbers of symbols go into one table, `SymbolValues`. [WasmSymbolMap](../verification/aeneas/WasmSymbolMap.lean) says that it is a map: `get` finds what was last stored for a symbol
 (`get_ok`), and `insert` changes no other one (`insert_ok`). That holds for all 64-bit numbers, though the largest one also stands for no number.
 
+`assign` fills it. [WasmSymbolNumbers](../verification/aeneas/WasmSymbolNumbers.lean) is about the symbols that objects define:
+
+- A function's symbol gets the number of the function (`defined_ok`).
+- Symbols of data get the address of the segment with the offset added, or that of the string in the pool, if strings were merged (`defined_ok`).
+- Symbols of globals and tags get the number of the item (`items_ok`), and all others keep what they had.
+
+Given, but not proved yet: the index of such a symbol is not that of an import, and `assign` stores what `defined` returns. Then `prepare` moves the numbers of functions if it
+puts some of its own before them.
+
 ### Which numbers tables have
 
 `define` in [WasmTablePlaces](../verification/aeneas/WasmTablePlaces.lean) numbers the tables that objects define. `define_ok` says that each has one number, after those of the

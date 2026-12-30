@@ -215,7 +215,7 @@ impl Strings {
     pub fn pool(&self, key: (usize, usize)) -> Option<usize> {
         self.index.get(key).map(|index| self.pieces[index].pool)
     }
-    fn address(&self, key: (usize, usize), offset: u64) -> Option<u64> {
+    pub fn address(&self, key: (usize, usize), offset: u64) -> Option<u64> {
         let Pieces { pool, offsets: pieces, size } = &self.pieces[self.index.get(key)?];
         if offset > *size {
             return None;

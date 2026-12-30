@@ -367,3 +367,6 @@ TableOldNumber	wasm-tables	src/tables.rs	if indirect.unwrap_or(0) == 0 {	if indi
 TableOldLive	wasm-tables	src/tables.rs	!active[i] || !pins_indirect(o)?	active[i] || !pins_indirect(o)?	[some true, some false, some true]	[some true, some true, some false]	WasmTableOld	old_ok
 MarkSet	wasm-values	src/values.rs	marks[object][item] = true;	marks[object][item] = false;	some [none, some 18446744073709551615, some 5]	some [none, none, some 5]	WasmSymbolMap	insert_ok
 MarkRead	wasm-values	src/values.rs	(*value != u64::MAX || self.maximum	(*value != u64::MAX && self.maximum	some [none, some 18446744073709551615, some 5]	some [none, none, none]	WasmSymbolMap	get_ok
+SymbolFunction	wasm-memory-values	src/lib.rs	[index - o.imports.len()]	[index]	[some (some 9), some (some 43), some (some 77)]	[some (some 10), some (some 43), some (some 77)]	WasmSymbolNumbers	defined_ok
+SymbolOffset	wasm-memory-values	src/lib.rs	.checked_add(offset)	.checked_add(0)	[some (some 9), some (some 43), some (some 77)]	[some (some 9), some (some 40), some (some 77)]	WasmSymbolNumbers	defined_ok
+SymbolImports	wasm-memory-values	src/lib.rs	if kind == 2 { o.globals.len() }	if kind == 4 { o.globals.len() }	some (some 6)	some (some 8)	WasmSymbolNumbers	items_ok

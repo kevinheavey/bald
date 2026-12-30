@@ -2,8 +2,12 @@
 mod range;
 
 use anyhow::{Context, Result};
+use bald_ragged_table::RaggedTable;
+use bald_wasm_binary::Ref;
 use bald_wasm_memory_types::{LaidOut, Memory};
-use bald_wasm_values::values::IndexedValues;
+use bald_wasm_object::object::Object;
+use bald_wasm_strings::strings::Strings;
+use bald_wasm_values::values::{IndexedValues, SymbolValues};
 
 pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>> {
     let LaidOut { mut memory, init_tls, opts, objects, section_bounds, data_start, stack_bottom, heap_base } = laid_out;
@@ -92,17 +96,7 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
                 _ => None,
             }
         } else {
-            match s.kind {
-                0 => Some(u64::from(
-                    memory.native.ids()[r.0][s.index as usize - o.imports.len()].expect("missing function index"),
-                )),
-                1 => {
-                    let chunk = (r.0, s.index as usize);
-                    let pooled = o.data_strings[chunk.1].then(|| memory.strings.symbol_address(chunk.0, s)).flatten();
-                    Some(placed_address(memory.data_addrs[chunk.0][chunk.1], s.offset, pooled)?)
-                }
-                _ => None,
-            }
+            defined(objects, *r, memory.native.ids(), &memory.data_addrs, &memory.strings)?
         };
         if let Some(v) = value {
             resolved.values.insert(*r, v);
@@ -118,22 +112,61 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         resolved.live_tags.iter().copied(),
         resolved.tag_imports.len() as u32,
     );
-    for (kind, ids, live) in
-        [(2, &global_ids, !memory.live_globals.is_empty()), (4, &tag_ids, !resolved.live_tags.is_empty())]
-    {
-        if !live {
-            continue;
-        }
-        for &r in &resolved.symbols {
-            let object = &objects[r.0];
-            let symbol = &object.symbols[r.1];
-            if symbol.kind == kind && !symbol.undefined() {
-                let imports = if kind == 2 { object.globals.len() } else { object.tag_imports.len() };
-                resolved.values.insert(r, u64::from(ids[&(r.0, symbol.index as usize - imports)]));
-            }
-        }
+    if !memory.live_globals.is_empty() {
+        number_items(objects, &resolved.symbols, 2, &global_ids, &mut resolved.values);
+    }
+    if !resolved.live_tags.is_empty() {
+        number_items(objects, &resolved.symbols, 4, &tag_ids, &mut resolved.values);
     }
     Ok(Memory { memory, provisional: bald_wasm_memory_types::ProvisionalFunctions { ctors_id, tls_id, weak_start } })
+}
+
+/// The number of the function, or the address of the data, that symbol `r` defines. Other symbols get numbers later.
+fn defined(
+    objects: &[Object<'_>],
+    r: Ref,
+    function_ids: &RaggedTable<Option<u32>>,
+    data_addrs: &RaggedTable<Option<u64>>,
+    strings: &Strings,
+) -> Result<Option<u64>> {
+    let o = &objects[r.0];
+    let s = &o.symbols[r.1];
+    let index = s.index as usize;
+    Ok(match s.kind {
+        0 => Some(u64::from(function_ids[r.0][index - o.imports.len()].expect("missing function index"))),
+        1 => {
+            let pool = o.data_strings[index].then_some(strings);
+            Some(data_address((r.0, index), s.offset, data_addrs[r.0][index], pool)?)
+        }
+        _ => None,
+    })
+}
+
+/// Give each symbol that defines a global (`kind` 2) or a tag (4) its number.
+fn number_items(
+    objects: &[Object<'_>],
+    symbols: &[Ref],
+    kind: u8,
+    ids: &IndexedValues<u32>,
+    values: &mut SymbolValues,
+) {
+    for &r in symbols {
+        let o = &objects[r.0];
+        let s = &o.symbols[r.1];
+        if s.kind == kind && !s.undefined() {
+            let imports = if kind == 2 { o.globals.len() } else { o.tag_imports.len() };
+            values.insert(r, u64::from(ids[&(r.0, s.index as usize - imports)]));
+        }
+    }
+}
+
+/// Where a place in a data segment is, in the pool if the segment has strings that were merged.
+fn data_address(segment: Ref, offset: u64, base: Option<u64>, strings: Option<&Strings>) -> Result<u64> {
+    let pooled = match strings {
+        Some(strings) => strings.address(segment, offset),
+        None => None,
+    };
+    placed_address(base, offset, pooled)
 }
 
 /// Pooled spellings may move within a segment. The original placement
