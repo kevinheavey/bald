@@ -4409,13 +4409,16 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 - [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), also under aliases (`MachoOfferChains.added`).
 - [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
 
-**Next:**
+**Stopped here on 2026-12-30** for [ELF](#elf-first). In this order comes next:
 
-1. `Encoder`: that dyld finds in the chains what bald-macho-chained was given. [The proof exists](macho-link-claim.md#pointers-for-dyld) for another form of its code, and waits until Aeneas can translate `build_impl`
-   ([stream 157](#shared-parts)).
-2. That Bald's relocations stand for the claim's pointers is proved from [what reading, selection and layout say](macho-link-claim.md#pointers-for-dyld) (`MachoPointerSame.same_of`).
-   Left are its inputs: the names (`Named`), what the link finds for symbols (`Sound`), and where cut sections go (`Lies`).
-3. The entry point in `Starting`, with stream 154.
+1. **`Encoder`**: that dyld finds in the chains what bald-macho-chained was given. `pointers_right` assumes it for chained fixups. Aeneas can't translate `build_impl` yet, and
+   [stream 157](#shared-parts) has small programs for the four reasons. The branch `claude/stream-152-waits-for-157` has the proof for another form of that code
+   (`describe_reads` in `MachoChainedWhole.lean`, from `MachoChainedPlan.lean`, `MachoChainedSpread.lean`, `MachoChainedTable.lean` and `MachoChainedReads.lean`). Move it to `build_impl`.
+2. **The inputs of `same_of`**, which proves from [what reading, selection and layout say](macho-link-claim.md#pointers-for-dyld) that Bald's relocations stand for the claim's pointers:
+   the names (`Named`), what the link finds for symbols (`Sound`), and where cut sections go (`Lies`). `MachoRelocRead` and `MachoRelocPlaced` of stream 151 have parts of the last one.
+3. **The entry point** in `Starting`. `resolve` in bald-macho-link-image chooses it: the program's own definition, or a library's stub. It has to be translated as it is. The branch
+   `claude/stream-152-entry` has a proof for that choice in a function of its own (`MachoEntry.entry_right`, `knows_of`), an example, and mutants. Then `header_asked` of stream 154 leads to the file.
+4. **Exports**: who gives [what `listed` and `exports_right` take as given](macho-link-claim.md#exports) (`Offering.Fits`, `Announced`, `Aliased`).
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 
