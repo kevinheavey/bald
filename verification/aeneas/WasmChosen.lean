@@ -18,16 +18,25 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 variable {σ : Type} [bald_wasm_archive_rounds.Foreign σ] [bald_wasm_archive_rounds.Calls σ]
 
-/-- The same name in Bald and in Lean. -/
-def Spelled (z : Str) (n : String) : Prop := z.val.map (·.val) = n.toUTF8.data.toList.map UInt8.toNat
+/-- The same name in Bald and in Lean, which reads each byte as a letter. -/
+def Spelled (z : Str) (n : String) : Prop := n = CoreLink.ofLetters (z.val.map (·.val))
 
-theorem Spelled.name {z : Str} {a b : String} (h : Spelled z a) (k : Spelled z b) : a = b := by
-  have e : a.toUTF8.data.toList = b.toUTF8.data.toList := List.map_injective_iff.mpr (fun _ _ => UInt8.toNat_inj.mp) (h.symm.trans k)
-  exact String.toByteArray_inj.mp (ByteArray.ext (Array.toList_inj.mp e))
+theorem Spelled.name {z : Str} {a b : String} (h : Spelled z a) (k : Spelled z b) : a = b := h.trans k.symm
 
 theorem Spelled.bytes {y z : Str} {a : String} (h : Spelled y a) (k : Spelled z a) : y = z := by
-  have e : y.val = z.val := List.map_injective_iff.mpr (fun _ _ e => UScalar.eq_of_val_eq e) (h.trans k.symm)
-  exact (Slice.eq_iff ..).mpr e
+  have small : ∀ x : Str, ∀ c ∈ x.val.map (·.val), c < 256 := by
+    intro x c m
+    obtain ⟨b,_,rfl⟩ := List.mem_map.mp m
+    exact b.hBounds
+  have e : y.val.map (·.val) = z.val.map (·.val) := by
+    rw [← CoreLink.letters_exact (small y),← CoreLink.letters_exact (small z)]
+    exact congrArg CoreLink.letters (Eq.trans (Eq.symm h) k)
+  exact (Slice.eq_iff ..).mpr (List.map_injective_iff.mpr (fun _ _ e => UScalar.eq_of_val_eq e) e)
+
+/-- Bald marks a variable as thread-local if its segment is, also where the file doesn't. The other flags are those of the file. -/
+def SameFlags (a b : Nat) : Prop := ∀ m, m &&& 0x100 = 0 → a &&& m = b &&& m
+
+theorem SameFlags.binding {a b : Nat} (h : SameFlags a b) : a &&& 3 = b &&& 3 := h 3 rfl
 
 /-- The part of an object that a COMDAT group can hold for a symbol. -/
 def placeOf (o : Object) (s : WasmWinner.Symbol) : Option Place :=
@@ -311,7 +320,7 @@ theorem forall₂_right {α β : Type} {R : α → β → Prop} {l : List α} {m
 /-- Bald's object says what its file says. The reader of objects owes this. -/
 structure Stands (file : WasmLink.ObjectFile) (o : Object) : Prop where
   tidy : Tidy o
-  symbol : ∀ (i : Nat) sy, file.symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ s.flags.val = sy.flags ∧ Owned o s
+  symbol : ∀ (i : Nat) sy, file.symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags ∧ Owned o s
   groups : List.Forall₂ (fun (c : bald_wasm_object.object.Comdat) d => Spelled c.«name» d.name) o.comdats.val file.comdats
   member : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s → isGlobal sy = true → isDefinition sy = true →
     ∀ z, z ∈ groupsOf file sy ↔ ∃ c ∈ o.comdats.val, Spelled c.«name» z ∧ ∃ p, placeOf o s = some p ∧ p ∈ members o c
@@ -449,7 +458,7 @@ theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : 
     obtain ⟨k,u,_⟩ := read.kinds i sy s hy hs
     refine ⟨sy,hy,sp,fun un => ⟨?_,?_⟩,fun un => ?_⟩
     · unfold WasmRows.seen isGlobal WasmLink.Meaning.Symbol.isLocal
-      rw [un,flags]
+      rw [un,flags.binding]
       simp only [Bool.false_or,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not,not_or]
       exact and_congr Iff.rfl (not_congr k)
     · simp only [isDefinition,bne_iff_ne]
@@ -516,7 +525,7 @@ theorem pairs_right {file : WasmLink.ObjectFile} {o : Object} (stands : Stands f
     | true => rw [g (u.mp un)]; rfl
     | false =>
       unfold isGlobal WasmLink.Meaning.Symbol.isLocal
-      rw [flags,Bool.eq_iff_iff]
+      rw [flags.binding,Bool.eq_iff_iff]
       simp only [Bool.false_or,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not,not_or]
       exact and_congr Iff.rfl (not_congr k)) pairs
   -- Which ones others see matters below.
@@ -546,7 +555,7 @@ theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell :
     rw [Bool.eq_iff_iff]; simp only [isDefinition,bne_iff_ne,Bool.not_eq_true',← Bool.not_eq_true]; exact not_congr u
   refine ⟨(spells _ _ row.number).name sp,row.definition.trans def_,?_,?_⟩
   · refine row.weak.trans ?_
-    simp [WasmLink.Meaning.Symbol.weak,flags]
+    simp [WasmLink.Meaning.Symbol.weak,flags.binding]
   · have place_ := place_same groups_.same_ s
     have marked_ := row.grouped
     simp only at marked_
@@ -658,7 +667,7 @@ structure Arranged (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed othe
   order_ : order = listed ++ others
   once : order.Nodup
   object : ∀ {p f : Nat}, order[p]? = some f → f ∈ parsed → ∃ o, os.val[p]? = some o ∧
-    (∀ (i : Nat) sy, (g.file f).symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ s.flags.val = sy.flags) ∧
+    (∀ (i : Nat) sy, (g.file f).symbols[i]? = some sy → ∃ s, o.symbols.val[i]? = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags) ∧
     ∀ (b i : Nat) s sy, parsed[b]? = some f → o.symbols.val[i]? = some s → (g.file f).symbols[i]? = some sy → isGlobal sy = true → isDefinition sy = true →
       (bald_wasm_object.object.Object.discarded o s = ok false ↔ ∀ z ∈ groupsOf (g.file f) sy, l.groups[z]? = some b)
   rows : ∀ f ∈ parsed, Rows g.spell g.names (g.file f) (symsOf syms f)
@@ -668,7 +677,7 @@ structure Arranged (g : Setting) (l : WasmLink.Meaning.Link) (parsed listed othe
 
 theorem Arranged.symbol {os order syms calls tab} (h : Arranged g l parsed listed others os order syms calls tab) {p f i : Nat} {sy}
     (hp : order[p]? = some f) (mem : f ∈ parsed) (hy : (g.file f).symbols[i]? = some sy) :
-    ∃ s, symbol? os.val (p,i) = some s ∧ Spelled s.«name» sy.name ∧ s.flags.val = sy.flags := by
+    ∃ s, symbol? os.val (p,i) = some s ∧ Spelled s.«name» sy.name ∧ SameFlags s.flags.val sy.flags := by
   obtain ⟨o,ho,all,_⟩ := h.object hp mem
   obtain ⟨s,hs,a,b⟩ := all i sy hy
   exact ⟨s,by simp [symbol?,ho,hs],a,b⟩
@@ -697,9 +706,9 @@ theorem Arranged.offered {os order syms calls tab} (h : Arranged g l parsed list
     obtain ⟨s,hs,_,_⟩ := all _ sy off.symbol
     exact ⟨⟨f,hp,mem,x,mx,d,id_,index_⟩,o,s,ho,hs,(kept b _ s sy off.file hs off.symbol off.seen off.definition).mpr off.kept⟩
 
-theorem weak_strength {s : WasmWinner.Symbol} {sy : WasmLink.Symbol} (h : s.flags.val = sy.flags) : strength s = 0 ↔ WasmLink.Meaning.Symbol.weak sy = true := by
+theorem weak_strength {s : WasmWinner.Symbol} {sy : WasmLink.Symbol} (h : SameFlags s.flags.val sy.flags) : strength s = 0 ↔ WasmLink.Meaning.Symbol.weak sy = true := by
   unfold strength WasmLink.Meaning.Symbol.weak
-  rw [decide_eq_true_eq,← h]
+  rw [decide_eq_true_eq,← h.binding]
   by_cases w : s.flags.val &&& 3 = 1
   · simp [w]
   · rw [ite_eq_right w]

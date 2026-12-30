@@ -354,6 +354,7 @@ StepsNew	wasm-archive-rounds	src/state.rs	processed: 0,	processed: members,	some
 ArrangeSorted	wasm-archive-rounds	src/arrange.rs	if object < last {	if object <= last {	some true	some false	WasmArrange	sorted_exact
 ArrangeMoves	wasm-archive-rounds	src/arrange.rs	if !keeps {	if keeps {	some [1]	none	WasmArrange	arrange_right
 ArrangeAgain	wasm-archive-rounds	src/arrange.rs	duplicate_definitions || rebound	duplicate_definitions && rebound	some [0]	some [1]	WasmArrange	rebind_exact
+ArrangeInsert	wasm-archive-rounds	src/arrange.rs	&mut object.symbol_ranks,	&mut object.redirected_imports,	some []	some [5]	WasmArrange	insert_exact
 MadeName	wasm-gc-roots	src/made.rs	*byte != b'_'	*byte != b'.'	some false	some true	WasmMade	identifier_exact
 MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shared && !pic	some true	some false	WasmMade	defines_exact
 RangeAround	wasm-memory-values	src/range.rs	if last > end {	if last < end {	some (some (8, 20))	some (some (8, 12))	WasmRange	ranges_exact

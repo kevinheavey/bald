@@ -2,7 +2,7 @@ mod steps;
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
-use bald_wasm_archive_rounds::arrange::{Arrangement, arrange};
+use bald_wasm_archive_rounds::arrange::{Arrangement, arrange, insert};
 use bald_wasm_archive_rounds::meet::{Known, Learned};
 use bald_wasm_archive_rounds::rounds;
 use bald_wasm_archive_rounds::state::State;
@@ -12,7 +12,7 @@ use bald_wasm_load_order::load_order;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_reports::reports;
-use bald_wasm_resolution::reorder::{self, positions, record_suspensions};
+use bald_wasm_resolution::reorder::{self, positions};
 use bald_wasm_select::select::rules;
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
@@ -333,15 +333,8 @@ fn reorder<'a>(run: &mut Run<'_, 'a>, state: &mut State<'a>, order: bald_wasm_lo
         definitions: run.member_definitions,
         providers: &run.extraction,
     };
-    bald_wasm_symbol_ranks::assign(run.par, run.archive_pool.as_deref(), objects, &order, &ranked);
-    for object in objects.iter_mut() {
-        object.shared_weak.clear();
-    }
-    for &(oi, si) in &order.shared_weak {
-        if oi < objects.len() {
-            objects[oi].shared_weak.push(si);
-        }
-    }
+    let mut insertions =
+        bald_wasm_symbol_ranks::insertions(run.par, run.archive_pool.as_deref(), objects, &order, &ranked);
     bald_wasm_reports::trace::replay(opts, &order.trace, objects, &lto.named_inputs(), &run.lazy);
     if opts.why_extract.is_some() {
         bald_wasm_why_replay::rewrite(
@@ -382,6 +375,6 @@ fn reorder<'a>(run: &mut Run<'_, 'a>, state: &mut State<'a>, order: bald_wasm_lo
             *object = position[*object];
         }
     }
-    record_suspensions(&mut state.objects, &suspensions);
+    insert(&mut state.objects, layout, &mut insertions);
     Replayed { first_definitions, suspensions, bitcode_met, unreached }
 }

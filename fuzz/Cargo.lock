@@ -6978,6 +6978,7 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-resolution",
+ "bald-wasm-symbol-ranks",
  "hashbrown 0.15.5",
 ]
 

@@ -723,9 +723,9 @@ theorem settled {active : List Bool} {l : List Nat} : ∀ {os os' : List Object}
             have : j' ≠ i := by rintro rfl; exact n1 (List.mem_of_getElem? hj')
             exact .inr ⟨k',by omega,j',hj',h,x,by rw [first.2.1 j' (.inl this)]; exact hx,d⟩
 
-theorem next_pair {l : Slice Object} {b : Slice Bool} {k : Nat} (size : b.val.length = l.val.length) {o z' nb}
+theorem next_pair {β : Type} {l : Slice Object} {b : Slice β} {k : Nat} (size : b.val.length = l.val.length) {o z' nb}
     (run : core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next_mut (core.iter.traits.iterator.IteratorSliceIterMut Object)
-      (core.iter.traits.iterator.IteratorSliceIter Bool) ⟨⟨l,k⟩,⟨b,k⟩⟩ = ok (o,z',nb)) :
+      (core.iter.traits.iterator.IteratorSliceIter β) ⟨⟨l,k⟩,⟨b,k⟩⟩ = ok (o,z',nb)) :
     (∃ x y, l.val[k]? = some x ∧ b.val[k]? = some y ∧ o = some (x,y) ∧ z' = ⟨⟨l,k+1⟩,⟨b,k+1⟩⟩ ∧
       ∀ later x' y', nb later (some (x',y')) = {later with fst := {later.fst with slice := later.fst.slice.setAtNat k x'}}) ∨
     l.val.length ≤ k ∧ o = none ∧ z' = ⟨⟨l,k⟩,⟨b,k⟩⟩ ∧ ∀ later, nb later none = later := by

@@ -398,7 +398,8 @@ So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 (`chosen_right`). If none does, the table has nothing for the name (`nobody_right`). `resolve`, which every later step calls, takes a local symbol to itself and any other
 to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
 
-- `Stands`, `Owned` and `Read`: an object says what its file says, with the same symbols, flags and groups, and marks no part as a member of a group yet. This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
+- `Stands`, `Owned` and `Read`: an object says what its file says, with the same symbols, flags and groups, and marks no part as a member of a group yet. Bald may also mark a variable
+  as thread-local where its segment is (`SameFlags`). This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
 - `Rows`: the rows that Bald recorded for a file are its global definitions. `record` in [rows.rs](../crates/bald-wasm-resolution/src/rows.rs) makes one row for each symbol
   that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`).
   They are also the rows that `order_right` asks for (`Setting.Good.rows`, proved by `shows_right`): `select_comdats` marks exactly the members of groups (`grouped_right`), and `Object.grouped` reads
@@ -436,11 +437,14 @@ What it asks of the steps is `Native`, for links without bitcode: they load what
 **None of this is proved yet.** To see it in the code, read [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs): `reject` and `generate` do nothing without bitcode,
 and names are only ever added with `Names::intern`. The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
+Two premises are about files, and hold for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`), and Bald adds no symbol of its own to an object (`Read.size`). It adds one if a
+file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. **Open:** that this reference does no harm.
+
 **Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again
 if that can change one, and moves the objects and the table of definitions. `arrange_right` in [WasmArrange](../verification/aeneas/WasmArrange.lean) proves that this ends in `Arranged`, which `chosen_right` and
-`nobody_right` begin with. It joins the state after the rounds, what `order_right` says of the order, and the theorems about each part. **Not proved yet:**
+`nobody_right` begin with. It joins the state after the rounds, what `order_right` says of the order, and the theorems about each part. Last, `insert` writes into each object what the order says of its symbols, and changes nothing else
+(`insert_exact`), so the objects stay arranged (`Arranged.apart`). **Not proved yet:**
 
-- Before `arrange`, `archive_resolve` writes the ranks of symbols and `shared_weak` into the objects. No theorem says that this leaves the rest of them alone.
 - If the rounds end without a table of definitions, Bald looks for each definition once more (`select::definitions`). The theorems about [the winner](#the-definition-of-each-name) are not joined with that.
 - `archive_resolve` skips the replay if nothing can depend on it (`order` in [steps.rs](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs)): no member is loaded, no shared library is there, and so on. That the order is then the one on the command line is not proved.
 
@@ -453,7 +457,7 @@ chooses them. [WasmMade](../verification/aeneas/WasmMade.lean) proves that the f
 that names for bounds belong to sections of active objects that C code can name (`bounded_exact`, `identifier_exact`). So the claim lets the linker define all of them
 (`fixed_made`, `bounds_right`), as `Fits.rest` asks. The reader owes that a data segment has the name that it has in its file.
 
-**Next:** the three points under "Arranging the objects". That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
+**Next:** the two points under "Arranging the objects". That `prepare` adds just these names, so `Fits.rest` and `Fits.made`. And how the inputs come in their order (`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

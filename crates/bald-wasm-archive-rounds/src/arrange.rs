@@ -1,8 +1,10 @@
 //! Put the objects in the order in which wasm-ld lists them.
 use crate::state::State;
+use bald_wasm_object::object::Object;
 use bald_wasm_resolution::comdat::reselect_comdats;
 use bald_wasm_resolution::reorder::{activate, permute, replay_definitions};
 use bald_wasm_resolution::winner::Rules;
+use bald_wasm_symbol_ranks::Insertion;
 use hashbrown::HashSet;
 
 /// What the replayed order says of the objects, by their old numbers.
@@ -61,5 +63,20 @@ fn rebind(state: &mut State<'_>, layout: &[usize], rebound: bool, rules: Rules<'
     };
     if !kept {
         state.known.slots = None;
+    }
+}
+
+/// Tell the arranged objects what the order says of their symbols.
+/// `insertions` has them by the old numbers, and what the objects had before
+/// afterwards.
+pub fn insert(objects: &mut [Object<'_>], layout: &[usize], insertions: &mut [Insertion]) {
+    for (object, &old) in objects.iter_mut().zip(layout) {
+        let insertion = &mut insertions[old];
+        std::mem::swap(&mut object.shared_weak, &mut insertion.shared_weak);
+        std::mem::swap(&mut object.suspensions, &mut insertion.suspensions);
+        std::mem::swap(&mut object.lazy_offers, &mut insertion.lazy_offers);
+        std::mem::swap(&mut object.weak_offers, &mut insertion.weak_offers);
+        std::mem::swap(&mut object.symbol_ranks, &mut insertion.symbol_ranks);
+        object.symbol_end_rank = insertion.symbol_end_rank;
     }
 }

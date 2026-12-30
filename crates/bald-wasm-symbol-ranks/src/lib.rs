@@ -16,32 +16,53 @@ pub struct Names<'x, 'a> {
     pub providers: &'x bald_archive_providers::IdMemberOrder,
 }
 
-/// Set each object's symbol ranks and lazy and weak offers, on `pool` if
-/// there is one.
+/// What the replayed order says of an object's symbols. See the fields of
+/// [`Object`] with these names.
+#[derive(Default)]
+pub struct Insertion {
+    pub shared_weak: Vec<usize>,
+    pub suspensions: Vec<(usize, usize)>,
+    pub lazy_offers: Vec<(usize, usize)>,
+    pub weak_offers: Vec<(usize, usize)>,
+    pub symbol_ranks: Vec<usize>,
+    pub symbol_end_rank: Option<usize>,
+}
+
+/// What the order says of each object, on `pool` if there is one.
 ///
 /// Symbol insertion order differs from object layout order: lazy offers
 /// and bitcode metadata have already inserted names before their bodies.
-pub fn assign(
+pub fn insertions(
     par: &bald_par::Par,
     pool: Option<&rayon::ThreadPool>,
-    objects: &mut [Object<'_>],
+    objects: &[Object<'_>],
     order: &Order,
     known: &Names<'_, '_>,
-) {
+) -> Vec<Insertion> {
     let offers = Offers::new(order, known.definitions);
-    match pool {
+    let mut insertions: Vec<_> = match pool {
         Some(pool) => par.install_in(pool, |par| {
-            par.iter_mut(objects)
+            par.iter(objects)
                 .enumerate()
-                .for_each_init(Vec::new, |recorded, (oi, object)| one(oi, object, recorded, order, &offers, known));
+                .map_init(Vec::new, |recorded, (oi, object)| one(oi, object, recorded, order, &offers, known))
+                .collect()
         }),
         None => {
             let mut recorded = Vec::new();
-            for (oi, object) in objects.iter_mut().enumerate() {
-                one(oi, object, &mut recorded, order, &offers, known);
-            }
+            (objects.iter().enumerate())
+                .map(|(oi, object)| one(oi, object, &mut recorded, order, &offers, known))
+                .collect()
+        }
+    };
+    for &(object, symbol) in &order.shared_weak {
+        if let Some(insertion) = insertions.get_mut(object) {
+            insertion.shared_weak.push(symbol);
         }
     }
+    for &(object, symbol, listed) in &order.suspensions {
+        insertions[object].suspensions.push((symbol, listed));
+    }
+    insertions
 }
 
 /// Scanning recorded most symbols' name IDs; reuse them rather than hashing
@@ -50,13 +71,12 @@ pub fn assign(
 /// import ordering ranks only symbols whose index is an import's.
 fn one(
     oi: usize,
-    object: &mut Object<'_>,
+    object: &Object<'_>,
     recorded: &mut Vec<usize>,
     order: &Order,
     offers: &Offers<'_>,
     &Names { names, symbols, providers, .. }: &Names<'_, '_>,
-) {
-    object.symbol_end_rank = order.object_end_rank(oi);
+) -> Insertion {
     recorded.clear();
     recorded.resize(object.symbols.len(), usize::MAX);
     for symbol in symbols.get(oi) {
@@ -64,8 +84,15 @@ fn one(
             *slot = symbol.id as usize;
         }
     }
-    object.symbol_ranks = (object.symbols.iter().zip(&*recorded))
-        .map(|(symbol, &id)| {
+    let mut weak_offers = Vec::new();
+    let symbol_ranks = (object.symbols.iter().zip(&*recorded).enumerate())
+        .map(|(si, (symbol, &id))| {
+            if symbol.kind == 0 && symbol.undefined() && symbol.weak() && !symbol.local() {
+                let id = if id != usize::MAX { Some(id) } else { names.find(symbol.name) };
+                if let Some(listed) = id.and_then(|id| offers.listed(providers.first_provider(id)?, id)) {
+                    weak_offers.push((si, listed));
+                }
+            }
             let same = |name: &str| std::ptr::eq(name, symbol.name) || name == symbol.name;
             let id = if id != usize::MAX && same(names.get(id)) {
                 Some(id)
@@ -77,24 +104,21 @@ fn one(
             id.and_then(|id| order.symbol_ranks.get(id).copied()).unwrap_or(usize::MAX)
         })
         .collect();
-    object.lazy_offers.clear();
+    let mut lazy_offers = Vec::new();
     for &si in &object.import_constraints {
         let id =
             (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(object.symbols[si].name));
         if let Some(member) = id.and_then(|id| providers.first_provider(id))
             && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
         {
-            object.lazy_offers.push((si, listed));
+            lazy_offers.push((si, listed));
         }
     }
-    object.weak_offers.clear();
-    for (si, symbol) in object.symbols.iter().enumerate() {
-        if symbol.kind != 0 || !symbol.undefined() || !symbol.weak() || symbol.local() {
-            continue;
-        }
-        let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(symbol.name));
-        if let Some(listed) = id.and_then(|id| offers.listed(providers.first_provider(id)?, id)) {
-            object.weak_offers.push((si, listed));
-        }
+    Insertion {
+        lazy_offers,
+        weak_offers,
+        symbol_ranks,
+        symbol_end_rank: order.object_end_rank(oi),
+        ..Insertion::default()
     }
 }
