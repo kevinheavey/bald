@@ -316,7 +316,10 @@ impl<'tcx> Tr<'tcx> {
                     continue;
                 }
             }
-            if self.generated_main(id) || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR {
+            if self.generated_main(id)
+                || self.tcx.item_name(id.to_def_id()).as_str() == crate::merge::UNCLEAR
+                || self.storage_function(id.to_def_id()).is_some()
+            {
                 continue;
             }
             let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
@@ -735,7 +738,7 @@ impl<'tcx> Tr<'tcx> {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
-            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) || self.is_short_bytes(t) => "[u8]".into(),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::PathBuf) => "rs.PathBuf".into(),
             ty::Adt(..) if self.named(t) == Some(crate::paths::Named::OsString) => "Vec<u8>".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
