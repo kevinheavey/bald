@@ -5,17 +5,17 @@ open Aeneas Aeneas.Std Result
 open bald_output_dyn_tags
 namespace DynamicTagsCases
 
-private def vec {α : Type} (l : List α) (small : l.length ≤ 1000 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
+def vec {α : Type} (l : List α) (small : l.length ≤ 1000 := by decide) : alloc.vec.Vec α := .from l (by scalar_tac)
 
-private def place (n : Nat) (small : n < 100 := by decide) : bald_layout_merge_types.OutputSection :=
+def place (n : Nat) (small : n < 100 := by decide) : bald_layout_merge_types.OutputSection :=
   { «name» := .new _, flags := 3#u64, sh_type := 1#u32, script_command := none, align := 1#u64, size := U64.ofNat (10*n) (by scalar_tac),
     entsize := 0#u64, addr := U64.ofNat (100*n) (by scalar_tac), lma := 0#u64, offset := 0#u64, rank := 0#u16, mbind_node := 0#u16, inputs := 0#u8,
     script_name_primary := false, backend_metadata := 0#u8, script_input_policy := 0#u8 }
 
-private def sections : Slice bald_layout_merge_types.OutputSection :=
+def sections : Slice bald_layout_merge_types.OutputSection :=
   .from [place 0,place 1,place 2,place 3,place 4,place 5,place 6,place 7,place 8,place 9] (by simp; scalar_tac)
 
-private def metadata : bald_layout_types.DynamicMetadata where
+def metadata : bald_layout_types.DynamicMetadata where
   gnu_hidden_calls := none
   gnu_local_calls := vec []
   recovered_direct := none
@@ -56,7 +56,7 @@ private def metadata : bald_layout_types.DynamicMetadata where
   verdefs := vec []
   ppc64_multi_toc := false
 
-private def layout : bald_layout_types.DynamicLayout where
+def layout : bald_layout_types.DynamicLayout where
   tlsdesc := none
   dt_flags := 24#u64
   dt_flags_1 := 1#u64
