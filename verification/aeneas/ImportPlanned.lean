@@ -20,11 +20,14 @@ def called (n : Needed) : PeLink.ImportName :=
 /-- The names of a library in the program and in the table. The loader doesn't mind their case. -/
 def SameLibrary (l : PeLink.Import) (n : Needed) : Prop := l.library.toLower = (spelled n.dll.bytes.val).toLower
 
-/-- **What a loader that finds `libraries` does for the imports `needed`.** The plan `t` counts the slots from `from_` on, where the address tables start. -/
-structure Given (libraries : List PeLink.Import) (needed : List Needed) (from_ : Nat) (t : Idata) : Prop where
+/-- **What a loader that finds `libraries` does for the imports `needed`.** The plan `t` counts the slots from `from_` on, where the address tables start.
+An address has `w` bytes. -/
+structure Given (w : Nat) (libraries : List PeLink.Import) (needed : List Needed) (from_ : Nat) (t : Idata) : Prop where
   every : ∀ n ∈ needed, ∃ v, look t.iat_slots n.symbol = some v ∧ ∃ l ∈ libraries, SameLibrary l n ∧ (from_+v.val,called n) ∈ l.slots
   nothing_else : ∀ l ∈ libraries, l.delayed = false ∧ l.slots ≠ #[] ∧
     ∀ s ∈ l.slots, ∃ n ∈ needed, ∃ v, look t.iat_slots n.symbol = some v ∧ SameLibrary l n ∧ s = (from_+v.val,called n)
+  /-- The slots are inside the address tables. -/
+  inside : ∀ l ∈ libraries, ∀ s ∈ l.slots, from_ ≤ s.1 ∧ s.1+w ≤ from_+t.iat_size.val
 
 /-- What a table owes to its names: the loader can read them, and they fit in memory. No symbol comes twice. -/
 structure Good (needed : List Needed) : Prop where
@@ -59,7 +62,7 @@ theorem slot_mem {w first : Nat} {names : List PeLink.ImportName} {s} :
 
 theorem given {dir size ilt iat w iatRva : Nat} {gs : List Library} {t : Idata} {needed : List Needed} (h : Arranged dir size ilt iat w gs t)
     (named : Named gs) (full : Full gs) (perm : (all gs).Perm needed) :
-    Given (t.dlls.val.map (ImportRead.libraryOf w iatRva)) needed (iatRva+iat) t := by
+    Given w (t.dlls.val.map (ImportRead.libraryOf w iatRva)) needed (iatRva+iat) t := by
   have slot {j k : Nat} {g : Library} {d : DllPlan} {n : Needed} (at_ : gs[j]? = some g) (fits : Placed dir ilt iat w gs j g d)
       (nth : g.2.val[k]? = some n) : ∃ v, look t.iat_slots n.symbol = some v ∧ iat+v.val = d.iat_off.val+w*k ∧ (ImportRead.namesOf d)[k]? = some (called n) := by
     obtain ⟨v,there,is⟩ := h.slots j g k n at_ nth
@@ -113,6 +116,25 @@ theorem given {dir size ilt iat w iatRva : Nat} {gs : List Library} {t : Idata} 
     refine ⟨_,perm.mem_iff.mp (List.mem_flatMap.mpr ⟨_,List.mem_of_getElem? at_,inside⟩),v,found,library at_ fits inside,?_⟩
     rw [name_] at name'
     exact Prod.ext (by rw [is]; dsimp only; omega) (Option.some.inj name')
+  · intro l mem s hs
+    obtain ⟨d,hd,rfl⟩ := List.mem_map.mp mem
+    obtain ⟨j,there⟩ := List.mem_iff_getElem?.mp hd
+    have lt : j < gs.length := h.count ▸ (List.getElem?_eq_some_iff.mp there).1
+    obtain ⟨e,there',fits⟩ := h.placed j _ (List.getElem?_eq_getElem lt)
+    cases there.symm.trans there'
+    obtain ⟨k,name_,is⟩ := slot_mem.mp hs
+    have lt' : k < gs[j].2.val.length := by
+      rw [fits.imports.length_eq]
+      simpa [ImportRead.namesOf] using (List.getElem?_eq_some_iff.mp name_).1
+    have parts : room w gs = room w (gs.take j)+((gs[j].2.val.length+1)*w+room w (gs.drop (j+1))) := by
+      have split : gs = gs.take j ++ (gs[j] :: gs.drop (j+1)) := by rw [← List.drop_eq_getElem_cons lt,List.take_append_drop]
+      refine (congrArg (room w) split).trans ?_
+      rw [room_append]
+      simp only [room,List.map_cons,List.sum_cons]
+    have row : (k+1)*w ≤ (gs[j].2.val.length+1)*w := Nat.mul_le_mul_right w (by omega)
+    rw [Nat.add_mul,Nat.mul_comm k,Nat.one_mul] at row
+    rw [is,h.slots_size,fits.iat,parts]
+    omega
 
 /-- Good names stay so in their libraries. -/
 theorem sound {gs : List Library} {needed : List Needed} (named : Named gs) (full : Full gs) (perm : (all gs).Perm needed) (good : Good needed) :
@@ -228,7 +250,7 @@ theorem planned {gnu : Bool} {needed : Slice Needed} {entry : Std.U64} {t} (ran 
 def Loads (machine : PeLink.Machine) (needed : List Needed) (rva : Std.U64) (t : Idata) : Prop :=
   ∃ buf, write_inner t rva = ok (.Ok buf) ∧ buf.val.length = t.size.val ∧
     ∀ m : PeLink.Tables.Memory, m.Holds rva.val (raw buf.val) → ∃ libraries, m.imports machine rva.val = .ok libraries ∧
-      Given libraries needed (rva.val+t.iat_off.val) t ∧ ImportTable.Reads m machine rva rva t
+      Given machine.width libraries needed (rva.val+t.iat_off.val) t ∧ ImportTable.Reads m machine rva rva t
 
 theorem loads {needed : List Needed} {t : Idata} {machine : PeLink.Machine} {rva : Std.U64} (fit : Fits machine t) (plan_ : Planned machine.width needed t)
     (good : Good needed) (above : 0 < rva.val) (below : rva.val+t.size.val < 2^31) : Loads machine needed rva t := by
@@ -278,7 +300,7 @@ theorem planned_reads {gnu : Bool} {needed : Slice Needed} {entry : Std.U64} {t}
     (by simp [ImportTable.table,ImportWrites.parts,alloc.vec.Vec.new])
   refine ⟨buf,run,len,fun m holds => ?_⟩
   have read := reads m holds
-  exact ⟨[],by simpa [alloc.vec.Vec.new] using read.1,⟨by simp [empty_],by simp⟩,read⟩
+  exact ⟨[],by simpa [alloc.vec.Vec.new] using read.1,⟨by simp [empty_],by simp,by simp⟩,read⟩
 
 /-- **The same holds after the table joined another section**, for which it may have moved a little. -/
 theorem aligned_reads {gnu : Bool} {needed : Slice Needed} {entry : Std.U64} {t t'} (ran : plan_inner gnu needed entry = ok (.Ok t))

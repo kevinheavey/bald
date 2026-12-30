@@ -27,7 +27,7 @@ private theorem slot_eq {needed : List Needed} {t : Idata} {from_ : Nat} {n : Ne
     rw [Option.bind_some,same_]
 
 /-- What the loader finds is what the claim wants for these needs. -/
-theorem grants {libraries : List PeLink.Import} {needed : List Needed} {from_ : Nat} {t : Idata} (h : Given libraries needed from_ t) :
+theorem grants {libraries : List PeLink.Import} {needed : List Needed} {w from_ : Nat} {t : Idata} (h : Given w libraries needed from_ t) :
     Need.Grants libraries (needed.map need) (slot needed t from_) false := by
   constructor
   · intro n mem

@@ -122,6 +122,27 @@ an answer for the one input that they get, and sorts an equation from `ParLaws` 
 runs in [PeQueueWitness.lean](../verification/aeneas/PeQueueWitness.lean). The Lean linker runs by plain `simp`, as in
 [PeQueueJoinExample.lean](../verification/aeneas/PeQueueJoinExample.lean), and what it reads in a file by `decide +kernel`.
 
+`run_def t : f x` in [Evaluate.lean](../verification/aeneas/Evaluate.lean) finds the value too: it defines `t` as what `f x` returns and proves `t_run : f x = ok t`. `run_ok` proves
+a goal `f x = ok v`. They take one step after the other and have the kernel check each, which suits functions that write bytes: a whole import table takes seconds. They need closed values
+and stop at a function without a body, unless `using` gives an equation for it. Sorts of different elements work with [EvaluateSorts.lean](../verification/aeneas/EvaluateSorts.lean). If the
+order of a hash map is unknown, they try every order, and the result has to be the same in all, so give such a map only a few entries.
+Copy [ExportExample](../verification/aeneas/ExportExample.lean), or use `forward` if something in the call is a variable.
+
+### Examples for PE files
+
+Theorems about a finished PE file need a real one that the kernel can read. [pe_link_shown.py](../verification/pe_link_shown.py) writes a module with its bytes, what Windows reads in it,
+and `formed`, which proves that by [PeLinkConfirm.lean](../verification/PeLinkConfirm.lean). These modules are there:
+
+| Module | File |
+|---|---|
+| [PeLinkShownDll](../verification/PeLinkShownDll.lean) | x64 DLL with five exports, among them a forward and one without a name, that loads user32 late |
+| [PeLinkShownMingw](../verification/PeLinkShownMingw.lean) | x64 program with MinGW's `libkernel32.a`, which has the older kind of members, and an import record |
+| [PeLinkShownI386](../verification/PeLinkShownI386.lean), [PeLinkShownArm64](../verification/PeLinkShownArm64.lean) | programs with import records |
+
+[PeLinkImportedExample](../verification/PeLinkImportedExample.lean) and [PeLinkOlderExample](../verification/PeLinkOlderExample.lean) have the links of the first two as the claim sees them.
+The kernel can't run the claim's own rules for symbols, since they use hash maps with strings. [PeLinkMirror](../verification/PeLinkMirror.lean) has the same rules without
+them, proved equal.
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on

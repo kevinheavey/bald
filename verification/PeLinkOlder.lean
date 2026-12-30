@@ -76,8 +76,15 @@ structure Stands (l : Link) (x : Output) (im : Image) (f n : Nat) (s : Section) 
   shows : ∃ r, x.Shows a s.size d r
   copied : Copied l x im f n s a d
 
-theorem stands (contents : Contents l x im) {f n a : Nat} {s : Section} (hs : l.section? f n = some s) (ha : im.at (.part f n) = some a)
-    (part : ((l.pointer? f n).any fun slot => im.at slot == some a) = false) (full : s.size ≠ 0) : ∃ d, Stands l x im f n s a d := by
+/-- **The parts are in the file with their fields filled in.** The claim's `Contents` also asks for the access that an object wants. `dlltool` marks the pieces of an import table as
+writable, but Bald and LLD put them into memory that nothing can write. So these theorems leave the access out. The image here has the addresses of the pieces. That of the claim can
+leave them out, since nothing needs them, and `older_imported` only asks for the slots and jumps in it. -/
+def Stored (l : Link) (x : Output) (im : Image) : Prop :=
+  ∀ f n a s, l.section? f n = some s → im.at (.part f n) = some a → ((l.pointer? f n).any fun slot => im.at slot == some a) = false → s.size ≠ 0 →
+    ∃ d, Stands l x im f n s a d
+
+theorem Contents.stored (contents : Contents l x im) : Stored l x im := by
+  intro f n a s hs ha part full
   obtain ⟨s',hs',here,_⟩ := (contents f n a ha).resolve_left (by rw [part]; simp)
   cases hs.symm.trans hs'
   obtain ⟨r,d,shows,_,copied⟩ := here full
@@ -235,22 +242,22 @@ structure Bare (l : Link) (im : Image) (f n : Nat) (s : Section) (a : Nat) : Pro
   fields : s.fixups.size = 0
   done_ : l.completed f n s = []
 
-private theorem Bare.number (sound : Sound b x.view) (bytes : x.bytes = b) (contents : Contents l x im) {f n a p k : Nat} {s : Section} (h : Bare l im f n s a)
+private theorem Bare.number (sound : Sound b x.view) (bytes : x.bytes = b) (stored : Stored l x im) {f n a p k : Nat} {s : Section} (h : Bare l im f n s a)
     (pos : 0 < k) (inside : p+k ≤ s.data.size) : (x.view.mapped b).Covers (a+p) k ∧ (x.view.mapped b).number (a+p) k = Elf.number s.data p k := by
-  obtain ⟨d,stands⟩ := stands contents h.is h.at_ h.part h.full
+  obtain ⟨d,stands⟩ := stored _ _ _ _ h.is h.at_ h.part h.full
   refine kept_number sound bytes stands pos inside h.done_ fun q mem => ?_
   rw [Array.eq_empty_of_size_eq_zero h.fields] at mem
   simp at mem
 
 /-- Text of the input is text for the loader. -/
-theorem Bare.text (sound : Sound b x.view) (bytes : x.bytes = b) (contents : Contents l x im) {f n a p : Nat} {s : Section} {t : String} (h : Bare l im f n s a)
+theorem Bare.text (sound : Sound b x.view) (bytes : x.bytes = b) (stored : Stored l x im) {f n a p : Nat} {s : Section} {t : String} (h : Bare l im f n s a)
     (w : Worded s.data p t) : (x.view.mapped b).Text (a+p) t := by
   have inside := w.inside
-  refine ⟨(h.number sound bytes contents (by omega) inside).1,w.some_,w.free,?_⟩
+  refine ⟨(h.number sound bytes stored (by omega) inside).1,w.some_,w.free,?_⟩
   rw [← w.same]
   refine List.map_congr_left fun i hi => ?_
   have hi := List.mem_range.mp hi
-  have one := (h.number sound bytes contents (p := p+i) (k := 1) (by decide) (by omega)).2
+  have one := (h.number sound bytes stored (p := p+i) (k := 1) (by decide) (by omega)).2
   have single (g : Nat → Nat) (c : Nat) : value (Store.read g c 1) = g c := by simp [Store.read,value,List.range_succ]
   unfold Mapped.number Elf.number at one
   rw [single,single] at one
@@ -281,14 +288,14 @@ structure Entry (l : Link) (x : Output) (im : Image) (f n : Nat) (s : Section) (
 private theorem widths (m : Machine) : m.width = 4 ∨ m.width = 8 := by cases m <;> decide
 
 /-- **The loader reads the member's import.** -/
-theorem Entry.wants (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) (contents : Contents l x im) {f n a : Nat} {s : Section} {source : ImportName}
+theorem Entry.wants (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) (stored : Stored l x im) {f n a : Nat} {s : Section} {source : ImportName}
     (h : Entry l x im f n s a source) : Wants (x.view.mapped b) x.view.machine.width a source ∧ (x.view.mapped b).number a x.view.machine.width ≠ 0 := by
   have says := h.says
   cases source with
   | ordinal k =>
     obtain ⟨none_,low,value⟩ := says
     have bare : Bare l im f n s a := ⟨h.is,h.at_,h.part,h.full,none_,h.done_⟩
-    obtain ⟨covers,number⟩ := bare.number sound bytes contents (p := 0) (k := x.view.machine.width) (by rcases widths x.view.machine with e | e <;> omega) (by rw [h.size]; omega)
+    obtain ⟨covers,number⟩ := bare.number sound bytes stored (p := 0) (k := x.view.machine.width) (by rcases widths x.view.machine with e | e <;> omega) (by rw [h.size]; omega)
     rw [Nat.add_zero] at covers number
     refine ⟨⟨covers,low,number.trans value⟩,?_⟩
     rw [number,value]
@@ -296,11 +303,11 @@ theorem Entry.wants (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.r
     omega
   | named name hint =>
     obtain ⟨v,pos,low,⟨q,t,o,a',w,_,fit,asks⟩,high,g,m,s',a6,o6,bare,rfl,inside,hint_,worded_⟩ := says
-    obtain ⟨d,stands⟩ := stands contents h.is h.at_ h.part h.full
+    obtain ⟨d,stands⟩ := stored _ _ _ _ h.is h.at_ h.part h.full
     obtain ⟨covers,number⟩ := asked_number sound bytes fresh stands asks (by omega)
     rw [Nat.add_zero] at covers number
-    obtain ⟨hint_at,hint_is⟩ := bare.number sound bytes contents (p := o6) (k := 2) (by decide) inside
-    have text := bare.text sound bytes contents worded_
+    obtain ⟨hint_at,hint_is⟩ := bare.number sound bytes stored (p := o6) (k := 2) (by decide) inside
+    have text := bare.text sound bytes stored worded_
     rw [← Nat.add_assoc] at text
     have whole : (x.view.mapped b).Covers a x.view.machine.width ∧ (x.view.mapped b).number a x.view.machine.width = a6+o6 := by
       rcases widths x.view.machine with e | e
@@ -330,19 +337,19 @@ structure Pieces (l : Link) (x : Output) (im : Image) (b : ByteArray) (a : Nat) 
     Ended (x.view.mapped b) x.view.machine.width (p+x.view.machine.width*names.length)
 
 /-- **The loader has the DLL with these imports.** -/
-theorem Pieces.offered (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) (contents : Contents l x im) {a first : Nat} {library : String}
+theorem Pieces.offered (sound : Sound b x.view) (bytes : x.bytes = b) (fresh : im.routes = {}) (stored : Stored l x im) {a first : Nat} {library : String}
     {names : List ImportName} (h : Pieces l x im b a library first names) :
     Offered (x.view.mapped b) x.view.machine.width a library first names ∧ (x.view.mapped b).number a 20 ≠ 0 := by
   obtain ⟨g,n,s,p,v,g',m,s',a',o,hs,ha,part,full,⟨_,_,_,_,_,_,_,one⟩,⟨_,_,_,_,_,_,_,two⟩,⟨_,_,_,_,_,_,_,three⟩,pos,p_low,v_low,first_low,bare,rfl,worded_,entries,stop⟩ := h.row
-  obtain ⟨d,stands⟩ := stands contents hs ha part full
+  obtain ⟨d,stands⟩ := stored _ _ _ _ hs ha part full
   have e0 := (asked_number sound bytes fresh stands one p_low).2
   have e1 := (asked_number sound bytes fresh stands two v_low).2
   have e2 := (asked_number sound bytes fresh stands three first_low).2
   rw [Nat.add_zero] at e0
-  refine ⟨⟨by omega,by rw [e1]; exact bare.text sound bytes contents worded_,e2,fun k source at_ => ?_,by rw [e0]; exact stop⟩,?_⟩
+  refine ⟨⟨by omega,by rw [e1]; exact bare.text sound bytes stored worded_,e2,fun k source at_ => ?_,by rw [e0]; exact stop⟩,?_⟩
   · rw [e0]
     obtain ⟨f,n,s,entry⟩ := entries k source at_
-    exact entry.wants sound bytes fresh contents
+    exact entry.wants sound bytes fresh stored
   · rw [number_split _ a 4 16,e0]
     omega
 
