@@ -483,6 +483,11 @@ the module's own globals and tags the numbers after the imports and the linker's
 The list of functions with entries is made by `Entries::add` alone, and `add_ok` says that it has each function once. So a function has one address, also if it is
 imported under two names, where wasm-ld gives each name an entry (see [PARITY](../crates/bald-wasm/PARITY.md)).
 
+Code for a loader reads addresses from globals. `AddressGlobals::add` alone gives a symbol such a global, unless a loader supplies one. In
+[WasmOwnAddresses](../verification/aeneas/WasmOwnAddresses.lean), `address_ok` says that the module's own follow each other from the first number on, and
+`Homes.apart` that two symbols share one only if they are the same missing thing: undefined, with one kind, name and value. The writer makes one global for
+each symbol in the list `own`, in its order (`addresses_exact` in [WasmGlobalsAddress](../verification/aeneas/WasmGlobalsAddress.lean)), so each number leads to its global.
+
 Given, but not proved yet: each global and tag is in its list once.
 
 ### Which numbers tables have

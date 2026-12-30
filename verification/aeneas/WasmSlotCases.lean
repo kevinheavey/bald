@@ -45,6 +45,21 @@ def interned : Option (List Nat × List Nat) := do
       return (ids, items, places ++ [place.val])
   return (places, items.val.map (·.val))
 
+def told : core.ops.function.FnOnce (Option (Std.U8 × Str × Option Std.U64)) Unit (Option (Std.U8 × Str × Option Std.U64)) where call_once x _ := ok x
+
+/-- Two globals come from a loader. Then one symbol has one of those, two are the same missing thing, and two are defined. -/
+def addresses : Option (List Nat × Nat) := do
+  let supplied : alloc.collections.btree.map.BTreeMap (Std.Usize × Std.Usize) Std.U32 alloc.alloc.Global :=
+    ⟨[((0#usize, 1#usize), 0#u32), ((1#usize, 1#usize), 1#u32)], true⟩
+  let gone := some (1#u8, toStr "x", none)
+  let adds := [((1#usize, 1#usize), none), ((1#usize, 0#usize), gone), ((0#usize, 0#usize), none), ((2#usize, 0#usize), gone), ((2#usize, 5#usize), none)]
+  let g ← get (numbers.AddressGlobals.new supplied 7#u32)
+  let g ← adds.foldlM (init := g) fun g (r, missing) => get (numbers.AddressGlobals.add told g r missing)
+  let (of_, count) ← get (numbers.AddressGlobals.finish g)
+  return (of_.entries.map (·.2.val), count.val)
+def AddressFirst := addresses
+def AddressPlace := addresses
+
 def PlaceNew := interned
 def PlaceKept := interned
 def SlotDense := dense
