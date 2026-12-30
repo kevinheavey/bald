@@ -57,7 +57,8 @@ theorem refuses_last {β} {c : Prop} [Decidable c] {m : β} {rest : Result (Opti
     ((if c then rest else ok (some m)) = ok none) = (c ∧ rest = ok none) := by
   by_cases h : c <;> simp [h]
 
-omit [Calls σ] in
+-- Whether the code needs `Calls` depends on which checks it has. `omit` would fail once it does.
+set_option linter.unusedSectionVars false in
 /-- No image is laid out again whose link had an option that this kind of patch cannot follow. -/
 theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok none) :
     args.elf.output_kind ≠ .Relocatable ∧ args.elf.script.script_sections = none ∧

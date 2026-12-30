@@ -1251,7 +1251,8 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 - **Prove what a function does, not how it was compiled.** An edit that keeps the behavior should need no change in Lean, or a
   small one. Add no proof that depends on the numbers of compiled blocks and locals, or on a digest of the compiled code
   ([why](#stream-130-proofs-that-survive-edits)). Where the order of calls is the subject, find them by name, as
-  [the check of the driver](aeneas.md#the-elf-driver) does.
+  [the check of the driver](aeneas.md#the-elf-driver) does. Before a theorem about a function of Bald, write
+  `set_option linter.unusedSectionVars false in`, not `omit [Calls σ] in`: `omit` fails once the function calls anything that needs `Calls`.
 
 | Stream | Goal | Start with | Reference |
 | --- | --- | --- | --- |
