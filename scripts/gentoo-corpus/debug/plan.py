@@ -92,7 +92,10 @@ def plan(args):
         queues[worker].append(row)
         heapq.heapreplace(loads, (load + cost(row), worker))
 
-    manifest = dict(dataset=DATASET, revision=REVISION, sources=DATASET + "-sources",
+    revision = getattr(args, "revision", REVISION)
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("expected a full inventory revision")
+    manifest = dict(dataset=DATASET, revision=revision, sources=DATASET + "-sources",
                     sources_revision=SOURCES, tree_commit=TREE, format=1,
                     counts={name: len(rows) for name, rows in groups.items()},
                     workers={name: len(rows) for name, rows in queues.items()})
@@ -126,7 +129,9 @@ def checkpoint(args):
     root = args.out
     data = (root / "manifest.json").read_bytes()
     manifest = json.loads(data)
-    if (manifest["revision"], manifest["sources_revision"], manifest["tree_commit"]) != (REVISION, SOURCES, TREE):
+    revision = manifest["revision"]
+    if (not re.fullmatch("[0-9a-f]{40}", revision)
+            or (manifest["sources_revision"], manifest["tree_commit"]) != (SOURCES, TREE)):
         raise ValueError("revision mismatch")
     if args.worker not in manifest["workers"]:
         raise ValueError("unknown worker")
@@ -142,7 +147,7 @@ def checkpoint(args):
         if args.action in ("claim", "resume"):
             job = db.execute("SELECT * FROM jobs WHERE worker=? AND state='claimed'", (args.worker,)).fetchone()
             if args.action == "resume":
-                return receipt(job) if job else None
+                return receipt(job, revision) if job else None
             if job:
                 raise ValueError("worker has an active claim; use resume")
             job = db.execute("SELECT * FROM jobs WHERE worker=? AND state='pending' "
@@ -157,12 +162,12 @@ def checkpoint(args):
                 raise ValueError("unknown, stale or conflicting claim")
             state = "pending" if args.action == "retry" else args.action
             db.execute("UPDATE jobs SET state=? WHERE cpv=?", (state, args.cpv))
-        return receipt(db.execute("SELECT * FROM jobs WHERE cpv=?", (job["cpv"],)).fetchone())
+        return receipt(db.execute("SELECT * FROM jobs WHERE cpv=?", (job["cpv"],)).fetchone(), revision)
 
 
-def receipt(job):
+def receipt(job, revision):
     return dict(json.loads(job["payload"]), worker=job["worker"], state=job["state"],
-                attempt=job["attempt"], revision=REVISION, sources_revision=SOURCES)
+                attempt=job["attempt"], revision=revision, sources_revision=SOURCES)
 
 
 def main():
@@ -171,6 +176,7 @@ def main():
     create = actions.add_parser("plan", help="create immutable queues and a fresh local ledger")
     create.add_argument("--csv", type=Path, required=True)
     create.add_argument("--workers", type=int, required=True)
+    create.add_argument("--revision", default=REVISION, help="inventory dataset commit")
     create.add_argument("--out", type=Path, required=True)
     for name in ("status", "claim", "resume", "completed", "failed", "retry"):
         sub = actions.add_parser(name)
