@@ -841,7 +841,6 @@ relink	size-readers	ReadersOfSize	ReadersOfSize.tables_exact	later
 shared	aarch64-got-relax	GotPairs	GotPairs.general	later
 shared	aarch64-memtag	MemtagRun	MemtagRun.decoded	later
 shared	aarch64-memtag	MemtagRun	MemtagRun.encoded	later
-shared	archive-walk	ArchiveMembers	ArchiveMembers.members_ok	145
 shared	arm-a8	PageBranch	PageBranch.decoded	later
 shared	arm-a8	PageBranch	PageBranch.encoded	later
 shared	arm-a8	PageScan	PageScan.scanned	later

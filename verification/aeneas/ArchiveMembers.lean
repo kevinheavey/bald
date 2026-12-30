@@ -1,9 +1,9 @@
-import ArchiveEntry
+import ArchiveLongNames
 
 /-! **Bald finds the members of an archive that the Lean linker finds,** with the same contents. -/
 open Aeneas Aeneas.Std Result LinkBytes ParseRun ControlFlow bald_archive_walk
 open Stub (field)
-open CoreLink.Archive (Spelt value Blank Digits ascii Says Own Short8 step steps bsdIndex)
+open CoreLink.Archive (Spelt value Blank Digits ascii Says Own Short8 step steps bsdIndex longName)
 open ArchiveFields ArchiveEntry
 namespace ArchiveMembers
 set_option linter.unusedTactic false
@@ -13,12 +13,13 @@ set_option linter.unreachableTactic false
 abbrev name16 (d : List Std.U8) (p : Nat) : List Nat := nums (field d p 16)
 
 /-- What Bald says about the member at `p` with `size` in its header. -/
-structure Read (d : List Std.U8) (p size : Nat) (m : Member) : Prop where
+structure Read (d : List Std.U8) (p size : Nat) (l : Slice Std.U8) (m : Member) : Prop where
   contents : ((name16 d p).take 3 = ascii "#1/" ∧ m.start.val = p+60+value ((name16 d p).drop 3) ∧ m.size.val = size-value ((name16 d p).drop 3) ∧
       (value ((name16 d p).drop 3) ≤ size → m.name.val = upto (field d (p+60) (value ((name16 d p).drop 3))))) ∨
     ((name16 d p).take 3 ≠ ascii "#1/" ∧ m.start.val = p+60 ∧ m.size.val = size ∧ ((name16 d p)[0]? ≠ some 47 → ∀ title, Spelt (name16 d p) title →
       47 ∉ title.toList.map Char.toNat → (∀ c ∈ name16 d p, c ≠ 9 ∧ c ≠ 10 ∧ c ≠ 13) → nums m.name.val = title.toList.map Char.toNat))
   slash : (name16 d p)[0]? = some 47 → ∃ c, (name16 d p)[1]? = some c ∧ 48 ≤ c ∧ c < 58
+  long : (name16 d p)[0]? = some 47 → ∀ pre post, (nums l.val).drop (value ((name16 d p).drop 1)) = pre ++ 47 :: 10 :: post → 10 ∉ pre → nums m.name.val = pre
   digits : ∀ r o, nums (Slice.val r) = (name16 d p).drop 3 → (name16 d p).take 3 = ascii "#1/" → bald_ar.decimal_field r = ok o → o ≠ none
 
 theorem slash_ok {f l : Slice Std.U8} {o} (h : bald_ar.gnu_member_name f l = ok (some o)) (slash : (nums f.val)[0]? = some 47) : ∃ c, (nums f.val)[1]? = some c ∧ 48 ≤ c ∧ c < 58 := by
@@ -208,7 +209,7 @@ theorem short_ok {f l : Slice Std.U8} {o} (h : bald_ar.gnu_member_name f l = ok 
           | exact wrapped (m := Slice.len f) e4 less
       exact this
 
-theorem member_ok {d : Slice Std.U8} {p size : Std.Usize} {l m} (_fits : p.val+60 ≤ d.val.length) (h : member d (p,size) l = ok (.Ok m)) : Read d.val p.val size.val m := by
+theorem member_ok {d : Slice Std.U8} {p size : Std.Usize} {l m} (_fits : p.val+60 ≤ d.val.length) (h : member d (p,size) l = ok (.Ok m)) : Read d.val p.val size.val l m := by
   unfold member at h
   try dsimp only at h
   peel h with i e1
@@ -242,7 +243,7 @@ theorem member_ok {d : Slice Std.U8} {p size : Std.Usize} {l m} (_fits : p.val+6
     cases same h
     have none_ := none_ rfl
     rw [f_] at none_
-    exact ⟨.inr ⟨none_,q_,rfl,by rw [← f_]; exact fun a _ b c d => short_ok e7 a b c d⟩,by rw [← f_]; exact slash_ok e7,fun _ _ _ e => absurd e none_⟩
+    exact ⟨.inr ⟨none_,q_,rfl,by rw [← f_]; exact fun a _ b c d => short_ok e7 a b c d⟩,by rw [← f_]; exact slash_ok e7,by rw [← f_]; exact fun a pre post b c => ArchiveLongNames.long_ok e7 a b c,fun _ _ _ e => absurd e none_⟩
   | some r2 =>
     obtain ⟨bsd,r2_⟩ := some_ _ rfl
     try dsimp only at h
@@ -278,7 +279,7 @@ theorem member_ok {d : Slice Std.U8} {p size : Std.Usize} {l m} (_fits : p.val+6
       show (BitVec.ofNat _ (max 0 (size.val - n.val))).toNat = _
       rw [BitVec.toNat_ofNat,Nat.max_eq_right (Nat.zero_le _)]
       exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) size.bv.isLt)
-    refine ⟨.inl ⟨bsd,by rw [q2_,q_,n_],by rw [i2_,n_],fun le => ?_⟩,?_,fun r o a _ b => ?_⟩
+    refine ⟨.inl ⟨bsd,by rw [q2_,q_,n_],by rw [i2_,n_],fun le => ?_⟩,?_,fun e => ?_,fun r o a _ b => ?_⟩
     · rw [before_ok e17,(body_ok e11).2,q_]
       have : i1.val = n.val := by
         rw [← n_] at le
@@ -288,6 +289,9 @@ theorem member_ok {d : Slice Std.U8} {p size : Std.Usize} {l m} (_fits : p.val+6
       rw [this,n_]
     · intro e
       have := congrArg (·[0]?) bsd
+      simp only [List.getElem?_take_of_lt (show 0 < 3 by omega),e] at this
+      cases this
+    · have := congrArg (·[0]?) bsd
       simp only [List.getElem?_take_of_lt (show 0 < 3 by omega),e] at this
       cases this
     · have : r = r2 := Slice.ext _ _ (List.map_injective_iff.mpr (fun _ _ => UScalar.eq_of_val_eq) (a.trans r2_n.symm))
@@ -393,8 +397,9 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
     (lean : step false (bytes d.val) names p.val = .ok s) (even : p.val % 2 = 0) (first : p.val = 8 → names = none)
     (odd : p.val = 8 → Short8 (name16 d.val p.val) → short = true ∧ name16 d.val p.val ∈ shortNames) :
     e.next.val = s.next ∧ match e.kind with
-      | .Member => (∃ y, s.entry = some y ∧ Held d.val p.val e.size.val y) ∨ Bad d (p,e.size)
-      | _ => s.entry = none := by
+      | .Member => (∃ y, s.entry = some y ∧ s.names = names ∧ Held d.val p.val e.size.val y ∧ ((name16 d.val p.val)[0]? = some 47 → ∃ t, names = some t ∧ longName t (value ((name16 d.val p.val).drop 1)) = .ok y.name)) ∨ Bad d (p,e.size)
+      | .Index => s.entry = none ∧ s.names = names
+      | .LongNames => s.entry = none ∧ s.names = some (bytes e.body.val) ∧ ascii "// " <+: name16 d.val p.val := by
   obtain ⟨fits,mark,size,number,room,after,said⟩ := CoreLink.Archive.step_says lean
   have d_ : (bytes d.val).size = d.val.length := by simp
   rw [d_] at fits room
@@ -446,31 +451,58 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
     rwa [show a+(b-a) = b by omega] at this
   have kinds := kind_ok e6
   rw [nf_] at kinds
-  -- After a slash that doesn't start a position, there is never a member.
-  have none_ : ∀ c, (name16 d.val p.val)[0]? = some 47 → (name16 d.val p.val)[1]? = some c → ¬(48 ≤ c ∧ c < 58) → s.entry = none := by
+  have data : (bytes d.val).extract (p.val+60) (p.val+60+size) = bytes body.val := by
+    rw [cut _ _ (by omega),Nat.add_sub_cancel_left,(body_ok e7).2,start_,size_]
+  -- After a slash that doesn't start a position, the entry is the archive's own.
+  have none_ : ∀ c, (name16 d.val p.val)[0]? = some 47 → (name16 d.val p.val)[1]? = some c → ¬(48 ≤ c ∧ c < 58) → s.entry = none ∧
+      s.names = if c = 47 then some (bytes body.val) else names := by
     intro c a b no
     cases said with
-    | own _ none_ => exact none_
+    | own _ none_ table =>
+      refine ⟨none_,?_⟩
+      obtain ⟨front,ws,whole,blank,fronts,names_⟩ := table
+      rw [nm] at whole
+      rw [names_,data]
+      rw [whole] at b
+      rcases fronts with rfl | rfl | rfl | ⟨rest,rfl⟩
+      · rw [ite_eq_right (by decide)]
+        have : c ≠ 47 := by
+          rintro rfl
+          have := blank 47 (List.mem_of_getElem? (i := 0) (by simpa [ascii] using b))
+          omega
+        rw [ite_eq_right this]
+      · obtain rfl : c = 47 := Option.some.inj (b.symm.trans rfl)
+        rfl
+      · obtain rfl : c = 83 := Option.some.inj (b.symm.trans rfl)
+        rfl
+      · obtain rfl : c = 60 := Option.some.inj (b.symm.trans rfl)
+        rw [ite_eq_right (by intro e; have := congrArg (·[1]?) e; simp [ascii] at this),ite_eq_right (by decide)]
     | bsd n kind => rw [nm] at kind; rw [at_front kind (i := 0) (c := 35) (by omega) rfl] at a; cases a
     | long _ digit => obtain ⟨c',e,yes⟩ := digit; rw [nm,b] at e; cases e; exact absurd yes no
     | short kind => rw [nm,List.head?_eq_getElem?] at kind; exact absurd a kind
   rcases kinds with ⟨rfl,pre⟩ | ⟨_,b,told,rfl⟩
-  · exact none_ 47 (at_ pre rfl) (at_ pre rfl) (by omega)
+  · obtain ⟨a,b⟩ := none_ 47 (at_ pre rfl) (at_ pre rfl) (by omega)
+    exact ⟨a,b,pre⟩
   cases b with
   | true =>
-    show s.entry = none
+    show s.entry = none ∧ s.names = names
     rcases told.yes rfl with pre | pre | ⟨here,⟨bsd,n,raw,n_,le,read,index⟩ | ⟨x,mem,pre⟩⟩
     · exact none_ 32 (at_ pre rfl) (at_ pre rfl) (by omega)
     · exact none_ 83 (at_ pre rfl) (at_ pre rfl) (by omega)
     · have zero := at_front bsd (i := 0) (c := 35) (by omega) rfl
       cases said with
-      | own _ none_ => exact none_
+      | own kind _ => 
+        obtain ⟨front,ws,whole,_,fronts⟩ := kind
+        rw [nm] at whole
+        rw [whole] at zero
+        rcases fronts with rfl | rfl | rfl | ⟨rest,rfl⟩ <;> cases zero
       | bsd n' kind length le' same entry =>
         have : n' = n.val := by obtain ⟨_,_,_,_,_,_,v⟩ := length; rw [n_,v,nm]
         subst this
         obtain ⟨inside,raw_⟩ := body_ok read
         rw [cut _ _ (by omega),Nat.add_sub_cancel_left,← start_,← raw_] at entry
         have long : raw.val.length = n.val := by rw [raw_]; exact ArchiveFields.field_length inside
+        refine ⟨?_,same⟩
         rw [entry,← long,(index_text _).mpr index,here]
         rfl
       | long kind => rw [nm,List.head?_eq_getElem?,zero] at kind; cases kind
@@ -485,10 +517,14 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
         simp only [shortNames,List.mem_cons,List.not_mem_nil,or_false] at mem
         rcases mem with rfl | rfl | rfl <;> rfl
       cases said with
-      | own _ none_ => exact none_
+      | own kind _ => 
+        obtain ⟨front,ws,whole,_,fronts⟩ := kind
+        rw [nm] at whole
+        rw [whole] at zero
+        rcases fronts with rfl | rfl | rfl | ⟨rest,rfl⟩ <;> cases zero
       | bsd n' kind => rw [nm] at kind; rw [at_front kind (i := 0) (c := 35) (by omega) rfl] at zero; cases zero
       | long kind => rw [nm,List.head?_eq_getElem?,zero] at kind; cases kind
-      | short _ _ _ title _ _ sure entry =>
+      | short _ _ same title _ _ sure entry =>
         have : bsdIndex title = true := by
           rw [nm,all] at sure
           simp only [shortNames,List.mem_cons,List.not_mem_nil,or_false] at mem
@@ -496,10 +532,11 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
           · exact sure _ (by simp) rfl
           · exact sure _ (by simp) rfl
           · exact sure _ (by simp) rfl
+        refine ⟨?_,same⟩
         rw [entry,this,here]
         rfl
   | false =>
-    show (∃ y, s.entry = some y ∧ Held d.val p.val sz.val y) ∨ Bad d (p,sz)
+    show (∃ y, s.entry = some y ∧ s.names = names ∧ Held d.val p.val sz.val y ∧ _) ∨ Bad d (p,sz)
     obtain ⟨no1,no2,no3,no4⟩ := told.no rfl
     cases said with
     | own kind _ =>
@@ -526,7 +563,7 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
         rw [whole] at e
         have : c = 60 := Option.some.inj (e.symm.trans rfl)
         omega
-    | bsd n kind length le _ entry =>
+    | bsd n kind length le same entry =>
       rw [nm] at kind length
       have n_ : n = value ((name16 d.val p.val).drop 3) := by obtain ⟨_,_,_,_,_,_,v⟩ := length; exact v
       by_cases index : p.val = 8 ∧ bsdIndex (CoreLink.text ((bytes d.val).extract (p.val+60) (p.val+60+n)) 0 n) = true
@@ -555,7 +592,7 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
             exact index
       · left
         rw [ite_eq_right (by simpa using index)] at entry
-        refine ⟨_,entry,⟨rfl,by omega,.inl ⟨kind,by omega,?_,?_⟩⟩⟩
+        refine ⟨_,entry,same,⟨rfl,by omega,.inl ⟨kind,by omega,?_,?_⟩⟩,fun e => by rw [at_front kind (i := 0) (c := 35) (by omega) rfl] at e; cases e⟩
         rotate_left
         · have := text_upto (field d.val (p.val+60) n)
           rw [ArchiveFields.field_length (by omega)] at this
@@ -565,15 +602,20 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
           rw [CoreLink.Archive.spelled,cut _ _ (by omega),Nat.add_sub_cancel_left,bytes_size,ArchiveFields.field_length (by omega),Nat.zero_add,Nat.min_self]
         dsimp only
         rw [← n_,cut _ _ (by omega),size_,show p.val+60+size-(p.val+60+n) = size-n by omega]
-    | long kind _ some_ _ title entry =>
+    | long kind _ some_ same title told_ entry =>
       left
       have far : p.val ≠ 8 := fun e => some_ (first e)
       rw [show (p.val == 8) = false by simpa using far] at entry
-      refine ⟨_,entry,⟨rfl,by omega,.inr ⟨fun bsd => ?_,?_,fun no => absurd (by rwa [nm,List.head?_eq_getElem?] at kind) no⟩⟩⟩
+      refine ⟨_,entry,same,⟨rfl,by omega,.inr ⟨fun bsd => ?_,?_,fun no => absurd (by rwa [nm,List.head?_eq_getElem?] at kind) no⟩⟩,fun _ => ?_⟩
+      rotate_left 2
+      · obtain ⟨t,t_⟩ := Option.ne_none_iff_exists'.mp some_
+        have := told_ t t_
+        rw [nm] at this
+        exact ⟨t,t_,this⟩
       · rw [nm,List.head?_eq_getElem?,at_front bsd (i := 0) (c := 35) (by omega) rfl] at kind; cases kind
       · dsimp only
         rw [cut _ _ (by omega),Nat.add_sub_cancel_left,size_]
-    | short _ other _ title spelt front _ entry =>
+    | short kind other same title spelt front _ entry =>
       left
       rw [nm] at other front spelt
       have plain : (p.val == 8 && bsdIndex title) = false := by
@@ -584,7 +626,7 @@ theorem step_same {d : Slice Std.U8} {p : Std.Usize} {short : Bool} {e : bald_ar
           · rw [front,Bool.and_false]
         · rw [show (p.val == 8) = false by simpa using here]; rfl
       rw [plain] at entry
-      refine ⟨_,entry,⟨rfl,by omega,.inr ⟨other,?_,fun _ => spelt⟩⟩⟩
+      refine ⟨_,entry,same,⟨rfl,by omega,.inr ⟨other,?_,fun _ => spelt⟩⟩,fun e => absurd e (by rwa [nm,List.head?_eq_getElem?] at kind)⟩
       dsimp only
       rw [cut _ _ (by omega),Nat.add_sub_cancel_left,size_]
 
@@ -597,23 +639,37 @@ theorem pushed {T : Type} {v w : alloc.vec.Vec T} {x : T} (h : alloc.vec.Vec.pus
   · rw [← same h]; simp
   · exact (failed h).elim
 
+/-- Where the headers of a regular archive are. -/
+inductive Header (d : List Std.U8) : Nat → Prop
+  | first : Header d 8
+  | next {p size : Nat} : Header d p → Digits (nums (field d (p+48) 10)) size → Header d (p+60+size+size%2)
+
+/-- The archive has at most one table of names. -/
+def OneTable (d : List Std.U8) : Prop := ∀ p q, Header d p → Header d q → ascii "// " <+: name16 d p → ascii "// " <+: name16 d q → p = q
+
+/-- An entry with its name, if that is in the table `t`. -/
+def Named (d : List Std.U8) (names : Option ByteArray) (t : List Std.U8) (m : Std.Usize × Std.Usize) (e : CoreLink.Archive.Entry) : Prop :=
+  Held d m.1.val m.2.val e ∧ (OneTable d → (name16 d m.1.val)[0]? = some 47 → names ≠ none ∧ longName (bytes t) (value ((name16 d m.1.val).drop 1)) = .ok e.name)
+
 /-- What `walk` has found so far, and what the Lean linker finds from here on. -/
-structure Halfway (d : List Std.U8) (found : List CoreLink.Archive.Entry) (members : List (Std.Usize × Std.Usize)) (p : Nat) : Prop where
+structure Halfway (d : List Std.U8) (found : List CoreLink.Archive.Entry) (members : List (Std.Usize × Std.Usize)) (long : List Std.U8) (p : Nat) : Prop where
   even : p % 2 = 0
   past : 8 ≤ p
+  header : Header d p
   left : ∃ names out, steps false (bytes d) names p out = .ok found ∧ (p = 8 → names = none) ∧
-    (List.Forall₂ (fun m e => Held d m.1.val m.2.val e) members out.reverse ∨ ∃ (s : Slice Std.U8) (m : _), s.val = d ∧ m ∈ members ∧ Bad s m)
+    ((names = none ∨ names = some (bytes long) ∧ ∃ q < p, Header d q ∧ ascii "// " <+: name16 d q) ∧ List.Forall₂ (Named d names long) members out.reverse ∨
+      ∃ (s : Slice Std.U8) (m : _), s.val = d ∧ m ∈ members ∧ Bad s m)
 
 theorem walk_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d false short = ok (.Ok w)) (lean : steps false (bytes d.val) none 8 [] = .ok found)
     (odd : Short8 (name16 d.val 8) → short = true ∧ name16 d.val 8 ∈ shortNames) :
-    List.Forall₂ (fun m e => Held d.val m.1.val m.2.val e) w.members.val found.reverse ∨ ∃ m ∈ w.members.val, Bad d m := by
+    (∃ names, List.Forall₂ (Named d.val names w.long_names.val) w.members.val found.reverse) ∨ ∃ m ∈ w.members.val, Bad d m := by
   unfold walk at h
   peel h with l e1
   unfold walk_loop at h
-  refine loop_ok (Inv := fun x => Halfway d.val found x.1.val x.2.2.2.val) (left := fun x => d.val.length - x.2.2.2.val)
-    (Post := fun z => ∀ w, z = .Ok w → (List.Forall₂ (fun m e => Held d.val m.1.val m.2.val e) w.members.val found.reverse ∨ ∃ m ∈ w.members.val, Bad d m)) ?_ ?_ _ _ ?_ h w rfl
-  · rintro ⟨members,indexes,long,p⟩ ⟨members',indexes',long',p'⟩ ⟨even,past,names,out,rest,first,sofar⟩ run
-    dsimp only at even past rest first sofar run ⊢
+  refine loop_ok (Inv := fun x => Halfway d.val found x.1.val x.2.2.1.val x.2.2.2.val) (left := fun x => d.val.length - x.2.2.2.val)
+    (Post := fun z => ∀ w, z = .Ok w → ((∃ names, List.Forall₂ (Named d.val names w.long_names.val) w.members.val found.reverse) ∨ ∃ m ∈ w.members.val, Bad d m)) ?_ ?_ _ _ ?_ h w rfl
+  · rintro ⟨members,indexes,long,p⟩ ⟨members',indexes',long',p'⟩ ⟨even,past,header,names,out,rest,first,sofar⟩ run
+    dsimp only at even past header rest first sofar run ⊢
     unfold walk_loop.body at run
     rcases tested run with ⟨lt,run⟩ | ⟨_,run⟩
     rotate_left
@@ -636,6 +692,10 @@ theorem walk_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d false 
     have more : s.next % 2 = 0 := by
       obtain ⟨_,_,size,_,_,after,_⟩ := CoreLink.Archive.step_says step_
       omega
+    have header' : Header d.val s.next := by
+      obtain ⟨_,_,size,number,_,after,_⟩ := CoreLink.Archive.step_says step_
+      rw [slice_bytes] at number
+      rw [after]; exact .next header number
     split at run
     · rename_i kind_
       rw [kind_] at what
@@ -643,14 +703,22 @@ theorem walk_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d false 
       peel run with v e3
       cases same run
       have v_ := pushed e3
-      refine ⟨⟨by omega,by omega,_,_,by rw [next_]; exact rest,fun e => (by omega),?_⟩,by omega⟩
+      refine ⟨⟨by omega,by omega,by rw [next_]; exact header',_,_,by rw [next_]; exact rest,fun e => (by omega),?_⟩,by omega⟩
       rw [v_]
-      rcases sofar with sofar | ⟨t,m,t_,mem,bad⟩
+      rcases sofar with ⟨tie,sofar⟩ | ⟨t,m,t_,mem,bad⟩
       · rcases what with ⟨y,y_,held⟩ | bad
         · left
-          rw [y_]
+          obtain ⟨same_,held,told⟩ := held
+          rw [y_,same_]
+          refine ⟨tie.imp_right fun ⟨a,q,b,c⟩ => ⟨a,q,by omega,c⟩,?_⟩
           simp only [Option.toList_some,List.singleton_append,List.reverse_cons]
-          exact List.rel_append sofar (.cons held .nil)
+          refine List.rel_append sofar (.cons ⟨held,fun _ slash => ?_⟩ .nil)
+          obtain ⟨t,t_,name_⟩ := told slash
+          rcases tie with none_ | ⟨is,_⟩
+          · rw [none_] at t_; cases t_
+          · rw [is] at t_ ⊢
+            cases t_
+            exact ⟨by simp,name_⟩
         · exact .inr ⟨d,_,rfl,by simp,bad⟩
       · exact .inr ⟨t,m,t_,by simp [mem],bad⟩
     · rename_i kind_
@@ -658,15 +726,22 @@ theorem walk_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d false 
       dsimp only at what
       peel run with v e3
       cases same run
-      rw [what] at rest
-      exact ⟨⟨by omega,by omega,_,_,by rw [next_]; exact rest,fun e => (by omega),sofar⟩,by omega⟩
+      obtain ⟨what,same_⟩ := what
+      rw [what,same_] at rest
+      exact ⟨⟨by omega,by omega,by rw [next_]; exact header',_,_,by rw [next_]; exact rest,fun e => (by omega),sofar.imp_left fun ⟨tie,all⟩ => ⟨tie.imp_right fun ⟨a,q,b,c⟩ => ⟨a,q,by omega,c⟩,all⟩⟩,by omega⟩
     · rename_i kind_
       rw [kind_] at what
       dsimp only at what
       cases same run
-      rw [what] at rest
-      exact ⟨⟨by omega,by omega,_,_,by rw [next_]; exact rest,fun e => (by omega),sofar⟩,by omega⟩
-  · rintro ⟨members,indexes,long,p⟩ z ⟨even,past,names,out,rest,first,sofar⟩ run w rfl
+      obtain ⟨what,table,pre⟩ := what
+      rw [what,table] at rest
+      refine ⟨⟨by omega,by omega,by rw [next_]; exact header',_,_,by rw [next_]; exact rest,fun e => (by omega),?_⟩,by omega⟩
+      -- No name was in a table before.
+      refine sofar.imp_left fun ⟨tie,all⟩ => ⟨.inr ⟨rfl,p.val,by omega,header,pre⟩,all.imp fun m e ⟨held,told⟩ => ⟨held,fun one slash => absurd ?_ (told one slash).1⟩⟩
+      rcases tie with none_ | ⟨_,q,before,head_,pre'⟩
+      · exact none_
+      · have := one _ _ head_ header pre' pre; omega
+  · rintro ⟨members,indexes,long,p⟩ z ⟨even,past,_,names,out,rest,first,sofar⟩ run w rfl
     dsimp only at even past rest first sofar run
     unfold walk_loop.body at run
     rcases tested run with ⟨_,run⟩ | ⟨ge,run⟩
@@ -684,12 +759,12 @@ theorem walk_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d false 
     unfold steps at rest
     rw [ite_eq_right (by simpa using ge)] at rest
     cases rest
-    rcases sofar with sofar | ⟨t,m,t_,mem,bad⟩
-    · exact .inl sofar
+    rcases sofar with ⟨_,sofar⟩ | ⟨t,m,t_,mem,bad⟩
+    · exact .inl ⟨names,sofar⟩
     · obtain rfl : t = d := Slice.ext _ _ t_
       exact .inr ⟨m,mem,bad⟩
   · have eight : (Slice.len bald_ar.ARCHIVE_MAGIC).val = 8 := by rw [magic]; rfl
-    exact ⟨by dsimp only; rw [eight],by dsimp only; rw [eight],none,[],by dsimp only; rw [eight]; exact lean,fun _ => rfl,.inl .nil⟩
+    exact ⟨by dsimp only; rw [eight],by dsimp only; rw [eight],by dsimp only; rw [eight]; exact .first,none,[],by dsimp only; rw [eight]; exact lean,fun _ => rfl,.inl ⟨.inl rfl,.nil⟩⟩
 
 /-- **Where a regular archive is read by both linkers, Bald has the Lean
 linker's members, in the same order and with the same contents.** Bald must
@@ -701,7 +776,9 @@ theorem members_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d fal
     List.Forall₂ (fun m e => ∃ r, member d m w.long_names = ok (.Ok r) ∧ e.offset = m.1.val ∧ r.start.val+r.size.val ≤ d.val.length ∧ e.data = some (bytes (field d.val r.start.val r.size.val)) ∧
       ((name16 d.val m.1.val).take 3 = ascii "#1/" → e.name.toList.map Char.toNat = nums r.name.val) ∧
       ((name16 d.val m.1.val).take 3 ≠ ascii "#1/" → (name16 d.val m.1.val)[0]? ≠ some 47 → 47 ∉ e.name.toList.map Char.toNat → (∀ c ∈ name16 d.val m.1.val, c ≠ 9 ∧ c ≠ 10 ∧ c ≠ 13) →
-        e.name.toList.map Char.toNat = nums r.name.val)) w.members.val found := by
+        e.name.toList.map Char.toNat = nums r.name.val) ∧
+      (OneTable d.val → (name16 d.val m.1.val)[0]? = some 47 → ∀ pre post, (nums w.long_names.val).drop (value ((name16 d.val m.1.val).drop 1)) = pre ++ 47 :: 10 :: post → (∀ c ∈ pre, c ≠ 10 ∧ c ≠ 0) →
+        e.name.toList.map Char.toNat = pre ∧ nums r.name.val = pre)) w.members.val found := by
   unfold CoreLink.Archive.read at lean
   obtain ⟨_,_,lean⟩ := CoreLink.bind_ok.mp lean
   obtain ⟨es,lean,shape⟩ := CoreLink.bind_ok.mp lean
@@ -710,23 +787,28 @@ theorem members_ok {d : Slice Std.U8} {short : Bool} {w} {found} (h : walk d fal
   obtain ⟨xs,read,shape⟩ := CoreLink.bind_ok.mp lean
   obtain rfl : xs = es := List.reverse_injective (by injection shape)
 
-  rcases walk_ok h read odd with same_ | ⟨m,mem,bad⟩
+  rcases walk_ok h read odd with ⟨names,same_⟩ | ⟨m,mem,bad⟩
   rotate_left
   · obtain ⟨r,run⟩ := all m mem
     exact absurd run (bad _ _)
   have := List.forall₂_iff_get.mp same_
   refine List.forall₂_iff_get.mpr ⟨this.1,fun i a b => ?_⟩
-  have held := this.2 i a b
+  obtain ⟨held,told⟩ := this.2 i a b
   obtain ⟨r,run⟩ := all _ (List.get_mem _ ⟨i,a⟩)
   have inside := held.inside
   have fact := member_ok (by omega) run
+  have named : OneTable d.val → (name16 d.val (w.members.val.get ⟨i,a⟩).1.val)[0]? = some 47 → ∀ pre post, (nums w.long_names.val).drop (value ((name16 d.val (w.members.val.get ⟨i,a⟩).1.val).drop 1)) = pre ++ 47 :: 10 :: post →
+      (∀ c ∈ pre, c ≠ 10 ∧ c ≠ 0) → (xs.reverse.get ⟨i,b⟩).name.toList.map Char.toNat = pre ∧ nums r.name.val = pre := by
+    intro one slash pre post shape plain
+    obtain ⟨_,line⟩ := told one slash
+    exact ⟨CoreLink.Archive.long_told line (by rw [codes_bytes]; exact shape) plain,fact.long slash pre post shape fun m => (plain 10 m).1 rfl⟩
   refine ⟨r,run,held.place,?_⟩
   rcases held.contents with ⟨bsd,le,data,name_⟩ | ⟨other,data,spelt⟩ <;> rcases fact.contents with ⟨bsd',start,size,name'⟩ | ⟨other',start,size,name'⟩
-  · refine ⟨by omega,by rw [data,start,size],fun _ => ?_,fun e => absurd bsd e⟩
+  · refine ⟨by omega,by rw [data,start,size],fun _ => ?_,fun e => absurd bsd e,named⟩
     rw [name_,name' le]
   · exact absurd bsd other'
   · exact absurd bsd' other
-  · exact ⟨by omega,by rw [data,start,size],fun e => absurd e other,fun _ a b c => (name' a _ (spelt a) b c).symm⟩
+  · exact ⟨by omega,by rw [data,start,size],fun e => absurd e other,fun _ a b c => (name' a _ (spelt a) b c).symm,named⟩
 
 #print axioms short_ok
 #print axioms member_ok

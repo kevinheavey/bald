@@ -368,10 +368,11 @@ On 2026-12-30 both readers agreed about 48 dylibs for both processors: some that
 [bald-archive-walk](../crates/bald-archive-walk/src/lib.rs) finds the members of an archive for all formats, and `bald-input-archive` reads each one through it. `members_ok` in
 [ArchiveMembers](../verification/aeneas/ArchiveMembers.lean) proves about the Rust: where Bald and the Lean linker's `Archive.read` both accept a regular archive, they find the same members, at the
 same places in the same order, with the same contents. The names agree too if they stand in front of the contents, as Apple's `ar` writes long ones, or in the header itself.
+They also agree if they stand in the table of a GNU archive, as long as there is one table and each line ends with a slash and a newline, as `ar` writes them.
+[ArchiveWalkExample](../verification/aeneas/ArchiveWalkExample.lean) applies the theorem to such an archive.
 
 The theorem leaves out:
 
-- names that a GNU archive keeps in a table. Bald and the Lean linker end them differently if a line of the table has no slash. The members and contents are the same.
 - thin archives.
 - the code around it, which slices the contents out on several threads and makes the names for messages.
 

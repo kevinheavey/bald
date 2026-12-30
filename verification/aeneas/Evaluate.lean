@@ -83,6 +83,12 @@ theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (i
   rw [BitVec.toNat_ofNat]
   exact Nat.mod_eq_of_lt small
 
+/-- A number that was made as a `usize` from a natural number. -/
+theorem made_ (n : Nat) (h : n % 2^UScalarTy.Usize.numBits < 2^UScalarTy.Usize.numBits) (small : n < 2^UScalarTy.Usize.numBits) :
+    (⟨⟨⟨n % 2^UScalarTy.Usize.numBits,h⟩⟩⟩ : Usize) = UScalar.ofNatCore n small := by
+  apply UScalar.eq_of_val_eq
+  exact whole small
+
 theorem some_ {α : Type} {m : Result α} {a : α} (h : m = ok a) : Option.ofResult m = some a := by rw [h]; simp [Option.ofResult]
 theorem none_ {α : Type} {m : Result α} {e : Aeneas.Std.Error} (h : m = fail e) : Option.ofResult m = none := by rw [h]; simp [Option.ofResult]
 theorem yes {α : Type} {c : Prop} [Decidable c] {a b r : α} (h : c) (k : a = r) : (if c then a else b) = r := by rw [ite_eq_left h,k]
@@ -256,6 +262,16 @@ where ask (goal : Expr) : TacticM (Option Expr) := do
     if left.isEmpty then return some (← instantiateMVars m) else saved.restore; return none
   catch _ => saved.restore; return none
 
+/-- The number `n` in the `usize` with the value `n % 2^numBits`, and the proof beside it. -/
+def made? (args : Array Expr) : Option (Expr × Expr) := do
+  let #[size,bits] := args | none
+  unless size.isConstOf ``UScalarTy.Usize && bits.isAppOfArity ``BitVec.ofFin 2 do none
+  let fin := bits.appArg!
+  unless fin.isAppOfArity ``Fin.mk 3 do none
+  let val := fin.appFn!.appArg!
+  unless val.isAppOfArity ``HMod.hMod 6 && val.appFn!.appArg!.rawNatLit?.isSome do none
+  return (val.appFn!.appArg!,fin.appArg!)
+
 /-- An operation whose result depends on the size of a `usize`: which one, and what it works on. -/
 def sized? (e : Expr) : Option (Name × Array Expr) := do
   let args := e.getAppArgs
@@ -264,6 +280,7 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
     return ← if args.size == 3 && (args[0]!.isConstOf ``UScalarTy.Usize || args[1]!.isConstOf ``UScalarTy.Usize) then some (fn,args) else none
   -- The checked difference has the numbers in it.
   if fn == ``UScalar.mk then
+    if let some (n,h) := made? args then return (``made_,#[n,h])
     if args.size != 2 || !args[0]!.isConstOf ``UScalarTy.Usize || !args[1]!.isAppOfArity ``BitVec.ofNat 2 then none
     let d := args[1]!.appArg!
     if !d.isAppOfArity ``HSub.hSub 6 then none
@@ -331,7 +348,7 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
   let aside (p : Expr) : MetaM Expr := return mkConst (← mkAuxLemma [] (← instantiateMVars (← inferType p)) p)
   -- First what it works on.
   let mut inner := none
-  for x in args do
+  for x in if rule == ``made_ then #[] else args do
     if let (x',some p) ← uncast x then inner := some (x,x',p); break
   let (target,q) ← match inner with
     | some (x,x',p) =>
@@ -349,6 +366,9 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
             let some m := (← reduced rest).rawNatLit? | throwError "no number:{indentExpr rest}"
             let m := mkNatLit m
             pure (mkAppN (mkConst ``cast_) #[from_,to_,x,n,m,is,← aside (← bound to_ m),← aside (← mkDecideProof (← mkEq rest m))])
+        else if rule == ``made_ then do
+          let #[n,h] := args | unreachable!
+          pure (mkAppN (mkConst ``made_) #[n,h,← aside (← bound (mkConst ``UScalarTy.Usize) n)])
         else if rule == ``UScalar.hcast then do
           let #[from_,to_,x] := args | unreachable!
           let (n,is) ← number from_ x

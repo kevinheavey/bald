@@ -31,4 +31,9 @@ def ArchiveFirst := sample
 def ArchiveInside := sample
 def ArchiveName := sample
 
+/-- Two members whose names are in a table. The second one's comes first there. -/
+def tabled : Option (List (Nat × List Nat × List Nat)) := found
+  [file "//" (text "a.o/\nb.o/\n"),file "/5" [1,2],file "/0" [3]]
+def ArchiveLine := tabled
+
 end ArchiveWalkCases
