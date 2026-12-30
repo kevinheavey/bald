@@ -4372,16 +4372,30 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 ## Stream 155: Mach-O liveness
 
 Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that kept things need is kept, with and without `-dead_strip`.
-[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live` and `bald-macho-live-roots`.
+[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live`, `bald-macho-live-roots` and `bald-macho-unwind-graph`.
+The session is on ELF now ([live sections](#elf-first)).
 
-1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
-2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`. Done for functions with compact records: `Walked.Closed.compact`. Left: functions with a record in
-   `__eh_frame` (`index_eh_frame`), and that sorting relocations keeps the first at each address (`Orders`).
-3. **Done:** the walk starts with the claim's `Link.root` and `Job.asked`: `Starts.roots` and `Starts.asked`. Of five differences, two were mistakes of Bald and are corrected: it drops neither data with a second
-   name nor local symbols with `REFERENCED_DYNAMICALLY`. For the others the claim asked too much, as [measurements](macho-link-claim.md#what-stays) of Apple's linkers show, and is narrowed. Left: the assumptions
-   about files (`Fits`) from `CutFrom` and `Held.Means`.
-4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
-5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
+**Proved** ([What stays](macho-link-claim.md#what-stays)), with examples for all of it:
+
+- The walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` (`kept_all`). The assumptions held in all real links of the corpus.
+- The walk starts with the claim's `Link.root` and `Job.asked` (`Starts.roots`, `Starts.asked`), and each name leads it to the atom with the definition that the link chooses (`Agrees.leads`).
+- A kept function with a compact unwind record keeps its exception table and personality function (`Walked.Closed.compact`, one half of `Starts.handlers`).
+- What the walk takes as given of an object (`Parts.Reads`) follows from what is proved of reading and cutting it (`reads_of`).
+
+**Next**, in this order:
+
+1. Functions with a record in `__eh_frame`, the other half of `Starts.handlers`. Branch `claude/stream-155-frames` has most of it, compiled in both overflow modes:
+   `Walked.Closed.framed` and `Walked.Closed.handlers` in `MachoLinkFramed.lean` give the stage from what the walk does (`Walked.Follows`) and what Bald has of each record (`Framed`).
+   `turn` in `MachoUnwindFrames.lean` says what one turn of the loop in `index_eh_frame` does: the relocations of a record and of its CIE go to its function. Missing are:
+   - the loop over all records from `turn` (`Reads`, `Chain` and `Follows` there are meant for its statement; keep in the invariant that the map has each earlier CIE with its relocations),
+   - that `bald_eh_frame_read` gives the records in the bytes, as `next_record` in [UnwindFrames](../verification/aeneas/UnwindFrames.lean) proves in another entry,
+   - `Walked.Follows` from `Frames` in [MachoLiveStep](../verification/aeneas/MachoLiveStep.lean), as `unwinds` does it for compact records,
+   - `Framed` from `ObjectFile.explicit` and `implicit_pairs` of `bald-macho-eh-prune`, which gives fields without relocations a pair,
+   - mutants and an example. [The small link](macho-link-claim.md#a-small-link) has two such records.
+2. `read_walk_ok` (`MachoCutReads.lean` on that branch): `reads_of` for Bald's Rust. It is a corollary of `read_split_ok` and waits for an example of that one, which stream 150 owes.
+3. That sorting relocations keeps the first at each address (`Orders`). `ordered_relocations` needs models for `is_sorted_by` and `chunk_by`.
+4. `Agrees.crosses` from `other_is` (stream 151), `Agrees.common`, `Agrees.made` and `Plain`. [What the walk assumes](macho-link-claim.md#what-stays) says what they mean.
+5. The other assumptions about files (`Fits` in [MachoLinkRooted](../verification/MachoLinkRooted.lean), `Knows` in [MachoLiveStage](../verification/aeneas/MachoLiveStage.lean)) from `CutFrom` and `Held.Means`.
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 
 **Done when** `Keeps` is proved of Bald's Rust from `Selected.Fits`, and its hypotheses hold on the real links of the Mach-O tests.
