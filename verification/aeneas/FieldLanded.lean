@@ -87,7 +87,7 @@ theorem filled {l : Link} {out : Output} {im : Image} {g : Nat} {output : bald_p
         bald_coff.CoffObject.section_data object row = ok source →
         bytes source.val = data ∧ Means l out im g inputs job (oi,si) (object,machine,false) stage source before.applied qs mean)
     (fresh : Fresh before.state.slots) (run : relocations.apply_section output inputs job before stage = ok (.Ok (),after)) :
-    (∃ oi si object file, FieldCopied.Leaves output inputs job stage oi si object false before after file ∧
+    (∃ oi si object file, FieldPlace.Of job.input oi si ∧ Slice.index_usize inputs.objects oi = ok object ∧ FieldCopied.Leaves output inputs job stage oi si object false before after file ∧
       CoreLink.Patch.Filled l.span (fun q old v => Computed l out im g job.rva.val q (mean q) old v) qs data (bytes file.val)) ∧
     after.applied.base_relocations.val.map (fun e => (e.1.val,e.2.val)) = before.applied.base_relocations.val.map (fun e => (e.1.val,e.2.val)) ++
       qs.flatMap fun q => FieldSection.needs l job.rva.val q (mean q) := by
@@ -99,7 +99,7 @@ theorem filled {l : Link} {out : Output} {im : Image} {g : Nat} {output : bald_p
   obtain ⟨_,no⟩ | ⟨file,leaves⟩ := left_
   · cases no
   suffices is : CoreLink.Patch.Filled l.span (fun q old v => Computed l out im g job.rva.val q (mean q) old v) qs data (bytes file.val) ∧ _ from
-    ⟨⟨oi,si,object,file,leaves,is.1⟩,is.2⟩
+    ⟨⟨oi,si,object,file,of,at_,leaves,is.1⟩,is.2⟩
   obtain ⟨rows_',row,machine,source,range,room,relocs,n,h1,h2,h3,h4,_,_,_,rows_,count,did⟩ := leaves
   obtain ⟨data_,means⟩ := given _ _ _ _ h1 h2 h3 h4
   subst data_
