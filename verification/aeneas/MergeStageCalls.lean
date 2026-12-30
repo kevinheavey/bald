@@ -41,13 +41,6 @@ structure PartAt {n : Std.Usize} (scans : DedupScans n) (hs : List Header) (shap
   same : ∃ r h h', scans.representatives.val[j]? = some r ∧ hs[j]? = some h ∧ hs[place r]? = some h' ∧ h.meta.flags.val.testBit 1 = true ∧ h'.align.val = max 1 p.alignment ∧
     p.block.sites.map Site.addend = h'.data.val.map (fun b => (b.val : Int)) ∧ h'.data.val.length = p.size ∧ shape (place r) = (p.flags &&& 32 != 0,p.stride)
 
-private theorem mapped_at {α β γ : Type} {f : α → γ} {g : β → γ} {xs : List α} {ys : List β} (same : xs.map f = ys.map g) {i : Nat} {x : α}
-    (at_ : xs[i]? = some x) : ∃ y, ys[i]? = some y ∧ f x = g y := by
-  have := congrArg (·[i]?) same
-  simp only [List.getElem?_map,at_,Option.map_some] at this
-  obtain ⟨y,hy,eq⟩ := Option.map_eq_some_iff.mp this.symm
-  exact ⟨y,hy,eq.symm⟩
-
 /-- **The three functions of a link with merged sections give `Merged`.** Each translation has its own copy of what one function hands to the next (`SameNames`, `SameHanded`). -/
 theorem merged_of_calls {s : Sections} {m : Match} {t : Target} {d : Demand} {ids : List Nat} {flags : InputSectionId → Nat} (selects : Selects d t) (scanned : Scanned t) (tidy : ¬Strays s m t)
     -- `merge_names`

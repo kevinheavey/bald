@@ -18,13 +18,6 @@ open LinkPlan hiding place
 
 variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreign τ]
 
-private theorem mapped_at {α β γ : Type} {f : α → γ} {g : β → γ} {xs : List α} {ys : List β} (same : xs.map f = ys.map g) {i : Nat} {x : α}
-    (at_ : xs[i]? = some x) : ∃ y, ys[i]? = some y ∧ f x = g y := by
-  have := congrArg (·[i]?) same
-  simp only [List.getElem?_map,at_,Option.map_some] at this
-  obtain ⟨y,hy,eq⟩ := Option.map_eq_some_iff.mp this.symm
-  exact ⟨y,hy,eq.symm⟩
-
 /-- `st` cuts the bytes of this section into its strings or constants. -/
 def CutOf (names : _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_names.MergeNames) (shape : Nat → Bool × Nat) (hash2 : Nat → Bool) (id : MergeInputId) (st : List FragStage) : Prop :=
   Cut (σ := τ) (bytesIn names.merge_data.deref (place id)).val (shape (place id)).1 (shape (place id)).2 (hash2 (place id)) st (bytesIn names.merge_data.deref (place id)).val.length

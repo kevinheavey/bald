@@ -53,7 +53,7 @@ structure SameHanded {n : Std.Usize} (d : _root_.bald_layout_bin_merge_dedup.Pre
   representatives : pd.representatives.val.map (·.inner.val) = d.representatives.val.map (·.inner.val)
   shards : pd.shards.val.map (fun s => (s.sizes.val,s.aligns.val)) = d.shards.val.map (fun s => (s.sizes.val,s.aligns.val))
 
-private theorem mapped_at {α β γ : Type} {f : α → γ} {g : β → γ} {xs : List α} {ys : List β} (same : xs.map f = ys.map g) {i : Nat} {x : α}
+theorem mapped_at {α β γ : Type} {f : α → γ} {g : β → γ} {xs : List α} {ys : List β} (same : xs.map f = ys.map g) {i : Nat} {x : α}
     (at_ : xs[i]? = some x) : ∃ y, ys[i]? = some y ∧ f x = g y := by
   have := congrArg (·[i]?) same
   simp only [List.getElem?_map,at_,Option.map_some] at this
