@@ -573,9 +573,9 @@ def Raised : Option (List Nat) :=
 /-- Which of an object, an archive with two members, another archive in its group and a later input stand in a group with an archive. -/
 def Grouped : Option (List Bool) :=
   let number (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec Std.U32 := alloc.vec.Vec.from l h
-  let order : bald_resolve_scan_order.ScanOrder :=
+  let order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
     ⟨number [2#u32,4#u32,4#u32,4#u32,10#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,1#u32,3#u32,4#u32],false,false,false,false⟩
-  match ([0#usize,1#usize,2#usize,3#usize,4#usize].mapM order.grouped).match with
+  match ([0#usize,1#usize,2#usize,3#usize,4#usize].mapM (bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.grouped order)).match with
   | .ok l => some l
   | _ => none
 
@@ -604,7 +604,7 @@ def Walked : Option (List (Nat × Nat × Bool)) :=
     { original_ir := ⟨[]⟩, plugin_inputs := ⟨[]⟩, native_plugin_references := ⟨[]⟩, plugin_version_aliases := ⟨[]⟩, codegen_version_aliases := ⟨[]⟩,
       first_read_libraries := ⟨[]⟩, first := ⟨[(5#usize,2#usize)]⟩, after_group := ⟨[]⟩, active_inputs := alloc.vec.Vec.from [] (by scalar_tac), regular := ⟨[(5#usize,1#usize)]⟩,
       lto_objects := ⟨0#usize,0#usize⟩, lto_references := ⟨[]⟩, codegen := ⟨[]⟩, needed := ⟨[]⟩ }
-  let order : bald_resolve_scan_order.ScanOrder := ⟨number [1#u32,2#u32,2#u32,3#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,2#u32,3#u32],false,false,false,false⟩
+  let order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder := ⟨number [1#u32,2#u32,2#u32,3#u32],none,alloc.vec.Vec.from [] (by scalar_tac),number [0#u32,1#u32,2#u32,3#u32],false,false,false,false⟩
   match (do
     let it ← shadows.grouped order
     let (a,it) ← GroupWalk.next it
