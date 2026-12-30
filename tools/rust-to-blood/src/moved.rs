@@ -262,7 +262,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return false,
             };
             lent_field(&self.thir, changed).is_some_and(|(var, at)| {
-                names[at] != field && matches!(self.vars.get(&var), Some(crate::exprs::Var::Text(name)) if name == of)
+                // In a function that is written out, a variable of another type may have the name.
+                names.get(at).is_some_and(|n| n != field)
+                    && matches!(self.vars.get(&var), Some(crate::exprs::Var::Text(name)) if name == of)
             })
         })
     }
