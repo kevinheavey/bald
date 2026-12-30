@@ -93,6 +93,8 @@ pub struct Cx<'a, 'tcx> {
     pub held: Vec<String>,
     /// Set while a closure or function is expanded in place.
     pub returns: Option<u32>,
+    /// Where the errors go of functions that give an iterator inside a value.
+    pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
     /// What a closure captures, while its text is made: Blood moves nothing out of it.
     outside: HashSet<String>,
@@ -547,6 +549,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: HashMap::new(),
             asked: String::new(),
             scope: None,
+            failures: Vec::new(),
         }
     }
 
@@ -719,6 +722,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
             scope: self.scope.clone(),
+            failures: self.failures.clone(),
         })
     }
 
@@ -991,6 +995,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Continue { label } => self.leave(Target::Scope(*label), true, None, span),
             ExprKind::Return { value } => {
                 let value = match value {
+                    Some(v) if let Some(value) = self.returned_failure(*v, span)? => Some(value),
                     Some(v) if let Some(error) = self.error_for_place(*v) => {
                         let error = self.val(error)?;
                         Some(format!(".Err({})", unsuffixed(&error)))
@@ -1034,6 +1039,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn return_(&mut self, value: Option<String>, span: Span) -> R<()> {
         // A lookup only says what it finds.
         let value = value.filter(|v| v != ".None" || !self.output.is_some_and(|t| t.is_unit()));
+        if self.fails(value.as_deref(), span)? {
+            return Ok(());
+        }
         if let Some(n) = self.returns {
             return self.leave(Target::Return(n), false, value, span);
         }
@@ -1142,6 +1150,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         });
         let filled = self.buffer(f);
         let done = self.loops.pop().unwrap();
+        // What outlives the loop is put back by the jumps out of what is around it.
+        for refill in &mut self.refills {
+            refill.0 = refill.0.min(self.loops.len());
+        }
         let (mut lines, ()) = filled?;
         let mut text = String::new();
         if let (Some(slot), Some(t)) = (&done.slot, value) {
@@ -1446,7 +1458,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
+        if self.bind_perhaps(pat, init)?
+            || self.bind_lazy(pat, init, pat.span)?
+            || self.bind_rows(pat, init)?
+            || self.bind_carried(pat, init)?
+        {
             return Ok(());
         }
         if self.bind_slot(pat, init)?
@@ -1672,8 +1688,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && self.is_path(text)
                     && !text.contains('[')
                     && text.split_once('.').is_some_and(|(of, _)| self.items.contains(of));
-                let made = (part || self.items.contains(text)) && mode.1.is_not();
-                let name = if made { text.to_owned() } else { self.temp(name.as_str(), &shown, text) };
+                // `|&x|`: Blood makes no `Ok(x)` of a view.
+                let copied = self.is_view(text) && matches!(t.kind(), ty::Tuple(_) | ty::Adt(..)) && self.tr.is_copy(t);
+                let made = (part || self.items.contains(text) && !copied) && mode.1.is_not();
+                let value = if copied { self.copy_of(text) } else { text.to_owned() };
+                let name = if made { value } else { self.temp(name.as_str(), &shown, &value) };
                 self.same_function(text, &name);
                 if mode.1.is_not() {
                     self.fixed.insert(name.clone());
@@ -1877,6 +1896,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if other.is_none() && self.only_shrinks(cond, then) {
             return Ok((!discard).then(|| "()".into()));
+        }
+        if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
+            && self.tr.holds_pipe(self.et(*expr))
+        {
+            let whole = self.et(then);
+            let arms = [(Some(&**pat), Some(then)), (None, other)];
+            return self.choose_carried(*expr, &arms, whole, discard, self.span(cond));
         }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
@@ -2444,6 +2470,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.val(*source)
                     }
                     Unsize if t.boxed_ty().is_some_and(|of| self.tr.is_any(of)) => self.any_box(*source, span),
+                    Unsize if self.tr.is_keeper(t) => self.keeper(*source, span),
                     Unsize if self.tr.is_shared_bytes(t) => self.bytes_object(*source, span),
                     Unsize if !matches!(t.builtin_deref(true).map(|t| *t.kind()), Some(ty::Dynamic(..))) => {
                         if self.tr.adt_is(t, "Box") {
@@ -3952,6 +3979,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let generic = generic.no_bound_vars().unwrap();
         if let Some((clo, given)) = self.called(fun, args, span)? {
             return self.apply(&clo, given, span);
+        }
+        if let Some(text) = self.ask_carried(e, args, span)? {
+            return Ok(text);
         }
         if self.tr.tcx.is_constructor(def) {
             return no(span, "a constructor call");

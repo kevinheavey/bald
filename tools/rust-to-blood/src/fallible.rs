@@ -1,6 +1,6 @@
 //! `f(..)?` where a function of the crate gives a `Result<&mut T, E>`. The
 //! function is written out in the caller, whose `return` its errors take.
-use crate::exprs::{Cx, Var, braces};
+use crate::exprs::{Cx, Var, braces, inner, split_slice};
 use crate::pats::is_mut_ref;
 use crate::tr::{R, no, unsuffixed};
 use rustc_middle::thir::{ExprId, ExprKind, PatKind, Thir};
@@ -153,8 +153,29 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
-    /// `first_chunk_mut`: whether it is there, and a copy that is put back.
-    pub fn lent_chunk(&mut self, e: ExprId, base: &str, span: Span) -> R<(String, String)> {
+    /// `x` in `x.and_then(<[T]>::first_chunk_mut)` or `x.and_then(|y| y.first_chunk_mut())`, where
+    /// `x` is a lookup.
+    pub fn chunk_within(&mut self, e: ExprId) -> Option<ExprId> {
+        let (_, args) = self.lookup_call(e).filter(|(name, _)| name == "Option::and_then")?;
+        let is = |cx: &Self, t: Ty<'tcx>| matches!(*t.kind(), ty::FnDef(def, _) if cx.std_name(def) == "slice::first_chunk_mut");
+        let test = self.et(args[1]);
+        let found = match *test.kind() {
+            ty::Closure(def, _) => {
+                let (thir, body) = crate::exprs::thir_of(self.tr, def.expect_local()).ok()?;
+                let of = |e: ExprId| &thir[inner(&thir, e)].kind;
+                let param = thir.params.iter().last().and_then(|p| p.pat.as_ref())?;
+                let PatKind::Binding { var, subpattern: None, .. } = &param.kind else { return None };
+                matches!(of(body), ExprKind::Call { fun, args, .. } if is(self, thir[*fun].ty)
+                    && matches!(of(args[0]), ExprKind::VarRef { id } if id == var))
+            }
+            _ => is(self, test),
+        };
+        (found && self.is_mut_lookup(args[0])).then(|| args[0])
+    }
+
+    /// `first_chunk_mut`: whether it is there, and a copy that is put back. The list itself is
+    /// there under a condition, if one is given.
+    pub fn lent_chunk(&mut self, e: ExprId, base: &str, cond: &str, span: Span) -> R<(String, String)> {
         let of = crate::models::generic_first(self.et(e)).builtin_deref(true).unwrap();
         let ty::Array(item, n) = of.kind() else { unreachable!() };
         let Some(n) = n.try_to_target_usize(self.tr.tcx).filter(|n| (1..=16).contains(n)) else {
@@ -164,11 +185,23 @@ impl<'tcx> Cx<'_, 'tcx> {
             return no(span, format!("`first_chunk_mut` of `{of}`"));
         }
         let (shown, zero) = (self.tr.ty(of, span)?, format!("[{}; {n}]", self.zero(*item, span)?));
-        let there = self.temp("there", "bool", &format!("{base}.len() >= {n}"));
+        let and = if cond.is_empty() { "" } else { " && " };
+        let there = self.temp("there", "bool", &format!("{cond}{and}{base}.len() >= {n}"));
         let chunk = self.temp("chunk", &shown, &zero);
-        let list: Vec<_> = (0..n).map(|i| format!("{base}[{i}]")).collect();
+        // Blood takes the end of a range of a range for a view of the list.
+        let part = split_slice(base).filter(|(of, low, _)| self.is_path(of) && !low.contains(' ') && !low.is_empty());
+        let list: Vec<_> = (0..n)
+            .map(|i| match &part {
+                Some((of, low, _)) if i > 0 => format!("{of}[{low} + {i}]"),
+                Some((of, low, _)) => format!("{of}[{low}]"),
+                None => format!("{base}[{i}]"),
+            })
+            .collect();
         self.push(format!("if {there} {{ {chunk} = [{}] }}", list.join(", ")));
-        let place = self.flat(format!("{base}[0..{n}]"));
+        let place = match &part {
+            Some((of, low, _)) => format!("{of}[{low}..{low} + {n}]"),
+            None => self.flat(format!("{base}[0..{n}]")),
+        };
         let back = format!("if {there} {{ rs.copy_from(mut {place}, {chunk}) }}");
         self.found_in.insert(back.clone(), vec![base.to_owned()]);
         self.refills.push((self.loops.len(), back));

@@ -2,12 +2,14 @@ bald-aarch64-encoding
 bald-aarch64-got-relax
 bald-aarch64-pauth
 bald-address-domains
+bald-ar
 bald-archive-extract
 bald-archive-providers
 bald-args-gnu-clusters
 bald-args-last-wins
 bald-args-z-switches
 bald-arithmetic
+bald-arm-exidx-walk
 bald-available-memory
 bald-balanced-partition
 bald-binary-write
@@ -48,6 +50,7 @@ bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-first-copy
+bald-elf-replace-reloc-riscv64
 bald-elf-replace-relr
 bald-elf-replace-spans
 bald-elf-s390x
@@ -66,6 +69,7 @@ bald-gcc-lto-policy
 bald-gcc-options
 bald-graph-components
 bald-icf-relocations
+bald-icf-types
 bald-id
 bald-incremental-slots
 bald-indexed-names
@@ -94,6 +98,7 @@ bald-llvm-locate
 bald-llvm-string-set
 bald-lto-control
 bald-macho-atom-pieces
+bald-macho-copy-shape
 bald-macho-driver-selection
 bald-macho-export-trie
 bald-macho-ids
@@ -103,6 +108,7 @@ bald-macho-incr-symtab-stale
 bald-macho-incr-tables
 bald-macho-known-addresses
 bald-macho-live
+bald-macho-read
 bald-macho-references
 bald-macho-rel
 bald-macho-rel-symbols
@@ -159,6 +165,7 @@ bald-resolve-lazy-table
 bald-resolve-symver-order
 bald-riscv-isa-implications
 bald-script-clause-policy
+bald-script-decls
 bald-script-env
 bald-script-name
 bald-script-name-lex

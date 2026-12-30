@@ -34,6 +34,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Of a dependency, only what is used is translated | The rest is that crate's own work | T |
 | Translate each function once for each set of type arguments | Blood has no const generics or associated types | B, P |
 | A function that takes or returns an iterator or closure, or returns `&mut`, is written out where it is called | Blood has no type for these | P |
+| So is a function that gives an iterator inside a `Result`, an `Option` or a tuple. Its early `None` or error goes to the `?`, `else`, arm or method that looks at the result, once for each place it can come from. Keeping such a result in a variable and an early `return Ok(iterator)` are refused | The iterator's state has to stay in the caller's variables | P |
 | So is one that returns a view of a constant, or of text made from bytes | Blood lets no such view leave a function | P |
 | `@overflow(wrap)` on each function | Bald's release profile has no overflow checks | B, C, P |
 | A shared reference to a small `Copy` value is the value | Only its address differs | R |
@@ -47,6 +48,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function or closure that takes a function with function parameters of its own is written out where it is called | A Blood closure can't call what it is given | P |
 | A `&dyn Trait` is an enum with a view of each type that becomes one in the crate, and a function with a `match` for each method that is called. Where none becomes one, what uses it has no caller | Blood has no `dyn`. All implementations that can be there are known when the crate is translated | B, P |
 | A function that takes a `&mut dyn Iterator` is written out where it is called | Blood's iterators have no common type, and there the iterator is known | B, P |
+| An `Arc<dyn Send + Sync>` is `()` | Nothing can be done with it but to drop it, and one of what must be closed is refused | B |
 | An `Arc<dyn AsRef<[u8]>>` is a `Vec<u8>`, as an `Arc<[u8]>` is | Bald only reads the bytes. One made from a type of Bald's own is refused | B |
 | A `dyn Any` is an enum of the types that become one in the package. Two that are one type in Blood, or one that must be dropped, are refused | Blood has no `dyn`, and an enum tells the types apart as `TypeId` does | B |
 | A `&mut` field is left out of its struct and passed beside it as a `mut` parameter. A function that returns such a struct is written out | Writes go straight to the original, so no way out can lose one. Moving the value in and back fails if it holds a view | P |

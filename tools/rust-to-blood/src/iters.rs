@@ -156,6 +156,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
                 return self.pipeline(*arg);
             }
+            ExprKind::Match { .. } | ExprKind::Call { .. } if let Some(part) = self.unwrapped(inner)? => {
+                let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
+                return Ok(pipe);
+            }
             // To a `dyn Iterator`.
             ExprKind::PointerCoercion { source, .. } if self.tr.dyn_item(t.peel_refs()).is_some() => {
                 return self.pipeline(*source);
@@ -298,6 +302,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.chunks(call, size, span);
         }
         if let Some(pipe) = self.pipe_place(e) {
+            return Ok(pipe);
+        }
+        if let Some(crate::carried::Part::Pipe(pipe)) = self.unwrapped(e)? {
             return Ok(pipe);
         }
         let from = self.tr.adt_is(t, "RangeFrom") && matches!(self.thir[self.peel(e)].kind, ExprKind::Adt(_));
@@ -2112,17 +2119,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let Some((from, pat, body, scopes)) = self.loop_parts(&self.thir[e]) else { return no(span, "a `for` loop") };
         let pat = &pat;
-        let pipe = self.into_pipe_any(from)?;
-        let pipe = self.looped(pipe, from, pat, body, &scopes, span)?;
-        let item = pipe.item;
         let hint = name_of(pat);
+        let turns = |cx: &mut Self, pipe: Pipe<'tcx>| {
+            let pipe = cx.looped(pipe, from, pat, body, &scopes, span)?;
+            let item = pipe.item;
+            cx.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
+                cx.bind(pat, &text, item)?;
+                let lines = cx.body(body, true)?;
+                cx.out.extend(lines);
+                Ok(())
+            })
+        };
+        if let Some(perhaps) = self.flattened(from) {
+            return self.each_carried(perhaps, span, turns);
+        }
+        let pipe = self.into_pipe_any(from)?;
         let vars = self.vars.clone();
-        self.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
-            cx.bind(pat, &text, item)?;
-            let lines = cx.body(body, true)?;
-            cx.out.extend(lines);
-            Ok(())
-        })?;
+        turns(self, pipe)?;
         self.vars = vars;
         Ok(())
     }
@@ -2709,7 +2722,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(list);
         }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" if shown.starts_with("Vec") => "[]",
+            "Vec" | "Box" | "Arc" | "Rc" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
             _ => return no(span, format!("collecting into `{t}`")),
@@ -2744,7 +2757,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.passed(x, item)
         };
         let line = match self.tr.tcx.item_name(def.did()).as_str() {
-            "Vec" | "Box" => {
+            "Vec" | "Box" | "Arc" | "Rc" => {
                 // `Vec<T>` can be extended with `&T`.
                 format!("{place}.push({})", unsuffixed(&given))
             }

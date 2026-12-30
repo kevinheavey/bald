@@ -19,6 +19,7 @@ mod any;
 mod arena;
 mod array_keys;
 mod behind;
+mod carried;
 mod collections;
 mod commutes;
 mod dynamic;
@@ -143,6 +144,8 @@ impl Callbacks for Translate {
         let gained =
             |tr: &tr::Tr<'tcx>| (tests.iter().filter(|t| !tr.failed.contains(&t.function)).count(), tr.fns.len());
         let (mut cells, mut wanted) = (Vec::new(), tr.wanted.clone());
+        // What is refused behind the locks, where cells alone are no gain.
+        let mut behind = Vec::new();
         loop {
             wanted.retain(|of| !cells.contains(of));
             if wanted.is_empty() {
@@ -157,6 +160,9 @@ impl Callbacks for Translate {
             wanted = again.0.wanted.clone();
             if gained(&again.0) > gained(&tr) {
                 (tr, _, benches) = again;
+                behind.clear();
+            } else {
+                behind = again.0.errors;
             }
         }
         let known = tr.errors.len();
@@ -171,6 +177,13 @@ impl Callbacks for Translate {
             let at = tcx.sess.source_map().span_to_diagnostic_string(*span);
             if seen.insert(format!("{at}: unsupported: {message}")) {
                 eprintln!("{at}: unsupported: {message}");
+            }
+        }
+        for (span, message) in behind {
+            let at = tcx.sess.source_map().span_to_diagnostic_string(span);
+            let line = format!("{at}: unsupported: {message}");
+            if !seen.contains(&line) {
+                eprintln!("{line} (seen with the locks as cells)");
             }
         }
         let library = tr.finish();
