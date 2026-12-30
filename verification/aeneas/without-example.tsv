@@ -1,8 +1,6 @@
 format	entry	module	theorem	stream
 macho	macho-aliases	MachoAliasChains	MachoAliasChains.settle_is	141
 macho	macho-aliases	MachoNamesFit	MachoNamesFit.names_fit	141
-macho	macho-archive-numbers	MachoLists	MachoLists.line_holds	141
-macho	macho-archive-numbers	MachoLists	MachoLists.passes_hold	141
 macho	macho-archive-numbers	MachoNameDriver	MachoNameDriver.driver_is	141
 macho	macho-archive-numbers	MachoNameDriver	MachoNameDriver.driver_line	141
 macho	macho-archive-numbers	MachoNameNumbers	MachoNameNumbers.fits_find	141
@@ -34,9 +32,6 @@ macho	macho-driver-selection	MachoLoadExample	MachoLoadExample.archives	141
 macho	macho-driver-selection	MachoLoadExample	MachoLoadExample.lines	141
 macho	macho-driver-selection	MachoLoadLink	MachoLoadLink.link_is	141
 macho	macho-driver-selection	MachoLoadLink	MachoLoadLink.mixed_is	141
-macho	macho-driver-selection	MachoNumberLists	MachoNumberLists.join_is	141
-macho	macho-driver-selection	MachoNumberLists	MachoNumberLists.members_first_is	141
-macho	macho-driver-selection	MachoNumberLists	MachoNumberLists.numbers_from	141
 macho	macho-driver-selection	MachoShadow	MachoShadow.firsts_are	141
 macho	macho-driver-selection	MachoShadow	MachoShadow.hides_is	141
 macho	macho-dyld	MachoOpcodeSorted	MachoOpcodeSorted.steps_sorted	152
@@ -44,8 +39,6 @@ macho	macho-dyld	MachoTableReads	MachoTableReads.binds_right	152
 macho	macho-dyld	MachoTableReads	MachoTableReads.rebases_right	152
 macho	macho-dyld	MachoTableReads	MachoTableReads.weak_right	152
 macho	macho-dylib	MachoDylibRead	MachoDylibRead.read_dylib_ok	150
-macho	macho-dylib-plan	MachoProvide	MachoProvide.library_is	141
-macho	macho-dylib-plan	MachoProvide	MachoProvide.loaded_is	141
 macho	macho-exports	MachoOfferList	MachoOfferList.collected	152
 macho	macho-exports	MachoOfferStage	MachoOfferStage.listed	152
 macho	macho-fat	MachoFatChoice	MachoFatChoice.choose_reference	150
@@ -64,7 +57,6 @@ macho	macho-name-map	MachoNameMaps	MachoNameMaps.contains_is	141
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.get_is	141
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.insert_is	141
 macho	macho-name-map	MachoNameMaps	MachoNameMaps.remove_is	141
-macho	macho-object-checks	MachoLinkage	MachoLinkage.file_is	141
 macho	macho-opcodes	MachoOpcodeBindReads	MachoOpcodeBindReads.binds_read	152
 macho	macho-opcodes	MachoOpcodeBindReads	MachoOpcodeBindReads.weak_binds_read	152
 macho	macho-opcodes	MachoOpcodeBinds	MachoOpcodeBinds.put_binds	152

@@ -34,7 +34,7 @@ theorem n_ext_val : bald_macho_types.N_EXT.val = 1 := by unfold bald_macho_types
 theorem n_type_val : bald_macho_types.N_TYPE.val = 14 := by unfold bald_macho_types.N_TYPE; rfl
 
 /-- **What Bald makes of a symbol** is what it means to other files. Rows for debuggers mean nothing. -/
-theorem linkage_is {y : Nlist64} {r : Row} (h : Same y r) {sections : Array MachoLink.Section} {s : Symbol} (read : readSymbol r sections = .ok s) :
+theorem linkage_is {y : Nlist64} {r : Row} (h : Same y r) {sections : Array MachoLink.Section} {s : Symbol} (read : r.stab = false → readSymbol r sections = .ok s) :
     linkage.linkage y = ok (if r.stab then .Own else means s) := by
   have stab : bald_macho_types.Nlist64.is_stab y = ok r.stab := by
     simp only [bald_macho_types.Nlist64.is_stab,lift,bind_ok,bind_tc_ok,masks,n_stab_val]; rw [Row.stab,h.type]
@@ -45,10 +45,10 @@ theorem linkage_is {y : Nlist64} {r : Row} (h : Same y r) {sections : Array Mach
   have same : (y.n_type &&& bald_macho_types.N_TYPE).val = r.kind := by rw [UScalar.val_and,n_type_val,← h.type]; rfl
   unfold linkage.linkage
   simp only [stab,ext,kind,bind_ok,bind_tc_ok]
-  cases r.stab with
+  cases st : r.stab with
   | true => rfl
   | false =>
-  obtain ⟨location,at_,read⟩ := CoreLink.bind_ok.mp read
+  obtain ⟨location,at_,read⟩ := CoreLink.bind_ok.mp (read st)
   obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
   obtain ⟨_,_,read⟩ := CoreLink.bind_ok.mp read
   cases read
@@ -235,7 +235,8 @@ theorem search_from {S E I : Type} {iter : core.iter.traits.iterator.Iterator I 
 /-- One row of a symbol table, as Bald has it and as the Lean linker reads it. That drops the rows for debuggers. -/
 structure Row_ (f : String → T) (sections : _root_.Array MachoLink.Section) (called stands : Nat → T) (i : Nat) (y : Nlist64) (r : Row) (s : Symbol) : Prop where
   same : Same y r
-  read : readSymbol r sections = .ok s
+  /-- It doesn't read rows for debuggers. -/
+  read : r.stab = false → readSymbol r sections = .ok s
   called : called i = f r.name
   stands : r.kind = 0xa → stands i = f (r.other.getD "")
   /-- Only a name that other files see is an alias. -/
@@ -286,11 +287,11 @@ theorem file_is {S E I : Type} {iter : core.iter.traits.iterator.Iterator I (cor
     refine ⟨by simp [rowsFrom],fun i h1 h2 => ?_⟩
     have h2 : i < rs.length := by simpa using h2
     obtain ⟨y,_,row⟩ := seen i rs[i].1 rs[i].2 (List.getElem?_eq_getElem h2)
-    obtain ⟨n,_,al⟩ := place row.read
     simp only [rowsFrom,List.get_eq_getElem,List.getElem_map,List.getElem_zipIdx,Nat.zero_add,kind]
     cases st : rs[i].1.stab with
     | true => simp [Seen]
     | false =>
+      obtain ⟨n,_,al⟩ := place (row.read st)
       simp only [Bool.false_eq_true,ite_false,Seen]
       refine ⟨trivial,by rw [row.called,n],fun t h => ?_⟩
       obtain ⟨k,rfl⟩ := al t h
@@ -305,7 +306,7 @@ theorem file_is {S E I : Type} {iter : core.iter.traits.iterator.Iterator I (cor
     obtain ⟨mem,st⟩ := List.mem_filter.mp hx
     obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
     obtain ⟨y,_,row⟩ := seen i r s' at_
-    obtain ⟨_,ex,al⟩ := place row.read
+    obtain ⟨_,ex,al⟩ := place (row.read (by simpa using st))
     rw [ex]; exact row.visible (by simpa using st) (al t h).1) (path := path) (always := always) (position := position)
   exact Prod.ext d a
 
