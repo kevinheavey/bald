@@ -121,10 +121,21 @@ def changes(ref):
     run(ref, "--repair", "old.so", "-o", "new.so", *args, *flags)
     link(ref, "fresh", *args, *flags)
     require(Path("new.so").read_bytes() == Path("fresh").read_bytes(), "flags and fresh link differ")
-    for tag, bit in [(FLAGS, 1), (FLAGS1, 8), (FLAGS1, 64), (FLAGS1, 128), (FLAGS1, 2)]:
-        data = bytearray(Path("new.so").read_bytes())
+
+    def flip(path, tag, bit):
+        data = bytearray(Path(path).read_bytes())
         data[dynamic(data)[tag]] ^= bit
         Path("changed").write_bytes(data)
+
+    # GNU ld can omit DF_ORIGIN with --disable-new-dtags. DF_1_ORIGIN still counts.
+    flip("new.so", FLAGS, 1)
+    compare_file(ref, "changed", *args, *flags)
+    # A file without -z origin cannot add DF_ORIGIN. Use -z now to get a DT_FLAGS entry.
+    link(ref, "now.so", *args, "-z", "now")
+    flip("now.so", FLAGS, 1)
+    compare_file(ref, "changed", *args, "-z", "now", failure="different loader flags")
+    for bit in [8, 64, 128, 2]:
+        flip("new.so", FLAGS1, bit)
         compare_file(ref, "changed", *args, *flags, failure="link-reference: ")
         compare_file(ref, "changed", *args, *flags, failure="different loader flags")
     simulate(["changed"], [], failure="unsupported dynamic tags")
