@@ -87,6 +87,9 @@ pub struct Cx<'a, 'tcx> {
     /// Constants in variables, and the statements that make those.
     pub tables: HashMap<String, String>,
     pub tops: Vec<String>,
+    /// See `payloads`: the variables that wait for their call, and whether this is an argument of one.
+    pub payloads: HashMap<rustc_hir::HirId, ExprId>,
+    pub takes_payloads: bool,
     /// The values that leave each function that is written out: the functions known for them.
     pub ways_out: HashMap<u32, Vec<Option<Vec<(String, Clo<'tcx>)>>>>,
     /// Whether this is in a guard of a `match`.
@@ -579,6 +582,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tables: HashMap::new(),
             tops: Vec::new(),
             ways_out: HashMap::new(),
+            payloads: HashMap::new(),
+            takes_payloads: false,
             in_guard: false,
             fixed: HashSet::new(),
             loops: Vec::new(),
@@ -838,6 +843,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             tables: self.tables.clone(),
             tops: self.tops.clone(),
             ways_out: self.ways_out.clone(),
+            payloads: self.payloads.clone(),
+            takes_payloads: self.takes_payloads,
             in_guard: self.in_guard,
             fixed: self.fixed.clone(),
             loops: self.loops.clone(),
@@ -1777,7 +1784,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)?
+        if self.bind_payload(pat, init)
+            || self.bind_perhaps(pat, init)?
             || self.bind_open_cell(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
@@ -4713,9 +4721,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.object_call(found, found_args, args, span);
         }
         if found.is_local() && !self.derived(found) {
-            return self.call_local(found, found_args, args, span);
+            return self.with_payloads(e, args, |cx| cx.call_local(found, found_args, args, span));
         }
-        self.std_call(e, def, generic, args)
+        let outer = std::mem::take(&mut self.takes_payloads);
+        let done = self.std_call(e, def, generic, args);
+        self.takes_payloads = outer;
+        done
     }
 
     /// Whether a method was written by `#[derive]` and Blood derives it too.
