@@ -3944,6 +3944,8 @@ F and H decide what the records of the others mean. A and B gain most from what 
 
 ## Stream 143: PE imports and exports
 
+Paused since 2026-12-30, when [ELF became the focus](#elf-first). What is left is under "Next", with where to start.
+
 Stages `Imported` and `Exported` of [the PE claim](pe-link-claim.md#stages). The writers of the tables are proved for the rows that they get.
 
 **Proved:** for the entries that `bald-pe-export` gets, a loader finds exactly those exports (`table_reads` in [ExportRead](../verification/aeneas/ExportRead.lean)).
@@ -3975,8 +3977,15 @@ random DLLs test them.
 
 **Next:**
 
-1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), and the decorated names of targets (`decorate_targets` in `bald-pe-write-exports`).
-   The filter isn't proved, but `shared` in [pe_link_claim.py](../verification/pe_link_claim.py) compares it, GNU `ld`, LLD and the claim on every name that the rules know.
+1. Which definitions `--export-all-symbols` exports. GNU `ld`'s rule for names and files is proved, without a change to the Rust ([AutoGnu](../verification/aeneas/AutoGnu.lean)). In this order:
+   - `AutoExportFilter::allows` with the options (`--exclude-libs`, `--exclude-symbols`, `--exclude-modules-for-implib`, a version script). The root is `crate::filter::_::allows` in the entry
+     `pe-auto-export`, whose models for `rsplit` and `strip_suffix` do for its strings too. The claim's side is `isAutomatic` in [PeLinkMeaning](../verification/PeLinkMeaning.lean).
+   - LLD's rule (`default_allows_for`), against `lldReserved`. It waits for `ends_with` with a string in the Aeneas fork (stream 157 has the reduced program).
+     Until then the root `allows` needs `default_allows_for` in `opaque`.
+   - `add_all_symbols` in `bald-pe-write-exports`: that it asks the filter for each definition that counts and for no other. Then `windows_all` and `gnu_all` give the rows.
+   - `decorate_targets` there: the decorated names of targets on i386.
+
+   Until all of this is proved, `shared` in [pe_link_claim.py](../verification/pe_link_claim.py) compares Bald, GNU `ld`, LLD and the claim on every name that the rules know.
 2. What `imported` takes from the layout. That a table in the file gives the claim's view its imports and exports is proved
    ([ImportLoaded](../verification/aeneas/ImportLoaded.lean), [ExportLoaded](../verification/aeneas/ExportLoaded.lean), [DelayLoaded](../verification/aeneas/DelayLoaded.lean), with
    [PeLinkLoaded](../verification/PeLinkLoaded.lean) for any linker), and that the slots, the handles and the functions with a row in the exception table lie in the parts that the plans have
@@ -3987,7 +3996,8 @@ random DLLs test them.
    Then each entry and its slot have the same index ([PeLinkRuns](../verification/PeLinkRuns.lean)). Each slot in the file's view of such a DLL is then
    the section `.idata$5` of a member (`slots_held`). The rows that Bald adds behind them are proved too
    ([ImportMixed](../verification/aeneas/ImportMixed.lean)). Open: that `order` reads those names off the objects, that they fit the relocations that `Pieces` asks for, the layout
-   between the sort and the addresses (stream 147), and the code that makes room for the rows (`merge_traditional_imports`).
+   between the sort and the addresses (stream 147), and the code that makes room for the rows (`merge_traditional_imports`). From the layout come `Slotted` in PeLinkRuns, which says that the
+   members' slots follow each other, and the premises of `Behind.pieces`: `in_turn` in [PeOffsetsTurn](../verification/aeneas/PeOffsetsTurn.lean) places such sections one by one.
    Every ordinary MinGW link has such libraries.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).

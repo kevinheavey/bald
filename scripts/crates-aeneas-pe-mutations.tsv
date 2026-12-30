@@ -443,3 +443,7 @@ ComdatLarger	pe-comdat-select	src/lib.rs	if new.size_of_raw_data > old.size_of_r
 ComdatStays	pe-comdat-select	src/lib.rs	incumbent = LeaderSelection::Largest;	incumbent = LeaderSelection::Largest; previous.selection = incumbent;	some (some (0, 2))	some (some (0, 6))	PeComdatMerge	merge_ok
 ComdatText	pe-comdat-select	src/lib.rs	object.section_data(new) != objects[previous_object].section_data(old)	object.section_data(new) == objects[previous_object].section_data(old)	some none	some (some (0, 4))	PeComdatMerge	merge_ok
 ComdatSize	pe-comdat-select	src/lib.rs	&& !(mingw	&& (mingw	some none	some (some (0, 3))	PeComdatMerge	merge_ok
+AutoStartup	pe-auto-export	src/lib.rs	member.map_or(object, |(_, member)| member)	member.map_or(object, |(archive, _)| archive)	some [false, false, true, true]	some [false, true, true, true]	AutoGnu	gnu_ok
+AutoRuntime	pe-auto-export	src/lib.rs	base(archive).split_once('.')	base(archive).rsplit_once('.')	some [false, true, true, true]	some [true, true, true, true]	AutoShares	runtime_ok
+AutoEntry	pe-auto-export	src/lib.rs	(i386 && matches!(name, b"DllEntryPoint@0"	(!i386 && matches!(name, b"DllEntryPoint@0"	some [true, false, false, true]	some [false, true, false, true]	AutoFilter	split_
+AutoAffix	pe-auto-export	src/lib.rs	name.ends_with(b"_iname")	name.starts_with(b"_iname")	some [false, false, true, true]	some [false, true, true, false]	AutoFilter	split_

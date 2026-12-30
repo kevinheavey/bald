@@ -3106,6 +3106,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [ChosenKillAt](../verification/aeneas/ChosenKillAt.lean) adds `--kill-at`. A name is cut as [the claim](pe-link-claim.md#exports-that-are-asked-for-twice) says (`cut_ok`), and of several
   that become one the first by spelling counts, whatever order the hash map has (`has_cut`). `windows_cut` and `definitions_cut` give `windows_all` what LLD's rules need, and `gnu_cut` has the
   rows for GNU ld. That `plan` calls these functions in this order is not covered.
+- [AutoGnu](../verification/aeneas/AutoGnu.lean): if nobody names an export, `gnu_allows` in `bald-pe-auto-export` keeps back exactly the names and files that
+  [the claim](../verification/PeLinkReserved.lean) reserves for the linker and the runtime under GNU `ld`'s name (`gnu_ok`). The names of files have no backslash, which Bald takes for a slash
+  and the claim doesn't. Not covered: LLD's rule (`default_allows_for`), since Aeneas refuses `ends_with` with a string (reported to stream 157), and the options in `AutoExportFilter::allows`.
+  [SplitChar](../verification/aeneas/SplitChar.lean) says what `splitOn` does with a character, for any proof about the claim's rules for text.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form
