@@ -1,8 +1,9 @@
 import PeLinkLookup
 import SplitDollar
+import PeLinkFallback
 
-/-! A link of two objects, as the claim has it. The first has the entry point `s`, which calls `f`, a list of the C runtime that names `s`, and data
-that nothing refers to. The second has the function `f` in a group of its own. An exception row and a member of that list go with it by their
+/-! A link of two objects, as the claim has it. The first has the entry point `s`, which calls `f`, a list of the C runtime that names `s`, data that
+nothing refers to, and the weak name `w`, which stands for `f`. The second has the function `f` in a group of its own. An exception row and a member of that list go with it by their
 definitions, and unwind data does so by its name. All that is in it stays, but not the data. For this link the assumptions of the stage `Keeps`
 hold. -/
 open CoreLink PeLink PeLink.Link PeLink.Meaning
@@ -17,15 +18,16 @@ def list : Section := ⟨".CRT$XCU", 0x40000040, none, 8, ⟨.replicate 8 0⟩, 
 def spare : Section := ⟨".data", 0xc0001040, none, 8, ⟨.replicate 8 0⟩, #[], some ⟨.any, some 2, 8, 0⟩⟩
 def function : Section := ⟨".text$f", 0x60001020, none, 8, ⟨.replicate 8 0⟩, #[], some ⟨.any, some 0, 8, 0⟩⟩
 def row : Section := ⟨".pdata", 0x40001040, none, 12, ⟨.replicate 12 0⟩, #[⟨0, 3, 0, 0⟩, ⟨4, 3, 0, 8⟩, ⟨8, 3, 0, 0⟩], some ⟨.associative 0, none, 12, 0⟩⟩
-def unwind : Section := ⟨".xdata$f", 0x40001040, none, 4, ⟨.replicate 4 0⟩, #[], none⟩
+def unwind : Section := ⟨".xdata$f", 0x40001040, none, 4, ⟨.replicate 4 0⟩, #[], some ⟨.any, none, 4, 0⟩⟩
 def member : Section := ⟨".CRT$XCU", 0x40001040, none, 8, ⟨.replicate 8 0⟩, #[⟨0, 1, 0, 0⟩], some ⟨.associative 0, none, 8, 0⟩⟩
 
 def s : Symbol := ⟨"s", .inside 0, 0, 2, true, none⟩
 def f : Symbol := ⟨"f", .undefined, 0, 2, true, none⟩
 def g : Symbol := ⟨"g", .inside 2, 0, 2, false, none⟩
+def w : Symbol := ⟨"w", .undefined, 0, 105, false, some ⟨1, 3⟩⟩
 def f' : Symbol := ⟨"f", .inside 0, 0, 2, true, none⟩
 
-def first : ObjectFile := ⟨"a.obj", some .x64, #[code, list, spare], #[s, f, g], [], 0, #[]⟩
+def first : ObjectFile := ⟨"a.obj", some .x64, #[code, list, spare], #[s, f, g, w], [], 0, #[]⟩
 def second : ObjectFile := ⟨"b.obj", some .x64, #[function, row, unwind, member], #[f'], [], 0, #[]⟩
 /-- The linker defines nothing here. -/
 def own : ObjectFile := ⟨"linker", some .x64, #[], #[], [], 0, #[]⟩
@@ -34,8 +36,9 @@ def own : ObjectFile := ⟨"linker", some .x64, #[], #[], [], 0, #[]⟩
 
 def table : Table Claim where
   globals := #[⟨"s", some ⟨1, 0, .regular⟩, false, true⟩, ⟨"f", some ⟨2, 0, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, true⟩,
-    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, false⟩]
-  index := (({} : HashMap String Nat).insert "s" 0 |>.insert "f" 1).insert "g" 2
+    ⟨"g", some ⟨1, 2, .comdat .any ⟨.replicate 8 0⟩ 8 8 0⟩, false, false⟩,
+    ⟨"w", some ⟨1, 3, .fallback (some "f") false 3⟩, false, false⟩]
+  index := ((({} : HashMap String Nat).insert "s" 0 |>.insert "f" 1).insert "g" 2).insert "w" 3
 
 /-- As `lld-link /entry:s a.obj b.obj` has it. -/
 def link : Meaning.Link where
@@ -61,7 +64,7 @@ def selected : Selected where
     | 0 => some first
     | 1 => some second
     | _ => none
-  names n := if n = "g" then some (.symbol 0 2) else if n = "f" then some (.symbol 1 0) else if n = "s" then some (.symbol 0 0) else none
+  names n := if n = "w" then some (.symbol 1 0) else if n = "g" then some (.symbol 0 2) else if n = "f" then some (.symbol 1 0) else if n = "s" then some (.symbol 0 0) else none
 
 def marked : Marked where
   part := stay
@@ -88,12 +91,14 @@ theorem own_ (n : String) : ownName link.options.job n = String.ofList ((n.toLis
   | cons => rfl
 
 theorem found (n : String) : link.resolved.table.find? n =
-    if n = "g" then table.globals[2]? else if n = "f" then table.globals[1]? else if n = "s" then table.globals[0]? else none := by
+    if n = "w" then table.globals[3]? else if n = "g" then table.globals[2]? else if n = "f" then table.globals[1]? else if n = "s" then table.globals[0]? else none := by
   show table.find? n = _
   unfold Table.find?
-  rw [show table.index[n]? = if n = "g" then some 2 else if n = "f" then some 1 else if n = "s" then some 0 else none by
+  rw [show table.index[n]? = if n = "w" then some 3 else if n = "g" then some 2 else if n = "f" then some 1 else if n = "s" then some 0 else none by
     simp only [table, Std.HashMap.getElem?_insert, beq_iff_eq, eq_comm (b := n)]
     simp]
+  split
+  · rfl
   split
   · rfl
   split
@@ -114,11 +119,30 @@ theorem follows {r : Resolved} {fuel f k : Nat} {o : ObjectFile} {y : Symbol} {g
   refine ⟨fun ne => ?_, fun e plain => ?_⟩
   · rw [open_, ite_eq_left (by simpa using ne)]
   · rw [open_, ite_eq_right (by simp [e]), plain]
-theorem defined_s : link.resolved.definition 1 0 = some (1, 0) := (follows (fuel := 7) (o := first) rfl rfl rfl (found _) rfl).2 rfl rfl
-theorem defined_f : link.resolved.definition 2 0 = some (2, 0) := (follows (fuel := 7) (o := second) rfl rfl rfl (found _) rfl).2 rfl rfl
-theorem defined_g : link.resolved.definition 1 2 = some (1, 2) := (follows (fuel := 7) (o := first) rfl rfl rfl (found _) rfl).2 rfl rfl
+theorem defined_s : link.resolved.definition 1 0 = some (1, 0) := (follows (fuel := 9) (o := first) rfl rfl rfl (found _) rfl).2 rfl rfl
+theorem defined_f : link.resolved.definition 2 0 = some (2, 0) := (follows (fuel := 9) (o := second) rfl rfl rfl (found _) rfl).2 rfl rfl
+theorem defined_g : link.resolved.definition 1 2 = some (1, 2) := (follows (fuel := 9) (o := first) rfl rfl rfl (found _) rfl).2 rfl rfl
 theorem defined_call : link.resolved.definition 1 1 = some (2, 0) :=
-  ((follows (fuel := 7) (o := first) rfl rfl rfl (found _) rfl).1 (by decide)).trans ((follows (fuel := 6) (o := second) rfl rfl rfl (found _) rfl).2 rfl rfl)
+  ((follows (fuel := 9) (o := first) rfl rfl rfl (found _) rfl).1 (by decide)).trans ((follows (fuel := 8) (o := second) rfl rfl rfl (found _) rfl).2 rfl rfl)
+
+/-- The weak name leads on to its fallback. -/
+theorem weakly : Weakly link.resolved "w" "f" 1 3 first w f ⟨1, 3⟩ where
+  chosen := ⟨⟨1, 3, .fallback (some "f") false 3⟩, by rw [found]; rfl, rfl, rfl⟩
+  file := rfl
+  symbol := rfl
+  shared := rfl
+  name := rfl
+  weak := rfl
+  fallback := rfl
+  shared' := rfl
+  name' := rfl
+theorem defined_w : link.resolved.definition 1 3 = some (2, 0) := by
+  have once : link.resolved.follow 10 (1, 3) = link.resolved.follow 9 (1, 1) := by
+    conv => lhs; unfold Resolved.follow
+    simp only [show link.resolved.files[1]? = some (.object first) from rfl, show first.symbols[3]? = some w from rfl, show w.isGlobal = true from rfl, found,
+      Option.bind_some, Option.bind_eq_bind, Bool.not_true, Bool.false_eq_true, ite_false]
+    rfl
+  exact once.trans (((follows (fuel := 8) (o := first) rfl rfl rfl (found _) rfl).1 (by decide)).trans ((follows (fuel := 7) (o := second) rfl rfl rfl (found _) rfl).2 rfl rfl))
 
 /-! ## Sections one by one -/
 
@@ -193,6 +217,8 @@ theorem firm (n : String) : ((link.resolved.table.find? n).bind (·.chosen)).any
   · rfl
   split
   · rfl
+  split
+  · rfl
   split <;> rfl
 theorem met (f k : Nat) : link.resolved.unmet f k = false := by
   have none_ (o : ObjectFile) : (o.symbols[k]?).any (fun y => y.needs && ((link.resolved.table.find? y.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)) = false := by
@@ -214,6 +240,7 @@ theorem means_s : link.referent 1 0 = .ok (.place (.part 1 0) 0) := refers defin
 theorem means_call : link.referent 1 1 = .ok (.place (.part 2 0) 0) := refers defined_call (meaning_ (y := f') .function rfl rfl rfl)
 theorem means_f : link.referent 2 0 = .ok (.place (.part 2 0) 0) := refers defined_f (meaning_ (y := f') .function rfl rfl rfl)
 theorem means_g : link.referent 1 2 = .ok (.place (.part 1 2) 0) := refers defined_g (meaning_ (y := g) .spare rfl rfl rfl)
+theorem means_w : link.referent 1 3 = .ok (.place (.part 2 0) 0) := refers defined_w (meaning_ (y := f') .function rfl rfl rfl)
 theorem entry_ : link.named "s" = .ok (.place (.part 1 0) 0) := by
   have : link.resolved.named "s" = some (1, 0) := by unfold Resolved.named; rw [found]; exact defined_s
   unfold Link.named
@@ -254,16 +281,17 @@ theorem leaders_f (n : String) : second.leaders[n]? = if n = "f" then some 0 els
 /-! ## What `PeLinkBald` and `PeLinkKept` ask of the link -/
 
 theorem symbols_ {f k : Nat} {o : ObjectFile} {y : Symbol} (h : link.object? f = some o) (h' : o.symbols[k]? = some y) :
-    f = 1 ∧ k = 0 ∧ o = first ∧ y = s ∨ f = 1 ∧ k = 1 ∧ o = first ∧ y = PeWalkLink.f ∨ f = 1 ∧ k = 2 ∧ o = first ∧ y = g ∨ f = 2 ∧ k = 0 ∧ o = second ∧ y = f' := by
+    f = 1 ∧ k = 0 ∧ o = first ∧ y = s ∨ f = 1 ∧ k = 1 ∧ o = first ∧ y = PeWalkLink.f ∨ f = 1 ∧ k = 2 ∧ o = first ∧ y = g ∨ f = 2 ∧ k = 0 ∧ o = second ∧ y = f' ∨ f = 1 ∧ k = 3 ∧ o = first ∧ y = w := by
   rcases files h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · simp [own] at h'
   · match k with
     | 0 => cases h'; exact .inl ⟨rfl, rfl, rfl, rfl⟩
     | 1 => cases h'; exact .inr (.inl ⟨rfl, rfl, rfl, rfl⟩)
     | 2 => cases h'; exact .inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))
-    | _+3 => simp [first] at h'
+    | 3 => cases h'; exact .inr (.inr (.inr (.inr ⟨rfl, rfl, rfl, rfl⟩)))
+    | _+4 => simp [first] at h'
   · match k with
-    | 0 => cases h'; exact .inr (.inr (.inr ⟨rfl, rfl, rfl, rfl⟩))
+    | 0 => cases h'; exact .inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))
     | _+1 => simp [second] at h'
 
 theorem object_ {f o : Nat} (h : selected.object f = some o) : f = 1 ∧ o = 0 ∨ f = 2 ∧ o = 1 := by
@@ -295,7 +323,7 @@ theorem same {f o : Nat} {b : ObjectFile} (h : link.object? f = some b) (_ : sel
   sections _ _ := rfl
   symbols k y hy := by
     refine ⟨y, hy, rfl, rfl, .inl ⟨rfl, rfl, fun n inside => ?_⟩⟩
-    rcases symbols_ h hy with ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ <;> cases inside <;> decide
+    rcases symbols_ h hy with ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩ <;> cases inside <;> decide
 
 theorem fits : selected.Fits link where
   apart f g o h h' := by
@@ -306,7 +334,7 @@ theorem fits : selected.Fits link where
     · exact ⟨first, first, rfl, rfl, same (f := 1) rfl h⟩
     · exact ⟨second, second, rfl, rfl, same (f := 2) rfl h⟩
   names f o p k y r h hp hy _ means := by
-    rcases symbols_ hp hy with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
+    rcases symbols_ hp hy with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
     · cases means_s.symm.trans means
       exact ⟨.symbol 0 0, rfl, 1, first, s, rfl, rfl, rfl, by simp [s, slot_]⟩
     · cases means_call.symm.trans means
@@ -314,6 +342,8 @@ theorem fits : selected.Fits link where
     · cases means_g.symm.trans means
       exact ⟨.symbol 0 2, rfl, 1, first, g, rfl, rfl, rfl, by simp [g, slot_]⟩
     · cases means_f.symm.trans means
+      exact ⟨.symbol 1 0, rfl, 2, second, f', rfl, rfl, rfl, by simp [f', slot_]⟩
+    · cases means_w.symm.trans means
       exact ⟨.symbol 1 0, rfl, 2, second, f', rfl, rfl, rfl, by simp [f', slot_]⟩
   wanted n mem r means := by
     by_cases is : n = "s"
@@ -332,7 +362,7 @@ theorem marks : marked.Fits selected link kept where
   slotted f o b n _ _ _ h := by rw [slot_] at h; cases h
   common f o b p k y z n h hb _ _ hz common _ := by
     obtain ⟨f', there⟩ : ∃ f', link.object? f' = some b := by rcases file_ hb with ⟨_, _, hb⟩ | ⟨_, _, hb⟩ <;> exact ⟨_, hb⟩
-    rcases symbols_ there hz with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases common
+    rcases symbols_ there hz with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases common
   slot f i h := (no_import h).elim
   jump f i h := (no_import h).elim
   cell f name h := (no_cell h).elim
@@ -491,6 +521,8 @@ theorem whole (w : Walked) : (w.least selected counts).Whole selected := by
 theorem inside {n : String} {h} (is : selected.names n = some h) : ∃ r, selected.within h = some r ∧ stay 0 0 = true ∧ h.filled .x64 = false := by
   simp only [selected] at is
   split at is
+  · cases is; exact ⟨(1, 0), rfl, rfl, rfl⟩
+  split at is
   · cases is; exact ⟨(0, 2), rfl, rfl, rfl⟩
   split at is
   · cases is; exact ⟨(1, 0), rfl, rfl, rfl⟩
@@ -503,7 +535,7 @@ theorem planned (h : Walks w) : marked.Planned selected (w.least selected counts
   spared o b n s _ _ _ is := by rw [show (w.least selected counts).spared o n = false from h.spared o n] at is; cases is
   names n h' _ is out := by obtain ⟨_, is, _⟩ := inside is; rw [is] at out; cases out
   common o b k y hb hy alone := by
-    rcases file_ hb with ⟨rfl, _, hb⟩ | ⟨rfl, _, hb⟩ <;> rcases symbols_ hb hy with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases alone
+    rcases file_ hb with ⟨rfl, _, hb⟩ | ⟨rfl, _, hb⟩ <;> rcases symbols_ hb hy with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases alone
   cells _ is := by cases is
   jumps _ is := by cases is
 
@@ -564,6 +596,38 @@ theorem plain : ∀ n ∈ link.wanted, ∀ h, selected.names n = some h → h.fi
 theorem ends : ∀ o n s, link.Needed kept 0 o n s → link.Used kept (tableName link.options.job s.name) → marked.own n = true := by
   intro o n s h _
   cases part h.object h.section_
+
+/-! ## The weak name -/
+
+theorem named_ (n : String) : link.resolved.named n = if n = "w" ∨ n = "f" then some (2, 0) else if n = "g" then some (1, 2) else if n = "s" then some (1, 0) else none := by
+  unfold Resolved.named
+  rw [found]
+  by_cases w : n = "w"
+  · subst w; exact defined_w
+  by_cases g : n = "g"
+  · subst g; exact defined_g
+  by_cases f : n = "f"
+  · subst f; exact defined_f
+  by_cases s : n = "s"
+  · subst s; exact defined_s
+  simp only [w, g, f, s, or_self, ite_false]
+  rfl
+
+/-- What a name means for Bald, it means in the link. -/
+theorem real {n : String} {h : Sense} {s' : Nat × Nat} (is : selected.names n = some h) (_ : selected.within h = some s') : ∃ p, link.named n = .ok p ∧ h.Is selected link p := by
+  unfold Link.named
+  rw [named_]
+  have second_ := meaning_ (k := 0) (y := f') .function rfl rfl rfl
+  simp only [selected] at is
+  split at is
+  · next e => subst e; cases is; exact ⟨_, second_, 2, second, f', rfl, rfl, rfl, by simp [f', slot_]⟩
+  split at is
+  · next e => subst e; cases is; exact ⟨_, meaning_ (y := g) .spare rfl rfl rfl, 1, first, g, rfl, rfl, rfl, by simp [g, slot_]⟩
+  split at is
+  · next e => subst e; cases is; exact ⟨_, second_, 2, second, f', rfl, rfl, rfl, by simp [f', slot_]⟩
+  split at is
+  · next e => subst e; cases is; exact ⟨_, meaning_ (y := s) .code rfl rfl rfl, 1, first, s, rfl, rfl, rfl, by simp [s, slot_]⟩
+  · cases is
 
 /-! ## The names of the sections -/
 

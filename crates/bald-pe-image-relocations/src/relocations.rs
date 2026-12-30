@@ -358,10 +358,11 @@ fn apply_section<'s, 'a>(
     let machine = bald_coff_types::relocation_machine(opts.machine, object.header.machine, &object.sections[si]);
     // DWARF that /MERGE put in a loaded section is ordinary data there, with
     // base relocations: lld-link leaves only discardable sections unrelocated.
-    let out = &prepared.outsecs[prepared.placements[oi][si].out.index()];
-    let dwarf = object.is_kept_dwarf(si)
-        && (out.chars & bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE != 0
-            || bald_coff_types::section_family::is_dwarf(&out.name));
+    let dwarf = object.is_kept_dwarf(si) && {
+        let out = &prepared.outsecs[prepared.placements[oi][si].out.index()];
+        out.chars & bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE != 0
+            || bald_coff_types::section_family::is_dwarf(&out.name)
+    };
     if stage_debug && dwarf {
         applied.deferred.push(job.input);
         return Ok(());

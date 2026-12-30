@@ -289,7 +289,7 @@ theorem runs : ∃ f, object_roots (tells [0]) (tells []) object 0#usize names =
     · simp only [object_roots_loop2.body, e2, bind_ok]; rfl
 
 /-- The numbers of names, as the table gives them. -/
-theorem numbers : ∃ called, Called names.object_names called ∧ called 0 0 = 0 := by
+theorem numbers : ∃ called, Called names.object_names called ∧ called 0 0 = 0 ∧ called 0 1 = 1 := by
   classical
   let Gives (o k n : Nat) : Prop := ∃ (o' k' : Std.Usize) (i : bald_macho_ids.InputSymbolId) (m : bald_macho_names.NameId), o'.val = o ∧ k'.val = k ∧ bald_macho_ids.InputSymbolId.from_indices_unchecked o' k' = ok i ∧
     bald_macho_names.ObjectNames.get names.object_names i = ok m ∧ UScalar.val m = n
@@ -309,31 +309,41 @@ theorem numbers : ∃ called, Called names.object_names called ∧ called 0 0 = 
     show _ = dite _ _ _
     rw [dite_eq_left h]
     exact only_ ⟨o, k, i, n, rfl, rfl, hi, hn, rfl⟩ h.choose_spec
-  · obtain ⟨i, n, hi, hn, is⟩ := named (k := 0#usize) (by simp)
-    have h : ∃ n, Gives 0 0 n := ⟨0, 0#usize, 0#usize, i, n, by simp, by simp, hi, hn, by simpa using is⟩
-    show dite _ _ _ = _
-    rw [dite_eq_left h]
-    exact only_ h.choose_spec ⟨0#usize, 0#usize, i, n, by simp, by simp, hi, hn, by simpa using is⟩
+  · constructor
+    · obtain ⟨i, n, hi, hn, is⟩ := named (k := 0#usize) (by simp)
+      have h : Gives 0 0 0 := ⟨0#usize, 0#usize, i, n, by simp, by simp, hi, hn, by simpa using is⟩
+      show dite _ _ _ = _
+      rw [dite_eq_left ⟨0, h⟩]
+      exact only_ (Classical.choose_spec (⟨0, h⟩ : ∃ n, Gives 0 0 n)) h
+    · obtain ⟨i, n, hi, hn, is⟩ := named (k := 1#usize) (by simp)
+      have h : Gives 0 1 1 := ⟨0#usize, 1#usize, i, n, by simp, by simp, hi, hn, by simpa using is⟩
+      show dite _ _ _ = _
+      rw [dite_eq_left ⟨1, h⟩]
+      exact only_ (Classical.choose_spec (⟨1, h⟩ : ∃ n, Gives 0 1 n)) h
 
 theorem answers (l : List Nat) : Answers (tells l) () (fun k => l.contains k) := fun k b h => by
   have h : ok (l.contains k.val) = ok b := h
   simpa using h.symm
 
-/-- **All that `roots_exact` assumes holds for this object.** So the chosen definition in object 5 is a root, and both atoms here are. -/
-theorem keeps : ∃ f, object_roots (tells [0]) (tells []) object 0#usize names = ok f ∧ (⟨5#u32, 7#u32⟩ : bald_macho_ids.AtomId) ∈ f.atoms.val ∧ Has f 0 0 ∧ Has f 0 1 := by
+/-- **All that `roots_exact` assumes holds for this object.** -/
+theorem rooted : ∃ f called, object_roots (tells [0]) (tells []) object 0#usize names = ok f ∧ called 0 0 = 0 ∧ called 0 1 = 1 ∧
+    Rooted object 0 names called (fun k => [0].contains k) (fun k => [].contains k) f := by
   obtain ⟨f, run, _⟩ := runs
-  obtain ⟨called, known, zero⟩ := numbers
-  have fine : Inputs (tells [0]) (tells []) names called (fun k => [0].contains k) (fun k => [].contains k) := ⟨known, answers _, answers _⟩
-  have rooted := MachoLiveRooted.roots_exact (at_ := 0#usize) fine ⟨by simp, by decide⟩ run
+  obtain ⟨called, known, zero, one⟩ := numbers
+  exact ⟨f, called, run, zero, one, by simpa using MachoLiveRooted.roots_exact (at_ := 0#usize) ⟨known, answers _, answers _⟩ ⟨by simp, by decide⟩ run⟩
+
+/-- So the chosen definition in object 5 is a root, and both atoms here are. -/
+theorem keeps : ∃ f, object_roots (tells [0]) (tells []) object 0#usize names = ok f ∧ (⟨5#u32, 7#u32⟩ : bald_macho_ids.AtomId) ∈ f.atoms.val ∧ Has f 0 0 ∧ Has f 0 1 := by
+  obtain ⟨f, called, run, zero, _, rooted⟩ := rooted
   obtain ⟨b1, b2, b3, b4, b5, b6, c1, c2, c3, c4⟩ := bits
   have here : MachoLiveRooted.Here object 0 first 0 := ⟨rfl, b1, b2, 0#u32, rfl, rfl, by decide⟩
   have other : MachoLiveRooted.Here object 1 second 0 := ⟨rfl, c1, c2, 0#u32, rfl, rfl, by decide⟩
   have entry : MachoLiveRooted.entry names 0 = some (some (⟨5#u32, 7#u32⟩, true)) := rfl
   refine ⟨f, run, ?_, ?_, ?_⟩
-  · refine (rooted.rows 0).chosen first 0 here b3 b4 (.inl ?_) _ true (by rw [show called (0#usize : Std.Usize).val 0 = 0 by simpa using zero]; exact entry)
+  · refine (rooted.rows 0).chosen first 0 here b3 b4 (.inl ?_) _ true (by rw [zero]; exact entry)
     simp [MachoLiveRooted.shown, MachoLiveRooted.auto, b3, b4, b5, names]
     decide
-  · have := rooted.lost 0 first 0 ⟨here, b3, b4, _, by rw [show called (0#usize : Std.Usize).val 0 = 0 by simpa using zero]; exact entry, fun a b e is => by
+  · have := rooted.lost 0 first 0 ⟨here, b3, b4, _, by rw [zero]; exact entry, fun a b e is => by
       cases e
       exact absurd is.1 (by simp)⟩ (fun h => by
         have := h.2 1 second ⟨other, .inr rfl⟩
@@ -353,6 +363,7 @@ theorem uncut : MachoLiveRooted.Forced { object with flags := 0#u32 } (part 0) :
     have h : ok false = ok b := h
     simpa using h.symm
 
+#print axioms rooted
 #print axioms keeps
 #print axioms uncut
 end MachoLiveRootExample

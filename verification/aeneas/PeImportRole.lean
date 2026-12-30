@@ -450,6 +450,18 @@ private theorem number_ok {c : alloc.vec.Vec (Slice Std.U8)} {key : Option (allo
   rw [total,mul,cast_,before_.1]
   omega
 
+/-- The order in which Bald sorts keys. -/
+theorem bytes_order : core.slice.Slice.SortOrder (Shared0A.Insts.CoreCmpOrd (Slice.Insts.CoreCmpOrd core.cmp.OrdU8)) fun a b => compare (bytes a.val) (bytes b.val) == .lt :=
+  ⟨less,fun a b h => by
+    have h : compare (bytes a.val) (bytes b.val) = .lt := by simpa using h
+    change (compare (bytes b.val) (bytes a.val) == .lt) = false
+    rw [Std.OrientedCmp.eq_swap (cmp := compare),h]; rfl,fun a b c h k => by
+    have turn (x y : Slice Std.U8) : (compare (bytes y.val) (bytes x.val) == .lt) = false ↔ (compare (bytes x.val) (bytes y.val)).isLE = true := by
+      rw [Std.OrientedCmp.eq_swap (cmp := compare) (a := bytes y.val)]
+      cases compare (bytes x.val) (bytes y.val) <;> simp
+    change (compare (bytes c.val) (bytes a.val) == .lt) = false
+    exact (turn a c).mpr (Std.TransCmp.isLE_trans ((turn a b).mp h) ((turn b c).mp k))⟩
+
 /-- **The numbers are in the order of the keys, and of the places where two keys are the same.** -/
 theorem ranks_ok {par : bald_par.Par} {keys : Slice (Option (alloc.vec.Vec Std.U8))} {roles : Slice Std.U8} {out} (ran : import_role.ranks par keys roles = ok out)
     (paired : roles.val.length = keys.val.length) (three : ∀ r ∈ roles.val, r.val ≤ 2) (room : 3*keys.val.length+5 ≤ Std.Usize.max) :
@@ -522,15 +534,7 @@ theorem ranks_ok {par : bald_par.Par} {keys : Slice (Option (alloc.vec.Vec Std.U
     cases same e
     obtain ⟨t,sorted_,ran⟩ := bound ran
     have order := core.slice.Slice.sort_unstable.spec (Shared0A.Insts.CoreCmpOrd (Slice.Insts.CoreCmpOrd core.cmp.OrdU8)) v.slice
-      (fun a b => compare (bytes a.val) (bytes b.val) == .lt) ⟨less,fun a b h => by
-        have h : compare (bytes a.val) (bytes b.val) = .lt := by simpa using h
-        change (compare (bytes b.val) (bytes a.val) == .lt) = false
-        rw [Std.OrientedCmp.eq_swap (cmp := compare),h]; rfl,fun a b c h k => by
-        have turn (x y : Slice Std.U8) : (compare (bytes y.val) (bytes x.val) == .lt) = false ↔ (compare (bytes x.val) (bytes y.val)).isLE = true := by
-          rw [Std.OrientedCmp.eq_swap (cmp := compare) (a := bytes y.val)]
-          cases compare (bytes x.val) (bytes y.val) <;> simp
-        change (compare (bytes c.val) (bytes a.val) == .lt) = false
-        exact (turn a c).mpr (Std.TransCmp.isLE_trans ((turn a b).mp h) ((turn b c).mp k))⟩
+      (fun a b => compare (bytes a.val) (bytes b.val) == .lt) bytes_order
     obtain ⟨t',run,perm,down⟩ := Straight.result order
     cases same (run.symm.trans sorted_)
     have down : (t.val.map fun s => bytes s.val).Pairwise fun a b => (compare a b).isLE = true := by

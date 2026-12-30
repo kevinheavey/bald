@@ -406,6 +406,33 @@ def numbers(work):
                 ERRORS.append(f"{name}, {made[11:]} as {args[11:]}: {found}")
 
 
+def uncut(work):
+    """An object that doesn't promise that its sections may be cut stays whole, apart from what Apple's linkers cut into parts anyway."""
+    where = work / "uncut"
+    where.mkdir()
+    text = ".text\n.globl _main\n_main: .byte 0xc3\n.section {}\n.p2align 3\n_part: .quad _held\n{}"
+    promise, pin = ".subsections_via_symbols\n", ".desc _part, 16\n"
+    lists = [f"__DATA,__objc_{name},regular" for name in ("classrefs", "catlist", "nlcatlist", "classlist", "nlclslist")]
+    table, swap = "__DATA,__table,regular", "__DATA,__swap,interposing"
+    for section, more, wanted in [(table, "", "is missing"), (swap, "", "is missing"), *((s, "", "^right") for s in lists), *((s, pin, "is missing") for s in (table, swap, lists[0]))]:
+        # `cut` is `asks`, but for the promise or the mark.
+        for name, source in (("asks", text.format(section, more) + (promise if more else "")), ("cut", text.format(section, "") + promise),
+                             ("held", f".data\n.globl _held\n.private_extern _held\n_held: .quad 5\n{promise}")):
+            (where / f"{name}.s").write_text(source)
+            must("clang", "--target=x86_64-apple-macos13.0", "-c", f"{name}.s", cwd=where)
+        base = ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-lSystem", "-dead_strip", "-o", "out"]
+        for name, linker in (("bald", BALD), ("lean", LINKERS["lean"])):
+            must(linker, *base, "held.o", "asks.o", cwd=where)
+            if (found := verdict("out", [*base, "held.o", "asks.o"], where)) != "right":
+                ERRORS.append(f"{name}, uncut {section} {more}: {found}")
+            # A linker may keep what the claim doesn't ask for.
+            if (found := verdict("out", [*base, "held.o", "cut.o"], where)) != "right":
+                ERRORS.append(f"{name}, uncut {section} {more}, with more than needed: {found}")
+            must(linker, *base, "held.o", "cut.o", cwd=where)
+            if not re.search(wanted, found := verdict("out", [*base, "held.o", "asks.o"], where)):
+                ERRORS.append(f"{name}, uncut {section} {more} without its part: expected {wanted}, got {found}")
+
+
 def providers(work):
     """A library's strong definition comes before another library's weak one, whatever their order. Only a strong one hides an archive member."""
     where = work / "providers"
@@ -590,6 +617,7 @@ def main():
         tentative(Path(directory))
         aliases(Path(directory))
         numbers(Path(directory))
+        uncut(Path(directory))
         providers(Path(directory))
         search(Path(directory))
         simulator(Path(directory))

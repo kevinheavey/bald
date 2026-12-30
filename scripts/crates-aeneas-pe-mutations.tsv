@@ -45,6 +45,9 @@ SlotRank	pe-placements	src/lib.rs	(own & (bit - 1)).count_ones()	(own & bit).cou
 SlotCount	pe-placements	src/lib.rs	count += own.count_ones();	count = own.count_ones();	some [0, 2, 3]	some [0, 2, 1]	PeSlots	count_ok
 WriteOut	pe-placements	src/lib.rs	Placement { out, off, ..old }	Placement { off, ..old }	true	false	PeWritten	place_ok
 WriteWhole	pe-placements	src/lib.rs	stored.write(slot, placement)	stored.write(slot, Placement { off: 0, ..placement })	true	false	PeWritten	write_ok
+KeptOnly	pe-placements	src/lib.rs	.filter(|(_, placement)| !placement.dropped())	.filter(|(_, placement)| placement.dropped())	some [(1, 5), (65, 7)]	some [(3, 6)]	KeptSections	kept_gives
+KeptBlock	pe-placements	src/lib.rs	at * 64 + own.trailing_zeros()	at * 32 + own.trailing_zeros()	some [(1, 5), (65, 7)]	some [(1, 5), (33, 7)]	KeptSections	kept_gives
+KeptBits	pe-placements	src/lib.rs	let first = Some(own).filter	let first = Some(own & own.wrapping_sub(1)).filter	some [(1, 5), (65, 7)]	some [(3, 5)]	KeptSections	kept_gives
 AppendRoom	pe-write-plan	src/lib.rs	self.size = offset.checked_add(size)?;	self.size = offset.checked_add(size / 2)?;	some (some 16, 18, 16, some 3)	some (some 16, 17, 16, some 3)	PeAppend	append_ok
 InsertRoom	pe-write-plan	src/lib.rs	checked_align_up_pow2(end - from, self.align)?;	checked_align_up_pow2(end - offset, self.align)?;	some (some (8, 16), 36, 8)	some (some (8, 8), 28, 8)	PeAppend	insert_ok
 ChunkPack	pe-directory-merge	src/lib.rs	end = chunk.new.checked_add(chunk.size)?;	end = chunk.old.checked_add(chunk.size)?;	some (some (18, 9), [8, 16])	some (some (10, 1), [8, 8])	PePack	pack_ok
@@ -153,6 +156,8 @@ HomeNumber	pe-image-relocations	pe-relocation-routing:src/lib.rs	(number != 0).t
 PlaceFile	pe-image-relocations	src/relocations.rs	output_section.file_off.checked_add(placement.off)	output_section.file_off.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (1024, 1028, 4112))	FieldPlace	job_placed
 PlaceMemory	pe-image-relocations	src/relocations.rs	output_section.rva.checked_add(placement.off)	output_section.rva.checked_add(output_section.file_off)	some (some (528, 532, 4112))	some (some (528, 532, 4608))	FieldPlace	job_placed
 PlaceEnd	pe-image-relocations	src/relocations.rs	if file_end > file_len {	if file_start > file_len {	(some (some (528, 532, 4112)), none)	(some (some (528, 532, 4112)), some (some (528, 532, 4112)))	FieldPlace	job_placed
+JobsGiven	pe-image-relocations	src/relocations.rs	each(job)?;	let _ = job;	some false	some true	SectionLoop	jobs_visited
+ListsInOrder	pe-image-relocations	src/relocations.rs	base_relocations.push(result.base_relocations);	base_relocations.insert(0, result.base_relocations);	some [4096, 8192]	some [8192, 4096]	SectionLoop	lists_joined
 ExtendedClear	pe-write-types	src/characteristics.rs	self.0 &= !(flag as u32);	self.0 ^= flag as u32;	some 128	some 132	ExtendedBits	set_exact
 ExtendedBase	pe-write-types	src/characteristics.rs	self.0 | u32::from(cet_compat)	self.0 | u32::from(!cet_compat)	some 130	some 131	ExtendedBits	encoded_exact
 ExtendedPadding	pe-write-types	src/characteristics.rs	bytes >= 6	bytes >= 5	some [false, true]	some [true, true]	ExtendedBits	padding_exact
@@ -409,6 +414,8 @@ DefaultSingle	pe-weak	src/lib.rs	&& !several	&& *several	[[97]]	[[98]]	PeWeakAll
 DefaultChoice	pe-weak	src/lib.rs	&& !code.contains_key(alias.name)	&& code.contains_key(alias.name)	[[], [[97]]]	[[[97]], [[97]]]	PeWeakAll	choice_is
 DefaultOwn	pe-weak	src/lib.rs	&& local_position == usize::MAX	&& local_position != usize::MAX	[1, 0]	[0, 0]	PeWeakKept	insert_keeps
 DefaultRead	pe-weak	src/lib.rs	fallback: object.symbol_name(&fallback)	fallback: object.symbol_name(&object.symbols.at(index))	[48, 49]	[48, 48]	PeWeakRead	at_ok
+PeLedKey	pe-comdat	src/lib.rs	(Key::section(sidx), selection)	(Key::symbol(sidx), selection)	some [false, true, false]	some [false, false, false]	PeLed	unled_follows
+PeLedTable	pe-comdat	src/lib.rs	vec![(u32::MAX, false); o.sections.len()]	vec![(u32::MAX, true); o.sections.len()]	some [false, true, false]	some [false, false, false]	PeLed	table_exact
 PeRoleParent	pe-section-gc	pe-comdat:src/lib.rs	from_usize_unchecked(parent - 1) }	from_usize_unchecked(parent) }	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 5, 100, 0, 7, 100]	PeWalkRoles	defined_exact
 PeRoleFirst	pe-section-gc	pe-comdat:src/lib.rs	for section in (0..sections).rev() {	for section in 0..sections {	some [100, 1, 4, 100, 0, 7, 100]	some [100, 4, 4, 100, 0, 7, 100]	PeWalkRoles	texts_exact
 PeRoleDefined	pe-section-gc	pe-comdat:src/lib.rs	Some(_) => false,	Some(_) => true,	some [100, 1, 4, 100, 0, 7, 100]	some [100, 1, 1, 100, 0, 7, 100]	PeWalkRoles	settle_exact

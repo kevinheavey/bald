@@ -92,7 +92,7 @@ private theorem arm64e (k : Kind) (au : Option Auth) (n w : Std.U64)
       · simp at run
       · rename_i h; refine (ite_eq_right h).trans ?_; alike run
 
-private theorem inlined (arm : Bool) (au : Option Auth) (d : Std.I64) :
+theorem inlined (arm : Bool) (au : Option Auth) (d : Std.I64) :
     bald_macho_chain_encoding.inline_bind_addend_fits arm au d =
       _root_.bald_macho_chain_encoding.inline_bind_addend_fits arm (au.map auth) d := by
   cases au <;> rfl

@@ -4,13 +4,10 @@ use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_live_definitions::Definitions;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_types::{
-    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, Nlist64, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT,
-    S_ATTR_NO_DEAD_STRIP, S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_REGULAR, S_THREAD_LOCAL_REGULAR,
-    S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
+    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, Nlist64, REFERENCED_DYNAMICALLY, S_4BYTE_LITERALS,
+    S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP, S_CSTRING_LITERALS,
+    S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_NON_LAZY_SYMBOL_POINTERS,
 };
-
-const S_INTERPOSING: u32 = 0xd;
-const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
 
 pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
 
@@ -110,11 +107,12 @@ fn object_roots<A: Fn(usize) -> bool, L: Fn(usize) -> bool>(
     found
 }
 
-/// Whether nothing may drop the data of a symbol. ld64 and ld64.lld keep a
-/// global marked referenced dynamically as they keep a no_dead_strip one.
+/// Whether nothing may drop the data of a symbol. One that is referenced
+/// dynamically stays like a no_dead_strip one. All of Apple's linkers and
+/// ld64.lld keep a global such one, but only ld64 a local one.
 #[inline(always)]
 fn pinned(symbol: &Nlist64) -> bool {
-    symbol.n_desc & N_NO_DEAD_STRIP != 0 || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY != 0)
+    symbol.n_desc & (N_NO_DEAD_STRIP | REFERENCED_DYNAMICALLY) != 0
 }
 
 #[inline(always)]
@@ -256,26 +254,17 @@ fn root_by_name(section: &MachoSection) -> bool {
         || section.is_section(SectionKind::EhFrame)
 }
 
-/// ld64 strips nothing it parses as symbol-delimited content from an object
-/// without `MH_SUBSECTIONS_VIA_SYMBOLS` (`SymboledSection::dontDeadStrip`):
-/// without that promise it cannot know what an unreferenced piece is for,
-/// such as an `__interpose` table or a section read by name at run time.
-/// Literal, pointer, string, unwind and ObjC list sections it splits by their
-/// own structure, so those still go when unreferenced.
+/// Without `MH_SUBSECTIONS_VIA_SYMBOLS` a linker cannot know what an
+/// unreferenced piece is for, such as an `__interpose` table or a section read by name at run time, so
+/// Apple's linkers keep nearly all. Some sections they split by their own
+/// structure, and drop unused parts: literals, unwind information, pointers
+/// that dyld binds, and `ObjC` lists. Measured with Xcode 16.4's linkers.
 fn whole_without_subsections(section: &MachoSection) -> bool {
-    const S_COALESCED: u32 = 0xb;
-    let whole = matches!(
+    let split = matches!(
         section.sect_type(),
-        S_REGULAR
-            | S_ZEROFILL
-            | S_COALESCED
-            | S_THREAD_LOCAL_REGULAR
-            | S_THREAD_LOCAL_ZEROFILL
-            | S_THREAD_LOCAL_VARIABLES
-            | S_INTERPOSING
-            | S_THREAD_LOCAL_INIT_FUNCTION_POINTERS
+        S_CSTRING_LITERALS | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS | S_NON_LAZY_SYMBOL_POINTERS
     );
-    whole && section.flags & bald_macho_types::S_ATTR_DEBUG == 0 && !cut_by_structure(section)
+    !split && section.flags & bald_macho_types::S_ATTR_DEBUG == 0 && !cut_by_structure(section)
 }
 
 fn cut_by_structure(section: &MachoSection) -> bool {

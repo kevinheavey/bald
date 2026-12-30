@@ -274,6 +274,9 @@ image has no address for it. The layers:
 - [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
+- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.means`). So the rows for weak names are right if
+  each has the fallback of the definition that counts (`Lookup.weak_rows`), which [PeWeakAll](../verification/aeneas/PeWeakAll.lean) proves of `bald_pe_weak::Selection`
+  up to the assumptions there.
 - [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
@@ -281,10 +284,13 @@ image has no address for it. The layers:
 - [PeWalkRoles](../verification/aeneas/PeWalkRoles.lean): the role that `bald_pe_comdat::roles` gives each section of an object (`roles_exact`). One that is no COMDAT
   has none. One whose definition names a parent goes with that. One without a leader, such as `.pdata$F` from GCC, goes with the first `.text$F`. So what
   a section goes with in the claim, it goes with for Bald (`Right.parent`).
+- [PeLed](../verification/aeneas/PeLed.lean): a definition without a leader, as assemblers write them for unwind information. `led` gives the section a group with
+  its own name if no symbol of the object leads it (`unled_follows`), so that the suffix of the name can say what function it goes with. That holds after any
+  number of definitions, with the table of leaders that `led` makes once (`table_exact`).
 
 [PeWalkExample](../verification/aeneas/PeWalkExample.lean) shows that all assumptions hold together: it runs the translated code for the link of two objects in
-[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a function in a group with its exception row and unwind data,
-and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
+[PeWalkLink](../verification/aeneas/PeWalkLink.lean), with an entry point, a call into the other object, a weak name, a function in a group with its exception row and
+unwind data, and a list of the C runtime in both. [PeWalkTotal](../verification/aeneas/PeWalkTotal.lean) gives the scope for any small graph, with one worker.
 
 What it assumes:
 
@@ -297,8 +303,8 @@ What it assumes:
   what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
   definitions of a name in input order, and a symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. A definition without
-  a leader names its group after the section, and LTO selected nothing. The name of a function leads to its first `.text$` section. In 384 real links that was so for
+- **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. LTO
+  selected nothing. For a definition that has no leader in the claim, no symbol leads the section for Bald either (`Alone` in `PeLed`). The name of a function leads to its first `.text$` section. In 384 real links that was so for
   all 113,727 sections in question (2026-12-30).
 - **Selection** (`Graded`, `Whole` and `chosen`, `company`, `functions` of `walk_keeps`): the copies that count are the same, and a copy that lost still goes with the
   same section. Nothing refers to a local symbol of such a copy. This is only about lists of the C runtime that are in use and rows of functions that
@@ -322,8 +328,8 @@ i386pep and i386pe, from `ld --verbose` of 2.41.90). For other names, and withou
 `headers_stage` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) proves `Fronted` of `write_headers`, for every machine, DOS program and number of sections. It
 builds on `headers_exact`, which says where a loader finds each field. Two assumptions remain for other stages:
 
-- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that. An
-  example shows that it can hold.
+- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that.
+  [PeFrontExample](../verification/aeneas/PeFrontExample.lean) shows that all assumptions hold together, for a program that Bald linked.
 - `Finished`: afterwards Bald only changes the time, the place of the symbol table, the checksum and long section names. That comes from reading
   `bald_pe_coff_symtab::append` and `image::finish`, not from a proof. The headers from the writer were compared with those of the finished file on 2026-12-29:
   no other byte differed in the corpus and 281 random links.
@@ -425,7 +431,12 @@ If an object has several such sections, LLD obeys only the last and GNU ld only 
 at one address disagree. Places that overlap are only those that ICF has folded.
 
 `swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded (`Sweeps`), and each adds `Link.adds` for its fields.
-`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. That `relocations::apply` goes through these sections is not proved, and `Sweeps` hasn't been compared with real links.
+`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. Three parts of the way through all sections are proved, in [KeptSections](../verification/aeneas/KeptSections.lean) and [SectionLoop](../verification/aeneas/SectionLoop.lean):
+- `kept_gives`: `Placements::kept` gives the sections that the image keeps, each once and with its place. They ascend (`sections_ascend`).
+- `jobs_visited`: `object_jobs` goes through what the image keeps of an object, in order. It hands on each section once, unless the section is folded or has no bytes in the file.
+- `lists_joined`: `concat` puts the lists of the workers one after the other.
+
+Still open: `relocations::apply` around them, and a comparison of `Sweeps` with real links.
 
 **What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
 

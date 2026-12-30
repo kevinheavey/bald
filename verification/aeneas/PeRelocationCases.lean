@@ -58,6 +58,7 @@ by_name Foreign Unit where
   | bald_pe_placements.Placements := List Bool
   | bald_pe_names.names.NameMap := fun V => List Std.U8 → Option V
   | bstr.bstring.BString := Slice Std.U8
+  | core.iter.sources.successors.Successors := fun T _ => List T
   else by intros; exact Unit
 
 def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
@@ -81,6 +82,13 @@ by_name Calls Unit where
   | bald_coff.CoffObject.weak_fallback_index := fun _ i => ok (if i = 1#u32 then some 2#u32 else none)
   | bald_coff_index.symbols.Symbols.get := fun (l : List bald_coff_types.Symbol) i => ok l[i.val]?
   | bald_pe_placements.Placements.get := fun (l : List Bool) i => ok (l[i.val]?.map (place i.val))
+  | bald_pe_placements.Placements.len := fun (l : List Bool) => if h : l.length ≤ Std.Usize.max then ok (.ofNatCore l.length (by scalar_tac)) else fail .panic
+  -- The numbers of the sections, and with each its place.
+  | bald_pe_placements.Placements.kept := fun (l : List Bool) =>
+      if h : (l.mapIdx place).length ≤ Std.Usize.max then ok ⟨⟨⟨none,(),some ⟨((List.range l.length).map fun n => (⟨BitVec.ofNat 64 n⟩ : Std.U64) : List Std.U64),0#usize⟩⟩,⟨.from (l.mapIdx place) h,0⟩⟩,()⟩ else fail .panic
+  | core.iter.sources.successors.Successors.Insts.CoreIterTraitsIteratorIterator.next := fun _ (l : List _) => ok (l.head?,l.tail)
+  | bald_pe_placements.Slots.sections.closure.closure_2.Insts.CoreOpsFunctionFnMutTupleU64Usize.call_mut := fun c n => ok (UScalar.cast .Usize n,c)
+  | bald_pe_placements.Placements.kept.closure.Insts.CoreOpsFunctionFnMutTupleShared2PairUsizeShared1PlacementBool.call_mut := fun c _ => ok (true,c)
   | bald_pe_names.names.NameMap.get := fun _ m n => ok (m n.val)
   | std.collections.hash.set.HashSet.is_empty := fun s => ok s.keys.isEmpty
   | bstr.bstring.BString.Insts.CoreBorrowBorrowSliceU8.borrow := fun s => ok s
@@ -251,5 +259,26 @@ def PlaceFile := job 2048#usize
 def PlaceMemory := job 1024#usize
 /-- The file ends before the section does. -/
 def PlaceEnd := (job 532#usize,job 531#usize)
+
+/-! ## All sections, and the lists of the workers -/
+
+/-- Whether Bald gets through an object with one section, when the caller fails at each section that it gets. -/
+def JobsGiven : Option Bool :=
+  let refuse : core.ops.function.FnMut Unit relocations.SectionJob (core.result.Result Unit anyhow.Error) := ⟨⟨fun _ _ => ok (.Err ())⟩,fun _ _ => ok (.Err (),())⟩
+  let s : bald_pe_write_plan.OutSec := by blank
+  let p := {inputs.prepared with
+    outsecs := .from [s,{s with rva := 4096#u64, file_off := 512#u64, has_raw := true}] (by simp; scalar_tac)
+    placements := .from [([true] : List Bool)] (by simp; scalar_tac)}
+  match (relocations.object_jobs refuse 0#usize object p 1024#usize ()).match with
+  | .ok (.Ok _) => some true
+  | .ok (.Err _) => some false
+  | _ => none
+
+/-- Two workers, with a base relocation each. -/
+def ListsInOrder : Option (List Nat) :=
+  let of (a : Std.U64) : relocations.Applied := ⟨.from [(a,10#u16)] (by simp; scalar_tac),.new _,.new _⟩
+  match (relocations.concat () (.from [.Ok (of 4096#u64),.Ok (of 8192#u64)] (by simp; scalar_tac))).match with
+  | .ok (.Ok a) => some (a.base_relocations.val.map (·.1.val))
+  | _ => none
 end PeRelocationCases
 

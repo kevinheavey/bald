@@ -364,18 +364,25 @@ def lost (j : Job) (p : Piece) : Bool :=
 /-- REFERENCED_DYNAMICALLY, or `.no_dead_strip`. -/
 def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
 
-/-- Whether a piece stays although nothing refers to it. A frame record never does. -/
+/-- What Apple's linkers cut into parts even if the object doesn't promise that its sections may be cut: pointers that dyld binds, and lists for the
+Objective-C runtime. Compilers mark the lists with S_ATTR_NO_DEAD_STRIP. Without that both of Apple's linkers drop unused parts, and a class is missing. -/
+def parted (p : Piece) : Bool :=
+  p.flags%256 == 6 || p.segment == "__DATA" &&
+    ["__objc_classrefs","__objc_catlist","__objc_nlcatlist","__objc_classlist","__objc_nlclslist"].any (p.name.startsWith ·)
+
+/-- Whether a piece stays although nothing refers to it. A frame record never does. dyld runs initializers and terminators. It finds interposing tables and thread-local
+initializers by their type as well, but Apple's linkers drop those that nothing pins if the object may be cut. -/
 def root (j : Job) (p : Piece) : Bool :=
   if j.lost p || p.isFrame then false
   else if !j.options.collect then true
   else
     let type := p.flags%256
-    [9,0xa,0xd,0x15].contains type || p.flags &&& 0x10000000 != 0 ||
+    [9,0xa].contains type || p.flags &&& 0x10000000 != 0 ||
       match p.file with
       | none => false
       | some file =>
         let f := j.resolved.files[file]!
-        !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || j.keeps && s.external && j.visible s.name
+        !f.atoms && !parted p || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || j.keeps && s.external && j.visible s.name
 
 /-- The pieces that define the names which the command line asks for, and
 those that other images find by an alias. No image finds a hidden definition, even if the command wants to export it. -/

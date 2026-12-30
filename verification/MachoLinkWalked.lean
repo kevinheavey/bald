@@ -888,7 +888,7 @@ private theorem bang_at {i : Nat} (lt : i < l.pieces.all.size) : l.pieces.all[i]
   rw [Array.getElem?_eq_getElem lt,getElem!_pos l.pieces.all _ lt]
 
 /-- A piece in one of Bald's objects leads through no others. -/
-private theorem kept_here {t o m : Nat} {p : MachoLink.Piece} (at_ : l.pieces.all[t]? = some p) (has : w.Has x p o m) (live : w.live o m) :
+theorem kept_here {t o m : Nat} {p : MachoLink.Piece} (at_ : l.pieces.all[t]? = some p) (has : w.Has x p o m) (live : w.live o m) :
     ∀ j, Through l x t j → w.Keeps l x j := by
   obtain ⟨f,q,ps,a,b,own,object,rest⟩ := has
   have e := at_bang at_
@@ -906,7 +906,7 @@ private theorem kept_here {t o m : Nat} {p : MachoLink.Piece} (at_ : l.pieces.al
     rw [object] at none_; cases none_
 
 /-- A piece that `locate` finds is in Bald's atom around that address. -/
-private theorem located_has (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {f k a t off o m : Nat}
+theorem located_has (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {f k a t off o m : Nat}
     (h : l.pieces.locate l.job.resolved f k a = some (t,off)) (object : x.object f = some o)
     (around : ∀ g q s ps, l.job.resolved.files[f]? = some g → w.parts o = some q → g.sections[k]? = some s → q.pieces[k]? = some ps → Holds ps (a-s.address) m) :
     ∃ p, l.pieces.all[t]? = some p ∧ w.Has x p o m := by
@@ -1030,7 +1030,7 @@ private theorem empty_piece {f : ObjectFile} {atoms : Array (Array Atom)} (ok : 
     dsimp only at zero; omega
 
 /-- Only one of Bald's atoms has a piece of the claim. -/
-private theorem has_one (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {t o o' n n' : Nat} {p : MachoLink.Piece}
+theorem has_one (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {t o o' n n' : Nat} {p : MachoLink.Piece}
     (at_ : l.pieces.all[t]? = some p) (a : w.Has x p o n) (b : w.Has x p o' n') : o = o' ∧ n = n' := by
   obtain ⟨f,q,ps,a1,b1,own,object,parts,hps,mem,low,high⟩ := a
   obtain ⟨f',q',ps',a2,b2,own',object',parts',hps',mem',low',high'⟩ := b
@@ -1097,7 +1097,7 @@ private theorem has_one (lists : Pieces.Lists l.job.resolved l.job.resolved.file
     rfl
 
 /-- Each piece is in one of Bald's atoms, if Bald has the file. -/
-private theorem has_some (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {t f o : Nat} {p : MachoLink.Piece}
+theorem has_some (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l.pieces) (reads : w.Reads l x) {t f o : Nat} {p : MachoLink.Piece}
     (at_ : l.pieces.all[t]? = some p) (own : p.file = some f) (object : x.object f = some o) : ∃ n, w.Has x p o n := by
   obtain ⟨k,m0,j0,g,s,atoms,a,inside,file,hs,ha,hf,hj,_,rfl⟩ := lists.only t p f at_ own
   obtain ⟨atoms',ok,same⟩ := lists.atoms f g inside file

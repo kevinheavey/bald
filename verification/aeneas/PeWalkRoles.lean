@@ -162,6 +162,22 @@ theorem functionOf.dollar {l : Bytes} {p} (h : functionOf l = some p) : l.findId
       · assumption
       · cases h
 
+omit [Foreign σ] [Calls σ] in
+/-- A name that has a function has a `$`, and is not that of code. -/
+theorem functionOf.has {l : Bytes} {p} (h : functionOf l = some p) : 36#u8 ∈ l ∧ ¬ text <+: l := by
+  constructor
+  · obtain ⟨x, mem, is⟩ := List.findIdx_lt_length.mp (functionOf.dollar h)
+    have is : x = 36#u8 := by simpa using is
+    exact is ▸ mem
+  · rintro ⟨t, rfl⟩
+    unfold functionOf at h
+    split at h
+    · rename_i other
+      simp [text, pdata, xdata, List.cons_prefix_cons] at other
+    · split at h
+      · cases h
+      · rename_i no; exact no ⟨t, rfl⟩
+
 /-! ## The first section of each function -/
 
 omit [Foreign σ] [Calls σ] in
@@ -538,10 +554,16 @@ theorem residual {α : Type} {e : anyhow.Error} {x : core.result.Result α anyho
   obtain ⟨e, _, h⟩ := bound h
   exact ⟨e, (ok_injective h).symm⟩
 
+/-- What `led` keeps from one definition of an object to the next: nothing at first, and then what it returned. -/
+inductive Held (o : bald_coff.CoffObject (σ := σ)) : Fallback → Prop
+  | start : Held o none
+  | next {T : Type} {inst : core.ops.function.FnMut T (Std.Usize × Std.Usize) Unit} {fallback fallback' : Fallback} {note note' : T} {d : Definition} {r}
+      (before : Held o fallback) (run : led inst o d fallback note = ok (r, fallback', note')) : Held o fallback'
+
 /-- The role that a leader gives a section. -/
 def Led (o : bald_coff.CoffObject (σ := σ)) (d : Definition) (c : Comdat) : Prop :=
   ∃ (T : Type) (inst : core.ops.function.FnMut T (Std.Usize × Std.Usize) Unit) (fallback fallback' : Fallback) (note note' : T),
-    led inst o d fallback note = ok (.Ok c, fallback', note')
+    Held o fallback ∧ led inst o d fallback note = ok (.Ok c, fallback', note')
 
 /-- What the definition `d` makes of its section, in an object with `all` sections. -/
 structure Made (o : bald_coff.CoffObject (σ := σ)) (all : Nat) (d : Definition) (c : Comdat) : Prop where
@@ -570,13 +592,13 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
     (∀ k < all.val, (∀ m < i, ∀ d, noted.val[m]? = some d → d.section.val ≠ k) → info.val[k]? = some none) ∧
     (∀ m < i, ∀ d, noted.val[m]? = some d → ∃ c, info.val[d.section.val]? = some (some c) ∧ Made o all.val d c) ∧
     ∀ m < i, ∀ m' < i, ∀ d d', noted.val[m]? = some d → noted.val[m']? = some d' → d.section.val = d'.section.val → d = d'
-  let Inv (x : core.slice.iter.Iter Definition × T × alloc.vec.Vec Role × Fallback) : Prop := x.1.slice = noted ∧ Good x.1.i x.2.2.1
+  let Inv (x : core.slice.iter.Iter Definition × T × alloc.vec.Vec Role × Fallback) : Prop := x.1.slice = noted ∧ Held o x.2.2.2 ∧ Good x.1.i x.2.2.1
   let Post (r : core.result.Result (alloc.vec.Vec Role) anyhow.Error) : Prop := ∀ v, r = .Ok v → Good noted.val.length v
   let Next (r : ControlFlow (core.slice.iter.Iter Definition × T × alloc.vec.Vec Role × Fallback) (core.result.Result (alloc.vec.Vec Role) anyhow.Error)) : Prop :=
     match r with
     | ControlFlow.cont x => Inv x
     | ControlFlow.done r => Post r
-  have := PartialLoop.returns Inv Post ?_ ⟨rfl, by rw [fresh]; simp, fun k lt _ => by rw [fresh]; simp [lt], fun m lt => absurd lt (by simp),
+  have := PartialLoop.returns Inv Post ?_ ⟨rfl, .start, by rw [fresh]; simp, fun k lt _ => by rw [fresh]; simp [lt], fun m lt => absurd lt (by simp),
     fun m lt => absurd lt (by simp)⟩ run out rfl
   · refine ⟨this.1, fun i lt none_ => this.2.1 i lt fun m _ d h => none_ d (List.mem_of_getElem? h), fun d mem => ?_, fun d mem d' mem' => ?_⟩
     · obtain ⟨m, hm⟩ := List.getElem?_of_mem mem
@@ -584,8 +606,8 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
     · obtain ⟨m, hm⟩ := List.getElem?_of_mem mem
       obtain ⟨m', hm'⟩ := List.getElem?_of_mem mem'
       exact this.2.2.2 m (List.getElem?_eq_some_iff.mp hm).1 m' (List.getElem?_eq_some_iff.mp hm').1 d d' hm hm'
-  · rintro ⟨it, note, info, fallback⟩ r ⟨rfl, len, empty, before, once⟩ step
-    dsimp only at len empty before once
+  · rintro ⟨it, note, info, fallback⟩ r ⟨rfl, held, len, empty, before, once⟩ step
+    dsimp only at held len empty before once
     suffices Next r by cases r <;> exact this
     unfold defined_loop.body at step
     obtain ⟨⟨d, it'⟩, next, step⟩ := bound step
@@ -612,7 +634,7 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
       have hold := got _ hold
       rw [cast] at hold
       -- The new role is `c`, and all else stays.
-      have put {c : Comdat} {info' : alloc.vec.Vec Role} {n' f'} (old_ : old = none) (is : info'.val = info.val.set d.section.val (some c)) (made : Made o all.val d c) :
+      have put {c : Comdat} {info' : alloc.vec.Vec Role} {n' f'} (held : Held o f') (old_ : old = none) (is : info'.val = info.val.set d.section.val (some c)) (made : Made o all.val d c) :
           Inv (it', n', info', f') := by
         subst old_
         have inside := (List.getElem?_eq_some_iff.mp hold).1
@@ -620,7 +642,7 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
           obtain ⟨c, h, _⟩ := before m lt e he
           rw [same] at h
           cases hold.symm.trans h
-        refine ⟨same, by dsimp only; rw [is, List.length_set, len], fun k lt none_ => ?_, fun m lt e he => ?_, fun m lt m' lt' e e' he he' same' => ?_⟩
+        refine ⟨same, held, by dsimp only; rw [is, List.length_set, len], fun k lt none_ => ?_, fun m lt e he => ?_, fun m lt m' lt' e e' he he' same' => ?_⟩
         · dsimp only at none_ ⊢
           rw [i'] at none_
           rw [is, List.getElem?_set_ne (none_ it.i (by omega) d at_)]
@@ -654,14 +676,14 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
       | none =>
         simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ite_false] at step
         -- Writing the role `c` into its place.
-        have wrote {c : Comdat} {n' f'} (made : Made o all.val d c) (step : (do
+        have wrote {c : Comdat} {n' f'} (held : Held o f') (made : Made o all.val d c) (step : (do
             let (_, back) ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Role) info (UScalar.cast .Usize d.section)
             ok (ControlFlow.cont (it', n', back (some c), f'))) = ok r) : Next r := by
           obtain ⟨⟨x, back⟩, get, step⟩ := bound step
           have get := (got_mut _ get).2 (some c)
           rw [cast] at get
           cases ok_injective step
-          exact put rfl get made
+          exact put held rfl get made
         have detail : (UScalar.cast .Usize (core.num.U32.from_le_bytes d.detail) : Std.Usize).val = (core.num.U32.from_le_bytes d.detail).val := by
           simp only [UScalar.cast_val_eq, UScalarTy.numBits]
           exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (core.num.U32.from_le_bytes d.detail).bv.isLt (Nat.pow_le_pow_right (by decide)
@@ -694,7 +716,7 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
           have small : (core.num.U32.from_le_bytes d.detail).val < 2^32 := (core.num.U32.from_le_bytes d.detail).bv.isLt
           have idv := id_val hid (by omega)
           have top : parent.val ≤ all.val := by simpa using top
-          exact wrote ⟨fun _ => ⟨id, rfl, by omega, by omega⟩, fun no => absurd is no⟩ step
+          exact wrote held ⟨fun _ => ⟨id, rfl, by omega, by omega⟩, fun no => absurd is no⟩ step
         · rename_i no
           have no : d.selection.val ≠ 5 := fun h => no (five.mpr h)
           obtain ⟨⟨res, f', n'⟩, hled, step⟩ := bound step
@@ -702,7 +724,7 @@ theorem defined_exact {T : Type} {inst : core.ops.function.FnMut T (Std.Usize ×
           | Ok c =>
             obtain ⟨cf, hcf, step⟩ := bound step
             cases ok_injective (show ok (core.ops.control_flow.ControlFlow.Continue c) = ok cf from hcf)
-            exact wrote ⟨fun h => absurd h no, fun _ => ⟨T, inst, fallback, f', note, n', hled⟩⟩ step
+            exact wrote (.next held hled) ⟨fun h => absurd h no, fun _ => ⟨T, inst, fallback, f', note, n', held, hled⟩⟩ step
           | Err e =>
             obtain ⟨cf, hcf, step⟩ := bound step
             cases ok_injective (show ok (core.ops.control_flow.ControlFlow.Break (.Err e)) = ok cf from hcf)
@@ -819,9 +841,9 @@ structure Read (object : bald_coff.CoffObject (σ := σ)) (noted : List Definiti
   groups : ∀ (n : Nat) s c, b.sections[n]? = some s → s.comdat = some c → ∃ d ∈ noted, d.section.val = n ∧
     (∀ p, c.selection = .associative p → d.selection.val = 5 ∧ (core.num.U32.from_le_bytes d.detail).val = p+1) ∧
     ((∀ p, c.selection ≠ .associative p) → d.selection.val ≠ 5)
-  /-- A definition without a leader names its group after the section. -/
+  /-- A definition without a leader names its group after the section. `PeLed` proves this of `led` if no symbol of the object leads the section. -/
   unled : ∀ d ∈ noted, ∀ s, b.sections[d.section.val]? = some s → Unled s → ∀ (si : Std.Usize) t, si.val = d.section.val →
-    bald_coff.CoffObject.section_name_at object si = ok t → functionOf t.val ≠ none → ∀ c, Led object d c → follows_suffix object t (some c) = ok true
+    bald_coff.CoffObject.section_name_at object si = ok t → 36#u8 ∈ t.val → ¬ text <+: t.val → ∀ c, Led object d c → follows_suffix object t (some c) = ok true
   /-- LTO made none of the choices, and `are_final` knows the names. -/
   lto : Unselected object
   final : ∀ k, are_final object k = ok true → ∀ (si : Std.Usize) n, is_comdat object si = ok true → bald_coff.CoffObject.section_name_at object si = ok n →
@@ -961,7 +983,7 @@ theorem Right.parent (right : Right object noted out) (read : Read object noted 
           cases hs.symm.trans hs'
           obtain ⟨d', mem', e', _, no5⟩ := read.groups _ s c hs hc
           cases right.once d mem d' mem' (e.trans e'.symm)
-          exact ⟨no5 (none_ c hc), fun c' led => read.unled d mem s (by rw [e]; exact hs) unled si t e.symm ht (by rw [is]; simp) c' led⟩
+          exact ⟨no5 (none_ c hc), fun c' led => read.unled d mem s (by rw [e]; exact hs) unled si t e.symm ht (functionOf.has is).1 (functionOf.has is).2 c' led⟩
       · cases goes
     · cases goes
 

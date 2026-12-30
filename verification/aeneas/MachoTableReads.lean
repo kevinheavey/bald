@@ -82,16 +82,15 @@ theorem text_cmp (s t : alloc.vec.Vec Std.U8) : alloc.vec.Vec.Insts.CoreCmpOrd.c
 theorem segment_cmp (a b : bald_macho_ids.OutputSegmentId) : bald_macho_ids.OutputSegmentId.Insts.CoreCmpOrd.cmp a b = ok (compare a.val b.val) := rfl
 theorem offset_cmp (a b : Std.U64) : core.cmp.OrdU64.cmp a b = ok (compare a.val b.val) := rfl
 
-private theorem stable_perm {α : Type} {cmp : α → α → Result Ordering} {s w : Slice α} {below : α → α → Bool} (law : bald_par.sort.Order cmp s.val below)
-    (run : bald_par.sort.stable cmp s = ok w) : w.val.Perm s.val := by
-  obtain ⟨o,run',is⟩ := ParLaws.stable_ok law
-  cases same (run'.symm.trans run)
-  rw [is]; exact List.mergeSort_perm ..
+private theorem stable_perm {α : Type} {cmp : α → α → Result Ordering} {s : Slice α} {below : α → α → Bool} (law : bald_par.sort.Order cmp s.val below) :
+    ∃ w, bald_par.sort.stable cmp s = ok w ∧ w.val.Perm s.val := by
+  obtain ⟨o,run,is⟩ := ParLaws.stable_ok law
+  exact ⟨o,run,by rw [is]; exact List.mergeSort_perm ..⟩
 
-theorem rebases_perm {s w : Slice Rebase} (run : alloc.slice.Slice.sort_by_key
+theorem rebases_perm (s : Slice Rebase) : ∃ w, alloc.slice.Slice.sort_by_key
     encode_rebase_for_width.closure.Insts.CoreOpsFunctionFnMutTupleShared0RebasePairOutputSegmentIdU64
-    (Pair.Insts.CoreCmpOrd bald_macho_ids.OutputSegmentId.Insts.CoreCmpOrd core.cmp.OrdU64) s () = ok w) : w.val.Perm s.val := by
-  refine stable_perm (below := fun a b => decide (a.seg.val < b.seg.val ∨ a.seg.val = b.seg.val ∧ a.seg_off.val < b.seg_off.val)) ⟨?_,?_,?_⟩ run
+    (Pair.Insts.CoreCmpOrd bald_macho_ids.OutputSegmentId.Insts.CoreCmpOrd core.cmp.OrdU64) s () = ok w ∧ w.val.Perm s.val := by
+  refine stable_perm (below := fun a b => decide (a.seg.val < b.seg.val ∨ a.seg.val = b.seg.val ∧ a.seg_off.val < b.seg_off.val)) ⟨?_,?_,?_⟩
   · intro a _ b _
     simp only [encode_rebase_for_width.closure.Insts.CoreOpsFunctionFnMutTupleShared0RebasePairOutputSegmentIdU64,
       encode_rebase_for_width.closure.Insts.CoreOpsFunctionFnMutTupleShared0RebasePairOutputSegmentIdU64.call_mut,bind_ok,uncurry_apply_pair,
@@ -121,9 +120,9 @@ theorem before_total {s t : Text} (h : before s t = false) (k : before t s = fal
     have : s = t := List.map_injective_iff.mpr (fun a b h => UScalar.eq_of_val_eq h) this
     rw [this,rank_self] at e; cases e
 
-theorem weak_perm {s w : Slice WeakBind} (run : alloc.slice.Slice.sort_by
-    encode_weak_bind.closure.Insts.CoreOpsFunctionFnMutPairShared2WeakBindShared3WeakBindOrdering s () = ok w) : w.val.Perm s.val := by
-  refine stable_perm (below := first) ⟨?_,?_,?_⟩ run
+theorem weak_perm (s : Slice WeakBind) : ∃ w, alloc.slice.Slice.sort_by
+    encode_weak_bind.closure.Insts.CoreOpsFunctionFnMutPairShared2WeakBindShared3WeakBindOrdering s () = ok w ∧ w.val.Perm s.val := by
+  refine stable_perm (below := first) ⟨?_,?_,?_⟩
   · intro a _ b _
     simp only [encode_weak_bind.closure.Insts.CoreOpsFunctionFnMutPairShared2WeakBindShared3WeakBindOrdering,
       encode_weak_bind.closure.Insts.CoreOpsFunctionFnMutPairShared2WeakBindShared3WeakBindOrdering.call_mut,bind_ok,uncurry_apply_pair,
@@ -172,20 +171,19 @@ private theorem text_eq (a b : Slice Std.U8) : (core.cmp.PartialEqShared (Slice.
   simp [core.cmp.PartialEqShared,core.cmp.impls.PartialEqShared.eq,Slice.Insts.CoreCmpPartialEqSlice,core.slice.cmp.PartialEqSlice.eq_u8,same_text]
 
 /-- The names of definitions are sorted, each once. -/
-theorem strong_right {v : Slice (Slice Std.U8)} {l s : Slice (Slice Std.U8)} {w : alloc.vec.Vec (Slice Std.U8)} (is : l.val = v.val)
-    (sort : core.slice.Slice.sort_unstable (Shared0A.Insts.CoreCmpOrd (Slice.Insts.CoreCmpOrd core.cmp.OrdU8)) l = ok s) {z : alloc.vec.Vec (Slice Std.U8)}
-    (from_ : z.val = s.val) (dedup : alloc.vec.Vec.dedup (core.cmp.PartialEqShared (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8)) z = ok w) :
+theorem strong_right {v l : Slice (Slice Std.U8)} (is : l.val = v.val) : ∃ s w,
+    core.slice.Slice.sort_unstable (Shared0A.Insts.CoreCmpOrd (Slice.Insts.CoreCmpOrd core.cmp.OrdU8)) l = ok s ∧
+    alloc.vec.Vec.dedup (core.cmp.PartialEqShared (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8)) ⟨s⟩ = ok w ∧
     (w.val.map (·.val)).Pairwise (fun x y => before y x = false) ∧ (w.val.map (·.val)).Nodup ∧ ∀ x, x ∈ w.val ↔ x ∈ v.val := by
   classical
-  obtain ⟨o,run,perm,sorted⟩ := Straight.result (core.slice.Slice.sort_unstable.spec
+  obtain ⟨s,sort,perm,sorted⟩ := Straight.result (core.slice.Slice.sort_unstable.spec
     (Shared0A.Insts.CoreCmpOrd (Slice.Insts.CoreCmpOrd core.cmp.OrdU8)) l (fun a b => before a.val b.val)
     ⟨fun a b => MachoOpcodeWeak.precedes a b,fun a b h => before_asymm h,fun a b c h k => MachoOpcodeSorted.Le.trans h k⟩)
-  cases same (run.symm.trans sort)
+  have from_ : (⟨s⟩ : alloc.vec.Vec (Slice Std.U8)).val = s.val := by simp [alloc.vec.Vec.val]
   have anti : Std.Antisymm (fun x y : Slice Std.U8 => before y.val x.val = false) := ⟨fun a b h k => slice_eq.mp (before_total k h)⟩
-  obtain ⟨o,run,out⟩ := Straight.result (alloc.vec.Vec.dedup_sorted (core.cmp.PartialEqShared (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8))
-    text_eq (fun x y : Slice Std.U8 => before y.val x.val = false) z (by rw [from_]; exact sorted))
-  cases same (run.symm.trans dedup)
-  refine ⟨?_,?_,?_⟩
+  obtain ⟨w,dedup,out⟩ := Straight.result (alloc.vec.Vec.dedup_sorted (core.cmp.PartialEqShared (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8))
+    text_eq (fun x y : Slice Std.U8 => before y.val x.val = false) ⟨s⟩ (by rw [from_]; exact sorted))
+  refine ⟨s,w,sort,dedup,?_,?_,?_⟩
   · rw [out,List.pairwise_map]
     exact (from_ ▸ sorted).sublist (List.dedup_sublist _)
   · rw [out]
@@ -198,30 +196,27 @@ theorem strong_right {v : Slice (Slice Std.U8)} {l s : Slice (Slice Std.U8)} {w 
 private theorem fresh (n : Std.Usize) : (alloc.vec.Vec.with_capacity Std.U8 n).val = [] := rfl
 private theorem deref {α} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
 
-/-- What is written for the rebases. -/
-theorem rebases_written {v : alloc.vec.Vec Rebase} {w : alloc.vec.Vec Std.U8} (run : encode_rebase_for_width v .Bits64 = ok (.Ok w))
+/-- The rebases are written, and how. -/
+theorem rebases_runs {v : alloc.vec.Vec Rebase}
     (room : ∀ first rest, (first :: rest).Perm v.val → (MachoOpcodeRebase.stream 8 first rest).size+8 ≤ Std.Usize.max)
     (sound : ∀ r ∈ v.val, r.seg.val ≤ 15 ∧ r.seg_off.val+8 ≤ Std.U64.max) :
-    v.val = [] ∧ w.val = [] ∨ ∃ x xs n, (x :: xs).Perm v.val ∧ bytes w.val = MachoOpcodeRebase.stream 8 x xs ++ MachoOpcodeRebase.zeros n := by
-  unfold encode_rebase_for_width at run
-  simp only [lift,bind_ok,alloc.vec.Vec.deref_mut] at run
-  obtain ⟨s,sort,run⟩ := bound run
-  have perm : s.val.Perm v.val := rebases_perm sort
-  obtain ⟨o,split,run⟩ := bound run
+    ∃ w, encode_rebase_for_width v .Bits64 = ok (.Ok w) ∧
+      (v.val = [] ∧ w.val = [] ∨ ∃ x xs n, (x :: xs).Perm v.val ∧ bytes w.val = MachoOpcodeRebase.stream 8 x xs ++ MachoOpcodeRebase.zeros n) := by
+  unfold encode_rebase_for_width
+  obtain ⟨s,sort,perm⟩ := rebases_perm v.slice
+  replace perm : s.val.Perm v.val := perm
+  simp only [lift,bind_ok,alloc.vec.Vec.deref_mut,uncurry_apply_pair,sort]
   have list : (alloc.vec.Vec.deref (⟨s⟩ : alloc.vec.Vec Rebase)).val = s.val := deref _
-  unfold core.slice.Slice.split_first at split
-  split at split
+  unfold core.slice.Slice.split_first
+  split
   · rename_i none_
-    cases same split
-    cases same run
     rw [list] at none_
     rw [none_] at perm
-    exact .inl ⟨perm.symm.eq_nil,rfl⟩
+    exact ⟨alloc.vec.Vec.new _,by simp only [bind_ok],.inl ⟨perm.symm.eq_nil,rfl⟩⟩
   · rename_i x xs cons
-    cases same split
     rw [list] at cons
     rw [cons] at perm
-    simp only [uncurry_apply_pair] at run
+    simp only [bind_ok,uncurry_apply_pair]
     have all : ∀ r ∈ x :: xs, r ∈ v.val := fun r m => perm.subset m
     have width : (IScalar.hcast .U64 (Aeneas.Std.Discriminant.read_discriminant PointerWidth.Bits64) : Std.U64).val = 8 := by
       simp [Aeneas.Std.Discriminant.read_discriminant,PointerWidth.read_discriminant]
@@ -238,11 +233,17 @@ theorem rebases_written {v : alloc.vec.Vec Rebase} {w : alloc.vec.Vec Std.U8} (r
         rw [width,Slice.from_val]
         have := room x xs perm
         simpa using this)
-    rw [put] at run
-    simp only [bind_ok,uncurry_apply_pair] at run
-    cases same run
     simp only [width,Slice.from_val,bytes,List.map_nil] at wrote
-    exact .inr ⟨x,xs,n,perm,by simpa [bytes] using wrote⟩
+    refine ⟨z,?_,.inr ⟨x,xs,n,perm,by simpa [bytes] using wrote⟩⟩
+    erw [put]
+    simp only [bind_ok,uncurry_apply_pair]
+
+theorem rebases_written {v : alloc.vec.Vec Rebase} {w : alloc.vec.Vec Std.U8} (run : encode_rebase_for_width v .Bits64 = ok (.Ok w))
+    (room : ∀ first rest, (first :: rest).Perm v.val → (MachoOpcodeRebase.stream 8 first rest).size+8 ≤ Std.Usize.max)
+    (sound : ∀ r ∈ v.val, r.seg.val ≤ 15 ∧ r.seg_off.val+8 ≤ Std.U64.max) :
+    v.val = [] ∧ w.val = [] ∨ ∃ x xs n, (x :: xs).Perm v.val ∧ bytes w.val = MachoOpcodeRebase.stream 8 x xs ++ MachoOpcodeRebase.zeros n := by
+  obtain ⟨z,ran,is⟩ := rebases_runs room sound
+  cases same (ran.symm.trans run); exact is
 
 /-- **The table of rebases** says where each row is, and nothing else. -/
 theorem rebases_right {v : alloc.vec.Vec Rebase} {w : alloc.vec.Vec Std.U8} (run : encode_rebase_for_width v .Bits64 = ok (.Ok w))
@@ -265,23 +266,26 @@ theorem rebases_right {v : alloc.vec.Vec Rebase} {w : alloc.vec.Vec Std.U8} (run
     exact ⟨ps,read,is ▸ perm.map _⟩
 #print axioms rebases_right
 
-/-- What is written for the bindings. -/
+/-- The bindings are written, and how. -/
+theorem binds_runs {v : Slice Bind}
+    (room : (MachoOpcodeBinds.stream v.val).size+8 ≤ Std.Usize.max) (sound : ∀ r ∈ v.val, r.seg.val ≤ 15 ∧ -15 ≤ r.dylib_ordinal.val) :
+    ∃ w, encode_bind v = ok (.Ok w) ∧ (v.val = [] ∧ w.val = [] ∨ ∃ n, bytes w.val = MachoOpcodeBinds.stream v.val ++ MachoOpcodeRebase.zeros n) := by
+  unfold encode_bind
+  have test : core.slice.Slice.is_empty v = ok (decide (v.val = [])) := by simp [core.slice.Slice.is_empty,Slice.length,List.length_eq_zero_iff]
+  rw [test]
+  simp only [bind_ok,decide_eq_true_eq]
+  split
+  · rename_i none_
+    exact ⟨_,rfl,.inl ⟨none_,rfl⟩⟩
+  · obtain ⟨z,n,put,few,-,wrote⟩ := MachoOpcodeBinds.put_binds (out := alloc.vec.Vec.new Std.U8) (l := v) sound (by simpa using room)
+    rw [put]
+    exact ⟨z,by simp only [bind_ok,uncurry_apply_pair],.inr ⟨n,by simpa [bytes] using wrote⟩⟩
+
 theorem binds_written {v : Slice Bind} {w : alloc.vec.Vec Std.U8} (run : encode_bind v = ok (.Ok w))
     (room : (MachoOpcodeBinds.stream v.val).size+8 ≤ Std.Usize.max) (sound : ∀ r ∈ v.val, r.seg.val ≤ 15 ∧ -15 ≤ r.dylib_ordinal.val) :
     v.val = [] ∧ w.val = [] ∨ ∃ n, bytes w.val = MachoOpcodeBinds.stream v.val ++ MachoOpcodeRebase.zeros n := by
-  unfold encode_bind at run
-  have test : core.slice.Slice.is_empty v = ok (decide (v.val = [])) := by simp [core.slice.Slice.is_empty,Slice.length,List.length_eq_zero_iff]
-  rw [test] at run
-  simp only [bind_ok,decide_eq_true_eq] at run
-  split at run
-  · rename_i none_
-    cases same run
-    exact .inl ⟨none_,rfl⟩
-  · obtain ⟨z,n,put,few,-,wrote⟩ := MachoOpcodeBinds.put_binds (out := alloc.vec.Vec.new Std.U8) (l := v) sound (by simpa using room)
-    rw [put] at run
-    simp only [bind_ok,uncurry_apply_pair] at run
-    cases same run
-    exact .inr ⟨n,by simpa [bytes] using wrote⟩
+  obtain ⟨z,ran,is⟩ := binds_runs room sound
+  cases same (ran.symm.trans run); exact is
 
 /-- **The table of bindings** has each row, in the order of the rows. -/
 theorem binds_right {v : Slice Bind} {w : alloc.vec.Vec Std.U8} (run : encode_bind v = ok (.Ok w))
@@ -324,8 +328,12 @@ theorem weak_written {v : alloc.vec.Vec WeakBind} {strong : Slice (Slice Std.U8)
     obtain ⟨s,sort,run⟩ := bound run
     obtain ⟨d,dedup,run⟩ := bound run
     obtain ⟨o,sort',run⟩ := bound run
-    obtain ⟨sorted,once,members⟩ := strong_right (v := strong) (by rw [is]) sort (z := ⟨s⟩) rfl dedup
-    have perm : o.val.Perm v.val := weak_perm sort'
+    obtain ⟨s',d',a,b,sorted,once,members⟩ := strong_right (v := strong) (l := l.slice) (by rw [← is])
+    cases same (a.symm.trans sort)
+    cases same (b.symm.trans dedup)
+    obtain ⟨o',c,perm⟩ := weak_perm v.slice
+    cases same (c.symm.trans sort')
+    replace perm : o.val.Perm v.val := perm
     have listed (x : Text) : x ∈ d.val.map (·.val) ↔ ∃ y ∈ strong.val, y.val = x := by simp [members]
     have hl : (alloc.vec.Vec.deref (⟨o⟩ : alloc.vec.Vec WeakBind)).val = o.val := deref _
     obtain ⟨z,n,put,few,-,wrote⟩ := MachoOpcodeWeak.put_weak_binds (out := alloc.vec.Vec.with_capacity Std.U8 ‹Std.Usize›)

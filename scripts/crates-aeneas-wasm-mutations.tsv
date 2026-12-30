@@ -404,3 +404,6 @@ ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)
 ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
 ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
 ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok
+ExtentEnd	wasm-output-kind	src/table.rs	base.checked_add(entries)	entries.checked_add(entries)	some 7	some 4	WasmTableExtent	made_ok
+ExtentLong	wasm-output-kind	src/table.rs	if !table64 && end >	if table64 && end >	none	some 4294967296	WasmTableExtent	made_ok
+ExtentMost	wasm-output-kind	src/table.rs	Self::Defined { growable: false, .. }	Self::Defined { growable: true, .. }	some 3	none	WasmTableExtent	made_ok

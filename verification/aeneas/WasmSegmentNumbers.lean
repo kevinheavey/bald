@@ -86,5 +86,32 @@ theorem segments_given {r : Rules Key} {n e : Nat} {ks : List Key} {xs base rows
     obtain ⟨j, hj, hv⟩ := puts.back once empty (k := k) (x := x) hx
     exact ⟨j, by rw [List.getElem?_map, hj]; rfl, hv⟩
 
+/-- **Exactly the segments of the list have an address.** This is `data` of `Assigned.Covers`, if the list has what the walk marked. -/
+theorem segments_marked {ks : List Key} {xs t0 t} (puts : Puts t0 ks xs t) (empty : ∀ k a, look t0 k ≠ some (some a)) (once : ks.Nodup)
+    (inside : ∀ o i a, (t[o]?).bind (·[i]?) = some (some a) → o ≤ Std.Usize.max ∧ i ≤ Std.Usize.max) (q : Nat × Nat) :
+    (address t q).isSome = true ↔ q ∈ ks.map rowOf := by
+  constructor
+  · intro h
+    obtain ⟨a, h⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨x, hx, _⟩ := Option.map_eq_some_iff.mp h
+    have hx := Option.join_eq_some_iff.mp hx
+    obtain ⟨lo, li⟩ := inside q.1 q.2 x hx
+    let k : Key := (UScalar.ofNatCore (ty := .Usize) q.1 (by scalar_tac), UScalar.ofNatCore (ty := .Usize) q.2 (by scalar_tac))
+    obtain ⟨j, hj, _⟩ := puts.back once empty (k := k) (x := x) hx
+    exact List.mem_map.mpr ⟨k, List.mem_of_getElem? hj, rfl⟩
+  · intro h
+    obtain ⟨k, mem, rfl⟩ := List.mem_map.mp h
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem mem
+    have same : ks.length = xs.length := by
+      clear once empty h mem hi inside
+      induction puts with
+      | nil => rfl
+      | cons _ _ ih => simp [ih]
+    have lt := (List.getElem?_eq_some_iff.mp hi).1
+    obtain ⟨x, there, _⟩ := puts.holds once hi (List.getElem?_eq_getElem (same ▸ lt))
+    have there : (t[k.1.val]?).bind (·[k.2.val]?) = some (some x) := there
+    simp [address, rowOf, there]
+
+#print axioms segments_marked
 #print axioms segments_given
 end WasmPlace

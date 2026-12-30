@@ -60,6 +60,12 @@ PageStraddle	macho-chained	src/pages.rs	offset - start + 8 > left	offset - start
 PageEmpty	macho-chained	src/pages.rs	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE)	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE - 1)	some ([0,65535,0],1,2)	some ([0,65534,0],1,2)	MachoChainedSegment	segment
 PageFile	macho-chained	src/pages.rs	.checked_add(span.file_offset.0)	.checked_add(span.offset.0)	some ([0],7,0)	some ([0],0,7)	MachoChainedSteps	store
 PageBase	macho-chained	src/pages.rs	target.wrapping_add(base)	target.wrapping_sub(base)	some ([0],240,15)	none	MachoChainedWords	word
+ChainedNumber	macho-chained	src/plan.rs	let key = (import, if inline { 0 } else { addend });	let key = (import, addend);	some [1, 1, 6]	some [2, 2, 6]	MachoChainedPlan	number_is
+ChainedName	macho-chained	src/plan.rs	offsets.push(bytes.len() as u32);	offsets.push(bytes.len() as u32 + 1);	some [1, 7, 0, 0, 2, 2, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	some [1, 9, 0, 0, 2, 4, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	MachoChainedPlan	names_written
+ChainedWeak	macho-chained	src/plan.rs	weak: from.weak,	weak: false,	some [2, 2, 0, 0, 1, 7, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	some [2, 2, 0, 0, 1, 6, 0, 0, 0, 97, 0, 98, 99, 0, 0, 0]	MachoChainedPlan	import_rows_is
+ChainedEnd	macho-chained	src/plan.rs	fixup.offset < limit	fixup.offset <= limit	some [[0], [0]]	some [[0, 0], []]	MachoChainedSpread	fixups_end_is
+ChainedLeft	macho-chained	src/plan.rs	if cursor != fixups.len() {	if cursor > fixups.len() {	none	some [0, 1, 6]	MachoChainedSpread	chain_segments_is
+ChainedFormat	macho-chained	macho-chain-encoding:src/lib.rs	(false, true) => 2,	(false, true) => 6,	some [0, 1, 2]	some [0, 1, 6]	MachoChainedWhole	format_is
 TrieNumber	macho-trie-node	src/lib.rs	while value >= 0x80 {	while value > 0x80 {	some (2,[128,1,0])	some (1,[128,0,0])	MachoTrieWrite	put_uleb
 TrieWide	macho-trie-node	src/lib.rs	(value >> 28) as u8;	(value >> 29) as u8;	some (5,[255,255,255,255,127])	some (5,[255,255,255,255,63])	MachoTrieWrite	put_wide
 TrieSize	macho-trie-node	src/lib.rs	.div_ceil(7)	.div_ceil(8)	some 3	some 2	MachoTrieSizes	uleb_size
@@ -362,6 +368,11 @@ SlotOptional	macho-finish-dyld	src/lib.rs	weak: self.weak_imports.contains(&name
 SlotDefault	macho-finish-dyld	src/lib.rs	if self.imports.is_empty() {	if !self.imports.is_empty() {	some true	some false	MachoSlotMerge	repeat_is
 SlotEverywhere	macho-finish-dyld	src/lib.rs	row.dylib_ordinal = weak_lookup;	row.dylib_ordinal = DylibOrdinal::SELF;	some true	some false	MachoSlotMerge	chain_is
 SlotStart	macho-finish-dyld	src/lib.rs	slots.globals(got_names, got_addr, 	slots.globals(got_names, got_addr + tlvp_addr, 	some true	some false	MachoSlotPlan	plan_is
+SlotSigned	macho-finish-dyld	src/lib.rs	let signed_slots = if layout.arm64e {	let signed_slots = if !layout.arm64e {	some 0	some 1	MachoSlotPlan	plan_is
+ChainNumbers	macho-finish-dyld	src/lib.rs	.or_insert(ImportId::new(next as u32))	.or_insert(ImportId::new(0))	some ["_a", "_b", "_a"]	some ["_a", "_a", "_a"]	MachoSlotFixups	planned_is
+ChainNext	macho-finish-dyld	src/lib.rs	rebase.seg_off - base;	rebase.seg_off + 4 - base;	some 8	some 12	MachoSlotFixups	planned_is
+ChainTarget	macho-finish-dyld	src/lib.rs	target.wrapping_sub(base)	target	some 16384	some 81920	MachoSlotChained	chained_read
+ChainSegments	macho-finish-dyld	src/lib.rs	if text_segment.index() != 0 {	if text_segment.index() > 1 {	some 5	some 4	MachoSlotChained	chained_spans_is
 StartSort	macho-init-offsets	src/lib.rs	relocations.sort_by_key(|relocation| relocation.r_address);	relocations.sort_by_key(|relocation| relocation.r_info);	some [[1, 0], [3]]	none	MachoStartRead	functions_is
 StartGap	macho-init-offsets	src/lib.rs	if relocation.r_address as usize != at {	if relocation.r_address as usize != at && i == 0 {	true	false	MachoStartRead	functions_is
 StartAddend	macho-init-offsets	src/lib.rs	if bytes[at..at + 8] != [0; 8] {	if bytes[..8] != [0; 8] {	true	false	MachoStartRead	functions_is
@@ -410,7 +421,7 @@ LiveLater	macho-live-definitions	src/lib.rs	{ LATER } else { 0 }	{ 0 } else { LA
 LiveDefines	macho-live-definitions	src/lib.rs	!= N_SECT | N_EXT	== N_SECT | N_EXT	some [(11, 1, 0, 1), (13, 9223372036854775811, 0, 1)]	some [(10, 0, 0, 0), (12, 2, 0, 0)]	MachoLiveNamed	offer_exact
 LiveBetter	macho-live-definitions	src/lib.rs	was && !weak	was || !weak	[some true, some true, some false, some false, some true, some false]	[some true, some true, some true, some false, some true, some true]	MachoLiveNamed	better_exact
 LivePlace	macho-live-definitions	src/lib.rs	position & !LATER	position	some (some ((0, 1), true))	none	MachoLiveNamed	target_exact
-LivePins	macho-live-roots	src/lib.rs	!= 0 || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	!= 0 && (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(5, 7), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
+LivePins	macho-live-roots	src/lib.rs	N_NO_DEAD_STRIP | REFERENCED_DYNAMICALLY	N_NO_DEAD_STRIP & REFERENCED_DYNAMICALLY	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(5, 7), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveShown	macho-live-roots	src/lib.rs	names.auto_hidden || !(	names.auto_hidden || (	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 8), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveReplaced	macho-live-roots	src/lib.rs	note(losing)	note(!losing)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 3), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveLabel	macho-live-roots	src/lib.rs	symbol.is_ext() || !(names.label)(index)	symbol.is_ext() && !(names.label)(index)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
