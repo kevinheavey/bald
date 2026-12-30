@@ -157,6 +157,10 @@ theorem cut : CutFrom held allowed parts where
     | 1 => cases hr; cases kind
     | 2 => cases hr; cases hn; cases hp; cases hs; exact ⟨2,4,by simp,by decide,.inl (by decide)⟩
     | _+3 => cases hr
+  empty k s _ hs _ zero := by
+    match k with
+    | 0 | 1 | 2 => cases hs; cases zero
+    | _+3 => cases hs
 
 /-! ### They are the same object -/
 
