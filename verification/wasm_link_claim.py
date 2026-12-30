@@ -446,26 +446,21 @@ def numbered(work):
     print("2 commands with code that names segments by number")
 
 
-REFERENCES = """
-void named(void);
-void (*unused(void))(void) { return named; }
-int in_table(int x) { return x + 1; }
-__attribute__((export_name("entry"))) int entry(int x) {
-  int (*volatile p)(int) = in_table;
-  int none;
-  __asm__("ref.func named\\n\\tref.is_null\\n\\tlocal.set %0" : "=r"(none));
-  return p(x) + none;
-}
-"""
-
-
 def references(work):
-    """Code that refers to a function that no table has. The module declares it in a segment that fills no table.
-    Unused code takes its address. Without that, the object would not be valid, as LLVM declares nothing."""
-    for name, source in (("a", REFERENCES), ("b", "int seen; void named(void) { seen = 1; }")):
-        (work / f"{name}.c").write_text(source)
-        run(CLANG, "--target=wasm32", "-mreference-types", "-O1", "-c", work / f"{name}.c", "-o", work / f"{name}.o")
-    args = ["--no-entry", work / "a.o", work / "b.o"]
+    """Code that refers to a function that no table has. The module declares it in a segment that fills no table."""
+    code = assembly("in_table", "local.get 0") + assembly("entry", "call named\n nop\n nop\n i32.const in_table")
+    (work / "a.s").write_text(".functype named () -> ()\n.functype in_table (i32) -> (i32)\n" + code)
+    (work / "b.c").write_text("int seen; void named(void) { seen = 1; }")
+    run(CLANG, "--target=wasm32", "-mreference-types", "-c", work / "a.s", "-o", work / "a.o")
+    run(CLANG, "--target=wasm32", "-mreference-types", "-O1", "-c", work / "b.c", "-o", work / "b.o")
+    # Clang 18 has no `ref.func`, so make one from the call, then `ref.is_null` and `drop`.
+    before, after = (work / "a.o").read_bytes().split(b"\x01\x01\x41")
+    call = len(before) - 6
+    if before[call] != 0x10:
+        ERRORS.append("ref.func: other code than expected")
+    referring = lambda rest: before[:call] + b"\xd2" + before[call + 1:] + rest + b"\x41" + after
+    (work / "a.o").write_bytes(referring(b"\xd1\x1a"))
+    args = ["--no-entry", "--export=entry", work / "a.o", work / "b.o"]
     # wasm-ld declares nothing, so engines refuse its module, and the Lean linker doesn't link this.
     output = work / "bald.wasm"
     run(ALL["bald"], *args, "-o", output)
@@ -481,6 +476,11 @@ def references(work):
     small.write_bytes(with_section(data, 4, lambda c: c[:3] + b"\x01\x01"))
     if "functions outside the table" not in (found := verdict(small, args)):
         ERRORS.append(f"a table that is too small: {found}")
+    # The function would leave a number behind. No linker looks at that.
+    (work / "a.o").write_bytes(referring(b"\xd1\x01"))
+    run(ALL["bald"], *args, "-o", output)
+    if "an input is not valid" not in (found := verdict(output, args)):
+        ERRORS.append(f"an object that is not valid: {found}")
     print("a function that no table has")
 
 

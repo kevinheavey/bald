@@ -150,6 +150,8 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 - `--cooperative-threading` is an error, like any unknown option.
 - Names stay mangled in the `name` section and in messages.
 - An option that would change the result and is not supported is an error.
+- Code with `ref.func` of a function that no table has: such a module needs a segment that declares the function. The Lean linker writes none, so its
+  own check refuses the module. LLD writes a module that engines refuse. Bald writes the segment.
 - `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
   user, as in LLD.
 - Members of an archive that are not object files are skipped, but LLVM bitcode is an error.
