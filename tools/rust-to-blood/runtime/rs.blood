@@ -56,7 +56,10 @@ pub enum ParseIntError {
 }
 
 @derive(Copy, Eq)
-pub struct TryFromIntError {}
+pub struct TryFromIntError {
+    /// Whether the number is below the least one, and not above the most.
+    below: bool
+}
 
 @derive(Copy, Eq)
 pub struct TryFromSliceError {}
@@ -2440,9 +2443,27 @@ pub fn ascii_words(s: view str) -> Vec<view str> {
     out
 }
 
-/// `split` by a text that is not empty.
+/// The pieces around an empty text: it is found before every char, and at the end.
+fn split_chars(s: view str, limit: u64) -> Vec<view str> {
+    let out: Vec<view str> = []
+    if limit == 0 { return out }
+    let from: u64 = 0
+    let at: u64 = 0
+    while out.len() + 1 < limit && from <= s.len() {
+        let part: view str = s[from..at]
+        out.push(part)
+        from = at
+        if at == s.len() { break }
+        at += char_len(std.text.scalar_at(s, at))
+    }
+    let part: view str = s[from..s.len()]
+    out.push(part)
+    out
+}
+
+/// `split` by a text.
 pub fn split(s: view str, separator: str, limit: u64) -> Vec<view str> {
-    if separator.len() == 0 { panic<()>("splitting by an empty text is not translated") }
+    if separator.len() == 0 { return split_chars(s, limit) }
     let out: Vec<view str> = []
     if limit == 0 { return out }
     let from: u64 = 0
@@ -2549,7 +2570,7 @@ pub fn ParseIntError.text(e: ParseIntError) -> str {
     }
 }
 
-pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {
+pub fn ParseIntError.debug(mut out: str, e: ParseIntError, alternate: bool) {
     let kind = match e {
         .Empty => "Empty"
         .InvalidDigit => "InvalidDigit"
@@ -2557,9 +2578,15 @@ pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {
         .NegOverflow => "NegOverflow"
         .Zero => "Zero"
     }
+    if alternate { return std.text.push(mut out, "ParseIntError {\n    kind: ${kind},\n}") }
     std.text.push(mut out, "ParseIntError { kind: ")
     std.text.push(mut out, kind)
     std.text.push(mut out, " }")
+}
+
+pub fn TryFromIntError.debug(e: TryFromIntError, alternate: bool) -> str {
+    let kind = if e.below { "NegOverflow" } else { "PosOverflow" }
+    if alternate { "TryFromIntError(\n    ${kind},\n)" } else { "TryFromIntError(${kind})" }
 }
 
 @overflow(wrap)
@@ -2947,6 +2974,35 @@ pub fn repeat<T: std.Copy>(xs: [T], n: u64) -> Vec<T> {
     out
 }
 
+/// `str::rsplit` by a text, which is looked for from the end.
+pub fn rsplit(s: view str, separator: str) -> Vec<view str> {
+    if separator.len() == 0 { return reversed(split_chars(s, std.u64.MAX)) }
+    let parts: Vec<view str> = []
+    let end = s.len()
+    while (try std.text.rfind(s[0..end], separator)).ok() is .Some(at) {
+        let part: view str = s[at + separator.len()..end]
+        parts.push(part)
+        end = at
+    }
+    let first: view str = s[0..end]
+    parts.push(first)
+    parts
+}
+
+/// `str::replace`, which finds an empty text before every char and at the end.
+pub fn replace(s: str, from: str, to: str) -> str {
+    if from.len() > 0 { return std.text.replace(s, from, to) }
+    let out: str = to.clone()
+    let at: u64 = 0
+    while at < s.len() {
+        let next = at + char_len(std.text.scalar_at(s, at))
+        std.text.push(mut out, s[at..next])
+        std.text.push(mut out, to)
+        at = next
+    }
+    move out
+}
+
 pub fn reversed(move parts: Vec<view str>) -> Vec<view str> {
     parts.reverse()
     parts
@@ -3057,6 +3113,10 @@ pub fn span_u8(a: u8, b: u8) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
 pub fn span_i64(a: i64, b: i64) -> u64 { if a < b { b.to_u64().wrapping_sub(a.to_u64()) } else { 0 } }
 @inline
 pub fn span_i32(a: i32, b: i32) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i16(a: i16, b: i16) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+@inline
+pub fn span_i8(a: i8, b: i8) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
 
 /// The arguments, after the name of the test or benchmark in the place of the program's.
 pub fn args() -> Vec<str> needs { std.sys.Env } {
@@ -3202,7 +3262,11 @@ pub fn Utf8Error.text(e: Utf8Error) -> str {
     "invalid utf-8 sequence of ${e.len} bytes from index ${e.valid}"
 }
 
-pub fn Utf8Error.debug(e: Utf8Error) -> str {
+pub fn Utf8Error.debug(e: Utf8Error, alternate: bool) -> str {
+    if alternate {
+        let len = if e.len == 0 { "None" } else { "Some(\n        ${e.len},\n    )" }
+        return "Utf8Error {\n    valid_up_to: ${e.valid},\n    error_len: ${len},\n}"
+    }
     let len = if e.len == 0 { "None" } else { "Some(${e.len})" }
     "Utf8Error { valid_up_to: ${e.valid}, error_len: ${len} }"
 }
@@ -3473,7 +3537,7 @@ pub fn FromUtf8Error.debug(mut out: str, e: FromUtf8Error, alternate: bool) {
         std.text.push_u64(mut out, e.bytes[i].to_u64())
     }
     std.text.push(mut out, "], error: ")
-    std.text.push(mut out, Utf8Error.debug(e.error))
+    std.text.push(mut out, Utf8Error.debug(e.error, false))
     std.text.push(mut out, " }")
 }
 

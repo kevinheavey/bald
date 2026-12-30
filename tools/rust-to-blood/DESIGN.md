@@ -93,6 +93,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | A value with a `Clone` written by hand or a filled cell in it is cloned by a function made for its type, part by part | Blood's `clone` copies the structure, and takes no cells | B, P |
 | A `RefCell` that changes through a reference, or that an `Rc` shares, is the number of a `std.hot` box. A borrow takes the value out and puts it back where Rust ends the borrow | Two `borrow_mut`s end the program in both. Two `borrow`s at once would do so only in Blood, and are refused | B, P |
+| A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |
+| `if let` and `let` with an `else` are refused where their value makes a temporary with a `Drop` | Rust drops it before the `else`, a Blood drop stands at the end of a block | R, P |
+| What an iterator goes over is evaluated where it is made if that could panic and its items could stay unread | Rust evaluates it there, a Blood loop only when it starts | R, P |
+| A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
@@ -157,6 +161,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
 | A text that `find` gives from a list in an item of a list is a copy, unless it can leave the function | Blood ties a view of it to the loop | P |
 | A list that a parameter lends to a struct is read by the parameter's name where another field of the struct changes later | Blood ties what is found by the struct to all of the struct | P |
+| Operands get names of their own where one of them can change what another one reads, by a `mut` or by a cell, and the code would not use each once and in order. An assignment reads its value before it finds its place | Rust evaluates each once and in order, and Blood an assigned place first | R, P |
+| What a loop or a kept iterator goes over gets a name if it is found by something that changes meanwhile | Rust finds it once, and a loop that counts would find it again | R, P |
+| An index that changes something, or that a call gives where a name is bound to the place, gets a name | A place can be read more than once | P |
+| The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
+| `collect`, `sum` and so on of a `zip` whose first part changes something is refused | Whether Rust evaluates one item more of it depends on what uses the `zip` | P |
+| `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
 | Text checked in a loop and kept after it stays rejected | Blood has no view of bytes as text, so the checked text is a copy that ends with the loop's turn | P |
 | A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |

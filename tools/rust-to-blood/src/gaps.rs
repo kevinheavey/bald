@@ -146,7 +146,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let thir = self.thir.clone();
         let chained = moves && !self.effects(scrutinee) && self.is_place(self.peel(scrutinee));
         if chained
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g)))
+            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.narrows(g)))
             && arms
                 .iter()
                 .any(|&a| self.moves(&thir[a].pattern) && (thir[a].guard.is_some() || !irrefutable(&thir[a].pattern)))
@@ -157,6 +157,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let lists = t.is_ref() && (t.peel_refs().is_slice() || t.peel_refs().is_array()) && self.effects(scrutinee);
         arms.iter().any(|&a| {
             let Some(guard) = thir[a].guard else { return false };
+            if self.effects(scrutinee) && self.narrows(guard) {
+                return true;
+            }
             // Blood compares no lists in a guard.
             if lists && irrefutable(&thir[a].pattern) && self.calls_in(guard) {
                 return true;
@@ -169,7 +172,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                     if text.is_some() && cx.gives_function(guard) {
                         return Ok(true);
                     }
-                    Ok(text.is_none_or(|text| acts(&text) || takes_part(&text)) || !lines.is_empty())
+                    let steps = text.is_none_or(|text| acts(&text) || cx.acts_in(guard, &text) || takes_part(&text));
+                    Ok(steps || !lines.is_empty())
                 });
                 steps.unwrap_or(false)
             })

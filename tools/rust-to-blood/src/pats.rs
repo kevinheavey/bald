@@ -933,7 +933,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
         };
         if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.guard_binds(g)))
+            && arms
+                .iter()
+                .any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.narrows(g) || self.guard_binds(g)))
         {
             let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
             let of = self.et(e);
@@ -1142,7 +1144,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
                 self.calls_in(*lhs) || self.calls_in(*rhs)
             }
-            ExprKind::Unary { arg, .. } | ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
+            ExprKind::Unary { arg, .. }
+            | ExprKind::Cast { source: arg }
+            | ExprKind::Deref { arg }
+            | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
             ExprKind::Let { expr, .. } => self.calls_in(*expr),
             _ => false,
         }
@@ -1211,7 +1216,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && self.thir.exprs.iter().any(|e| {
                 matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
             });
-        !owned && varies(place) || bounds.into_iter().any(varies)
+        !owned && varies(place) || bounds.into_iter().any(|text| varies(text) || crate::effects::calls(text))
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.

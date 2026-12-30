@@ -21,6 +21,19 @@ pub struct Pipe<'tcx> {
     pub live: bool,
 }
 
+impl Pipe<'_> {
+    /// Whether it gives nothing more after its first `None`.
+    fn is_fused(&self) -> bool {
+        let source = match &self.src {
+            Src::Local { .. } => false,
+            Src::Zip(a, b) | Src::Chain(a, b) => a.is_fused() && b.is_fused(),
+            Src::Peek { inner, .. } => inner.is_fused(),
+            _ => true,
+        };
+        source && !self.stages.iter().any(|s| matches!(s, Stage::MapWhile(..) | Stage::Scan(..)))
+    }
+}
+
 #[derive(Clone)]
 pub enum Src<'tcx> {
     /// `base[lo..hi]`. The items are references, or places if they are changed.
@@ -477,13 +490,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let value = self.val(e)?;
                 Ok(with(Src::Maybe { value: format!("std.Result.ok({value})") }, args.type_at(0)))
             }
-            "std::collections::VecDeque" if t.is_ref() && !is_mut(t) => {
-                let place = self.place(e)?;
-                Ok(slice(
-                    Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, args.type_at(0)),
-                    format!("rs.deque_view({place})"),
-                ))
-            }
             _ if def.did().is_local() => self.local_iterator(e, span),
             _ => no(span, format!("iterating over `{t}`")),
         }
@@ -709,10 +715,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let vec = self.temp("found", "Vec<(u64, view str)>", &format!("rs.match_indices({text}, {needle})"));
                 with(Src::Owned { vec })
             }
-            "VecDeque::iter" => {
-                let place = self.steady(args[0])?;
-                slice(format!("rs.deque_view({place})"))
-            }
+            // Blood has it as two lists, of which one is reversed.
+            "VecDeque::iter" => return no(span, "iterating over a `VecDeque`"),
             "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" | "slice::rchunks_exact" => {
                 if name == "slice::rchunks" {
                     return no(span, "`rchunks`");
@@ -786,6 +790,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let limited = kind.ends_with('n');
                 let limit = if limited { Some(self.val(args[1])?) } else { None };
                 let pattern = args[if limited { 2 } else { 1 }];
+                let limit = limit.map(|n| if crate::effects::calls(&n) { self.temp("count", "u64", &n) } else { n });
                 if self.is_function(pattern) {
                     // The closure runs only as far as the pieces are asked for.
                     if !matches!(kind, "split" | "splitn") {
@@ -822,7 +827,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.tr.ty(item, span)?;
                 let value = if is_literal(&value) { value } else { self.temp("value", &shown, &value) };
                 let left = match args.get(1) {
-                    Some(n) => Some(self.val(*n)?),
+                    Some(n) => {
+                        let left = self.val(*n)?;
+                        Some(if crate::effects::calls(&left) { self.temp("count", "u64", &left) } else { left })
+                    }
                     None => None,
                 };
                 with(Src::Repeat { value, left })
@@ -895,8 +903,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && !self.is_used_after(var.0, span)
     }
 
+    /// Whether it shows that a `zip` evaluates one more of its first part before the second one ends.
+    /// In Rust `for` does, and `collect` and `sum` don't if both lengths are known.
+    fn zip_acts(&mut self, pipe: &Pipe<'tcx>) -> bool {
+        match &pipe.src {
+            Src::Zip(a, b) => {
+                let acts = |cx: &mut Self, s: &Stage<'tcx>| match s {
+                    Stage::Map(clo, _) | Stage::Inspect(clo) => cx.closure_acts(clo),
+                    _ => false,
+                };
+                a.stages.iter().any(|s| acts(self, s)) || self.zip_acts(a) || self.zip_acts(b)
+            }
+            Src::Chain(a, b) => self.zip_acts(a) || self.zip_acts(b),
+            _ => false,
+        }
+    }
+
     fn zip(&mut self, a: ExprId, b: ExprId, item: Ty<'tcx>) -> R<Pipe<'tcx>> {
-        let first = self.pipeline(a)?;
+        let mut first = self.pipeline(a)?;
+        self.pin_before(&mut first, b, self.span(b))?;
         let second = self.into_pipe_any(b)?;
         Ok(Pipe { src: Src::Zip(Box::new(first), Box::new(second)), stages: Vec::new(), item, from: item, live: false })
     }
@@ -935,6 +960,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.zip(args[0], args[1], item).map(Some);
         }
         let mut pipe = self.pipeline(args[0])?;
+        if matches!(method, "skip" | "take" | "step_by" | "chain") {
+            self.pin_before(&mut pipe, args[1], span)?;
+        }
         // What the closure captures, and the counts, are fixed before the first item.
         let stage = match method {
             "map" => Stage::Map(self.closure_of(args[1])?, item),
@@ -1011,7 +1039,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Stage::StepBy(wait, unsuffixed(&step))
             }
             "chain" => {
-                let second = self.into_pipe_any(args[1])?;
+                let mut second = self.into_pipe_any(args[1])?;
+                self.found_now(&mut second, span)?;
                 return Ok(Some(Pipe {
                     src: Src::Chain(Box::new(pipe), Box::new(second)),
                     stages: Vec::new(),
@@ -1235,10 +1264,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Give an iterator that is kept its own position.
     pub fn settle(&mut self, pipe: &mut Pipe<'tcx>) -> R<()> {
         if !pipe.live {
+            if let Src::Pieces { .. } = pipe.src {
+                self.found_now(pipe, rustc_span::DUMMY_SP)?;
+            }
             match &mut pipe.src {
                 Src::Slice { base, lo, hi, .. } => {
                     if !self.is_path(base) && !base.ends_with(']') || base.starts_with("rs.") {
-                        let item = pipe_element(pipe.item);
+                        let item = pipe_element(pipe.from);
                         let shown = self.tr.ty(item, rustc_span::DUMMY_SP)?;
                         *base = self.temp("items", &list_of(&shown, base), base);
                     }
@@ -1689,6 +1721,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Chain(a, b) => {
                 let shown = self.tr.ty(t, span)?;
                 let (first, second) = if from_back { (b, a) } else { (a, b) };
+                if !first.is_fused() {
+                    // Rust never asks it again after its first `None`.
+                    return no(span, "keeping a `chain` whose first part can go on after its end");
+                }
                 let text = self.pull(first, from_back, span)?;
                 let found = self.temp("found", &format!("Option<{shown}>"), &text);
                 let (mut lines, text) = self.buffer(|cx| cx.pull(second, from_back, span))?;
@@ -1789,7 +1825,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
         body: Body<'_, 'a, 'tcx>,
     ) -> R<()> {
+        if continues.is_none() && breaks.is_empty() && self.zip_acts(&pipe) {
+            return no(span, "a `zip` whose first part changes something for each item");
+        }
         let mut pipe = pipe;
+        if continues.is_none() {
+            self.pin(&mut pipe, Some(span), span)?;
+        }
         self.prepare(&mut pipe);
         let pipe = pipe;
         let done = self.made();
@@ -1952,15 +1994,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (from, to) = (self.held_bound(lo, shown), self.held_bound(hi, shown));
                     if *inclusive {
                         // Counting down past the least value would wrap.
-                        let more = self.temp(
-                            "more",
-                            "bool",
-                            &if is_literal(&from) {
-                                format!("{from}{shown} <= {to}")
-                            } else {
-                                format!("{from} <= {to}")
-                            },
-                        );
+                        let least = if is_literal(&from) { format!("{from}{shown}") } else { from.clone() };
+                        let more = self.temp("more", "bool", &format!("{least} <= {to}"));
                         let i = self.temp("next", shown, &to);
                         lines!(format!("while {more}"), |cx| {
                             let name = cx.temp(hint_, shown, &i);
@@ -2193,7 +2228,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(());
         }
         let hint = name_of(pat);
-        let turns = |cx: &mut Self, pipe: Pipe<'tcx>| {
+        let turns = |cx: &mut Self, mut pipe: Pipe<'tcx>| {
+            cx.pin(&mut pipe, Some(span), span)?;
             let pipe = cx.looped(pipe, from, pat, body, &scopes, span)?;
             let item = pipe.item;
             cx.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
@@ -2437,13 +2473,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !copy {
                     return no(span, "`reduce` of values that are not `Copy`");
                 }
-                self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| {
-                    let before = cx.fresh("before");
-                    cx.push(format!("let .Some({before}) = {acc} else {{ break }}"));
-                    let text = cx.apply(&clo, vec![(before, item), (x, item)], span)?;
-                    cx.push(format!("{acc} = .Some({text})"));
-                    Ok(())
+                let fused = pipe.is_fused();
+                let (lines, ()) = self.buffer(|cx| {
+                    cx.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| {
+                        let before = cx.fresh("before");
+                        cx.push(format!("let .Some({before}) = {acc} else {{ break }}"));
+                        let text = cx.apply(&clo, vec![(before, item), (x, item)], span)?;
+                        cx.push(format!("{acc} = .Some({text})"));
+                        Ok(())
+                    })
                 })?;
+                if fused {
+                    self.out.extend(lines);
+                } else {
+                    // Rust asks for no more after a first `None`.
+                    self.push(format!("if {acc} is .Some(_) {}", braces(&lines)));
+                }
                 acc
             }
             "any" | "all" => {
