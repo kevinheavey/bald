@@ -19,39 +19,40 @@ def mark : Slice Std.U8 := .from [0#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac)
 
 /-- Each section but the last refers to symbol 1, the record at the place of its code address. -/
 instance : Calls Unit where
-  function0 _ := ok 1#usize -- align_of
-  function1 _ := ok true -- needs_drop
-  function2 := by intros; exact fail .undef -- fmt
+  function0 := by intros; exact fail .undef -- size_of
+  function1 _ := ok 1#usize -- align_of
+  function2 _ := ok true -- needs_drop
   function3 := by intros; exact fail .undef -- fmt
-  function4 b := ok (b,id) -- new
-  function5 _ := ok false -- into_inner
-  function6 _ _ _ := ok () -- store
-  function7 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- fmt
+  function5 b := ok (b,id) -- new
+  function6 _ := ok false -- into_inner
+  function7 _ _ _ := ok () -- store
   function8 := by intros; exact fail .undef -- ext_context
-  function9 := by intros; exact fail .undef -- decode_for
-  function10 _ _ _ _ := fail .undef
-  function11 _ _ _ _ := ok ()
-  function12 _ _ := ok none
-  function13 _ _ _ := ok ()
-  function14 := by intros; exact ok (.new _) -- cast_slice
-  function15 := ok false -- has_popcnt
-  function16 _ := ok false -- LinkStorage.lld_input_validation
-  function17 := by intros; exact fail .undef -- section_name
-  function18 := ok
-  function19 _ _ _ _ := ok (.Ok ())
-  function20 _ t _ := ok (t,(0#u32,0#u64))
-  function21 := by intros; exact fail .undef -- get
-  function22 _ := ok true
-  function23 := ok 1#usize -- current_num_threads
-  function24 _ i := ok (.Ok (.Full (if i = 2#usize then .from [] (by simp) else .from [⟨32#u64,4294967298#u64,0#i64⟩] (by simp; scalar_tac))))
-  function25 t v := match t with
+  function9 := by intros; exact fail .undef -- ext_context
+  function10 := by intros; exact fail .undef -- decode_for
+  function11 _ _ _ _ := fail .undef
+  function12 _ _ _ _ := ok ()
+  function13 _ _ := ok none
+  function14 _ _ _ := ok ()
+  function15 := by intros; exact ok (.new _) -- cast_slice
+  function16 := ok false -- has_popcnt
+  function17 _ := ok false -- LinkStorage.lld_input_validation
+  function18 := by intros; exact fail .undef -- section_name
+  function19 := ok
+  function20 _ _ _ _ := ok (.Ok ())
+  function21 _ t _ := ok (t,(0#u32,0#u64))
+  function22 := by intros; exact fail .undef -- get
+  function23 _ := ok true
+  function24 := ok 1#usize -- current_num_threads
+  function25 _ i := ok (.Ok (.Full (if i = 2#usize then .from [] (by simp) else .from [⟨32#u64,4294967298#u64,0#i64⟩] (by simp; scalar_tac))))
+  function26 t v := match t with
     | .Full rows => ok (.Full (.from (rows.val.mergeSort earlier) (by simp)),v)
     | _ => fail .undef
-  function26 _ i := ok (.Ok (if i = 2#usize then mark else frames)) -- section_bytes
-  function27 s _ := ok s
-  function28 _ _ _ _ := ok () -- record_gcpre
-  function29 _ _ := ok none -- gcpre
-  function30 _ := ok () -- read
+  function27 _ i := ok (.Ok (if i = 2#usize then mark else frames)) -- section_bytes
+  function28 s _ := ok s
+  function29 _ _ _ _ := ok () -- record_gcpre
+  function30 _ _ := ok none -- gcpre
+  function31 _ := ok () -- read
 
 def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
@@ -138,7 +139,7 @@ theorem under (k) (si : Std.Usize) : Under (object k) si where
     by_cases last : si = 2#usize <;> simp [last]
   sorts t t' v v' rs sort reads := by
     cases t with
-    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function25] at sort
+    | Compact _ => simp [bald_reloc_records.Relocations.in_offset_order,Calls.function26] at sort
     | Full rows =>
       obtain ⟨rfl,_⟩ := Prod.mk.inj (ok_injective (show ok _ = ok _ from sort))
       have same : rs = rows.val := by

@@ -120,7 +120,7 @@ private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], Section
 
 instance : bald_output_apply_types.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => ok (.new _)⟩
 private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
-private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : bald_gc_start_stop.Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 /-- The headers of the seven sections, for each translation. -/
@@ -153,37 +153,38 @@ private def obj : GcFile Unit :=
 
 /-- The tables of relocations. The other functions that this translation leaves out are not needed. -/
 private instance : bald_gc_mark.Calls Unit where
-  function0 := by intros; exact fail .undef -- align_of
-  function1 := by intros; exact fail .undef -- needs_drop
-  function2 := by intros; exact fail .undef -- fmt
+  function0 := by intros; exact fail .undef -- size_of
+  function1 := by intros; exact fail .undef -- align_of
+  function2 := by intros; exact fail .undef -- needs_drop
   function3 := by intros; exact fail .undef -- fmt
-  function4 := by intros; exact fail .undef -- new
-  function5 := by intros; exact fail .undef -- into_inner
-  function6 := by intros; exact fail .undef -- store
-  function7 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- fmt
+  function5 := by intros; exact fail .undef -- new
+  function6 := by intros; exact fail .undef -- into_inner
+  function7 := by intros; exact fail .undef -- store
   function8 := by intros; exact fail .undef -- ext_context
-  function9 := by intros; exact fail .undef -- decode_for
-  function10 _ _ _ _ := ok (.new _) -- drain_pre
-  function11 _ _ _ _ := ok ()
-  function12 _ _ := ok none
-  function13 _ _ _ := ok ()
-  function14 := by intros; exact fail .undef -- cast_slice
-  function15 := fail .undef -- has_popcnt
-  function16 _ := ok false -- LinkStorage.lld_input_validation
-  function17 := by intros; exact fail .undef -- section_name
-  function18 := ok
-  function19 _ _ _ _ := ok (.Ok ())
-  function20 _ t _ := ok (t,(0#u32,0#u64))
-  function21 := by intros; exact fail .undef -- get
-  function22 _ := ok true
-  function23 := fail .undef -- current_num_threads
-  function24 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
-  function25 _ _ := fail .undef
+  function9 := by intros; exact fail .undef -- ext_context
+  function10 := by intros; exact fail .undef -- decode_for
+  function11 _ _ _ _ := ok (.new _) -- drain_pre
+  function12 _ _ _ _ := ok ()
+  function13 _ _ := ok none
+  function14 _ _ _ := ok ()
+  function15 := by intros; exact fail .undef -- cast_slice
+  function16 := fail .undef -- has_popcnt
+  function17 _ := ok false -- LinkStorage.lld_input_validation
+  function18 := by intros; exact fail .undef -- section_name
+  function19 := ok
+  function20 _ _ _ _ := ok (.Ok ())
+  function21 _ t _ := ok (t,(0#u32,0#u64))
+  function22 := by intros; exact fail .undef -- get
+  function23 _ := ok true
+  function24 := fail .undef -- current_num_threads
+  function25 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
   function26 _ _ := fail .undef
-  function27 s _ := ok s
-  function28 := by intros; exact fail .undef -- record_gcpre
-  function29 := by intros; exact fail .undef -- gcpre
-  function30 := by intros; exact fail .undef -- read
+  function27 _ _ := fail .undef
+  function28 s _ := ok s
+  function29 := by intros; exact fail .undef -- record_gcpre
+  function30 := by intros; exact fail .undef -- gcpre
+  function31 := by intros; exact fail .undef -- read
 
 private def bound : Binding Unit where
   globals := [⟨(),0#u32,.Section ⟨0#u32,2#u32⟩,0#u8,0#u8,0#u8,0#u8,.None,false,false,default⟩]
