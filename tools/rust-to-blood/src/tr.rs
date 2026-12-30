@@ -143,6 +143,8 @@ pub struct Tr<'tcx> {
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     pub type_text: BTreeMap<String, String>,
+    pub objects: crate::dynamic::Objects<'tcx>,
+    pub any: crate::any::Kinds<'tcx>,
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
@@ -192,6 +194,8 @@ impl<'tcx> Tr<'tcx> {
             queue: VecDeque::new(),
             types: HashMap::new(),
             type_text: BTreeMap::new(),
+            any: Default::default(),
+            objects: Default::default(),
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
             constant_types: HashMap::new(),
@@ -408,7 +412,7 @@ impl<'tcx> Tr<'tcx> {
                     _ => name,
                 }
             }
-            _ if self.is_fn(t) => "f".to_owned(),
+            _ if self.is_callable(t) => "f".to_owned(),
             ty::Tuple(ts) if ts.is_empty() => "unit".to_owned(),
             ty::Tuple(ts) => ts.iter().map(|t| self.short(t)).collect::<Vec<_>>().join("_"),
             _ => t.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(),
@@ -421,6 +425,9 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether `&t` is passed and stored as `t` itself.
     pub fn by_value(&self, t: Ty<'tcx>) -> bool {
+        if self.is_object(t) {
+            return true;
+        }
         if matches!(t.kind(), ty::Str | ty::Slice(_) | ty::Dynamic(..))
             || !self.is_copy(t)
             || self.owns_text(t)
@@ -450,7 +457,9 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
-            || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t))
+            || sig.inputs().iter().any(|&t| {
+                self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t) || self.takes_function(t)
+            })
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -460,7 +469,7 @@ impl<'tcx> Tr<'tcx> {
             ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
                 self.lends(self.signature(*def, args.no_bound_vars().unwrap()).output())
             }
-            ty::Dynamic(..) => self.dyn_fn(t).is_some_and(|f| self.lends(f.1)),
+            ty::Dynamic(..) => self.dyn_signature(self.called_type(t)).is_some_and(|f| self.lends(f.1)),
             _ => false,
         }
     }
@@ -479,7 +488,7 @@ impl<'tcx> Tr<'tcx> {
         views(sig.output())
             && sig.inputs().iter().any(|t| {
                 // What it captures is not known.
-                if self.dyn_fn(*t).is_some() {
+                if self.dyn_signature(self.called_type(*t)).is_some() {
                     return true;
                 }
                 let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
@@ -638,6 +647,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn is_iterator(&self, t: Ty<'tcx>) -> bool {
         let t = if let ty::Ref(_, inner, ty::Mutability::Mut) = t.kind() { *inner } else { t };
         match t.kind() {
+            ty::Dynamic(..) => self.dyn_item(t).is_some(),
             ty::Adt(def, _) if self.is_rayon(def.did().krate) => self.is_parallel(t),
             ty::Adt(def, _) if !def.did().is_local() => {
                 let path = self.path(def.did());
@@ -690,7 +700,9 @@ impl<'tcx> Tr<'tcx> {
             ty::Str => "str".into(),
             ty::Never => "()".into(),
             ty::Tuple(ts) => {
-                let ts = ts.iter().map(|t| self.ty(t, span)).collect::<R<Vec<_>>>()?;
+                let ts = (ts.iter())
+                    .map(|t| if self.is_function_ref(t) { Ok("()".into()) } else { self.ty(t, span) })
+                    .collect::<R<Vec<_>>>()?;
                 if ts.len() == 1 {
                     return no(span, "a tuple of one element");
                 }
@@ -718,6 +730,8 @@ impl<'tcx> Tr<'tcx> {
                 _ => format!("view {}", self.ty(*t, span)?),
             },
             ty::Ref(_, t, ty::Mutability::Mut) => return no(span, format!("`&mut {t}` as a value")),
+            ty::Dynamic(..) if self.is_object(t) => self.object_name(t),
+            ty::Dynamic(..) if self.is_any(t) => self.any_name(),
             ty::Dynamic(..) if self.is_dyn_error(t) => format!("[rs.Link<{}>]", self.cause()),
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
@@ -734,6 +748,7 @@ impl<'tcx> Tr<'tcx> {
             return Ok(text);
         }
         Ok(match path.as_str() {
+            "std::option::Option" if self.maybe_signature(t).is_some() => "Option<()>".into(),
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
@@ -778,6 +793,7 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::sync::Arc" | "std::rc::Rc" if self.is_shared_bytes(t) => "Vec<u8>".into(),
             "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
             "std::time::Instant" | "std::time::Duration" => "u64".into(),
@@ -848,6 +864,9 @@ impl<'tcx> Tr<'tcx> {
             text.push_str(&format!("@derive({})\n", derives.join(", ")));
         }
         let lent = self.lent_fields(this);
+        for (field, _) in self.function_places(this).iter().rev() {
+            text.insert_str(0, &format!("// `{}`, a function, is passed beside this.\n", &field[1..]));
+        }
         for (_, field, _) in &lent {
             text.insert_str(0, &format!("// `{field}`, a `&mut`, is passed beside this.\n"));
         }
@@ -859,6 +878,9 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
+                if def.is_struct() && tr.is_function_ref(t) {
+                    continue;
+                }
                 let shown = if tr.owned_text(def, field) {
                     "str".into()
                 } else if tr.owned_list(def, field) {
@@ -957,14 +979,16 @@ impl<'tcx> Tr<'tcx> {
     /// Types can hold each other: one in `seen` adds nothing.
     fn holds_view_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
         !t.is_ref()
+            && self.maybe_signature(t).is_none()
             && match t.kind() {
-                ty::Tuple(ts) => ts.iter().any(|t| t.is_ref() || self.holds_view_(t, seen)),
+                ty::Tuple(ts) => ts.iter().any(|t| t.is_ref() && !self.is_callable(t) || self.holds_view_(t, seen)),
                 ty::Array(t, _) => t.is_ref() || self.holds_view_(*t, seen),
                 ty::Adt(def, args) if def.did().is_local() => {
                     seen.insert(t)
                         && def.all_fields().any(|f| {
                             let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            let lent = field.ref_mutability() == Some(ty::Mutability::Mut);
+                            let lent =
+                                field.ref_mutability() == Some(ty::Mutability::Mut) || self.is_function_ref(field);
                             !self.holds(field, *def)
                                 && !lent
                                 && !self.owned_list(*def, f)
@@ -1019,7 +1043,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 around.push(t);
                 let good = self.tcx.is_automatically_derived(found)
-                    && self.lent_fields(t).is_empty()
+                    && !self.carries(t)
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                         !self.holds(field, *def) && self.structural_(field, tr, two, around)
@@ -1077,13 +1101,16 @@ impl<'tcx> Tr<'tcx> {
 
     /// How a parameter is passed, and its type.
     pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
-        if self.carries(t) && self.lent_fields(t).is_empty() {
+        if self.carries(t) && self.lent_fields(t).is_empty() && !self.all_beside(t) {
             return no(span, "a parameter with a struct in it that has a `&mut` field");
         }
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.
             ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {
                 return self.param_type(*inner, span);
+            }
+            ty::Ref(_, inner, ty::Mutability::Mut) if self.is_object(*inner) => {
+                return no(span, format!("`{t}`, which changes a value of a type that is not known"));
             }
             ty::Ref(_, inner, ty::Mutability::Mut) => ("mut ", self.ty(*inner, span)?),
             ty::Ref(..) => {
@@ -1135,6 +1162,9 @@ impl<'tcx> Tr<'tcx> {
             if looks {
                 shown = "str".into();
             }
+            if !self.function_places(t).is_empty() {
+                return no(span, format!("type `{pointer}`"));
+            }
             let mode = if looks || self.pointer_moves(sig.inputs(), t) { "move " } else { mode };
             inputs.push(format!("{mode}{shown}"));
             for (_, _, of) in self.lent_fields(t) {
@@ -1157,7 +1187,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     pub fn run(&mut self) {
-        while let Some((def, args, name)) = self.queue.pop_front() {
+        while let Some((def, args, name)) = self.next() {
             let known = self.fns.len();
             let before = std::mem::take(&mut self.translated);
             let made = crate::exprs::function(self, def, args, &name);
@@ -1174,7 +1204,25 @@ impl<'tcx> Tr<'tcx> {
             }
             self.written_for.extend(self.fns.iter().skip(known).map(|f| (f.name.clone(), def.to_def_id())));
         }
+        self.write_objects();
         self.drop_failed();
+    }
+
+    /// The next function to translate; what the methods of a `dyn` stand for comes last.
+    fn next(&mut self) -> Option<(LocalDefId, GenericArgsRef<'tcx>, String)> {
+        while self.queue.is_empty() && self.fill_objects() {}
+        self.queue.pop_front()
+    }
+
+    /// Functions that need a caller from another crate, and all that call them.
+    pub fn uncall(&mut self, names: &[String]) {
+        for name in names {
+            for id in self.bodies.get(name).into_iter().flatten() {
+                self.translated.remove(id);
+            }
+            self.failed.insert(name.clone());
+        }
+        self.fns.retain(|f| !names.contains(&f.name));
     }
 
     /// What calls a refused function goes too, so that the rest still builds.
@@ -1538,6 +1586,10 @@ impl<'tcx> Tr<'tcx> {
             text.push_str(constant);
         }
         if let Some(def) = self.cause_text() {
+            text.push('\n');
+            text.push_str(&def);
+        }
+        if let Some(def) = self.any_text() {
             text.push('\n');
             text.push_str(&def);
         }

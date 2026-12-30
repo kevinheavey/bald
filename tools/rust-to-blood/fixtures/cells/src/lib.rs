@@ -1,5 +1,6 @@
 //! Locks in lists, options and closures, which are cells in Blood.
 use rayon::prelude::*;
+use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -22,6 +23,45 @@ impl<T: ?Sized> Lock<T> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         f(&mut guard)
     }
+}
+
+/// Not in a copy.
+#[derive(Default)]
+pub struct Ahead(Lock<Option<Box<dyn Any + Send>>>);
+
+impl Ahead {
+    pub fn is_empty(&self) -> bool {
+        self.0.with(|kept| kept.is_none())
+    }
+
+    pub fn keep(&self, facts: impl Any + Send) {
+        self.0.with(|kept| *kept = Some(Box::new(facts)));
+    }
+
+    /// What was kept, if it is a `T`.
+    pub fn take<T: Any + Send>(&self) -> Option<T> {
+        let kept = self.0.with(Option::take)?;
+        kept.downcast().ok().map(|facts| *facts)
+    }
+}
+
+#[derive(Default)]
+struct Early {
+    name: String,
+    ahead: Ahead,
+}
+
+#[test]
+fn facts_of_any_type() {
+    let all: Vec<Early> = (0..4).map(|i| Early { name: format!("e{i}"), ..Default::default() }).collect();
+    all[0].ahead.keep(7u32);
+    all[1].ahead.keep(vec![String::from("x")]);
+    all[2].ahead.keep((1u8, all[2].name.clone()));
+    assert_eq!(all.iter().filter(|e| e.ahead.is_empty()).count(), 1);
+    assert_eq!((all[0].ahead.take::<u32>(), all[0].ahead.take::<u32>()), (Some(7), None));
+    assert_eq!((all[1].ahead.take::<u32>(), all[1].ahead.is_empty()), (None, true));
+    assert_eq!(all[2].ahead.take::<(u8, String)>(), Some((1, "e2".to_owned())));
+    assert_eq!(all[3].ahead.take::<Vec<String>>(), None);
 }
 
 /// Not in a copy.

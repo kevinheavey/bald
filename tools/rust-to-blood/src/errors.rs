@@ -106,6 +106,24 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(format!("rs.Error.new({text}, {cause}, {tail})"))
     }
 
+    /// A reference to an error as a `&dyn Error`: a chain that has a copy of it. Nothing can change it
+    /// in the meantime.
+    pub fn error_ref(&mut self, source: ExprId, span: Span) -> R<String> {
+        let t = self.et(source).builtin_deref(true).unwrap();
+        if t.is_ref() || self.tr.holds_view(t) || !t.is_freeze(self.tr.tcx, self.tr.env()) {
+            return no(span, format!("a `{t}` as a `&dyn Error`"));
+        }
+        if self.output().is_some_and(|t| self.tr.refers(t)) {
+            return no(span, "a `&dyn Error` of an error that this function could give a part of back");
+        }
+        let x = self.val(source)?;
+        let x = self.hold(&x, t, "cause", span)?;
+        let copy = if self.tr.is_copy(t) { x } else { self.copy_of(&x) };
+        let error = self.error_from(&copy, t, Link::Error, span)?;
+        let shown = format!("rs.Error<{}>", self.tr.cause());
+        Ok(format!("{}.links[..]", self.temp("error", &shown, &error)))
+    }
+
     /// The text of an error, what `Cause` holds for it, and its sources.
     pub fn error_parts(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<(String, String, String)> {
         let x = self.hold(x.trim_start_matches("move "), t, "cause", span)?;

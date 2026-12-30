@@ -53,6 +53,7 @@ bald-elf-sparc64-plt
 bald-elf-x86-64
 bald-env
 bald-error
+bald-error-core
 bald-file-ranges
 bald-folded-sections
 bald-gcc-lto-policy
@@ -95,6 +96,8 @@ bald-merge-eligibility
 bald-msvc-profile
 bald-msvc-reader
 bald-msvc-syntax
+bald-output-apply-aarch64
+bald-output-apply-aarch64-rare
 bald-output-apply-arm
 bald-output-eh-reloc
 bald-output-prepare

@@ -26,7 +26,13 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 27] = [
+const HANDS_ON: [&str; 33] = [
+    "Arc::new",
+    "Arc::into_inner",
+    "Arc::try_unwrap",
+    "Rc::new",
+    "Rc::into_inner",
+    "Rc::try_unwrap",
     "bool::then_some",
     "Try::branch",
     "Result::unwrap",
@@ -215,6 +221,9 @@ impl<'tcx> Tr<'tcx> {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
+                "std::sync::Arc" | "std::rc::Rc" if self.shared_of(t).is_some() => {
+                    self.dropped_in(args.type_at(0), around)
+                }
                 "std::sync::Mutex" if self.dropped_in(args.type_at(0), around) == Dropped::Never => {
                     Dropped::Fields(vec![(String::new(), How::Lock)])
                 }

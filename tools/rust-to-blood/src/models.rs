@@ -391,6 +391,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut parts = t.walk();
         while let Some(arg) = parts.next() {
             let Some(t) = arg.as_type() else { continue };
+            if self.tr.sole_of(t).is_some() {
+                return no(span, format!("a second owner of a value that must be dropped: `{t}`"));
+            }
             if self.tr.shared_of(t).is_some() {
                 // A clone of the pointer clones nothing in it.
                 parts.skip_current_subtree();
@@ -1396,6 +1399,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("[{one}; {n}]")
                 }
             }
+            ty::Adt(..) if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() => {
+                self.maybe_function(None, t, span)?
+            }
             ty::Adt(def, args) => {
                 if let Some(text) = self.shared_made(t, None, span)? {
                     return Ok(text);
@@ -1622,7 +1628,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Str => Needle::Text(self.view(e)?),
             ty::Adt(..) if self.tr.adt_is(of, "String") => Needle::Text(self.view(e)?),
-            ty::Closure(..) | ty::FnDef(..) => Needle::Test(self.closure_arg_text(e)?),
+            _ if self.tr.is_callable(of) => Needle::Test(self.closure_arg_text(e)?),
             ty::Array(c, _) | ty::Slice(c) if c.is_char() => {
                 let list = self.view(e)?;
                 if let Some(test) = crate::gaps::one_of(&list) {
@@ -1816,6 +1822,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
             if !name.is_empty() {
                 cx.items.insert(name.clone());
+                cx.same_function(subject, &name);
                 if variant == "Some" && subject.starts_with("rs.text_view(") {
                     cx.see_view(&format!("{name}: str"));
                 }
@@ -1854,6 +1861,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let whole = of.peel_refs();
         let ty::Adt(_, generic) = whole.kind() else { return Ok(None) };
         let item = generic.type_at(0);
+        if let Some(same) = self.same_option(method, args[0], whole)? {
+            return Ok(Some(same));
+        }
         let result = self.tr.adt_is(whole, "Result");
         let good = if result { "Ok" } else { "Some" };
         let error = if result { Some(generic.type_at(1)) } else { None };
@@ -1984,6 +1994,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     text
                 };
+                let root = text.split('.').next().unwrap_or("");
+                if method == "as_ref"
+                    && !result
+                    && text.contains('.')
+                    && !self.is_param(root)
+                    && self.output().is_some_and(|t| self.tr.refers(t))
+                    && !self.tr.holds_view(item)
+                {
+                    // Blood takes what an arm finds in a part of a view for the arm's own.
+                    return Ok(Some(format!("rs.as_ref({text})")));
+                }
                 let inner = item.builtin_deref(true).unwrap_or(item);
                 if method == "as_ref" && !result && self.tr.adt_is(item, "Vec") && self.is_path(&text) {
                     let of = generic_first(item);
@@ -2031,7 +2052,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => {}
         }
-        if wants_mut || self.has_mut(whole) {
+        if wants_mut || self.has_mut(whole) && !self.tr.all_beside(whole) {
             return no(span, format!("`{method}` on `{whole}`"));
         }
         let bad: (&str, &str) = if result { ("Err", "e") } else { ("None", "") };
@@ -2221,6 +2242,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     bad,
                     |_, _| Ok(".None".into()),
                 )?;
+                if !self.tr.function_places(whole).is_empty() {
+                    let kept = self.temp("kept", &shown, &text);
+                    self.same_function(&subject, &kept);
+                    return Ok(Some(kept));
+                }
                 self.kept("kept", &shown, &text, output)
             }
             "or" => {
@@ -2371,7 +2397,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Everything else
 
     pub fn is_function(&self, e: ExprId) -> bool {
-        self.tr.is_fn(self.et(e))
+        self.tr.is_callable(self.et(e))
     }
 
     /// Text for a slot that keeps it: a slice needs a name first.
@@ -2447,6 +2473,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
         }
+        if name == "bool::then_some" && self.tr.maybe_signature(t).is_some() {
+            return self.function_if(args[0], args[1]);
+        }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
         }
@@ -2465,6 +2494,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.any_call(def, generic, args, t, span)? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
@@ -3221,7 +3253,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let item = if text { self.temp("item", "view str", &a[0]) } else { a[0].clone() };
                 format!("Vec.filled({}, {item})", unsuffixed(&a[1]))
             }
-            "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
+            // A `Box<[T]>` is a `Vec` already.
+            "slice::into_vec" => self.val(args[0])?,
+            "boxed::box_assume_init_into_vec_unsafe" => {
                 let value = self.vec_items(args[0], span)?;
                 self.val(value)?
             }

@@ -15,8 +15,10 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod any;
 mod behind;
 mod collections;
+mod dynamic;
 mod entries;
 mod errors;
 mod exprs;
@@ -24,7 +26,6 @@ mod fallible;
 mod fields;
 mod fmt;
 mod found;
-mod functions;
 mod gaps;
 mod guards;
 mod hashing;
@@ -121,6 +122,8 @@ impl Callbacks for Translate {
     fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let (mut tr, tests, mut benches) = self.translated(tcx, Vec::new());
         // See `locks`: some locks may have to be cells.
+        let gained =
+            |tr: &tr::Tr<'tcx>| (tests.iter().filter(|t| !tr.failed.contains(&t.function)).count(), tr.fns.len());
         let (mut cells, mut wanted) = (Vec::new(), tr.wanted.clone());
         loop {
             wanted.retain(|of| !cells.contains(of));
@@ -134,7 +137,7 @@ impl Callbacks for Translate {
             }
             let again = self.translated(tcx, cells.clone());
             wanted = again.0.wanted.clone();
-            if again.0.failed.len() < tr.failed.len() {
+            if gained(&again.0) > gained(&tr) {
                 (tr, _, benches) = again;
             }
         }
