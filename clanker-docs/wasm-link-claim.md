@@ -232,6 +232,22 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
 
+**Which fields have a claim.** `Contents` asks for one for each field, and `Read.claims` assumes it. `Link.claim_exists` in
+[WasmLinkClaimed](../verification/WasmLinkClaimed.lean) proves it from `Link.Allows`: conditions on the symbol that a field names, one for each way to have no claim.
+Bald refuses links that don't meet them, or the claim leaves them out:
+
+| Conditions of `Allows` | Where they come from | Proof |
+| --- | --- | --- |
+| `symbol`, `takes`, `typed`, `tagged`, `place` | Reading: a relocation names a symbol of a kind that fits its type | Open |
+| `means`, `there` | `imports::run` refuses undefined names | Open |
+| `stored` | `unknown_addresses` and `words_in_code` in [`bald-wasm-asks`](../crates/bald-wasm-asks/src/lib.rs) | [`unknown_ok`, `words_ok`](../verification/aeneas/WasmAsksFound.lean) |
+| `reaches`, `fixed` | For pointers from their own place, `from_loader` in movable modules and `Link.stretched` in others. For table entries, `unknown_addresses`. For the rest, `Patcher::value` | [`loaded_ok`](../verification/aeneas/WasmAsksFound.lean), `unknown_ok`, `value_ok` |
+| `thread` | `Patcher::value` refuses missing thread-locals | `value_ok` |
+| `untrapped`, `global` | Files that agree on types (`Link.beyond`) | Open |
+
+What the three functions of `bald-wasm-asks` get from their caller, which symbols are imported and what may be preempted, is not proved. Nor are the steps from these theorems to
+`Allows`. [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks the whole on links with one field each.
+
 **Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
 
 - `join_ok` in [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): `bald_wasm_image_data::join` patches each kept segment once, and adds common symbols and

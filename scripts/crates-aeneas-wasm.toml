@@ -829,3 +829,16 @@ where
     if hit then ok (some (before, x, rest)) else split (before ++ [x]) rest same"""
 "hashbrown_1.table.Entry.or_insert" = "fun e x => match e with | .Occupied o => ok (o, .Occupied) | .Vacant t => ok ((t, x, []), .Occupied)"
 "hashbrown_1.table.OccupiedEntry.get" = "fun (_, x, _) => ok x"
+
+# The checks of what live code and data ask the loader for.
+[wasm-asks]
+roots = ["crate::unknown_addresses", "crate::words_in_code", "crate::from_loader"]
+include = ["bald_wasm_object::_", "bald_wasm_reloc_field::_"]
+labels = true
+arbitrary = true
+cases = "WasmAsksCases"
+modules = { Straight = [], WasmRun = [], WasmAsksFound = ["unknown_ok", "words_ok", "loaded_ok"] }
+[wasm-asks.models]
+"hashbrown_1.set.HashSet" = "List T"
+"hashbrown_1.set.HashSetTRandomStateGlobal.new" = "ok []"
+"hashbrown_1.set.HashSet.insert" = "fun s x => do let there ← s.foldr (fun k rest => do let same ← corecmpEqInst.partialEqInst.eq x k; if same then ok true else rest) (ok false); ok (!there, if there then s else x :: s)"

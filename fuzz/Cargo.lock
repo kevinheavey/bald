@@ -7013,6 +7013,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-asks"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-object",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-binary"
 version = "8.2.0"
 dependencies = [
@@ -7542,6 +7550,7 @@ dependencies = [
  "bald-error",
  "bald-input-archive",
  "bald-timing",
+ "bald-wasm-asks",
  "bald-wasm-dso",
  "bald-wasm-gc-types",
  "bald-wasm-got-module",

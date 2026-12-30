@@ -395,3 +395,8 @@ MoveNamed	wasm-memory-types	src/lib.rs	&& name == "__wasm_call_ctors"	&& name !=
 MoveOwn	wasm-memory-types	src/lib.rs	ids[r.0][s.index as usize - o.imports.len()]	ids[r.0][s.index as usize]	some [0, 4, 7, 20, 9]	some [0, 4, 7, 21, 9]	WasmFunctionMoves	moves_ok
 StartNull	wasm-room	src/lib.rs	0 if global_base.is_none() && addressed() => 16	0 if global_base.is_some() && addressed() => 16	[some 16, some 0, some 0]	[some 0, some 0, some 16]	WasmRoomStart	start_ok
 PlaceFlag	wasm-memory-layout	src/lib.rs	*memory_end = flag.checked_add(4)	*memory_end = flag.checked_add(2)	some (12, 16)	some (12, 14)	WasmEdges	flag_ok
+ReachKind	wasm-asks	src/lib.rs	matches!(r.kind, 1 | 3 | 4 | 14 | 15 | 18)	matches!(r.kind, 1 | 3 | 4 | 14 | 15)	(some [(18, 0), (4, 1)], some [(4, 1), (24, 1)])	(some [(4, 1)], some [(4, 1), (24, 1)])	WasmAsksFound	unknown_ok
+ReachTable	wasm-asks	src/lib.rs	!matches!(r.kind, 12 | 24)	!matches!(r.kind, 12)	(some [(18, 0), (4, 1)], some [(4, 1), (24, 1)])	(some [(18, 0), (4, 1)], some [(4, 1)])	WasmAsksFound	unknown_ok
+ReachWord	wasm-asks	src/lib.rs	if matches!(r.kind, 2 | 5 | 16 | 19) {	if matches!(r.kind, 2 | 5 | 16) {	(some true, some false)	(some false, some false)	WasmAsksFound	words_ok
+ReachRelative	wasm-asks	src/lib.rs	if relative && reach != Reach::Here {	if relative && reach == Reach::Nowhere {	(some (some [3, 2]), some none)	(some (some [3, 2]), some (some [2]))	WasmAsksFound	loaded_ok
+ReachGlobal	wasm-asks	src/lib.rs	!matches!(r.kind, 2 | 5 | 7 | 13 | 16 | 19)	!matches!(r.kind, 2 | 5 | 7 | 16 | 19)	(some (some [3, 2]), some none)	(some (some [2, 3]), some none)	WasmAsksFound	loaded_ok
