@@ -4,54 +4,25 @@ import PartialLoop
 import SliceParts
 
 /-! GNU mode sorts the import descriptors, which have one size. See clanker-docs/pe-link-claim.md. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_gnu_import_order PartialLoop
+open Aeneas Aeneas.Std Result core.iter.traits.iterator bald_pe_gnu_import_order PartialLoop
 namespace PeDeal
 
-/-- What a vector gives next: its first item, and the rest. -/
-private theorem next_ok {α : Type} (v : alloc.vec.Vec α) : Gives (alloc.vec.into_iter.IteratorIntoIter.next v) fun r =>
-    (r.1 = none ∧ v.val = []) ∨ ∃ a rest, r.1 = some a ∧ v.val = a :: rest ∧ (show alloc.vec.Vec α from r.2).val = rest := by
-  unfold alloc.vec.into_iter.IteratorIntoIter.next
-  split
-  · rename_i none_
-    exact Gives.ret (.inl ⟨rfl,none_⟩)
-  · rename_i a rest some_
-    exact Gives.ret (.inr ⟨a,rest,rfl,some_,by simp⟩)
-
-/-- What both give next: a pair, until one has no more. -/
-private theorem pair_ok {α β : Type} (a : alloc.vec.Vec α) (b : alloc.vec.Vec β) : Gives (core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
-      (core.iter.traits.iterator.IteratorVecIntoIter α) (core.iter.traits.iterator.IteratorVecIntoIter β) ⟨a,b⟩) fun r =>
-    (r.1 = none ∧ a.val.zip b.val = []) ∨ ∃ x y, r.1 = some (x,y) ∧ a.val.zip b.val = (x,y) :: (show alloc.vec.Vec α from r.2.fst).val.zip (show alloc.vec.Vec β from r.2.snd).val := by
-  unfold core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next
-  refine Gives.step (m := alloc.vec.into_iter.IteratorIntoIter.next a) fun ⟨oa,a'⟩ ha => ?_
-  rcases next_ok a _ ha with ⟨e,none_⟩ | ⟨x,rest,e,all,left⟩
-  · obtain rfl : oa = none := e
-    exact Gives.ret (.inl ⟨rfl,by simp [none_]⟩)
-  · obtain rfl : oa = some x := e
-    refine Gives.step (m := alloc.vec.into_iter.IteratorIntoIter.next b) fun ⟨ob,b'⟩ hb => ?_
-    rcases next_ok b _ hb with ⟨e,none_⟩ | ⟨y,rest',e,all',left'⟩
-    · obtain rfl : ob = none := e
-      exact Gives.ret (.inl ⟨rfl,by simp [none_]⟩)
-    · obtain rfl : ob = some y := e
-      refine Gives.ret (.inr ⟨x,y,rfl,?_⟩)
-      rw [all,all',List.zip_cons_cons]
-      exact congrArg _ (congrArg₂ List.zip left.symm left'.symm)
-
-private theorem zipped {K T : Type} (things : alloc.vec.Vec (K × T)) (places : alloc.vec.Vec Std.U64) (dealt : alloc.vec.Vec (T × Std.U64)) :
-    Gives (deal_loop ⟨things,places⟩ dealt) fun r => r.val = dealt.val ++ (things.val.zip places.val).map fun p => (p.1.2,p.2) := by
-  unfold deal_loop
-  refine Gives.loops (fun x : core.iter.adapters.zip.Zip (alloc.vec.Vec (K × T)) (alloc.vec.Vec Std.U64) × alloc.vec.Vec (T × Std.U64) =>
-    x.2.val ++ (x.1.fst.val.zip x.1.snd.val).map (fun p => (p.1.2,p.2)) = dealt.val ++ (things.val.zip places.val).map fun p => (p.1.2,p.2)) ?_ rfl
-  intro ⟨⟨a,b⟩,acc⟩ inv
-  unfold deal_loop.body
-  refine Gives.step fun ⟨o,it⟩ h => ?_
-  rcases pair_ok a b _ h with ⟨e,none_⟩ | ⟨⟨k,t⟩,place,e,all⟩
-  · obtain rfl : o = none := e
-    exact Gives.ret (by rw [← inv,none_]; simp)
-  · obtain rfl : o = some ((k,t),place) := e
-    refine Gives.step fun acc' h2 => Gives.ret ?_
-    dsimp only
-    rw [pushed _ h2,← inv,all]
-    simp
+private theorem zipped {I J α β : Type} {it : Iterator I α} {jt : Iterator J β} {i : I} {xs : List α} (h : it.Yields i xs) :
+    ∀ {j : J} {ys : List β}, jt.Yields j ys → (core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair it jt).Yields ⟨i,j⟩ (xs.zip ys) := by
+  induction h with
+  | @nil s t stop =>
+    intro j ys _
+    refine .nil (t := ⟨t,j⟩) ?_
+    simp [core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,stop]
+  | @cons s t x xs step _ ih =>
+    intro j ys k
+    cases k with
+    | @nil _ u stop =>
+      refine .nil (t := ⟨t,u⟩) ?_
+      simp [core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,step,stop]
+    | @cons _ u y ys step' rest =>
+      refine .cons (t := ⟨t,u⟩) ?_ (ih rest)
+      simp [core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,step,step']
 
 /-- **The things and the places stay the same,** only who has which changes. As the descriptors have one size, this is `Packed.Step.exchange`. -/
 theorem deal_ok {K T : Type} (ord : core.cmp.Ord K) (cmp : K → K → Ordering) [Std.TransCmp cmp] (is : ∀ a b, ord.cmp a b = ok (cmp a b))
@@ -79,13 +50,20 @@ theorem deal_ok {K T : Type} (ord : core.cmp.Ord K) (cmp : K → K → Ordering)
   refine Gives.step fun ii h5 => Gives.step fun iter h6 => ?_
   obtain rfl := SliceParts.ok_same (show ok (⟨out⟩ : alloc.vec.Vec (K × T)) = ok ii from h5)
   obtain rfl := SliceParts.ok_same (show ok (⟨⟨out⟩,⟨s3⟩⟩ : core.iter.adapters.zip.Zip (alloc.vec.Vec (K × T)) (alloc.vec.Vec Std.U64)) = ok iter from (Straight.pass (x := (⟨s3⟩ : alloc.vec.Vec Std.U64)) rfl _).symm.trans h6)
-  intro r h7
-  have all := zipped _ _ _ r h7
+  refine Gives.step fun m h7 => ?_
+  obtain rfl := SliceParts.ok_same (show ok (⟨⟨⟨out⟩,⟨s3⟩⟩,()⟩ : core.iter.adapters.map.Map (core.iter.adapters.zip.Zip (alloc.vec.Vec (K × T)) (alloc.vec.Vec Std.U64)) Unit) = ok m from h7)
+  intro r h8
   have things_ : out.val.Perm things.val := sorted_ ▸ StableLists.perm _
   have len : out.val.length = s3.val.length := by rw [things_.length_eq,places_.length_eq,as_many]
   have front : (out.val.zip s3.val).map (·.1) = out.val := List.map_fst_zip (by omega)
   have back : (out.val.zip s3.val).map (·.2) = s3.val := List.map_snd_zip (by omega)
-  rw [show r.val = (out.val.zip s3.val).map fun p => (p.1.2,p.2) from all.trans (List.nil_append _)]
+  have yields := (zipped (Iterator.Yields.ofVec ⟨out⟩) (Iterator.Yields.ofVec ⟨s3⟩)).map (deal.closure_1.Insts.CoreOpsFunctionFnMutTuplePairPairU64PairTU64 T ord) () (fun p => (p.1.2,p.2)) fun _ _ => rfl
+  obtain ⟨v,run',is⟩ := yields.collect (by
+    have := out.property
+    simp only [List.length_map,List.length_zip]
+    exact Nat.le_trans (Nat.min_le_left _ _) this)
+  obtain rfl := SliceParts.ok_same (run'.symm.trans h8)
+  rw [show v.val = (out.val.zip s3.val).map fun p => (p.1.2,p.2) from is]
   constructor
   · rw [List.map_map,show ((·.1) ∘ fun p : (K × T) × Std.U64 => (p.1.2,p.2)) = (·.2) ∘ (·.1) from rfl,← List.map_map,front]
     exact things_.map _

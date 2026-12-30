@@ -233,10 +233,10 @@ modules = { Straight = [], PartialLoop = [], SliceParts = [], StableLists = [], 
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 
 [pe-placements]
-roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::destination", "crate::Placements::spread", "crate::Placements::shift_but", "crate::Placements::relocate", "crate::Slots::get", "crate::Slots::count", "crate::Writers::place", "crate::Writers::write"]
+roots = ["crate::Placements::shift", "crate::Placements::join", "crate::Placements::send", "crate::Placements::spread", "crate::Placements::relocate", "crate::Slots::get", "crate::Slots::count", "crate::Writers::place", "crate::Writers::write"]
 include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "destination_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], PeStays = ["block_ok", "shift_but_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "shift_but_place", "relocate_place"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_runs", "count_ok"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"], MoveExample = ["merged", "sent", "spread_", "shifted_but", "relocated", "ends"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], SliceParts = [], PeMoves = ["shift_ok", "join_ok", "send_ok", "distance_ok", "spread_ok", "relocate_ok"], LowestBit = ["ones_step"], MarkHot = [], LowCount = ["count_low"], PeSlots = ["get_runs", "count_ok"], PeSpots = ["shift_place", "join_place", "send_place", "spread_place", "relocate_place"], PeWritten = ["place_ok", "write_ok", "Placed.each", "Copied.each"], MoveExample = ["merged", "sent", "spread_", "relocated", "ends"] }
 
 # What the slots had when the threads began, and which row each has once all are done: a write returns only if no other one replaces it.
 [pe-placements.models]
@@ -322,6 +322,9 @@ roots = ["crate::output_of", "crate::_::add"]
 include = ["bald_pe_write_types::_", "bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
 cases = "OutputNameCases"
 modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok"], ListedExample = ["added", "in_order"] }
+
+[pe-section-discovery.models]
+"core.slice.Slice.split_off_first" = "fun s => ok (s.val.head?, .from s.val.tail (by have := s.property; simp; omega))"
 
 [pe-icf-refine]
 roots = ["crate::represent", "crate::rows"]

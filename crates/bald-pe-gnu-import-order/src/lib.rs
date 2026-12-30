@@ -123,9 +123,5 @@ pub fn arrange(
 fn deal<K: Ord, T>(mut things: Vec<(K, T)>, mut places: Vec<u64>) -> Vec<(T, u64)> {
     things.sort_by(|a, b| a.0.cmp(&b.0));
     places.sort_unstable();
-    let mut dealt = Vec::with_capacity(things.len());
-    for ((_, thing), place) in things.into_iter().zip(places) {
-        dealt.push((thing, place));
-    }
-    dealt
+    things.into_iter().zip(places).map(|((_, thing), place)| (thing, place)).collect()
 }

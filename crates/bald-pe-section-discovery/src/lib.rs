@@ -347,16 +347,10 @@ impl<'f> Listed<'f> {
 
     /// Whether another section takes the place of `input`.
     fn folds(&mut self, input: InputSectionRef) -> bool {
-        while let [(removed, _), rest @ ..] = self.folded {
-            if *removed > input {
-                return false;
-            }
-            self.folded = rest;
-            if *removed == input {
-                return true;
-            }
+        while self.folded.first().is_some_and(|&(removed, _)| removed < input) {
+            self.folded.split_off_first();
         }
-        false
+        self.folded.first().is_some_and(|&(removed, _)| removed == input)
     }
 }
 

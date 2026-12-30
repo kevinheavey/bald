@@ -560,9 +560,10 @@ Not proved either:
   where its offset says (`Placed.each`), and each folded section where the other one is (`Copied.each`). [PeSlots](../verification/aeneas/PeSlots.lean) proves how Bald finds the placement of a section: it counts the bits before it.
 - That it moves the offset of each thing there the way the step says. `Placements::shift`, `join` and `send` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors, and `/merge`, one or
   many at once (`Trail.merge`: following all merges at once is the same as one after another). `spread` moves up what is behind each of several breaks, for ARM64 range thunks and the pages of
-  ARM64EC code (`far_last`: one more break is one more `shift`). `shift_but` ([PeStays](../verification/aeneas/PeStays.lean)) moves zero storage behind new data, but for
-  empty sections that mark the end of a table. `relocate` gives each thing the place that `repack_native` packed for it.
+  ARM64EC code (`far_last`: one more break is one more `shift`). `relocate` gives each thing the place that `repack_native` packed for it.
   [PeSpots](../verification/aeneas/PeSpots.lean) says the same of the number of each section, in the form that the claim's steps have (`shift_place` and so on).
+  Left, until the Aeneas fork can translate them: `destination`, which follows the merges of a section (`send_place` takes its result as given, `trails`), and `shift_but`, which moves zero storage behind new data, but for
+  empty sections that mark the end of a table. The first matches an element of a table of options, the second changes what is behind a `zip` that starts with an immutable iterator.
 - What discovery owes: that it lists no section twice. An output section gets the alignment of its contributions with their offsets (`laid_aligned`, `Put.fits`).
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of one kind in a table (`Link.seat`) by name and then by file, nothing else in between, and each right behind the one before
   (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank

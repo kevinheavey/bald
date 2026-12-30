@@ -1,11 +1,13 @@
-import PeStays
+import PePlacements
+import PartialLoop
+import SliceParts
 import EachMut
 import LowCount
+import LowestBit
 
 /-! Where an object's placements have that of a section: Bald counts the bits before it. See clanker-docs/pe-link-claim.md. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_placements PartialLoop
 open LowestBit (ones)
-open PeStays (sections)
 open LowCount (count_low shl_one has_bit wide)
 namespace PeSlots
 -- The two overflow modes take different branches of some proofs.
@@ -14,6 +16,11 @@ set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false
 
 abbrev Blocks := List (Std.U64 × Std.U32)
+
+/-- The sections that have a place, from the block `at_` on: a bit for each. -/
+def sections (at_ : Nat) : Blocks → List Nat
+  | [] => []
+  | b :: rest => (ones b.1.val).map (64*at_+·) ++ sections (at_+1) rest
 
 /-- Each block has the number of sections with a placement in those before it. -/
 def Counted (blocks : Blocks) : Prop := ∀ (b : Nat) (x : Std.U64 × Std.U32), blocks[b]? = some x → x.2.val = (sections 0 (blocks.take b)).length

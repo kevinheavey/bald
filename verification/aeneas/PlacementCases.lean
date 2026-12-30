@@ -23,23 +23,11 @@ def MoveSend := match (Placements.send (given [at_ 0#u32 4#u64,at_ 1#u32 1#u64] 
   | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
   | _ => none
 
-/-- Section 2 went into 1, and that into 0. -/
-def MoveChain := match (destination (.from [none,some (0#u32,8#u64),some (1#u32,5#u64)] (by simp; scalar_tac)) 2#u32).match with
-  | .ok (o,by_) => some (o.val,by_.val)
-  | _ => none
-
 /-- All goes up by 10 bytes from 4 on, and by 20 from 6 on. -/
 def MoveBreak := match (Placements.spread (given [at_ 1#u32 3#u64,at_ 1#u32 4#u64,at_ 1#u32 7#u64] (by simp; scalar_tac)) 1#u32 (.from [(4#u64,10#u64),(6#u64,20#u64)] (by simp; scalar_tac))).match with
   | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => x.off.val)
   | _ => none
 def MoveBreaks := MoveBreak
-
-/-- Sections 64 and 66 are at byte 4, and all but 66 go up by 10. -/
-def StayOnly := match (Placements.shift_but (⟨⟨⟨fun _ i => ok (decide (i.val = 66))⟩,fun f i => ok (decide (i.val = 66),f)⟩,fun _ i => ok (decide (i.val = 66))⟩ : core.ops.function.Fn Unit Std.Usize Bool)
-    ⟨⟨⟨.from [(0#u64,0#u32),(5#u64,0#u32)] (by simp; scalar_tac)⟩,128#usize⟩,⟨.from [at_ 1#u32 4#u64,at_ 1#u32 4#u64] (by simp; scalar_tac)⟩,alloc.vec.Vec.new _⟩ 1#u32 4#u64 10#u64 ()).match with
-  | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => x.off.val)
-  | _ => none
-def StayNumber := StayOnly
 
 /-- What is at byte 4 of section 1 goes to byte 40 of section 2. -/
 def MoveOwn :=

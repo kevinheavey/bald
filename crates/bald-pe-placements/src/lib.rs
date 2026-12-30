@@ -149,7 +149,7 @@ impl From<&[Placement]> for Placements {
 /// it begins there. `moves` has the one that each went into, if any.
 pub fn destination(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSectionId) -> (OutputSectionId, u64) {
     let mut offset = 0u64;
-    while let Some(&(next, by)) = moves[id.index()].as_ref() {
+    while let Some((next, by)) = moves[id.index()] {
         (id, offset) = (next, offset.saturating_add(by));
     }
     (id, offset)
@@ -158,10 +158,8 @@ pub fn destination(moves: &[Option<(OutputSectionId, u64)>], mut id: OutputSecti
 /// How far what is at `offset` goes up. `breaks` ascend by the offset where
 /// each begins, and have how far all goes up from there to the next.
 pub fn distance(breaks: &[(u64, u64)], offset: u64) -> u64 {
-    match breaks.partition_point(|&(from, _)| from <= offset).checked_sub(1) {
-        None => 0,
-        Some(last) => breaks[last].1,
-    }
+    let before = breaks.partition_point(|&(from, _)| from <= offset);
+    before.checked_sub(1).map_or(0, |last| breaks[last].1)
 }
 
 impl Placements {
@@ -232,17 +230,9 @@ impl Placements {
     /// Moves up what is in `out` at `from` or behind, but for the sections
     /// that stay.
     pub fn shift_but(&mut self, out: OutputSectionId, from: u64, by: u64, stays: impl Fn(usize) -> bool) -> Option<()> {
-        let mut slot = 0;
-        for (block, &(own, _)) in self.slots.blocks.iter().enumerate() {
-            let mut own = own;
-            while own != 0 {
-                let section = block * 64 + own.trailing_zeros() as usize;
-                own &= own - 1;
-                let placement = &mut self.stored[slot];
-                slot += 1;
-                if !placement.dropped() && placement.out == out && placement.off >= from && !stays(section) {
-                    placement.off = placement.off.checked_add(by)?;
-                }
+        for (section, placement) in self.slots.sections().zip(&mut self.stored) {
+            if !placement.dropped() && placement.out == out && placement.off >= from && !stays(section) {
+                placement.off = placement.off.checked_add(by)?;
             }
         }
         Some(())

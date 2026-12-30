@@ -1,9 +1,11 @@
-import PeStays
+import PeMoves
+import PeSlots
 
 /-! What moving placements does to the layout in the claim's words: where each section of an object is before and after. See clanker-docs/pe-link-claim.md. -/
 open Aeneas Aeneas.Std Result bald_pe_placements PartialLoop
 open bald_pe_write_plan (Placement)
-open PeMoves PeStays
+open PeMoves
+open PeSlots (sections)
 namespace PeSpots
 
 open Classical in
@@ -125,24 +127,6 @@ theorem spread_place (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 �
       rw [ite_eq_left ((same_out _ _).mp c),sum,e]
     · rw [ite_eq_right (fun h => c ((same_out _ _).mpr h)),rel.2 fun h => c h.2]
 
-/-- `Placements::shift_but` is `Packed.Step.shift` too, for all but the sections that stay. -/
-theorem shift_but_place {F : Type} {fn : core.ops.function.Fn F Std.Usize Bool} {f : F} {stays : Nat → Bool} (call : ∀ i, fn.call f i = ok (stays i.val)) (p : Placements) (out : Std.U32)
-    (start by_ : Std.U64) (room : 64*p.slots.blocks.val.length+64 ≤ Std.Usize.max) : Gives (p.shift_but fn out start by_ f) fun r => r.1 = some () →
-    ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = out.val ∧ start.val ≤ q ∧ stays n = false then (o,q+by_.val) else (o,q) := by
-  refine (shift_but_ok call p out start by_ room).imp fun r h some_ => ?_
-  obtain ⟨slots,_,len,all⟩ := h some_
-  refine through (fun n x => if x.1 = out.val ∧ start.val ≤ x.2 ∧ stays n = false then (x.1,x.2+by_.val) else x) slots len fun j x hj => ?_
-  obtain ⟨y,hy,rel⟩ := all j x hj
-  refine ⟨y,hy,?_,fun n there kept => ?_⟩
-  · by_cases k : Kept x ∧ x.out = out ∧ start.val ≤ x.off.val ∧ ((sections 0 p.slots.blocks.val)[j]?).elim true stays = false
-    · rw [(rel.1 k).1]; exact Iff.rfl
-    · rw [rel.2 k]
-  · rw [there] at rel
-    by_cases c : x.out = out ∧ start.val ≤ x.off.val ∧ stays n = false
-    · obtain ⟨e,sum⟩ := rel.1 ⟨kept,c⟩
-      rw [ite_eq_left ⟨(same_out _ _).mp c.1,c.2⟩,sum,e]
-    · rw [ite_eq_right (fun h => c ⟨(same_out _ _).mpr h.1,h.2⟩),rel.2 fun h => c h.2]
-
 /-- `Placements::relocate` is `Packed.Step.repack`, with the places that `pack` gave. -/
 theorem relocate_place {F : Type} {fn : core.ops.function.Fn F Std.U64 (Option Std.U64)} {f : F} {to_ : Std.U64 → Option Std.U64} (call : ∀ o, fn.call f o = ok (to_ o)) (p : Placements)
     (source target : Std.U32) : Gives (p.relocate fn source target f) fun r =>
@@ -168,6 +152,5 @@ theorem relocate_place {F : Type} {fn : core.ops.function.Fn F Std.U64 (Option S
 #print axioms join_place
 #print axioms send_place
 #print axioms spread_place
-#print axioms shift_but_place
 #print axioms relocate_place
 end PeSpots

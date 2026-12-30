@@ -9,8 +9,7 @@ open Aeneas Aeneas.Std Result bald_pe_placements PartialLoop
 open bald_pe_write_plan (Placement)
 open bald_pe_write_types (InputSectionRef)
 open PeMoves (Kept)
-open PeStays (sections)
-open PeSlots (Counted get_ok)
+open PeSlots (Counted get_ok sections)
 open PeSpots (place)
 namespace PeWritten
 

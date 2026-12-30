@@ -20,8 +20,8 @@ theorem Before.total (a b : InputSectionRef) : Before a b ∨ a = b ∨ Before b
     cases a; cases b; simp_all))
   · unfold Before; omega
 
-private theorem greater (a b : InputSectionRef) : Gives (core.cmp.PartialOrd.gt.trait_default bald_pe_write_types.InputSectionRef.Insts.CoreCmpPartialOrdInputSectionRef a b) fun r =>
-    r = true ↔ Before b a := by
+private theorem less (a b : InputSectionRef) : Gives (core.cmp.PartialOrd.lt.trait_default bald_pe_write_types.InputSectionRef.Insts.CoreCmpPartialOrdInputSectionRef a b) fun r =>
+    r = true ↔ Before a b := by
   have order : bald_pe_write_types.InputSectionRef.Insts.CoreCmpOrd.cmp a b = ok ((compare a.object.val b.object.val).then (compare a.section.val b.section.val)) := by
     unfold bald_pe_write_types.InputSectionRef.Insts.CoreCmpOrd.cmp
     refine (Straight.pass (x := compare a.object.val b.object.val) rfl _).trans ?_
@@ -31,7 +31,7 @@ private theorem greater (a b : InputSectionRef) : Gives (core.cmp.PartialOrd.gt.
     rw [order]
     exact Straight.pass rfl _
   intro r h
-  simp only [core.cmp.PartialOrd.gt.trait_default,core.cmp.PartialOrd.gt.default,core.cmp.PartialOrd.gt_body,known,bind_tc_ok] at h
+  simp only [core.cmp.PartialOrd.lt.trait_default,core.cmp.PartialOrd.lt.default,core.cmp.PartialOrd.lt_body,known,bind_tc_ok] at h
   unfold Before
   rcases Nat.lt_trichotomy a.object.val b.object.val with c | c | c
   · rw [Nat.compare_eq_lt.mpr c] at h
@@ -59,85 +59,64 @@ private theorem equal (a b : InputSectionRef) : Gives (bald_pe_write_types.Input
   · rename_i other
     exact Gives.ret ⟨fun h => (by cases h),fun h => (other (by rw [h]; simp)).elim⟩
 
-/-- Taking nothing away, with or without a check for overflow. -/
-private theorem minus_zero (n : Std.Usize) : Gives (n - 0#usize) fun i => i.val = n.val := by
-  obtain ⟨j,run,jv⟩ := Straight.result (Std.Usize.sub_spec (x := n) (y := 0#usize) (by simp))
-  intro i h
-  obtain rfl := SliceParts.ok_same (run.symm.trans h)
-  simpa using jv.1
+/-- The loop leaves out what comes before `input`. -/
+private theorem passed_ok (all : Slice (InputSectionRef × InputSectionRef)) (input : InputSectionRef) : Gives (Listed.folds_loop all input) fun s =>
+    (∃ gone, all.val = gone ++ s.val ∧ ∀ g ∈ gone, Before g.1 input) ∧ ∀ f, s.val.head? = some f → ¬Before f.1 input := by
+  unfold Listed.folds_loop
+  refine Gives.loops (fun s : Slice (InputSectionRef × InputSectionRef) => ∃ gone, all.val = gone ++ s.val ∧ ∀ g ∈ gone, Before g.1 input) ?_ ⟨[],rfl,by simp⟩
+  intro s ⟨gone,all_,past⟩
+  unfold Listed.folds_loop.body
+  refine Gives.step fun o h1 => Gives.step fun b h2 => ?_
+  obtain rfl := SliceParts.ok_same (show ok s.val.head? = ok o from h1)
+  cases e : s.val with
+  | nil =>
+    rw [e] at h2
+    obtain rfl := SliceParts.ok_same (show ok false = ok b from h2)
+    exact Gives.ret ⟨⟨gone,all_,past⟩,by simp [e]⟩
+  | cons first rest =>
+    rw [e] at h2
+    have h2 := less first.1 input b h2
+    split
+    · rename_i before
+      refine Gives.step fun ⟨_,s1⟩ h3 => Gives.ret ⟨gone++[first],?_,fun g m => ?_⟩
+      · obtain ⟨_,rfl⟩ := Prod.mk.inj (SliceParts.ok_same h3)
+        rw [all_,Slice.from_val,e]
+        simp
+      · rcases List.mem_append.mp m with m | m
+        · exact past g m
+        · obtain rfl := List.mem_singleton.mp m
+          exact h2.mp before
+    · rename_i no
+      refine Gives.ret ⟨⟨gone,all_,past⟩,fun f hf => ?_⟩
+      obtain rfl : first = f := by simpa [e] using hf
+      exact fun h => no (h2.mpr h)
 
 theorem folds_ok (x : Listed) (input : InputSectionRef) (sorted : (x.folded.val.map (·.1)).Pairwise Before) :
     Gives (x.folds input) fun r => (r.1 = true ↔ input ∈ x.folded.val.map (·.1)) ∧ r.2.contributions = x.contributions ∧ r.2.long_names = x.long_names ∧
       ∃ gone, x.folded.val = gone ++ r.2.folded.val ∧ ∀ g ∈ gone, ¬Before input g.1 := by
   unfold Listed.folds
-  refine Gives.step (m := Listed.folds_loop x.folded input) fun ⟨b,s⟩ h => Gives.ret ?_
-  suffices all : (b = true ↔ input ∈ x.folded.val.map (·.1)) ∧ ∃ gone, x.folded.val = gone ++ s.val ∧ ∀ g ∈ gone, ¬Before input g.1 from ⟨all.1,rfl,rfl,all.2⟩
-  revert h
-  refine (show Gives (Listed.folds_loop x.folded input) fun r => (r.1 = true ↔ input ∈ x.folded.val.map (·.1)) ∧ ∃ gone, x.folded.val = gone ++ r.2.val ∧ ∀ g ∈ gone, ¬Before input g.1 from ?_) (b,s)
-  unfold Listed.folds_loop
-  refine Gives.loops (fun s : Slice (InputSectionRef × InputSectionRef) => ∃ gone, x.folded.val = gone ++ s.val ∧ ∀ g ∈ gone, Before g.1 input) ?_ ⟨[],rfl,by simp⟩
-  intro s ⟨gone,all,past⟩
-  have away : ∀ g ∈ gone, ¬Before input g.1 := fun g m h => Before.irrefl _ (h.trans (past g m))
+  refine Gives.step (m := Listed.folds_loop x.folded input) fun s h => Gives.step fun o h1 => Gives.step fun b h2 => ?_
+  obtain ⟨⟨gone,all,past⟩,next⟩ := passed_ok x.folded input s h
+  refine Gives.ret ⟨?_,rfl,rfl,gone,all,fun g m h => Before.irrefl _ (h.trans (past g m))⟩
   have passed : input ∉ gone.map (·.1) := fun m => by
     obtain ⟨g,mg,e⟩ := List.mem_map.mp m
     exact Before.irrefl input (e ▸ past g mg)
-  unfold Listed.folds_loop.body
-  split
-  · rename_i some_
-    cases e : s.val with
-    | nil => simp [Slice.len,e] at some_
-    | cons first rest =>
-      refine Gives.step fun ⟨removed,keeps⟩ h1 => ?_
-      have h1 := SliceParts.got_slice _ h1
-      obtain rfl : first = (removed,keeps) := by simpa [e] using h1
-      refine Gives.step fun i h2 => Gives.step fun _ _ => Gives.step fun rest' h3 => ?_
-      have iv : i.val = s.val.length := minus_zero s.len i h2
-      have tail : rest'.val = rest := by
-        unfold core.slice.index.SliceIndexRangeUsizeSlice.index at h3
-        split at h3
-        · obtain rfl := SliceParts.ok_same h3
-          rw [Slice.from_val]
-          simp [List.slice,iv,e]
-        · simp at h3
-      refine Gives.step fun b h4 => ?_
-      have h4 := greater removed input b h4
-      split
-      · rename_i behind
-        have behind := h4.mp behind
-        refine Gives.ret ⟨⟨fun h => (by cases h),fun m => ?_⟩,gone,all,away⟩
-        rw [all,List.map_append] at m sorted
-        rcases List.mem_append.mp m with m | m
-        · exact (passed m).elim
-        · rw [e] at m sorted
-          have rest_ := (List.pairwise_cons.mp (List.pairwise_append.mp sorted).2.1).1
-          rcases List.mem_cons.mp m with same | m
-          · exact (Before.irrefl _ (same ▸ behind)).elim
-          · exact (Before.irrefl _ (behind.trans (rest_ _ m))).elim
-      · rename_i no
-        have no : ¬Before input removed := fun h => no (h4.mpr h)
-        refine Gives.step fun b1 h5 => ?_
-        have h5 := equal removed input b1 h5
-        split
-        · rename_i same
-          obtain rfl : removed = input := h5.mp same
-          exact Gives.ret ⟨⟨fun _ => by rw [all,e]; simp,fun _ => rfl⟩,gone++[(removed,keeps)],by rw [all,e,tail]; simp,fun g m => by
-            rcases List.mem_append.mp m with m | m
-            · exact away g m
-            · obtain rfl := List.mem_singleton.mp m; exact no⟩
-        · rename_i other
-          have other : removed ≠ input := fun h => other (h5.mpr h)
-          refine Gives.ret ⟨gone++[(removed,keeps)],by rw [all,e,tail]; simp,fun g m => ?_⟩
-          rcases List.mem_append.mp m with m | m
-          · exact past g m
-          · obtain rfl := List.mem_singleton.mp m
-            exact (Before.total removed input).resolve_right fun h => h.elim other no
-  · rename_i none_
-    have none_ : s.val = [] := by
-      have : ¬1 ≤ s.val.length := by simpa [Slice.len] using none_
-      exact List.eq_nil_of_length_eq_zero (by omega)
-    refine Gives.ret ⟨⟨fun h => (by cases h),fun m => ?_⟩,gone,all,away⟩
-    rw [all,none_,List.append_nil] at m
-    exact (passed m).elim
+  obtain rfl := SliceParts.ok_same (show ok s.val.head? = ok o from h1)
+  rw [all,List.map_append] at sorted ⊢
+  rw [List.mem_append,or_iff_right passed]
+  cases e : s.val with
+  | nil =>
+    rw [e] at h2
+    obtain rfl := SliceParts.ok_same (show ok false = ok b from h2)
+    simp
+  | cons first rest =>
+    rw [e] at h2 sorted next
+    have rest_ := (List.pairwise_cons.mp (List.pairwise_append.mp sorted).2.1).1
+    have h2 := equal first.1 input b h2
+    refine h2.trans ⟨fun h => by simp [h],fun m => ?_⟩
+    rcases List.mem_cons.mp m with same | m
+    · exact same.symm
+    · exact (next first rfl (rest_ _ m)).elim
 
 open Classical in
 /-- What is listed after the sections `calls`, each with whether it has a long name. -/

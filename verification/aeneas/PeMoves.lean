@@ -132,14 +132,6 @@ theorem join_ok (p : Placements) (source target : Std.U32) (by_ : Std.U64) :
         have other : ¬_ := of_decide_eq_false (hs.trans (by simpa using other))
         exact Gives.ret ⟨x,x,rfl,⟨fun h => (other h.2).elim,fun _ => rfl⟩,rfl⟩
 
-private theorem saturated (x y : Std.U64) : (core.num.U64.saturating_add x y).val = min (x.val+y.val) Std.U64.max := by
-  change (BitVec.ofNat _ (min (UScalar.max .U64) (x.val+y.val))).toNat = _
-  rw [BitVec.toNat_ofNat]
-  have : UScalar.max .U64 = Std.U64.max := by simp [Std.U64.max]
-  rw [this,Nat.min_comm]
-  refine Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) ?_)
-  simp [Std.U64.max,Std.U64.numBits]
-
 /-- What the image has goes to where `moved` sends its section. -/
 def Sent (moved : List (Std.U32 × Std.U64)) (p q : Placement) : Prop :=
   (Kept p → ∃ t, moved[p.out.val]? = some t ∧ q = {p with out := t.1, off := q.off} ∧ q.off.val = p.off.val+t.2.val) ∧ (¬Kept p → q = p)
@@ -194,28 +186,6 @@ inductive Trail (moves : List (Option (Std.U32 × Std.U64))) : Std.U32 → Std.U
   | stays {o} (here : moves[o.val]? = some none) : Trail moves o o 0
   | goes {o t p by_ n} (into : moves[o.val]? = some (some (t,by_))) (on : Trail moves t p n) : Trail moves o p (by_.val+n)
 
-/-- **Where a section went.** Offsets stop at the largest number, which no section has. -/
-theorem destination_ok (moves : Slice (Option (Std.U32 × Std.U64))) (o : Std.U32) :
-    Gives (destination moves o) fun r => ∃ n, Trail moves.val o r.1 n ∧ r.2.val = min n Std.U64.max := by
-  unfold destination destination_loop
-  refine Gives.loops (fun x : Std.U32 × Std.U64 => ∃ n, x.2.val = min n Std.U64.max ∧ ∀ p m, Trail moves.val x.1 p m → Trail moves.val o p (n+m)) ?_
-    ⟨0,by simp,fun p m h => by rwa [Nat.zero_add]⟩
-  intro ⟨at_,off⟩ ⟨n,sum,before⟩
-  unfold destination_loop.body
-  refine Gives.step fun i hi => Gives.step fun e he => Gives.step fun e' he' => ?_
-  have he := SliceParts.got_slice _ he
-  rw [number at_ i hi] at he
-  obtain rfl : e = e' := by simpa [core.option.Option.as_ref] using he'
-  cases e with
-  | none => exact Gives.ret ⟨n,before _ 0 (.stays he),sum⟩
-  | some t =>
-    obtain ⟨t,by_⟩ := t
-    refine Gives.step fun off1 h1 => Gives.ret ?_
-    have h1 : off1.val = min (off.val+by_.val) Std.U64.max := by
-      obtain rfl := ok_inj h1
-      exact saturated off by_
-    exact ⟨n+by_.val,by dsimp only at sum ⊢; omega,fun p m h => by rw [Nat.add_assoc]; exact before p _ (.goes he h)⟩
-
 /-- **One more merge,** of `s` into `d`, neither of which went anywhere before: all that ended in `s` now ends in `d`, that much further on. This is what `Packed.Step.merge` says
 of each place, so following all merges at once is the same as one after another. -/
 theorem Trail.merge {moves : List (Option (Std.U32 × Std.U64))} {s d : Std.U32} {by_ : Std.U64} (hs : moves[s.val]? = some none) (hd : moves[d.val]? = some none) (ne : s ≠ d)
@@ -243,7 +213,6 @@ theorem Trail.merge {moves : List (Option (Std.U32 × Std.U64))} {s d : Std.U32}
       rw [ite_eq_right no] at ih
       exact .goes into' ih
 #print axioms send_ok
-#print axioms destination_ok
 #print axioms Trail.merge
 /-- How far `breaks` move what is at `offset`: as far as the last one that begins there or before says. -/
 def far (breaks : List (Std.U64 × Std.U64)) (offset : Nat) : Nat := ((breaks.filter fun b => decide (b.1.val ≤ offset)).getLast?).elim 0 (·.2.val)

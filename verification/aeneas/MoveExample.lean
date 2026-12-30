@@ -4,7 +4,8 @@ import PeWritten
 /-! Sections 0, 2 and 64 of an object, the second of which is in another output section. See clanker-docs/pe-link-claim.md. -/
 open Aeneas Aeneas.Std Result bald_pe_placements PartialLoop
 open bald_pe_write_plan (Placement)
-open PeMoves PeStays PeSpots PeWritten
+open PeMoves PeSpots PeWritten
+open PeSlots (sections)
 namespace MoveExample
 
 def at_ (out : Std.U32) (off : Std.U64) : Placement := ⟨0#u32,out,off,.Retained,false,false⟩
@@ -45,14 +46,6 @@ theorem spread_ : Gives (before.spread 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u
     ∀ n, place r.2 n = (place before n).map fun (o,q) => if o = (1#u32 : Std.U32).val then (o,q+far [(4#u64,10#u64),(16#u64,20#u64)] q) else (o,q) := by
   have h := spread_place before 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac)) (by simp)
   simpa only [Slice.from_val] using h
-
-/-- Section 64 stays. -/
-def stays (n : Nat) : Bool := decide (n = 64)
-def marks : core.ops.function.Fn Unit Std.Usize Bool := ⟨⟨⟨fun _ i => ok (stays i.val)⟩,fun f i => ok (stays i.val,f)⟩,fun _ i => ok (stays i.val)⟩
-
-theorem shifted_but : Gives (before.shift_but marks 1#u32 4#u64 32#u64 ()) fun r => r.1 = some () →
-    ∀ n, place r.2 n = (place before n).map fun (o,q) => if o = 1 ∧ 4 ≤ q ∧ stays n = false then (o,q+32) else (o,q) :=
-  shift_but_place (fn := marks) (f := ()) (stays := stays) (fun _ => rfl) before 1#u32 4#u64 32#u64 (by simp [before,object]; scalar_tac)
 
 /-- Each offset doubles, but those from 16 on have no new place. -/
 def twice (o : Std.U64) : Option Std.U64 := if o.val < 16 then some ⟨BitVec.ofNat 64 (2*o.val)⟩ else none
@@ -196,7 +189,6 @@ theorem ends : spot [placed_] (0,64) = some (1,0) ∧ spot [copied_] (0,2) = som
 #print axioms merged
 #print axioms sent
 #print axioms spread_
-#print axioms shifted_but
 #print axioms relocated
 #print axioms ends
 end MoveExample

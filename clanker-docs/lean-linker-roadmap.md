@@ -4003,7 +4003,9 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 1. [What is not proved between giving offsets and addresses](pe-link-claim.md#places): that discovery lists no section twice. Then join the steps to the claim's `Steps`.
 2. [The rest of `Rows`](pe-link-claim.md#places): that discovery joins the lists of the files in order, and that merging keeps neighbors. The keys and the sort are proved. A proof that `regroup` keeps merged
    sections whole is on the branch `claude/stream-147-regroup` and waits for the next version of Aeneas.
-3. That slots, jumps and tentative storage are at the offsets that these steps give them (with stream 143).
+3. `destination` and `shift_but` in [bald-pe-placements](../crates/bald-pe-placements/src/lib.rs). Both are proved on the branch `claude/stream-147-held` for loops written another way. Stream 157 makes the fork
+   translate Bald's own, then adapt the proofs.
+4. That slots, jumps and tentative storage are at the offsets that these steps give them (with stream 143).
 
 **Done when** the stage and `Assigned.Fits` are proved about Bald, given the kept sections.
 
