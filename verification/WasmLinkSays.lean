@@ -62,6 +62,8 @@ structure Object where
   comdats : List (String × List (Option Part))
   /-- Priority and symbol. -/
   constructors : List (Nat × Nat)
+  /-- The name and the number of each function that the object exports. -/
+  exports : List (String × Nat)
   /-- The name and the number of each custom section that Bald keeps. -/
   custom : List (String × Nat × Chunk)
 
@@ -163,6 +165,9 @@ structure Says (file : ObjectFile) (o : Object) (numbers : List Nat) : Prop wher
     (added = [] ∨ ∃ i, added = [⟨some .table, 0x90, i, 0, 0, "__indirect_function_table"⟩] ∧ Unsymboled file i)
   comdats : Agree (fun c w => c.1 = w.name ∧ Agree (SaysPart numbers) c.2 w.parts) o.comdats file.comdats
   constructors : o.constructors = file.inits
+  exports : o.exports = file.module.exports.toList.map fun e => (e.name, e.index)
+  /-- Bald refuses other exports. -/
+  exported : ∀ e ∈ file.module.exports, e.space = .func
   /-- The custom sections are in their order. -/
   ordered : numbers.length = file.module.customs.size ∧ numbers.Pairwise (· < ·)
   custom : o.custom = ((numbers.zip (file.module.customs.toList.zip file.custom.toList)).filter fun x => keeps x.2.1.name).map

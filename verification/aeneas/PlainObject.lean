@@ -61,4 +61,5 @@ macro "plain_object" records:term : command => `(
     symbols := o.symbols.val.map plainSymbol
     comdats := o.comdats.val.map fun c => (nameOf c.name,c.entries.val.map plainPart)
     constructors := o.constructors.val.map fun c => (c.1.val,c.2.val)
+    exports := o.exports.val.map fun e => (CoreLink.named e.1,e.2.val)
     custom := o.custom.val.map fun c => (CoreLink.named c.name,c.section.val,plainChunk o c.chunk))

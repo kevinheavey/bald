@@ -1,5 +1,4 @@
 import WasmParseMeets
-import WasmParseLoop
 import WasmValues
 
 /-! The value types that Bald's parser reads. -/
@@ -369,6 +368,9 @@ theorem value_reads (r : Reader) : Within r WasmLink.Tables.valType.get (fun v w
         | exact (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
         | exact absurd ref (by decide)
         | exfalso; scalar_tac
+
+theorem value_meets (r : Reader) : Meets r WasmLink.Tables.valType.get (Gives fun v w => value v = w ∧ Packed0 v) Fails (bald_wasm_value_types.read_value r) :=
+  (value_reads r).meets
 
 #print axioms value_reads
 end WasmParse

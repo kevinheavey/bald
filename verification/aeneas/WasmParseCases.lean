@@ -284,4 +284,20 @@ def ListRef := list [0#u8, 1#u8, 0#u8,2#u8,0#u8]
 /-- Two addresses in the second function, the last with an addend of 2^31. -/
 def ListAgain := list [0#u8, 2#u8, 5#u8,9#u8,1#u8,0#u8, 16#u8,14#u8,1#u8,128#u8,128#u8,128#u8,128#u8,8#u8]
 
+/-- The number of each function that an export section names. The names are left out. -/
+def exports (bytes : List Std.U8) (h : bytes.length ≤ 100 := by decide) : Option (List Nat) :=
+  match (parse.exports (.from bytes (by scalar_tac)) ⟨.new _,.new _⟩).match with
+  | .ok (.Ok v) => some (v.val.map (·.2.val))
+  | _ => none
+
+def ExportIndex := exports [1#u8, 1#u8,103#u8,0#u8,3#u8]
+/-- A table. -/
+def ExportKind := exports [1#u8, 1#u8,103#u8,1#u8,3#u8]
+/-- Function 3 of 3. -/
+def ExportRange : Option Bool :=
+  match (parse.validate_exports (.from [("",3#u32)] (by simp; scalar_tac)) 3#usize).match with
+  | .ok (.Ok _) => some true
+  | .ok (.Err _) => some false
+  | _ => none
+
 end WasmParseCases
