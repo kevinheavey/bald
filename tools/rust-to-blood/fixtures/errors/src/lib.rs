@@ -166,3 +166,37 @@ fn messages_from_a_function() {
 fn unwraps() {
     check(0).context("top").unwrap();
 }
+
+/// An error that names what is wrong with a text of the program.
+#[derive(Debug)]
+struct Named {
+    field: &'static str,
+}
+
+impl fmt::Display for Named {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} is too big", self.field)
+    }
+}
+
+impl StdError for Named {}
+
+fn halved(x: u64, field: &'static str) -> std::result::Result<u8, Named> {
+    u8::try_from(x / 2).map_err(|_| Named { field })
+}
+
+fn sum(x: u64, y: u64) -> Result<u64> {
+    let first = halved(x, "x")?;
+    Ok(u64::from(first) + u64::from(halved(y, "y").context("second")?))
+}
+
+#[test]
+fn errors_with_references() {
+    assert_eq!(sum(2, 4).unwrap(), 3);
+    let e = sum(1000, 1).unwrap_err();
+    assert_eq!((e.to_string(), e.is::<Named>(), e.is::<Mine>()), ("x is too big".to_owned(), true, false));
+    let e = sum(1, 1000).unwrap_err();
+    assert_eq!((format!("{e:#}"), e.is::<Named>()), ("second: y is too big".to_owned(), true));
+    let e: Result<()> = Err(anyhow::Error::new(Named { field: "z" }));
+    assert_eq!(e.unwrap_err().chain().count(), 1);
+}

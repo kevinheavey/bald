@@ -87,7 +87,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// Whether a cell is in a value or in what it refers to.
-    fn changes(&self, t: Ty<'tcx>) -> bool {
+    pub fn changes(&self, t: Ty<'tcx>) -> bool {
         t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))
     }
 
@@ -1449,7 +1449,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut found = Vec::new();
         for stage in &mut pipe.stages {
             match stage {
-                Stage::Map(clo, _) | Stage::Filter(clo) | Stage::FilterMap(clo, _) | Stage::MapWhile(clo, _)
+                Stage::Map(clo, _)
+                | Stage::Filter(clo)
+                | Stage::FilterMap(clo, _)
+                | Stage::MapWhile(clo, _)
+                | Stage::Inspect(clo)
                     if copied(clo, self) => {}
                 Stage::Together(left) if left.is_empty() => {}
                 Stage::Enumerate(at, _)
@@ -1482,6 +1486,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 found.extend(self.positions(a, span)?);
                 found.extend(self.positions(b, span)?);
             }
+            Src::Within(outer, _) => found.extend(self.positions(outer, span)?),
             Src::Peek { inner, slot } if self.tr.is_copy(pipe.item) => {
                 let shown = self.tr.ty(pipe.item, span)?;
                 found.push((slot, format!("Option<Option<{shown}>>")));
@@ -1499,6 +1504,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `Clone::clone` of an iterator: a position of its own over the same items.
     fn clone_pipe(&mut self, mut pipe: Pipe<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         self.settle(&mut pipe)?;
+        self.copy_within(&mut pipe, span)?;
         let mut copies = Vec::new();
         for (name, t) in self.positions(&mut pipe, span)? {
             copies.push((name, t));

@@ -4030,6 +4030,19 @@ pub fn once_fill<T: std.Copy + std.Storable>(cell: std.cell.Cell<Option<T>>, val
     value
 }
 
+/// `OnceLock::wait` for a cell of one thread. Rust would wait for ever for a value that is not there.
+@inline
+pub fn once_ready<T>(move value: Option<T>) -> T {
+    match move value {
+        .Some(v) => v
+        .None => { never_set<T>() }
+    }
+}
+
+pub fn never_set<T>() -> T {
+    panic<T>("waiting for a value that nothing sets")
+}
+
 /// `insert`, and whether the key was there. Blood can't give back an old value that holds a view.
 pub fn put_over<K: std.Eq + std.Hash, V>(mut m: std.Map<K, V>, move k: K, move v: V) -> bool {
     let had: bool = std.Map.index_of_opt(m, k) is .Some(_)
@@ -5072,6 +5085,23 @@ pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]
     let p = a.found[s.node][s.i]
     s.i += 1
     .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
+}
+
+/// The end of a part of a `bald_parallel_write::image::ImageMut`, which has a message of its own.
+pub fn image_end(low: u64, high: u64, len: u64) -> u64 {
+    if low > high || high > len {
+        panic<()>("range ${low}..${high} out of bounds of an image of ${len} bytes")
+    }
+    high
+}
+
+/// The index of a byte of one.
+pub fn image_at(at: u64, len: u64) -> u64 {
+    if at >= len {
+        let next = if at == std.u64.MAX { at } else { at + 1 }
+        panic<()>("range ${at}..${next} out of bounds of an image of ${len} bytes")
+    }
+    at
 }
 
 /// `ExactSizeIterator::len` by a `size_hint`.

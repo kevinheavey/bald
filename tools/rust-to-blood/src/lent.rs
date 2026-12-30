@@ -944,6 +944,18 @@ impl<'tcx> Cx<'_, 'tcx> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// A function pointer in a variable, where it is called as it stands.
+    pub fn pointer_function(&mut self, name: String, t: Ty<'tcx>, span: Span) -> R<Clo<'tcx>> {
+        let ty::FnPtr(..) = t.kind() else { return no(span, "a function in a variable") };
+        let sig = self.tr.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tr.tcx));
+        let inputs = sig.inputs().to_vec();
+        let changes = |(i, of): (usize, &Ty<'tcx>)| self.tr.pointer_looks(t, i) || self.tr.pointer_moves(&inputs, *of);
+        if inputs.iter().enumerate().any(changes) || self.tr.refers(sig.output()) {
+            return no(span, "a function pointer that takes its arguments in another way");
+        }
+        Ok(Clo::Param { name, inputs, output: sig.output() })
+    }
+
     /// `match` on an `Option<&mut T>` from a container: the lookup is made once, and then one `if` follows the other.
     pub fn match_lookup(
         &mut self,

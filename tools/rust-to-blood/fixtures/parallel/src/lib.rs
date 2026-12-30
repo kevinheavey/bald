@@ -553,3 +553,47 @@ fn outside_a_pool() {
     assert_eq!(pooled(&["a", "b", "c"]), 0);
     assert_eq!(pieces(&["a", "b", "c"]), [2, 1]);
 }
+
+fn reversed<const N: usize>(bytes: &mut [u8]) {
+    for word in bytes.as_chunks_mut::<N>().0 {
+        word.reverse();
+    }
+}
+
+/// A function that is chosen first, for all pieces.
+fn swapped(bytes: &mut [u8], width: usize) {
+    let run = match width {
+        2 => reversed::<2>,
+        4 => reversed::<4>,
+        _ => return,
+    };
+    if bytes.len() >= 8 {
+        bytes.par_chunks_mut(4).for_each(run);
+    } else {
+        run(bytes);
+    }
+}
+
+fn doubled(x: &u32) -> u32 {
+    x * 2
+}
+
+fn halved(x: &u32) -> u32 {
+    x / 2
+}
+
+fn all(xs: &[u32], up: bool) -> Vec<u32> {
+    let change: fn(&u32) -> u32 = if up { doubled } else { halved };
+    xs.iter().map(change).collect()
+}
+
+#[test]
+fn chosen_functions() {
+    let mut bytes = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    swapped(&mut bytes, 2);
+    assert_eq!(bytes, [2, 1, 4, 3, 6, 5, 8, 7, 9]);
+    swapped(&mut bytes[..6], 4);
+    swapped(&mut bytes, 3);
+    assert_eq!(bytes, [3, 4, 1, 2, 6, 5, 8, 7, 9]);
+    assert_eq!((all(&[4, 6], true), all(&[4, 6], false)), (vec![8, 12], vec![2, 3]));
+}

@@ -133,7 +133,7 @@ pub struct Tr<'tcx> {
     merged: Vec<String>,
     /// The enum of what errors hold, once it is used, and its variants.
     pub cause_name: String,
-    pub causes: BTreeMap<String, String>,
+    pub causes: BTreeMap<String, (String, bool)>,
     /// Functions refused, and those that call them.
     pub failed: BTreeSet<String>,
     /// Names of the crate's plain functions.
@@ -153,7 +153,9 @@ pub struct Tr<'tcx> {
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
-    /// Whether a field has a lock without a Blood form in it.
+    /// See `unset`.
+    pub mentions: Option<Rc<crate::unset::Mentions>>,
+    /// Whether a field has a lock or cell without a Blood form in it.
     pub closed: std::cell::RefCell<HashMap<DefId, bool>>,
     /// The functions that cells and lists of structs keep.
     pub stored: Rc<OnceCell<Vec<Ty<'tcx>>>>,
@@ -172,6 +174,8 @@ pub struct Tr<'tcx> {
     /// Whether what a failed assertion says is being written.
     pub failing: bool,
     helpers: HashMap<String, String>,
+    /// The keys of helpers that the function in work began.
+    begun: Vec<String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
     /// The keys that are being looked into.
@@ -224,6 +228,7 @@ impl<'tcx> Tr<'tcx> {
             map_lent: Default::default(),
             pointed: Rc::default(),
             closed: Default::default(),
+            mentions: None,
             stored: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -238,6 +243,7 @@ impl<'tcx> Tr<'tcx> {
             spelled_out: HashMap::new(),
             failing: false,
             helpers: HashMap::new(),
+            begun: Vec::new(),
             hashed: HashSet::new(),
             hashing: HashSet::new(),
             table_keys: HashMap::new(),
@@ -524,6 +530,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function takes or returns an iterator, or returns a closure.
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || sig.inputs().iter().any(|t| self.keeps_iterator(t.peel_refs()))
             || self.holds_pipe(sig.output())
             || self.lends_table(sig)
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
@@ -799,6 +806,7 @@ impl<'tcx> Tr<'tcx> {
                         && !path.ends_with("TryReserveError")
                         && !path.ends_with("ParseBoolError")
             }
+            ty::Adt(..) => self.keeps_iterator(t),
             _ => false,
         }
     }
@@ -863,6 +871,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Dynamic(..) if self.is_any(t) => self.any_name(),
             ty::Dynamic(..) if self.is_dyn_error(t) => format!("[rs.Link<{}>]", self.cause()),
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
+            ty::Adt(..) if let Some(inner) = self.seeded_of(t) => self.once_type(t, inner, span)?,
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
             ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
             ty::FnPtr(..) => self.fn_pointer_type(t, span)?,
@@ -1352,7 +1361,8 @@ impl<'tcx> Tr<'tcx> {
     /// Name a helper before its body is written, so that it can call itself.
     pub fn reserve_helper(&mut self, key: String, name: String) -> String {
         let name = self.unique(name);
-        self.helpers.insert(key, name.clone());
+        self.helpers.insert(key.clone(), name.clone());
+        self.begun.push(key);
         name
     }
 
@@ -1370,8 +1380,15 @@ impl<'tcx> Tr<'tcx> {
                     self.refused_locks(&error.1);
                     self.errors.push(error);
                     self.failed.insert(name);
+                    // A helper that was not finished is begun again where it is needed next.
+                    for key in std::mem::take(&mut self.begun) {
+                        if self.fns.iter().all(|f| f.name != self.helpers[&key]) {
+                            self.helpers.remove(&key);
+                        }
+                    }
                 }
             }
+            self.begun.clear();
             self.written_for.extend(self.fns.iter().skip(known).map(|f| (f.name.clone(), def.to_def_id())));
         }
         self.write_objects();
@@ -1416,7 +1433,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// Whether an item is from a dependency, of which only what is used counts.
-    fn is_merged(&self, id: LocalDefId) -> bool {
+    pub fn is_merged(&self, id: LocalDefId) -> bool {
         match self.tcx.def_path(id.to_def_id()).data.first().map(|d| d.data) {
             Some(rustc_hir::definitions::DefPathData::TypeNs(name)) => self.merged.iter().any(|m| m == name.as_str()),
             _ => false,
@@ -1688,6 +1705,18 @@ impl<'tcx> Tr<'tcx> {
         }))
     }
 
+    /// Whether a struct refers to a list of other than bytes.
+    fn lists_in_fields(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(def, args) = t.kind() else { return false };
+        let list = |t: Ty<'tcx>| matches!(t.kind(), ty::Slice(item) if *item != self.tcx.types.u8);
+        def.is_struct()
+            && def.did().is_local()
+            && def.all_fields().any(|f| {
+                let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                of.is_ref() && list(of.peel_refs())
+            })
+    }
+
     /// A named constant: a Blood `const` for a plain item, a literal otherwise.
     /// `None` if its type has no constant form, so that its body is used instead.
     pub fn constant(&mut self, def: DefId, args: GenericArgsRef<'tcx>, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
@@ -1746,8 +1775,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, inner, _) if inner.is_array() => self.ty(*inner, span)?,
             _ => self.ty(t, span)?,
         };
-        let texts =
-            t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
+        let texts = t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() || self.holds_view(t)));
         let made = if texts {
             // One with lists in the items of a list can't leave the function that stands for it.
             let lists = |t: Ty<'tcx>| {
@@ -1765,6 +1793,7 @@ impl<'tcx> Tr<'tcx> {
                 item.walk()
                     .filter_map(|a| a.as_type())
                     .any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some_and(|of| of != self.tcx.types.u8))
+                    || self.lists_in_fields(item)
             });
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));

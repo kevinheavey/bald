@@ -74,6 +74,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `u128` and `i128` are pairs of `u64` | Blood has no 128-bit integers | P |
 | A constant with text inside is a function | Blood's constants hold no texts | P |
 | `anyhow::Error` is a list of links, each with its text and its typed value; `&dyn Error` is the rest of that list, and one made from a reference to an error is a new list with a copy | Blood has failure types, but nothing that holds any error with its contexts. Bald finds typed markers in a chain, so text alone is not enough. What it shows and finds was learnt by running it | B, P, C |
+| In that list, a value that holds a reference is only its type; `downcast_ref` to it is refused | Blood would tie the error to what the value refers to, and its text is already there | P |
 | The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
 | `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
 | Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
@@ -93,6 +94,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| A struct with an iterator in a field that is itself an iterator is a set of variables, and its methods are written out where they are called | Its type would need one for the iterator, which Blood has not | B, P |
+| A `flat_map` that is kept has its outer item in a variable, and makes the inner iterator of it at each step. A closure that does more than give a value is refused there | Blood ties an item to the variable of the list it is read from, so that can't point at the next list while the item is in use | B, P |
+| `wait` for a cell that nothing filled is a panic | Rust waits for ever, for only one thread has the cell | R, P |
 | A value with a `Clone` written by hand or a filled cell in it is cloned by a function made for its type, part by part | Blood's `clone` copies the structure, and takes no cells | B, P |
 | A `RefCell` that changes through a reference, or that an `Rc` shares, is the number of a `std.hot` box. A borrow takes the value out and puts it back where Rust ends the borrow | Two `borrow_mut`s end the program in both. Two `borrow`s at once would do so only in Blood, and are refused | B, P |
 | A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |
@@ -178,6 +182,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
 | `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
 | Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| Such a `zip` is refused if items that show are skipped in a part | `std` evaluates them with the first pair, so not at all if there is none | R, P |
+| `fuse` is refused after `scan`, `map_while` or an iterator of one's own, or if a `zip` in it still evaluates items | Those can go on after their end | P |
+| A kept `chain` is refused if its first part can go on after its end, and `skip` of such a `flat_map` | Rust never asks that part again; `nth(0)` of a `flat_map` does | R, P |
+| A reversed `zip` of slices ends at the shorter one; other parts of unequal lengths panic | Rust evaluates the surplus of the longer one first | R, P |
 | `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
 | `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
@@ -186,13 +194,16 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
-| `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
+| `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. With the next row, the one exception to translating Bald line by line. | A, B, P |
+| `src/image.rs` extends that exception to the safe functions of `bald_parallel_write::image::ImageMut` and to `append_bytes`, by exact path: an image is the `[u8]` behind it, and appending is `extend_from_slice`. The message of a wrong index is kept. `shared` and `from_shared` are refused. | An image is a slice in all but that message, and `append_bytes` gives the same bytes with any number of threads. Several writers at once are raw memory. | A, R |
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
 | So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
-| So are the catalog of archive indexes, the reservation of an output and the memory of a `SeededOnce`. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
+| So are the catalog of archive indexes and the reservation of an output. A value given to such a field may only be empty, or have no effects. | Many crates have them in their structs, and only a few functions look into them. | C, T |
 | A field with a lock of references, or of what must be dropped, is left out of its struct. It may only be given an empty value without effects, and what looks into it is refused. | Blood's locks can't hold these, and most crates only pass the structs on. | B, T |
-| So are the reservation of an output, whose `Drop` was checked by hand, and the memory of a `SeededOnce`. | As above. | C, T |
+| So are the reservation of an output, whose `Drop` was checked by hand, and a cell that is filled once with a value that has a cell and references, or must be dropped. | As above. | C, T |
+| A `SeededOnce` of a storage is a cell that is filled once, without its seed. What fills it may only ask the storage for memory, and is refused otherwise. | The cell keeps a copy of its value, and the storage only owns the memory that the value refers to. | C, T |
+| A static cell that is filled once, starts empty and is only ever looked at reads as an empty one. A function that fills it counts if anything that the crate shows leads to it; one of a dependency that the crate neither uses nor shows does not. | No user of the package can run such a function. | R, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
 | `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
 | A `HashTable` in `ArenaAlloc` is one like any other. The allocator must be made for the table. | It only says where the table's memory is, which nothing observes. | C |
@@ -208,6 +219,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
 | A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `x.as_mut()` as such an argument, or a field picked by `map`, takes the value out of `x` for the call and puts it back before the result is used. Other uses are refused | Blood lends no part of what an `Option` has; the borrow lets nothing else touch `x` until then | P |
 | `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
 | A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
@@ -283,6 +295,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `bald_parallel_write::Runs` is a loop over the runs, which checks the length of each before it takes the items. A `Vec<Vec<&T>>` that a function only goes over is lent, and its items are copied | Blood's tasks can't each fill a part of one list, and Rust leaves open which wrong length is found first. The views in a list that was given away end with it | B, P |
 | An enum of two iterators, one an `Option`'s, whose `next` only asks the one in it, is both, one after the other, of which one gives nothing | Blood has no value for an iterator; one that does more in `next` is refused | B |
 | `Cow<str>` is equal and hashes by its text, and where that text lies is refused | It is always a copy in Blood | B, P |
+| Numbers that the closure of a search reads are declared at the start of a function that is given a closure itself | Blood takes one that is declared in a loop for unset at a later call of the given closure | P |
+| In a function that returns references in a list or tuple, a function written for each variant gives the part of an enum that an arm finds | Blood ties a view from an arm to the variable of the arm, but not one that a function returns `from` the enum | P |
+| The values of a map are opened for a change after the last line that reads another field beside the map | Blood takes the open values for all of the struct; until then the same list is only read | P |
 
 ## Rejected alternatives
 

@@ -98,7 +98,7 @@ fn decode(bytes: &[u8]) -> Vec<Piece> {
     out
 }
 
-/// Puts `&str` in the place of `fmt::Arguments`.
+/// Puts `&str` in the place of `fmt::Arguments`, and `[u8]` in that of an `ImageMut`.
 struct Messages<'a, 'tcx>(&'a Tr<'tcx>);
 
 impl<'tcx> TypeFolder<TyCtxt<'tcx>> for Messages<'_, 'tcx> {
@@ -113,6 +113,7 @@ impl<'tcx> TypeFolder<TyCtxt<'tcx>> for Messages<'_, 'tcx> {
             _ if self.0.is_message(t) => {
                 Ty::new_imm_ref(self.0.tcx, self.0.tcx.lifetimes.re_erased, self.0.tcx.types.str_)
             }
+            _ if self.0.is_image(t) => Ty::new_slice(self.0.tcx, self.0.tcx.types.u8),
             _ => t.super_fold_with(self),
         }
     }
@@ -388,6 +389,24 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(());
         }
         let hex = spec.flags >> 25 & 3;
+        if kind == "debug" && spec.flags & !(3 << 25) != DEFAULT && !spec.alternate() {
+            let item = match t.kind() {
+                ty::Adt(_, args) if self.tr.adt_is(t, "Vec") => Some(args.type_at(0)),
+                _ => t.builtin_index(),
+            };
+            if let Some(item) = item.filter(|t| matches!(t.peel_refs().kind(), ty::Int(_) | ty::Uint(_))) {
+                // The width applies to each number.
+                let x = self.hold(x, Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, t), "list", span)?;
+                let first = self.temp("first", "bool", "true");
+                let each = self.fresh("x");
+                let (lines, ()) = self.buffer(|cx| cx.show(kind, &each, item, spec, out, span))?;
+                let comma = format!("if !{first} {{ std.text.push(mut {out}, \", \") }}\n{first} = false");
+                self.push(format!("std.text.push(mut {out}, \"[\")"));
+                self.push(format!("for {each} in {x} {{\n{comma}\n{}\n}}", lines.join("\n")));
+                self.push(format!("std.text.push(mut {out}, \"]\")"));
+                return Ok(());
+            }
+        }
         let kind = match hex {
             0 => kind,
             _ if kind != "debug" => kind,

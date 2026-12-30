@@ -65,7 +65,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = def.variant(variant).fields.iter().enumerate();
         fields
             .filter_map(|(i, f)| {
-                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                 let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
                 let plain =
                     !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
@@ -109,7 +109,7 @@ impl<'tcx> Tr<'tcx> {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
                         || self.kept_fields(*def).any(|f| {
-                            let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                            let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                             part(t, seen)
                         }))
             }
@@ -178,7 +178,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Array(t, _) => self.owns_text(*t),
             ty::Tuple(ts) => ts.iter().any(|t| self.owns_text(t)),
             ty::Adt(def, args) if def.did().is_local() && self.is_copy(t) => def.all_fields().any(|f| {
-                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let t = self.messages(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
                 self.owned_text(*def, f) || self.owns_text(t)
             }),
             ty::Adt(_, args) if self.is_copy(t) => args.types().any(|t| self.owns_text(t)),
@@ -432,9 +432,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// What to bind to a text that `gives_static_text` is about: a view of a copy if it is in an `Option`.
     pub fn kept_text(&mut self, value: &str, t: Ty<'tcx>) -> Option<String> {
         if t.is_ref() {
-            return Some(value.to_owned());
+            return t.peel_refs().is_str().then(|| value.to_owned());
         }
-        if !self.tr.adt_is(t, "Option") || !crate::models::generic_first(t).is_ref() {
+        if !self.tr.adt_is(t, "Option") || !crate::models::generic_first(t).peel_refs().is_str() {
             return None;
         }
         let found = self.temp("found", "Option<view str>", value);

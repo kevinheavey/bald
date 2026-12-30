@@ -395,6 +395,9 @@ fn hex_reaches_the_parts() {
         format!("{x:x?} {x:X?} {x:?}"),
         "Shown { a: [ff, 10], b: Some((ff, true)) } Shown { a: [FF, 10], b: Some((FF, true)) } Shown { a: [-1, 16], b: Some((255, true)) }"
     );
+    let (words, none): (_, &[u8]) = (vec![0xab_u32, 0x12_3456], &[]);
+    assert_eq!(format!("{words:08x?} {none:02x?} {:3?}!", &words[..1]), "[000000ab, 00123456] [] [171]!");
+    assert_eq!(format!("{:02X?} {:<4?}!", [10u8, 200], [-1i64, 5]), "[0A, C8] [-1  , 5   ]!");
     assert_eq!(format!("{:#x?}", [10u8]), "[\n    0xa,\n]");
     assert_eq!(format!("{:x?}", ("a10", u128::MAX)), "(\"a10\", ffffffffffffffffffffffffffffffff)");
 }
