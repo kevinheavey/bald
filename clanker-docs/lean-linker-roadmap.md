@@ -260,7 +260,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
-| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for [ELF](#elf-first) |
+| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
@@ -4323,6 +4323,21 @@ names that the linker adds. A weak row has the fallback that counts in the link 
 6. Weak names in links called `ld` with objects from link-time optimization or with automatic imports, which `insert_groups_gnu` leaves out.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits`.
+
+### ELF: winners, COMMON and COMDAT groups
+
+Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and versions belong to stream 131.
+
+**Proved** for every kind of output, in both modes: after the walk over the objects each name has the definition that the Lean linker picks, and both drop the same sections with COMDAT groups.
+[What this assumes](claim-stages.md#winners-common-and-comdat-groups).
+
+**Next:**
+
+1. Tentative storage that meets a library's definition (`bald-resolve-dso-commons`), so that `quiet` goes away. For a weak variable of a library before the object [the claim is false](claim-stages.md#selection).
+2. The names that the walk leaves open: which library defines them. Stream 141 has which libraries stay.
+3. From the finished table to `Chosen.home` in [SelectionStage](../verification/SelectionStage.lean), with the names that the linker defines.
+4. Definitions in sections that follow a dropped COMDAT copy, for which [the claim is false](claim-stages.md#selection): the Lean linker should refuse two strong ones.
+   Also, a name that a linker script assigns and two objects define strongly, which GNU ld, LLD and Bald refuse. The claim leaves scripts out.
 
 ## Stream 149: PE tables, exceptions and resources
 
