@@ -539,7 +539,13 @@ so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs,
 All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
 a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
 
-Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What a function needs by its unwind records.** A compact record names a function, its exception table and its personality function. `edges_exact` in
+[MachoUnwindEdges](../verification/aeneas/MachoUnwindEdges.lean) proves of [bald-macho-unwind-graph](../crates/bald-macho-unwind-graph/src/lib.rs) that each function then leads to its table, and to
+its personality function if that has no name for other files, for all records of 32 bytes in an object (`Kept`). It takes as given that sorting the relocations keeps the first one at each address (`Orders`), and
+that the names of sections tell which ones have records. The walk itself follows personality functions with a name for other files.
+In [an example](../verification/aeneas/MachoUnwindEdgesExample.lean) three functions have records, and all of it holds.
+
+Not proved yet: that these edges are the claim's `Link.handlers`, DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
