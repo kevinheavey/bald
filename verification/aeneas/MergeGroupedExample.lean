@@ -1,22 +1,22 @@
 import MergeCallsExample
+import MergeSmallExamples
 
 /-! The object of MergeStageExample on the route of a giant link. Everything that `merged_of_grouped_calls` assumes holds for it, given that the calls return, which
 the checker runs. -/
 namespace bald_layout_bin_merge_finish.Together
+set_option linter.unusedSimpArgs false
 open Aeneas Aeneas.Std Result
 open BaldStage LinkObjects LinkReference MergeStageExample
 open LinkPlan hiding place
 open _root_.bald_layout_bin_merge_dedup (Cut Mergeable Hashable)
 open _root_.bald_layout_bin_merge_dedup.bald_layout_bin_merge_core (FragStage MergeInputId)
 open _root_.bald_layout_bin_merge_names (Reads Room)
+open _root_.bald_layout_bin_merge_dedup.Small (small32 small64 all_of)
 open FinishSample (vec slice look_finds)
 open Constants (matching binding)
 set_option maxRecDepth 4096
 
 local instance : bald_output_apply_types.Foreign Unit := ⟨Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,ok⟩
-
-private theorem list_vec {α : Type} (l : List α) (h) : (vec l h).val = l := by simp [vec]
-private theorem list_slice {α : Type} (l : List α) (h) : (slice l h).val = l := by simp [slice]
 
 theorem hashable : Hashable (σ := Unit) := ⟨fun _ => ⟨_,rfl⟩,fun _ => ⟨_,rfl⟩⟩
 
@@ -25,34 +25,17 @@ theorem cut_twice : Cut (σ := Unit) data.val false 1 true [stage,stage] data.va
   refine ⟨rfl,?_⟩
   exact two ⟨⟨by decide,by decide,rfl,rfl,rfl⟩,slice [42#u8],rfl,rfl,rfl⟩ ⟨⟨by decide,by decide,rfl,rfl,rfl⟩,slice [42#u8],rfl,rfl,rfl⟩
 
-theorem small32 (x : Std.U32) (y : Std.Usize) (same : x.val = y.val) : (UScalar.cast .Usize x : Std.Usize) = y :=
-  UScalar.eq_of_val_eq ((_root_.bald_layout_bin_merge_dedup.small_size x).trans same)
-
-theorem small64 (x : Std.U64) (y : Std.Usize) (same : x.val = y.val) (few : x.val < 2^32) : (UScalar.cast .Usize x : Std.Usize) = y := by
-  refine UScalar.eq_of_val_eq ?_
-  rw [UScalar.cast_val_eq,Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le few (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega)))]
-  exact same
-
-theorem all_of (d : Slice Std.U8) (two : Std.Usize) (long : d.val.length = two.val) :
-    core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) d { start := 0#usize, «end» := two } = ok d := by
-  simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index]
-  split
-  · refine congrArg ok (Slice.ext _ _ ?_)
-    simp [List.slice,← long]
-  · rename_i no
-    exact absurd ⟨Nat.zero_le _,Nat.le_of_eq long.symm⟩ no
-
 def shdr : _root_.bald_layout_bin_merge_dedup.bald_elf_abi.Shdr := ⟨0#u32,1#u32,18#u64,0#u64,0#u64,2#u64,0#u32,0#u32,1#u64,1#u64⟩
 
 theorem bytes_read : object.section_bytes 3#usize = ok (.Ok data) := by
-  obtain ⟨two_,run,_,is⟩ := Straight.plusSize 0#usize 2#usize (by scalar_tac)
+  obtain ⟨two_,run,wraps,is⟩ := Straight.plusSize 0#usize 2#usize (by scalar_tac)
   obtain rfl : two_ = 2#usize := UScalar.eq_of_val_eq is
   have ran : _root_.bald_layout_bin_merge_dedup.bald_input_types.stored data shdr = ok data := by
     unfold _root_.bald_layout_bin_merge_dedup.bald_input_types.stored
     split
     · rename_i no; cases no
     · rename_i no; cases no
-    simp only [shdr,lift,bind_ok,Bool.false_eq_true,ite_false,small64 0#u64 0#usize rfl (by decide),small64 2#u64 2#usize rfl (by decide),run]
+    simp only [shdr,lift,bind_ok,Bool.false_eq_true,ite_false,small64 0#u64 0#usize rfl (by decide),small64 2#u64 2#usize rfl (by decide),run,wraps]
     exact all_of data 2#usize (by decide)
   have found : object.sections[3#usize]? = some shdr := rfl
   unfold _root_.bald_layout_bin_merge_dedup.bald_input_types.ObjectFile.section_bytes

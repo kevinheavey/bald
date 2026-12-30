@@ -16,8 +16,8 @@ set_option maxRecDepth 4096
 
 local instance : bald_output_apply_types.Foreign Unit := ⟨Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,ok⟩
 
-private theorem list_vec {α : Type} (l : List α) (h) : (vec l h).val = l := by simp [vec]
-private theorem list_slice {α : Type} (l : List α) (h) : (slice l h).val = l := by simp [slice]
+theorem list_vec {α : Type} (l : List α) (h) : (vec l h).val = l := by simp [vec]
+theorem list_slice {α : Type} (l : List α) (h) : (slice l h).val = l := by simp [slice]
 
 /-! ## From one translation to the next -/
 
