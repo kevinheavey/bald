@@ -45,6 +45,33 @@ theorem Tiles.sound {d : List Std.U8} {i : Nat} {rs : List Plain} (t : Tiles d i
     · exact ⟨Nat.le_refl _,by simp only; omega,fits,rfl,small,rfl⟩
     · exact ⟨by have := (ih.1 r m).1; omega,(ih.1 r m).2⟩
 
+theorem word_congr {l r : List Std.U8} {i : Nat} (h : ∀ j, i ≤ j → j < i+4 → l[j]? = r[j]?) : word l i = word r i := by
+  unfold word
+  congr 1
+  apply List.ext_getElem?
+  intro j
+  rw [List.getElem?_take,List.getElem?_take]
+  split
+  · rw [List.getElem?_drop,List.getElem?_drop]; exact h _ (by omega) (by omega)
+  · rfl
+
+theorem zeros_tile {d : List Std.U8} (n : Nat) : ∀ i, d.length-i ≤ n → (∀ k, i ≤ k → (h : k < d.length) → d[k].val = 0) → Tiles d i [] := by
+  induction n with
+  | zero => exact fun i small zeros => .done (by omega) zeros
+  | succ n ih =>
+    intro i small zeros
+    by_cases few : d.length < i+4
+    · exact .done few zeros
+    · refine .zero (by omega) ?_ (ih (i+4) (by omega) fun k h => zeros k (by omega))
+      have : word d i = word (List.replicate (i+4) 0#u8) i := by
+        refine word_congr fun j low high => ?_
+        rw [List.getElem?_eq_getElem (by omega),List.getElem?_replicate,ite_eq_left (by omega)]
+        exact congrArg some (UScalar.eq_of_val_eq (zeros j low (by omega)))
+      rw [this]
+      unfold word
+      rw [List.drop_replicate,List.take_replicate,show min 4 (i+4-i) = 4 by omega]
+      rfl
+
 theorem loop_run {d : Slice Std.U8} {n : Nat} {rs : List Plain} (t : Tiles d.val n rs) : ∀ (i : Std.Usize) (v : alloc.vec.Vec Span), i.val = n → v.val.length ≤ n →
     ∃ o, prune.spans_loop v ⟨d,i,false,false⟩ = ok o ∧ match o with
       | none => v.val = [] ∧ rs = []

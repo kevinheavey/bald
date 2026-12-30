@@ -347,16 +347,6 @@ structure Repoints (d : Slice Std.U8) (v : Slice Span) (keep : List Bool) (moved
     ∀ j, prune.cie_of d v x = ok (some j) → ∀ c, moved[j.val]? = some c → word new (m.val+4)+c.val = m.val+4
   other : ∀ i : Nat, (∀ (k : Nat) x m, k < n → v.val[k]? = some x → x.is_cie = false → keep[k]? = some true → moved[k]? = some m → i < m.val+4 ∨ m.val+8 ≤ i) → new[i]? = old[i]?
 
-theorem word_congr {l r : List Std.U8} {i : Nat} (h : ∀ j, i ≤ j → j < i+4 → l[j]? = r[j]?) : word l i = word r i := by
-  unfold word
-  congr 1
-  apply List.ext_getElem?
-  intro j
-  rw [List.getElem?_take,List.getElem?_take]
-  split
-  · rw [List.getElem?_drop,List.getElem?_drop]; exact h _ (by omega) (by omega)
-  · rfl
-
 theorem repoint_run {d : Slice Std.U8} {v : Slice Span} {keep : Slice Bool} {moved : Slice Std.Usize} {out new : Slice Std.U8} (small : out.val.length < 2^32)
     (rooms : ∀ (k : Nat) x m, v.val[k]? = some x → keep.val[k]? = some true → moved.val[k]? = some m → m.val+8 ≤ out.val.length)
     (apart : ∀ (k i : Nat) x y m c, k < i → v.val[k]? = some x → v.val[i]? = some y → keep.val[k]? = some true → keep.val[i]? = some true →

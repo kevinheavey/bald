@@ -111,23 +111,6 @@ theorem moved_has {d : List Std.U8} {pad : Nat} : ∀ {rs : List Plain} {bs : Li
         refine List.mem_cons_of_mem _ ?_
         rw [← Nat.add_assoc]; exact this
 
-theorem zeros_tile {d : List Std.U8} (n : Nat) : ∀ i, d.length-i ≤ n → (∀ k, i ≤ k → (h : k < d.length) → d[k].val = 0) → Tiles d i [] := by
-  induction n with
-  | zero => exact fun i small zeros => .done (by omega) zeros
-  | succ n ih =>
-    intro i small zeros
-    by_cases few : d.length < i+4
-    · exact .done few zeros
-    · refine .zero (by omega) ?_ (ih (i+4) (by omega) fun k h => zeros k (by omega))
-      have : word d i = word (List.replicate (i+4) 0#u8) i := by
-        refine word_congr fun j low high => ?_
-        rw [List.getElem?_eq_getElem (by omega),List.getElem?_replicate,ite_eq_left (by omega)]
-        exact congrArg some (UScalar.eq_of_val_eq (zeros j low (by omega)))
-      rw [this]
-      unfold word
-      rw [List.drop_replicate,List.take_replicate,show min 4 (i+4-i) = 4 by omega]
-      rfl
-
 theorem moved_tiles {d : List Std.U8} {pad : Nat} : ∀ {rs : List Plain} {bs : List Bool} {p : Nat}, rs.length = bs.length →
     (∀ q ∈ moved pad rs bs p, 4 < word d q.1 ∧ word d q.1 < 0xfffffff0 ∧ q.2.1 = q.1+4+word d q.1 ∧ q.2.1 ≤ d.length ∧ q.2.2 = (word d (q.1+4) == 0)) →
     (∀ i, p ≤ i → (∀ q ∈ moved pad rs bs p, q.2.1 ≤ i) → (h : i < d.length) → d[i].val = 0) → Tiles d p (moved pad rs bs p)
