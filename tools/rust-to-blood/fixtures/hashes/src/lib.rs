@@ -154,3 +154,17 @@ fn a_hash_at_once() {
     assert_ne!(hasher.finish(), one(b"abc"));
     assert_eq!(FxBuildHasher.hash_one((7u64, 9usize)), 16182963210115079617);
 }
+
+/// A key that holds others like it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Nested {
+    name: String,
+    within: Vec<Nested>,
+}
+pub fn nested(of: &[Nested]) -> usize {
+    let mut seen: HashMap<&Nested, u32> = HashMap::new();
+    for one in of {
+        *seen.entry(one).or_insert(0) += 1;
+    }
+    seen.len()
+}

@@ -48,6 +48,7 @@ impl<'tcx> Tr<'tcx> {
                 "std::string::String" | "std::ffi::OsString" | "std::ffi::OsStr" | "bstr::BString" | "bstr::BStr" => {
                     true
                 }
+                "std::mem::Discriminant" => true,
                 "std::option::Option" | "std::vec::Vec" | "std::boxed::Box" | "std::num::NonZero" => {
                     self.alike(args.type_at(0))
                 }
@@ -637,7 +638,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let whole = matches!(&pipe.src, Src::Table(inside) if matches!(**inside, Src::Zip(..)));
                 let key = args.type_at(0);
                 whole
-                    && pipe.stages.is_empty()
+                    && self.keeps_keys(pipe)
                     && if kind == "HashMap" { self.tr.alike(key) } else { self.tr.exact(key) }
             }
             "HashSet" => self.tr.alike(args.type_at(0)),

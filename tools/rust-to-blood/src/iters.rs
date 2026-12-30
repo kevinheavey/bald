@@ -503,6 +503,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let shown = self.tr.ty(t, span)?;
         let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             Some(item) if t.is_ref() => list_of(item, &text),
+            // A part of what a box holds, or a match whose arms are views.
+            _ if !t.is_ref()
+                && !self.tr.is_copy(t)
+                && (text.contains(".view().") || text.contains("rs.panic<view ")) =>
+            {
+                format!("view {shown}")
+            }
             _ => shown,
         };
         Ok(self.temp("items", &shown, &text))
@@ -1273,7 +1280,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text.to_owned());
         }
         let shown = self.tr.ty(t, span)?;
-        let whole = |t: Ty<'tcx>| t.is_ref() && t.peel_refs().is_adt() && !self.tr.adt_is(t.peel_refs(), "String");
+        let whole = |t: Ty<'tcx>| {
+            let of = t.peel_refs();
+            t.is_ref() && (of.is_adt() && !self.tr.adt_is(of, "String") || matches!(of.kind(), ty::Tuple(..)))
+        };
         let text = match t.kind() {
             // The pairs of a list may own what the names here are views of.
             ty::Tuple(ts) if text.ends_with(']') && self.is_path(text) && ts.iter().any(whole) => {
@@ -1846,11 +1856,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
+                let texts = matches!(of.kind(), ty::Array(item, _) if self.tr.adt_is(*item, "String")) && t.is_ref();
                 // A view of a path that leaves the function is one of the list only if the place says so.
                 let leaves = self.tr.named(of) == Some(crate::paths::Named::PathBuf)
                     && t.is_ref()
                     && self.output.is_some_and(|t| self.tr.refers(t));
-                if (leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
+                if (texts || leaves || self.tr.has_boxed_once(of.peel_refs())) && self.is_path(&whole_base) {
                     // Blood passes such an item to a function only by its place.
                     let i = self.fresh("i");
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
@@ -1890,7 +1901,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (from, to) = (self.held_bound(lo, shown), self.held_bound(hi, shown));
                     if *inclusive {
                         // Counting down past the least value would wrap.
-                        let more = self.temp("more", "bool", &format!("{from} <= {to}"));
+                        let more = self.temp(
+                            "more",
+                            "bool",
+                            &if is_literal(&from) {
+                                format!("{from}{shown} <= {to}")
+                            } else {
+                                format!("{from} <= {to}")
+                            },
+                        );
                         let i = self.temp("next", shown, &to);
                         lines!(format!("while {more}"), |cx| {
                             let name = cx.temp(hint_, shown, &i);
@@ -2119,6 +2138,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let Some((from, pat, body, scopes)) = self.loop_parts(&self.thir[e]) else { return no(span, "a `for` loop") };
         let pat = &pat;
+        let Some(from) = self.few_places(from, pat, body, &scopes)? else { return Ok(()) };
         let hint = name_of(pat);
         let turns = |cx: &mut Self, pipe: Pipe<'tcx>| {
             let pipe = cx.looped(pipe, from, pat, body, &scopes, span)?;

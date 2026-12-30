@@ -1,13 +1,14 @@
-//! The storage of one link: `bald_arena_core` and what `bald_input_storage` builds on it.
+//! The storage of one link: `bald_arena_core` and what `bald_input_storage` builds on it. Also a
+//! few functions of other crates that use raw memory only to say something plain about a slice.
 //!
-//! Both rest on raw memory. Their structs keep the fields that have a Blood form. Of the others
+//! All rest on raw memory. Their structs keep the fields that have a Blood form. Of the others
 //! nothing can be asked but through the functions of these crates, so one that reads such a
 //! field is refused there.
-use crate::exprs::{Clo, Cx, Var};
+use crate::exprs::{Clo, Cx, Var, atom};
 use crate::host::Dropped;
 use crate::tr::{R, Tr, no};
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::DefId;
+use rustc_hir::def_id::{DefId, LOCAL_CRATE};
 use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::GenericArgsRef;
 use rustc_middle::ty::consts::ConstExt;
@@ -64,6 +65,27 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-name_tables", "bald_input_policy::Published"),
         ],
     ),
+    // Two functions look into it: one copies all of an input's records, the other gives them away.
+    (
+        "bald_relink_lazy_layout::Capture",
+        &[("-pending", "bald_par::Once<bald_par::Mutex<std::vec::Vec<bald_relink_lazy_layout::Captured<'_>>>>")],
+    ),
+    // The functions that record an input add to these lists, and the end of a link takes them.
+    (
+        "bald_input_cache_state::CacheRecording",
+        &[
+            ("generation", "bald_par::Once<bald_input_cache_format::Generation>"),
+            ("code_root", "bald_par::Once<bald_input_cache_format::CodeRoot>"),
+            ("-pending_records", "bald_par::Mutex<bald_input_cache_records::PendingRecords<'_>>"),
+            ("-notes", "bald_par::Mutex<std::vec::Vec<bald_input_note::Note<'_>>>"),
+            ("-copy_hashes", "bald_par::Once<bald_input_copy_hash::Plans<'_>>"),
+            ("-small_inputs", "bald_par::Once<std::option::Option<bald_input_snapshots::Snapshots<'_>>>"),
+            ("misses", "bald_par::Mutex<std::vec::Vec<std::string::String>>"),
+            ("output", "bald_cache_output_metadata::OutputMetadata"),
+            ("invariant_error", "bald_par::Mutex<std::option::Option<bald_cache_metadata_types::CacheInvariantError>>"),
+            ("finished", "std::sync::atomic::Atomic<bool>"),
+        ],
+    ),
     // The decoded rows are kept in the storage, at an address.
     (
         "bald_input_relocations::lazy::LazyRelocations",
@@ -74,9 +96,13 @@ const STRUCTS: &[(&str, &[(&str, &str)])] = &[
             ("-decoded", "std::sync::atomic::Atomic<*mut ()>"),
         ],
     ),
+    // A slice with a short length. It is the slice itself in Blood.
+    (SHORT_BYTES, &[("-start", "std::ptr::NonNull<u8>"), ("-len", "u32"), ("life", "std::marker::PhantomData<&[u8]>")]),
 ];
 
-/// The functions that Blood's arena replaces, with their types.
+const SHORT_BYTES: &str = "bald_global_name::ShortBytes";
+
+/// The functions that are replaced here, with their types. Blood's arena keeps the values of most.
 const FUNCTIONS: &[(&str, &str)] = &[
     ("bald_arena_core::StorageOwner::with_policy", "fn() -> bald_arena_core::StorageOwner"),
     ("bald_arena_core::StorageOwner::retain", "for<'a> fn(&'a bald_arena_core::StorageOwner, T) -> &'a T"),
@@ -145,25 +171,53 @@ const FUNCTIONS: &[(&str, &str)] = &[
         "bald_input_storage::LinkArena::copy_slice",
         "for<'a, 'b> fn(&'a mut bald_input_storage::LinkArena<'_, 'link>, &'b [T]) -> &'link mut [T]",
     ),
+    (
+        "bald_global_name::ShortBytes::try_new",
+        "fn(&'link [u8]) -> std::option::Option<bald_global_name::ShortBytes<'link>>",
+    ),
+    ("bald_global_name::ShortBytes::new", "fn(&'link [u8]) -> bald_global_name::ShortBytes<'link>"),
+    ("bald_global_name::ShortBytes::len", "fn(bald_global_name::ShortBytes<'link>) -> u32"),
+    ("bald_global_name::ShortBytes::is_empty", "fn(bald_global_name::ShortBytes<'link>) -> bool"),
+    ("bald_global_name::ShortBytes::get", "fn(bald_global_name::ShortBytes<'link>) -> &'link [u8]"),
+    // It calls the search for this CPU through a pointer.
+    ("bald_input_name::nul_len", "for<'a> fn(&'a [u8]) -> usize"),
+    // It finds the header's index by its address, only to look up the length of its name.
+    (
+        "bald_input_types::ObjectFile::section_name",
+        "for<'a, 'b> fn(&'a bald_input_types::ObjectFile<'link>, &'b bald_elf_abi::Shdr) -> &'link [u8]",
+    ),
 ];
 
 /// The service that keeps values to the end of the program.
 const ARENA: &str = "std.mem.Arena";
 
 impl<'tcx> Tr<'tcx> {
+    /// The path of an item with its crate, which rustc leaves out for the crate it compiles.
+    fn full_path(&self, def: DefId) -> String {
+        let path = self.path(def);
+        let of = path.split("::").next().unwrap();
+        let known = STRUCTS.iter().map(|s| s.0).chain(FUNCTIONS.iter().map(|f| f.0));
+        if known.map(|p| p.split("::").next().unwrap()).any(|c| c == of) {
+            return path;
+        }
+        format!("{}::{path}", self.tcx.crate_name(LOCAL_CRATE))
+    }
+
     fn storage_struct(&self, def: ty::AdtDef<'tcx>) -> Option<&'static [(&'static str, &'static str)]> {
         if !def.did().is_local() || !def.is_struct() {
             return None;
         }
-        let path = self.path(def.did());
+        let path = self.full_path(def.did());
         STRUCTS.iter().find(|s| s.0 == path).map(|s| s.1)
     }
 
     /// Stop if these structs are no longer what the table says.
     pub fn check_storage(&self) {
-        let mut crates = HashSet::new();
+        let own = format!("{}::", self.tcx.crate_name(LOCAL_CRATE));
+        let mut crates = HashSet::from([own.trim_end_matches(':').to_owned()]);
         let mut unseen: Vec<_> = STRUCTS.iter().map(|s| s.0).chain(FUNCTIONS.iter().map(|f| f.0)).collect();
         let changed = |path: &str, found: String, known: String| {
+            let known = known.replace(&own, "");
             assert!(found == known, "`{path}` has changed, so src/arena.rs must:\n{found}\nnot\n{known}");
         };
         for id in self.tcx.hir_crate_items(()).definitions() {
@@ -181,7 +235,7 @@ impl<'tcx> Tr<'tcx> {
             }
             let def = self.tcx.adt_def(id);
             let Some(known) = self.storage_struct(def) else { continue };
-            let path = self.path(def.did());
+            let path = self.full_path(def.did());
             unseen.retain(|p| *p != path);
             let found: Vec<_> = def.all_fields().map(|f| format!("{}: {}", f.name, self.shown_type(f))).collect();
             let known: Vec<_> =
@@ -229,14 +283,26 @@ impl<'tcx> Tr<'tcx> {
         def.all_fields().filter(|f| !self.is_left_out(f))
     }
 
-    /// The function of these crates that Blood's arena replaces.
-    fn storage_function(&self, def: DefId) -> Option<&'static str> {
-        if !def.is_local() || self.tcx.def_kind(def) != DefKind::AssocFn {
+    /// Whether this is a slice in Blood.
+    pub fn is_short_bytes(&self, t: Ty<'tcx>) -> bool {
+        t.ty_adt_def().is_some_and(|def| def.did().is_local() && self.full_path(def.did()) == SHORT_BYTES)
+    }
+
+    /// The function of these crates that is replaced here.
+    pub fn storage_function(&self, def: DefId) -> Option<&'static str> {
+        if !def.is_local() {
+            return None;
+        }
+        if self.tcx.def_kind(def) == DefKind::Fn {
+            let path = self.full_path(def);
+            return FUNCTIONS.iter().find(|f| f.0 == path).map(|f| f.0);
+        }
+        if self.tcx.def_kind(def) != DefKind::AssocFn {
             return None;
         }
         let of = self.tcx.inherent_impl_of_assoc(def)?;
         let of = self.tcx.type_of(of).instantiate_identity().skip_norm_wip().ty_adt_def()?;
-        let path = format!("{}::{}", self.path(of.did()), self.tcx.item_name(def));
+        let path = format!("{}::{}", self.full_path(of.did()), self.tcx.item_name(def));
         FUNCTIONS.iter().find(|f| f.0 == path).map(|f| f.0)
     }
 }
@@ -249,22 +315,75 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut kept = Vec::new();
         for given in &adt.fields {
             let field = &variant.fields[given.name];
+            self.measured(adt.adt_def, field, given.expr)?;
             if !self.tr.is_left_out(field) {
                 kept.push(given);
                 continue;
             }
-            let empty = match &self.thir[self.peel(given.expr)].kind {
-                ExprKind::Call { fun, args, .. } if args.is_empty() => match self.et(*fun).kind() {
-                    ty::FnDef(def, _) => self.tr.tcx.item_name(*def).as_str() == "default",
-                    _ => false,
-                },
-                _ => false,
-            };
-            if !empty {
+            if !self.is_empty_value(given.expr) {
                 self.tr.kept_field(field, self.span(given.expr))?;
             }
         }
         Ok(kept)
+    }
+
+    /// `section_name` relies on it that the lengths of an object are those of its names. The parser
+    /// measures them, and other objects take all from one of its objects, or have none.
+    fn measured(&self, of: ty::AdtDef<'tcx>, field: &ty::FieldDef, value: ExprId) -> R<()> {
+        if field.name.as_str() != "sec_name_lens" || self.tr.full_path(of.did()) != "bald_input_types::ObjectFile" {
+            return Ok(());
+        }
+        let mut inner = self.peel(value);
+        while let ExprKind::Borrow { arg, .. }
+        | ExprKind::Deref { arg }
+        | ExprKind::PointerCoercion { source: arg, .. } = &self.thir[inner].kind
+        {
+            inner = self.peel(*arg);
+        }
+        let none = matches!(&self.thir[inner].kind, ExprKind::Array { fields } if fields.is_empty());
+        let from = self.tr.tcx.sess.source_map().span_to_diagnostic_string(self.span(value));
+        if none || from.contains("/bald-input-parse/src/") {
+            return Ok(());
+        }
+        no(self.span(value), "lengths of section names that the parser did not measure")
+    }
+
+    /// A call of a function that says something about a slice.
+    fn slice_call(&mut self, path: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        let (of, method) = path.rsplit_once("::").unwrap();
+        if of != SHORT_BYTES && !matches!(method, "nul_len" | "section_name") {
+            return Ok(None);
+        }
+        let texts = self.operands(args, |cx, _, e| cx.val(e))?;
+        Ok(Some(match method {
+            "nul_len" => format!("rs.nul_len({})", texts[0]),
+            "section_name" => format!("rs.c_str({}.shstrtab, {}.sh_name)", atom(&texts[0]), atom(&texts[1])),
+            "get" => texts[0].clone(),
+            "len" => format!("{}.len().to_u32()", atom(&texts[0])),
+            "is_empty" => format!("{}.is_empty()", atom(&texts[0])),
+            "new" | "try_new" => {
+                let bytes = self.temp("bytes", "[u8]", &texts[0]);
+                let long = format!("{bytes}.len() > {}", u32::MAX);
+                if method == "new" {
+                    self.push(format!("if {long} {{ rs.panic<()>(\"byte slice longer than 4 GiB\") }}"));
+                    bytes
+                } else {
+                    format!("if {long} {{ .None }} else {{ .Some({bytes}) }}")
+                }
+            }
+            _ => return no(span, "this function"),
+        }))
+    }
+
+    /// Whether this is what `Default` or `new` give without arguments, in a lock or not.
+    fn is_empty_value(&self, e: ExprId) -> bool {
+        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+        match (&**args, self.tr.tcx.item_name(*def).as_str()) {
+            ([], "default" | "new") => true,
+            ([inner], "new") => self.tr.path(*def).starts_with("bald_par::Mutex") && self.is_empty_value(*inner),
+            _ => false,
+        }
     }
 
     /// A call that Blood's arena answers: the place of what the storage keeps, or a value.
@@ -278,6 +397,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         span: Span,
     ) -> R<Option<String>> {
         let Some(path) = self.tr.storage_function(def) else { return Ok(None) };
+        self.tr.translated.insert(def.expect_local());
+        if let Some(text) = self.slice_call(path, args, span)? {
+            return Ok(Some(text));
+        }
         let method = path.rsplit("::").next().unwrap();
         if method == "with_policy" {
             let one_shot = self.mono(generic.const_at(0)).try_to_leaf().and_then(|b| b.try_to_bool().ok());

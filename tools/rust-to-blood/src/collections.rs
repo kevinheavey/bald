@@ -65,6 +65,14 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a function lists references into a tree. Blood gives a tree's items as copies, of which
+    /// no view leaves the function.
+    pub fn lists_tree(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        self.adt_is(sig.output(), "Vec")
+            && self.refers(generic_first(sig.output()))
+            && sig.inputs().iter().any(|t| t.is_ref() && self.is_tree(t.peel_refs()))
+    }
+
     /// Whether a cell is in a value or in what it refers to.
     fn changes(&self, t: Ty<'tcx>) -> bool {
         t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))
@@ -264,9 +272,9 @@ impl<'tcx> Tr<'tcx> {
                 !args.type_at(0).is_ref() && self.has_hash(args.type_at(0), span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
-            ty::Adt(def, args) if def.did().is_local() => {
+            ty::Adt(def, _) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.text_key(t).is_some() {
                     self.key_text(t, span)?;
@@ -275,25 +283,36 @@ impl<'tcx> Tr<'tcx> {
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
-                if self.table_keys.contains_key(&name) || self.hash_by_hand(t, &name, span)? {
-                    return Ok(true);
-                }
-                if !self.derived_eq(t) {
+                // One that holds itself is refused.
+                if !self.hashing.insert(name.clone()) {
                     return Ok(false);
                 }
-                for f in def.all_fields() {
-                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                    // A derived `Hash` goes through an array itself.
-                    let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
-                    if !self.has_hash(field, span)? {
-                        return Ok(false);
-                    }
-                }
-                self.hashed.insert(name);
-                true
+                let found = self.parts_have_hash(t, &name, span);
+                self.hashing.remove(&name);
+                found?
             }
             _ => false,
         })
+    }
+
+    fn parts_have_hash(&mut self, t: Ty<'tcx>, name: &str, span: Span) -> R<bool> {
+        let ty::Adt(def, args) = t.kind() else { return Ok(false) };
+        if self.table_keys.contains_key(name) || self.hash_by_hand(t, name, span)? {
+            return Ok(true);
+        }
+        if !self.derived_eq(t) {
+            return Ok(false);
+        }
+        for f in def.all_fields() {
+            let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+            // A derived `Hash` goes through an array itself.
+            let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
+            if !self.has_hash(field, span)? {
+                return Ok(false);
+            }
+        }
+        self.hashed.insert(name.to_owned());
+        Ok(true)
     }
 
     /// Write `Eq` and `Hash` for a struct in which Blood can't derive them, because of a `&str`

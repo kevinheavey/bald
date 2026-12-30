@@ -133,10 +133,16 @@ impl<'tcx> Tr<'tcx> {
     fn lends_locked_in(&self, def: DefId, args: GenericArgsRef<'tcx>, seen: &mut Vec<DefId>) -> bool {
         let Some(id) = def.as_local() else { return false };
         let function = |t: Ty<'tcx>| matches!(t.peel_refs().kind(), ty::Closure(..) | ty::FnDef(..));
-        if seen.contains(&def) || !self.signature(def, args).inputs().iter().any(|&t| function(t)) {
+        if seen.contains(&def)
+            || self.tcx.hir_maybe_body_owned_by(id).is_none()
+            || !self.signature(def, args).inputs().iter().any(|&t| function(t))
+        {
             return false;
         }
         seen.push(def);
+        if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+            return false;
+        }
         let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
         let thir = thir.borrow();
         thir.exprs.iter().any(|e| {

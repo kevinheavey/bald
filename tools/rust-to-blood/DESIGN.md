@@ -48,6 +48,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function or closure that takes a function with function parameters of its own is written out where it is called | A Blood closure can't call what it is given | P |
 | A `&dyn Trait` is an enum with a view of each type that becomes one in the crate, and a function with a `match` for each method that is called. Where none becomes one, what uses it has no caller | Blood has no `dyn`. All implementations that can be there are known when the crate is translated | B, P |
 | A function that takes a `&mut dyn Iterator` is written out where it is called | Blood's iterators have no common type, and there the iterator is known | B, P |
+| The function of a struct that becomes a `&dyn Trait` is passed beside the object; one made from another type has a function there that is never called | It is known from the types which structs with a `&dyn Fn` implement the trait, and Blood stores no function | B, P |
+| In a `let` of a tuple from a `match`, a `slice::Iter` that nothing has read is an `Option` of the slice, and `[].iter()` is `None` | Blood would tie what the items are put into to an empty list that is made there | B, P |
+| Of a function that calls itself, an `Option<&T>` that it gives its own variable is an owned copy, and so are the items of a second `&mut Vec<&[u8]>` that it only adds to, cuts and searches | Rust's lifetimes say that these get into nothing the function is lent. Blood can't say it, and refuses the call | B, P |
+| Alternatives that bind and can match the same value are refused under a guard | Rust tries the next one if the guard says no | B |
 | An `Arc<dyn Send + Sync>` is `()` | Nothing can be done with it but to drop it, and one of what must be closed is refused | B |
 | An `Arc<dyn AsRef<[u8]>>` is a `Vec<u8>`, as an `Arc<[u8]>` is | Bald only reads the bytes. One made from a type of Bald's own is refused | B |
 | A `dyn Any` is an enum of the types that become one in the package. Two that are one type in Blood, or one that must be dropped, are refused | Blood has no `dyn`, and an enum tells the types apart as `TypeId` does | B |
@@ -129,6 +133,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `hashbrown::HashTable` is a list of items with chains by hash, and an entry is the index of an item. Closures that do anything but give a value are refused | Rust doesn't say how often it calls them. Blood's map hashes the key itself | C, P |
 | `bytemuck` reads and writes the fields where rustc's layout has them; the bytes are a copy. A cast to a type of greater alignment is refused | Blood shows neither the bytes of a value nor the address of a slice | C, R, P |
 | `bstr`'s texts are byte lists, and `memchr` uses `std.bytes` | They do the same. Where they differ for empty needles, `rs` has a small function. A `Finder` is always its own copy of what it looks for, as its type doesn't say whether it is owned | B, C, P |
+| `aho_corasick`'s packed `Searcher` tries every text at every place, and its `memory_usage` is the number that Rust gives with AVX2 | Blood has no search for many texts. The first place wins, then the first text, as measured. The number is only compared with a limit | B, E, R |
+| `is_terminal` asks for the terminal's settings with `Libc.ioctl`, and `getrandom::fill` is `std.sys.Random` | That is what Rust does. Blood's `std` only has the size of a terminal, and nothing that says whether it is one | B, R |
+| `foldhash`'s `RandomState` is `()`, and its `hash_one` gives `FxHasher`'s hash | Its numbers differ in each run of the Rust program, so no result can depend on them | R |
+| `mem::discriminant` is the number of the variant, from a `match`. Its `Debug` is refused | Blood doesn't tell the number, and Rust shows the value given to the variant | B, R |
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
@@ -155,7 +163,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
 | It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
 | Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
+| So are the fields of two other structs in which a link records its inputs. | Few crates record or take any; the rest only pass the structs on. | C, T |
 | What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
+| `ShortBytes`, a slice packed for its size, is a `[u8]`. `nul_len` is a search for the first zero byte. `ObjectFile::section_name` is `c_str` of the header's name. | Each uses raw memory only to say this about a slice, and shows no address. The table above stops if their types change. | C, T |
+| An `ObjectFile` with lengths of section names from elsewhere than `bald_input_parse` or another object is refused, unless there are none. | `section_name` looks a length up by the header's address. The parser measured them with `c_str`, and nothing in Bald changes a header's name. | C |
 | A value kept in a loop is refused if a variable from before the loop holds views in something, such as a list. | Blood takes the arena's slices of all rounds for one place, and lets no list with one take another. | P |
 | A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
@@ -195,8 +206,16 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `LazyCell` in a variable is an `Option`, filled at each place that reads it | Its closure is known there, so it is written out | B, C |
 | `BString` and `BStr` are `Vec<u8>` and `[u8]`, with `bstr`'s `Debug` in the runtime | They are bytes, and only how they are shown differs | A, C |
 | `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
+| Pairs from a hash table may go into another one if their keys stay the same | No two are equal, so none replaces another | C |
+| A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
+| A loop over a list of a few `&mut` that is written there has its body once for each; one with a `break` or `continue` is refused | Blood has no list of places | P |
+| Cells whose values are in use at once are translated if they are the same field, or different fields, of one variable that doesn't change | Else they could be one cell, whose value can be taken out only once | B, R |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
 | An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
+| A constant with lists in its items is written in each function that uses it | Blood takes no list of lists in a `const` or as a result | P |
+| A local list of `&str`, some of them checked in a loop, owns its texts if it is only pushed to, searched and counted | Blood takes the texts of all turns for one place. The copies don't show | P |
+| A function is also written out where it is called if its result would seem to view what ends there: an array given away in a loop, a part of what an arm finds, or copies of a tree's items | Blood ties a result to its arguments by their types | P |
+| An item that is a copyable value with views in it is changed with `fill` on a range of one | Blood takes the views in the old item for views of its place, but not across a call | P |
 
 ## Rejected alternatives
 

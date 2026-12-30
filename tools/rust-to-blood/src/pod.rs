@@ -305,14 +305,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let items =
                     if self.is_path(&items) { items } else { self.temp("items", &format!("[{shown}]"), &items) };
                 let made = if from == to {
-                    items
+                    items.clone()
                 } else {
                     let bytes = self.bytes_of_items(&items, from, span)?;
                     let bytes = bytes.trim_end_matches("[..]").to_owned();
-                    if from_size % to_size != 0 {
-                        if method == "try_cast_slice" {
-                            return no(span, "a cast of a slice that may leave a rest");
-                        }
+                    if from_size % to_size != 0 && method != "try_cast_slice" {
                         self.push(format!(
                             "if {bytes}.len() % {to_size} != 0 {{ rs.panic<()>(\"{method}>OutputSliceWouldHaveSlop\") }}"
                         ));
@@ -333,7 +330,18 @@ impl<'tcx> Cx<'_, 'tcx> {
                 };
                 if method == "try_cast_slice" {
                     let shown = self.tr.ty(t, span)?;
-                    self.temp("cast", &shown, &format!(".Ok({made})"))
+                    let made = if from_size % to_size != 0 {
+                        let slop = "rs.PodCastError.OutputSliceWouldHaveSlop";
+                        let size = if from == self.tr.tcx.types.u8 {
+                            format!("{items}.len()")
+                        } else {
+                            format!("{items}.len() * {from_size}")
+                        };
+                        format!("if {} % {to_size} != 0 {{ .Err({slop}) }} else {{ .Ok({made}) }}", atom(&size))
+                    } else {
+                        format!(".Ok({made})")
+                    };
+                    self.temp("cast", &shown, &made)
                 } else {
                     made
                 }

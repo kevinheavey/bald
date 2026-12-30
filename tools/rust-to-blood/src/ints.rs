@@ -16,6 +16,7 @@ fn unsigned(t: &str) -> String {
 fn template(method: &str, t: &str) -> Option<(String, String, String)> {
     let signed = t.starts_with('i');
     let bits = width(t);
+    let zeros = if t == "u32" { "a.leading_zeros()" } else { "a.leading_zeros().to_u32()" };
     let u = unsigned(t);
     let two = format!("a: {t}, b: {t}");
     let one = format!("a: {t}");
@@ -62,6 +63,8 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
             let edge = if signed { format!(" || a == {min} && b == -1") } else { String::new() };
             made(two, option, format!("if b == 0{edge} {{ .None }} else {{ .Some(a {op} b) }}"))
         }
+        "wrapping_div" if signed => made(two, same, "if b == -1 { -a } else { a / b }".into()),
+        "wrapping_rem" if signed => made(two, same, "if b == -1 { 0 } else { a % b }".into()),
         "checked_neg" if signed => made(one, option, format!("if a == {min} {{ .None }} else {{ .Some(-a) }}")),
         "checked_neg" => made(one, option, "if a == 0 { .Some(0) } else { .None }".into()),
         "checked_shl" | "checked_shr" => {
@@ -110,8 +113,8 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
             option,
             format!("if a <= 1 {{ return .Some(1) }}\nlet p = ({max} >> (a - 1).leading_zeros()) + 1\nif p == 0 {{ .None }} else {{ .Some(p) }}"),
         ),
-        "ilog2" => made(one, "u32".into(), format!("if a <= 0 {{ rs.panic<()>(\"argument of integer logarithm must be positive\") }}\n{} - a.leading_zeros().to_u32()", bits - 1)),
-        "checked_ilog2" => made(one, "Option<u32>".into(), format!("if a <= 0 {{ .None }} else {{ .Some({} - a.leading_zeros().to_u32()) }}", bits - 1)),
+        "ilog2" => made(one, "u32".into(), format!("if a <= 0 {{ rs.panic<()>(\"argument of integer logarithm must be positive\") }}\n{} - {zeros}", bits - 1)),
+        "checked_ilog2" => made(one, "Option<u32>".into(), format!("if a <= 0 {{ .None }} else {{ .Some({} - {zeros}) }}", bits - 1)),
         "ilog10" => made(one, "u32".into(), "if a <= 0 { rs.panic<()>(\"argument of integer logarithm must be positive\") }\nlet n: u32 = 0\nlet left = a / 10\nwhile left > 0 {\nn += 1\nleft /= 10\n}\nn".into()),
         "rem_euclid" if signed => made(two, same, "let r = a % b\nif r < 0 { if b < 0 { r - b } else { r + b } } else { r }".into()),
         "rem_euclid" => made(two, same, "a % b".into()),

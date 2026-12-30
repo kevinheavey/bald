@@ -145,6 +145,29 @@ impl<'tcx> Tr<'tcx> {
         t.walk().any(|a| a.as_region().is_some())
     }
 
+    /// A text without the arguments that the functions there do nothing with.
+    fn without_unused(&self, text: &str) -> String {
+        let mut out = text.to_owned();
+        let called: BTreeSet<&str> = words(text).collect();
+        for f in self.fns.iter().filter(|f| called.contains(f.name.as_str())) {
+            let Some((_, params)) = f.head.split_once(&format!("fn {}(", f.name)) else { continue };
+            let names = split_args(params).into_iter().map(|p| p.split(": ").next().unwrap().to_owned());
+            let unused: Vec<bool> = names.map(|name| !words(&f.body).any(|w| root(w) == name)).collect();
+            let call = format!("{}(", f.name);
+            let mut at = 0;
+            while let Some(found) = out[at..].find(&call) {
+                at += found + call.len();
+                let args = split_args(&out[at..]);
+                let end = at + args.iter().map(|a| a.len()).sum::<usize>() + args.len() - 1;
+                let kept: Vec<&str> = (args.iter().zip(&unused)).filter(|(_, u)| !**u).map(|(a, _)| *a).collect();
+                if args.len() == unused.len() {
+                    out = format!("{}{}{}", &out[..at], kept.join(","), &out[end..]);
+                }
+            }
+        }
+        out
+    }
+
     /// Refuse a function that calls, while it has a value out of a cell, what could look into a
     /// cell with the same type of value. The generated text shows both.
     pub fn check_held(&mut self) {
@@ -163,7 +186,8 @@ impl<'tcx> Tr<'tcx> {
                 let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
                 let mut seen: BTreeSet<&str> = words(span).filter(|w| f.calls.contains(*w)).collect();
                 // A closure that is given to it comes from a caller.
-                if words(span).any(|w| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("))) {
+                let given = |w: &str| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("));
+                if words(&self.without_unused(span)).any(given) {
                     let callers = self.fns.iter().filter(|g| g.calls.contains(&f.name));
                     seen.extend(callers.map(|g| g.name.as_str()));
                 }
@@ -195,22 +219,86 @@ impl<'tcx> Tr<'tcx> {
     }
 }
 
+/// The variable of a path.
+fn root(path: &str) -> &str {
+    path.split('.').next().unwrap()
+}
+
+/// What stands between the commas up to the parenthesis that closes this list.
+fn split_args(text: &str) -> Vec<&str> {
+    let (mut parts, mut from, mut depth) = (Vec::new(), 0, 0);
+    let mut quoted = false;
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        match c {
+            '"' if before != '\\' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' if depth == 0 => {
+                parts.push(&text[from..at]);
+                return parts;
+            }
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+        before = if before == '\\' { ' ' } else { c };
+    }
+    Vec::new()
+}
+
 pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').filter(|w| !w.is_empty())
 }
 
+/// Whether a text is a variable or fields of one.
+pub fn is_plain(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && text.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+}
+
+/// Whether two places are different fields of one value.
+fn apart(a: &str, b: &str) -> bool {
+    let (mut a, mut b) = (a.split('.'), b.split('.'));
+    a.next() == b.next() && a.zip(b).any(|(a, b)| a != b)
+}
+
 impl<'tcx> Cx<'_, 'tcx> {
+    /// The place of a cell without the views on the way to it, if none of its variables changes.
+    fn origin(&self, cell: &str) -> Option<String> {
+        let mut cell = cell.to_owned();
+        while is_plain(&cell) {
+            let (root, rest) = cell.split_once('.').unwrap_or((&cell, ""));
+            if !self.fixed.contains(root) && !self.cell_roots.contains(root) {
+                return None;
+            }
+            let Some(of) = self.viewed.get(root) else { return Some(cell) };
+            cell = format!("{of}.{rest}");
+        }
+        None
+    }
+
     /// Take the value out of a cell, if it has one, into a variable that puts it back.
     fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, span: Span) -> R<String> {
         if self.reading {
             return no(span, "a cell that is filled once in a lookup that is done twice");
         }
         let shown = self.tr.boxed_kind(inner, span)?;
+        let origin = self.origin(cell);
         for (name, of, kind, sure) in self.holds.clone() {
             if kind != shown || !self.refills.iter().any(|r| is_hold(&r.1) && holder(&r.1) == name) {
                 continue;
             }
-            if of != cell {
+            let other = self.origin(&of);
+            if let (Some(a), Some(b)) = (&origin, &other)
+                && apart(a, b)
+            {
+                continue;
+            }
+            if of != cell && (origin.is_none() || origin != other) {
                 return no(span, format!("two cells whose values are in use at once: `{inner}`"));
             }
             // A variable may refer to another cell by now.

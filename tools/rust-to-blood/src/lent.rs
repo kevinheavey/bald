@@ -468,7 +468,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ExprKind::Call { args, .. } if self.is_search(e) => match self.lookup_call(e).unwrap().0.as_str() {
                 "Iterator::find" => self.seek_first(args, sought, span),
-                _ => self.seek_then(args, sought, span),
+                name => self.seek_then(args, name == "Option::map", sought, span),
             },
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {

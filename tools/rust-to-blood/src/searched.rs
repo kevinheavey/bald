@@ -21,6 +21,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         match self.lookup_call(e) {
             Some((name, args)) if name == "Iterator::find" => self.items_of(args[0]).is_some(),
             Some((name, args)) if name == "Option::filter" => self.is_mut_lookup(args[0]),
+            // `at.map(|i| &mut list[i])`
+            Some((name, args)) if name == "Option::map" => !is_mut_ref(generic_first(self.et(args[0]))),
             Some((name, _)) => SEARCHES.contains(&name.as_str()),
             None => false,
         }
@@ -53,8 +55,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
-    /// `x.and_then(f)` where `f` looks something up in what `x` is or finds.
-    pub fn seek_then(&mut self, args: &[ExprId], sought: &mut Sought, span: Span) -> R<()> {
+    /// `x.and_then(f)` where `f` looks something up in what `x` is or finds. With `map`, `f` gives
+    /// the place.
+    pub fn seek_then(&mut self, args: &[ExprId], map: bool, sought: &mut Sought, span: Span) -> R<()> {
         let of = generic_first(self.et(args[0]));
         let clo = self.closure_of(args[1])?;
         if let Clo::Inline { def, .. } = &clo
@@ -63,7 +66,13 @@ impl<'tcx> Cx<'_, 'tcx> {
             return no(span, "a lookup in a closure that returns early");
         }
         let within = |cx: &mut Self, x: String, t: Ty<'tcx>, sought: &mut Sought| {
-            cx.apply_with(&clo, vec![(x, t)], span, |cx, body| cx.seek(body, sought))
+            cx.apply_with(&clo, vec![(x, t)], span, |cx, body| {
+                if !map {
+                    return cx.seek(body, sought);
+                }
+                let place = cx.mut_place(body)?;
+                cx.sought(&place, sought, span)
+            })
         };
         if is_mut_ref(of) {
             let Some((cond, place)) = self.mut_lookup(args[0])? else { return no(span, "`and_then` on this lookup") };

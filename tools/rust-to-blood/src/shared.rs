@@ -32,6 +32,7 @@ const PLAIN: &[&str] = &[
     "std::ops::RangeInclusive",
     "std::num::NonZero",
     "std::cmp::Ordering",
+    "std::mem::Discriminant",
     "std::marker::PhantomData",
     "std::time::Duration",
     "std::time::Instant",
@@ -39,6 +40,8 @@ const PLAIN: &[&str] = &[
     "std::rc::Rc",
     "memmap2::Mmap",
     "memchr::memmem::Finder",
+    "aho_corasick::packed::Searcher",
+    "hashbrown::HashTable",
     "bstr::BString",
 ];
 
