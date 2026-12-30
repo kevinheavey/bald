@@ -55,7 +55,9 @@ noncomputable instance : Calls World := by
     | exact find
     | exact unsigned
     | exact fun (r : bald_macho_references.References) _ _ => ok r
+    | exact fun (_ : Slice Std.U8) => ok 0#u64
     | exact fun _ => ok ()
+    | exact ok ""
     | (intros; exact fail .undef)
 
 /-- **`Pods` holds in this world,** where by `size_ok` and `read_ok` all these calls return. -/

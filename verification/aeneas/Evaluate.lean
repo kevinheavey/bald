@@ -39,6 +39,7 @@ theorem to_signed_ (to_ : IScalarTy) (x : Usize) (n : Nat) (is : x.val = n) : US
   apply BitVec.eq_of_toNat_eq
   change (x.bv.setWidth _).toNat = (BitVec.ofNat _ x.bv.toNat).toNat
   rw [BitVec.toNat_setWidth,BitVec.toNat_ofNat]
+theorem bits32 : 32 ≤ UScalarTy.Usize.numBits := by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega
 theorem whole {n : Nat} (h : n < 2^UScalarTy.Usize.numBits) : n % 2^UScalarTy.Usize.numBits = n := Nat.mod_eq_of_lt h
 theorem wide {n : Nat} (h : n < 2^32) : n < 2^UScalarTy.Usize.numBits :=
   Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by have := System.Platform.numBits_eq; simp only [UScalarTy.numBits]; omega))
@@ -546,7 +547,7 @@ partial def result (tac : Syntax) (e : Expr) : TacticM (Expr × Expr) := do
     return (v,mkAppN (mkConst `EvaluateSorts.all_orders) #[type,l,goal,proof])
 
 /-- What settles comparisons with the size of a `usize`. -/
-def sizes : MetaM Syntax := `(tacticSeq| first | scalar_tac | (simp; scalar_tac))
+def sizes : MetaM Syntax := `(tacticSeq| first | scalar_tac | (simp; scalar_tac) | exact Nat.lt_of_lt_of_le (m := 32) (by decide) bits32)
 
 /-- Prove `m = ok ?y` by running `m`, for as long as that takes. -/
 elab "run_ok" : tactic => withMainContext do

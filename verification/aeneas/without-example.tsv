@@ -747,11 +747,6 @@ elf	undefined-diagnose	UndefinedVerdict	UndefinedVerdict.unused_passes	148
 elf	x86-retpoline	ContentsExample	ContentsExample.call_meant	152
 elf	x86-retpoline	IpltJump	IpltJump.jumps	152
 elf	x86-retpoline	PltCalls	PltCalls.stub	152
-macho	macho-atom-cut	MachoCutWhole	MachoCut.read_cut_ok	150
-macho	macho-atoms	MachoCutSplit	MachoCut.read_split_ok	150
-macho	macho-atoms	MachoCutWhole	MachoCut.read_cut_ok	150
-macho	macho-atoms	MachoInputOthers	MachoInput.parse_rest_ok	150
-macho	macho-input	MachoInputWhole	MachoInput.parse_ok	150
 pe	pe-image-relocations	FieldSection	FieldSection.section_filled	146
 pe	pe-image-relocations	FieldSection	FieldSection.section_wrote	146
 pe	pe-image-relocations	FieldSteps	FieldSteps.start_good	146

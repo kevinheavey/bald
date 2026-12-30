@@ -311,7 +311,8 @@ The Lean linker refuses it. It used to accept options such as `-weak_framework` 
 
 `parse_ok` in [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean) says about the Rust: if `parse_bytes_impl` and the Lean linker's `ObjectFile.parse` both
 accept a file, Bald's record stands for the Lean linker's (`Held.Means`). [`Held`](../verification/MachoLinkBaldFile.lean) is Bald's record in plain types, and `held` in
-[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure. The two differ in four ways:
+[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure.
+[MachoObjectExample](../verification/aeneas/MachoObjectExample.lean) runs the Rust on a small object in the kernel, reads and cuts it, and applies the theorems to the result. The two records differ in four ways:
 
 - **Symbols.** Bald keeps the rows for debuggers, so its numbers count them. `Held.number` gives the Lean linker's number.
 - **Relocations.** Bald keeps the records of the file. `joined` puts pairs together, and the result has to be the same fixups in the same order. `Held.Means.fold`

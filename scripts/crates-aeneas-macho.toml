@@ -703,6 +703,8 @@ MachoCutKinds = ["objects_ok", "whole_ok"]
 MachoCutRecords = ["records_ok"]
 MachoCutSymbols = ["symbol_cuts_ok", "weak_ok"]
 MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
+Evaluate = []
+MachoObjectExample = ["both"]
 
 [macho-atoms.models]
 "anyhow.Error" = "Unit"
