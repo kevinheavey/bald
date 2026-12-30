@@ -2760,6 +2760,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `value`. In a program at a fixed address on x86-64, the words then hold what the claim asks for (`address_held`, `offset_held` and `pair_held`). By `example_words` in
   [GotStoresExample](../verification/aeneas/GotStoresExample.lean), a file of 224 bytes has such words. Assumed: no target has a memory tag, and nothing changes these words later (`Put`). Not translated:
   the loops that put the numbers into the file, the shortcuts that leave out words which the loader fills, and the reserved words at the start of the GOT.
+- [GlobalSets](../verification/aeneas/GlobalSets.lean) is about `GlobalSet` in `bald-layout-types`, by which the writers ask whether a name is in a list: names that the loader binds (`imports` in
+  `GotStores`), those with a canonical PLT entry, exported ones. Whether Bald makes a hash set or a table with a byte for each name, the set has exactly the names of the list (`slice_has`, `indices_have`),
+  and Bald gets one for every list of names of the link (`slice_made`, `indices_made`). The proofs that use such a set still assume its answers. In the model, `Arc` is the value in it.
 - [GotFilled](../verification/aeneas/GotFilled.lean) joins `GotStores` with `TlsRecords`: on x86-64, each thread-local entry holds what the claim asks for, in programs, PIEs and shared
   libraries (`offset_filled`, `pair_filled`, `single_filled` and `descriptor_filled`). By `address_filled`, so does a word whose address moves with the file, by a
   relocation of its own or by the packed table, which counts on the stored number. Two crates write the numbers and the relocations, and they agree on who fills which word. By `example_filled` in

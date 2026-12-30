@@ -1128,6 +1128,12 @@ EarlyClassifySkip	elf-finish-resolution	layout-bin-classify:src/lib.rs	if !force
 EarlyClassifyCutoff	elf-finish-resolution	performance-policy:src/merge.rs	sections >= self.parallel_bin_min_sections	sections > self.parallel_bin_min_sections	some true	some false	DriverEarlyClassifyImpl	production
 GlobalsPrefix	layout-types	layout-records:src/lib.rs	local_count <= records.len()	local_count < records.len()	true	false	DriverGlobalsView	construct
 GlobalsCount	layout-types	layout-records:src/lib.rs	self.local_count	self.local_count + 1	some 1	some 2	DriverGlobalsView	globals
+SetGroup	layout-types	src/lib.rs	unique[h.index()] = 1;	unique[g.index()] = 1;	some [true, true, true, true, false, false]	some [true, false, false, true, false, false]	GlobalSets	indices_have
+SetTail	layout-types	src/lib.rs	unique[index.index()] = 1;	unique[index.index()] = 0;	some [true, true, true, true, false, false]	some [true, true, true, false, false, false]	GlobalSets	indices_have
+SetTest	layout-types	src/lib.rs	Self::Dense(flags) => flags[index.index()] != 0,	Self::Dense(flags) => flags[index.index()] == 0,	some [true, true, true, true, false, false]	some [false, false, false, false, true, true]	GlobalSets	indices_have
+SetFill	layout-types	src/lib.rs	std::iter::repeat_n(0, globals)	std::iter::repeat_n(1, globals)	some [true, true, true, true, false, false]	some [true, true, true, true, true, true]	GlobalSets	indices_have
+SetRoom	layout-types	src/lib.rs	std::iter::repeat_n(0, globals)	std::iter::repeat_n(0, globals / 2)	some [true, true, true, true, false, false]	none	GlobalSets	indices_made
+SetShort	layout-types	src/lib.rs	Self::Sparse(set) => set.contains(index),	Self::Sparse(set) => !set.contains(index),	some [true, false, true]	some [false, true, false]	GlobalSets	slice_has
 LazySmall	resolve-lazy-table	src/lib.rs	lookups < 8192	lookups < 8191	true	false	DriverLazyLimit	cutoff
 LazyExact	resolve-lazy-table	src/lib.rs	lookups / 16	lookups / 17	(some 129, true, some 0)	(some Std.Usize.max, true, some 0)	DriverLazyLimit	large
 LazyMiss	resolve-lazy-table	src/lib.rs	entry.matches(confirm, name_len)	entry.matches(confirm, name_len.saturating_sub(1))	(some (some 4), some none)	(some none, some (some 4))	DriverLazyLimitLookup	row

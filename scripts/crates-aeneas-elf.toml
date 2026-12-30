@@ -793,7 +793,7 @@ modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight =
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order", "crate::dynsym::base_name", "crate::dynsym::name_in_parallel"]
-include = ["bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::index", "bald_layout_types::_::clone", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_layout_types::CopyRelocation", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+include = ["bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::index", "bald_layout_types::_::clone", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_layout_types::CopyRelocation", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq", "bald_input_types::_::clone", "bald_input_types::_::hash"]
 opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true
@@ -1088,7 +1088,7 @@ modules = { Straight = [], IteratorStream = [], FindMap = [], LoopRounds = [], F
 
 [layout-dyn-gnu-order]
 roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order", "crate::suffixes::compact_ordered"]
-include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq", "bald_input_types::_::clone", "bald_input_types::_::hash"]
 opaque = ["crate::scatter", "crate::order_groups", "crate::renumber_dense"]
 uses = ["elf-hash"]
 labels = true
@@ -2636,12 +2636,23 @@ cases = "DriverEarlyClassifyCases"
 modules = { Straight = [], DriverEarlyClassify = ["force_iff", "early", "skip_iff", "bypass", "forcedSection"], DriverEarlyClassifyImpl = ["production", "population", "totals", "classify_exact", "implements_skip", "early_return"], DriverEarlyClassifyControls = ["realize", "boundary"], DriverEarlyClassifyRoutes = ["ordinaryBatch", "ordinaryReads", "classifyCall", "duplicatePrefix", "missingPrefix", "directCall", "duplicate", "missing"], DriverEarlyClassifyConnect = ["installed", "ordinary_return", "ordinary_witness"], DriverClassPrepNative = ["serialReturn", "positiveClass", "positivePrep"], DriverPreparedPairNative = ["preparedPair"] }
 
 [layout-types]
-roots = ["crate::SymtabPlan::globals", "bald_layout_records::GlobalSymbols::new"]
-include = ["bald_layout_records::GlobalSymbols", "bald_layout_records::_::new", "bald_layout_records::_::local_count", "bald_layout_records::_::deref", "bald_elf_abi::Sym"]
+roots = ["crate::SymtabPlan::globals", "bald_layout_records::GlobalSymbols::new", "crate::GlobalSet::from_indices", "crate::GlobalSet::contains"]
+include = ["bald_layout_records::GlobalSymbols", "bald_layout_records::_::new", "bald_layout_records::_::local_count", "bald_layout_records::_::deref", "bald_elf_abi::Sym", "bald_performance_policy::symbols::_", "bald_id::_", "bald_input_types::GlobalId", "bald_input_types::_::index", "bald_input_types::_::eq", "bald_input_types::_::clone", "bald_input_types::_::hash"]
 # Only the unobserved optional origins and their input IDs are abstract.
 arbitrary = true
-cases = "DriverGlobalsViewCases"
-modules = { DriverGlobalsView = ["construct", "globals"] }
+cases = "GlobalSetsCases"
+modules = { DriverGlobalsView = ["construct", "globals"], DriverGlobalsViewCases = [], GlobalSetsCases = [], Straight = [], PartialLoop = [], ParseRun = [], LoopRounds = [], GlobalSets = ["slice_has", "indices_have", "slice_made", "indices_made"], GlobalSetsExample = ["both"] }
+
+[layout-types.models]
+"core.iter.sources.repeat_n.RepeatN" = "A × Std.Usize"
+"core.iter.sources.repeat_n.repeat_n" = "fun x n => ok (x, n)"
+"core.iter.sources.repeat_n.RepeatN.Insts.CoreIterTraitsIteratorIterator.next" = "fun (x, n) => if n.val = 0 then ok (none, (x, n)) else do let n ← n - 1#usize; ok (some x, (x, n))"
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "ok"
+"alloc.rcs.arc.Arc.get_mut" = "fun x => ok (some x, fun y => y.getD x)"
+"alloc.rcs.arc.ArcSlice.Insts.CoreIterTraitsCollectFromIterator.from_iter" = "fun i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; let v ← loop (fun (i, v) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done v) | some x => do let v ← alloc.vec.Vec.push v x; ok (.cont (i, v))) (i, alloc.vec.Vec.new T); ok v.deref"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreIterTraitsCollectFromIterator.from_iter" = "fun i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, ⟨[]⟩)"
+"rustc_hash.FxHasher" = "Unit"
 
 # Read-only shard view. The hashbrown iterator lists the occupied entries.
 # A bucket may visit any sequence of these, including collisions.
