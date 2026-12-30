@@ -16,6 +16,13 @@ at every function that no test reaches: a crate with one that Blood rejects is
 which is no pass: nothing was compared. Bald's test programs are not built for
 such crates.
 
+A function that depends on its call may have callers in other crates only. Such
+a crate is `uncalled`, unless the others that are checked here call them all.
+With --stage, a caller that is refused will do: what it calls is translated as
+a package of its own (`out/CRATE/callers`). In either case Blood must accept
+the function and all that it calls. The last lines tell how many crates pass
+so. No test ran those functions, unless a caller's test did.
+
 Blood's store and Bald's test program are deleted once a crate is judged.
 """
 import argparse
@@ -220,7 +227,11 @@ def blood_outcome(program, name, expected, directory):
 
 
 def rejections(output, out):
-    """Blood's complaints, each with the Rust function that it is about."""
+    """Blood's complaints, each with the Rust function that it is about, and the Blood functions
+    they name. Those are None if a complaint names none, or is of a kind that keeps Blood from
+    looking at each function."""
+    known = {line.split("\t", 1)[0] for line in (out / "instances.tsv").read_text().splitlines()}
+    named = set()
     origins = dict(line.split("\t", 1) for line in (out / "origins.tsv").read_text().splitlines())
     sources = {}
     found = []
@@ -234,16 +245,37 @@ def rejections(output, out):
                 if head := re.match(r"(?:pub )?fn ([\w.]+)", above):
                     about = head[1]
                     break
+        names = [n.split(".", 1)[-1] for n in re.findall(r"\((?:\w+:)?(\w+\.[\w.]+)\)", line)]
+        functions = {about, *names} & known
+        complete = named is not None and line.startswith(("[check]", "[access]"))
+        named = named | functions if functions and complete else None
         if about not in origins:
             # No place, or one in the runtime: the message names the caller.
-            names = [n.split(".", 1)[-1] for n in re.findall(r"\((?:\w+:)?(\w+\.[\w.]+)\)", line)]
             about = next((n for n in names if n in origins), about)
         place, name = origins.get(about, "\t").split("\t")
         said = re.sub(r" \((?:\w+:)?\w+\.[\w.]+\)| at src/.*", "", line)
         said = said if len(said) < 160 else said[:160] + "…"
         within = f" in `{name or about}`" if name or about else ""
         found.append(f"{place or 'no Rust function'}: rejected by Blood: {said}{within}")
-    return list(dict.fromkeys(found))
+    return list(dict.fromkeys(found)), named if found else None
+
+
+def blood_check(out):
+    """What Blood rejects in a whole package, and the places of the dependencies' functions in it
+    that it accepts, with all that they call."""
+    done = blood(["check", "--all-errors"], out)
+    said, wrong = [], set()
+    if done.returncode:
+        said, wrong = rejections(done.stdout + done.stderr, out)
+        said = said or [done.stderr[-600:]]
+    if wrong is None:
+        return said, set()
+    lines = [line.split("\t") for line in (out / "instances.tsv").read_text().splitlines()]
+    calls = {name: called.split(",") for name, _, called in lines}
+    # What calls a wrong one is as good as wrong.
+    while more := {name for name in calls if name not in wrong and not wrong.isdisjoint(calls[name])}:
+        wrong |= more
+    return said, {place for name, places, _ in lines if name not in wrong for place in places.split(",") if place}
 
 
 def check(crate, binaries, libraries, stage=False):
@@ -276,12 +308,14 @@ def judged(crate, binaries, libraries, stage):
     done = blood(["build", f"{package}.main", "--release", "--symbols", "-o", program], out)
     if done.returncode or not program.exists():
         said = done.stdout + done.stderr
-        result["rejected"] = rejections(said, out)
+        result["rejected"], _ = rejections(said, out)
         result["detail"] = "\n".join([*result["rejected"][:20], refusals[:3000], said[:3000]])
         return result
     if stage:
-        done = blood(["check", "--all-errors"], out)
-        result["unreached"] = rejections(done.stdout + done.stderr, out) or [done.stderr[-600:]] if done.returncode else []
+        result["unreached"], accepted = blood_check(out)
+        if (out / "callers").exists():
+            _, called = blood_check(out / "callers")
+            result["called"] = sorted(called)
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
     listed = [line.split("\t") for line in (out / "tests.tsv").read_text().splitlines()]
@@ -305,10 +339,9 @@ def judged(crate, binaries, libraries, stage):
             problems.append(f"{name}: Rust {rust.get(name)}, Blood {mine}: {why}")
     result["detail"] = "\n".join(filter(None, [*problems, refusals]))
     if not problems:
-        result["reached"] = (out / "reached.txt").read_text().splitlines()
+        reached = (out / "reached.txt").read_text().splitlines()
+        result["reached"] = [place for place in reached if not stage or place in accepted]
         result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass" if result["tests"] else "untested")
-    if stage and result["stage"] == "untested":
-        result["stage"] = "unbuilt" if result["unreached"] else "builds"
     return result
 
 
@@ -337,19 +370,23 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
         results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c], args.stage), args.crates))
     # A function that depends on its caller is translated with the crate that has one.
-    reached = {}
+    reached, called = {}, {}
     for r in results:
-        for place in r.pop("reached", []):
-            reached.setdefault(place, r["crate"])
+        for kind, places in (("reached", reached), ("called", called)):
+            for place in r.pop(kind, []):
+                places.setdefault(place, r["crate"])
     for r in results:
         if r["stage"] == "uncalled":
-            places = re.findall(r"^(/\S+?:\d+):.*depends on its call", r["detail"], re.M)
-            if all(place in reached for place in places):
+            refused = (OUT / r["crate"] / "refused.txt").read_text()
+            places = set(re.findall(r"^(/\S+?:\d+):.*depends on its call", refused, re.M))
+            r["uncalled"] = sorted(places - reached.keys() - called.keys())
+            if places and not r["uncalled"]:
                 r["stage"] = "pass" if r["tests"] else "untested"
-                r["callers"] = sorted({reached[place] for place in places})
+                r["callers"] = sorted({reached[place] for place in places & reached.keys()})
+                r["refused_callers"] = sorted({called[place] for place in places - reached.keys()})
         if r["stage"] == "pass" and r.get("unreached"):
             r["stage"] = "rejected"
-        elif args.stage and r["stage"] == "untested":
+        if args.stage and r["stage"] == "untested":
             r["stage"] = "unbuilt" if r["unreached"] else "builds"
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
@@ -364,6 +401,9 @@ def main():
     lonely = [r for r in results if r["stage"] == "uncalled"]
     print(f"{len(lonely)} have functions without a caller to translate them for; their {sum(r['tests'] for r in lonely)} tests agree")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
+    others = [r for r in passed if r.get("callers") or r.get("refused_callers")]
+    refused = [r for r in others if r["refused_callers"]]
+    print(f"{len(others)} of those have functions that only other crates call, for {len(refused)} of them only refused functions")
     if args.stage:
         print(f"{sum(r['stage'] == 'rejected' for r in results)} would pass, but have functions that Blood rejects and no test reaches")
         builds = [r for r in results if r["stage"] == "builds"]

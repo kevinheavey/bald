@@ -404,7 +404,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         let given = thir.params.iter().any(|p| self.tr.dropped(self.mono(p.ty)) != Dropped::Never);
-        if !given && !thir.exprs.indices().any(|e| self.tr.dropped(self.et(e)) != Dropped::Never) {
+        let left = self.values_left_out();
+        if !given && !thir.exprs.indices().any(|e| !left.contains(&e) && self.tr.dropped(self.et(e)) != Dropped::Never)
+        {
             return Ok(());
         }
         self.drops = true;
@@ -419,6 +421,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let taken_by = |pat: &thir::Pat<'tcx>| self.takes_dropped(pat);
         // Operands come after what takes them.
         for (e, expr) in thir.exprs.iter_enumerated().rev() {
+            if left.contains(&e) {
+                continue;
+            }
             let span = self.span(e);
             match &expr.kind {
                 ExprKind::Call { fun, args, .. } => {

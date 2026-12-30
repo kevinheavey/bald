@@ -13,3 +13,13 @@ pub fn distance(part: [u8], whole: [u8]) -> u64 needs { Place } {
     if at < from || at - from > whole.len() { panic<()>("a slice whose place in another is asked is not in it") }
     at - from
 }
+
+/// `ptr::eq`. Stops if two slices have the same bytes in two places, as one may be a copy here. Those of two
+/// variables that own their bytes are `apart`, unless they are empty.
+pub fn same_place(a: [u8], b: [u8], apart: bool) -> bool needs { Place } {
+    if a.len() != b.len() { return false }
+    if apart && a.len() > 0 { return false }
+    if std.ffi.Ptr.raw(Place.at(a, 0, 0)) == std.ffi.Ptr.raw(Place.at(b, 0, 0)) { return true }
+    if std.bytes.eq(a, b) { panic<()>("whether two equal slices are the same one is not known") }
+    false
+}

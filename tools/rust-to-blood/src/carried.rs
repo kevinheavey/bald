@@ -16,6 +16,8 @@ pub type Fail<'tcx> = Rc<dyn for<'c, 'a> Fn(&'c mut Cx<'a, 'tcx>, Option<String>
 
 pub enum Part<'tcx> {
     Pipe(Pipe<'tcx>),
+    /// An `Option` of an iterator, as one that gives nothing for `None`.
+    Perhaps(Pipe<'tcx>),
     Text(String, Ty<'tcx>),
     Tuple(Vec<Part<'tcx>>),
 }
@@ -311,6 +313,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let thir = self.thir.clone();
         match &thir[self.peel(e)].kind {
             ExprKind::Tuple { fields } => fields.iter().map(|&f| self.part(f)).collect::<R<_>>().map(Part::Tuple),
+            ExprKind::If { cond, then, else_opt: Some(other), .. } => self.either(*cond, [*then, *other], span),
             ExprKind::Block { block } => {
                 self.statements(&thir[*block].stmts, thir[*block].span)?;
                 match thir[*block].expr {
@@ -396,6 +399,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.vars.insert(var.0, Var::Pipe(pipe));
                 Ok(())
             }
+            (PatKind::Binding { var, subpattern: None, .. }, Part::Perhaps(pipe)) if self.used_once(var.0) => {
+                self.vars.insert(var.0, Var::Perhaps(pipe));
+                Ok(())
+            }
             (PatKind::Leaf { subpatterns }, Part::Tuple(parts)) => {
                 let mut parts: Vec<_> = parts.into_iter().map(Some).collect();
                 for sub in subpatterns {
@@ -474,13 +481,67 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         done
     }
 
+    /// `if c { (Some(a), None) } else { (None, Some(b)) }`: which of the two gives anything is a
+    /// variable, so both can be written where they are used.
+    fn either(&mut self, cond: ExprId, sides: [ExprId; 2], span: Span) -> R<Part<'tcx>> {
+        let thir = self.thir.clone();
+        let fields = |cx: &Self, e: ExprId| {
+            let mut e = cx.peel(e);
+            while let ExprKind::Block { block } = &thir[e].kind
+                && let (true, Some(last)) = (thir[*block].stmts.is_empty(), thir[*block].expr)
+            {
+                e = cx.peel(last);
+            }
+            let ExprKind::Tuple { fields } = &thir[e].kind else { return None };
+            fields.iter().map(|&f| variant(&thir, cx.peel(f))).collect::<Option<Vec<_>>>()
+        };
+        let (Some(yes), Some(other)) = (fields(self, sides[0]), fields(self, sides[1])) else { return no(span, HERE) };
+        let cond = self.val(cond)?;
+        let chosen = self.temp("chosen", "bool", &cond);
+        let mut parts = Vec::new();
+        for (a, b) in yes.into_iter().zip(other) {
+            let (inner, counts) = match (a, b) {
+                ((true, Some(x)), (false, None)) => (x, "std.u64.MAX } else { 0"),
+                ((false, None), (true, Some(x))) => (x, "0 } else { std.u64.MAX"),
+                _ => return no(span, HERE),
+            };
+            if !self.tr.is_iterator(self.et(inner)) {
+                return no(span, HERE);
+            }
+            let (lines, mut pipe) = self.buffer(|cx| cx.pipeline(inner))?;
+            // Rust makes only one of them.
+            let quiet = |l: &String| {
+                let value = l.strip_prefix("let ").and_then(|l| l.split_once(" = ")).map(|l| l.1);
+                value.is_some_and(|v| self.is_path(v) || is_literal(v))
+            };
+            if !lines.iter().all(quiet) {
+                return no(span, "a choice between iterators that take steps to make");
+            }
+            self.out.extend(lines);
+            let left = self.temp("left", "u64", &format!("if {chosen} {{ {counts} }}"));
+            pipe.stages.push(crate::iters::Stage::Take(left));
+            parts.push(Part::Perhaps(pipe));
+        }
+        Ok(Part::Tuple(parts))
+    }
+
+    /// The iterator of `x.into_iter().flatten()` for such an `x`.
+    pub fn perhaps_pipe(&self, e: ExprId) -> Option<Pipe<'tcx>> {
+        let ExprKind::VarRef { id } = &self.thir[self.peel(self.flattened(e)?)].kind else { return None };
+        match self.vars.get(&id.0) {
+            Some(Var::Perhaps(pipe)) => Some(pipe.clone()),
+            _ => None,
+        }
+    }
+
     /// The `x` of `x.into_iter().flatten()`.
     pub fn flattened(&self, e: ExprId) -> Option<ExprId> {
         let (outer, args) = self.lookup_call(e)?;
         let (inner, given) = self.lookup_call(*args.first()?)?;
+        let of = *given.first()?;
         let holds =
-            outer == "Iterator::flatten" && inner == "IntoIterator::into_iter" && self.tr.holds_pipe(self.et(given[0]));
-        holds.then_some(given[0])
+            outer == "Iterator::flatten" && inner == "IntoIterator::into_iter" && self.tr.holds_pipe(self.et(of));
+        holds.then_some(of)
     }
 
     /// Run `turns` on the iterator in `e`, if it is there.

@@ -7,6 +7,7 @@ use crate::exprs::{Cx, Var, braces};
 use crate::once::words;
 use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_middle::thir::{ExprId, ExprKind, Pat, PatKind, StmtId, StmtKind, Thir};
+use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 use std::collections::BTreeSet;
@@ -43,7 +44,12 @@ impl<'tcx> Tr<'tcx> {
             return refused(", in an `Arc` or `Rc`");
         }
         // It returns no list of lists of views from a function.
-        if self.nests_views(inner, false) {
+        let nests = match self.few_items(inner) {
+            // Each is copied where the array is.
+            Some((item, _)) => self.nests_views(item, false),
+            None => self.nests_views(inner, false),
+        };
+        if nests {
             return refused(", in lists of lists");
         }
         let mut calls = BTreeSet::new();
@@ -55,6 +61,12 @@ impl<'tcx> Tr<'tcx> {
         shown.or_else(|_| refused(""))
     }
 
+    /// The item type and length of a small array.
+    pub fn few_items(&self, t: Ty<'tcx>) -> Option<(Ty<'tcx>, u64)> {
+        let ty::Array(item, n) = *t.kind() else { return None };
+        n.try_to_target_usize(self.tcx).filter(|&n| n <= 8).map(|n| (item, n))
+    }
+
     fn nests_views(&self, t: Ty<'tcx>, inside: bool) -> bool {
         if !self.refers(t) {
             return false;
@@ -63,7 +75,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, t, _) => self.nests_views(*t, inside),
             ty::Slice(item) | ty::Array(item, _) => self.refers(*item) && inside || self.nests_views(*item, true),
             ty::Tuple(ts) => ts.iter().any(|t| self.nests_views(t, inside)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+            ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                 let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 of != t && self.nests_views(of, inside)
             }),
@@ -93,6 +105,9 @@ impl<'tcx> Tr<'tcx> {
         if let ty::Tuple(ts) = t.kind() {
             let ts = ts.iter().map(|t| self.owned(t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", ts.join(", ")));
+        }
+        if let Some((item, n)) = self.few_items(t) {
+            return Ok(format!("[{}; {n}]", self.owned(item, span)?));
         }
         let Some((kind, items)) = self.container(t) else { return self.kept(t, span) };
         let items = items.into_iter().map(|t| self.owned(t, span)).collect::<R<Vec<_>>>()?.join(", ");

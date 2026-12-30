@@ -188,6 +188,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
                 return self.pipeline(*arg);
             }
+            ExprKind::Call { .. } if let Some(pipe) = self.perhaps_pipe(inner) => return Ok(pipe),
             ExprKind::Match { .. } | ExprKind::Call { .. } if let Some(part) = self.unwrapped(inner)? => {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
@@ -269,6 +270,30 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The items of a place, to be changed. Blood changes no item of a slice of a slice.
+    /// The items of the list in `option.iter_mut()`, which is taken out for as long as they are changed.
+    fn items_inside(&mut self, e: ExprId, span: Span) -> R<Option<Src<'tcx>>> {
+        let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
+        let list = crate::models::generic_first(self.et(args[0]).peel_refs());
+        if name != "Option::iter_mut" || !self.tr.adt_is(list, "Vec") {
+            return Ok(None);
+        }
+        if self.tr.dropped(list) != crate::host::Dropped::Never {
+            return no(span, format!("`iter_mut` on an `Option` of `{list}`"));
+        }
+        let place = self.mut_place(args[0])?;
+        let place = self.settled_place(&place)?;
+        if place.contains('[') {
+            return no(span, "`iter_mut` on an `Option` in a list");
+        }
+        let there = self.temp("there", "bool", &format!("{place} is .Some(_)"));
+        let shown = self.tr.ty(list, span)?;
+        let items = self.temp("items", &shown, &format!("match move {place} {{\n.Some(v) => move v\n.None => []\n}}"));
+        let back = format!("{place} = if {there} {{ .Some(move {items}) }} else {{ .None }}");
+        self.found_in.insert(back.clone(), vec![place]);
+        self.keep_lent(back);
+        self.mut_items(&items).map(Some)
+    }
+
     fn mut_items(&mut self, place: &str) -> R<Src<'tcx>> {
         let base = self.settled_place(place)?;
         let (base, lo, hi) = match crate::exprs::split_slice(&base) {
@@ -997,6 +1022,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if method == "zip" {
             return self.zip(args[0], args[1], item).map(Some);
         }
+        if method == "flatten"
+            && let Some(src) = self.items_inside(args[0], span)?
+        {
+            return Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: false }));
+        }
         let mut pipe = self.pipeline(args[0])?;
         if matches!(method, "skip" | "take" | "step_by" | "chain") {
             self.pin_before(&mut pipe, args[1], span)?;
@@ -1332,6 +1362,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.found_now(pipe, rustc_span::DUMMY_SP)?;
             }
             match &mut pipe.src {
+                Src::Slice { base, lo, hi, .. }
+                    if lo.is_empty()
+                        && hi.is_empty()
+                        && let Some((list, start, _)) = split_slice(base).filter(|(list, ..)| self.is_path(list)) =>
+                {
+                    // Blood takes an item of a part for one of a value that ends with the step.
+                    *lo = self.temp("at", "u64", if start.is_empty() { "0" } else { &start });
+                    *hi = self.temp("end", "u64", &format!("{lo} + {base}.len()"));
+                    *base = list;
+                }
                 Src::Slice { base, lo, hi, .. } => {
                     if !self.is_path(base) && !base.ends_with(']') || base.starts_with("rs.") {
                         let item = pipe_element(pipe.from);
@@ -2044,13 +2084,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let of = t.builtin_deref(true).unwrap_or(t);
                 let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
                 let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
-                if whole && (of_refs || cells) && self.is_path(&whole_base) {
-                    // Blood takes the lists for what the views in them are of, and would copy a cell.
+                let cows = t.is_ref()
+                    && matches!(of.kind(), ty::Tuple(ts) if ts.iter().any(|t| self.tr.holds_cow(t)))
+                    && self.tr.refers(pipe.item);
+                let beside = whole && t.is_ref() && self.changes_beside(&whole_base);
+                if whole && (of_refs || cells || cows || beside) && self.is_path(&whole_base) {
+                    // Blood takes the lists for what the views in them are of, and would copy a cell. It
+                    // ties what a function finds in an enum to the variable of the loop, and holds all of a
+                    // struct with views while it reads a list in it.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
+                    let mode = if self.tr.by_value(of) || shown.starts_with("view ") { "" } else { "view " };
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
-                        let of = shown.strip_prefix("view ").unwrap_or(&shown);
-                        cx.push(format!("let {name}: view {of} = {whole_base}[{i}]"));
+                        cx.push(format!("let {name}: {mode}{shown} = {whole_base}[{i}]"));
+                        cx.items.insert(name.clone());
                         name
                     });
                 }

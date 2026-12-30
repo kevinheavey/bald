@@ -1188,7 +1188,7 @@ pub fn File.metadata(f: File) -> Result<Metadata, IoError> needs { std.sys.Fs } 
 }
 
 pub fn File.set_len(f: File, len: u64) -> Result<(), IoError> needs { std.sys.Fs } {
-    if len > 9223372036854775807 { return .Err(.Message(.InvalidInput, "out of range integral type conversion attempted")) }
+    if len > 9223372036854775807 { return .Err(.Message(.InvalidInput, "number too large to fit in target type")) }
     let fd = std.os.from_raw(f.fd)
     let r: Result<(), std.sys.IoError> = try std.sys.Fs.truncate(fd, len)
     let _ = std.os.into_raw(move fd)
@@ -2582,6 +2582,10 @@ pub fn ParseIntError.debug(mut out: str, e: ParseIntError, alternate: bool) {
     std.text.push(mut out, "ParseIntError { kind: ")
     std.text.push(mut out, kind)
     std.text.push(mut out, " }")
+}
+
+pub fn TryFromIntError.text(e: TryFromIntError) -> str {
+    if e.below { "number too small to fit in target type" } else { "number too large to fit in target type" }
 }
 
 pub fn TryFromIntError.debug(e: TryFromIntError, alternate: bool) -> str {

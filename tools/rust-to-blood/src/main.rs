@@ -24,9 +24,11 @@ mod array_keys;
 mod behind;
 mod borrows;
 mod bounds;
+mod callers;
 mod carried;
 mod chosen_iter;
 mod clones;
+mod closed_locks;
 mod collections;
 mod commutes;
 mod copied_list;
@@ -61,6 +63,7 @@ mod maps;
 mod merge;
 mod models;
 mod moved;
+mod no_functions;
 mod object_functions;
 mod once;
 mod once_refs;
@@ -69,6 +72,7 @@ mod order;
 mod outside;
 mod own_keys;
 mod own_option;
+mod owned_part;
 mod parallel;
 mod parts;
 mod paths;
@@ -153,12 +157,43 @@ impl Translate {
         }
         let benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
         tr.public_roots();
-        tr.run();
-        tr.check_trapped();
-        tr.check_quiet();
-        tr.check_held();
-        tr.check_blocked();
+        run(&mut tr);
         (tr, tests, benches)
+    }
+
+    /// The generic functions that refused ones call, as a package of their own. See `callers`.
+    fn called_by_refused<'tcx>(&self, of: &tr::Tr<'tcx>) -> Option<tr::Tr<'tcx>> {
+        let mut tr = tr::Tr::new(of.tcx, self.package.clone(), self.merged.clone(), of.cells.clone());
+        let mut seen = std::collections::HashSet::new();
+        tr.follow_calls([of.refused_instances(), of.written_out()].concat(), &mut seen);
+        while tr.is_asked() {
+            run(&mut tr);
+            tr.follow_calls(tr.refused_instances(), &mut seen);
+        }
+        (!tr.fns.is_empty()).then_some(tr)
+    }
+
+    /// Write a package, with what `check.py` has to know about its functions.
+    fn write_package(&self, out: &Path, tr: &mut tr::Tr<'_>, tests: &[(String, String)], benches: &[(String, String)]) {
+        let library = tr.finish();
+        let src = out.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let name = &self.package;
+        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\"")];
+        let symbols: Vec<_> = symbols.into_iter().filter(|s| tr.uses(s.0)).map(|s| s.1).collect();
+        let ffi = if !symbols.is_empty() {
+            format!(", ffi: Ffi {{ symbols: [{}] }}", symbols.join(", "))
+        } else if tr.runs_children() || tr.uses("std.os.Libc") {
+            ", ffi: Ffi {}".to_owned()
+        } else {
+            String::new()
+        };
+        write(&out.join("package.blood"), &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"));
+        write(&src.join("rs.blood"), &tr.runtime(RUNTIME));
+        write(&src.join("lib.blood"), &library);
+        write(&src.join("main.blood"), &tr.main(tests, benches));
+        write(&out.join("origins.tsv"), &lines(tr.origins()));
+        write(&out.join("instances.tsv"), &lines(tr.instance_lines()));
     }
 }
 
@@ -211,36 +246,25 @@ impl Callbacks for Translate {
                 eprintln!("{line} (seen with the locks as cells)");
             }
         }
-        let library = tr.finish();
-        let src = self.out.join("src");
-        std::fs::create_dir_all(&src).unwrap();
-        let name = self.package.clone();
-        let symbols = [("rs.Mode", "\"chmod\""), (place::PLACE, "\"memset\"")];
-        let symbols: Vec<_> = symbols.into_iter().filter(|s| tr.uses(s.0)).map(|s| s.1).collect();
-        let ffi = if !symbols.is_empty() {
-            &format!(", ffi: Ffi {{ symbols: [{}] }}", symbols.join(", "))
-        } else if tr.runs_children() || tr.uses("std.os.Libc") {
-            ", ffi: Ffi {}"
-        } else {
-            ""
-        };
-        write(
-            &self.out.join("package.blood"),
-            &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"),
-        );
-        write(&src.join("rs.blood"), &tr.runtime(RUNTIME));
-        write(&src.join("lib.blood"), &library);
-        write(
-            &src.join("main.blood"),
-            &tr.main(
-                &tests
-                    .iter()
-                    .filter(|t| !tr.failed.contains(&t.function))
-                    .map(|t| (t.path.clone(), t.function.clone()))
-                    .collect::<Vec<_>>(),
-                &benches,
-            ),
-        );
+        let kept: Vec<_> = (tests.iter())
+            .filter(|t| !tr.failed.contains(&t.function))
+            .map(|t| (t.path.clone(), t.function.clone()))
+            .collect();
+        // Before the package is written, which adds to its functions.
+        let called = self.called_by_refused(&tr);
+        self.write_package(&self.out, &mut tr, &kept, &benches);
+        let beside = self.out.join("callers");
+        let _ = std::fs::remove_dir_all(&beside);
+        if let Some(mut called) = called {
+            self.write_package(&beside, &mut called, &[], &[]);
+            let place = |span| tcx.sess.source_map().span_to_diagnostic_string(span);
+            let refused: std::collections::BTreeSet<_> = called
+                .errors
+                .iter()
+                .map(|(span, message)| format!("{}: unsupported: {message}", place(*span)))
+                .collect();
+            write(&beside.join("refused.txt"), &lines(refused.into_iter().collect()));
+        }
         let list: String = tests
             .iter()
             .map(|t| {
@@ -260,12 +284,23 @@ impl Callbacks for Translate {
             })
             .collect();
         write(&self.out.join("tests.tsv"), &list);
-        let lines = |all: Vec<String>| all.into_iter().map(|line| line + "\n").collect::<String>();
         write(&self.out.join("reached.txt"), &lines(tr.reached().into_iter().collect()));
-        write(&self.out.join("origins.tsv"), &lines(tr.origins()));
         write(&self.out.join("refused.txt"), &seen.into_iter().map(|line| line + "\n").collect::<String>());
         Compilation::Stop
     }
+}
+
+/// Translate all that was asked for.
+fn run(tr: &mut tr::Tr<'_>) {
+    tr.run();
+    tr.check_trapped();
+    tr.check_quiet();
+    tr.check_held();
+    tr.check_blocked();
+}
+
+fn lines(all: Vec<String>) -> String {
+    all.into_iter().map(|line| line + "\n").collect()
 }
 
 /// The functions that the test harness was given, in source order.
@@ -345,10 +380,15 @@ fn main() {
                 let name = directory.file_name().unwrap().to_str().unwrap().replace('-', "_");
                 crates.push(merge::Dependency { name, directory, features: Vec::new(), env: Vec::new() });
             }
-            "--feature" => match crates.last_mut() {
-                Some(merged) => merged.features.push(value().clone()),
-                None => given.push(format!("--cfg=feature={:?}", value())),
-            },
+            "--feature" => {
+                let feature = value();
+                match crates.last_mut() {
+                    // Such code is instructions that Blood can't call, beside a plain way to the same result.
+                    _ if feature == "simd" => {}
+                    Some(merged) => merged.features.push(feature.clone()),
+                    None => given.push(format!("--cfg=feature={feature:?}")),
+                }
+            }
             "--env" => {
                 let (key, value) = value().split_once('=').expect("--env NAME=VALUE");
                 match crates.last_mut() {
