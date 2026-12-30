@@ -33,13 +33,13 @@ def knownParts : Bool :=
       (h.stored == 0 || h.kind == 1 || [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains h.kind ||
         (Short.loads c.bytes).any fun l => l.address ≤ h.address && h.address+h.stored ≤ l.address+l.stored && h.offset+l.address == l.offset+h.address)
 
-/-- There is a table of names, and its first row can be read. The version of a name that the file asks for is in its table of versions and not behind an `@`. -/
-def plainRows : Bool := c.places.count != 0 && (c.view.symbol c.bytes 0).isSome &&
-  (List.range c.places.count).all fun i => let r := Short.nameRow c.bytes i; r.place != 0 || !r.name.contains 64
+/-- There is a table of names, with a hash table for the loader, and its first row can be read. The version of a name that the file asks for is in its table of versions and not behind an `@`, and nothing says that it is hidden. -/
+def plainRows : Bool := c.places.count != 0 && !(Short.tables c.bytes).isEmpty && (c.view.symbol c.bytes 0).isSome &&
+  (List.range c.places.count).all fun i => let r := Short.nameRow c.bytes i; r.place != 0 || !r.name.contains 64 && !r.hidden
 
-/-- Each version has a number of its own, behind those that mean none, and the name of one that the file defines is right behind its record. -/
+/-- Each version has a number of its own, behind those that mean none, and one that the file defines has a name. The name of one that the file defines is right behind its record. -/
 def plainVersions : Bool := decide ((Short.versions c.bytes).map (·.number)).Nodup && c.view.versions.all (fun e => 2 ≤ e.1 && e.1 < 2^15) &&
-  (Short.versionTable c.bytes 0x6ffffffc 16).all fun a => Short.numberAt c.bytes (a+12) 4 < 28
+  (Short.versionTable c.bytes 0x6ffffffc 16).all (fun a => Short.numberAt c.bytes (a+12) 4 < 28) && c.view.own.all (!·.2.isEmpty)
 
 open Short in
 /-- An input insists on `n`, and the file asks for a name with the same first part as an optional one, `s`. Then these are names of different versions. So no object

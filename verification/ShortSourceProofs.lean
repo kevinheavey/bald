@@ -181,7 +181,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
       rw [(storage_plain _ a m owner).2.2] at back; cases back
     · rw [show c.link.source.files[c.program.atoms[i]!.file]!.sections[c.program.atoms[i]!.data.index]! = _ from e] at mine
       rw [(storage_plain _ a m owner).1.2.2.2.1] at mine; cases mine
-  refine ⟨⟨small,fun f lt => by rw [file_ f lt]; exact same f lt,count,dropped_,plain,?_,?_,?_,?_,?_⟩,fun q le none_ => ?_⟩
+  refine ⟨⟨⟨small,fun f lt => by rw [file_ f lt]; exact (same f lt).parts,count,dropped_,plain,?_,?_,?_,?_,?_⟩,fun f lt => by rw [file_ f lt]; exact same f lt⟩,fun q le none_ => ?_⟩
   · intro i li own
     obtain ⟨t,still,edited⟩ := piece i li
     have h1 : (from_ c i).1 < x.size := by
@@ -234,7 +234,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
           unfold SystemLink.Contribution.code at code ⊢
           rw [← code,t.same.2.2.1]
         rw [edited code,ori]
-        refine contents_same ob there h3 kind' ?_
+        refine contents_same ob.parts there h3 kind' ?_
         rw [turned,Bool.eq_false_iff]
         intro yes
         rw [(words yes).1] at mine; cases mine
@@ -242,7 +242,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
         rw [still code]
         rcases t.data with ⟨e,back⟩ | ⟨e,back⟩ | mine
         · rw [e]
-          have := contents_same ob there h3 kind' (turned.trans back)
+          have := contents_same ob.parts there h3 kind' (turned.trans back)
           rw [← ori] at this
           exact this
         · rw [e]

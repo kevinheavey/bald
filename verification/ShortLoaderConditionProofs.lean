@@ -29,7 +29,13 @@ theorem count : c.places.count ≠ 0 := by
   have := t.rows
   unfold Case.plainRows at this
   simp only [Bool.and_eq_true,bne_iff_ne] at this
-  exact this.1.1
+  exact this.1.1.1
+
+theorem found : Short.tables c.bytes ≠ [] := by
+  have := t.rows
+  unfold Case.plainRows at this
+  simp only [Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff] at this
+  exact this.1.1.2
 
 theorem tagged : tags c.bytes ≠ [] := by
   have := t.parts
@@ -58,18 +64,25 @@ theorem once : ((Short.versions c.bytes).map (·.number)).Nodup := by
   have := t.versions
   unfold Case.plainVersions at this
   simp only [Bool.and_eq_true,decide_eq_true_eq] at this
-  exact this.1.1
+  exact this.1.1.1
 
 theorem low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15 := by
   have := t.versions
   unfold Case.plainVersions at this
   simp only [Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at this
-  exact this.1.2
+  exact this.1.1.2
 
 theorem close : Loaded.Close c.bytes := by
   have := t.versions
   unfold Case.plainVersions at this
   simp only [Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at this
+  exact this.1.2
+
+/-- A version that the file defines has a name. -/
+theorem named : ∀ v ∈ c.view.own, v.2 ≠ [] := by
+  have := t.versions
+  unfold Case.plainVersions at this
+  simp only [Bool.and_eq_true,List.all_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff] at this
   exact this.2
 
 /-- A name that the file asks for has no `@`, and it consists of bytes. -/
@@ -79,9 +92,16 @@ theorem ordinary : ∀ i < c.places.count, (nameRow c.bytes i).place = 0 → 64 
   simp only [Bool.and_eq_true,List.all_eq_true,List.mem_range,Bool.or_eq_true,bne_iff_ne,Bool.not_eq_true'] at rows
   intro i lt open_
   refine ⟨fun mem => ?_,text_small _ _⟩
-  have := (rows.2 i lt).resolve_left (fun no => no open_)
+  have := ((rows.2 i lt).resolve_left (fun no => no open_)).1
   rw [List.contains_iff_mem.mpr mem] at this
   cases this
+
+/-- A name that the file asks for isn't hidden. -/
+theorem visible : ∀ i < c.places.count, (nameRow c.bytes i).place = 0 → (nameRow c.bytes i).hidden = false := by
+  have rows := t.rows
+  unfold Case.plainRows at rows
+  simp only [Bool.and_eq_true,List.all_eq_true,List.mem_range,Bool.or_eq_true,bne_iff_ne,Bool.not_eq_true'] at rows
+  exact fun i lt open_ => ((rows.2 i lt).resolve_left (fun no => no open_)).2
 
 /-- Each row can be read: the first one by the check, and the others since the detailed description looks at them. -/
 theorem readable (loaded : c.loaded = true) (ok : c.requests = true) : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true := by

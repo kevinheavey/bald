@@ -1,3 +1,4 @@
+import ShortExportAgree
 import ShortReferProofs
 import SystemLinkOriginFiles
 import SystemLinkPrepareProofs
@@ -407,10 +408,6 @@ theorem stored_number {r : Resolved} {j size : Nat} {n : String}
     rw [getElem!_neg _ j no] at symbol
     cases symbol
 
-/-- COMMON storage has a file of its own, after those of the inputs. Each section there belongs to the symbol with its number. -/
-def storageOf (l : SystemLink.Linkage) (n : Nat) : Nat × Nat → Option Name := fun q =>
-  if q.1 = n ∧ q.2 ≠ 0 ∧ q.2 < l.source.files[q.1]!.symbols.size then some (letters l.source.files[q.1]!.symbols[q.2]!.name) else none
-
 /-- What a name without a definition gets from the layout. This is about the inputs only: nothing refers to one of the few names that only one of
 them knows, such as `__GNU_EH_FRAME_HDR`, and no object defines a name that GNU ld's default script assigns, such as `_end`. -/
 structure Supplied (x : Inputs) (o : Options) (ch : Choosing) (sections : HashSet String) (name : String) : Prop where
@@ -681,9 +678,19 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
           simp only [Option.map_some,Option.getD_some]
           cases y.2.location <;> rfl
 
+/-- Both read the same sections of an object, with their relocations and groups. This says nothing about its symbols, whose names can have versions. -/
+structure SameParts (o : Object) (f : ObjectFile) : Prop where
+  groups : o.groups = f.comdats.map fun g => (letters g.signature,g.members)
+  sections : f.sections.size = o.sections.size ∧ ∀ (n : Nat) (s : Section), o.sections[n]? = some s → SameSection o.bytes n s f.sections[n]!
+  relocs : ∀ (n : Nat) (s : Section), o.sections[n]? = some s → s.loaded = true →
+    o.relocs[n]! = f.sections[n]!.relocs.toList.map fun r => ⟨s.source r.offset,r.code,r.symbol,r.addend⟩
+
+omit [Tag] in
+theorem SameObject.parts {o : Object} {f : ObjectFile} (same : SameObject o f) : SameParts o f := ⟨same.groups,same.sections,same.relocs⟩
+
 omit [Tag] in
 /-- A loaded section of a file has the contents that the short description reads, unless it is an old list of constructors, which gets turned around. -/
-theorem contents_same {o : Object} {f : ObjectFile} (same : SameObject o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
+theorem contents_same {o : Object} {f : ObjectFile} (same : SameParts o f) {n : Nat} {s : Section} (at_ : o.sections[n]? = some s) (live : s.loaded = true)
     (real : s.kind ≠ 0) (forward : s.backwards = false) : Contents o n f.sections[n]! := by
   have own := same.sections.2 n s at_
   have here : o.sections[n]! = s := by rw [getElem!_def,at_]

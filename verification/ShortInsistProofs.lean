@@ -301,7 +301,7 @@ theorem Loaded.defined_found (h : Loaded c moves) (ok : c.hashed = true) (tagged
     | none => exact (this.2 tag6).2.1.mpr place
     | some _ => obtain ⟨_,row⟩ := this.1 (by rw [tag6]; rfl); exact row.defined.mpr place
   have known : Known c i := ⟨inside,by rw [at_]; simp [defined]⟩
-  obtain ⟨some_,rows⟩ := h.table_rows ok tagged known readable
+  obtain ⟨some_,rows⟩ := h.table_rows ok tagged (by omega) (.inl ⟨i,known⟩) readable
   obtain ⟨t,mt⟩ := List.exists_mem_of_ne_nil _ some_
   obtain ⟨_,_,low,all⟩ := rows t mt
   exact ⟨t,mt,(all _ _).mpr ⟨low i known,inside,rfl⟩⟩

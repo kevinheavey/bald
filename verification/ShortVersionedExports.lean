@@ -116,7 +116,7 @@ theorem Loaded.complete_explicit (h : Loaded c moves) (hash : c.hashed = true) (
       Presents x r c.bytes l o i (nameRow c.bytes j) := by
   obtain ⟨f,def_⟩ := both.row
   apply h.complete_row hash tags_ readable ok loaded listed inside
-  intro j exported
+  intro j _ exported
   have text := h.exported_explicit same once exported named def_ a kept own shown seen
   refine ⟨h.presents both exported ad (lt j exported) text block flat (fun _ => direct) ?_ ?_,by rw [both.name]; exact text.1⟩
   · intro indirect

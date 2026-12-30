@@ -13,11 +13,11 @@ theorem data_plain {i : Nat} (code : c.program.atoms[i]!.data.code = false) : c.
   simp [code]
 
 /-- The detailed description has the sections that have to be there. -/
-theorem complete_atom (src : Sources x c common) (ok : c.complete = true) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size)
+theorem complete_atom (src : Parts x c common) (ok : c.complete = true) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size)
     (h3 : (x.at_ q).loaded = true) (h4 : dropped x q.1 q.2 = false) (own : (x.at_ q).replaced = false)
     (why : (x.at_ q).size ≠ 0 ∧ c.tabled (origin_ c q) = true ∨ SystemLink.Frames.named (origin_ c q) = true) : ∃ i < c.program.atoms.size, from_ c i = q := by
   have same := src.at_ h1 h2
-  have h2' : q.2 < c.link.source.files[q.1]!.sections.size := by rw [(src.objects q.1 h1).sections.1]; exact h2
+  have h2' : q.2 < c.link.source.files[q.1]!.sections.size := by rw [(src.parted q.1 h1).sections.1]; exact h2
   unfold Case.complete at ok
   dsimp only at ok
   simp only [Bool.and_eq_true] at ok
@@ -85,7 +85,7 @@ theorem recordWith_none {i j : Nat} {rs : Array SystemLink.Frames.Record} (read 
   simp only [Bool.and_eq_true,decide_eq_true_eq]
   omega
 
-theorem named_frames (src : Sources x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) :
+theorem named_frames (src : Parts x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) :
     (x.at_ q).frames = SystemLink.Frames.named (origin_ c q) := by
   unfold Section.frames SystemLink.Frames.named
   rw [← (src.at_ h1 h2).name,Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
@@ -109,7 +109,7 @@ theorem named_plain (tidy : c.tidy = true) {i : Nat} (li : i < c.program.atoms.s
   rfl
 
 /-- A section with unwind records is there record by record. -/
-theorem laid (src : Sources x c common) (once : Once c) (tidy : c.tidy = true) (ok : c.complete = true) (listed : c.listed = true) (marked : c.marked = true) {q : Nat × Nat}
+theorem laid (src : Parts x c common) (once : Once c) (tidy : c.tidy = true) (ok : c.complete = true) (listed : c.listed = true) (marked : c.marked = true) {q : Nat × Nat}
     (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) (h3 : (x.at_ q).loaded = true) (h4 : dropped x q.1 q.2 = false)
     (frames : (x.at_ q).frames = true) (still : ∀ n, changed q.1 q.2 n = none) :
     ∃ i < c.program.atoms.size, from_ c i = q ∧ SystemLink.Frames.named c.program.atoms[i]!.data = true ∧ ∃ rs, recordsOf c i = some rs ∧
@@ -194,14 +194,14 @@ def originOf (c : Case) (common : Nat × Nat → Option Name) (i : Nat) : (Nat �
   | none => .inl (from_ c i)
 
 /-- If a linker can join a constant with written sections, some input has such a section for the short description, too. -/
-theorem joins_of (src : Sources x c common) (stems : c.stems = true) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
+theorem joins_of (src : Parts x c common) (stems : c.stems = true) {i : Nat} (li : i < c.program.atoms.size) (own : common (from_ c i) = none)
     (join : c.joined (c.data i) = true) : Joins x (x.at_ (from_ c i)) := by
   obtain ⟨h1,h2,k,_,loaded,_⟩ := src.own i li own
   have there : ∀ {f : Nat} (_ : f < x.size) {s : SystemLink.Contribution}, s ∈ c.link.source.files[f]!.sections → s.alloc = true → s.writes = true →
       Case.stem s.name = (x.at_ (from_ c i)).stem → Joins x (x.at_ (from_ c i)) := by
     intro f lf s ms alloc writes stem
     obtain ⟨n,ln,rfl⟩ := Array.getElem_of_mem ms
-    have ln' : n < x[f]!.sections.size := by rw [← (src.objects f lf).sections.1]; exact ln
+    have ln' : n < x[f]!.sections.size := by rw [← (src.parted f lf).sections.1]; exact ln
     have same : SameSection x[f]!.bytes n (x.at_ (f,n)) c.link.source.files[f]!.sections[n] := by
       have := src.at_ (q := (f,n)) lf ln'
       unfold origin_ at this
@@ -253,7 +253,7 @@ theorem joins_of (src : Sources x c common) (stems : c.stems = true) {i : Nat} (
     rfl
 
 /-- A section in one piece. -/
-theorem whole_at (src : Sources x c common) (ok : c.complete = true) (listed : c.listed = true) (sections : c.sections = true) (stems : c.stems = true)
+theorem whole_at (src : Parts x c common) (ok : c.complete = true) (listed : c.listed = true) (sections : c.sections = true) (stems : c.stems = true)
     {q : Nat × Nat} (mq : q ∈ keptIn x c) (merges : (x.at_ q).merges = false) (frames : (x.at_ q).frames = false) :
     ∃ i, (i,(layoutOf x c common changed).start q) ∈ c.present ∧ from_ c i = q ∧ Whole x (layoutOf x c common changed) c q i ∧ Case.whole (c.data i) = true := by
   obtain ⟨h1,h2,h3,h4,why⟩ := mem_kept.mp mq
@@ -278,7 +278,7 @@ theorem whole_at (src : Sources x c common) (ok : c.complete = true) (listed : c
     simpa using this
   · rw [start]; exact (place_whole merges at_ j).1
 
-theorem places (src : Sources x c common) (ok : c.complete = true) (listed : c.listed = true) (sections : c.sections = true) (stems : c.stems = true) :
+theorem places (src : Parts x c common) (ok : c.complete = true) (listed : c.listed = true) (sections : c.sections = true) (stems : c.stems = true) :
     Placed x (layoutOf x c common changed) c (originOf c common) where
   once := by
     refine ⟨nodup_all.sublist List.filter_sublist,?_⟩
