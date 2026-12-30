@@ -284,3 +284,11 @@ LoadBit	macho-driver-selection	src/lib.rs	1 << (id % 64)	1 << (id % 32)	some [(1
 LoadBack	macho-driver-selection	src/ordered.rs	if self.wanted[id] {	if !self.wanted[id] {	some [2, 1]	some [1, 2]	MachoLoadListed	ordered_is
 LoadLate	macho-driver-selection	src/ordered.rs	if self.registered[id] {	if !self.registered[id] {	some [2, 1]	some [2]	MachoLoadListed	lawful
 LoadPlace	macho-driver-selection	src/ordered.rs	= file.member	= file.read	some [3, 0, 1, 2]	some [0, 1, 2, 3]	MachoLoadListed	ordered_is
+OfferChosen	macho-exports	src/lib.rs	if !chosen || input.hidden_weak.contains(&name) {	if !chosen && input.hidden_weak.contains(&name) {	some 7	some 8	MachoOfferSymbol	symbol_shown
+OfferPrivate	macho-exports	src/lib.rs	if !symbol.private {	if true {	some 7	some 8	MachoOfferList	collected
+OfferWeak	macho-exports	src/lib.rs	self.every_name || export.weak ||	self.every_name ||	some true	some false	MachoOfferList	collected
+OfferHash	macho-exports	src/lib.rs	b'0'..=b'9' | b'a'..=b'f'	b'0'..=b'9' | b'a'..=b'y'	some true	some false	MachoOfferName	rust_mangled
+OfferHides	macho-exports	src/lib.rs	exports.retain(|export| !patterns.matches(export.name));	exports.retain(|export| patterns.matches(export.name));	some 6	some 1	MachoOfferList	collected
+OfferPlace	macho-exports	src/lib.rs	addr: address.checked_sub(input.base)?	addr: address	some 16420	some 4294983716	MachoOfferSymbol	symbol_shown
+OfferHeader	macho-exports	src/lib.rs	if !input.mode.is_dylib_like() {	if true {	some false	some true	MachoOfferList	collected
+OfferStrong	macho-exports	src/lib.rs	.filter(|export| !export.weak && overridden.contains(export.name))	.filter(|export| overridden.contains(export.name))	some 1	some 2	MachoOfferList	collected

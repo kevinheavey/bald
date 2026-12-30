@@ -540,3 +540,30 @@ MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
 "memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
 "memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
 "alloc.slice.Slice.sort_by_key" = "core.slice.Slice.sort_unstable_by_key coreopsfunctionFnMutFTupleShared0TKInst corecmpOrdInst"
+
+# What the exports of a link are, before the trie. The names of symbols and the patterns of export lists are parameters.
+[macho-exports]
+roots = ["crate::collect"]
+labels = true
+parallel = true
+opaque = ["crate::add_aliases"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::OutputMode", "bald_macho_core::_::has_dyld", "bald_macho_core::_::is_dylib_like", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::MachoPlacements::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains_key", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::ObjectNames::get", "bald_macho_dyld::Export", "bald_macho_dyld::ExportKind", "bald_macho_link_synthetics::common::Symbol"]
+arbitrary = true
+cases = "MachoOfferCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["picks_all", "kept_mapped"], MachoOfferSymbol = ["symbol_shown"], MachoOfferName = ["rust_mangled"], MachoOfferList = ["gathered", "collected"], MachoOfferStage = ["listed"], MachoOfferWitness = ["fits"] }
+
+[macho-exports.models]
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_references.References" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+"bald_macho_input.MachoObject.prefetch_name" = "fun _ _ => ok ()"
+"std.collections.hash.set.Iter" = "List K"
+"std.collections.hash.set.HashSet.iter" = "fun s => ok s.keys"
+"std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun l => ok (l.head?, l.tail)"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreIterTraitsCollectFromIterator.from_iter" = "fun i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, ⟨[]⟩)"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"memchr_1.memchr.Memchr" = "List Std.Usize"
+"memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"

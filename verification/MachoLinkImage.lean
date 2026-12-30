@@ -203,12 +203,17 @@ def offers : List (String × Nat × Bool) :=
     | .absolute a => if s.external && !s.hidden then some (s.name,a,Image.bit s.desc 7) else none
     | _ => none
 
+/-- What comes before the first `sep`. -/
+def ahead [BEq α] (sep : List α) : List α → List α
+  | [] => []
+  | c :: cs => if sep.isPrefixOf (c :: cs) then [] else c :: ahead sep cs
+
 /-- Whether rustc made up a name: a v0 name, or an older one that ends in a
 hash, before what LLVM adds. -/
 def mangled (name : String) : Bool :=
-  let path := ((name.splitOn ".llvm.").headD "").toList
+  let path := ahead ".llvm.".toList name.toList
   let hash := path.drop (path.length-20)
-  name.startsWith "__R" || name.startsWith "__ZN" && hash.take 3 == "17h".toList && hash.length == 20 &&
+  "__R".toList.isPrefixOf name.toList || "__ZN".toList.isPrefixOf name.toList && hash.take 3 == "17h".toList && hash.length == 20 &&
     ((hash.drop 3).take 16).all (fun c => c.isDigit || 'a' ≤ c && c ≤ 'f') && hash.getLast? == some 'E'
 
 /-- The export trie has a definition of the symbol table, with the same

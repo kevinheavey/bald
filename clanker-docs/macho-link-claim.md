@@ -390,6 +390,18 @@ name, and names have no zero byte. The file has to be `Readable`. Options that t
 One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
 and the claim calls it wrong.
 
+### Exports
+
+`listed` in [MachoOfferStage](../verification/aeneas/MachoOfferStage.lean) says which names [bald-macho-exports](../crates/bald-macho-exports/src/lib.rs) exports, with addresses and flags.
+With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExported.lean) gives the stage `Exports`. Taken as given:
+
+- Reading and selection owe what the tables hold (`Offering.Fits`, `Announced`), and that the trie reads back, which is proved for the trie itself.
+- `add_aliases` adds a row for each alias of a row and no other (`Added`).
+- No weak absolute symbol has a name of Rust's. Bald keeps those out of programs, and the claim allows it only for other weak definitions.
+- With `-dead_strip`, an absolute symbol that nothing uses isn't exported, as in LLD. The claim wants it, so `Offering.Fits.numbers` leaves such links out.
+
+[MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.
+
 ### Libraries
 
 `libraries_right` in [MachoLibraryStage](../verification/aeneas/MachoLibraryStage.lean) proves the stage `Libraries` about
