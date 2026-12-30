@@ -3439,6 +3439,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let shown = cx.tr.ty(t.peel_refs(), span)?;
                         return Ok(cx.temp("list", &shown, &text));
                     }
+                    // Nor does it take a `.None` for a view.
+                    if t.is_ref() && text == ".None" {
+                        let shown = cx.tr.ty(t.peel_refs(), span)?;
+                        return Ok(cx.temp("none", &shown, &text));
+                    }
                     Ok(cx.whole_list(text, t))
                 })?;
                 if texts.len() == 1 {
