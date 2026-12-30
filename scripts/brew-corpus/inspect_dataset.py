@@ -19,6 +19,15 @@ from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
 # A build directory, which debug information and assertions name.
 BUILT_FROM = re.compile(rb"/private/tmp/(?:s-\w+/)?([a-z0-9][a-z0-9@+._-]*?)-\d{8}-\d+-\w+/")
 ARCHIVE_LIMIT = 16 << 30
+# Exact texts that no source has as text, each looked at with the bytes around it.
+REVIEWED = {
+    ("address", b"tools@fidoalliance.org"): "in the FIDO Alliance's public test certificates, which libfido2's source has as numbers",
+    ("address", b"F@U.TH"): "random bytes of a table",
+    ("address", b"7@karen8.jpg"): "an image of leptonica's tests, after another byte",
+    ("address", b"o@fish24.jpg"): "an image of leptonica's tests, after another byte",
+    ("token", b"sk-Kamtsjatski-simmertiid"): "the end of a time zone's name in ICU's West Frisian data",
+    ("token", b"sk-Kamtsjatski-standerttiid"): "the end of a time zone's name in ICU's West Frisian data",
+}
 
 
 def one_pack(job):
@@ -127,13 +136,17 @@ def check(place):
         left = {key for key in left if found.isdisjoint(needles[key])}
     noise = {(what, text) for what, text in left if what == "address" and no_address(text, known)}
     left -= noise
+    reviewed = left & set(REVIEWED)
+    left -= reviewed
     for what, text in sorted(left):
         names = sorted(files[what, text])
         wrong.append((names[0], f"{what}: {text.decode('latin-1')!r}, which no source has ({len(names)} files)"))
-    print(f"{len(jobs)} packs with {sum(len(job[2]) for job in jobs)} objects: {len(files)} texts, of which {len(files)-len(noise)-len(left)} are in the sources "
-          f"of the {len(texts)} formulae and {len(noise)} cannot be an address")
+    print(f"{len(jobs)} packs with {sum(len(job[2]) for job in jobs)} objects: {len(files)} texts, of which {len(files)-len(noise)-len(reviewed)-len(left)} are in the sources "
+          f"of the {len(texts)} formulae {len(noise)} cannot be an address and {len(reviewed)} were reviewed")
     for _, text in sorted(noise):
         print(f"  no address: {text.decode('latin-1')!r}")
+    for key in sorted(reviewed):
+        print(f"  reviewed: {key[1].decode('latin-1')!r}, {REVIEWED[key]}")
     for name, what in wrong:
         print(f"  {name}: {what}")
     if wrong:

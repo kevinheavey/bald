@@ -174,13 +174,15 @@ def copyrights(tree, ports):
 
 
 def without_text(tree, port):
-    """Why no copyright text of a port can be published, if there is none. A failed download is an error: it may work the next time."""
+    """Why no copyright text of a port can be published, if there is none. A failed download is an error if it may work the next time."""
     failed = licences.fetch_sources(licences.about(tree, port)["sources"], ROOT/"sources")
     text, problems = licences.copyright_text(tree, port, ROOT/"sources")
     if (text or "").strip():
         return None
-    if failed:
+    if not all(map(licences.lasting, failed.values())):
         raise SystemExit(f"{port} has no copyright text: {[*failed.values(), *problems]}")
+    if failed:
+        return f"its source cannot be downloaded ({'; '.join(failed.values())})"
     return f"the portfile's copyright text cannot be read ({'; '.join(dict.fromkeys(problems))})"
 
 

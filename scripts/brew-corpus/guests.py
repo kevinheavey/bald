@@ -6,7 +6,7 @@
   guests.py replay --bald PATH [FORMULA...]    # links the pinned revision again with Apple's ld and Bald
 
 What a guest made stays in archives that this Mac does not unpack. Only checked packs come out, and their names and hashes are all
-that is read of them."""
+that is read of them, and of the published dataset the addresses of the sources."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -20,10 +20,12 @@ import tarfile
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from corpus_store import PACK, sha256
+from dataset import CORPUS
 from run import MIN_FREE, VM, guard, hosts
 import vm as guest_vm
 
@@ -145,6 +147,10 @@ def pack(args):
             unpack.append(f"mkdir -p {place}; tar -xf '{INPUT}/{run}-{number}.tar' -C {place}")
             allowed |= sources(formulae, [name for names in [path.with_suffix(".log").read_text(errors="replace")]
                                           for name in re.findall(r"^(\S+): \d+ links repeated", names, re.M)])
+    # The check reads the sources of what is already published, too.
+    if CORPUS.pin.exists():
+        published = next(CORPUS.source().tables("licenses.jsonl.gz"))
+        allowed |= {urlsplit(json.loads(line)["source"]).hostname for line in published.splitlines()}
     dataset = f"python3 -u {SCRIPTS}/dataset.py"
     log = args.out.with_suffix(".log")
     out = args.out.with_suffix(".tar")

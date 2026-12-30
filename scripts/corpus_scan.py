@@ -62,8 +62,11 @@ def works(work):
 def no_address(text, domains):
     """Whether what looks like an address cannot be one: compiled data has such rows of letters by chance.
 
-    Only for names of one or two letters. A longer one is always reported, and so is a short one at what can be a domain."""
+    No address has a dot right before the @. The rest is only for names of one or two letters: a longer one is always
+    reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
+    if user.endswith("."):
+        return True
     last = domain.split(".")[-1].upper()
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
     return len(user) <= 2 and (not exists or domain not in (domain.lower(), domain.upper()))

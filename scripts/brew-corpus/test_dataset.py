@@ -8,10 +8,12 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import urllib.error
 
 import dataset
 import inspect_dataset
 import machine
+from corpus_scan import no_address
 from corpus_store import fresh
 
 LICENCE = b"Copyright someone. Permission is hereby granted.\n"
@@ -152,6 +154,13 @@ class Publish(unittest.TestCase):
                     self.check(place)
                 self.assertIn(reason, str(shown.call_args_list))
 
+    def test_addresses(self):
+        domains = {"BT", "COM", "TH"}
+        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy"):
+            self.assertTrue(no_address(text, domains), text)
+        for text in (b"some.one@example.com", b"F@U.TH", b"ab@example.com"):
+            self.assertFalse(no_address(text, domains), text)
+
     def test_left_out(self):
         some, gpl = self.source("some", ("LICENSE", LICENCE)), self.source("copyleft", ("COPYING", LICENCE))
         gpl["license"] = "GPL-3.0-or-later"
@@ -162,9 +171,25 @@ class Publish(unittest.TestCase):
         self.assertIn(("debug", "some", 1, "a debug build without debug information"), dataset.chosen()[2])
         self.assertEqual(dataset.chosen()[0], {})
 
+    def test_addresses_of_sources(self):
+        self.assertEqual(dataset.address("https://www.apache.org/dyn/closer.lua?path=apr/apr-1.7.6.tar.bz2"), "https://archive.apache.org/dist/apr/apr-1.7.6.tar.bz2")
+        self.assertEqual(dataset.address("https://example.org/a?path=b"), "https://example.org/a?path=b")
+
+    def test_failed_downloads(self):
+        info = self.source("one", ("LICENSE", LICENCE))
+        dataset.source_path(info).unlink()
+        gone = urllib.error.HTTPError("https://example.org", 404, "not found", {}, None)
+        with patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=gone):
+            self.assertIn("404", dataset.fetch_source(info))
+        with patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=TimeoutError("slow")):
+            with self.assertRaises(SystemExit):
+                dataset.fetch_source(info)
+
     def test_licence_text(self):
         self.assertIn("Permission", dataset.licence_text(self.source("one", ("LICENSES/MIT.txt", LICENCE))))
         self.assertIn("granted", dataset.licence_text(self.source("lua", ("src/lua.h", b"/* a */ int b; /* Permission is hereby granted */"))))
+        self.assertIn("granted", dataset.licence_text(self.source("three", ("three-license.txt", LICENCE))))
+        self.assertIsNone(dataset.licence_text(self.source("four", ("other-license.txt", LICENCE))))
         self.assertIsNone(dataset.licence_text(self.source("two", ("AUTHORS", b"someone"), ("license.c", b"int a;"))))
 
 
