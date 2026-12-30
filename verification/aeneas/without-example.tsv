@@ -74,6 +74,7 @@ elf	input-parse	WalkScan	bald_input_parse.member_supplies	139
 elf	iplt-table	DriverIpltRelaSites	DriverIpltRela.listed	driver
 elf	layout-assign-symbols	SymbolStage	SymbolStage.address_of_spots	see layout-assign-values
 elf	layout-assign-symbols	SymbolStage	SymbolStage.whole_of_spots	see layout-assign-values
+elf	layout-bin-merge-dedup	MergeGroupedSmall	bald_layout_bin_merge_dedup.Small.grouped	guard
 elf	layout-bin-merge-dedup	MergeShelfEnds	bald_layout_bin_merge_dedup.place_groups_ends	138
 elf	layout-bin-merge-dedup	MergeStage	BaldStage.merged_of_computed	138
 elf	layout-bin-merge-equal	MergeEqual	bald_layout_bin_merge_equal.group_equal_sound	138

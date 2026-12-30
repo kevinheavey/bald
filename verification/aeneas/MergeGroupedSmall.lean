@@ -84,15 +84,26 @@ theorem batched : Gives (dedup_in_batches (σ := Unit) .alone () files taken ⟨
 theorem header_read : Ends (read_header (σ := Unit) () files ⟨0#u32,0#u32⟩ ⟨true,false,false,false,false,false,false⟩) fun r => ∀ h, r = .Ok h → (∃ k, h.align.val = 2^k) ∧ h.data.val.length ≤ h.size.val :=
   read_header_ends () files ⟨0#u32,0#u32⟩ _ ⟨object,rfl,⟨shdr,rfl,⟨2,rfl⟩,.inr (.inr (by show 0 + 5 ≤ data.val.length; rw [data_val]; decide))⟩,fun _ no => by cases no⟩
 
+/-- Give the three fragments the estimate that selects the grouped route. -/
+def groupedNames : MergeNames := { names with representative_frags_by_name := vec [65536#usize] }
+
+/-- The three rows written in parallel. Each has input offset, output offset, length, ownership and shard. -/
+def written : bald_par.Par := .mk (fun _ => .whole)
+  (fun k => ([0,0,2,1,1, 2,0,1,1,0, 3,0,2,1,2] : List Nat).getD k 0) fun _ => .alone
+
 /-- `scan`, and `dedup_grouped` for what it finds. No shard is too large. -/
-noncomputable def both (par1 par2 : bald_par.Par) : Result (Option (PreDedupN 33#usize)) := do
+def both (par1 par2 : bald_par.Par) : Result (Option (PreDedupN 33#usize)) := do
   let r ← scan (σ := Unit) par1 files taken
   match r with
   | .Ok (some g) => do
-    let d ← dedup_grouped (σ := Unit) par2 () g names (vec [zero])
-    massert (∀ x, d = some x → ∀ s ∈ x.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32)
+    let d ← dedup_grouped (σ := Unit) par2 () g groupedNames (vec [zero])
+    massert (d.toList.all fun x => x.shards.val.all fun s => s.sizes.val.all fun z => decide (z.val < 2^32))
     ok d
   | _ => ok none
+
+#guard match (both .alone written).match with
+  | .ok (some d) => (d.frag_tables.val.map fun table => table.val.map fun row => row.shard.val) == [[1,0,2]]
+  | _ => false
 
 /-- **The strings on the route for giant links.** Each row lies in its shard. -/
 theorem grouped {par1 par2 : bald_par.Par} {d : PreDedupN 33#usize} (run : both par1 par2 = ok (some d)) :
@@ -106,14 +117,14 @@ theorem grouped {par1 par2 : bald_par.Par} {d : PreDedupN 33#usize} (run : both 
     have tops : ∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32 := by
       unfold massert at small
       split at small
-      · rename_i all_; exact all_ d rfl
+      · rename_i all_; simpa [List.all_eq_true] using all_
       · simp at small
     have mine : (vec [zero]).val = [zero] := vec_val _ _
     have low : ∀ al ∈ names.sec_align.val, al.val < 2^32 := fun al ma => by rw [show al = 4#u64 from List.mem_singleton.mp ma]; decide
-    have groups := dedup_grouped_sound hashable par1 par2 () files taken names (vec [zero]) index rfl rfl (fun _ => stages) (fun _ => 5) merging (by decide) low rfl _ scanned g rfl _ run d rfl
+    have groups := dedup_grouped_sound hashable par1 par2 () files taken groupedNames (vec [zero]) index rfl rfl (fun _ => stages) (fun _ => 5) merging (by decide) low rfl _ scanned g rfl _ run d rfl
     have self : ∀ (i : Nat) (r : MergeInputId), (vec [zero]).val[i]? = some r → place r = i := by rw [mine]; exact one_place rfl
     have known : ∀ n ∈ names.sec_ni.val, n.val < names.names.val.length := fun n mn => by rw [show n = 0#u32 from List.mem_singleton.mp mn]; exact Nat.one_pos
-    have _leaves := leaves_of_groups merging groups rfl self rfl known (fun i lt => by
+    have _leaves := leaves_of_groups (names := groupedNames) merging groups rfl self rfl known (fun i lt => by
         obtain rfl : i = 0 := Nat.lt_one_iff.mp lt
         exact ⟨4#u64,0#u32,4#u64,rfl,rfl,rfl,Nat.le_refl _⟩)
       (P := fun id st => id = zero ∧ st = stages) (fun i r h => ⟨by rw [mine] at h; exact (first_is h).2,rfl⟩) (used := (· ∈ [[97#u8,0#u8],[0#u8],[98#u8,0#u8]])) fun k a b x y => by
@@ -123,7 +134,7 @@ theorem grouped {par1 par2 : bald_par.Par} {d : PreDedupN 33#usize} (run : both 
         exact apart ma mb h
     refine List.all_eq_true.mpr fun table mt => ?_
     obtain ⟨t,ht⟩ := List.mem_iff_getElem?.mp mt
-    obtain ⟨_,_,_,_,_,some_,rows⟩ := group_rows_inside merging groups rfl self rfl known (fun x mx => by rw [show x = data from List.mem_singleton.mp mx,data_val]; decide) tops t table ht
+    obtain ⟨_,_,_,_,_,some_,rows⟩ := group_rows_inside (names := groupedNames) merging groups rfl self rfl known (fun x mx => by rw [show x = data from List.mem_singleton.mp mx,data_val]; decide) tops t table ht
     simp only [Bool.and_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff,List.all_eq_true,decide_eq_true_eq]
     exact ⟨some_,fun row mr => (rows row mr).1⟩
   · cases Result.ok_injective run
