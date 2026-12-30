@@ -128,6 +128,10 @@ and stop at a function without a body, unless `using` gives an equation for it. 
 order of a hash map is unknown, they try every order, and the result has to be the same in all, so give such a map only a few entries.
 Copy [ExportExample](../verification/aeneas/ExportExample.lean), or use `forward` if something in the call is a variable.
 
+In a longer program, prove one step at a time and pass each to the next as an equation, and use `LoopRounds.more` for loops:
+[UnwindLinkRun](../verification/aeneas/UnwindLinkRun.lean) runs all of `unwind_info`, with its map of 512 slots and its parallel loop. Unfold as little as possible: an equation about `f x` no longer
+applies once `x` is unfolded.
+
 ### Examples for PE files
 
 Theorems about a finished PE file need a real one that the kernel can read. [pe_link_shown.py](../verification/pe_link_shown.py) writes a module with its bytes, what Windows reads in it,
@@ -3342,8 +3346,8 @@ These functions of the same part have no theorem yet. Tests cover them:
   the target, for any number of sorted atoms, and every bit of
   the pair. The reference has no such relocations.
 - `prune_eh_frame` in `bald-macho-eh-prune` decides which functions are alive, corrects the fields that have relocations
-  and moves these. `resolve_cie_pointers` there gives distances relocations. They change whole `MachoObject`s
-  through closures and iterators. The bytes and records are proved (`UnwindPruned`).
+  and moves these. Aeneas refuses its closure over `&mut MachoObject`, which holds borrows (reported to stream 157). The bytes and
+  records are proved (`UnwindPruned`). `resolve_cie_pointers` there stores the distance to a CIE that has a relocation. It translates.
 
 ### Option tables and response files
 

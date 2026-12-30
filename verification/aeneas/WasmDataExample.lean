@@ -4,6 +4,7 @@ import WasmPatchExample
 import WasmSegmentExample
 import WasmSegmentCases
 import WasmDataStage
+import WasmDataLands
 
 /-! The data of the program of WasmLinkSmall.lean: its variable, and its string in a segment of its own or in a pool. A common symbol follows. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_data RunForward
@@ -138,7 +139,7 @@ theorem given_string {pools e} (h : Given (input pools) (0#usize, 1#usize) e) : 
 
 /-- Both segments and the common symbol, in the order of their addresses. -/
 theorem joined_alone : ∃ (a b : Entry) (es : List Entry), Given (input []) (0#usize, 0#usize) a ∧ Given (input []) (0#usize, 1#usize) b ∧
-    a ∈ es ∧ b ∈ es ∧ es.Pairwise Before ∧ Joined es (outputs true) := by
+    a ∈ es ∧ b ∈ es ∧ es.Pairwise Before ∧ Joined es (outputs true) ∧ ∀ e ∈ es, e.chunk.stop ≤ 1040 := by
   have all : (IteratorSliceIter _).Yields ⟨commons, 0⟩ [(1036#u64, 4#u64)] := by
     have := core.iter.traits.iterator.Iterator.Yields.ofSlice commons 0
     rwa [show commons.val = _ from Slice.from_val _ _] at this
@@ -178,7 +179,10 @@ theorem joined_alone : ∃ (a b : Entry) (es : List Entry), Given (input []) (0#
   obtain ⟨es, perm, sorted, joined⟩ := order (fun _ h => by cases h) (by
     simp [Before, ha, hb, hc, Chunk.stop])
   rw [show (vec (outputs true) _).val = outputs true from Slice.from_val _ _] at joined
-  exact ⟨a, b, es, ga, gb, perm.mem_iff.mpr (by simp), perm.mem_iff.mpr (by simp), sorted, joined⟩
+  refine ⟨a, b, es, ga, gb, perm.mem_iff.mpr (by simp), perm.mem_iff.mpr (by simp), sorted, joined, fun e mem => ?_⟩
+  have mem := perm.mem_iff.mp mem
+  simp only [List.append_nil, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl <;> simp [ha, hb, hc, Chunk.stop]
 
 /-- The variable, and the pool with the string. -/
 theorem joined_pooled : ∃ (a b : Entry) (es : List Entry), Given (input [pool]) (0#usize, 0#usize) a ∧ IsPool pool b ∧
@@ -235,25 +239,36 @@ theorem joined_pooled : ∃ (a b : Entry) (es : List Entry), Given (input [pool]
 
 theorem bytes_ : (slice (filled ++ [104#u8, 105#u8, 0#u8])).val = filled ++ [104#u8, 105#u8, 0#u8] := Slice.from_val _ _
 
+/-- The segment of the section. -/
+def pieces : List WasmData.Piece := [(some 1024#u64, slice (filled ++ [104#u8, 105#u8, 0#u8]))]
+theorem fits_ : ∀ q ∈ pieces, WasmData.Fits false q := by
+  intro q mem
+  obtain rfl := List.mem_singleton.mp mem
+  refine ⟨?_, fun _ a e => ?_⟩
+  · show (slice (filled ++ [104#u8, 105#u8, 0#u8])).val.length < _
+    rw [bytes_]; decide
+  · obtain rfl := Option.some.inj e
+    decide
+theorem section_ : out.data = (pieces.map (data false)).toArray := by
+  show out.data = #[data false _]
+  unfold data
+  rw [bytes_]
+  rfl
+theorem same_ (common : Bool) : (pieces.filterMap fun p => p.1.map fun a => (a.val, p.2.val)) = ((outputs common).filter (·.runtime.index.isSome)).map WasmSegment.chunk := by
+  cases common <;> simp [pieces, outputs, WasmSegment.chunk, WasmSegment.text, slice, vec, vec_val]
+
+/-- **The segment is in memory.** The common symbol comes behind it and ends at 1040. -/
+theorem lands : WasmLink.Meaning.Lands out (fun _ => 1040) 11 (.active 0 (WasmLink.Tables.expression [.i32 1024])) := by
+  obtain ⟨_, _, es, _, _, _, _, _, joined, inside⟩ := joined_alone
+  exact (static_lands joined fits_ section_ (same_ true) inside _ (Array.mem_singleton.mpr rfl)).resolve_left nofun
+
 /-- Memory holds what the output segments say. -/
 theorem holds (common : Bool) (a : Nat) : WasmLink.Meaning.byteAt out a = memory (outputs common) a := by
-  refine static_memory (wide := false) (ps := [(some 1024#u64, slice (filled ++ [104#u8, 105#u8, 0#u8]))]) rfl ?_ ?_ ?_ ?_ ?_ a
+  refine static_memory rfl ?_ ?_ fits_ section_ (same_ common) a
   · intro e run z mem
     cases WasmLink.Small.start.symm.trans run
     cases mem
   · cases common <;> simp [outputs, WasmSegment.chunk, Chunk.stop, WasmSegment.text, vec, vec_val]
-  · intro q mem
-    obtain rfl := List.mem_singleton.mp mem
-    refine ⟨?_, fun _ a e => ?_⟩
-    · show (slice (filled ++ [104#u8, 105#u8, 0#u8])).val.length < _
-      rw [bytes_]; decide
-    · obtain rfl := Option.some.inj e
-      decide
-  · show out.data = #[data false _]
-    unfold data
-    rw [bytes_]
-    rfl
-  · cases common <;> simp [outputs, WasmSegment.chunk, WasmSegment.text, slice, vec, vec_val]
 
 /-- What the example's patcher returns is what the translation of `Patcher::patch_data` returns. -/
 theorem linked : Linked fun _ => WasmPatchExample.p := by
@@ -324,7 +339,7 @@ theorem found_pooled : Found (input [pool]) id link image [(0#usize, 0#usize)] [
 
 /-- **Stage `Data` holds,** whether the string has a segment of its own or is in a pool. -/
 theorem placed : WasmLink.Meaning.Data link image out ∧ WasmLink.Meaning.Data link image out := by
-  obtain ⟨a, b, es, ga, gb, ma, mb, sorted, joined⟩ := joined_alone
+  obtain ⟨a, b, es, ga, gb, ma, mb, sorted, joined, _⟩ := joined_alone
   obtain ⟨c, d, fs, gc, gd, mc, md, sorted', joined'⟩ := joined_pooled
   constructor
   · refine data_stage linked (WasmLink.Small.filling WasmPatchExample.tables) WasmPatchExample.laid WasmLink.Small.roomy WasmPatchExample.files copies found_alone (holds true)
@@ -378,8 +393,15 @@ theorem library_read : WasmLink.Tables.dataSection.get (WasmData.moved 3 0 [slic
       WasmSegmentExample.short, one, two, three]
   · simp [library, WasmData.text, slice]
 
+/-- The library's data has two bytes, for which `dylink.0` asks. -/
+theorem library_lands : WasmLink.Meaning.Lands library (fun _ => 2) 2 (.active 0 (WasmLink.Tables.expression [.global 0])) :=
+  (movable_lands (by decide) (by decide +kernel : WasmLink.Meaning.importedGlobal? library 0 = some ⟨.memory, 0⟩) (before := [[9#u8]]) (after := [[7#u8]])
+    (all := some [1#u8, 2#u8]) rfl (fun b is => by obtain rfl := Option.some.inj is; decide) (based 0 [1#u8, 2#u8]) (by simp [library])).resolve_left nofun
+
 #print axioms placed
 #print axioms library_memory
 #print axioms library_read
+#print axioms lands
+#print axioms library_lands
 
 end WasmDataExample

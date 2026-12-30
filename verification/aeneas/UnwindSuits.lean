@@ -97,6 +97,15 @@ theorem word_field {d : Slice Std.U8} {j : Std.Usize} {n : Std.U32} (h : bald_bi
   rw [Nat.zero_add] at this
   rw [this,value]
 
+theorem undebug {p : Section} (unwind : MachoLink.isUnwind p = true) : ¬ MachoLink.Bald.debug p := by
+  intro d
+  simp only [MachoLink.isUnwind,Bool.and_eq_true,beq_iff_eq] at unwind
+  rw [MachoLink.Bald.debug,unwind.1] at d; exact absurd d (by decide)
+
+theorem unframed {p : Section} (unwind : MachoLink.isUnwind p = true) : MachoLink.Read.isFrames p = false := by
+  simp only [MachoLink.isUnwind,Bool.and_eq_true,beq_iff_eq] at unwind
+  rw [MachoLink.Read.isFrames,unwind.1]; rfl
+
 /-- One compact section, seen from both sides. -/
 structure Facts (c : CuResolver) (sec : MachoSection) (f : ObjectFile) (b : Parts) (n k : Nat) (p : Section) : Prop where
   section_ : f.sections[k]? = some p
@@ -110,9 +119,8 @@ theorem facts {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o 
     (known : Known σ l x im inputs o m file f h allowed b) (object : inputs.objects.val[o.val]? = some m) (is : IsFor self inputs o sec) {n k : Nat} {p : Section} (at_ : m.sections.val[n]? = some sec)
     (hp : f.sections[k]? = some p) (unwind : MachoLink.isUnwind p = true) (piece : b.pieces[k]? = some [(0,p.size,n)]) : Facts self sec f b n k p := by
   have o' := known.object
-  have lt : k < h.sections.length := by rw [← o'.means.count]; exact (Array.getElem?_eq_some_iff.mp hp).1
-  have hs := List.getElem?_eq_getElem lt
-  have ss := o'.means.sections k _ p hs hp
+  obtain ⟨_,hs,_,_,_,ss⟩ := o'.old hp
+  have ss := ss (unframed unwind)
   obtain ⟨q,hq,part⟩ := o'.cut.parts k _ _ hs piece _ List.mem_cons_self
   simp only at hq part
   obtain ⟨-,size,data⟩ := (known.means.sections n).2 sec q at_ hq
@@ -134,10 +142,6 @@ theorem facts {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o 
   rw [← data _ bytes_,is_]; exact whole.symm
 
 
-theorem undebug {p : Section} (unwind : MachoLink.isUnwind p = true) : ¬ MachoLink.Bald.debug p := by
-  intro d
-  simp only [MachoLink.isUnwind,Bool.and_eq_true,beq_iff_eq] at unwind
-  rw [MachoLink.Bald.debug,unwind.1] at d; exact absurd d (by decide)
 
 theorem pairwise_one {α : Type} {p : α → Nat} : ∀ {l : List α}, (l.Pairwise fun a b => p a ≠ p b) → ∀ {a b}, a ∈ l → b ∈ l → p a = p b → a = b
   | c :: l, once, a, b, ma, mb, e => by
@@ -172,7 +176,7 @@ theorem paired {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o
       | some _ => ∃ r, CuResolver.relocation self i = ok (some r) := by
   have pointers := known.pointers sec (List.mem_of_getElem? at_) compact
   have not := undebug w.unwind
-  have pairs := MachoLink.Bald.pointers_told known.object.cut known.object.means known.object.well w.section_ not w.piece w.records pointers.plain (known.object.wide p (Array.mem_of_getElem? w.section_))
+  have pairs := known.object.told w.section_ not (unframed w.unwind) w.piece w.records pointers.plain
   have found := pairs.found (p := (·.offset)) (q := (·.offset)) (i := i.val) (fun _ _ h => h.offset) pointers.once
   have deref : sec.relocs.deref.val = sec.relocs.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
   have iff := relocation_iff (i := i) (IsFor.relocations (self := self) is) (by rw [deref]; exact apart_of pointers) small
@@ -199,7 +203,7 @@ theorem near {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o :
     (known : Known σ l x im inputs o m file f h allowed b) {n k : Nat} {p : Section} (at_ : m.sections.val[n]? = some sec) (compact : IsCompact sec)
     (w : Facts self sec f b n k p) {i s v : Nat} (points : p.Points f i s v) : i < 2^31 := by
   have pointers := known.pointers sec (List.mem_of_getElem? at_) compact
-  have pairs := MachoLink.Bald.pointers_told known.object.cut known.object.means known.object.well w.section_ (undebug w.unwind) w.piece w.records pointers.plain (known.object.wide p (Array.mem_of_getElem? w.section_))
+  have pairs := known.object.told w.section_ (undebug w.unwind) (unframed w.unwind) w.piece w.records pointers.plain
   have found := pairs.found (p := (·.offset)) (q := (·.offset)) (i := i) (fun _ _ h => h.offset) pointers.once
   obtain ⟨y,_,hy,-⟩ := points
   unfold Section.at at hy
@@ -221,7 +225,7 @@ theorem leads {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o 
   rw [leads_iff is few object known.means at_ (apart_of pointers) (near known at_ compact w points) t]
   obtain ⟨j',off',s',found',solid,hs,low,full⟩ := (known.tidy p (Array.mem_of_getElem? w.section_) w.unwind).inside i s v points
   rw [found] at found'; cases found'
-  exact goes_iff known.object (known.sits _ (own_index is few object)) w.section_ (undebug w.unwind) w.piece w.records pointers
+  exact goes_iff known.object (known.sits _ (own_index is few object)) w.section_ (undebug w.unwind) (unframed w.unwind) w.piece w.records pointers
     (known.bare n k sec p at_ compact w.section_ w.piece) points found there ⟨p,Array.mem_of_getElem? w.section_,w.unwind,i,s,v,off,points,found⟩ solid (fun q hq => by rw [hs] at hq; cases hq; exact ⟨low,full⟩) t
 
 /-- The symbol of a pointer that the Lean linker follows is one of its object. -/
@@ -235,7 +239,7 @@ theorem owned {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} {o 
   obtain ⟨mr,ha⟩ := (relocation_iff (IsFor.relocations (self := self) is) (by rw [deref]; exact apart_of pointers) (near known at_ compact w points) r).mp rel
   rw [deref] at mr
   obtain ⟨j,off,s',found,solid,hs,low,full⟩ := (known.tidy p (Array.mem_of_getElem? w.section_) w.unwind).inside _ s v points
-  obtain ⟨_,q,_,_,_,_,_,_,_,_,mq,hq,_,which,_⟩ := MachoLink.Bald.reach known.object w.section_ (undebug w.unwind) w.piece w.records pointers
+  obtain ⟨_,q,_,_,_,_,_,_,_,_,mq,hq,_,which,_⟩ := MachoLink.Bald.reach known.object w.section_ (undebug w.unwind) (unframed w.unwind) w.piece w.records pointers
     (known.bare n k sec p at_ compact w.section_ w.piece) points found solid (fun q hq => by rw [hs] at hq; cases hq; exact ⟨low,full⟩)
   have same : q = recordOf r := by
     refine pairwise_one pointers.once mq (List.mem_map_of_mem mr) ?_
@@ -363,8 +367,8 @@ theorem has_of {l : Link} {x : Seen} {im : Image} {inputs : UnwindInfoInputs} (g
   have to_ : ∀ self, IsFor self inputs o sec → ∀ t, Leads self (32*r) t ↔ t = c+g.offset := fun self is t =>
     leads known given.few object is at_ compact (facts known object is at_ hp unwind piece) points found here t
   have size : p.size = sec.size.val := by
-    have lt : k < h.sections.length := by rw [← known.object.means.count]; exact (Array.getElem?_eq_some_iff.mp hp).1
-    obtain ⟨q,hq,part⟩ := known.object.cut.parts k _ _ (List.getElem?_eq_getElem lt) piece _ List.mem_cons_self
+    obtain ⟨_,old,_⟩ := known.object.old hp
+    obtain ⟨q,hq,part⟩ := known.object.cut.parts k _ _ old piece _ List.mem_cons_self
     simp only at hq part
     rw [← ((known.means.sections n).2 sec q at_ hq).2.1,part.size]; omega
   have lists : Lists inputs o (sec,r) := listed_iff.mpr ⟨m,n,object,at_,compact,by rw [← size]; exact hr⟩

@@ -1,4 +1,5 @@
 import WasmFunctionExample
+import WasmLinkCounted
 
 /-! The numbers of functions, as the claim reads them: by an object and a function of it, as natural numbers. -/
 open Aeneas Aeneas.Std Result bald_wasm_memory_types WasmFunctionIds
@@ -69,6 +70,34 @@ theorem rows_ok {T I F : Type} (inst : core.iter.traits.collect.IntoIterator T S
     injection e with e1 e2
     exact Prod.ext e1 e2
 
+/-- **A function's number is its place in the list that Bald writes the bodies from,** after the imports and the linker's own functions before it. -/
+theorem places_ok {T I F : Type} (inst : core.iter.traits.collect.IntoIterator T Std.Usize I) (front : core.ops.function.Fn F Key Bool)
+    (chunks : alloc.vec.Vec Key) (once : chunks.val.Nodup) (lengths : T) (first : Std.U32) (reserved : Bool) (adapters : Option F) (adapts : Key → Bool)
+    (pure_ : ∀ f k, front.call f k = ok (adapts k)) (again : ∀ f k, front.FnMutInst.call_mut f k = ok (adapts k, f)) (p : FunctionPrefix)
+    (kept : reserved = true → p.ctors = true) (follows : first.val = p.imported.val+reserved.toNat)
+    (room : p.imported.val+p.weak_stubs.val+chunks.val.length+6 < 2^32) :
+    PartialLoop.Gives (layout inst front chunks lengths first reserved adapters p) fun r =>
+      WasmLink.Meaning.FunctionsAt (r.2.chunks.val.map rowOf) p.imported.val (p.ctors.toNat+p.tls.toNat)
+        (p.weak_stubs.val+p.data_relocs.toNat+p.action.isSome.toNat+p.global_relocs.toNat+(p.global_relocs && p.action.isSome).toNat) r.1.1.signature_prefix.val (number r.2.ids) := by
+  intro r run q n h
+  obtain ⟨perm, stubs, all, _, _, only_⟩ := layout_ok inst front chunks once lengths first reserved adapters adapts pure_ again p kept follows room r run
+  by_cases is : ∃ k, rowOf k = q
+  · obtain ⟨k, rfl⟩ := is
+    rw [number_row] at h
+    obtain ⟨x, hx, value⟩ := Option.map_eq_some_iff.mp h
+    have hx := Option.join_eq_some_iff.mp hx
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem (perm.mem_iff.mpr (only_ k x hx))
+    obtain ⟨y, hy, place, _⟩ := all.input i k hi
+    cases hx.symm.trans hy
+    refine ⟨i, by rw [List.getElem?_map, hi]; rfl, ?_⟩
+    rw [← value, place, all.stubs]
+    unfold WasmFunctionSpace.Before.number WasmFunctionSpace.Before.rest WasmFunctionSpace.Before.start
+    simp only [before]
+    split <;> omega
+  · unfold number at h
+    rw [dite_eq_right is] at h
+    cases h
+
 /-- **Function 1 of the second object has a number, and function 0 has none,** as it isn't in the list. -/
 theorem read {r} (run : layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) WasmFunctionCases.second WasmFunctionCases.chunks WasmFunctionCases.lengths 4#u32 false
     (some ()) WasmFunctionExample.«prefix» = ok r) : (number r.2.ids (1, 1)).isSome = true ∧ (number r.2.ids (1, 0)).isSome = false := by
@@ -81,5 +110,20 @@ theorem read {r} (run : layout (core.iter.traits.collect.IntoIteratorVec Std.Usi
     simpa using this⟩
 
 #print axioms rows_ok
+/-- **A function that has a number is in the list of all functions,** and its number is above the four imports. -/
+theorem placed {r} (run : layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) WasmFunctionCases.second WasmFunctionCases.chunks WasmFunctionCases.lengths 4#u32 false
+    (some ()) WasmFunctionExample.«prefix» = ok r) : ∃ n, number r.2.ids (1, 1) = some n ∧ 4 < n := by
+  have list : WasmFunctionCases.chunks.val = [(0#usize, 0#usize), (0#usize, 2#usize), (1#usize, 1#usize)] := Slice.from_val _ _
+  obtain ⟨n, h⟩ := Option.isSome_iff_exists.mp (read run).1
+  obtain ⟨q, _, value⟩ := places_ok (core.iter.traits.collect.IntoIteratorVec Std.Usize) WasmFunctionCases.second WasmFunctionCases.chunks (by rw [list]; decide)
+    WasmFunctionCases.lengths 4#u32 false (some ()) (fun k => k.1 == 1#usize) (fun _ _ => rfl) (fun _ _ => rfl) WasmFunctionExample.«prefix» nofun rfl (by rw [list]; decide) r run
+    _ _ h
+  have : WasmFunctionExample.«prefix».imported.val = 4 := rfl
+  have own : WasmFunctionExample.«prefix».ctors.toNat+WasmFunctionExample.«prefix».tls.toNat = 2 := rfl
+  refine ⟨n, h, ?_⟩
+  split at value <;> omega
+
+#print axioms places_ok
+#print axioms placed
 #print axioms read
 end WasmFunctionRows

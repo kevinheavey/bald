@@ -222,6 +222,8 @@ fn image_version(source: &str, line: usize, tokens: &[Token], gnu: bool) -> Resu
         };
         value.with_context(|| format!("{source}:{line}: invalid VERSION `{version}`"))
     };
+    // LLD reads `1.` as 1.0.
+    let minor = if minor.is_empty() && !gnu { "0" } else { minor };
     Ok((parse(major)?, parse(minor)?))
 }
 /// The obsolete `NAME`/`LIBRARY` application types link.exe ignores.
@@ -403,11 +405,12 @@ fn export_spec(source: &str, tokens: &[(usize, Token)], at: &mut usize, gnu: boo
         if alias.is_empty() {
             bail!("{source}:{line}: export target is empty");
         }
-        if alias.contains(&b'.') && (alias.starts_with(b".") || alias.ends_with(b".")) {
+        // To lld-link a dotted name that stands for itself is a symbol.
+        forwarder = alias.contains(&b'.') && (gnu || alias != public);
+        if forwarder && (alias.starts_with(b".") || alias.ends_with(b".")) {
             bail!("{source}:{line}: export forwarder has an empty module or symbol");
         }
         target = alias;
-        forwarder = alias.contains(&b'.');
         *at += 1;
     } else {
         target = public;

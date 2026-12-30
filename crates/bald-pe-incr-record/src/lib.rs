@@ -427,8 +427,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = (inputs.objects.iter())
                 .flat_map(|object| object.directive_values(bald_coff_directive_option::DirectiveOption::FailIfMismatch))
                 .filter_map(|argument| {
-                    let equal = argument.iter().position(|&byte| byte == b'=')?;
-                    Some((argument[..equal].to_vec(), argument[equal + 1..].to_vec()))
+                    let (key, value) = bald_coff_directive_option::key_value(argument)?;
+                    Some((key.to_vec(), value.to_vec()))
                 })
                 .collect();
             pairs.sort_unstable();

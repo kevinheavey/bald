@@ -38,4 +38,19 @@ def Searched : Option (List Nat × List Nat) :=
   match (linkage.search symbols rows ⟨file,0⟩ ([],[])).match with
   | .ok (_,w) => some w
   | _ => none
+/-- A name's bytes added up. -/
+instance : Foreign Unit where
+  function0 s := ok ⟨BitVec.ofNat 64 (s.val.map (·.val)).sum⟩
+
+/-- What is kept of a symbol `_f` and one without a name. -/
+def kept {T : Type} (f : Names → List T) : Option (List T) :=
+  match (measure_names (.from [0#u8,95#u8,102#u8,0#u8] (by scalar_tac)) (.from [{ n_strx := 1#u32, n_type := 15#u8, n_sect := 1#u8, n_desc := 0#u16, n_value := 0#u64 },
+    { n_strx := 0#u32, n_type := 15#u8, n_sect := 1#u8, n_desc := 0#u16, n_value := 0#u64 }] (by scalar_tac))).match with
+  | .ok x => some (f x)
+  | _ => none
+
+def Lengths := kept fun x => x.lens.val.map (·.val)
+def Starts := kept fun x => x.starts.val.map (·.val)
+def Hashes := kept fun x => x.hashes.val.map (·.val)
+
 end MachoLinkageCases

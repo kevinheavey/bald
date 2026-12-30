@@ -29,10 +29,9 @@ pub(super) fn merge_destinations<'a>(
 ) {
     for object in objects {
         for argument in object.directive_values(bald_coff_directive_option::DirectiveOption::Merge) {
-            let Some(at) = argument.iter().position(|&b| b == b'=') else {
+            let Some((_, name)) = bald_coff_directive_option::key_value(argument) else {
                 continue;
             };
-            let name = &argument[at + 1..];
             if names.contains_key(name) {
                 continue;
             }

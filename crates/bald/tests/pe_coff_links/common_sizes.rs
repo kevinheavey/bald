@@ -128,3 +128,24 @@ fn commons_of_several_sizes_are_placed_like_lld_link() {
         assert_eq!(bald, lld, "seed {seed}");
     }
 }
+
+/// Commons keep the alignment of a directive when `.bss` merges into a table
+/// that itself merges elsewhere, however the directive spells the number.
+#[test]
+fn directive_alignments_survive_merges_of_tables() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    for power in ["9", "0x9", "011"] {
+        let sections = [
+            section(".text", &[0xc3], TEXT, &[]),
+            section(".other", &[1], DATA, &[]),
+            section(".table", &[0; 8], DATA, &[(0, 1, 1)]),
+            section(".drectve", format!("/aligncomm:big,{power}").as_bytes(), DIRECTIVES, &[]),
+        ];
+        let input = f.object("aligned", &sections, &[sym("entry", 0, 1, 2), sym("big", 64, 0, 2)], 0x8664);
+        let options = ["/opt:noref", "/merge:.bss=.edata", "/merge:.edata=.other"];
+        for linker in LINKERS {
+            let placed = table(&f.link(linker, "aligned", std::slice::from_ref(&input), &options).0);
+            assert!(placed[0].1.is_multiple_of(512), "{linker:?} {power}: {placed:?}");
+        }
+    }
+}

@@ -95,13 +95,14 @@ private theorem divide_bare {starts : Array Nat} {fs : Array Fixup} {out : Array
 /-- **All records for code and data are so in a file that the Lean linker reads.** -/
 theorem object_bare {path : String} {b : ByteArray} {o : ObjectFile} (h : readObject path b = .ok o) :
     (∀ xs ∈ o.code, ∀ f ∈ xs, Bare f) ∧ ∀ xs ∈ o.data, ∀ f ∈ xs, Bare f := by
-  have h := label_ok h
+  obtain ⟨raw, written, rfl⟩ := readObject_ok.mp h
+  have h := label_ok written
   obtain ⟨⟨m, ss⟩, _, h⟩ := bind_ok h
   obtain ⟨file, dec, h⟩ := bind_ok h
   obtain ⟨_, _, h⟩ := bind_ok h
   cases h
   obtain ⟨-, found, run, code, data, -⟩ := decoded_lists dec
-  rw [code, data]
+  rw [show raw.marked.code = raw.code from rfl, show raw.marked.data = raw.data from rfl, code, data]
   refine fold_keeps (P := fun (x : Fixups) => (∀ xs ∈ x.code, ∀ f ∈ xs, Bare f) ∧ ∀ xs ∈ x.data, ∀ f ∈ xs, Bare f) (Q := fun _ => True) ?_ _ ?_ (fun _ _ => trivial) run
   · intro x c x' old _ run
     unfold addRelocs at run

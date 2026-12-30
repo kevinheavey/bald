@@ -678,9 +678,8 @@ fn is_image_base_alias<'a>(mut name: &'a [u8], prepared: &Prepared<'a>) -> bool 
 }
 
 fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<'a>, mingw: bool, gnu: bool) {
-    // CRTs reference the bounds even when auto-import is disabled. LLD has
-    // reserved an empty data home; GNU may alias the first section instead.
-    // Preserve input-provided bounds for that GNU fallback.
+    // CRTs reference the bounds even when auto-import is disabled. LLD has reserved an empty data home; GNU may
+    // alias the first section instead. Preserve input-provided bounds for that GNU fallback.
     let bounds = mingw
         .then(|| prepared.runtime_pseudo_reloc.or_else(|| prepared.order.first().map(|&out| (out, 0, 0))))
         .flatten();
@@ -697,6 +696,7 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
                 continue;
             }
             if prepared.runtime_pseudo_reloc.is_some() {
+                symbols.override_input(name);
                 symbols.replace_definition(name, Def::synthetic(rva, out));
             } else {
                 symbols.definitions.insert_if_absent(name, Def::synthetic(rva, out));
@@ -723,8 +723,9 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
         if !gnu && !prepared.i386 && name.starts_with(b"___") {
             continue;
         }
-        // The linker's list wins over an input's (see GNU ld's script).
+        // The linker's list wins over an input's, also for that input (see GNU ld's script).
         if let Some(list) = list {
+            symbols.override_input(name);
             let rva = prepared.outsecs[list.out.index()].rva + list.start;
             symbols.replace_definition(name, Def::synthetic(rva, list.out));
         }

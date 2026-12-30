@@ -76,6 +76,11 @@ theorem Assigned.Lists.kept (h : a.Lists w x live globals tags globalBase tagBas
   | table f i => simp [Marks.kept, Marks.has, Walked.marks, Assigned.number, number_item, h.table]
   | _ => cases item
 
+/-- **Where a linker puts the functions of files.** `keys` are all of them. The first `signatures` follow `first` functions of the linker's own, and
+the others come after `middle` more. The number counts `imported` imports too. -/
+def FunctionsAt (keys : List Row) (imported first middle signatures : Nat) (number : Row → Option Nat) : Prop :=
+  ∀ r n, number r = some n → ∃ q : Nat, keys[q]? = some r ∧ n = imported+(if q < signatures then first+q else first+middle+q)
+
 #print axioms Assigned.Lists.items
 #print axioms Assigned.Lists.kept
 end WasmLink.Meaning

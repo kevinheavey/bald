@@ -254,21 +254,12 @@ fn repack_native(
         let mut alignments = rustc_hash::FxHashMap::<u64, u64>::default();
         for object in objects {
             for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
-                let Some(comma) = value.iter().rposition(|&b| b == b',') else {
+                let Some((name, asked)) = bald_coff_directive_option::accepted_common_alignment(value) else {
                     continue;
                 };
-                let name =
-                    value[..comma].strip_prefix(b"\"").and_then(|s| s.strip_suffix(b"\"")).unwrap_or(&value[..comma]);
-                let Some(&old) = symbols.common_place.get(name) else {
-                    continue;
-                };
-                if let Some(log) = std::str::from_utf8(&value[comma + 1..])
-                    .ok()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|&n| n < 32)
-                {
+                if let Some(&old) = symbols.common_place.get(name) {
                     let alignment = alignments.entry(old).or_default();
-                    *alignment = (*alignment).max(1u64 << log);
+                    *alignment = (*alignment).max(asked);
                 }
             }
         }

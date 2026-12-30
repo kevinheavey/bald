@@ -40,7 +40,7 @@ pub fn check_excluded_references(
     }
     let needed = opts.needed;
     let kept = bald_layout_dyn_common::kept_libraries(dsos, used_dsos, needed);
-    tls::check(files, &kept, resolution, placements)?;
+    let hidden = tls::check(files, &kept, resolution, placements)?;
     if opts.binding.shared {
         return Ok(());
     }
@@ -59,6 +59,10 @@ pub fn check_excluded_references(
                 )));
             }
         }
+    }
+    // TLS checking has already visited every surviving binding.
+    if !hidden && !check_excluded && opts.binding.version_script.is_none() {
+        return Ok(());
     }
     let compatible = std::cell::OnceCell::new();
     let defined_by_library = |name: &[u8]| {

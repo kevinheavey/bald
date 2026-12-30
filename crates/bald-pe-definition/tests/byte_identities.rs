@@ -58,3 +58,12 @@ fn literal_renames_and_forwarders_keep_their_structured_roles() {
     let definition = parse_module_definition("bytes.def", b"EXPORTS foo == \"a,b\"\n", false).unwrap();
     assert_eq!(definition.exports[0].import_name().unwrap(), b"a,b");
 }
+
+#[test]
+fn a_dotted_name_that_stands_for_itself_is_a_symbol() {
+    for (text, forwards) in [("a.b=a.b", false), (".a=.a", false), ("b=a.b", true)] {
+        let definition = parse_module_definition("self.def", format!("EXPORTS {text}").as_bytes(), false).unwrap();
+        assert_eq!(definition.exports[0].is_forwarder(), forwards, "{text}");
+    }
+    assert!(parse_module_definition("self.def", b"EXPORTS b=.a", false).is_err());
+}

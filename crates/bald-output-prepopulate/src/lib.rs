@@ -64,8 +64,8 @@ impl LayoutPrepopulate {
     }
 
     /// As [`Self::start`] for an image dropping its debug information.
-    /// Reserve the full estimate but limit speculative faults on a large
-    /// fresh file until section sizes predict the stripped image.
+    /// Limit speculative faults on a large fresh file until section sizes
+    /// predict the stripped image.
     pub fn start_stripped(
         staging: &Staging,
         path: &Path,
@@ -307,6 +307,8 @@ impl LayoutPrepopulate {
                 return Ok(None);
             }
         }
+        #[cfg(target_os = "linux")]
+        let len = reservation_len(!reused && reserve, len, limit);
         if !reused && file.set_len(len as u64).is_err() {
             cleanup();
             return Ok(None);
@@ -498,6 +500,16 @@ pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
     preparation_policy(file).0
 }
 
+// Section GC can reduce a command-line estimate to a few pages. A
+// zero limit already holds back the page faults, but allocating the
+// whole file can still outlast the link. Reserve a prefix. If the
+// output needs more, map_output reserves the final size before growing
+// the mapping. Keep that prefix above the late allocation threshold.
+#[cfg(target_os = "linux")]
+fn reservation_len(fresh_reserved: bool, len: usize, limit: usize) -> usize {
+    if fresh_reserved && limit == 0 && (32 << 20..=256 << 20).contains(&len) { 16 << 20 } else { len }
+}
+
 // A large reservation prepared in full may run out before the symbol and
 // string tables. Once GC prices the live sections, allow up to a quarter
 // more, the margin used for those tables. Deferred preparation can include
@@ -610,6 +622,20 @@ fn abandon(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cap_only_a_held_fresh_reservation() {
+        for len in [32 << 20, 128 << 20, 256 << 20] {
+            assert_eq!(reservation_len(true, len, 0), 16 << 20);
+            assert_eq!(reservation_len(false, len, 0), len);
+            assert_eq!(reservation_len(true, len, 1), len);
+            assert_eq!(reservation_len(true, len, len), len);
+        }
+        for len in [(32 << 20) - 1, (256 << 20) + 1, bald_output_populate::GROWABLE_MIN] {
+            assert_eq!(reservation_len(true, len, 0), len);
+        }
+    }
+
     #[test]
     fn only_full_fresh_reservations_grow_with_the_live_estimate() {
         let len = 512 << 20;

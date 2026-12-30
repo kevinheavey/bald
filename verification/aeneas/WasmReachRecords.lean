@@ -45,13 +45,13 @@ def marksOf (m : Marks) : WasmLink.Meaning.Walked where
   global r := ∃ q, row q = r ∧ Marked.has m.globals q
   tag r := ∃ q, row q = r ∧ Marked.has m.tags q
 
-/-- Bald's objects have the relocations of their files. That is for the reader of objects. -/
+/-- Bald's objects have the relocations of their files, apart from offsets of sections (9), which the walk skips. That is for the reader of objects. -/
 structure Reads (objs : List Object) (l : Link) (object : Nat → Nat) : Prop where
   code : ∀ (f i : Nat) (file : WasmLink.ObjectFile) (n : Nat) fixups, l.files[f]? = some file → file.own .func i = some n →
     l.fields? (.func f i) = some (f, fixups) → ∃ o c, objs[object f]? = some o ∧ o.code.val[n]? = some c ∧
-      ∀ fx ∈ fixups, ∀ j, fx.target = .symbol j → ∃ k ∈ named (relocsOf o c), k.val = j
+      ∀ fx ∈ fixups, fx.kind ≠ 9 → ∀ j, fx.target = .symbol j → ∃ k ∈ named (relocsOf o c), k.val = j
   data : ∀ (f s p : Nat) fixups, l.fields? (.data f s p) = some (f, fixups) → ∃ o c, objs[object f]? = some o ∧ o.data.val[s]? = some c ∧
-      ∀ fx ∈ fixups, ∀ j, fx.target = .symbol j → ∃ k ∈ named (relocsOf o c), k.val = j
+      ∀ fx ∈ fixups, fx.kind ≠ 9 → ∀ j, fx.target = .symbol j → ∃ k ∈ named (relocsOf o c), k.val = j
 
 theorem fields_file {l : Link} {t f fixups} (h : l.fields? t = some (f, fixups)) :
     (∃ i, t = .func f i) ∨ ∃ s p, t = .data f s p := by
@@ -93,7 +93,7 @@ theorem reached_exact {objs : List Object} {res : Ref → Ref} {m : Marks} {l : 
           exact ⟨(q.1, c), by simp [row]; omega, h⟩
         · obtain ⟨c, e, h⟩ := d
           exact ⟨(q.1, c), by simp [row]; omega, h⟩
-  named t f fixups fx i marked fields mem target := by
+  named t f fixups fx i marked fields mem kind target := by
     -- The chunk names the symbol, so the walk has marked what that resolves to.
     have finish : ∀ (q : Ref) (o : Object) (k : Std.Usize), q.1.val = object f → k.val = i → Covered res [] m (q.1, k) →
         (marksOf m).symbol ((selected objs res object made).to f i) := by
@@ -110,12 +110,12 @@ theorem reached_exact {objs : List Object} {res : Ref → Ref} {m : Marks} {l : 
     · obtain ⟨file, n, hf, own, q, e, h⟩ := marked
       obtain ⟨o, c, ho, hc, all⟩ := reads.code f j file n fixups hf own fields
       obtain ⟨e1, e2⟩ := Prod.mk.inj e
-      obtain ⟨k, hk, is_⟩ := all fx mem i target
+      obtain ⟨k, hk, is_⟩ := all fx mem kind i target
       exact finish q o k e1 is_ (inv.code q o c h (by rw [e1]; exact ho) (by rw [e2]; exact hc) k hk)
     · obtain ⟨q, e, h⟩ := marked
       obtain ⟨o, c, ho, hc, all⟩ := reads.data f s p fixups fields
       obtain ⟨e1, e2⟩ := Prod.mk.inj e
-      obtain ⟨k, hk, is_⟩ := all fx mem i target
+      obtain ⟨k, hk, is_⟩ := all fx mem kind i target
       exact finish q o k e1 is_ (inv.data q o c h (by rw [e1]; exact ho) (by rw [e2]; exact hc) k hk)
 
 #print axioms reached_exact

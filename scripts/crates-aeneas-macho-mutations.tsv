@@ -403,6 +403,9 @@ Wanted	macho-object-checks	src/linkage.rs	if symbol.n_value == 0 {	if symbol.n_v
 Standing	macho-object-checks	src/linkage.rs	N_INDR => Linkage::Indirect,	N_INDR => Linkage::Defined,	some 2	some 1	MachoLinkage	linkage_is
 Local	macho-object-checks	src/linkage.rs	symbol.is_stab() || !symbol.is_ext()	symbol.is_stab()	some 0	some 1	MachoLinkage	linkage_is
 Searched	macho-object-checks	src/linkage.rs	Linkage::Undefined => names.want(row, &symbol),	Linkage::Undefined => names.define(row, &symbol),	some ([2, 3], [1, 13])	some ([1, 2, 3], [13])	MachoLinkage	search_from
+Starts	macho-object-checks	src/lib.rs	starts.push(name.first().copied().unwrap_or(0));	starts.push(name.first().copied().unwrap_or(1));	some [95, 0]	some [95, 1]	MachoNamesMeasured	measured
+Lengths	macho-object-checks	src/lib.rs	if sym.n_strx == 0 { b"" }	if sym.n_strx != 0 { b"" }	some [2, 0]	some [0, 0]	MachoNamesMeasured	measured
+Hashes	macho-object-checks	src/lib.rs	bald_name_table::hash_bytes(name)	bald_name_table::hash_bytes(strings)	some [197, 0]	some [197, 197]	MachoNamesMeasured	measured
 HideWeak	macho-driver-selection	src/shadow.rs	if !weak(name)	if weak(name)	some [(7, 4)]	some [(8, 4)]	MachoShadow	firsts_are
 HideMixed	macho-driver-selection	src/shadow.rs	        return true;	        return false;	some (true, 5)	some (false, 5)	MachoShadow	firsts_are
 HideAfter	macho-driver-selection	src/shadow.rs	first < before	first <= before	some false	some true	MachoShadow	hides_is
@@ -430,3 +433,14 @@ LiveTypes	macho-live-roots	src/lib.rs	S_MOD_INIT_FUNC_POINTERS | S_MOD_TERM_FUNC
 LiveChosen	macho-live-roots	macho-live-definitions:src/lib.rs	*chosen != atom	*chosen == atom	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 1), (0, 2)], [5], true)	MachoLiveRooted	roots_exact
 LiveTaken	macho-live-roots	src/lib.rs	leads(name).is_none()	leads(name).is_some()	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [], true)	MachoLiveRooted	roots_exact
 LiveWhole	macho-live-roots	src/lib.rs	&& !cut_by_structure(section)	&& cut_by_structure(section)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 0), (0, 2), (0, 3), (0, 4), (0, 5)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	whole
+EdgeStart	macho-unwind-graph	src/lib.rs	let offset = record * size;	let offset = record * size + 1;	some [[2, 3], [2], [], [], [], [2], []]	some [[], [], [], [], [], [], []]	MachoUnwindEdges	edges_exact
+EdgeTable	macho-unwind-graph	src/lib.rs	relocation_at(relocs, offset + lsda_at)	relocation_at(relocs, offset + personality_at)	some [[2, 3], [2], [], [], [], [2], []]	some [[3, 3], [3], [], [], [], [], []]	MachoUnwindEdges	edges_exact
+EdgePersonality	macho-unwind-graph	src/lib.rs	relocation_at(relocs, offset + personality_at)	relocation_at(relocs, offset + lsda_at)	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 2], [2, 2], [], [], [], [2, 2], []]	MachoUnwindEdges	edges_exact
+EdgeFrom	macho-unwind-graph	src/lib.rs	row[function.index()].push(AtomId::new(object_id, lsda));	row[lsda.index()].push(AtomId::new(object_id, function));	some [[2, 3], [2], [], [], [], [2], []]	some [[3], [], [0, 1, 5], [], [], [], []]	MachoUnwindEdges	edges_exact
+EdgeOwner	macho-unwind-graph	src/lib.rs	row[function.index()].push(AtomId::new(object_id, personality));	row[personality.index()].push(AtomId::new(object_id, function));	some [[2, 3], [2], [], [], [], [2], []]	some [[2], [2], [], [0], [], [2], []]	MachoUnwindEdges	edges_exact
+EdgeShown	macho-unwind-graph	src/lib.rs	.is_some_and(|s| !s.is_ext())	.is_some_and(|s| s.is_ext())	some [[2, 3], [2], [], [], [], [2], []]	some [[2], [2, 3], [], [], [], [2], []]	MachoUnwindEdges	edges_exact
+EdgeSkip	macho-unwind-graph	src/lib.rs	&& !section.relocs.iter().any(	&& section.relocs.iter().any(	some [[2, 3], [2], [], [], [], [2], []]	some [[], [], [], [], [], [], []]	MachoUnwindEdges	edges_exact
+EdgeKind	macho-unwind-graph	src/lib.rs	SectionKind::CompactUnwind	SectionKind::EhFrame	some [[2, 3], [2], [], [], [], [2], []]	some [[], [], [], [2], [], [], []]	MachoUnwindEdges	edges_exact
+EdgeEnd	macho-unwind-graph	src/lib.rs	(reloc.r_address as u64) < end	(reloc.r_address as u64) <= end	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 3], [], [], [], [], [], []]	MachoUnwindEdges	edges_exact
+EdgeField	macho-unwind-graph	src/lib.rs	reloc.r_address as u64 == address	reloc.r_address as u64 >= address	some [[2, 3], [2], [], [], [], [2], []]	some [[2, 3], [2], [], [], [], [2, 2], []]	MachoUnwindEdges	edges_exact
+EdgeDefined	macho-unwind-graph	src/lib.rs	if !symbol.is_defined_sect()	if symbol.is_defined_sect()	some [[2, 3], [2], [], [], [], [2], []]	some [[2], [], [], [], [], [2], []]	MachoUnwindEdges	edges_exact

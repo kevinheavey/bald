@@ -12,7 +12,7 @@ open CoreLink
 namespace Read
 
 /-- `lastBefore` finds a start that is not after `p`, though the next one is. -/
-theorem lastBefore_is {start : Nat → Nat} {n p : Nat} (some_ : 0 < n) (first : start 0 ≤ p) :
+private theorem lastBefore_is {start : Nat → Nat} {n p : Nat} (some_ : 0 < n) (first : start 0 ≤ p) :
     let k := lastBefore start n p
     k < n ∧ start k ≤ p ∧ (k+1 < n → p < start (k+1)) := by
   -- After `i` turns the search is between `low` and `high`.
@@ -50,7 +50,7 @@ theorem lastBefore_is {start : Nat → Nat} {n p : Nat} (some_ : 0 < n) (first :
       exact some_
 
 /-- Of pieces that follow each other, a later one starts after an earlier one ends. -/
-theorem tiles_order {size : Nat} : ∀ {xs : List (Nat × Nat)} {p i j : Nat} {x y : Nat × Nat}, Tiles size p xs → xs[i]? = some x → xs[j]? = some y → i < j →
+theorem tiles_before {size : Nat} : ∀ {xs : List (Nat × Nat)} {p i j : Nat} {x y : Nat × Nat}, Tiles size p xs → xs[i]? = some x → xs[j]? = some y → i < j →
     x.1+x.2 ≤ y.1 := by
   have low : ∀ {xs : List (Nat × Nat)} {p j : Nat} {y : Nat × Nat}, Tiles size p xs → xs[j]? = some y → p ≤ y.1 := by
     intro xs
@@ -96,7 +96,7 @@ theorem tiles_end {size : Nat} : ∀ {xs : List (Nat × Nat)} {p i : Nat} {x : N
       exact ⟨a,fun e => b (by simpa using e)⟩
 
 /-- **The atom at an offset.** At the border of two it is the later one. -/
-theorem atomAt_is {size : Nat} {atoms : Array Atom} {off k : Nat} (tiles : Tiles size 0 (atoms.toList.map fun a => (a.start,a.size))) (h : atomAt atoms off = some k) :
+theorem atom_around {size : Nat} {atoms : Array Atom} {off k : Nat} (tiles : Tiles size 0 (atoms.toList.map fun a => (a.start,a.size))) (h : atomAt atoms off = some k) :
     ∃ a, atoms[k]? = some a ∧ a.start ≤ off ∧ (off < a.start+a.size ∨ off = size ∧ a.start+a.size = size ∧ k+1 = atoms.size) := by
   obtain ⟨a,ha,low,high⟩ := atomAt_contains h
   refine ⟨a,ha,low,?_⟩
@@ -210,10 +210,10 @@ theorem around_whole {size off n k : Nat} {atoms : Array Atom} {ps : List Piece}
     dsimp only at start
     rw [← start]
     rcases Nat.lt_trichotomy i k with lt | rfl | gt
-    · have := Read.tiles_order tiles (get hc) (get ht) lt
+    · have := Read.tiles_before tiles (get hc) (get ht) lt
       dsimp only at this; omega
     · cases ht.symm.trans hc; exact Nat.le_refl _
-    · have := Read.tiles_order tiles (get ht) (get hc) gt
+    · have := Read.tiles_before tiles (get ht) (get hc) gt
       have lt := (Array.getElem?_eq_some_iff.mp hc).1
       dsimp only at this; omega
   · rcases Nat.lt_or_ge b size with short | long
@@ -224,10 +224,10 @@ theorem around_whole {size off n k : Nat} {atoms : Array Atom} {ps : List Piece}
       dsimp only at start
       rcases inside with inside | last
       · rcases Nat.lt_trichotomy i k with lt | rfl | gt
-        · have := Read.tiles_order tiles (get hd) (get ht) lt
+        · have := Read.tiles_before tiles (get hd) (get ht) lt
           dsimp only at this; omega
         · cases ht.symm.trans hd; omega
-        · have := Read.tiles_order tiles (get ht) (get hd) gt
+        · have := Read.tiles_before tiles (get ht) (get hd) gt
           dsimp only at this; omega
       · have := last_end follow last
         dsimp only at this; omega
@@ -242,7 +242,7 @@ def carries (arch : Arch) (r : Reloc.Record) : Bool := arch != .x64 && r.code ==
 private theorem carries_code {arch : Arch} {r : Reloc.Record} : carries arch r = true ↔ some r.code = addendCode arch := by
   cases arch <;> simp [carries,addendCode,Reloc.ADDEND]
 
-private theorem target_cases {r : Reloc.Record} {sections : Nat} {numbers : Array (Option Nat)} {t : Target} (h : (raw r).target sections numbers = .ok t) :
+theorem target_cases {r : Reloc.Record} {sections : Nat} {numbers : Array (Option Nat)} {t : Target} (h : (raw r).target sections numbers = .ok t) :
     (r.external = true ∧ ∃ i, numbers[r.number]? = some (some i) ∧ t = .symbol i) ∨
       (r.external = false ∧ 0 < r.number ∧ r.number ≤ sections ∧ t = .section_ (r.number-1)) := by
   unfold Raw.target at h
@@ -420,7 +420,7 @@ theorem divided {f : ObjectFile} {atoms : Array (Array Atom)} (ok : f.divide = .
   exact ⟨as,there,divide_tiles (label_ok run)⟩
 
 /-- What `locate` finds. -/
-theorem located {r : Resolved} {x : Pieces} (lists : Pieces.Lists r r.files.size x) {f k v t off : Nat} (h : x.locate r f k v = some (t,off)) :
+theorem located_atom {r : Resolved} {x : Pieces} (lists : Pieces.Lists r r.files.size x) {f k v t off : Nat} (h : x.locate r f k v = some (t,off)) :
     ∃ (g : ObjectFile) (s : Section) (atoms : Array (Array Atom)) (as : Array Atom) (j : Nat) (a : Atom), r.files[f]? = some g ∧ g.sections[k]? = some s ∧
       g.divide = .ok atoms ∧ atoms[k]? = some as ∧ Tiles s.size 0 (as.toList.map fun a => (a.start,a.size)) ∧ atomAt as (v-s.address) = some j ∧
       as[j]? = some a ∧ s.address ≤ v ∧ x.all[t]? = some (.ofAtom f k s a) ∧ Loaded r.made f s := by
@@ -535,7 +535,7 @@ private theorem single_around {size : Nat} {ps : List Piece} {n off : Nat} (foll
   obtain ⟨a,b,rfl⟩ := one
   exact ⟨a,b,List.mem_singleton_self _,by rw [follow.1]; exact Nat.zero_le _,.inr rfl⟩
 
-private theorem partner {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β} (h : Pairs R as bs) : ∀ b ∈ bs, ∃ a ∈ as, R a b := by
+theorem partner {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β} (h : Pairs R as bs) : ∀ b ∈ bs, ∃ a ∈ as, R a b := by
   induction h with
   | nil => intro b m; cases m
   | cons here _ ih =>
@@ -626,10 +626,10 @@ theorem points {r : Resolved} {x : Pieces} {sel : Selected} {w : Walked} (lists 
   have reach_own : ∀ {j v m off : Nat} {ps'}, x.locate r f j v = some (t,off) → q.pieces[j]? = some ps' → (∀ a b, (a,b,m) ∈ ps' → Firm ps' (a,b,m)) →
       (∀ s', g.sections[j]? = some s' → s'.address ≤ v → v ≤ s'.address+s'.size → Around ps' (v-s'.address) m) → ∃ p', x.all[t]? = some p' ∧ w.Has sel p' o m := by
     intro j v m off ps' found hps' firm around
-    obtain ⟨g2,s2,at2,as2,j2,a2,hg2,hs2,ok2,has2,tiles2,hat,ha2,low2,all2,plain2,info2⟩ := located lists found
+    obtain ⟨g2,s2,at2,as2,j2,a2,hg2,hs2,ok2,has2,tiles2,hat,ha2,low2,all2,plain2,info2⟩ := located_atom lists found
     cases file.symm.trans hg2
     cases ok.symm.trans ok2
-    obtain ⟨a3,ha3,start3,end3⟩ := atomAt_is tiles2 hat
+    obtain ⟨a3,ha3,start3,end3⟩ := atom_around tiles2 hat
     have bound := (tiles_end tiles2 (i := j2) (x := (a3.start,a3.size)) (by rw [List.getElem?_map,Array.getElem?_toList,ha3]; rfl)).1
     dsimp only at bound
     have info2 : isInfo s2 = false := by rw [← Bool.not_eq_true]; exact fun h => given (info2 h)
@@ -703,7 +703,7 @@ theorem points {r : Resolved} {x : Pieces} {sel : Selected} {w : Walked} (lists 
     have refers : ∀ L, Refers q L n (.inl (rec.number-1)) := fun _ => .part hrs memR whole symbolic (by omega) (by omega)
     obtain ⟨p',hp',has'⟩ := reach_own (m := rec.number-1) found hps' (reads.firm n _ (refers _) j' ps' hps') (fun s' hs' low' up' => by
       rcases either with one | around
-      · obtain ⟨g2,s2,_,_,_,_,hg2,hs2,_,_,_,_,_,_,_,plain2,info2⟩ := located lists found
+      · obtain ⟨g2,s2,_,_,_,_,hg2,hs2,_,_,_,_,_,_,_,plain2,info2⟩ := located_atom lists found
         cases file.symm.trans hg2
         cases hs'.symm.trans hs2
         obtain ⟨ps3,hps3,_,follow⟩ := reads.follow j' s' hs' plain2 (by rw [← Bool.not_eq_true]; exact fun h => given (info2 h))
@@ -734,7 +734,7 @@ theorem reach_exists (lists : Pieces.Lists l.job.resolved l.job.resolved.files.s
     (h : l.pieces.reach l.job.resolved f behind e = some z) : z.1 < l.pieces.all.size := by
   have locate : ∀ {f k v z}, l.pieces.locate l.job.resolved f k v = some z → z.1 < l.pieces.all.size := by
     intro f k v z h
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,h,_⟩ := located lists (t := z.1) (off := z.2) h
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,h,_⟩ := located_atom lists (t := z.1) (off := z.2) h
     exact (Array.getElem?_eq_some_iff.mp h).1
   have of_ : ∀ {h z}, l.pieces.of l.job.resolved h = some z → z.1 < l.pieces.all.size := by
     intro h z e
@@ -794,7 +794,7 @@ theorem of_exists' (lists : Pieces.Lists l.job.resolved l.job.resolved.files.siz
     z.1 < l.pieces.all.size := by
   unfold Pieces.of at e
   split at e
-  · obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,h,_⟩ := located lists (t := z.1) (off := z.2) e
+  · obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,h,_⟩ := located_atom lists (t := z.1) (off := z.2) e
     exact (Array.getElem?_eq_some_iff.mp h).1
   · obtain ⟨i,hi,rfl⟩ := Option.map_eq_some_iff.mp e
     obtain ⟨p,hp,_⟩ := lists.commons _ _ hi
@@ -910,10 +910,10 @@ theorem located_has (lists : Pieces.Lists l.job.resolved l.job.resolved.files.si
     (h : l.pieces.locate l.job.resolved f k a = some (t,off)) (object : x.object f = some o)
     (around : ∀ g q s ps, l.job.resolved.files[f]? = some g → w.parts o = some q → g.sections[k]? = some s → q.pieces[k]? = some ps → Holds ps (a-s.address) m) :
     ∃ p, l.pieces.all[t]? = some p ∧ w.Has x p o m := by
-  obtain ⟨g,s,atoms,as,j,a',hg,hs,ok,has,tiles,hat,ha,low,all,plain,info⟩ := located lists h
+  obtain ⟨g,s,atoms,as,j,a',hg,hs,ok,has,tiles,hat,ha,low,all,plain,info⟩ := located_atom lists h
   obtain ⟨q,hq,read⟩ := reads.files f o g object hg
   obtain ⟨ps,hps,_,follow⟩ := read.follow k s hs plain (by rw [← Bool.not_eq_true]; exact fun h => reads.own f o object (info h))
-  obtain ⟨a3,ha3,start3,end3⟩ := atomAt_is tiles hat
+  obtain ⟨a3,ha3,start3,end3⟩ := atom_around tiles hat
   obtain ⟨a5,b5,mem5,low5,high5⟩ := around_whole tiles follow (read.coarse _ k as ps ok has hps) ha3 start3 end3 (around g q s ps hg hq hs hps)
   cases ha.symm.trans ha3
   exact ⟨_,all,f,q,ps,a5,b5,rfl,object,hq,hps,mem5,low5,high5⟩
@@ -1228,7 +1228,7 @@ theorem Walked.Closed.stage (closed : w.Closed) (agrees : w.Agrees l x) (reads :
       | inside f' k' a' =>
         rw [hn] at found
         have found : l.pieces.locate l.job.resolved f' k' a' = some (t2,off2) := found
-        obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,all,_⟩ := located lists found
+        obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,all,_⟩ := located_atom lists found
         obtain ⟨o',object'⟩ := plain.reasons i _ t2 _ f' at_ flag whole all rfl
         obtain ⟨m,to_,around⟩ := agrees.leads name f' k' a' o' (.inr ⟨o,q,n,parts,refers⟩) hn object'
         obtain ⟨p',hp',has'⟩ := located_has lists reads found object' around

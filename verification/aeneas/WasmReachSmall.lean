@@ -112,18 +112,12 @@ def link : WasmLink.Meaning.Link := {(default : WasmLink.Meaning.Link) with file
 /-- The call from `main` is a relocation that the walk follows, if another object comes before in Bald's list. -/
 theorem call_read : ∃ o c, [object,main][1]? = some o ∧ o.code.val[0]? = some c ∧ ∃ k ∈ WasmReach.named (WasmReach.relocsOf o c), k.val = 1 := by
   have reads : WasmReach.Reads [object,main] link (·+1) := by
-    refine reads_said (fun f x h => ?_) (fun x mem fs row fx fix => ?_)
-    · match f with
-      | 0 => cases h; exact ⟨good,main,[],rfl,main_says⟩
-      | f+1 => cases h
-    · have : x = file := by simpa [link] using mem
-      subst this
-      have : fs = #[⟨2,0,.symbol 1,0⟩] := by simpa using (show fs ∈ [#[(⟨2,0,.symbol 1,0⟩ : WasmLink.Fixup)]] from row)
-      subst this
-      have : fx = ⟨2,0,.symbol 1,0⟩ := by simpa using fix
-      subst this; decide
+    refine reads_said fun f x h => ?_
+    match f with
+    | 0 => cases h; exact ⟨good,main,[],rfl,main_says⟩
+    | f+1 => cases h
   obtain ⟨o,c,ho,hc,all_⟩ := reads.code 0 1 file 0 [⟨2,0,.symbol 1,0⟩] rfl (by decide +kernel) (by decide +kernel)
-  exact ⟨o,c,ho,hc,all_ ⟨2,0,.symbol 1,0⟩ (by simp) 1 rfl⟩
+  exact ⟨o,c,ho,hc,all_ ⟨2,0,.symbol 1,0⟩ (by simp) (by decide) 1 rfl⟩
 
 #print axioms call_read
 end WasmReachSaid.Example

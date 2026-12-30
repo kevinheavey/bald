@@ -86,6 +86,11 @@ theorem name_kept {label : Str} (plain : ¬(toStr ".").val <+: label.val) (merge
     exact fun h => plain (dotted.trans ((List.prefix_append ..).trans (List.isPrefixOf_iff_prefix.mp h)))
   simp [none_]
 
+/-- For one, C names the section that way whose ends `__start_counters` and `__stop_counters` are. -/
+theorem counters_kept : segments.name (toStr "counters") false true = ok (toStr "counters") :=
+  name_kept (fun h => absurd (List.isPrefixOf_iff_prefix.mpr h) (by decide +kernel)) true
+
+#print axioms counters_kept
 #print axioms name_ok
 #print axioms name_kept
 end WasmSegmentName

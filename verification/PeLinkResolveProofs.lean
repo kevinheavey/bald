@@ -206,8 +206,8 @@ were chosen does not matter. -/
 inductive Resolved.Built : Resolved → Prop
   | start (lax : Bool) (weaks : WeakRule) : Built {lax, weaks}
   | load {r t : Resolved} {x : Input} (built : Built r) (ok : r.load x = .ok t) : Built t
-  | begin {r t : Resolved} {o : ObjectFile} (built : Built r) (ok : r.begin o = .ok t) : Built t
-  | finish {r t : Resolved} {o : ObjectFile} (built : Built r) (first : r.files[0]? = some (.object o)) (ok : r.finish o = .ok t) : Built t
+  | begin {r t : Resolved} {o : ObjectFile} (built : Built r) (new : r.files = #[]) (ok : r.begin o = .ok t) : Built t
+  | finish {r t : Resolved} {o : ObjectFile} (built : Built r) (own : r.own = true) (first : r.files[0]? = some (.object o)) (ok : r.finish o = .ok t) : Built t
   | ask {r t : Resolved} {names : List String} (built : Built r) (ok : r.ask names = .ok t) : Built t
   | other {r : Resolved} (built : Built r) (roots : List String) (automatic : Std.HashSet Nat) (wanted : List String) :
       Built {r with roots, automatic, wanted}
@@ -216,8 +216,8 @@ private theorem Resolved.Built.known {r : Resolved} (h : r.Built) : Known r := b
   induction h with
   | start => exact ⟨[],Table.empty_sound,rfl,by simp⟩
   | load _ ok ih => exact ih.load ok
-  | begin _ ok ih => exact ih.begin ok
-  | finish _ first ok ih => exact ih.finish first ok
+  | begin _ _ ok ih => exact ih.begin ok
+  | finish _ _ first ok ih => exact ih.finish first ok
   | ask _ ok ih => exact (ih.ask ok).1
   | other _ _ _ _ ih => exact ih
 
@@ -287,10 +287,10 @@ theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (
   | own =>
     simp only [Choosing.step] at ok
     split at ok
-    · rename_i first
+    · rename_i own first
       obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
       cases ok
-      exact .finish h first hr
+      exact .finish h own first hr
     · cases ok; exact h
   | locals => exact supply_built h ok
 
@@ -322,7 +322,7 @@ theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .
   have start : first.Built := by
     cases o : q.own with
     | none => rw [o] at own; cases own; exact .start _ _
-    | some => rw [o] at own; exact .begin (.start _ _) own
+    | some => rw [o] at own; exact .begin (.start _ _) rfl own
   obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok

@@ -1429,6 +1429,8 @@ def main():
                         help="with --try, share the code after nested conditions instead of copying it")
     parser.add_argument("--opaque", action="append", default=[], metavar="PATTERN",
                         help="with --try, leave out the definitions of these items")
+    parser.add_argument("--exclude", action="append", default=[], metavar="PATTERN",
+                        help="with --try, treat these items as if they did not exist")
     args = parser.parse_args()
     if args.attempt:
         if not args.fork or len(args.crates) < 2:
@@ -1438,7 +1440,7 @@ def main():
         out.mkdir(parents=True, exist_ok=not args.keep)
         try:
             worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"),
-                             {"roots": roots, "include": args.include, "opaque": args.opaque,
+                             {"roots": roots, "include": args.include, "exclude": args.exclude, "opaque": args.opaque,
                               "labels": args.labels})
         except ValueError as error:
             sys.exit(str(error))
@@ -1528,7 +1530,7 @@ def main():
                         print(error, file=sys.stderr, flush=True)
                     failures.setdefault(id(error), (error, {}))[1][label] = None
 
-        first = PARALLEL * any(crate.get("parallel") for crate in selected.values())
+        first = PARALLEL * any(crate.get("parallel") or {*PARALLEL} & {*crate["modules"]} for crate in selected.values())
         first += [TYPES] * any(crate.get("shared") for crate in selected.values())
 
         def check(checks, workers):

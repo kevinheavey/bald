@@ -210,9 +210,30 @@ with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `-
 `__eh_frame` by itself, in the 100 images that have one. No part needed another. That day, the objects, addresses and dropped records of Bald were compared with `Known` and `Linked` in the same way, for the same images,
 and also with `-dead_strip --icf=safe`. All fit, apart from the cells, which the first comparison had already confirmed.
 
+**An example.** [`small_unwinds`](../verification/aeneas/UnwindLinkFrames.lean) shows the whole stage for [a small link](#a-small-link), without assumptions: Lean runs `unwind_info` and `frames` on
+input written by hand after what Bald has for this link, however Rayon cuts the work of the former, and gets the bytes of the image. The example found two assumptions that no ordinary link met, although the comparison above had passed. It took the file as
+it was read, but the theorem spoke of the one with the symbols and relocations that the Lean linker adds for `__eh_frame` (`ObjectFile.explicit`), and so of no object that has this section. `Object.means` now
+speaks of the former, and [MachoLinkGrown](../verification/MachoLinkGrown.lean) says what the Lean linker leaves alone. And `Known.once` asked that two records of a function be equal, but nothing said which file they
+belong to, so that no record met it. `Pieces.Says` now does. Both still leave out objects with functions that choose their code at load (`N_SYMBOL_RESOLVER`), whose symbols the Lean linker replaces
+(`ObjectFile.expand`).
+
 The proof found a mistake in Bald: a compact record can name a personality function or an exception table without saying how to unwind (encoding 0). Then
 the unwinder could not get past the function, although `__eh_frame` has its rules. Bald now
 leads the unwinder to `__eh_frame` there. Clang leaves such records out, so ordinary programs didn't have the problem.
+
+### A small link
+
+[MachoLinkExample](../verification/MachoLinkExample.lean) is a whole link to use in examples: a main object with two functions, another object, a library that has a function and a personality function, and the image that Bald makes.
+It has no translated code, so each entry of the catalog can import it.
+
+- `job`, `pieces` and `link` are what the Lean linker makes of the files. `linked` proves the step from `job` to `link`, `keeps` that the image has what it needs (`Link.Keeps`).
+- `image`, `view`, `contents`, `x` and `found` are the file, what is in it, and where each piece went.
+- [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
+- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads.
+
+`written` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
+To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,
+add lemmas such as `Std.HashMap.getD_insert`, as MachoLinkExampleParts does.
 
 ### Bald's records
 
@@ -359,6 +380,11 @@ The steps:
 2. `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
+Objects can ask for more archives (`LC_LINKER_OPTION`). Then the driver calls `extract` again, with the files that it has read, the archive members that are left, and those of the new archives. The Lean linker begins from
+the start with all archives. [MachoLoadRounds](../verification/aeneas/MachoLoadRounds.lean) proves that both give the same files (`round_by_round`), if no object follows an archive. Otherwise a later round reads the files that are
+there first, and not in the order of the command. [MachoLoadLineRounds](../verification/aeneas/MachoLoadLineRounds.lean) proves that the new files are still the same, and are read in the same order after the others (`round_by_line`).
+Any number of rounds follows from that, since the files after a round are again those of one run. The loop itself, in `bald-macho-driver-load`, is not proved.
+
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
 (`Rules.overrides`). Links where no name is left with only tentative storage never have one, so `driver_is` and `driver_line` below hold for them under these rules too (`run_idle` in [MachoLinkIdle](../verification/MachoLinkIdle.lean)).
 
@@ -389,10 +415,15 @@ What the driver puts in those lists is proved in three more places:
 
 [MachoListsExample](../verification/aeneas/MachoListsExample.lean) goes through all of this for an object and two archive members, from the names of the files to the members that are loaded.
 
+Names are compared by their hashes first. When Bald parses an object, it keeps the length, the first byte and the hash of each name's own bytes (`measured` in
+[MachoNamesMeasured](../verification/aeneas/MachoNamesMeasured.lean)), so names with the same bytes have the same hash.
+
 Not proved yet:
 
-- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out;
-- that names have the hash of their bytes (`SymbolName`).
+- later rounds if an object follows an archive;
+- calls that pass on a selector (`_objc_msgSend$`). They can load an archive's own `_objc_msgSend`, which the proofs leave out. Bald loads it at the first such call, in the same order as Apple's new linker in all ten cases tried
+  on 2026-12-30. The Lean linker loads it after everything else, so the same files come in another order;
+- that `sym_name_hashed` finds the hash of a symbol by its address in the object's table.
 
 ### Which definition a name has
 
@@ -427,7 +458,7 @@ no alias (`Right`):
 They assume that no object defines a name that the linker's own files define, that an alias in an object (`N_INDR`) is the one that counts for its name, and that there are no weak numbers and no weak labels as above.
 On 2026-12-30 that held in all 181 links of the corpus that the Lean linker accepts. Only links with `-alias` have aliases there. Linkers differ where an object's alias competes with another definition of its name: for the Lean linker
 the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
-objects, so the claim keeps the Lean linker's rule.
+objects, so the claim keeps the Lean linker's rule. Hand-written ones don't get a wrong program unnoticed: in the cases tried that day, Bald gave an error for an alias and a strong definition of the same name, and for one with a weak definition it did as LLD.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
@@ -447,7 +478,8 @@ passes on a selector.
 The entries of that table come from threads that ask `choice` about each definition. So each name with definitions has exactly one entry, for the one that it gets (`entries_are` in
 [MachoNameChoice](../verification/aeneas/MachoNameChoice.lean)).
 
-Not proved yet: that Bald adds the aliases of objects to the list, and that it ignores labels of constants and what is in `__LLVM` (`ignored_label`).
+Not proved: that Bald adds the aliases of objects to the list. The claim also has no rule for two kinds of external symbols that Bald takes for no definition, as ld64 does (`ignored_label`): those in `__LLVM`, and those in
+sections of constants whose names begin with `l` or `L`. No compiler makes these. If another object refers to one in `__cstring`, Bald and LLD both say that it is undefined.
 
 ### What stays
 
@@ -530,7 +562,24 @@ so what they mean stays (`Walked.Closed.asked`, for `Starts.asked`). That needs,
 All of it stays if the section has `S_ATTR_NO_DEAD_STRIP`, except that the new linker still drops `__objc_classrefs` and non-lazy pointers. Compilers set it for lists of classes. `REFERENCED_DYNAMICALLY` on
 a local symbol pins its data in the classic linker only. Bald drops what both drop, and where they differ it keeps the data.
 
-Not proved yet: unwind information, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+**What a function needs by its unwind records.** A compact record names a function, its exception table and its personality function. `edges_exact` in
+[MachoUnwindEdges](../verification/aeneas/MachoUnwindEdges.lean) proves of [bald-macho-unwind-graph](../crates/bald-macho-unwind-graph/src/lib.rs) that each function then leads to its table, and to
+its personality function if that has no name for other files, for all records of 32 bytes in an object (`Kept`). It takes as given that sorting the relocations keeps the first one at each address (`Orders`), and
+that the names of sections tell which ones have records. The walk itself follows personality functions with a name for other files.
+In [an example](../verification/aeneas/MachoUnwindEdgesExample.lean) three functions have records, and all of it holds.
+
+From that, `Walked.Closed.compact` in [MachoLinkHandlers](../verification/MachoLinkHandlers.lean) proves for each kept function with a compact record that the walk keeps what the claim's `Link.handlers`
+says. It takes three facts about Bald (`Walked.Unwinds`) and three about the link:
+
+- `edged` in [MachoUnwindEdged](../verification/aeneas/MachoUnwindEdged.lean) proves that the edges are those of the records (`Edged`). It assumes that `__eh_frame`, whose turn is next, only adds edges;
+- `unwinds` in [MachoLiveUnwinds](../verification/aeneas/MachoLiveUnwinds.lean) proves that the walk follows the edges and uses all names of personality functions in a section with records;
+- such a section has to be a root, which it is as part of `__LD` (`root_by_name`, read and not translated);
+- Bald has all records of a section in one piece (`UnwindTable`). `table_of` proves the rest of that from `CutFrom`;
+- compilers write one pointer in each field, about a place in a section (`Pointers`, `Pieces.Tidy`), and addresses in an object are below 2^63.
+
+All of it holds in [a link](../verification/MachoLinkUnwindLink.lean) of `_main` and `own`, where each has a personality function and one an exception table.
+
+Not proved yet: DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 
