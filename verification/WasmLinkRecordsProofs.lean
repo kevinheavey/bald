@@ -195,7 +195,7 @@ private theorem loader_is (o : Options) (kind : SymbolKind) (name : String) : (o
   by_cases k : kind = .func <;> simp [k]
 
 /-- A function's address is that of its table entry, unless a loader supplies it. -/
-private theorem func_address {l : Link} {f i near x s} (hs : l.symbol? (f, i) = some s) (kind : s.kind = .func)
+theorem Link.func_address {l : Link} {f i near x s} (hs : l.symbol? (f, i) = some s) (kind : s.kind = .func)
     (h : l.address f i near = .ok x) :
     (∀ a, x ≠ .number a) ∧ ∀ t offset, x = .thing t offset → t.isLoaderAddress = true ∨ ∃ u, t = .slot u := by
   unfold Link.address at h
@@ -270,7 +270,7 @@ private theorem slot_holds (h : r.Fits l out im fields) {f i fx data here c form
     | false =>
       rcases rest with ⟨t, offset, _, _, m, _⟩ | ⟨a, ha, _⟩ | ⟨_, _, m, _⟩ | ⟨a, _⟩
       · exact .inr (.inl (m rfl))
-      · exact absurd rfl ((func_address hs kind ha).1 a)
+      · exact absurd rfl ((Link.func_address hs kind ha).1 a)
       · exact .inr (.inl m)
       · exact .inr (.inr a)
   have unloaded : r.loaded (r.at_ f i) (if relative then .slotFromBase else .slot) (format.encoding = .fixed) data.isSome = true →
@@ -286,7 +286,7 @@ private theorem slot_holds (h : r.Fits l out im fields) {f i fx data here c form
           simpa [Records.loaded, this] using (Bool.and_eq_true_iff.mp loaded).2
         rcases rest with ⟨t, offset, ha, no, _⟩ | ⟨a, ha, _⟩ | ⟨_, ha, _⟩ | ⟨a, _⟩
         · rw [h.own f i false _ names ha m nofun (fun _ _ e => by cases e; exact no)] at dynamic; cases dynamic
-        · exact absurd rfl ((func_address hs kind ha).1 a)
+        · exact absurd rfl ((Link.func_address hs kind ha).1 a)
         · rw [h.own f i false _ names ha m nofun nofun] at dynamic; cases dynamic
         · exact a
       · exact x
@@ -294,7 +294,7 @@ private theorem slot_holds (h : r.Fits l out im fields) {f i fx data here c form
     rintro rfl; simp [Records.loaded]
   generalize r.loaded (r.at_ f i) _ _ _ = loaded at run unloaded near_
   rcases rest with ⟨t, offset, ha, no, _, -, rfl⟩ | ⟨a, ha, _⟩ | ⟨type, ha, _, rfl⟩ | ⟨ha, null⟩
-  · obtain ⟨u, rfl⟩ := ((func_address hs kind ha).2 _ _ rfl).resolve_left (by simp [no])
+  · obtain ⟨u, rfl⟩ := ((Link.func_address hs kind ha).2 _ _ rfl).resolve_left (by simp [no])
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (found _ rfl)
     split at run
     next loaded => cases ha.symm.trans (unloaded loaded)
@@ -322,7 +322,7 @@ private theorem slot_holds (h : r.Fits l out im fields) {f i fx data here c form
       rw [entry, plain]
       simp [Link.threadLocal]
       omega
-  · exact absurd rfl ((func_address hs kind ha).1 a)
+  · exact absurd rfl ((Link.func_address hs kind ha).1 a)
   · split at run
     next loaded => cases ha.symm.trans (unloaded loaded)
     split at run

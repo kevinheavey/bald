@@ -3732,6 +3732,8 @@ The linker's own globals hold [what the claim asks of their names](../verificati
 
 The linker's own functions are in the code section at the numbers that they have (`parts_placed`), and code finds each data segment by its number (`Numbered.data`).
 
+[The addresses that start-up code stores](wasm-link-claim.md#addresses-that-start-up-code-stores) are those that the claim asks for, no more and no fewer (`listed_ok`, `others_ok`, `stores_hold`).
+
 **[All this together is the stage `Starting`](wasm-link-claim.md#from-startup-code-to-the-stage)**, if Bald passes the right numbers (`starting_alone`, `starting_shared`). The table
 there says which.
 

@@ -97,6 +97,12 @@ PatchMention	wasm-patch	src/lib.rs	None if debug => 0,	None if debug => 1,	[some
 PatchBlock	wasm-patch	src/lib.rs	value.wrapping_sub(self.tls_base)	value	some 6	some 1046	WasmPatchMention	mentioned_ok
 PatchEmitted	wasm-patch	src/lib.rs	None => match self.emitted_value(target) {	None => match self.emitted_value((oi, 0)) {	some 3001	some 18446744073709551615	WasmPatchMention	mentioned_ok
 PatchGone	wasm-patch	src/lib.rs	|| name.starts_with("llvm.func_attr.")	|| name.starts_with("llvm.attr.")	some true	some false	WasmPatchMention	tombstone_ok
+StoreMissing	wasm-patch	src/stores.rs	None => (None, 0),	None => (Some(bases.table), 0),	some [0, 0, 1]	some [1, 9, 1]	WasmPatchStores	target_ok
+StoreMoves	wasm-patch	src/stores.rs	(!symbol.absolute() && !symbol.undefined())	(symbol.absolute() && !symbol.undefined())	some [1, 8, 1029]	some [0, 0, 1029]	WasmPatchStores	target_ok
+StoreEntry	wasm-patch	src/stores.rs	.relative(bases.table)	.relative(bases.memory)	some [1, 9, 6]	some [1, 8, 6]	WasmPatchStores	target_ok
+StoreGiven	wasm-patch	src/stores.rs	offset: (addend as u64) &	offset: !(addend as u64) &	some [2, 1, 1]	some [2, 1, 4294967294]	WasmPatchStores	target_ok
+StorePlace	wasm-patch	src/stores.rs	self.opts.multithreaded()) == local	self.opts.multithreaded()) != local	some [(1024, [1, 8, 1020]), (1028, [1, 9, 5])]	some [(1040, [1, 8, 1020])]	WasmPatchStores	stores_ok
+StoreBlock	wasm-patch	src/stores.rs	*place -= self.tls_base;	*place -= self.tls_base - 8;	some [(0, [1, 8, 1020])]	some [(8, [1, 8, 1020])]	WasmPatchStores	stores_ok
 NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads

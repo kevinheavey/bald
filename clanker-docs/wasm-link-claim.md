@@ -208,7 +208,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
   and which number it has, for data, functions, tables and tags. `Records.Reads` says how the patcher's tables are those shared ones. `Owed` has
   the rest. Numbers (stream 138) owe `call`, `got`, `slot`, `stub` and `dynamic`: imports that calls go through, GOT globals and table entries.
   They also owe types, functions that trap, the linker's own functions and globals, and that a segment of strings starts where its first string does.
-  Validity (stream 134) owes that numbers are below 2^32, and startup (stream 140) owes `stores`.
+  Validity (stream 134) owes that numbers are below 2^32. Startup owes `stores`, [which `stores_hold` proves](#addresses-that-start-up-code-stores).
 - `value_ok` in [WasmPatchValue](../verification/aeneas/WasmPatchValue.lean) proves that `Patcher::value` returns `Records.field` for every relocation, or an
   error where that is nothing. `body_ok` and `data_ok` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean) prove that `in_place` and
   `patch_data` make the contents that the claim wants, if the tables fit.
@@ -622,12 +622,28 @@ which is about the numbers that its writers get:
 | Left | What it says | What there is |
 | --- | --- | --- |
 | `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. `number` gives each stored segment the number of its place in the module ([WasmSegmentNumber](../verification/aeneas/WasmSegmentNumber.lean)). Left: that `image::append` passes them on |
-| `Home.Loaded`, `Opens`, `Relocates`, `Quiet` | The start function sets only globals of the linker's own, and the relocator stores where the files have addresses | `opens_sets`. Left: that the lists of `image::append` are these |
+| `Home.Loaded`, `Opens`, `Quiet` | The start function sets only globals of the linker's own | `opens_sets`. Left: that the list of `image::append` is this |
+| `Relocates` | The relocator stores where the files have addresses | `listed_ok` and `others_ok`, [see below](#addresses-that-start-up-code-stores) |
 | `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them, and at its number each has its body (`parts_placed` in [WasmLinkerParts](../verification/aeneas/WasmLinkerParts.lean)). `inlined_two` joins two of them |
 | `Owned.names` | The other names of the linker's own | Constructors (`call_constructors_made`, with the calls of `calls_ok`), globals (`made_ok`), the size of memory (`sizes_named`), bounds of sections (`Run.walk`, `encloses_strings`). Left: that there are no others |
 | `Owned.inside` | `__heap_base` and `__dso_handle` are in memory | `Sized.inside`, as the data starts before the heap |
 | `Owned.commands` | Wrapped commands | `wrapped_ok` in [WasmLinkerWraps](../verification/aeneas/WasmLinkerWraps.lean). `command_made` gives the code of one |
 | `Owned.written`, `Owned.block` | An imported memory is written as a whole, and thread-locals are in the block | `written_ok` and `block_ok` |
+
+### Addresses that start-up code stores
+
+A segment cannot hold an address that a loader decides. The relocator stores it, or `__wasm_init_tls` in each thread's block. `Patcher::stores` in
+[stores.rs](../crates/bald-wasm-patch/src/stores.rs) lists these stores:
+
+- `target_ok` and `stores_ok` in [WasmPatchStores](../verification/aeneas/WasmPatchStores.lean): the list has every such field once, in order, with the address that
+  `Records.target` in [WasmLinkStores](../verification/WasmLinkStores.lean) makes of the patcher's tables.
+- `Loader.Fits.claimed`: that is the address that the claim asks for, if the tables mean what `Loader.Fits` says.
+- `listed_ok` and `others_ok`: so every field that the claim leaves to such code is listed, and nothing else. No two share a place (`apart_ok`).
+- `stores_hold`: then each of them holds its address before the program needs it. This is `stores` of `Records.Fits`, which stages `Code` and `Data` assume.
+
+It assumes that fields in data for whole addresses have the fixed-width types that compilers use (2, 5, 16 and 19). On 2026-12-30 that and `Loader.Fits` held for the
+1,953 such fields of 758 links that the test scripts make: programs and shared libraries, with and without threads. That took a dump of the patcher's tables, which is not in the
+repository.
 
 ## What is assumed
 

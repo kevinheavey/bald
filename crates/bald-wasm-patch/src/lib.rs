@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod stores;
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;

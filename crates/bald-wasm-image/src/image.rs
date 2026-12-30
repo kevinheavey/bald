@@ -2,10 +2,8 @@ use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{Custom, blob, uint_len};
 use bald_wasm_image_layout::layout::Image;
-use bald_wasm_object::object::Reloc;
 use bald_wasm_output::output::Linked;
-use bald_wasm_reloc_field::RelocEncoding;
-use bald_wasm_resolution::link::{function_type_index, symbol_ref};
+use bald_wasm_resolution::link::function_type_index;
 
 /// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
 /// Only the constructor can turn a finalized function index into an ordinal.
@@ -297,47 +295,13 @@ pub fn image(
         patcher: &patcher,
     };
     let (output_global_count, abi_exports) = bald_wasm_image_sections::emit(sections, &mut output, &mut p)?;
-    let target_address = |r: Ref, addend: i64| -> Result<_> {
-        let symbol = &objects[r.0].symbols[r.1];
-        use bald_wasm_shared::shared::Address;
-        // A GOT entry already holds the symbol's address. No string-pool
-        // mapping or direct address computation applies to the addend.
-        if let Some(&global) = dynamic_got.get(&r) {
-            return Ok(Address::GotPlus { global, offset: (addend as u64) & address_limit });
-        }
-        let (global, value) = if symbol.kind == 0 {
-            // A missing weak function's null address is absolute, even with
-            // a nonzero loader table base.
-            match values.get(&r) {
-                Some(&value) => patcher.direct_function(value)?.relative(table_base),
-                // An address-only weak reference has no stub at all.
-                _ => (None, 0),
-            }
-        } else {
-            // Undefined data not imported (hidden weak) is at address zero,
-            // not relative to __memory_base.
-            (
-                ((!symbol.absolute() && !symbol.undefined()) || r.0 == synthetic_object).then_some(memory_base),
-                values[&r],
-            )
-        };
-        let mut offset = value.wrapping_add(addend as u64);
-        if symbol.kind == 1 && !symbol.undefined() && !symbol.common() && !symbol.absolute() {
-            offset = strings.symbol_address(r.0, symbol).map_or(offset, |address| address.wrapping_add(addend as u64));
-        }
-        let offset = offset & address_limit;
-        Ok(match global {
-            None => Address::Absolute(offset),
-            Some(global) => Address::BasePlus { global, offset },
-        })
-    };
+    let bases =
+        bald_wasm_patch::stores::Bases { memory: memory_base, table: table_base, own: synthetic_object, memory64 };
     let zeroed = (!opts.pic() || opts.pie()) && !opts.memory_interface.imported();
     // As in wasm-ld, only BSS is left out of the data section: TLS zeros
     // stay in the one TLS segment that each thread's block copies.
     let zero_fill = !opts.emit_relocs && (init_memory_id.is_some() || zeroed);
     let names = bald_wasm_segments::segments::Names::new(opts, objects)?;
-    // Only stores that survive filtering need the address of their segment.
-    let address = |oi: usize, di: usize| data_addrs[oi][di].context("missing data address");
     let (mut output_segments, function_offsets) = bald_wasm_image_data::join(
         &bald_wasm_image_data::Input {
             patcher: &patcher,
@@ -373,34 +337,11 @@ pub fn image(
         })
         .map(|(&r, &index)| (index, values[&r] - tls_base))
         .collect();
-    // Only fixed-width table and memory addresses need dynamic stores.
-    // In particular an indirect call's type index never names a symbol.
-    let store_target = |oi, rel: &Reloc| {
-        if !matches!(rel.kind, 2 | 5 | 16 | 19) {
-            return None;
-        }
-        rel.symbol_index().map(|index| resolve(symbol_ref(oi, index)))
+    let tls_stores = if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
+        patcher.stores(&bases, &data, true)?
+    } else {
+        Vec::new()
     };
-    let mut tls_stores = Vec::new();
-    if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
-        for &(oi, di) in &data {
-            if !objects[oi].data[di].tls {
-                continue;
-            }
-            for rel in objects[oi].relocs(&objects[oi].data[di]) {
-                if let Some(target) = store_target(oi, &rel)
-                    && (opts.pic() || dynamic_got.contains_key(&target))
-                {
-                    ensure!(
-                        rel.encoding() == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
-                        "dynamic data relocation width does not match memory width"
-                    );
-                    tls_stores
-                        .push((address(oi, di)? - tls_base + rel.offset as u64, target_address(target, rel.addend)?));
-                }
-            }
-        }
-    }
     // With cooperative threading, the TLS base is set through
     // __wasm_set_tls_base: an import, or an input's definition.
     let set_tls_base = if opts.cooperative_threading() {
@@ -494,27 +435,13 @@ pub fn image(
                 && !(objects[r.0].symbols[r.1].kind == 0 && values.get(&r).is_some_and(|&v| patcher.is_stub(v)))
                 && (!opts.multithreaded() || objects[r.0].symbols[r.1].flags & 0x100 == 0)
             {
-                initializers.push((index, target_address(r, 0)?));
+                initializers.push((index, patcher.target_address(&bases, r, 0)?));
             }
         }
         // As in wasm-ld, internal GOT entries are set in global order.
         initializers[internal..].sort_unstable_by_key(|&(index, _)| index);
         initializers.dedup_by_key(|&mut (index, _)| index);
-        let mut stores = vec![];
-        for &(oi, di) in &data {
-            let d = &objects[oi].data[di];
-            for rel in objects[oi].relocs(d) {
-                if !(opts.multithreaded() && d.tls)
-                    && let Some(target) = store_target(oi, &rel)
-                {
-                    ensure!(
-                        rel.encoding() == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
-                        "dynamic data relocation width does not match memory width"
-                    );
-                    stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
-                }
-            }
-        }
+        let stores = patcher.stores(&bases, &data, false)?;
         if function_layout.data_relocs_id.is_some() {
             bodies.data_relocs =
                 Some(bald_wasm_runtime::runtime::apply_relocations(&[], &stores, Some(memory_base), memory64)?);
@@ -534,22 +461,7 @@ pub fn image(
             // Dynamic imports in non-PIC output: like wasm-ld, store the
             // imported data and function addresses that the patcher left
             // zero.
-            let mut stores = vec![];
-            for &(oi, di) in &data {
-                let d = &objects[oi].data[di];
-                for rel in objects[oi].relocs(d) {
-                    if !(opts.multithreaded() && d.tls)
-                        && let Some(target) = store_target(oi, &rel)
-                        && dynamic_got.contains_key(&target)
-                    {
-                        ensure!(
-                            rel.encoding() == if memory64 { RelocEncoding::Fixed64 } else { RelocEncoding::Fixed32 },
-                            "dynamic data relocation width does not match memory width"
-                        );
-                        stores.push((address(oi, di)? + rel.offset as u64, target_address(target, rel.addend)?));
-                    }
-                }
-            }
+            let stores = patcher.stores(&bases, &data, false)?;
             bodies.data_relocs = Some(bald_wasm_runtime::runtime::apply_relocations(&[], &stores, None, memory64)?);
         }
         bodies.init_memory = init_memory()?;
