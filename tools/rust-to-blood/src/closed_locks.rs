@@ -1,8 +1,9 @@
 //! Fields with a lock of what Blood's locks can't hold: references, or what must be dropped. Or
 //! with a cell that is filled once with what Blood's cells can't hold.
 //!
-//! They are left out of their structs. Such a field may only be given an empty value, and nothing
-//! may look into it, so nobody can tell. Most crates only pass the structs on.
+//! They are left out of their structs, and so are references to them. Such a field may only be
+//! given an empty value, or a reference, and nothing may look into it, so nobody can tell. Most
+//! crates only pass the structs on.
 use crate::exprs::Cx;
 use crate::host::Dropped;
 use crate::tr::Tr;
@@ -48,7 +49,7 @@ impl<'tcx> Tr<'tcx> {
         }
         match t.kind() {
             ty::Tuple(ts) => ts.iter().any(|t| self.closed_lock_in(t, around)),
-            ty::Array(t, _) => self.closed_lock_in(*t, around),
+            ty::Array(t, _) | ty::Ref(_, t, ty::Mutability::Not) => self.closed_lock_in(*t, around),
             // The fields of another struct are left out there, but for what this one puts into them.
             ty::Adt(def, args) if def.did().is_local() => {
                 if args.types().next().is_none() || around.contains(&t) {
@@ -117,6 +118,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.is_empty_value(inner, knows)
             }
+            // A reference that nothing uses.
+            _ if self.tr.is_copy(self.et(e)) && !self.effects(e) => true,
             _ => self.tr.is_empty_in(&self.thir, e, knows),
         }
     }

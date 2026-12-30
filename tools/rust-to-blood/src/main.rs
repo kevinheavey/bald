@@ -42,6 +42,7 @@ mod features;
 mod fields;
 mod fmt;
 mod found;
+mod freed;
 mod gaps;
 mod gather;
 mod guards;

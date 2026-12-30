@@ -250,6 +250,32 @@ fn double(link: &Link) -> usize {
     link.size * 2
 }
 
+/// Refers to the cell of another, and may refer to a lock.
+#[derive(Clone, Copy)]
+struct Part<'a, 'l> {
+    keys: &'a bald_par::Once<Keys<'l>>,
+    notes: Option<&'a bald_par::Mutex<Vec<&'l str>>>,
+    from: usize,
+}
+
+impl<'a, 'l> Part<'a, 'l> {
+    fn of(link: &'a Link<'l>, from: usize) -> Self {
+        Self { keys: &link.keys, notes: None, from }
+    }
+
+    fn rest(self, link: &Link) -> usize {
+        link.size - self.from
+    }
+
+    fn is_made(&self) -> bool {
+        self.keys.get().is_some()
+    }
+
+    fn is_noted(&self) -> bool {
+        self.notes.is_some()
+    }
+}
+
 fn first_name<'a>(link: &Link<'a>, name: &'a str) -> &'a str {
     link.keys.get_or_init(|| Keys { names: vec![name], units: bald_par::Once::new() }).names[0]
 }
@@ -347,6 +373,21 @@ mod tests {
     fn a_link() {
         assert_eq!(double(&Link { size: 4, ..Default::default() }), 8);
         assert_eq!(double(&Link { size: 3, keys: bald_par::Once::new() }), 6);
+    }
+
+    #[test]
+    fn a_part() {
+        let link = Link { size: 4, ..Default::default() };
+        let part = Part::of(&link, 1);
+        assert_eq!((part.rest(&link), Part { from: 2, ..part }.rest(&link)), (3, 2));
+        assert_eq!(Part { keys: &link.keys, notes: None, from: 0 }.rest(&link), 4);
+    }
+
+    #[test]
+    fn looks_through_a_part() {
+        let link = Link::default();
+        let part = Part::of(&link, 1);
+        assert_eq!((part.is_made(), part.is_noted()), (false, false));
     }
 
     #[test]
