@@ -240,7 +240,6 @@ bald-llvm-string-set
 bald-lto-control
 bald-lto-request
 bald-macho-arm
-bald-macho-arm-interwork
 bald-macho-atom-pieces
 bald-macho-call-graph-order
 bald-macho-chain-encoding
