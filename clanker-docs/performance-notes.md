@@ -4,6 +4,22 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Check a needed name before its library's retention (2026-12-29)
+
+For each distinct dependency, check the candidate library's soname
+and command-line name first. With `--copy-dt-needed-entries`, finding
+whether the candidate was kept takes another walk over the inputs.
+Doing that for every unrelated library made a parent followed by
+its N dependencies take cubic work in this part of the link. Two
+name comparisons suffice to skip the walk for an unrelated library.
+
+On Linux x86-64, a parent with 128, 256, 512 and 1,024 small shared
+libraries on the command line took 22%, 49%, 72% and 85% fewer
+user instructions respectively with that option on the parent.
+These are whole one-thread links with caching, forking and incremental
+linking off. Nine application links with the option changed by less
+than 0.3% each. The benefit is for large dependency lists.
+
 ## Reject shared-library misses at the GNU Bloom filter (2026-12-29)
 
 When a link asks many libraries about one name, most can rule it
