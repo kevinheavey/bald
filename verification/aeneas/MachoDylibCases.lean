@@ -105,10 +105,11 @@ def SpreadLast : Option (List Bool) :=
 /-! ## The library of a name -/
 
 /-- Names with their library, and the marked ones. -/
-def providers : provide.Providers (List (Nat × Nat) × List Nat) Std.Usize where
+def providers : provide.Providers (List (Nat × Nat) × List Nat) Std.Usize Std.Usize where
   has w n := ok ((w.1.lookup n.val).isSome,w)
   set w n l := ok ((n.val,l.val) :: w.1,w.2)
   mark w n := ok (w.1,n.val :: w.2)
+  is_marked w n := ok (w.2.contains n.val)
   unmark w n := ok (w.2.contains n.val,(w.1,w.2.filter (· != n.val)))
 
 /-- The library of name 0, by the libraries that have it and whether it is weak there. -/
@@ -120,4 +121,11 @@ def provider (es : List (Std.Usize × Bool)) : Option (Option Nat) :=
 def ProvideStrong := provider [(1#usize,true),(2#usize,false),(3#usize,false)]
 def ProvideFirst := provider [(1#usize,false),(2#usize,false)]
 def ProvideWeak := provider [(1#usize,true),(2#usize,true)]
+
+/-- Library 1 has the name, and then the loader, which is 9, has it weak. -/
+def ProvideLoader : Option (Option Nat) :=
+  match (do let w ← provide.offer core.marker.CopyUsize providers ([],[]) 0#usize 1#usize false
+            provide.offer_loader core.marker.CopyUsize providers w 0#usize 9#usize true).match with
+  | .ok w => some (w.1.lookup 0)
+  | _ => none
 end MachoDylibCases

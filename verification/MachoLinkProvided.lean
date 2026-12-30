@@ -20,23 +20,22 @@ theorem folded (n : String) : ∀ (es : List (String × Offered)) (m : HashMap S
 theorem offered_is (x : Inputs) (loader : List (String × Offered)) (n : String) :
     (x.offered loader)[n]? = provided (HashMap.ofList loader)[n]? ((x.exports.filter (·.1 == n)).map (·.2)) := folded n _ _
 
+/-- A library after others replaces only a weak one. -/
+theorem provided_known : ∀ (es : List Offered) (k : Offered), provided (some k) es = if k.provider.weak then (es.find? fun e => !e.provider.weak).or (some k) else some k
+  | [], k => by simp [provided]
+  | e :: es, k => by
+    change provided (some (Inputs.provide (some k) e)) es = _
+    rw [provided_known]
+    unfold Inputs.provide
+    cases a : k.provider.weak <;> cases b : e.provider.weak <;> simp [a,b]
+
 /-- That is the first library in which the name isn't weak, and otherwise the first one. -/
 theorem provided_first (es : List Offered) : provided none es = (es.find? fun e => !e.provider.weak).or es.head? := by
-  have known : ∀ (es : List Offered) (k : Offered), provided (some k) es = if k.provider.weak then (es.find? fun e => !e.provider.weak).or (some k) else some k := by
-    intro es
-    induction es with
-    | nil => intro k; simp [provided]
-    | cons e es ih =>
-      intro k
-      change provided (some (Inputs.provide (some k) e)) es = _
-      rw [ih]
-      unfold Inputs.provide
-      cases a : k.provider.weak <;> cases b : e.provider.weak <;> simp [a,b]
   cases es with
   | nil => rfl
   | cons e es =>
     change provided (some e) es = _
-    rw [known]
+    rw [provided_known]
     cases a : e.provider.weak <;> simp [a]
 
 #print axioms offered_is

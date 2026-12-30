@@ -115,20 +115,14 @@ pub fn plan_with_previous(
         for name in exports {
             let id = names.intern_unchecked(name);
             let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
-            provide::offer(&mut found, id, index, is_weak);
+            provide::offer(&mut found, id, DylibOrdinal::from_load_command_index_unchecked(index), is_weak);
         }
     }
-    let weak_choice = found.weak_choice;
-    // The loader is searched first. As with a dylib, its weak export keeps
-    // the search going, and a later strong export wins.
     let loader = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE));
     let loader_weak: FxHashSet<&[u8]> = loader_weak_exports.iter().map(Vec::as_slice).collect();
     for name in loader_exports {
         let id = names.intern_unchecked(name);
-        if loader_weak.contains(name.as_slice()) && import_ordinal.contains_key(&id) && !weak_choice.contains(&id) {
-            continue;
-        }
-        import_ordinal.insert(id, loader);
+        provide::offer_loader(&mut found, id, loader, loader_weak.contains(name.as_slice()));
     }
     let flat = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP));
     for name in dynamic_lookup {
@@ -143,18 +137,21 @@ struct Found<'a> {
     weak_choice: NameSet,
 }
 
-impl provide::Providers<NameId> for Found<'_> {
+impl provide::Providers<NameId, DylibOrdinal> for Found<'_> {
     #[inline]
     fn has(&mut self, name: NameId) -> bool {
         self.import_ordinal.contains_key(&name)
     }
     #[inline]
-    fn set(&mut self, name: NameId, library: usize) {
-        self.import_ordinal.insert(name, DylibOrdinal::from_load_command_index_unchecked(library));
+    fn set(&mut self, name: NameId, library: DylibOrdinal) {
+        self.import_ordinal.insert(name, library);
     }
     #[inline]
     fn mark(&mut self, name: NameId) {
         self.weak_choice.insert(name);
+    }
+    fn is_marked(&self, name: NameId) -> bool {
+        self.weak_choice.contains(&name)
     }
     #[inline]
     fn unmark(&mut self, name: NameId) -> bool {

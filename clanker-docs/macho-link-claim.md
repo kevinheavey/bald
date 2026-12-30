@@ -371,7 +371,8 @@ the alias is a strong definition, for Bald it is as weak as its target, and for 
 objects, so the claim keeps the Lean linker's rule.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
-[MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order.
+[MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
+`-bundle_loader` comes before all libraries, but only if it doesn't have the name weak where a library has it otherwise (`loaded_is`).
 
 Bald keeps the results in tables from names to anything else, [`NameMap`](../crates/bald-macho-name-map/src/lib.rs). [MachoNameMaps](../verification/aeneas/MachoNameMaps.lean) proves that this is a map: `get` returns
 the value that `insert` last gave a name, until `remove` takes it out (`get_is`, `insert_is`, `remove_is`). It holds for names below 2^31 and fewer than 2^32 entries. `from_distinct`, which threads fill together, isn't covered.
