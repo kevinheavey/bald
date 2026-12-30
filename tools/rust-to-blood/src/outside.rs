@@ -19,7 +19,7 @@ pub fn outside_type(path: &str) -> Option<&'static str> {
         "rustc_hash::FxBuildHasher" => "()",
         "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.XxHash3",
         "twox_hash::xxhash3_64::RawHasher" | "twox_hash::xxhash3_128::RawHasher" => "rs.XxHash3",
-        _ => return None,
+        _ => return crate::searchers::searcher_type(path),
     })
 }
 
@@ -63,6 +63,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if path.starts_with("memchr::") {
             return self.memchr_call(&path, args, span).map(Some);
+        }
+        if path.starts_with("aho_corasick::") {
+            return self.searcher_call(&path, args, span).map(Some);
         }
         if path.starts_with("twox_hash::")
             || of.is_some_and(|t| matches!(self.tr.ty(t, span).as_deref(), Ok("rs.XxHash3")))
