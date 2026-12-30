@@ -75,7 +75,7 @@ impl<'tcx> Tr<'tcx> {
         };
         let ty::Adt(owner, _) = tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind() else { return false };
         matches!(self.path(owner.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock")
-            && matches!(tcx.item_name(def).as_str(), "get" | "get_or_init")
+            && matches!(tcx.item_name(def).as_str(), "get" | "get_or_init" | "wait")
     }
 
     /// Look at the body of a function and those of the closures in it.
@@ -426,7 +426,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let cell = self.mut_place(args[0])?;
                 format!("rs.Once.take<{shown}>(mut {})", cell.trim_start_matches("mut "))
             }
-            "get" | "set" | "get_or_init" => {
+            "get" | "set" | "get_or_init" | "wait" => {
                 let cell = self.cell_place(args[0], span)?;
                 return self.with_cell(method, cell, &args[1..], inner, span).map(Some);
             }
@@ -459,6 +459,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.set_copy(&cell, &value, inner, span)?
             }
             "set" => format!("rs.Once.set<{shown}>({cell}, {})", self.val(args[0])?),
+            "wait" => {
+                self.push(format!("if !rs.Once.is_full({cell}) {{ rs.never_set<()>() }}"));
+                self.held_view(&cell, inner, false, span)?
+            }
             _ => {
                 let clo = self.closure_of(args[0])?;
                 let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");

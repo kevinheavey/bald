@@ -395,6 +395,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = self.operands(args, |cx, i, e| if i == 0 { cx.place(e) } else { cx.val(e) })?;
                 format!("rs.once_set({}, {})", texts[0], texts[1])
             }
+            "wait" => format!("rs.once_ready({}.get())", atom(&self.place(args[0])?)),
             "take" => format!("{}.replace(.None)", atom(&self.mut_place(args[0])?)),
             "into_inner" => format!("std.cell.Cell.into_inner({})", self.val(args[0])?),
             "get_or_init" => {

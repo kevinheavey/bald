@@ -140,6 +140,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some((of, end)) = self.end_of_found(e) {
             return self.found_end(of, &end, self.span(e)).map(Some);
         }
+        if let Some(("Iterator::last", args)) = self.lookup_call(e).as_ref().map(|(n, a)| (n.as_str(), a))
+            && let Some((made, of)) = self.lookup_call(args[0])
+            && made == "slice::iter_mut"
+        {
+            let base = self.mut_place(of[0])?;
+            let base = self.settled_place(&base)?;
+            return Ok(Some((format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]"))));
+        }
         if let Some(end) = self.split_end(e) {
             let base = self.mut_place(self.lookup_call(e).unwrap().1[0])?;
             let base = self.settled_place(&base)?;
@@ -1308,6 +1316,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
             "Cell::get" => format!("{}.get()", atom(&a[0])),
             "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
+            "Cell::take" => format!("{}.replace({})", atom(&a[0]), self.default_of(output, span)?),
             "Cell::replace" => format!("{}.replace({})", atom(&a[0]), a[1]),
             "bool::then_some" => {
                 let shown = self.tr.ty(output, span)?;
