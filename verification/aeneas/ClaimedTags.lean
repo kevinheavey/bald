@@ -45,7 +45,7 @@ theorem within_map {α : Type} {l : List α} {a : Int} {f : α → Nat} {k : Lis
   exact is
 
 /-- Goes through a group. -/
-local macro "groups" : tactic => `(tactic| repeat' first
+macro "groups" : tactic => `(tactic| repeat' first
   | exact within_none
   | exact within_map (by decide)
   | refine within_append ?_ ?_

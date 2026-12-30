@@ -1688,10 +1688,12 @@ The following properties are checked by the suite.
 - [ClaimedTags](../verification/aeneas/ClaimedTags.lean): then the ten conditions of `TablesClaim` about the entries hold: "strings", "needed libraries", "own name", "search paths", "other names",
   "binding time", "search order", "flags", "places of other tables" and "known tags". `Tells` lists what layout's record has to say for this: the strings at the offsets are those that the command
   asks for, the flags are those of the command, and the other stages place their tables where the claim says. [DynamicTagsExample](../verification/aeneas/DynamicTagsExample.lean) takes one library with its own name, a search path, flags, relocations and versions from the record of layout to what a loader reads in the file.
+- [OpenedTags](../verification/aeneas/OpenedTags.lean)`.whole`: the dynamic section names each table of relocations (DT_RELA, DT_RELR and DT_JMPREL) with its address, its size and the size of a row, or not at all.
+  The claim's reader asks for this ([SystemLinkOpened](../verification/SystemLinkOpened.lean)`.accepted`).
 - [LayoutRecord](../verification/aeneas/LayoutRecord.lean)`.recorded`: the record that layout makes has the flags of `configure_dynamic_flags` for the bits that the command asked for. The loader also
   binds at once if there is no PLT, but a table for indirect functions. The offsets of names stay as they were chosen.
 - [RecordFlags](../verification/aeneas/RecordFlags.lean)`.told` puts `recorded` and `flags_told` together: the six conditions of `Tells` about flags hold for the record, if the options given to
-  layout are those of the command (`Asks`). It assumes that a link with a table for indirect functions in DT_JMPREL has a PLT, as Bald's routing makes sure unless Android's packed relocations are on.
+  layout are those of the command (`Asks`). `commanded` starts from the options of the whole link (`Commands`), from which `dynamic_options` makes them. It assumes that a link with a table for indirect functions in DT_JMPREL has a PLT, as Bald's routing makes sure unless Android's packed relocations are on.
   The writer's record is another type in Lean, so `Same` says that its three words of flags are those of layout.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.

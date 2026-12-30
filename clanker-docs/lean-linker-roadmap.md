@@ -3587,7 +3587,7 @@ The part about symbols, versions and hash tables is paused since 2026-12-30. Not
   4. With both, `SeatedRows.Run` follows for the writer. Then `RecordedVersions.recorded` applies: that a symbol which the file defines has a section (`placed`) comes from `RowConditions`.
   Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record. (Session of 136.) Its six conditions about flags are proved from the options that layout gets ([RecordFlags](../verification/aeneas/RecordFlags.lean)`.told`).
-  Next: that `bald-elf-link-options` gives layout the options of the command (`RecordFlags.Asks`), and that a link with a table for indirect functions in DT_JMPREL has a PLT (`IfuncRouting.new`).
+  `RecordFlags.commanded` starts from the options of the whole link. Next: that `bald_elf_link_options::build` makes these from the command (`RecordFlags.Commands`; Aeneas ran for over 7 minutes on it without an end), and that a link with a table for indirect functions in DT_JMPREL has a PLT (`IfuncRouting.new`).
   `LayoutRecord.recorded` also says that `configure_dynamic_sections` keeps the offsets of all names, and counts for DT_RELACOUNT all relative
   relocations or those that can't be packed. The names (`needed`, `soname`, `paths`, `texts`) come from
   `append_loader_strings`, which Aeneas can't translate yet. Stream 157 has small programs for the two reasons. `LoaderNames.append_exact` already proves its single step.

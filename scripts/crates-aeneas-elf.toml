@@ -352,7 +352,7 @@ include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_elf_types
 labels = true
 parallel = true
 cases = "DynamicTagsCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed", "plain_bare", "known"], DirectoryBytes = ["directory_read"], ClaimedTags = ["tags_right", "strings_right"], ReadTags = ["once", "read_tags"], WasmRun = [], RunForward = [], DynamicTagsCases = [], DynamicTagsExample = ["written", "all_known", "read", "told", "right"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed", "plain_bare", "known"], DirectoryBytes = ["directory_read"], ClaimedTags = ["tags_right", "strings_right"], OpenedTags = ["whole"], ReadTags = ["once", "read_tags"], WasmRun = [], RunForward = [], DynamicTagsCases = [], DynamicTagsExample = ["written", "all_known", "read", "told", "right", "tables_whole"] }
 
 [output-dyn-tags.models]
 "anyhow.Error" = "Unit"
