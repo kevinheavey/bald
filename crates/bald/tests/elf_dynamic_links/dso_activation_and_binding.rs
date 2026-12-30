@@ -236,12 +236,16 @@ fn gnu_dependency_resolution_only_suppresses_earlier_archive_references() {
             t.shared("front", &front, &["-lbridge"]);
             t.cc("member", "int child(void){return 31;}");
         }
+        t.shared("parent", "int front(void); int parent(void){return front();}", &["-lfront"]);
         t.archive("liblocal.a", &["member.o"]);
         t.cc("main", "#include <stdio.h>\nint front(void); int main(void){printf(\"%d\\n\",front());}");
         // An earlier archive stays closed when a dependency already resolves
         // the import. The same archive is eligible later or in the same group.
         for (i, (order, expected)) in [
             (vec!["liblocal.a", "-lfront"], "11\n"),
+            // Copied dependencies have no scan rank yet when the
+            // archive names are collected for this lookup.
+            (vec!["liblocal.a", "-Wl,--no-as-needed,--copy-dt-needed-entries", "-lparent"], "11\n"),
             (vec!["-lfront", "liblocal.a"], "31\n"),
             (vec!["-Wl,--start-group", "liblocal.a", "-lfront", "-Wl,--end-group"], "31\n"),
         ]

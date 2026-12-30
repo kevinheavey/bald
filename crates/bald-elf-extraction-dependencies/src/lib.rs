@@ -31,7 +31,7 @@ fn annotate_inputs<'link>(
     {
         return;
     }
-    // Rank zero is assigned later, so it cannot exclude any provider.
+    // A member whose rank will be assigned later might come first.
     let mut first = if native { u32::MAX } else { 0 };
     let libraries: Vec<_> = raw
         .iter()
@@ -63,8 +63,8 @@ fn annotate_inputs<'link>(
     // A few imports at the end of the line (often just libc and libgcc)
     // do not justify scanning the archive metadata. Keep walking their
     // dependencies when a later library doesn't need the filter either.
-    let last = on_line.iter().filter(|dso| dso.refs.len() >= 128).map(|dso| dso.rank).max().unwrap_or_default();
-    let names = (first != 0 && first < last).then(|| EarlierNames::collect(raw, last));
+    let last = on_line.iter().filter(|dso| dso.refs.len() >= 128).map(|dso| latest(dso.rank)).max().unwrap_or_default();
+    let names = (native && first < last).then(|| EarlierNames::collect(raw, last));
     let resolved: Vec<rustc_hash::FxHashSet<&'link [u8]>> = par
         .iter(on_line)
         .enumerate()
@@ -72,7 +72,7 @@ fn annotate_inputs<'link>(
             if dependencies[index].is_empty() || (library.rank != 0 && library.rank <= first) {
                 return Default::default();
             }
-            let names = names.as_ref().filter(|names| library.rank != 0 && library.rank <= names.through);
+            let names = names.as_ref().filter(|names| latest(library.rank) <= names.through);
             let mut visited = vec![0usize; libraries.len()];
             let mut generation = 0usize;
             let mut pending = Vec::new();
@@ -109,6 +109,13 @@ fn annotate_inputs<'link>(
             dso.extraction_resolved = resolved.next().unwrap_or_default();
         }
     }
+}
+
+/// Copied libraries may not have their scan rank yet. To rule out an
+/// earlier provider for one of them, cover every member that could be
+/// earlier. ScanOrder::backward compares u32 ranks strictly.
+fn latest(rank: u32) -> u32 {
+    if rank == 0 { u32::MAX } else { rank }
 }
 
 /// One bit per routing sample, including non-definitions. A hit still
@@ -156,5 +163,45 @@ impl EarlierNames {
     fn may_contain(&self, name: &[u8]) -> bool {
         let bit = bald_input_name::name_bytes_hash(name) as usize & (Self::BITS - 1);
         self.words[bit / 64] & (1u64 << (bit % 64)) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EarlierNames, latest};
+    use bald_input_types::{LazySym, MemberSymbols, MemberUnit, RawInput};
+
+    fn partial(rank: u32) -> MemberUnit<'static> {
+        MemberUnit {
+            grouped: false.into(),
+            has_deplibs: false,
+            name: "lib.a(child.o)",
+            archive_name_len: 5,
+            rank,
+            read_until: Default::default(),
+            data: &[],
+            symbols: MemberSymbols::checked(&[LazySym::StrongDef(b"child")], &[]),
+        }
+    }
+
+    #[test]
+    fn a_partial_member_limits_which_imports_can_skip_the_walk() {
+        let early = partial(4);
+        let late = partial(8);
+        let raw = [RawInput::Member(&late), RawInput::Member(&early)];
+        let names = EarlierNames::collect(&raw, latest(0));
+        assert!(!names.may_contain(b"child"));
+        // A DSO at the member's rank cannot refer backwards to it.
+        assert_eq!(names.through, latest(4));
+        assert!(latest(6) > names.through);
+        assert!(latest(0) > names.through);
+    }
+
+    #[test]
+    fn a_member_without_a_rank_might_be_first() {
+        let unknown = partial(0);
+        let names = EarlierNames::collect(&[RawInput::Member(&unknown)], latest(0));
+        assert_eq!(names.through, 0);
+        assert!(latest(0) > names.through);
     }
 }
