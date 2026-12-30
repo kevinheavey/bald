@@ -3656,7 +3656,8 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   the inputs together (`Later`). They can move them all by one distance. That happens in `.bss` when a program copies a library's variable such as `stdout`, since GNU ld and Bald put the copies first.
   `mine` has the inputs of a section in their final order. Until 2026-12-30 the statements took the offsets of the binners for the final ones, so they said nothing about a section whose inputs a step really moves. They also gave
   two objects with an empty `.data` the same piece. Now each stored input comes with its own piece (`LayoutContents.Row`), which has the final offset. `RoomsExample` sorts `.data` into another order.
-- [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). `Course` lists what Bald's driver does from the binners to the order of
+- [SectionCourse](../verification/SectionCourse.lean) says in plain numbers what such a step is (`Step`), and that steps follow each other (`Step.trans`). A step leaves room for the inputs of a section at one distance.
+  It doesn't say that Bald's table has the inputs there: for the steps after the sorts `BinRooms` assumes that (`Stands`), and `place_after`, which moves them, isn't translated. `Course` lists what Bald's driver does from the binners to the order of
   the sections, and `Course.whole` proves that all of it is one step. `Course.free` proves that the names of Bald's own tables are free when Bald makes them. `BinRooms.stepped` and `BinRooms.free` take this back to
   the inputs. Every entry of the catalog can state its functions this way, so the parts join. [The table below](#the-steps-between-the-binners-and-arrange) says which functions are done.
 - [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
@@ -3680,11 +3681,11 @@ Still to be joined: the notes, the unwind tables and an image without large data
 
 ### The steps between the binners and `arrange`
 
-For an x86-64 link in GNU mode without a linker script, options that sort sections, `--emit-relocs` or an incremental state, these functions change output sections, in this order. Each needs a `SectionCourse.Step`.
+For an x86-64 link in GNU mode without a linker script, options that sort sections, `--emit-relocs` or an incremental state, these functions change output sections, in this order. Each but the sorts needs a `SectionCourse.Step`.
 
 | Function | State |
 | --- | --- |
-| `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` and `lay_out_reordered` pack them (`LaidOut`), and [LaidRows](../verification/aeneas/LaidRows.lean)`.stands` turns that into the `packed` of `BinRooms.stepped`. Open: each of the four functions as a step, with `sorted` from the list that it sorts |
+| `sort_init_priority`, `gnu_text::sort`, `apply_link_order`, `sort_small_data` in `bald-layout-bin-ordering` | They give the inputs of a section another order. `lay_out` and `lay_out_reordered` pack them (`LaidOut`), and [LaidRows](../verification/aeneas/LaidRows.lean)`.stands` turns that into the `packed` of `BinRooms.stepped`. Open: that each function sorts exactly the inputs of its section, for `sorted`. Aeneas translates all of `gnu_text::sort` with `labels = true`, and `GnuTextSort` and `TextNames` have the parts, but about another entry's copy of the types: give `layout-bin-order` and `layout-bin-ordering` `shared = true` first. It rejects `sort_init_priority`, where a closure that reads the table of placements goes to `add_inputs`. Stream 157 has a small program for that |
 | `finish_merge_dedup` | [Stream 84](#stream-84-merged-sections) has `finish_ends`. Not stated as a step |
 | Tentative definitions: `common_output`, `allocate_block`, `pack` | [CommonStep](../verification/aeneas/CommonStep.lean)`.block_step` for `append_block`. In GNU mode `allocate_block` does nothing else. [CommonOutput](../verification/aeneas/CommonOutput.lean): `output_step` for `common_output`, which calls `get_default_sec` in GNU mode, and `writable` for the line of `bin_finish` that makes `.bss` writable |
 | `set_aside`, which empties the sections where the linker's own bytes come first | [HostedAside](../verification/aeneas/HostedAside.lean)`.set_aside_ok` |
