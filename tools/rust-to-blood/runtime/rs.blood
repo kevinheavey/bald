@@ -4991,6 +4991,14 @@ pub fn total_cmp(a: f64, b: f64) -> Ordering {
     if x < y { .Less } else if x > y { .Greater } else { .Equal }
 }
 
+pub fn total_cmp_f32(a: f32, b: f32) -> Ordering {
+    let x: i32 = std.f32.to_bits(a).to_i32()
+    let y: i32 = std.f32.to_bits(b).to_i32()
+    if x < 0 { x = x ^ std.i32.MAX }
+    if y < 0 { y = y ^ std.i32.MAX }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
 // `aho-corasick`: finds many patterns at once
 
 /// Node 0 is the start. A pattern has a node for each of its bytes.

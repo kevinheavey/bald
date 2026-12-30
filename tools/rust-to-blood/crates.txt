@@ -102,6 +102,7 @@ bald-elf-replace-spans
 bald-elf-replace-stage
 bald-elf-replace-state-words
 bald-elf-replace-symtab-rows
+bald-elf-replace-unbind
 bald-elf-s390x
 bald-elf-section-table
 bald-elf-sh4

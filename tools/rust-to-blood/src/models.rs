@@ -1172,9 +1172,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "PartialOrd::le" => format!("!({})", self.less(ts[0], &a[1], &a[0], span)?),
             "Ord::cmp" => self.order(ts[0], &a[0], &a[1], span)?,
             "float::to_bits" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.to_bits({})", a[0]),
+            "float::to_bits" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.to_bits({})", a[0]),
             "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f64 => {
                 format!("rs.total_cmp({}, {})", a[0], a[1])
             }
+            "float::total_cmp" if ts[0].peel_refs() == self.tr.tcx.types.f32 => {
+                format!("rs.total_cmp_f32({}, {})", a[0], a[1])
+            }
+            "float::abs" if ts[0] == self.tr.tcx.types.f64 => format!("std.f64.abs({})", a[0]),
+            "float::abs" if ts[0] == self.tr.tcx.types.f32 => format!("std.f32.abs({})", a[0]),
             "PartialOrd::partial_cmp" => {
                 let order = self.order(ts[0], &a[0], &a[1], span)?;
                 format!("Option<Ordering>.Some({order})")
@@ -2431,19 +2437,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
                 // In a loop, Blood takes views that come out of a function for some that leave the turn.
                 if !item.is_ref() && !(!self.loops.is_empty() && self.tr.holds_view(item)) {
-                    return Ok(Some(match message {
+                    let text = match message {
                         Some(m) => format!("rs.expect({subject}, {m})"),
                         None => format!("rs.unwrap({subject})"),
-                    }));
+                    };
+                    return self.with_functions(&subject, text, item, span).map(Some);
                 }
                 let message = message.unwrap_or("\"called `Option::unwrap()` on a `None` value\"".into());
-                self.fork(
+                let text = self.fork(
                     &subject,
                     ("Some", "v"),
                     |_, v| Ok(v.to_owned()),
                     bad,
                     |_, _| Ok(format!("rs.panic<{shown}>({message})")),
-                )?
+                )?;
+                self.with_functions(&subject, text, item, span)?
             }
             "unwrap" | "expect" | "expect_err" | "unwrap_err" => {
                 let message = if method.starts_with("expect") {
@@ -2458,7 +2466,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (yes, no_) =
                     if method.ends_with("_err") { (("Err", "e"), ("Ok", "v")) } else { (("Ok", "v"), ("Err", "e")) };
                 let shown_t = if method.ends_with("_err") { item } else { error };
-                self.fork(
+                let text = self.fork(
                     &subject,
                     yes,
                     |cx, v| alone(cx, v),
@@ -2469,7 +2477,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         cx.show_plain("debug", e, shown_t, &text, span)?;
                         Ok(format!("rs.panic<{shown}>({text})"))
                     },
-                )?
+                )?;
+                if method.ends_with("_err") { text } else { self.with_functions(&subject, text, item, span)? }
             }
             "unwrap_or" => {
                 let other = self.second(&mut subject, args)?;
@@ -3866,7 +3875,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(text) = self.lent_array_map(args, t, span)? {
                     return Ok(Some(text));
                 }
-                if let Some(text) = self.map_made_array(args, t, span)? {
+                if let Some(text) = self.map_each_ref(args, t, span)? {
                     return Ok(Some(text));
                 }
                 let of = self.et(args[0]);
@@ -3879,12 +3888,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !self.tr.is_copy(*item) && self.tr.dropped(*item) != crate::host::Dropped::Never {
                     return no(span, "`map` on an array of values that are not `Copy`");
                 }
-                let xs = self.val(args[0])?;
-                let xs = self.hold(&xs, of, "items", span)?;
+                let items: Vec<String> = match &self.thir.clone()[self.peel(args[0])].kind {
+                    // Blood moves no item out of an array.
+                    ExprKind::Array { fields } if !self.tr.is_copy(*item) => {
+                        let shown = self.tr.ty(*item, span)?;
+                        let mut names = Vec::new();
+                        for &field in fields {
+                            let x = self.val(field)?;
+                            names.push(self.temp("item", &shown, &x));
+                        }
+                        names
+                    }
+                    _ => {
+                        let xs = self.val(args[0])?;
+                        let xs = self.hold(&xs, of, "items", span)?;
+                        (0..n).map(|i| format!("{xs}[{i}]")).collect()
+                    }
+                };
                 let clo = self.closure_of(args[1])?;
                 let mut list = Vec::new();
-                for i in 0..n {
-                    let text = self.apply(&clo, vec![(format!("{xs}[{i}]"), *item)], span)?;
+                for x in items {
+                    let text = self.apply(&clo, vec![(x, *item)], span)?;
                     let held = self.hold(&text, *to, "x", span)?;
                     list.push(self.passed(&held, *to));
                 }

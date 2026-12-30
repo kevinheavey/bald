@@ -143,10 +143,15 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `aho_corasick`'s packed `Searcher` tries every text at every place, and its `memory_usage` is the number that Rust gives with AVX2 | Blood has no search for many texts. The first place wins, then the first text, as measured. The number is only compared with a limit | B, E, R |
 | `is_terminal` asks for the terminal's settings with `Libc.ioctl`, and `getrandom::fill` is `std.sys.Random` | That is what Rust does. Blood's `std` only has the size of a terminal, and nothing that says whether it is one | B, R |
 | `foldhash`'s `RandomState` is `()`, and its `hash_one` gives `FxHasher`'s hash | Its numbers differ in each run of the Rust program, so no result can depend on them | R |
+| `bald-name-table`'s hash has fixed keys, where Rust draws them once in each process | The keys are in a static that is filled later. Kevin Heavey approved this. No result may depend on the hash, but it no longer protects against symbol names that were made to have the same one | C |
 | `mem::discriminant` is the number of the variant, from a `match`. Its `Debug` is refused | Blood doesn't tell the number, and Rust shows the value given to the variant | B, R |
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
 | Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
+| `bald_libm::pow` and `log2`, and Rust's `powf` and `log2`, call the C library | Bald wants glibc's results bit for bit, and `std.f64` differs in the last bits of some | C, P |
+| A sum of floats starts at -0.0 and adds in order; a parallel one is refused | So does Rust's | R |
+| A function that takes a closure which gives away what it captures is written out | Blood lets no closure do that | P |
+| The address of what a `Cow` borrows is refused | A `Cow` owns a copy here | P |
 | In tests, `ptr::eq` of bytes or texts asks whether they are equal, and stops the program where equal ones lie in two places | Values that Rust lends may be copies in Blood, and two clones of a Blood text share an address | B, P |
 | A value whose struct has an `Option` of a function has none if the function that made it, and all that it calls, only ever writes `None` there | Otherwise the caller of a constructor such as `Image::parse` would not know what to pass beside it | C |
 | An own `deref` that only gives a field is written as that field | It is the same place, and Blood ties what comes from a call to the call | P |
@@ -240,6 +245,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A variable that gets a struct later is an `Option` that lends it | Blood has no empty value of such a struct | P |
 | Of two cells whose values are in use at once and that may be the same one, the second look compares them and refers to what the first took out; a third such cell is refused | A value can be taken out of its cell only once | B, R |
 | `retain` of a table whose keys are references makes a new table | Blood's `remove` takes no views as keys | B |
+| What a function with early ways out gives has a function in it only if each way out gives that same one, a parameter of the function around it, or none | Blood has to know which function a call means | P |
 | A `deref` that only gives a field of a struct with a function in it is that field | Blood loses track of the functions that would go with the call | B |
 | A key of more than four parts is a struct with `Eq` and `Hash` written here | Blood has neither for longer tuples | B |
 | A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |

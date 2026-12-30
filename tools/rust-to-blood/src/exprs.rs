@@ -87,6 +87,8 @@ pub struct Cx<'a, 'tcx> {
     /// Constants in variables, and the statements that make those.
     pub tables: HashMap<String, String>,
     pub tops: Vec<String>,
+    /// The values that leave each function that is written out: the functions known for them.
+    pub ways_out: HashMap<u32, Vec<Option<Vec<(String, Clo<'tcx>)>>>>,
     /// Whether this is in a guard of a `match`.
     pub in_guard: bool,
     /// Whether this makes the value of a `LazyCell`, which outlasts what the closure makes.
@@ -417,7 +419,10 @@ fn written<'tcx>(
         format!(" -> {}{from}", cx.tr.ty(sig.output(), span)?)
     };
     let mut lines = std::mem::take(&mut cx.out);
-    let mut own = cx.body(body, false)?;
+    let mut own = match cx.fixed_keys(def, sig.output(), span)? {
+        Some(line) => vec![line],
+        None => cx.body(body, false)?,
+    };
     cx.with_copies(&mut own);
     crate::gaps::given_back(&mut own);
     if cx.tr.refers(sig.output()) && params.iter().any(|p| p.starts_with("mut ")) {
@@ -588,6 +593,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: HashSet::new(),
             tables: HashMap::new(),
             tops: Vec::new(),
+            ways_out: HashMap::new(),
             in_guard: false,
             in_lazy: false,
             fixed: HashSet::new(),
@@ -730,7 +736,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // A slice of what a name is a view of, and of the list that an `Option` holds a view of.
         if !line.contains('\n')
             && let Some((_, of)) = line.strip_prefix("let ").and_then(|l| l.split_once(": [")?.1.split_once("] = "))
-            && self.views.contains(of)
+            && (self.views.contains(of) || self.is_mut_slice(of))
         {
             line.push_str("[..]");
         }
@@ -847,6 +853,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             used: self.used.clone(),
             tables: self.tables.clone(),
             tops: self.tops.clone(),
+            ways_out: self.ways_out.clone(),
             in_guard: self.in_guard,
             in_lazy: self.in_lazy,
             fixed: self.fixed.clone(),
@@ -967,6 +974,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => return e,
             };
         }
+    }
+
+    /// Whether this is a parameter `&mut [T]`. Blood lets a struct with two views of its name not leave a loop.
+    fn is_mut_slice(&self, name: &str) -> bool {
+        self.params
+            .iter()
+            .any(|(of, t)| of == name && t.ref_mutability() == Some(ty::Mutability::Mut) && t.peel_refs().is_slice())
     }
 
     /// Blood makes no slice of a constant's part in a guard, so that is in a variable of the function.
@@ -1352,6 +1366,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return no(span, "a jump out of a closure");
         };
+        if let (Target::Return(id), Some(v)) = (target, &value) {
+            self.leaves_with(id, v);
+        }
         self.outlives = self.takes_held(target, value.is_some(), self.loops[at].valued.as_deref(), span)?;
         if at + 1 == self.loops.len() {
             let shown = self.loops[at].valued.clone();
@@ -3861,8 +3878,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let view = if made.boxed_ty().is_some() && base.ends_with(".view()") { ".view()" } else { "" };
                     base = self.temp("items", &shown, base.strip_suffix(view).unwrap()) + view;
                 }
-                let base = atom(&self.row(base, container, span)?);
+                let mut base = atom(&self.row(base, container, span)?);
                 if index.is_usize() {
+                    let asked = matches!(
+                        self.thir[self.peel(args[1])].kind,
+                        ExprKind::Match { match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
+                    );
+                    if asked && !self.is_path(&base) && self.tr.adt_is(container, "Vec") {
+                        // The list comes before the index, which may leave the function.
+                        let shown = format!("view {}", self.tr.ty(container, span)?);
+                        base = self.temp("items", &shown, &base);
+                    }
                     let index = self.val(args[1])?;
                     let [index, _] = self.once(&base, args[0], args[1], [index, String::new()])?;
                     if let Some(item) = self.map_item(&base, &index) {
@@ -4632,6 +4658,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return Ok(None);
                     }
                     let text = cx.val(body)?;
+                    cx.leaves_with(id, &text);
                     if cx.tr.refers(output) && !cx.drops {
                         Ok(Some(text))
                     } else {
@@ -4652,6 +4679,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.in_closure = closure;
         self.output = old;
         self.leaving = leaving;
+        if let (Ok(text), true) = (&done, returns)
+            && let Some(name) = self.left_with(id, text, output, span)?
+        {
+            return Ok(name);
+        }
         // The arms may be a list and a slice.
         match done {
             Ok(text) if text.starts_with("match ") && output.is_ref() && output.peel_refs().is_slice() => {
@@ -4795,6 +4827,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn call_local(&mut self, def: DefId, generic: GenericArgsRef<'tcx>, args: &[ExprId], span: Span) -> R<String> {
         if self.tr.tcx.item_name(def).as_str() == crate::merge::UNCLEAR {
             return no(span, "a function whose types rustc can't tell with all crates in one");
+        }
+        if let Some(text) = self.libm_call(def, args)? {
+            return Ok(text);
         }
         if let Some(text) = self.storage_call(def, generic, args, span)? {
             return Ok(text);

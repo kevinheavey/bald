@@ -234,3 +234,23 @@ fn a_part_of_an_iterator_made_when_asked() {
     assert_eq!(rooted(&["root", "a", "=b", "root", "c", "=d"]), ["Some(\"c\")/b", "Some(\"c\")/d"]);
     assert_eq!(rooted(&["=b"]), ["None/b"]);
 }
+
+fn lengths(words: &mut Vec<&'static str>, out: &mut Vec<usize>) {
+    let mut left = words.iter().copied();
+    while let Some(word) = left.next() {
+        out.push(word.len() + left.next().map_or(0, str::len));
+    }
+    if words.len() < 3 {
+        for word in ["a", "bcd"] {
+            words.push(word);
+            lengths(words, out);
+            words.pop();
+        }
+    }
+}
+#[test]
+fn an_iterator_beside_a_list_that_grows() {
+    let mut out = Vec::new();
+    lengths(&mut vec!["xy"], &mut out);
+    assert_eq!(out, [2, 3, 3, 1, 3, 3, 5, 5, 1, 5, 3]);
+}

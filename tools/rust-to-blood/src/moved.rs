@@ -85,11 +85,10 @@ impl<'tcx> Tr<'tcx> {
                 // An iterator in an enum moves along as the enum is given another value.
                 ExprKind::Call { args, .. }
                     if let Some(&first) = args.first()
-                        && !e.span.is_desugaring(rustc_span::DesugaringKind::ForLoop)
                         && let ty::Ref(_, of, ty::Mutability::Mut) = *thir[first].ty.kind()
                         && self.kept_iter(of) =>
                 {
-                    root(&thir, first).is_some_and(|r| r != param && parts.contains(&r))
+                    root(&thir, first).is_some_and(|r| r != param && within(Some(r)))
                 }
                 ExprKind::Call { ty, args, .. } => {
                     matches!(ty.kind(), ty::FnDef(..))
@@ -271,7 +270,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return false,
             };
             lent_field(&self.thir, changed).is_some_and(|(var, at)| {
-                names[at] != field && matches!(self.vars.get(&var), Some(crate::exprs::Var::Text(name)) if name == of)
+                // In a function that is written out, a variable of another type may have the name.
+                names.get(at).is_some_and(|n| n != field)
+                    && matches!(self.vars.get(&var), Some(crate::exprs::Var::Text(name)) if name == of)
             })
         })
     }

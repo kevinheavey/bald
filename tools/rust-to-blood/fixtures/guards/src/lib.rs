@@ -461,3 +461,39 @@ fn items_in_another_static() {
     assert_eq!((sooner(b"", true), sooner(b"", false)), (Some(&b"none"[..]), Some(&b"no"[..])));
     assert_eq!((sooner(b"xy", true), sooner(b"y", true)), (Some(&b"y"[..]), None));
 }
+
+/// A list by an index that may leave the function.
+struct OwnRows {
+    items: Vec<String>,
+    taken: std::cell::Cell<u32>,
+}
+impl std::ops::Deref for OwnRows {
+    type Target = Vec<String>;
+    fn deref(&self) -> &Vec<String> {
+        self.taken.set(self.taken.get() + 1);
+        &self.items
+    }
+}
+struct RowTable {
+    rows: OwnRows,
+    names: Vec<u32>,
+}
+impl RowTable {
+    fn at(&self, name: u32) -> Option<usize> {
+        self.names.iter().position(|&n| n == name)
+    }
+    fn row(&self, name: u32) -> Option<&String> {
+        Some(&self.rows[self.at(name)?])
+    }
+    fn size(&self, name: u32) -> Option<usize> {
+        Some(self.rows[self.at(name)?].len())
+    }
+}
+#[test]
+fn an_index_that_may_leave() {
+    let rows = OwnRows { items: vec!["a".to_owned(), "bcd".to_owned()], taken: Default::default() };
+    let table = RowTable { rows, names: vec![7, 9] };
+    assert_eq!((table.row(9).is_some_and(|r| r == "bcd"), table.row(1).is_none()), (true, true));
+    assert_eq!((table.size(7), table.size(9), table.size(2)), (Some(1), Some(3), None));
+    assert_eq!(table.rows.taken.get(), 5);
+}
