@@ -4095,7 +4095,11 @@ given the tables and the bytes in the file.
 
 1. The bytes in the file: that nothing but thread-local offsets (proved), hints (proved) and dyld's pointers changes a section after `apply_relocs`.
 2. That each stub, thunk and cell leads to its symbol (`Assigned.Written`, `route`), and that Bald fills in its tables so (`KnownAddresses::new`).
-3. Joining these with the records of streams 141 and 150, for a whole link.
+3. Joining these with the records of streams 141 and 150, for a whole link. What an object has [follows from reading it](macho-link-relocations.md#from-a-section-to-the-claim) (`MachoRelocRead`). A strong definition is the one that its name stands for (`strong_home`, from `Chosen`).
+   Left are that Bald's table has each weak name and that dead stripping leaves the names that are used (`Owes`), and what the placements owe: `Parted`, and `Shown`, that the image has the strings that Bald gave a place.
+
+Proofs of thunks, stubs, cells, the table of known addresses and the choice of sections are finished on `claude/stream-151`, but they split functions of Bald. They wait for stream 157 to translate
+`KnownAddresses::new`, `route`, `Planner::extend`, `addresses::resolve` and `finish_relocate::relocate` as they are.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
