@@ -1,6 +1,6 @@
 import PeTlsStage
 
-/-! `enough` for a program whose template has data of 16 and of 64 bytes. That `characteristics` returns is observed: the checker runs it. -/
+/-! `enough` for a program whose template has data of 16 and of 64 bytes. `#guard` runs `characteristics`. -/
 open Aeneas Aeneas.Std Result bald_pe_tls_alignment
 open PeLink
 namespace PeTlsExample
@@ -27,6 +27,10 @@ theorem directory : memory.tlsAt 0 = Except.ok ⟨64,128,128,[],0,64⟩ := by
 
 /-- What a compiler makes for `alignas(64) thread_local`. -/
 def section_ : PeLink.Section := { (default : PeLink.Section) with «name» := ".tls$", flags := 0xc0000040, align := some 64, size := 64 }
+
+#guard match (characteristics 0#u32 (.from [16#u64,64#u64] (by simp; scalar_tac))).match with
+  | .ok c => c.val == 0x700000
+  | _ => false
 
 theorem aligned (l : Meaning.Link) (run : characteristics 0#u32 (.from [16#u64,64#u64] (by simp; scalar_tac)) = ok 0x700000#u32) : l.align section_ ≤ 64 := by
   refine PeTlsStage.enough (t := ⟨64,128,128,[],0,64⟩) run ?_ directory (by decide +kernel) ⟨64#u64,by simp,0xc0700040#u32,by decide,by decide +kernel⟩

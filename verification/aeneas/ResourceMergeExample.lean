@@ -3,8 +3,7 @@ import ResourceObject
 import ResourceHeld
 import ResourceCases
 
-/-! `merge_reads` for two resources of a program: an icon image and a manifest that isn't the default one. That the merge returns is observed: the
-checker runs it. -/
+/-! `merge_reads` for two resources of a program: an icon image and a manifest that isn't the default one. `#guard` runs the merge. -/
 open Aeneas Aeneas.Std Result bald_pe_resource_values
 open PeLink PeLink.Meaning ResourceMerge ResourceRead ResourceFill ResourceHeld ResourceCases
 namespace ResourceMergeExample
@@ -21,6 +20,10 @@ theorem stands {types : Slice tree.Typed} {gnu : Bool} {out : alloc.vec.Vec Std.
   obtain ⟨_,_,_,waits⟩ := complete.words r mem
   rw [Nat.zero_add,Nat.add_zero]
   exact number (by have := waits.room; rwa [is] at this)
+
+#guard match (merge.merge pieces ⟨true,false⟩).match, (merge.merge pieces ⟨false,false⟩).match with
+  | .ok a, .ok b => a.tree.isSome && b.tree.isSome && a.clashes.val.length + b.clashes.val.length == 0
+  | _, _ => false
 
 /-- Windows finds both. -/
 theorem both {l : Link} {out : alloc.vec.Vec Std.U8} {relocations : alloc.vec.Vec Std.Usize} {manifests}

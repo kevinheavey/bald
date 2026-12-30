@@ -2,7 +2,7 @@ import ResourceTake
 import ResourceRowCases
 
 /-! `data_right` for an object as windres makes it: one section with the tree of `ResourceRowCases` and then the data, two bytes at 96. The symbol is that of the
-section. That Bald's function returns is observed: the checker runs it. -/
+section. `#guard` runs Bald's function. -/
 open Aeneas Aeneas.Std Result bald_pe_resources_read
 open PeLink PeLink.Meaning PeLink.Link PeLink.Meaning.Collected Relr
 namespace ResourceTakeExample
@@ -49,6 +49,10 @@ theorem stands : Collected.Memory link input starts memory := by
 
 def bytes : Slice Std.U8 := .from (file.data.toList.map fun b => ⟨b.toBitVec⟩) (by rw [List.length_map]; show file.size ≤ _; rw [size]; scalar_tac)
 def data : Slice Std.U8 := .from [7#u8,8#u8] (by simp; scalar_tac)
+
+#guard match (tree.data bytes 0#u32 96#u32 2#u32).match with
+  | .ok (some out) => out.val == data.val
+  | _ => false
 
 /-- The claim finds the two bytes at 96. -/
 theorem taken (run : tree.data bytes 0#u32 96#u32 2#u32 = ok (some data)) :

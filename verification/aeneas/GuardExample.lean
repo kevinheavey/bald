@@ -1,6 +1,6 @@
 import GuardStage
 
-/-! `registered` for an i386 program with one object, which registers one handler. That Bald's functions return is observed: the checker runs them. -/
+/-! `registered` for an i386 program with one object, which registers one handler. `#guard` runs Bald's functions. -/
 open Aeneas Aeneas.Std Result bald_pe_guard_rows
 open PeLink PeLink.Meaning PeLink.Link
 namespace GuardExample
@@ -45,6 +45,16 @@ def found : Slice (Option Std.U64) := .from [some 0x1010#u64] (by simp; scalar_t
 def rows : alloc.vec.Vec Std.U32 := ⟨.from [0x1010#u32] (by simp; scalar_tac)⟩
 def room : Slice Std.U8 := .from [0#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac)
 def filled : Slice Std.U8 := .from [0x10#u8,0x10#u8,0#u8,0#u8] (by simp; scalar_tac)
+
+#guard match (add ⟨.new Std.U32⟩ found).match with
+  | .ok (.Ok (),out) => out.val == rows.val
+  | _ => false
+#guard match (finish .alone rows false).match with
+  | .ok (_,out) => out.val == rows.val
+  | _ => false
+#guard match (store room rows.slice).match with
+  | .ok out => out.val == filled.val
+  | _ => false
 
 theorem listed {par : bald_par.Par} {counts : alloc.vec.Vec (Std.U32 × Std.U32)} (added : add ⟨.new Std.U32⟩ found = ok (.Ok (),rows))
     (ended : finish par rows false = ok (counts,rows)) (wrote : store room rows.slice = ok filled) : Registered link output image memory [0x1010] := by
