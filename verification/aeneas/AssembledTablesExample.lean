@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_
 open ScanRows ScanSection SymbolEdge
 namespace AssembledTablesExample
 
-local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 def earlier (a b : bald_elf_abi.Rela) : Bool := a.r_offset.val ≤ b.r_offset.val
 
@@ -16,7 +16,7 @@ def frames : Slice Std.U8 := .from [8#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8
   16#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac)
 
 /-- The first section of each file refers to symbols 1 and 3, and so does the record in the second. -/
-local instance : Calls Unit where
+instance : Calls Unit where
   function0 _ := ok 1#usize -- align_of
   function1 _ := ok true -- needs_drop
   function2 := by intros; exact fail .undef -- fmt
@@ -144,9 +144,6 @@ theorem under (k) (si : Std.Usize) : Under (object k) si where
     subst load
     exact reads_frames k
 
-def seen (p : GcPre) := (p.per_file.val.map fun (g : bald_gc_edges.GcFileEdges) => (g.offsets.val.map (·.val),g.edges.val.map (UScalar.val (ty := .U32))),
-  p.pinned.val.map (fun (s : bald_input_types.InputSectionId) => (UScalar.val (ty := .U32) s.file,UScalar.val (ty := .U32) s.section)),
-  p.fdes.val.map (fun s => s.val.map (·.val)),p.fde_groups.val.map fun (g : FdeGroup) => (UScalar.val (ty := .U32) g.file,UScalar.val (ty := .U32) g.start,UScalar.val (ty := .U32) g.end))
 theorem before : earlier ⟨20#u64,4294967297#u64,0#i64⟩ ⟨28#u64,12884901889#u64,0#i64⟩ = true := by simp [earlier]
 
 open PreparedFileExample (zeros32 zeros64 zerosEdge divide remainder shifted doubled ones) in
@@ -158,16 +155,19 @@ theorem ran : ∃ pre, precompute (σ := Unit) .alone () () files = ok (.Ok pre)
     rfl
   · exact ⟨by simp [vec_val],by simp [vec_val]⟩
 
-/-- **Both files are scanned once**, and the two pins and the group of the second file's record are there. -/
+theorem of_both {P : bald_input_types.ObjectFile → Prop} (h : ∀ k, P (object k)) : ∀ o ∈ files.val, P o := by
+  rw [show files.val = [object 17#u8,object 81#u8] by simp [files]]
+  intro o mem
+  rcases List.mem_pair.mp mem with rfl | rfl <;> exact h _
+theorem fine (k) : AssembledTables.Fine (σ := Unit) () (object k) := ⟨cold _,sound k,fun si _ => under k si⟩
+
+/-- **Both files are scanned once**, and two pins and the group of the second file's record are there. -/
 theorem all_known : ∃ pre w0 w1 words0 words1 records0 records1, precompute (σ := Unit) .alone () () files = ok (.Ok pre) ∧
     AssembledTables.Known pre 0 (object 17#u8) w0 words0 records0 ∧ AssembledTables.Known pre 1 (object 81#u8) w1 words1 records1 ∧
     pre.pinned.val.length = 2 ∧ pre.fde_groups.val.length = 1 := by
   obtain ⟨pre,run,pins,groups⟩ := ran
   have files_ : files.val = [object 17#u8,object 81#u8] := by simp [files]
-  have of_mem {P : bald_input_types.ObjectFile → Prop} (h : ∀ k, P (object k)) : ∀ o ∈ files.val, P o := by
-    rw [files_]; intro o mem
-    rcases List.mem_pair.mp mem with rfl | rfl <;> exact h _
-  obtain ⟨ws,len,known,-,-⟩ := AssembledTables.precomputed (by rw [files_]; decide) (of_mem fun _ => cold _) (of_mem sound) (of_mem fun k si _ => under k si) run
+  obtain ⟨ws,len,known,-,-⟩ := AssembledTables.precomputed (by rw [files_]; decide) (of_both fine) run
   rw [files_] at len
   obtain ⟨w0,w1,rfl⟩ := List.length_eq_two.mp len
   obtain ⟨a,b,one⟩ := known 0 (object 17#u8) w0 (by rw [files_]; rfl) rfl
