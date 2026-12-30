@@ -74,7 +74,6 @@ elf	arm-exidx	ExidxRows	ExidxRows.same_program	later
 elf	atomic-write	PublishOnce	PublishOnce.exchanged	133
 elf	atomic-write	PublishOnce	PublishOnce.fallback	133
 elf	atomic-write	PublishOnce	PublishOnce.irregular	133
-elf	dynamic	DsoComplete	bald_dynamic.claim	132
 elf	dynamic	DsoDistinct	bald_dynamic.bald_dso_definitions.exact_gives	150
 elf	dynamic	DsoFirst	bald_dynamic.first_answer	150
 elf	dynamic	DsoListedKeys	bald_dynamic.Read.keys	150

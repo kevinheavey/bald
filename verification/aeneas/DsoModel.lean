@@ -538,7 +538,8 @@ theorem claim_holds_any (wide : System.Platform.numBits = 64) (lld par storage) 
 /-- The same in GNU mode. -/
 theorem claim_holds (wide : System.Platform.numBits = 64) (par storage) :
     SystemLink.Stages.LibraryClaim (libraryOf (σ := World) par storage) (Tables (σ := World) par storage) :=
-  SystemLink.Stages.libraryClaim_gnu.mp (claim_holds_any wide false par storage)
+  claim (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins arena layouts allocates
+    (fun h => by rw [← same h]; exact Slice.from_val _ _) par storage
 
 #print axioms claim_holds_any
 #print axioms claim_holds
