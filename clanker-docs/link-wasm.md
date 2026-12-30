@@ -254,7 +254,8 @@ what the Lean linker's reader finds, or has refused (`Meets` in [WasmParseMeets]
   returns, and that it sees no overlap if each field ends before the next one starts, as the Lean linker demands.
 - [`object_relocations`](../verification/aeneas/WasmParseRelocated.lean): all relocation sections of a file together. Each function, segment and custom section that
   Bald keeps has the relocations that `readObject` gives it (`RelocsHeld`), if the object was read alike before (`Waits`). Bald reads them into records of 16 bytes, and starts
-  again with longer ones if an addend needs more than 32 bits. Both passes are proved. The Lean linker's side is `object_lists` in
+  again with longer ones if an addend needs more than 32 bits. Both passes are proved. It also says that each field for a LEB128 number
+  in code and data has the longest spelling (`Spelled`), since Bald refuses others. The Lean linker's side is `object_lists` in
   [WasmLinkParseShares](../verification/WasmLinkParseShares.lean).
 
 They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
