@@ -93,11 +93,11 @@ pub fn fold_versions<'link>(
     if lld_duplicates && !lazy_definitions.is_empty() {
         let mut names = FxHashMap::default();
         for &name in lazy_definitions {
-            let Some(at) = name.windows(2).position(|p| p == b"@@") else { continue };
-            let Some(id) = lookup_gidx(shards, name_hash_keys, &name[..at]) else { continue };
+            let Some((base, _)) = bald_input_types::split_default_version(name) else { continue };
+            let Some(id) = lookup_gidx(shards, name_hash_keys, base) else { continue };
             let global = &globals[id.index()];
             if matches!(global.def, Definition::Section(_)) && !global.name().contains(&b'@') {
-                names.insert(id, (name, at));
+                names.insert(id, (name, base.len()));
             }
         }
         for (id, (name, at)) in names {
