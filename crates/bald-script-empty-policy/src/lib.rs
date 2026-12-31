@@ -1,7 +1,7 @@
 //! References and activated symbols that retain empty LLD output descriptions.
 use bald_script_expr::Expr;
-use bald_script_sections::{Command, Sections};
-use rustc_hash::FxHashSet;
+use bald_script_sections::{Command, OutputSection, SecCommand, Sections};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Default)]
 pub struct Retention(std::sync::Arc<bald_par::Once<Vec<bool>>>, std::cell::OnceCell<Vec<bool>>);
@@ -38,43 +38,9 @@ impl Retention {
         self.1
             .get_or_init(|| {
                 let kept: FxHashSet<_> = kept.collect();
-                let mut names = Vec::new();
-                for p in script.phdrs() {
-                    for e in p.at.iter().chain(&p.flags) {
-                        section_refs(e, &mut names);
-                    }
-                }
-                for r in script.regions() {
-                    section_refs(&r.origin, &mut names);
-                    section_refs(&r.length, &mut names);
-                }
-                for (index, command) in script.commands().iter().enumerate() {
-                    match command {
-                        Command::Assign(a) => section_refs(&a.expr, &mut names),
-                        Command::Assert(e, _) => section_refs(e, &mut names),
-                        Command::Output(o) => {
-                            for e in o.addr.iter().chain(&o.align).chain(o.at.iter().filter(|_| kept.contains(&index)))
-                            {
-                                section_refs(e, &mut names);
-                            }
-                            for c in &o.body {
-                                match c {
-                                    bald_script_sections::SecCommand::Assign(a) => section_refs(&a.expr, &mut names),
-                                    bald_script_sections::SecCommand::Data(d) => section_refs(&d.expr, &mut names),
-                                    bald_script_sections::SecCommand::Input(_)
-                                    | bald_script_sections::SecCommand::Fill(_) => {}
-                                }
-                            }
-                        }
-                        Command::Discard(_) => {}
-                    }
-                }
-                let names: FxHashSet<_> = names.into_iter().collect();
-                script
-                    .commands()
-                    .iter()
-                    .map(|c| matches!(c, Command::Output(o) if names.contains(o.name.as_bytes())))
-                    .collect()
+                let references = References::new(script);
+                let holds = |o: &OutputSection| references.hold(o.name.as_bytes(), |command| kept.contains(&command));
+                script.commands().iter().map(|c| c.output().is_some_and(holds)).collect()
             })
             .get(command)
             .copied()
@@ -127,20 +93,73 @@ fn section_refs<'a>(expression: &'a Expr, names: &mut Vec<&'a [u8]>) {
     }
 }
 
+/// The output sections whose address a script reads.
+pub struct References {
+    always: FxHashSet<Box<[u8]>>,
+    /// Those that an AT reads, with the commands of the AT. It counts once its own section is kept.
+    loads: FxHashMap<Box<[u8]>, Vec<usize>>,
+}
+
+impl References {
+    pub fn new(script: &Sections) -> Self {
+        let mut names = Vec::new();
+        let mut loads: FxHashMap<Box<[u8]>, Vec<usize>> = FxHashMap::default();
+        for p in script.phdrs() {
+            for e in p.at.iter().chain(&p.flags) {
+                section_refs(e, &mut names);
+            }
+        }
+        for r in script.regions() {
+            section_refs(&r.origin, &mut names);
+            section_refs(&r.length, &mut names);
+        }
+        for (index, command) in script.commands().iter().enumerate() {
+            match command {
+                Command::Assign(a) => section_refs(&a.expr, &mut names),
+                Command::Assert(e, _) => section_refs(e, &mut names),
+                Command::Output(o) => {
+                    for e in o.addr.iter().chain(&o.align) {
+                        section_refs(e, &mut names);
+                    }
+                    if let Some(at) = &o.at {
+                        let mut read = Vec::new();
+                        section_refs(at, &mut read);
+                        for name in read {
+                            loads.entry(name.into()).or_default().push(index);
+                        }
+                    }
+                    for c in &o.body {
+                        match c {
+                            SecCommand::Assign(a) => section_refs(&a.expr, &mut names),
+                            SecCommand::Data(d) => section_refs(&d.expr, &mut names),
+                            SecCommand::Input(_) | SecCommand::Fill(_) => {}
+                        }
+                    }
+                }
+                Command::Discard(_) => {}
+            }
+        }
+        Self { always: names.into_iter().collect::<FxHashSet<_>>().into_iter().map(Box::from).collect(), loads }
+    }
+
+    fn hold(&self, name: &[u8], kept: impl Fn(usize) -> bool) -> bool {
+        self.always.contains(name) || self.loads.get(name).is_some_and(|commands| commands.iter().any(|&at| kept(at)))
+    }
+}
+
 /// GNU creates descriptions with body statements or address references before layout.
-pub fn forward_alignment(
+pub fn forward_alignment<'a>(
     sc: &Sections,
     name: &[u8],
     env: &dyn bald_script_env::Env,
-    kept: impl Iterator<Item = usize>,
+    references: impl FnOnce() -> &'a References,
+    kept: impl Fn(usize) -> bool,
 ) -> Option<u64> {
     if sc.lld {
         return None;
     }
     let output = sc.output(name)?;
-    let retention = Retention::default();
-    let index = sc.commands().iter().position(|c| c.output().is_some_and(|o| o.name.as_bytes() == name))?;
-    if !retention.has_statements(output) && !retention.address_referenced(sc, index, kept) {
+    if !Retention::default().has_statements(output) && !references().hold(name, kept) {
         return None;
     }
     Some(output.align.as_ref().and_then(|e| bald_script_expr::eval(e, env).ok()).unwrap_or(1))

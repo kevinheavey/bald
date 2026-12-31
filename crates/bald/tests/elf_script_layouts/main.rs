@@ -30,6 +30,7 @@ mod empty_removed_sections;
 mod expression_environments;
 mod expression_functions_and_numerals;
 mod expression_values_against_references;
+mod forward_alignment_queries;
 mod gcc_driven_scripts;
 mod generated_script_fuzzing;
 mod gnu_embedded_sdk_scripts;

@@ -14637,3 +14637,12 @@ Several passes compared two lists of names from the command line or a script nam
 `--wrap` with the names that a script reads, and `--ignore-unresolved-symbol` with weak names. With 12,000 of each, `--undefined` and
 `--defsym` took 2.0 s and take 0.21; 32,000 `-u` and `--require-defined` names of archive members took 4.1 s and take 0.3.
 `bald-undefined-diagnose` still scans the ignored names for each undefined one, as proofs cover that code.
+
+In GNU mode, ALIGNOF of an empty section that the layout has not reached evaluates that section's ALIGN, which can ask for
+another's ALIGNOF. `.a : ALIGN(ALIGNOF(.a)) { x = .; }` overflowed the stack, and in a chain where each ALIGN asks twice each
+section doubled the time (20 took 1.2 s). `EmptySections::forward_alignment` now evaluates each once for a query, finds none for a section that
+asks for its own, and follows at most 64. Each query also listed every address that the script reads: ALIGNOF of 8,000 sections
+without statements took 4.5 s, and takes 0.09 with one list for a pass (`bald_script_empty_policy::References`).
+
+`--verbose` wrote each line about a library that is not there to standard error in three pieces. One write for a line took a search for
+1,200 libraries in 1,200 directories (2.9 million lines) from 3.0 to 1.8 s, and keeps the lines of parallel links whole.

@@ -39,7 +39,7 @@ pub fn probe(input_context: &InputContext<'_>, path: PathBuf) -> Result<PathBuf,
 
 fn miss(input_context: &InputContext<'_>, path: PathBuf) -> Result<PathBuf, PathBuf> {
     if input_context.verbose() {
-        let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path.display());
+        bald_input_io::report_open(&path, "failed");
     }
     cache::note_miss(input_context.cache_recorder(), &path);
     Err(path)
@@ -515,7 +515,7 @@ impl<'a> LibrarySearch<'a> {
         };
         if checks.absent(input_context, dir, file) {
             if input_context.verbose() {
-                let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path().display());
+                bald_input_io::report_open(&path(), "failed");
             }
             if input_context.cache_recorder().captures_inputs() {
                 misses.absent.push(path());

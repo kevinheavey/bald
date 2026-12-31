@@ -645,7 +645,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool, const MEMBER: bool>(
             context.dependencies.record(path);
         }
         if context.verbose {
-            let _ = writeln!(std::io::stderr(), "bald: attempt to open {} succeeded", path.display());
+            bald_input_io::report_open(path, "succeeded");
         }
         // A snapshot or handoff note may carry a write generation (see `Read::noted`).
         let (time, recent) = hit.noted(proven);
@@ -813,7 +813,7 @@ fn mmap_opened_hinted<'link>(
         context.dependencies.record(path);
     }
     if context.verbose {
-        let _ = writeln!(std::io::stderr(), "bald: attempt to open {} succeeded", path.display());
+        bald_input_io::report_open(path, "succeeded");
     }
     #[cfg(windows)]
     if context.read_medium_windows_inputs.load(Ordering::Relaxed) {

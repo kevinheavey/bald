@@ -24,6 +24,7 @@ bald-ar.workspace = true
 anyhow.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-load.workspace = true
+bald-input-io.workspace = true
 rustc-hash.workspace = true
 memchr.workspace = true
 

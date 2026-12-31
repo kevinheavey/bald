@@ -5,6 +5,7 @@ pub mod names;
 pub mod pass;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::FxHashMap;
+use std::cell::{OnceCell, RefCell};
 #[derive(Default)]
 pub struct EmptySections {
     pub next_section: Option<usize>,
@@ -18,7 +19,18 @@ pub struct EmptySections {
     pub listed: FxHashMap<Vec<u8>, (u64, u64)>,
     pub load_addresses: FxHashMap<Vec<u8>, u64>,
     pub alignments: FxHashMap<Vec<u8>, u64>,
+    pub forward: RefCell<Forward>,
+    pub references: OnceCell<bald_script_empty_policy::References>,
 }
+
+/// The alignments found during one query for a description that the pass has not reached, and how many
+/// are being evaluated.
+#[derive(Default)]
+pub struct Forward {
+    alignments: FxHashMap<Vec<u8>, Option<u64>>,
+    depth: usize,
+}
+
 impl EmptySections {
     /// A top-level statement: the default region resumes at `.`.
     pub fn reset(&mut self, dot: u64) {
@@ -40,6 +52,41 @@ impl EmptySections {
     pub fn remember(&mut self, name: &[u8], (address, alignment): (u64, u64), query_alignment: bool) {
         self.alignments.insert(name.to_vec(), if query_alignment { alignment } else { 0 });
         self.listed.insert(name.to_vec(), (address, alignment));
+    }
+
+    /// GNU: the alignment of a description that the pass has not reached (`forward_alignment`). Its ALIGN can ask
+    /// for that of another such one, and so on. A section that asks for its own that way finds none, as does a
+    /// chain of over 64. Each is evaluated once for a query, not once for each way to it.
+    pub fn forward_alignment(
+        &self,
+        script: &bald_script_sections::Sections,
+        name: &[u8],
+        env: &dyn bald_script_env::Env,
+        kept: impl Fn(usize) -> bool,
+    ) -> Option<u64> {
+        if script.lld {
+            return None;
+        }
+        let mut forward = self.forward.borrow_mut();
+        if let Some(&found) = forward.alignments.get(name) {
+            return found;
+        }
+        if forward.depth == 64 {
+            return None;
+        }
+        forward.depth += 1;
+        forward.alignments.insert(name.to_vec(), None);
+        drop(forward);
+        let references = || self.references.get_or_init(|| bald_script_empty_policy::References::new(script));
+        let found = bald_script_empty_policy::forward_alignment(script, name, env, references, kept);
+        let mut forward = self.forward.borrow_mut();
+        forward.depth -= 1;
+        if forward.depth == 0 {
+            forward.alignments.clear();
+        } else {
+            forward.alignments.insert(name.to_vec(), found);
+        }
+        found
     }
 
     pub fn new(made: &'static [(&'static [u8], u64)]) -> Self {

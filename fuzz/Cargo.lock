@@ -4116,6 +4116,8 @@ dependencies = [
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-script-empty-policy",
+ "bald-script-env",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",
@@ -6090,6 +6092,17 @@ dependencies = [
  "bald-script-locations",
  "bald-script-operators",
  "bald-script-sections",
+]
+
+[[package]]
+name = "bald-script-empty-policy"
+version = "18.0.0"
+dependencies = [
+ "bald-par",
+ "bald-script-env",
+ "bald-script-expr",
+ "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]

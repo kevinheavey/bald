@@ -550,12 +550,8 @@ impl BaseEnv for LayoutEnv<'_> {
             .or_else(|| self.empty.alignments.get(name).copied())
             .or(made)
             .or_else(|| {
-                bald_script_empty_policy::forward_alignment(
-                    self.sc,
-                    name,
-                    self,
-                    self.outsecs.iter().filter_map(|o| o.script_index()),
-                )
+                let kept = |at| self.outsecs.iter().any(|o| o.script_index() == Some(at));
+                self.empty.forward_alignment(self.sc, name, self, kept)
             })
             // Listed but not reached yet: the next pass has it.
             .or_else(|| self.sc.describes(name).then_some(u64::from(self.sc.lld)))

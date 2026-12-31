@@ -3,6 +3,13 @@ pub mod dir_open;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod member;
 
+/// Tell `--verbose` how an attempt to open `path` ended. Standard error has no buffer, so format the
+/// line first: a search through many directories prints one for each file that is not there.
+pub fn report_open(path: &std::path::Path, outcome: &str) {
+    let line = format!("bald: attempt to open {} {outcome}\n", path.display());
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
+}
+
 /// Open an input for reading: on Linux from its directory, as the input
 /// before it was (see [`dir_open`]).
 pub fn open_input(path: &std::path::Path) -> std::io::Result<File> {
