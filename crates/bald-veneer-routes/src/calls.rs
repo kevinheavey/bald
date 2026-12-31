@@ -147,8 +147,8 @@ impl CallRoutes {
         }
     }
 
-    /// Prefer bounded ranked rows only for cache-heavy aligned calls on a
-    /// fully occupied compact homogeneous pool with a known shared cache.
+    /// Try ranked rows for large maps or when the site table puts pressure
+    /// on the host cache. Unaligned and sparse sites always use maps.
     pub fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(par: &bald_par::Par, parts: &[P]) -> Self {
         #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
         if policy::preferred(parts)

@@ -336,6 +336,72 @@ the image. `021e02c5df` requires 16 times.
 On 2026-12-03, at `bf090fac41`, the seven rows gave 1.56× and all 21 gave
 1.52×.
 
+### auld and yauld
+
+On 2026-12-31 I compared the [two sets of ELF links](https://maskray.me/blog/should-auld-lld-be-forgot/#benchmarks)
+on Linux 6.8 with a Ryzen 9 7950X3D. The article used an i7-14700K.
+The three commits after `e11b8234a6` through `2aeeffb447` changed
+only the corpus tools. Both revisions have the same linker and build inputs.
+The [Mold README captures](https://zenodo.org/records/21882261) have
+the same names as the article's inputs. The article gives no input hashes.
+
+At eight threads auld and yauld were faster than both Bald builds
+on all four links. The patch beat the base in all 16 pairs.
+The [ELF changes](performance-notes.md#learning-from-auld-and-yauld)
+saved 7.46% at eight threads and 2.92% at 16 threads, by geometric
+mean of paired time ratios. At 16 threads, Godot debug with
+`--no-fork` was the one case where Bald had the lowest median.
+Clang at 16 threads was level within the precision of the test.
+
+Across the four eight-thread workloads auld used 18.28% less time
+than patched Bald and yauld used 28.45% less. Including the time
+until the last helper exited narrows those gaps to 5.00% and 13.97%.
+
+Medians in milliseconds to parent exit. The last column gives the paired
+time saved relative to the stock build with a pointwise 95% Student-t
+interval on the log ratios. Ratios of the rounded medians can give
+different percentages. Four rounds per row limit the precision.
+
+| Workload | Threads | Bald `e11b8234a6` | Patched | auld | yauld | Paired time saved [95% CI] |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clang release | 8 | 108.0 | 101.1 | 76.5 | **62.2** | 8.01% [0.65, 14.83] |
+| Godot debug | 8 | 572.0 | 528.0 | 465.7 | **404.0** | 8.44% [4.62, 12.11] |
+| Chromium x86-64 | 8 | 1,111.7 | 1,038.3 | 842.5 | **742.0** | 6.51% [4.70, 8.29] |
+| Chromium AArch64 | 8 | 1,384.5 | 1,286.4 | 1,060.2 | **970.4** | 6.85% [6.20, 7.51] |
+| Clang release | 1 | 470.4 | 465.3 | 415.3 | **237.3** | 1.10% [0.78, 1.43] |
+| Clang release | 16 | 113.1 | 113.1 | 96.3 | **90.8** | −0.47% [−2.51, 1.52] |
+| Godot debug | 16 | 580.2 | **563.1** | 624.1 | 589.9 | 2.97% [0.69, 5.20] |
+| Chromium x86-64 | 16 | 1,112.8 | 1,066.3 | 949.5 | **896.3** | 4.22% [3.42, 5.01] |
+| Chromium AArch64 | 16 | 1,380.3 | 1,315.6 | 1,166.0 | **1,105.1** | 4.89% [3.33, 6.42] |
+
+The eight-thread runs used CPUs 8–15, one per core on the 32 MiB L3
+chiplet. Each round included both Bald builds, auld `8dd11aa` and yauld
+`9d91d52`. The 16-thread runs included their siblings on CPUs 24–31.
+Single-thread Clang used CPU 10. The 16-thread and single-thread runs
+used `--no-fork`, auld `49b6d41` (same tree as `cccfb01`) and yauld
+`9b07ac2`. Both C++ linkers used Clang 23 with CMake Release. The
+auld plugin built against LLVM 24 handled the Arm64 capture's
+`-mllvm`. Both Bald builds used Rust 1.100.0 and the release profile.
+
+The [timer](https://github.com/MaskRay/auld/blob/49b6d418eb7c0ab54016420e386beb2bc8b428e0/tools/bench.py)
+ran one link at a time with warm inputs and a fresh tmpfs output,
+waiting for helpers after recording parent exit. After one warmup
+per executable, each linker occupied each position once
+per workload and followed each other linker once within the rounds.
+Use `scripts/prepare-large-cpp-corpus.py` to prepare `clang-release`,
+`godot-debug`, `chrome-release-x86_64` and `chrome-release-arm64`.
+From each capture directory, with `BALD_CACHE=0` and
+`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`, the eight-thread command was
+
+```sh
+taskset -c 8-15 "$linker" @rsp --threads=8 -o "$tmpfs/link" --build-id=none
+```
+
+Remove the output between links. Content and mode matched on all 21
+captures and 12 extra links with ICF forced to safe or all when comparing
+the two Bald builds. The synthetic checks exercised folding groups and
+their representatives, including sections referenced from other objects.
+
 ### Rust compiler (ELF)
 
 On 2026-12-04, Bald at `7083d662e7` and Mold 3.0.0 (`331ac66366`) replayed

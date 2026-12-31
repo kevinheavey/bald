@@ -7313,6 +7313,129 @@ precompute's assembly and a 5 ms imbalanced seed-definition pass were
 made parallel (f7a059299e); the latter also fixed a racy load-then-store
 raise of definition states.
 
+## Learning from auld and yauld
+
+The [eight-core tmpfs comparison](BENCHMARKS.md#auld-and-yauld)
+on 2026-12-31 used newer revisions and a different host from the EPYC
+study below. This time both versions of auld accepted the Arm64 capture
+with a matching LLVM 24 plugin beside the executable.
+
+- [auld propagates hashes along ICF dependencies](https://github.com/MaskRay/auld/blob/49b6d418eb7c0ab54016420e386beb2bc8b428e0/src/ICF.cpp#L414-L437).
+  Bald’s refinement keeps the earliest candidate as representative after
+  every split. A dependency on such a representative cannot change again.
+  Keep edges to nonrepresentatives and to representatives that just changed
+  in the first round. Fall back to the existing scan within a chunk if the
+  list would exceed four edges per member. Exact equality still decides
+  which sections fold.
+- [yauld records the address-significance section while digesting headers](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Digest.cpp#L408).
+  Bald’s candidate scan now saves the first such header in each file.
+  Mark every referenced definition before filtering candidates, even when
+  the referring file has no candidates. Number the survivors in file order.
+- [auld](https://github.com/MaskRay/auld/blob/49b6d418eb7c0ab54016420e386beb2bc8b428e0/src/InputFiles.cpp#L504)
+  and [yauld](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Names.cpp#L130-L137)
+  prefetch for upcoming symbol names. Prefetching names in Bald sped up
+  an isolated scan but failed to save time on whole links. Prefetching
+  successive levels of the dynamic symbol writer’s lookup did pay.
+  Fetch definitions and values twelve rows ahead, the defining symbol
+  eight ahead and its section placement four ahead.
+- Profiling the Chromium Arm64 link showed 1.47 million distinct branch
+  redirections among 9.09 million branches. On Linux x86-64 hosts try
+  the ranked bitmap for at least 1,048,576 pairs, even on a large cache.
+  Each 32-byte rank row covers 192 instruction addresses. Requiring at
+  least four pairs per row on average leaves eight bytes per pair for the
+  targets. Sparse and unaligned sites still use the map.
+- The Chromium PIEs use `--export-dynamic`, `--gc-sections` and a version
+  script. On x86-64, input parsing classified 2,593,183 definitions by
+  name. Later passes used just 2,629 of those answers. On Arm64 the
+  counts were 2,542,470 and 2,640. GC already matches the resolved globals
+  that can be exported and remembers the result for layout. Skip the
+  per-object pass in this case, as for shared libraries. In a separate
+  instrumented build the total calls to `VersionScript::classify_with`
+  fell from 2,594,746 to 1,563 and from 2,544,050 to 1,580, respectively.
+  The number of misses in the resolved-global cache stayed the same.
+- Among 7,239,777 headers in the x86-64 Chromium release capture’s loose
+  objects, 1,633,349 describe grouped executable code, 1,708,809 describe
+  groups and 2,306,303 describe CREL tables. Group membership changes
+  selection, but an ordinary `.text.*` section can still take the plain
+  placement hint. For unloaded group and relocation tables with ordinary
+  flags, stop classifying after recording any relocations targeting them.
+  At layout, unnamed metadata contributes neither a placement nor a
+  contract. Skip it before checking hints and prefetching names.
+  On samples of 546,394 x86-64 and 498,761 Arm64 headers the old and new
+  classification loops produced identical hints and section facts.
+  Checking for empty relocation tables earlier in the GC walk increased
+  sampled cycles on both targets, so that walk is unchanged.
+- [auld distinguishes new mappings from reused ones](https://github.com/MaskRay/auld/blob/49b6d418eb7c0ab54016420e386beb2bc8b428e0/src/Writer.cpp#L2587-L2601).
+  In Bald, let the writers fault fresh tmpfs pages themselves on Linux
+  x86-64 when all 2–16 available CPUs are occupied by the pool, except
+  on hybrid CPUs. For outputs of at least 128 MiB this avoids competing
+  with a helper over the same pages. Skip size estimates when a worker
+  has finished or the filesystem precludes early preparation.
+- Reuse the distinct-count estimates collected during the string scan
+  to size the largest set of merge shards when using compact offsets.
+  This saves space probing repeated debug strings. Fill compact lookup
+  slots directly for sections with at most 65,536 fragments. All the
+  indices then fit in 16 bits and the per-block bases stay zero.
+  The end marker has no index. Longer sections keep the existing
+  incremental radix builder.
+
+### What changed the amount of work
+
+On Chromium x86-64 I sampled retired user instructions every 550,021
+instructions at eight threads with `--no-fork`. I used the first
+sample in an ICF function as a marker. The linkers overlap their
+passes differently, so this is only an approximate comparison.
+Bald reached that point after about 19.3 billion instructions. The
+corresponding figures were 8.5 billion for auld (`49b6d41`) and
+9.2 billion for yauld (`9b07ac2`).
+
+Before the export and section changes, the same marker appeared
+at 21.4 billion on Bald. Samples in version matching, section
+classification and the layout prepass together accounted for
+about 1.7 billion of the difference. Decoding compact relocations
+still took about 2.7 billion user instructions. Special cases for
+common CREL headers and symbol deltas gave inconsistent results
+on the two Chromium architectures.
+
+### Earlier experiments on this host
+
+I measured the first ICF, dynamic symbol and branch changes separately
+against `920e0cd47f` on this host. With `--stats --threads=8 --no-fork`
+and 24 balanced pairs per link, median paired savings were
+21 ms (x86-64) and 23 ms (Arm64) in Chromium ICF, 38 ms writing the Arm64
+output and 6.5 ms writing Godot debug. The Clang write was level.
+No full-link gain from scanning debug strings for NULs in 64-byte groups,
+sampling the first few bytes for an extra ICF filter or shortening common
+x86-64 relocation paths.
+
+A later ICF change writes fingerprints and then surviving candidate IDs
+directly into their final ranges. This avoids building two temporary lists
+of file and section pairs. Hash at most 1,024 sections in a batch so that
+workers can share even a single large file. Within one link per Chromium
+capture, the two steps together saved about 2 ms on each architecture.
+The comparison checked every fingerprint, candidate ID and position.
+
+[yauld filters short functions too](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/ICF.cpp#L267-L332).
+In Chromium, fingerprinting sections of 16–63 bytes before building
+candidates eliminated another 56,000 on x86-64 and 42,000 on Arm64.
+Below 16 bytes at least 95% still passed the filter. Keep those on the
+original path. With the new cutoff, all 439,685 x86-64 and 434,685 Arm64
+folds and their representatives matched the old cutoff. In a short
+comparison within each link, median folding time fell from 215 to 206 ms
+and from 230 to 227 ms respectively. Both cutoffs use the same exact
+comparison after filtering.
+
+In that early study the 16-thread Godot run included long pauses.
+Of 80 Bald links across the two builds, 49 coincided with compaction
+stalls. Those links took a median 609 ms against 564 ms for the other
+31. Neither rival coincided with a stall on this row. The Linux counters
+are system-wide. No such stalls were recorded during the 144 measured
+links in the final comparison.
+[yauld's arena](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Support/Arena.cpp#L25-L74)
+asks for huge pages with 256 free 2 MiB blocks across zones on its node.
+In that study’s eight-thread comparison there were only 103–138 free.
+Check free blocks and compaction when comparing results across runs.
+
 ## Against Auld (EPYC 9454P, 2026-12-14)
 
 Auld (MaskRay's C++ rewrite of LLD's ELF port, output byte-identical to

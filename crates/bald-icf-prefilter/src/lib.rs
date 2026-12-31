@@ -4,11 +4,12 @@
 //! keep extra candidates; they never decide that two sections may fold.
 
 use bald_elf_types::Arch;
-use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
+use bald_input_types::{FileRef, SectionId};
 use bald_reloc_records::Relocations;
 use rayon::prelude::*;
 use std::hash::Hasher;
 
+pub mod addrsig;
 mod duplicates;
 use duplicates::repeated;
 
@@ -69,6 +70,30 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
     hash.finish().max(1)
 }
 
+// A single object can supply nearly the whole link. Keep a bound on
+// the number of sections a worker must hash without help.
+const BATCH: usize = 1024;
+
+struct Batch<'a> {
+    start: usize,
+    file: usize,
+    sections: &'a [SectionId],
+}
+
+fn batches(per_file: &[Vec<SectionId>]) -> (Vec<usize>, Vec<Batch<'_>>) {
+    let mut starts = Vec::with_capacity(per_file.len());
+    let mut work = Vec::with_capacity(per_file.len());
+    let mut start = 0;
+    for (file, sections) in per_file.iter().enumerate() {
+        starts.push(start);
+        for sections in sections.chunks(BATCH) {
+            work.push(Batch { start, file, sections });
+            start += sections.len();
+        }
+    }
+    (starts, work)
+}
+
 /// Preserve order while pruning uniquely fingerprinted, nontrivial sections.
 /// Tiny sections remain on the original path: they are cheap to analyze and
 /// common short instruction sequences are especially likely to repeat.
@@ -81,40 +106,30 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
     // Decode the architecture once per large pass. Unusual relocation kinds
     // still use the authoritative field decoder; fingerprints stay identical.
     let widths: [usize; 2048] = std::array::from_fn(|kind| bald_icf_relocations::field(arch, kind as u32).0);
-    let mut starts = Vec::with_capacity(per_file.len());
-    let mut total = 0;
-    for sections in &*per_file {
-        starts.push(total);
-        total += sections.len();
-    }
-    let sections = bald_parallel_write::par_flatten(
-        par,
-        par.iter(&*per_file)
-            .enumerate()
-            .map(|(file, sections)| {
-                sections
-                    .iter()
-                    .map(|&section| InputSectionId::new(FileId::from_usize_unchecked(file), section))
-                    .collect()
-            })
-            .collect(),
-    );
-    let hashes: Vec<_> = par
-        .iter(&sections)
-        .map_init(Vec::new, |scratch, section| {
-            let object = files[section.file().index()];
-            let Ok(bytes) = object.section_bytes(section.section().index()) else {
+    // Hash directly into the final ranges, without expanding a file
+    // number alongside every section in a separate pass.
+    let (starts, work) = batches(per_file);
+    let widths = &widths;
+    let runs = par.iter(&work).map(|batch| {
+        let mut scratch = Vec::new();
+        let object = files[batch.file];
+        batch.sections.iter().map(move |&section| {
+            let Ok(bytes) = object.section_bytes(section.index()) else {
                 return 0;
             };
-            if bytes.len() < 64 {
+            // Even short functions can avoid candidate construction and
+            // unwind indexing. Below 16 bytes almost all still have twins.
+            if bytes.len() < 16 {
                 return 0;
             }
-            let Ok(relas) = object.relas_for(section.section().index()) else {
+            let Ok(relas) = object.relas_for(section.index()) else {
                 return 0;
             };
-            fingerprint(arch, bytes, relas, &widths, scratch)
+            fingerprint(arch, bytes, relas, widths, &mut scratch)
         })
-        .collect();
+    });
+    let hashes = bald_parallel_write::runs::collect(runs, |i| work.get(i).map_or(count, |batch| batch.start));
+    drop(work);
     let keep = repeated(par, &hashes);
     par.iter_mut(per_file).zip(par.iter(&starts)).for_each(|(sections, &start)| {
         let mut position = start;
@@ -178,7 +193,7 @@ mod tests {
     #[test]
     fn only_relocation_fields_disappear_across_the_copy_limit() {
         let mut scratch = Vec::new();
-        for size in [64, MAX_COPY, MAX_COPY + 1] {
+        for size in [16, 63, 64, MAX_COPY, MAX_COPY + 1] {
             let at = |r_offset| Rela { r_offset, r_info: u64::from(R_X86_64_PC32), r_addend: 0 };
             // Out of order, overlapping and truncated at the section end.
             let records = [at(6), at(8), at(6), at(size as u64 - 2)];
@@ -198,6 +213,29 @@ mod tests {
             body[11] = 7;
             assert_eq!(zero, fingerprint(Arch::X86_64, &body, &complete, &[], &mut scratch));
         }
+    }
+
+    #[test]
+    fn one_large_object_splits_without_losing_file_or_section_order() {
+        use super::{BATCH, batches};
+        use bald_input_types::SectionId;
+
+        let n = 65 * BATCH + 3;
+        let large = (0..n).map(SectionId::from_usize_unchecked).collect();
+        let files = [vec![], large, vec![], vec![SectionId::from_usize_unchecked(7)], vec![]];
+        let (starts, work) = batches(&files);
+        assert_eq!(starts, [0, 0, n, n, n + 1]);
+        let mut next = 0;
+        for batch in work {
+            assert_eq!(batch.start, next);
+            assert!((1..=BATCH).contains(&batch.sections.len()));
+            let file = if next < n { 1 } else { 3 };
+            assert_eq!(batch.file, file);
+            let offset = next - starts[file];
+            assert_eq!(batch.sections, &files[file][offset..offset + batch.sections.len()]);
+            next += batch.sections.len();
+        }
+        assert_eq!(next, n + 1);
     }
 
     #[test]

@@ -425,7 +425,20 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
     let A : Slice Std.U64 := Slice.from (List.replicate (alloc.vec.Vec.len names.names).val 1#u64) (by rw [List.length_replicate]; exact fit_len)
     cases long with
     | true =>
-      obtain ⟨estimate,estimate_⟩ : ∃ e, bald_performance_policy.merge.MergePolicy.estimate_cardinality policy fragments = ok e := ⟨_,rfl⟩
+      obtain ⟨estimate,estimate_⟩ : ∃ e, (do
+          let bulky ← bald_performance_policy.merge.MergePolicy.estimate_cardinality policy fragments
+          if bulky then ok true
+          else if compact then
+            if SHARDS = LARGE_MERGE_SHARDS then ok (core.option.Option.is_some scans.estimates)
+            else ok false
+          else ok false) = ok e := by
+        obtain ⟨b,h⟩ : ∃ b, bald_performance_policy.merge.MergePolicy.estimate_cardinality policy fragments = ok b := ⟨_,rfl⟩
+        rw [h,bind_ok]
+        split
+        · exact ⟨_,rfl⟩
+        · split
+          · split <;> exact ⟨_,rfl⟩
+          · exact ⟨_,rfl⟩
       -- What each shard starts with.
       have each (k : Nat) : ∃ m : HashedMerge, ∀ sh : Std.Usize, sh.val = k → k < SHARDS.val → m.tables.val.length = (alloc.vec.Vec.len names.names).val ∧ (∀ t ∈ m.tables.val, Open t fragments.val) ∧ (∀ v, m.writes = some v → v.val.length = (alloc.vec.Vec.len names.names).val) ∧
           ∀ words exact, Returns (merge_shard HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i E A { m with data := names.merge_data.deref, results := words.deref, hashed2 := scans.hashed2 }) →

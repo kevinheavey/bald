@@ -1,9 +1,15 @@
-//! Preserve existing host policies; specialize only a cache-heavy compact pool.
+//! Choose ranked call-site lookup for large maps or cache-constrained workers.
 
 pub(super) fn preferred<P: AsRef<[(u64, u64)]> + Sync>(parts: &[P]) -> bool {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         let len: usize = parts.iter().map(|part| part.as_ref().len()).sum();
+        // The ranked index checks its own storage bound. Large route maps
+        // compete with the working set of the relocation pass even when
+        // the key/value pairs alone fit in the shared cache.
+        if len >= 1 << 20 {
+            return true;
+        }
         let workers = rayon::current_num_threads();
         if len < super::PARALLEL_MIN || !(1..=16).contains(&workers) {
             return false;

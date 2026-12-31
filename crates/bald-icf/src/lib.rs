@@ -22,9 +22,7 @@ use anyhow::{Context, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
-use bald_icf_candidates::{
-    AddressSignificance, CandidateContext, GlobalTargets, RelocationContext, build_candidate, collect_candidates,
-};
+use bald_icf_candidates::{CandidateContext, GlobalTargets, RelocationContext, build_candidate, collect_and_mark};
 use bald_icf_refine::refine_classes;
 use bald_icf_types::target_record::TargetContext;
 use bald_icf_types::{Folds, IcfMode};
@@ -70,12 +68,12 @@ pub fn compute(
     validate_candidate_capacity(candidate_bound)?;
     // `--icf=all --ignore-data-address-equality` lets every address be
     // shared, so the significance walk would decide nothing.
-    let significant = (mode == IcfMode::Safe || !policy.ignore_data_address_equality)
-        .then(|| AddressSignificance::new(par, files, resolution, policy.exported));
-    if mode == IcfMode::Safe
-        && let Some(significant) = &significant
-    {
-        for &(file, section, link) in significant.stale_tables() {
+    let significant =
+        (mode == IcfMode::Safe || !policy.ignore_data_address_equality).then_some((resolution, policy.exported));
+    let (locations, stale) =
+        collect_and_mark(par, files, discarded, mode, (arch, policy.binding.lld), policy.keep_unique, significant);
+    if mode == IcfMode::Safe {
+        for (file, section, link) in stale {
             policy.diagnostics.warn(format_args!(
                 "{}: --icf=safe conservatively ignores SHT_LLVM_ADDRSIG [index {section}] with \
                  sh_link={link} (likely created using objcopy or ld -r)",
@@ -83,15 +81,6 @@ pub fn compute(
             ));
         }
     }
-    let locations = collect_candidates(
-        par,
-        files,
-        discarded,
-        mode,
-        (arch, policy.binding.lld),
-        policy.keep_unique,
-        significant.as_ref(),
-    );
     if locations.order().len() < 2 {
         return Ok(Vec::new());
     }

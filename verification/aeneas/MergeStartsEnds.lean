@@ -286,9 +286,15 @@ theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.
     (some_ : ∀ f ∈ st, 0 < f.len.val) :
     Ends (FragStarts.build inst storage compact count it) fun t => Prepared t.radix ∧ StartRows t.starts.val st put := by
   unfold FragStarts.build
+  refine Ends.step (mid := fun b => b = true → count.val ≤ 65536) ?_ fun isSmall bound => ?_
+  · split
+    · exact Ends.ret (by simp [UScalar.le_equiv])
+    · exact Ends.ret (by simp)
   refine Ends.step (mid := fun r => IfBuilt r (startOf st) 0) ?_ fun radix fresh_ => ?_
   · split
-    · exact Ends.step (new_ends true count (startOf st)) fun r valid => Ends.ret valid
+    · split
+      · exact Ends.ret trivial
+      · exact Ends.step (new_ends true count (startOf st)) fun r valid => Ends.ret valid
     · exact Ends.ret trivial
   refine Ends.step (collect_ends feeds lasts storage radix fresh_ count all small total it start some_) ?_
   rintro ⟨starts,index⟩ ⟨built,rows⟩
@@ -300,14 +306,20 @@ theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.
     exact fun k lt => Nat.lt_of_le_of_lt (start_mono st (by omega)) total
   | none =>
     have size := rows.size
-    refine Ends.step (take_ends (by omega)) fun body taken => ?_
-    have length : body.val.length = st.length := by rw [taken,List.length_take]; omega
-    refine Ends.step (wide_ends storage body (startOf st) rfl (by omega) (fun k lt => grows k (by omega)) ?_) ?_
-    · intro k lt
+    have each (body : Slice FragStart) (taken : body.val = starts.val.take count.val) :
+        ∀ k < body.val.length, ∃ s, body.val[k]? = some s ∧ s.in_off.val = startOf st k := by
+      intro k lt
+      rw [taken,List.length_take] at lt
       have at_ : st[k]? = some st[k] := List.getElem?_eq_getElem (by omega)
       obtain ⟨s,here,value,_⟩ := rows.each k _ at_
       exact ⟨s,by rw [taken,List.getElem?_take,ite_eq_left (by omega)]; exact here,value⟩
-    · rintro _ ⟨slots,rfl,_,_⟩
+    split <;> refine Ends.step (take_ends (by omega)) fun body taken => ?_ <;>
+      have length : body.val.length = st.length := by rw [taken,List.length_take]; omega
+    · have := bound ‹isSmall = true›
+      exact Ends.step (narrow_ends storage body (startOf st) rfl (by omega) (fun k lt => grows k (by omega)) (each body taken))
+        fun _ ready => Ends.ret ⟨ready.1,rows⟩
+    · refine Ends.step (wide_ends storage body (startOf st) rfl (by omega) (fun k lt => grows k (by omega)) (each body taken)) ?_
+      rintro _ ⟨slots,rfl,_,_⟩
       exact Ends.ret ⟨trivial,rows⟩
 
 theorem ordered_starts_ends {shards n : Std.Usize} (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage)

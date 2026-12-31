@@ -118,18 +118,19 @@ const NAME: u32 = 0xff;
 /// `.text`, `.rodata`, `.data`, `.bss`, `.data.rel.ro`, `.bss.rel.ro`.
 const PLAIN: [u32; 6] = [1, 2, 3, 4, 5, 13];
 
-/// The hint of an allocated section with only the allocate, write and
-/// execute flags named `.text`, `.rodata`, `.data`, `.data.rel.ro`
+/// Group membership affects selection, but doesn't change where an
+/// ordinary code or data section goes or make it a GC root.
+pub const PLAIN_FLAGS: u64 = SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | bald_elf_types::SHF_GROUP;
+
+/// The hint of an allocated section with only [`PLAIN_FLAGS`]
+/// named `.text`, `.rodata`, `.data`, `.data.rel.ro`
 /// (`PROGBITS`), `.bss` or `.bss.rel.ro` (`NOBITS`), or one of their dotted
 /// children: what `hint` gives it, from one byte dispatch. None for any other
 /// section, including kept text prefixes (`hint` decides those).
 #[inline]
 pub fn plain_hint(shdr: &Shdr, name: &[u8], machine: u16, keep_text_prefix: bool) -> Option<u32> {
     let flags = shdr.sh_flags;
-    if machine == bald_elf_types::EM_ARM
-        || flags & SHF_ALLOC == 0
-        || flags & !(SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) != 0
-    {
+    if machine == bald_elf_types::EM_ARM || flags & SHF_ALLOC == 0 || flags & !PLAIN_FLAGS != 0 {
         return None;
     }
     let under = |prefix: &[u8]| name.starts_with(prefix) && name.get(prefix.len()).is_none_or(|&byte| byte == b'.');
@@ -286,7 +287,7 @@ mod tests {
 
     #[test]
     fn plain_hints_match_the_general_path() {
-        use bald_elf_types::{EM_X86_64, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+        use bald_elf_types::{EM_X86_64, SHF_EXECINSTR, SHF_GROUP, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
         let names: [&[u8]; 16] = [
             b".text",
             b".text.f",
@@ -308,7 +309,15 @@ mod tests {
         let mut answered = 0;
         for name in names {
             for kind in [SHT_PROGBITS, SHT_NOBITS] {
-                for flags in [SHF_ALLOC, SHF_ALLOC | SHF_WRITE, SHF_ALLOC | SHF_EXECINSTR, SHF_ALLOC | SHF_TLS, 0] {
+                for flags in [
+                    SHF_ALLOC,
+                    SHF_ALLOC | SHF_WRITE,
+                    SHF_ALLOC | SHF_EXECINSTR,
+                    SHF_ALLOC | SHF_EXECINSTR | SHF_GROUP,
+                    SHF_ALLOC | SHF_GROUP,
+                    SHF_ALLOC | SHF_TLS,
+                    0,
+                ] {
                     for keep in [false, true] {
                         let shdr = Shdr { sh_type: kind, sh_flags: flags, ..bytemuck::Zeroable::zeroed() };
                         if let Some(plain) = plain_hint(&shdr, name, EM_X86_64, keep) {

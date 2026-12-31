@@ -558,10 +558,12 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     let sparse =
         sparse_output || (total_size.saturating_sub(section_bytes) >= SPARSE_PADDING && total_size / 2 > section_bytes);
     #[cfg(target_os = "linux")]
-    if !sparse
-        && bald_output_policy::output::PRODUCTION.late_fallocate(reused, prepared_covers_output, total_size)
-        && bald_output_prepopulate::prepopulate_supported_on_file_system(file)
-    {
+    let allocate =
+        !sparse && bald_output_policy::output::PRODUCTION.late_fallocate(reused, prepared_covers_output, total_size);
+    #[cfg(target_os = "linux")]
+    let tmpfs = allocate && !bald_output_prepopulate::prepopulate_supported_on_file_system(file);
+    #[cfg(target_os = "linux")]
+    if allocate && !tmpfs {
         let allocation_len = libc::off_t::try_from(tail.map_or(total_size, bald_output_split_map::Tail::at))
             .context("output file exceeds the platform file-offset limit")?;
         check_reservation(fallocate(file, FallocateFlags::empty(), 0, allocation_len))?;
@@ -598,39 +600,40 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         && POPULATE_AVAILABLE
         && !sparse
         && bald_output_policy::output::PRODUCTION.populate_output(total_size, streaming_write);
-    let compare_reused = populate && compare_reused;
-    // A fresh image's stored pages, page-aligned and inside the mapping; for
-    // a reused one (or none given), the whole file.
-    let stored: Vec<(usize, usize)> = if reused || stored.is_empty() {
-        vec![(0, mapped_len)]
-    } else {
-        (stored.iter())
-            .map(|&(start, end)| ((start as usize) & !4095, (end as usize).min(mapped_len)))
-            .filter(|&(start, end)| start < end)
-            .collect()
-    };
-    let plan = if compare_reused && !arch.big_endian() {
-        // Selected little-endian links compare table units before stores.
-        // Retain readable pages without dirtying the symbol/string tail.
+    // Where the writers take the first fault themselves, don't start a
+    // second pass over the fresh mapping with MADV_POPULATE_WRITE.
+    #[cfg(target_os = "linux")]
+    let populate = populate && !(tmpfs && total_size >= 128 << 20 && bald_output_prepopulate::writers_fault_tmpfs());
+    let plan = if !populate {
         None
     } else if compare_reused {
-        // Big-endian tables still use the ordinary writer and final byte swap.
-        Some(Plan::Tail(content_len))
-    } else if populate && (small_device_image(arch, total_size) || mapped_len <= 64 << 20 && single_worker_cpu()) {
-        // Batch the faults for small device images and when a helper
-        // would inherit this worker's sole CPU. Larger images still allow
-        // cancellation before all their padding has been faulted.
-        #[cfg(target_os = "linux")]
-        for &(start, end) in &stored {
-            let _ = map.advise_range(Advice::PopulateWrite, start, end - start);
-        }
-        None
+        // Little-endian comparisons retain readable pages without dirtying
+        // the symbol/string tail. Big-endian tables still need the byte swap.
+        arch.big_endian().then_some(Plan::Tail(content_len))
     } else {
-        // Nothing is stored in a large gap (an `--incremental` link's room):
-        // preparing its pages would dirty a third of such an image for nothing.
-        let rooms: Vec<(usize, usize)> =
-            upfront_ranges.iter().flatten().copied().filter(|&(start, end)| end - start >= ROOM).collect();
-        populate.then_some(Plan::Stored { content_end: content_len, stored, rooms })
+        // Fault only stored pages of a fresh image, or the whole file
+        // for a reused one or when no stored ranges were supplied.
+        let stored: Vec<_> = if reused || stored.is_empty() {
+            vec![(0, mapped_len)]
+        } else {
+            stored
+                .iter()
+                .map(|&(start, end)| ((start as usize) & !4095, (end as usize).min(mapped_len)))
+                .filter(|&(start, end)| start < end)
+                .collect()
+        };
+        if small_device_image(arch, total_size) || mapped_len <= 64 << 20 && single_worker_cpu() {
+            // Batch faults on small images where starting a helper costs more.
+            #[cfg(target_os = "linux")]
+            for &(start, end) in &stored {
+                let _ = map.advise_range(Advice::PopulateWrite, start, end - start);
+            }
+            None
+        } else {
+            // Avoid dirtying gaps left for future incremental patches.
+            let rooms = upfront_ranges.iter().flatten().copied().filter(|&(start, end)| end - start >= ROOM).collect();
+            Some(Plan::Stored { content_end: content_len, stored, rooms })
+        }
     };
     let mut map = PopulatingMap::new(map, mapped_len, plan);
     if reused {
@@ -808,6 +811,41 @@ mod tests {
             map.bytes_mut()[8191] = 42;
             map.finish().unwrap();
             assert_eq!(std::fs::read(file.path()).unwrap()[8191], 42);
+        });
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn fresh_tmpfs_on_a_busy_pool_faults_only_what_the_writers_store() {
+        let Ok(dir) = tempfile::tempdir_in("/dev/shm") else { return };
+        let parent = std::fs::File::open(dir.path()).unwrap();
+        if bald_output_prepopulate::prepopulate_supported_on_file_system(&parent) {
+            return;
+        }
+        let workers = std::thread::available_parallelism().unwrap().get().min(16);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            if !bald_output_prepopulate::writers_fault_tmpfs() {
+                return;
+            }
+            const SIZE: u64 = 128 << 20;
+            let tx = OutputTransaction::default();
+            let span = (SIZE as usize, SIZE as usize);
+            let path = dir.path().join("out");
+            let early = LayoutPrepopulate::start(tx.staging(), &path, span, 2, true, false).unwrap();
+            assert!(early.is_none());
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+            let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            file.as_file().set_len(SIZE).unwrap();
+            let request = MapRequest { reused: false, ..reused_file(&file, SIZE) };
+            let MappedOutput { mut map, .. } = map_output(par, request).unwrap();
+            assert!(!map.has_worker());
+            let bytes = map.bytes_mut();
+            bytes[0] = 23;
+            bytes[SIZE as usize - 1] = 42;
+            let map = map.finish().unwrap();
+            assert_eq!((map[0], map[4096], map[map.len() - 1]), (23, 0, 42));
         });
     }
 

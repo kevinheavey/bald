@@ -111,9 +111,8 @@ pub fn finish_link_expanded<'link>(
         layout_prepopulate = start(output_transaction.staging(), &args.common.output, estimate, 16, false, true)?;
     }
     let automatic_sparse_candidate = layout_prepopulate.is_none()
-        && cfg!(target_os = "linux")
-        && !args.common.output.exists()
-        && PRODUCTION.sparse_prepopulate_candidate(files.len(), total_file_bytes);
+        && PRODUCTION.sparse_prepopulate_candidate(files.len(), total_file_bytes)
+        && LayoutPrepopulate::may_prepare_small_sparse(&args.common.output);
     let sparse_workers = rayon::current_num_threads().div_ceil(2).min(4);
     let serial = rayon::current_num_threads() == 1;
     let gc_prepass = |par: &bald_par::Par| -> anyhow::Result<resolution::GcWork<'link>> {
@@ -157,7 +156,8 @@ pub fn finish_link_expanded<'link>(
     let merge_indices = (merge_pipeline.is_some() && load_order.is_some()).then(|| file_indices.clone());
     let cross_ref_from = args.elf.linking.no_cross_refs_from.zip(cross_ref_indices.as_deref());
     bald_elf_provide_facts::positions(load_order, (&files, &mut file_indices, &mut dso_indices), &mut early_defined);
-    let exact_early_liveness = (automatic_sparse_candidate || layout_prepopulate.is_some())
+    let exact_early_liveness = (automatic_sparse_candidate
+        || layout_prepopulate.as_ref().is_some_and(LayoutPrepopulate::is_preparing))
         && !args.elf.output_kind.is_relocatable()
         && !args.elf.layout.gc_sections
         && args.common.icf == bald_args_common::IcfArg::None;
@@ -188,11 +188,11 @@ pub fn finish_link_expanded<'link>(
     let early_sparse_mib = early_live_file_bytes.and_then(|live| {
         PRODUCTION.early_sparse_prepopulate_mib(exact_early_liveness, files.len(), total_file_bytes, live)
     });
-    let mut early_sparse_prepopulate = if let Some(mib) = early_sparse_mib.filter(|_| layout_prepopulate.is_none()) {
-        LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, mib << 20, sparse_workers)?
-    } else {
-        None
+    let start_sparse = |mib: usize| {
+        LayoutPrepopulate::start_sparse(output_transaction.staging(), &args.common.output, mib << 20, sparse_workers)
     };
+    let mut early_sparse_prepopulate =
+        early_sparse_mib.filter(|_| layout_prepopulate.is_none()).map(start_sparse).transpose()?.flatten();
     let ranks = InputRanks { files: FileRanks(&file_indices), dsos: DsoRanks(&dso_indices) };
     let rpath_joined = bald_elf_link_options::output_rpath(args);
     let opts = build_link_options(
@@ -508,7 +508,7 @@ pub fn finish_link_expanded<'link>(
             |args: &LinkArgs<'_, '_>, files| native_object_only(par, input_context, args, layout_tuning, files);
         return bald_elf_finish_relocatable::finish(par, link, &mut resolution, timer, &mut lto, write_native);
     }
-    if let Some(prepared) = &layout_prepopulate {
+    if let Some(prepared) = layout_prepopulate.as_ref().filter(|p| p.is_preparing()) {
         if let Some(bound) = early_bound {
             let merged = pre_core.as_ref().map_or(0, |pre| pre.merged_bytes());
             prepared.grow_to(|| bound.saturating_add(usize::try_from(merged).unwrap_or(0)));
@@ -531,18 +531,11 @@ pub fn finish_link_expanded<'link>(
     let sparse_mib = price_sparse
         .then(|| PRODUCTION.late_sparse_prepopulate_mib(files.len(), total_file_bytes, live_file_bytes))
         .flatten();
-    if layout_prepopulate.is_none()
-        && let Some(mib) = sparse_mib
-    {
-        layout_prepopulate = early_sparse_prepopulate.take();
-        if layout_prepopulate.is_none() {
-            layout_prepopulate = LayoutPrepopulate::start_sparse(
-                output_transaction.staging(),
-                &args.common.output,
-                mib << 20,
-                sparse_workers,
-            )?;
-        }
+    if let Some(mib) = sparse_mib {
+        layout_prepopulate = match early_sparse_prepopulate.take() {
+            Some(prepared) => Some(prepared),
+            None => start_sparse(mib)?,
+        };
     }
     drop(early_sparse_prepopulate);
     // A fresh output reserved from the command line (`reserve_fresh`) and not
@@ -559,7 +552,10 @@ pub fn finish_link_expanded<'link>(
     // Under the image bound's conditions nothing shrinks the image after layout sizes it.
     let keeps = !args.common.strip_all && !args.common.discard_locals;
     let symbol_tail = || memory::symbol_tail_lower_bound(par, keeps, &files, &discarded, &resolution.globals);
-    let data_end = layout_prepopulate.as_ref().filter(|_| image_lower_bound).map(|p| p.data_end_hook(symbol_tail()));
+    let data_end = layout_prepopulate
+        .as_ref()
+        .filter(|p| image_lower_bound && p.is_preparing())
+        .map(|p| p.data_end_hook(symbol_tail()));
     opts.image.data_end = data_end.as_deref();
     opts.dynamic.required_providers = required.providers();
     let mut compute = |opts: &_, pre| {

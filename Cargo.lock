@@ -6838,7 +6838,6 @@ dependencies = [
 name = "bald-icf-candidates"
 version = "2.0.0"
 dependencies = [
- "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-icf-merge-targets",

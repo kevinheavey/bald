@@ -27,35 +27,55 @@ pub struct FragStarts<'link> {
     radix: PreparedOffsetMap<'link>,
 }
 
+// The last start can round up to one beyond the last indexed bucket.
+// Both element widths allocate a spare slot and omit it from the index.
+fn direct_len(starts: &[FragStart]) -> usize {
+    if starts.is_empty() {
+        return 0;
+    }
+    let last = starts[starts.len() - 1];
+    (last.in_off >> FRAG_BUCKET_SHIFT) as usize + 1
+}
+
 // Every start supplies the first bucket boundary at or past it. Later
 // starts that reach that same boundary replace it. The intervening
 // buckets all belong to the preceding fragment.
-fn wide<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
-    if starts.is_empty() {
-        return PreparedOffsetMap::wide(storage.slice_zeroed(0));
-    }
-    let last = starts[starts.len() - 1];
-    let len = (last.in_off >> FRAG_BUCKET_SHIFT) as usize + 1;
-    // The last start can round up to one beyond the last indexed bucket.
-    let slots = storage.slice_zeroed::<u32>(len + 1);
+#[inline]
+fn direct<T>(starts: &[FragStart], slots: &mut [T], index: impl Fn(usize) -> T) {
     let mut next = 0;
     let mut i = 0;
     while i < starts.len() {
         let s = starts[i];
         let at = u64::from(s.in_off).div_ceil(1 << FRAG_BUCKET_SHIFT) as usize;
         while next < at {
-            slots[next] = i as u32 - 1;
+            slots[next] = index(i - 1);
             next += 1;
         }
-        slots[at] = i as u32;
+        slots[at] = index(i);
         next = at + 1;
         i += 1;
     }
+}
+
+fn wide<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
+    let len = direct_len(starts);
+    let slots = storage.slice_zeroed(len + 1);
+    direct(starts, slots, |i| i as u32);
     PreparedOffsetMap::wide(&slots[..len])
 }
 
+// When every index fits in a fine slot, the bases can all stay zero.
+// Keep the usual compact lookup and omit the per-bucket base calculation.
+fn narrow<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
+    let len = direct_len(starts);
+    let slots = storage.slice_zeroed(len + 1);
+    direct(starts, slots, |i| i as u16);
+    let bases = storage.slice_zeroed(len.div_ceil(bald_merge_radix::BLOCK_BUCKETS));
+    PreparedOffsetMap::compact(&slots[..len], bases)
+}
+
 // Keep the end slot in the iteration so an extra fragment also trips
-// the count check. Only the compact index is built as the starts arrive.
+// the count check. Build a running index only when the bases can change.
 #[inline]
 fn collect(
     storage: &LinkStorage,
@@ -89,10 +109,13 @@ impl<'link> FragStarts<'link> {
         count: usize,
         fragments: impl Iterator<Item = (u32, u32)>,
     ) -> Self {
-        let compact = if compact_radix { Some(OrderedRadix::new(true, count)) } else { None };
+        // The end marker is not indexed. With 65,536 starts the last is 65,535.
+        let small = compact_radix && count <= 65_536;
+        let compact = if compact_radix && !small { Some(OrderedRadix::new(true, count)) } else { None };
         let (starts, compact) = collect(storage, count, fragments, compact);
         let radix = match compact {
             Some(radix) => radix.finish(storage),
+            None if small => narrow(storage, &starts[..count]),
             None => wide(storage, &starts[..count]),
         };
         Self { starts, radix }
@@ -220,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_buckets_start_at_the_last_fragment_on_or_before_the_boundary() {
+    fn direct_buckets_start_at_the_last_fragment_on_or_before_the_boundary() {
         let storage = LinkStorage::new();
         // Many fragments can claim the next bucket. Some fragments span a
         // gap longer than a block. The last one's length never adds slots.
@@ -231,17 +254,39 @@ mod tests {
                 let len = starts.get(i + 1).map_or(1 << 20, |&next| next - off);
                 (len, 1000 - i as u32)
             });
-            let map = FragStarts::build(&storage, false, count, fragments);
-            let radix = map.radix();
-            let slots = starts.last().map_or(0, |&last| (last / 64 + 1) as usize);
-            assert_eq!(radix.slots().len(), slots * size_of::<u32>());
-            let mut last_slot = None;
-            for bucket in 0..slots {
-                last_slot = starts.partition_point(|&off| off as usize <= bucket * 64).checked_sub(1);
-                assert_eq!(radix.start(bucket), last_slot, "count {count}, bucket {bucket}");
+            for compact in [false, true] {
+                let map = FragStarts::build(&storage, compact, count, fragments.clone());
+                let radix = map.radix();
+                let slots = starts.last().map_or(0, |&last| (last / 64 + 1) as usize);
+                let width = if compact { size_of::<u16>() } else { size_of::<u32>() };
+                assert_eq!(radix.slots().len(), slots * width);
+                let mut last_slot = None;
+                for bucket in 0..slots {
+                    last_slot = starts.partition_point(|&off| off as usize <= bucket * 64).checked_sub(1);
+                    assert_eq!(radix.start(bucket), last_slot, "count {count}, bucket {bucket}");
+                }
+                assert_eq!(radix.start(slots), last_slot);
+                assert_eq!(radix.start(usize::MAX), last_slot);
             }
-            assert_eq!(radix.start(slots), last_slot);
-            assert_eq!(radix.start(usize::MAX), last_slot);
+        }
+    }
+
+    #[test]
+    fn compact_buckets_keep_the_last_index_on_either_side_of_the_u16_limit() {
+        let storage = LinkStorage::new();
+        for count in [65_535, 65_536, 65_537] {
+            let fragments = (0..count).map(|i| (64, i as u32 * 128));
+            let map = FragStarts::build(&storage, true, count, fragments);
+            let radix = map.radix();
+            let bases = radix.block_bases().unwrap();
+            assert_eq!(bases.iter().all(|&b| b == 0), count <= 65_536);
+            for i in 0..count {
+                assert_eq!(radix.start(i), Some(i));
+                assert_eq!(map.map_offset(i as u64 * 64 + 17), Some(i as u64 * 128 + 17));
+            }
+            let end = count as u64 * 64;
+            assert_eq!(map.map_offset(end), Some(end * 2 - 64));
+            assert_eq!(map.map_offset(end + 1), None);
         }
     }
 

@@ -81,6 +81,7 @@ private theorem bit32 (i : Std.I32) (r : Std.U32) (hi : 0 ≤ i.val ∧ i.toNat 
 theorem shf_write : bald_elf_types.SHF_WRITE = ok 1#u64 := by unfold bald_elf_types.SHF_WRITE; exact bit64 _ _ (by decide) (by decide)
 theorem shf_alloc : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; exact bit64 _ _ (by decide) (by decide)
 theorem shf_exec : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; exact bit64 _ _ (by decide) (by decide)
+theorem shf_group : bald_elf_types.SHF_GROUP = ok 512#u64 := by unfold bald_elf_types.SHF_GROUP; exact bit64 _ _ (by decide) (by decide)
 theorem shf_merge : bald_elf_types.SHF_MERGE = ok 16#u64 := by unfold bald_elf_types.SHF_MERGE; exact bit64 _ _ (by decide) (by decide)
 theorem shf_link : bald_elf_types.SHF_LINK_ORDER = ok 128#u64 := by unfold bald_elf_types.SHF_LINK_ORDER; exact bit64 _ _ (by decide) (by decide)
 theorem shf_tls : bald_elf_types.SHF_TLS = ok 1024#u64 := by unfold bald_elf_types.SHF_TLS; exact bit64 _ _ (by decide) (by decide)
@@ -181,10 +182,10 @@ private theorem call (s p : Slice Std.U8) :
     simp only [ite_true,byte,len,bind_ok,bind_tc_ok,Bool.true_and]
     cases s.val[p.val.length]? <;> rfl
 
-private theorem no_tls (f : Std.U64) (h : f &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64) = 0#u64) : f &&& 1024#u64 = 0#u64 := by
-  have e : (1024#u64 : Std.U64) = ~~~ (2#u64 ||| 1#u64 ||| 4#u64) &&& 1024#u64 := by decide
+private theorem no_tls (f : Std.U64) (h : f &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64 ||| 512#u64) = 0#u64) : f &&& 1024#u64 = 0#u64 := by
+  have e : (1024#u64 : Std.U64) = ~~~ (2#u64 ||| 1#u64 ||| 4#u64 ||| 512#u64) &&& 1024#u64 := by decide
   rw [e]
-  have a : f &&& (~~~ (2#u64 ||| 1#u64 ||| 4#u64) &&& 1024#u64) = (f &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64)) &&& 1024#u64 :=
+  have a : f &&& (~~~ (2#u64 ||| 1#u64 ||| 4#u64 ||| 512#u64) &&& 1024#u64) = (f &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64 ||| 512#u64)) &&& 1024#u64 :=
     congrArg UScalar.mk (BitVec.and_assoc _ _ _).symm
   rw [a,h]; decide
 
@@ -207,8 +208,8 @@ theorem plain (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16) 
     ∃ q, plain_hint shdr s machine keep = ok q ∧ (q = none ∨ (output b.1 keep tail = b.1 ∧ q = some (word b.2 shdr.sh_flags))) := by
   have none_ : ∀ p : Option Std.U32 → Prop, ∃ q, (ok none : Result (Option Std.U32)) = ok q ∧ (q = none ∨ p q) := fun _ => ⟨_,rfl,.inl rfl⟩
   have one : (1#usize).val = 1 := rfl
-  unfold plain_hint
-  simp only [shf_write,shf_alloc,shf_exec,alloc_bit,lift,bind_ok,bind_tc_ok,byte,one,call]
+  unfold plain_hint bald_section_hints.PLAIN_FLAGS
+  simp only [shf_write,shf_alloc,shf_exec,shf_group,alloc_bit,lift,bind_ok,bind_tc_ok,byte,one,call]
   split
   · exact none_ _
   split
@@ -218,7 +219,7 @@ theorem plain (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16) 
   · exact none_ _
   rename_i few
   have two : word 1#u32 shdr.sh_flags = 1#u32 ||| 2147483648#u32 := by
-    have q : shdr.sh_flags &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64) = 0#u64 := by simpa only [bne_iff_ne,ne_eq,Classical.not_not] using few
+    have q : shdr.sh_flags &&& ~~~ (2#u64 ||| 1#u64 ||| 4#u64 ||| 512#u64) = 0#u64 := by simpa only [bne_iff_ne,ne_eq,Classical.not_not] using few
     unfold word
     rw [ite_eq_left live,ite_eq_right (fun n => n (no_tls _ q))]
     decide

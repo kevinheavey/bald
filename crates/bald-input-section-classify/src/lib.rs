@@ -255,12 +255,11 @@ fn classify_range(
                 .and_then(|len| shstrtab.get(start..start.checked_add(len)?))
                 .unwrap_or_else(|| c_str(shstrtab, shdr.sh_name))
         };
-        // The commonest sections (`.text.*` and friends, allocated with no
-        // other flag) need none of the checks below: their hint says so.
-        const PLAIN_FLAGS: u64 = SHF_ALLOC | bald_elf_types::SHF_WRITE | bald_elf_types::SHF_EXECINSTR;
+        // A plain placement hint rules out special GC names, including
+        // for the many .text.* sections in COMDAT groups.
         if let Some((keep_text_prefix, hinter)) = inputs.hinter
             && shdr.sh_flags & SHF_ALLOC != 0
-            && shdr.sh_flags & !PLAIN_FLAGS == 0
+            && shdr.sh_flags & !bald_section_hints::PLAIN_FLAGS == 0
             && matches!(shdr.sh_type, bald_elf_types::SHT_PROGBITS | bald_elf_types::SHT_NOBITS)
             && let Some(len) = length.get()
             && let Some(section) = shstrtab.get(shdr.sh_name as usize..).and_then(|rest| rest.get(..len))
@@ -282,6 +281,15 @@ fn classify_range(
         {
             summary.nonalloc_relocations = true;
             summary.name_flags.note_gc_metadata(measured(), shdr.sh_type);
+        }
+        // Unloaded relocation and group tables have lazy names, no
+        // placement hint, no GC roots and no bytes to copy. They can still
+        // be relocation targets, which the check above accounts for.
+        if matches!(shdr.sh_type, SHT_GROUP | SHT_RELA | SHT_CREL)
+            && shdr.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK) == 0
+        {
+            *class = SectionClass::of(shdr);
+            continue;
         }
         let name_at = shstrtab.get(shdr.sh_name as usize..).unwrap_or(&[]);
         summary.name_flags.note_ctf(length.get() == Some(4) && name_at.starts_with(b".ctf\0"));
@@ -312,6 +320,61 @@ fn classify_range(
         }
     }
     Ok(summary)
+}
+
+#[test]
+fn groups_keep_their_placement_and_metadata_still_observes_relocations() {
+    use bald_elf_types::{EM_X86_64, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_GROUP, SHF_INFO_LINK, SHT_PROGBITS};
+    let header = |sh_type, sh_flags| Shdr {
+        sh_name: 0,
+        sh_type,
+        sh_flags,
+        sh_addr: 0,
+        sh_offset: 0,
+        sh_size: 16,
+        sh_link: 0,
+        sh_info: 0,
+        sh_addralign: 1,
+        sh_entsize: 0,
+    };
+    let code = SHF_ALLOC | SHF_EXECINSTR | SHF_GROUP;
+    let headers = [
+        header(SHT_PROGBITS, code),
+        header(SHT_PROGBITS, code | SHF_GNU_RETAIN),
+        header(SHT_GROUP, 0),
+        header(SHT_CREL, SHF_GROUP),
+        header(SHT_RELA, SHF_INFO_LINK),
+        header(SHT_RELA, SHF_LINK_ORDER),
+    ];
+    let mut lengths = [SectionNameLength::LAZY; 6];
+    let mut scan = NameScan::new(&headers, b".text.f\0", &mut lengths).unwrap();
+    for _ in headers {
+        scan.measure_next().unwrap();
+    }
+    let storage = LinkStorage::new();
+    let rela = bald_elf_abi::Rela { r_offset: 0, r_info: 0, r_addend: 0 };
+    let inputs = Inputs {
+        name: "groups.o",
+        names: scan.finish().unwrap(),
+        e_machine: EM_X86_64,
+        lld: true,
+        gc_names: true,
+        hinter: Some(&(false, bald_section_hints::hint)),
+        relas: RelaTables::section(&storage, 2, &[rela]),
+        lazy_relas: &[],
+    };
+    let mut classes = [SectionClass::default(); 6];
+    let mut hints = [0; 6];
+    let summary = classify_range(inputs, 0, &mut classes, &mut hints).unwrap();
+    assert_eq!(bald_section_hints::plain_hint(&headers[0], b".text.f", EM_X86_64, false), Some(hints[0]));
+    assert!(bald_section_hints::is_plain(hints[0]));
+    assert_eq!(classes[0].gc_name(), Some((false, false, false)));
+    assert_eq!(classes[1].gc_name(), Some((true, false, false)));
+    assert_eq!(summary.copied_bytes, 32);
+    assert!(summary.nonalloc_relocations);
+    assert_eq!(summary.link_order_sections, [5]);
+    assert_eq!(&hints[2..], &[0; 4]);
+    assert!(classes[2..].iter().all(|c| !c.named() && !c.copied()));
 }
 
 #[test]
