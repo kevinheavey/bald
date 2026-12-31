@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -125,13 +126,14 @@ def fetch_source(info):
     problem, gone, part = None, True, path.with_name(f".{path.name}.{os.getpid()}")
     for attempt in range(7):
         try:
-            request = urllib.request.Request(address(source["url"]), headers={"User-Agent": "link-corpus"})
-            digest = hashlib.sha256()
-            with urllib.request.urlopen(request, timeout=120) as answer, open(part, "wb") as file:
-                while data := answer.read(1 << 20):
-                    digest.update(data)
-                    file.write(data)
-            if digest.hexdigest() == source["checksum"]:
+            if attempt % 2:     # Some servers refuse the TLS of Python's OpenSSL. Homebrew uses this program, too.
+                subprocess.run(["/usr/bin/curl", "-fsSL", "--proto-redir", "=https,http", "-A", "link-corpus", "-m", "600", "-o", part, "--", address(source["url"])],
+                               check=True, capture_output=True)
+            else:
+                request = urllib.request.Request(address(source["url"]), headers={"User-Agent": "link-corpus"})
+                with urllib.request.urlopen(request, timeout=120) as answer, open(part, "wb") as file:
+                    shutil.copyfileobj(answer, file)
+            if sha256(part) == source["checksum"]:
                 part.replace(path)
                 return None
             problem, gone = "its source has another checksum", True
