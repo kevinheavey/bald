@@ -24,6 +24,10 @@ theorem State.split_exact (s : State) : split s = (s.chosen,{s with chosen := {}
 @[noinline] def State.release (s : State) : HashMap String Nat × State := (s.offers,{s with offers := {}})
 theorem State.release_exact (s : State) : release s = (s.offers,{s with offers := {}}) := rfl
 
+/-- The number of files so far. The compiler can move a plain `s.chosen.order.size` behind the next load, which then copies the whole table of names. -/
+@[noinline] def State.count (s : State) : Nat × State := (s.chosen.order.size,s)
+theorem State.count_exact (s : State) : count s = (s.chosen.order.size,s) := rfl
+
 def State.load (s : State) (x : Candidate) : Result State := do
   let (chosen,s) := s.split
   return {s with chosen := ← chosen.load x}
@@ -220,11 +224,11 @@ LLD also loads members that nothing refers to in the end, for `name` and `__real
 and whether `__wrap_name` is strong if nothing defines it. -/
 def wrap (q : Request) (fuel : Nat) : State × Waits × List (String × Bool) → String → Result (State × Waits × List (String × Bool)) := fun (s,w,used) name => do
   if !s.knows name then return (s,w,used)
-  let before := s.chosen.order.size
+  let (before,s) := s.count
   let strong := !s.weak w name
   let s ← ask fuel s ("__wrap_" ++ name) !strong
   let w := w.follow q before s
-  let before := s.chosen.order.size
+  let (before,s) := s.count
   let s ← if (w["__real_" ++ name]?).any (·.2) then ask fuel s name (s.weak w name) else pure s
   return (s,w.follow q before s,used ++ [(name,strong)])
 
@@ -237,7 +241,7 @@ def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result 
     if x matches .shared .. then return (s,w)
     let n := s.members.size
     return ({s with members := s.members.push x, offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name n},w)
-  let before := s.chosen.order.size
+  let (before,s) := s.count
   let s ← pull fuel (← s.load x) (mentions x)
   return (s,w.follow q before s)
 
@@ -256,7 +260,7 @@ def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (
   let table ← chosen.table.need q.firstNeeds
   let (s,w) ← files.foldlM (arrive q fuel) ({chosen := {chosen with table}},HashMap.ofList (q.early.map (·,(true,true))))
   let table ← s.chosen.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
-  let before := s.chosen.order.size
+  let (before,s) := s.count
   let s ← pull fuel {s with chosen := {s.chosen with table}} q.wanted
   let w := q.wanted.foldl (·.insert · (true,true)) (w.follow q before s)
   let (s,w,used) ← wraps.eraseDups.foldlM (wrap q fuel) (s,w,[])

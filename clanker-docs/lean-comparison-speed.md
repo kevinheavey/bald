@@ -55,8 +55,15 @@ comparison 39 s (LLD 18, four CPUs). Two steps took far longer than their work n
 now give the compiler faster code and prove that it computes the same. The definitions that other proofs read are unchanged.
 The check fell from 83 s to between 62 and 70 s (one run before, two after), and from 99 to 74 s of CPU time. Links with few exports gain less.
 
-What is left in planning: opening the inputs takes 10 s, although one pass over them takes under 4 s, and the scan of relocations 7 s.
 The rest of the comparison is spread over many functions.
+
+## A table copied for each loaded file
+
+With libraries in LLD's mode, [`Lazy.arrive`](../verification/SystemLinkLazy.lean) counted the files, loaded one and then used the count. The compiler
+moved the count behind the load. The old state was then still in use, so each load copied the table of all names. `State.count` returns the state together with
+the number, which keeps the order, as `split` and `release` do for other fields. Look for `lean_copy_expand_array` in a profile to find such copies.
+
+On the same link, opening the inputs fell from 7.1 to 4.3 s (two runs each, alternating). Reading them takes 2.6 s of that.
 
 ## Repeating the comparison
 
