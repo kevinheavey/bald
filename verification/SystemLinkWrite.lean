@@ -5,6 +5,38 @@ namespace SystemLink
 open Std
 open CoreLink.Patch (put)
 
+/-- The number of the first list that has each key, counted from `i`. `LinkFirst.owners` is a function, and the compiler would build its table for each key. -/
+private def firstWith [BEq κ] [Hashable κ] : List (List κ) → Nat → HashMap κ Nat → HashMap κ Nat
+  | [], _, m => m
+  | ks::rows, i, m => firstWith rows (i+1) (ks.foldl (·.insertIfNew · i) m)
+
+private theorem inserted [BEq κ] [Hashable κ] [LawfulBEq κ] [LawfulHashable κ] (ks : List κ) (i : Nat) (m : HashMap κ Nat) (q : κ) :
+    (ks.foldl (·.insertIfNew · i) m)[q]? = m[q]?.or (if ks.any (· == q) then some i else none) := by
+  induction ks generalizing m with
+  | nil => simp
+  | cons k ks ih =>
+    rw [List.foldl_cons,ih,HashMap.getElem?_insertIfNew]
+    by_cases same : k = q
+    · subst same
+      cases h : m[k]? with
+      | none =>
+        have out : ¬k ∈ m := by simpa using h
+        simp [out]
+      | some v =>
+        have mem : k ∈ m := by rw [HashMap.mem_iff_isSome_getElem?,h]; rfl
+        simp [mem]
+    · simp [same]
+
+private theorem firstWith_get [BEq κ] [Hashable κ] [LawfulBEq κ] [LawfulHashable κ] (rows : List (List κ)) (i : Nat) (m : HashMap κ Nat) (q : κ) :
+    (firstWith rows i m)[q]? = m[q]?.or ((rows.findIdx? (·.any (· == q))).map (·+i)) := by
+  induction rows generalizing i m with
+  | nil => simp [firstWith]
+  | cons ks rows ih =>
+    rw [firstWith,ih,inserted,Option.or_assoc,List.findIdx?_cons]
+    cases ks.any (· == q) with
+    | true => simp
+    | false => simp [Function.comp_def,Nat.add_assoc,Nat.add_comm 1]
+
 namespace Image
 variable (x : Image)
 
@@ -30,8 +62,27 @@ private def slots : ByteArray :=
     (List.range x.plan.calls.size).map (fun i => x.slot (Plt.unbound x.plt x.machine i)) ++
     x.plan.resolvers.toList.map fun k => x.slot (x.defined k))
 
+/-- The output section that holds section `n` of file `f`. -/
+private def owner (f n : Nat) : Option Nat :=
+  x.layout.sections.findIdx? fun s => s.pieces.any fun (a,_) =>
+    let atom := x.plan.atoms[a]!
+    atom.file == f && atom.data.index == n
+
+/-- The same for all sections, for a table with many symbols. -/
+private def owners : HashMap (Nat × Nat) Nat :=
+  firstWith (x.layout.sections.toList.map fun s => s.pieces.toList.map fun (a,_) => let atom := x.plan.atoms[a]!; (atom.file,atom.data.index)) 0 {}
+
+private theorem owners_get : (fun f n => x.owners[(f,n)]?) = x.owner := by
+  funext f n
+  unfold owners owner
+  generalize x.layout.sections = sections
+  obtain ⟨sections⟩ := sections
+  rw [firstWith_get,List.findIdx?_toArray,List.findIdx?_map]
+  simp only [← Array.any_toList,Function.comp_def,List.any_map,HashMap.getElem?_empty,Option.none_or,Nat.add_zero,Option.map_id']
+  rfl
+
 /-- The number of the section header holding an address of this row. -/
-private def header (r : Row) : Nat :=
+private def header (owner : Nat → Nat → Option Nat) (r : Row) : Nat :=
   if !r.defined then 0 else
     let within := fun (a : Nat) => (x.layout.sections.findIdx? fun s => s.addr ≤ a && a < s.addr+s.size)
     let find := fun (name : String) => (x.layout.at_[name]?).getD 0 + 1
@@ -43,18 +94,26 @@ private def header (r : Row) : Nat :=
       match x.plan.place k with
       | .absolute _ | .layout false => 0xfff1
       | .inside f n _ =>
-        let owner := x.layout.sections.findIdx? fun s => s.pieces.any fun (a,_) =>
-          let atom := x.plan.atoms[a]!
-          atom.file == f && atom.data.index == n
-        (owner.or (within (x.value r))).elim 0xfff1 (·+1)
+        ((owner f n).or (within (x.value r))).elim 0xfff1 (·+1)
       -- A label can be the end of the last section.
       | .layout true => (within (x.value r)).getD (x.layout.sections.size-1) + 1
       | _ => 0xfff1
 
-private def symbols : ByteArray :=
+private def symbolsWith (owner : Nat → Nat → Option Nat) : ByteArray :=
   join (x.tables.rows.toList.map fun r =>
     join (x.machine.format.writeSymbol ((x.tables.stringAt[r.name]?).getD 0) (r.binding*16+r.kind) r.visibility
-      (x.header r) (x.value r) r.size))
+      (x.header owner r) (x.value r) r.size))
+
+private def symbols : ByteArray := x.symbolsWith x.owner
+
+private def symbolsOnce : ByteArray :=
+  let owners := x.owners
+  x.symbolsWith fun f n => owners[(f,n)]?
+
+@[csimp] private theorem symbols_once : @symbols = @symbolsOnce := by
+  funext x
+  unfold symbols symbolsOnce
+  rw [← owners_get]
 
 private def rela (es : Array Entry) : ByteArray :=
   let w := x.machine.word

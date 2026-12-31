@@ -65,6 +65,15 @@ the number, which keeps the order, as `split` and `release` do for other fields.
 
 On the same link, opening the inputs fell from 7.1 to 4.3 s (two runs each, alternating). Reading them takes 2.6 s of that.
 
+## Sections of dynamic symbols in the Lean linker
+
+The Lean linker took 195 to 214 s for the same link. For each dynamic symbol, [the writer](../verification/SystemLinkWrite.lean) searched all sections
+for the one with its definition. `symbols_once` proves that one hash map for all symbols gives the same table. The link now takes 107 s and
+gives the same bytes.
+
+A first version used [`LinkFirst.owners`](../verification/LinkFirst.lean) and was much slower than the search. Its index is a function, so the compiler
+can move the construction of the table into each call. Keep a table that is used many times in a value with data, such as a `HashMap`.
+
 ## Repeating the comparison
 
 Build each revision in its own directory with `scripts/build-link-checkers.sh DIRECTORY`.
