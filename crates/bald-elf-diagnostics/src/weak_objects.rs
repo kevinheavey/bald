@@ -6,7 +6,12 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 
+fn ignored(elf: &ElfArgs) -> FxHashSet<&[u8]> {
+    elf.linking.ignore_unresolved.iter().map(|name| name.as_bytes()).collect()
+}
+
 pub(crate) fn candidates(resolution: &Resolution<'_>, elf: &ElfArgs) -> Vec<GlobalId> {
+    let ignored = ignored(elf);
     resolution
         .undefined
         .iter()
@@ -15,7 +20,7 @@ pub(crate) fn candidates(resolution: &Resolution<'_>, elf: &ElfArgs) -> Vec<Glob
         .filter(|id| {
             let global = &resolution.globals[id.index()];
             global.strong_reference().is_none()
-                && !elf.linking.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name())
+                && !ignored.contains(global.name())
                 && matches!(global.def, Definition::WeakUndef | Definition::Dynamic { weak: true, .. })
         })
         .collect()
@@ -68,6 +73,8 @@ pub(crate) fn check_imports(
     (dsos, kept): (&[SharedObject], &[&SharedObject]),
     (imports, strong_ir, layout): (&[GlobalId], &[bald_script_name::Name], MapLayout<'_, '_>),
 ) -> anyhow::Result<()> {
+    let ignored = ignored(elf);
+    let strong_ir: FxHashSet<&[u8]> = strong_ir.iter().map(|name| name.as_bytes()).collect();
     for &id in imports {
         let global = &resolution.globals[id.index()];
         let (source, required) = match global.def {
@@ -83,8 +90,8 @@ pub(crate) fn check_imports(
         };
         if source.dso().and_then(|id| dsos.get(id.index())).is_some_and(|provider| !provider.as_needed)
             || kept.iter().any(|dso| dso.definition(global.name()).is_some())
-            || elf.linking.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name())
-            || !required && !strong_ir.iter().any(|name| name.as_bytes() == global.name())
+            || ignored.contains(global.name())
+            || !required && !strong_ir.contains(global.name())
             || !live_reference(files, resolution, layout, id)
         {
             continue;

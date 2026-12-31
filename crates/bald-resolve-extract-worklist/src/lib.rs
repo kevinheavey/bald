@@ -181,6 +181,7 @@ pub fn seed_command_line<'link>(
     worklist: &mut Worklist<'link, '_>,
 ) {
     let mut queue = QueueWriter::new(&mut worklist.queue, want_why.then_some(&mut worklist.causes));
+    let forced: rustc_hash::FxHashSet<&[u8]> = forced.iter().map(|name| name.as_bytes()).collect();
     // GNU does not apply --wrap to option-level -u names.
     for name in undefined {
         let name: &'link [u8] = storage.retain(name.clone().into_bytes());
@@ -188,7 +189,7 @@ pub fn seed_command_line<'link>(
             continue;
         };
         let mut queued = QueueEntry::new::<false>(worklist.lazy, entry);
-        queued.early = forced.iter().any(|forced| forced.as_bytes() == name);
+        queued.early = forced.contains(name);
         queue.push(queued, || (name, WhyReferrer::CommandLine));
     }
 }

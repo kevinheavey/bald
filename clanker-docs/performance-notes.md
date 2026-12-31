@@ -14410,3 +14410,14 @@ With 8,000 profiled COMDATs in one object, the link went from 5.0 to 0.05 s (LLD
 A Mach-O link that keeps a cache compared each atom's section with every `-sectcreate` and `section$start$`/`section$end$` name,
 except in the parallel merge, from 16,384 atoms on, which does so once for each output section. Names that no atom goes to are now
 left out first (`reached`). With 4,000 `-sectcreate` options and as many atoms, a cold link went from 0.23 to 0.04 s.
+
+`--why-live` searched the whole graph of references from each symbol that its glob matched, back to the nearest root. One search from
+all roots now finds the same chains (`Paths`), and the report is buffered: 4,000 functions that call each other as a tree take 0.03 s
+instead of 0.46, a chain of as many (278 MB of report) 1.8 s instead of 7.2. Sections in a cycle that no root reaches had a chain to
+wherever the search ended. It now ends at the cycle's first section.
+
+Several passes compared two lists of names from the command line or a script name by name. They now use sets: `-u` with `--wrap`,
+`--trace-symbol`, `--require-defined` and the PROVIDEs of a script (`used_roots` also went through all assignments again for each `-u` name),
+`--wrap` with the names that a script reads, and `--ignore-unresolved-symbol` with weak names. With 12,000 of each, `--undefined` and
+`--defsym` took 2.0 s and take 0.21; 32,000 `-u` and `--require-defined` names of archive members took 4.1 s and take 0.3.
+`bald-undefined-diagnose` still scans the ignored names for each undefined one, as proofs cover that code.

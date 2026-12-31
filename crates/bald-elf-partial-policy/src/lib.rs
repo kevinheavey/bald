@@ -139,6 +139,12 @@ pub fn used_roots(
     mut roots: Vec<bald_script_name::Name>,
     force: &mut Option<Vec<bald_script_name::Name>>,
 ) -> Vec<bald_script_name::Name> {
+    let script = args.elf.script.script_sections.as_ref();
+    // The names that a script's PROVIDEs define, gathered once: a root that no input mentions looks here.
+    let provided = std::cell::LazyCell::new(|| {
+        let assignments = script.into_iter().flat_map(|script| script.effective_assignments());
+        assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect::<std::collections::HashSet<_>>()
+    });
     if args.elf.linking.ld_lld && !args.elf.dynamic.undefined.is_empty() && !args.elf.dynamic.wrap.is_empty() {
         return wrapped_used_roots(
             &args.elf.dynamic.undefined,
@@ -148,13 +154,7 @@ pub fn used_roots(
             }),
             roots,
             force,
-            |name| {
-                args.elf
-                    .script
-                    .script_sections
-                    .as_ref()
-                    .is_some_and(|script| script.effective_assignments().any(|a| a.provide && a.name == name))
-            },
+            |name| provided.contains(name),
         );
     }
     if args.elf.linking.ld_lld && !args.elf.dynamic.undefined.is_empty() {
@@ -172,14 +172,13 @@ pub fn used_roots(
                 break;
             }
         }
-        let script = args.elf.script.script_sections.as_ref();
         // Without SECTIONS, LLD defines a demanded `_end` or `etext`, and can export it.
         let bounds = !args.elf.output_kind.is_relocatable() && script.is_none_or(|script| script.insert().is_some());
         roots.retain(|name| {
             let name = name.as_bytes();
             !unseen.contains(name)
                 || bounds && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
-                || script.is_some_and(|s| s.effective_assignments().any(|a| a.provide && a.name == name))
+                || provided.contains(name)
         });
     }
     roots

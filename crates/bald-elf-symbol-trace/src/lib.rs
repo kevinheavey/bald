@@ -142,9 +142,10 @@ pub fn command_line<'a>(
     if !lld || requested.is_empty() {
         return Ok(());
     }
-    let mut stdout = std::io::stdout().lock();
+    let requested: HashSet<&[u8]> = requested.iter().map(|name| name.as_bytes()).collect();
+    let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
     for name in forced {
-        if requested.iter().any(|trace| trace.as_bytes() == name) {
+        if requested.contains(name) {
             writeln!(stdout, "<internal>: reference to {}", String::from_utf8_lossy(name))?;
         }
     }

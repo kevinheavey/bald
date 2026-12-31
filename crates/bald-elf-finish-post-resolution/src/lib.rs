@@ -123,7 +123,8 @@ fn report_why_live(
         diagnostics.warn(format_args!("--why-live: nothing was collected, so everything is live (--gc-sections)"));
     }
     let chains = bald_gc_why_live::why_live(files, resolution, discarded, options.entry, options.symbols, lld)?;
-    let mut stdout = std::io::stdout().lock();
+    // A glob can report millions of lines.
+    let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
     let place = |&section: &InputSectionId| section_label(files, section);
     let mut write = || -> std::io::Result<()> {
         for chain in &chains {

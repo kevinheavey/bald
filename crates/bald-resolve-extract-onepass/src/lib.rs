@@ -519,6 +519,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     }
     // Command-line roots (-u, the entry): forced ones at the start, the rest
     // after the last input.
+    let forced: rustc_hash::FxHashSet<&[u8]> = roots.forced.iter().map(|name| name.as_bytes()).collect();
     for name in roots.undefined {
         let bytes = name.as_bytes();
         let Some(found) =
@@ -526,7 +527,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         else {
             continue;
         };
-        let early = roots.forced.iter().any(|forced| forced.as_bytes() == bytes);
+        let early = forced.contains(bytes);
         let referrer = if early { 0 } else { end as u32 };
         roots_list.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
     }

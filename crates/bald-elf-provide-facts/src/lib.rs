@@ -409,15 +409,18 @@ pub fn adjusted(
             let used_undefined = |name: &[u8]| spelled.as_ref().is_some_and(|m| m.mentioned(name) && !m.defined(name));
             bald_script_wrap::lld_declare(script, &elf.dynamic.wrap, used_undefined)
         });
+        let (values, aliases) =
+            (elf.dynamic.defsyms.iter().map(|d| &d.0), elf.dynamic.defsym_aliases.iter().map(|d| &d.0));
+        // It grows with the names added below: a wrapper can be wrapped itself.
+        let mut assigned: FxHashSet<String> = values.chain(aliases).cloned().collect();
         for name in &elf.dynamic.wrap {
-            let wrapper = format!("__wrap_{name}");
-            let assigned = elf.dynamic.defsyms.iter().any(|(n, _)| *n == wrapper)
-                || elf.dynamic.defsym_aliases.iter().any(|(n, _)| *n == wrapper);
+            let wrapped = assigned.contains(&format!("__wrap_{name}"));
             let defined = regular.defined(name.as_bytes());
             if declared.contains(name)
-                || (assigned && !defined && !dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes())))
+                || (wrapped && !defined && !dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes())))
             {
                 elf.dynamic.defsyms.push((name.clone(), 0));
+                assigned.insert(name.clone());
             }
         }
         restore_simple_command_definitions(&mut elf);
