@@ -46,7 +46,7 @@ variable {ρ α : Type} [bald_reloc.Foreign ρ]
 
 /-- Direct interface for an ordered batch. Only section readers remain
 per job. Prepared.production consumes this result on the same program. -/
-theorem prepare {xs : List BaldStage.Given}
+theorem prepare_scan {xs : List BaldStage.Given}
     (layouts : bald_input_parse.Layouts α) (parsed : Ordered α p s xs)
     (raw : ∀ x ∈ xs, DriverGnuDomain.regular x.bytes = true)
     (few : p.files.length ≤ 64) (returned : Returned β γ s p.files p.binding)
@@ -76,10 +76,10 @@ theorem fromDriver (settings : LinkReference.Command.State → BaldStage.Setting
     (flags : Built ρ s files res) (reads : Sections (asBald q) s) :
     (asBald q).files ≠ [] ∧ Prepared (asBald q) s ∧ Produces (asBald q) s := by
   obtain ⟨len,ne,few,bound,_,parsed,raw⟩ := loaded settings laws decode tail domain ready run
-  have h := prepare laws.layouts parsed raw few (binding _ bound) (placements.trans len.symm) flags reads
+  have h := prepare_scan laws.layouts parsed raw few (binding _ bound) (placements.trans len.symm) flags reads
   exact ⟨ne,h,h.production⟩
 
 #print axioms Returned.columns
-#print axioms prepare
+#print axioms prepare_scan
 #print axioms fromDriver
 end LinkReference.Equivalence.DriverScanPrograms

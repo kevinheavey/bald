@@ -46,10 +46,6 @@ elf	gc-edges	Walk	Walk.closure	155
 elf	gc-edges	Walk	Walk.refused	155
 elf	gc-link-order	GcLinkOrderDriver	BaldStage.GcLinkOrder.Drives.sound	130
 elf	gc-link-order	GcLinkOrderDriver	BaldStage.GcLinkOrder.Inputs.link	130
-elf	got-reach	GotRewrite	Got.Rewrite.classified	152
-elf	got-reach	GotRewrite	Got.Rewrite.rewrite_exact	152
-elf	got-reach	GotScan	Got.Scan.legacy_exact	152
-elf	got-reach	GotScan	Got.Scan.scan_covers	152
 elf	header-fits	HeaderFits125Driver	HeaderFits125.pie	130
 elf	header-fits	HeaderFits125Finished	HeaderFits125.delivered	130
 elf	input-cache-index	DecodedRows	DecodedRows.collect_exact	later
@@ -104,6 +100,7 @@ elf	layout-dyn-gnu-order	ExportTable	ExportTable.ordered	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.all_from	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.copy_seated	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.seated	143
+elf	layout-dyn-got	StaticIfuncExample	StaticIfuncExample.two	149
 elf	layout-dyn-imports	ImportEntries	ImportEntries.one_address	143
 elf	layout-linker-names	AddressedStage	AddressedStage.addressed	see layout-note-groups
 elf	layout-linker-names	EdgeParts	EdgeParts.rests	see layout-note-groups

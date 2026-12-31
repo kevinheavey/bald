@@ -154,6 +154,12 @@ def Resolved.answered (r : Resolved) (o : Options) : Result Unit := do
 def ObjectFile.listed (file : ObjectFile) : List Comdat :=
   file.comdats.map fun g => {g with members := g.members.filter fun n => file.groups.any fun ms => ms.contains n && ms.isPrefixOf g.members}
 
+/-- The sections of each file that left with a lost COMDAT copy. A script that throws sections away adds more to `dropped`, and so do sections that describe others. -/
+def Resolved.outvoted (r : Resolved) : Array (HashSet Nat) :=
+  (r.files.foldl (init := (({} : HashSet String),(#[] : Array (HashSet Nat)))) fun (seen,lost) file =>
+    let (seen,members) := Choosing.compete seen file.listed
+    (seen,lost.push members)).2
+
 /-- Strong definitions in sections that left only because they describe one of a lost COMDAT copy (SHF_LINK_ORDER), by file and symbol. -/
 def Resolved.trailing (r : Resolved) : List (Nat × Nat) :=
   let found := (List.range r.files.size).flatMap fun f =>
@@ -165,9 +171,7 @@ def Resolved.trailing (r : Resolved) : List (Nat × Nat) :=
           | .inside n => r.dropped[f]!.contains n && file.sections[n]!.flags &&& 0x80 != 0
           | _ => false).map (f,·)
   if found.isEmpty then [] else
-    let (_,lost) := r.files.foldl (init := (({} : HashSet String),(#[] : Array (HashSet Nat)))) fun (seen,lost) file =>
-      let (seen,members) := Choosing.compete seen file.listed
-      (seen,lost.push members)
+    let lost := r.outvoted
     found.filter fun (f,i) => match r.files[f]!.symbols[i]!.location with
       | .inside n => !lost[f]!.contains n
       | _ => false
@@ -385,22 +389,26 @@ def Fate.stray (x : Fate) (atoms : List Atom) : Option String :=
       | _ => false
     if ends || excluded then some g.name else none
 
-/-- Code that stays uses a name whose only definition left with a COMDAT copy or with a section that it describes. GNU ld, LLD and Bald refuse
-even a weak use then, and do not put a name of the layout in its place, apart from three for GNU ld. -/
+/-- Code that stays uses a name whose only definition left. If that was in a section that describes one of a lost COMDAT copy, GNU ld, LLD and Bald
+refuse even a weak use, and do not put a name of the layout in its place, apart from three in a program for GNU ld. A strong definition in the lost copy itself
+turns into an undefined name, which a program needs. They let a shared library leave it to others, which we refuse. A weak one turns into a weak name
+that nobody defines. -/
 def Fate.deprived (x : Fate) (atoms : List Atom) : Option String :=
   let r := x.link.source
   if x.table.isSome || r.dropped.all (·.isEmpty) then none else
     let used := HashSet.ofList <| atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map (x.link.key a.file)
     let bare := (used.toList.filterMap (r.globals[·]?)).filter fun g => match g.owner with
       | .undefined => true
-      | .layout _ => !(x.options.definitions.any (·.name == g.name)) && (x.options.lazy || !["_end","_edata","__bss_start"].contains g.name)
+      | .layout _ => !(x.options.definitions.any (·.name == g.name)) && (x.options.lazy || x.options.kind == .shared || !["_end","_edata","__bss_start"].contains g.name)
       | _ => false
     if bare.isEmpty then none else
-      let gone := HashSet.ofList <| (r.files.toList.zip r.dropped.toList).flatMap fun (file,dropped) =>
+      let gone := fun (wanted : Bool → Nat → Bool) => HashSet.ofList <| (r.files.toList.zip (r.dropped.toList.zip r.outvoted.toList)).flatMap fun (file,dropped,lost) =>
         if dropped.isEmpty then [] else file.symbols.toList.flatMap fun s => match s.location with
-          | .inside n => if s.binding != 0 && dropped.contains n then definedNames s.name else []
+          | .inside n => if s.binding != 0 && dropped.contains n && wanted (lost.contains n) s.binding then definedNames s.name else []
           | _ => []
-      (bare.find? (gone.contains ·.name)).map (·.name)
+      let trailing := gone fun lost _ => !lost
+      let outvoted := gone fun lost binding => lost && binding != 2
+      (bare.find? fun g => trailing.contains g.name || g.owner == .undefined && outvoted.contains g.name).map (·.name)
 
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/

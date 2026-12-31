@@ -512,8 +512,6 @@ DriverOptionsFinishDirect
 DriverOptionsFinishPC
 DriverOptionsFinishRead
 DriverOptionsFinishReady
-DriverOrderedLoad
-DriverOrderedLoadControls
 DriverOrderedLoadLive
 DriverOriginPair
 DriverOriginPairControls

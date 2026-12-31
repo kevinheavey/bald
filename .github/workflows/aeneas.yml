@@ -189,34 +189,39 @@ jobs:
           - {formats: macho, shard: 1/3}
           - {formats: macho, shard: 2/3}
           - {formats: macho, shard: 3/3}
-          - {formats: pe, shard: 1/3}
-          - {formats: pe, shard: 2/3}
-          - {formats: pe, shard: 3/3}
+          - {formats: pe, shard: 1/4}
+          - {formats: pe, shard: 2/4}
+          - {formats: pe, shard: 3/4}
+          - {formats: pe, shard: 4/4}
           - {formats: wasm, shard: 1/3}
           - {formats: wasm, shard: 2/3}
           - {formats: wasm, shard: 3/3}
-          - {formats: args relink elf, shard: 1/22}
-          - {formats: args relink elf, shard: 2/22}
-          - {formats: args relink elf, shard: 3/22}
-          - {formats: args relink elf, shard: 4/22}
-          - {formats: args relink elf, shard: 5/22}
-          - {formats: args relink elf, shard: 6/22}
-          - {formats: args relink elf, shard: 7/22}
-          - {formats: args relink elf, shard: 8/22}
-          - {formats: args relink elf, shard: 9/22}
-          - {formats: args relink elf, shard: 10/22}
-          - {formats: args relink elf, shard: 11/22}
-          - {formats: args relink elf, shard: 12/22}
-          - {formats: args relink elf, shard: 13/22}
-          - {formats: args relink elf, shard: 14/22}
-          - {formats: args relink elf, shard: 15/22}
-          - {formats: args relink elf, shard: 16/22}
-          - {formats: args relink elf, shard: 17/22}
-          - {formats: args relink elf, shard: 18/22}
-          - {formats: args relink elf, shard: 19/22}
-          - {formats: args relink elf, shard: 20/22}
-          - {formats: args relink elf, shard: 21/22}
-          - {formats: args relink elf, shard: 22/22}
+          - {formats: args relink elf, shard: 1/26}
+          - {formats: args relink elf, shard: 2/26}
+          - {formats: args relink elf, shard: 3/26}
+          - {formats: args relink elf, shard: 4/26}
+          - {formats: args relink elf, shard: 5/26}
+          - {formats: args relink elf, shard: 6/26}
+          - {formats: args relink elf, shard: 7/26}
+          - {formats: args relink elf, shard: 8/26}
+          - {formats: args relink elf, shard: 9/26}
+          - {formats: args relink elf, shard: 10/26}
+          - {formats: args relink elf, shard: 11/26}
+          - {formats: args relink elf, shard: 12/26}
+          - {formats: args relink elf, shard: 13/26}
+          - {formats: args relink elf, shard: 14/26}
+          - {formats: args relink elf, shard: 15/26}
+          - {formats: args relink elf, shard: 16/26}
+          - {formats: args relink elf, shard: 17/26}
+          - {formats: args relink elf, shard: 18/26}
+          - {formats: args relink elf, shard: 19/26}
+          - {formats: args relink elf, shard: 20/26}
+          - {formats: args relink elf, shard: 21/26}
+          - {formats: args relink elf, shard: 22/26}
+          - {formats: args relink elf, shard: 23/26}
+          - {formats: args relink elf, shard: 24/26}
+          - {formats: args relink elf, shard: 25/26}
+          - {formats: args relink elf, shard: 26/26}
           - {formats: driver, shard: 1/4}
           - {formats: driver, shard: 2/4}
           - {formats: driver, shard: 3/4}

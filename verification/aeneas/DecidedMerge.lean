@@ -32,9 +32,11 @@ structure Accepts (walk : Walk) (obj : bald_input_types.ObjectFile) (i : Std.Usi
   merges : walk.naming.merge_sections = true
   replacing : walk.naming.replacing_script = false
 
-private theorem accepted {h : bald_elf_abi.Shdr} {data : Slice Std.U8} {n : Std.Usize} {b : Bool} (judged : bald_layout_bin_classify.bald_merge_eligibility.is_mergeable h data (n != 0#usize) = ok b) (yes : b = true) :
+/-- The caller proves `counted` by syntax alone. For another test of the count, Lean would unfold the machine numbers without end. -/
+private theorem accepted {h : bald_elf_abi.Shdr} {data : Slice Std.U8} {n : Std.Usize} {relocated b : Bool} (judged : bald_layout_bin_classify.bald_merge_eligibility.is_mergeable h data relocated = ok b)
+    (counted : relocated = (n != 0#usize)) (yes : b = true) :
     n = 0#usize ∧ _root_.bald_merge_eligibility.Mergeable (headerOf h) data.val false := by
-  subst yes
+  subst yes counted
   rw [same] at judged
   obtain ⟨b,ran,exact_⟩ := _root_.bald_merge_eligibility.mergeable_exact (headerOf h) data (n != 0#usize)
   rw [judged] at ran
@@ -84,7 +86,7 @@ theorem decided {COMMON : Bool} (walk : Walk) (obj : bald_input_types.ObjectFile
   have judged := ‹bald_layout_bin_classify.bald_merge_eligibility.is_mergeable header _ _ = ok _›
   have replacing := ‹¬walk.naming.replacing_script = true›
   have count := ‹bald_input_types.ObjectFile.relocation_count obj i = ok _›
-  obtain ⟨none_,entries⟩ := accepted judged ‹_›
+  obtain ⟨none_,entries⟩ := accepted judged (by with_reducible rfl) ‹_›
   exact Gives.ret fun _ => ⟨header,_,read,by rw [got]; exact congrArg ok (went ‹_›),by rw [count,none_],entries,‹walk.naming.merge_sections = true›,by simpa using replacing⟩
 
 #print axioms decided

@@ -477,7 +477,8 @@ def check(job):
     folder.mkdir()
     args = scenario(seed, folder, indirect=True)
     accepted, errors = [], {}
-    for label, command in {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}.items():
+    commands = {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}
+    for label, command in commands.items():
         # With a script, the search for sections needs the linker's map.
         mapped = seed >= PLACED and label != "own"
         p = subprocess.run([*command, *args, "-o", label, *(["-Map", f"{label}.map"] if mapped else [])], cwd=folder, text=True, capture_output=True, timeout=60)
@@ -490,7 +491,14 @@ def check(job):
     problems = []
     if "own" in accepted:
         files = [a for a in accepted]
-        p = subprocess.run([tools["checker"], *files, "--", *args], cwd=folder, text=True, capture_output=True, timeout=60)
+        judge = lambda: subprocess.run([tools["checker"], *files, "--", *args], cwd=folder, text=True, capture_output=True, timeout=60)
+        p = judge()
+        # The checker does not search for a section that nothing uses, but a file can export its limits. The map has its place.
+        unplaced = [label for label in files if label != "own" and seed < PLACED and f"differs {label}: exported limits" in p.stdout.splitlines()]
+        for label in unplaced:
+            subprocess.run([*commands[label], *args, "-o", label, "-Map", f"{label}.map"], cwd=folder, capture_output=True, check=True, timeout=60)
+            (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text()))
+        p = judge() if unplaced else p
         rows = [] if p.returncode == 3 else p.stdout.splitlines()
         if p.returncode == 3:
             accepted, files = ["outside"], []

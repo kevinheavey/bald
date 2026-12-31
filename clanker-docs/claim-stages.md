@@ -611,7 +611,9 @@ data and leave the GOT to the loader. `Means` wants one answer for the whole pro
 A section with `SHF_LINK_ORDER` whose owner lost its COMDAT group goes with it, for Bald and the Lean linker, and its definitions, too (`system_masks`). But they still count when a linker looks
 for a second strong definition of a name, and any use of a name fails if its only definition left so or with a lost group. Until 2026-12-30 the Lean linker accepted both, so the claim was false for such links.
 Now it refuses them like GNU ld, LLD and Bald (`Resolved.unrivalled` and `Fate.deprived`). `ClashesFor` doesn't name them yet, so the claim doesn't ask Bald to refuse them. GCC 10 and older make such sections
-for `-fpatchable-function-entry`, but without a definition. Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+for `-fpatchable-function-entry`, but without a definition. A weak definition that left with a lost group itself counts for nothing: the name is then a weak one
+without a definition. In LLD mode the claim is false if another file needs that name: LLD forgets the need, and so does Bald, but the Lean linker reports an undefined name (`FORGOTTEN` in
+[link_mode_differences.py](../verification/link_mode_differences.py)). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
 
 **Storage that a library's weak variable replaces.** Until 2026-12-30 the claim was also false for a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses
 directly (`int v;` compiled with `-fcommon -fno-pic`, linked with `ld ./lib.so main.o`). GNU ld and Bald in GNU mode copy the library's variable, with its initial value. The Lean linker gave the program storage of its own with

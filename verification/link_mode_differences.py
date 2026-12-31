@@ -397,6 +397,30 @@ def definitions_behind_lost_groups():
             yield f"lost {binding} definition of {name}", Case(files, "-static --gc-sections m.o a.o", linked, "", "")
 
 
+def definitions_in_lost_groups():
+    """A definition in a COMDAT copy that lost. The name is then undefined, or a weak one without a definition if the lost one was weak. So a name of the layout
+    can take its place, and a shared library can leave it to others, though the Lean linker refuses that."""
+    group = '.section .text.g,"axG",@progbits,g,comdat\n.weak g\ng: ret\n'
+    lost = lambda binding, name, use: f"{group}.{binding} {name}\n{name}: ret\n.text\nnop\n"+(f"mov {name}@GOTPCREL(%rip),%rax\n" if use else "")
+    uses = {"no": "", "a weak": ".weak f\nmov f@GOTPCREL(%rip),%rax\n", "a strong": "mov f@GOTPCREL(%rip),%rax\n"}
+    for binding in ("globl", "weak"):
+        for own in (False, True):
+            for use, code in uses.items():
+                for output in ("static", "pie", "shared"):
+                    files = {"m": start("call g") if output != "shared" else ".text\nnop\n", "g": group, "a": lost(binding, "f", own), "b": code}
+                    asked = binding == "globl" and (own or use != "no") or use == "a strong"
+                    want = REFUSED if asked and output != "shared" else "linked"
+                    # LLD forgets the strong use, and so does Bald in its mode.
+                    other = {"lld": ("linked", ""), "bald": ("linked", "")} if binding == "weak" and want == REFUSED else {}
+                    if binding == "globl" and asked and output == "shared":
+                        other = {"lean gnu": (REFUSED, "it has no undefined name for the lost one"), "lean": (REFUSED, "")}
+                    yield (f"{binding} definition in a lost group{', used there' if own else ''}, {use} use, {output}",
+                           Case(files, f"{KINDS[output]} g.o m.o a.o b.o", linked, want, want, other=other))
+        for name in ("etext", "_end", "__ehdr_start"):
+            files = {"m": start("call g"), "g": group, "a": lost(binding, name, True)}
+            yield f"{binding} definition of {name} in a lost group", Case(files, "-static g.o m.o a.o", linked, "linked", "linked")
+
+
 def storage_and_libraries():
     """Tentative storage, a weak definition and a library's variable of one name, in each order."""
     word = ".data\n.{} v\n.type v,@object\n.size v,{}\nv: .long 3\n.zero {}\n"
@@ -441,8 +465,11 @@ def storage_and_weak_variables():
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
 # The Lean linker links these, and Excused says that Bald need not.
 EXCUSED = {"writable strings to merge"}
+# Known faults of the claim in LLD mode: Bald links these as LLD does, and the Lean linker asks for a definition.
+FORGOTTEN = {f"weak definition in a lost group{own}, a strong use, {output}" for own in ("", ", used there") for output in ("static", "pie", "shared")}
 
 
+CASES |= dict(definitions_in_lost_groups())
 LINKS = CASES | {n: c for some in (limits_of_sections, names_of_linkers, pairs_of_definitions, definitions_behind_lost_groups, storage_and_libraries, storage_and_weak_variables) for n, c in some()}
 
 
@@ -563,7 +590,7 @@ def main():
             for mode, said in claims.items():
                 if mode == "gnu" and name in CASES and CASES[name].other.get("bald gnu", ("", ""))[1] == GOES_BACK:
                     said = "not covered"
-                known = mode == "lld" and name in EXCUSED
+                known = mode == "lld" and name in EXCUSED | FORGOTTEN
                 verdicts[mode, "known fault" if said.startswith("FALSE") else said.partition(":")[0]] += 1
                 if said.startswith("FALSE") and not known:
                     bad += 1
