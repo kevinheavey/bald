@@ -148,11 +148,11 @@ pub fn apply(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>) -> Resu
     let input = fs::read_to_string(&file)?;
     let decls = plan(&input, id, p)?;
     let inspect = |unit: &Package, test: bool, after: bool| -> Result<Snapshot> {
-        let expansion = resolver.expansion(id, unit, src, test, false)?;
+        let expansion = resolver.alias_expansion(id, unit, src, test)?;
         let raw = resolver.alias_bindings(id, unit, src, test)?;
         let namespaces = bindings(&raw, &decls, after)?;
-        let mir = resolver.qualified_mir(id, unit, src, test)?;
-        let inputs = resolver.inputs(id, unit, src, test)?;
+        let mir = resolver.staged_mir(id, unit, src, test)?;
+        let inputs = resolver.staged_inputs(id, unit, src, test)?;
         Ok(Snapshot { expansion, namespaces, mir, inputs })
     };
     let before = [inspect(p, false, false)?, inspect(p, true, false)?];
@@ -169,7 +169,7 @@ pub fn apply(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>) -> Resu
         checks.insert(
             if test { "test" } else { "library" },
             json!({
-                "mir_sha256":resolver.mir_digest(id,&canonical,src,test,&current.mir)?,
+                "mir_sha256":resolver.staged_mir_digest(id,&canonical,src,test,&current.mir)?,
                 "namespaces_sha256":digest_bytes(current.namespaces.as_bytes()),
                 "input_count":current.inputs.len()
             }),
