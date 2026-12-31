@@ -292,9 +292,51 @@ pub fn file_calls(
     file_idx: usize,
     mut push: impl FnMut(Call),
 ) -> anyhow::Result<()> {
+    visit(files, targets, file_idx, 0, |call| push(call.expect("zero near range")))
+}
+
+/// Keep the same relocation order as `file_calls`. For B and BL within
+/// `near_limit`, count the call but skip recording its origin and testing
+/// it for other architectures' ranges.
+pub fn plan_calls(
+    files: &[FileRef],
+    targets: &CallTargets<'_, '_>,
+    file_idx: usize,
+    reach: bald_veneer_bins::BranchReach,
+    near_limit: u64,
+) -> anyhow::Result<bald_veneer_bins::FileWalk> {
+    debug_assert!(near_limit <= reach.ordinary() as u64);
+    let mut walk = bald_veneer_bins::FileWalk {
+        count: 0,
+        far: Vec::new(),
+        out_of_range: false,
+        short: false,
+        exact: true,
+        outputs: Vec::new(),
+    };
+    visit(files, targets, file_idx, near_limit, |call| match call {
+        Some(call) => walk.observe(call, reach, near_limit, near_limit != 0),
+        None => walk.count += 1,
+    })?;
+    Ok(walk)
+}
+
+// PLT32 uses an unrounded address and a signed byte displacement.
+// B and BL compare the normalized instruction address.
+#[inline(always)]
+fn near_branch(site: u64, target: u64, plt32: bool, limit: u64) -> bool {
+    !plt32 && (target & !3).abs_diff(site) < limit
+}
+
+fn visit(
+    files: &[FileRef],
+    targets: &CallTargets<'_, '_>,
+    file_idx: usize,
+    near_limit: u64,
+    mut push: impl FnMut(Option<Call>),
+) -> anyhow::Result<()> {
     let layout = targets.layout;
     let obj = &files[file_idx];
-    let calls = &mut push;
     let direct = targets
         .plt
         .as_deref()
@@ -338,7 +380,7 @@ pub fn file_calls(
                             continue;
                         };
                         if let Some(callee) = ppc32.callee(FileId::from_usize_unchecked(file_idx), obj, rela, value) {
-                            calls(Call {
+                            push(Some(Call {
                                 index: 0,
                                 out_sec,
                                 site: sec_addr + rela.r_offset,
@@ -353,7 +395,7 @@ pub fn file_calls(
                                 } else {
                                     Origin::UNKNOWN
                                 },
-                            });
+                            }));
                         }
                     }
                     continue;
@@ -366,7 +408,7 @@ pub fn file_calls(
                         obj.relas_for(shndx)?,
                         |at, target, forced, short| {
                             let site = sec_addr + at;
-                            calls(Call {
+                            push(Some(Call {
                                 index: 0,
                                 out_sec,
                                 site,
@@ -378,7 +420,7 @@ pub fn file_calls(
                                 } else {
                                     Origin::UNKNOWN
                                 },
-                            })
+                            }))
                         },
                     )?;
                     continue;
@@ -410,6 +452,10 @@ pub fn file_calls(
                         } else {
                             continue;
                         };
+                        if near_branch(site, target, plt32, near_limit) {
+                            push(None);
+                            continue;
+                        }
                         let origin = (u32::try_from(shndx).ok())
                             .zip(u32::try_from(rela.r_offset).ok())
                             .zip(u32::try_from(sym).ok().and_then(NonMaxU32::new))
@@ -422,7 +468,7 @@ pub fn file_calls(
                             });
                         let (target, origin) =
                             if plt32 { (target, Origin::UNKNOWN_AARCH64_PLT32) } else { (target & !3, origin) };
-                        calls(Call { index: 0, out_sec, site, target, origin });
+                        push(Some(Call { index: 0, out_sec, site, target, origin }));
                         continue;
                     };
                     // Data relocations cannot request an ARM thunk or need
@@ -519,7 +565,7 @@ pub fn file_calls(
                     }
                     .encode();
                     let wide = matches!(rela.rtype(), R_ARM_CALL | R_ARM_JUMP24 | R_ARM_PC24 | R_ARM_PLT32);
-                    calls(Call {
+                    push(Some(Call {
                         index: 0,
                         out_sec,
                         site,
@@ -531,7 +577,7 @@ pub fn file_calls(
                         } else {
                             Origin::UNKNOWN
                         },
-                    });
+                    }));
                 }
             }
         }
@@ -625,7 +671,7 @@ fn aarch64_target_raw(
 }
 
 #[cfg(test)]
-mod sharing_tests {
+mod tests {
     use super::*;
 
     /// Against comparing every pair, over every small arrangement.
@@ -669,6 +715,36 @@ mod sharing_tests {
                 })
                 .collect();
             assert_eq!(sharing_addresses(&sections), expected, "case {case}");
+        }
+    }
+
+    #[test]
+    fn skipping_near_branches_preserves_the_index_of_each_retained_call() {
+        use bald_veneer_bins::{BranchReach, FileWalk};
+        let reach = BranchReach::for_target(128, false);
+        let output = OutputSectionId::from_u32(0);
+        let empty =
+            || FileWalk { count: 0, far: vec![], out_of_range: false, short: false, exact: true, outputs: vec![] };
+        for limit in [0, 112] {
+            let (mut reference, mut skipped) = (empty(), empty());
+            for site in [0, 128, 384, u64::MAX - 3] {
+                for target in (0..544).chain([u64::MAX - 7, u64::MAX]) {
+                    let call = Call { index: 0, out_sec: output, site, target: target & !3, origin: Origin::UNKNOWN };
+                    reference.observe(call, reach, limit, limit != 0);
+                    if near_branch(site, target, false, limit) {
+                        skipped.count += 1;
+                    } else {
+                        skipped.observe(call, reach, limit, limit != 0);
+                    }
+                    assert!(!near_branch(site, target, true, limit));
+                }
+            }
+            let indices = |walk: &FileWalk| walk.far.iter().map(|call| call.index).collect::<Vec<_>>();
+            assert_eq!(indices(&skipped), indices(&reference));
+            assert_eq!(skipped.count, reference.count);
+            assert_eq!(skipped.outputs, reference.outputs);
+            assert_eq!(skipped.out_of_range, reference.out_of_range);
+            assert_eq!(skipped.exact, reference.exact);
         }
     }
 }

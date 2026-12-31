@@ -68,11 +68,27 @@ impl<'a> Moves<'a> {
 
     /// Where `offset` into `output`'s planned contents is now: an island at
     /// the offset precedes the input there.
+    #[inline]
     fn at(&self, output: usize, offset: u64) -> u64 {
         let spans = &self.islands[output];
-        let before = spans.partition_point(|&(position, _)| position <= offset);
-        let islands = before.checked_sub(1).map_or(0, |at| spans[at].1);
-        let pads = self.pads.shift::<true>(OutputSectionId::from_usize_unchecked(output), offset);
+        let islands = if spans.len() <= 8 {
+            let mut shift = 0;
+            for &(position, bytes) in spans {
+                if position > offset {
+                    break;
+                }
+                shift = bytes;
+            }
+            shift
+        } else {
+            let before = spans.partition_point(|&(position, _)| position <= offset);
+            before.checked_sub(1).map_or(0, |at| spans[at].1)
+        };
+        let pads = if self.pads.sections().is_empty() {
+            0
+        } else {
+            self.pads.shift::<true>(OutputSectionId::from_usize_unchecked(output), offset)
+        };
         self.outsecs[output].addr + offset + islands + pads
     }
 
@@ -80,6 +96,24 @@ impl<'a> Moves<'a> {
     pub fn site(&self, output: OutputSectionId, site: u64) -> Option<u64> {
         let output = output.index();
         self.exact[output].then(|| self.at(output, site - self.planned[output].0))
+    }
+
+    /// A call within a mapped file-backed output can move both addresses
+    /// without searching all outputs. Leave boundary addresses to `target`,
+    /// which also rejects shared endpoints.
+    #[inline]
+    pub fn pair(&self, section: OutputSectionId, site: u64, target: u64) -> Option<(u64, u64)> {
+        let i = section.index();
+        let site = self.site(section, site)?;
+        let (start, size) = self.planned[i];
+        let dest = if target > start && target - start < size && !self.outsecs[i].is_nobits() {
+            let dest = self.at(i, target - start);
+            debug_assert_eq!(Some(dest), self.target(target));
+            dest
+        } else {
+            self.target(target)?
+        };
+        Some((site, dest))
     }
 
     /// A planned target, or `None` where its output is not mapped, is

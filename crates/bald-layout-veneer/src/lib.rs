@@ -4,7 +4,7 @@ use bald_input_types::{FileRef, SectionFold};
 use bald_layout_merge_types::OutputSectionId;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots_bound;
-use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
+use bald_veneer_bins::{BranchReach, Call, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::{BoundarySearch, group_boundary, next_boundary};
 use bald_veneer_calls::{CallTargets, VeneerLayout, aarch64_target, file_calls};
 use bald_veneer_islands::{Batch, IslandRef, IslandSection, Islands, Route, RoutedGroup, VENEER_SIZE, preceding_shift};
@@ -114,20 +114,7 @@ fn plan_spaced(
     let targets = CallTargets::new(layout);
     let walked = par
         .into_iter(0..files.len())
-        .map(|file_idx| -> anyhow::Result<FileWalk> {
-            let mut walk = FileWalk {
-                count: 0,
-                far: Vec::new(),
-                out_of_range: false,
-                short: false,
-                exact: true,
-                outputs: Vec::new(),
-            };
-            file_calls(files, &targets, file_idx, |call| {
-                walk.observe(call, reach, near_limit, skip_near);
-            })?;
-            Ok(walk)
-        })
+        .map(|file_idx| bald_veneer_calls::plan_calls(files, &targets, file_idx, reach, near_limit))
         .collect::<anyhow::Result<Vec<_>>>()?;
     if !walked.iter().any(|walk| walk.out_of_range) {
         return Ok(None);
@@ -607,10 +594,9 @@ fn far_parts(
                     };
                     // Moved from the plan where the output's layout is known
                     // exactly; found again from its relocation otherwise.
-                    let moved = moves.as_ref().and_then(|moves| {
-                        let site = moves.site(planned_call.out_sec, planned_call.site)?;
-                        Some((site, moves.target(planned_call.target)?))
-                    });
+                    let moved = moves
+                        .as_ref()
+                        .and_then(|moves| moves.pair(planned_call.out_sec, planned_call.site, planned_call.target));
                     let (site, target) = match moved {
                         Some(pair) => {
                             debug_assert_eq!(found().ok(), Some(pair));

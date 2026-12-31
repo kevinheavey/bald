@@ -326,7 +326,51 @@ impl Batch<'_> {
                 in_range(final_site, final_target, range as i64).then_some(slack)
             })
     }
+    /// In a forward batch with no landing pads and all earlier islands
+    /// behind it, every site moves by the same amount. The target moves by
+    /// at most that much. Only a backward branch close to its limit needs
+    /// a walk of earlier islands.
+    fn forward_direct(&self, call: &Binned, site_shift: u64) -> bool {
+        let offset = call.site.wrapping_sub(self.osec.addr);
+        if offset < self.lower || offset >= self.end {
+            return true;
+        }
+        let Some(target) = self.owners.local_target_offset(self.section.output, self.osec, call.target) else {
+            return false;
+        };
+        if target >= self.position {
+            return false;
+        }
+        if call.target >= call.site {
+            return call.target - call.site < self.range;
+        }
+        let distance = call.site - call.target;
+        if distance > self.range {
+            return false;
+        }
+        if self.range - distance >= site_shift {
+            return true;
+        }
+        let target_shift = preceding_shift(self.section, target, self.stride);
+        site_shift - target_shift <= self.range - distance
+    }
+
     pub fn scan(&self, part: &[Binned], crossing: u64, mut need: impl FnMut(&Binned)) -> u64 {
+        if self.position >= self.end
+            && !self.ppc64
+            && self.pads.sections().is_empty()
+            && self.section.positions.iter().all(|&p| p <= self.lower)
+        {
+            let shift = preceding_shift(self.section, self.lower, self.stride);
+            for call in part {
+                let direct = self.forward_direct(call, shift);
+                debug_assert_eq!(direct.then_some(u64::MAX), self.direct_slack(call, crossing));
+                if !direct {
+                    need(call);
+                }
+            }
+            return u64::MAX;
+        }
         let mut slack = u64::MAX;
         for call in part {
             match self.direct_slack(call, crossing) {

@@ -166,3 +166,58 @@ fn binned_calls_crossing_a_new_group() {
         }
     }
 }
+
+#[test]
+fn forward_batches_match_individual_reach_checks() {
+    // All sites move by the sum of the earlier islands. Targets can sit
+    // on either side of any one, at an island, or outside this output.
+    let code = SHF_ALLOC | bald_elf_types::SHF_EXECINSTR;
+    for aliased in [false, true] {
+        let sections = [
+            section(b".text", code, 1, 512, 8, BASE),
+            section(b".other", code, 1, 32, 4, BASE + if aliased { 96 } else { 512 }),
+        ];
+        let allocated = AllocatedRanges::new(&sections);
+        for positions in [vec![], vec![48], vec![48, 96, 96, 192], vec![192; 9]] {
+            let island = IslandSection {
+                output: OUTPUT,
+                alignment: 8,
+                granule: 8,
+                phase: 0,
+                counts: vec![1; positions.len()],
+                positions,
+                anchors: vec![],
+                wide: vec![],
+            };
+            let batch = Batch {
+                section: &island,
+                osec: &sections[0],
+                owners: &allocated,
+                pads: &Pads::default(),
+                ppc64: false,
+                stride: VENEER_SIZE,
+                range: RANGE,
+                lower: 192,
+                end: 384,
+                position: 384,
+            };
+            let mut rows = vec![];
+            for site in [191, 192, 193, 224, 255, 256, 257, 383, 384] {
+                for target in BASE - 1..=BASE + 512 {
+                    rows.push(Binned {
+                        index: rows.len() as u32,
+                        site: BASE + site,
+                        target,
+                        direct: false,
+                        short: false,
+                    });
+                }
+            }
+            let expected: Vec<_> =
+                rows.iter().filter(|row| batch.direct_slack(row, 32).is_none()).map(|r| r.index).collect();
+            let mut got = vec![];
+            assert_eq!(batch.scan(&rows, 32, |row| got.push(row.index)), u64::MAX);
+            assert_eq!(got, expected);
+        }
+    }
+}

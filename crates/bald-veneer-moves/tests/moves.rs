@@ -66,3 +66,35 @@ fn only_overlapping_contents_refuse_the_map() {
     let data = [section(0x1000, 0x1000, SHT_PROGBITS), section(0x1800, 0x100, SHT_PROGBITS)];
     assert!(Moves::new(&planned, &data, std::iter::empty(), &pads).is_none());
 }
+
+#[test]
+fn paired_moves_match_separate_lookups_across_islands_and_endpoints() {
+    let pads = Pads::default();
+    let planned = [(0x1000, 0x1000), (0x2000, 0x100)];
+    for count in [0, 1, 2, 3, 8, 9, 25] {
+        let bytes = 16 * count;
+        let now = [section(0x1080, 0x1000 + bytes, SHT_PROGBITS), section(0x2080 + bytes, 0x100, SHT_PROGBITS)];
+        let spans: Vec<_> = (0..count).map(|i| (8 + 16 * (i / 2), 16)).collect();
+        let moves = Moves::new(&planned, &now, [(TEXT, spans.clone())].into_iter(), &pads).unwrap();
+        for offset in 0..256 {
+            let site = 0x1000 + offset;
+            let shift: u64 = spans.iter().filter(|&&(pos, _)| pos <= offset).map(|&(_, n)| n).sum();
+            assert_eq!(moves.site(TEXT, site), Some(0x1080 + offset + shift));
+            for target in [0, 0xfff, 0x1000, 0x1008, site + 1, 0x1fff, 0x2000, 0x2004, 0x2100, u64::MAX] {
+                assert_eq!(moves.pair(TEXT, site, target), moves.site(TEXT, site).zip(moves.target(target)));
+            }
+        }
+        // The very start of the caller's own output is also the preceding
+        // output's end. It must still be resolved from the symbol.
+        assert_eq!(moves.pair(PLT, 0x2004, 0x2000), None);
+    }
+}
+
+#[test]
+fn a_nobits_source_does_not_claim_addresses_of_an_overlapping_output() {
+    let pads = Pads::default();
+    let planned = [(0x1000, 0x1000), (0x1800, 0x100)];
+    let now = [section(0x1100, 0x1000, SHT_PROGBITS), section(0x1a00, 0x100, SHT_NOBITS)];
+    let moves = Moves::new(&planned, &now, std::iter::empty(), &pads).unwrap();
+    assert_eq!(moves.pair(PLT, 0x1804, 0x1808), Some((0x1a04, 0x1908)));
+}

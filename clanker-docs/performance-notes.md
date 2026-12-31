@@ -7503,6 +7503,25 @@ Arm64 Chromium took 45.84 billion user instructions against 52.46 billion
 on `99bae5f475`. Outputs matched. Concurrent verification jobs made these
 runs unsuitable for estimating elapsed time.
 
+### Plan only the information an Arm64 branch needs
+
+[yauld checks reach before saving each branch](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Thunks.cpp#L668-L700).
+On Arm64 Chromium, Bald needs the order of 9,086,080 branches but the
+origins of only 2,697,221. Count nearby B and BL instructions before
+building the origin. Keep the existing margin. Trying yauld's 1 MiB
+instead moved the first two islands and changed the final layout.
+
+For a forward group with all earlier islands behind it and no landing
+pads, one shift applies to every site. A target before the site moves
+by at most that shift. Only backward branches close to their limit then
+need the exact shift of the target. During routing a target strictly
+inside the site's mapped output needs no search through other outputs.
+Shared boundaries still use the full lookup.
+
+Against `e889f52437` the eight-thread release check on Arm64 Chromium
+retired 43.86 → 42.59 billion user instructions with identical output.
+
+
 ### Skip settled x86-64 PC-relative relocations during the scan
 
 PC32 and PLT32 uses of a non-absolute symbol bound to the image
