@@ -3,9 +3,12 @@
 #
 #   scripts/check-before-commit.sh
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
+#   scripts/check-before-commit.sh --parallel-release
 #   scripts/check-before-commit.sh --lean-only
 #   scripts/check-before-commit.sh --quick
 #
+# --parallel-release starts Clippy and proof probes alongside repository
+# checks. Even if a guard fails, the script waits for the build to finish.
 # --lean-only requires staged Lean sources under verification/ exclusively.
 # --quick is for publishers integrating checked branches. Both modes skip
 # release Clippy, proof probes and compiling mutants. See Rollup verification in
@@ -18,12 +21,14 @@ tests=()
 packages=()
 quick=false
 lean_only=false
+parallel_release=false
 while (($#)); do
     case "$1" in
     --test) tests+=("$2"); shift 2 ;;
     -p) packages+=(-p "$2"); shift 2 ;;
     --lean-only) quick=true; lean_only=true; shift ;;
     --quick) quick=true; shift ;;
+    --parallel-release) parallel_release=true; shift ;;
     -h | --help) sed -n '2,/^set /{ /^#/p; }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "check-before-commit: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -33,6 +38,10 @@ fail() {
     echo "check-before-commit: FAILED: $*" >&2
     exit 1
 }
+
+if $parallel_release && $quick; then
+    fail "--parallel-release requires a full run and cannot be combined with --quick or --lean-only"
+fi
 
 if $lean_only; then
     # Treat renames as deletion plus addition so both paths must qualify.
@@ -116,6 +125,10 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if $parallel_release; then
+    scripts/check-release.sh &
+    release=$!
+fi
 python3 scripts/check-format.py >"$format_log" 2>&1 &
 format=$!
 # Leave room for rustfmt and the subprocesses of the proof plan.
@@ -144,8 +157,10 @@ fi
 if ! $quick; then
     # Mutants build in target/mutants, independently of release artifacts.
     # Wait for both checks even on failure before starting optional tests.
-    scripts/check-release.sh &
-    release=$!
+    if ! $parallel_release; then
+        scripts/check-release.sh &
+        release=$!
+    fi
     if git rev-parse --quiet --verify origin/main >/dev/null; then
         echo "check-before-commit: check-mutants"
         (

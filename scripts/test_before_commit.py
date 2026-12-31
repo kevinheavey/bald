@@ -94,6 +94,23 @@ class Gate(unittest.TestCase):
         self.git("add", "scripts")
         self.assertEqual(self.gate("--lean-only", status=1), [])
 
+    def test_early_release(self):
+        release = "scripts/check-release.sh"
+        for blocked, unblock in [(release, self.copied), (self.copied, release)]:
+            calls = self.gate("--parallel-release", "-p", "one", block=blocked, unblock=unblock)
+            self.assertCountEqual(calls[:-1], QUICK + [self.copied, release, "finished",
+                                                     "scripts/test_check_mutants.py", "scripts/check-mutants.py"])
+            self.assertEqual(calls[-1], "cargo test --profile ci-test -p one")
+        calls = self.gate("--parallel-release", "-p", "one", reject=release, status=1)
+        self.assertFalse(any(call.startswith("cargo ") for call in calls))
+        for check in ("scripts/check-format.py", "scripts/test_changed_proofs.py"):
+            calls = self.gate("--parallel-release", "-p", "one", block=release, unblock=check, reject=check, status=1)
+            self.assertIn("finished", calls)
+            self.assertNotIn("scripts/check-mutants.py", calls)
+            self.assertFalse(any(call.startswith("cargo ") for call in calls))
+        for mode in ("--quick", "--lean-only"):
+            self.assertEqual(self.gate(mode, "--parallel-release", status=1), [])
+
     def test_parallel_release_checks(self):
         release, mutants = "scripts/check-release.sh", "scripts/check-mutants.py"
         for blocked, rejected in [(release, mutants), (mutants, release)]:

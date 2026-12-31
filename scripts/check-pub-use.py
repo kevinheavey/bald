@@ -44,8 +44,10 @@ def main() -> int:
             if override != "forbid":
                 found.append(f"{manifest.relative_to(root)}: crates may only tighten clippy::pub_use to forbid")
         for source in files_outside_target(root / directory, "*.rs"):
-            public = crate_of(root, source) in REEXPORTING_CRATES
             text = source.read_text("utf-8")
+            if "pub" not in text or "use" not in text:
+                continue
+            public = crate_of(root, source) in REEXPORTING_CRATES
             if not public:
                 for reexport in REEXPORT.finditer(text):
                     number = text.count("\n", 0, reexport.start()) + 1

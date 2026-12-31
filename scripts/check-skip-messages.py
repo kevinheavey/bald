@@ -70,16 +70,18 @@ def problems(text: str) -> list[tuple[int, str]]:
     def excused(line: int) -> bool:
         return any(NOT_A_SKIP.search(lines[index]) for index in (line - 2, line - 1) if index >= 0)
 
-    for message in PRINT.finditer(text):
+    for message in PRINT.finditer(text) if "print" in text else ():
         line = line_of(message.start())
         text_printed = TALLY.sub("", message[1])
         if SAYS_SKIPPED.search(text_printed) and not text_printed.startswith(MARKER) and not excused(line):
             found[line] = f'start the message with "{MARKER}": {" ".join(message[1].split())[:100]}'
     for line, content in enumerate(lines, 1):
+        if '"' not in content:
+            continue
         literal = STARTS_AS_SKIP.search(content)
         if literal and not literal[0].startswith(f'"{MARKER}') and not COMPARES.search(content) and not excused(line):
             found.setdefault(line, f"start the message with \"{MARKER}\": {literal[0][:100]}")
-    for early in BARE_RETURN.finditer(text):
+    for early in BARE_RETURN.finditer(text) if "return" in text else ():
         condition = early[1] or early[2]
         line = line_of(early.start())
         if not SILENT_PROBE.search(condition) or PRINTS.search(condition) or excused(line):
