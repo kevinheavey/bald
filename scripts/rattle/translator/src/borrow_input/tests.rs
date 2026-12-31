@@ -226,3 +226,59 @@ fn reject_namesakes_other_uses_and_incomplete_chains() -> Result<()> {
     }
     Ok(())
 }
+
+// In a closed set of implementations the same default body is used for
+// both slices and arrays. Explicit receivers keep the output lifetime.
+#[test]
+fn byte_defaults_require_sealing_and_no_overrides() -> Result<()> {
+    let source = r#"
+mod private { pub trait Seal {} }
+impl private::Seal for [u8] {}
+impl<const N:usize> private::Seal for [u8;N] {}
+pub trait Search: private::Seal {
+    fn bytes(&self)->&[u8];
+    fn needle<'a,B:?Sized+AsRef<[u8]>>(&self, x:&'a B)->&'a [u8] { x.as_ref() }
+    fn prefix<'a,B:?Sized+AsRef<[u8]>>(&'a self, x:&B)->&'a [u8] {
+        &self.bytes()[..x.as_ref().len()]
+    }
+}
+impl Search for [u8] {fn bytes(&self)->&[u8]{self}}
+impl<const N:usize> Search for [u8;N] {fn bytes(&self)->&[u8]{self}}
+#[allow(non_snake_case)]
+pub fn Input<Input:?Sized+AsRef<[u8]>>(x:&Input)->&[u8]{x.as_ref()}
+pub fn exercise(x:&[u8])->&[u8] { x.prefix(Input("abc")) }
+"#;
+    let root = tempfile::tempdir()?;
+    let case = |code: &str, expected: usize| -> Result<()> {
+        let tmp = tempfile::tempdir_in(root.path())?;
+        let graph = setup(tmp.path(), code)?;
+        let p = &graph["borrower"];
+        let r = Resolver::new(&graph)?;
+        let src = tmp.path().join("copy");
+        crate::emit::copy(&p.src, &src)?;
+        let records = r.discover("borrower", p, &src)?;
+        let report = apply(&src, "borrower", p, &r, &records)?.context("missing shared conversion")?;
+        assert_eq!(report["parameters"], expected);
+        let text = fs::read_to_string(src.join("lib.rs"))?;
+        assert_eq!(text.contains("?Sized"), expected != 3);
+        ensure!(fs::read_to_string(p.src.join("lib.rs"))? == code, "changed reference source");
+        Ok(())
+    };
+    case(source, 3)?;
+    case(&source.replace("mod private", "pub mod private"), 1)?;
+    case(&source.replace("trait Search: private::Seal", "trait Search"), 1)?;
+    case(
+        &source
+            .replace("impl private::Seal for [u8] {}", "impl<T:?Sized> private::Seal for T {}")
+            .replace("impl<const N:usize> private::Seal for [u8;N] {}", ""),
+        1,
+    )?;
+    case(
+        &source.replace(
+            "impl Search for [u8] {",
+            "impl Search for [u8] {fn needle<'a,B:?Sized+AsRef<[u8]>>(&self, x:&'a B)->&'a [u8]{x.as_ref()}",
+        ),
+        2,
+    )?;
+    Ok(())
+}

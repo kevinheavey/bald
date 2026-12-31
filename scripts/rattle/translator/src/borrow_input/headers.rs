@@ -19,6 +19,15 @@ impl<'a> Visit<'a> for Headers<'a> {
     fn visit_item_fn(&mut self, item: &'a syn::ItemFn) {
         self.remember(&item.sig, None, &item.block);
     }
+    fn visit_item_trait(&mut self, item: &'a syn::ItemTrait) {
+        for member in &item.items {
+            if let syn::TraitItem::Fn(method) = member
+                && let Some(body) = &method.default
+            {
+                self.remember(&method.sig, None, body);
+            }
+        }
+    }
     fn visit_item_impl(&mut self, item: &'a ItemImpl) {
         for member in &item.items {
             if let syn::ImplItem::Fn(method) = member {
@@ -55,7 +64,17 @@ fn reference(ty: &Type, mutable: bool) -> Option<(Option<&syn::Lifetime>, &syn::
 // which it can tie an elided output. Name that one lifetime on both sides.
 fn elided(text: &str, sig: &Signature, mutable: bool, edits: &mut Vec<Edit>) -> Option<syn::Lifetime> {
     const NAME: &str = "'__bald_input";
-    if sig.inputs.len() != 1 || sig.generics.params.len() != 1 || text.contains(NAME) {
+    if text.contains(NAME) {
+        return None;
+    }
+    // With a borrowed receiver, all elided output lifetimes belong to
+    // self. A separate lifetime for the needle changes no return type.
+    if !mutable && sig.receiver().is_some_and(|r| r.reference.is_some() && r.colon_token.is_none()) {
+        let position = sig.generics.lt_token?.span.byte_range().end;
+        edits.push((position..position, format!("{NAME}, ")));
+        return Some(syn::Lifetime::new(NAME, sig.ident.span()));
+    }
+    if sig.inputs.len() != 1 || sig.generics.params.len() != 1 {
         return None;
     }
     let syn::ReturnType::Type(_, result) = &sig.output else { return None };
@@ -188,7 +207,9 @@ impl<'a> Headers<'a> {
             edits.push((ty.span().byte_range(), name.to_string()));
             &item.generics
         } else {
-            if occurrences(sig.span(), name)? != 2 || occurrences(body.span(), name)? != 0 {
+            // Type and value identifiers live in distinct namespaces.
+            let uses = 2 + usize::from(sig.ident == *name);
+            if occurrences(sig.span(), name)? != uses || occurrences(body.span(), name)? != 0 {
                 return None;
             }
             &sig.generics

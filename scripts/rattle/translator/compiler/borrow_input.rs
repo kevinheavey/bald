@@ -102,6 +102,46 @@ fn input<'tcx>(
     (sized == after && (access == Not || from.is_none())).then_some((param, after, access))
 }
 
+// A sealed default can change its argument convention only if every
+// possible implementor is known here and inherits this exact body.
+// Arrays of any length and slices are closed under the orphan rules.
+fn byte_default(tcx: TyCtxt<'_>, tr: DefId, method: DefId) -> bool {
+    if !tr.is_local() || tcx.generics_of(tr).count() != 1 || tcx.generics_of(method).own_params.is_empty() {
+        return false;
+    }
+    let self_ty = ty::Ty::new_param(tcx, 0, rustc_span::kw::SelfUpper);
+    let closed = |trait_id: DefId, check_overrides: bool| {
+        let mut found = false;
+        for item in tcx.hir_free_items() {
+            let id = item.owner_id.to_def_id();
+            if tcx.def_kind(id) != (DefKind::Impl { of_trait: true }) {
+                continue;
+            }
+            let implemented = tcx.impl_trait_ref(id).skip_binder();
+            if implemented.def_id != trait_id {
+                continue;
+            }
+            if !matches!(implemented.self_ty().kind(),ty::Slice(elem)|ty::Array(elem,_) if *elem==tcx.types.u8)
+                || (check_overrides
+                    && tcx.associated_items(id).in_definition_order().any(|a| a.trait_item_def_id() == Some(method)))
+            {
+                return false;
+            }
+            found = true;
+        }
+        found
+    };
+    tcx.param_env(tr).caller_bounds().filter_map(|c| c.as_trait_clause()).any(|bound| {
+        let bound = bound.skip_binder().trait_ref;
+        let seal = bound.def_id;
+        seal != tr
+            && seal.is_local()
+            && bound.self_ty() == self_ty
+            && !tcx.effective_visibilities(()).is_exported(seal.expect_local())
+            && closed(seal, false)
+    }) && closed(tr, true)
+}
+
 impl<'tcx> Capture<'tcx> {
     pub fn register(&mut self, tcx: TyCtxt<'tcx>, owner: LocalDefId) -> Option<()> {
         let id = owner.to_def_id();
@@ -109,6 +149,7 @@ impl<'tcx> Capture<'tcx> {
             DefKind::Fn => None,
             DefKind::AssocFn => match tcx.assoc_parent(id)? {
                 (_, DefKind::Impl { of_trait: false }) => None,
+                (tr, DefKind::Trait) if byte_default(tcx, tr, id) => None,
                 (p, DefKind::Impl { of_trait: true })
                     if tcx.is_diagnostic_item(sym::From, tcx.impl_trait_ref(p).skip_binder().def_id) =>
                 {
