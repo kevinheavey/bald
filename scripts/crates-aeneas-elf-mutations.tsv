@@ -26,6 +26,7 @@ SymbolEdges	gc-mark	gc-section-scan:src/lib.rs	} else if index >= obj.first_glob
 KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
 FrameWords	gc-mark	gc-section-scan:src/lib.rs	let dependencies = to - from - 1 + personality.len();	let dependencies = to - from + personality.len();	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
 FramePCs	gc-mark	gc-section-scan:src/lib.rs	(function as usize) < obj.first_global	(function as usize) <= obj.first_global	some [[],[3,0]]	some [[],[]]	ScanFrames	fde_exact
+LocalFramePC	gc-mark	gc-section-scan:src/lib.rs	row.sym() as usize >= global	row.sym() as usize > global	some [some (2,16),none]	some [some (2,16),some (3,16)]	FrameLocal	local_run_exact
 CieRuns	gc-mark	gc-section-scan:src/lib.rs	if self.cies[middle].0 < cie {	if self.cies[middle].0 <= cie {	some [(0,2),(2,3),(3,4),(0,0)]	some [(0,0),(0,0),(0,0),(0,0)]	CieSymbols	range_exact
 TargetRows	gc-mark	gc-closure:src/targets.rs	self.bits &= self.bits - 1;	self.bits &= self.bits + 1;	some [4,0]	some [4,4]	TargetBits	next_exact
 FrameRecords	gc-mark	gc-section-scan:src/lib.rs	let to = first_from(rows, from, record.end());	let to = first_from(rows, from, record.offset());	some [3,1,2]	some []	FrameRecord	record_exact
@@ -524,7 +525,9 @@ CieAlign	eh-frame-read	binary-read:src/leb128.rs	payload != 0 && payload != 0x7f
 CieRegister	eh-frame-read	src/augmentation.rs	if version == 1 {	if version != 4 {	some 27	some 1	CieRead	parse_exact
 CiePersonality	eh-frame-read	src/augmentation.rs	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(4)	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(2)	some 27	some 0	CieRead	parse_exact
 CieFirst	eh-frame-read	src/augmentation.rs	&& scan == AugmentationScan::UntilFirstR {	&& scan == AugmentationScan::All {	some 27	none	CieRead	parse_exact
-DRV5	eh-frame-read	src/lib.rs	self.offset = end;	self.offset = total;	some (13, some 513)	some (9, some 513)	EhFrameRecords	step
+DRV5	eh-frame-read	src/lib.rs	self.offset = record.end();	self.offset = record.total_len();	some (13, some 513)	some (9, some 513)	EhFrameRecords	step
+EhFrameBig	eh-frame-read	src/lib.rs	self.offset = end;	self.offset = total;	some (13, some 513)	some (9, some 513)	EhFrameRecords	step
+EhFrameId	eh-frame-read	src/lib.rs	id: header >> 32	id: header >> 31	some (13, some 513)	some (13, some 1026)	EhFrameRecords	step
 EhFrameWide	eh-frame-read	src/lib.rs	(Format::Dwarf64, length, length_offset + 8)	(Format::Dwarf64, length, length_offset + 4)	some (20, some 258)	some (16, some 34359738368)	EhFrameRecords	step
 EhFrameShort	eh-frame-read	src/lib.rs	if length < id_size as u64 {	if length + 1 < id_size as u64 {	none	some (7, some 513)	EhFrameRecords	step
 EhFrameZero	eh-frame-read	src/lib.rs	self.offset += 4;	self.offset += 3;	some (4, none)	some (3, none)	EhFrameRecords	step

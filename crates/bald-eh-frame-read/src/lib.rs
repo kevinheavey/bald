@@ -182,11 +182,42 @@ pub fn entry_at(bytes: &[u8], offset: usize) -> Option<Result<Entry<'_>, Error>>
 impl<'a> Iterator for Records<'a> {
     type Item = Result<Entry<'a>, Error>;
 
-    #[inline]
+    #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
         if self.failed || self.offset >= self.bytes.len() {
             return None;
         }
+        if let Some(record) = self.ordinary() {
+            self.offset = record.end();
+            return Some(Ok(Entry::Record(record)));
+        }
+        self.general()
+    }
+}
+
+impl<'a> Records<'a> {
+    /// Read the two adjacent DWARF32 fields together. Let the general
+    /// decoder handle truncation, reserved lengths and terminators so
+    /// that every failure still has a single diagnostic.
+    #[inline(always)]
+    fn ordinary(&self) -> Option<Record<'a>> {
+        if self.big {
+            return None;
+        }
+        let offset = self.offset;
+        let header = self.u64(offset)?;
+        let length = header as u32;
+        if !(4..0xffff_fff0).contains(&length) {
+            return None;
+        }
+        // Even on a 32-bit host, the reserved lengths leave room for
+        // the initial length word. The eight-byte read covered the id.
+        let bytes = bald_binary_read::slice(self.bytes, offset, length as usize + 4)?;
+        Some(Record { offset, bytes, id: header >> 32, format: Format::Dwarf32, id_offset: offset + 4 })
+    }
+
+    #[inline(never)]
+    fn general(&mut self) -> Option<Result<Entry<'a>, Error>> {
         let start = self.offset;
         let Some(initial) = self.u32(start) else {
             // A short zero tail is alignment padding, not a record.
@@ -272,6 +303,26 @@ mod tests {
         assert_eq!(fde.end(), 20);
         assert_eq!(fde.body(), &[1, 2, 3, 4]);
         assert_eq!(fde.bytes().as_ptr(), bytes[8..].as_ptr());
+    }
+
+    #[test]
+    fn paired_header_agrees_with_general_reader_at_every_cut() {
+        for length in (0u32..=32).chain(0xffff_ffef..=u32::MAX) {
+            for id in [0u32, 1, 0x7856_3412, u32::MAX] {
+                // Start after an odd-sized record so neither word is aligned.
+                let mut bytes = vec![5, 0, 0, 0, 0, 0, 0, 0, 0];
+                bytes.extend_from_slice(&length.to_le_bytes());
+                bytes.extend_from_slice(&id.to_le_bytes());
+                bytes.resize(48, 0x42);
+                for cut in 10..=bytes.len() {
+                    let mut a = records(&bytes[..cut], Endian::Little);
+                    let mut b = records(&bytes[..cut], Endian::Little);
+                    assert_eq!(a.next(), b.general());
+                    assert_eq!(a.next(), b.general(), "length {length} id {id} cut {cut}");
+                    assert_eq!((a.offset, a.failed), (b.offset, b.failed));
+                }
+            }
+        }
     }
 
     #[test]

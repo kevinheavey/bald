@@ -213,6 +213,16 @@ def FramePCs : Option (List (List Nat)) :=
     | .ok out => some out
     | _ => none
 
+/-- An unrelocated CIE and one PC at byte 16. The first global still needs a word. -/
+def LocalFramePC : Option (List (Option (Nat × Nat))) :=
+  let bytes := [4,0,0,0, 0,0,0,0, 8,0,0,0, 12,0,0,0, 0,0,0,0].map fun n : Nat =>
+    UScalar.ofNatCore (ty := .U8) (n % 2^8) (Nat.mod_lt _ (by decide))
+  let rows : List bald_elf_abi.Rela := [⟨16#u64,8589934593#u64,0#i64⟩,⟨16#u64,12884901889#u64,0#i64⟩]
+  rows.mapM fun row => match (bald_gc_section_scan.local_pc_run plain ⟨.from bytes (by simp [bytes]; scalar_tac),0#usize,false,false⟩
+      (.from [row] (by simp; scalar_tac)) file.first_global).match with
+    | .ok out => some (out.map fun p => (p.1.val,p.2.val))
+    | _ => none
+
 /-- The symbols of the CIEs at 0, 24 and 60, and of an offset without one. -/
 def CieRuns : Option (List (Nat × Nat)) :=
   let p : bald_gc_section_scan.Personalities :=

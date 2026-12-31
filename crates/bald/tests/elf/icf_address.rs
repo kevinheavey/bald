@@ -191,6 +191,36 @@ fn fold_pair(t: &TestDir, name: &str, asm: &str) -> Option<i32> {
     run(&exe).status.code()
 }
 
+#[test]
+fn icf_keeps_the_pc_offset_when_frames_arrive_in_either_order() {
+    skip_unless!(x86_64_host() && have("clang"));
+    let t = TestDir::new();
+    let defs = ".section .text.f1,\"ax\",@progbits
+.globl f1
+f1: nop
+    nop
+    ret
+.section .text.f2,\"ax\",@progbits
+.globl f2
+f2: nop
+    nop
+    ret
+.section .eh_frame,\"a\",@progbits
+cie: .long 16, 0; .byte 1; .asciz \"zR\"; .byte 1, 0x78, 16, 1, 0x1b, 0, 0, 0
+";
+    let first = ".long 16, . - cie, f1+1 - ., 2, 0\n";
+    for (name, offset, expected) in [("same", 1, 1), ("different", 0, 0)] {
+        let second = format!(".long 16, . - cie, f2+{offset} - ., 2, 0\n");
+        // The reversed order forces the general index after it has seen a
+        // candidate. It must start again and use the same fold identity.
+        for (order, a, b) in [("ascending", first, second.as_str()), ("reversed", second.as_str(), first)] {
+            let asm = format!("{defs}{a}{b}");
+            let tag = format!("pc-{name}-{order}");
+            assert_eq!(fold_pair(&t, &tag, &asm), Some(expected), "{tag}");
+        }
+    }
+}
+
 /// `f1` and `f2`, identical code in the `text` sections, with FDEs naming
 /// `personality` and `lsda`; `tables` defines the LSDAs.
 fn eh_pair(personality: [&str; 2], lsda: [&str; 2], text: [&str; 2], tables: &str) -> String {

@@ -7436,6 +7436,27 @@ offsets and types ahead of the byte fingerprint. Even in the candidate
 scan, the extra table and reads failed to save time consistently on this
 host. Keep the byte fingerprint as the first filter.
 
+### Walk a simple .eh_frame and its relocations together
+
+[yauld splits the records with one relocation cursor](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/EhFrame.cpp#L186-L222).
+In the x86-64 Chromium release capture, 2,336,359 of the 2,337,768 FDEs
+seen by ICF belonged to sections with one CIE and one local PC per FDE.
+Bald can pair records and relocations in order in those sections.
+
+- GC checks the PC position, its symbol and the end of each record while
+  collecting the bounds for the cache. If both streams end together, it
+  has already established that the rows are sorted and no edges or
+  conditional words are needed. A terminator goes to the full scan too,
+  since a relocation there can pin a section.
+- ICF also checks that every FDE refers back to the first record and
+  resolves the target even for discarded functions. For increasing
+  retained section numbers it writes the final index directly. A second
+  FDE for the same section or a change of order restarts the full walk.
+  Both paths compare the PC's position in the function and the CFI.
+- The common little-endian DWARF32 header takes one eight-byte read.
+  The general reader handles other formats and diagnoses corrupt input.
+
+
 ### Hash AArch64 instruction bits once
 
 [yauld hashes the original section contents](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/ICF.cpp#L316-L326).

@@ -1,4 +1,4 @@
-import FrameRecord
+import FrameLocal
 import FrameEdges
 
 /-! What GC's scan of one section adds to a file's tables, for each kind of section. -/
@@ -294,29 +294,44 @@ private theorem frames_part [Calls σ] (records : Records sink look) {obj : bald
   | Err e => branch_ at run; exact (handed run).elim
   | Ok data =>
     branch_ at run
-    obtain ⟨_,_,run⟩ := ScanFrames.split run
-    obtain ⟨⟨table',v'⟩,sorted,run⟩ := ScanFrames.split run
     obtain ⟨endian,which,run⟩ := ScanFrames.split run
     obtain ⟨it,start,run⟩ := ScanFrames.split run
+    obtain ⟨early,test,run⟩ := ScanFrames.split run
     have it_ : it = reader obj data := by
       unfold byte_order at which
       cases big : obj.big_endian <;> rw [big] at which <;> simp only [ite_true,Bool.false_eq_true,ite_false] at which <;>
         obtain rfl := ok_injective which <;> simp only [bald_eh_frame_read.records] at start <;> rw [← ok_injective start,reader,big]
     subst it_
     obtain ⟨rs,all⟩ := reads table
-    obtain ⟨rs',all',perm,order⟩ := under.sorts _ _ _ _ _ sorted all
-    have few : rs'.length < 2^31 := by rw [perm.length_eq]; exact under.few _ _ loaded all
-    have both : Frames obj si.val data rs' (look s) (look s') ∧ (Covered obj (look s) → Covered obj (look s')) := by
-      cases table' with
-      | Full rows =>
-        obtain ⟨s1,scan,run⟩ := ScanFrames.split run
-        obtain rfl := (Prod.mk.inj (ok_injective run)).2
-        exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
-      | Compact rows =>
-        obtain ⟨s1,scan,run⟩ := ScanFrames.split run
-        obtain rfl := (Prod.mk.inj (ok_injective run)).2
-        exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
-    exact ⟨⟨table,data,rs,rs',loaded,all,bytes,perm,order,both.1⟩,both.2⟩
+    cases early with
+    | some result =>
+      obtain rfl := (Prod.mk.inj (ok_injective run)).2
+      obtain ⟨list,t,listed,forward,_⟩ := under.reader data ⟨a,facts⟩ bytes
+      have empty : t = none ∧ Walk obj.symbols.val.length obj.first_global.val rs 0 [] list [] rs.length ∧
+          rs.Pairwise (fun a b => a.r_offset.val ≤ b.r_offset.val) := by
+        cases table <;> exact FrameLocal.local_run_exact _ _ _ all _ _ listed forward test
+      obtain ⟨rfl,walk,order⟩ := empty
+      refine ⟨⟨table,data,rs,rs,loaded,all,bytes,.refl _,order, list,none,[],rs.length,listed,walk,?_⟩,id⟩
+      simp
+    | none =>
+      obtain ⟨_,_,run⟩ := ScanFrames.split run
+      obtain ⟨⟨table',v'⟩,sorted,run⟩ := ScanFrames.split run
+      obtain ⟨again,next,run⟩ := ScanFrames.split run
+      rw [start] at next
+      obtain rfl := ok_injective next
+      obtain ⟨rs',all',perm,order⟩ := under.sorts _ _ _ _ _ sorted all
+      have few : rs'.length < 2^31 := by rw [perm.length_eq]; exact under.few _ _ loaded all
+      have both : Frames obj si.val data rs' (look s) (look s') ∧ (Covered obj (look s) → Covered obj (look s')) := by
+        cases table' with
+        | Full rows =>
+          obtain ⟨s1,scan,run⟩ := ScanFrames.split run
+          obtain rfl := (Prod.mk.inj (ok_injective run)).2
+          exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
+        | Compact rows =>
+          obtain ⟨s1,scan,run⟩ := ScanFrames.split run
+          obtain rfl := (Prod.mk.inj (ok_injective run)).2
+          exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
+      exact ⟨⟨table,data,rs,rs',loaded,all,bytes,perm,order,both.1⟩,both.2⟩
 
 /-- What the scan of one section adds. A section that GC does not read adds nothing. For another one the scan notes the pin and
 whether GC can collect it, then what `Adds` says. -/

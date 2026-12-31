@@ -65,7 +65,7 @@ def rest (r : Records) (format : Format) (lead at_ : Std.Usize) (n : Std.U64) (r
   let q ← core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from n
   let o ← core.result.Result.ok q
   let o ← core.option.Option.and_then
-    IteratorRecordsResultEntryError.next.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize o lead
+    Records.general.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize o lead
   match o with
   | none =>
     let (x,s) ← Records.fail r r.offset (.RecordOverrun n)
@@ -125,7 +125,7 @@ theorem finish (r : Records) (wide : Bool) (lead at_ size : Std.Usize) (n : Std.
   obtain ⟨m,rfl,val⟩ := fits h
   clear fits big
   simp only [core.result.Result.ok,bind_ok,core.option.Option.and_then,lift,
-    IteratorRecordsResultEntryError.next.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize.call_once]
+    Records.general.closure_1.Insts.CoreOpsFunctionFnOnceTupleUsizeOptionUsize.call_once]
   have one := sum lead m
   cases first : Usize.checked_add lead m with
   | none =>
@@ -167,18 +167,12 @@ theorem finish (r : Records) (wide : Bool) (lead at_ size : Std.Usize) (n : Std.
         rw [two,one,val,Nat.add_sub_cancel_left]
       · rw [vis,is,List.drop_drop]
 
-/-- One call consumes exactly the frame at the current offset. -/
-theorem step (r : Records) (live : r.failed = false) (more : r.offset.val < r.bytes.val.length) :
-    ∃ item s, next r = ok (item,s) ∧ Answers r item s (frame r.big (r.bytes.val.drop r.offset.val)) := by
+private theorem general (r : Records) (more : r.offset.val < r.bytes.val.length) :
+    ∃ item s, r.general = ok (item,s) ∧ Answers r item s (frame r.big (r.bytes.val.drop r.offset.val)) := by
   have mx := r.bytes.property
   have left : (r.bytes.val.drop r.offset.val).length = r.bytes.val.length - r.offset.val := by simp
-  have go : ¬ r.offset ≥ Slice.len r.bytes := by
-    change ¬ (Slice.len r.bytes).val ≤ r.offset.val
-    simp; exact more
-  unfold next Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next
-  rw [ite_eq_right (by simp [live])]
+  unfold Records.general
   simp only [Records.fail,bind_ok,lift]
-  rw [ite_eq_right go]
   obtain ⟨o,first,is⟩ := read32 r r.offset
   rw [first,bind_ok]
   by_cases four : r.offset.val + 4 ≤ r.bytes.val.length
@@ -279,6 +273,79 @@ theorem step (r : Records) (live : r.failed = false) (more : r.offset.val < r.by
   simp only [rest,Records.fail,bind_ok,lift]
   cases o <;> simp only [third,bind_ok,bind_tc_ok,core.option.Option.map,Option.map,
     P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once] <;> rfl
+
+private theorem in_range (a b v : Std.U32) :
+    core.ops.range.Range.contains core.cmp.PartialOrdU32 core.cmp.PartialOrdU32 core.cmp.PartialOrdU32
+      { start := a, «end» := b } v = ok (decide (a.val ≤ v.val ∧ v.val < b.val)) := by
+  have le : core.cmp.impls.PartialOrdU32.le a v = decide (a.val ≤ v.val) := rfl
+  have lt : core.cmp.impls.PartialOrdU32.lt v b = decide (v.val < b.val) := rfl
+  by_cases h : a.val ≤ v.val <;> simp [core.ops.range.Range.contains,le,lt,h]
+
+/-- One call consumes exactly the frame at the current offset. -/
+theorem step (r : Records) (live : r.failed = false) (more : r.offset.val < r.bytes.val.length) :
+    ∃ item s, next r = ok (item,s) ∧ Answers r item s (frame r.big (r.bytes.val.drop r.offset.val)) := by
+  have go : ¬ r.offset ≥ Slice.len r.bytes := by
+    change ¬ (Slice.len r.bytes).val ≤ r.offset.val
+    simp; exact more
+  have fallback (skip : r.ordinary = ok none) :
+      ∃ item s, next r = ok (item,s) ∧ Answers r item s (frame r.big (r.bytes.val.drop r.offset.val)) := by
+    simpa only [next,Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next,live,
+      Bool.false_eq_true,ite_false,ite_eq_right go,skip,bind_ok] using general r more
+  by_cases big : r.big
+  · exact fallback (by simp [Records.ordinary,big])
+  have little : r.big = false := Bool.eq_false_iff.mpr big
+  obtain ⟨o,read,facts⟩ := read64 r r.offset
+  by_cases fits : r.offset.val + 8 ≤ r.bytes.val.length
+  case neg =>
+    rw [ite_eq_right fits] at facts
+    subst o
+    exact fallback (by simp [Records.ordinary,big,read,core.option.Try.branch,core.option.FromResidual.from_residual])
+  rw [ite_eq_left fits,little] at facts
+  obtain ⟨h,rfl,value⟩ := facts
+  have room : 8 ≤ (r.bytes.val.drop r.offset.val).length := by simp; omega
+  obtain ⟨low,high⟩ := header _ room h value
+  generalize number_eq : (UScalar.cast .U32 h : Std.U32) = n at low
+  by_cases valid : (4#u32 : Std.U32).val ≤ n.val ∧ n.val < (4294967280#u32 : Std.U32).val
+  case neg =>
+    exact fallback (by simp only [Records.ordinary,little,Bool.false_eq_true,ite_false,read,number_eq,core.option.Try.branch,lift,bind_ok,in_range,valid,decide_false,Bool.false_eq_true])
+  have valid_ : 4 ≤ n.val ∧ n.val < 4294967280 := valid
+  have n_ : (UScalar.cast .Usize n : Std.Usize).val = n.val := by simp
+  obtain ⟨total,plus,wrap,size⟩ := Straight.plusSize (UScalar.cast .Usize n) 4#usize (by rw [n_]; scalar_tac)
+  have size : total.val = n.val + 4 := by simpa [n_] using size
+  obtain ⟨o,slice,which⟩ := cut r.bytes r.offset total
+  have guard : (4#u32 : Std.U32).val ≤ n.val ∧ n.val < (4294967280#u32 : Std.U32).val := valid
+  split at which
+  case isFalse =>
+    subst o
+    exact fallback (by simp only [Records.ordinary,little,Bool.false_eq_true,ite_false,read,number_eq,bind_ok,core.option.Try.branch,lift,
+      in_range,guard,decide_true,ite_true,plus,wrap,slice,core.option.FromResidual.from_residual,ite_self])
+  rename_i inside
+  obtain ⟨bytes,rfl,part⟩ := which
+  have mx := r.bytes.property
+  obtain ⟨at_,p4,w4,v4⟩ := Straight.plusSize r.offset 4#usize (by change _ + 4 ≤ _; omega)
+  obtain ⟨stop,add,wadd,last⟩ := Straight.plusSize r.offset (Slice.len bytes) (by
+    simp only [Slice.len_val,Slice.length,part,List.length_take,List.length_drop]; omega)
+  let id : Std.U64 := ⟨h.bv >>> (32#i32 : Std.I32).toNat⟩
+  let record : Record := ⟨r.offset,bytes,id,.Dwarf32,at_⟩
+  have ordinary : r.ordinary = ok (some record) := by
+    simp only [Records.ordinary,little,Bool.false_eq_true,ite_false,read,number_eq,bind_ok,core.option.Try.branch,lift,in_range,guard,decide_true,ite_true,
+      plus,wrap,slice,Straight.shr h 32#i32 (by decide),Straight.shrU64 h 32#i32 (by decide),p4,w4]
+    rfl
+  have ends : record.end = ok stop := by simp only [record,Record.end,add,wadd,lift]
+  refine ⟨some (.Ok (.Record record)),{r with offset := stop},?_,?_⟩
+  · simp only [next,Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next,live,Bool.false_eq_true,ite_false,
+      ite_eq_right go,ordinary,bind_ok,ends]
+  · change n.val = _ at low
+    have length : (Slice.len bytes).val = total.val := by
+      simp only [Slice.len_val,Slice.length,part,List.length_take,List.length_drop]; omega
+    rw [little,frame,ite_eq_right (by omega),← low,ite_eq_right (by omega),ite_eq_right (by omega),
+        ite_eq_right (by omega),body,ite_eq_right (by omega),ite_eq_right (by simp; omega)]
+    refine ⟨stop,at_,bytes,id,rfl,by rw [little],by omega,v4,?_,?_⟩
+    · rw [part,size,Nat.add_comm]
+    · change (h.bv >>> (32#i32 : Std.I32).toNat).toNat = _
+      rw [BitVec.toNat_ushiftRight,little,Nat.shiftRight_eq_div_pow]
+      exact high
+
 
 /-- A framed record ends where the reader continues, and its body is what follows the id. -/
 theorem contents (r : Records) (item : Item) (s : Records) (wide : Bool) (lead size n : Nat)

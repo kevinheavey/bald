@@ -117,4 +117,25 @@ theorem read64 (r : Records) (i : Std.Usize) :
     simp [fit,Records.u64,bald_binary_read.read_u64_le,run,core.option.Try.branch,
       core.option.FromResidual.from_residual,core.option.Option.map]
 
+/-- The low and high halves of a little-endian record header are its
+length and CIE id, respectively. -/
+theorem header (bs : List Std.U8) (room : 8 ≤ bs.length) (h : Std.U64)
+    (read : h.val = number false (bs.take 8)) :
+    (UScalar.cast .U32 h : Std.U32).val = number false (bs.take 4) ∧
+    h.val / 2^32 = number false ((bs.drop 4).take 4) := by
+  have join (a b : List Std.U8) : unsigned (a ++ b) = unsigned a + 256 ^ a.length * unsigned b := by
+    induction a with
+    | nil => simp [unsigned]
+    | cons x a ih => simp only [List.cons_append,unsigned,ih,List.length_cons,Nat.pow_succ]; ring
+  have four : (bs.take 4).length = 4 := by simp; omega
+  have size : unsigned (bs.take 4) < 2 ^ 32 := by
+    rw [← little]
+    have bound := (BitVec.fromLEBytes ((bs.take 4).map Std.U8.bv)).isLt
+    exact bound.trans_eq (by rw [List.length_map,four])
+  simp only [number,Bool.false_eq_true,ite_false] at read ⊢
+  rw [show 8 = 4 + 4 by rfl,List.take_add,join,four] at read
+  rw [UScalar.cast_val_eq]
+  change h.val % 2^32 = _ ∧ _
+  omega
+
 end EhFrame

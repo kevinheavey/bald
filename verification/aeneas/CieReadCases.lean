@@ -36,6 +36,8 @@ def first (bs : List Std.U8) (big : Bool) (at_ : Std.Usize := 0#usize) (h : bs.l
   | _ => none
 
 def DRV5 := first [0#u8,0#u8,0#u8,0#u8,5#u8,0#u8,0#u8,0#u8,1#u8,2#u8,0#u8,0#u8,9#u8,7#u8] false (at_ := 4#usize)
+def EhFrameId := DRV5
+def EhFrameBig := first [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,5#u8,0#u8,0#u8,2#u8,1#u8,9#u8,7#u8] true (at_ := 4#usize)
 def EhFrameWide := first [255#u8,255#u8,255#u8,255#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,8#u8,
   0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,1#u8,2#u8] true
 def EhFrameShort := first [3#u8,0#u8,0#u8,0#u8,1#u8,2#u8,0#u8,0#u8] false

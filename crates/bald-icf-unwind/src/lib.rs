@@ -160,6 +160,77 @@ impl CandidateFrames {
     }
 }
 
+fn cie_allows_folding(cie: &[u8], lld: bool) -> bool {
+    !lld || cie.get(9..).is_some_and(|tail| {
+        let augmentation = tail.split(|&byte| byte == 0).next().unwrap_or_default();
+        !augmentation.contains(&b'L')
+    })
+}
+
+/// With one CIE at zero and one PC relocation per FDE, pair the rows
+/// directly with the records. Increasing retained section numbers let us
+/// fill the final index in one pass. Otherwise restart the general walk.
+fn one_cie<'link>(
+    obj: &ObjectFile<'link>,
+    arch: Arch,
+    lld: bool,
+    section: SectionId,
+    candidate_count: usize,
+    keep: &impl Fn(SectionId) -> bool,
+) -> Option<FdeIndex<'link>> {
+    let ei = section.index();
+    let data = obj.section_bytes(ei).ok()?;
+    let relas = *obj.relas_for(ei).ok()?;
+    let mut entries = records(data, if obj.big_endian { Endian::Big } else { Endian::Little });
+    let Entry::Record(cie) = entries.next()?.ok()? else { return None };
+    if cie.format() != Format::Dwarf32
+        || !cie.is_cie()
+        || !cie_allows_folding(cie.bytes(), lld)
+        || data.len() > u32::MAX as usize
+    {
+        return None;
+    }
+    // A nonempty DWARF32 record takes at least eight bytes. The section
+    // length bound above therefore also bounds every FDE index.
+    let kind = relas.get(0)?.rtype();
+    let (width, 0) = field(arch, kind) else { return None };
+    let mut fdes = Vec::with_capacity(candidate_count.min(4096));
+    let slots = obj.sections.len().checked_add(1)?;
+    let mut offsets = Vec::with_capacity(slots);
+    for row in relas {
+        let Entry::Record(fde) = entries.next()?.ok()? else { return None };
+        if fde.format() != Format::Dwarf32
+            || fde.id() != fde.id_offset() as u64
+            || fde.total_len() <= 8
+            || row.r_offset != fde.offset() as u64 + 8
+            || row.rtype() != kind
+        {
+            return None;
+        }
+        let si = row.sym() as usize;
+        // An unattributable record excludes the file, even for discarded code.
+        let symbol = obj.symbols.get(si)?;
+        let target = obj.sym_real_section(si)?;
+        if !keep(target) {
+            continue;
+        }
+        let at = target.index();
+        if at >= obj.sections.len() || at < offsets.len() {
+            return None;
+        }
+        offsets.resize(at + 1, fdes.len() as u32);
+        let start = (fde.offset() + 8 + width).min(fde.end());
+        let end = fde_identity_end(data, start, fde.end());
+        let anchor = symbol.st_value.wrapping_add(row.r_addend as u64);
+        fdes.push(Frame::PcOnly(PcOnly { anchor, kind, cie: cie.bytes(), body: &data[start..end] }));
+    }
+    if !matches!(entries.next(), None | Some(Ok(Entry::Terminator { .. }))) {
+        return None;
+    }
+    offsets.resize(slots, fdes.len() as u32);
+    Some(FdeIndex { offsets, fdes, normalized: Vec::new() })
+}
+
 /// Per-section FDE attribution for one file: each FDE's pc_begin relocation
 /// resolved to its target section. None when .eh_frame does not parse
 /// cleanly — an FDE we cannot attribute could belong to any section, so the
@@ -172,6 +243,11 @@ pub fn fde_index<'link>(
     candidate_count: usize,
     keep: impl Fn(SectionId) -> bool,
 ) -> Option<FdeIndex<'link>> {
+    if let &[section] = eh_frames
+        && let Some(index) = one_cie(obj, arch, lld, section, candidate_count, &keep)
+    {
+        return Some(index);
+    }
     let mut map: Vec<(u32, Frame<'link>)> = Vec::new();
     let mut normalized = Vec::new();
     for &section in eh_frames {
@@ -220,11 +296,7 @@ pub fn fde_index<'link>(
                 let cie = &bytes[pos..record.end()];
                 // Check the augmentation once, even when thousands of FDEs
                 // share a CIE. Short CIEs were already ineligible in LLD mode.
-                let allowed = !lld
-                    || cie.get(9..).is_some_and(|tail| {
-                        let augmentation = tail.split(|&byte| byte == 0).next().unwrap_or_default();
-                        !augmentation.contains(&b'L')
-                    });
+                let allowed = cie_allows_folding(cie, lld);
                 cies.push((pos_u32, record_len, range(pos_u32, record_len), allowed));
             } else {
                 let cie_off = u32::try_from(record.id_offset()).ok()?.checked_sub(record.id().try_into().ok()?)?;

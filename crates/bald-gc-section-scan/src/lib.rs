@@ -236,6 +236,40 @@ fn name_facts(obj: &ObjectFile<'_>, si: usize) -> (bool, bool, bool) {
     (is_pinned(name, &obj.sections[si]), obj.is_eh_frame(name), name == b".sframe")
 }
 
+/// One unrelocated CIE followed by FDEs with one local PC each gives
+/// the sink no work. Matching every row in record order also proves
+/// the table is sorted. Keep the bounds used by the cache, and leave
+/// terminators, dependencies and any mismatches to the full scan.
+#[inline]
+fn local_pc_run<R: Row>(mut records: bald_eh_frame_read::Records<'_>, rows: &[R], global: usize) -> Option<(u32, u64)> {
+    let Some(Ok(bald_eh_frame_read::Entry::Record(cie))) = records.next() else { return None };
+    if !cie.is_cie() {
+        return None;
+    }
+    let mut end = cie.end() as u64;
+    let mut bounds = (0, 0);
+    let mut i = 0;
+    while i < rows.len() {
+        let Some(Ok(bald_eh_frame_read::Entry::Record(fde))) = records.next() else { return None };
+        let row = rows[i].rela();
+        if !fde.is_fde()
+            || row.r_offset != (fde.id_offset() + 4) as u64
+            || row.r_offset < end
+            || row.r_offset >= fde.end() as u64
+            || row.sym() as usize >= global
+        {
+            return None;
+        }
+        bounds = widen(bounds, row);
+        end = fde.end() as u64;
+        i += 1;
+    }
+    if records.next().is_some() {
+        return None;
+    }
+    Some(bounds)
+}
+
 /// One `.eh_frame` section: its records, and the edges that do not depend on
 /// a function. A file has few of these: the scan of the others stays small.
 #[inline(never)]
@@ -244,6 +278,14 @@ fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: Relocations<'_>,
     // zero terminator adds an ordinary edge: a script can keep `.eh_frame`
     // itself, which must not keep what the records of dead functions name.
     let data = obj.section_bytes(si)?;
+    let input = bald_eh_frame_read::records(data, byte_order(obj));
+    let local = match relas {
+        Relocations::Full(rows) => local_pc_run(input, rows, obj.first_global),
+        Relocations::Compact(rows) => local_pc_run(input, rows, obj.first_global),
+    };
+    if let Some(bounds) = local {
+        return Ok(bounds);
+    }
     let maxima = maxima(relas);
     // A tool may reorder relocations. Sort that rare
     // stream once: partitioning an unsorted view can
@@ -543,4 +585,41 @@ fn zero_edge_is_new_until_seen_and_after_eviction() {
     let mut pair = EdgeFilter::new(2);
     assert!(pair.insert(GcEdge(0)));
     assert!(!pair.insert(GcEdge(0)));
+}
+
+#[test]
+fn local_pc_run_accounts_for_all_rows_and_records() {
+    // One CIE, then two FDEs of different sizes. The highest symbol and
+    // the highest offset belong to different rows.
+    let words = [4u32, 0, 8, 12, 0, 12, 24, 0, 0];
+    let row = |r_offset, symbol: u32| Rela { r_offset, r_info: (u64::from(symbol) << 32) | 2, r_addend: -1 };
+    let rows = [row(16, 5), row(28, 2)];
+    let compact = rows.map(|r| CompactRela::encode(r).unwrap());
+    for endian in [Endian::Little, Endian::Big] {
+        let bytes: Vec<_> = words
+            .into_iter()
+            .flat_map(|w| match endian {
+                Endian::Little => w.to_le_bytes(),
+                Endian::Big => w.to_be_bytes(),
+            })
+            .collect();
+        let input = || bald_eh_frame_read::records(&bytes, endian);
+        let expected = Some(table_maxima(&rows));
+        assert_eq!(local_pc_run(input(), &rows, 6), expected);
+        assert_eq!(local_pc_run(input(), &compact, 6), expected);
+        assert_eq!(local_pc_run(input(), &rows, 5), None);
+        assert_eq!(local_pc_run(input(), &[rows[0], row(28, 6)], 6), None);
+        assert_eq!(local_pc_run(input(), &[rows[1], rows[0]], 6), None);
+        assert_eq!(local_pc_run(input(), &rows[..1], 6), None);
+        assert_eq!(local_pc_run(input(), &[row(4, 1), rows[0], rows[1]], 6), None);
+        assert_eq!(local_pc_run(input(), &[rows[0], rows[1], row(32, 1)], 6), None);
+        assert_eq!(local_pc_run(input(), &[row(15, 5), rows[1]], 6), None);
+        let mut tail = bytes;
+        tail.extend_from_slice(&[0; 4]);
+        let scan = |data: &[u8]| local_pc_run(bald_eh_frame_read::records(data, endian), &rows, 6);
+        assert_eq!(scan(&tail), None); // The terminator might carry edges.
+        assert_eq!(scan(&tail[..35]), None);
+        tail[24..28].fill(0);
+        assert_eq!(scan(&tail[..36]), None); // The last record became another CIE.
+    }
 }
