@@ -1,7 +1,6 @@
 //! Apply the relocations of one x86-64 section.
 #![forbid(unsafe_code)]
 
-mod parts;
 mod row;
 mod scalar;
 
@@ -13,19 +12,11 @@ use bald_layout_types::X86JumpFlip;
 use bald_output_apply_merge::{MergeLayout, MergeSlot, MergeState};
 use bald_output_apply_routing::{KeptTwinCache, discarded, tls::DtpRelocations};
 use bald_output_apply_types::{DynamicLayout, Job, RelocationLayout};
+use bald_output_apply_x86_64_parts as parts;
+use bald_output_apply_x86_64_parts::{Part, WHOLE};
 use bald_output_debug_relocs::Tombstones;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
-
-/// A contiguous share of one section's relocations: table indices
-/// `first..end`, writing the section's bytes from `base` on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Part {
-    base: usize,
-    first: usize,
-    end: usize,
-}
-const WHOLE: Part = Part { base: 0, first: 0, end: usize::MAX };
 
 /// Apply one section's relocations to its bytes.
 pub fn apply<'link>(
@@ -38,7 +29,9 @@ pub fn apply<'link>(
     src: &'link [u8],
 ) -> Result<()> {
     let discarded = match parts::split(par, job, dst.len(), obj, layout) {
-        Some(parts) => parts::apply(par, job, dst, obj, resolution, layout, src, &parts)?,
+        Some(parts) => {
+            parts::apply(par, dst, &parts, |part, bytes| dispatch(job, bytes, obj, resolution, layout, src, part))?
+        }
         None => dispatch(job, dst, obj, resolution, layout, src, WHOLE)?,
     };
     if discarded {
@@ -98,12 +91,46 @@ fn apply_part<'link, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bo
     if relas.is_empty() {
         return Ok(false);
     }
+    let end = relas.len().min(part.end);
+    let mut first = part.first;
+    // Most allocated sections contain only ordinary PC-relative words.
+    // Finish them before setting up the merge and discarded-section
+    // caches. A failed scalar write has left the field untouched, so the
+    // general loop can resume there, preserving overlap and diagnostics.
+    if !MERGE_FIRST
+        && layout.deletions.is_empty()
+        && find_dynamic(layout).is_none()
+        && !layout.x86_jump_flips.contains_key(&job.section)
+    {
+        let file = job.section.file().index();
+        let values = layout.values[file];
+        let flags = &layout.symbol_flags[file][..values.len()];
+        let routed = find_routes(layout, obj.sections[job.section.section().index()].sh_flags).is_some();
+        while first < end {
+            let rela = relas.at(first);
+            let symbol = rela.sym() as usize;
+            if symbol >= flags.len() || flags[symbol] & SPECIAL != 0 {
+                break;
+            }
+            let value = values[symbol].resolved_value() as i64;
+            if value == 0 || !scalar::handles(rela.rtype(), value, routed) {
+                break;
+            }
+            let off = (rela.r_offset as usize).wrapping_sub(part.base);
+            let place = job.addr.wrapping_add(off.wrapping_add(part.base) as u64) as i64;
+            if scalar::write(dst, off, value, rela.r_addend, place).is_err() {
+                break;
+            }
+            first += 1;
+        }
+        if first == end {
+            return Ok(false);
+        }
+    }
     let merge_layout = MergeLayout::new(layout, job, obj, resolution);
     let mut slot = MergeSlot::<MERGE_FIRST>::empty();
     let mut caches = Caches { merge: slot.bind(job, obj, &merge_layout), twins: KeptTwinCache::new(obj, layout, job) };
     let section = Section::new::<MERGE_FIRST, LLD>(job, obj, resolution, layout, src, part.base);
-    let end = relas.len().min(part.end);
-    let mut first = part.first;
     if section.direct_words
         && end.saturating_sub(first) >= 128
         && let Relocations::Full(rows) = relas

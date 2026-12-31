@@ -1068,6 +1068,7 @@ bald-output-apply-types = { path = "crates/bald-output-apply-types", version = "
 bald-output-apply-util = { path = "crates/bald-output-apply-util", version = "6.0.0" }
 bald-output-apply-x86-64 = { path = "crates/bald-output-apply-x86-64", version = "10.0.0" }
 bald-output-apply-x86-64-errors = { path = "crates/bald-output-apply-x86-64-errors", version = "13.0.0" }
+bald-output-apply-x86-64-parts = { path = "crates/bald-output-apply-x86-64-parts", version = "1.0.0" }
 bald-output-apply-x86-64-section = { path = "crates/bald-output-apply-x86-64-section", version = "2.0.0" }
 bald-output-binary = { path = "crates/bald-output-binary", version = "17.0.0" }
 bald-output-build = { path = "crates/bald-output-build", version = "15.0.0" }

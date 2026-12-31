@@ -23,13 +23,13 @@ bald-output-apply-types.workspace = true
 bald-output-apply-util.workspace = true
 bald-output-apply-x86-64.workspace = true
 bald-output-apply-x86-64-errors.workspace = true
+bald-output-apply-x86-64-parts.workspace = true
 bald-output-debug-relocs.workspace = true
 bald-par.workspace = true
 bald-reloc-records.workspace = true
 bald-reloc-recovery.workspace = true
 bald-resolve-types.workspace = true
 bald-veneer-routes.workspace = true
-rayon.workspace = true
 
 [lints]
 workspace = true

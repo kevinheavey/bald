@@ -18,6 +18,60 @@ fn linked_as(dir: &Path, personality: &str, args: &[&str]) -> Output {
     out
 }
 
+/// A run of PC-relative fields can end at another relocation on the
+/// same bytes. Complete the run in order and resume at the first
+/// unhandled field, including when that field is out of range.
+#[test]
+fn pc_relative_prefix_preserves_overlap_and_reports_the_first_bad_field() {
+    let dir = &scratch_dir();
+    assemble(
+        dir,
+        "mixed",
+        "
+.text
+.globl _start, target
+.type target,@function
+_start:
+    .reloc ., R_X86_64_PLT32, target-4
+    .long 0
+    .reloc ., R_X86_64_PC32, target+7
+    .long 0
+    .reloc .-2, R_X86_64_16, small
+    .reloc ., R_X86_64_PC32, target-2
+    .long 0
+target:
+    ret
+",
+    );
+    assemble(dir, "small", ".globl small\n.set small, 0x1327");
+    assemble(
+        dir,
+        "far",
+        "
+.text
+.globl _start, target
+_start:
+    .reloc ., R_X86_64_PC32, target-4
+    .long 0
+    .reloc ., R_X86_64_PC32, target+0x80000000
+    .long 0
+target:
+    ret
+",
+    );
+    for personality in ["ld", "ld.lld"] {
+        linked_as(dir, personality, &["mixed.o", "small.o", "-o", "mixed"]);
+        // Displacements 8, 15 and 2. The halfword overwrites the high
+        // two bytes of the second displacement.
+        let dump = tool("readelf", &["-x", ".text"], &dir.join("mixed"));
+        assert!(dump.contains("08000000 0f002713 02000000 c3"), "{personality}\n{dump}");
+        let out = link(dir, personality, &["far.o", "-o", "far"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(stderr.contains("R_X86_64_PC32") && stderr.contains("out of range"), "{personality}\n{stderr}");
+    }
+}
+
 /// GNU ld 2.44 (`elf_x86_64_convert_load_reloc`) and LLD 23
 /// (`X86_64::relaxGot`) relax an `R_X86_64_REX_GOTPCRELX` (and the APX
 /// `R_X86_64_CODE_4_GOTPCRELX`) whose REX prefix lacks `REX.W` — a 32-bit

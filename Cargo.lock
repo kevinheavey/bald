@@ -16771,6 +16771,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-apply-x86-64-parts"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-output-apply-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-reloc-records",
+]
+
+[[package]]
 name = "bald-output-apply-x86-64-section"
 version = "2.0.0"
 dependencies = [
@@ -16788,9 +16802,9 @@ dependencies = [
  "bald-output-apply-util",
  "bald-output-apply-x86-64",
  "bald-output-apply-x86-64-errors",
+ "bald-output-apply-x86-64-parts",
  "bald-output-debug-relocs",
  "bald-par",
- "bald-rayon",
  "bald-reloc-records",
  "bald-reloc-recovery",
  "bald-resolve-types",

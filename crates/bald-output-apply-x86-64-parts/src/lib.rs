@@ -1,4 +1,6 @@
 //! Share the relocations of a large section between workers.
+#![forbid(unsafe_code)]
+
 use anyhow::Result;
 use bald_elf_types::{
     R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_DTPOFF32, R_X86_64_DTPOFF64, R_X86_64_NONE, R_X86_64_PC32,
@@ -7,10 +9,17 @@ use bald_elf_types::{
 use bald_input_types::ObjectFile;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_reloc_records::Relocations;
-use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 
-use crate::{Part, WHOLE, dispatch};
+/// A contiguous share of one section's relocations: table indices
+/// `first..end`, writing the section's bytes from `base` on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub base: usize,
+    pub first: usize,
+    pub end: usize,
+}
+pub const WHOLE: Part = Part { base: 0, first: 0, end: usize::MAX };
 
 /// PC-relative displacements are four bytes. A REX GOT load can also
 /// rewrite its three leading instruction bytes during relaxation.
@@ -40,7 +49,7 @@ fn code_part(relas: Relocations<'_>, len: usize, first: usize, end: usize) -> Op
 
 /// One huge section is a single job. Share it by offset if the
 /// relocations stay within the bytes each worker owns.
-pub(crate) fn split(
+pub fn split(
     par: &bald_par::Par,
     job: &Job,
     len: usize,
@@ -109,16 +118,13 @@ pub(crate) fn split(
     }
     (parts.len() > 1).then_some(parts)
 }
-#[expect(clippy::too_many_arguments, reason = "the section's parts and the Par that applies them")]
-pub(crate) fn apply<'link>(
+
+/// Give each share its own bytes, then collect errors in section order.
+pub fn apply(
     par: &bald_par::Par,
-    job: &Job,
     dst: &mut [u8],
-    obj: &ObjectFile<'link>,
-    resolution: &Resolution<'link>,
-    layout: &RelocationLayout<'_, 'link>,
-    src: &'link [u8],
     parts: &[Part],
+    dispatch: impl Fn(Part, &mut [u8]) -> Result<bool> + Sync,
 ) -> Result<bool> {
     let mut shares = Vec::with_capacity(parts.len());
     let mut rest = &mut *dst;
@@ -128,8 +134,7 @@ pub(crate) fn apply<'link>(
         shares.push((part, bytes));
         rest = tail;
     }
-    let found: Vec<Result<bool>> =
-        par.into_iter(shares).map(|(part, bytes)| dispatch(job, bytes, obj, resolution, layout, src, part)).collect();
+    let found: Vec<Result<bool>> = par.into_iter(shares).map(|(part, bytes)| dispatch(part, bytes)).collect();
     let mut discarded = false;
     for result in found {
         discarded |= result?;
