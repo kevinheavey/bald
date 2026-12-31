@@ -13,7 +13,7 @@ rayon-in-once publish-deps git-size lockfiles skip-messages test-runners lean-so
 QUICK = [f"scripts/check-{name}.py" for name in GUARDS] + [
     "scripts/check-proof-plan.sh", "scripts/check-crates-aeneas.py --check",
     "scripts/check-lean-formats.py --imports",
-    "scripts/test_crates_aeneas.py", "scripts/test_changed_proofs.py", "scripts/test_unshown.py",
+    "scripts/test_crates_aeneas.py", "scripts/test_changed_proofs.py", "scripts/test_unshown.py", "scripts/test_proof_suites.py",
 ]
 STUB = """#!/bin/bash
 case ${0##*/} in
@@ -82,10 +82,10 @@ class Gate(unittest.TestCase):
         self.assertCountEqual(self.gate("--quick"), QUICK + [self.copied])
         calls = self.gate("--test", "sample", "-p", "one", "-p", "two")
         self.assertCountEqual(calls[:-5], QUICK + [self.copied])
-        self.assertEqual(calls[-5:], ["scripts/check-release.sh",
-                         "scripts/test_check_mutants.py", "scripts/check-mutants.py",
-                         "cargo test --profile ci-test -p bald --test sample",
-                         "cargo test --profile ci-test -p one -p two"])
+        self.assertCountEqual(calls[-5:-2], ["scripts/check-release.sh", "scripts/test_check_mutants.py", "scripts/check-mutants.py"])
+        self.assertLess(calls.index("scripts/test_check_mutants.py"), calls.index("scripts/check-mutants.py"))
+        self.assertEqual(calls[-2:], ["cargo test --profile ci-test -p bald --test sample",
+                                     "cargo test --profile ci-test -p one -p two"])
         self.assertEqual(self.gate("--lean-only", status=1), [])
         (self.root / "verification").mkdir()
         (self.root / "verification/Test.lean").touch()
@@ -93,6 +93,16 @@ class Gate(unittest.TestCase):
         self.assertCountEqual(self.gate("--lean-only"), QUICK + [self.copied])
         self.git("add", "scripts")
         self.assertEqual(self.gate("--lean-only", status=1), [])
+
+    def test_parallel_release_checks(self):
+        release, mutants = "scripts/check-release.sh", "scripts/check-mutants.py"
+        for blocked, rejected in [(release, mutants), (mutants, release)]:
+            calls = self.gate("-p", "one", block=blocked, unblock=rejected, reject=rejected, status=1)
+            self.assertIn("finished", calls)
+            self.assertFalse(any(call.startswith("cargo ") for call in calls))
+        calls = self.gate("-p", "one", reject="scripts/test_check_mutants.py", status=1)
+        self.assertNotIn(mutants, calls)
+        self.assertFalse(any(call.startswith("cargo ") for call in calls))
 
     def test_plan_overlaps_metadata(self):
         # Holding up Cargo metadata must not prevent the plan from starting.

@@ -62,7 +62,8 @@ def batches(files, workers):
 
 def main():
     # Leave room for the other checks running alongside rustfmt on integration batches.
-    workers = min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
+    cpus = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    workers = 8 if cpus >= 16 else min(cpus, 4)
     unformatted = []
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         jobs = []

@@ -89,7 +89,7 @@ proofs() {
 # Start the long checks first. The tests edit only temporary trees.
 worker() {
     local check
-    for check in test_changed_proofs test_unshown check-lockfiles test_crates_aeneas \
+    for check in test_changed_proofs test_unshown check-lockfiles test_crates_aeneas test_proof_suites \
         check-proof-plan check-path-attributes check-include-macros catalogs check-proof-modules proofs check-publish-deps \
         check-skip-messages check-pub-use check-test-runners check-lean-sorry check-wildcard-imports check-git-size \
         check-env-reads check-rayon-in-once check-crate-size; do
@@ -142,13 +142,19 @@ if $failed; then
 fi
 
 if ! $quick; then
-    scripts/check-release.sh || fail "release checks"
-    # CI makes the edits of the Lean catalogs only after a push.
+    # Mutants build in target/mutants, independently of release artifacts.
+    # Wait for both checks even on failure before starting optional tests.
+    scripts/check-release.sh &
+    release=$!
     if git rev-parse --quiet --verify origin/main >/dev/null; then
         echo "check-before-commit: check-mutants"
-        unit_test test_check_mutants
-        python3 scripts/check-mutants.py || fail "check-mutants"
+        (
+            unit_test test_check_mutants
+            python3 scripts/check-mutants.py || fail "check-mutants"
+        ) || failed=true
     fi
+    wait "$release" || fail "release checks"
+    if $failed; then exit 1; fi
 fi
 
 for test in ${tests[@]+"${tests[@]}"}; do
