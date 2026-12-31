@@ -14,11 +14,31 @@ pub fn roots<'link, T: ExtractionInput<'link>>(
     lazy: impl Fn(&[u8]) -> bool,
 ) -> Vec<bald_script_name::Name> {
     let slots = slots(wrap);
-    let mut stats = vec![BindingStats::default(); wrap.len()];
+    let stats = observations(files, &slots, wrap.len());
+    roots_from(undefined, wrap, &slots.names, &stats, forced_names(undefined), lazy)
+}
+
+fn observations<'link, T: ExtractionInput<'link>>(
+    files: &[T],
+    slots: &WrapSlots<'_>,
+    count: usize,
+) -> Vec<BindingStats> {
+    let mut stats = vec![BindingStats::default(); count];
     for file in files {
-        observe(file, &slots, &mut stats);
+        observe(file, slots, &mut stats, |_| {});
     }
-    roots_from(undefined, wrap, &slots.names, &stats, lazy)
+    stats
+}
+
+// A late scan asks both which originals were forced and which new
+// roots were already on the command line. Share one index for large lists.
+fn forced_names(undefined: &[bald_script_name::Name]) -> impl Fn(&[u8]) -> bool + '_ {
+    let index = (undefined.len() > 8)
+        .then(|| undefined.iter().map(bald_script_name::Name::as_bytes).collect::<rustc_hash::FxHashSet<_>>());
+    move |name| match &index {
+        Some(index) => index.contains(name),
+        None => undefined.iter().any(|root| root.as_bytes() == name),
+    }
 }
 
 /// `roots`, given each wrapped name's observations at its slot.
@@ -27,7 +47,23 @@ fn roots_from(
     wrap: &[String],
     slots: &rustc_hash::FxHashMap<&[u8], usize>,
     stats: &[BindingStats],
+    forced: impl Fn(&[u8]) -> bool,
     lazy: impl Fn(&[u8]) -> bool,
+) -> Vec<bald_script_name::Name> {
+    let mut roots = explicit_roots(undefined, slots, stats);
+    for name in wrap {
+        let slot = slots.get(name.as_bytes()).copied().unwrap_or_else(|| unreachable!());
+        if stats[slot].forces(lazy(name.as_bytes()), forced(name.as_bytes())) {
+            roots.push(format!("__wrap_{name}").into());
+        }
+    }
+    roots
+}
+
+fn explicit_roots(
+    undefined: &[bald_script_name::Name],
+    slots: &rustc_hash::FxHashMap<&[u8], usize>,
+    stats: &[BindingStats],
 ) -> Vec<bald_script_name::Name> {
     let mut roots = Vec::new();
     for root in undefined {
@@ -41,19 +77,14 @@ fn roots_from(
             roots.push(root.clone());
         }
     }
-    for name in wrap {
-        let forced = undefined.iter().any(|root| root.as_bytes() == name.as_bytes());
-        let slot = slots.get(name.as_bytes()).copied().unwrap_or_else(|| unreachable!());
-        if stats[slot].forces(lazy(name.as_bytes()), forced) {
-            roots.push(format!("__wrap_{name}").into());
-        }
-    }
     roots
 }
 
 struct WrapSlots<'a> {
     names: rustc_hash::FxHashMap<&'a [u8], usize>,
     first: [bool; 256],
+    lengths: [usize; 4],
+    distinct: usize,
     // All inputs in this pass share the same spellings. Only complete
     // symbol summaries need routes, so leave them unbuilt otherwise.
     routes: Once<Routes>,
@@ -61,13 +92,25 @@ struct WrapSlots<'a> {
 
 /// Each distinct wrapped name's slot: the index of its first listing.
 fn slots(names: &[String]) -> WrapSlots<'_> {
+    slots_of(names.iter().map(String::as_bytes))
+}
+
+fn slots_of<'a>(names: impl Iterator<Item = &'a [u8]>) -> WrapSlots<'a> {
     let mut slots = rustc_hash::FxHashMap::default();
     let mut first = [false; 256];
-    for (index, name) in names.iter().enumerate() {
-        first[usize::from(name.as_bytes().first().copied().unwrap_or(0))] = true;
-        slots.entry(name.as_bytes()).or_insert(index);
+    let mut lengths = [0; 4];
+    let mut distinct = 0;
+    for (index, name) in names.enumerate() {
+        first[usize::from(name.first().copied().unwrap_or(0))] = true;
+        slots.entry(name).or_insert(index);
+        if distinct <= lengths.len() && !lengths[..distinct].contains(&name.len()) {
+            if let Some(slot) = lengths.get_mut(distinct) {
+                *slot = name.len();
+            }
+            distinct += 1;
+        }
     }
-    WrapSlots { names: slots, first, routes: Once::new() }
+    WrapSlots { names: slots, first, lengths, distinct, routes: Once::new() }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -134,14 +177,35 @@ fn summary_binding(symbol: LazySym<'_>) -> (&[u8], bool, bool) {
 
 /// Note, in order, the same eager binding observations `observe_name` makes,
 /// for each wrapped name at its slot.
-fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, stats: &mut [BindingStats]) {
-    // A slot names the whole symbol name, or a definition's name before its
-    // default version, so it starts the name. Test the first byte and then
-    // the prefixes before measuring or hashing millions of mangled names.
+fn observe<'link, T: ExtractionInput<'link>>(
+    file: &T,
+    wrapped: &WrapSlots<'_>,
+    stats: &mut [BindingStats],
+    mut first: impl FnMut(usize),
+) {
+    // Every mention changes an empty entry. Callers that reuse the table
+    // can pick up and clear just the slots this file has filled.
+    fn entry<'a>(stats: &'a mut [BindingStats], slot: usize, first: &mut impl FnMut(usize)) -> &'a mut BindingStats {
+        let binding = &mut stats[slot];
+        if *binding == BindingStats::default() {
+            first(slot);
+        }
+        binding
+    }
+
+    // A wrapped name starts the symbol, even on a versioned definition.
+    // Test its first byte. For very few names checking prefixes here can
+    // save hashing long spellings. Bound the number of prefix checks.
     let slots = &wrapped.names;
     let candidate = |tail: &[u8]| {
         wrapped.first[usize::from(tail.first().copied().unwrap_or(0))]
-            && slots.keys().any(|name| tail.starts_with(name))
+            && (if slots.len() <= 4 {
+                slots.keys().any(|name| tail.starts_with(name))
+            } else {
+                wrapped.lengths.get(..wrapped.distinct).is_none_or(|lengths| {
+                    lengths.iter().any(|&n| matches!(tail.get(n..), Some([] | [0, ..] | [b'@', b'@', ..])))
+                })
+            })
     };
     let routes = || wrapped.routes.get_or_init(|| Routes::new(slots.iter().map(|(&name, &slot)| (name, slot))));
     match file.extraction_view() {
@@ -153,10 +217,10 @@ fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, 
                 let slot = match (routes, object.gsym_meta.get(index)) {
                     (Some(routes), Some(meta)) => routes.find(meta.len, meta.h, || object.sym_name(symbol)),
                     _ if !object.strtab.get(symbol.st_name as usize..).is_none_or(candidate) => None,
-                    _ => slots.get(symbol_name(object.sym_name(symbol), definition)).copied(),
+                    _ => slots.get(symbol_name(object.global_name(object.first_global + index), definition)).copied(),
                 };
                 if let Some(slot) = slot {
-                    stats[slot].note(definition, symbol.binding() != 2);
+                    entry(stats, slot, &mut first).note(definition, symbol.binding() != 2);
                 }
             }
         }
@@ -173,19 +237,19 @@ fn observe<'link, T: ExtractionInput<'link>>(file: &T, wrapped: &WrapSlots<'_>, 
                     _ => slots.get(symbol_name(name, definition)).copied(),
                 };
                 if let Some(slot) = slot {
-                    stats[slot].note(definition, strong);
+                    entry(stats, slot, &mut first).note(definition, strong);
                 }
             }
         }
         ExtractionView::Dso(library) => {
             for (&name, &slot) in slots {
                 if let Some(symbol) = library.definition(name) {
-                    stats[slot].dso.get_or_insert(!symbol.weak);
+                    entry(stats, slot, &mut first).dso.get_or_insert(!symbol.weak);
                 }
             }
             for reference in &library.refs {
                 if let Some(&slot) = slots.get(reference.name) {
-                    let binding = &mut stats[slot];
+                    let binding = entry(stats, slot, &mut first);
                     // The first shared mention fixes LLD's original binding,
                     // including an undefined weak symbol before a definition.
                     binding.dso.get_or_insert(reference.kind == bald_dynamic::DsoRefKind::Strong);
@@ -274,7 +338,7 @@ impl RealRoots {
         let routes = Once::new();
         let Self { seeded, real, read, .. } = self;
         read.resize_with(files.len(), || None);
-        fill_new(par, files, live, read, |file| real_facts(file, &originals, &routes));
+        fill_new(par, files, live, read, || (), |(), file| real_facts(file, &originals, &routes));
         let facts = read.iter().zip(live).filter(|(_, live)| **live).filter_map(|(facts, _)| facts.as_ref());
         let mut roots = late_roots_from(wrap, facts, |index| {
             real.get_or_insert_with(|| {
@@ -285,7 +349,7 @@ impl RealRoots {
                 // and rayon reduces adjacent runs in order.
                 let stats = (par.iter(files).with_min_len(64))
                     .fold(empty, |mut stats, file| {
-                        observe(file, &slots, &mut stats);
+                        observe(file, &slots, &mut stats, |_| {});
                         stats
                     })
                     .reduce(empty, |mut earlier, later| {
@@ -301,18 +365,19 @@ impl RealRoots {
 }
 
 /// Record `read` for each live input not yet recorded, in parallel.
-fn fill_new<'link, T: ExtractionInput<'link>, F: Send>(
+fn fill_new<'link, T: ExtractionInput<'link>, F: Send, S>(
     par: &bald_par::Par,
     files: &[T],
     live: &[bool],
     recorded: &mut [Option<F>],
-    read: impl Fn(&T) -> F + Sync,
+    init: impl Fn() -> S + Sync + Send,
+    read: impl Fn(&mut S, &T) -> F + Sync,
 ) {
     use rayon::prelude::*;
     (par.iter_mut(recorded).zip(files).zip(live))
         .with_min_len(64)
         .filter(|((recorded, _), live)| **live && recorded.is_none())
-        .for_each(|((recorded, file), _)| *recorded = Some(read(file)));
+        .for_each_init(init, |scratch, ((recorded, file), _)| *recorded = Some(read(scratch, file)));
 }
 
 /// Real-name demands are applied after the original input scan.
@@ -514,20 +579,26 @@ impl RealRoots {
     ) -> Vec<bald_script_name::Name> {
         let slots = slots(wrap);
         self.observed.resize_with(files.len(), || None);
-        fill_new(par, files, live, &mut self.observed, |file| {
-            let mut seen = vec![BindingStats::default(); wrap.len()];
-            observe(&LiveInput(file), &slots, &mut seen);
-            (seen.into_iter().enumerate()).filter(|(_, seen)| *seen != BindingStats::default()).collect()
+        fill_new(par, files, live, &mut self.observed, Vec::new, |stats, file| {
+            stats.resize(wrap.len(), BindingStats::default());
+            let mut seen = Vec::new();
+            observe(&LiveInput(file), &slots, stats, |slot| seen.push((slot, BindingStats::default())));
+            // Only observations of the same name must stay in input order.
+            for (slot, binding) in &mut seen {
+                *binding = std::mem::take(&mut stats[*slot]);
+            }
+            seen
         });
         let mut stats = vec![BindingStats::default(); wrap.len()];
         let observed = self.observed.iter().zip(live).filter(|(_, live)| **live);
         for (slot, seen) in observed.filter_map(|(observed, _)| observed.as_ref()).flatten() {
             stats[*slot].absorb(seen);
         }
-        let mut roots = roots_from(undefined, wrap, &slots.names, &stats, lazy);
+        let forced = forced_names(undefined);
+        let mut roots = roots_from(undefined, wrap, &slots.names, &stats, &forced, lazy);
         // Initial option roots have already had their unused-root policy.
         // Only newly synthesized wrapper demands belong in the late drain.
-        roots.retain(|name| !undefined.contains(name) && self.seeded.insert(name.clone()));
+        roots.retain(|name| !forced(name.as_bytes()) && self.seeded.insert(name.clone()));
         roots
     }
 }
@@ -537,6 +608,18 @@ pub fn option_roots<'link, T: ExtractionInput<'link>>(
     undefined: &[bald_script_name::Name],
     wrap: &[String],
 ) -> Vec<bald_script_name::Name> {
+    // A real name repeated by -u asks the same question. Visit the inputs
+    // once, and only ask each shared library about requested originals.
+    let originals = || undefined.iter().filter_map(|root| root.strip_prefix(b"__real_"));
+    if originals().nth(1).is_some() && !wrap.iter().any(String::is_empty) {
+        let mut requested = originals().collect::<rustc_hash::FxHashSet<_>>();
+        let slots = slots_of(wrap.iter().map(String::as_bytes).filter(|name| requested.remove(*name)));
+        if slots.names.is_empty() {
+            return undefined.to_vec();
+        }
+        let stats = observations(files, &slots, slots.names.len());
+        return explicit_roots(undefined, &slots.names, &stats);
+    }
     undefined
         .iter()
         .filter_map(|root| {
