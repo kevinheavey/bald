@@ -17,7 +17,6 @@ bald-error-core.workspace = true
 bald-args-common.workspace = true
 bald-elf-gc-backrefs.workspace = true
 rayon.workspace = true
-bald-parallel-write.workspace = true
 bald-elf-extraction-dependencies.workspace = true
 bald-symbol-insertion-names.workspace = true
 bald-link-lto-generated.workspace = true
