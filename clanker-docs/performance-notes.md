@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Skip unrequested Mach-O library exports on fresh links (2026-12-31)
+
+[Lingua asks its libraries for the exports a link needs](https://github.com/autobutler-org/lingua/blob/860d6e76bb99c24d952ac60da1cfba68cdd5cb43/src/build/link/macho.rs#L492-L513).
+Once Bald has interned the object symbols, command-line roots and
+synthetic names, it can look up an export before allocating an ID
+or recording a provider. Always consider the Objective-C dispatcher
+that a selector stub can call. With at most 1,024 interned names,
+a 64-bit mask of lengths can also reject impossible matches.
+
+Use this for at least 128 exports when all possible imports are
+known. Keep the full set for incremental links, where an edit
+may introduce a new reference. Weak library diagnostics, aliases,
+late references and export patterns can also need unseen names.
+
+On Linux, two Rust clients at two optimization levels linked
+against the Rust standard library for arm64 and x86-64 macOS.
+The eight builds in four link modes used 8 to 25 percent fewer
+instructions. With a small optimized x86-64 client a fresh link
+went from 4.57 million instructions to 3.47 million.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker

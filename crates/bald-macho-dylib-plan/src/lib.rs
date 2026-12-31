@@ -27,7 +27,30 @@ pub fn plan(
     plan_with_previous(dylibs, input_uses, loader_and_lookup, names, (&[], &[]))
 }
 
+/// The caller has already interned every possible import apart
+/// from the dispatcher of Objective-C selector stubs. No later
+/// operation, including a patch, can ask about another export.
+pub fn plan_referenced(
+    dylibs: Vec<MachoDylib>,
+    input_uses: &[DylibUse],
+    names: &mut NameTable,
+    search: &[usize],
+) -> Plan {
+    plan_imports(true, dylibs, input_uses, (&[], &[], &[]), names, (&[], search))
+}
+
 pub fn plan_with_previous(
+    dylibs: Vec<MachoDylib>,
+    input_uses: &[DylibUse],
+    loader_and_lookup: (&[Vec<u8>], &[Vec<u8>], &[String]),
+    names: &mut NameTable,
+    previous_and_search: (&[bald_macho_types::PreviousDylib], &[usize]),
+) -> Plan {
+    plan_imports(false, dylibs, input_uses, loader_and_lookup, names, previous_and_search)
+}
+
+fn plan_imports(
+    requested: bool,
     dylibs: Vec<MachoDylib>,
     input_uses: &[DylibUse],
     (loader_exports, loader_weak_exports, dynamic_lookup): (&[Vec<u8>], &[Vec<u8>], &[String]),
@@ -108,6 +131,13 @@ pub fn plan_with_previous(
         .collect();
     let weak_exports: Vec<FxHashSet<&[u8]>> =
         dylibs.iter().map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice).collect()).collect();
+    // A bit can admit an extra lookup, never rule out a matching name.
+    let bit = |len: usize| 1u64.wrapping_shl(len as u32);
+    let mask = if requested && names.len() <= 1024 {
+        (0..names.len()).filter_map(|i| names.id_at(i)).fold(0, |mask, id| mask | bit(names.get(id).len()))
+    } else {
+        u64::MAX
+    };
     let mut found = Found { import_ordinal: &mut import_ordinal, weak_choice: NameSet::default() };
     for place in 0..exports.len() {
         let library = order.get(place).copied().unwrap_or(place);
@@ -117,7 +147,15 @@ pub fn plan_with_previous(
         for (index, exports) in std::iter::once((library, exports[library].as_slice())).chain(moved) {
             let weak = &weak_exports[index];
             for name in exports {
-                let id = names.intern_unchecked(name);
+                let id = if requested && name != b"_objc_msgSend" {
+                    if mask & bit(name.len()) == 0 {
+                        continue;
+                    }
+                    let Some(id) = names.find(name) else { continue };
+                    id
+                } else {
+                    names.intern_unchecked(name)
+                };
                 let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
                 provide::offer(&mut found, id, DylibOrdinal::from_load_command_index_unchecked(index), is_weak);
             }

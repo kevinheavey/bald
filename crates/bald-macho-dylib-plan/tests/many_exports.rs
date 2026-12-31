@@ -57,3 +57,39 @@ fn thread_local_exports_are_exports() {
         assert_eq!(plan.dylibs[0].thread_local_exports, names("_t", 1..count));
     }
 }
+
+/// A selector stub calls the dispatcher even if it is absent from the
+/// input names. Only the explicitly referenced export changes provider.
+#[test]
+fn referenced_exports_keep_selector_dispatch_and_prefer_a_strong_provider() {
+    for padding in [0, 1022, 1023] {
+        let mut table = NameTable::default();
+        for name in names("_pad", 0..padding) {
+            table.intern_unchecked(&name);
+        }
+        let call = table.intern_unchecked(b"_call");
+        table.intern_unchecked(b"_objc_msgSend$foo");
+        let mut exports = names("_spare", 0..600);
+        exports.extend([b"_other".to_vec(), b"_objc_msgSend".to_vec(), b"_call".to_vec()]);
+        let weak = MachoDylib {
+            install_name: "/libFirst".into(),
+            exports,
+            weak_exports: vec![b"_call".to_vec()],
+            ..Default::default()
+        };
+        let strong =
+            MachoDylib { install_name: "/libNext".into(), exports: vec![b"_call".to_vec()], ..Default::default() };
+        let plan = bald_macho_dylib_plan::plan_referenced(
+            vec![weak, strong],
+            &[DylibUse::default(), DylibUse::default()],
+            &mut table,
+            &[],
+        );
+        let dispatcher = table.find(b"_objc_msgSend").unwrap();
+        assert_eq!(plan.import_ordinal[&call].raw(), 2);
+        assert_eq!(plan.import_ordinal[&dispatcher].raw(), 1);
+        assert_eq!(plan.import_ordinal.len(), 2);
+        assert!(table.find(b"_other").is_none());
+        assert_eq!(table.len(), padding + 3);
+    }
+}

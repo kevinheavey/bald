@@ -143,3 +143,26 @@ fn tbd_platform_filters_same_cpu_exports() {
         t.link_expecting(arch, &[&ptr, &stub], &[], false, true, false);
     }
 }
+
+#[test]
+fn an_export_list_can_reexport_a_name_only_a_large_binary_library_mentions() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let obj = t.main(arch);
+        let mut data = String::from(".data\n.globl _public\n_public:.quad 1\n");
+        for i in 0..256 {
+            data.push_str(&format!(".globl _extra{i}\n_extra{i}:.quad {i}\n"));
+        }
+        let provider = t.cc(arch, &data);
+        let library = t.link(arch, &[&provider], &["-install_name", "/large"], true, false);
+        for pattern in ["_public", "_pu*"] {
+            for reference in [true, false] {
+                let flags = ["-exported_symbol", pattern, "-dead_strip_dylibs"];
+                let path = t.link(arch, &[&obj, &library], &flags, reference, false);
+                let listed = exports_text(&path);
+                assert!(listed.contains("[re-export] _public"), "{arch} {pattern} {reference}: {listed}");
+                assert!(!listed.contains("_extra"), "{arch} {pattern} {reference}: {listed}");
+            }
+        }
+    }
+}
