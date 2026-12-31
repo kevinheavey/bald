@@ -105,12 +105,11 @@ pub struct Object {
 }
 
 impl Object {
-    /// Where the image has a section of the object, by its index.
-    pub fn place(&self, section: usize) -> Option<u64> {
-        match &self.present {
-            Some(present) => present.iter().find(|place| place.0 == section as u64).map(|place| place.1),
-            None => self.placed.iter().find(|place| place.0 as usize == section).map(|place| place.1),
-        }
+    /// Where the image has the sections of the object, by their indexes.
+    pub fn places(&self) -> impl Iterator<Item = (usize, u64)> {
+        let placed = self.placed.iter().filter(|_| self.present.is_none());
+        let present = self.present.iter().flatten().map(|&(section, at)| (section as usize, at));
+        present.chain(placed.map(|&(section, at)| (section as usize, at)))
     }
 }
 

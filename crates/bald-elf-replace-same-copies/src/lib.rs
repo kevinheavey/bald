@@ -27,6 +27,8 @@ pub struct Copies<'o, 'a> {
     object: &'o Object<'a>,
     /// Its first COMDAT group of each signature.
     groups: FxHashMap<&'a [u8], &'o Group<'a>>,
+    /// The global names that it defines, each with the signature of the group in which the first definition is.
+    defined: FxHashMap<&'a [u8], Option<&'a [u8]>>,
     /// Where each constant that the object refers to starts, and whether that is exact.
     starts: OnceCell<Vec<(usize, usize, bool)>>,
     frames: OnceCell<Option<Frames>>,
@@ -42,8 +44,8 @@ pub fn copy(par: &bald_par::Par, mine: &Copies<'_, '_>, theirs: &Copies<'_, '_>,
 
 /// Whether the definitions that two objects have of the global `name` are in copies of one group that are the same.
 pub fn definition(par: &bald_par::Par, mine: &Copies<'_, '_>, theirs: &Copies<'_, '_>, name: &[u8]) -> bool {
-    signature(mine.object, name)
-        .is_some_and(|here| Some(here) == signature(theirs.object, name) && mine.same_copy(par, theirs, here))
+    let here = mine.signature(name);
+    here.is_some_and(|here| Some(here) == theirs.signature(name) && mine.same_copy(par, theirs, here))
 }
 
 fn target<'a>(object: &Object<'a>, sections: &[usize], section: usize, rela: &Rela) -> Option<Target<'a>> {
@@ -112,7 +114,25 @@ impl<'o, 'a> Copies<'o, 'a> {
         for group in object.groups.iter().filter(|group| group.comdat) {
             groups.entry(group.signature).or_insert(group);
         }
-        Self { object, groups, starts: OnceCell::new(), frames: OnceCell::new() }
+        let mut defined = FxHashMap::default();
+        let symbols = object.symbols.iter().enumerate();
+        for (i, symbol) in symbols.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section()) {
+            defined.entry(object.symbol_name(i)).or_insert_with(|| {
+                let group = object.group_of.get(symbol.shndx as usize).copied().flatten()?;
+                object.groups.get(group).map(|group| group.signature)
+            });
+        }
+        Self { object, groups, defined, starts: OnceCell::new(), frames: OnceCell::new() }
+    }
+
+    /// Whether the object defines the global `name`.
+    pub fn defines(&self, name: &[u8]) -> bool {
+        self.defined.contains_key(name)
+    }
+
+    /// The signature of the group in which the object defines the global `name`.
+    fn signature(&self, name: &[u8]) -> Option<&'a [u8]> {
+        self.defined.get(name).copied().flatten()
     }
 
     fn same_copy(&self, par: &bald_par::Par, other: &Self, signature: &[u8]) -> bool {
@@ -312,18 +332,8 @@ impl Frames {
 }
 
 /// Whether the definitions that `a` and `b` have of the global `name` are in copies of one group.
-pub fn grouped(a: &Object<'_>, b: &Object<'_>, name: &[u8]) -> bool {
-    signature(a, name).is_some_and(|here| Some(here) == signature(b, name))
-}
-
-/// The signature of the group in which the object defines the global `name`.
-fn signature<'a>(object: &Object<'a>, name: &[u8]) -> Option<&'a [u8]> {
-    let defines = |&(i, symbol): &(usize, &bald_elf_replace_elf::Symbol)| {
-        symbol.binding() != STB_LOCAL && symbol.in_section() && object.symbol_name(i) == name
-    };
-    let (_, symbol) = object.symbols.iter().enumerate().find(defines)?;
-    let group = object.group_of.get(symbol.shndx as usize).copied().flatten()?;
-    object.groups.get(group).map(|group| group.signature)
+pub fn grouped(a: &Copies<'_, '_>, b: &Copies<'_, '_>, name: &[u8]) -> bool {
+    a.signature(name).is_some_and(|here| Some(here) == b.signature(name))
 }
 
 /// The members of `group` that a link places in memory.

@@ -238,9 +238,10 @@ impl Search<'_, '_, '_> {
         if records.apart() {
             return Err(Miss::Unrecorded);
         }
+        let wanted: FxHashMap<u32, usize> = wanted.iter().copied().collect();
         let moved = |symbol: u32| {
             let global = symbol.checked_sub(entry.first_global)?;
-            wanted.iter().find(|(at, _)| *at == global).map(|&(_, index)| index)
+            wanted.get(&global).copied()
         };
         for (section, offset, size) in records.jobs() {
             let rows = records.relocations(section).ok_or(Miss::Unreadable)?;
@@ -406,9 +407,11 @@ impl Search<'_, '_, '_> {
                     // As the cache's offsets have it: with the padding a link trims.
                     let object = Object::parse(par, data).map_err(|_| Miss::Unreadable)?;
                     let records = Records::read(entry.patch()).ok_or(Miss::Unreadable)?;
+                    let jobs: FxHashMap<usize, (u64, u64)> =
+                        records.jobs().map(|(section, at, size)| (section, (at, size))).collect();
                     let place = |section: usize| {
-                        let job = records.jobs().find(|job| job.0 == section);
-                        Ok(job.map(|(_, offset, size)| (offset, size, records.deleted(section))))
+                        let job = jobs.get(&section);
+                        Ok(job.map(|&(offset, size)| (offset, size, records.deleted(section))))
                     };
                     self.object(par, &object, &place, &mut found)?;
                 }
@@ -416,18 +419,23 @@ impl Search<'_, '_, '_> {
                     let object = Object::parse_in(par, data, &shelf.copies).map_err(|_| Miss::Unreadable)?;
                     let record = shelf.state.iter().flat_map(|state| &state.objects).find(|o| o.key == key);
                     let record = record.ok_or(Miss::Unreadable)?;
+                    let placed: FxHashMap<usize, u64> =
+                        record.placed.iter().map(|&(index, at)| (index as usize, at)).collect();
+                    let mut ranges = bald_elf_replace_spans::Taken::default();
+                    record
+                        .ranges
+                        .iter()
+                        .filter(|range| range.1 != 0)
+                        .for_each(|&(start, size, _)| ranges.push((start, size)));
                     let place = |section: usize| {
-                        let placed = record.placed.iter().find(|(index, _)| *index as usize == section);
-                        let Some(&(_, address)) = placed else { return Ok(None) };
+                        let Some(&address) = placed.get(&section) else { return Ok(None) };
                         let offset = image.elf.offset_of(address).ok_or(Miss::Unreadable)?;
                         // One it does not have, another object's copy being the image's, is not where this says. One that
                         // others were folded into is there, though its record leaves it to them.
                         let folded = |folds: &bald_elf_replace_folds::Folds| {
                             folds.holds(offset, object.elf.sections[section].size)
                         };
-                        if !record.ranges.iter().any(|&(start, size, _)| start <= address && address - start < size)
-                            && !image.folds.as_deref().is_some_and(folded)
-                        {
+                        if !ranges.meets(address, 1) && !image.folds.as_deref().is_some_and(folded) {
                             return Ok(None);
                         }
                         Ok(Some((offset, object.elf.sections[section].size, Vec::new())))

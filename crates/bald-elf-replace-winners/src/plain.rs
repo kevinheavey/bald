@@ -91,22 +91,21 @@ pub(super) fn settle(
     if rivals.len() > 64 {
         return Err(RIVAL.into());
     }
+    let whole: Vec<_> = whole().map(|c| same::Copies::of(&c.object)).collect();
     for key in rivals {
         let there = bald_elf_replace_drops::object(shelf, key).ok_or(RIVAL)?;
         let there = Object::parse(par, there)?;
+        let copies = same::Copies::of(&there);
         for (i, symbol) in there.symbols.iter().enumerate() {
             let name = there.symbol_name(i);
             let Some(&edits) = used.get(name).filter(|_| symbol.binding() != STB_LOCAL && symbol.in_section()) else {
                 continue;
             };
-            let mut mine = whole().map(|c| &c.object).filter(|object| {
-                let mut globals = object.symbols.iter().enumerate();
-                globals.any(|(i, s)| s.binding() != STB_LOCAL && s.in_section() && object.symbol_name(i) == name)
-            });
+            let mut mine = whole.iter().filter(|mine| mine.defines(name));
             // The first copy of a group is found for what an edited object refers to (`overtaken`).
-            let settled = |object: &Object<'_>| match edits {
-                true => same::grouped(object, &there, name),
-                false => same::definition(par, &same::Copies::of(object), &same::Copies::of(&there), name),
+            let settled = |mine: &same::Copies<'_, '_>| match edits {
+                true => same::grouped(mine, &copies, name),
+                false => same::definition(par, mine, &copies, name),
             };
             if !mine.all(settled) {
                 return Err(RIVAL.into());

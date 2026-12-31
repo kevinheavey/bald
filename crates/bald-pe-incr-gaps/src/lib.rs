@@ -109,24 +109,30 @@ pub fn key(rva: u64) -> Vec<u8> {
 /// a section that took the gap would lose its start to. They are freed, as
 /// no section has their key.
 pub fn reserve(sections: &mut Vec<SectionState>, jumps: &[u64], len: u64, outputs: &[OutputState]) {
+    // The gaps with room by address: an object can have thousands of them, and give up as many names.
+    let place = |s: &SectionState| {
+        let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
+        (s.key.starts_with(b"\0cold\0") && s.capacity != 0).then_some(start)
+    };
+    let mut gaps: std::collections::BTreeMap<u64, usize> =
+        sections.iter().enumerate().filter_map(|(at, s)| Some((place(s)?, at))).collect();
     for &jump in jumps {
-        let found = sections.iter().position(|s| {
-            let start = outputs.get(s.out as usize).map_or(0, |o| o.rva + s.off);
-            s.key.starts_with(b"\0cold\0") && (start..start + s.capacity).contains(&jump)
-        });
-        let Some(at) = found else { continue };
+        let before = gaps.range(..=jump).next_back().map(|(&start, &at)| (start, at));
+        let Some((start, at)) = before.filter(|&(start, at)| jump - start < sections[at].capacity) else { continue };
+        gaps.remove(&start);
         let gap = sections.swap_remove(at);
+        if let Some(start) = sections.get(at).and_then(place) {
+            gaps.insert(start, at);
+        }
         let (base, end) = (outputs[gap.out as usize].rva, outputs[gap.out as usize].rva + gap.off + gap.capacity);
         let after = (jump + len).min(end);
         let mut part = |key: Vec<u8>, from: u64, to: u64| {
             if from < to {
-                sections.push(SectionState {
-                    key,
-                    out: gap.out,
-                    off: from - base,
-                    len: to - from,
-                    capacity: to - from,
-                });
+                let section = SectionState { key, out: gap.out, off: from - base, len: to - from, capacity: to - from };
+                if let Some(start) = place(&section) {
+                    gaps.insert(start, sections.len());
+                }
+                sections.push(section);
             }
         };
         part(key(base + gap.off), base + gap.off, jump);

@@ -803,10 +803,14 @@ pub fn prepare(
     if bald_macho_incr_live::placement::frees_fixed_entry(&old_atoms, gone.taken(), &out_secs) {
         return fail("a changed object drops an entry of a section that keeps no room");
     }
+    let had = std::cell::LazyCell::new(|| -> FxHashSet<(usize, u32, u64)> {
+        let atoms = old_atoms.iter().enumerate();
+        atoms.flat_map(|(object, atoms)| atoms.iter().map(move |atom| (object, atom.out_sec, atom.addr))).collect()
+    });
     if bald_macho_incr_retention::order::reordered(
         state,
         placed.iter().map(|(object, _, atom)| (*object, atom.out_sec, atom.addr)),
-        |object, section, addr| old_atoms[object].iter().any(|atom| atom.out_sec == section && atom.addr == addr),
+        |object, section, addr| had.contains(&(object, section, addr)),
     ) {
         return fail("a changed object's initializers, terminators or +load methods would run in another order");
     }

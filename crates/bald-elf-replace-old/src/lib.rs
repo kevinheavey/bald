@@ -369,6 +369,7 @@ pub fn from_cache(
     let within_noted: Ranges = noted.iter().map(|&(_, at, size)| (at, size)).collect();
     let within_blocks: Ranges = blocks.iter().map(|&(_, at, size)| (at, size)).collect();
     let within_held: Ranges = old.held.iter().copied().collect();
+    let merged = std::cell::LazyCell::new(|| bald_elf_replace_merged::Merged::of(par, now));
     for (&input, &slot) in &blob.sym_slots {
         let symbol =
             image.addressed(Symbol::read(symtab, slot.index() * SYMBOL_SIZE).ok_or("a symbol slot is out of range")?);
@@ -434,7 +435,7 @@ pub fn from_cache(
             let copied = if symbol.size != 0 || symbol.kind() == STT_FUNC { grouped } else { 0 }
                 | if bound == bald_elf_types::STB_GLOBAL { 1 << 19 } else { 0 };
             let own = |flags| bound != bald_elf_types::STB_GNU_UNIQUE && flags & (1 << 20 | copied) == 1 << 20;
-            let kept = || bald_elf_replace_merged::keeps_merged(par, now, name, &image.elf, symbol);
+            let kept = || merged.as_ref().is_some_and(|merged| merged.keeps(name, &image.elf, symbol));
             if unchanged.is_none() && meta.is_some_and(|meta| own(meta.flags)) && !kept() {
                 let name = String::from_utf8_lossy(name);
                 return Err(format!("{name}, which a changed object defined, is in none of its sections"));

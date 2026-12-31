@@ -69,6 +69,8 @@ pub fn starts(owners: &[(u64, u64, usize)], owner: usize, rva: u64) -> bool {
 pub struct Labels<'a> {
     state: &'a State<'a>,
     owners: FxHashMap<u128, Vec<usize>>,
+    /// The contributions of each owner asked about: where each starts, and the last end of those up to it.
+    spans: FxHashMap<usize, Vec<(u64, u64)>>,
 }
 
 impl<'a> Labels<'a> {
@@ -77,13 +79,18 @@ impl<'a> Labels<'a> {
         for &(owner, key) in labels {
             owners.entry(key).or_default().push(owner as usize);
         }
-        Self { state, owners }
+        Self { state, owners, spans: FxHashMap::default() }
     }
 
     /// The object whose label `key` lies at `rva`, once for each label.
     pub fn take(&mut self, key: u128, rva: u64) -> Option<usize> {
         let owners = self.owners.get_mut(&key)?;
-        let at = owners.iter().position(|&owner| touches(self.state, owner, rva))?;
+        let (state, spans) = (self.state, &mut self.spans);
+        let at = owners.iter().position(|&owner| {
+            let spans = spans.entry(owner).or_insert_with(|| contributions(state, owner));
+            let before = &spans[..spans.partition_point(|&(start, _)| start <= rva)];
+            before.last().is_some_and(|&(_, end)| rva <= end)
+        })?;
         Some(owners.swap_remove(at))
     }
 
@@ -125,34 +132,28 @@ pub fn starting_locals<'a>(object: &'a CoffObject<'_>) -> FxHashSet<&'a [u8]> {
     names
 }
 
-/// Whether a contribution of the object covers `rva` or ends there.
-fn touches(state: &State, owner: usize, rva: u64) -> bool {
-    let Some(object) = state.objects.get(owner) else { return false };
-    let covers = |out: u32, off: u64, len: u64| {
+/// The contributions of `owner`, by where they start: each with the last end of those up to it.
+fn contributions(state: &State, owner: usize) -> Vec<(u64, u64)> {
+    let Some(object) = state.objects.get(owner) else { return Vec::new() };
+    let span = |(out, off, len): (u32, u64, u64)| {
         let start = state.outputs[(out & !bald_pe_incr_model::FIXED_RUN) as usize].rva + off;
-        start <= rva && rva <= start + len
+        (start, start + len)
     };
-    match &object.detail {
-        Some(detail) => detail.sections.iter().any(|s| covers(s.out, s.off, s.capacity)),
-        None => object.ranges.iter().any(|&(out, off, len)| covers(out, off, len)),
-    }
+    let mut spans: Vec<(u64, u64)> = match &object.detail {
+        Some(detail) => detail.sections.iter().map(|s| span((s.out, s.off, s.capacity))).collect(),
+        None => object.ranges.iter().copied().map(span).collect(),
+    };
+    spans.sort_unstable();
+    (1..spans.len()).for_each(|at| spans[at].1 = spans[at].1.max(spans[at - 1].1));
+    spans
 }
 
-/// Whether an input refers to `name`.
-pub fn referred(state: &State, objects: &[(usize, CoffObject<'_>)], name: &[u8]) -> bool {
+/// Whether an input refers to `name`: `undefined` are the names that the edited objects do not define.
+pub fn referred(state: &State, undefined: &FxHashSet<&[u8]>, name: &[u8]) -> bool {
     // An import's slot is listed if only its jump is used, by the plain name.
-    name.strip_prefix(b"__imp_").is_some_and(|plain| referred(state, objects, plain))
+    name.strip_prefix(b"__imp_").is_some_and(|plain| referred(state, undefined, plain))
         || !state.movable(name_key(name))
-        || objects.iter().any(|(_, object)| {
-            object.symbols.iter().any(|s| {
-                s.section_number <= 0
-                    && matches!(
-                        s.storage_class,
-                        IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    )
-                    && object.symbol_name(&s) == name
-            })
-        })
+        || undefined.contains(name)
 }
 
 /// The place of `rva` in the image's sections: its offset and section number.

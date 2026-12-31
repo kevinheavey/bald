@@ -21,6 +21,14 @@ pub fn ref_counts<'a>(
     counts
 }
 
+/// The old atoms of a key, by object and index.
+#[derive(Default)]
+struct Same {
+    atoms: Vec<(usize, usize)>,
+    /// How many are taken before the first free one.
+    taken: usize,
+}
+
 /// The old atoms of objects a patch removes (rustc codegen units that are
 /// gone) that no new atom has taken back: their slots are free for the
 /// added units' atoms, which are mostly the same items under another unit's
@@ -33,7 +41,7 @@ pub struct Gone<'a> {
     old: &'a [Vec<AtomState>],
     taken: Vec<Vec<bool>>,
     /// By section and key: the same item, or one of the same contents.
-    by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>>,
+    by_key: rustc_hash::FxHashMap<(u32, u64), Same>,
     by_slot: FxHashMap<u32, FreeSlots>,
 }
 
@@ -110,12 +118,12 @@ impl<'a> Gone<'a> {
     /// from `first`. A pinned atom (one defining a name others reach) and
     /// one another object's copy was folded into are never offered.
     pub fn new(old: &'a [Vec<AtomState>], first: usize) -> Self {
-        let mut by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>> = rustc_hash::FxHashMap::default();
+        let mut by_key: rustc_hash::FxHashMap<_, Same> = rustc_hash::FxHashMap::default();
         let mut by_slot: FxHashMap<u32, Vec<(u64, usize, usize)>> = FxHashMap::default();
         for (object, atoms) in old.iter().enumerate().skip(first) {
             for (index, atom) in atoms.iter().enumerate() {
                 let Some(key) = reusable_key(atom) else { continue };
-                by_key.entry(key).or_default().push((object, index));
+                by_key.entry(key).or_default().atoms.push((object, index));
                 by_slot.entry(atom.out_sec).or_default().push((atom.slot, object, index));
             }
         }
@@ -140,7 +148,9 @@ impl<'a> Gone<'a> {
     /// A free old atom with this `key` in section `out` whose slot holds
     /// `size` bytes at an address `fits`, marked `taken`.
     pub fn same(&mut self, (out, key, size): (u32, u64, u64), fits: impl Fn(u64) -> bool) -> Option<(usize, usize)> {
-        Self::claim_same(self.by_key.get(&(out, key))?, size, self.old, &mut self.taken, fits)
+        let same = self.by_key.get_mut(&(out, key))?;
+        same.taken += same.atoms[same.taken..].iter().take_while(|&&(object, index)| self.taken[object][index]).count();
+        Self::claim_same(&same.atoms[same.taken..], size, self.old, &mut self.taken, fits)
     }
 
     #[inline(always)]

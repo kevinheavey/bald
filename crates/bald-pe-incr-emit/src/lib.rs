@@ -1,6 +1,7 @@
 use bald_coff::CoffObject;
 use bald_coff_types::SymbolId;
 use bald_coff_types::{IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION, IMAGE_SYM_ABSOLUTE};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Relocations to a section number or section offset: they need the
 /// target's output section.
@@ -67,9 +68,30 @@ impl<'a> SymbolRvas<'a> {
         let body = self.body();
         body != NO_RVA && body == self.public()
     }
-    #[inline]
-    fn contains_direct(layout: &Layout, rva: u64) -> bool {
-        rva != NO_RVA && layout.actual.iter().zip(&layout.public).any(|(&body, &public)| body == rva && public == rva)
+}
+
+/// The entries of the patch's functions that every relocation of an object may ask for.
+struct Entries<'a> {
+    layouts: &'a [Layout],
+    /// Those that the patch leaves without a jump, once one is asked for.
+    direct: std::cell::OnceCell<FxHashSet<u64>>,
+    /// The first public address of each function that the object's jumps lead to.
+    moved: FxHashMap<u64, u64>,
+}
+
+impl<'a> Entries<'a> {
+    fn new(layout: &Layout, layouts: &'a [Layout]) -> Self {
+        let moved = layout.thunks.iter().rev().map(|&(public, body)| (body, public)).collect();
+        Self { layouts, direct: Default::default(), moved }
+    }
+
+    fn direct(&self, rva: u64) -> bool {
+        let direct = self.direct.get_or_init(|| {
+            let addresses = self.layouts.iter().flat_map(|layout| layout.actual.iter().zip(&layout.public));
+            let kept = addresses.filter(|(body, public)| body == public && **body != NO_RVA);
+            kept.map(|(&body, _)| body).collect()
+        });
+        direct.contains(&rva)
     }
 }
 
@@ -240,7 +262,7 @@ fn relocate(
     numbers: &[u16],
     object: &CoffObject<'_>,
     layout: &Layout,
-    layouts: &[Layout],
+    entries: &Entries<'_>,
     si: usize,
     rva: u64,
     (emitted, named): (&mut Emitted, &mut [Option<Target>]),
@@ -277,7 +299,7 @@ fn relocate(
             && !measured_from_data(state.machine, r.rtype, code, &bytes, r.virtual_address as usize)
         {
             let address = target.rva.wrapping_add(addend);
-            if let Some(&(public, _)) = layout.thunks.iter().find(|&&(_, body)| body == address) {
+            if let Some(public) = entries.moved.get(&address) {
                 if !inline {
                     return Err(format!(
                         "{} forms a moved function's address in code, requiring a full link",
@@ -311,7 +333,7 @@ fn relocate(
             {
                 let direct = symbol_rvas.direct()
                     || state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
-                        && (layouts.iter().any(|l| SymbolRvas::contains_direct(l, target.rva))
+                        && (entries.direct(target.rva)
                             || unchanged_entry(state, object.symbol_name(&object.symbols.at(index)), target.rva));
                 if direct {
                     emitted.code.entry.push(target.rva);
@@ -451,6 +473,7 @@ pub fn emit(
         }
     }
     let mut emitted = Emitted::default();
+    let entries = Entries::new(layout, layouts);
     let mut named = vec![None; object.symbols.len()];
     for p in &layout.placed {
         let o = &state.outputs[p.out as usize];
@@ -466,12 +489,12 @@ pub fn emit(
             continue;
         };
         let bytes =
-            relocate(state, numbers, object, layout, layouts, p.section, o.rva + p.off, (&mut emitted, &mut named))?;
+            relocate(state, numbers, object, layout, &entries, p.section, o.rva + p.off, (&mut emitted, &mut named))?;
         write_initialized(image, file, o, bytes, state.arm64())?;
     }
     for &si in &layout.pdata {
         let bases = emitted.bases.len();
-        let bytes = relocate(state, numbers, object, layout, layouts, si, 0, (&mut emitted, &mut named))?;
+        let bytes = relocate(state, numbers, object, layout, &entries, si, 0, (&mut emitted, &mut named))?;
         // Its final RVA follows sorting; discard placeholder base-relocation sites.
         emitted.bases.truncate(bases);
         emitted.pdata.extend(bytes);
@@ -557,9 +580,8 @@ fn direct_entry_requires_a_real_undisplaced_body() {
     assert!(SymbolRvas::at(&layout, SymbolId::from_u32(0)).direct());
     assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(1)).direct());
     assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(2)).direct());
-    assert!(SymbolRvas::contains_direct(&layout, 12));
-    assert!(!SymbolRvas::contains_direct(&layout, 18));
-    assert!(!SymbolRvas::contains_direct(&layout, NO_RVA));
+    let direct = |rva| Entries::new(&layout, std::slice::from_ref(&layout)).direct(rva);
+    assert_eq!([12, 18, 19, NO_RVA].map(direct), [true, false, false, false]);
     layout.public.clear();
     assert_eq!(SymbolRvas::at(&layout, SymbolId::from_u32(1)).body(), 18);
     assert!(!SymbolRvas::at(&layout, SymbolId::from_u32(2)).direct());

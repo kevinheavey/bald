@@ -83,6 +83,7 @@ pub fn check_archive_imports(
     imports: &[String],
 ) -> Result<(), String> {
     let wanted: Vec<u64> = imports.iter().map(|name| bald_input_fingerprint::probe_hash(name.as_bytes())).collect();
+    let asked: rustc_hash::FxHashSet<&[u8]> = imports.iter().map(String::as_bytes).collect();
     let renames = ByName::new(renamed.len(), |index| renamed[index].0.as_str());
     let current_path = |path| renames.first(path).map_or(path, |index| renamed[index].1.as_str());
     let changed_files = ByName::new(changes.files.len(), |index| changes.files[index].path.as_str());
@@ -115,7 +116,7 @@ pub fn check_archive_imports(
         for member in members {
             let defined = bald_macho_archive_scan::scan_archive_symbols(member.name, member.data)
                 .map_err(|_| "an archive's current symbols cannot be read")?;
-            let defines = |name: &[u8]| imports.iter().any(|i| i.as_bytes() == name);
+            let defines = |name: &[u8]| asked.contains(name);
             let found = match defined {
                 Some(symbols) => symbols.defined.into_iter().any(|name| defines(name.bytes())),
                 None => {

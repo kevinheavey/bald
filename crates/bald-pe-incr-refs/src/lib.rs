@@ -37,6 +37,7 @@ pub struct InteriorTargets {
     entry: Vec<bald_par::Mutex<Vec<u64>>>,
     retained: Vec<bald_par::Mutex<Vec<u64>>>,
     data: Vec<std::sync::atomic::AtomicBool>,
+    external: Vec<bald_par::RaceOnce<Vec<bool>>>,
 }
 
 impl InteriorTargets {
@@ -45,7 +46,15 @@ impl InteriorTargets {
             entry: (0..objects).map(|_| Default::default()).collect(),
             retained: (0..objects).map(|_| Default::default()).collect(),
             data: (0..objects).map(|_| Default::default()).collect(),
+            external: (0..objects).map(|_| bald_par::RaceOnce::new()).collect(),
         }
+    }
+
+    /// One worker's table for an object is another's.
+    fn defines_external(&self, input: InputSectionRef, symbols: &bald_coff_index::symbols::Symbols<'_>) -> bool {
+        let object = &self.external[input.object().index()];
+        _ = object.get().is_some() || object.set(symbols.externally_defined()).is_ok();
+        object.get().is_some_and(|external| external.get(input.section().index()) == Some(&true))
     }
 
     pub fn into_targets(self) -> CodeReferences {
@@ -134,11 +143,7 @@ impl SectionProof<'_, '_> {
                 // only associative sections need a symbol-table search.
                 shareable(self.roles, self.input.section().index())
                     && (matches!(self.roles[self.input.section().index()], Some(bald_pe_comdat::Comdat::Leader { .. }))
-                        || self.symbols.iter().any(|symbol| {
-                            symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                                && symbol.section_number > 0
-                                && symbol.section_number as usize - 1 == self.input.section().index()
-                        }))
+                        || self.targets.defines_external(self.input, self.symbols))
             });
             if *shared {
                 // Independent objects must not serialize on the entry proof.

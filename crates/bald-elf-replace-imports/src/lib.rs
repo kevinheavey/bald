@@ -207,6 +207,14 @@ pub fn prove<'s>(
     } else {
         par.iter(&bound).copied().filter(by_name).collect()
     };
+    // The names that the changed objects define now.
+    let defined = std::cell::LazyCell::new(|| {
+        let symbols = |c: &'_ Changed<'_>| -> Vec<Vec<u8>> {
+            let placed = c.object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.in_section());
+            placed.map(|(index, _)| c.object.symbol_name(index).to_vec()).collect()
+        };
+        changed.iter().flat_map(symbols).collect::<FxHashSet<Vec<u8>>>()
+    });
     let possibly_lost: FxHashSet<Vec<u8>> = image
         .import_names(par)
         .into_iter()
@@ -214,12 +222,7 @@ pub fn prove<'s>(
         .chain(held)
         .filter(|name| {
             // An export the objects no longer define goes, bindings and all.
-            let defines = |c: &Changed<'_>| {
-                let defined =
-                    |(i, s): (usize, &bald_elf_replace_elf::Symbol)| s.in_section() && c.object.symbol_name(i) == *name;
-                c.object.symbols.iter().enumerate().any(defined)
-            };
-            let went = changed.iter().any(|c| c.old.globals.contains_key(*name)) && !changed.iter().any(defines);
+            let went = changed.iter().any(|c| c.old.globals.contains_key(*name)) && !defined.contains(*name);
             !went && !referred.contains(*name) && !names(name)
         })
         .map(<[u8]>::to_vec)
@@ -232,16 +235,17 @@ pub fn prove<'s>(
         let tables = shelf.asked(par, tables, &narrowed, &asked);
         let used = tables.references(par, &asked, &skip).ok_or("cannot prove existing import references")?;
         let uses = |name: &Vec<u8>| used.contains(name) || spelled(name).is_some_and(|spelled| used.contains(spelled));
+        let mut lost: FxHashSet<Vec<u8>> = possibly_lost.into_iter().filter(|name| !uses(name)).collect();
         // One that no object leaves undefined may be referred to by the
         // objects that define it, as a full link found.
-        let defined = |name: &Vec<u8>| {
-            let users = tables.users(par, &std::iter::once(name.clone()).collect()).unwrap_or_default();
+        if !lost.is_empty() {
+            let users = tables.users(par, &lost).ok_or("cannot prove which objects refer to a definition")?;
             let unchanged: Vec<_> =
                 users.into_iter().filter(|(_, data)| !skip.contains(&(data.as_ptr() as usize))).collect();
-            bald_elf_replace_drops::refers(par, shelf, &unchanged, name)
-        };
-        let lost = possibly_lost.into_iter().filter(|name| !uses(name) && !defined(name));
-        let (taken, kept): (Vec<_>, Vec<_>) = lost.partition(|name| removable.has(name));
+            let referred = bald_elf_replace_drops::referred(par, shelf, &unchanged, &lost);
+            lost.retain(|name| !referred.contains(name));
+        }
+        let (taken, kept): (Vec<_>, Vec<_>) = lost.into_iter().partition(|name| removable.has(name));
         if let Some(name) = kept.first() {
             return Err(format!("{} loses its last import reference", String::from_utf8_lossy(name)));
         }
@@ -665,14 +669,14 @@ impl Visibility {
         let unseen = needed.iter().find(|name| names.contains(*name) && !views.contains_key(*name));
         // A definition a changed object has still, hidden by nothing now,
         // is a global again: exported where the link exports.
-        let defines = |name: &Vec<u8>| {
-            changed.iter().any(|c| {
-                let defined = |(i, s): (usize, &bald_elf_replace_elf::Symbol)| {
-                    s.in_section() && s.binding() != STB_LOCAL && c.object.symbol_name(i) == name.as_slice()
-                };
-                c.object.symbols.iter().enumerate().any(defined)
+        let defined: FxHashSet<&[u8]> = (changed.iter())
+            .flat_map(|c| {
+                let symbols = c.object.symbols.iter().enumerate();
+                let defined = symbols.filter(|(_, s)| s.in_section() && s.binding() != STB_LOCAL);
+                defined.map(|(i, _)| c.object.symbol_name(i))
             })
-        };
+            .collect();
+        let defines = |name: &Vec<u8>| defined.contains(name.as_slice());
         let unhidden = names.iter().find(|name| !views.contains_key(*name) && defines(name));
         // Nor is one that leaves the image: a changed object defined it,
         // none does now, and nothing else names it (an instance of a

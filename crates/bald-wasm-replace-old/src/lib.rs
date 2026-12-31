@@ -4,6 +4,7 @@ use bald_wasm_replace_image::Image;
 use bald_wasm_replace_state::State;
 pub mod calls;
 pub mod features;
+mod searched;
 use bald_wasm_object::object::{Object, Symbol};
 use bald_wasm_replace_check::binding;
 use bald_wasm_replace_check::indices::BodyIndex;
@@ -38,6 +39,7 @@ pub struct Old<'s> {
     /// The full link's merged strings by their bytes, once a replaced input
     /// has one to place.
     pooled: std::cell::OnceCell<HashMap<&'s [u8], u64>>,
+    searched: std::cell::RefCell<searched::Searched>,
 }
 
 /// Bytes can identify a replacement only for relocation-free read-only data.
@@ -183,11 +185,7 @@ impl<'s> Old<'s> {
         // A bounded section's new data goes to the room, where the bounds
         // check sees that it moved, never into data left free inside them.
         let replaced = replaced && !object.data_names.get(di).is_some_and(|n| bald_wasm_replace_facts::bounded(n));
-        let mut free = |&(at, size): &(u64, u64)| {
-            let base = at.checked_next_multiple_of(1 << align)?;
-            (base.checked_add(len)? <= at.checked_add(size)?).then(|| claimed.claim(base, len)).flatten()
-        };
-        if let Some(range) = self.room.data().iter().filter(|_| replaced).find_map(&mut free) {
+        if replaced && let Some(range) = self.searched.borrow_mut().claim(claimed, self.room.data(), 1 << align, len) {
             return Ok(SegmentPlacement::Retained(range));
         }
         let at = memory.reserve_aligned(align, len).ok_or("the memory room is used up")?;
@@ -199,22 +197,24 @@ impl<'s> Old<'s> {
     /// leave them on its old body. Nor does it rewrite relocated non-debug
     /// custom sections. Returns `objects`.
     pub fn roots_keep_their_slots<'o>(&self, objects: Vec<&'o Object<'o>>) -> Result<Vec<&'o Object<'o>>, String> {
+        let local: std::cell::LazyCell<HashSet<&str>, _> =
+            std::cell::LazyCell::new(|| self.locals.keys().map(|&(_, name)| name).collect());
         for object in &objects {
             let relocated = |c: &&bald_wasm_object::object::Custom| !c.chunk.relocs.is_empty();
             if let Some(custom) = object.custom.iter().filter(relocated).find(|c| !c.name.starts_with(".debug_")) {
                 return Err(format!("{}: custom section {} has relocations", object.name, custom.name));
             }
             let unit = bald_input_name::stable_input_name(&object.name);
+            let constructors: HashSet<usize> = object.constructors.iter().map(|&(_, symbol)| symbol).collect();
             for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.undefined()) {
-                if s.flags & 0x20 == 0 && !object.constructors.iter().any(|&(_, c)| c == si) {
+                if s.flags & 0x20 == 0 && !constructors.contains(&si) {
                     continue;
                 }
                 let slot = match s.local() {
                     true => bald_wasm_replace_image::find_local(&self.locals, &unit, s.name),
                     false => self.owned.get(s.name).copied(),
                 };
-                if slot.is_none() && (self.owned.contains_key(s.name) || self.locals.keys().any(|&(_, n)| n == s.name))
-                {
+                if slot.is_none() && (self.owned.contains_key(s.name) || local.contains(&s.name)) {
                     return Err(format!("{} leaves the slot the output names it by", s.name));
                 }
             }
@@ -240,6 +240,7 @@ impl<'s> Old<'s> {
             state,
             held: Default::default(),
             pooled: Default::default(),
+            searched: Default::default(),
         };
         let mut room = Vec::new();
         for (o, object) in state.objects.iter().enumerate() {

@@ -154,6 +154,13 @@ fn retire_outside(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<
     });
 }
 
+/// Whether an address is in one of `ranges`, or where an empty one is.
+fn spans(ranges: impl Iterator<Item = (u64, u64)>) -> bald_elf_replace_spans::Taken {
+    let mut spans = bald_elf_replace_spans::Taken::default();
+    ranges.for_each(|(start, size)| spans.push((start, size.max(1))));
+    spans
+}
+
 pub fn rewrite(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -191,7 +198,8 @@ pub fn rewrite(
     let mut again: rustc_hash::FxHashSet<(&[u8], u64)> = rustc_hash::FxHashSet::default();
     for (k, (object, old)) in objects.iter().enumerate().filter(|(_, (_, old))| !old.held.is_empty()) {
         let laid = &plan.objects[k];
-        let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
+        let held = spans(old.held.iter().copied());
+        let held = |at: u64| held.meets(at, 1);
         let global = |symbol: &Symbol| symbol.in_section() && symbol.binding() != STB_LOCAL;
         for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| global(symbol)) {
             let section = symbol.shndx as usize;
@@ -211,6 +219,20 @@ pub fn rewrite(
         .flat_map(|(_, old)| old.globals.iter().filter(|(_, pin)| pin.shared))
         .map(|(name, pin)| (name.as_slice(), pin.address))
         .collect();
+    // The thread-local names of the objects laid out again, and the room they had.
+    let again_objects = || objects.iter().enumerate().filter(|(_, (_, old))| old.present.is_none());
+    let mut placed_tls: rustc_hash::FxHashSet<(&[u8], u64)> = rustc_hash::FxHashSet::default();
+    for (k, (object, _)) in again_objects() {
+        for (i, new) in object.symbols.iter().enumerate().filter(|(_, new)| new.kind() == STT_TLS && new.in_section()) {
+            if let Some(base) = plan.objects[k].address.get(new.shndx as usize).copied().flatten() {
+                placed_tls.insert((object.symbol_name(i), base + new.value));
+            }
+        }
+    }
+    let mut old_tls = bald_elf_replace_spans::Taken::default();
+    for &(start, size) in again_objects().flat_map(|(_, (_, old))| &old.tls).filter(|range| range.1 != 0) {
+        old_tls.push((start, size));
+    }
     let thread_local = |symbol: &Symbol| {
         // Every object with thread-local data is laid out again.
         if plan.template.is_some() {
@@ -218,24 +240,8 @@ pub fn rewrite(
         }
         let address = image.addressed(*symbol).value;
         (image.tls.is_some_and(|tls| address < tls.initialized) && in_old(address))
-            || objects.iter().enumerate().any(|(k, (object, old))| {
-                old.present.is_none()
-                    && object.symbols.iter().enumerate().any(|(i, new)| {
-                        new.kind() == STT_TLS
-                            && new.in_section()
-                            && object.symbol_name(i) == string(strings, symbol.name).unwrap_or_default()
-                            && plan.objects[k]
-                                .address
-                                .get(new.shndx as usize)
-                                .copied()
-                                .flatten()
-                                .is_some_and(|base| base + new.value == address)
-                    })
-            })
-            || objects.iter().any(|(_, old)| {
-                old.present.is_none()
-                    && old.tls.iter().any(|&(at, size)| at <= address && address < at.saturating_add(size))
-            })
+            || placed_tls.contains(&(string(strings, symbol.name).unwrap_or_default(), address))
+            || old_tls.meets(address, 1)
     };
     // A global the image holds as a local stays one, with the visibility
     // the link wrote: its script made it local, or another object's view
@@ -245,11 +251,11 @@ pub fn rewrite(
     let pins: rustc_hash::FxHashMap<&[u8], usize> = (objects.iter().enumerate())
         .flat_map(|(k, (_, old))| old.globals.keys().map(move |name| (name.as_slice(), k)))
         .collect();
-    let owns = |k: usize, at: u64| {
-        let old = objects[k].1;
-        let ranges = old.ranges.iter().map(|&(start, size, _)| (start, size)).chain(old.tls.iter().copied());
-        ranges.into_iter().any(|(start, size)| start <= at && at - start < size.max(1))
-    };
+    let ranges = objects
+        .iter()
+        .map(|(_, old)| spans(old.ranges.iter().map(|&(start, size, _)| (start, size)).chain(old.tls.iter().copied())));
+    let ranges: Vec<_> = ranges.collect();
+    let owns = |k: usize, at: u64| ranges[k].meets(at, 1);
     // And one the image holds global but hidden, where the link leaves
     // hidden names global, stays hidden though its own object's view of
     // it is default: another object's view hid it.

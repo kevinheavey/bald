@@ -65,11 +65,15 @@ pub fn settle(order: &Order<'_, '_, '_, '_>, changed: &mut [Changed<'_>], asked:
     if wanted.is_empty() && gone.is_empty() {
         return Ok(());
     }
-    let holders = |name: &[u8]| {
-        let groups = asked.iter().map(|&k| &changed[k].object.groups);
-        groups.filter(|groups| groups.iter().any(|group| group.comdat && group.signature == name)).count()
-    };
-    let several: FxHashSet<&[u8]> = has.iter().flatten().copied().filter(|name| holders(name) > 1).collect();
+    // How many objects have each signature.
+    let mut holders: FxHashMap<&[u8], usize> = FxHashMap::default();
+    for &k in asked {
+        let groups = changed[k].object.groups.iter().filter(|group| group.comdat);
+        let signatures: FxHashSet<&[u8]> = groups.map(|group| group.signature).collect();
+        signatures.into_iter().for_each(|signature| *holders.entry(signature).or_default() += 1);
+    }
+    let several = has.iter().flatten().copied().filter(|name| holders.get(name).is_some_and(|&count| count > 1));
+    let several: FxHashSet<&[u8]> = several.collect();
     let sharers = sharers(par, shelf, changed, (&wanted, &gone))?;
     for ((&k, has), (all, gone)) in asked.iter().zip(&has).zip(&had) {
         let place = |sharer: &Sharer| order.before(&sharer.key, &changed[k].key).ok_or(UNKNOWN);

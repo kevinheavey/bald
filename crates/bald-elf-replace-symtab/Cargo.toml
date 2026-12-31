@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-dwarf-retire.workspace = true
+bald-elf-replace-spans.workspace = true
 bald-par.workspace = true
 bald-parallel-write.workspace = true
 bald-elf-replace-dynsym.workspace = true

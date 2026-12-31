@@ -24,7 +24,7 @@ use bald_elf_types::{
 };
 use bald_input_name::{name_bytes_hash, name_confirm};
 use bald_input_types::SectionId;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 mod checked {
     use super::{FxHashSet, Symbol};
@@ -359,39 +359,69 @@ fn loader_entries(image: &Image<'_>, mut loaded: Vec<(u64, u64, String)>) -> Res
     Ok(keys)
 }
 
-/// Whether one of `users`, unchanged objects that name `name` (each by the
-/// key the cache records it under, and its bytes), refers to it in a
+/// Those of `names` to which one of `users`, unchanged objects that name one
+/// (each by the key the cache records it under, and its bytes), refers in a
 /// section the image has: a relocation there names it. An object that
 /// defines a name refers to it too where its own code reads it (a C++
 /// class's table of virtual functions, which every object that uses the
 /// class defines and no object leaves undefined), and a shared library
 /// binds such a reference as it does one to an import. Only the first few
-/// are read; one a patch laid out again does not record its sections.
-pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, &[u8])], name: &[u8]) -> bool {
-    let refers = |(path, data): &(String, &[u8])| -> Option<bool> {
+/// that have a name are read for it, each once for all its names; one a
+/// patch laid out again does not record its sections.
+pub fn referred(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    users: &[(String, &[u8])],
+    names: &FxHashSet<Vec<u8>>,
+) -> FxHashSet<Vec<u8>> {
+    // How many of the users had each name, until one refers to it or enough were read.
+    let mut open: FxHashMap<&[u8], usize> = names.iter().map(|name| (name.as_slice(), 0)).collect();
+    let mut found = FxHashSet::default();
+    for (path, data) in users {
+        open.retain(|_, had| *had < 4 * MOST);
+        if open.is_empty() {
+            break;
+        }
+        let Some(elf) = Elf::parse(data) else { continue };
+        let Some(table) = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB) else { continue };
+        let Some(symbols) = elf.symbols(par, table) else { continue };
+        let mut named: FxHashMap<u32, &[u8]> = FxHashMap::default();
+        for (index, symbol) in symbols.iter().enumerate().filter(|(_, symbol)| symbol.binding() != STB_LOCAL) {
+            if let Some((&name, _)) = elf.symbol_name(table, *symbol).and_then(|name| open.get_key_value(name)) {
+                named.insert(index as u32, name);
+            }
+        }
+        if named.is_empty() {
+            continue;
+        }
+        for name in named.values().copied().collect::<FxHashSet<_>>() {
+            *open.get_mut(name).unwrap() += 1;
+        }
         let stable = bald_elf_replace_old::stable(path);
         let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == stable));
-        let present = match record {
-            Some(record) => Some(record.present.as_ref()?),
+        let present: Option<FxHashSet<usize>> = match record.map(|record| record.present.as_ref()) {
+            Some(Some(present)) => Some(present.iter().map(|&(index, _)| index as usize).collect()),
+            Some(None) => continue,
             None => None,
         };
-        let entry = shelf.loaded.index.get(path.as_bytes())?;
-        let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
+        let Some(entry) = shelf.loaded.index.get(path.as_bytes()) else { continue };
+        let Some(blob) = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()) else { continue };
         // (One that the link folded into another has no place, but its uses count.)
-        let kept = |section: usize| match present {
+        let kept = |section: usize| match &present {
             _ if shelf.folded => true,
-            Some(present) => present.iter().any(|&(index, _)| index as usize == section),
+            Some(present) => present.contains(&section),
             None => blob.jobs.contains_key(&SectionId::from_usize_unchecked(section)),
         };
-        let elf = Elf::parse(data)?;
-        let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB)?;
-        let named = |symbol: &Symbol| symbol.binding() != STB_LOCAL && elf.symbol_name(table, *symbol) == Some(name);
-        let index = elf.symbols(par, table)?.iter().position(named)? as u32;
-        let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
-        let mut placed = tables.filter(|&i| kept(elf.sections[i].info as usize));
-        Some(placed.any(|i| elf.relas(par, i).unwrap_or_default().iter().any(|rela| rela.sym == index)))
-    };
-    users.iter().take(4 * MOST).any(|user| refers(user) == Some(true))
+        let relocated = elf.sections.iter().enumerate().filter(|(_, s)| matches!(s.kind, SHT_RELA | SHT_CREL));
+        for (section, _) in relocated.filter(|(_, section)| kept(section.info as usize)) {
+            for name in elf.relas(par, section).unwrap_or_default().iter().filter_map(|rela| named.get(&rela.sym)) {
+                if open.remove(name).is_some() {
+                    found.insert(name.to_vec());
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Each relocation section after the section it applies to, sorted.
@@ -572,16 +602,18 @@ impl Facts {
             let stable = bald_elf_replace_old::stable(key);
             let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == stable));
             // (What an object laid out again shares with others stays where the link put it.)
+            let placed: FxHashMap<usize, u64> = record.into_iter().flat_map(|object| object.places()).collect();
             let place = |section: usize| {
-                record.and_then(|object| object.place(section)).or_else(|| {
+                placed.get(&section).copied().or_else(|| {
                     let &(offset, _) = blob.jobs.get(&SectionId::from_usize_unchecked(section))?;
                     loaded_at(image, offset)
                 })
             };
+            let again = record.into_iter().filter(|object| object.present.is_none());
+            let again: FxHashSet<&[u8]> = again.flat_map(|object| &object.names).map(|n| n.name.as_slice()).collect();
             for (s, name) in weak {
                 let section = s.shndx as usize;
-                let again = record.filter(|object| object.present.is_none());
-                if folded(name).is_some() || again.is_some_and(|object| object.names.iter().any(|n| n.name == name)) {
+                if folded(name).is_some() || again.contains(name) {
                     defines.entry(section).or_default().push(name.to_vec());
                     continue;
                 }

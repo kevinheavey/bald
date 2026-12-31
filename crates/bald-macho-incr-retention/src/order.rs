@@ -61,7 +61,8 @@ pub fn moved<'a>(
             }
         }
     }
-    edits.retain(|&(global, _, from)| shows.reaches(global, from));
+    let mut known: FxHashMap<usize, FxHashMap<usize, bool>> = FxHashMap::default();
+    edits.retain(|&(global, _, from)| shows.reaches(global, from, known.entry(from).or_default()));
     if edits.is_empty() {
         return None;
     }
@@ -153,30 +154,42 @@ impl<'s, 'a> Shows<'s, 'a> {
 
     /// Whether the members a reference to `global` loads, and those they
     /// load in turn, hold something whose order shows among what a link
-    /// reads after `from`.
-    fn reaches(&self, global: usize, from: usize) -> bool {
-        let mut queue = self.loads(global, from);
-        let mut seen: FxHashSet<usize> = FxHashSet::default();
+    /// reads after `from`. An edit can change thousands of references that
+    /// load the same members: `known` tells of some whether they do so.
+    fn reaches(&self, global: usize, from: usize, known: &mut FxHashMap<usize, bool>) -> bool {
+        let mut queue: Vec<(usize, usize)> = self.loads(global, from).into_iter().map(|index| (index, index)).collect();
+        // Each member with the one that loaded it first.
+        let mut seen: FxHashMap<usize, usize> = FxHashMap::default();
         let ordered = self.ordered.iter().filter(|&&index| index > from).count() > 1;
-        while let Some(index) = queue.pop() {
-            if !seen.insert(index) {
+        while let Some((index, by)) = queue.pop() {
+            if seen.contains_key(&index) || known.get(&index) == Some(&false) {
                 continue;
             }
+            seen.insert(index, by);
             // A winner read earlier stays the winner.
             let wins_later = |global: usize| {
                 self.copies.contains_key(&global)
                     && (self.state.global_at(global).definer.map(|definer| definer.index()))
                         .is_some_and(|definer| definer > from && self.first.binary_search(&definer).is_err())
             };
-            if ordered && self.ordered.contains(&index)
+            if known.contains_key(&index)
+                || ordered && self.ordered.contains(&index)
                 || self.state.weak_copies(index).any(|(global, _)| wins_later(global))
             {
+                // So do those on the way to it.
+                let mut at = index;
+                known.insert(at, true);
+                while let Some(&by) = seen.get(&at).filter(|&&by| by != at) {
+                    known.insert(by, true);
+                    at = by;
+                }
                 return true;
             }
             for global in self.state.refs(index) {
-                queue.extend(self.loads(global, from));
+                queue.extend(self.loads(global, from).into_iter().map(|to| (to, index)));
             }
         }
+        known.extend(seen.into_keys().map(|index| (index, false)));
         false
     }
 }

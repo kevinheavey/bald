@@ -484,10 +484,15 @@ fn rewrite(
             && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
     };
     let mut wanted = FxHashMap::<u128, bool>::default();
+    let mut undefined = FxHashSet::default();
     for ((_, object), layout) in objects.iter().zip(layouts) {
         for (i, s) in object.symbols.iter().enumerate() {
             let definition = s.section_number > 0 && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL;
-            if definition || policy & 16 != 0 && reference(&s) {
+            let refers = policy & 16 != 0 && reference(&s);
+            if refers {
+                undefined.insert(object.symbol_name(&s));
+            }
+            if definition || refers {
                 *wanted.entry(name_key(object.symbol_name(&s))).or_default() |=
                     definition && layout.actual[i] != bald_pe_write_plan::NO_RVA;
             }
@@ -503,6 +508,8 @@ fn rewrite(
             }
         }
     }
+    let pinned = changed.values().flat_map(|layout| &layout.detail.pinned);
+    let jumps: FxHashSet<u64> = pinned.map(|pin| pin.rva).collect();
     let keep = |row: &mut Row, key, replaced| {
         // The object that now defines a replaced or moved name lists it anew.
         let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
@@ -513,7 +520,7 @@ fn rewrite(
         let rva = rva.map(|s| u64::from(s.rva) + u64::from(row.value));
         // Its jumps get their names again below.
         if !external && bald_pe_incr_dwarf::names_jump(row.name) {
-            return !changed.values().any(|layout| layout.detail.pinned.iter().any(|pin| Some(pin.rva) == rva));
+            return !rva.is_some_and(|rva| jumps.contains(&rva));
         }
         if let Some(layout) = row.owner.and_then(|i| changed.get(&i)) {
             // Shared COMDAT storage retained for untouched users remains live.
@@ -522,7 +529,11 @@ fn rewrite(
         if !external || row.owner.is_some() {
             return true;
         }
-        if !row.source && policy & 16 != 0 && !metadata.absolute.contains(&key) && !referred(state, objects, row.name) {
+        if !row.source
+            && policy & 16 != 0
+            && !metadata.absolute.contains(&key)
+            && !referred(state, &undefined, row.name)
+        {
             return false;
         }
         match state.resolve_key(key) {
@@ -698,7 +709,8 @@ fn rewrite(
         }
     }
     for (name, rva, _) in imported {
-        if !selected(name) || listed.contains(name.as_slice()) || policy & 16 != 0 && !referred(state, objects, name) {
+        if !selected(name) || listed.contains(name.as_slice()) || policy & 16 != 0 && !referred(state, &undefined, name)
+        {
             continue;
         }
         if let Some((value, section)) = locate(headers, state, *rva) {

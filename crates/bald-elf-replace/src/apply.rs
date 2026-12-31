@@ -311,8 +311,10 @@ pub fn record(
     // are not looked through for each.)
     let mut taken = bald_elf_replace_spans::Taken::default();
     ranges.iter().for_each(|&(start, size, _)| taken.push((start, size.max(1))));
+    let mut own_tls = bald_elf_replace_spans::Taken::default();
+    tls.iter().for_each(|&(start, size)| own_tls.push((start, size.max(1))));
     for pinned in plan.defined[k].values().filter(|pinned| !pinned.shared) {
-        let thread_local = (tls.iter()).any(|&(at, size)| at <= pinned.address && pinned.address < at + size.max(1));
+        let thread_local = own_tls.meets(pinned.address, 1);
         if !taken.meets(pinned.address, 1) && !thread_local {
             ranges.push((pinned.address, pinned.room, pinned.function));
             taken.push((pinned.address, pinned.room.max(1)));
@@ -343,6 +345,7 @@ pub fn record(
             (!folded || changed.old.outside.contains(&named)).then_some(named)
         })
         .collect();
+    let jumps: rustc_hash::FxHashMap<u64, u64> = plan.thunks.iter().rev().copied().collect();
     let names = plan.defined[k]
         .iter()
         .map(|(name, pinned)| Name {
@@ -353,9 +356,7 @@ pub fn record(
             weak: pinned.weak,
             shared: pinned.shared,
             visibility: pinned.visibility.unwrap_or(0),
-            body: bald_elf_replace_state::BodyAddress(
-                plan.thunks.iter().find(|&&(at, _)| at == pinned.address).map_or(pinned.address, |&(_, to)| to),
-            ),
+            body: bald_elf_replace_state::BodyAddress(jumps.get(&pinned.address).copied().unwrap_or(pinned.address)),
         })
         .collect();
     let (undefined, weak_undefined) = bald_elf_replace_state::undefined_names(

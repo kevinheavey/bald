@@ -182,12 +182,12 @@ pub fn settle<'a>(
             .ok_or("an object that holds a copy the edit replaces is unreadable")?;
         // Most often every object's copy is the same: the image's serves.
         let owner = Object::parse_in(par, data, &shelf.copies)?;
-        let there = same::Copies::of(&owner);
+        let (there, initializing) = (same::Copies::of(&owner), initializing(&owner));
         let mut here = FxHashMap::default();
         let differ: FxHashSet<Vec<u8>> = (groups.iter())
             .filter(|group| {
                 let here = here.entry(group.k).or_insert_with(|| same::Copies::of(&changed[group.k].object));
-                initializes(&owner, &group.signature) || !same::copy(par, here, &there, &group.signature)
+                initializing.contains(group.signature.as_slice()) || !same::copy(par, here, &there, &group.signature)
             })
             .map(|group| group.signature.clone())
             .collect();
@@ -350,11 +350,11 @@ fn overtaken<'a>(
     for (first, groups) in firsts {
         let there = bald_elf_replace_drops::object(shelf, first).ok_or("an object with a first copy is unreadable")?;
         let object = Object::parse_in(par, there, &shelf.copies)?;
-        let there = same::Copies::of(&object);
+        let (there, initializing) = (same::Copies::of(&object), initializing(&object));
         for n in groups {
             let (k, signature, _) = &own[n];
             let here = here.entry(*k).or_insert_with(|| same::Copies::of(&changed[*k].object));
-            if initializes(&object, signature) || !same::copy(par, here, &there, signature) {
+            if initializing.contains(signature.as_slice()) || !same::copy(par, here, &there, signature) {
                 taken.push((n, first.clone()));
             }
         }
@@ -383,16 +383,16 @@ fn overtaken<'a>(
     Ok(added)
 }
 
-/// Whether the group `signature` of `object` has an initializer: that of an inline variable, or of a template's, which
+/// The groups of `object` that have an initializer: that of an inline variable, or of a template's, which
 /// clang puts there. One runs in the place of the object whose copy the link keeps, so no equal copy stands for it.
-fn initializes(object: &Object<'_>, signature: &[u8]) -> bool {
+fn initializing<'a>(object: &Object<'a>) -> FxHashSet<&'a [u8]> {
     let array = |&i: &usize| {
         let kind = object.elf.sections.get(i).map(|section| section.kind);
         matches!(kind, Some(SHT_INIT_ARRAY | SHT_FINI_ARRAY))
             || [&b".ctors"[..], b".dtors"].iter().any(|name| object.section_name(i).starts_with(name))
     };
-    let mut groups = object.groups.iter().filter(|group| group.comdat && group.signature == signature);
-    groups.any(|group| group.members.iter().any(array))
+    let groups = object.groups.iter().filter(|group| group.comdat && group.members.iter().any(array));
+    groups.map(|group| group.signature).collect()
 }
 
 /// Note that the image's copy of `group` stands for its object's own, which

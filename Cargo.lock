@@ -4884,6 +4884,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-par",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -5656,6 +5657,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-symtab-rows",
  "bald-elf-reserved-symbols",
@@ -21372,6 +21374,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
+ "rustc-hash",
 ]
 
 [[package]]

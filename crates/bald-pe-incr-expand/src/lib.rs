@@ -484,11 +484,15 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
             None => released.extend(object.ranges.iter().map(|&(out, off, len)| place(out, off, len))),
         }
     }
+    released.sort_unstable();
+    // Each ends where the last of those up to it does.
+    (1..released.len()).for_each(|at| released[at].1 = released[at].1.max(released[at - 1].1));
     let released = |key: u128| {
         !retained_definitions.contains(&key)
             && match state.resolve_key(key) {
                 Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) => {
-                    released.iter().any(|&(start, end)| (start..end).contains(&rva))
+                    let before = &released[..released.partition_point(|&(start, _)| start <= rva)];
+                    before.last().is_some_and(|&(_, end)| rva < end)
                 }
                 _ => false,
             }

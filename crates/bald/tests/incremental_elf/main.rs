@@ -22,6 +22,7 @@ mod icf_unwind_coordinates;
 mod large_symbol_indices;
 mod loaded_words;
 mod lto_null_relinks;
+mod many_dropped_names;
 mod metadata_after_edits;
 mod nobits_sections;
 mod production_defaults;

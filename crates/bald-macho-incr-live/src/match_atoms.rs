@@ -174,6 +174,8 @@ pub struct ClaimInputs<'a> {
 pub fn claim_old_selves(inputs: ClaimInputs<'_>, gone: &mut Gone<'_>) -> Vec<Option<(usize, usize)>> {
     let ClaimInputs { object, object_index, out_secs, live, keys, anchors, by_key, old_bytes } = inputs;
     let mut claims = vec![None; object.sections.len()];
+    // How many of the atoms of a key are taken before the first free one.
+    let mut spent: FxHashMap<u64, usize> = FxHashMap::default();
     for (atom_index, atom) in object.sections.iter().enumerate() {
         let out =
             (out_secs.iter()).position(|section| section.segname == atom.segname && section.sectname == atom.sectname);
@@ -181,15 +183,12 @@ pub fn claim_old_selves(inputs: ClaimInputs<'_>, gone: &mut Gone<'_>) -> Vec<Opt
             continue;
         };
         let claim = anchors.get(&(object_index, atom_index)).copied().or_else(|| {
-            fallback(
-                atom,
-                out,
-                by_key.get(&keys[atom_index])?,
-                &gone.atoms()[object_index],
-                &gone.taken()[object_index],
-                old_bytes,
-                || object.section_bytes(atom),
-            )
+            let (same, taken) = (by_key.get(&keys[atom_index])?, &gone.taken()[object_index]);
+            let from = spent.entry(keys[atom_index]).or_default();
+            *from += same[*from..].iter().take_while(|&&index| taken[index]).count();
+            fallback(atom, out, &same[*from..], &gone.atoms()[object_index], taken, old_bytes, || {
+                object.section_bytes(atom)
+            })
             .map(|index| (object_index, index))
         });
         if let Some((changed, index)) = claim {

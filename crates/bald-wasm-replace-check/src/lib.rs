@@ -223,7 +223,7 @@ fn lost_requests(
     // Other inputs stay, and so do the members they request, and those a
     // witness keeps live. Batch the rest: one pass over the definitions.
     for o in unchanged.iter().filter(|o| !o.name.ends_with(')')) {
-        o.uses.iter().filter(|n| !o.weak_uses.contains(n)).for_each(|name| _ = lost.remove(name.as_str()));
+        o.uses.iter().filter(|n| o.weak_uses.binary_search(n).is_err()).for_each(|name| _ = lost.remove(name.as_str()));
     }
     // A replaced member goes like the others when nothing requests it.
     let (replaced, direct): (Vec<_>, Vec<_>) = inputs.iter().partition(|o| o.name.ends_with(')'));
@@ -310,7 +310,8 @@ fn referenced(named: &[&str], state: &State, replaced: &HashSet<&str>, inputs: &
     }
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
     let after: HashSet<String> = inputs.iter().flat_map(|o| uses(o)).collect();
-    let changed = |name: &&&str| old.iter().any(|o| o.uses.iter().any(|n| n == **name)) != after.contains(**name);
+    let before: HashSet<&str> = old.iter().flat_map(|o| &o.uses).map(String::as_str).collect();
+    let changed = |name: &&&str| before.contains(**name) != after.contains(**name);
     let known = |name: &&&str| unchanged.iter().any(|o| strengths(o).any(|(n, _)| n == **name));
     match named.iter().filter(changed).find(|name| !known(name)) {
         Some(name) => Err(format!("the command line exports `{name}`, to which the edit adds or drops a reference")),

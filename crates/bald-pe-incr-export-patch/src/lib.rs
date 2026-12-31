@@ -16,7 +16,7 @@ use bald_pe_incr_tables::headers::Headers;
 use bald_pe_write_types::ExportSymbol;
 use bald_relink_reason::Decline;
 use bstr::BString;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const DIRECTORY_EXPORT: usize = 0;
 
@@ -26,8 +26,10 @@ const DIRECTORY_EXPORT: usize = 0;
 /// (`Exports::patchable`) and the object is no archive member, whose
 /// exports decide whether a full link pulls it in.
 pub fn note(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<(), Decline> {
+    let cells = state.exports.as_deref().and_then(|exports| exports.cells.as_deref()).unwrap_or_default();
+    let cells: FxHashSet<u128> = cells.iter().map(|cell| cell.0).collect();
     for (index, object) in objects {
-        if let Some(name) = changed_kind(state, object) {
+        if let Some(name) = changed_kind(state, &cells, object) {
             let name = String::from_utf8_lossy(name);
             return Err(format!("{} moves the export `{name}` between code and data", object.name).into());
         }
@@ -59,10 +61,9 @@ pub fn note(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<()
 
 /// An exported name `object` moves between code and data: the import library
 /// and definition file say which it is, and a patch does not write them.
-fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8]> {
+fn changed_kind<'a>(state: &State, cells: &FxHashSet<u128>, object: &'a CoffObject<'_>) -> Option<&'a [u8]> {
     const CODE: u32 = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE;
     let roots = state.roots.as_ref()?;
-    let cells = state.exports.as_deref().and_then(|exports| exports.cells.as_deref()).unwrap_or_default();
     let names = &state.new_names;
     // GNU ld marks what it exports by itself, and by the symbol's type.
     if names.gnu() && !names.exports_all {
@@ -81,7 +82,7 @@ fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8
             let section = object.sections.get(symbol.section_number as usize - 1)?;
             (state.outputs.get(out as usize)?.chars & CODE != 0, section.characteristics & CODE != 0)
         };
-        (before != now && (roots.address_cell(key) || cells.iter().any(|cell| cell.0 == key))).then_some(name)
+        (before != now && (roots.address_cell(key) || cells.contains(&key))).then_some(name)
     })
 }
 

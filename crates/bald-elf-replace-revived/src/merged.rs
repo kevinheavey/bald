@@ -64,10 +64,11 @@ pub fn check(
             .collect();
         let entries: Vec<_> = shelf.loaded.index.values().collect();
         let own = order_of(entry);
+        let merged = std::cell::LazyCell::new(|| bald_elf_replace_merged::Merged::of(par, c.object.elf.data));
         for (name, symbol) in image.globals(par, &names.keys().copied().collect()) {
             let (Some(symbol), Some(wanted)) = (symbol, names.get(name.as_slice())) else { continue };
             if symbol.binding() != STB_WEAK
-                || bald_elf_replace_merged::keeps_merged(par, c.object.elf.data, &name, &image.elf, symbol)
+                || merged.as_ref().is_some_and(|merged| merged.keeps(&name, &image.elf, symbol))
             {
                 continue;
             }

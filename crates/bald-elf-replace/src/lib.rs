@@ -312,7 +312,8 @@ pub fn patch(
     if let Some(routes) = options.routes.destinations() {
         let replaced = changed.iter().flat_map(|c| c.old.replaced());
         let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
-        if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {
+        let jumps: rustc_hash::FxHashSet<u64> = plan.thunks.iter().map(|&(at, _)| at).collect();
+        if sent.copied().any(|to| !jumps.contains(&to)) {
             return Err("the edit moves code the link sent other branches on to, leaving no jump there".into());
         }
     }

@@ -148,14 +148,17 @@ pub fn dropped(
             state.objects[owner].name
         ))
     };
-    let refers_now = |user: u32, key: u128| {
-        objects.iter().filter(|(index, _)| *index == user as usize).any(|(_, object)| {
-            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(&s)) == key)
-        })
-    };
+    // Which of them each patched object refers to now.
+    let stood: FxHashSet<u128> = stood_in.iter().map(|&(key, _)| key).collect();
+    let mut referring: FxHashSet<(u32, u128)> = FxHashSet::default();
+    for (index, object) in objects.iter().filter(|_| !stood.is_empty()) {
+        let undefined = object.symbols.iter().filter(|s| s.section_number == 0);
+        let names = undefined.map(|s| name_key(object.symbol_name(&s))).filter(|key| stood.contains(key));
+        referring.extend(names.map(|key| (*index as u32, key)));
+    }
     for &(key, owner) in &stood_in {
         let users = bald_pe_incr_live_users::users(state, key).map(|users| users.objects);
-        let left = |user: u32| user as usize != owner && patched(user) && !refers_now(user, key);
+        let left = |user: u32| user as usize != owner && patched(user) && !referring.contains(&(user, key));
         if users.is_none_or(|users| users.into_iter().any(left)) {
             return common_returns(owner);
         }

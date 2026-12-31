@@ -106,6 +106,11 @@ pub fn explain(
     }
     let provider: FxHashMap<&[u8], ArchiveOffset> =
         archive.index.iter().map(|&(name, offset)| (name, ArchiveOffset(offset))).collect();
+    let mut indexed: FxHashMap<_, FxHashSet<&[u8]>> = FxHashMap::default();
+    for &(name, offset) in &archive.index {
+        indexed.entry(offset).or_default().insert(name);
+    }
+    let unindexed = FxHashSet::default();
     let mut explained = FxHashSet::default();
     let mut moved = Vec::new();
     for ((offset, member), name) in archive.members.iter().zip(&archive.names) {
@@ -120,8 +125,7 @@ pub fn explain(
             return None;
         };
         let object = CoffObject::parse(name.to_string(), body).ok()?;
-        let entries: FxHashSet<&[u8]> =
-            archive.index.iter().filter(|&&(_, at)| at == *offset).map(|&(name, _)| name).collect();
+        let entries = indexed.get(offset).unwrap_or(&unindexed);
         // (share, key, change): names whose last definer a changed member's
         // new definitions may have changed.
         let mut candidates: Vec<(NameShare, u128, IndexChange)> = Vec::new();

@@ -117,7 +117,8 @@ pub fn definitions_of<'o>(
                     .into());
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
-                let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
+                let group = object.group_of.get(section).copied().flatten().and_then(|group| object.groups.get(group));
+                let grouped = group.is_some_and(|group| group.comdat);
                 // A copy may be a pointer, as LLVM's headers give nearly every
                 // object one to check its build flags by. What it points to must
                 // stay where the image has it: the image's copy names its target
@@ -177,10 +178,11 @@ pub fn keep_jumps(
     if jumps.is_empty() {
         return;
     }
+    let mut had: FxHashSet<(u64, u64)> = thunks.iter().copied().collect();
     for (name, &Provided { section, value, .. }) in defined.iter().filter(|(_, at)| present.contains_key(&at.section)) {
         let at = address.get(section).copied().flatten().map(|base| base + value);
         if let Some(&jump) = jumps.get(name).filter(|jump| Some(jump.1) == at)
-            && !thunks.contains(&jump)
+            && had.insert(jump)
         {
             thunks.push(jump);
         }

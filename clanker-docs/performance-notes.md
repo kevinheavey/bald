@@ -14662,3 +14662,13 @@ that code.
 `--call-graph-profile-sort=cdsort` wrote the address of each node of both chains for every merge it weighed. Nodes now keep their offset in
 their chain, and the gain adds the first chain's size to those of the second. A function with 80,000 callers and callees went from 2.1 to 1.0 s
 (LLD 18 takes 10.9).
+
+Relinks that replace an object asked for each name it lost, gained or shares with others whether some other object refers to or defines
+it, and read those objects again each time. ELF, PE, Mach-O and Wasm patches now ask for all names at once or keep sets for the patch. An ELF object of a
+shared library that stops using 2,000 functions of another took 1.3 to 2.4 s, and takes 0.04. One that drops 6,000 COMDAT functions that another
+object also has took 3.0 to 3.5 s (a full link 0.02), and takes 0.13. A Wasm patch looked for room for each new datum among all
+places already claimed, from the start: 2,000 classes went from 0.8 to 0.03 s, as a search now resumes where the last one for that size and
+alignment ended (`Searched`).
+
+A PE link that keeps a state looked through all of an object's symbols for each associative COMDAT section, for one that others can name.
+This also slowed the first link: a DLL with 30,000 COMDAT functions, each with a table of private addresses, went from 17 to 0.27 s.

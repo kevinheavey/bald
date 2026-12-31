@@ -38,12 +38,9 @@ pub fn check(
         let name = String::from_utf8_lossy(name);
         Err(format!("{name} comes back into use, and a definition that wins over it may not be in the image"))
     };
-    let same = |path: &str, name: &[u8], at: usize| {
-        let other = bald_elf_replace_drops::object(shelf, path).and_then(|data| Object::parse(par, data).ok());
-        other.is_some_and(|other| {
-            same::definition(par, &same::Copies::of(&changed[at].object), &same::Copies::of(&other), name)
-        })
-    };
+    let copies: Vec<_> = changed.iter().map(|c| same::Copies::of(&c.object)).collect();
+    // Another object, read once for all the names that it defines.
+    let read = |path: &str| Object::parse(par, bald_elf_replace_drops::object(shelf, path)?).ok();
     let placed = shelf.state.iter().flat_map(|state| &state.objects);
     let mut newer: FxHashSet<&str> = FxHashSet::default();
     for object in placed.filter(|object| !own.contains(object.key.as_str())) {
@@ -51,7 +48,11 @@ pub fn check(
         // Its record does not say which of these are weak.
         let spare: FxHashSet<&[u8]> = object.spare.iter().map(Vec::as_slice).collect();
         let first = |at: usize| order.before(&changed[at].key, &object.key) == Some(true);
-        let harmless = |name, at, group| group && (first(at) || same(&object.key, name, at));
+        let other = std::cell::LazyCell::new(|| read(&object.key));
+        let there = std::cell::LazyCell::new(|| other.as_ref().map(same::Copies::of));
+        let same =
+            |name, at: usize| there.as_ref().is_some_and(|there| same::definition(par, &copies[at], there, name));
+        let harmless = |name, at, group| group && (first(at) || same(name, at));
         let lost = absent.iter().find(|&&&(name, at, group)| spare.contains(name) && !harmless(name, at, group));
         if let Some((name, ..)) = lost {
             return fail(name);
@@ -91,6 +92,16 @@ pub fn check(
             None => return fail(name),
         }
     }
-    let differs = first.iter().find(|&(name, &(path, at))| !same(path, name, at));
-    differs.map_or(Ok(()), |(name, _)| fail(name))
+    let mut of: FxHashMap<&str, Vec<(&[u8], usize)>> = FxHashMap::default();
+    first.into_iter().for_each(|(name, (path, at))| of.entry(path).or_default().push((name, at)));
+    for (path, names) in of {
+        let other = read(path);
+        let there = other.as_ref().map(same::Copies::of);
+        let same =
+            |name, at: usize| there.as_ref().is_some_and(|there| same::definition(par, &copies[at], there, name));
+        if let Some((name, _)) = names.iter().find(|&&(name, at)| !same(name, at)) {
+            return fail(name);
+        }
+    }
+    Ok(())
 }

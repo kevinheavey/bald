@@ -86,7 +86,7 @@ pub struct Layout {
     pub thunks: Vec<(u64, u64)>,
     /// Old slots no section reuses: (output, offset, capacity, code).
     pub freed: Vec<(u32, u64, u64, bool)>,
-    /// Every old slot, as sorted RVA ranges.
+    /// Every old slot, as sorted RVA ranges, none ending before an earlier one.
     pub old_ranges: Vec<(u64, u64)>,
     pub detail: ObjectDetail,
     /// External definitions new to the image, or moved because nothing
@@ -104,7 +104,8 @@ impl Layout {
     /// elsewhere `now` (`None`: not known).
     pub fn held(&self, rva: u64, now: impl Fn() -> Option<Option<Resolved>>) -> bool {
         let moved = || now().is_some_and(|now| !matches!(now, Some(Resolved::Defined { rva: now, .. }) if now == rva));
-        self.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b || rva == b && moved())
+        let last = self.old_ranges.partition_point(|&(start, _)| start <= rva).checked_sub(1);
+        last.map(|at| self.old_ranges[at].1).is_some_and(|end| rva < end || rva == end && moved())
     }
 
     /// Ordinary placements populate `outs`. Unwind records go directly to the exception table.
@@ -896,11 +897,11 @@ pub fn place(
         let output = &state.outputs[s.out as usize];
         old_ranges.push((output.rva + s.off, output.rva + s.off + s.capacity));
         if !reused.contains(&s.key) {
-            let code = output.chars & IMAGE_SCN_CNT_CODE != 0;
-            freed.push((s.out, s.off, s.capacity, code));
+            freed.push((s.out, s.off, s.capacity, output.chars & IMAGE_SCN_CNT_CODE != 0));
         }
     }
     old_ranges.sort_unstable();
+    (1..old_ranges.len()).for_each(|at| old_ranges[at].1 = old_ranges[at].1.max(old_ranges[at - 1].1));
     // A jump goes in a freed slot, or where an earlier patch left one.
     let ends = std::cell::LazyCell::new(|| {
         let freed = freed.iter().map(|&(out, off, capacity, _)| {

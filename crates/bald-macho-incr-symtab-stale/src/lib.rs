@@ -334,8 +334,10 @@ pub fn changed_commons(
     paths: &[Vec<u8>],
     image: &OutputImage,
 ) -> Result<Vec<CommonSymbol>, String> {
+    let places: FxHashMap<&[u8], usize> =
+        paths.iter().enumerate().rev().map(|(at, path)| (path.as_slice(), at)).collect();
     let owners: NameMap<usize> = (owned.iter())
-        .filter_map(|owned| Some((names.find(&owned.name)?, paths.iter().position(|object| *object == owned.path)?)))
+        .filter_map(|owned| Some((names.find(&owned.name)?, *places.get(owned.path.as_slice())?)))
         .collect();
     let section_of = |addr: u64| {
         (image.sections.iter())
@@ -343,6 +345,7 @@ pub fn changed_commons(
             .map(|section| section.number)
     };
     let mut commons: Vec<CommonSymbol> = Vec::new();
+    let mut listed = FxHashSet::default();
     for (index, object) in objects.iter().enumerate() {
         let mapped = object.symbols.iter().any(Nlist64::is_stab)
             || object.sections.iter().any(|section| section.in_segment(bald_macho_types::Segment::Dwarf));
@@ -354,7 +357,7 @@ pub fn changed_commons(
             if gains_group {
                 return Err(format!("{} gains debug information for a common", object.name));
             }
-            if commons.iter().all(|common| common.name != name) {
+            if listed.insert(name) {
                 let object = owners.get(&name).copied().unwrap_or(usize::MAX);
                 commons.push(CommonSymbol { object, name, address: addr, section, private: false });
             }

@@ -656,7 +656,8 @@ struct Site<'a, 'i> {
     /// The size of a jump.
     thunk: u64,
     pinned_in: &'a [Vec<(u64, Pinned)>],
-    defined: &'a FxHashMap<Vec<u8>, bald_elf_replace_plan_definitions::Provided>,
+    /// The sections of which the link folded a name that moves now.
+    unfolding: &'a FxHashSet<usize>,
     arrays: &'a [(u64, usize)],
     movable: &'a FxHashSet<u64>,
     identity: &'a bald_elf_replace_object::identity::Proof<'a, 'a>,
@@ -739,7 +740,7 @@ fn given(
     }
     // So does what the link folded into another object's section,
     // while it is still what is there: what it refers to may have moved.
-    if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(site, i)) {
+    if let Some(&at) = old.folded.get(&i).filter(|_| !site.unfolding.contains(&i)) {
         (address[i], live[i]) = (Some(at), true);
         verify.push(i);
         return Ok(true);
@@ -762,10 +763,6 @@ fn given(
         return Ok(true);
     }
     Ok(false)
-}
-/// Whether the link folded a name of section `i` that moves now.
-fn unfolded(site: &Site<'_, '_>, i: usize) -> bool {
-    site.defined.iter().any(|(name, provided)| provided.section == i && site.options.unfold.contains(name))
 }
 /// Whether section `i` is one whose place means something, and goes there.
 fn ordered(
@@ -790,7 +787,7 @@ fn ordered(
     let was = old.was.as_ref().and_then(|was| was.get(&i)).copied();
     // So does a section others were folded into, while the bytes there are what each of them is.
     let held = |at: &u64| old.held.iter().any(|&(start, size)| start <= *at && at - start < size.max(1));
-    if let Some(at) = was.filter(held).filter(|_| !unfolded(site, i)) {
+    if let Some(at) = was.filter(held).filter(|_| !site.unfolding.contains(&i)) {
         address[i] = Some(at);
         verify.push(i);
         return Ok(true);
@@ -833,7 +830,7 @@ fn keep(
         let Some(&(value, pinned)) = pins.first() else { return false };
         let base = pinned.address.wrapping_sub(value);
         let consistent = pins.iter().all(|&(v, p)| p.shared && p.address == base.wrapping_add(v));
-        if !consistent || unfolded(site, i) || section.kind == SHT_NOBITS {
+        if !consistent || site.unfolding.contains(&i) || section.kind == SHT_NOBITS {
             return false;
         }
         done.address[i] = Some(base);
@@ -948,10 +945,11 @@ fn lay_out<'i>(
     // The sections stay in the object's old ranges, or in those of the objects laid out with it.
     let held = |start: u64, size: u64| owns(start, size) || released(start, size);
     let load_align = image.elf.load_align();
-    let verify = Vec::new();
     let moved = vec![false; sections];
     let left: FxHashSet<(usize, u64)> = FxHashSet::default();
     let movable = bald_elf_replace_plan_definitions::movable(options.unfold, pinned);
+    let unfolding =
+        defined.iter().filter(|(name, _)| options.unfold.contains(*name)).map(|(_, at)| at.section).collect();
     let site = Site {
         object,
         old,
@@ -962,12 +960,12 @@ fn lay_out<'i>(
         load_align,
         thunk: image.thunk_size(),
         pinned_in: &pinned_in,
-        defined: &defined,
+        unfolding: &unfolding,
         arrays: &arrays,
         movable: &movable,
         identity: &identity,
     };
-    let mut done = Placed { live, address, moved, verify, left };
+    let mut done = Placed { live, address, moved, verify: Vec::new(), left };
     place_all(par, &site, &mut done, areas, plan, reused, (&mut own, &held))?;
     let Placed { live, address, moved, verify, left } = done;
     if let Some(present) = &old.present {

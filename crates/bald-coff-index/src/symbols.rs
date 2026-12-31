@@ -150,6 +150,18 @@ impl<'a> Symbols<'a> {
         (0..self.len()).map(|index| self.at(index))
     }
 
+    /// Which sections have an external definition, up to the last one that does.
+    pub fn externally_defined(&self) -> Vec<bool> {
+        let mut sections = Vec::new();
+        for symbol in self.iter().filter(|s| s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL) {
+            if let Some(at) = usize::try_from(symbol.section_number).ok().and_then(|number| number.checked_sub(1)) {
+                sections.resize(sections.len().max(at + 1), false);
+                sections[at] = true;
+            }
+        }
+        sections
+    }
+
     pub fn par_iter<'s>(&'s self, par: &bald_par::Par) -> impl IndexedParallelIterator<Item = Symbol> + use<'s, 'a> {
         par.into_iter(0..self.len()).map(|index| self.at(index))
     }

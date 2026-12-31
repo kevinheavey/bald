@@ -2174,6 +2174,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-par",
+ "rustc-hash",
 ]
 
 [[package]]

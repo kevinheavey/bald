@@ -487,14 +487,14 @@ pub fn transitions<'s>(
     }
     // One whose definition goes with the edit does, if only weak references
     // remain: a full link leaves them to the loader.
-    let gone = |name: &&Vec<u8>| {
-        let defines = |c: &Changed<'_>| {
-            let defined =
-                |s: &bald_elf_replace_elf::Symbol| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF);
-            (c.object.symbols.iter().enumerate()).any(|(i, s)| defined(s) && c.object.symbol_name(i) == name.as_slice())
-        };
-        before.contains(name.as_slice()) && !changed.iter().any(defines)
-    };
+    let defines: FxHashSet<&[u8]> = (changed.iter())
+        .flat_map(|c| {
+            let symbols = c.object.symbols.iter().enumerate();
+            let defined = symbols.filter(|(_, s)| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF));
+            defined.map(|(i, _)| c.object.symbol_name(i))
+        })
+        .collect();
+    let gone = |name: &&Vec<u8>| before.contains(name.as_slice()) && !defines.contains(name.as_slice());
     if image.dynsym.is_some()
         && let Some(name) = undefined.iter().filter(gone).min()
     {
@@ -520,13 +520,15 @@ pub fn transitions<'s>(
         return Ok(Bindings { bounds_unused: unused, imports: Vec::new(), unimported, exported_bounds });
     }
     let dsos = shelf.others.dsos(par, &queried)?;
-    let strong = |name: &[u8]| {
-        changed.iter().filter(|c| c.old.present.is_none() || wanted.contains(name)).any(|c| {
-            (c.object.symbols.iter().enumerate()).any(|(i, s)| {
-                s.shndx == u32::from(SHN_UNDEF) && s.binding() != STB_WEAK && c.object.symbol_name(i) == name
-            })
-        })
-    };
+    // The names that a changed object refers to strongly, and whether one laid out again does.
+    let mut strongly: FxHashMap<&[u8], bool> = FxHashMap::default();
+    for c in changed {
+        let undefined = c.object.symbols.iter().enumerate().filter(|(_, s)| s.shndx == u32::from(SHN_UNDEF));
+        for (i, _) in undefined.filter(|(_, s)| s.binding() != STB_WEAK) {
+            *strongly.entry(c.object.symbol_name(i)).or_default() |= c.old.present.is_none();
+        }
+    }
+    let strong = |name: &[u8]| strongly.get(name).is_some_and(|&again| again || wanted.contains(name));
     // A section a patch adds to an object the image has (a hidden function
     // the full link collected, now used) defines a name of its own: a full
     // link binds to it, not to a shared library that defines it too.
