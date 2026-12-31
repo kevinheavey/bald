@@ -177,6 +177,43 @@ struct RecordRows<'a, 'link> {
     recording: bool,
 }
 
+// Successive .gnu.hash buckets rarely name adjacent definitions. Fetch
+// each link in the chain a few rows before the next one will need it.
+// Only ordinary section indexes are useful hints. The actual lookup in
+// Records::at still handles extended indexes and all diagnostics.
+#[inline(always)]
+fn prefetch_row(records: &Records<'_, '_>, position: usize) {
+    use bald_parallel_write::prefetch_read;
+    const STEP: usize = 4;
+    let ids = &records.dynamic.dynsyms;
+    let globals = &records.resolution.globals;
+    if let Some(&id) = ids.get(position + 3 * STEP) {
+        if let Some(global) = globals.get(id.index()) {
+            prefetch_read(&global.def);
+        }
+        if let Some(value) = records.resolution.values.as_slice().get(id.index()) {
+            prefetch_read(value);
+        }
+    }
+    let definition = |at: usize| {
+        let id = ids.get(at)?;
+        let bald_resolve_types::Definition::Section(def) = globals.get(id.index())?.def else {
+            return None;
+        };
+        let file = def.file.index();
+        Some((file, records.files.get(file)?.symbols.get(def.sym.index())?))
+    };
+    if let Some((_, sym)) = definition(position + 2 * STEP) {
+        prefetch_read(sym);
+    }
+    if let Some((file, sym)) = definition(position + STEP)
+        && let Some(placements) = records.layout.sections.placements.get(file)
+        && let Some(placement) = placements.get(usize::from(sym.st_shndx))
+    {
+        prefetch_read(placement);
+    }
+}
+
 impl MakeRows<(InputSymbolId, DynamicSymbolId)> for RecordRows<'_, '_> {
     #[inline(always)]
     fn of_alias(&self, alias: &CopyAlias) -> Result<Sym> {
@@ -190,6 +227,9 @@ impl MakeRows<(InputSymbolId, DynamicSymbolId)> for RecordRows<'_, '_> {
         index: usize,
         slots: &mut Vec<(InputSymbolId, DynamicSymbolId)>,
     ) -> Result<Sym> {
+        if self.records.dynamic.dynsyms.len() >= RUN {
+            prefetch_row(self.records, position);
+        }
         let sym = self.records.at(position)?;
         if self.recording
             && let Some(defined) = self.records.owner(self.records.dynamic.dynsyms[position])

@@ -258,6 +258,11 @@ fn prepass_file<'link, const COMMON: bool>(
     let mut by_hint: [Option<Option<u8>>; bald_section_hints::KEYS] = [None; bald_section_hints::KEYS];
     let unhinted = |shndx: usize| hints.is_none_or(|hints| hints.get(shndx).is_none_or(|&hint| hint == 0));
     for (shndx, shdr) in obj.sections.iter().enumerate() {
+        // Metadata has neither a placement hint nor an output contract.
+        // Filter it before reading the discard mask or chasing future names.
+        if !obj.sec_class[shndx].named() {
+            continue;
+        }
         // The parse touched these headers and names long ago: fetch the
         // header 16 sections ahead and, once it is cached, the name 8 ahead.
         // COMDAT losers', hinted and unnamed (metadata) sections' headers are
@@ -314,13 +319,10 @@ fn prepass_file<'link, const COMMON: bool>(
         if let Some(contracts) = &mut contracts {
             contracts.add(contract(obj, shndx, discarded, contract_options));
         }
-        // These types are never placed, and their names are deliberately
-        // left lazy by the parser. Test the structural verdict before asking
-        // for a name.
-        if !obj.sec_class[shndx].named() || bald_elf_section_contracts::empty_arm_exidx(obj, shndx) {
+        if bald_elf_section_contracts::empty_arm_exidx(obj, shndx) {
             continue;
         }
-        if comdat_mask.is_some_and(|m| m[shndx]) {
+        if discarded {
             // Record an executable-stack marker even when it is a COMDAT loser.
             const STACK: &[u8] = b".note.GNU-stack";
             if obj.sec_name_lens.get(shndx).is_none_or(|len| len.get().is_none_or(|len| len == STACK.len()))

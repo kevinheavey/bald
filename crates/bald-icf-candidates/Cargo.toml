@@ -20,7 +20,6 @@ bald-icf-merge-targets.workspace = true
 bald-reloc.workspace = true
 bald-layout-dyn-common.workspace = true
 bald-parallel-write.workspace = true
-bald-binary-read.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-icf-relocations.workspace = true

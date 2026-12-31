@@ -76,6 +76,18 @@ fn stripping_respects_the_existing_file_size() {
 }
 
 #[test]
+fn small_sparse_estimates_require_a_new_file_outside_tmpfs() {
+    for directory in std::iter::once(tempfile::tempdir().unwrap()).chain(tempfile::tempdir_in("/dev/shm")) {
+        let path = directory.path().join("out");
+        let parent = fs::File::open(directory.path()).unwrap();
+        assert_eq!(LayoutPrepopulate::may_prepare_small_sparse(&path), prepopulate_supported_on_file_system(&parent));
+        fs::write(&path, [42]).unwrap();
+        assert!(!LayoutPrepopulate::may_prepare_small_sparse(&path));
+        assert_eq!(fs::read(path).unwrap(), [42]);
+    }
+}
+
+#[test]
 fn sparse_preparation_without_helpers_does_not_stage_an_output() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("out");

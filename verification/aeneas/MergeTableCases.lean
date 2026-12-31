@@ -263,6 +263,13 @@ def MergeWideGap : Option (List Nat) := got (do
   | .Wide slots => ok (slots.val.map (·.val))
   | .Compact _ _ => fail .panic)
 
+/-- The compact form must keep the same owners. -/
+def MergeNarrowSlot : Option (List Nat) := got (do
+  let map ← bald_merge_starts.narrow () (slice [⟨0#u32,0#u32⟩,⟨7#u32,1#u32⟩,⟨64#u32,2#u32⟩,⟨257#u32,3#u32⟩])
+  match (map : bald_merge_radix.Slots) with
+  | .Compact slots _ => ok (slots.val.map (·.val))
+  | .Wide _ => fail .panic)
+
 /-- The length of the second long fragment. -/
 def MergeListed : Option Nat := got (do
   let l ← LongFrag.at (slice [⟨0#u32,3000#u32⟩,⟨3000#u32,4000#u32⟩]) 3000#u32

@@ -404,7 +404,8 @@ fn icf_symbols_follow_the_kept_copy_through_a_script_body() {
     );
     let script = t.write(
         "scripted.ld",
-        "SECTIONS { . = 0x400000; .first : { BYTE(1) . = . + 100; }\n\
+        // Some clang versions put _start in .text.unlikely._start.
+        "ENTRY(_start) SECTIONS { . = 0x400000; .first : { BYTE(1) . = . + 100; }\n\
          .text : { *(.text._start) *(.text.exit) . = ALIGN(4096); *(.text.f*) inside = f2; } outside = f2; }",
     );
     let exe = link(&t, "scripted", &["-m", "elf_x86_64", "--icf=all", "-T", script.to_str().unwrap()], &[&object]);
@@ -418,4 +419,43 @@ fn icf_symbols_follow_the_kept_copy_through_a_script_body() {
         assert_eq!(address(name), 0x401000, "{name}\n{symbols}");
     }
     assert_eq!(run(&exe).status.code(), Some(42));
+}
+
+#[test]
+fn address_table_in_a_data_only_input_protects_definitions_in_other_files() {
+    skip_unless!(x86_64_host() && have("clang"));
+    let t = TestDir::new();
+    let defs = clang(
+        &t,
+        "defs",
+        "int f(void) { return 7; } int g(void) { return 7; }\nconst int a = 9, b = 9;\n",
+        &["-ffunction-sections", "-fdata-sections", "-faddrsig"],
+    );
+    // No foldable code or constants here. Its undefined symbols must still
+    // mark the definitions, including those in a file visited earlier.
+    let refs = clang(
+        &t,
+        "refs",
+        "int f(void), g(void); extern const int a, b;\nint (*pf)(void) = f, (*pg)(void) = g;\nconst int *pa = &a, *pb = &b;\n",
+        &["-faddrsig"],
+    );
+    let entry = clang(
+        &t,
+        "entry",
+        &format!(
+            "{START}extern int (*pf)(void), (*pg)(void); extern const int *pa, *pb;\n\
+             void _start(void) {{ exit((pf == pg) + 2 * (pa == pb)); }}\n"
+        ),
+        &["-faddrsig"],
+    );
+    for files in [[&defs, &refs, &entry], [&refs, &entry, &defs]] {
+        for (options, expected) in [
+            (&["--icf=safe"][..], 0),
+            (&["--icf=all"][..], 1),
+            (&["--icf=all", "--ignore-data-address-equality"][..], 3),
+        ] {
+            let exe = link(&t, "out", options, &files);
+            assert_eq!(run(&exe).status.code(), Some(expected), "{options:?}");
+        }
+    }
 }

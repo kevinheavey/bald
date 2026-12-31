@@ -84,6 +84,10 @@ theorem range_step_tells {a b c slots tables e lz first nm sections names length
   obtain ⟨size',kept,rfl | ⟨x,rfl,lt,at_,count⟩⟩ := class_step size took
   · exact .value ⟨nofun,keeps _ (kept none _ size'),rfl,fun s is => by cases is; rfl⟩
   have on (w : SectionClass) : Keeps n fun e => back (restore e (some (it.count,w))) := fun e is => keeps _ (kept _ e is)
+  have unchanged {s : Summary} (h : s.link_order_sections = sum.link_order_sections) :
+      s.link_order_sections.val.length ≤ sum.link_order_sections.val.length + 1 := by
+    rw [h]
+    exact Nat.le_succ _
   dsimp only [Std.uncurry]
   repeat' first
     | with_reducible refine Every.value ?_
@@ -118,7 +122,7 @@ theorem range_step_tells {a b c slots tables e lz first nm sections names length
        exact Nat.le_succ _)
     | exact fun _ up => by rw [(slot_ok up).2]; simp
     | exact ⟨size',at_,lt,count,on _,by first | rfl | assumption | exact (‹∀ w, ((_ : Std.U32 × (Std.U32 → Slice Std.U32)).2 w).val.length = _›) _,
-        rfl,by first | assumption | exact Nat.le_succ _⟩
+        rfl,by first | assumption | exact Nat.le_succ _ | exact unchanged ‹_›⟩
     | exact ⟨fun _ _ => unordered ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›,on _ _ size',by first | rfl | assumption,nofun⟩
 
 /-- What holds for the value of a call holds for its result. -/

@@ -97,3 +97,30 @@ fn duplicate_heavy_parallel_changes_keep_earliest_representatives() {
         assert_eq!(run(&initial, &dependencies, workers, false), expected, "workers={workers}");
     }
 }
+
+#[test]
+fn newly_split_representatives_reach_callers_across_sparse_and_dense_chunks() {
+    // One pair splits immediately. Its second member is now a representative,
+    // yet the caller that named it still needs to see that first change.
+    // The change then travels through a dense chunk and back to a sparse one.
+    let pairs = 8192usize;
+    let mut initial: Vec<_> = (0..pairs).map(|i| (i & !1) as u32).collect();
+    initial.extend([pairs as u32, pairs as u32 + 1]);
+    let mut dependencies = vec![Vec::new(); initial.len()];
+    for (node, targets) in dependencies.iter_mut().enumerate().take(4096).skip(2048) {
+        *targets = vec![node | 1; 12];
+    }
+    for (caller, callee) in [(0, 2048), (2048, 4096), (4096, pairs - 2), (pairs - 2, pairs)] {
+        for side in 0..2 {
+            dependencies[caller + side].push(callee + side);
+        }
+    }
+    let expected = reference(&initial, &dependencies);
+    assert_eq!(expected[1], 1);
+    assert_eq!(expected[3], 2);
+    for workers in [1, 4] {
+        for collide in [false, true] {
+            assert_eq!(run(&initial, &dependencies, workers, collide), expected);
+        }
+    }
+}

@@ -1,6 +1,6 @@
 import MergeRadix
 
-/-! A wide lookup table built from the finished starts. The last fragment to
+/-! Direct lookup tables built from the finished starts. The last fragment to
 reach a bucket boundary owns it. Gaps belong to the preceding fragment. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
 namespace bald_layout_bin_merge_dedup
@@ -20,33 +20,50 @@ theorem take_ends {α : Type} {s : Slice α} {n : Std.Usize} (room : n.val ≤ s
   · rename_i no
     exact absurd (by simpa [UScalar.le_equiv] using room) no
 
-private theorem gap_ends {slots : Slice Std.U32} {next i stop : Std.Usize}
-    (room : stop.val ≤ slots.val.length) (fits : i.val < 2^32) (prev : next.val < stop.val → 0 < i.val) :
-    Ends (wide_loop0_loop0 slots next i stop) fun t =>
+variable {width : UScalarTy} {F : Type} {inst : core.ops.function.Fn F Std.Usize (UScalar width)} {index : F}
+
+/-- The conversion into a slot keeps each fragment number. -/
+private def SlotFits (inst : core.ops.function.Fn F Std.Usize (UScalar width)) (index : F) (n : Nat) : Prop :=
+  ∀ i : Std.Usize, i.val < n → ∃ w, inst.call index i = ok w ∧ w.val = i.val
+
+private theorem borrow_slot {T : Type} {v : Slice T} {i : Std.Usize} (lt : i.val < v.val.length) :
+    Ends (Slice.index_mut_usize v i) fun p => p.2 p.1 = v := by
+  unfold Slice.index_mut_usize
+  refine (read_slice lt).step fun x run => Ends.ret ?_
+  have eq := (List.getElem?_eq_getElem lt).symm.trans (at_slice x run)
+  apply Slice.ext
+  simp [Slice.setAtNat,← Option.some.inj eq,List.set_getElem_self]
+
+private theorem gap_ends {n : Nat} (exact_ : SlotFits inst index n) {slots : Slice (UScalar width)} {next i stop : Std.Usize}
+    (room : stop.val ≤ slots.val.length) (fits : i.val < n) (prev : next.val < stop.val → 0 < i.val) :
+    Ends (direct_loop0_loop0 inst slots index next i stop) fun t =>
       t.val.length = slots.val.length ∧ ∀ b < stop.val,
         (b < next.val → t.val[b]? = slots.val[b]?) ∧
         (next.val ≤ b → ∃ w, t.val[b]? = some w ∧ w.val + 1 = i.val) := by
-  unfold wide_loop0_loop0
-  refine Ends.loops (fun x : Slice Std.U32 × Std.Usize => x.1.val.length = slots.val.length ∧ next.val ≤ x.2.val ∧
+  unfold direct_loop0_loop0
+  refine Ends.loops (fun x : Slice (UScalar width) × Std.Usize => x.1.val.length = slots.val.length ∧ next.val ≤ x.2.val ∧
       ∀ b < x.2.val, (b < next.val → x.1.val[b]? = slots.val[b]?) ∧
         (next.val ≤ b → ∃ w, x.1.val[b]? = some w ∧ w.val + 1 = i.val))
     (fun x => stop.val - x.2.val) ?_ ⟨rfl,le_refl _,fun _ lt => ⟨fun _ => rfl,fun ge => absurd lt (Nat.not_lt.mpr ge)⟩⟩
   rintro ⟨xs,k⟩ ⟨size,le,prior⟩
   dsimp only at size le prior
   dsimp only [uncurry]
-  unfold wide_loop0_loop0.body
+  unfold direct_loop0_loop0.body
   split
   · rename_i more
     rw [UScalar.lt_equiv] at more
     have pos := prev (by omega)
-    have cast : (UScalar.cast .U32 i).val = i.val := by
-      rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt fits
-    obtain ⟨w,run,wrap,diff⟩ := Straight.minus32 (UScalar.cast .U32 i) 1#u32 (by rw [cast]; exact pos)
     have one : (1#usize : Std.Usize).val = 1 := rfl
+    obtain ⟨pred_,run,wrap,diff⟩ := Straight.minusSize i 1#usize pos
+    obtain ⟨w,stored,cast⟩ := exact_ pred_ (by omega)
     obtain ⟨j,run',wrap',sum⟩ := Straight.plusSize k 1#usize (by
       have h : stop.val ≤ Std.Usize.max := by scalar_tac
       omega)
-    simp only [lift,bind_ok,run,wrap,run',wrap']
+    simp only [lift,bind_ok,run,wrap,stored,run',wrap']
+    refine Ends.step (borrow_slot (by omega)) ?_
+    rintro ⟨x,back⟩ same
+    dsimp only [uncurry] at same ⊢
+    rw [same]
     refine (write_slice (by omega)).step fun ys put => Ends.ret ⟨⟨?_,by dsimp only; omega,?_⟩,by dsimp only; omega⟩
     · dsimp only
       rw [(set_slice _ put).2,List.length_set,size]
@@ -57,33 +74,34 @@ private theorem gap_ends {slots : Slice Std.U32} {next i stop : Std.Usize}
       · rw [List.getElem?_set_ne (by omega)]
         exact prior b less
       · rw [List.getElem?_set_self (by omega)]
-        exact ⟨fun h => absurd h (Nat.not_lt.mpr le),fun _ => ⟨w,rfl,by rw [cast] at diff; change w.val = i.val - 1 at diff; omega⟩⟩
+        exact ⟨fun h => absurd h (Nat.not_lt.mpr le),fun _ => ⟨w,rfl,by omega⟩⟩
   · rename_i done_
     rw [UScalar.lt_equiv] at done_
     exact Ends.ret ⟨size,fun b lt => prior b (by omega)⟩
 
 /-- For every boundary written so far, the fragment that starts at or
 before it and whose successor (if present) starts after it. -/
-def Owners (xs : List Std.U32) (off : Nat → Nat) (count through : Nat) : Prop :=
+def Owners (xs : List (UScalar width)) (off : Nat → Nat) (count through : Nat) : Prop :=
   ∀ b < through, ∃ w, xs[b]? = some w ∧ w.val < count ∧ off w.val ≤ b * 64 ∧
     (w.val + 1 < count → b * 64 < off (w.val + 1))
 
-private theorem fill_ends {starts : Slice FragStart} {slots : Slice Std.U32} {off : Nat → Nat}
+private theorem fill_ends {starts : Slice FragStart} {slots : Slice (UScalar width)} {off : Nat → Nat}
+    (exact_ : SlotFits inst index starts.val.length)
     (first : off 0 = 0) (small : starts.val.length < 2^32)
     (each : ∀ k < starts.val.length, ∃ s, starts.val[k]? = some s ∧ s.in_off.val = off k)
     (room : ∀ k < starts.val.length, (off k + 63) / 64 < slots.val.length) :
-    Ends (wide_loop0 starts slots 0#usize 0#usize) fun t =>
+    Ends (direct_loop0 inst starts slots index 0#usize 0#usize) fun t =>
       t.val.length = slots.val.length ∧ Owners t.val off starts.val.length
         (if starts.val.length = 0 then 0 else (off (starts.val.length - 1) + 63) / 64 + 1) := by
   let upto (k : Nat) := if k = 0 then 0 else (off (k - 1) + 63) / 64 + 1
-  unfold wide_loop0
-  refine Ends.loops (fun x : Slice Std.U32 × Std.Usize × Std.Usize => x.1.val.length = slots.val.length ∧
+  unfold direct_loop0
+  refine Ends.loops (fun x : Slice (UScalar width) × Std.Usize × Std.Usize => x.1.val.length = slots.val.length ∧
       x.2.2.val ≤ starts.val.length ∧ x.2.1.val = upto x.2.2.val ∧ Owners x.1.val off x.2.2.val x.2.1.val)
     (fun x => starts.val.length - x.2.2.val) ?_ ⟨rfl,Nat.zero_le _,rfl,fun _ lt => absurd lt (Nat.not_lt_zero _)⟩
   rintro ⟨xs,next,i⟩ ⟨size,le,at_,prior⟩
   dsimp only at size le at_ prior
   dsimp only [uncurry]
-  unfold wide_loop0.body
+  unfold direct_loop0.body
   dsimp only
   split
   · rename_i more
@@ -105,13 +123,20 @@ private theorem fill_ends {starts : Slice FragStart} {slots : Slice Std.U32} {of
       rw [UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (by scalar_tac)
     have fits : bucket.val < xs.val.length := by rw [bound,size]; exact room i.val more
-    refine Ends.step (gap_ends (Nat.le_of_lt fits) (by omega) ?_) fun filled gap => ?_
+    refine Ends.step (gap_ends exact_ (Nat.le_of_lt fits) more ?_) fun filled gap => ?_
     · intro before
       by_contra no
       have zero : i.val = 0 := by omega
       rw [zero,first] at bound
       omega
-    refine (write_slice (by rw [gap.1]; exact fits)).step fun ys put => ?_
+    obtain ⟨word,stored,cast⟩ := exact_ i more
+    rw [stored,bind_ok]
+    have room' : bucket.val < filled.val.length := by rw [gap.1]; exact fits
+    refine Ends.step (borrow_slot room') ?_
+    rintro ⟨x,back⟩ same
+    dsimp only [uncurry] at same ⊢
+    rw [same]
+    refine (write_slice room').step fun ys put => ?_
     have one : (1#usize : Std.Usize).val = 1 := rfl
     have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
     obtain ⟨j,run',wrap',sum⟩ := Straight.plusSize bucket 1#usize (by rw [← off_] at bound; have := s.in_off.hBounds; scalar_tac)
@@ -140,9 +165,7 @@ private theorem fill_ends {starts : Slice FragStart} {slots : Slice Std.U32} {of
           simp only [upto,pos,ite_false] at at_
           rw [show i.val - 1 = w.val by omega] at at_
           omega
-      · have cast : (UScalar.cast .U32 i).val = i.val := by
-          rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by show i.val < 2^32; omega)
-        rw [List.getElem?_set_self (by rw [gap.1]; exact fits)]
+      · rw [List.getElem?_set_self (by rw [gap.1]; exact fits)]
         exact ⟨_,rfl,by omega,by rw [cast]; omega,fun _ => by omega⟩
   · rename_i done_
     rw [UScalar.lt_equiv,Slice.len_val] at done_
@@ -150,20 +173,19 @@ private theorem fill_ends {starts : Slice FragStart} {slots : Slice Std.U32} {of
     have eq : i.val = starts.val.length := by omega
     rw [at_,eq] at prior
     exact Ends.ret ⟨size,prior⟩
-/-- The extra slot is needed exactly when the last start rounds past the
-final boundary. Only the slots through that boundary are handed on. -/
-theorem wide_ends (storage : bald_input_storage.LinkStorage) (starts : Slice FragStart) (off : Nat → Nat)
-    (first : off 0 = 0) (small : starts.val.length < 2^32) (grows : Grows off starts.val.length)
+private def Size (len : Std.Usize) (off : Nat → Nat) (count : Nat) : Prop :=
+  len.val = (if count = 0 then 0 else off (count - 1) / 64 + 1) ∧ len.val + 1 ≤ Std.Usize.max ∧
+  ∀ k < count, (off k + 63) / 64 ≤ len.val
+
+private theorem len_ends {starts : Slice FragStart} {off : Nat → Nat} (grows : Grows off starts.val.length)
     (each : ∀ k < starts.val.length, ∃ s, starts.val[k]? = some s ∧ s.in_off.val = off k) :
-    Ends (bald_merge_starts.wide storage starts) fun t => ∃ slots, t = Slots.Wide slots ∧
-      slots.val.length = (if starts.val.length = 0 then 0 else off (starts.val.length - 1) / 64 + 1) ∧
-      Owners slots.val off starts.val.length slots.val.length := by
-  unfold bald_merge_starts.wide
+    Ends (direct_len starts) fun len => Size len off starts.val.length := by
+  unfold direct_len
   simp only [core.slice.Slice.is_empty,bind_ok,decide_eq_true_eq]
   by_cases empty_ : starts.val.length = 0
   · have eq : starts.length = 0 := empty_
-    simp only [eq,empty_,ite_true,bald_input_storage.LinkStorage.slice_zeroed,PreparedOffsetMap.wide,bind_ok]
-    exact Ends.ret ⟨_,rfl,rfl,fun _ lt => absurd lt (Nat.not_lt_zero _)⟩
+    simp only [eq,ite_true]
+    exact Ends.ret ⟨by simp,by scalar_tac,fun _ lt => by omega⟩
   have ne : starts.length ≠ 0 := empty_
   rw [ite_eq_right ne]
   have one : (1#usize : Std.Usize).val = 1 := rfl
@@ -188,23 +210,96 @@ theorem wide_ends (storage : bald_input_storage.LinkStorage) (starts : Slice Fra
   obtain ⟨len,run1,wrap1,sum1⟩ := Straight.plusSize (UScalar.cast .Usize (⟨last.in_off.bv >>> 6⟩ : Std.U32)) 1#usize
     (by rw [value]; scalar_tac)
   rw [value,off_,one] at sum1
-  obtain ⟨room,run2,wrap2,sum2⟩ := Straight.plusSize len 1#usize (by rw [sum1,← off_]; scalar_tac)
-  simp only [run1,wrap1,run2,wrap2,lift,bind_ok,bald_input_storage.LinkStorage.slice_zeroed]
-  generalize zero : (Slice.from (List.replicate room.val (default : Std.U32)) _ : Slice Std.U32) = blank
-  have blanks : blank.val.length = room.val := by rw [← zero]; simp
-  refine Ends.step (fill_ends first small each ?_) fun filled ⟨length,valid⟩ => ?_
-  · intro k lt
-    have := grows.far (show k ≤ p.val by omega) inside
-    omega
+  exact ⟨len,by first | exact run1 | exact congrArg ok wrap1,
+    by rw [ite_eq_right empty_,sum1,diff],by rw [sum1,← off_]; scalar_tac,fun k lt => by
+      have := grows.far (show k ≤ p.val by omega) inside
+      omega⟩
+
+/-- The extra slot is needed exactly when the last start rounds past the
+final boundary. Only the slots through that boundary are handed on. -/
+private theorem direct_ends {starts : Slice FragStart} {off : Nat → Nat} {len : Std.Usize}
+    (first : off 0 = 0) (small : starts.val.length < 2^32)
+    (each : ∀ k < starts.val.length, ∃ s, starts.val[k]? = some s ∧ s.in_off.val = off k)
+    (size : Size len off starts.val.length) (exact_ : SlotFits inst index starts.val.length)
+    (slots : Slice (UScalar width)) (room : slots.val.length = len.val + 1) :
+    Ends (direct inst starts slots index) fun filled =>
+      filled.val.length = len.val + 1 ∧ Owners filled.val off starts.val.length len.val := by
+  obtain ⟨count,_,fits⟩ := size
+  obtain ⟨filled,ran,length,valid⟩ := fill_ends (slots := slots) exact_ first small each
+    (fun k lt => by have := fits k lt; omega)
+  refine ⟨filled,ran,length.trans room,fun b lt => valid b ?_⟩
+  split at count <;> simp only [*,ite_true,ite_false] <;> omega
+
+private theorem restrict_owners {xs ys : Slice (UScalar width)} {off : Nat → Nat} {count len : Nat}
+    (owners : Owners xs.val off count len) (taken : ys.val = xs.val.take len) :
+    Owners ys.val off count ys.val.length := by
+  intro b lt
+  rw [taken,List.length_take] at lt
+  rw [taken,List.getElem?_take,ite_eq_left (show b < len by omega)]
+  exact owners b (by omega)
+
+theorem wide_ends (storage : bald_input_storage.LinkStorage) (starts : Slice FragStart) (off : Nat → Nat)
+    (first : off 0 = 0) (small : starts.val.length < 2^32) (grows : Grows off starts.val.length)
+    (each : ∀ k < starts.val.length, ∃ s, starts.val[k]? = some s ∧ s.in_off.val = off k) :
+    Ends (bald_merge_starts.wide storage starts) fun t => ∃ slots, t = Slots.Wide slots ∧
+      slots.val.length = (if starts.val.length = 0 then 0 else off (starts.val.length - 1) / 64 + 1) ∧
+      Owners slots.val off starts.val.length slots.val.length := by
+  unfold bald_merge_starts.wide
+  refine Ends.step (len_ends grows each) fun len size => ?_
+  obtain ⟨n,run,wrap,sum⟩ := Straight.plusSize len 1#usize size.2.1
+  have one : (1#usize : Std.Usize).val = 1 := rfl
+  simp only [run,wrap,lift,bind_ok,bald_input_storage.LinkStorage.slice_zeroed]
+  have fits : SlotFits wide.closure.Insts.CoreOpsFunctionFnTupleUsizeU32 () starts.val.length := by
+    intro i lt
+    refine ⟨UScalar.cast .U32 i,rfl,?_⟩
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by show i.val < 2^32; omega)
+  refine Ends.step (direct_ends first small each size fits _ (by simp [sum])) fun filled ⟨length,valid⟩ => ?_
+  refine Ends.step (take_ends (by omega)) fun xs taken => ?_
+  simp only [PreparedOffsetMap.wide,bind_ok]
+  exact Ends.ret ⟨xs,rfl,by rw [taken,List.length_take,length,Nat.min_eq_left (by omega),size.1],
+    restrict_owners valid taken⟩
+
+/-- A direct compact index uses absolute u16 fragment numbers with zero
+bases. The end marker never needs a slot, so exactly 65,536 starts fit. -/
+theorem narrow_ends (storage : bald_input_storage.LinkStorage) (starts : Slice FragStart) (off : Nat → Nat)
+    (first : off 0 = 0) (small : starts.val.length ≤ 65536) (grows : Grows off starts.val.length)
+    (each : ∀ k < starts.val.length, ∃ s, starts.val[k]? = some s ∧ s.in_off.val = off k) :
+    Ends (bald_merge_starts.narrow storage starts) fun t => Prepared t ∧ ∃ fine bases, t = Slots.Compact fine bases ∧
+      (∀ c ∈ bases.val, c.val = 0) ∧ fine.val.length = (if starts.val.length = 0 then 0 else off (starts.val.length - 1) / 64 + 1) ∧
+      Owners fine.val off starts.val.length fine.val.length := by
+  unfold bald_merge_starts.narrow
+  refine Ends.step (len_ends grows each) fun len size => ?_
+  obtain ⟨n,run,wrap,sum⟩ := Straight.plusSize len 1#usize size.2.1
+  have one : (1#usize : Std.Usize).val = 1 := rfl
+  simp only [run,wrap,lift,bind_ok,bald_input_storage.LinkStorage.slice_zeroed]
+  have fits : SlotFits narrow.closure.Insts.CoreOpsFunctionFnTupleUsizeU16 () starts.val.length := by
+    intro i lt
+    refine ⟨UScalar.cast .U16 i,rfl,?_⟩
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by show i.val < 2^16; omega)
+  refine Ends.step (direct_ends first (by omega) each size fits _ (by simp [sum])) fun filled ⟨length,valid⟩ => ?_
+  obtain ⟨nb,nb_,how⟩ := Straight.result (UScalar.div_ceil.spec len 256#usize (by decide))
+  have bases_len : nb.val = (len.val + 255) / 256 := by rw [how,Nat.ceilDiv_eq_add_pred_div]; simp
+  simp only [blocks,core.num.Usize.div_ceil,nb_,bind_ok,bald_input_storage.LinkStorage.slice_zeroed]
   refine Ends.step (take_ends (by omega)) fun xs taken => ?_
   have size_ : xs.val.length = len.val := by rw [taken,List.length_take]; omega
-  simp only [PreparedOffsetMap.wide,bind_ok]
-  refine Ends.ret ⟨xs,rfl,?_,?_⟩
-  · rw [ite_eq_right empty_,size_,sum1,diff]
-  · intro b lt
-    rw [taken,List.getElem?_take,ite_eq_left (show b < len.val by omega)]
-    rw [ite_eq_right empty_,← diff] at valid
-    exact valid b (by omega)
+  have at_len : Slice.len xs = len := UScalar.eq_of_val_eq size_
+  generalize zero : (Slice.from (List.replicate nb.val (default : Std.U32)) _ : Slice Std.U32) = bases
+  have zeros : ∀ c ∈ bases.val, c.val = 0 := by
+    intro c mem
+    rw [← zero] at mem
+    simp only [Slice.from_val] at mem
+    obtain ⟨_,rfl⟩ := List.mem_replicate.mp mem
+    rfl
+  have total : Slice.len bases = nb := by apply UScalar.eq_of_val_eq; rw [Slice.len_val,← zero]; simp
+  simp only [PreparedOffsetMap.compact,at_len,blocks,core.num.Usize.div_ceil,nb_,bind_ok,total,
+    Straight.holds True trivial]
+  refine Ends.ret ⟨?_,xs,bases,rfl,zeros,size_.trans size.1,restrict_owners valid taken⟩
+  constructor
+  · rw [size_,← bases_len,← zero]; simp
+  · intro i c f mem _
+    rw [zeros c (List.mem_of_getElem? mem)]
+    scalar_tac
 
 #print axioms wide_ends
+#print axioms narrow_ends
 end bald_layout_bin_merge_dedup

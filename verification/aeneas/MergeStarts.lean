@@ -285,11 +285,12 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
     (count : Std.Usize) (all : count.val = st.length) (small : st.length + 1 < 2^32) (total : startOf st st.length < 2^32) (it : T) (start : walks 0 it) :
     Gives (FragStarts.build inst storage compact count it) fun t => StartRows t.starts.val st put := by
   unfold FragStarts.build
+  refine Gives.step fun isSmall _ => ?_
   refine Gives.step fun compact _ => Gives.step fun r got => ?_
   have rows := collect_sound feeds storage compact count all small total it start r got
   obtain ⟨starts,index⟩ := r
   cases index with
-  | none => exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret rows
+  | none => split <;> exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret rows
   | some _ => exact Gives.step fun _ _ => Gives.ret rows
 
 /-- A compact result, moved to the place of its shard. -/

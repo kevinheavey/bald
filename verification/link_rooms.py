@@ -67,8 +67,8 @@ def instrument(crate: str, source: str) -> str:
     if crate == "bald-elf-replace-plan" and source.count(CALL) == 1:
         source = source.replace(CALL, OBSERVED)
         for route, anchor, address in (
-            ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(site, i)) {", "at"),
-            ("held", "if let Some(at) = was.filter(held).filter(|_| !unfolded(site, i)) {", "at"),
+            ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !site.unfolding.contains(&i)) {", "at"),
+            ("held", "if let Some(at) = was.filter(held).filter(|_| !site.unfolding.contains(&i)) {", "at"),
             ("ordered", "if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {", "at"),
             ("shared", "done.verify.push(i);", "base"),
             ("pin", "identity::protection(object, i, base, elf) {\n        return false;\n    }", "base"),

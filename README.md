@@ -4,10 +4,8 @@
 
 # Bald
 
-Bald is the world's fastest linker for ELF, Mach-O, PE/COFF, and WebAssembly. It achieves superior performance by:
-
-1. Supporting incremental linking.
-2. Being significantly faster than competitors even when incremental linking is disabled.
+Bald is a fast linker for ELF, Mach-O, PE/COFF, and WebAssembly.
+It supports both cold and incremental links.
 
 ## Cold link benchmarks
 
@@ -18,10 +16,11 @@ Bald is the world's fastest linker for ELF, Mach-O, PE/COFF, and WebAssembly. It
 | PE/COFF | **2.31×** vs RAD, **3.70×** vs LLD | [16 Windows applications](clanker-docs/BENCHMARKS.md#pecoff-windows) |
 | WebAssembly | **4.84×** vs LLD, **1.72×** vs Wild | [49 workloads vs LLD and 36 vs Wild, at 8 threads](clanker-docs/BENCHMARKS.md#webassembly-and-many-core) |
 
-These results were measured natively i.e. Mach-O was benchmarked on macOS and PE was benchmarked on Windows Server.
-
-Headline results for a linker leave out a lot of variance across workloads, but Bald beats the competition on every workload benchmarked so far.
-
+These speedups are specific to the workloads and linkers in the table.
+Each benchmark ran on its native platform, including macOS for Mach-O
+and Windows Server for PE/COFF. In a separate
+[eight-thread ELF comparison](clanker-docs/BENCHMARKS.md#auld-and-yauld),
+auld and yauld were faster than Bald on all four links.
 
 ## Installation
 

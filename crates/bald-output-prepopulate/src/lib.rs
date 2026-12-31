@@ -2,6 +2,7 @@ pub mod artifact;
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::integer_context as int_context;
 use bald_output_io::OutputTransaction;
+use bald_output_populate::preparation::Preparation;
 use bald_output_stage::staging::Staging;
 use memmap2::MmapMut;
 #[cfg(target_os = "linux")]
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 /// here removes a serialized shared-mapping write fault from the output path.
 pub struct LayoutPrepopulate {
     control: std::sync::Arc<bald_output_populate::control::Control>,
-    handle: Option<bald_output_populate::preparation::Preparation>,
+    handle: Option<Preparation>,
     /// The final path, until `finish` hands the output to a transaction.
     cleanup_path: Option<PathBuf>,
     /// The staging of the link this output belongs to.
@@ -45,6 +46,12 @@ enum StartMode {
 impl LayoutPrepopulate {
     pub fn streaming_supported(&self) -> bool {
         self.streaming_supported
+    }
+
+    /// Only a live worker can use a new size estimate. Always join it in
+    /// `finish` or `drop`, even if it has already finished or panicked.
+    pub fn is_preparing(&self) -> bool {
+        self.handle.as_ref().is_some_and(Preparation::is_running)
     }
 
     /// Existing regular outputs retain their bytes during background advice.
@@ -129,6 +136,22 @@ impl LayoutPrepopulate {
         // settle_at. Avoid walking all input sections a second time.
         if self.settled_span.is_none() {
             self.control.grow_to(bytes);
+        }
+    }
+
+    /// Automatic sparse preparation targets fresh 50–64 MiB estimates.
+    /// On tmpfs `prepare` declines anything below 128 MiB. Check the
+    /// destination before scanning discarded sections to price the image.
+    pub fn may_prepare_small_sparse(path: &Path) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+            !path.exists() && !nix::sys::statfs::statfs(parent).is_ok_and(|s| s.filesystem_type() == TMPFS_MAGIC)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = path;
+            false
         }
     }
 
@@ -283,7 +306,7 @@ impl LayoutPrepopulate {
         let (streaming_supported, limit_stripped) = preparation_policy(&file);
         #[cfg(not(target_os = "linux"))]
         let (streaming_supported, limit_stripped) = (true, false);
-        if !streaming_supported && (reused || !allow_tmpfs || len < 128 << 20) {
+        if !streaming_supported && (reused || !allow_tmpfs || len < 128 << 20 || writers_fault_tmpfs()) {
             cleanup();
             return Ok(None);
         }
@@ -384,15 +407,9 @@ impl LayoutPrepopulate {
         let handle = if compare {
             // Comparisons fault readable prefix pages only when needed, after
             // input processing. Retain ownership without starting a worker.
-            bald_output_populate::preparation::Preparation::Mapped(file, map)
+            Preparation::Mapped(file, map)
         } else {
-            bald_output_populate::preparation::Preparation::Worker(bald_output_populate::start(
-                file,
-                map,
-                control.clone(),
-                workers,
-                reused,
-            ))
+            Preparation::Worker(bald_output_populate::start(file, map, control.clone(), workers, reused))
         };
         Ok(Some(Self {
             control,
@@ -498,6 +515,25 @@ fn preparation_policy_for_type(file_system: Option<FsType>) -> (bool, bool) {
 /// Whether reserving output extents avoids eager RAM allocation and zeroing.
 pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
     preparation_policy(file).0
+}
+
+/// On a busy, small pool a helper faults the same tmpfs pages that the
+/// writers are about to store, under the same page-cache lock. Leave the
+/// first touch to those stores. Keep overlap on wider hosts and where the
+/// foreground leaves CPUs free. Used for both early and write-time advice.
+pub fn writers_fault_tmpfs() -> bool {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if rayon::current_thread_index().is_some() && !bald_pool_topology::linux_hybrid_host() {
+        let cpus = bald_pool_topology::inherited_cpus()
+            .map_or_else(|| bald_pool_topology::usable_cpus().get(), <[usize]>::len);
+        return saturated_pool(rayon::current_num_threads(), cpus);
+    }
+    false
+}
+
+#[cfg(all(target_os = "linux", any(test, target_arch = "x86_64")))]
+fn saturated_pool(workers: usize, cpus: usize) -> bool {
+    (2..=16).contains(&cpus) && workers == cpus
 }
 
 // Section GC can reduce a command-line estimate to a few pages. A
@@ -673,6 +709,18 @@ mod tests {
         assert_eq!(preparation_policy_for_type(Some(TMPFS_MAGIC)), (false, false));
         assert_eq!(preparation_policy_for_type(Some(XFS_SUPER_MAGIC)), (true, false));
         assert_eq!(preparation_policy_for_type(Some(EXT4_SUPER_MAGIC)), (true, cfg!(target_arch = "x86_64")));
+    }
+
+    #[test]
+    fn leave_tmpfs_to_writers_only_on_occupied_small_pools() {
+        for cpus in [2, 4, 8, 16] {
+            assert!(saturated_pool(cpus, cpus));
+            assert!(!saturated_pool(cpus - 1, cpus));
+            assert!(!saturated_pool(32, cpus));
+        }
+        for cpus in [0, 1, 17, 32, 96] {
+            assert!(!saturated_pool(cpus, cpus));
+        }
     }
 
     #[test]

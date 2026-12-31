@@ -46,12 +46,13 @@ impl DenseRoutes {
         let base = low & !255;
         let word_len = usize::try_from(high.checked_sub(base)?.checked_div(256)?.checked_add(1)?).ok()?;
         // Three bitmaps and their prefix occupy one aligned 32-byte row.
-        // Keep the original density bound: metadata stays below six bytes
-        // per supplied pair, without allocation proportional to sparse VMAs.
-        if word_len > len / 2 {
+        // Cap metadata at eight bytes per supplied pair. With up to one
+        // u64 target per pair, even the worst case fits in the space of
+        // the original pairs. Sparse address spaces stay on maps.
+        let row_len = word_len.div_ceil(3);
+        if row_len > len / 4 {
             return None;
         }
-        let row_len = word_len.div_ceil(3);
         let desired_blocks = rayon::current_num_threads().saturating_mul(4).clamp(1, 64);
         let span = row_len.div_ceil(desired_blocks);
         let blocks = row_len.div_ceil(span);
@@ -178,6 +179,29 @@ impl DenseRoutes {
 #[cfg(test)]
 mod tests {
     use super::DenseRoutes;
+
+    #[test]
+    fn one_row_per_four_routes_includes_holes_and_repeated_sites() {
+        let n = super::super::PARALLEL_MIN;
+        // A 768-byte row contains four of these sites, even at the last
+        // row. The second part overwrites one site from the first part.
+        let mut pairs: Vec<_> = (0..n as u64).map(|i| (i * 192, i)).collect();
+        pairs[n - 2] = (192, u64::MAX - 1);
+        bald_test_support_par::par(|par| {
+            let (left, right) = pairs.split_at(n / 2);
+            let dense = DenseRoutes::from_parts(par, &[left, right]).unwrap();
+            assert_eq!(dense.len(), n - 1);
+            assert_eq!(dense.rows.len() * size_of::<super::RankRow>(), 8 * n);
+            assert_eq!(dense.get(0), Some(0));
+            assert_eq!(dense.get(192), Some(u64::MAX - 1));
+            assert_eq!(dense.get((n as u64 - 2) * 192), None);
+            assert_eq!(dense.get(pairs[n - 1].0), Some(n as u64 - 1));
+
+            // One more row would exceed the storage budget.
+            pairs[n - 1].0 += 192;
+            assert!(DenseRoutes::from_parts(par, &[&pairs]).is_none());
+        });
+    }
 
     #[test]
     fn metadata_rows_preserve_high_address_holes() {

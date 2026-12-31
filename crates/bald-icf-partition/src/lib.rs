@@ -124,28 +124,64 @@ fn refine_by_scans<D: Iterator<Item = usize>>(
     drop(live);
     let flags = || -> Vec<AtomicBool> { par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect() };
     let (moved, affected) = (flags(), flags());
+    let mark = |nodes: &[usize], value| {
+        par.iter(nodes).with_min_len(4096).for_each(|&node| moved[node].store(value, Ordering::Relaxed));
+    };
+    mark(changed, true);
+    // Gather the changing part of the relocation graph once. As in auld's
+    // ICF hash propagation, each subsequent scan reads only candidate IDs.
+    // A representative always keeps its ID when its class splits. Keep
+    // edges to newly elected representatives for this first scan as well.
+    const CHUNK: usize = 2048;
+    let edges: Vec<_> = par
+        .chunks(&shared, CHUNK)
+        .map(|nodes| {
+            let mut edges = Vec::with_capacity(nodes.len());
+            for &node in nodes {
+                for target in dependencies(node) {
+                    if classes[target] as usize != target || moved[target].load(Ordering::Relaxed) {
+                        // Bound space by node count even for very dense graphs.
+                        if edges.len() == 4 * nodes.len() {
+                            return None;
+                        }
+                        edges.push((node as u32, target as u32));
+                    }
+                }
+            }
+            Some(edges)
+        })
+        .collect();
     for _ in 0..SCANS {
-        if changed.is_empty() {
-            return;
-        }
-        par.iter(&*changed).with_min_len(4096).for_each(|&node| moved[node].store(true, Ordering::Relaxed));
-        par.iter(&shared).with_min_len(1024).for_each(|&node| {
-            let affected = &affected[classes[node] as usize];
-            if !affected.load(Ordering::Relaxed)
-                && dependencies(node).any(|target| moved[target].load(Ordering::Relaxed))
-            {
-                affected.store(true, Ordering::Relaxed);
+        let changed_target = |target: usize| moved[target].load(Ordering::Relaxed);
+        par.chunks(&shared, CHUNK).zip(&edges).for_each(|(nodes, edges)| {
+            if let Some(edges) = edges {
+                for &(node, target) in edges {
+                    if changed_target(target as usize) {
+                        affected[classes[node as usize] as usize].store(true, Ordering::Relaxed);
+                    }
+                }
+            } else {
+                for &node in nodes {
+                    let flag = &affected[classes[node] as usize];
+                    if !flag.load(Ordering::Relaxed) && dependencies(node).any(changed_target) {
+                        flag.store(true, Ordering::Relaxed);
+                    }
+                }
             }
         });
         // In node order, as `partition` keeps each class's earliest.
         let active: Vec<usize> = (par.iter(&shared).with_min_len(4096).copied())
             .filter(|&node| affected[classes[node] as usize].load(Ordering::Relaxed))
             .collect();
-        par.iter(&*changed).with_min_len(4096).for_each(|&node| moved[node].store(false, Ordering::Relaxed));
+        mark(changed, false);
         par.iter(&active).with_min_len(4096).for_each(|&node| {
             affected[classes[node] as usize].store(false, Ordering::Relaxed);
         });
         *changed = compare_again(par, &active, classes, hash, equal);
+        if changed.is_empty() {
+            return;
+        }
+        mark(changed, true);
     }
 }
 

@@ -740,8 +740,12 @@ fn dedup_named<'link, const SHARDS: usize, const OFFSETS: usize>(
     let long_compare = long_compare && hashed2 && SHARDS == LARGE_MERGE_SHARDS;
     let compact_merge_radix =
         long_compare && bald_performance_policy::merge::PRODUCTION.compact_radix(representative_frags);
-    let estimate_tables =
-        long_compare && bald_performance_policy::merge::PRODUCTION.estimate_cardinality(representative_frags);
+    // Compact maps have enough fragments to benefit from a smaller probe
+    // table. Reuse a complete scan sketch even below the threshold for
+    // making a separate pass. Subset scans may have dropped the sketch.
+    let estimate_tables = long_compare
+        && (bald_performance_policy::merge::PRODUCTION.estimate_cardinality(representative_frags)
+            || (compact_merge_radix && SHARDS == LARGE_MERGE_SHARDS && scan_estimates.is_some()));
     let initial_table_capacity: Vec<usize> = representative_frags_by_name
         .iter()
         .map(|&n| {

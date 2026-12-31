@@ -4,9 +4,10 @@ mod indirect;
 
 use bald_elf_abi::Rela;
 use bald_elf_types::{
-    Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_PROGBITS, SHT_SYMTAB,
+    Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_LLVM_ADDRSIG, SHT_PROGBITS,
     SHT_X86_64_UNWIND, STT_GNU_IFUNC, STT_SECTION,
 };
+use bald_icf_prefilter::addrsig::MarkedSections;
 use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex};
@@ -17,7 +18,6 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const SHT_LLVM_ADDRSIG: u32 = 0x6fff_4c03;
 const SHT_ARM_EXIDX: u32 = 0x7000_0001;
 
 /// Input sections whose address the program may observe, decided for the
@@ -27,8 +27,7 @@ const SHT_ARM_EXIDX: u32 = 0x7000_0001;
 /// the sections every symbol it has names; exported definitions are
 /// marked because another module may compare their addresses.
 pub struct AddressSignificance {
-    starts: Vec<usize>,
-    bits: Vec<AtomicU64>,
+    sections: MarkedSections,
     /// (file, section index, sh_link) of each table ignored as stale.
     stale: Vec<(FileId, usize, u32)>,
 }
@@ -40,53 +39,29 @@ impl AddressSignificance {
         resolution: &Resolution<'_>,
         exported: &[InputSectionId],
     ) -> Self {
-        let mut starts = Vec::with_capacity(files.len());
-        let mut slots = 0usize;
-        for obj in files {
-            starts.push(slots);
-            slots += obj.sections.len();
-        }
-        let mut significance =
-            Self { starts, bits: (0..slots.div_ceil(64)).map(|_| AtomicU64::new(0)).collect(), stale: Vec::new() };
-        let stale = par
-            .iter(files)
-            .enumerate()
-            .filter_map(|(fi, obj)| {
-                let file = FileId::from_usize_unchecked(fi);
-                let mark_symbol = |index: usize| {
-                    if index < obj.first_global {
-                        if let Some(section) = obj.sym_real_section(index) {
-                            significance.mark(InputSectionId::new(file, section));
-                        }
-                        return;
-                    }
-                    let global = resolution.file_globals[fi][index - obj.first_global];
-                    if let Definition::Section(reference) = resolution.globals[global.index()].def
-                        && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
-                    {
-                        significance.mark(InputSectionId::new(reference.file, section));
-                    }
-                };
-                let (symbols, stale) = match addrsig_symbols(obj) {
-                    Addrsig::Symbols(symbols) => (Some(symbols), None),
-                    Addrsig::Stale(section, link) => (None, Some((file, section, link))),
-                    Addrsig::Missing => (None, None),
-                };
-                match symbols {
-                    Some(symbols) => symbols.into_iter().for_each(mark_symbol),
-                    // As lld's findKeepUniqueSections: every symbol the file has,
-                    // local ones too, marks the section defining it; a section
-                    // no symbol names stays foldable.
-                    None => (1..obj.symbols.len()).for_each(mark_symbol),
-                }
-                stale
-            })
-            .collect();
-        significance.stale = stale;
-        for &section in exported {
-            significance.mark(section);
-        }
-        significance
+        Self::from_tables(par, files, resolution, exported, |fi| {
+            files[fi].sections.iter().position(|s| s.sh_type == SHT_LLVM_ADDRSIG)
+        })
+    }
+
+    fn from_tables(
+        par: &bald_par::Par,
+        files: &[FileRef<'_>],
+        resolution: &Resolution<'_>,
+        exported: &[InputSectionId],
+        table: impl Fn(usize) -> Option<usize> + Sync,
+    ) -> Self {
+        let (sections, stale) = MarkedSections::from_tables(par, files, exported, table, |file, index| {
+            let obj = files[file.index()];
+            if index < obj.first_global {
+                return Some(InputSectionId::new(file, obj.sym_real_section(index)?));
+            }
+            let global = resolution.file_globals[file.index()][index - obj.first_global];
+            let Definition::Section(reference) = resolution.globals[global.index()].def else { return None };
+            let section = files[reference.file.index()].sym_real_section(reference.sym.index())?;
+            Some(InputSectionId::new(reference.file, section))
+        });
+        Self { sections, stale }
     }
 
     /// The SHT_LLVM_ADDRSIG tables ignored because their sh_link does not
@@ -94,52 +69,8 @@ impl AddressSignificance {
     pub fn stale_tables(&self) -> &[(FileId, usize, u32)] {
         &self.stale
     }
+}
 
-    fn slot(&self, section: InputSectionId) -> usize {
-        self.starts[section.file().index()] + section.section().index()
-    }
-    fn mark(&self, section: InputSectionId) {
-        let slot = self.slot(section);
-        self.bits[slot / 64].fetch_or(1 << (slot % 64), Ordering::Relaxed);
-    }
-    fn contains(&self, section: InputSectionId) -> bool {
-        let slot = self.slot(section);
-        self.bits[slot / 64].load(Ordering::Relaxed) & 1 << (slot % 64) != 0
-    }
-}
-enum Addrsig {
-    Symbols(Vec<usize>),
-    /// A table whose sh_link (here with its section index) is not the symbol
-    /// table: `ld -r` and objcopy keep the section but not its indexes.
-    Stale(usize, u32),
-    Missing,
-}
-/// A file's SHT_LLVM_ADDRSIG table. Without a usable one nothing in the file
-/// is provably address-insignificant.
-fn addrsig_symbols(obj: &ObjectFile) -> Addrsig {
-    let Some((idx, table)) = obj.sections.iter().enumerate().find(|(_, s)| s.sh_type == SHT_LLVM_ADDRSIG) else {
-        return Addrsig::Missing;
-    };
-    let link = table.sh_link;
-    if obj.sections.get(link as usize).is_none_or(|symtab| link == 0 || symtab.sh_type != SHT_SYMTAB) {
-        return Addrsig::Stale(idx, link);
-    }
-    let Ok(data) = obj.section_bytes(idx) else {
-        return Addrsig::Missing;
-    };
-    let mut symbols = Vec::new();
-    let mut pos = 0usize;
-    while pos < data.len() {
-        // ULEB128 symbol index.
-        let Ok(v) = bald_binary_read::leb128::read_uleb128(data, &mut pos) else {
-            return Addrsig::Missing;
-        };
-        if (v as usize) < obj.symbols.len() {
-            symbols.push(v as usize);
-        }
-    }
-    Addrsig::Symbols(symbols)
-}
 /// Candidate id of every input section, stored densely per file.
 pub struct CandidateIds {
     /// First slot of each file's sections in `ids`.
@@ -240,9 +171,10 @@ impl<'link> CandidateLocations<'link> {
 #[cfg(test)]
 mod location_tests;
 
-/// Candidates and unwind sections from one header walk. Files without
-/// candidates skip their exception and unwind tables.
+/// Candidates, address significance and unwind sections from one header walk.
+#[derive(Default)]
 struct FileScan<'link> {
+    addrsig: Option<usize>,
     candidates: Vec<SectionId>,
     lsda: LsdaIndex<'link>,
     eh_frames: Vec<SectionId>,
@@ -261,15 +193,46 @@ pub fn collect_candidates<'link>(
     keep_unique: &FxHashSet<InputSectionId>,
     significant: Option<&AddressSignificance>,
 ) -> CandidateLocations<'link> {
-    let scans: Vec<FileScan<'link>> = par
-        .iter(files)
+    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique);
+    number(par, files, mode, arch, scans, significant)
+}
+
+/// Also find the first address-significance table in each file during
+/// candidate selection. Returns any stale tables in input order.
+pub fn collect_and_mark<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    discarded: &[Option<Vec<bool>>],
+    mode: IcfMode,
+    (arch, lld): (Arch, bool),
+    keep_unique: &FxHashSet<InputSectionId>,
+    policy: Option<(&Resolution, &[InputSectionId])>,
+) -> (CandidateLocations<'link>, Vec<(FileId, usize, u32)>) {
+    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique);
+    let significant = policy.map(|(resolution, exports)| {
+        AddressSignificance::from_tables(par, files, resolution, exports, |fi| scans[fi].addrsig)
+    });
+    let locations = number(par, files, mode, arch, scans, significant.as_ref());
+    (locations, significant.map_or_else(Vec::new, |s| s.stale))
+}
+
+fn scan<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    discarded: &[Option<Vec<bool>>],
+    mode: IcfMode,
+    (arch, lld): (Arch, bool),
+    keep_unique: &FxHashSet<InputSectionId>,
+) -> Vec<FileScan<'link>> {
+    par.iter(files)
         .enumerate()
         .map(|(fi, obj)| {
-            let mut scan = FileScan { candidates: Vec::new(), lsda: LsdaIndex::default(), eh_frames: Vec::new() };
-            let is_significant =
-                |si: usize| significant.is_some_and(|set| set.contains(InputSectionId::from_usize_unchecked(fi, si)));
+            let mut scan = FileScan::default();
             let dead = discarded[fi].as_deref();
             for (si, s) in obj.sections.iter().enumerate() {
+                if s.sh_type == SHT_LLVM_ADDRSIG && scan.addrsig.is_none() {
+                    scan.addrsig = Some(si);
+                }
                 // Symbol, string, relocation, group and addrsig tables are
                 // none of the three; their names (relocation sections mirror
                 // their targets' long names, unmeasured at parse) are never
@@ -342,19 +305,38 @@ pub fn collect_candidates<'link>(
                     // --keep-unique: named as something that must not
                     // share an address with an identical twin.
                     && !keep_unique.contains(&InputSectionId::from_usize_unchecked(fi, si))
-                    && !((mode == IcfMode::Safe || rodata) && is_significant(si))
                 {
                     scan.candidates.push(SectionId::from_usize_unchecked(si));
                 }
             }
-            if scan.candidates.is_empty() {
-                scan.lsda = LsdaIndex::default();
-                scan.eh_frames = Vec::new();
-            }
-            scan.lsda.exidx.sort_unstable();
             scan
         })
-        .collect();
+        .collect()
+}
+
+fn number<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    mode: IcfMode,
+    arch: Arch,
+    mut scans: Vec<FileScan<'link>>,
+    significant: Option<&AddressSignificance>,
+) -> CandidateLocations<'link> {
+    // All files must finish marking before any file can filter candidates:
+    // a reference in one file can keep a definition in another unique.
+    par.iter_mut(&mut scans).enumerate().for_each(|(fi, scan)| {
+        if let Some(set) = significant {
+            scan.candidates.retain(|si| {
+                mode == IcfMode::All && files[fi].sections[si.index()].sh_flags & SHF_EXECINSTR != 0
+                    || !set.sections.contains(InputSectionId::from_usize_unchecked(fi, si.index()))
+            });
+        }
+        if scan.candidates.is_empty() {
+            scan.lsda = LsdaIndex::default();
+            scan.eh_frames = Vec::new();
+        }
+        scan.lsda.exidx.sort_unstable();
+    });
     let mut per_file = Vec::with_capacity(files.len());
     let mut lsda_indexes = Vec::with_capacity(files.len());
     let mut eh_frames = Vec::with_capacity(files.len());
@@ -366,16 +348,20 @@ pub fn collect_candidates<'link>(
     let fingerprints = bald_icf_prefilter::retain(par, files, &mut per_file, arch);
     // Number candidates in file order; fill each file's dense slots in parallel.
     let mut starts = Vec::with_capacity(files.len());
-    let mut first_ids = Vec::with_capacity(files.len());
-    let mut counts = Vec::with_capacity(files.len());
-    let (mut slots, mut candidates) = (0usize, 0usize);
-    for (obj, secs) in files.iter().zip(&per_file) {
+    let mut slots = 0;
+    for obj in files {
         starts.push(slots);
+        slots += obj.sections.len();
+    }
+    let mut first_ids = Vec::with_capacity(files.len() + 1);
+    let mut counts = Vec::with_capacity(files.len());
+    let mut candidates = 0;
+    for secs in &per_file {
         first_ids.push(candidates);
         counts.push(secs.len());
-        slots += obj.sections.len();
         candidates += secs.len();
     }
+    first_ids.push(candidates);
     // One entry per input section: filling it on one thread took Chrome 9 ms.
     let mut ids: Vec<u32> = par.into_iter(0..slots).with_min_len(1 << 16).map(|_| u32::MAX).collect();
     let mut rest = ids.as_mut_slice();
@@ -385,23 +371,21 @@ pub fn collect_candidates<'link>(
         file_slots.push(head);
         rest = tail;
     }
-    par.into_iter(file_slots).zip(&per_file).zip(&first_ids).for_each(|((slots, secs), &first)| {
-        for (offset, si) in secs.iter().enumerate() {
+    // Fill the dense IDs and the final order together. The count of
+    // earlier candidates gives each object its own output range.
+    let runs = par.into_iter(file_slots).zip(per_file).enumerate().map(|(fi, (slots, secs))| {
+        let file = FileId::from_usize_unchecked(fi);
+        let first = first_ids[fi];
+        secs.into_iter().enumerate().map(move |(offset, si)| {
             slots[si.index()] = (first + offset) as u32;
-        }
+            InputSectionId::new(file, si)
+        })
     });
-    let order = bald_parallel_write::par_flatten(
-        par,
-        par.into_iter(per_file)
-            .enumerate()
-            .map(|(fi, secs)| {
-                secs.into_iter().map(|si| InputSectionId::new(FileId::from_usize_unchecked(fi), si)).collect()
-            })
-            .collect(),
-    );
+    let order = bald_parallel_write::runs::collect(runs, |i| first_ids[i]);
     debug_assert_eq!(order.len(), candidates);
     debug_assert!(fingerprints.is_empty() || fingerprints.len() == candidates);
-    CandidateLocations { ids: CandidateIds { starts, ids }, order, counts, fingerprints, lsda_indexes, eh_frames }
+    let ids = CandidateIds { starts, ids };
+    CandidateLocations { ids, order, counts, fingerprints, lsda_indexes, eh_frames }
 }
 
 /// `.gcc_except_table.<suffix>` sections map back to their matching

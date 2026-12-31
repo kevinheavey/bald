@@ -235,14 +235,17 @@ attribute [returns ↓] later_search_returns rows_empty_returns measured_name_re
 theorem is_ok_returns {T E : Type} {r : core.result.Result T E} : Returns (core.result.Result.is_ok r) := by
   cases r <;> exact ⟨_,rfl⟩
 
-theorem plain_flags_returns : Returns classify_range.PLAIN_FLAGS := by
-  unfold classify_range.PLAIN_FLAGS bald_elf_types.SHF_WRITE
+theorem plain_flags_returns : Returns bald_section_hints.PLAIN_FLAGS := by
+  unfold bald_section_hints.PLAIN_FLAGS bald_elf_types.SHF_WRITE
   through
+
+theorem info_link_returns : Returns bald_elf_types.SHF_INFO_LINK := by
+  unfold bald_elf_types.SHF_INFO_LINK; a_bit
 
 theorem number_test_returns {a : Option Std.Usize} {b} : Returns (core.option.PartialEqOption.eq core.cmp.PartialEqUsize a (some b)) := by
   cases a <;> exact ⟨_,rfl⟩
 
-attribute [returns ↓] is_ok_returns plain_flags_returns number_test_returns
+attribute [returns ↓] is_ok_returns plain_flags_returns info_link_returns number_test_returns
 
 theorem cut_name_returns {o : Option (Slice Std.U8)} {n} : Returns (core.option.Option.and_then
     classify_range.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3SliceU8OptionShared4SliceU8 o n) := by

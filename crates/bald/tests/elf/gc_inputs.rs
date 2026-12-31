@@ -1022,6 +1022,40 @@ fn export_dynamic_roots_nothing_without_a_dynamic_symbol_table() {
     }
 }
 
+/// GC and layout must agree on the version script after COMDAT selection.
+/// Only --export-dynamic also publishes the retained definition in .dynsym.
+#[test]
+fn executable_export_roots_use_the_resolved_definition() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "entry.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start:\n call internal\n mov $60,%eax\n xor %edi,%edi\n syscall\n\
+         .section .text.internal,\"ax\"\n.globl internal\ninternal:\n ret\n\
+         .section .text.drop,\"ax\"\n.globl drop\ndrop:\n call missing\n",
+    );
+    for file in ["first.s", "second.s"] {
+        t.add_source(
+            file,
+            ".section .text.keep_cb,\"axG\",@progbits,keep_cb,comdat\n\
+             .weak keep_cb\n.type keep_cb,@function\nkeep_cb:\n ret\n",
+        );
+    }
+    let map = t.write("exports.map", "{ global: keep_*; local: *; };\n");
+    let script = format!("--version-script={}", map.display());
+    for (flavor, option) in
+        [("ld.bfd", "--export-dynamic"), ("ld.lld", "--export-dynamic"), ("ld.bfd", "--gc-keep-exported")]
+    {
+        let exe = t.link_ok(&["-flavor", flavor, "-pie", "--gc-sections", option, &script]);
+        let syms = readelf_stdout(&["--syms", "-W"], &exe);
+        assert!(syms.lines().any(|s| s.ends_with(" internal") && s.contains(" LOCAL ")), "{syms}");
+        assert!(syms.lines().any(|s| s.ends_with(" keep_cb") && !s.contains(" ABS ")), "{syms}");
+        assert!(!syms.contains(" drop"), "{syms}");
+        let exports = readelf_stdout(&["--dyn-syms", "-W"], &exe);
+        assert_eq!(exports.contains(" keep_cb"), option == "--export-dynamic", "{exports}");
+        assert!(!exports.contains(" internal"), "{exports}");
+    }
+}
+
 /// --export-dynamic-symbol (globs too) and --dynamic-list export their names
 /// from an executable, so --gc-sections keeps their sections, as in GNU ld
 /// and lld, rather than exporting a collected one as an absolute zero.
