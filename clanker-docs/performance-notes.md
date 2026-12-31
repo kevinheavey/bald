@@ -4,6 +4,32 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Check shared-library imports against nearby providers (2026-12-30)
+
+Some links spent more time indexing the exports of every shared
+library than it would take to find a definition for each import.
+Try the direct dependencies for up to one import per three export
+keys. Sample every 251st strong import across the libraries to
+estimate the cost. A search that finds most names in the first
+few libraries can look as far as the 64th. In each chunk, move
+a successful provider halfway to the front for the next search.
+
+The sample only decides whether to try. Check every strong import
+and keep the limit on searches across all libraries. A missing
+name, a stale hash table or an exhausted budget can still require
+the usual index, with first definitions in the original order.
+
+In the new range above one import per four keys, require a direct
+answer to every sampled import, including versioned ones. Accepting
+misses here made some links pay both for a long search and for an
+index. Tests with versioned imports showed 16% more instructions
+when a required version was available only indirectly.
+
+Compared with the larger initial index reservation, the GNU-style
+link of OpenCV's video capture example used 4.6% fewer instructions
+with one worker on Linux x86-64. Surf used 2.5% fewer with one
+worker and 5.1% fewer with two.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker
