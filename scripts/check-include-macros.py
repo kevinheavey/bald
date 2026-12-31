@@ -40,9 +40,9 @@ def generated_include(text: str, source: list[tuple[str, int]], index: int) -> b
 
 def include_lines(text: str) -> list[int]:
     """Lines of forbidden `include!` invocations, outside comments and literals."""
-    # include_str!, include_bytes! and longer identifiers are different
-    # tokens. Keep raw identifiers and intervening comments as candidates.
-    if "include" not in text or "!" not in text or not re.search(r"include\b", text):
+    # After the identifier we need a bang or the start of a comment
+    # or literal that rust_tokens skips (including b, r and c prefixes).
+    if "include" not in text or "!" not in text or not re.search(r"""include\b\s*[!/'"brc]""", text):
         return []
     source = rust_tokens(text)
     lines = []

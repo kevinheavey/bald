@@ -4,7 +4,9 @@
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("changed-proofs.py")
+GIT = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
 CRATES = {
     "bald-low": ("", """/// A pair.
 pub struct Pair {
@@ -33,6 +36,17 @@ pub fn free(x: u32) -> u32 {
 }
 
 
+def fixture():
+    """Avoid disk syncs for throwaway Git repositories and their indexes."""
+    if sys.platform == "linux" and not any(os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")):
+        try:
+            if shutil.disk_usage("/dev/shm").free >= 16 * 1024 * 1024:
+                return tempfile.TemporaryDirectory(dir="/dev/shm")
+        except OSError:
+            pass
+    return tempfile.TemporaryDirectory()
+
+
 def load():
     spec = importlib.util.spec_from_file_location("changed_proofs", SCRIPT)
     script = importlib.util.module_from_spec(spec)
@@ -44,14 +58,14 @@ class ChangedProofs(unittest.TestCase):
     def shown(self, before, after):
         """The crates with new code, and those that show a declaration of another one, after an edit of bald-low."""
         script = load()
-        with tempfile.TemporaryDirectory() as temp:
+        with fixture() as temp:
             script.ROOT = root = Path(temp)
             for name, (dependency, code) in CRATES.items():
                 (root / "crates" / name / "src").mkdir(parents=True)
                 table = f"[dependencies]\n{dependency}.workspace = true\n" if dependency else ""
                 (root / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n{table}')
                 (root / "crates" / name / "src/lib.rs").write_text(code)
-            git = ["git", "-C", temp, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            git = [*GIT, "-C", temp]
             for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "before"]):
                 subprocess.run([*git, *command], check=True)
             code = CRATES["bald-low"][1]
@@ -116,7 +130,7 @@ enum Other {
     def test_moved_sources(self):
         """A staged move, unstaged edit and deletion, and an untracked source in the same crate."""
         script = load()
-        with tempfile.TemporaryDirectory() as temp:
+        with fixture() as temp:
             script.ROOT = root = Path(temp)
             src = root / "crates/bald-low/src"
             src.mkdir(parents=True)
@@ -127,7 +141,7 @@ enum Other {
             digest.write_text("abc Control_bald_low.lean\n")
             for name in ("moved", "edited", "removed"):
                 (src / f"{name}.rs").write_text(f"pub fn {name}() {{}}\n")
-            git = ["git", "-C", temp, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            git = [*GIT, "-C", temp]
             for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "before"]):
                 subprocess.run([*git, *command], check=True)
             (src / "moved.rs").rename(src / "new.rs")
@@ -166,7 +180,7 @@ enum Other {
     def test_imports_per_scan(self):
         """Overlapping walks share reads, but a later scan sees edits and keeps same-named files separate."""
         script = load()
-        with tempfile.TemporaryDirectory() as temp:
+        with fixture() as temp:
             script.ROOT = root = Path(temp)
             proof = root / "verification"
             script.PROOFS = [proof / "aeneas/control", proof / "aeneas", proof]
@@ -197,13 +211,10 @@ class BatchImpact(unittest.TestCase):
     """Run the CLI against a small checkout, with real Git diffs and separate candidate and baseline inputs."""
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        temp = fixture()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.git("init", "-q")
-        self.git("config", "user.name", "test")
-        self.git("config", "user.email", "test@example.com")
-        self.git("config", "commit.gpgsign", "false")
         scripts = self.root / "scripts"
         scripts.mkdir()
         for name in ("changed-proofs.py", "check-aeneas.sh", "check-relr-proof.sh"):
@@ -235,11 +246,11 @@ class BatchImpact(unittest.TestCase):
         self.git("add", ".")
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+        return subprocess.check_output([*GIT, *args], cwd=self.root, text=True).strip()
 
     def check(self, *args, fail=False):
         result = subprocess.run([sys.executable, "-B", "scripts/changed-proofs.py", *args],
-                                cwd=self.root, capture_output=True, text=True)
+                                cwd=self.root, env=dict(os.environ, TMPDIR=str(self.root.parent)), capture_output=True, text=True)
         if fail:
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")

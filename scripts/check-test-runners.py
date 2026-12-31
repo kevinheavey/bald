@@ -27,8 +27,9 @@ IGNORED = re.compile(r"^\s*#\[(?:ignore\b|cfg_attr\((?!miri\b)[^\]]*\bignore\b)|
 def ignored_targets(root: Path) -> set[str]:
     found = set()
     for source in files_outside_target(root / "crates", "*.rs"):
-        parts = source.relative_to(root / "crates").parts
-        if IGNORED.search(source.read_text("utf-8")):
+        text = source.read_text("utf-8")
+        if "ignore" in text and IGNORED.search(text):
+            parts = source.relative_to(root / "crates").parts
             target = Path(parts[2]).stem if parts[1] in ("tests", "examples") else "lib"
             found.add(f"{parts[0]}/{target}")
     return found

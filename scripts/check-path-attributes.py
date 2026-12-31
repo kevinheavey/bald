@@ -12,6 +12,11 @@ from script_support import files_outside_target, rust_tokens as tokens
 # in a quote or '#'). The '#' also admits raw identifiers such as r#path.
 POSSIBLE_PATH = re.compile(r"""[\[,/'"#\n][^\S\n]*path\b""")
 
+# A direct path or a cfg_attr must start the attribute. Fall back to
+# tokenization whenever a comment or literal can interrupt this prefix.
+SKIPPED = r"""(?:[/'"]|[bc]['"]|[bc]?r#*")"""
+ATTRIBUTE = re.compile(rf"#\s*!?\s*(?:{SKIPPED}|\[\s*(?:{SKIPPED}|(?:r#)?(?:path|cfg_attr)\b))")
+
 
 def attribute_paths(attribute: list[tuple[str, int]]) -> list[int]:
     if not attribute:
@@ -38,7 +43,7 @@ def attribute_paths(attribute: list[tuple[str, int]]) -> list[int]:
 
 
 def path_attribute_lines(text: str) -> list[int]:
-    if "path" not in text or "#" not in text or not POSSIBLE_PATH.search(text):
+    if "path" not in text or "#" not in text or not ATTRIBUTE.search(text) or not POSSIBLE_PATH.search(text):
         return []
     source = tokens(text)
     positions = []

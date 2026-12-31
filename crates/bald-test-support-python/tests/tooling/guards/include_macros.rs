@@ -21,6 +21,7 @@ print(json.dumps([scan(source) for source in sys.argv[1:]]))"#,
 #[test]
 #[ignore = "requires the validation Python toolchain"]
 fn finds_items_expressions_paths_and_other_delimiters() {
+    assert_eq!(lines(&[r#"r#include /* separated */ !("other.rs");"#]), [vec![1]]);
     let sources = [
         "include!(\"shared.rs\");",
         "fn f() -> u32 { let x = include!(\"x.rs\"); x }",

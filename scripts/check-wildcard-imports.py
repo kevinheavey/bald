@@ -39,7 +39,10 @@ def main() -> int:
     found = []
     for directory in ("crates", "fuzz"):
         for source in files_outside_target(root / directory, "*.rs"):
-            text = COMMENT.sub(lambda comment: " " * len(comment.group(0)), source.read_text("utf-8"))
+            text = source.read_text("utf-8")
+            if "*" not in text or "::" not in text:
+                continue
+            text = COMMENT.sub(lambda comment: " " * len(comment.group(0)), text)
             if not GLOB.search(text):
                 continue
             lines = text.split("\n")

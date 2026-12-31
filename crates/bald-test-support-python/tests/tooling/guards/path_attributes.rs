@@ -22,6 +22,8 @@ print(json.dumps([scan(source) for source in sys.argv[1:]]))"#,
 #[ignore = "requires the validation Python toolchain"]
 fn finds_direct_multiline_and_conditional_path_attributes() {
     let sources = [
+        "#! /* inner */ [r#cfg_attr(any(), r#path = \"other.rs\")]",
+        "#[ /* nested /* comment */ */ r#path = \"other.rs\"] mod other;",
         "#[path = \"other.rs\"] mod other;",
         "# ! [path = \"other.rs\"]",
         "# /* nested /* comment */ */ [\npath\n= \"other.rs\"] mod other;",
