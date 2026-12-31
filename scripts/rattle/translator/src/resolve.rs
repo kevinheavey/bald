@@ -873,10 +873,20 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, cmd)?)
     }
 
+    // Dependency renaming runs after the Rust representation passes.
+    // Audit against the same metadata for both spellings of the crate.
+    pub fn alias_expansion(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
+        let mut cmd = self.staged_command(id, p, src, test, Command::new("rustc"))?;
+        checked(cmd.env("RUSTC_BOOTSTRAP", "1").arg("-Zunpretty=expanded"))
+    }
+
     pub fn alias_bindings(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
-        let mut cmd = self.mir_command(src, "diagnostics", 0, "--bald-aliases")?;
-        self.configure_mode(&mut cmd, id, p, src, test)?;
-        checked(&mut cmd)
+        let cmd = self.mir_command(src, "diagnostics", 0, "--bald-aliases")?;
+        checked(&mut self.staged_command(id, p, src, test, cmd)?)
+    }
+
+    pub fn staged_mir_digest(&self, id: &str, p: &Package, src: &Path, test: bool, compared: &str) -> Result<String> {
+        Self::digest_with_remap(test, compared, |scope| self.staged_mir_with_scope(id, p, src, test, scope))
     }
 
     pub fn fingerprints(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
