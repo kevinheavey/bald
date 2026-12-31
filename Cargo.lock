@@ -6907,6 +6907,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-icf-relocations",
+ "bald-icf-types",
  "bald-input-types",
  "bald-name-table",
  "bald-par",

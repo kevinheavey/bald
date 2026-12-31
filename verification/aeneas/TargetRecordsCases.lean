@@ -23,12 +23,18 @@ private def value {α β} (r : Result α) (f : α → β) : Option β :=
 private def equal (a b : CompactTarget) : Option Bool := value (targets_equal classes a b context) id
 
 /-- The same offset in candidates of two classes. -/
-def RES4 : Option Bool := equal ⟨0#u64,8#u64⟩ ⟨16#u64,8#u64⟩
+def RES4 : Option Bool := equal ⟨549755813888#u64⟩ ⟨549755813904#u64⟩
 /-- Two offsets into exception tables. -/
-def RES4.inline : Option Bool := equal ⟨7#u64,1#u64⟩ ⟨7#u64,2#u64⟩
+def RES4.inline : Option Bool := equal ⟨23#u64⟩ ⟨39#u64⟩
 /-- Two pool entries. -/
-def RES4.pool : Option Bool := equal ⟨15#u64,0#u64⟩ ⟨31#u64,0#u64⟩
-/-- The first word of a string in namespace 1 with an extra of -2. -/
+def RES4.pool : Option Bool := equal ⟨15#u64⟩ ⟨31#u64⟩
+/-- The two candidates have different IDs, equal offsets and the same class. -/
+def RES4.wide : Option Bool :=
+  let targets : alloc.vec.Vec Target :=
+    .from [.Cand 0#u32 4294967296#u64,.Cand 1#u32 4294967296#u64] (by simp; scalar_tac)
+  let same := (Array.make 2#usize [0#u32,0#u32]).to_slice
+  value (targets_equal same ⟨8#u64⟩ ⟨24#u64⟩ ⟨words,targets⟩) id
+/-- A string in namespace 1 with an extra of -2. -/
 def TargetExtra : Option Nat := value (CompactTarget.from_view (.Merge 1#u64 9#u64 18446744073709551614#u64) context) (·.head.val)
 
 end TargetRecordsCases

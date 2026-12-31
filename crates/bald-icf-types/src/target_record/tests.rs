@@ -50,11 +50,11 @@ fn all_full_identities_and_original_seed_literals_survive_storage() {
             assert_eq!(left.same_static(*right, &context), cases[a].0 == cases[b].0);
         }
     }
-    assert!(!records[4].is_wide()); // Full64 offset is ordinary; only namespace narrows.
+    assert!(records[4].is_wide()); // Output offset exceeds u32.
     assert!(records[5].is_wide());
-    assert!(!records[6].is_wide()); // Valid unmapped section has a direct ordinal.
+    assert!(records[6].is_wide()); // Input offset exceeds 20 bits.
     assert!(records[7].is_wide()); // Arbitrary old invalid static identity is preserved.
-    assert_eq!(std::mem::size_of::<CompactTarget>(), 16);
+    assert_eq!(std::mem::size_of::<CompactTarget>(), 8);
     assert!(!std::mem::needs_drop::<CompactTarget>());
     let mut builder = TargetBuilder::with_capacity(2, &context);
     builder.reserve(cases.len());
@@ -107,7 +107,7 @@ fn separate_wide_indices_and_concurrent_inserts_use_full_identity() {
 fn original_fields_rebind_to_new_section_ordinals_and_pool_indices() {
     let old = TargetContext::new([1, 3]).unwrap();
     let new = TargetContext::new([17, 3]).unwrap();
-    let view = Target::UnmappedMerge(InputSectionId::from_usize_unchecked(1, 2), u64::MAX, u64::MAX - 2);
+    let view = Target::UnmappedMerge(InputSectionId::from_usize_unchecked(1, 2), (1 << 20) - 1, u64::MAX - 2);
     let before = CompactTarget::from_view(view, &old);
     let after = CompactTarget::from_view(before.identity(&old), &new);
     assert_ne!(before.head, after.head);
@@ -159,7 +159,8 @@ fn inline_boundaries_and_pool_fallback_keep_every_original_bit() {
         views.push(Target::UnmappedMerge(InputSectionId::from_u32(3, 2), u64::MAX, extra as u64));
     }
     for addend in [i64::MIN, -(1i64 << 59) - 1, -(1 << 59), -1, 0, (1 << 59) - 1, 1 << 59, i64::MAX] {
-        let view = Target::Absolute(u64::MAX, addend as u64);
+        let view = Target::Lsda(addend as u64);
+        views.push(Target::Absolute(u64::MAX, addend as u64));
         let record = CompactTarget::from_view(view, &context);
         assert_eq!(record.is_wide(), !(-(1i64 << 59)..(1i64 << 59)).contains(&addend));
         views.push(view);
@@ -170,7 +171,7 @@ fn inline_boundaries_and_pool_fallback_keep_every_original_bit() {
         assert!(record.identity(&context) == view);
         assert_eq!(record.seed(&context), super::static_seed(view));
         match view {
-            Target::Cand(id, offset) => assert_eq!(record.candidate(), Some((id, offset))),
+            Target::Cand(id, offset) => assert_eq!(record.candidate(&context), Some((id, offset))),
             Target::Absolute(..)
             | Target::Global(..)
             | Target::Section(..)
@@ -180,7 +181,7 @@ fn inline_boundaries_and_pool_fallback_keep_every_original_bit() {
             | Target::Lsda(_) => {
                 let pooled = context.store(view);
                 assert!(record.same_static(pooled, &context));
-                assert!(record.candidate().is_none());
+                assert!(record.candidate(&context).is_none());
             }
         }
     }
@@ -213,5 +214,70 @@ fn full_width_generated_targets_match_the_original_enum() {
         assert!(record.identity(&context) == view);
         assert!(record.same_static(second, &context));
         assert_eq!(record.seed(&context), super::static_seed(view));
+    }
+}
+
+#[test]
+fn repeated_push_keeps_both_targets_and_every_seed_transition() {
+    let context = TargetContext::new([0, 2, 0, 3, 0]).unwrap();
+    let mut pairs = TargetBuilder::with_capacity(1, &context);
+    let mut singles = TargetBuilder::with_capacity(0, &context);
+    for (view, _) in cases() {
+        pairs.push_twice(view);
+        singles.push(view);
+        singles.push(view);
+        assert_eq!(pairs.seed(), singles.seed());
+        assert_eq!(pairs.len(), singles.len());
+        for (&a, &b) in pairs.iter().zip(singles.iter()) {
+            assert!(a.same_static(b, &context));
+        }
+    }
+}
+
+#[test]
+fn one_word_target_boundaries_are_lossless_for_every_kind() {
+    let context = TargetContext::new([2, 0, 7]).unwrap();
+    let check = |view, fits: bool| {
+        let record = CompactTarget::from_view(view, &context);
+        assert_eq!(record.is_wide(), !fits);
+        assert!(record.identity(&context) == view);
+        assert_eq!(record.seed(&context), super::static_seed(view));
+        let stored = context.store(view);
+        assert!(record.same_static(stored, &context));
+        let candidate = match view {
+            Target::Cand(id, offset) => Some((id, offset)),
+            Target::Absolute(..)
+            | Target::Global(..)
+            | Target::Section(..)
+            | Target::Merge(..)
+            | Target::UnmappedMerge(..)
+            | Target::Indirect(..)
+            | Target::Lsda(_) => None,
+        };
+        assert_eq!(record.candidate(&context), candidate);
+        assert_eq!(stored.candidate(&context), candidate);
+    };
+    let section = InputSectionId::from_u32(2, 6);
+    let id = CandidateId::from_usize_unchecked(u32::MAX as usize);
+    let limit = 1i64 << 27;
+    for offset in [i64::MIN, -limit - 1, -limit, -1, 0, limit - 1, limit, i64::MAX] {
+        let fits = (-limit..limit).contains(&offset);
+        let offset = offset as u64;
+        check(Target::Cand(id, offset), fits);
+        check(Target::Global(u32::MAX, offset), fits);
+        check(Target::Section(section, offset), fits);
+        check(Target::Absolute(u64::from(u32::MAX), offset), fits);
+        check(Target::Absolute(1 << 32, offset), false);
+    }
+    for extra in [i64::MIN, -129, -128, -1, 0, 127, 128, i64::MAX] {
+        for middle in [0, (1 << 20) - 1, 1 << 20, u32::MAX] {
+            let fits = middle < 1 << 20 && (-128..128).contains(&extra);
+            let extra = extra as u64;
+            let symbol = InputSymbolId::from_usize_unchecked(middle as usize, u32::MAX as usize);
+            check(Target::Indirect(symbol, extra), fits);
+            check(Target::UnmappedMerge(section, u64::from(middle), extra), fits);
+            check(Target::Merge(u64::from(middle), u64::from(u32::MAX), extra), fits);
+            check(Target::Merge(u64::from(middle), 1 << 32, extra), false);
+        }
     }
 }

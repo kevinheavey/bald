@@ -24,7 +24,10 @@ pub fn refine_classes(
     target_context: &TargetContext,
 ) -> Vec<u32> {
     let dependencies = |i: usize| {
-        candidates[i].iter().flat_map(|c| c.targets.iter()).filter_map(|t| t.candidate().map(|(id, _)| id.index()))
+        candidates[i]
+            .iter()
+            .flat_map(|c| c.targets.iter())
+            .filter_map(|t| t.candidate(target_context).map(|(id, _)| id.index()))
     };
     let with_targets =
         |i, seed, classes: &[u32]| dependencies(i).fold(seed, |hash, target| h(hash, u64::from(classes[target])));
@@ -66,7 +69,10 @@ pub fn refine_classes(
         |i, classes| with_targets(i, u64::from(classes[i]), classes),
         |a, b, classes| match (&candidates[a], &candidates[b]) {
             (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
-                match (a.candidate(), b.candidate()) {
+                if a.same_record(*b) {
+                    return true;
+                }
+                match (a.candidate(target_context), b.candidate(target_context)) {
                     (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
                     _ => true, // Exact static identity was established by the initial partition.
                 }
@@ -226,7 +232,10 @@ fn cfi_records_equal<const IS_FDE: bool>(
 }
 
 fn targets_equal(classes: &[u32], left: &CompactTarget, right: &CompactTarget, context: &TargetContext) -> bool {
-    match (left.candidate(), right.candidate()) {
+    if left.same_record(*right) {
+        return true;
+    }
+    match (left.candidate(context), right.candidate(context)) {
         (Some((left, left_offset)), Some((right, right_offset))) => {
             classes[left.index()] == classes[right.index()] && left_offset == right_offset
         }
@@ -345,6 +354,24 @@ mod tests {
         assert!(seeds.windows(2).all(|pair| pair[0] != pair[1]));
         // The high byte selects the partition shard.
         assert_ne!(seeds[0] >> 56, seeds[seeds.len() - 1] >> 56);
+    }
+
+    #[test]
+    fn large_candidate_offsets_follow_class_splits() {
+        use super::targets_equal;
+        use bald_icf_types::target_record::{CompactTarget, TargetContext};
+        use bald_icf_types::{CandidateId, Target};
+        let ctx = TargetContext::new([]).unwrap();
+        let record = |id, off| CompactTarget::from_view(Target::Cand(CandidateId::from_usize_unchecked(id), off), &ctx);
+        for offset in [(1 << 27) - 1, 1 << 27, u64::MAX / 2, 1 << 63, u64::MAX] {
+            let a = record(0, offset);
+            let b = record(1, offset);
+            let other = record(1, offset.wrapping_add(1));
+            assert!(targets_equal(&[0, 0], &a, &b, &ctx));
+            assert!(!targets_equal(&[0, 1], &a, &b, &ctx));
+            assert!(!targets_equal(&[0, 0], &a, &other, &ctx));
+            assert!(targets_equal(&[0, 1], &a, &record(0, offset), &ctx));
+        }
     }
 
     #[test]

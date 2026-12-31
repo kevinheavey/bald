@@ -7455,6 +7455,27 @@ Chromium link retired 45.32 → 44.53 billion user instructions with the
 same output. The three pairs took 245 → 217, 226 → 217 and 264 → 214 ms
 in ICF. Whole-link times varied while other checks ran.
 
+### Keep folding targets in one word
+
+Surviving Chromium candidates had 5.81 million relocation targets on
+x86-64 and 7.13 million on Arm64. Storing eight bytes per target instead
+of sixteen saves about 46 MB and 57 MB in those arrays. These figures
+exclude spare capacity and the fallback pool. The pool keeps every field
+of targets outside the packed ranges. A separate tag for large candidate
+offsets keeps their dependencies visible to class refinement.
+
+Two adjacent Arm64 relocations with the same symbol and addend have
+the same target, even when their sites and kinds differ. Resolve and
+encode it once, recording both uses in order. Exact comparison still
+checks both sites. On x86-64 keep the slot and size decisions out of
+the loop for PC32, PLT32 and absolute 64-bit addresses. Indirect
+functions still get the full check.
+
+Against `d1b1f3b940`, the eight-thread Chromium checks with
+`--no-fork --stats` retired 32.73 → 32.59 billion user instructions
+on x86-64 and 44.38 → 43.85 billion on Arm64. The output digests
+matched. After splitting the scan into a separate crate, keeping the
+resolver closure inline saved about 140 million instructions on x86-64.
 
 ### AArch64 branches and address pairs
 

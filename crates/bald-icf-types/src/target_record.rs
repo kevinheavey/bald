@@ -44,7 +44,8 @@ impl TargetContext {
         });
         // A Vec<Target> cannot contain 2^60 entries in the address space.
         assert!(index <= u64::MAX >> 4);
-        CompactTarget { head: (index << 4) | WIDE, value: 0 }
+        let kind = if matches!(target, Target::Cand(..)) { WIDE_CAND } else { WIDE };
+        CompactTarget { head: (index << 4) | kind }
     }
 }
 
@@ -66,16 +67,17 @@ fn starts(section_counts: impl IntoIterator<Item = usize>) -> Option<Vec<u32>> {
 #[derive(Clone, Copy)]
 pub struct CompactTarget {
     head: u64,
-    value: u64,
 }
 
-const _: [(); 16] = [(); std::mem::size_of::<CompactTarget>()];
+const _: [(); 8] = [(); std::mem::size_of::<CompactTarget>()];
 
 const WIDE: u64 = 15;
-const FILE_BITS: u32 = 28;
-const FILE_LIMIT: u32 = 1 << FILE_BITS;
+/// A candidate with an out-of-range offset must still contribute a
+/// dependency. In both formats the low three bits are zero only for
+/// candidates, so scanning dependencies skips the other pool entries.
+const WIDE_CAND: u64 = 8;
 
-/// Exact signed payload or a full-value pool fallback; never truncate.
+/// Exact signed payload or a full-value pool fallback.
 #[inline]
 fn signed_payload<const BITS: u32>(value: u64) -> Option<u64> {
     let limit = 1i64 << (BITS - 1);
@@ -83,87 +85,114 @@ fn signed_payload<const BITS: u32>(value: u64) -> Option<u64> {
 }
 
 #[inline]
-fn pair<const TAG: u64>(file: u32, item: u32) -> Option<u64> {
-    (file < FILE_LIMIT).then_some(TAG | (u64::from(file) << 4) | (u64::from(item) << 32))
+fn pair<const TAG: u64>(id: u32, offset: u64) -> Option<u64> {
+    let high = signed_payload::<28>(offset)?;
+    Some(TAG | (u64::from(id) << 4) | (high << 36))
 }
 
 #[inline]
-fn file(head: u64) -> u32 {
-    ((head >> 4) & u64::from(FILE_LIMIT - 1)) as u32
+fn triple<const TAG: u64>(id: u32, middle: u64, addend: u64) -> Option<u64> {
+    if middle >= 1 << 20 {
+        return None;
+    }
+    let high = signed_payload::<8>(addend)?;
+    Some(TAG | (u64::from(id) << 4) | (middle << 36) | (high << 56))
 }
 
 impl CompactTarget {
     #[inline(always)]
     pub fn from_view(target: Target, context: &TargetContext) -> Self {
-        let (head, value) = match target {
-            Target::Cand(id, offset) => ((id.index() as u64) << 4, offset),
+        let head = match target {
+            Target::Cand(id, offset) => pair::<0>(id.index() as u32, offset),
             Target::Absolute(value, addend) => {
-                let Some(addend) = signed_payload::<60>(addend) else {
-                    return context.store(target);
-                };
-                ((addend << 4) | 1, value)
+                let Ok(id) = u32::try_from(value) else { return context.store(target) };
+                pair::<1>(id, addend)
             }
-            Target::Global(id, addend) => ((u64::from(id) << 4) | 2, addend),
-            Target::Section(id, offset) => {
-                let Some(head) = pair::<3>(id.file().get(), id.section().get()) else {
-                    return context.store(target);
-                };
-                (head, offset)
+            Target::Global(id, addend) => pair::<2>(id, addend),
+            Target::Section(section, offset) => {
+                let Some(id) = context.ordinal(section) else { return context.store(target) };
+                pair::<3>(id, offset)
             }
+            // The namespace is a section-name index and a shard. Keep
+            // the wider field for the output position within that shard.
             Target::Merge(namespace, offset, extra) => {
-                let (Ok(namespace), Some(extra)) = (u32::try_from(namespace), signed_payload::<28>(extra)) else {
-                    return context.store(target);
-                };
-                (4 | (u64::from(namespace) << 4) | (extra << 36), offset)
+                let Ok(id) = u32::try_from(offset) else { return context.store(target) };
+                triple::<4>(id, namespace, extra)
             }
-            Target::UnmappedMerge(id, offset, extra) => {
-                let (Some(ordinal), Some(extra)) = (context.ordinal(id), signed_payload::<28>(extra)) else {
-                    return context.store(target);
-                };
-                (5 | (u64::from(ordinal) << 4) | (extra << 36), offset)
+            Target::UnmappedMerge(section, offset, extra) => {
+                let Some(id) = context.ordinal(section) else { return context.store(target) };
+                triple::<5>(id, offset, extra)
             }
-            Target::Indirect(id, addend) => {
-                let Some(head) = pair::<6>(id.file.get(), id.sym.get()) else {
-                    return context.store(target);
-                };
-                (head, addend)
+            Target::Indirect(id, addend) => triple::<6>(id.sym.get(), u64::from(id.file.get()), addend),
+            Target::Lsda(offset) => {
+                let Some(value) = signed_payload::<60>(offset) else { return context.store(target) };
+                Some(7 | (value << 4))
             }
-            Target::Lsda(offset) => (7, offset),
         };
-        Self { head, value }
+        match head {
+            Some(head) => Self { head },
+            None => context.store(target),
+        }
+    }
+
+    #[inline]
+    fn id(self) -> u32 {
+        (self.head >> 4) as u32
+    }
+
+    #[inline]
+    fn offset(self) -> u64 {
+        ((self.head as i64) >> 36) as u64
+    }
+
+    #[inline]
+    fn middle(self) -> u64 {
+        (self.head >> 36) & 0x000f_ffff
+    }
+
+    #[inline]
+    fn extra(self) -> u64 {
+        ((self.head as i64) >> 56) as u64
     }
 
     #[inline]
     fn identity(self, context: &TargetContext) -> Target {
         match self.head & 15 {
-            0 => Target::Cand(CandidateId::from_usize_unchecked((self.head >> 4) as u32 as usize), self.value),
-            1 => Target::Absolute(self.value, ((self.head as i64) >> 4) as u64),
-            2 => Target::Global((self.head >> 4) as u32, self.value),
-            3 => Target::Section(InputSectionId::from_u32(file(self.head), (self.head >> 32) as u32), self.value),
-            4 => Target::Merge(u64::from((self.head >> 4) as u32), self.value, ((self.head as i64) >> 36) as u64),
-            5 => Target::UnmappedMerge(
-                context.section((self.head >> 4) as u32),
-                self.value,
-                ((self.head as i64) >> 36) as u64,
-            ),
+            0 => Target::Cand(CandidateId::from_usize_unchecked(self.id() as usize), self.offset()),
+            1 => Target::Absolute(u64::from(self.id()), self.offset()),
+            2 => Target::Global(self.id(), self.offset()),
+            3 => Target::Section(context.section(self.id()), self.offset()),
+            4 => Target::Merge(self.middle(), u64::from(self.id()), self.extra()),
+            5 => Target::UnmappedMerge(context.section(self.id()), self.middle(), self.extra()),
             6 => Target::Indirect(
-                InputSymbolId::from_usize_unchecked(file(self.head) as usize, (self.head >> 32) as u32 as usize),
-                self.value,
+                InputSymbolId::from_usize_unchecked(self.middle() as usize, self.id() as usize),
+                self.extra(),
             ),
-            7 => Target::Lsda(self.value),
-            WIDE => context.wide_identity(self.head >> 4),
+            7 => Target::Lsda(((self.head as i64) >> 4) as u64),
+            WIDE_CAND | WIDE => context.wide_identity(self.head >> 4),
             _ => unreachable!("private target tag"),
         }
     }
 
     #[inline]
-    pub fn candidate(self) -> Option<(CandidateId, u64)> {
-        (self.head & 15 == 0).then(|| (CandidateId::from_usize_unchecked((self.head >> 4) as u32 as usize), self.value))
+    pub fn candidate(self, context: &TargetContext) -> Option<(CandidateId, u64)> {
+        if self.head & 7 != 0 {
+            return None;
+        }
+        let Target::Cand(id, offset) = self.identity(context) else { unreachable!("candidate tag") };
+        Some((id, offset))
     }
 
     #[inline]
     fn is_wide(self) -> bool {
-        self.head & 15 == WIDE
+        self.head & 8 != 0
+    }
+
+    /// The same word in the same context always means the same target.
+    /// Two different pool indices can still name equivalent targets.
+    #[inline]
+    pub fn same_record(self, other: Self) -> bool {
+        self.head == other.head
     }
 
     #[inline]
@@ -171,7 +200,7 @@ impl CompactTarget {
         if self.is_wide() || other.is_wide() {
             self.identity(context) == other.identity(context)
         } else {
-            self.head == other.head && self.value == other.value
+            self.same_record(other)
         }
     }
 
@@ -202,6 +231,15 @@ impl<'a> TargetBuilder<'a> {
     pub fn push(&mut self, target: Target) {
         self.seed = h(self.seed, static_seed(target));
         self.values.push(CompactTarget::from_view(target, self.context));
+    }
+    /// Two successive uses of the same target. Pack it once, retaining
+    /// both entries and the same ordered hash as two calls to `push`.
+    #[inline(always)]
+    pub fn push_twice(&mut self, target: Target) {
+        let v = static_seed(target);
+        self.seed = h(h(self.seed, v), v);
+        let compact = CompactTarget::from_view(target, self.context);
+        self.values.extend_from_slice(&[compact; 2]);
     }
     /// Ordered hash of the static parts of the targets so far. References
     /// to candidates contribute their offsets, leaving class IDs to refinement.

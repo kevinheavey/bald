@@ -2,8 +2,8 @@ import IcfRefine
 import LoopRounds
 import Straight
 
-/-! Code folding compares where relocations point. A target is packed into two words, or kept in a pool if it does not fit, and
-two functions may only be folded if their packed targets mean the same. The words must therefore keep every field, and equal
+/-! Code folding compares where relocations point. A target is packed into one word, or kept in a pool if it does not fit, and
+two functions may only be folded if their packed targets mean the same. The word must therefore keep every field, and equal
 targets must compare equal wherever they are kept. -/
 open Aeneas Aeneas.Std Result
 open bald_icf_refine
@@ -127,6 +127,26 @@ private theorem payload28 (v : Std.U64) : ∃ o, signed_payload 28#u32 v = ok o 
     exact ⟨_,rfl,and_low v.bv 28 _ rfl⟩
   · rw [ite_eq_right h,ite_eq_right h]
 
+private theorem payload8 (v : Std.U64) : ∃ o, signed_payload 8#u32 v = ok o ∧
+    if signed 8 v.val then ∃ p : Std.U64, o = some p ∧ p.val = v.val % 2^8 else o = none := by
+  have one : (8#u32 : Std.U32) - 1#u32 = ok 7#u32 := by rfl
+  have one' : Std.U32.wrapping_sub 8#u32 1#u32 = 7#u32 := by rfl
+  have lim : (1#i64 : Std.I64) <<< 7#u32 = ok 128#i64 := by rfl
+  have lim' : Std.I64.wrapping_shl 1#i64 7#u32 = 128#i64 := by rfl
+  have neg : (-. (128#i64 : Std.I64)) = ok (Std.I64.wrapping_neg 128#i64) := by rfl
+  have low : (Std.I64.wrapping_neg 128#i64).val = -128 := by rfl
+  have two : (1#u64 : Std.U64) <<< 8#u32 = ok 256#u64 := by rfl
+  have two' : Std.U64.wrapping_shl 1#u64 8#u32 = 256#u64 := by rfl
+  have mask : (256#u64 : Std.U64) - 1#u64 = ok 255#u64 := by rfl
+  have mask' : Std.U64.wrapping_sub 256#u64 1#u64 = 255#u64 := by rfl
+  unfold signed_payload
+  simp only [one,one',lim,lim',neg,two,two',mask,mask',lift,bind_ok,within v 128#i64 _ low (b := 8) (by rfl) (by decide),core.bool.Bool.then_some]
+  refine ⟨_,rfl,?_⟩
+  by_cases h : signed 8 v.val = true
+  · rw [ite_eq_left h,ite_eq_left h]
+    exact ⟨_,rfl,and_low v.bv 8 _ rfl⟩
+  · rw [ite_eq_right h,ite_eq_right h]
+
 /-! # Shifts -/
 
 private theorem left (x : Std.U64) (s : Std.I32) (k : Nat) (h : 0 ≤ s.val ∧ s.toNat < 64) (is : s.toNat = k) : ∃ y : Std.U64,
@@ -215,20 +235,30 @@ def number (starts : List Std.U32) (s : bald_input_types.InputSectionId) : Optio
   | some a, some b => if a.val + s.section.val < b.val then some (a.val + s.section.val) else none
   | _, _ => none
 
-/-- The two words of a target that fits them. The low four bits tell the kind. -/
-def packed (starts : List Std.U32) : Target → Option (Nat × Nat)
-  | .Cand id offset => some (id.val * 16,offset.val)
-  | .Absolute value addend => if signed 60 addend.val then some (addend.val % 2^60 * 16 + 1,value.val) else none
-  | .Global id addend => some (id.val * 16 + 2,addend.val)
-  | .Section s offset => if s.file.val < 2^28 then some (s.section.val * 2^32 + s.file.val * 16 + 3,offset.val) else none
-  | .Merge space offset extra =>
-    if space.val < 2^32 ∧ signed 28 extra.val then some (extra.val % 2^28 * 2^36 + space.val * 16 + 4,offset.val) else none
+/-- The low four bits give the kind, followed by a 32-bit identifier and a signed offset. -/
+def word (tag id offset : Nat) : Option Nat :=
+  if signed 28 offset then some (offset % 2^28 * 2^36 + id * 16 + tag) else none
+
+/-- Some targets use the offset field for an unsigned position and a signed addend. -/
+def fields (tag id middle extra : Nat) : Option Nat :=
+  if middle < 2^20 ∧ signed 8 extra then some (extra % 2^8 * 2^56 + middle * 2^36 + id * 16 + tag) else none
+
+/-- The representation of any target that fits in one word. -/
+def packed (starts : List Std.U32) : Target → Option Nat
+  | .Cand id offset => word 0 id.val offset.val
+  | .Absolute value addend => if value.val < 2^32 then word 1 value.val addend.val else none
+  | .Global id addend => word 2 id.val addend.val
+  | .Section s offset =>
+    match number starts s with
+    | some k => word 3 k offset.val
+    | none => none
+  | .Merge space offset extra => if offset.val < 2^32 then fields 4 offset.val space.val extra.val else none
   | .UnmappedMerge s offset extra =>
     match number starts s with
-    | some k => if signed 28 extra.val then some (extra.val % 2^28 * 2^36 + k * 16 + 5,offset.val) else none
+    | some k => fields 5 k offset.val extra.val
     | none => none
-  | .Indirect s addend => if s.file.val < 2^28 then some (s.sym.val * 2^32 + s.file.val * 16 + 6,addend.val) else none
-  | .Lsda offset => some (7,offset.val)
+  | .Indirect s addend => fields 6 s.sym.val s.file.val addend.val
+  | .Lsda offset => if signed 60 offset.val then some (offset.val % 2^60 * 16 + 7) else none
 
 private theorem get_index {α : Type} (s : Slice α) (i : Std.Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) s i = ok s.val[i.val]? := by
@@ -278,130 +308,137 @@ private theorem three (t lo hi x y : Std.U64) (k : Nat) (hk : k ≤ 64) (kind : 
   show ((t.bv ||| x.bv) ||| y.bv).toNat = _
   rw [BitVec.or_comm,hy,or_low _ _ k hk (by rw [inner]; exact fits),inner,Nat.add_assoc]; rfl
 
-private theorem limit_exact : bald_icf_types.target_record.FILE_LIMIT = ok 268435456#u32 := by
-  unfold bald_icf_types.target_record.FILE_LIMIT bald_icf_types.target_record.FILE_BITS; rfl
-
-private theorem pair_exact (tag : Nat) (t : Std.U64) (f i : Std.U32) (ht : t.val = tag) (small : tag < 16) :
-    ∃ o, bald_icf_types.target_record.pair t f i = ok o ∧
-      if f.val < 2^28 then ∃ h : Std.U64, o = some h ∧ h.val = i.val * 2^32 + f.val * 16 + tag else o = none := by
-  have wf : (core.convert.num.FromU64U32.from f).val = f.val := up _
-  have wi : (core.convert.num.FromU64U32.from i).val = i.val := up _
-  obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from f) 4#i32 4 (by decide) rfl
-  obtain ⟨y,y1,y2,isY⟩ := left (core.convert.num.FromU64U32.from i) 32#i32 32 (by decide) rfl
-  have mostF : f.val < 2^32 := f.bv.isLt
-  have mostI : i.val < 2^32 := i.bv.isLt
-  unfold bald_icf_types.target_record.pair
-  simp only [limit_exact,bind_ok,lift,x1,x2,y1,y2,core.bool.Bool.then_some]
-  refine ⟨_,rfl,?_⟩
-  have cond : (f < 268435456#u32) ↔ f.val < 2^28 := Iff.rfl
-  by_cases h : f.val < 2^28
-  · rw [ite_eq_left h,decide_eq_true (cond.mpr h)]
+private theorem pair_exact (tag : Nat) (t : Std.U64) (id : Std.U32) (off : Std.U64) (ht : t.val = tag) (small : tag < 16) :
+    ∃ o, bald_icf_types.target_record.pair t id off = ok o ∧ o.map (·.val) = word tag id.val off.val := by
+  obtain ⟨o,run,is⟩ := payload28 off
+  have most : id.val < 2^32 := id.bv.isLt
+  simp only [bald_icf_types.target_record.pair,run,word,bind_ok]
+  by_cases h : signed 28 off.val = true
+  · rw [ite_eq_left h] at is ⊢
+    obtain ⟨p,rfl,isP⟩ := is
+    obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from id) 4#i32 4 (by decide) rfl
+    obtain ⟨y,y1,y2,isY⟩ := left p 36#i32 36 (by decide) rfl
+    simp only [core.option.Try.branch,bind_ok,lift,x1,x2,y1,y2]
     refine ⟨_,rfl,?_⟩
-    rw [three t _ _ x y 32 (by decide) (by omega) isX isY (by rw [wf]; omega) (by rw [wf]; omega),wf,wi,ht,Nat.mod_eq_of_lt (by omega)]
-  · rw [ite_eq_right h,decide_eq_false (fun g => h (cond.mp g))]; rfl
+    rw [Option.map_some]; apply congrArg some
+    rw [three t _ _ x y 36 (by decide) (by omega) isX isY (by rw [up]; omega) (by rw [up]; omega),up,ht,isP]
+    omega
+  · rw [ite_eq_right h] at is ⊢
+    subst is; exact ⟨none,by simp [core.option.Try.branch,core.option.FromResidual.from_residual],rfl⟩
+
+private theorem triple_exact (tag : Nat) (t : Std.U64) (id : Std.U32) (m off : Std.U64) (ht : t.val = tag) (small : tag < 16) :
+    ∃ o, bald_icf_types.target_record.triple t id m off = ok o ∧ o.map (·.val) = fields tag id.val m.val off.val := by
+  have lim : (1#u64 : Std.U64) <<< 20#i32 = ok 1048576#u64 := rfl
+  have lim' : Std.U64.wrapping_shl 1#u64 (IScalar.hcast .U32 20#i32) = 1048576#u64 := rfl
+  have cond : (m ≥ 1048576#u64) ↔ 2^20 ≤ m.val := Iff.rfl
+  have most : id.val < 2^32 := id.bv.isLt
+  simp only [bald_icf_types.target_record.triple,lim,lim',lift,bind_ok,fields]
+  by_cases hm : m.val < 2^20
+  · rw [ite_eq_right (fun g => (Nat.not_le.mpr hm) (cond.mp g))]
+    obtain ⟨o,run,is⟩ := payload8 off
+    rw [run,bind_ok]
+    by_cases h : signed 8 off.val = true
+    · rw [ite_eq_left h] at is
+      rw [ite_eq_left ⟨hm,h⟩]
+      obtain ⟨p,rfl,isP⟩ := is
+      obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from id) 4#i32 4 (by decide) rfl
+      obtain ⟨y,y1,y2,isY⟩ := left m 36#i32 36 (by decide) rfl
+      obtain ⟨z,z1,z2,isZ⟩ := left p 56#i32 56 (by decide) rfl
+      simp only [core.option.Try.branch,bind_ok,lift,x1,x2,y1,y2,z1,z2]
+      refine ⟨_,rfl,?_⟩
+      rw [Option.map_some]; apply congrArg some
+      have inner : ((t.bv ||| x.bv) ||| y.bv).toNat = m.val * 2^36 + id.val * 16 + tag := by
+        have eq := three t _ _ x y 36 (by decide) (by omega) isX isY (by rw [up]; omega) (by rw [up]; omega)
+        rw [up,ht,Nat.mod_eq_of_lt (by omega)] at eq
+        exact eq
+      show (((t.bv ||| x.bv) ||| y.bv) ||| z.bv).toNat = _
+      rw [BitVec.or_comm _ z.bv,isZ,or_low _ _ 56 (by decide) (by rw [inner]; omega),inner]
+      show p.val * 2^56 % 2^64 + _ = _
+      rw [isP]; omega
+    · rw [ite_eq_right h] at is; subst is
+      rw [ite_eq_right (fun g => h g.2)]
+      exact ⟨none,by simp [core.option.Try.branch,core.option.FromResidual.from_residual],rfl⟩
+  · rw [ite_eq_left (cond.mpr (Nat.le_of_not_gt hm)),ite_eq_right (fun g => hm g.1)]
+    exact ⟨none,rfl,rfl⟩
 
 /-- A target that fits is packed, and any other goes to the pool. -/
 theorem view_exact (ctx : TargetContext) (room : ctx.starts.val.length < Std.Usize.max) (t : Target) :
     match packed ctx.starts.val t with
-    | some (h,v) => ∃ c, CompactTarget.from_view t ctx = ok c ∧ c.head.val = h ∧ c.value.val = v
+    | some h => ∃ c, CompactTarget.from_view t ctx = ok c ∧ c.head.val = h
     | none => CompactTarget.from_view t ctx = ctx.store t := by
+  have cap : Std.U32.max = 2^32 - 1 := by scalar_tac
   cases t with
-  | Cand id offset =>
-    have most : id.val < 2^32 := id.bv.isLt
-    have wide : (UScalar.cast .U64 (UScalar.cast .Usize id : Std.Usize) : Std.U64).val = id.val := by simp
-    obtain ⟨x,x1,x2,isX⟩ := left (UScalar.cast .U64 (UScalar.cast .Usize id : Std.Usize)) 4#i32 4 (by decide) rfl
-    refine ⟨⟨x,offset⟩,by simp only [CompactTarget.from_view,CandidateId.index,bind_ok,lift,x1,x2],?_,rfl⟩
-    show x.bv.toNat = _
-    rw [isX,shl_nat]
-    show (UScalar.cast .U64 (UScalar.cast .Usize id : Std.Usize) : Std.U64).val * 2^4 % 2^64 = _
-    rw [wide]; omega
-  | Absolute value addend =>
-    obtain ⟨o,run,is⟩ := payload60 addend
-    simp only [packed,CompactTarget.from_view,run,bind_ok]
-    by_cases h : signed 60 addend.val = true
-    · rw [ite_eq_left h] at is ⊢
-      obtain ⟨p,rfl,isP⟩ := is
-      obtain ⟨x,x1,x2,isX⟩ := left p 4#i32 4 (by decide) rfl
-      refine ⟨⟨x ||| 1#u64,value⟩,by simp only [x1,x2,lift,bind_ok],?_,rfl⟩
-      show (x.bv ||| 1#64).toNat = _
-      rw [isX,or_low _ _ 4 (by decide) (by decide)]
-      show p.val * 2^4 % 2^64 + 1 = _
-      rw [isP]; omega
-    · rw [ite_eq_right h] at is ⊢
-      subst is; rfl
-  | Global id addend =>
-    have most : id.val < 2^32 := id.bv.isLt
-    have wide : (core.convert.num.FromU64U32.from id).val = id.val := up _
-    obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from id) 4#i32 4 (by decide) rfl
-    refine ⟨⟨x ||| 2#u64,addend⟩,by simp only [CompactTarget.from_view,x1,x2,lift,bind_ok],?_,rfl⟩
-    show (x.bv ||| 2#64).toNat = _
-    rw [isX,or_low _ _ 4 (by decide) (by decide)]
-    show (core.convert.num.FromU64U32.from id).val * 2^4 % 2^64 + 2 = _
-    rw [wide]; omega
-  | «Section» s offset =>
-    obtain ⟨o,run,is⟩ := pair_exact 3 3#u64 s.file s.section rfl (by decide)
-    simp only [packed,CompactTarget.from_view,bald_input_types.InputSectionId.impl.file,bald_input_types.FileId.get,
-      bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.get,run,bind_ok]
-    by_cases h : s.file.val < 2^28
-    · rw [ite_eq_left h] at is ⊢
-      obtain ⟨p,rfl,isP⟩ := is
-      exact ⟨⟨p,offset⟩,rfl,isP,rfl⟩
-    · rw [ite_eq_right h] at is ⊢
-      subst is; rfl
-  | Merge space offset extra =>
-    obtain ⟨n,called,fine,far⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec space)
-    obtain ⟨o,run,is⟩ := payload28 extra
-    have cap : Std.U32.max = 2^32 - 1 := by scalar_tac
-    simp only [packed,CompactTarget.from_view,called,run,bind_ok]
-    by_cases a : space.val < 2^32
-    · obtain ⟨m,rfl,isM⟩ := fine (by omega)
-      by_cases h : signed 28 extra.val = true
-      · rw [ite_eq_left h] at is
-        obtain ⟨p,rfl,isP⟩ := is
-        rw [ite_eq_left ⟨a,h⟩]
-        have wide : (core.convert.num.FromU64U32.from m).val = m.val := up _
-        obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from m) 4#i32 4 (by decide) rfl
-        obtain ⟨y,y1,y2,isY⟩ := left p 36#i32 36 (by decide) rfl
-        refine ⟨⟨(4#u64 ||| x) ||| y,offset⟩,by simp only [x1,x2,y1,y2,lift,bind_ok],?_,rfl⟩
-        show ((4#u64 ||| x) ||| y).val = _
-        rw [three 4#u64 _ _ x y 36 (by decide) (by decide) isX isY (by rw [wide,isM,show (4#u64 : Std.U64).val = 4 from rfl]; omega)
-          (by rw [wide,isM]; omega),wide,isM,isP,show (4#u64 : Std.U64).val = 4 from rfl]
-        omega
-      · rw [ite_eq_right h] at is; subst is
-        rw [ite_eq_right (fun g => h g.2)]
+  | Cand id off =>
+    have back : (UScalar.cast .U32 (UScalar.cast .Usize id : Std.Usize) : Std.U32) = id := by
+      apply UScalar.eq_of_val_eq
+      rw [UScalar.cast_val_eq,show (UScalar.cast .Usize id : Std.Usize).val = id.val from by simp]
+      exact Nat.mod_eq_of_lt id.bv.isLt
+    obtain ⟨o,run,is⟩ := pair_exact 0 0#u64 id off rfl (by decide)
+    simp only [packed,CompactTarget.from_view,CandidateId.index,lift,bind_ok,back,run,← is]
+    cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+  | Absolute v off =>
+    obtain ⟨n,called,fine,far⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec v)
+    simp only [packed,CompactTarget.from_view,called,bind_ok]
+    by_cases h : v.val < 2^32
+    · obtain ⟨i,rfl,isI⟩ := fine (by omega)
+      obtain ⟨o,run,is⟩ := pair_exact 1 1#u64 i off rfl (by decide)
+      rw [isI] at is
+      simp only [ite_eq_left h,run,bind_ok,← is]
+      cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
     · obtain rfl := far (by omega)
-      rw [ite_eq_right (fun g => a g.1)]
-  | UnmappedMerge s offset extra =>
+      rw [ite_eq_right h]
+  | Global id off =>
+    obtain ⟨o,run,is⟩ := pair_exact 2 2#u64 id off rfl (by decide)
+    simp only [packed,CompactTarget.from_view,run,bind_ok,← is]
+    cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+  | Section s off =>
     obtain ⟨k,called,isK⟩ := ordinal_exact ctx s room
-    obtain ⟨o,run,is⟩ := payload28 extra
-    simp only [packed,CompactTarget.from_view,called,run,bind_ok,← isK]
+    simp only [packed,CompactTarget.from_view,called,bind_ok,← isK]
     cases k with
     | none => rfl
     | some k =>
-      have most : k.val < 2^32 := k.bv.isLt
-      simp only [Option.map_some]
-      by_cases h : signed 28 extra.val = true
-      · rw [ite_eq_left h] at is ⊢
-        obtain ⟨p,rfl,isP⟩ := is
-        have wide : (core.convert.num.FromU64U32.from k).val = k.val := up _
-        obtain ⟨x,x1,x2,isX⟩ := left (core.convert.num.FromU64U32.from k) 4#i32 4 (by decide) rfl
-        obtain ⟨y,y1,y2,isY⟩ := left p 36#i32 36 (by decide) rfl
-        refine ⟨⟨(5#u64 ||| x) ||| y,offset⟩,by simp only [x1,x2,y1,y2,lift,bind_ok],?_,rfl⟩
-        show ((5#u64 ||| x) ||| y).val = _
-        rw [three 5#u64 _ _ x y 36 (by decide) (by decide) isX isY (by rw [wide,show (5#u64 : Std.U64).val = 5 from rfl]; omega)
-          (by rw [wide]; omega),wide,isP,show (5#u64 : Std.U64).val = 5 from rfl]
-        omega
-      · rw [ite_eq_right h] at is ⊢; subst is; rfl
-  | Indirect s addend =>
-    obtain ⟨o,run,is⟩ := pair_exact 6 6#u64 s.file s.sym rfl (by decide)
-    simp only [packed,CompactTarget.from_view,bald_input_types.FileId.get,bald_input_types.SymbolId.get,run,bind_ok]
-    by_cases h : s.file.val < 2^28
+      obtain ⟨o,run,is⟩ := pair_exact 3 3#u64 k off rfl (by decide)
+      simp only [Option.map_some,run,bind_ok,← is]
+      cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+  | Merge space off extra =>
+    obtain ⟨n,called,fine,far⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec off)
+    simp only [packed,CompactTarget.from_view,called,bind_ok]
+    by_cases h : off.val < 2^32
+    · obtain ⟨i,rfl,isI⟩ := fine (by omega)
+      obtain ⟨o,run,is⟩ := triple_exact 4 4#u64 i space extra rfl (by decide)
+      rw [isI] at is
+      simp only [ite_eq_left h,run,bind_ok,← is]
+      cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+    · obtain rfl := far (by omega)
+      rw [ite_eq_right h]
+  | UnmappedMerge s off extra =>
+    obtain ⟨k,called,isK⟩ := ordinal_exact ctx s room
+    simp only [packed,CompactTarget.from_view,called,bind_ok,← isK]
+    cases k with
+    | none => rfl
+    | some k =>
+      obtain ⟨o,run,is⟩ := triple_exact 5 5#u64 k off extra rfl (by decide)
+      simp only [Option.map_some,run,bind_ok,← is]
+      cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+  | Indirect s off =>
+    obtain ⟨o,run,is⟩ := triple_exact 6 6#u64 s.sym (core.convert.num.FromU64U32.from s.file) off rfl (by decide)
+    rw [up] at is
+    simp only [packed,CompactTarget.from_view,bald_input_types.FileId.get,bald_input_types.SymbolId.get,lift,bind_ok,run,← is]
+    cases o <;> first | rfl | exact ⟨_,rfl,rfl⟩
+  | Lsda off =>
+    obtain ⟨o,run,is⟩ := payload60 off
+    simp only [packed,CompactTarget.from_view,run,bind_ok]
+    by_cases h : signed 60 off.val = true
     · rw [ite_eq_left h] at is ⊢
       obtain ⟨p,rfl,isP⟩ := is
-      exact ⟨⟨p,addend⟩,rfl,isP,rfl⟩
+      obtain ⟨x,x1,x2,isX⟩ := left p 4#i32 4 (by decide) rfl
+      refine ⟨⟨7#u64 ||| x⟩,by simp only [x1,x2,lift,bind_ok],?_⟩
+      show (7#64 ||| x.bv).toNat = _
+      rw [BitVec.or_comm,isX,or_low _ _ 4 (by decide) (by decide)]
+      show p.val * 2^4 % 2^64 + 7 = _
+      rw [isP]; omega
     · rw [ite_eq_right h] at is ⊢
       subst is; rfl
-  | Lsda offset => exact ⟨⟨7#u64,offset⟩,rfl,rfl,rfl⟩
 
 private theorem low4 (h : Std.U64) (k : Nat) (kind : h.val % 16 = k) (t : Std.U64) (is : t.val = k) : h &&& 15#u64 = t := by
   refine UScalar.eq_of_val_eq ?_
@@ -430,18 +467,6 @@ private theorem index_back (x : Std.U32) : CandidateId.from_usize_unchecked (USc
   refine ⟨?_,?_,?_,?_⟩ <;>
     simp only [CandidateId.from_usize_unchecked,bald_input_types.FileId.from_usize_unchecked,bald_input_types.SectionId.from_usize_unchecked,
       bald_input_types.SymbolId.from_usize_unchecked,back,fits,lift,bind_ok]
-
-private theorem file_exact (h : Std.U64) : ∃ f, bald_icf_types.target_record.file h = ok f ∧ f.val = h.val / 16 % 2^28 := by
-  obtain ⟨x,x1,x2,isX⟩ := right h 4#i32 4 (by decide) rfl
-  have minus : (268435456#u32 : Std.U32) - 1#u32 = ok 268435455#u32 := by rfl
-  have minus' : Std.U32.wrapping_sub 268435456#u32 1#u32 = 268435455#u32 := by rfl
-  unfold bald_icf_types.target_record.file
-  refine ⟨_,by simp only [x1,x2,limit_exact,minus,minus',lift,bind_ok]; rfl,?_⟩
-  refine small _ _ ?_
-  show (x.bv &&& (core.convert.num.FromU64U32.from 268435455#u32).bv).toNat % 2^32 = _
-  rw [and_low x.bv 28 _ (by rfl)]
-  show x.val % 2^28 % 2^32 = _
-  rw [isX]; omega
 
 private theorem section_back (ctx : TargetContext) (starts : Numbered ctx.starts.val) (s : bald_input_types.InputSectionId) (k : Std.U32)
     (is : number ctx.starts.val s = some k.val) : TargetContext.section ctx k = ok s := by
@@ -530,98 +555,134 @@ private theorem signed_back (x : Std.U64) (h p b k : Nat) (hb : b + k = 64) (hk 
       exact Nat.mod_eq_of_lt (by omega)
     rw [ite_eq_right (fun g => by have := side.mp g; omega),wrap]; omega
 
-/-- The two words give the target back. -/
+private theorem pair_back (c : CompactTarget) (tag : Nat) (id : Std.U32) (off : Std.U64) (kind : tag < 16)
+    (h : word tag id.val off.val = some c.head.val) : c.head.val % 16 = tag ∧ c.id = ok id ∧ c.offset = ok off := by
+  unfold word at h
+  split at h <;> simp only [Option.some.injEq,reduceCtorEq] at h
+  rename_i fits
+  have most : id.val < 2^32 := id.bv.isLt
+  obtain ⟨x,x1,x2,isX⟩ := right c.head 4#i32 4 (by decide) rfl
+  obtain ⟨y,y1,y2,isY⟩ := arith c.head 36#i32 36 (by decide) rfl
+  have lo : (UScalar.cast .U32 x : Std.U32) = id := UScalar.eq_of_val_eq (small _ _ (by rw [isX]; omega))
+  have hi : (IScalar.hcast .U64 y : Std.U64) = off := UScalar.eq_of_val_eq (by
+    rw [isY]; exact signed_back off c.head.val (id.val * 16 + tag) 28 36 rfl (by decide) (by decide) (by omega) (by omega) fits)
+  refine ⟨by omega,?_,?_⟩ <;> simp only [CompactTarget.id,CompactTarget.offset,lift,bind_ok,x1,x2,y1,y2,lo,hi]
+
+private theorem triple_back (c : CompactTarget) (tag : Nat) (id : Std.U32) (m off : Std.U64) (kind : tag < 16)
+    (h : fields tag id.val m.val off.val = some c.head.val) : c.head.val % 16 = tag ∧ c.id = ok id ∧ c.middle = ok m ∧ c.extra = ok off := by
+  unfold fields at h
+  split at h <;> simp only [Option.some.injEq,reduceCtorEq] at h
+  rename_i fits
+  have most : id.val < 2^32 := id.bv.isLt
+  obtain ⟨x,x1,x2,isX⟩ := right c.head 4#i32 4 (by decide) rfl
+  obtain ⟨y,y1,y2,isY⟩ := right c.head 36#i32 36 (by decide) rfl
+  obtain ⟨z,z1,z2,isZ⟩ := arith c.head 56#i32 56 (by decide) rfl
+  have lo : (UScalar.cast .U32 x : Std.U32) = id := UScalar.eq_of_val_eq (small _ _ (by rw [isX]; omega))
+  have mid : (y &&& 1048575#u64) = m := UScalar.eq_of_val_eq (by
+    show (y.bv &&& 1048575#64).toNat = _
+    rw [and_low _ 20 _ rfl]; show y.val % 2^20 = _; rw [isY]; omega)
+  have hi : (IScalar.hcast .U64 z : Std.U64) = off := UScalar.eq_of_val_eq (by
+    rw [isZ]; exact signed_back off c.head.val (m.val * 2^36 + id.val * 16 + tag) 8 56 rfl (by decide) (by decide) (by omega) (by omega) fits.2)
+  refine ⟨by omega,?_,?_,?_⟩ <;> simp only [CompactTarget.id,CompactTarget.middle,CompactTarget.extra,lift,bind_ok,x1,x2,y1,y2,z1,z2,lo,mid,hi]
+
+private theorem ordinal_id (starts : List Std.U32) (s : bald_input_types.InputSectionId) (k : Nat) (h : number starts s = some k) :
+    ∃ i : Std.U32, i.val = k := by
+  have most : k < 2^32 := by
+    unfold number at h
+    split at h <;> try simp at h
+    rename_i b _ _
+    have : b.val < 2^32 := b.bv.isLt
+    omega
+  exact ⟨⟨BitVec.ofNat 32 k⟩,(BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt most)⟩
+
+private theorem narrow (x : Std.U64) (fits : x.val < 2^32) : ∃ i : Std.U32, i.val = x.val ∧ core.convert.num.FromU64U32.from i = x := by
+  have eq := small x x.val (Nat.mod_eq_of_lt fits)
+  exact ⟨_,eq,UScalar.eq_of_val_eq ((up _).trans eq)⟩
+
+def tag : Target → Nat
+  | .Cand .. => 0
+  | .Absolute .. => 1
+  | .Global .. => 2
+  | .Section .. => 3
+  | .Merge .. => 4
+  | .UnmappedMerge .. => 5
+  | .Indirect .. => 6
+  | .Lsda .. => 7
+
+/-- The packed word identifies the kind and recovers every target field. -/
 theorem packed_back (ctx : TargetContext) (starts : Numbered ctx.starts.val) (t : Target) (c : CompactTarget)
-    (h : packed ctx.starts.val t = some (c.head.val,c.value.val)) : c.identity ctx = ok t := by
-  obtain ⟨head,value⟩ := c
-  obtain ⟨r4,r41,r42,isR4⟩ := right head 4#i32 4 (by decide) rfl
-  obtain ⟨r32,r321,r322,isR32⟩ := right head 32#i32 32 (by decide) rfl
-  obtain ⟨a4,a41,a42,isA4⟩ := arith head 4#i32 4 (by decide) rfl
-  obtain ⟨a36,a361,a362,isA36⟩ := arith head 36#i32 36 (by decide) rfl
-  obtain ⟨f,file_,isF⟩ := file_exact head
+    (h : packed ctx.starts.val t = some c.head.val) : c.identity ctx = ok t ∧ c.head.val % 16 = tag t := by
   unfold CompactTarget.identity
   cases t with
-  | Cand id offset =>
-    simp only [packed,Option.some.injEq,Prod.mk.injEq] at h
-    have most : id.val < 2^32 := id.bv.isLt
-    have which : (UScalar.cast .U32 r4 : Std.U32) = id := UScalar.eq_of_val_eq (small _ _ (by rw [isR4]; omega))
-    simp only [low4 head 0 (by omega) 0#u64 rfl,lift,bind_ok,r41,r42,which,(index_back id).1]
-    rw [UScalar.eq_of_val_eq h.2]
+  | Cand id off =>
+    obtain ⟨kind,one,two⟩ := pair_back c 0 id off (by decide) h
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 0 kind 0#u64 rfl,lift,bind_ok,one,two,(index_back id).1]
     rfl
-  | Absolute v addend =>
+  | Absolute v off =>
     simp only [packed] at h
-    split at h <;> simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h
+    split at h <;> try contradiction
     rename_i fits
-    have which : (IScalar.hcast .U64 a4 : Std.U64) = addend := UScalar.eq_of_val_eq (by
-      rw [isA4]; exact signed_back addend head.val 1 60 4 rfl (by decide) (by decide) h.1.symm (by decide) fits)
-    simp only [low4 head 1 (by omega) 1#u64 rfl,lift,bind_ok,a41,a42,which]
-    rw [UScalar.eq_of_val_eq h.2]
+    obtain ⟨i,eq,wide⟩ := narrow v fits
+    obtain ⟨kind,one,two⟩ := pair_back c 1 i off (by decide) (by rw [eq]; exact h)
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 1 kind 1#u64 rfl,lift,bind_ok,one,two,wide]
     rfl
-  | Global id addend =>
-    simp only [packed,Option.some.injEq,Prod.mk.injEq] at h
-    have most : id.val < 2^32 := id.bv.isLt
-    have which : (UScalar.cast .U32 r4 : Std.U32) = id := UScalar.eq_of_val_eq (small _ _ (by rw [isR4]; omega))
-    simp only [low4 head 2 (by omega) 2#u64 rfl,lift,bind_ok,r41,r42,which]
-    rw [UScalar.eq_of_val_eq h.2]
+  | Global id off =>
+    obtain ⟨kind,one,two⟩ := pair_back c 2 id off (by decide) h
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 2 kind 2#u64 rfl,lift,bind_ok,one,two]
     rfl
-  | «Section» s offset =>
+  | Section s off =>
     simp only [packed] at h
-    split at h <;> simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h
-    have most : s.section.val < 2^32 := s.section.bv.isLt
-    have one : f = s.file := UScalar.eq_of_val_eq (by rw [isF]; omega)
-    have two : (UScalar.cast .U32 r32 : Std.U32) = s.section := UScalar.eq_of_val_eq (small _ _ (by rw [isR32]; omega))
-    simp only [low4 head 3 (by omega) 3#u64 rfl,lift,bind_ok,file_,r321,r322,one,two,bald_input_types.InputSectionId.from_u32,
-      bald_input_types.FileId.from_u32,bald_input_types.SectionId.from_u32,bald_input_types.InputSectionId.new]
-    rw [UScalar.eq_of_val_eq h.2]
-    rfl
-  | Merge space offset extra =>
-    simp only [packed] at h
-    split at h <;> simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h
-    rename_i fits
-    have one : core.convert.num.FromU64U32.from (UScalar.cast .U32 r4) = space :=
-      UScalar.eq_of_val_eq (by rw [up]; exact small _ _ (by rw [isR4]; omega))
-    have two : (IScalar.hcast .U64 a36 : Std.U64) = extra := UScalar.eq_of_val_eq (by
-      rw [isA36]; exact signed_back extra head.val (space.val * 16 + 4) 28 36 rfl (by decide) (by decide) (by omega) (by omega) fits.2)
-    simp only [low4 head 4 (by omega) 4#u64 rfl,lift,bind_ok,r41,r42,a361,a362,one,two]
-    rw [UScalar.eq_of_val_eq h.2]
-    rfl
-  | UnmappedMerge s offset extra =>
-    simp only [packed] at h
-    split at h
-    case h_2 => simp at h
+    split at h <;> try contradiction
     rename_i k isK
-    split at h <;> simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h
-    rename_i fits
-    have most : k < 2^32 := by
-      unfold number at isK
-      split at isK <;> try simp at isK
-      rename_i b _ _
-      have : b.val < 2^32 := b.bv.isLt
-      omega
-    have one : (UScalar.cast .U32 r4 : Std.U32).val = k := small _ _ (by rw [isR4]; omega)
-    have two : (IScalar.hcast .U64 a36 : Std.U64) = extra := UScalar.eq_of_val_eq (by
-      rw [isA36]; exact signed_back extra head.val (k * 16 + 5) 28 36 rfl (by decide) (by decide) (by omega) (by omega) fits)
-    simp only [low4 head 5 (by omega) 5#u64 rfl,lift,bind_ok,r41,r42,a361,a362,two,section_back ctx starts s _ (by rw [one]; exact isK)]
-    rw [UScalar.eq_of_val_eq h.2]
+    obtain ⟨i,eq⟩ := ordinal_id _ _ k isK
+    obtain ⟨kind,one,two⟩ := pair_back c 3 i off (by decide) (by rw [eq]; exact h)
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 3 kind 3#u64 rfl,lift,bind_ok,one,two,section_back ctx starts s i (by rw [eq]; exact isK)]
     rfl
-  | Indirect s addend =>
+  | Merge space off extra =>
     simp only [packed] at h
-    split at h <;> simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h
-    have most : s.sym.val < 2^32 := s.sym.bv.isLt
-    have one : f = s.file := UScalar.eq_of_val_eq (by rw [isF]; omega)
-    have two : (UScalar.cast .U32 r32 : Std.U32) = s.sym := UScalar.eq_of_val_eq (small _ _ (by rw [isR32]; omega))
-    simp only [low4 head 6 (by omega) 6#u64 rfl,lift,bind_ok,file_,r321,r322,one,two,bald_input_types.InputSymbolId.from_usize_unchecked,
-      (index_back s.file).2.1,(index_back s.sym).2.2.2,bald_input_types.InputSymbolId.new]
-    rw [UScalar.eq_of_val_eq h.2]
+    split at h <;> try contradiction
+    rename_i fits
+    obtain ⟨i,eq,wide⟩ := narrow off fits
+    obtain ⟨kind,one,two,three⟩ := triple_back c 4 i space extra (by decide) (by rw [eq]; exact h)
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 4 kind 4#u64 rfl,lift,bind_ok,one,two,three,wide]
     rfl
-  | Lsda offset =>
-    simp only [packed,Option.some.injEq,Prod.mk.injEq] at h
-    simp only [low4 head 7 (by omega) 7#u64 rfl,lift,bind_ok]
-    rw [UScalar.eq_of_val_eq h.2]
+  | UnmappedMerge s off extra =>
+    simp only [packed] at h
+    split at h <;> try contradiction
+    rename_i k isK
+    obtain ⟨i,eq⟩ := ordinal_id _ _ k isK
+    obtain ⟨kind,one,two,three⟩ := triple_back c 5 i off extra (by decide) (by rw [eq]; exact h)
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 5 kind 5#u64 rfl,lift,bind_ok,one,two,three,section_back ctx starts s i (by rw [eq]; exact isK)]
+    rfl
+  | Indirect s off =>
+    obtain ⟨kind,one,two,three⟩ := triple_back c 6 s.sym (core.convert.num.FromU64U32.from s.file) off (by decide) (by rw [up]; exact h)
+    have wide : (UScalar.cast .Usize (core.convert.num.FromU64U32.from s.file) : Std.Usize) = UScalar.cast .Usize s.file := by
+      apply UScalar.eq_of_val_eq
+      rw [UScalar.cast_val_eq,UScalar.cast_val_eq,up]
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 6 kind 6#u64 rfl,lift,bind_ok,one,two,three,wide,bald_input_types.InputSymbolId.from_usize_unchecked,
+      (index_back s.file).2.1,(index_back s.sym).2.2.2,bald_input_types.InputSymbolId.new]
+    rfl
+  | Lsda off =>
+    simp only [packed] at h
+    split at h <;> simp only [Option.some.injEq,reduceCtorEq] at h
+    rename_i fits
+    obtain ⟨a,a1,a2,isA⟩ := arith c.head 4#i32 4 (by decide) rfl
+    have kind : c.head.val % 16 = 7 := by omega
+    have one : (IScalar.hcast .U64 a : Std.U64) = off := UScalar.eq_of_val_eq (by
+      rw [isA]; exact signed_back off c.head.val 7 60 4 rfl (by decide) (by decide) (by omega) (by decide) fits)
+    refine ⟨?_,kind⟩
+    simp only [low4 c.head 7 kind 7#u64 rfl,lift,bind_ok,a1,a2,one]
     rfl
 
 /-- A wide record gives what the pool holds at its index. -/
-private theorem wide_back (ctx : TargetContext) (c : CompactTarget) (t : Target) (kind : c.head.val % 16 = 15)
+private theorem wide_back (ctx : TargetContext) (c : CompactTarget) (t : Target) (kind : c.head.val % 16 = 8 ∨ c.head.val % 16 = 15)
     (kept : ctx.wide.val[c.head.val / 16]? = some t) : c.identity ctx = ok t := by
   obtain ⟨r4,r41,r42,isR4⟩ := right c.head 4#i32 4 (by decide) rfl
   obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.mp kept
@@ -641,13 +702,22 @@ private theorem wide_back (ctx : TargetContext) (c : CompactTarget) (t : Target)
     simp only [convert,bind_ok,core.result.Result.expect,alloc.vec.Vec.index_slice_index,read_]
     simp
   unfold CompactTarget.identity
-  simp only [low4 c.head 15 kind 15#u64 rfl,lift,bind_ok,r41,r42]
-  exact look
+  rcases kind with h | h
+  · simp only [low4 c.head 8 h 8#u64 rfl,lift,bind_ok,r41,r42]; exact look
+  · simp only [low4 c.head 15 h 15#u64 rfl,lift,bind_ok,r41,r42]; exact look
+
+/-- Wide candidates have their own tag so the dependency scan still visits them. -/
+def wideTag : Target → Std.U64
+  | .Cand .. => 8#u64
+  | _ => 15#u64
+
+private theorem wide_kind (t : Target) : (wideTag t).val = 8 ∨ (wideTag t).val = 15 := by
+  cases t <;> first | exact .inl rfl | exact .inr rfl
 
 /-- Storing a target appends it to the pool, and the record it gives has its index there. A later lookup finds it, whatever was
 stored since. -/
 theorem pool_exact (ctx : TargetContext) (t : Target) (room : ctx.wide.val.length < 2^60) (space : ctx.wide.val.length < Std.Usize.max) :
-    ∃ c, ctx.store t = ok c ∧ c.head.val = ctx.wide.val.length * 16 + 15 ∧
+    ∃ c, ctx.store t = ok c ∧ c.head.val = ctx.wide.val.length * 16 + (wideTag t).val ∧
       (∃ index pool, TargetContext.store.closure.Insts.CoreOpsFunctionFnOnceTupleMut2VecTargetU64.call_once t ctx.wide = ok (index,pool) ∧
         pool.val = ctx.wide.val ++ [t]) ∧
       ∀ later : TargetContext, (∃ more, later.wide.val = ctx.wide.val ++ t :: more) → c.identity later = ok t := by
@@ -667,12 +737,13 @@ theorem pool_exact (ctx : TargetContext) (t : Target) (room : ctx.wide.val.lengt
   have fits : massert (index ≤ top) = ok () := Straight.holds _ (by
     show index.val ≤ top.val
     rw [isTop,isIndex,show core.num.U64.MAX.val = 2^64 - 1 by decide]; omega)
-  have head : (x ||| 15#u64).val = ctx.wide.val.length * 16 + 15 := by
-    show (x.bv ||| 15#64).toNat = _
-    rw [isX,or_low _ _ 4 (by decide) (by decide)]
-    show index.val * 2^4 % 2^64 + 15 = _
+  have kind := wide_kind t
+  have head : (x ||| wideTag t).val = ctx.wide.val.length * 16 + (wideTag t).val := by
+    show (x.bv ||| (wideTag t).bv).toNat = _
+    rw [isX,or_low _ _ 4 (by decide) (by show (wideTag t).val < 16; omega)]
+    show index.val * 2^4 % 2^64 + (wideTag t).val = _
     rw [isIndex]; omega
-  refine ⟨⟨x ||| 15#u64,0#u64⟩,?_,head,⟨index,pool,locked,isPool⟩,?_⟩
+  refine ⟨⟨x ||| wideTag t⟩,?_,head,⟨index,pool,locked,isPool⟩,?_⟩
   · unfold TargetContext.store bald_par.Mutex.with
     show (do
       let index ← (do let (r,_) ← TargetContext.store.closure.Insts.CoreOpsFunctionFnOnceTupleMut2VecTargetU64.call_once t ctx.wide; ok r)
@@ -680,10 +751,10 @@ theorem pool_exact (ctx : TargetContext) (t : Target) (room : ctx.wide.val.lengt
     rw [locked]
     have first_ : (do let (r,_) ← (ok (index,pool) : Result (Std.U64 × alloc.vec.Vec Target)); ok r) = ok index := by simp
     refine (congrArg (· >>= _) first_).trans ((Straight.pass rfl _).trans ?_)
-    simp only [bind_ok,top1,top2,lift,fits,x1,x2,WIDE]
+    simp only [bind_ok,top1,top2,lift,fits,x1,x2]
+    cases t <;> simp [wideTag,WIDE,WIDE_CAND]
   · rintro later ⟨more,is⟩
-    exact wide_back later _ t (by rw [head]; omega) (by rw [head,is]; simp [show (ctx.wide.val.length * 16 + 15) / 16 = ctx.wide.val.length by omega])
-
+    exact wide_back later _ t (by rw [head]; omega) (by rw [head,is]; simp [show (ctx.wide.val.length * 16 + (wideTag t).val) / 16 = ctx.wide.val.length by omega])
 
 /-! # Comparing -/
 
@@ -715,86 +786,80 @@ private theorem eq_exact (t u : Target) : bald_icf_types.Target.Insts.CoreCmpPar
   all_goals
     simp
 
-/-- `c` stands for `t`, in its words or in the pool. A candidate always fits its words. -/
+/-- A target is either in the record itself or at its index in this pool. -/
 def Holds (ctx : TargetContext) (c : CompactTarget) (t : Target) : Prop :=
-  packed ctx.starts.val t = some (c.head.val,c.value.val) ∨
-    c.head.val % 16 = 15 ∧ ctx.wide.val[c.head.val / 16]? = some t ∧ ∀ id offset, t ≠ .Cand id offset
+  packed ctx.starts.val t = some c.head.val ∨ c.head.val % 16 = (wideTag t).val ∧ ctx.wide.val[c.head.val / 16]? = some t
+
+private theorem back (ctx : TargetContext) (starts : Numbered ctx.starts.val) (c : CompactTarget) (t : Target) (h : Holds ctx c t) :
+    c.identity ctx = ok t := by
+  rcases h with p | ⟨kind,kept⟩
+  · exact (packed_back ctx starts t c p).1
+  · exact wide_back ctx c t (by rw [kind]; exact wide_kind t) kept
+
+private theorem kinds (ctx : TargetContext) (starts : Numbered ctx.starts.val) (c : CompactTarget) (t : Target) (h : Holds ctx c t) :
+    c.candidate ctx = ok (match t with | .Cand id offset => some (id,offset) | _ => none) ∧
+    c.is_wide = ok (decide (8 ≤ c.head.val % 16)) := by
+  have mask (k : Std.U64) (eq : c.head.val % 16 = k.val) :
+      c.head &&& 7#u64 = k &&& 7#u64 ∧ c.head &&& 8#u64 = k &&& 8#u64 := by
+    have low := low4 c.head _ eq k rfl
+    have head : c.head.bv &&& 15#64 = k.bv := congrArg (·.bv) low
+    constructor
+    · refine UScalar.eq_of_val_eq ?_
+      show (c.head.bv &&& 7#64).toNat = (k.bv &&& 7#64).toNat
+      rw [← head,BitVec.and_assoc]; rfl
+    · refine UScalar.eq_of_val_eq ?_
+      show (c.head.bv &&& 8#64).toNat = (k.bv &&& 8#64).toNat
+      rw [← head,BitVec.and_assoc]; rfl
+  have identity := back ctx starts c t h
+  obtain ⟨k,eq,is⟩ : ∃ k : Std.U64, c.head.val % 16 = k.val ∧ (k.val = tag t ∨ k = wideTag t) := by
+    rcases h with p | w
+    · have eq := (packed_back ctx starts t c p).2
+      have small : tag t < 2^64 := by omega
+      exact ⟨⟨BitVec.ofNat 64 (tag t)⟩,eq.trans (Nat.mod_eq_of_lt small).symm,.inl (Nat.mod_eq_of_lt small)⟩
+    · exact ⟨_,w.1,.inr rfl⟩
+  simp only [CompactTarget.candidate,CompactTarget.is_wide,lift,bind_ok,identity,(mask k eq).1,(mask k eq).2,eq]
+  rcases is with p | rfl
+  · have eq : k = (⟨BitVec.ofNat 64 (tag t)⟩ : Std.U64) := UScalar.eq_of_val_eq (p.trans (Nat.mod_eq_of_lt (by omega)).symm)
+    rw [eq]
+    cases t <;> simp [tag] <;> exact ⟨by decide,by rfl⟩
+  · cases t <;> simp [wideTag] <;> decide
 
 open Classical in
-/-- Two targets compare equal exactly if they mean the same, wherever they are kept: candidates by class and offset, and all
+/-- Two targets compare equal exactly if they mean the same, wherever they are kept. Compare candidates by class and offset, and all
 others by every field. -/
 theorem equal_exact (ctx : TargetContext) (starts : Numbered ctx.starts.val) (classes : Slice Std.U32) (a b : CompactTarget) (t u : Target)
     (ha : Holds ctx a t) (hb : Holds ctx b u) (known : ∀ id offset, t = .Cand id offset ∨ u = .Cand id offset → id.val < classes.val.length) :
     targets_equal classes a b ctx = ok (match t, u with
       | .Cand x p, .Cand y q => decide ((classes.val[x.val]?.map (·.val)) = classes.val[y.val]?.map (·.val) ∧ p = q)
       | _, _ => decide (t = u)) := by
-  have back (c : CompactTarget) (t : Target) (h : Holds ctx c t) : c.identity ctx = ok t :=
-    h.elim (packed_back ctx starts t c) fun w => wide_back ctx c t w.1 w.2.1
-  -- The kind of a record that stands for a candidate, and what it reads as.
-  have kinds (c : CompactTarget) (t : Target) (h : Holds ctx c t) :
-      c.candidate = ok (match t with | .Cand id offset => some (id,offset) | _ => none) ∧
-        c.is_wide = ok (decide (c.head.val % 16 = 15)) := by
-    have wide : c.is_wide = ok (decide (c.head.val % 16 = 15)) := by
-      unfold CompactTarget.is_wide WIDE
-      simp only [lift,bind_ok]
-      congr 1; refine decide_eq_decide.mpr ⟨fun e => ?_,fun e => low4 c.head 15 e 15#u64 rfl⟩
-      exact (and_low c.head.bv 4 15#64 rfl).symm.trans (congrArg (·.val) e)
-    refine ⟨?_,wide⟩
-    unfold CompactTarget.candidate
-    simp only [lift,bind_ok]
-    by_cases zero : c.head.val % 16 = 0
-    · obtain ⟨r4,r41,r42,isR4⟩ := right c.head 4#i32 4 (by decide) rfl
-      obtain ⟨id,offset,rfl⟩ : ∃ id offset, t = .Cand id offset := by
-        rcases h with h | h
-        · cases t with
-          | Cand id offset => exact ⟨id,offset,rfl⟩
-          | _ => simp only [packed] at h; (repeat' split at h) <;> (simp only [Option.some.injEq,Prod.mk.injEq,reduceCtorEq] at h; try omega)
-        · omega
-      have h : packed ctx.starts.val (.Cand id offset) = some (c.head.val,c.value.val) := h.resolve_right fun w => w.2.2 id offset rfl
-      simp only [packed,Option.some.injEq,Prod.mk.injEq] at h
-      have most : id.val < 2^32 := id.bv.isLt
-      have which : (UScalar.cast .U32 r4 : Std.U32) = id := UScalar.eq_of_val_eq (small _ _ (by rw [isR4]; omega))
-      rw [low4 c.head 0 zero 0#u64 rfl]
-      simp [core.bool.Bool.then,CompactTarget.candidate.closure.Insts.CoreOpsFunctionFnOnceTuplePairCandidateIdU64.call_once,r41,r42,lift,which,
-        (index_back id).1]
-      exact (UScalar.eq_of_val_eq h.2).symm
-    · have not_ : ¬ c.head &&& 15#u64 = 0#u64 := fun e => zero ((and_low c.head.bv 4 15#64 rfl).symm.trans (congrArg (·.val) e))
-      have other : ∀ id offset, t ≠ .Cand id offset := by
-        rintro id offset rfl
-        rcases h with h | h
-        · simp only [packed,Option.some.injEq,Prod.mk.injEq] at h; omega
-        · exact h.2.2 id offset rfl
-      cases t with
-      | Cand id offset => exact absurd rfl (other id offset)
-      | _ => simp [core.bool.Bool.then,not_]
+  have at_ := back ctx starts a t ha
+  have bu := back ctx starts b u hb
+  by_cases same : a.head = b.head
+  · have eq : a = b := by cases a; cases b; exact congrArg CompactTarget.mk same
+    subst b
+    rw [at_] at bu
+    have e : t = u := by simpa using bu
+    subst u
+    cases t <;> simp [targets_equal,CompactTarget.same_record]
   have static : a.same_static b ctx = ok (decide (t = u)) := by
     unfold CompactTarget.same_static
-    rw [(kinds a t ha).2,(kinds b u hb).2,back a t ha,back b u hb]
+    rw [(kinds ctx starts a t ha).2,(kinds ctx starts b u hb).2,at_,bu]
     simp only [bind_ok,eq_exact]
-    by_cases wa : a.head.val % 16 = 15
+    by_cases wa : 8 ≤ a.head.val % 16
     · rw [ite_eq_left (by simpa using wa)]
-    · by_cases wb : b.head.val % 16 = 15
+    · by_cases wb : 8 ≤ b.head.val % 16
       · rw [ite_eq_right (by simpa using wa),ite_eq_left (by simpa using wb)]
       · rw [ite_eq_right (by simpa using wa),ite_eq_right (by simpa using wb)]
-        have pa := ha.resolve_right fun w => wa w.1
-        have pb := hb.resolve_right fun w => wb w.1
-        by_cases same : t = u
-        · subst same
+        have pa := ha.resolve_right fun w => wa (by rw [w.1]; have := wide_kind t; omega)
+        have pb := hb.resolve_right fun w => wb (by rw [w.1]; have := wide_kind u; omega)
+        have diff : t ≠ u := by
+          rintro rfl
           rw [pa] at pb
-          simp only [Option.some.injEq,Prod.mk.injEq] at pb
-          simp [UScalar.eq_of_val_eq pb.1,UScalar.eq_of_val_eq pb.2]
-        · have : ¬ (a.head = b.head ∧ a.value = b.value) := by
-            rintro ⟨h1,h2⟩
-            have e : a = b := by cases a; cases b; simp_all
-            have x := back a t ha
-            rw [e,back b u hb] at x
-            exact same (by simpa using x.symm)
-          by_cases h1 : a.head = b.head
-          · have h2 : ¬ a.value = b.value := fun h => this ⟨h1,h⟩
-            simp [h1,h2,same]
-          · simp [h1,same]
+          exact same (UScalar.eq_of_val_eq (Option.some.inj pb))
+        simp [CompactTarget.same_record,same,diff]
   unfold targets_equal
-  rw [(kinds a t ha).1,(kinds b u hb).1]
+  rw [(kinds ctx starts a t ha).1,(kinds ctx starts b u hb).1]
+  simp only [CompactTarget.same_record,bind_ok,decide_eq_false same,Bool.false_eq_true,↓reduceIte]
   cases t with
   | Cand x p =>
     cases u with

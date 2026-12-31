@@ -8,6 +8,7 @@ use bald_elf_types::{
     SHT_X86_64_UNWIND, STT_GNU_IFUNC, STT_SECTION,
 };
 use bald_icf_prefilter::addrsig::MarkedSections;
+use bald_icf_prefilter::stream::{self, hash_bytes};
 use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{CandidateId, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex, Frame};
@@ -575,9 +576,31 @@ fn slow_global_target(context: &RelocationContext<'_>, id: GlobalId, addend: u64
     }
 }
 
-// Inline with global_target into the code loop; an unwind-record caller
-// would otherwise leave both as calls there.
+// Keep the full SIZE, slot and resolver decisions out of the tight
+// loop for ordinary address relocations.
 #[inline(always)]
+fn code_target(
+    context: &RelocationContext<'_>,
+    file: FileId,
+    obj: &ObjectFile<'_>,
+    section: SectionId,
+    rela: &Rela,
+) -> Option<Target> {
+    if (context.arch.is_aarch64()
+        || (context.arch.is_x86_64()
+            && matches!(
+                rela.rtype(),
+                bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PLT32 | bald_elf_types::R_X86_64_64
+            )))
+        && obj.symbols.get(rela.sym() as usize)?.sym_type() != STT_GNU_IFUNC
+    {
+        address_target(context, file, obj, rela)
+    } else {
+        relocation_target(context, file, obj, section, rela)
+    }
+}
+
+#[inline(never)]
 fn relocation_target(
     context: &RelocationContext<'_>,
     file: FileId,
@@ -620,6 +643,14 @@ fn relocation_target(
             Target::Indirect(InputSymbolId::new(file, SymbolId::from_u32(rela.sym())), addend)
         });
     }
+    address_target(context, file, obj, rela)
+}
+
+#[inline(always)]
+fn address_target(context: &RelocationContext<'_>, file: FileId, obj: &ObjectFile<'_>, rela: &Rela) -> Option<Target> {
+    let symbol_index = SymbolId::from_u32(rela.sym()).index();
+    let symbol = obj.symbols.get(symbol_index)?;
+    let addend = rela.r_addend as u64;
     if symbol_index >= obj.first_global {
         let global = context.resolution.file_globals[file.index()][symbol_index - obj.first_global];
         return Some(global_target(context, global, addend));
@@ -655,31 +686,7 @@ fn merge_target(
     }
 }
 
-/// Route exact ICF checks by hashing contiguous bytes in machine-word blocks.
-#[inline]
-fn hash_bytes(keys: Keys, seed: &mut u64, bytes: &[u8]) {
-    if !bytes.is_empty() {
-        *seed = h(*seed, keys.hash(bytes));
-    }
-}
-
 fn hash_relocation_stream(
-    context: &RelocationContext<'_>,
-    file: FileId,
-    obj: &ObjectFile,
-    section: SectionId,
-    fingerprint: u64,
-    seed: &mut u64,
-    targets: &mut TargetBuilder<'_>,
-) -> Option<()> {
-    if fingerprint == 0 {
-        hash_stream::<false>(context, file, obj, section, fingerprint, seed, targets)
-    } else {
-        hash_stream::<true>(context, file, obj, section, fingerprint, seed, targets)
-    }
-}
-
-fn hash_stream<const PRICED: bool>(
     context: &RelocationContext<'_>,
     file: FileId,
     obj: &ObjectFile,
@@ -690,34 +697,18 @@ fn hash_stream<const PRICED: bool>(
 ) -> Option<()> {
     let bytes = obj.section_bytes(section.index()).ok()?;
     let relas = obj.relas_for(section.index()).ok()?;
-    // The fingerprint covers length, unchanged bytes, offsets and types.
-    // Add each target and any surviving instruction bits left out by
-    // the prefilter. Exact comparison still checks each original site.
-    *seed = h(*seed, if PRICED { fingerprint } else { bytes.len() as u64 });
-    let (mut position, keys) = (0usize, Keys::get());
-    targets.reserve(relas.len());
-    let hash_preserved =
-        !(context.arch.is_x86_family() || PRICED && bald_icf_prefilter::covers_instructions(context.arch, bytes.len()));
-    for rela in relas {
-        let offset = rela.r_offset as usize;
-        let end = offset.min(bytes.len());
-        if !PRICED {
-            hash_bytes(keys, seed, &bytes[position.min(end)..end]);
-            position = position.max(offset + field(context.arch, rela.rtype()).0);
-        }
-        if hash_preserved {
-            *seed = h(*seed, preserved(context.arch, rela.rtype(), bytes, offset));
-        }
-        if !PRICED {
-            *seed = h(*seed, rela.r_offset);
-            *seed = h(*seed, rela.rtype() as u64);
-        }
-        targets.push(relocation_target(context, file, obj, section, &rela)?);
-    }
-    if !PRICED {
-        hash_bytes(keys, seed, &bytes[position.min(bytes.len())..]);
-    }
-    Some(())
+    // Keep the address lookup in both relocation loops. Outlining this
+    // closure adds a call per relocation even with thin LTO.
+    stream::hash(
+        context.arch,
+        bytes,
+        relas,
+        fingerprint,
+        seed,
+        targets,
+        #[inline(always)]
+        |rela| code_target(context, file, obj, section, rela),
+    )
 }
 
 /// Hash one CFI record; `visit` gives each of its relocations a value to

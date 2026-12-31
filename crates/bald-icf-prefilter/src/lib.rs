@@ -3,6 +3,9 @@
 //! a coarser filter is cheaper. Collisions keep extra candidates. Exact
 //! comparison still decides whether two sections may fold.
 
+mod adjacent;
+pub mod stream;
+
 use bald_elf_types::Arch;
 use bald_input_types::{FileRef, SectionId};
 use bald_reloc_records::Relocations;

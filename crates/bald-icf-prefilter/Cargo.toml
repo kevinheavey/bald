@@ -16,6 +16,7 @@ bald-reloc-records.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-icf-relocations.workspace = true
+bald-icf-types.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 rayon.workspace = true
