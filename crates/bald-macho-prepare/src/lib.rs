@@ -149,13 +149,40 @@ pub fn prepare<'link>(
     if args.flat_namespace {
         bald_macho_dylib_plan::prefer_own_exports(&mut dylibs);
     }
-    let mut dylib_plan = bald_macho_dylib_plan::plan_with_previous(
-        dylibs,
-        dylib_uses,
-        (opts.loader_exports, opts.loader_weak_exports, &args.dynamic_lookup),
-        &mut names,
-        (opts.previous_dylibs, opts.dylib_search),
-    );
+    // Objects, -u roots, entry candidates and synthetic symbols already
+    // have IDs. Keep all exports when a patch or an export list can ask
+    // for other names. Weak libraries can also report unused imports.
+    let requested = dylib_exports >= 128
+        && !opts.header.incremental
+        && opts.lto_references.is_empty()
+        && opts.lto_strong_references.is_empty()
+        && opts.exported_symbols.is_none_or(|patterns| {
+            patterns.len() <= 64
+                && patterns.iter().all(|pattern| {
+                    !pattern.bytes().any(|b| b"*?[".contains(&b)) && names.find(pattern.as_bytes()).is_some()
+                })
+        })
+        && opts.reexported_symbols.is_none()
+        && opts.previous_dylibs.is_empty()
+        && opts.loader_exports.is_empty()
+        && opts.loader_weak_exports.is_empty()
+        && opts.loader_thread_local_exports.is_empty()
+        && opts.aliases.is_empty()
+        && opts.init.is_none()
+        && !args.flat_namespace
+        && args.dynamic_lookup.is_empty()
+        && !dylib_uses.iter().any(|u| u.weak);
+    let mut dylib_plan = if requested {
+        bald_macho_dylib_plan::plan_referenced(dylibs, dylib_uses, &mut names, opts.dylib_search)
+    } else {
+        bald_macho_dylib_plan::plan_with_previous(
+            dylibs,
+            dylib_uses,
+            (opts.loader_exports, opts.loader_weak_exports, &args.dynamic_lookup),
+            &mut names,
+            (opts.previous_dylibs, opts.dylib_search),
+        )
+    };
 
     let mut plan = atoms::plan(
         par,
