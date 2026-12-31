@@ -5,7 +5,7 @@ use bald_error::InternalErrorExt as _;
 use bald_global_name::ShortBytes;
 use bald_input_storage::LinkStorage;
 use bald_merge_radix::{BLOCK_BUCKETS, FRAG_BUCKET_SHIFT, PreparedOffsetMap};
-use bald_merge_starts::FragStarts;
+use bald_merge_starts::{FragStarts, StringTable};
 use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
 use bald_parallel_write::SeededOnce;
 use rayon::iter::ParallelIterator;
@@ -534,7 +534,7 @@ pub struct LazyFrags<'link> {
     frags: Deferred<'link, FinishedFrags<'link>>,
     /// All that lookups need of a string table, whose full fragments few
     /// links read.
-    starts: Option<Deferred<'link, FragStarts<'link>>>,
+    starts: Option<Box<dyn StringTable<'link> + 'link>>,
 }
 
 /// A value made by the first caller to need it.
@@ -577,8 +577,8 @@ impl<'link> LazyFrags<'link> {
 
     /// Answer lookups from `starts`, which describes the same fragments, and
     /// finish the table only for a caller that reads whole fragments.
-    pub fn with_starts(self, starts: impl FnOnce() -> FragStarts<'link> + Send + 'link) -> Self {
-        Self { starts: Some(Deferred::new(starts)), ..self }
+    pub fn with_starts(self, starts: impl StringTable<'link> + 'link) -> Self {
+        Self { starts: Some(Box::new(starts)), ..self }
     }
 
     #[inline]
@@ -783,25 +783,25 @@ impl<'link> FragMap<'link> {
 
     #[inline]
     pub fn prepare_offset_map(&self) -> PreparedOffsetMap<'link> {
-        match (self.starts(), self.bucket.get()) {
-            (Some(starts), _) => starts.radix(),
+        match (self.string_table(), self.bucket.get()) {
+            (Some(starts), _) => starts.index().radix(),
             (None, Some(bucket)) => bucket,
             (None, None) => self.build_bucket(),
         }
     }
 
     #[inline]
-    fn starts(&self) -> Option<FragStarts<'link>> {
+    pub fn string_table(&self) -> Option<&dyn StringTable<'link>> {
         match self.source {
-            FragmentSource::Lazy(lazy) => lazy.starts.as_ref().map(Deferred::get),
+            FragmentSource::Lazy(lazy) => lazy.starts.as_deref(),
             FragmentSource::Eager(_) => None,
         }
     }
 
     #[inline]
     fn bind(&self, bucket: PreparedOffsetMap<'link>) -> PreparedFragments<'link> {
-        PreparedFragments(match self.starts() {
-            Some(starts) => Lookup::Starts(starts.with_radix(bucket)),
+        PreparedFragments(match self.string_table() {
+            Some(starts) => Lookup::Starts(starts.index().with_radix(bucket)),
             None => Lookup::Table { bucket, frags: self.fragments() },
         })
     }

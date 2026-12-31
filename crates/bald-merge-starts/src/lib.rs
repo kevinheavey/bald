@@ -12,6 +12,17 @@
 use bald_input_storage::LinkStorage;
 use bald_merge_radix::{FRAG_BUCKET_SHIFT, OrderedRadix, PreparedOffsetMap};
 
+/// A merged string table in input order. A sequential consumer can
+/// stop at any fragment without allocating the random-access index.
+pub trait StringTable<'link>: Send + Sync {
+    /// Build or reuse the index for this table.
+    fn index(&self) -> FragStarts<'link>;
+
+    /// Visit each string's input and output offsets, stopping when
+    /// the visitor returns false. Omit the label following the last string.
+    fn visit(&self, visitor: &mut dyn FnMut(u32, u32) -> bool);
+}
+
 /// One fragment's first byte in its input section and in the output section.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, bytemuck::Zeroable)]
 pub struct FragStart {

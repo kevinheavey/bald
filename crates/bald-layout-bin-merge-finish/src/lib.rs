@@ -7,13 +7,16 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_STRINGS};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::{MergeInputId, ScanSec};
-use bald_layout_bin_merge_dedup::{PreDedupN, ShardDedup, expand_results, first_result, name_regions, ordered_starts};
+use bald_layout_bin_merge_dedup::{
+    PreDedupN, ShardDedup, expand_results, first_result, name_regions, ordered_starts, rebased,
+};
 use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId};
 use bald_layout_merge_types::{
     FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSection, OutputSectionId,
 };
 use bald_layout_placement::{Placement, merge::MergeRows};
 use bald_layout_script_types::OutSecs;
+use bald_merge_starts::{FragStarts, StringTable};
 
 pub struct MergeDedupContext<'a, 'opts, 'link> {
     pub naming: bald_layout_bin_names::OrphanNaming,
@@ -363,6 +366,32 @@ struct DeferredTables<'a, 'link, const OFFSETS: usize> {
     compact_merge_radix: bool,
 }
 
+/// Both access patterns read the same shard results in the order of
+/// the input strings. Only a random lookup needs an index.
+struct Strings<'link, const SHARDS: usize, const OFFSETS: usize> {
+    storage: &'link LinkStorage,
+    scan: ScanSec<'link, OFFSETS>,
+    results: &'link [u32],
+    bases: [u32; SHARDS],
+    compact: bool,
+    index: bald_par::Once<FragStarts<'link>>,
+}
+
+impl<'link, const SHARDS: usize, const OFFSETS: usize> StringTable<'link> for Strings<'link, SHARDS, OFFSETS> {
+    fn index(&self) -> FragStarts<'link> {
+        *self.index.get_or_init(|| ordered_starts(self.storage, self.scan, self.results, self.bases, self.compact))
+    }
+
+    fn visit(&self, visitor: &mut dyn FnMut(u32, u32) -> bool) {
+        for entry in self.scan.in_order() {
+            let fragment = rebased(entry, self.results[entry.record], self.bases);
+            if !visitor(fragment.in_off, fragment.out_off) {
+                break;
+            }
+        }
+    }
+}
+
 /// The rebased tables, some of which are left for later.
 fn deferred_tables<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &bald_par::Par,
@@ -381,9 +410,9 @@ fn deferred_tables<'link, const SHARDS: usize, const OFFSETS: usize>(
             let results = &results[result_start[table]..result_start[table + 1]];
             let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);
             let finish = move || (&*expand_results::<SHARDS, OFFSETS>(storage, scan, results, bases), None);
-            let lazy = LazyFrags::new(scan.frags.len(), first, finish).with_starts(move || {
-                ordered_starts::<SHARDS, OFFSETS>(storage, scan, results, bases, compact_merge_radix)
-            });
+            let strings =
+                Strings { storage, scan, results, bases, compact: compact_merge_radix, index: bald_par::Once::new() };
+            let lazy = LazyFrags::new(scan.frags.len(), first, finish).with_starts(strings);
             // SAFETY: the validated nonempty scan expands to scan.frags.len()
             // fragments. Metadata teardown does not read input.
             FinishedTable::Lazy(unsafe { storage.retain_borrowed(lazy) })
@@ -516,5 +545,45 @@ mod tests {
         assert_eq!(names.iter().map(|name| name.map(MergeNameId::index)).collect::<Vec<_>>(), [Some(1), None, Some(0)]);
         let bases = [0, 1, 2].map(|id| bases_in(&names, &[[1, 2], [3, 4]], OutputSectionId::from_usize_unchecked(id)));
         assert_eq!(bases, [[3, 4], [0, 0], [1, 2]]);
+    }
+}
+
+/// The sequential reader can stop early, restart and visit long
+/// fragments and duplicates without forcing the index.
+#[test]
+fn string_visits_and_indexed_lookups_agree() {
+    use bald_layout_bin_merge_core::{DEDUP_OWNED, FragScan, LongFrag, order_entry};
+
+    let storage = LinkStorage::new();
+    let scan = ScanSec {
+        frags: &[FragScan::new(0, 0, 4, 4000), FragScan::new(1, 0, 0, 4), FragScan::new(1, 0, 4004, 4)],
+        offsets: &[0, 1, 3],
+        order: &[order_entry(1, 4), order_entry(0, 4000), order_entry(1, 4)],
+        long: &[LongFrag { in_off: 4, len: 4000 }],
+    };
+    let strings = Strings {
+        storage: &storage,
+        scan,
+        results: &[DEDUP_OWNED | 5, DEDUP_OWNED | 8, 8],
+        bases: [0, 4100],
+        compact: true,
+        index: bald_par::Once::new(),
+    };
+    let mut seen = Vec::new();
+    strings.visit(&mut |input, output| {
+        seen.push((input, output));
+        seen.len() < 2
+    });
+    assert_eq!(seen, [(0, 4108), (4, 5)]);
+    seen.clear();
+    strings.visit(&mut |input, output| {
+        seen.push((input, output));
+        true
+    });
+    assert_eq!(seen, [(0, 4108), (4, 5), (4004, 4108)]);
+    assert!(strings.index.get().is_none());
+    let index = strings.index();
+    for (input, output) in seen {
+        assert_eq!(index.map_offset(u64::from(input)), Some(u64::from(output)));
     }
 }

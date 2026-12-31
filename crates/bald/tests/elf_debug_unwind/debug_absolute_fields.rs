@@ -182,3 +182,59 @@ fn string_fields_between_debug_records_keep_their_gaps() {
         assert_eq!(last, &[start + 4, 0]);
     }
 }
+
+/// A large DWARF 5 table can name the strings in input order for
+/// hundreds of entries before the first irregular reference.
+#[test]
+fn string_offsets_resume_at_an_interior_reference() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    let object = links.obj(
+        "ordered",
+        r#"
+        .section .debug_str,"MS",@progbits,1
+        .rept 100
+        .asciz "one"
+        .asciz "two"
+        .endr
+        # Reach the threshold for deferring the string table.
+        .rept 65536
+        .asciz "filler"
+        .endr
+        .section .debug_str_offsets,"",@progbits
+        .long .Lend-.-4
+        .short 5,0
+        .set n,0
+        .rept 129
+        .reloc ., R_X86_64_32, .debug_str+n
+        .long 0
+        .set n,n+4
+        .endr
+        .reloc ., R_X86_64_32, .debug_str+517
+        .long 0
+        .reloc ., R_X86_64_32, .debug_str+4
+        .long 0
+        .reloc ., R_X86_64_32, .debug_str+800
+        .long 0
+        .Lend:
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        links.link_to_ok(&links.bald(driver), "out", &["entry.o", &object], false);
+        let image = Image::read(&links.path("out"));
+        let strings = image.contents(image.expect(".debug_str"));
+        let words = image.words(".debug_str_offsets");
+        assert_eq!(words.len(), 134);
+        assert_eq!(&words[..2], &[532, 5]);
+        for (i, &word) in words[2..].iter().enumerate() {
+            let name = match i {
+                129 => "wo\0",
+                130 => "two\0",
+                131 => "filler\0",
+                _ if i % 2 == 0 => "one\0",
+                _ => "two\0",
+            };
+            assert!(strings[word as usize..].starts_with(name.as_bytes()), "{driver} at {i}");
+        }
+    }
+}

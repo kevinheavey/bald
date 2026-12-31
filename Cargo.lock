@@ -9270,6 +9270,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-layout-section-init",
+ "bald-merge-starts",
  "bald-par",
  "bald-rayon",
  "bald-script-sections",

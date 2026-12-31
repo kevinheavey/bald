@@ -144,6 +144,30 @@ impl<'cache, 'a, 'link, const PREPARED: bool> MergeState<'cache, 'a, 'link, PREP
         self.cache.cached_symbol(sym_idx)
     }
 
+    /// Visit the addend and resolved address of each string in a local
+    /// merge section. An unavailable table leaves the entire run to lookup.
+    pub fn visit_local_strings(&self, sym: usize, mut visit: impl FnMut(i64, u64) -> bool) {
+        if !PREPARED || sym >= self.obj.first_global {
+            return;
+        }
+        let section = self.obj.sym_shndx(sym) as usize;
+        let file = self.job.section.file().index();
+        let Some(map) = self.layout.placements[file]
+            .get(section)
+            .and_then(|p| p.checked_merge_map())
+            .and_then(|id| self.layout.merge.get(id.index()))
+        else {
+            return;
+        };
+        let Some(table) = map.string_table() else { return };
+        let base = self.layout.outsecs[map.outsec.index()].addr;
+        let value = self.obj.symbols[sym].st_value;
+        table.visit(&mut |off, out| {
+            let addend = u64::from(off).wrapping_sub(value) as i64;
+            base.checked_add(u64::from(out)).is_some_and(|address| visit(addend, address))
+        });
+    }
+
     /// Bind one run of addends to a local merge symbol. A miss leaves
     /// diagnostics and global symbol resolution to the ordinary path.
     #[inline]

@@ -58,6 +58,37 @@ impl<'link> Section<'_, 'link> {
             {
                 break;
             }
+            // DWARF 5 .debug_str_offsets often names every string once
+            // in input order. Match each row before writing it. A gap,
+            // interior reference or repeated string resumes at that row.
+            if i == 0
+                && row.r_addend == 0
+                && rows.len() >= 2
+                && rows[1].r_info == row.r_info
+                && row.r_offset.checked_add(4) == Some(rows[1].r_offset)
+            {
+                merge.visit_local_strings(index, |addend, value| {
+                    let Some(rel) = rows.get(i) else {
+                        return false;
+                    };
+                    if rel.r_info != row.r_info || rel.r_addend != addend {
+                        return false;
+                    }
+                    let off = (rel.r_offset as usize).wrapping_sub(self.base);
+                    let Some(word) = dst.get_mut(off..).and_then(|b| b.first_chunk_mut::<4>()) else {
+                        return false;
+                    };
+                    let Ok(value) = u32::try_from(value) else {
+                        return false;
+                    };
+                    *word = value.to_le_bytes();
+                    i += 1;
+                    true
+                });
+                if i != 0 {
+                    continue;
+                }
+            }
             let Some(mut resolve) = merge.local_offsets(index, row.r_addend) else { break };
             for rel in &rows[i..] {
                 if rel.r_info != row.r_info {

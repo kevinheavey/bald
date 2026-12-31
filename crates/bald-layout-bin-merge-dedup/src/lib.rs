@@ -490,7 +490,9 @@ pub fn expand_results<'link, const SHARDS: usize, const OFFSETS: usize>(
     expand_table(storage, scan, results, |fragment, &result| rebased(fragment, result, bases))
 }
 
-fn rebased<const SHARDS: usize>(fragment: OrderedFrag, result: u32, bases: [u32; SHARDS]) -> MergeFrag {
+/// Rebase one result at its deduplication shard's final offset.
+#[inline]
+pub fn rebased<const SHARDS: usize>(fragment: OrderedFrag, result: u32, bases: [u32; SHARDS]) -> MergeFrag {
     MergeFrag {
         in_off: fragment.in_off,
         out_off: (result & !DEDUP_OWNED) + bases[fragment.shard],
