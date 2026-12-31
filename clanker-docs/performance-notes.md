@@ -4,6 +4,33 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reserve more space for distinct shared definitions in small pools (2026-12-30)
+
+When enough lookups justify building a first-definition index, each
+run builds its own table. A single worker was growing and rehashing
+that table several times during a link with many shared libraries.
+With one run, reserve up to 65,536 keys. With two, reserve up to 32,768
+each. Larger pools keep the existing cap of 16,384 per run.
+
+A library's export count can overstate how many new names it adds.
+Space up to 32 sample points across all exports in the run. Take two
+keys from each library that reaches a point and has at least two keys.
+Keep the smaller cap if more than a quarter of the sampled keys repeat.
+The estimate affects allocation only. Insertion still visits every key
+in library order.
+
+Sampling the first 32 libraries cost about 5% on a group with repeated
+exports at the end. Skipping small libraries missed cases with hundreds
+of them. Allowing up to half of the sample to repeat caused 6% more
+minor page faults in a two-worker link. The stricter threshold
+removed the slowdown in both library orders.
+
+On Linux x86-64, whole-link user instructions fell by 3.8% with
+one worker and 2.7% with two for Surf. A link with 240 libraries
+of 250 distinct names each and 96 clients with 128 imports each
+took 6.8% fewer instructions with one worker. Median elapsed time
+fell from 19.4 to 17.7 ms in 200 pairs across ten executable copies.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker

@@ -80,26 +80,55 @@ fn an_index_answers_as_the_walk_does() {
 }
 
 #[test]
-fn the_index_can_grow_past_its_initial_reservation() {
+fn the_first_provider_survives_underestimated_and_overestimated_runs() {
     let storage = LinkStorage::new();
     let image = bald_test_support_elf_images::shared_image(0x12);
-    let names: Vec<_> = (0..32_000).map(|i| format!("name{i}")).collect();
-    bald_test_support_par::par(|par| {
-        let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
-        let symbol = *one.defs.get(b"f1").unwrap();
-        let mut defs = Map::default();
-        for name in &names {
-            defs.insert(name.as_bytes(), symbol);
-        }
-        let many = one.with_defs(defs);
-        let index = FirstDefinitions::new(par, vec![&many, &one, &many], usize::MAX);
-        assert!(index.is_indexed());
-        for name in &names {
-            assert_eq!(index.get(name.as_bytes()).unwrap().0, 0);
-        }
-        assert_eq!(index.get(b"f1").unwrap().0, 1);
-        assert!(!index.has_key(b"missing"));
-    });
+    let names: Vec<_> = (0..40_000).map(|i| format!("name{i}")).collect();
+    for workers in [1, 2, 6] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+            let symbol = *one.defs.get(b"f1").unwrap();
+            let library = |from, to| {
+                let mut definitions = Map::default();
+                for name in &names[from..to] {
+                    definitions.insert(name.as_bytes(), symbol);
+                }
+                one.with_defs(definitions)
+            };
+            let shared = library(0, 512);
+            let wide = library(0, names.len());
+            // Repeated exports before a much larger set of distinct names.
+            let mut repeated = vec![&shared; 32];
+            repeated.extend([&wide, &one]);
+            let index = FirstDefinitions::new(par, repeated, usize::MAX);
+            assert!(index.is_indexed());
+            for (i, name) in names.iter().enumerate() {
+                let expected = if i < 512 { 0 } else { 32 };
+                assert_eq!(index.get(name.as_bytes()).unwrap().0, expected);
+            }
+            assert_eq!(index.get(b"f1").unwrap().0, 33);
+            // Small libraries contribute to the estimate too. Their keys may
+            // also appear in a later library that crosses several sample points.
+            let small = library(0, 192);
+            let mut many = vec![&small; 120];
+            many.extend([&wide, &one]);
+            let index = FirstDefinitions::new(par, many, usize::MAX);
+            assert!(index.is_indexed());
+            assert_eq!(index.get(names[191].as_bytes()).unwrap().0, 0);
+            assert_eq!(index.get(names[192].as_bytes()).unwrap().0, 120);
+            assert_eq!(index.get(b"f1").unwrap().0, 121);
+
+            // The same names in two libraries can also cost less than the estimate.
+            let index = FirstDefinitions::new(par, vec![&one, &wide, &wide, &shared], usize::MAX);
+            assert!(index.is_indexed());
+            assert_eq!(index.get(b"f1").unwrap().0, 0);
+            for name in &names {
+                assert_eq!(index.get(name.as_bytes()).unwrap().0, 1);
+            }
+            assert!(!index.has_key(b"missing"));
+        });
+    }
 }
 
 #[test]

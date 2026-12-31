@@ -93,8 +93,8 @@ theorem add_keys_ok {names : Library σ → List (Slice Std.U8)} {u : Library σ
 def stored (n : Nat) : Std.U32 := ⟨BitVec.ofNat _ n⟩
 
 /-- What one task does with its libraries. -/
-abbrev fill (c : Std.Usize) (x : Std.Usize × Slice (Library σ)) : Result Names :=
-  FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c x
+abbrev fill (groups c : Std.Usize) (x : Std.Usize × Slice (Library σ)) : Result Names :=
+  FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call (groups,c) x
 
 /-- `m` leads each name to the first of these libraries that has it. The first library has the number `base`. -/
 def Leads (names : Library σ → List (Slice Std.U8)) (base : Nat) (us : List (Library σ)) (m : Names) : Prop :=
@@ -159,14 +159,11 @@ private theorem passed {α β : Type} {m : Result α} {f : α → Result β} {ou
   cases m <;> simp_all
 
 /-- After costing the run, the reservation starts the same empty map. -/
-private theorem reserved {c at_ : Std.Usize} {s : Slice (Library σ)} {m : Names}
-    (made : fill c (at_,s) = ok m) : fillLoop c at_ s = ok m := by
+private theorem reserved {groups c at_ : Std.Usize} {s : Slice (Library σ)} {m : Names}
+    (made : fill groups c (at_,s) = ok m) : fillLoop c at_ s = ok m := by
   unfold fill FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call at made
-  simp only [core.slice.Slice.iter,Std.bind_ok] at made
   obtain ⟨_,_,made⟩ := passed made
-  obtain ⟨_,_,made⟩ := passed made
-  obtain ⟨_,_,made⟩ := passed made
-  simp only [rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default,
+  simp only [core.slice.Slice.iter,rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default,
     std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher,
     Iterator.enumerate.trait_default,Iterator.enumerate.default,Std.bind_ok] at made
   exact made
@@ -174,10 +171,10 @@ private theorem reserved {c at_ : Std.Usize} {s : Slice (Library σ)} {m : Names
 open Classical in
 /-- The maps of all tasks, asked one after the other: each task has the next `n` libraries of the list. -/
 theorem runs_ok
-    {names : Library σ → List (Slice Std.U8)} (n : Std.Usize) (v : List (Library σ)) (walks : ∀ u ∈ v, Walks names u) (small : v.length ≤ Std.Usize.max) :
+    {names : Library σ → List (Slice Std.U8)} (groups n : Std.Usize) (v : List (Library σ)) (walks : ∀ u ∈ v, Walks names u) (small : v.length ≤ Std.Usize.max) :
     ∀ (xs : List (Std.Usize × Slice (Library σ))) (i : Nat) (ms : List Names),
       (∀ (j : Nat) x, xs[j]? = some x → x.1.val = i+j ∧ x.2.val = (v.drop ((i+j)*n.val)).take n.val ∧ (i+j)*n.val ≤ v.length) →
-      bald_par.each (fill n) xs = ok ms →
+      bald_par.each (fill groups n) xs = ok ms →
       ∀ q, ms.findSome? (look · q) = (((v.drop (i*n.val)).take (xs.length*n.val)).findIdx? fun u => decide (q ∈ names u)).map fun j => stored (i*n.val + j)
   | [], i, ms, _, ran => by
     cases ParseRun.same (show ok [] = ok ms from ran)
@@ -192,7 +189,7 @@ theorem runs_ok
     obtain ⟨m',run,leads⟩ := fill_ok (names := names) n x.1 x.2 (fun u mem => walks u (by
       rw [part] at mem; exact List.mem_of_mem_drop (List.mem_of_mem_take mem))) (by rw [at_]; omega)
     cases ParseRun.same ((reserved (s := x.2) (at_ := x.1) (c := n) one).symm.trans run)
-    have later := runs_ok n v walks small xs (i+1) rest (fun j y h => by
+    have later := runs_ok groups n v walks small xs (i+1) rest (fun j y h => by
       have := places (j+1) y h
       rwa [show i+(j+1) = i+1+j by omega] at this) go
     intro q
@@ -258,7 +255,7 @@ theorem new_ok {names : Library σ → List (Slice Std.U8)} {par} {v : alloc.vec
       have := Nat.le_mul_of_pos_right v.val.length pos
       exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr (by rw [Nat.succ_mul]; omega))
     obtain ⟨xs,numbered,items,places⟩ := ParLaws.numbered_ok (bald_par.pieces run.val (alloc.vec.Vec.deref v)) 0 (by omega)
-    have each := ParLaws.collect_map (ParLaws.gives_enumerate (ParLaws.gives_chunks par (alloc.vec.Vec.deref v) run) numbered) _ run made
+    have each := ParLaws.collect_map (ParLaws.gives_enumerate (ParLaws.gives_chunks par (alloc.vec.Vec.deref v) run) numbered) _ (few,run) made
     have length : xs.length = (v.val.length + run.val - 1) / run.val := by rw [← many,← items,List.length_map]
     have reach : v.val.length ≤ xs.length * run.val := by
       rw [length]
@@ -266,7 +263,7 @@ theorem new_ok {names : Library σ → List (Slice Std.U8)} {par} {v : alloc.vec
       have part := Nat.mod_lt (v.val.length + run.val - 1) pos
       rw [Nat.mul_comm] at whole; omega
     intro q
-    have all := runs_ok run v.val walks small xs 0 ms.val (fun j x at_ => by
+    have all := runs_ok few run v.val walks small xs 0 ms.val (fun j x at_ => by
       obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.mp at_
       have one : x.1.val = j := by
         have := congrArg (·[j]?) places
