@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -253,9 +254,15 @@ class Publish(unittest.TestCase):
         gone = urllib.error.HTTPError("https://example.org", 404, "not found", {}, None)
         with patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=gone):
             self.assertIn("404", dataset.fetch_source(info))
-        with patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=TimeoutError("slow")):
-            with self.assertRaises(SystemExit):
-                dataset.fetch_source(info)
+        slow = subprocess.CalledProcessError(28, "curl")
+        with (patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=TimeoutError("slow")),
+              patch.object(dataset.subprocess, "run", side_effect=slow), patch.dict(dataset.UNREACHED, clear=True)):
+            self.assertIn("later", dataset.fetch_source(info))
+            self.assertEqual(list(dataset.UNREACHED), ["one"])
+            dataset.UNREACHED.update(two="", three="", four="")
+            with patch.object(dataset, "chosen", return_value=({}, {}, [("config",), ("release", "one", 1, "one: (it may be there later)")])):
+                with self.assertRaisesRegex(SystemExit, "too many"):
+                    self.publish()
 
     def test_licence_text(self):
         self.assertIn("Permission", dataset.licence_text(self.source("one", ("LICENSES/MIT.txt", LICENCE))))

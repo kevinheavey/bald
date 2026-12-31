@@ -114,8 +114,14 @@ def address(url):
     return re.sub(r"^https://www\.apache\.org/dyn/closer\.(?:lua|cgi)\?(?:.*&)?path=/?([^&]+).*", r"https://archive.apache.org/dist/\1", url)
 
 
+# Formulae whose source could not be fetched, though it may be there later.
+UNREACHED = {}
+
+
 def fetch_source(info):
-    """Download a formula's source archive. The problem, or None. A failure that may pass is an error: left out for it, a formula would go unnoticed."""
+    """Download a formula's source archive. The problem, or None. One that may pass is noted in `UNREACHED`."""
+    if info["name"] in UNREACHED:
+        return UNREACHED[info["name"]]
     source = info["source"] or {}
     if not re.fullmatch("[0-9a-f]{64}", source.get("checksum") or ""):
         return "its source has no checksum"
@@ -144,7 +150,7 @@ def fetch_source(info):
         time.sleep(2**attempt)
     part.unlink(missing_ok=True)
     if not gone:
-        raise SystemExit(f"{info['name']}: {problem}")
+        problem = UNREACHED[info["name"]] = f"{problem} (it may be there later)"
     print(f"{info['name']}: {problem}", flush=True)
     return problem
 
@@ -285,6 +291,11 @@ def publish(place):
     old, sums = CORPUS.before(place)
     kept, wanted, left_out = chosen()
     new_out = left_out[1:]
+    # A server can be gone for a while. When there are more, or when many links need it, the fault may be here, and nothing may go unnoticed.
+    if lost := [row for row in new_out if "(it may be there later)" in row[3]]:
+        print(f"UNREACHED: {' '.join(sorted(UNREACHED))}, for which {len(lost)} rows are left out. Capture these formulae again: {' '.join(sorted({row[1] for row in lost}))}")
+        if len(UNREACHED) > 3 or len(lost) > 20:
+            raise SystemExit("too many sources cannot be downloaded")
     before = {}
     if old:
         source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)

@@ -161,8 +161,9 @@ def check(place):
     for row in texts:
         info = dict(name=row["formula"], source=dict(url=row["source"], checksum=row["sha256"]))
         if problem := dataset.fetch_source(info):
-            sys.exit(f"{row['formula']}: {problem}")
-        sources[row["sha256"]] = dataset.source_path(info)
+            print(f"  not searched, so that more texts may be reported: {row['formula']}: {problem}")
+        else:
+            sources[row["sha256"]] = dataset.source_path(info)
     for shorter in (False, True):
         needles = {key: endings(*key) if shorter else [key[1]] for key in left}
         wanted = sorted({text for found in needles.values() for text in found})
