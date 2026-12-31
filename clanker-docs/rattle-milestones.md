@@ -4,6 +4,8 @@ This is the working checklist for the research branch. [The audit](rattle-audit.
 
 The automatic target is Rattle's Rust dialect. Native Rattle support modules, external calls and mixed-language links are counted separately. A whole-program native Rattle rewrite remains a research question. The [language comparison](rattle-feasibility.md#what-does-native-rattle-buy) covers which guarantees can also be expressed with the dialect.
 
+The [31 December release survey](rattle-integration.md#release-survey-with-raw-descriptor-transfer) passed Rattle's MIR check for **392 of 1,556 selected packages**. These include 350 workspace packages and 42 external dependencies. The only new pass was `bald-subprocess`. Twelve packages failed directly, dependencies blocked 1,151, and one package supplied partial C bindings.
+
 ## 1. Method selection
 
 - [x] Identify final-method conflicts by the resolved standard trait and method.
@@ -150,6 +152,8 @@ The [execution and file lease survey](rattle-integration.md#release-survey-with-
 - [x] Compare the [SDK tool lookup](rattle-integration.md#sdk-tool-lookup) with Rust twice on six Linux cases. The generated client checks retry selection, argument forwarding, both output streams and typed errors. Native Windows execution remains untested.
 - [x] Check [isolated requests](rattle-integration.md#isolated-process-requests) with Rust and Rattle senders and receivers. All 96 combinations and repeats matched. The process adapter uses Rust's process implementation and the runtime check uses an unproved build.
 - [x] Compare [output publication and cleanup](rattle-integration.md#ordinary-rename-publication-and-signal-handling) on Linux. Check ordinary rename, exchange failure, rollback, bounded cleanup, redelivery of pending signals and a file-backed fault in a separate process.
+- [x] Compare [subprocess completion and descriptor cleanup](rattle-integration.md#release-survey-with-raw-descriptor-transfer) against Rust, including the failure to open `/dev/null`, signal status and release of executable pages.
+- [ ] Translate [bald-input-types and all its release dependencies](rattle-integration.md#release-dependencies-of-bald-input-types). Report remaining partial bindings separately.
 - [ ] Join input loading, archive partitioning, parsing, resolution, layout, relocation and output generation.
 - [ ] Exercise compression, LTO, CLI and diagnostics, integration tests and representative complete links.
 - [ ] Compare outputs, execution, wall time, CPU, peak memory, allocations, scaling and assurance guarantees.

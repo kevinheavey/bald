@@ -4,10 +4,11 @@ from graphlib import TopologicalSorter
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from application import target_units
-from verified import TARGET, completed, package, tree_hash
+from verified import ROOT, TARGET, completed, package, tree_hash
 
 PASS = "passed MIR"
 BINDINGS = {"partial bindings", "native declarations"}
@@ -55,6 +56,8 @@ def outcomes(plan, probes, coverage):
         roots[name] = causes
         counts["external" if entry["external"] else "workspace"][stage] += 1
         if stage == PASS:
+            if probes[name] != {"stage": PASS}:
+                raise ValueError(f"unexpected MIR success record for {name}")
             passed.add(name)
             if kind in ("experimental", "compatibility"):
                 changed.add(name)
@@ -79,7 +82,7 @@ def outcomes(plan, probes, coverage):
             or any(type(coverage[k.replace(" ", "_")]) is not int
                    or coverage[k.replace(" ", "_")] != totals[k] for k in BINDINGS)):
         raise ValueError("survey totals do not match package outcomes")
-    return dict(passed=passed, manual=manual, foreign=foreign, stages=records,
+    return dict(passed=passed, manual=manual, foreign=foreign, stages=records, graph=graph,
                 totals=counts, progress=progress, selected=len(packages))
 
 
@@ -151,18 +154,54 @@ def capture(path):
     identity = dict(cargo=manifest["sha256"]["cargo-units.json"], tools={k: tools[k] for k in TOOL_KEYS},
                     sources=evidence, scripts=scripts, epoch=survey["source_date_epoch"])
     summary = dict(run=path.name, survey_status=manifest["status"], translator=tools["translator_sha256"],
+                   bald_revision=tools["bald_revision"],
                    selected=result["selected"], progress=result["progress"], rust=survey["comparison"],
                    passes_with_foreign_edits=len(result["foreign"]), stages=result["totals"])
     return dict(**result, identity=identity, summary=summary, outputs=outputs)
 
 
-def compare(old, new):
-    if old["identity"] != new["identity"]:
+def research_diff(repo, before, after):
+    """Check both local commit objects against the production tree, without using the working tree."""
+    def git(*args):
+        return subprocess.check_output(["git", "--no-replace-objects", "-C", str(repo), *args],
+                                       stderr=subprocess.PIPE)
+
+    try:
+        for revision in (before, after):
+            if (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision)
+                    or git("cat-file", "-t", revision) != b"commit\n"):
+                raise ValueError("expected a complete Bald commit ID")
+        changes = git("diff-tree", "-r", "--no-renames", "--no-commit-id", "--name-only",
+                      "--ignore-submodules=none", "-z", before, after, "--")
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError("cannot check both Bald revisions in the local repository") from exc
+    paths = changes.split(b"\0")
+    if paths.pop() != b"":
+        raise ValueError("truncated Git diff")
+    for path in paths:
+        if not (path.startswith(b"scripts/rattle/") or re.fullmatch(rb"clanker-docs/rattle-[^/]+\.md", path)):
+            raise ValueError(f"Bald source changed outside the research files: {path!r}")
+    return len(paths)
+
+
+def check_identity(first, second):
+    if first == second:
+        return 0
+    left = first.get("tools", {}).get("bald_revision")
+    right = second.get("tools", {}).get("bald_revision")
+    if (not left or not right or left == right
+            or {**first, "tools": {**first["tools"], "bald_revision": right}} != second):
         raise ValueError("different revision, toolchain, source, Cargo units or build directives")
+    return research_diff(ROOT.parents[2], left, right)
+
+
+def compare(old, new):
+    paths = check_identity(old["identity"], new["identity"])
     before, after = old["passed"], new["passed"]
     changes = [dict(package_id=s["package_id"], target=s["target"])
                for s, a, b in zip(old["identity"]["scripts"], old["outputs"], new["outputs"], strict=True) if a != b]
     return dict(scope="Rattle MIR on the selected release graph. Separate checks cover execution and proofs.",
+                changed_research_paths=paths,
                 before=old["summary"], after=new["summary"], build_script_stdout_changed=changes,
                 retained=len(before & after), gained=sorted(after-before),
                 lost={k: new["stages"][k] for k in sorted(before-after)},
