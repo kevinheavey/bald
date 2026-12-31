@@ -72,14 +72,14 @@ FAILS = re.compile(r"\bfail\b")
 FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_decide)\b", re.M)
 
 
-def borrow(crates):
+def borrow(crates, read):
     """Put the entries that these use from other catalogs, written FORMAT/ENTRY, in front of them."""
-    found, read = {}, {}
+    found = {}
     for name, crate in crates.items():
         for used in crate.get("uses", []):
             form, _, entry = used.rpartition("/")
             if form:
-                others = read.get(form) or read.setdefault(form, catalog(None if form == "shared" else form)[0])
+                others = catalog(None if form == "shared" else form, read)[0]
                 deep = [*others[entry]["uses"], entry]
                 # Proofs that an entry shares with another name that one's translation.
                 for other in [*(others[one]["like"] for one in deep if "like" in others[one]), *deep]:
@@ -89,7 +89,12 @@ def borrow(crates):
     return found | crates
 
 
-def catalog(form):
+def catalog(form, read=None):
+    """Share validated dependencies only within this batch of catalogs."""
+    if read is None:
+        read = {}
+    if form in read:
+        return read[form]
     stem = f"crates-aeneas-{form}" if form else "crates-aeneas"
     mutations = ROOT / f"scripts/{stem}-mutations.tsv"
     crates = tomllib.loads((ROOT / f"scripts/{stem}.toml").read_text())
@@ -99,7 +104,7 @@ def catalog(form):
         rows = list(reader)
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
-    crates = borrow(crates)
+    crates = borrow(crates, read)
     for i, (name, crate) in enumerate(crates.items()):
         if "borrowed" in crate:
             continue
@@ -126,24 +131,23 @@ def catalog(form):
         if repeated := [theorem for theorem, times in Counter(sum(crate["modules"].values(), [])).items() if times > 1]:
             raise ValueError(f"{name} has several theorems named {', '.join(repeated)}")
         for j, (module, theorems) in enumerate(crate["modules"].items()):
-            if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
+            text = (SRC / f"{module}.lean").read_text()
+            imported = set(IMPORTS.findall(text))
+            if late := set(list(crate["modules"])[j:]) & imported:
                 raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
             # Another crate's entry would compile it only if both are in the same shard.
-            if absent := {other for other in imports(SRC / f"{module}.lean")
+            if absent := {other for other in imported
                           if (SRC / f"{other}.lean").exists()} - {*crate["modules"], *there}:
                 raise ValueError(f"{name} does not list {sorted(absent)}, which {module} imports")
-            lines = (SRC / f"{module}.lean").read_text().splitlines()
-            for theorem in theorems:
-                if f"#print axioms {theorem}" not in lines or not any(
-                        re.match(rf"theorem {re.escape(theorem)}(?:\s|$)", line) for line in lines):
-                    raise ValueError(f"{module}.{theorem} is missing or unaudited")
+            check_theorems(module, theorems, text)
     for row in rows:
         source = (ROOT / "crates" / source_crate(row) / row["file"].rpartition(":")[2]).read_text()
         theorems = crates[row["crate"]]["modules"].get(row["module"], [])
         if (not all(row.values()) or row["before"] == row["after"] or row["clean"] == row["mutant"]
                 or source.count(row["before"]) != 1 or row["theorem"] not in theorems):
             raise ValueError(f"invalid, stale or ambiguous mutation {row['case']}")
-    return crates, rows
+    read[form] = crates, rows
+    return read[form]
 
 
 @contextmanager
@@ -268,8 +272,27 @@ def source_crate(row):
     return f"bald-{row['file'].rpartition(':')[0] or row['crate']}"
 
 
+IMPORTS = re.compile(r"^(?:public |meta )*import\s+(?:all\s+)?(\w+)", re.M)
+
+
 def imports(path):
-    return re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\w+)", path.read_text(), re.M)
+    return IMPORTS.findall(path.read_text())
+
+
+def check_theorems(module, theorems, text):
+    """Index exact audit lines and declaration names once per module."""
+    if not theorems:
+        return
+    lines = set(text.splitlines())
+    declared = {match[1] for line in lines if line.startswith("theorem ") and (match := re.match(r"theorem (\S+)", line))}
+    for theorem in theorems:
+        # Quoted Lean identifiers can contain spaces.
+        if not theorem or re.search(r"\s", theorem):
+            pattern = re.compile(rf"theorem {re.escape(theorem)}(?:\s|$)")
+            if any(map(pattern.match, lines)):
+                declared.add(theorem)
+        if theorem not in declared or f"#print axioms {theorem}" not in lines:
+            raise ValueError(f"{module}.{theorem} is missing or unaudited")
 
 
 def header(path):
@@ -1536,14 +1559,15 @@ def main():
             if not args.keep:
                 shutil.rmtree(out)
         sys.exit(not worked)
+    read = {}
     if args.references:
-        crates = [crate for form in [None, *FORMATS] for crate in catalog(form)[0].values()]
+        crates = [crate for form in [None, *FORMATS] for crate in catalog(form, read)[0].values()]
         with tempfile.TemporaryDirectory() as temp:
             with compile_references(crates, Path(temp)):
                 pass
         return
     formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
-    catalogs = [catalog(None if name == "shared" else name) for name in formats]
+    catalogs = [catalog(None if name == "shared" else name, read) for name in formats]
     if args.check:
         if stray := [line for name, (crates, _) in zip(formats, catalogs) for line in stray_lines(name, crates)]:
             sys.exit("\n".join(stray))

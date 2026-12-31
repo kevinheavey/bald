@@ -124,10 +124,10 @@ def main():
     rev = None if args.all else args.rev or git("merge-base", "HEAD", "origin/main").strip()
     touched = set() if args.all else set(git("diff", "--name-only", rev).splitlines())
     # Entries, also of several catalogs, can share an edit.
-    users = {}
+    users, read = {}, {}
     for form in args.format or ["shared", *runner.FORMATS]:
         stem = "" if form == "shared" else form
-        found = runner.catalog(stem)[1]
+        found = runner.catalog(stem or None, read)[1]
         if not args.all:
             found = affected(found, rows_at(rev, f"scripts/crates-aeneas{stem and '-' + stem}-mutations.tsv"), touched)
         for row in found:

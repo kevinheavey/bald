@@ -174,8 +174,9 @@ class StaleCrate(unittest.TestCase):
         """Every crate that a catalog edits as a dependency has a version to mark, also in the lock file."""
         script = start(SCRIPT.parents[1])
         lock = (script.ROOT / "Cargo.lock").read_text()
+        read = {}
         edited = {script.source_crate(row) for form in [None, *script.FORMATS]
-                  for row in script.catalog(form)[1] if ":" in row["file"]}
+                  for row in script.catalog(form, read)[1] if ":" in row["file"]}
         self.assertTrue(edited)
         for name in edited:
             manifest = script.mark_edited((script.ROOT / "crates" / name / "Cargo.toml").read_text(), name)
@@ -340,6 +341,17 @@ class Examples(unittest.TestCase):
             self.assertEqual(script.check_meanings("elf", {"a"}, {}), [])
 
 
+class Theorems(unittest.TestCase):
+    def test_names_and_audits(self):
+        check = start(SCRIPT.parents[1]).check_theorems
+        check("M", ["a.b'", "«two words»"], "theorem a.b'\t: True\n#print axioms a.b'\n"
+              "theorem «two words»\n#print axioms «two words»")
+        for declaration, audit in [("ab", "a"), ("a:", "a"), ("a", "ab"), ("a", "a "), (" a", "a")]:
+            with self.subTest(declaration=declaration, audit=audit):
+                with self.assertRaisesRegex(ValueError, "M.a is missing or unaudited"):
+                    check("M", ["a"], f"theorem {declaration} : True\n#print axioms {audit}")
+
+
 class Joins(unittest.TestCase):
     def test_borrowed(self):
         """An entry without code of its own joins proofs, also of another catalog, which checks them itself."""
@@ -361,7 +373,11 @@ class Joins(unittest.TestCase):
             write("", '[a]\nroots = ["crate::f"]\ncases = "Own"\nmodules = { Own = ["own"] }\n', [row[field] for field in script.FIELDS])
             join = '[both]\nuses = ["shared/a"]\nmodules = { Join = ["join"] }\n'
             write("-elf", join)
-            crates, _ = script.catalog("elf")
+            read = {}
+            shared = script.catalog(None, read)
+            crates, _ = script.catalog("elf", read)
+            self.assertIs(script.catalog(None, read), shared)
+            self.assertNotIn("borrowed", shared[0]["a"])
             self.assertEqual([*crates], ["a", "both"])
             self.assertEqual((crates["a"]["borrowed"], crates["both"]["uses"], crates["both"]["roots"]), ("shared", ["a"], []))
             wanted, _, rows = script.shard(crates, [], 1, [0])
