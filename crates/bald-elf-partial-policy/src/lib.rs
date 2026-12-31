@@ -139,15 +139,36 @@ pub fn used_roots(
     mut roots: Vec<bald_script_name::Name>,
     force: &mut Option<Vec<bald_script_name::Name>>,
 ) -> Vec<bald_script_name::Name> {
+    if !args.elf.linking.ld_lld || args.elf.dynamic.undefined.is_empty() {
+        return roots;
+    }
     let script = args.elf.script.script_sections.as_ref();
+    // LLD can define and export a requested image bound without an input
+    // mentioning it. Check the literal option before interpreting __real_.
+    let bounds = !args.elf.output_kind.is_relocatable() && script.is_none_or(|script| script.insert().is_some());
+    // A definition redirected to a wrapper still declares the original
+    // spelling. Its script controls the name, including hidden PROVIDEs.
+    let redirected = std::cell::LazyCell::new(|| {
+        script
+            .into_iter()
+            .flat_map(|script| script.symbol_assignments())
+            .filter_map(|a| a.wrapped_name.as_deref())
+            .filter_map(|(name, real)| (!real).then_some(name.as_bytes()))
+            .collect::<std::collections::HashSet<_>>()
+    });
+    let from_inputs = args.elf.dynamic.undefined.iter().filter(|name| {
+        !bounds
+            || !bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name.as_bytes())
+            || (!args.elf.dynamic.wrap.is_empty() && redirected.contains(name.as_bytes()))
+    });
     // The names that a script's PROVIDEs define, gathered once: a root that no input mentions looks here.
     let provided = std::cell::LazyCell::new(|| {
         let assignments = script.into_iter().flat_map(|script| script.effective_assignments());
         assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect::<std::collections::HashSet<_>>()
     });
-    if args.elf.linking.ld_lld && !args.elf.dynamic.undefined.is_empty() && !args.elf.dynamic.wrap.is_empty() {
+    if !args.elf.dynamic.wrap.is_empty() {
         return wrapped_used_roots(
-            &args.elf.dynamic.undefined,
+            from_inputs,
             &args.elf.dynamic.wrap,
             files.iter().flat_map(|file| {
                 file.symbols[file.first_global..].iter().map(|symbol| (file.sym_name(symbol), !symbol.is_undef()))
@@ -157,30 +178,23 @@ pub fn used_roots(
             |name| provided.contains(name),
         );
     }
-    if args.elf.linking.ld_lld && !args.elf.dynamic.undefined.is_empty() {
-        let mut unseen: std::collections::BTreeSet<&[u8]> =
-            args.elf.dynamic.undefined.iter().map(|name| name.as_bytes()).collect();
-        for file in files {
-            for symbol in &file.symbols[file.first_global..] {
-                let name = file.sym_name(symbol);
-                unseen.remove(name);
-                if let Some(at) = name.windows(2).position(|w| w == b"@@") {
-                    unseen.remove(&name[..at]);
-                }
-            }
-            if unseen.is_empty() {
-                break;
+    let mut unseen: std::collections::BTreeSet<&[u8]> = from_inputs.map(bald_script_name::Name::as_bytes).collect();
+    if unseen.is_empty() {
+        return roots;
+    }
+    for file in files {
+        for symbol in &file.symbols[file.first_global..] {
+            let name = file.sym_name(symbol);
+            unseen.remove(name);
+            if let Some(at) = name.windows(2).position(|w| w == b"@@") {
+                unseen.remove(&name[..at]);
             }
         }
-        // Without SECTIONS, LLD defines a demanded `_end` or `etext`, and can export it.
-        let bounds = !args.elf.output_kind.is_relocatable() && script.is_none_or(|script| script.insert().is_some());
-        roots.retain(|name| {
-            let name = name.as_bytes();
-            !unseen.contains(name)
-                || bounds && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
-                || provided.contains(name)
-        });
+        if unseen.is_empty() {
+            break;
+        }
     }
+    roots.retain(|name| !unseen.contains(name.as_bytes()) || provided.contains(name.as_bytes()));
     roots
 }
 
@@ -206,7 +220,7 @@ fn root_use<'a, const BITS: u8>(uses: &mut RootUses<'a>, remaining: &mut usize, 
     }
 }
 fn wrapped_used_roots<'a>(
-    options: &[bald_script_name::Name],
+    options: impl IntoIterator<Item = &'a bald_script_name::Name>,
     wrap: &[String],
     symbols: impl Iterator<Item = (&'a [u8], bool)>,
     mut roots: Vec<bald_script_name::Name>,
@@ -217,7 +231,7 @@ fn wrapped_used_roots<'a>(
     let wrapped: std::collections::HashSet<_> = wrap.iter().map(String::as_bytes).collect();
     // Replace the existing root set, recording raw GC mentions (1) separately
     // from actual unredirected uses/definitions that justify forcing (2).
-    let mut uses: RootUses<'_> = options.iter().map(|name| (root_key(name.as_bytes(), &wrapped), 0)).collect();
+    let mut uses: RootUses<'_> = options.into_iter().map(|name| (root_key(name.as_bytes(), &wrapped), 0)).collect();
     let mut remaining = uses.len();
     for (name, defined) in symbols {
         let key = root_key(name, &wrapped);

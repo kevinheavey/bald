@@ -473,8 +473,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   does not suffice. Garbage collection and identical-code folding use
   the same rule as the final export list.
 - In both modes `-u _end` (or another image bound, such as `etext`) defines
-  the name, and `-E` then exports it. With `-E` alone GNU mode exports `_end`,
-  `_edata` and `__bss_start`, as GNU ld does; LLD mode exports none.
+  the name, and `-E` then exports it. An unrelated `--wrap` preserves
+  these requests. A script can hide the name with `PROVIDE_HIDDEN`
+  even when the link wraps that same bound. With `-E` alone GNU mode
+  exports `_end`, `_edata` and `__bss_start`. LLD mode exports none.
+  (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
 - In GNU mode a GOT reference to a library's weak `environ` imports that name
   alone. GNU ld also lists the strong alias `__environ` as undefined. Nothing
   refers to that entry. With a copy relocation all the aliases are exported.
