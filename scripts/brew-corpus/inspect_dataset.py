@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 
@@ -17,6 +18,8 @@ from corpus_scan import KNOWN, domains, endings, no_address, scan, works
 from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
 
 ARCHIVE_LIMIT = 16 << 30
+# Between two string literals of C that the compiler joins, also in a macro of several lines.
+JOINT = re.compile(rb'"(?:\s|\\\r?\n|//[^\n]*\n)*"')
 # Exact texts that no source has as text, each looked at with the bytes around it.
 REVIEWED = {
     ("address", b"tools@fidoalliance.org"): "in the FIDO Alliance's public test certificates, which libfido2's source has as numbers",
@@ -24,6 +27,8 @@ REVIEWED = {
     ("address", b"0@v.me"): "numbers of a table in libcerf's tests",
     ("environment", b'USERNAME="jeremy"'): "a made-up user in Tor's tests, whose source has it with escaped quotes",
     ("address", b"drectve@comp.id"): "the end of .drectve and then @comp.id, names in the COFF files that LLVM's code writes",
+    ("address", b"brew@Tahoe-arm64.local"): "the machine on which Homebrew built its Open MPI, whose library says so",
+    ("address", b"Jl4z@c.gm"): "bytes of a Korean character table of Perl's Encode",
     ("address", b"r@i.fmy"): "bytes amid others by chance in debug information of embree",
     ("address", b"7@karen8.jpg"): "an image of leptonica's tests, after another byte",
     ("address", b"o@fish24.jpg"): "an image of leptonica's tests, after another byte",
@@ -75,6 +80,10 @@ def in_source(job):
             total += len(data)
             data = tail+data
             seen = {needle for needle in left if needle in data}
+            # A long text can be in several string literals, one after the other.
+            if any(len(needle) > 24 and needle[:12] in data for needle in left-seen):
+                joined = JOINT.sub(b"", data)
+                seen |= {needle for needle in left if needle in joined}
             found |= seen
             left -= seen
             tail = data[-overlap:]
@@ -83,6 +92,25 @@ def in_source(job):
         if total > ARCHIVE_LIMIT:
             raise ValueError(f"{path} unpacks to too much")
     return found
+
+
+def shown(place, index, wanted):
+    """For each flagged text, by its file's hash, the formulae with links that use the file, and the bytes around the text."""
+    def data(row):
+        with open(place/row["pack"], "rb") as pack:
+            pack.seek(int(row["offset"]))
+            return subprocess.run(["zstd", "-dcq"], input=pack.read(int(row["stored_size"])), stdout=subprocess.PIPE, check=True).stdout
+    users = defaultdict(set)
+    for row in index.values():
+        if row["kind"] == "record" and (place/row["pack"]).exists():
+            text = data(row)
+            for sha in {sha for sha, _ in wanted if sha.encode() in text}:
+                users[sha].add(json.loads(text)["formula"])
+    for sha, text in wanted:
+        if sha in index:
+            found = data(index[sha])
+            at = max(found.find(text), found.find(text.decode("latin-1").encode("utf-16-le")))
+            yield f"{sha[:12]} of {', '.join(sorted(users[sha])) or 'no link'}: {found[max(0, at-60):at+len(text)+60]!r}"
 
 
 def check(place):
@@ -147,6 +175,7 @@ def check(place):
     left -= noise
     reviewed = left & set(REVIEWED)
     left -= reviewed
+    print("".join(f"  around it: {line}\n" for line in shown(place, index, [(min(files[key]), key[1]) for key in sorted(left)])), end="")
     for what, text in sorted(left):
         names = sorted(files[what, text])
         wrong.append((names[0], f"{what}: {text.decode('latin-1')!r}, which no source has ({len(names)} files)"))

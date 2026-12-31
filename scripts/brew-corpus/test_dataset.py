@@ -181,11 +181,25 @@ class Publish(unittest.TestCase):
                     self.check(place)
                 self.assertIn(reason, str(shown.call_args_list))
 
+    def test_flagged_text_is_shown(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        self.capture(1, "release", {"a.o": macho(1, b"before\0someone.else@mail.example.org\0after")}, [info])
+        place = self.publish()
+        with patch("builtins.print") as shown, self.assertRaises(SystemExit):
+            self.check(place)
+        self.assertRegex(str(shown.call_args_list), r"of some: .*before.*someone\.else@mail\.example\.org.*after")
+
+    def test_text_in_several_literals(self):
+        text = b"eyJhbGciOiJub25lIn0.eyJzdWIiOiJmdWJhciIsImlhdCI6MS4wMDB9."
+        self.source("some", ("a.c", b'"eyJhbGciOiJub25lIn0" // {}\n "." \\\n  "eyJzdWIiOiJmdWJhciIsImlhdCI6MS4wMDB9" "."'))
+        archive = next((dataset.ROOT/"sources").iterdir())
+        self.assertEqual(inspect_dataset.in_source((archive, [text, b"eyJhbGciOiJub25lIn0.eyJvdGhlciI6MX0."])), {text})
+
     def test_addresses(self):
         domains = {"BT", "COM", "TH"}
-        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"F@U.TH", b"L-C@L.CAL", b"Y9@1.tgm", b"Y.-Y@-Yt.Yv", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
+        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"F@U.TH", b"L-C@L.CAL", b"ZQH@2.3.ZS", b"q.Yc@r.s.Yk", b"Y9@1.tgm", b"Y.-Y@-Yt.Yv", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
             self.assertTrue(no_address(text, domains), text)
-        for text in (b"some.one@example.com", b"F@UX.TH", b"me@x.com", b"some@x.th", b"me@x-y.com", b"ab@example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
+        for text in (b"some.one@example.com", b"F@UX.TH", b"me@x.com", b"some@x.th", b"me@x-y.com", b"ab@example.com", b"some@x.y.example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
             self.assertFalse(no_address(text, domains), text)
 
     def test_code_of_others(self):

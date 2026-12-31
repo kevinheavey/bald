@@ -70,6 +70,7 @@ def no_address(text, domains):
     No address has a dot right before the @. One of six bytes, `x@y.zz`, turns up by chance: hashes of types in debug
     information had two in ten thousand files. Tables that count up in LLVM's debug information have rows such as
     `L,C?L-C@L.CAL/CBL0`: at most three letters, at a domain of one letter. Those are chance too, except at .com, .net and .org.
+    So are names of up to four letters at a domain of three parts or more that are all of one letter but the last, `ZQH@2.3.ZS`.
     No part of a domain starts or ends with a hyphen. The rest is only for names of one or two letters: a longer one is always
     reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
@@ -80,6 +81,8 @@ def no_address(text, domains):
         return True
     last = parts[-1].upper()
     if len(user) <= 3 and len(parts) == 2 and len(parts[0]) == 1 and not last.startswith(("COM", "NET", "ORG")):
+        return True
+    if len(user) <= 4 and len(parts) > 2 and all(len(part) == 1 for part in parts[:-1]):
         return True
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
     return len(user) <= 2 and (not exists or domain not in (domain.lower(), domain.upper()))
