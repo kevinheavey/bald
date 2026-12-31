@@ -1,0 +1,334 @@
+//! Public transparent byte slices. Identify the nominal declaration and
+//! its uses by resolution, including the impls produced by a macro call.
+use super::{
+    Callbacks, Compilation, Compiler, DefKind, ExprKind, Res, TyCtxt, hir, intravisit, location, slice_owner, ty,
+};
+use hir::def_id::DefId;
+
+pub struct Inspect(pub String);
+
+fn path(tcx: TyCtxt<'_>, id: DefId) -> String {
+    format!("{}{}", tcx.crate_name(id.krate), tcx.def_path(id).to_string_no_crate_verbose())
+}
+
+struct Uses<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    local: Option<DefId>,
+}
+impl<'tcx> Uses<'tcx> {
+    fn selected(&self, id: DefId) -> bool {
+        if let Some(local) = self.local {
+            return id == local;
+        }
+        !id.is_local() && self.tcx.def_kind(id) == DefKind::Struct && slice_owner::original(self.tcx, id)
+    }
+    fn shared(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
+        if let ty::Ref(_, inner, hir::Mutability::Not) = t.kind()
+            && let ty::Adt(d, _) = inner.kind()
+            && self.selected(d.did())
+        {
+            Some(d.did())
+        } else {
+            None
+        }
+    }
+    fn calls(&self) {
+        let tcx = self.tcx;
+        for owner in tcx.hir_body_owners() {
+            let mut calls = Calls { uses: self, ck: tcx.typeck(owner) };
+            intravisit::Visitor::visit_body(&mut calls, tcx.hir_body_owned_by(owner));
+        }
+    }
+}
+impl<'tcx> intravisit::Visitor<'tcx> for Uses<'tcx> {
+    type NestedFilter = rustc_middle::hir::nested_filter::All;
+    fn maybe_tcx(&mut self) -> Self::MaybeTyCtxt {
+        self.tcx
+    }
+    fn visit_ty(&mut self, t: &'tcx hir::Ty<'tcx, hir::AmbigArg>) {
+        if let hir::TyKind::Path(hir::QPath::Resolved(None, p)) = t.kind
+            && let Res::Def(DefKind::Struct, id) = p.res
+            && self.selected(id)
+            && !t.span.from_expansion()
+            && !matches!(self.tcx.parent_hir_node(t.hir_id),hir::Node::Expr(e)
+               if matches!(e.kind,ExprKind::Path(hir::QPath::TypeRelative(..))))
+        {
+            println!(
+                "nominal\t{}\t{}\t{}",
+                path(self.tcx, id),
+                location(self.tcx, t.span),
+                location(self.tcx, t.span.shrink_to_hi())
+            );
+        }
+        intravisit::walk_ty(self, t);
+    }
+}
+
+struct Calls<'a, 'tcx> {
+    uses: &'a Uses<'tcx>,
+    ck: &'tcx ty::TypeckResults<'tcx>,
+}
+impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
+    fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        if self.uses.local.is_none() {
+            if let ty::Ref(_, inner, hir::Mutability::Mut) = *ck.expr_ty(e).kind()
+                && let ty::Adt(view, _) = *inner.kind()
+                && self.uses.selected(view.did())
+                && let ExprKind::Path(hir::QPath::Resolved(_, p)) = e.kind
+                && let Res::Local(binding) = p.res
+                && let hir::Node::Pat(pat) = tcx.hir_node(binding)
+                && let hir::PatKind::Binding(_, _, name, _) = pat.kind
+                && ck.expr_adjustments(e).iter().any(|a| matches!(a.target.kind(), ty::Ref(_, _, hir::Mutability::Mut)))
+            {
+                println!(
+                    "mutable\t{}\t{}\t{}",
+                    path(tcx, view.did()),
+                    location(tcx, name.span),
+                    location(tcx, name.span.shrink_to_hi())
+                );
+            }
+            if let ty::Ref(_, inner, _) = *ck.expr_ty(e).kind()
+                && let ty::Adt(view, _) = *inner.kind()
+                && self.uses.selected(view.did())
+            {
+                let callee = match e.kind {
+                    ExprKind::MethodCall(_, receiver, _, _) => {
+                        ck.type_dependent_def_id(e.hir_id).map(|d| (d, ck.expr_ty(receiver).is_ref()))
+                    }
+                    ExprKind::Call(f, _) => {
+                        if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() {
+                            Some((d, true))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some((id, reference)) = callee {
+                    let name = path(tcx, id);
+                    if matches!(
+                        name.as_str(),
+                        "core::borrow::Borrow::borrow"
+                            | "core::borrow::BorrowMut::borrow_mut"
+                            | "core::convert::AsRef::as_ref"
+                            | "core::convert::AsMut::as_mut"
+                    ) {
+                        println!(
+                            "borrow\t{}\t{}\t{}\t{}\t{}",
+                            path(tcx, view.did()),
+                            location(tcx, e.span),
+                            location(tcx, e.span.shrink_to_hi()),
+                            name,
+                            reference
+                        );
+                    }
+                }
+            }
+        }
+        if let ExprKind::Index(..) = e.kind
+            && let ty::Adt(d, _) = *ck.expr_ty(e).kind()
+            && self.uses.selected(d.did())
+        {
+            let target = ck.type_dependent_def_id(e.hir_id).map(|d| path(tcx, d));
+            println!(
+                "index\t{}\t{}\t{}\t{}",
+                path(tcx, d.did()),
+                location(tcx, e.span),
+                location(tcx, e.span.shrink_to_hi()),
+                target.unwrap_or_default()
+            );
+        }
+        if let ExprKind::Call(callee, _) = e.kind
+            && let ty::Adt(cow, args) = *ck.expr_ty(e).kind()
+            && path(tcx, cow.did()) == "alloc::borrow::Cow"
+            && let Some(&ty::Adt(d, _)) = args.types().next().map(|t| t.kind())
+            && self.uses.selected(d.did())
+            && let ty::FnDef(target, _) = *ck.expr_ty(callee).kind()
+            && path(tcx, target) == "core::convert::From::from"
+        {
+            println!(
+                "cow_from\t{}\t{}\t{}",
+                path(tcx, d.did()),
+                location(tcx, callee.span),
+                location(tcx, callee.span.shrink_to_hi())
+            );
+        }
+        if let Some(id) = self.uses.shared(ck.expr_ty(e))
+            && let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id)
+        {
+            // A shared carrier becomes a Copy value. Ordinary value parameters
+            // still take it by value. A trait receiver passed by UFCS or a
+            // borrowed map query needs a fresh borrow of that value.
+            let arg = match parent.kind {
+                ExprKind::Call(f, args) if args.iter().any(|a| a.hir_id == e.hir_id) => {
+                    if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() { Some(d) } else { None }
+                }
+                ExprKind::MethodCall(_, _, args, _) if args.iter().any(|a| a.hir_id == e.hir_id) => {
+                    ck.type_dependent_def_id(parent.hir_id)
+                }
+                _ => None,
+            };
+            if let Some(d) = arg {
+                println!(
+                    "argument\t{}\t{}\t{}\t{}\t{}",
+                    path(tcx, id),
+                    location(tcx, e.span),
+                    location(tcx, e.span.shrink_to_hi()),
+                    path(tcx, d),
+                    ck.expr_ty_adjusted(e)
+                );
+            }
+        }
+        intravisit::walk_expr(self, e);
+    }
+}
+
+// The copy-on-write storage projection can delegate to the standard
+// Cow<[u8]> only for a transparent Vec<u8> owner without a destructor.
+// Identify its transfer and reborrow routines by signature first. The
+// source pass checks each body before using these routines.
+fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<()> {
+    let item =
+        tcx.associated_items(imp).in_definition_order().find(|item| tcx.def_kind(item.def_id) == DefKind::AssocTy)?;
+    let owned = tcx.type_of(item.def_id).instantiate_identity().skip_norm_wip();
+    let ty::Adt(adt, args) = *owned.kind() else { return None };
+    if !adt.did().is_local() || !args.is_empty() || !adt.is_struct() || !adt.repr().transparent() || adt.has_dtor(tcx) {
+        return None;
+    }
+    let [field] = adt.non_enum_variant().fields.raw.as_slice() else { return None };
+    let vec = tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
+    let ty::Adt(storage, params) = *vec.kind() else { return None };
+    if path(tcx, storage.did()) != "alloc::vec::Vec"
+        || params.type_at(0) != tcx.types.u8
+        || !matches!(params.type_at(1).kind(),ty::Adt(allocator,_) if path(tcx,allocator.did())=="alloc::alloc::Global")
+    {
+        return None;
+    }
+    let env = ty::TypingEnv::fully_monomorphized();
+    let l = tcx.layout_of(env.as_query_input(owned)).ok()?;
+    let v = tcx.layout_of(env.as_query_input(vec)).ok()?;
+    if l.size != v.size || l.align != v.align || l.backend_repr != v.backend_repr {
+        return None;
+    }
+    let name = tcx.item_name(adt.did());
+    println!(
+        "vector_owner\t{}\t{name}\t{}\t{}\t{}",
+        location(tcx, tcx.def_ident_span(adt.did())?),
+        field.name,
+        l.size.bytes(),
+        l.align.abi.bytes()
+    );
+    for &id in tcx.inherent_impls(adt.did()) {
+        for method in tcx.associated_items(id).in_definition_order() {
+            let d = method.def_id;
+            if tcx.def_kind(d) != DefKind::AssocFn {
+                continue;
+            }
+            let sig = tcx.fn_sig(d).instantiate_identity().skip_norm_wip().skip_binder();
+            let [arg] = *sig.inputs() else { continue };
+            let out = sig.output();
+            let role = if arg == vec && out == owned {
+                "wrap"
+            } else if arg == owned && out == vec {
+                "unwrap"
+            } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Mut),ty::Ref(b,t,hir::Mutability::Mut)) if *s==vec && *t==owned && a==b)
+            {
+                "mutable"
+            } else {
+                continue;
+            };
+            println!("vector_op\t{role}\t{}\t{}", tcx.item_name(d), location(tcx, tcx.def_ident_span(d)?));
+        }
+    }
+    Some(())
+}
+
+struct Delegation<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    ck: &'tcx ty::TypeckResults<'tcx>,
+    targets: Vec<String>,
+}
+impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
+    fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        let target = match e.kind {
+            ExprKind::MethodCall(..) => self.ck.type_dependent_def_id(e.hir_id),
+            ExprKind::Call(f, _) => match *self.ck.expr_ty(f).kind() {
+                ty::FnDef(d, _) => Some(d),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(d) = target {
+            self.targets.push(path(self.tcx, d));
+        }
+        intravisit::walk_expr(self, e);
+    }
+}
+
+fn delegation(tcx: TyCtxt<'_>, imp: DefId) -> String {
+    let mut members = Vec::new();
+    for item in tcx.associated_items(imp).in_definition_order() {
+        let owner = item.def_id.expect_local();
+        if tcx.def_kind(owner) == DefKind::AssocFn {
+            let mut calls = Delegation { tcx, ck: tcx.typeck(owner), targets: vec![] };
+            intravisit::Visitor::visit_body(&mut calls, tcx.hir_body_owned_by(owner));
+            members.push(calls.targets.join(","));
+        }
+    }
+    members.join("|")
+}
+
+impl Callbacks for Inspect {
+    fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+        let root = tcx.hir_free_items().map(|i| i.owner_id.to_def_id()).find(|&id| {
+            matches!(tcx.def_kind(id), DefKind::Struct | DefKind::Enum)
+                && tcx.def_path(id).to_string_no_crate_verbose() == self.0
+        });
+        if let Some(id) = root {
+            if slice_owner::exported(tcx, id).is_none() {
+                return Compilation::Stop;
+            }
+            if tcx.def_kind(id) == DefKind::Enum {
+                println!("complete");
+                return Compilation::Stop;
+            }
+            println!("public\t{}", path(tcx, id));
+            for i in tcx.hir_free_items() {
+                let imp = i.owner_id.to_def_id();
+                if !matches!(tcx.def_kind(imp), DefKind::Impl { of_trait: true }) {
+                    continue;
+                }
+                let tr = tcx.impl_trait_ref(imp).skip_binder();
+                let related = tr.args.types().any(|t| {
+                    t.walk().filter_map(|a| a.as_type()).any(|t| matches!(t.kind(),ty::Adt(d,_) if d.did()==id))
+                });
+                let span = tcx.hir_item(i).span;
+                if related && path(tcx, tr.def_id) == "alloc::borrow::ToOwned" && vector_owner(tcx, imp).is_none() {
+                    println!("unsupported\tunsupported byte vector owner\t{}", location(tcx, span));
+                }
+                // A comparison on the owner may have no view in its
+                // signature. Keep the entire macro expansion inventory.
+                if related || (span.from_expansion() && !tcx.is_automatically_derived(imp)) {
+                    println!(
+                        "trait\t{}\t{}\t{}\t{}\t{}\t{}",
+                        location(tcx, span.source_callsite()),
+                        path(tcx, tr.def_id),
+                        related,
+                        span.from_expansion(),
+                        tr,
+                        delegation(tcx, imp)
+                    );
+                }
+            }
+        } else if self.0 != "client" {
+            return Compilation::Stop;
+        }
+        let mut uses = Uses { tcx, local: root };
+        tcx.hir_walk_toplevel_module(&mut uses);
+        uses.calls();
+        println!("complete");
+        Compilation::Stop
+    }
+}

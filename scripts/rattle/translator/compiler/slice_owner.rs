@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 pub struct Inspect(pub String);
 
-fn original(tcx: TyCtxt<'_>, id: DefId) -> bool {
+pub(super) fn original(tcx: TyCtxt<'_>, id: DefId) -> bool {
     let adt = tcx.adt_def(id);
     adt.repr().transparent()
         && tcx.generics_of(id).count() == 0
@@ -27,6 +27,9 @@ fn original(tcx: TyCtxt<'_>, id: DefId) -> bool {
 pub fn candidate(tcx: TyCtxt<'_>, id: DefId) {
     if original(tcx, id) {
         println!("owner_candidate\t{}", tcx.def_path(id).to_string_no_crate_verbose());
+        if tcx.effective_visibilities(()).is_exported(id.expect_local()) {
+            println!("public_owner\t{}", tcx.def_path(id).to_string_no_crate_verbose());
+        }
     }
 }
 
@@ -45,7 +48,7 @@ fn carriers<'tcx>(tcx: TyCtxt<'tcx>, inner: ty::Ty<'tcx>) -> [ty::Ty<'tcx>; 3] {
 const MODES: [&str; 3] = ["Shared", "Unique", "Owned"];
 
 impl<'tcx> Family<'tcx> {
-    fn find(tcx: TyCtxt<'tcx>, root: DefId) -> Option<Self> {
+    fn find(tcx: TyCtxt<'tcx>, root: DefId, exported: bool) -> Option<Self> {
         let after = tcx.def_kind(root) == DefKind::Enum;
         let name = tcx.item_name(root);
         if !after && !original(tcx, root) {
@@ -77,8 +80,7 @@ impl<'tcx> Family<'tcx> {
         }
         for &id in &ids {
             let vis = tcx.effective_visibilities(());
-            if vis.is_reachable(id.expect_local())
-                || vis.is_exported(id.expect_local())
+            if (vis.is_reachable(id.expect_local()) || vis.is_exported(id.expect_local())) != exported
                 || tcx.def_span(id).from_expansion()
             {
                 println!("unsupported\texternally visible or expanded owner\t{}", location(tcx, tcx.def_span(id)));
@@ -201,7 +203,7 @@ impl Callbacks for Inspect {
             let id = i.owner_id.to_def_id();
             if matches!(tcx.def_kind(id), DefKind::Struct | DefKind::Enum)
                 && tcx.def_path(id).to_string_no_crate_verbose() == self.0
-                && let Some(mut family) = Family::find(tcx, id)
+                && let Some(mut family) = Family::find(tcx, id, false)
                 && family.inspect().is_some()
             {
                 println!("complete");
@@ -397,4 +399,44 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         self.check(e);
         intravisit::walk_expr(self, e);
     }
+}
+
+// The public pass checks other impls, explicit uses and consumers
+// separately. Share the exact carrier, constructor and allocation checks.
+pub(super) fn exported(tcx: TyCtxt<'_>, root: DefId) -> Option<()> {
+    let mut family = Family::find(tcx, root, true)?;
+    for i in tcx.hir_free_items() {
+        let id = i.owner_id.to_def_id();
+        if tcx.def_kind(id) != (DefKind::Impl { of_trait: false }) {
+            continue;
+        }
+        let t = tcx.type_of(id).instantiate_identity().skip_norm_wip();
+        if !family.nominal(t) {
+            continue;
+        }
+        let is_root = matches!(t.kind(),ty::Adt(d,_) if d.did()==root);
+        if is_root {
+            println!("impl\t{}", location(tcx, tcx.hir_item(i).span));
+        }
+        for item in tcx.associated_items(id).in_definition_order() {
+            let m = item.def_id;
+            if tcx.def_kind(m) != DefKind::AssocFn || tcx.def_span(m).from_expansion() {
+                return None;
+            }
+            let role = family.role(m);
+            if !is_root && role != Some("access") {
+                continue;
+            }
+            let role = role?;
+            family.methods.insert(m, role);
+            println!("method\t{role}\t{}\t{}", tcx.item_name(m), location(tcx, tcx.def_ident_span(m)?));
+        }
+    }
+    for (&id, &role) in &family.methods {
+        let owner = id.expect_local();
+        let mut visitor = Calls { family: &family, ck: tcx.typeck(owner), role: Some(role), owner: id };
+        intravisit::Visitor::visit_body(&mut visitor, tcx.hir_body_owned_by(owner));
+    }
+    super::inspect_foreign(tcx, "foreign", "unknown_abi", |t| family.nominal(t));
+    Some(())
 }
