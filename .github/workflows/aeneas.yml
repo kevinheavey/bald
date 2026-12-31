@@ -325,6 +325,8 @@ jobs:
         run: scripts/check-version-rules-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify how the ELF driver sets a command up and calls the eager loading, in both overflow modes
         run: |
+          # They compile in temporary directories, where elan knows no toolchain.
+          PATH="$(lean --print-prefix)/bin:$PATH"
           python3 verification/driver_command_init.py "$RUNNER_TEMP/aeneas"
           python3 verification/driver_eager_population.py
 

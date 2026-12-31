@@ -3896,10 +3896,11 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
 Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
-the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,003 modules of
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 985 modules of
 the driver (`Driver*`): many need programs that only scripts of theirs make, such as `check-driver-post-edit.sh`, which no job runs either. [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
 
-The last run of the day, on 52251d0cdf with the work of all streams, found no fault in Bald, but breaks in proofs and tests from changes of that day that crossed. They are repaired: [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52834335076)
+The last run of the day, on 52251d0cdf with the work of all streams, found no fault in Bald, but breaks in proofs and tests from changes of that day that crossed. They are repaired, and on 10bb3d77f3 all jobs of
+[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52872700739) and all catalogs of [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52872696915), with their mutants, passed again. The run before: [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52834335076)
 and [`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52834338072). `Firm` in [SystemLoads](../verification/SystemLoads.lean) now also covers a library that the loader finds through one that is left out.
 
 An example now has to prove that its functions return, or run them in a `#guard`. A witness for the PLT had only assumed it, for a function that always failed.
@@ -3907,7 +3908,7 @@ An example now has to prove that its functions return, or run them in a `#guard`
 **Next:**
 
 1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report.
-   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes in three runs, so add shards when catalogs grow.
+   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard takes 96 of its 120 minutes, so add shards when catalogs grow.
 2. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
    code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. That is done for the repairs of 2026-12-29. `refusal_known` names only the
    options of its statement, and `KeptHint` no longer quotes the code, though a newly called function still needs a fact that it returns. `CacheGc` keeps
