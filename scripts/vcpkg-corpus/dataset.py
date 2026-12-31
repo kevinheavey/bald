@@ -19,12 +19,11 @@ import sys
 import tarfile
 import time
 import urllib.request
-import zlib
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import licences
-from corpus_store import Corpus, Packs, Texts, filled, fresh, objects_in, sha256, table
+from corpus_store import Corpus, Facts, Packs, Texts, filled, fresh, objects_in, sha256, table
 
 ROOT = Path(os.environ.get("VCPKG_CORPUS", Path.home()/"vcpkg-corpus")).resolve()
 REPOSITORY = "kevinheavey/bald"
@@ -78,16 +77,6 @@ def collect(runs, triplets=()):
         fresh(own).rmdir()
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(take, wanted))
-
-
-class Facts:
-    """What a linker's output has, compressed: nearly all of a record's text, of which publishing needs only the size."""
-
-    def __init__(self, facts):
-        self.bytes, self.text = facts.get("bytes"), zlib.compress(json.dumps(facts).encode(), 1)
-
-    def read(self):
-        return json.loads(zlib.decompress(self.text))
 
 
 def packed(link):

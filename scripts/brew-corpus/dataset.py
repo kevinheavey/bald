@@ -23,7 +23,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 sys.path.append(str(HERE.parent/"vcpkg-corpus"))
 import licences
 import machine
-from corpus_store import Corpus, Packs, filled, fresh, objects_in, sha256, table
+from corpus_store import Corpus, Facts, Packs, Texts, filled, fresh, objects_in, sha256, table
 
 ROOT = Path(os.environ.get("HOMEBREW_CORPUS", Path.home()/"homebrew-corpus")).resolve()
 TABLES = ("objects.csv.gz", "units.jsonl.gz", "links.jsonl.gz", "licenses.jsonl.gz", "apple.csv.gz", "left-out.csv.gz")
@@ -47,11 +47,16 @@ def json_lines(text):
 
 # What the guests recorded
 
+def packed(unit):
+    """A unit with the facts of its links compressed. `text_of` writes them out again."""
+    return {**unit, "links": [{**link, "apple": Facts(link["apple"])} for link in unit["links"]]}
+
+
 def units_here():
     """For each configuration and formula the capture with most links: the run, its directory and its record."""
     best = {}
     for path in sorted((ROOT/"captures").glob("*/brew-corpus-links-*/units/*.json")):
-        unit = json.loads(path.read_text(encoding="utf-8"))
+        unit = packed(json.loads(path.read_text(encoding="utf-8")))
         run = int(path.parts[-4])
         if unit["config"] not in CONFIGS or path.stem != unit["formula"] or not re.fullmatch(r"[a-z0-9][a-z0-9@+._-]*", unit["formula"]):
             raise SystemExit(f"{path} is not a capture")
@@ -250,7 +255,7 @@ def store_files(wanted):
 
 
 def text_of(unit):
-    return json.dumps(unit, separators=(",", ":"), sort_keys=True).encode()
+    return json.dumps(unit, separators=(",", ":"), sort_keys=True, default=Facts.read).encode()
 
 
 def apple_table(kept):
@@ -289,9 +294,9 @@ def publish(place):
             now = kept.get((row["config"], row["formula"]))
             if not now or now["version"] == row["version"] and len(now["links"]) <= row["links"]:
                 same[row["config"], row["formula"]] = row["record"]
-        records = {}
+        records = Texts()
         CORPUS.fetch(source, [old[record] for record in same.values()], records)
-        kept |= {key: json.loads(records[record]) for key, record in same.items()}
+        kept |= {key: packed(json.loads(records[record])) for key, record in same.items()}
         head, *rows = left_out
         earlier = [tuple(row.values()) for row in csv.DictReader(io.StringIO(earlier))]
         now = {row[:2] for row in rows}
@@ -312,7 +317,7 @@ def publish(place):
         rows.append({**{key: value for key, value in unit.items() if key not in ("links", "apple")}, "links": len(unit["links"]),
                      "debug_links": sum(bool(link["debug"]) for link in unit["links"]), "files": len(needs), "record": record})
         links += [dict(config=unit["config"], formula=unit["formula"], id=link["id"], cwd=link["cwd"], output=link["output"], arguments=link["arguments"],
-                       kind=link["apple"]["filetype"], inputs=len(link["files"]), debug_inputs=link["debug"], size=link["apple"]["bytes"]) for link in unit["links"]]
+                       kind=link["apple"].filetype, inputs=len(link["files"]), debug_inputs=link["debug"], size=link["apple"].bytes) for link in unit["links"]]
     index = packs.finish()
     texts, theirs = licence_rows(kept, before), apple_table(kept)
     count = lambda name: [row for row in rows if row["config"] == name]

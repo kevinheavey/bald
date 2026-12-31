@@ -255,6 +255,17 @@ class Source:
             yield gzip.decompress(data).decode()
 
 
+class Facts:
+    """What a linker's output has, compressed: nearly all of a record's text, of which publishing needs only the size and kind."""
+
+    def __init__(self, facts):
+        self.bytes, self.filetype = facts.get("bytes"), facts.get("filetype")
+        self.text = zlib.compress(json.dumps(facts).encode(), 1)
+
+    def read(self):
+        return json.loads(zlib.decompress(self.text))
+
+
 class Texts(dict):
     """The texts of records by hash, compressed in memory: those of a whole dataset are several gigabytes."""
 
