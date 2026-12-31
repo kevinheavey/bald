@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget, ℕ, bit_and, bit_or, ◌≡◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌/◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
+from Rattle.combine.crate.needs use adler32_combine-returns-goal
+
+mask : (n : ℕ) → bit_and n 65535 ≡ n % 65536
+mask n = bit_and-two-pow-sub-one 16 n
+
+pack : (x y : ℕ) → x < 65521 → y < 65521 →
+    bit_or x ((y * 65536) % 18446744073709551616) % 4294967296 ≡ y * 65536 + x
+pack x y a b = grind (bit_or_comm x (y * 65536), mul-two-pow-bit_or 16 y x omega)
+
+pub adler32_combine-returns {𝓁} : adler32_combine-returns-goal {𝓁}
+adler32_combine-returns k a b c d =
+  let x : k.if-sum1-ge65521-2.sum1 ≡ (k.args.adler1 % 65536 + k.args.adler2 % 65536 + 65520) % 65521 =
+        grind (mask k.adler1.result, mask k.adler2.result) in
+  let y : k.if-sum2-ge65521.sum2 ≡ (k.args.len2 % 65521 * (k.args.adler1 % 65536) + k.args.adler1 / 65536 + k.args.adler2 / 65536 + 65521 - k.args.len2 % 65521) % 65521 =
+        grind (mask k.adler1.result, mask (k.adler1.result / 65536), mask (k.adler2.result / 65536)) in
+  omega (pack k.if-sum1-ge65521-2.sum1 k.if-sum2-ge65521.sum2 (omega only x) (omega only y))
