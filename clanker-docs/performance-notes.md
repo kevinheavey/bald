@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Filter large Mach-O text stubs by the names the link needs (2026-12-31)
+
+[Lingua asks its libraries for the exports a link needs](https://github.com/autobutler-org/lingua/blob/860d6e76bb99c24d952ac60da1cfba68cdd5cb43/src/build/link/macho.rs#L492-L513).
+Bald already trims text stubs. It used to build a table of every
+export even when a small object needed only one of them.
+
+With at least 512 offered names, collect the requests if there are
+at most 4,096 input symbols and roots, together no more than a quarter
+of the offers. Keep the original algorithm for aliases of earlier
+stubs and for patterns. A section definition can cancel a request
+in either input order. A selector stub still needs its dispatcher.
+Filter in the order of the library, counting only the surviving
+exports from its own prefix.
+
+On Linux, a fresh arm64 link of one request against a generated
+131,072-name text stub took 14.46 ms with one worker, down from
+20.88 ms. Across two targets and one and six workers, 24 of 52
+comparisons showed an improvement and none showed a slowdown.
+The largest stubs are stress cases.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker

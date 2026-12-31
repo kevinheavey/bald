@@ -192,3 +192,24 @@ fn selector_stubs_can_call_a_dispatcher_in_the_same_object() {
         }
     }
 }
+
+#[test]
+fn a_large_stub_provides_the_dispatcher_for_a_selector_alone() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let caller =
+            t.cc(arch, &format!(".text\n.globl _func\n_func:\n{} \"_objc_msgSend$only\"\nret\n", branch(arch)));
+        for count in [510, 511] {
+            let other: String = (0..count).map(|i| format!("_unused{i}, ")).collect();
+            let dylib = t.stub(
+                arch,
+                "dispatch",
+                &format!("exports:\n  - targets: [ {arch}-macos ]\n    symbols: [ {other}_objc_msgSend ]\n"),
+            );
+            let inputs: &[&Path] = &[&caller, &dylib];
+            let expected = t.reference(arch, inputs, &[]);
+            let linked = t.fresh(arch, inputs, &[]);
+            assert_eq!(signature(&linked), signature(&expected), "{arch} {count}");
+        }
+    }
+}
