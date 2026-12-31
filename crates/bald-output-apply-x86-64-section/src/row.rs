@@ -92,6 +92,13 @@ impl<'link> Section<'_, 'link> {
             let Some(mut resolve) = merge.local_offsets(index, row.r_addend) else { break };
             for rel in &rows[i..] {
                 if rel.r_info != row.r_info {
+                    // In .debug_info an ordinary address often separates
+                    // two references to the same string table. It leaves
+                    // the bound symbol and its lookup unchanged.
+                    if self.direct(dst, *rel) {
+                        i += 1;
+                        continue;
+                    }
                     break;
                 }
                 let off = (rel.r_offset as usize).wrapping_sub(self.base);

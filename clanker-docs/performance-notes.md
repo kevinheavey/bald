@@ -7553,6 +7553,26 @@ billion for Arm64. Both outputs matched, as did Clang release and
 Godot debug. No elapsed time estimate from these concurrent runs.
 
 
+### Look up debug string starts before checking for repeats
+
+All 8,222,923 sampled x86-64 references into `.debug_str` in the Clang,
+Godot, Blender, ClickHouse and PyTorch debug captures hit string starts.
+The 32-entry memo caught 14% on Godot and 18% on Clang. Use the bucket
+containing the byte before the addend plus the symbol value. The next
+four starts cover over 99% of both samples. Compare the chosen offset
+exactly. A miss can still use the memo and the full fragment search.
+An ordinary debug address between string references can be applied
+without leaving the string loop.
+
+[yauld also steps past short runs without branching](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/MergeSections.h#L12-L20).
+The index builder here fills eight buckets at a time, letting later
+starts overwrite the excess. Gaps longer than that get a separate fill.
+
+Against `2fc81d8bbe`, the eight-thread release build retired
+87.36 → 83.69 billion user instructions on Clang debug and
+22.88 → 22.34 on Godot debug. Both outputs matched. The short runs
+with proof checks on other cores did not establish a wall time gain.
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

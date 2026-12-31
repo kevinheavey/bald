@@ -54,6 +54,16 @@ def looked : Option (List (Option Nat)) := got (do
     let r ← t.map_offset off
     ok (r.map (·.val)))
 def MergeLooked := looked
+
+/-- Only the middle offset points inside a string. -/
+def MergeWrongStart : Option (List (Option Nat)) := got (do
+  let t : bald_merge_starts.FragStarts :=
+    ⟨slice [⟨0#u32,10#u32⟩,⟨4#u32,70#u32⟩,⟨9#u32,100#u32⟩,⟨18#u32,200#u32⟩,⟨21#u32,211#u32⟩,⟨33#u32,223#u32⟩],
+      bald_merge_radix.Slots.Wide (slice [0#u32])⟩
+  [4#u64,5#u64,18#u64].mapM fun off => do
+    let r ← t.try_start off
+    ok (r.map (·.val)))
+
 def MergeEnded := looked
 def MergeMoved := looked
 
@@ -256,9 +266,10 @@ def MergeIndexed : Option (Nat × Nat) := got (do
   | .Wide _ => fail .panic)
 
 /-- Two starts reach the 64-byte boundary. The last start rounds beyond
-the five slots, leaving the intervening boundaries to fragment two. -/
+the eleven slots, leaving the intervening boundaries to fragment two.
+The last two of these lie past the fixed-width fill. -/
 def MergeWideGap : Option (List Nat) := got (do
-  let map ← bald_merge_starts.wide () (slice [⟨0#u32,0#u32⟩,⟨7#u32,1#u32⟩,⟨64#u32,2#u32⟩,⟨257#u32,3#u32⟩])
+  let map ← bald_merge_starts.wide () (slice [⟨0#u32,0#u32⟩,⟨7#u32,1#u32⟩,⟨64#u32,2#u32⟩,⟨641#u32,3#u32⟩])
   match (map : bald_merge_radix.Slots) with
   | .Wide slots => ok (slots.val.map (·.val))
   | .Compact _ _ => fail .panic)

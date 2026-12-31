@@ -49,6 +49,70 @@ private theorem next_two {A B : Type} {z : core.iter.adapters.zip.Zip (core.slic
       cases eq
       exact ⟨(go a rfl).1,(go' b rfl).1,keep,keep',(go a rfl).2,(go' b rfl).2⟩
 
+/-- If the short search returns a value, it read the output offset
+of a fragment starting at the requested byte, or the end label.
+This does not require the radix to select the right group of four. -/
+theorem try_start_sound {table : FragStarts} {st : List FragStage} {put : Put}
+    (rows : StartRows table.starts.val st put) (nonempty : ∀ f ∈ st, 0 < f.len.val) (off : Std.U64) :
+    Gives (FragStarts.try_start table off) fun r => ∀ dest, r = some dest → Lands st put off.val dest.val := by
+  unfold FragStarts.try_start
+  simp only [lift,bind_ok]
+  try refine Gives.step (m := (_ >>> _ : Result _)) fun _ _ => ?_
+  refine Gives.step fun first _ => ?_
+  cases first with
+  | none => simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]; exact Gives.ret fun _ eq => by cases eq
+  | some first =>
+  simp only [core.option.Try.branch,bind_ok]
+  generalize Usize.checked_add first 1#usize = start
+  cases start with
+  | none => simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]; exact Gives.ret fun _ eq => by cases eq
+  | some start =>
+  simp only [core.option.Try.branch,bind_ok,core.slice.Slice.get,core.slice.index.SliceIndexRangeFromUsizeSlice.get]
+  split
+  case isFalse => simp only [core.option.FromResidual.from_residual,bind_ok]; exact Gives.ret fun _ eq => by cases eq
+  simp only [core.option.Try.branch,bind_ok]
+  generalize same : table.starts.drop start = rest
+  have slice_ : rest.val = table.starts.val.drop start.val := by rw [← same]; simp [Slice.drop]
+  unfold core.slice.Slice.first_chunk
+  split
+  case isFalse =>
+    simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]
+    exact Gives.ret fun _ eq => by cases eq
+  simp only [bind_ok,core.option.Try.branch]
+  refine Gives.step fun _ _ => ?_
+  refine Gives.step fun _ _ => ?_
+  try refine Gives.step (m := (_ + _ : Result Std.Usize)) fun _ _ => ?_
+  refine Gives.step fun _ _ => ?_
+  try refine Gives.step (m := (_ + _ : Result Std.Usize)) fun _ _ => ?_
+  refine Gives.step fun hit ran => ?_
+  have at_ := at_array hit ran
+  simp only [Array.from_val,List.getElem?_take,slice_,List.getElem?_drop] at at_
+  split at at_
+  case isFalse => cases at_
+  simp only [core.bool.Bool.then_some,decide_eq_true_eq]
+  split
+  case isFalse => exact Gives.ret fun _ eq => by cases eq
+  rename_i matches_
+  refine Gives.ret fun dest eq => ?_
+  cases eq
+  generalize k_ : start.val + _ = k at at_
+  have size := rows.size
+  rcases Nat.lt_or_ge k st.length with lt | ge
+  · have found := (List.getElem?_eq_getElem lt)
+    obtain ⟨entry,at_k,here,placed⟩ := rows.each k _ found
+    rw [at_] at at_k
+    cases at_k
+    have length := nonempty _ (List.mem_of_getElem? found)
+    refine .inl ⟨k,_,_,found,placed,?_,?_,?_⟩ <;> rw [← matches_] <;> simp [here,length]
+  · have inside := List.getElem?_eq_some_iff.mp at_
+    have last : k = st.length := by have := inside.choose; omega
+    obtain ⟨entry,at_k,here,placed⟩ := rows.last
+    rw [← last,at_] at at_k
+    cases at_k
+    refine .inr ⟨by rw [← matches_]; simpa using here,fun i f end_ at_i => ?_⟩
+    obtain ⟨o,put_,result⟩ := placed i f end_ at_i
+    exact ⟨o,put_,by simpa using result⟩
+
 /-- What a lookup finds is right. -/
 theorem map_offset_sound {table : FragStarts} {st : List FragStage} {put : Put} (rows : StartRows table.starts.val st put) (off : Std.U64) :
     Gives (FragStarts.map_offset table off) fun r => ∀ dest, r = some dest → Lands st put off.val dest.val := by
@@ -363,6 +427,7 @@ theorem ordered_starts_sound {shards n : Std.Usize} (storage : bald_input_storag
   simp only [core.iter.traits.iterator.Iterator.map.default,bind_ok]
   exact build_sound (moved_feeds sec st g good results bases) storage compact _ (by simpa using all) small good.total _ ⟨started,rfl⟩
 
+#print axioms try_start_sound
 #print axioms map_offset_sound
 #print axioms build_sound
 #print axioms ordered_starts_sound

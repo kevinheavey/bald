@@ -238,3 +238,55 @@ fn string_offsets_resume_at_an_interior_reference() {
         }
     }
 }
+
+/// A debug DIE can mix local string references and ordinary addresses.
+/// Cover a second merged section and a suffix after a run of exact hits.
+#[test]
+fn string_addresses_survive_interleaved_debug_fields() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    let object = links.obj(
+        "interleaved",
+        r#"
+        .section .debug_str,"MS",@progbits,1
+        .rept 32769
+        .asciz "first"
+        .asciz "other"
+        .endr
+        .section .debug_line_str,"MS",@progbits,1
+        .asciz "line"
+        .section .debug_info,"",@progbits
+        .set n,6
+        .rept 130
+        .reloc ., R_X86_64_32, .debug_str+n
+        .long 0
+        .quad _start+4
+        .reloc ., R_X86_64_32, .debug_str+n-6
+        .long 0
+        .long _start+7
+        .set n,n+12
+        .endr
+        .reloc ., R_X86_64_32, .debug_line_str+1
+        .long 0
+        .reloc ., R_X86_64_32, .debug_str+8
+        .long 0
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        links.link_to_ok(&links.bald(driver), "out", &["entry.o", &object], false);
+        let image = Image::read(&links.path("out"));
+        let start = u32::try_from(image.symbol("_start")).unwrap();
+        let data = image.contents(image.expect(".debug_str"));
+        let lines = image.contents(image.expect(".debug_line_str"));
+        let words = image.words(".debug_info");
+        assert_eq!(words.len(), 652);
+        for block in words[..650].as_chunks::<5>().0 {
+            assert!(data[block[0] as usize..].starts_with(b"other\0"));
+            assert_eq!(&block[1..3], &[start + 4, 0]);
+            assert!(data[block[3] as usize..].starts_with(b"first\0"));
+            assert_eq!(block[4], start + 7);
+        }
+        assert!(lines[words[650] as usize..].starts_with(b"ine\0"));
+        assert!(data[words[651] as usize..].starts_with(b"her\0"));
+    }
+}

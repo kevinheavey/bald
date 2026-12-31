@@ -144,21 +144,21 @@ impl<'cache, 'a, 'link, const PREPARED: bool> MergeState<'cache, 'a, 'link, PREP
         self.cache.cached_symbol(sym_idx)
     }
 
-    /// Visit the addend and resolved address of each string in a local
-    /// merge section. An unavailable table leaves the entire run to lookup.
-    pub fn visit_local_strings(&self, sym: usize, mut visit: impl FnMut(i64, u64) -> bool) {
+    #[inline]
+    fn local_map(&self, sym: usize) -> Option<&'a FragMap<'link>> {
         if !PREPARED || sym >= self.obj.first_global {
-            return;
+            return None;
         }
         let section = self.obj.sym_shndx(sym) as usize;
         let file = self.job.section.file().index();
-        let Some(map) = self.layout.placements[file]
-            .get(section)
-            .and_then(|p| p.checked_merge_map())
-            .and_then(|id| self.layout.merge.get(id.index()))
-        else {
-            return;
-        };
+        let id = self.layout.placements[file].get(section)?.checked_merge_map()?;
+        self.layout.merge.get(id.index())
+    }
+
+    /// Visit the addend and resolved address of each string in a local
+    /// merge section. An unavailable table leaves the entire run to lookup.
+    pub fn visit_local_strings(&self, sym: usize, mut visit: impl FnMut(i64, u64) -> bool) {
+        let Some(map) = self.local_map(sym) else { return };
         let Some(table) = map.string_table() else { return };
         let base = self.layout.outsecs[map.outsec.index()].addr;
         let value = self.obj.symbols[sym].st_value;
@@ -172,16 +172,23 @@ impl<'cache, 'a, 'link, const PREPARED: bool> MergeState<'cache, 'a, 'link, PREP
     /// diagnostics and global symbol resolution to the ordinary path.
     #[inline]
     pub fn local_offsets(&mut self, sym: usize, first: i64) -> Option<impl FnMut(i64) -> Option<u64> + '_> {
-        if !PREPARED || sym >= self.obj.first_global {
-            return None;
-        }
+        let map = self.local_map(sym)?;
         if !self.cached_symbol(sym) {
             self.resolve(sym, first).ok()?;
         }
         let prepared = self.cache.prepared.as_mut()?;
         let base = self.cache.last_base;
         let value = self.cache.last_sym_value;
-        Some(move |addend| base.checked_add(prepared.offset(value.wrapping_add_signed(addend)).ok()?))
+        // DWARF references usually hit a string start. Check that before
+        // consulting the memo for repeats and interior offsets.
+        let strings = map.string_table().map(|table| table.index());
+        Some(
+            #[inline(always)]
+            move |addend| {
+                let at = value.wrapping_add_signed(addend);
+                base.checked_add(strings.and_then(|table| table.try_start(at)).or_else(|| prepared.offset(at).ok())?)
+            },
+        )
     }
 
     /// Resolve a section symbol using this job's merge placement and layout.

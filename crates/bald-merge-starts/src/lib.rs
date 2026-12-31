@@ -39,7 +39,7 @@ pub struct FragStarts<'link> {
 }
 
 // The last start can round up to one beyond the last indexed bucket.
-// Both element widths allocate a spare slot and omit it from the index.
+// Both widths leave room for a final store there, outside the index.
 fn direct_len(starts: &[FragStart]) -> usize {
     if starts.is_empty() {
         return 0;
@@ -48,11 +48,15 @@ fn direct_len(starts: &[FragStart]) -> usize {
     (last.in_off >> FRAG_BUCKET_SHIFT) as usize + 1
 }
 
-// Every start supplies the first bucket boundary at or past it. Later
-// starts that reach that same boundary replace it. The intervening
-// buckets all belong to the preceding fragment.
+// Cover the common widths with one fixed-size fill. In the compact
+// table these eight buckets take a single 16-byte store on x86-64.
+const RUN: usize = 8;
+
+// Each start takes over at the first bucket boundary at or past it.
+// The next fragment overwrites any excess. Only a gap longer than
+// RUN leaves a hole for the preceding fragment to fill.
 #[inline]
-fn direct<T>(starts: &[FragStart], slots: &mut [T], index: impl Fn(usize) -> T) {
+fn direct<T: Copy>(starts: &[FragStart], slots: &mut [T], index: impl Fn(usize) -> T) {
     let mut next = 0;
     let mut i = 0;
     while i < starts.len() {
@@ -62,15 +66,16 @@ fn direct<T>(starts: &[FragStart], slots: &mut [T], index: impl Fn(usize) -> T) 
             slots[next] = index(i - 1);
             next += 1;
         }
-        slots[at] = index(i);
-        next = at + 1;
+        let end = at + RUN;
+        slots[at..end].fill(index(i));
+        next = end;
         i += 1;
     }
 }
 
 fn wide<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
     let len = direct_len(starts);
-    let slots = storage.slice_zeroed(len + 1);
+    let slots = storage.slice_zeroed(len + RUN);
     direct(starts, slots, |i| i as u32);
     PreparedOffsetMap::wide(&slots[..len])
 }
@@ -79,7 +84,7 @@ fn wide<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOff
 // Keep the usual compact lookup and omit the per-bucket base calculation.
 fn narrow<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
     let len = direct_len(starts);
-    let slots = storage.slice_zeroed(len + 1);
+    let slots = storage.slice_zeroed(len + RUN);
     direct(starts, slots, |i| i as u16);
     let bases = storage.slice_zeroed(len.div_ceil(bald_merge_radix::BLOCK_BUCKETS));
     PreparedOffsetMap::compact(&slots[..len], bases)
@@ -164,6 +169,22 @@ impl<'link> FragStarts<'link> {
         rest.last().filter(|end| u64::from(end.in_off) == in_off).map(|end| u64::from(end.out_off))
     }
 
+    /// Try the first four starts after the bucket boundary preceding
+    /// `in_off`. A start exactly on a boundary thus uses the previous
+    /// bucket. Fall back to `map_offset` for everything else, including
+    /// interior references, the first string and short tails.
+    #[inline(always)]
+    pub fn try_start(&self, in_off: u64) -> Option<u64> {
+        let bucket = in_off.wrapping_sub(1) >> FRAG_BUCKET_SHIFT;
+        let before = self.radix.start(bucket as usize)?;
+        let four = self.starts.get(before.checked_add(1)?..)?.first_chunk::<4>()?;
+        let i = usize::from(u64::from(four[1].in_off) <= in_off)
+            + usize::from(u64::from(four[2].in_off) <= in_off)
+            + usize::from(u64::from(four[3].in_off) <= in_off);
+        let hit = four[i];
+        (u64::from(hit.in_off) == in_off).then_some(u64::from(hit.out_off))
+    }
+
     /// The lookup accelerator, indexing these fragments.
     #[inline]
     pub fn radix(&self) -> PreparedOffsetMap<'link> {
@@ -239,6 +260,40 @@ mod tests {
                 }
                 assert_eq!(map.map_offset(at), end);
                 assert_eq!(map.map_offset(at + 1), None);
+            }
+        }
+    }
+
+    #[test]
+    fn exact_starts_are_checked_and_long_gaps_keep_their_owner() {
+        let storage = LinkStorage::new();
+        // Five starts in the first bucket, the fourth on the boundary.
+        // Leave gaps on both sides of the fixed-width fill threshold.
+        let offsets = [0u32, 7, 9, 22, 64, 65, 66, 67, 68, 69, 576, 1152, 2048, 2050, 2051, 2054, 2055];
+        for compact in [false, true] {
+            let map = FragStarts::build(
+                &storage,
+                compact,
+                offsets.len(),
+                offsets.iter().enumerate().map(|(i, &off)| {
+                    let len = offsets.get(i + 1).map_or(5, |&next| next - off);
+                    (len, 1000 * (i as u32 % 4))
+                }),
+            );
+            assert_eq!(map.try_start(7), Some(1000));
+            assert_eq!(map.try_start(64), Some(0));
+            assert_eq!(map.try_start(68), Some(0));
+            assert_eq!(map.try_start(69), None);
+            assert_eq!(map.try_start(u64::MAX), None);
+            for off in 0..=2061 {
+                let owner = offsets.partition_point(|&start| start <= off) - 1;
+                let expected = (off <= 2060).then(|| (owner as u64 % 4) * 1000 + u64::from(off - offsets[owner]));
+                let hit = map.try_start(u64::from(off));
+                if hit.is_some() {
+                    assert!(offsets.contains(&off) || off == 2060);
+                    assert_eq!(hit, expected);
+                }
+                assert_eq!(map.map_offset(u64::from(off)), expected);
             }
         }
     }
