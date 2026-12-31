@@ -170,15 +170,14 @@ def Feeds {T : Type} (inst : core.iter.traits.iterator.Iterator T (Std.U32 × St
 
 abbrev Starts := core.slice.iter.IterMut FragStart → core.slice.iter.IterMut FragStart
 
-theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
-    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (storage : bald_input_storage.LinkStorage) (compact : Bool)
+theorem collect_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
+    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (storage : bald_input_storage.LinkStorage) (compact : Option bald_merge_radix.OrderedRadix)
     (count : Std.Usize) (all : count.val = st.length) (small : st.length + 1 < 2^32) (total : startOf st st.length < 2^32) (it : T) (start : walks 0 it) :
-    Gives (FragStarts.build inst storage compact count it) fun t => StartRows t.starts.val st put := by
-  unfold FragStarts.build
+    Gives (bald_merge_starts.collect inst storage count it compact) fun t => StartRows t.1.val st put := by
+  unfold bald_merge_starts.collect
   obtain ⟨n,run,wraps,sum⟩ := Straight.plusSize count 1#usize (by have := small_size; scalar_tac)
   simp only [run,wraps,lift,bald_input_storage.LinkStorage.slice_zeroed,core.slice.Slice.iter_mut,bind_ok]
   dsimp only [uncurry]
-  refine Gives.step fun radix _ => ?_
   generalize zero : (Slice.from (List.replicate n.val (default : FragStart)) _ : Slice FragStart) = blank
   have zeros : blank.val.length = st.length + 1 := by rw [← zero]; simp [sum,all]
   clear zero
@@ -186,7 +185,7 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
     (∀ (j : Nat) (f : FragStage), j < k → st[j]? = some f → ∃ s, (back im).slice.val[j]? = some s ∧ s.in_off.val = startOf st j ∧ put j f s.out_off) ∧
     ∀ j, k ≤ j → (back im).slice.val[j]? = im.slice.val[j]?
   refine Gives.step fun r ran => ?_
-  unfold FragStarts.build_loop at ran
+  unfold collect_loop at ran
   have ends := Gives.loops (post := fun r => r.2.2.2.1.val = st.length ∧ r.2.1.val = startOf st st.length ∧
       (∀ (j : Nat) (f : FragStage), st.length = j + 1 → st[j]? = some f → ∃ o, put j f o ∧ r.2.2.1.val = (o.val + f.len.val) % 2^32) ∧
       r.2.2.2.2.slice.val.length = st.length + 1 ∧
@@ -202,7 +201,7 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
     split
     swap
     · exact Gives.step fun _ _ => fun x bad => by simp at bad
-    refine Gives.step fun rows put_ => Gives.step fun _ _ => Gives.ret ?_
+    refine Gives.step fun rows put_ => Gives.ret ?_
     obtain ⟨_,put_⟩ := set_slice rows put_
     dsimp only
     refine ⟨by rw [put_,List.length_set]; exact len,fun k f at_ => ?_,⟨⟨i,o⟩,by rw [put_,all]; simp [len],in_off,out⟩⟩
@@ -212,7 +211,7 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
   rintro ⟨iter,back,it,radix,i,o,filled⟩ ⟨k,within,len,pos,waits,walk,in_off,count_,out⟩
   dsimp only at len pos waits walk in_off count_ out
   dsimp only [uncurry]
-  unfold FragStarts.build_loop.body
+  unfold collect_loop.body
   refine Gives.step fun x next => ?_
   obtain ⟨y,run,same,nothing,cases_⟩ := Straight.result (core.slice.iter.IteratorIterMut.next.spec iter)
   rw [next] at run
@@ -237,7 +236,15 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
       obtain ⟨walk1,p,eq,put_⟩ := go f at_
       subst eq
       simp only [lift,bind_ok]
-      refine Gives.step fun radix1 _ => ?_
+      refine Gives.step fun y wrote => ?_
+      obtain ⟨radix1,rfl⟩ : ∃ r, y = (r, fun fs im => next_back im (some fs)) := by
+        cases radix with
+        | none => exact ⟨none,by simpa using wrote.symm⟩
+        | some radix =>
+          simp only [lift,bind_ok] at wrote
+          obtain ⟨r,_,done_⟩ := bound wrote
+          exact ⟨some r,by simpa using done_.symm⟩
+      dsimp only [uncurry]
       have room : startOf st (k+1) ≤ startOf st st.length := start_mono st more
       rw [start_step at_] at room
       obtain ⟨a,run1,wraps1,sum1⟩ := Straight.plus32 i f.len (by scalar_tac)
@@ -272,6 +279,18 @@ theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std
       rw [write]
       obtain ⟨len_,done_,_⟩ := waits { iter1 with slice := iter1.slice.setAtNat iter.i old } (by simp [Slice.setAtNat,same,len])
       exact ⟨count_,in_off,out,len_,fun j f at_ => done_ j f (List.getElem?_eq_some_iff.mp at_).1 at_⟩
+
+theorem build_sound {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
+    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (storage : bald_input_storage.LinkStorage) (compact : Bool)
+    (count : Std.Usize) (all : count.val = st.length) (small : st.length + 1 < 2^32) (total : startOf st st.length < 2^32) (it : T) (start : walks 0 it) :
+    Gives (FragStarts.build inst storage compact count it) fun t => StartRows t.starts.val st put := by
+  unfold FragStarts.build
+  refine Gives.step fun compact _ => Gives.step fun r got => ?_
+  have rows := collect_sound feeds storage compact count all small total it start r got
+  obtain ⟨starts,index⟩ := r
+  cases index with
+  | none => exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret rows
+  | some _ => exact Gives.step fun _ _ => Gives.ret rows
 
 /-- A compact result, moved to the place of its shard. -/
 def Moved {n shards : Std.Usize} (sec : ScanSec n) (st : List FragStage) (g : FragStage → Nat) (results : List Std.U32)

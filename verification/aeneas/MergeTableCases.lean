@@ -255,6 +255,14 @@ def MergeIndexed : Option (Nat × Nat) := got (do
   | .Compact fine coarse => ok (fine.val.length,coarse.val.length)
   | .Wide _ => fail .panic)
 
+/-- Two starts reach the 64-byte boundary. The last start rounds beyond
+the five slots, leaving the intervening boundaries to fragment two. -/
+def MergeWideGap : Option (List Nat) := got (do
+  let map ← bald_merge_starts.wide () (slice [⟨0#u32,0#u32⟩,⟨7#u32,1#u32⟩,⟨64#u32,2#u32⟩,⟨257#u32,3#u32⟩])
+  match (map : bald_merge_radix.Slots) with
+  | .Wide slots => ok (slots.val.map (·.val))
+  | .Compact _ _ => fail .panic)
+
 /-- The length of the second long fragment. -/
 def MergeListed : Option Nat := got (do
   let l ← LongFrag.at (slice [⟨0#u32,3000#u32⟩,⟨3000#u32,4000#u32⟩]) 3000#u32

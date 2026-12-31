@@ -27,6 +27,59 @@ pub struct FragStarts<'link> {
     radix: PreparedOffsetMap<'link>,
 }
 
+// Every start supplies the first bucket boundary at or past it. Later
+// starts that reach that same boundary replace it. The intervening
+// buckets all belong to the preceding fragment.
+fn wide<'link>(storage: &'link LinkStorage, starts: &[FragStart]) -> PreparedOffsetMap<'link> {
+    if starts.is_empty() {
+        return PreparedOffsetMap::wide(storage.slice_zeroed(0));
+    }
+    let last = starts[starts.len() - 1];
+    let len = (last.in_off >> FRAG_BUCKET_SHIFT) as usize + 1;
+    // The last start can round up to one beyond the last indexed bucket.
+    let slots = storage.slice_zeroed::<u32>(len + 1);
+    let mut next = 0;
+    let mut i = 0;
+    while i < starts.len() {
+        let s = starts[i];
+        let at = u64::from(s.in_off).div_ceil(1 << FRAG_BUCKET_SHIFT) as usize;
+        while next < at {
+            slots[next] = i as u32 - 1;
+            next += 1;
+        }
+        slots[at] = i as u32;
+        next = at + 1;
+        i += 1;
+    }
+    PreparedOffsetMap::wide(&slots[..len])
+}
+
+// Keep the end slot in the iteration so an extra fragment also trips
+// the count check. Only the compact index is built as the starts arrive.
+#[inline]
+fn collect(
+    storage: &LinkStorage,
+    count: usize,
+    mut fragments: impl Iterator<Item = (u32, u32)>,
+    mut compact: Option<OrderedRadix>,
+) -> (&[FragStart], Option<OrderedRadix>) {
+    let starts = storage.slice_zeroed::<FragStart>(count + 1);
+    let mut end = FragStart { in_off: 0, out_off: 0 };
+    let mut filled = 0;
+    for slot in starts.iter_mut() {
+        let Some((len, out_off)) = fragments.next() else { break };
+        *slot = FragStart { in_off: end.in_off, out_off };
+        if let Some(radix) = &mut compact {
+            radix.push(filled as u32, end.in_off);
+        }
+        end = FragStart { in_off: end.in_off + len, out_off: out_off.wrapping_add(len) };
+        filled += 1;
+    }
+    assert_eq!(filled, count, "fragment count changed");
+    starts[count] = end;
+    (starts, compact)
+}
+
 impl<'link> FragStarts<'link> {
     /// Lay out `count` fragments given in input order, each by its nonzero
     /// length and output offset, from input offset zero.
@@ -34,22 +87,15 @@ impl<'link> FragStarts<'link> {
         storage: &'link LinkStorage,
         compact_radix: bool,
         count: usize,
-        mut fragments: impl Iterator<Item = (u32, u32)>,
+        fragments: impl Iterator<Item = (u32, u32)>,
     ) -> Self {
-        let starts = storage.slice_zeroed::<FragStart>(count + 1);
-        let mut radix = OrderedRadix::new(compact_radix, count);
-        let mut end = FragStart { in_off: 0, out_off: 0 };
-        let mut filled = 0;
-        for slot in starts.iter_mut() {
-            let Some((len, out_off)) = fragments.next() else { break };
-            radix.push(filled as u32, end.in_off);
-            *slot = FragStart { in_off: end.in_off, out_off };
-            end = FragStart { in_off: end.in_off + len, out_off: out_off.wrapping_add(len) };
-            filled += 1;
-        }
-        assert_eq!(filled, count, "fragment count changed");
-        starts[count] = end;
-        Self { starts, radix: radix.finish(storage) }
+        let compact = if compact_radix { Some(OrderedRadix::new(true, count)) } else { None };
+        let (starts, compact) = collect(storage, count, fragments, compact);
+        let radix = match compact {
+            Some(radix) => radix.finish(storage),
+            None => wide(storage, &starts[..count]),
+        };
+        Self { starts, radix }
     }
 
     // On large debug links the target is usually one to three starts
@@ -171,6 +217,38 @@ mod tests {
         for wrong in [&[1u32][..], &[2], &[3], &[u32::MAX], &[]] {
             assert_eq!(map.with_radix(PreparedOffsetMap::wide(wrong)).map_offset(1), None);
         }
+    }
+
+    #[test]
+    fn wide_buckets_start_at_the_last_fragment_on_or_before_the_boundary() {
+        let storage = LinkStorage::new();
+        // Many fragments can claim the next bucket. Some fragments span a
+        // gap longer than a block. The last one's length never adds slots.
+        let offsets = [0u32, 1, 2, 31, 62, 63, 64, 65, 66, 128, 16_383, 16_384, 16_385, 98_304, 98_305];
+        for count in 0..=offsets.len() {
+            let starts = &offsets[..count];
+            let fragments = starts.iter().enumerate().map(|(i, &off)| {
+                let len = starts.get(i + 1).map_or(1 << 20, |&next| next - off);
+                (len, 1000 - i as u32)
+            });
+            let map = FragStarts::build(&storage, false, count, fragments);
+            let radix = map.radix();
+            let slots = starts.last().map_or(0, |&last| (last / 64 + 1) as usize);
+            assert_eq!(radix.slots().len(), slots * size_of::<u32>());
+            let mut last_slot = None;
+            for bucket in 0..slots {
+                last_slot = starts.partition_point(|&off| off as usize <= bucket * 64).checked_sub(1);
+                assert_eq!(radix.start(bucket), last_slot, "count {count}, bucket {bucket}");
+            }
+            assert_eq!(radix.start(slots), last_slot);
+            assert_eq!(radix.start(usize::MAX), last_slot);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "fragment count changed")]
+    fn extra_fragments_are_not_published() {
+        FragStarts::build(&LinkStorage::new(), false, 1, [(4, 0), (1, 4)].into_iter());
     }
 
     #[test]
