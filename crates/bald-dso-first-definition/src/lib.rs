@@ -21,7 +21,8 @@ pub struct FirstDefinitions<'a, 'link> {
     index: Option<Vec<FxHashMap<&'a [u8], u32>>>,
 }
 
-#[inline]
+// Keep the full insertion loop inlined even when the sampler uses the same map type.
+#[inline(always)]
 fn add_key<'a, T>(first: &mut FxHashMap<&'a [u8], T>, key: &'a [u8], index: T) {
     first.entry(key).or_insert(index);
 }
@@ -53,13 +54,12 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
     fn build(par: &bald_par::Par, dsos: Vec<&'a SharedObject<'link>>, indexed: bool) -> Self {
         let index = indexed.then(|| {
             // A lookup asks each run, so a wide pool does not get one each.
-            let run = dsos.len().div_ceil(rayon::current_num_threads().min(8));
+            let groups = rayon::current_num_threads().min(8);
+            let run = dsos.len().div_ceil(groups);
             par.chunks(&dsos, run)
                 .enumerate()
                 .map(|(at, dsos)| {
-                    // Libraries can export the same names. Bound the initial reservation
-                    // for each run and let the map grow if most keys are distinct.
-                    let capacity = dsos.iter().map(|dso| dso.key_count()).sum::<usize>().min(16_384);
+                    let capacity = initial_capacity(dsos, groups);
                     let mut first = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
                     for (offset, dso) in dsos.iter().enumerate() {
                         add_keys(&mut first, dso, (at * run + offset) as u32);
@@ -133,5 +133,48 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
     /// many libraries there are.
     pub fn is_indexed(&self) -> bool {
         self.index.is_some()
+    }
+}
+
+// One or two runs may each have to index most of the libraries. Let them
+// share a larger initial reservation. Wider pools already split up the keys.
+fn initial_capacity(dsos: &[&SharedObject<'_>], groups: usize) -> usize {
+    let limit = match groups {
+        1 => 65_536,
+        2 => 32_768,
+        _ => 16_384,
+    };
+    let total = dsos.iter().map(|d| d.key_count()).sum::<usize>();
+    if total <= 16_384 || limit == 16_384 {
+        return total.min(16_384);
+    }
+    // Space up to 32 sample points across all exports in this run.
+    // Take two keys per library that reaches a point, at most once per
+    // library. The table can grow if the sample overstates the overlap.
+    let mut sample = FxHashMap::with_capacity_and_hasher(64, Default::default());
+    let step = total.div_ceil(32);
+    let mut position = 0;
+    let mut seen = 0;
+    for dso in dsos {
+        let start = position;
+        let size = dso.key_count();
+        position += size;
+        if size >= 2 && position / step != start / step {
+            sample_two(&mut sample, dso);
+            seen += 2;
+        }
+    }
+    // Keep the smaller cap if more than a quarter of the sample repeats.
+    if sample.len() * 4 < seen * 3 { 16_384 } else { total.min(limit) }
+}
+
+fn sample_two<'a>(sample: &mut FxHashMap<&'a [u8], u32>, dso: &'a SharedObject<'_>) {
+    let mut count = 0;
+    for &key in dso.keys() {
+        add_key(sample, key, 0);
+        count += 1;
+        if count == 2 {
+            break;
+        }
     }
 }
