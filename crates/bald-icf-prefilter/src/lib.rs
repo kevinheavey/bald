@@ -1,7 +1,7 @@
 //! Reject code fingerprints that occur once before resolving ICF targets.
-//! A fingerprint is only a necessary condition for equality: all relocation
-//! fields are ignored, including their surviving instruction bits. Collisions
-//! keep extra candidates; they never decide that two sections may fold.
+//! Hash the bytes that survive relocation, ignoring whole fields where
+//! a coarser filter is cheaper. Collisions keep extra candidates. Exact
+//! comparison still decides whether two sections may fold.
 
 use bald_elf_types::Arch;
 use bald_input_types::{FileRef, SectionId};
@@ -15,11 +15,32 @@ use duplicates::repeated;
 
 const MAX_COPY: usize = 64 * 1024;
 
-fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usize], scratch: &mut Vec<u8>) -> u64 {
+#[derive(Clone, Copy)]
+struct Field {
+    width: u32,
+    keep: u32,
+}
+
+#[inline]
+fn decode(arch: Arch, kind: u32) -> Field {
+    let (width, survives) = bald_icf_relocations::field(arch, kind);
+    // Only AArch64 instruction fields need a mask in this pass.
+    // They are four bytes wide on both endian variants.
+    let keep = if arch.is_aarch64() && width == 4 { survives as u32 } else { 0 };
+    Field { width: width as u32, keep }
+}
+
+fn fingerprint_inner<const INSTRUCTIONS: bool>(
+    arch: Arch,
+    bytes: &[u8],
+    relas: &Relocations<'_>,
+    fields: &[Field],
+    scratch: &mut Vec<u8>,
+) -> u64 {
     // Hash the code in one pass when many short spans would each need a
     // keyed hash. Limit scratch space per job. Equal candidates have the
     // same lengths and relocation counts, so always take the same path.
-    let whole = relas.len() >= 3 && bytes.len() <= MAX_COPY;
+    let whole = INSTRUCTIONS || (relas.len() >= 3 && bytes.len() <= MAX_COPY);
     scratch.clear();
     let mut hash = bald_name_table::KeyedHasher::default();
     hash.write_usize(bytes.len());
@@ -34,28 +55,29 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
         }
         hash.write_u64(rela.r_offset);
         hash.write_u32(rela.rtype());
-        let width = widths
-            .get(rela.rtype() as usize)
-            .copied()
-            .unwrap_or_else(|| bald_icf_relocations::field(arch, rela.rtype()).0);
-        let Some(next) = offset.checked_add(width) else {
+        let field = fields.get(rela.rtype() as usize).copied().unwrap_or_else(|| decode(arch, rela.rtype()));
+        let Some(next) = offset.checked_add(field.width as usize) else {
             return 0;
         };
         if !whole {
             position = position.max(next);
             continue;
         }
-        let field = end..next.min(bytes.len());
-        // Ordinary x86-64 code already has zeroes in its rel32 fields.
-        if scratch.is_empty() {
-            if bytes[field.clone()] == [0; 4] {
+        // A compiler normally leaves all destination bits clear. A
+        // previous, overlapping site can only have cleared more bits.
+        if field.width == 4 && next <= bytes.len() {
+            let word = u32::from_le_bytes(bytes[offset..next].try_into().unwrap());
+            if word & !field.keep == 0 {
                 continue;
             }
+        }
+        if scratch.is_empty() {
             scratch.extend_from_slice(bytes);
         }
-        let dst = &mut scratch[field];
-        if dst.len() == 4 {
-            dst.copy_from_slice(&[0; 4]);
+        let dst = &mut scratch[end..next.min(bytes.len())];
+        if INSTRUCTIONS && dst.len() == 4 {
+            let word = u32::from_le_bytes(dst[..].try_into().unwrap());
+            dst.copy_from_slice(&(word & field.keep).to_le_bytes());
         } else {
             dst.fill(0);
         }
@@ -68,6 +90,22 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
     // Zero means unpriced or too small. Coalescing zero with one can only
     // keep extra candidates, just like any other fingerprint collision.
     hash.finish().max(1)
+}
+
+#[inline]
+fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, fields: &[Field], scratch: &mut Vec<u8>) -> u64 {
+    if covers_instructions(arch, bytes.len()) {
+        fingerprint_inner::<true>(arch, bytes, relas, fields, scratch)
+    } else {
+        fingerprint_inner::<false>(arch, bytes, relas, fields, scratch)
+    }
+}
+
+/// Whether the prefilter hashes the instruction bits outside the
+/// relocation field. Larger sections use a stream of unchanged spans.
+#[inline]
+pub fn covers_instructions(arch: Arch, len: usize) -> bool {
+    arch.is_aarch64() && len <= MAX_COPY
 }
 
 // A single object can supply nearly the whole link. Keep a bound on
@@ -105,11 +143,11 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
     }
     // Decode the architecture once per large pass. Unusual relocation kinds
     // still use the authoritative field decoder; fingerprints stay identical.
-    let widths: [usize; 2048] = std::array::from_fn(|kind| bald_icf_relocations::field(arch, kind as u32).0);
+    let fields: [Field; 2048] = std::array::from_fn(|kind| decode(arch, kind as u32));
     // Hash directly into the final ranges, without expanding a file
     // number alongside every section in a separate pass.
     let (starts, work) = batches(per_file);
-    let widths = &widths;
+    let fields = &fields;
     let runs = par.iter(&work).map(|batch| {
         let mut scratch = Vec::new();
         let object = files[batch.file];
@@ -125,7 +163,7 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
             let Ok(relas) = object.relas_for(section.index()) else {
                 return 0;
             };
-            fingerprint(arch, bytes, relas, widths, &mut scratch)
+            fingerprint(arch, bytes, relas, fields, &mut scratch)
         })
     });
     let hashes = bald_parallel_write::runs::collect(runs, |i| work.get(i).map_or(count, |batch| batch.start));
@@ -151,14 +189,14 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_COPY, fingerprint, repeated};
+    use super::{Field, MAX_COPY, decode, fingerprint, repeated};
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_elf_abi::Rela;
     use bald_elf_types::{Arch, R_AARCH64_CALL26, R_X86_64_PC32};
     use bald_reloc_records::Relocations;
 
     #[test]
-    fn cached_widths_preserve_fingerprints_across_architectures_and_fallbacks() {
+    fn cached_fields_preserve_fingerprints_across_architectures_and_fallbacks() {
         let bytes: Vec<u8> = (0..128).map(|i| (i * 37) as u8).collect();
         for arch in [
             Arch::X86_64,
@@ -170,7 +208,7 @@ mod tests {
             Arch::Sh4,
             Arch::Arm,
         ] {
-            let widths: [usize; 2048] = std::array::from_fn(|kind| bald_icf_relocations::field(arch, kind as u32).0);
+            let fields: [Field; 2048] = std::array::from_fn(|kind| decode(arch, kind as u32));
             for kind in (0..2051).chain([u32::MAX]) {
                 // Include overlapping and decreasing sites. The prefilter's
                 // coarse byte masking must remain identical even there.
@@ -181,7 +219,7 @@ mod tests {
                 for records in [&records[..], &[records[0], records[1], records[0]]] {
                     let relas = Relocations::Full(records);
                     assert_eq!(
-                        fingerprint(arch, &bytes, &relas, &widths, &mut Vec::new()),
+                        fingerprint(arch, &bytes, &relas, &fields, &mut Vec::new()),
                         fingerprint(arch, &bytes, &relas, &[], &mut Vec::new()),
                         "{arch:?}, {kind}"
                     );
@@ -257,25 +295,69 @@ mod tests {
     }
 
     #[test]
-    fn relocation_fields_targets_and_addends_are_only_coarse_filters() {
-        let mut left = [0u8; 64];
-        let mut right = left;
-        Le::put_at::<u32>(&mut left, 4, 0x9400_0000u32);
-        Le::put_at::<u32>(&mut right, 4, 0x17ff_ffffu32);
+    fn aarch64_ignores_immediates_targets_and_addends_but_keeps_opcodes() {
         let a = Rela { r_offset: 4, r_info: (17u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 0 };
         let b = Rela { r_info: (29u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 91, ..a };
-        assert_eq!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
-            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[], &mut Vec::new())
-        );
-        right[32] = 1;
-        assert_ne!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
-            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[], &mut Vec::new())
-        );
-        assert_ne!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
-            fingerprint(Arch::Aarch64, &left[..63], &Relocations::Full(&[a]), &[], &mut Vec::new())
-        );
+        // AArch64 instructions are little endian even in a big endian file.
+        for arch in [Arch::Aarch64, Arch::Aarch64Be] {
+            for len in [16, MAX_COPY, MAX_COPY + 1] {
+                let mut scratch = Vec::new();
+                let mut body = vec![0; len];
+                Le::put_at::<u32>(&mut body, 4, 0x9400_0000);
+                let plain = fingerprint(arch, &body, &Relocations::Full(&[a]), &[], &mut scratch);
+                assert!(scratch.is_empty());
+                let mut hash = |bytes: &[u8]| fingerprint(arch, bytes, &Relocations::Full(&[b]), &[], &mut scratch);
+                Le::put_at::<u32>(&mut body, 4, 0x97ff_ffff);
+                assert_eq!(plain, hash(&body));
+                Le::put_at::<u32>(&mut body, 4, 0x17ff_ffff);
+                assert_eq!(plain != hash(&body), super::covers_instructions(arch, len));
+                Le::put_at::<u32>(&mut body, 4, 0x9400_0000);
+                body[8] = 1;
+                assert_ne!(plain, hash(&body));
+                assert_ne!(plain, hash(&body[..len - 1]));
+            }
+        }
+    }
+
+    #[test]
+    fn aarch64_preserves_registers_and_clears_only_the_written_bits() {
+        use bald_elf_types::{R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_PREL_PG_HI21};
+        let at = |r_offset, kind| Rela { r_offset, r_info: u64::from(kind), r_addend: 0 };
+        let records = [at(1, R_AARCH64_ADR_PREL_PG_HI21), at(5, R_AARCH64_ADD_ABS_LO12_NC)];
+        let relas = Relocations::Full(&records);
+        let mut bytes = [0; 16];
+        Le::put_at::<u32>(&mut bytes, 1, 0x9000_0008);
+        Le::put_at::<u32>(&mut bytes, 5, 0x9100_0108);
+        let mut scratch = Vec::new();
+        let plain = fingerprint(Arch::Aarch64, &bytes, &relas, &[], &mut scratch);
+        assert!(scratch.is_empty());
+        let mut changed = bytes;
+        Le::put_at::<u32>(&mut changed, 1, 0xf0ff_ffe8);
+        Le::put_at::<u32>(&mut changed, 5, 0x913f_fd08);
+        assert_eq!(plain, fingerprint(Arch::Aarch64, &changed, &relas, &[], &mut scratch));
+        assert_eq!(scratch, bytes);
+        for offset in [1, 5] {
+            let mut other_register = bytes;
+            other_register[offset] ^= 1;
+            assert_ne!(plain, fingerprint(Arch::Aarch64, &other_register, &relas, &[], &mut scratch));
+        }
+    }
+
+    #[test]
+    fn overlapping_sites_never_restore_bits_and_short_fields_are_ignored() {
+        let call = |r_offset| Rela { r_offset, r_info: u64::from(R_AARCH64_CALL26), r_addend: 0 };
+        let bytes = [0xff; 16];
+        // The byte at 6 is an opcode at 3 and an immediate at 6.
+        for records in [[call(6), call(3), call(14)], [call(3), call(6), call(14)]] {
+            let mut scratch = Vec::new();
+            let relas = Relocations::Full(&records);
+            let hash = fingerprint(Arch::Aarch64, &bytes, &relas, &[], &mut scratch);
+            let mut expected = bytes;
+            expected[3..9].fill(0);
+            expected[9] = 0xfc;
+            expected[14..].fill(0);
+            assert_eq!(scratch, expected);
+            assert_eq!(hash, fingerprint(Arch::Aarch64, &expected, &relas, &[], &mut scratch));
+        }
     }
 }

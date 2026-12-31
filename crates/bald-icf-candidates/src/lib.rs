@@ -691,11 +691,13 @@ fn hash_stream<const PRICED: bool>(
     let bytes = obj.section_bytes(section.index()).ok()?;
     let relas = obj.relas_for(section.index()).ok()?;
     // The fingerprint covers length, unchanged bytes, offsets and types.
-    // Preserved instruction bits and exact relocation targets still join
-    // the seed below; equality/refinement remain authoritative.
+    // Add each target and any surviving instruction bits left out by
+    // the prefilter. Exact comparison still checks each original site.
     *seed = h(*seed, if PRICED { fingerprint } else { bytes.len() as u64 });
     let (mut position, keys) = (0usize, Keys::get());
     targets.reserve(relas.len());
+    let hash_preserved =
+        !(context.arch.is_x86_family() || PRICED && bald_icf_prefilter::covers_instructions(context.arch, bytes.len()));
     for rela in relas {
         let offset = rela.r_offset as usize;
         let end = offset.min(bytes.len());
@@ -703,9 +705,7 @@ fn hash_stream<const PRICED: bool>(
             hash_bytes(keys, seed, &bytes[position.min(end)..end]);
             position = position.max(offset + field(context.arch, rela.rtype()).0);
         }
-        // x86 replaces the entire field. Mixing a zero per relocation
-        // just repeats work already covered by the stream's structure.
-        if !context.arch.is_x86_family() {
+        if hash_preserved {
             *seed = h(*seed, preserved(context.arch, rela.rtype(), bytes, offset));
         }
         if !PRICED {

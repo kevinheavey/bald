@@ -7436,6 +7436,26 @@ offsets and types ahead of the byte fingerprint. Even in the candidate
 scan, the extra table and reads failed to save time consistently on this
 host. Keep the byte fingerprint as the first filter.
 
+### Hash AArch64 instruction bits once
+
+[yauld hashes the original section contents](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/ICF.cpp#L316-L326).
+Bald can also fold functions whose input bytes differ in bits the
+relocations overwrite. The first filter used to clear whole instruction
+words, then read the surviving bits again when hashing targets.
+
+For AArch64 sections up to 64 KiB, use the relocation decoder's mask in
+the first filter. An instruction with an already clear immediate can
+stay in the input mapping. When a copy is needed, apply each mask to
+the current copy so overlapping writes can only clear bits. Exact
+comparison still checks the surviving bits of every original site.
+Sections beyond the copy limit keep the streaming path.
+
+In short eight-thread release checks on the same host, the Arm64
+Chromium link retired 45.32 → 44.53 billion user instructions with the
+same output. The three pairs took 245 → 217, 226 → 217 and 264 → 214 ms
+in ICF. Whole-link times varied while other checks ran.
+
+
 ### AArch64 branches and address pairs
 
 [yauld's AArch64 writer](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Arch/AArch64.cpp#L704-L740)
