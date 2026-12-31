@@ -31,7 +31,7 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
         let providers = Providers { by_name, lld };
         let size = Self::index_size(par, &dsos, names);
         if let Some(keys) = size
-            && names <= keys / 4
+            && names <= keys / 3
             && providers.covered(par, kept, &dsos, keys, names)
         {
             return None;
@@ -39,6 +39,8 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
         Some((Self::build(par, dsos, size.is_some()), providers))
     }
 }
+
+const MAX_DIRECT: usize = 64;
 
 impl<'a, 'link> Providers<'a, 'link> {
     pub fn direct(&self, dso: &SharedObject, count: usize) -> Vec<&'a SharedObject<'link>> {
@@ -56,6 +58,42 @@ impl<'a, 'link> Providers<'a, 'link> {
         !name.contains(&b'@') && provider.is_some_and(|d| d.defs.version_of(name).matches(version))
     }
 
+    // When many names need checking, scan direct dependencies only if
+    // the probes look cheaper than building an index. The prime
+    // stride avoids always trying the same names in power-of-two batches.
+    // The sample decides whether to try. Every name still needs a witness.
+    fn nearby(&self, kept: &[&SharedObject<'link>], names: usize, dense: bool) -> bool {
+        const STRIDE: usize = 251;
+        let imports = kept.iter().flat_map(|dso| dso.strong_undefs.iter().map(move |u| (dso, u)));
+        // Budget five misses per sampled name. A hit at position zero
+        // costs no misses. Charge the full window for a failed search.
+        let mut budget = names.div_ceil(STRIDE) * 5;
+        for (dso, &(name, version)) in imports.step_by(STRIDE) {
+            if let Some(v) = version {
+                if dense && !self.answers_version(name, v.file, v.name) {
+                    return false;
+                }
+                continue;
+            }
+            let listed = Definitions::lists_key(name, false);
+            let at = dso
+                .needed
+                .iter()
+                .take(MAX_DIRECT)
+                .position(|&lib| self.by_name.get(lib).is_some_and(|d| listed(&d.defs)));
+            let misses = match at {
+                Some(at) => at,
+                None if dense => return false,
+                None => MAX_DIRECT,
+            };
+            if misses > budget {
+                return false;
+            }
+            budget -= misses;
+        }
+        true
+    }
+
     fn covered(
         &self,
         par: &Par,
@@ -64,11 +102,17 @@ impl<'a, 'link> Providers<'a, 'link> {
         keys: usize,
         names: usize,
     ) -> bool {
-        // Budget two probes per key for direct dependencies and another
-        // two for misses. Reaching the index threshold requires both an
-        // import and a provider.
+        // For denser requests, even a few full searches can cost more
+        // than building the index. Require a direct answer for every sample.
+        let dense = names > keys / 4;
+        let nearby = self.nearby(kept, names, dense);
+        if dense && !nearby {
+            return false;
+        }
+        // Reaching the index threshold requires both an import and a
+        // provider. Budget two probes per key for full searches.
         let budget = keys.saturating_mul(2);
-        let direct_count = (budget / names).min(16);
+        let direct_count = if nearby { MAX_DIRECT } else { (budget / names).min(16) };
         let limit = budget / dsos.len();
         let searches = AtomicUsize::new(0);
         par.iter(kept)
@@ -77,26 +121,36 @@ impl<'a, 'link> Providers<'a, 'link> {
                     return true;
                 }
                 let direct = self.direct(dso, direct_count);
-                par.iter(&dso.strong_undefs).all(|&(name, version)| {
-                    let key;
-                    let spelling = if let Some(v) = version {
-                        if self.answers_version(name, v.file, v.name) {
-                            return true;
-                        }
-                        key = [name, b"@", v.name].concat();
-                        &key[..]
-                    } else {
-                        name
-                    };
-                    // Index lookup reads enumerated keys. A stale GNU hash
-                    // can disagree, so require a match in the key list too.
-                    let listed = Definitions::lists_key(spelling, version.is_some());
-                    let matches = |d: &&SharedObject<'link>| listed(&d.defs);
-                    if version.is_none() && direct.iter().any(&matches) {
-                        return true;
-                    }
-                    searches.fetch_add(1, Ordering::Relaxed) < limit && dsos.iter().any(matches)
-                })
+                // Each chunk can move a likely witness forward without
+                // changing the order used to choose the first definition.
+                par.chunks(&dso.strong_undefs, 512)
+                    .map_with(direct, |ordered, chunk| {
+                        chunk.iter().all(|&(name, version)| {
+                            if let Some(v) = version {
+                                if self.answers_version(name, v.file, v.name) {
+                                    return true;
+                                }
+                                if searches.fetch_add(1, Ordering::Relaxed) >= limit {
+                                    return false;
+                                }
+                                let key = [name, b"@", v.name].concat();
+                                let listed = Definitions::lists_key(&key, true);
+                                return dsos.iter().any(|d| listed(&d.defs));
+                            }
+                            // A stale GNU hash can disagree with the index. Require
+                            // a match in the key list too.
+                            let listed = Definitions::lists_key(name, false);
+                            let matches = |d: &&SharedObject<'link>| listed(&d.defs);
+                            if let Some(at) = ordered.iter().position(&matches) {
+                                if at > 0 {
+                                    ordered.swap(at / 2, at);
+                                }
+                                return true;
+                            }
+                            searches.fetch_add(1, Ordering::Relaxed) < limit && dsos.iter().any(matches)
+                        })
+                    })
+                    .all(|covered| covered)
             })
             .all(|x| x)
     }
