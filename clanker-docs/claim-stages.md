@@ -613,7 +613,8 @@ for a second strong definition of a name, and any use of a name fails if its onl
 Now it refuses them like GNU ld, LLD and Bald (`Resolved.unrivalled` and `Fate.deprived`). `ClashesFor` doesn't name them yet, so the claim doesn't ask Bald to refuse them. GCC 10 and older make such sections
 for `-fpatchable-function-entry`, but without a definition. A weak definition that left with a lost group itself counts for nothing: the name is then a weak one
 without a definition. In LLD mode the claim is false if another file needs that name: LLD forgets the need, and so does Bald, but the Lean linker reports an undefined name (`FORGOTTEN` in
-[link_mode_differences.py](../verification/link_mode_differences.py)). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+[link_mode_differences.py](../verification/link_mode_differences.py)). The Lean linker also refuses a shared library that uses a strong definition from a lost group, which GNU ld, LLD and Bald leave to other files
+(since 550ffd1a2b, the same test). This leaves such links out of the claim. Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
 
 **Storage that a library's weak variable replaces.** Until 2026-12-30 the claim was also false for a library that the command names before an object, with a weak variable that the object has as tentative storage and accesses
 directly (`int v;` compiled with `-fcommon -fno-pic`, linked with `ld ./lib.so main.o`). GNU ld and Bald in GNU mode copy the library's variable, with its initial value. The Lean linker gave the program storage of its own with
