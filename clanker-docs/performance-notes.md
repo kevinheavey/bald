@@ -4,6 +4,29 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Which lazy names a version script can ask for (2026-12-31)
+
+A version script can require an exact name to be defined even when
+the only definition is in an archive member the link never extracts.
+In LLD mode, keep the possible lengths of each exact global name and
+its two versioned spellings. A collision modulo 64 costs a full name
+check. A deferred member already has the lengths in its metadata,
+so a miss can also save building the symbol rows.
+
+Keep default versions separately. For instance, a request for `foo`
+can succeed with only `foo@@LONG_VERSION_NAME` in the archive. A
+wildcard script needs no literal list but still needs these aliases.
+Use the full list for exact local and C++ patterns, IR, scripts
+extended by an exports section, and scripts with `PROVIDE` queries.
+For `PROVIDE` alone, filter by the names already collected.
+
+The length filter handles up to 64 patterns and 16 distinct length
+buckets. On one Linux x86-64 host, the LLD links of FFmpeg and
+ffprobe with a global wildcard used 2.0% and 2.4% fewer instructions.
+An archive with 512 members and eight absent requests used 13.9%
+fewer. Checking the request type for every name could add 2% on
+same-length inputs. Choose the scan once per batch of members.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker

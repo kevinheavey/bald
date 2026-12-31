@@ -5,7 +5,10 @@ mod registers;
 
 use anyhow::{Result, bail};
 use bald_args_elf::{LinkArgs, OutputKind as ElfOutputKind};
-use bald_elf_archive_prepare::targets;
+use bald_elf_archive_prepare::{
+    lazy_names::{self, Requests},
+    targets,
+};
 use bald_elf_driver_state::PreparedLink;
 use bald_elf_reports::ExtractionReports;
 use bald_input_load::InputContext;
@@ -197,12 +200,6 @@ pub fn prepare_link_expanded<'link>(
         }
     }
     let needs_lazy = args.elf.dynamic.version_script.is_some() || !provide_names.is_empty();
-    let lazy_definition = |symbol: &input_types::LazySym<'link>| match symbol {
-        input_types::LazySym::Def(name)
-        | input_types::LazySym::StrongDef(name)
-        | input_types::LazySym::Common(name) => Some(*name),
-        input_types::LazySym::StrongUndef(_) | input_types::LazySym::WeakUndef(_) => None,
-    };
     let mut lazy_ir_definitions = Vec::new();
     let lto::RunOutput {
         provenance,
@@ -225,7 +222,7 @@ pub fn prepare_link_expanded<'link>(
                     | input_types::RawInput::Lto(_) => None,
                 })
                 .flatten()
-                .filter_map(lazy_definition)
+                .filter_map(lazy_names::definition)
                 .filter(|name| args.elf.dynamic.version_script.is_some() || provide_names.contains(name))
                 .collect();
         }
@@ -487,55 +484,30 @@ pub fn prepare_link_expanded<'link>(
             backrefs: diagnostics.backrefs_exclude().map(|_| diagnostics),
         },
     };
+    // A script can ask for more names after LTO or a PROVIDE. Limit
+    // this list only when the version checks are its sole consumer.
+    let requests = if !linking.ld_lld || !needs_lazy {
+        Requests::None
+    } else if args.elf.dynamic.version_script.is_none() {
+        Requests::Provides(&provide_names)
+    } else {
+        let lengths = if !has_original_ir
+            && provide_names.is_empty()
+            && expression_plan.provides.is_empty()
+            && provides.is_empty()
+            && args.elf.dynamic.version_exports_section.is_none()
+        {
+            version_lengths(args)
+        } else {
+            None
+        };
+        Requests::Script(lengths)
+    };
+    let (lazy_definitions, lazy_default_versions) =
+        lazy_names::gather(par, &raw, requests, lazy_ir_definitions, lto_objects.version_definitions());
     // Keep RawInput compact through huge sparse archive extraction and
     // materialize only selected members. Smaller populations use ordinary
     // conversion; LTO requires plugin/fallback materialization.
-    // LLD's exact version-name checks consider lazy definitions present,
-    // without extracting their members or exporting the definitions.
-    let wanted = |name: &&[u8]| args.elf.dynamic.version_script.is_some() || provide_names.contains(name);
-    let mut lazy_definitions: Vec<&[u8]> = Vec::new();
-    if args.elf.linking.ld_lld && needs_lazy {
-        use rayon::prelude::*;
-        // Every member's lazy definitions, in input order, gathered and joined
-        // in parallel.
-        let unit = |unit| lazy_unit_symbols(unit).into_iter().flatten().filter_map(lazy_definition).filter(wanted);
-        let runs: Vec<Vec<&[u8]>> = par.chunks(&raw, 256).map(|units| units.iter().flat_map(unit).collect()).collect();
-        bald_parallel_write::append_runs(par, None, &mut lazy_definitions, runs.iter().map(Vec::as_slice));
-    }
-    let members_end = lazy_definitions.len();
-    lazy_definitions.extend(lazy_ir_definitions);
-    lazy_definitions.extend_from_slice(lto_objects.version_definitions());
-    // Only a definition spelling `@@` can alias another name. A member's
-    // summary says whether its string table holds `@` at all; other sources
-    // are few and are scanned.
-    let lazy_default_versions: Vec<&[u8]> = if lazy_definitions.is_empty() {
-        Vec::new()
-    } else {
-        use rayon::prelude::*;
-        let spells_default = |name: &&[u8]| name.windows(2).any(|pair| pair == b"@@");
-        // A member whose summary proves its names hold no `@` is skipped.
-        let names_hold_at = |unit: &&input_types::RawInput<'_>| match unit {
-            input_types::RawInput::Member(member) => {
-                member.symbols.metadata().len() != member.symbols.lazy().len()
-                    || member
-                        .symbols
-                        .metadata()
-                        .first()
-                        .is_some_and(|row| row.flags & input_types::GsymMeta::MEMBER_NAMES_HOLD_AT != 0)
-            }
-            input_types::RawInput::Object(_) | input_types::RawInput::Dso(_) | input_types::RawInput::Lto(_) => true,
-        };
-        let mut names: Vec<&[u8]> = {
-            let member_names =
-                par.iter(&raw).filter(|_| args.elf.linking.ld_lld).filter(names_hold_at).filter_map(lazy_unit_symbols);
-            member_names
-                .flat_map_iter(|syms| (syms.iter()).filter_map(lazy_definition))
-                .filter(|name| wanted(name) && spells_default(name))
-                .collect()
-        };
-        names.extend(lazy_definitions[members_end..].iter().copied().filter(|name| spells_default(name)));
-        names
-    };
     let (mut raw_members, mut has_lto) = (0, false);
     for unit in &raw {
         match unit {
@@ -613,13 +585,32 @@ pub fn prepare_link_expanded<'link>(
     .and_then(|prepared| resume_output_preparation(prepared, args))
 }
 
-/// The lazy symbol summary of an archive member or a lazily loaded LTO unit.
-fn lazy_unit_symbols<'link>(unit: &input_types::RawInput<'link>) -> Option<&'link [input_types::LazySym<'link>]> {
-    match unit {
-        input_types::RawInput::Member(member) => Some(member.symbols.rows()),
-        input_types::RawInput::Lto(unit) if unit.lazy => unit.syms,
-        input_types::RawInput::Object(_) | input_types::RawInput::Dso(_) | input_types::RawInput::Lto(_) => None,
+/// A short list of exact globals asks for the literal and its two
+/// versioned spellings. A wildcard needs no literal definition. C++ and
+/// local checks can also ask about other names, so keep the full list.
+fn version_lengths(args: &LinkArgs<'_, '_>) -> Option<u64> {
+    let script = args.elf.dynamic.version_script.as_ref()?;
+    let mut lengths = 0u64;
+    let mut budget = 64usize;
+    for node in script.nodes() {
+        for (cpp, local) in [(false, true), (true, false), (true, true), (false, false)] {
+            let patterns = node.patterns(cpp, local);
+            budget = budget.checked_sub(patterns.len())?;
+            for name in patterns.iter().filter_map(|p| p.exact_name()) {
+                if cpp || local {
+                    return None;
+                }
+                lengths |= lazy_names::length_bit(name.len());
+                if let Some(version) = node.name() {
+                    let len = name.len().wrapping_add(version.len());
+                    lengths |=
+                        lazy_names::length_bit(len.wrapping_add(1)) | lazy_names::length_bit(len.wrapping_add(2));
+                }
+            }
+        }
     }
+    // Stop filtering once more than a quarter of the buckets are candidates.
+    (lengths.count_ones() <= 16).then_some(lengths)
 }
 
 // Input mappings and archive parsing are complete; deferred output faults
@@ -751,7 +742,7 @@ fn copy_needed<'link>(
             .map(|unit| match unit {
                 RawInput::Object(object) => object.symbols.len().saturating_sub(object.first_global),
                 RawInput::Dso(dso) => dso.refs.len(),
-                RawInput::Lto(_) | RawInput::Member(_) => lazy_unit_symbols(unit).map_or(0, <[_]>::len),
+                RawInput::Lto(_) | RawInput::Member(_) => lazy_names::unit_symbols(unit).map_or(0, <[_]>::len),
             })
             .sum::<usize>();
         let defs = line.iter().filter(|dso| dso.as_needed).map(|dso| dso.defs.len()).sum::<usize>();

@@ -41,6 +41,7 @@ bald-timing.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 
 [lints]
 workspace = true

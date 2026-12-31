@@ -123,3 +123,27 @@ fn lld_cxx_symver_lazy_definition_satisfies_no_undefined_version() {
     t.write("vers.map", "V1 { global: used; local: *; };\nV2 { global: extern \"C++\" { \"ns::vers(int)\"; }; } V1;\n");
     assert_both_link(&t, &["-shared", "--version-script", "vers.map", "main.o", "libvers.a"]);
 }
+
+/// An exact query can match the stem of a default version even when no
+/// literal definition has a length the script could have requested.
+#[test]
+fn a_short_version_query_finds_a_long_lazy_default() {
+    skip_unless!(tools(), "skipping: gcc/g++/ar missing");
+    let t = TestDir::new();
+    object(&t, "main.c", "int used(void) { return 1; }\n");
+    let member = object(&t, "long.c", "int f(void) { return 2; }\n__asm__(\".symver f, foo@@LONG_VERSION_NAME\");\n");
+    archive(&t, "liblong.a", &member);
+    t.write("short.map", "M { global: foo; };\n");
+    let args = ["-shared", "--trace", "--version-script=short.map", "main.o", "liblong.a"];
+    for lld in [true, false] {
+        let out = link(&t, lld, &args);
+        assert!(out.status.success(), "reference={lld} {out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("long.o"), "reference={lld} {out:?}");
+    }
+    t.write("other.map", "M { global: bar; };\n");
+    for lld in [true, false] {
+        let out = link(&t, lld, &["-shared", "--version-script=other.map", "main.o", "liblong.a"]);
+        assert!(!out.status.success(), "reference={lld} {out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("bar"), "reference={lld} {out:?}");
+    }
+}
