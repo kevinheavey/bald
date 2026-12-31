@@ -164,3 +164,110 @@ fn eager_summary_definitions_and_references_keep_their_binding() {
         assert_eq!(forces_wrapper(&files, name.as_bytes(), false, false), expected);
     }
 }
+
+#[test]
+fn a_live_member_keeps_only_its_own_wrapper_bindings() {
+    use bald_resolve_extract_wrap::RealRoots;
+
+    let first = [LazySym::Def(b"foo@@V"), LazySym::WeakUndef(b"quiet")];
+    let second = [LazySym::StrongUndef(b"foo"), LazySym::WeakUndef(b"bar"), LazySym::StrongUndef(b"bar")];
+    let other = [LazySym::StrongDef(b"other")];
+    let wrap = ["foo", "bar", "quiet", "foo", "other"].map(String::from);
+    let mut files: Vec<_> = (0..256).map(|_| LazyInput(&[])).collect();
+    files[0] = LazyInput(&first);
+    files[1] = LazyInput(&second);
+    files[255] = LazyInput(&other);
+    let mut roots = RealRoots::default();
+    let mut get = |live: &[bool]| {
+        bald_test_support_par::par(|par| roots.wrappers(par, &[], &files, live, &wrap, |_| false))
+            .iter()
+            .map(|name| name.as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let mut live = [true; 256];
+    // The weak definition of foo takes precedence over the strong reference.
+    assert_eq!(get(&live), [b"__wrap_bar".as_slice(), b"__wrap_other"]);
+    // The second member must still have its own record of that reference.
+    live[0] = false;
+    assert_eq!(get(&live), [b"__wrap_foo"]);
+    assert!(get(&live).is_empty());
+}
+
+#[test]
+fn candidate_lengths_keep_versions_and_complete_spellings() {
+    use bald_resolve_extract_wrap::roots;
+    let syms = [
+        LazySym::StrongDef(b"f@@V"),
+        LazySym::StrongDef(b"fg@ver@@V"),
+        LazySym::StrongUndef(b"fg@@A"),
+        LazySym::Def(b"fg@@B"),
+        LazySym::StrongDef(b"further"),
+        LazySym::StrongUndef(b"ff"),
+        LazySym::StrongUndef(b"longer"),
+    ];
+    let files = [Input(&syms)];
+    // Cross both limits, four names and four different name lengths.
+    let wraps =
+        ["f", "fg", "ff", "fa", "fb", "further", "fg@ver", "fg@@A", "fgh", "longer", "further", ""].map(String::from);
+    for n in 0..=wraps.len() {
+        let wrap = &wraps[..n];
+        let expected = wrap
+            .iter()
+            .filter(|s| forces_wrapper(&files, s.as_bytes(), false, false))
+            .map(|s| bald_script_name::Name::from(format!("__wrap_{s}")))
+            .collect::<Vec<_>>();
+        assert_eq!(roots(&files, &[], wrap, |_| false), expected);
+    }
+}
+
+#[test]
+fn option_roots_keep_order_and_duplicates_across_batched_real_names() {
+    use bald_resolve_extract_wrap::{option_roots, roots};
+    use bald_script_name::Name;
+    let refs = [LazySym::WeakUndef(b"weak"), LazySym::WeakUndef(b"later"), LazySym::StrongUndef(b"strong")];
+    let defs = [LazySym::StrongDef(b"version@@V1"), LazySym::Def(b"later"), LazySym::Common(b"storage")];
+    let files = [Input(&refs), Input(&defs)];
+    let mut wrap =
+        ["later", "missing", "missing", "weak", "strong", "storage", "version", "weak"].map(String::from).to_vec();
+    let mut options = [
+        "__real_weak",
+        "__real_strong",
+        "__real_version",
+        "plain",
+        "__real_absent",
+        "__real_later",
+        "__real_missing",
+        "__real_storage",
+        "weak",
+        "__real_strong",
+        "__real_weak",
+        "__real_",
+    ]
+    .map(Name::from)
+    .to_vec();
+    options.push(Name::from(&b"__real_\xff"[..]));
+    for empty in [false, true] {
+        if empty {
+            wrap.push(String::new());
+        }
+        for n in 0..=options.len() {
+            let options = &options[..n];
+            let literal = options
+                .iter()
+                .flat_map(|name| option_roots(&files, std::slice::from_ref(name), &wrap))
+                .collect::<Vec<_>>();
+            assert_eq!(option_roots(&files, options, &wrap), literal);
+            if empty {
+                continue;
+            }
+            let mut expected = literal;
+            for name in &wrap {
+                let forced = options.iter().any(|root| root.as_bytes() == name.as_bytes());
+                if forces_wrapper(&files, name.as_bytes(), false, forced) {
+                    expected.push(format!("__wrap_{name}").into());
+                }
+            }
+            assert_eq!(roots(&files, options, &wrap, |_| false), expected);
+        }
+    }
+}

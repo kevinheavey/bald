@@ -4,6 +4,62 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Finding and recording wrapper bindings (2026-12-31)
+
+The archive scan looks for a short list of wrapped names among
+millions of globals. A long name used to disable the length
+filter for the whole list. Fold lengths modulo 64 and use ten
+more bits from the sample recorded at parse time. A miss in
+either filter rules out a match. On a hit, check the exact length
+and sample before reading the spelling.
+
+The sample omits parts of long names. Thousands can agree on it.
+Sort stably by length, sample and spelling so the first entry for a
+duplicate still wins. Check the first candidate directly. For a
+long tail use a lower bound to find the first equal spelling.
+Bound the linear scan to a short tail.
+
+With many wrapped names a file usually mentions only a few of
+them. The late scan allocated and cleared a table for all names,
+then walked every slot again to save those few. Keep the table in
+the parallel job. Record each slot on its first mention and take
+its final binding when the file is done. Taking the binding clears
+the slot for the next file. Combine the records in input order.
+
+When an object can define default versions, the name to look up
+can be just the part before `@@`. Trying every wrapped prefix
+against every global took longer than the actual lookup for large
+lists. For up to four names keep the prefix test. With more names
+and at most four distinct lengths, try the possible ends. A name
+either ends there or has a default version there. Check the full
+spelling and definition as before. Use the measured global length
+when available. Simply dropping the prefix test cost 7 to 12% on
+several inputs with long mangled names.
+
+Multiple `-u __real_foo` requests can ask the same question about
+the binding of `foo`. Scan the files once for the requested wrapped
+originals. Walk the command line again to emit roots in order and
+keep duplicates. Reuse a membership set for large lists of forced
+names during the late scan.
+
+Checking every wrapped symbol up front increased the instruction
+count by 36% on a shared library with a single repeated request.
+Restrict the scan to the intersection. With that restriction the
+instruction count was within 0.1% of the original on this input.
+
+On Linux x86-64 an archive with 128,475 LLVM symbol spellings
+and ten wrapped names took 54.6 ms with one worker, down from
+61.0 ms. With 1,024 selected archive members and 16,384 wrapped
+names the median fell from 38.1 to 19.5 ms. A case with 4,096
+real aliases went from 275.3 to 61.0 ms. A versioned archive with
+256 wrappers went from 119.5 to 92.4 ms. Each used 120 paired
+links across ten copies per build. Application links with ten
+allocation wrappers gave no clear change.
+
+In a second run with 4,096 forced names outside the wrap list,
+using just the filters and slot reuse cost about 3%. The six-worker
+median went from 66.4 to 12.2 ms with the full change.
+
 ## Check shared-library imports against nearby providers (2026-12-30)
 
 Some links spent more time indexing the exports of every shared
