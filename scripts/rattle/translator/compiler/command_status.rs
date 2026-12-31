@@ -69,6 +69,7 @@ impl<'tcx> Commands<'tcx> {
         ck: &TypeckResults<'tcx>,
         call: &'tcx hir::Expr<'tcx>,
         e: &'tcx hir::Expr<'tcx>,
+        success: DefId,
     ) -> Option<&'static str> {
         let tcx = self.types.tcx;
         let ExprKind::MethodCall(seg, receiver, [_], _) = e.kind else { return None };
@@ -76,7 +77,7 @@ impl<'tcx> Commands<'tcx> {
             || e.span.from_expansion()
             || seg.ident.span.from_expansion()
             || !ck.expr_adjustments(call).is_empty()
-            || adt(result(tcx, ck.expr_ty(e))?.type_at(0)) != Some(self.status)
+            || adt(result(tcx, ck.expr_ty(e))?.type_at(0)) != Some(success)
         {
             return None;
         }
@@ -99,15 +100,20 @@ impl<'tcx> Commands<'tcx> {
         Some("try_adapter")
     }
 
-    pub(super) fn try_status(&mut self, ck: &TypeckResults<'tcx>, call: &'tcx hir::Expr<'tcx>) -> Option<&'static str> {
+    pub(super) fn try_binding(
+        &self,
+        ck: &TypeckResults<'tcx>,
+        call: &'tcx hir::Expr<'tcx>,
+        success: DefId,
+    ) -> Option<(&'tcx hir::Pat<'tcx>, &'static str)> {
         let tcx = self.types.tcx;
         let output = result(tcx, ck.expr_ty(call))?;
-        if adt(output.type_at(0)) != Some(self.status) || adt(output.type_at(1)) != Some(self.io_error) {
+        if adt(output.type_at(0)) != Some(success) || adt(output.type_at(1)) != Some(self.io_error) {
             return None;
         }
         let hir::Node::Expr(parent) = tcx.parent_hir_node(call.hir_id) else { return None };
         let (value, how) = if matches!(parent.kind, ExprKind::MethodCall(..)) {
-            (parent, self.mapper(ck, call, parent)?)
+            (parent, self.mapper(ck, call, parent, success)?)
         } else {
             (call, "try")
         };
@@ -118,7 +124,7 @@ impl<'tcx> Commands<'tcx> {
         let hir::Node::LetStmt(decl) = tcx.parent_hir_node(expr.hir_id) else { return None };
         if arg.hir_id != value.hir_id
             || scrutinee.hir_id != branch.hir_id
-            || adt(ck.expr_ty(expr)) != Some(self.status)
+            || adt(ck.expr_ty(expr)) != Some(success)
             || !ck.expr_adjustments(value).is_empty()
             || !ck.expr_adjustments(expr).is_empty()
             || decl.init?.hir_id != expr.hir_id
@@ -128,8 +134,13 @@ impl<'tcx> Commands<'tcx> {
         {
             return None;
         }
-        let local = literal_binding(decl.pat)?;
-        self.waits.locals.insert(local, Status::new(decl.pat.span, false));
+        Some((decl.pat, how))
+    }
+
+    pub(super) fn try_status(&mut self, ck: &TypeckResults<'tcx>, call: &'tcx hir::Expr<'tcx>) -> Option<&'static str> {
+        let (pat, how) = self.try_binding(ck, call, self.status)?;
+        let local = literal_binding(pat)?;
+        self.waits.locals.insert(local, Status::new(pat.span, false));
         Some(how)
     }
 

@@ -8,6 +8,8 @@ use hir::{HirId, def_id::DefId};
 use rustc_span::Span;
 use std::collections::{HashMap, HashSet};
 
+#[path = "command_child.rs"]
+mod child;
 #[path = "command_retry.rs"]
 mod retry;
 #[path = "command_text.rs"]
@@ -38,6 +40,7 @@ struct Types<'tcx> {
     extension_use: Option<Span>,
     tcx: TyCtxt<'tcx>,
     command: DefId,
+    child: DefId,
     stdio: DefId,
     descriptors: Vec<(DefId, &'static str)>,
     output: DefId,
@@ -137,6 +140,7 @@ struct Commands<'tcx> {
     output: DefId,
     text_readers: HashSet<DefId>,
     waits: wait::Flow,
+    children: HashMap<HirId, (Span, usize)>,
     retries: retry::Retries,
     outputs: HashMap<HirId, (Span, usize)>,
     texts: HashMap<HirId, (Span, usize, DefId)>,
@@ -574,6 +578,28 @@ impl<'tcx> Commands<'tcx> {
         if !implicit && self.configured_borrow(borrow) {
             return self.allowed.insert(borrow.hir_id).then_some(());
         }
+        let (target, index) = self.borrow_target(ck, call, borrow)?;
+        let signature = tcx.fn_sig(target).instantiate_identity().skip_norm_wip().skip_binder();
+        if !matches!(*signature.inputs().get(index)?.kind(),
+                ty::Ref(_, value, hir::Mutability::Mut) if adt(value) == Some(self.types.command))
+            || (!implicit && !self.allowed.insert(borrow.hir_id))
+        {
+            return None;
+        }
+        let how = if self.io_output(signature.output()) { self.receive(ck, call)? } else { "plain" };
+        self.borrow_fact(borrow, implicit, target, index, how);
+        Some(())
+    }
+
+    // Both kinds of handle need a checked, direct Rust callee. A trait
+    // declaration alone can't tell us what the selected impl does.
+    fn borrow_target(
+        &self,
+        ck: &TypeckResults<'tcx>,
+        call: &hir::Expr<'tcx>,
+        borrow: &hir::Expr<'tcx>,
+    ) -> Option<(DefId, usize)> {
+        let tcx = self.types.tcx;
         let (target, args, offset) = match call.kind {
             ExprKind::Call(f, args) => {
                 let ExprKind::Path(ref path) = f.kind else {
@@ -596,14 +622,11 @@ impl<'tcx> Commands<'tcx> {
         }
         let index = args.iter().position(|arg| arg.hir_id == borrow.hir_id)? + offset;
         let signature = tcx.fn_sig(target).instantiate_identity().skip_norm_wip().skip_binder();
-        if signature.abi() != rustc_abi::ExternAbi::Rust
-            || !matches!(*signature.inputs().get(index)?.kind(),
-                ty::Ref(_, value, hir::Mutability::Mut) if adt(value) == Some(self.types.command))
-            || (!implicit && !self.allowed.insert(borrow.hir_id))
-        {
-            return None;
-        }
-        let how = if self.io_output(signature.output()) { self.receive(ck, call)? } else { "plain" };
+        (signature.abi() == rustc_abi::ExternAbi::Rust).then_some((target, index))
+    }
+
+    fn borrow_fact(&self, borrow: &hir::Expr<'tcx>, implicit: bool, target: DefId, index: usize, how: &str) {
+        let tcx = self.types.tcx;
         println!(
             "command_pass\t{}\t{}\t{implicit}\t{}\t{}\t{index}\t{how}",
             location(tcx, borrow.span),
@@ -611,7 +634,6 @@ impl<'tcx> Commands<'tcx> {
             tcx.crate_name(target.krate),
             tcx.def_path(target).to_string_no_crate_verbose()
         );
-        Some(())
     }
 
     fn unix_method(
@@ -806,6 +828,11 @@ impl<'tcx> Commands<'tcx> {
                     println!("command_method\t{place}\tstatus\t{predicate}");
                     return Some(());
                 }
+                ("spawn", []) => {
+                    let how = self.spawn(ck, call)?;
+                    println!("command_method\t{place}\tspawn\t{how}");
+                    return Some(());
+                }
                 _ => return None,
             }
             used = true;
@@ -892,6 +919,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     let Some(command) = process::process_type(tcx, "Command") else {
         return;
     };
+    let Some(child) = process::process_type(tcx, "Child") else { return };
     let Some(status) = process::process_type(tcx, "ExitStatus") else {
         return;
     };
@@ -923,6 +951,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         extension_use: None,
         tcx,
         command,
+        child,
         stdio,
         descriptors,
         output,
@@ -999,6 +1028,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         output,
         text_readers,
         waits: wait::Flow::default(),
+        children: HashMap::new(),
         retries: retry::Retries::default(),
         outputs: HashMap::new(),
         texts: HashMap::new(),
@@ -1096,6 +1126,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     for owner in tcx.hir_body_owners() {
         Values { commands: &mut c, ck: tcx.typeck(owner) }.visit_body(tcx.hir_body_owned_by(owner));
     }
+    c.inspect_children();
     c.check_remaining();
     for span in c.return_sites.values() {
         c.refuse("missing command result producer", *span)

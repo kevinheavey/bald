@@ -19,11 +19,13 @@ use std::{
 
 pub const NAME: &str = "rt_command";
 pub const MANIFEST: &str = "command-dependency.json";
-pub const REFERENCE: &str = "pub use ::std::process::{Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::CommandExt;\npub use ::std::string::String as Text;\n";
+pub const REFERENCE: &str = "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::CommandExt;\npub use ::std::string::String as Text;\n";
 const SOURCE: &str = include_str!("command/lib.rt");
 const HOST: &str = include_str!("command/host.rs");
 const PROOFS: &str = include_str!("command/proofs/Lib.antt");
 
+#[cfg(test)]
+mod child_tests;
 #[cfg(test)]
 mod exec_tests;
 #[cfg(test)]
@@ -34,7 +36,25 @@ mod status_tests;
 mod tests;
 
 pub(super) fn candidate(records: &str) -> bool {
-    records.lines().any(|line| line.starts_with("command_path\t") || line.starts_with("command_parameter\t"))
+    records.lines().any(|line| {
+        line.starts_with("command_path\t")
+            || line.starts_with("command_parameter\t")
+            || line.starts_with("child_borrow\t")
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Handle {
+    #[default]
+    Command,
+    Child,
+}
+
+impl Handle {
+    fn is_command(&self) -> bool {
+        *self == Self::Command
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
@@ -42,6 +62,8 @@ struct Parameter {
     unit: String,
     function: String,
     index: usize,
+    #[serde(default, skip_serializing_if = "Handle::is_command")]
+    handle: Handle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result: Option<Returned>,
 }
@@ -55,6 +77,7 @@ enum Returned {
 #[derive(Eq, PartialEq)]
 enum Site {
     Path(usize, String, Option<Parameter>),
+    Child { end: usize, calls: usize, param: Parameter },
     Method(String, String),
     View(String),
     Decode(usize),
@@ -78,8 +101,22 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
         let (file, start, end) = range(lo, hi)?;
         Ok((file, start, Site::Path(end, role.to_string(), param)))
     };
-    for row in facts.lines().filter(|s| s.starts_with("command_")) {
+    for row in facts.lines().filter(|s| s.starts_with("command_") || s.starts_with("child_")) {
         let (file, start, site) = match row.split('\t').collect::<Vec<_>>().as_slice() {
+            ["child_refuse", place] => bail!("unsupported child process borrow at {place}"),
+            ["child_borrow", lo, hi, calls, function, index] => {
+                let (file, start, end) = range(lo, hi)?;
+                let calls = calls.parse()?;
+                ensure!(calls > 0, "empty child process borrow");
+                let param = Parameter {
+                    unit: id.into(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle: Handle::Child,
+                    result: None,
+                };
+                (file, start, Site::Child { end, calls, param })
+            }
             ["command_refuse", reason, place] => {
                 bail!("unsupported std::process::Command at {place}: {reason}")
             }
@@ -94,8 +131,13 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
             }
             ["command_parameter", lo, hi, function, index, kind @ ("plain" | "output")] => {
                 let result = (*kind == "output").then_some(Returned::Output);
-                let param =
-                    Parameter { unit: id.into(), function: function.to_string(), index: index.parse()?, result };
+                let param = Parameter {
+                    unit: id.into(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle: Handle::Command,
+                    result,
+                };
                 path(lo, hi, "parameter", Some(param))?
             }
             [
@@ -106,22 +148,30 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                 unit,
                 function,
                 index,
-                how @ ("plain" | "unwrap" | "ok_try" | "is_ok" | "is_err" | "err"),
+                how @ ("plain" | "unwrap" | "ok_try" | "is_ok" | "is_err" | "err" | "child_id"),
             ] => {
                 let (file, start) = at(src, lo)?;
                 let (other, end) = at(src, hi)?;
                 ensure!(other == file && start < end, "invalid command borrow");
-                let result = (*how != "plain").then_some(Returned::Output);
-                let param =
-                    Parameter { unit: unit.to_string(), function: function.to_string(), index: index.parse()?, result };
-                (file, start, Site::Pass { end, implicit: implicit.parse()?, param, how: how.to_string() })
+                let handle = if *how == "child_id" { Handle::Child } else { Handle::Command };
+                let result = (!matches!(*how, "plain" | "child_id")).then_some(Returned::Output);
+                let implicit: bool = implicit.parse()?;
+                ensure!(handle.is_command() || !implicit, "implicit child process borrow");
+                let param = Parameter {
+                    unit: unit.to_string(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle,
+                    result,
+                };
+                (file, start, Site::Pass { end, implicit, param, how: how.to_string() })
             }
             [
                 "command_method",
                 place,
                 name @ ("arg0" | "exec" | "arg" | "args" | "get_args" | "get_program" | "stdin" | "stdout" | "stderr"
                 | "inherit" | "null" | "piped" | "from" | "current_dir" | "env" | "env_remove" | "new"
-                | "output" | "status"),
+                | "output" | "status" | "spawn" | "id" | "kill" | "wait"),
                 args,
             ] => {
                 let (file, start) = at(src, place)?;
@@ -203,7 +253,7 @@ fn check_borrows(
     let mut calls = BTreeSet::new();
     for site in sites.values().flat_map(|f| f.values()) {
         match site {
-            Site::Path(_, _, Some(param)) => {
+            Site::Path(_, _, Some(param)) | Site::Child { param, .. } => {
                 ensure!(local.insert(param.clone()), "duplicate command parameter");
             }
             Site::Pass { param, .. } => {
@@ -282,6 +332,18 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
         for (start, site) in occurrences {
             ensure!(last <= start, "overlapping command sites");
             match site {
+                Site::Child { end, calls, .. } => {
+                    let new = match code.get(start..end) {
+                        Some("std::process::Child") => "::rt_command::Child",
+                        Some("::std::process::Child") => "::rt_command  ::Child",
+                        _ => bail!("expected a directly named std::process::Child parameter"),
+                    };
+                    ensure!(new.len() == end - start, "child type changed width");
+                    events.push(json!({"path":path, "byte":start, "calls":calls, "replacement":new}));
+                    code.replace_range(start..end, new);
+                    changed = true;
+                    last = end;
+                }
                 Site::Path(end, role, _) => {
                     let text = code.get(start..end).context("invalid command path boundary")?;
                     let new = match text {
@@ -372,8 +434,9 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         let expr =
                             syn::parse_str::<syn::ExprReference>(borrow).context("command borrow source mismatch")?;
                         ensure!(
-                            expr.mutability.is_some() && matches!(*expr.expr, syn::Expr::Path(_)),
-                            "expected a borrowed command binding"
+                            expr.mutability.is_some() == param.handle.is_command()
+                                && matches!(*expr.expr, syn::Expr::Path(_)),
+                            "expected a borrowed process handle"
                         );
                     }
                     events.push(json!({"path":path,"byte":start,"callee":param,"reborrow":implicit,"received":how}));
@@ -412,6 +475,8 @@ pub fn apply(
     let parameters = check_borrows(root, id, p, labels, &label, &library)?;
     check_borrows(root, id, p, labels, &label, &tests)?;
     let merged = modules::merge(src, id, p, r, library, tests, "command uses")?;
+    let id_only =
+        merged.sites.values().flat_map(|use_sites| use_sites.values()).all(|site| matches!(site, Site::Child { .. }));
     // Fully qualified callback bounds change the compiler-generated
     // parameter name. An imported Command keeps its original spelling.
     let mut bounds = modules::Sites::new();
@@ -435,14 +500,14 @@ pub fn apply(
         r.check_facade_steps(id, p, src, (NAME, REFERENCE), merged.inputs.as_ref(), (rename, || rewrite(src, other)))?;
     sites.extend(rest);
     let change = json!({
-        "rule":"process command builder","classification":"foreign","library":label,
+        "rule":if id_only {"borrowed child process ID"} else {"process command builder"},"classification":"foreign","library":label,
         "fixed_width":sites.iter().all(|s|s.get("decode").is_none()),"sites":sites,"separate":merged.separate,"parameters":parameters,
         "rust_facade_sha256":digest_bytes(REFERENCE.as_bytes()),
         "source_sha256":digest_bytes(SOURCE.as_bytes()),"host_sha256":digest_bytes(HOST.as_bytes()),
         "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings and standard Command behind a Rust FFI handle. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

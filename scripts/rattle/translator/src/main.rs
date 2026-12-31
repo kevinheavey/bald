@@ -64,7 +64,6 @@ mod path_prefix;
 mod predicate;
 mod probe;
 mod procedures;
-mod process_handle;
 mod projection;
 mod promoted;
 mod qualify;

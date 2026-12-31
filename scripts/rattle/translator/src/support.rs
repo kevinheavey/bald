@@ -39,12 +39,6 @@ pub fn libraries(root: &Path, package: &Path) -> Result<Vec<Library>> {
             dependency(root, package, crate::volatile::MANIFEST, crate::volatile::NAME)?,
         ),
         (
-            crate::process_handle::NAME,
-            "process_library",
-            Foreign,
-            dependency(root, package, crate::process_handle::MANIFEST, crate::process_handle::NAME)?,
-        ),
-        (
             crate::command::NAME,
             "command_library",
             Foreign,
@@ -97,10 +91,6 @@ pub fn publish_files(root: &Path, name: &str, files: &[(&str, &str)]) -> Result<
 
 pub fn publish_foreign(root: &Path, name: &str, source: &str) -> Result<String> {
     library(root, name, &[("src/lib.rs", source)], "    cc_deps = [],\n")
-}
-
-pub fn publish_rust_import(root: &Path, name: &str, source: &str) -> Result<String> {
-    library(root, name, &[("src/lib.rt", source)], "    rust_deps = [],\n")
 }
 
 fn library(root: &Path, name: &str, files: &[(&str, &str)], native: &str) -> Result<String> {

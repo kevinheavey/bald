@@ -83,6 +83,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("cyclic", include_bytes!("../compiler/cyclic.rs")),
     ("slice_forward", include_bytes!("../compiler/slice_forward.rs")),
     ("command", include_bytes!("../compiler/command.rs")),
+    ("command_child", include_bytes!("../compiler/command_child.rs")),
     ("command_status", include_bytes!("../compiler/command_status.rs")),
     ("command_text", include_bytes!("../compiler/command_text.rs")),
     ("command_retry", include_bytes!("../compiler/command_retry.rs")),
@@ -459,7 +460,6 @@ impl<'a> Resolver<'a> {
             (cpu::MANIFEST, cpu::NAME, cpu::REFERENCE),
             (crate::linux::MANIFEST, crate::linux::NAME, crate::linux::REFERENCE),
             (crate::volatile::MANIFEST, crate::volatile::NAME, crate::volatile::REFERENCE),
-            (crate::process_handle::MANIFEST, crate::process_handle::NAME, crate::process_handle::REFERENCE),
             (crate::command::MANIFEST, crate::command::NAME, crate::command::REFERENCE),
         ] {
             if !package.join(manifest).try_exists()? {

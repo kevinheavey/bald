@@ -3,7 +3,16 @@ use std::ffi::AsOsStr;
 #[rust_path = "std::process"]
 extern "Rust" {
     pub type Command: Drop + Send + Sync;
+    pub type Child: Drop + Send + Sync;
     pub type ExitStatus: Drop + Send + Sync;
+    #[rust_name = "Command::spawn"]
+    fn start(command: &mut Command) -> Spawned;
+    #[rust_name = "Child::id"]
+    fn child_id(child: &Child) -> u32;
+    #[rust_name = "Child::wait"]
+    fn reap(child: &mut Child) -> Completed;
+    #[rust_name = "Child::kill"]
+    fn terminate(child: &mut Child) -> Killed;
     #[rust_name = "ExitStatus::success"]
     fn success(status: &ExitStatus) -> bool;
 }
@@ -15,6 +24,13 @@ extern "Rust" {
 #[rust_path = "rt_command_host"]
 extern "Rust" {
     type Completed: Drop + Send + Sync;
+    type Spawned: Drop + Send + Sync;
+    type Killed: Drop + Send + Sync;
+    fn spawned(result: &Spawned) -> bool;
+    fn take_child(result: Spawned) -> Child;
+    fn spawn_error(result: Spawned) -> Error;
+    fn killed(result: &Killed) -> bool;
+    fn kill_error(result: Killed) -> Error;
     fn new(program: &[u8]) -> Command;
     fn arg(command: &mut Command, value: &[u8]);
     fn env(command: &mut Command, key: &[u8], value: &[u8]);
@@ -46,11 +62,41 @@ impl Command {
     }
 
     pub fn status(&mut self) -> std::io::Result<ExitStatus> {
-        let result = run(self);
-        if is_ok(&result) {
-            Ok(take_status(result))
+        completion(run(self))
+    }
+
+    pub fn spawn(&mut self) -> std::io::Result<Child> {
+        let result = start(self);
+        if spawned(&result) {
+            Ok(take_child(result))
         } else {
-            Err(native_error(take_error(result)))
+            Err(native_error(spawn_error(result)))
+        }
+    }
+}
+
+fn completion(result: Completed) -> std::io::Result<ExitStatus> {
+    if is_ok(&result) {
+        Ok(take_status(result))
+    } else {
+        Err(native_error(take_error(result)))
+    }
+}
+
+impl Child {
+    #[inline]
+    pub fn id(&self) -> u32 { child_id(self) }
+
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        completion(reap(self))
+    }
+
+    pub fn kill(&mut self) -> std::io::Result<()> {
+        let result = terminate(self);
+        if killed(&result) {
+            Ok(())
+        } else {
+            Err(native_error(kill_error(result)))
         }
     }
 }

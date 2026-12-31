@@ -26,6 +26,17 @@ struct Borrow<'tcx> {
 }
 impl<'tcx> Visitor<'tcx> for Borrow<'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        // An ordinary call in this body does not account for a second
+        // use in a nested body. Capturing the reference could expose
+        // the opaque handle's layout or fields to the closure.
+        if let ExprKind::Closure(closure) = e.kind
+            && self.tcx.closure_captures(closure.def_id).iter().any(|capture| {
+                matches!(capture.place.base, rustc_middle::hir::place::PlaceBase::Upvar(key)
+                    if key.var_path.hir_id == self.local)
+            })
+        {
+            self.rejected = true;
+        }
         if box_slice::binding(self.ck, e) == Some(self.local) {
             if let hir::Node::Expr(parent) = self.tcx.parent_hir_node(e.hir_id)
                 && let ExprKind::MethodCall(_, receiver, [], _) = parent.kind
@@ -56,7 +67,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         }
         let Some(decl) = tcx.hir_node_by_def_id(owner).fn_decl() else { continue };
         let body = tcx.hir_body_owned_by(owner);
-        for (input, param) in decl.inputs.iter().zip(body.params) {
+        for (index, (input, param)) in decl.inputs.iter().zip(body.params).enumerate() {
             let hir::TyKind::Ref(_, mt) = input.kind else { continue };
             if !matches!(mt.ty.kind, hir::TyKind::Path(_)) {
                 continue;
@@ -70,8 +81,19 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             let mut borrow = Borrow { tcx, ck, child, local, calls: 0, rejected: false };
             borrow.visit_expr(body.value);
             let place = location(tcx, mt.ty.span);
-            if borrow.calls > 0 && !borrow.rejected && !tcx.codegen_fn_attrs(owner).contains_extern_indicator() {
-                println!("child_borrow\t{place}\t{}\t{}", location(tcx, mt.ty.span.shrink_to_hi()), borrow.calls);
+            let signature = tcx.fn_sig(owner).instantiate_identity().skip_norm_wip().skip_binder();
+            if borrow.calls > 0
+                && !borrow.rejected
+                && !input.span.from_expansion()
+                && signature.abi() == rustc_abi::ExternAbi::Rust
+                && !tcx.codegen_fn_attrs(owner).contains_extern_indicator()
+            {
+                println!(
+                    "child_borrow\t{place}\t{}\t{}\t{}\t{index}",
+                    location(tcx, mt.ty.span.shrink_to_hi()),
+                    borrow.calls,
+                    tcx.def_path(owner.to_def_id()).to_string_no_crate_verbose()
+                );
             } else {
                 println!("child_refuse\t{place}");
             }

@@ -7,6 +7,28 @@ use std::{
 };
 
 pub type Completed = io::Result<ExitStatus>;
+pub type Spawned = io::Result<std::process::Child>;
+pub type Killed = io::Result<()>;
+
+pub fn spawned(result: &Spawned) -> bool {
+    result.is_ok()
+}
+
+pub fn take_child(result: Spawned) -> std::process::Child {
+    result.unwrap()
+}
+
+pub fn spawn_error(result: Spawned) -> io::Error {
+    result.unwrap_err()
+}
+
+pub fn killed(result: &Killed) -> bool {
+    result.is_ok()
+}
+
+pub fn kill_error(result: Killed) -> io::Error {
+    result.unwrap_err()
+}
 
 pub fn new(program: &[u8]) -> Command {
     Command::new(OsStr::from_bytes(program))

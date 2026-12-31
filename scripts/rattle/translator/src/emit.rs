@@ -217,6 +217,11 @@ pub(crate) fn generate_checked(
     notes: &mut Vec<String>,
 ) -> Result<(String, Vec<serde_json::Value>)> {
     crate::resources::verify(p)?;
+    // Every pass below sees the same immutable dependency map. Reject a
+    // partial plan before a pass can index an absent library or test label.
+    for dependency in p.deps.union(&p.test_deps) {
+        ensure!(labels.contains_key(dependency), "missing translated dependency {dependency} for {name}");
+    }
     let previous = notes.len();
     let outcome = generate_once(root, name, p, labels, resolver, inputs, notes);
     if let Err(error) = &outcome
@@ -819,7 +824,6 @@ fn generate_once(
     let vectors = records.lines().any(|r| r.starts_with("vector_import\t"));
     let cpu = crate::cpu::candidate(&records);
     let linux = crate::linux::candidate(&records);
-    let process = crate::process_handle::candidate(&records);
     let command = crate::command::candidate(&records);
     let owner = crate::cow_owner::candidate(&records);
     let deref = crate::dyn_views::candidate(&records);
@@ -834,7 +838,6 @@ fn generate_once(
                 && !vectors
                 && !cpu
                 && !linux
-                && !process
                 && !command
                 && !system
                 && !crate::fn_address::candidate(&records)
@@ -845,7 +848,7 @@ fn generate_once(
             "borrowed representation overlaps another target-only adaptation"
         );
     }
-    if vectors || system || cpu || linux || process || command {
+    if vectors || system || cpu || linux || command {
         ensure!(!(vectors && system), "combined SIMD and System imports need joint facade validation");
         ensure!(
             raw.is_none()
@@ -911,11 +914,6 @@ fn generate_once(
     // The final MIR comparison uses a restricted re-export crate. Import
     // rewrites preserve width. Moving legacy SIMD controls also requires
     // a location audit. Earlier checks see the original core bindings.
-    if process {
-        let (dep, change) = crate::process_handle::apply(root, &src, &id, p, resolver)?;
-        deps.push(dep);
-        changes.push(change);
-    }
     if command {
         let (dep, change) = crate::command::apply(root, &src, &id, p, labels, resolver)?;
         deps.push(dep);
@@ -962,7 +960,6 @@ fn generate_once(
                 && !vectors
                 && !cpu
                 && !linux
-                && !process
                 && !command
                 && !system
                 && crate::script::archive::dependencies(p).is_empty(),
