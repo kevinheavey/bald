@@ -391,8 +391,8 @@ fn scan_cie<R: Row, S: Sink>(
     }
 }
 
-/// One FDE with relocations `from..to`: its function, how many more symbols
-/// follow, its own, then those of its CIE.
+/// Record an FDE for GC when it has a global PC or dependencies. Its
+/// function and dependency count precede its own symbols and those of its CIE.
 fn scan_fde<R: Row, S: Sink>(
     obj: &ObjectFile<'_>,
     rows: &[R],
@@ -401,8 +401,17 @@ fn scan_fde<R: Row, S: Sink>(
     personality: &[u32],
     sink: &mut S,
 ) {
-    sink.fde(rows[from].rela().sym());
-    sink.fde((to - from - 1 + personality.len()) as u32);
+    let function = rows[from].rela().sym();
+    // A lone local PC names neither a dependent section nor a global.
+    // Keep global PCs even with no dependencies. An undefined one
+    // can root its resolved function in GNU mode.
+    let dependencies = to - from - 1 + personality.len();
+    let local_pc_only = dependencies == 0 && (function as usize) < obj.first_global;
+    if local_pc_only {
+        return;
+    }
+    sink.fde(function);
+    sink.fde(dependencies as u32);
     let mut index = from + 1;
     while index < to {
         sink.fde(rows[index].rela().sym());

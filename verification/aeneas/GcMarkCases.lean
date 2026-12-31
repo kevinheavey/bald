@@ -193,16 +193,25 @@ private def list : bald_gc_section_scan.Sink (List Nat) :=
 
 private def plain : bald_gc_section_scan.Row bald_elf_abi.Rela := ⟨⟨⟨fun r => ok r,fun _ r => ok r⟩⟩,fun r => ok r⟩
 
+private def frameWords : bald_gc_section_scan.Sink (List Nat) := {list with
+    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
+
 /-- The words for an FDE with relocations 1 to 3 of four, against symbols 3, 1 and 2, whose CIE names symbol 9. -/
 def FrameWords : Option (List Nat) :=
-  let words : bald_gc_section_scan.Sink (List Nat) := {list with
-    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
   let row (symbol : Nat) (h : symbol * 2^32 < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32) h,0#i64⟩
   let rows := [row 7 (by decide),row 3 (by decide),row 1 (by decide),row 2 (by decide)]
-  match (bald_gc_section_scan.scan_fde plain words file
+  match (bald_gc_section_scan.scan_fde plain frameWords file
       (.from rows (by simp [rows]; scalar_tac)) 1#usize 4#usize (.from [9#u32] (by simp; scalar_tac)) []).match with
   | .ok out => some out
   | _ => none
+
+/-- The last local and first global, each the only relocation of its FDE, with no CIE dependencies. -/
+def FramePCs : Option (List (List Nat)) :=
+  let rows : List bald_elf_abi.Rela := [⟨8#u64,8589934593#u64,0#i64⟩,⟨20#u64,12884901889#u64,0#i64⟩]
+  rows.mapM fun row => match (bald_gc_section_scan.scan_fde plain frameWords file
+      (.from [row] (by simp; scalar_tac)) 0#usize 1#usize (.from [] (by simp)) []).match with
+    | .ok out => some out
+    | _ => none
 
 /-- The symbols of the CIEs at 0, 24 and 60, and of an offset without one. -/
 def CieRuns : Option (List (Nat × Nat)) :=
@@ -233,10 +242,8 @@ def TargetRows : Option (List Nat) :=
 
 /-- The words for a CIE at 0 that names symbol 2, an FDE at 12 against symbol 3, and a terminator. -/
 def FrameRecords : Option (List Nat) :=
-  let words : bald_gc_section_scan.Sink (List Nat) := {list with
-    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
   let rows : List bald_elf_abi.Rela := [⟨8#u64,8589934593#u64,0#i64⟩,⟨20#u64,12884901889#u64,0#i64⟩]
-  match (bald_gc_section_scan.scan_records plain words file 5#usize ⟨frameBytes,0#usize,false,false⟩
+  match (bald_gc_section_scan.scan_records plain frameWords file 5#usize ⟨frameBytes,0#usize,false,false⟩
       (.from rows (by simp [rows]; scalar_tac)) []).match with
   | .ok out => some out
   | _ => none

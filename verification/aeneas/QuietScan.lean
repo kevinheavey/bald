@@ -62,8 +62,12 @@ theorem rows_still (row : Row R) {obj} (edges : Edges sink obj P) (rows : Slice 
 theorem fde_still (row : Row R) (seen : Keep sink.referenced P) (fde : Keep sink.fde P) (fdes : Keep sink.fdes P) (obj) (rows : Slice R)
     (from_ to_ p) {s : S} (now : P s) : Gives (scan_fde row sink obj rows from_ to_ p s) P := by
   unfold scan_fde
-  refine .step fun _ _ => .step fun _ _ => .step fun _ _ => both (p := P) (fun _ ran => fde _ _ _ ran now) fun s1 now1 =>
-    .step fun _ _ => .step fun _ _ => .step fun _ _ => .step fun _ _ => both (p := P) (fun _ ran => fde _ _ _ ran now1) fun s2 now2 =>
+  refine .step fun _ _ => .step fun _ _ => .step fun _ _ =>
+    .step fun _ _ => .step fun _ _ => .step fun _ _ => .step fun _ _ => ?_
+  split
+  · exact .ret now
+  refine both (p := P) (fun _ ran => fde _ _ _ ran now) fun s1 now1 =>
+    .step fun _ _ => both (p := P) (fun _ ran => fde _ _ _ ran now1) fun s2 now2 =>
     .step fun _ _ => both (p := P) ?_ fun s3 now3 => both (p := P) (fun _ ran => fdes _ _ _ ran now3) fun s4 now4 => ?_
   · unfold scan_fde_loop0
     refine .loops (fun x => P x.1) (fun x here => ?_) now2

@@ -6,6 +6,10 @@ use bald_input_storage::LinkStorage;
 // A real ELF object with two CIEs, three FDEs and a separate LSDA relocation.
 // Keeping the bytes here makes the graph test independent of a host assembler.
 fn object() -> Vec<u8> {
+    object_with(1, &[(8, 5, 1), (20, 1, 2), (24, 4, 2), (40, 6, 1), (52, 2, 2), (68, 3, 2)])
+}
+
+fn object_with(first_global: u32, relocations: &[(u64, u64, u64)]) -> Vec<u8> {
     let mut bytes = vec![0; 64];
     bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     Le::put_at(&mut bytes, 16, 1u16);
@@ -21,7 +25,7 @@ fn object() -> Vec<u8> {
         Le::put_at::<u32>(&mut frame, offset + 4, cie);
     }
     let mut relocs = Vec::new();
-    for (offset, symbol, kind) in [(8u64, 5u64, 1u64), (20, 1, 2), (24, 4, 2), (40, 6, 1), (52, 2, 2), (68, 3, 2)] {
+    for &(offset, symbol, kind) in relocations {
         relocs.extend_from_slice(&offset.to_le_bytes());
         relocs.extend_from_slice(&((symbol << 32) | kind).to_le_bytes());
         relocs.extend_from_slice(&0u64.to_le_bytes());
@@ -30,7 +34,8 @@ fn object() -> Vec<u8> {
     let mut symbols = vec![0; 24];
     for (name, section, value) in [(1u32, 1u16, 0u64), (4, 1, 4), (7, 1, 8), (10, 1, 12), (15, 0, 0), (29, 0, 0)] {
         symbols.extend_from_slice(&name.to_le_bytes());
-        symbols.extend_from_slice(&[0x10, 0]);
+        let binding = if symbols.len() / 24 < first_global as usize { 0 } else { 0x10 };
+        symbols.extend_from_slice(&[binding, 0]);
         symbols.extend_from_slice(&section.to_le_bytes());
         symbols.extend_from_slice(&value.to_le_bytes());
         symbols.extend_from_slice(&0u64.to_le_bytes());
@@ -41,7 +46,7 @@ fn object() -> Vec<u8> {
         (1u32, 1u32, 6u64, vec![0; 16], 0u32, 0u32, 0u64),
         (7, 1, 2, frame, 0, 0, 0),
         (17, 4, 0, relocs, 4, 2, 24),
-        (32, 2, 0, symbols, 5, 1, 24),
+        (32, 2, 0, symbols, 5, first_global, 24),
         (40, 3, 0, strings.to_vec(), 0, 0, 0),
         (48, 3, 0, names.to_vec(), 0, 0, 0),
     ] {
@@ -85,6 +90,21 @@ fn each_fde_reaches_only_its_cie_personality_after_its_lsda() {
     assert!(graph.pinned.is_empty());
     assert_ne!(graph.referenced[0][0] & (1 << 5), 0);
     assert_ne!(graph.referenced[0][0] & (1 << 6), 0);
+}
+
+#[test]
+fn only_a_local_pc_without_dependencies_can_disappear_from_the_gc_graph() {
+    // The first FDE carries a local LSDA. The second just names a local
+    // function. The third names the first global, an undefined GNU root.
+    let bytes = object_with(5, &[(20, 1, 2), (24, 4, 2), (52, 2, 2), (68, 5, 2)]);
+    let storage = LinkStorage::new();
+    bald_test_support_par::par(|par| {
+        let object = bald_input_parse::parse_object(par, &storage, "pc-only.o", &bytes).unwrap();
+        let graph = precompute(par, &storage, CacheRecorder::disabled(), &[object]).unwrap();
+        assert_eq!(graph.fdes[0], [1, 1, 4, 5, 0]);
+        assert_eq!(graph.referenced[0], [1 << 5]);
+        assert!(graph.personalities.is_empty());
+    });
 }
 
 #[test]

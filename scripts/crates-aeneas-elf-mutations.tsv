@@ -24,7 +24,8 @@ DenseSlots	gc-mark	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits <
 SweptSections	gc-mark	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
 SymbolEdges	gc-mark	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
 KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
-FrameWords	gc-mark	gc-section-scan:src/lib.rs	sink.fde((to - from - 1 + personality.len()) as u32);	sink.fde((to - from + personality.len()) as u32);	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
+FrameWords	gc-mark	gc-section-scan:src/lib.rs	let dependencies = to - from - 1 + personality.len();	let dependencies = to - from + personality.len();	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
+FramePCs	gc-mark	gc-section-scan:src/lib.rs	(function as usize) < obj.first_global	(function as usize) <= obj.first_global	some [[],[3,0]]	some [[],[]]	ScanFrames	fde_exact
 CieRuns	gc-mark	gc-section-scan:src/lib.rs	if self.cies[middle].0 < cie {	if self.cies[middle].0 <= cie {	some [(0,2),(2,3),(3,4),(0,0)]	some [(0,0),(0,0),(0,0),(0,0)]	CieSymbols	range_exact
 TargetRows	gc-mark	gc-closure:src/targets.rs	self.bits &= self.bits - 1;	self.bits &= self.bits + 1;	some [4,0]	some [4,4]	TargetBits	next_exact
 FrameRecords	gc-mark	gc-section-scan:src/lib.rs	let to = first_from(rows, from, record.end());	let to = first_from(rows, from, record.offset());	some [3,1,2]	some []	FrameRecord	record_exact

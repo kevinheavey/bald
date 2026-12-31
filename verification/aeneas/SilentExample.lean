@@ -2,7 +2,7 @@ import SilentFrames
 import PreparedFileExample
 import DrainedGroupsExample
 
-/-! Two files. The second has the unwind record of a function in its section 1, and the end mark of crtend.o as a section of its own. -/
+/-! Two files. The second has the unwind record of a global function in its section 1, and the end mark of crtend.o as a section of its own. -/
 open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_pre bald_par RunForward
 open ScanRows ScanSection SymbolEdge
 namespace SilentExample
@@ -60,7 +60,7 @@ def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,
 def object (second : Std.U8) : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from [header,header,header] (by simp; scalar_tac),.new _,
     .from [symbol 0#u16,symbol 1#u16,symbol 65535#u16,symbol 1#u16] (by simp; scalar_tac),.new _,
-    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),4#usize,.new _,.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),1#usize,(),.new _,(),4#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.from [(49#u8 : Std.U8),second,second] (by simp; scalar_tac),0#u64,(),0#u64,false,(),false,false,false,false,
     .new _,.new _,.new _,none⟩
 
@@ -160,7 +160,11 @@ theorem under (k) (si : Std.Usize) : Under (object k) si where
     · exact reads_mark k
     · exact reads_frames k
 
-def targets : Slice (Slice bald_gc_closure.GcTarget) := .from [.from [] (by simp),.from [] (by simp)] (by simp; scalar_tac)
+def targets : Slice (Slice bald_gc_closure.GcTarget) :=
+  .from [.from [2#u64] (by simp; scalar_tac),.from [4294967298#u64] (by simp; scalar_tac)] (by simp; scalar_tac)
+
+private theorem oneBit : core.num.U64.count_ones 2#u64 = 1#u32 := by
+  exact UScalar.eq_of_val_eq (by simp [core.num.U64.count_ones]; rfl)
 
 open PreparedFileExample (zeros32 zeros64 zerosEdge divide remainder shifted doubled ones) in
 theorem ran : ∃ pre, precompute (σ := Unit) .alone () () files = ok (.Ok pre) ∧ pre.fdes.val.map (·.val) = [[],[1#u32,0#u32]] ∧ pre.fde_groups.val.length = 1 ∧
@@ -168,12 +172,12 @@ theorem ran : ∃ pre, precompute (σ := Unit) .alone () () files = ok (.Ok pre)
   refine ⟨?_,?_,?_⟩
   rotate_left
   · set_option maxRecDepth 100000 in
-    forward [record_groups.FDE_GROUP,FdeGroup.new,bald_gc_pre.FdeId.from_usize_unchecked,PreparedFileExample.top,PreparedFileExample.words,Items.all,Items.of,Runs.items,Cut.runs,Par.cut,Par.child,zeros32,zeros64,zerosEdge,List.replicate,List.set,divide,bald_elf_types.EM_ARM,bald_elf_types.SHF_ALLOC,bald_elf_types.SHF_GNU_RETAIN,bald_elf_types.SHF_GROUP,bald_elf_types.SHF_LINK_ORDER,bald_elf_types.SHF_MERGE,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,bald_elf_types.SHT_NOBITS,bald_elf_types.SHT_NOTE,bald_elf_types.SHT_PROGBITS,remainder,shifted,doubled,ones,files,object,symbol,header,frames,plain,mark,highest,bald_gc_edges.EDGE_INDEX_LIMIT,bald_gc_edges.GcEdge.GLOBAL_BIT,bald_section_class.SHF_GNU_RETAIN,bald_section_class.SectionClass.ALLOC,bald_section_class.SectionClass.COPIED,bald_section_class.SectionClass.EH_FRAME,bald_section_class.SectionClass.GC_NAMED,bald_section_class.SectionClass.GC_PINNED,bald_section_class.SectionClass.MERGE,bald_section_class.SectionClass.NAMED,bald_section_class.SectionClass.SFRAME]
+    forward [record_groups.FDE_GROUP,FdeGroup.new,bald_gc_pre.FdeId.from_usize_unchecked,PreparedFileExample.top,PreparedFileExample.words,Items.all,Items.of,Runs.items,Cut.runs,Par.cut,Par.child,zeros32,zeros64,zerosEdge,List.replicate,List.set,divide,bald_elf_types.EM_ARM,bald_elf_types.SHF_ALLOC,bald_elf_types.SHF_GNU_RETAIN,bald_elf_types.SHF_GROUP,bald_elf_types.SHF_LINK_ORDER,bald_elf_types.SHF_MERGE,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,bald_elf_types.SHT_NOBITS,bald_elf_types.SHT_NOTE,bald_elf_types.SHT_PROGBITS,remainder,shifted,doubled,ones,oneBit,files,object,symbol,header,frames,plain,mark,highest,bald_gc_edges.EDGE_INDEX_LIMIT,bald_gc_edges.GcEdge.GLOBAL_BIT,bald_section_class.SHF_GNU_RETAIN,bald_section_class.SectionClass.ALLOC,bald_section_class.SectionClass.COPIED,bald_section_class.SectionClass.EH_FRAME,bald_section_class.SectionClass.GC_NAMED,bald_section_class.SectionClass.GC_PINNED,bald_section_class.SectionClass.MERGE,bald_section_class.SectionClass.NAMED,bald_section_class.SectionClass.SFRAME]
     rfl
   · refine ⟨by simp [vec_val],by simp [vec_val],?_,?_⟩
     rotate_left
     · set_option maxRecDepth 100000 in
-      forward [DrainedGroupsExample.counts,targets,PreparedFileExample.top,PreparedFileExample.words,Items.all,Items.of,Runs.items,Cut.runs,Par.cut,Par.child,bald_elf_types.EM_ARM,bald_elf_types.SHF_LINK_ORDER,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,files,object,symbol,header,highest]
+      forward [divide,remainder,shifted,doubled,ones,oneBit,DrainedGroupsExample.counts,DrainedGroupsExample.roomy,U32.rMax,targets,PreparedFileExample.top,PreparedFileExample.words,Items.all,Items.of,Runs.items,Cut.runs,Par.cut,Par.child,bald_elf_types.EM_ARM,bald_elf_types.SHF_LINK_ORDER,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,files,object,symbol,header,highest]
       rfl
 
 theorem of_both {P : bald_input_types.ObjectFile → Prop} (h : ∀ k, P (object k)) : ∀ o ∈ files.val, P o := by

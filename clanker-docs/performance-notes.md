@@ -7397,6 +7397,23 @@ still took about 2.7 billion user instructions. Special cases for
 common CREL headers and symbol deltas gave inconsistent results
 on the two Chromium architectures.
 
+### Skip empty GC work in .eh_frame
+
+[yauld follows the relocations in each frame directly](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/MarkLive.cpp#L243-L279).
+Bald builds the GC graph while other workers resolve symbols. Reading
+the original relocation tables during marking instead moved more work
+onto the critical path on both Chromium links. Keeping the graph and
+omitting FDEs that name only a local function helped. They have no
+dependency to activate and no global to resolve. A global PC alone still
+needs a record because GNU mode can root an undefined function through
+it. A local PC with an LSDA or a CIE personality also keeps its record.
+This changes only the GC graph. ICF and output still read the frames.
+
+Against `a62852889a`, two short pairs per architecture on the same host
+with eight threads and `--no-fork --stats` took 35.52 → 34.77 billion
+user instructions on x86-64 Chromium and 53.96 → 53.22 billion on Arm64.
+The outputs matched with the build ID disabled.
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

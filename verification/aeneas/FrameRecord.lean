@@ -97,9 +97,13 @@ def fields (record : bald_eh_frame_read.Record) : Nat :=
   if record.id.val = 0 then record.offset.val else record.id_offset.val + 4
 
 /-- What an FDE adds to the words. -/
-def words_ (rs : List bald_elf_abi.Rela) (start stop : Nat) (personality : List Nat) : List Nat :=
+def words_ (firstGlobal : Nat) (rs : List bald_elf_abi.Rela) (start stop : Nat) (personality : List Nat) : List Nat :=
   match rs[start]? with
-  | some r => if start < stop then symbolOf r :: (stop - start - 1 + personality.length) :: symbols rs (start+1) stop ++ personality else []
+  | some r =>
+    if start < stop then
+      if stop = start + 1 ∧ personality.length = 0 ∧ symbolOf r < firstGlobal then []
+      else symbolOf r :: (stop - start - 1 + personality.length) :: symbols rs (start+1) stop ++ personality
+    else []
   | none => []
 
 private theorem of_exact {p : Personalities} {g : Groups} (holds : Holds p g) (record : bald_eh_frame_read.Record) {a b : Std.Usize}
@@ -145,7 +149,7 @@ theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (str
       Holds p' g' ∧ (∀ c ∈ g', c.1 ≤ record.offset.val) ∧ p'.symbols.val.length ≤ cursor'.val ∧
       if record.id.val = 0 then words s' = words s ∧ ∀ m, find g' m =
         if m = record.offset.val then find g m ++ own obj.symbols.val.length rs start cursor'.val else find g m
-      else g' = g ∧ words s' = words s ++ words_ rs start cursor'.val (((owner record).map (find g)).getD []) := by
+      else g' = g ∧ words s' = words s ++ words_ obj.first_global.val rs start cursor'.val (((owner record).map (find g)).getD []) := by
   have length : rs.length = rows.val.length := all.length_eq.symm
   unfold scan_record at run
   obtain ⟨b,isFde,run⟩ := ScanFrames.split run
@@ -213,7 +217,7 @@ theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (str
       refine ⟨rfl,?_⟩
       rw [added,words_,at_]
       simp only [some_,ite_true,content,size]
-      simp
+      split <;> simp
     · simp only [some_,ite_false,ok.injEq,Prod.mk.injEq] at run
       obtain ⟨rfl,rfl,rfl⟩ := run
       refine ⟨start.val,g,firsts,seconds,holds,later,by omega,?_⟩
@@ -233,15 +237,15 @@ inductive Listed : bald_eh_frame_read.Records → List bald_eh_frame_read.Record
   | done {it it'} : bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next it = ok (none,it') → Listed it [] none
 
 /-- From relocation `c` on, with these symbols of earlier CIEs, the records give these words and leave the relocations from the last number on. -/
-inductive Walk (count : Nat) (rs : List bald_elf_abi.Rela) : Nat → Groups → List bald_eh_frame_read.Record → List Nat → Nat → Prop
-  | nil {c g} : Walk count rs c g [] [] c
+inductive Walk (count firstGlobal : Nat) (rs : List bald_elf_abi.Rela) : Nat → Groups → List bald_eh_frame_read.Record → List Nat → Nat → Prop
+  | nil {c g} : Walk count firstGlobal rs c g [] [] c
   | cie {c start c' last g g' r records ws} : r.id.val = 0 → Next rs c start (fields r) →
       Next rs start c' (r.offset.val + r.bytes.val.length) →
       (∀ m, find g' m = if m = r.offset.val then find g m ++ own count rs start c' else find g m) →
-      Walk count rs c' g' records ws last → Walk count rs c g (r::records) ws last
+      Walk count firstGlobal rs c' g' records ws last → Walk count firstGlobal rs c g (r::records) ws last
   | fde {c start c' last g r records ws} : r.id.val ≠ 0 → Next rs c start (fields r) →
-      Next rs start c' (r.offset.val + r.bytes.val.length) → Walk count rs c' g records ws last →
-      Walk count rs c g (r::records) (words_ rs start c' (((owner r).map (find g)).getD []) ++ ws) last
+      Next rs start c' (r.offset.val + r.bytes.val.length) → Walk count firstGlobal rs c' g records ws last →
+      Walk count firstGlobal rs c g (r::records) (words_ firstGlobal rs start c' (((owner r).map (find g)).getD []) ++ ws) last
 
 /-- What the calls for a record leave alone, they leave alone between these two sinks. -/
 def Quiet (sink : Sink S) (s s' : S) : Prop :=
@@ -261,7 +265,7 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
         obj.attributes_section obj.first_global obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes
         obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type obj.nonalloc_relocations
         obj.decompressed si rows x.1 x.2.1 x.2.2.1 x.2.2.2) (it,s,cursor,p) = ok s' →
-      ∃ ws last s1, Walk obj.symbols.val.length rs cursor.val g records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
+      ∃ ws last s1, Walk obj.symbols.val.length obj.first_global.val rs cursor.val g records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
         match t with
         | none => s' = s1
         | some o => terminator_edges row sink obj si o rows last s1 = ok s' := by
@@ -315,13 +319,13 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
       exact ⟨[],cursor,s,.nil,by simp,fun _ _ _ _ _ now => now,rfl⟩
 
-/-- The scan of .eh_frame notes for each FDE its function, its other symbols and those of its CIE, in the order of the
-records. Relocations of a terminator go to `terminator_edges`. -/
+/-- The scan of .eh_frame notes the FDEs that carry a global PC or a dependency, in record order.
+Relocations of a terminator go to `terminator_edges`. -/
 theorem records_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (stream : Stream sink words) (obj : bald_input_types.ObjectFile)
     (si : Std.Usize) (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs) (few : rows.val.length < 2^31)
     {records : List bald_eh_frame_read.Record} {t : Option Std.Usize} {it : bald_eh_frame_read.Records} (listed : Listed it records t)
     (forward : Forward records) {s s' : S} (run : scan_records row sink obj si it rows s = ok s') :
-    ∃ ws last s1, Walk obj.symbols.val.length rs 0 [] records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
+    ∃ ws last s1, Walk obj.symbols.val.length obj.first_global.val rs 0 [] records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧
       match t with
       | none => s' = s1
       | some o => terminator_edges row sink obj si o rows last s1 = ok s' := by

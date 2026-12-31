@@ -110,10 +110,10 @@ private theorem upto {b : ByteArray} {s : Section} {data : List Std.U8} : ∀ {p
     have := upto more
     omega
 
-private theorem fdes {b : ByteArray} {s : Section} {data : Slice Std.U8} (size : data.val.length = s.size) {count : Nat} {rs : List bald_elf_abi.Rela} :
+private theorem fdes {b : ByteArray} {s : Section} {data : Slice Std.U8} (size : data.val.length = s.size) {count firstGlobal : Nat} {rs : List bald_elf_abi.Rela} :
     ∀ {ps : List Nat} {off c : Nat} {es : List bald_eh_frame_read.Entry} {it : ReaderCopies.Here} {records t ws last} {g : CieSymbols.Groups},
       EhFrame.Fdes b s data.val off ps es → EhFrame.Walk (to_ it) es → Listed it records t → (rs.drop c).map (·.r_offset.val) = ps.map (fun p => Relr.Elf.number b p 8) →
-      c ≤ rs.length → (∀ m, CieSymbols.find g m = []) → Walk count rs c g records ws last → Bare ws ∧ t = none
+      c ≤ rs.length → (∀ m, CieSymbols.find g m = []) → Walk count firstGlobal rs c g records ws last → Bare ws ∧ t = none
   | [], off, c, _, it, records, t, ws, last, g, h, walked, listed, _, _, _, walk => by
     obtain ⟨_,rfl⟩ := h
     cases walked with
@@ -175,16 +175,15 @@ private theorem fdes {b : ByteArray} {s : Section} {data : Slice Std.U8} (size :
       refine ⟨?_,none_⟩
       have personality : ((owner r).map (CieSymbols.find g)).getD [] = [] := by cases owner r <;> simp [empty]
       rw [personality]
-      have : words_ rs start (start+1) [] = [symbolOf first,0] := by
-        simp [words_,hfirst,symbols]
-      rw [this]
-      exact .cons bare
+      by_cases local_ : symbolOf first < firstGlobal
+      · simpa [words_,hfirst,local_] using bare
+      · simpa [words_,hfirst,local_,symbols] using (Bare.cons (f := symbolOf first) bare)
 
 /-- **An accepted section has records that name their functions only**, and the reader doesn't stop at a terminator. -/
 theorem names_none {file : List Std.U8} {s : Section} {f : FileInfo} {data : Slice Std.U8} {ps : List Nat} (h : EhFrame.Holds file s data) (big : s.size < 2^32-16)
     (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) {σ : Type} [Foreign σ] {obj : bald_input_types.ObjectFile (σ := σ)} (little : obj.big_endian = false)
     {rs : List bald_elf_abi.Rela} (offsets : rs.map (·.r_offset.val) = ps.map (fun p => Relr.Elf.number (LinkBytes.bytes file) p 8))
-    {count : Nat} {records t ws last} (listed : Listed (ScanSection.reader obj data) records t) (walk : Walk count rs 0 [] records ws last) : Bare ws ∧ t = none := by
+    {count firstGlobal : Nat} {records t ws last} (listed : Listed (ScanSection.reader obj data) records t) (walk : Walk count firstGlobal rs 0 [] records ws last) : Bare ws ∧ t = none := by
   obtain ⟨r,e,es,start,walked,is,all⟩ := EhFrame.walks h big valid
   have same : to_ (ScanSection.reader obj data) = r := by
     refine ok_injective (Eq.trans ?_ ((EhFrame.start data .Little).symm.trans start))
@@ -224,7 +223,7 @@ theorem names_none {file : List Std.U8} {s : Section} {f : FileInfo} {data : Sli
 /-- The end mark that crtend.o contributes gives no record. -/
 theorem none_ended {file : List Std.U8} {s : Section} {data : Slice Std.U8} (h : EhFrame.Holds file s data) {tables : List Section}
     (ends : LinkObjects.Cfi.terminator (LinkBytes.bytes file) s tables = true) {σ : Type} [Foreign σ] {obj : bald_input_types.ObjectFile (σ := σ)} (little : obj.big_endian = false)
-    {rs : List bald_elf_abi.Rela} {count : Nat} {records t ws last} (listed : Listed (ScanSection.reader obj data) records t) (walk : Walk count rs 0 [] records ws last) : ws = [] := by
+    {rs : List bald_elf_abi.Rela} {count firstGlobal : Nat} {records t ws last} (listed : Listed (ScanSection.reader obj data) records t) (walk : Walk count firstGlobal rs 0 [] records ws last) : ws = [] := by
   simp only [LinkObjects.Cfi.terminator,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ends
   obtain ⟨⟨⟨⟨_,size⟩,_⟩,_⟩,zero⟩ := ends
   have length := h.length

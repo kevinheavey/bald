@@ -199,12 +199,15 @@ private theorem quiet (row : Row R) {sink : Sink S} {words : S → List Nat} (st
   termination_by n => n
   decreasing_by omega
 
-/-- What the scan notes for an FDE: its function, the number of other symbols, its own ones and those of its CIE. -/
+/-- An FDE that names just a local function adds no words. All others with a PC contribute their function, the number
+of other symbols, their own ones and those of their CIE. -/
 theorem fde_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (stream : Stream sink words) (obj : bald_input_types.ObjectFile)
     (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs) (start stop : Std.Usize) (personality : Slice Std.U32)
     (some_ : start.val < stop.val) (few : stop.val - start.val + personality.val.length < 2^32) {s s' : S}
     (run : scan_fde row sink obj rows start stop personality s = ok s') :
-    ∃ r, rs[start.val]? = some r ∧ words s' = words s ++ [symbolOf r,stop.val - start.val - 1 + personality.val.length] ++
+    ∃ r, rs[start.val]? = some r ∧ words s' =
+      if stop.val = start.val + 1 ∧ personality.val.length = 0 ∧ symbolOf r < obj.first_global.val then words s
+      else words s ++ [symbolOf r,stop.val - start.val - 1 + personality.val.length] ++
       symbols rs (start.val+1) stop.val ++ personality.val.map (·.val) := by
   have limit : stop.val ≤ Std.Usize.max := by scalar_tac
   have wide : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
@@ -217,20 +220,37 @@ theorem fde_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (stream
   obtain rfl := ok_injective reads'
   obtain ⟨k,sym,is⟩ := sym_exact r
   rw [sym,bind_ok] at run
-  obtain ⟨s1,one_,run⟩ := split run
   obtain ⟨d,sub,wsub,dv⟩ := Straight.minusSize stop start (by omega)
   obtain ⟨e,sub1,wsub1,ev⟩ := Straight.minusSize d 1#usize (by simp; omega)
   have ev : e.val = d.val - 1 := ev
   obtain ⟨f,add,wadd,fv⟩ := Straight.plusSize e (Slice.len personality) (by omega)
   obtain ⟨up,plus,wrap,value⟩ := next_ start (by omega)
   simp only [sub,wsub,sub1,wsub1,add,wadd,plus,wrap,lift,bind_ok] at run
+  obtain ⟨skip,guard,run⟩ := split run
+  have skipped : skip = true ↔ stop.val = start.val + 1 ∧ personality.val.length = 0 ∧ symbolOf r < obj.first_global.val := by
+    have pc : (UScalar.cast .Usize k : Std.Usize).val = symbolOf r := by rw [← is]; simp
+    have zero : f = 0#usize ↔ f.val = 0 := ⟨fun h => by rw [h]; rfl, fun h => UScalar.eq_of_val_eq h⟩
+    simp only [zero] at guard
+    split at guard
+    · obtain rfl := ok_injective guard
+      rw [decide_eq_true_eq,UScalar.lt_equiv,pc]
+      omega
+    · obtain rfl := ok_injective guard
+      simp only [Bool.false_eq_true,false_iff]
+      omega
+  refine ⟨r,at_,?_⟩
+  simp only [← skipped]
+  split <;> rename_i condition
+  · rw [ite_eq_left condition] at run
+    rw [ok_injective run]
+  rw [ite_eq_right condition] at run
+  obtain ⟨s1,one_,run⟩ := split run
   obtain ⟨s2,two,run⟩ := split run
   obtain ⟨s3,rest,run⟩ := split run
   obtain ⟨s4,more,run⟩ := split run
   have count : (UScalar.cast .U32 f : Std.U32).val = stop.val - start.val - 1 + personality.val.length := by
     rw [UScalar.cast_val_eq]
     exact (Nat.mod_eq_of_lt (show f.val < 2^32 by omega)).trans (by omega)
-  refine ⟨r,at_,?_⟩
   rw [quiet row stream obj _ rows stop _ _ _ _ rfl run,stream.fdes _ _ _ more,rest_exact row stream rows rs all stop _ _ _ _ rfl rest,
     stream.fde _ _ _ two,stream.fde _ _ _ one_,is,count,value]
   simp

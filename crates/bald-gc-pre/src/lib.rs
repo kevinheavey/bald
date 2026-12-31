@@ -127,6 +127,7 @@ pub struct GcPre<'link> {
     pub rank: Vec<&'link [u32]>,
     /// Per file: .eh_frame FDE structure, the flat precompute stream
     /// `[func_sym, n_deps, dependency_sym * n]*` read by [`FdeRecords`].
+    /// An FDE that just names a local function needs no GC record.
     /// Keeping the file index in the outer vector lets the extraction
     /// pipeline move each member's prepared descriptors into place without
     /// copying and rewriting every FDE after live-file indices are known.

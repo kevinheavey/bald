@@ -113,7 +113,7 @@ def reader (obj : bald_input_types.ObjectFile) (data : Slice Std.U8) : bald_eh_f
 /-- What an .eh_frame section with these relocations adds, in the order of their offsets. The records give words. The zero
 terminator, if the reader stops at one, gives edges and pins the section. -/
 def Frames (obj : bald_input_types.ObjectFile) (si : Nat) (data : Slice Std.U8) (rs : List bald_elf_abi.Rela) (f f' : Findings) : Prop :=
-  ∃ records t ws last, Listed (reader obj data) records t ∧ Walk obj.symbols.val.length rs 0 [] records ws last ∧
+  ∃ records t ws last, Listed (reader obj data) records t ∧ Walk obj.symbols.val.length obj.first_global.val rs 0 [] records ws last ∧
     f'.words = f.words ++ ws ∧ f'.free = f.free ∧
     let ends := match t with
       | none => []

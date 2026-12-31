@@ -120,8 +120,12 @@ private theorem rows_sim (row : Row R) (obj) (rows : Slice R) {s : S} {t : T} (n
 private theorem fde_sim (row : Row R) (obj) (rows : Slice R) (from_ to_ p) {s : S} {t : T} (now : rel s t) :
     Sim (scan_fde row a obj rows from_ to_ p s) (scan_fde row b obj rows from_ to_ p t) rel := by
   unfold scan_fde
-  refine .same fun _ _ => .same fun _ _ => .same fun _ _ => .bind (sinks.fde _ _ _ now) fun s1 t1 now1 =>
-    .same fun _ _ => .same fun _ _ => .same fun _ _ => .same fun _ _ => .bind (sinks.fde _ _ _ now1) fun s2 t2 now2 =>
+  refine .same fun _ _ => .same fun _ _ => .same fun _ _ =>
+    .same fun _ _ => .same fun _ _ => .same fun _ _ => .same fun _ _ => ?_
+  split
+  · exact .ret now
+  refine .bind (sinks.fde _ _ _ now) fun s1 t1 now1 =>
+    .same fun _ _ => .bind (sinks.fde _ _ _ now1) fun s2 t2 now2 =>
     .same fun _ _ => .bind (p := rel) ?_ fun s3 t3 now3 => .bind (sinks.fdes _ _ _ now3) fun s4 t4 now4 => ?_
   · unfold scan_fde_loop0
     refine .loops (fun x y => rel x.1 y.1 ∧ x.2 = y.2) (fun x y here => ?_) ⟨now2,rfl⟩
