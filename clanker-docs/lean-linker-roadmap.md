@@ -132,7 +132,8 @@ which branch holds unfinished work. To go on, take the focus on ELF [below](#elf
    Don't rewrite Bald for a proof again, even if it costs nothing.
 3. **Mistakes that are known and not fixed.** The claim refuses right files in these cases: constants in an executable LOAD, with `--no-rosegment` or `-z noseparate-code`
    (`claude/stream-156-shared-code` has the fix without all proofs), [16-bit distances from 32768](claim-stages.md#contents), and
-   [an export that GNU ld leaves out in one order of three files](link-claim.md#where-gnu-ld-and-lld-differ).
+   [an export that GNU ld leaves out in one order of three files](link-claim.md#where-gnu-ld-and-lld-differ). The Lean linker refuses links that use
+   [a name from a dropped COMDAT copy](claim-stages.md#winners-common-and-comdat-groups) in two cases, and in LLD mode the claim does in one.
    [The short description](short-dynamic.md) is behind the claim. Bald leaves out [one library in a group](#which-libraries-stay-with---as-needed) that GNU ld keeps.
    With `--kill-at`, Bald keeps [the first export's number and flags](pe-link-claim.md#exports-that-are-asked-for-twice), where GNU ld joins them.
 4. **The stages that are still assumed**, by [the statements of the stages](claim-stages.md) and [the inventory](lean-proof-status.md).
@@ -3294,8 +3295,8 @@ In `system_link_meaning.py`, `limits` and `other_kinds` keep links of each sort.
 3. Version scripts (131): that `VersionScript::classify_with` in [bald-version-script](../crates/bald-version-script/src/lib.rs) decides as `VersionScript.select` of the Lean linker does. Nothing is proved about it yet,
    but since the pin e9982048 it translates whole, with `classify` and `classify_versioned`. Assume that `ExactIndex::get` finds the first node that lists a name, and that `Wildcards::matches` says whether one of a node's
    patterns matches (the patterns themselves are `Settings.Patterns`). Then compare the two on lists: the Lean linker has the rules of all nodes in order, global ones first in each node.
-   Stream 140 leaves this to 131 and has the statement for one pattern (`pattern_exact` in SymbolPatternRead, on the branch `claude/stream-140-patterns` until it lands), in terms of `VersionPattern.test`. That branch also changes the
-   version scripts of the Lean linker, so start from it. `Wildcards::matches` tells a bare `*` apart, which ranks last. [VersionRuleProofs](../verification/aeneas/VersionRuleProofs.lean) has the choice in `decision.rs`.
+   Stream 140 leaves this to 131 and has the statement for one pattern (`pattern_exact` in SymbolPatternRead), in terms of `VersionPattern.test`.
+   `Wildcards::matches` tells a bare `*` apart, which ranks last. [VersionRuleProofs](../verification/aeneas/VersionRuleProofs.lean) has the choice in `decision.rs`.
 4. Names with versions (131): `split_symver` and `fold_versions`. Aeneas doesn't get through `fold_versions`, see above.
 5. [Which libraries stay with `--as-needed`](#which-libraries-stay-with---as-needed), then exports. The session of stream 141 has these two.
 
@@ -4790,7 +4791,7 @@ small ones. Both linkers agreed about 700 random stubs for three targets whereve
 **Next**, each for someone who takes this up:
 
 1. Move the proofs over to the functions on `main`, `run_paths_ok`, `dylib_slice_ok` and `requests_ok` first. The Lean side of the branch, which describes the lexer and tree of stubs and the options, stays as it is.
-   [The branch's documents](https://github.com/kevinheavey/bald/blob/claude/stream-150-record/clanker-docs/macho-link-claim.md#reading-the-command-line) describe each theorem. `claude/stream-150-settle` has the command line alone.
+   [The branch's documents](https://github.com/kevinheavey/bald/blob/claude/stream-150-record/clanker-docs/macho-link-claim.md#reading-the-command-line) describe each theorem.
 2. Three fixes that are only on the branch, since they are in the rewrites or their proofs: `-alias_list` with bytes in a comment that are not UTF-8, which Bald refuses. The Lean linker's reader of stubs: an
    architecture with a dash and an entry without architectures are errors in versions 1 to 3, the clients of any target may link, and Mac Catalyst takes what is for macOS only from libraries that
    the command doesn't name (`implicit`).
