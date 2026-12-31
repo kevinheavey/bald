@@ -203,10 +203,10 @@ class Publish(unittest.TestCase):
         self.assertEqual(inspect_dataset.in_source((archive, [text, b"eyJhbGciOiJub25lIn0.eyJvdGhlciI6MX0."])), {text})
 
     def test_addresses(self):
-        domains = {"BT", "COM", "TH"}
-        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"F@U.TH", b"L-C@L.CAL", b"ZQH@2.3.ZS", b"q.Yc@r.s.Yk", b"Y9@1.tgm", b"Y.-Y@-Yt.Yv", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
+        domains = {"BT", "COM", "IN", "RS", "TH"}
+        for text in (b"T.-T.@T.BT", b"some.one.@example.com", b"q@B.Vy", b"F@U.TH", b"L-C@L.CAL", b"ZQH@2.3.ZS", b"8-im8NE@8.in", b"Bm.c@m.WBm", b"m0M@Gz.RS", b"q.Yc@r.s.Yk", b"Y9@1.tgm", b"Y.-Y@-Yt.Yv", b"UlyqUcGEPwvyftUxszpizOkzihviUkzihvikxsOlyq@Chakra.Parser"):
             self.assertTrue(no_address(text, domains), text)
-        for text in (b"some.one@example.com", b"F@UX.TH", b"me@x.com", b"some@x.th", b"me@x-y.com", b"ab@example.com", b"some@x.y.example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
+        for text in (b"some.one@example.com", b"F@UX.TH", b"me@x.com", b"some@x.th", b"me@x-y.com", b"ab@example.com", b"brew@Tahoe.local", b"me@Example.Com", b"someone.else@example.nowhere", b"me@host.lan", b"Me1@x.com", b"some@x.y.example.com", b"UfhvihUhlnvlmvUkxsOlyq@Chakra.Parser"):
             self.assertFalse(no_address(text, domains), text)
 
     def test_code_of_others(self):

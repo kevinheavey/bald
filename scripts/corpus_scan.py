@@ -23,6 +23,7 @@ PATTERNS = {
 # The library HiGHS has functions such as Highs_getStringOptionValue, and a GitHub token starts with ghs_.
 # ZLMediaKit's src/Rtmp/Rtmp.cpp has a server's handshake as numbers, with the address of that server's author, which no search for text finds.
 KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|simple-rtmp-server-winlin-\w+@126\.com(?:mediaki)?|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
+PRIVATE_DOMAINS = ("LOCAL", "LAN", "HOME", "INTERNAL", "CORP", "INTRANET", "PRIVATE")
 DOMAINS = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 # One of each, so that a pattern that finds nothing is known to work.
 PLANTED = {"address": "some.one@mail.example.org", "token": "ghp_"+"a1B2"*9, "key": "-----BEGIN RSA PRIVATE KEY-----", "environment": "GITHUB_ACTOR=someone",
@@ -71,8 +72,10 @@ def no_address(text, domains):
     information had two in ten thousand files. Tables that count up in LLVM's debug information have rows such as
     `L,C?L-C@L.CAL/CBL0`: at most three letters, at a domain of one letter. Those are chance too, except at .com, .net and .org.
     So are names of up to four letters at a domain of three parts or more that are all of one letter but the last, `ZQH@2.3.ZS`.
-    No part of a domain starts or ends with a hyphen. The rest is only for names of one or two letters: a longer one is always
-    reported, and so is a short one at what can be a domain."""
+    Machine code has them with names of up to eight letters, of which some are digits or capitals, `8-im8NE@8.in`.
+    No part of a domain starts or ends with a hyphen. A name of up to eight letters at a domain that does not exist is chance, unless the
+    domain is one of those for private networks, and so is one of up to three at a domain in mixed case, `m0M@Gz.RS`.
+    A longer name is always reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
     if user.endswith(".") or len(text) <= 6 or user.endswith("Olyq") and "UfhvihU" not in user:
         return True
@@ -80,12 +83,14 @@ def no_address(text, domains):
     if any(part.startswith("-") or part.endswith("-") for part in parts):
         return True
     last = parts[-1].upper()
-    if len(user) <= 3 and len(parts) == 2 and len(parts[0]) == 1 and not last.startswith(("COM", "NET", "ORG")):
+    if (len(user) <= 3 or len(user) <= 8 and re.search("[A-Z0-9]", user)) and len(parts) == 2 and len(parts[0]) == 1 and not last.startswith(("COM", "NET", "ORG")):
         return True
     if len(user) <= 4 and len(parts) > 2 and all(len(part) == 1 for part in parts[:-1]):
         return True
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
-    return len(user) <= 2 and (not exists or domain not in (domain.lower(), domain.upper()))
+    if len(user) <= 8 and not exists and not last.startswith(PRIVATE_DOMAINS):
+        return True
+    return len(user) <= 3 and domain not in (domain.lower(), domain.upper(), domain.title())
 
 
 def endings(what, text):
