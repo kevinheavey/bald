@@ -36,7 +36,7 @@ impl Resolver<'_> {
         ensure!(keep.len() == selected.len(), "ambiguous crate name on a shared binding path");
         keep.insert(format!("lib{}.rmeta", crate::forward::NAME));
         let original = self.dir.path();
-        for from in self.layers(&original.join("records")) {
+        for from in self.layers(&original.join("byte_strings")) {
             if !from.try_exists()? {
                 continue;
             }
@@ -60,7 +60,7 @@ impl Resolver<'_> {
         ensure!(self.replay.is_some(), "cannot publish into the reference graph");
         let base = self.dir.path();
         let key = format!("lib{}.rmeta", ident(name));
-        for layer in self.layers(&base.join("records")) {
+        for layer in self.layers(&base.join("byte_strings")) {
             let dest = layer.join(&key);
             if layer == base || dest.try_exists()? {
                 let pending = layer.join("binding.pending");

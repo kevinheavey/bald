@@ -47,6 +47,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("box_slice", include_bytes!("../compiler/box_slice.rs")),
     ("buffers", include_bytes!("../compiler/buffers.rs")),
     ("borrow_input", include_bytes!("../compiler/borrow_input.rs")),
+    ("byte_strings", include_bytes!("../compiler/byte_strings.rs")),
     ("byte_view", include_bytes!("../compiler/byte_view.rs")),
     ("enum_views", include_bytes!("../compiler/enum_views.rs")),
     ("equality", include_bytes!("../compiler/equality.rs")),
@@ -146,6 +147,7 @@ pub enum Layer {
     Packed,
     SliceOutput,
     Records,
+    ByteStrings,
 }
 
 #[derive(Clone, Copy)]
@@ -542,7 +544,7 @@ impl<'a> Resolver<'a> {
     fn layers(&self, stage: &Path) -> Vec<PathBuf> {
         let tmp = self.dir.path();
         let mut paths = vec![tmp.to_owned()];
-        for name in ["forward", "boolean", "packed", "slice_output", "records"] {
+        for name in ["forward", "boolean", "packed", "slice_output", "records", "byte_strings"] {
             if paths.last().is_some_and(|dir| dir == stage) {
                 break;
             }
@@ -652,6 +654,7 @@ impl<'a> Resolver<'a> {
             Layer::Packed => "packed",
             Layer::SliceOutput => "slice_output",
             Layer::Records => "records",
+            Layer::ByteStrings => "byte_strings",
             _ => anyhow::bail!("unexpected final overlay"),
         };
         let stage = self.dir.path().join(label);
@@ -1121,6 +1124,7 @@ impl<'a> Resolver<'a> {
             Layer::Packed => tmp.join("packed"),
             Layer::SliceOutput => tmp.join("slice_output"),
             Layer::Records => tmp.join("records"),
+            Layer::ByteStrings => tmp.join("byte_strings"),
         };
         let mut c = self.client_overlay(self.concrete_driver()?, &stage, externs, search)?;
         checked(c.arg("--cap-lints=allow").arg(client))
@@ -1137,6 +1141,7 @@ impl<'a> Resolver<'a> {
             ("packed.json", "packed", "packed"),
             ("slice_output.json", "slice_output", "slice output"),
             ("records.json", "records", "associated record"),
+            ("byte_strings.json", "byte_strings", "byte string"),
         ] {
             if manifest.with_file_name(file).try_exists()? {
                 ensure!(
@@ -1354,6 +1359,18 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
+    pub(crate) fn byte_string_client(&self, externs: &[String], search: &str, path: &Path) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-byte-strings", "client", "--sysroot"]).arg(&self.sysroot);
+        checked(&mut self.record_client_command(probe, externs, search, path, true)?)
+    }
+
+    pub fn byte_strings(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-byte-strings", target, "--sysroot"]).arg(&self.sysroot);
+        checked(&mut self.staged_command(id, p, src, test, probe)?)
+    }
+
     pub fn slice_owner(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
         let mut probe = self.driver()?;
         probe.args(["--bald-slice-owner", target, "--sysroot"]).arg(&self.sysroot);
@@ -1428,6 +1445,7 @@ impl<'a> Resolver<'a> {
         if src != p.src {
             let package = src.parent().context("missing package for import audit")?;
             for (file, mode) in [
+                ("byte_strings.json", "byte_strings"),
                 ("records.json", "records"),
                 ("slice_output.json", "slice_output"),
                 ("packed.json", "packed"),

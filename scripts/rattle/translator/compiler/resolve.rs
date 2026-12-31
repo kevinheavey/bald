@@ -38,6 +38,7 @@ mod box_slice;
 mod buffers;
 mod bulk;
 mod byte_steps;
+mod byte_strings;
 mod byte_view;
 mod closure_fields;
 mod closure_index;
@@ -2711,6 +2712,10 @@ fn main() {
         args.remove(1);
         let target = args.remove(1);
         rustc_driver::run_compiler(&args, &mut borrowed::Inspect(target));
+    } else if args.get(1).is_some_and(|s| s == "--bald-byte-strings") {
+        args.remove(1);
+        let target = args.remove(1);
+        rustc_driver::run_compiler(&args, &mut byte_strings::Inspect(target));
     } else if args.get(1).is_some_and(|s| s == "--bald-slice-owner") {
         args.remove(1);
         let target = args.remove(1);
