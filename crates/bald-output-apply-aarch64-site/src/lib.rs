@@ -38,10 +38,10 @@ fn weak_zero_reachable(rtype: u32, addend: i64, place: i64) -> bool {
     }
 }
 
-/// Apply one AArch64 relocation; whether it consumed the next one (an IE
-/// pair or a rewritten general-dynamic call, which then needs no
-/// `__tls_get_addr`). `original` is the caller's immutable input section, shared by both pair
-/// proofs even after the first half rewrites `dst`.
+/// Apply one AArch64 relocation. Return true when this also handled
+/// the next relocation of an ADRP/ADD pair, an IE pair or a rewritten
+/// general-dynamic call. Pair checks use the immutable input section
+/// `original`, even after rewriting the first instruction in `dst`.
 #[inline(always)]
 pub fn apply_site<const BE: bool>(
     dst: &mut [u8],
@@ -50,6 +50,54 @@ pub fn apply_site<const BE: bool>(
     routes: impl bald_veneer_routes::calls::Lookup,
     (relas, index, original): (&bald_reloc_records::Relocations<'_>, usize, &[u8]),
 ) -> Result<bool> {
+    // The caller has already selected any PLT entry. Nonzero calls
+    // without branch-chain rewrites need only the veneer and range checks.
+    if matches!(site.rela.rtype(), R_AARCH64_CALL26 | R_AARCH64_JUMP26)
+        && site.symbol != 0
+        && site.layout.branch_routes.is_none()
+    {
+        let off = site.rela.r_offset as usize;
+        let place = site.job.addr + site.rela.r_offset;
+        let target = routes
+            .get_at(place, || (site.job.output.start() + off) as u64)
+            .map_or_else(|| site.symbol.wrapping_add(site.addend), |veneer| veneer as i64);
+        aarch64::branch26(dst, off, target.wrapping_sub(place as i64), err)?;
+        return Ok(false);
+    }
+    // Same symbol and input addend imply the very same lookup, including
+    // for a merged section. No deletions or debug tombstones may intervene.
+    if site.rela.rtype() == R_AARCH64_ADR_PREL_PG_HI21
+        && site.symbol != 0
+        && let Some(next) = relas.get(index + 1)
+        && next.rtype() == bald_elf_types::R_AARCH64_ADD_ABS_LO12_NC
+        && next.sym() == site.rela.sym()
+        && next.r_addend == site.rela.r_addend
+        && next.r_offset.checked_sub(site.rela.r_offset) == Some(4)
+        && site.obj.sections[site.job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC != 0
+        && site.layout.deletions.section(site.job.section).is_none()
+        && let Some(words) = dst.get_mut(site.rela.r_offset as usize..).and_then(|tail| tail.first_chunk_mut::<8>())
+    {
+        let place = (site.job.addr + site.rela.r_offset) as i64;
+        let distance = site.symbol.wrapping_sub(place.wrapping_add(4));
+        // Rewriting to NOP/ADR still requires proof from the original
+        // instructions, including the register and zero-addend checks.
+        if site.layout.lld
+            && site.layout.x86_relax
+            && site.rela.r_addend == 0
+            && (-(1 << 20)..(1 << 20)).contains(&distance)
+            && let Some(pair) = bald_aarch64_got_relax::adr_pair::<false>(relas, index, original)
+        {
+            Le::put_at::<u32>(words, 0, bald_aarch64_encoding::NOP);
+            Le::put_at::<u32>(
+                words,
+                4,
+                bald_aarch64_encoding::patch_adr(0x1000_0000 | pair.parts().1.bits(), distance),
+            );
+        } else {
+            aarch64::adrp_add(words, site.symbol.wrapping_add(site.addend), place, err)?;
+        }
+        return Ok(true);
+    }
     if (580..=598).contains(&site.rela.rtype()) {
         if site.rela.rtype() == bald_aarch64_pauth::R_AARCH64_AUTH_ABS64 {
             return apply_authenticated(dst, site.job, site.obj, site.resolution, site.layout, site.rela, err);

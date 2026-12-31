@@ -7436,6 +7436,32 @@ offsets and types ahead of the byte fingerprint. Even in the candidate
 scan, the extra table and reads failed to save time consistently on this
 host. Keep the byte fingerprint as the first filter.
 
+### AArch64 branches and address pairs
+
+[yauld's AArch64 writer](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Arch/AArch64.cpp#L704-L740)
+handles ordinary calls and address fields directly. In the release
+Chromium capture on this host the thunk planner sees 9,086,080 branches.
+In a shuffled sample of 6,000 objects, 933,674 of 933,676
+ADD low relocations immediately followed an ADRP to the same symbol at
+the preceding instruction.
+
+- For an ordinary image-relative target, skip loader and IFUNC processing
+  in the relocation scan. Keep the checks for absolute symbols, IFUNCs,
+  imports, interposition and GNU hidden calls.
+- During thunk planning, mark potential PLT targets with one bit per
+  global. An ordinary nonzero global can use its assigned value directly.
+  Zero still needs the checks for weak and unresolved references.
+- The writer routes resolved B/BL through the existing veneer index and
+  range check. When adjacent ADRP and ADD relocations have the same symbol
+  and addend they can share the lookup, including for merged strings.
+  Relaxation to NOP/ADR still requires the register, instruction, zero
+  addend and distance checks.
+
+On two short release pairs at eight threads with `--no-fork --stats`,
+Arm64 Chromium took 45.84 billion user instructions against 52.46 billion
+on `99bae5f475`. Outputs matched. Concurrent verification jobs made these
+runs unsuitable for estimating elapsed time.
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

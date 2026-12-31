@@ -6,7 +6,7 @@ use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots_bound;
 use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
 use bald_veneer_boundaries::{BoundarySearch, group_boundary, next_boundary};
-use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls};
+use bald_veneer_calls::{CallTargets, VeneerLayout, aarch64_target, file_calls};
 use bald_veneer_islands::{Batch, IslandRef, IslandSection, Islands, Route, RoutedGroup, VENEER_SIZE, preceding_shift};
 use bald_veneer_moves::Moves;
 use bald_veneer_pads::Pads;
@@ -111,6 +111,7 @@ fn plan_spaced(
     }
     let skip_near = planning == Planning::SkipNear;
     let near_limit = if skip_near { (range as u64) - ((range as u64) >> NEAR_SLACK_SHIFT) } else { 0 };
+    let targets = CallTargets::new(layout);
     let walked = par
         .into_iter(0..files.len())
         .map(|file_idx| -> anyhow::Result<FileWalk> {
@@ -122,7 +123,7 @@ fn plan_spaced(
                 exact: true,
                 outputs: Vec::new(),
             };
-            file_calls(files, layout, file_idx, |call| {
+            file_calls(files, &targets, file_idx, |call| {
                 walk.observe(call, reach, near_limit, skip_near);
             })?;
             Ok(walk)
@@ -475,6 +476,7 @@ fn walk_parts(
     range: i64,
     plan: &Plan,
 ) -> anyhow::Result<Option<Vec<Buckets>>> {
+    let targets = CallTargets::new(layout);
     let bases = &plan.bases;
     let total = bases.last().copied().unwrap_or(0);
     let size = total.div_ceil(rayon::current_num_threads()).max(1 << 14);
@@ -485,7 +487,7 @@ fn walk_parts(
             for file_idx in chunk {
                 let mut next = bases[file_idx];
                 let end = bases[file_idx + 1];
-                file_calls(files, layout, file_idx, |call| {
+                file_calls(files, &targets, file_idx, |call| {
                     let index = next;
                     next += 1;
                     if failure.is_some() || call.in_reach(plan.wide_range.with_ordinary(range)) {

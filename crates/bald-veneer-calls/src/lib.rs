@@ -252,17 +252,55 @@ pub fn in_range(site: u64, target: u64, range: i64) -> bool {
     distance >= -(range as i128) && distance < range as i128
 }
 
+/// The targets for a walk over all the branches in one layout.
+pub struct CallTargets<'view, 'link> {
+    layout: VeneerLayout<'view, 'link>,
+    /// Global symbols that may use a PLT entry in the planning layout.
+    /// A zero bit rules it out. A set bit leaves the decision to SharedPlt.
+    plt: Option<Vec<u64>>,
+}
+
+impl<'view, 'link> CallTargets<'view, 'link> {
+    pub fn new(layout: VeneerLayout<'view, 'link>) -> Self {
+        // The preliminary AArch64 link can read global addresses directly
+        // from resolution. Most branches use those addresses unchanged.
+        let plt = match (layout.lazy_locals, layout.resolution, layout.shared_plt) {
+            (Some(_), Some(res), Some(shared))
+                if layout.arm.is_none()
+                    && layout.ppc32.is_none()
+                    && layout.ppc64.is_none()
+                    && std::ptr::eq(res, shared.resolution) =>
+            {
+                let mut bits = vec![0u64; res.globals.len().div_ceil(64)];
+                for global in shared.dynamic.metadata.plt_map.keys() {
+                    bits[global.index() / 64] |= 1u64 << (global.index() % 64);
+                }
+                Some(bits)
+            }
+            _ => None,
+        };
+        Self { layout, plt }
+    }
+}
+
 /// Pass each of file `file_idx`'s branches to `push` in relocation order,
 /// the order that associates a call with its pessimistic plan after layout
 /// changes its address. Storing every branch would be too costly.
 pub fn file_calls(
     files: &[FileRef],
-    layout: VeneerLayout<'_, '_>,
+    targets: &CallTargets<'_, '_>,
     file_idx: usize,
     mut push: impl FnMut(Call),
 ) -> anyhow::Result<()> {
+    let layout = targets.layout;
     let obj = &files[file_idx];
     let calls = &mut push;
+    let direct = targets
+        .plt
+        .as_deref()
+        .zip(layout.resolution)
+        .filter(|_| bald_layout_local_value::eligible(obj))
+        .map(|(bits, res)| (bits, &*res.file_globals[file_idx], &res.values));
     {
         {
             let placements = &layout.placements[file_idx];
@@ -354,7 +392,22 @@ pub fn file_calls(
                         if !matches!(rela.rtype(), R_AARCH64_CALL26 | R_AARCH64_JUMP26) && !plt32 {
                             continue;
                         }
-                        let Some(target) = aarch64_target_raw(layout, obj, file_idx, shndx, sym, rela.r_addend) else {
+                        let lookup = || aarch64_target_raw(&layout, obj, file_idx, shndx, sym, rela.r_addend);
+                        // Only nonzero values are final here. A zero may
+                        // denote a weak, ignored or deferred reference.
+                        let target = if let Some((bits, ids, values)) = direct
+                            && sym >= obj.first_global
+                            && let Some(&id) = ids.get(sym - obj.first_global)
+                            && bits[id.index() / 64] & (1u64 << (id.index() % 64)) == 0
+                            && let value = values.get(id).resolved_value()
+                            && value != 0
+                        {
+                            let dest = value.wrapping_add_signed(rela.r_addend);
+                            debug_assert_eq!(Some(dest), lookup());
+                            dest
+                        } else if let Some(dest) = lookup() {
+                            dest
+                        } else {
                             continue;
                         };
                         let origin = (u32::try_from(shndx).ok())
@@ -492,7 +545,7 @@ pub fn file_calls(
 /// global's value is its resolved one, deferred only as a zero-valued
 /// deferred undefined.
 #[inline]
-fn symbol_value(layout: VeneerLayout<'_, '_>, obj: &FileRef, file_idx: usize, sym: usize) -> Option<u64> {
+fn symbol_value(layout: &VeneerLayout<'_, '_>, obj: &FileRef, file_idx: usize, sym: usize) -> Option<u64> {
     let lazy = match (layout.lazy_locals, layout.resolution) {
         (Some(locals), Some(resolution)) if bald_layout_local_value::eligible(obj) && sym < obj.symbols.len() => {
             Some(if sym < obj.first_global {
@@ -528,11 +581,11 @@ pub fn aarch64_target(
     sym: usize,
     addend: i64,
 ) -> Option<u64> {
-    aarch64_target_raw(layout, obj, file_idx, section, sym, addend).map(|target| target & !3)
+    aarch64_target_raw(&layout, obj, file_idx, section, sym, addend).map(|target| target & !3)
 }
 
 fn aarch64_target_raw(
-    layout: VeneerLayout<'_, '_>,
+    layout: &VeneerLayout<'_, '_>,
     obj: &FileRef,
     file_idx: usize,
     section: usize,

@@ -92,6 +92,72 @@ void _start(void) {
     assert!(!text.contains("Error") && !text.contains("Warning"), "readelf complained:\n{text}");
 }
 
+/// Only matching halves can share a symbol lookup. Relaxation to NOP/ADR
+/// also requires zero addends and the same register in both instructions.
+#[test]
+fn adrp_add_preserves_distinct_symbols_and_addends() {
+    let Some(t) = A::with_tools() else { return };
+    let object = t.cc(
+        "pairs.s",
+        r"
+.text
+.globl _start
+_start:
+  adrp x0, item
+  add x0, x0, :lo12:item
+  adrp x1, item+4103
+  add x2, x1, :lo12:item+4103
+  adrp x3, item+4096
+  add x3, x3, :lo12:item+31
+  adrp x4, item
+  add x4, x4, :lo12:other
+  adrp x5, item
+  nop
+  add x5, x5, :lo12:item
+  ret
+.data
+.balign 4096
+.globl item, other
+item:
+  .space 43
+other:
+  .space 8192
+",
+    );
+    let image = t.path("pairs");
+    for relax in [true, false] {
+        let mode = if relax { "--relax" } else { "--no-relax" };
+        bald_ok(&image, &["-flavor", "ld.lld", mode, "-e", "_start"], &[&object]);
+        let start = sym_addr(&image, "_start");
+        let item = sym_addr(&image, "item");
+        let text = read_at_va(&image, start, 48);
+        let word = |at: usize| u32::from_le_bytes(text[at..at + 4].try_into().unwrap());
+        let delta = |insn: u32| {
+            let raw = (((insn >> 5) & 0x7ffff) << 2) | ((insn >> 29) & 3);
+            i64::from((raw << 11) as i32 >> 11)
+        };
+        let address = |hi: usize, lo: usize| {
+            assert_eq!(word(hi) & 0x9f00_0000, 0x9000_0000);
+            assert_eq!(word(lo) & 0xffc0_0000, 0x9100_0000);
+            let page = ((start + hi as u64) & !0xfff).wrapping_add_signed(delta(word(hi)) << 12);
+            page + u64::from((word(lo) >> 10) & 0xfff)
+        };
+        if relax {
+            assert_eq!(word(0), 0xd503_201f);
+            assert_eq!(word(4) & 0x9f00_001f, 0x1000_0000);
+            assert_eq!((start + 4).wrapping_add_signed(delta(word(4))), item);
+        } else {
+            assert_eq!(address(0, 4), item);
+        }
+        assert_eq!(address(8, 12), item + 4103);
+        assert_eq!(word(12) & 0x3ff, 1 << 5 | 2);
+        assert_eq!(address(16, 20), item + 4096 + 31);
+        assert_eq!(address(24, 28), item + 43);
+        assert_eq!(word(36), 0xd503_201f);
+        assert_eq!(address(32, 40), item);
+    }
+}
+
 #[test]
 fn relocations_resolve_to_correct_addresses() {
     skip_unless!(tools(), "skipping: llvm/clang tools not available");

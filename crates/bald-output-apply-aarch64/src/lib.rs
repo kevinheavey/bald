@@ -110,6 +110,38 @@ fn load_slot(dst: &mut [u8], off: usize, slot: u64, err: &dyn Fn(&str) -> Error)
     Ok(())
 }
 
+/// Write a B or BL displacement, preserving the instruction's opcode.
+#[inline(always)]
+pub fn branch26(dst: &mut [u8], off: usize, displacement: i64, err: &dyn Fn(&str) -> Error) -> Result<()> {
+    if off.checked_add(4).is_none_or(|end| end > dst.len()) {
+        return Err(err("has out-of-bounds offset"));
+    }
+    if !(-(1 << 27)..(1 << 27)).contains(&displacement) {
+        return Err(err("branch target out of ±128MB range"));
+    }
+    patch_at::<0, 26>(dst, off, (displacement >> 2) as u32);
+    Ok(())
+}
+
+#[inline(always)]
+fn page_delta(target: i64, place: i64, checked: bool, err: &dyn Fn(&str) -> Error) -> Result<i64> {
+    let pages = (target & !0xfff).wrapping_sub(place & !0xfff) >> 12;
+    if checked && !(-(1 << 20)..(1 << 20)).contains(&pages) {
+        return Err(err("ADRP out of ±4GB range"));
+    }
+    Ok(pages)
+}
+
+/// Apply the high and low fields of an adjacent ADRP and ADD using the
+/// same S + A. No assumption about either instruction's registers.
+#[inline(always)]
+pub fn adrp_add(words: &mut [u8; 8], target: i64, place: i64, err: &dyn Fn(&str) -> Error) -> Result<()> {
+    let pages = page_delta(target, place, true, err)?;
+    Le::put_at::<u32>(words, 0, patch_adr(read32(words, 0), pages));
+    patch_at::<10, 12>(words, 4, (target & 0xfff) as u32);
+    Ok(())
+}
+
 /// A B/BL to an undefined weak symbol that no PLT entry stands in for
 /// becomes a NOP, as in GNU ld (AAELF64 lets the linker treat it as one, or
 /// as a branch to the next instruction, which is what lld writes).
@@ -267,10 +299,7 @@ pub fn apply_resolved<const BE: bool>(
         }
         // ADRP: 4KB-page offset from P's page. _NC skips the range check.
         R_AARCH64_ADR_PREL_PG_HI21 | R_AARCH64_ADR_PREL_PG_HI21_NC => {
-            let v = pg(sa).wrapping_sub(pg(p)) >> 12;
-            if rtype == R_AARCH64_ADR_PREL_PG_HI21 && !(-(1 << 20)..(1 << 20)).contains(&v) {
-                return Err(err("ADRP out of ±4GB range"));
-            }
+            let v = page_delta(sa, p, rtype == R_AARCH64_ADR_PREL_PG_HI21, err)?;
             Le::put_at::<u32>(dst, off, patch_adr(read32(dst, off), v));
         }
         // A missing slot alone cannot authorize a rewrite.
@@ -482,11 +511,7 @@ pub fn apply_resolved<const BE: bool>(
         }
         // B / BL: 26-bit word offset from P (±128MB).
         R_AARCH64_JUMP26 | R_AARCH64_CALL26 => {
-            let v = sa.wrapping_sub(p);
-            if !(-(1 << 27)..(1 << 27)).contains(&v) {
-                return Err(err("branch target out of ±128MB range"));
-            }
-            patch_at::<0, 26>(dst, off, (v >> 2) as u32);
+            branch26(dst, off, sa.wrapping_sub(p), err)?;
         }
         // Both short branches start their word-scaled immediate at bit 5.
         // One dispatch path keeps mixed CONDBR19/TSTBR14 streams predictable.
