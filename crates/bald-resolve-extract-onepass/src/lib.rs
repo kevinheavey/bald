@@ -17,10 +17,11 @@
 //! matches lld (two definers of one name loading at the same time, or members
 //! that only need each other), or the
 //! link uses anything else (scripts, LTO, --wrap, versioned archive names,
-//! shared-library references, COMMON upgrades, hidden references to names a
-//! shared library defines), it returns `None` and the
-//! engine decides as before.
+//! weak or forward library references, COMMON upgrades, hidden references
+//! to names a shared library defines), it returns `None` and the ordinary
+//! engine decides.
 
+use bald_dynamic::DsoRefKind;
 use bald_input_materialize::PreParsed;
 use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
 use bald_par::{Mutex, Once, Par, ParIteratorExt};
@@ -324,31 +325,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let members = (0..end).filter(|&index| member(index).is_some()).count();
     // One shard per thirty-two members, up to BUCKETS.
     let buckets = (members / 32).next_power_of_two().clamp(1, BUCKETS);
-    // A shared library's reference to an archive name binds by lld's order:
-    // the engine's business. Archive names hold no `@` here, so only plain
-    // references can name one: those are checked as definitions are read,
-    // before the map is built.
-    let mut dso_refs: hashbrown::HashSet<(u64, usize)> = hashbrown::HashSet::new();
-    let mut dso_bits = vec![0u64; 1 << 10];
     let mut libraries = Vec::new();
     for (index, file) in files.iter().enumerate() {
-        let ExtractionView::Dso(dso) = file.extraction_view() else { continue };
-        libraries.push((index, dso));
-        for reference in &dso.refs {
-            let name = reference.name;
-            if !matches!(reference.kind, bald_dynamic::DsoRefKind::Strong | bald_dynamic::DsoRefKind::Weak)
-                || name.contains(&b'@')
-            {
-                continue;
-            }
-            let hash = bald_input_name::name_bytes_hash(name);
-            dso_bits[(hash as usize >> 6) & 1023] |= 1 << (hash & 63);
-            dso_refs.insert((bald_input_name::name_confirm(keys, name), name.len()));
+        if let ExtractionView::Dso(dso) = file.extraction_view() {
+            libraries.push((index, dso));
         }
     }
-    let referenced_by_dso = |m: &GsymMeta| {
-        dso_bits[(m.h as usize >> 6) & 1023] & (1 << (m.h & 63)) != 0 && dso_refs.contains(&(m.c, m.len as usize))
-    };
     let blocked = AtomicBool::new(false);
     // Whether any name has a hidden reference, and any a shared definition:
     // without both, no name can have both, and the map need not be scanned.
@@ -380,9 +362,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 for (row, m) in meta.iter().enumerate() {
                     let kind = LazyKind::of(syms, meta, row);
                     if matches!(kind, Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common)) && m.len != 0 {
-                        if !dso_refs.is_empty() && referenced_by_dso(m) {
-                            blocked.store(true, Relaxed);
-                        }
                         let at = &mut cursor[m.h as usize & (buckets - 1)];
                         let weak = if kind == Some(LazyKind::Def) { WEAK } else { 0 };
                         lists[*at as usize] = (m.c, m.len, index as u32 | weak);
@@ -393,9 +372,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
             (offsets, lists)
         })
         .collect();
-    if blocked.load(Relaxed) {
-        return None;
-    }
     let map = Map {
         buckets: par
             .into_iter(0..buckets)
@@ -461,7 +437,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // The objects supply definitions and roots. We can wait to look
     // through the libraries' definitions until we know there is demand.
-    let object_roots: Vec<Vec<Reference<'_>>> = par
+    let library_roots = AtomicBool::new(false);
+    let input_roots: Vec<Vec<Reference<'_>>> = par
         .into_iter(0..end)
         .map_par(|par, index| {
             let mut found = Vec::new();
@@ -506,13 +483,50 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                     found.extend(rows.filter_map(visit));
                 }
-                ExtractionView::Dso(_) | ExtractionView::Summary { .. } => {}
+                ExtractionView::Dso(dso) => {
+                    // A strong library reference can pull an earlier archive member,
+                    // even with --as-needed. Archive names here never contain '@'.
+                    // Read matching roots in dynamic-symbol order. Weak references
+                    // and later providers depend on earlier weak bindings.
+                    let mut ordered = Vec::new();
+                    for r in &dso.refs {
+                        if r.kind == DsoRefKind::Needed || r.name.contains(&b'@') {
+                            continue;
+                        }
+                        let Some(name) = map.find(
+                            bald_input_name::name_bytes_hash(r.name),
+                            bald_input_name::name_confirm(keys, r.name),
+                            r.name.len(),
+                        ) else {
+                            continue;
+                        };
+                        let provider = name.entry.first as usize;
+                        if r.kind != DsoRefKind::Strong
+                            || provider >= index
+                            || files[provider].rank() > files[index].rank()
+                        {
+                            blocked.store(true, Relaxed);
+                            break;
+                        }
+                        ordered.push((r.symbol_index, Reference { name, at: index as u32, local: false }));
+                    }
+                    ordered.sort_by_key(|&(ordinal, _)| ordinal);
+                    if !ordered.is_empty() {
+                        library_roots.store(true, Relaxed);
+                        found.extend(ordered.into_iter().map(|(_, r)| r));
+                    }
+                }
+                ExtractionView::Summary { .. } => {}
             }
             found
         })
         .collect();
+    if blocked.load(Relaxed) {
+        return None;
+    }
+    let library_roots = library_roots.into_inner();
     // Keep the first nonempty buffer. It can already hold all the roots.
-    let mut batches = object_roots.into_iter().filter(|batch| !batch.is_empty());
+    let mut batches = input_roots.into_iter().filter(|batch| !batch.is_empty());
     let mut roots_list = batches.next().unwrap_or_default();
     for batch in batches {
         roots_list.extend(batch);
@@ -532,13 +546,10 @@ fn decide<'link, T: ExtractionInput<'link>>(
         roots_list.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
     }
 
-    // A library can satisfy a root, but never create one here. Its own
-    // references to archive definitions already ruled out this path.
     // Even a weak hidden reference can require the engine below. Preserve
     // the eager map built by walking a library without an exact key list.
     if roots_list.is_empty()
         && !any_local.load(Relaxed)
-        && !blocked.load(Relaxed)
         && libraries.iter().all(|(_, dso)| dso.defs.key_slice().is_some())
     {
         return Some(Selection::eager(bald_resolve_extract_types::eager_inputs(files)));
@@ -562,9 +573,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let shared_and_local = |bucket: &Bucket| {
         bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
     };
-    if blocked.load(Relaxed)
-        || any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local)
-    {
+    if any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local) {
         return None;
     }
     {
@@ -576,10 +585,23 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 (0..syms.len())
                     .filter_map(|row| {
                         let m = &meta[row];
-                        if LazyKind::of(syms, meta, row) != Some(LazyKind::StrongUndef)
-                            || m.flags & GsymMeta::REGISTER_REFERENCE != 0
-                            || m.len == 0
-                        {
+                        let kind = LazyKind::of(syms, meta, row);
+                        if kind != Some(LazyKind::StrongUndef) {
+                            // Even a weak hidden reference can affect a library's
+                            // definition before its next reference is read.
+                            if library_roots
+                                && kind == Some(LazyKind::WeakUndef)
+                                && m.flags & GsymMeta::LOCAL_REFERENCE != 0
+                                && m.len != 0
+                                && map
+                                    .find(m.h, m.c, m.len as usize)
+                                    .is_some_and(|name| name.entry.shared.load(Relaxed) != NONE)
+                            {
+                                blocked.store(true, Relaxed);
+                            }
+                            return None;
+                        }
+                        if m.flags & GsymMeta::REGISTER_REFERENCE != 0 || m.len == 0 {
                             return None;
                         }
                         let (bucket, index) = map.lookup(m.h, m.c, m.len as usize)?;
@@ -673,6 +695,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 // reference may have proposed the provider before the definer loaded.
                 let rivals = AtomicBool::new(false);
                 let check = |r: Reference<'_>, referrer: Option<u32>| match unmet(&time, r) {
+                    // A reference and a shared definition at the same time
+                    // need their order inside that library's dynsym.
+                    _ if r.name.entry.shared.load(Relaxed) == r.at => consistent.store(false, Relaxed),
                     // A member's hidden reference to a name a shared library defines
                     // (see above).
                     _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
@@ -761,6 +786,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
             })
         });
         let loaded = planned?;
+        if blocked.load(Relaxed) {
+            return None;
+        }
 
         // The selection, as the engine reports an order-free plan's.
         let mut order = bald_resolve_scan_order::ScanOrder::new(files);
@@ -768,7 +796,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let mut live = bald_resolve_extract_types::eager_inputs(files);
         let mut by_time: Vec<(u32, usize)> = loaded.iter().map(|&index| (time[index].load(Relaxed), index)).collect();
         par.sort_unstable(&mut by_time);
-        order_ties(par, &map, &time, &mut by_time, &roots_list, &refs_of);
+        if !order_ties(par, &map, &time, &mut by_time, &roots_list, &refs_of, library_roots) {
+            return None;
+        }
         let mut load_at = Vec::new();
         for &(at, index) in &by_time {
             live[index] = true;
@@ -828,18 +858,8 @@ fn load_in_read_order<'m>(
     }
 }
 
-/// Order the members that load at one time as lld's depth-first walk does,
-/// where they define a name weakly: lld keeps the first definition it reads.
-/// Members that need each other always load at one time. `by_time` holds each
-/// member's time and index, sorted.
-fn order_ties<'m>(
-    par: &Par,
-    map: &'m Map,
-    time: &[AtomicU32],
-    by_time: &mut [(u32, usize)],
-    roots: &[Reference<'_>],
-    refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
-) {
+/// Load times with competing weak definitions. LLD keeps the first it reads.
+fn weak_ties(par: &Par, map: &Map, time: &[AtomicU32], by_time: &[(u32, usize)]) -> FxHashSet<u32> {
     // Whether several members load at a time, and none of them is known yet to
     // define the same name weakly as another. One such name is enough.
     // What only `-u` or the entry asks for loads after the last input.
@@ -848,8 +868,7 @@ fn order_ties<'m>(
         open[pair[0].0 as usize].store(true, Relaxed);
     }
     // The times at which two members with such a name load.
-    let mut contested: Vec<u32> = par
-        .iter(&map.buckets)
+    par.iter(&map.buckets)
         .flat_map_iter(|bucket| {
             let mut found = Vec::new();
             let mut times: Vec<u32> = Vec::new();
@@ -870,21 +889,44 @@ fn order_ties<'m>(
             }
             found
         })
+        .collect()
+}
+
+/// Order the members that load together by lld's depth-first walk.
+/// Return false if the walk fails to reach a selected member.
+/// Members that need each other always load at one time. `by_time` holds each
+/// member's time and index, sorted.
+fn order_ties<'m>(
+    par: &Par,
+    map: &'m Map,
+    time: &[AtomicU32],
+    by_time: &mut [(u32, usize)],
+    roots: &[Reference<'_>],
+    refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
+    library_roots: bool,
+) -> bool {
+    // A library with a matching reference used to require the ordered
+    // engine. Preserve its member order even for ties where no weak
+    // definition competes. Other links keep their established order.
+    let weak = (!library_roots).then(|| weak_ties(par, map, time, by_time));
+    let mut groups: Vec<_> = by_time
+        .chunk_by_mut(|a, b| a.0 == b.0)
+        .filter(|group| group.len() > 1 && weak.as_ref().is_none_or(|times| times.contains(&group[0].0)))
         .collect();
-    if contested.is_empty() {
-        return;
+    if groups.is_empty() {
+        return true;
     }
-    contested.sort_unstable();
-    contested.dedup();
-    let mut starts: Vec<Vec<Reference<'_>>> = vec![Vec::new(); contested.len()];
+    let mut slots = vec![usize::MAX; time.len() + 1];
+    let mut starts: Vec<Vec<Reference<'_>>> = vec![Vec::new(); groups.len()];
+    for (slot, group) in groups.iter().enumerate() {
+        slots[group[0].0 as usize] = slot;
+    }
     for &root in roots {
-        if let Ok(slot) = contested.binary_search(&root.at) {
-            starts[slot].push(root);
+        if let Some(start) = starts.get_mut(slots[root.at as usize]) {
+            start.push(root);
         }
     }
-    let mut groups: Vec<&mut [(u32, usize)]> =
-        by_time.chunk_by_mut(|a, b| a.0 == b.0).filter(|group| contested.binary_search(&group[0].0).is_ok()).collect();
-    par.iter_mut(&mut groups).zip(&starts).for_each(|(group, starts)| {
+    par.iter_mut(&mut groups).zip(&starts).all(|(group, starts)| {
         let at = group[0].0;
         // The provider that a reference loads now, if nothing defines its name yet.
         let loads = |(name, local): (Name<'_>, bool), read: &FxHashSet<usize>| {
@@ -914,14 +956,15 @@ fn order_ties<'m>(
             },
             loads,
         );
-        // Every member's time leads back to a root, so the walk reaches all.
-        debug_assert_eq!(read.len(), group.len(), "at {at}: {group:?}, but read {read:?}");
-        if read.len() == group.len() {
-            for (slot, member) in group.iter_mut().zip(read) {
-                slot.1 = member;
-            }
+        // A valid group has a path from a root to every member.
+        if read.len() != group.len() {
+            return false;
         }
-    });
+        for (slot, member) in group.iter_mut().zip(read) {
+            slot.1 = member;
+        }
+        true
+    })
 }
 
 /// A default-version definition in an object (`foo@@V`, as `.symver` leaves

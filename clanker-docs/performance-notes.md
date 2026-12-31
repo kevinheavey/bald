@@ -7710,6 +7710,27 @@ searched for by name in every link (e28fa3d587).
 `resolve_mid_exclusions`' tail runs on ~8 of 16 shards for ~20 ms; finer
 sharding was measured before (32/64 shards: noise or slower).
 
+## Shared references to earlier archives in the LLD driver (2026-12-31)
+
+The one-pass planner used to reject an entire link when any library
+referred to an archive name. In the Chromium release capture on x86-64,
+165 of 167 matching strong references were already satisfied. The other
+two pulled a FreeType member. On AArch64 the same two names were left
+out of 120 matches.
+
+Look the references up in the completed archive map alongside the object
+roots. LLD can pull an earlier provider even under `--as-needed`. A weak
+reference to an archive name, a later provider, or a reference and shared
+definition at the same input time can depend on earlier bindings or on
+which dynamic symbol LLD sees first. Leave those to the ordered engine.
+
+Checking just the live set missed an observable difference. On x86-64,
+1,743 member positions in 247 groups differed with the right members
+selected at the right times. For links that used to take the ordered
+path, feed the matching roots to the depth-first walk in dynamic symbol
+order and visit all tied groups. Keep the existing order on other links.
+After that change both Chromium outputs matched the ordered engine.
+
 ## Parallel LLD-order selection on Chrome release, re-measured (i9, 2026-12-10)
 
 `bald_resolve_extract_unordered` refused Chrome release twice: at its

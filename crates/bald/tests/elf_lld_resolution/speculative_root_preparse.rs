@@ -191,3 +191,79 @@ fn shared_definitions_are_considered_when_an_archive_can_load() {
         }
     }
 }
+
+/// A shared library can be the first reference that pulls a member from
+/// an earlier archive. Follow its references in depth-first order even
+/// where the definitions are all strong.
+#[test]
+fn shared_references_to_an_earlier_archive_preserve_member_order() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".globl _start\n_start: ret\n");
+    let mut member = |name: &str, body: &str, id: u8| {
+        t.object(
+            &format!("{name}.s"),
+            &format!(
+                ".globl {name}\n.type {name},@function\n{name}:\n{body}ret\n.section .members,\"a\"\n.byte {id}\n"
+            ),
+        )
+    };
+    let first = member("first", ".globl third, second\ncall third@PLT\ncall second@PLT\n", 1);
+    let second = member("second", "", 2);
+    let third = member("third", "", 3);
+    let archive = t.archive("providers.a", &[&first, &second, &third], "crs");
+    let strong = t.object("strong.s", ".data\n.quad first\n");
+    let weak = t.object("weak.s", ".weak first\n.data\n.quad first\n");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let shared = t.path("lib.so");
+    let output = t.path("image");
+    for style in ["--hash-style=gnu", "--hash-style=sysv"] {
+        for (reference, definition, before, plan) in [
+            (&strong, None, true, true),
+            (&strong, None, false, false),
+            (&weak, None, true, false),
+            // The first member also references a definition read at the
+            // very same time. Its position in .dynsym can decide the load.
+            (&strong, Some(&second), true, false),
+        ] {
+            uncached(&linker)
+                .args(["--no-fork", "-shared", style])
+                .arg(reference)
+                .args(definition)
+                .arg("-o")
+                .arg(&shared)
+                .checked_output();
+            let inputs = if before { [&archive, &shared] } else { [&shared, &archive] };
+            for flags in [
+                ["--threads=1", "--as-needed", "--allow-shlib-undefined"],
+                ["--threads=4", "--no-as-needed", "--no-allow-shlib-undefined"],
+            ] {
+                let link = || {
+                    let mut command = uncached(&linker);
+                    command
+                        .args(["--no-fork", "--no-incremental"])
+                        .args(flags)
+                        .arg(&entry)
+                        .args(inputs)
+                        .arg("-o")
+                        .arg(&output);
+                    command
+                };
+                link().checked_output();
+                let bytes = std::fs::read(&output).unwrap();
+                if plan {
+                    let image = Image::read(&output);
+                    assert_eq!(image.contents(image.expect(".members")), &[1, 3, 2]);
+                }
+                let checked = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").checked_output();
+                let diag = String::from_utf8_lossy(&checked.stderr);
+                assert_eq!(
+                    diag.contains("verified one-pass extraction"),
+                    plan,
+                    "{reference:?} {inputs:?} {flags:?} {diag}"
+                );
+                assert!(bytes == std::fs::read(&output).unwrap(), "{reference:?} {inputs:?} {flags:?}");
+            }
+        }
+    }
+}
