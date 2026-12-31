@@ -1,0 +1,43 @@
+use bald_elf_relr::{WordSize, encode, encode_auth};
+
+// Same callback source in every toolchain. Each invocation owns its vectors
+// on the worker's heap. The only value returned to the scheduler is a scalar.
+extern "C" fn relocate(index: usize) -> u64 {
+    let mut sites = Vec::with_capacity(512);
+    let mut state = (index as u64).wrapping_add(1);
+    let mode = index % 3;
+    let width = if mode == 0 { 4u64 } else { 8u64 };
+    for i in 0..512 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let slot = match index % 5 {
+            0 => i,
+            1 => (state >> 32) % 128,
+            2 => (state >> 32) % 65536,
+            3 => i * (width * 8 - 1),
+            _ => i / 3,
+        };
+        let extra = if mode == 2 { (state % 4) * 2 } else { 0 };
+        sites.push(slot * width + extra);
+    }
+    let words = match mode {
+        0 => encode(&mut sites, WordSize::Four),
+        1 => encode(&mut sites, WordSize::Eight),
+        _ => encode_auth(&mut sites),
+    };
+    let mut sum = index as u64;
+    for word in words {
+        sum = sum.rotate_left(7).wrapping_add(word);
+    }
+    for site in sites {
+        sum = sum.rotate_left(3).wrapping_add(site);
+    }
+    sum
+}
+
+fn main() {
+    let workers = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let count = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
+    let trace = std::env::args().count() > 3;
+    let digest = schedule(workers, count, trace, relocate);
+    println!("{} RELR jobs {}", count, digest);
+}

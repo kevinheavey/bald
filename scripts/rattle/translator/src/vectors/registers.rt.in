@@ -1,0 +1,86 @@
+#[inline(always)]
+fn as_i8x@bytes@(a: __m@bits@i) -> i8x@bytes@ {
+    i8x@bytes@::from_le_bytes(a.0.to_le_bytes())
+}
+
+#[inline(always)]
+fn from_i8x@bytes@(a: i8x@bytes@) -> __m@bits@i {
+    __m@bits@i(i64x@lanes@::from_le_bytes(a.to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_cmpeq_epi8(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    from_i8x@bytes@(as_i8x@bytes@(a).simd_eq(as_i8x@bytes@(b)).to_simd())
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_cmpgt_epi8(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    from_i8x@bytes@(as_i8x@bytes@(a).simd_gt(as_i8x@bytes@(b)).to_simd())
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_set1_epi8(value: i8) -> __m@bits@i {
+    from_i8x@bytes@(i8x@bytes@::splat(value))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_setzero_si@bits@() -> __m@bits@i {
+    __m@bits@i(i64x@lanes@::splat(0))
+}
+
+// Rust returns a signed i32 even when the top lane sets bit 31.
+#[inline(always)]
+pub unsafe fn @prefix@_movemask_epi8(a: __m@bits@i) -> i32 {
+    let mask = as_i8x@bytes@(a).simd_lt(i8x@bytes@::splat(0)).to_bitmask();
+    i32::from_ne_bytes((mask as u32).to_ne_bytes())
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_or_si@bits@(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    __m@bits@i(a.0 | b.0)
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_and_si@bits@(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    __m@bits@i(a.0 & b.0)
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_add_epi64(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    __m@bits@i(a.0 + b.0)
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_xor_si@bits@(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    __m@bits@i(a.0 ^ b.0)
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_mul_epu32(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    // The unsigned product uses only the low 32 bits of each 64-bit
+    // lane. Portable SIMD multiplication wraps, even for an i64 lane.
+    let mask = i64x@lanes@::splat(0xffff_ffff);
+    __m@bits@i((a.0 & mask) * (b.0 & mask))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_srli_epi64<const IMM8: i32>(a: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    // PSRLQ returns zero for large counts. A masked shift would wrap.
+    if IMM8 >= 64 {
+        return __m@bits@i(i64x@lanes@::splat(0));
+    }
+    let bits = u64x@lanes@::from_le_bytes(a.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((bits >> (IMM8 as u64)).to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_shuffle_epi32<const IMM8: i32>(a: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    let x = u32x@dwords@::from_le_bytes(a.0.to_le_bytes());
+    // Repeat the four 2-bit selectors in each independent 128-bit part.
+    let y = x.swizzle([
+        @mask@
+    ]);
+    __m@bits@i(i64x@lanes@::from_le_bytes(y.to_le_bytes()))
+}

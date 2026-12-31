@@ -1,0 +1,8 @@
+impl<'a> Append<&'a ::std::ffi::OsStr> for ::std::ffi::OsString {
+    #[inline]
+    fn __rt_extend<I: IntoIterator<Item = &'a ::std::ffi::OsStr>>(&mut self, items: I) {
+        for item in items {
+            self.push(item);
+        }
+    }
+}

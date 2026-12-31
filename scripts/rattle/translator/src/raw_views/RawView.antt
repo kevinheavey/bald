@@ -1,0 +1,70 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from the Rattle example tests/programs/owner/pointer.
+from RattleOwnership.Lifetime use Lifetime
+from Rattle.core.specs.Unsafe.References use shared_at, borrowed_at
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value, aggregate, to_values
+from RattleOwnership.Builtin use freadable
+from RattleOwnership.Formula use Definition, Formula, fown, ftrue, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome
+pub from RattleOwnership.Model use Model, left_of
+pub from RattleOwnership.Name use Name, concrete_of
+from RattleOwnership.Values use pointer_of
+from RattleSpecs.Objects use fobject, Thin
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+pub from Rattle.core.types use object-RefDyn-name as shared, object-MutDyn-name as unique
+pub from RattleOwnership.Formula.Binders use ftruth as fact
+
+abbrev pub token_value : (Self : Concrete) → (table marker : Value) → Value
+token_value Self table marker = aggregate Self 0 (to_values [ table, marker ])
+
+pub record TokenFields (Self : Concrete) (v : Value) : Type 0 where
+  pub table : Value
+  pub marker : Value
+  pub are : token_value Self table marker ≡ v
+
+-- The table can be copied. It gives no permission to read or write the object.
+abbrev pub absent {𝓁} : Thin {𝓁}
+absent _ _ _ = ftrue
+
+abbrev pub definition {𝓁} : ⦃D : Declarations⦄ (Self : Concrete) (K : Name {𝓁}) → Definition {𝓁}
+definition Self K =
+    let owns = λ (m : Model) (v : Value). fsome (TokenFields Self v)
+          λ z. fobject K absent m (pointer_of z.table) z.table in
+    record {
+      owned = owns;
+      lent = λ κ m l. fsome Value λ v. freadable Self κ l v ⋆ owns m v;
+      pinned = none;
+    }
+
+-- The borrow must be for the exact raw address and runtime table. An unsafe
+-- caller supplies it. Neither a copy nor a change of view establishes it.
+pub record Words (Raw C : Concrete) (v : Value) : Type 0 where
+    pub address : Value
+    pub table : Value
+    pub marker : Value
+    pub phantom : Value
+    pub are : aggregate Raw 0 (to_values [ address, token_value C table phantom, marker ]) ≡ v
+
+abbrev pub permission {𝓁} : (Raw C : Concrete) (Dyn : Name {𝓁}) → Value → Model → Formula {𝓁}
+permission Raw C Dyn v m =
+    fsome (Words Raw C v) λ p.
+      fown Dyn m (aggregate (concrete_of Dyn) 0 (to_values [ p.address, p.table ]))
+
+pub record ThinWords (Raw : Concrete) (v : Value) : Type 0 where
+    pub address : Value
+    pub marker : Value
+    pub are : aggregate Raw 0 (to_values [ address, marker ]) ≡ v
+
+abbrev pub shared_word {𝓁} : (Raw : Concrete) → Lifetime → Name {𝓁} → Value → Model → Formula {𝓁}
+shared_word Raw κ T v m =
+    fsome (ThinWords Raw v) λ w. shared_at κ T (pointer_of w.address) m
+
+abbrev pub borrowed_word {𝓁} : (Raw : Concrete) → Lifetime → Name {𝓁} → Value → Model → Formula {𝓁}
+borrowed_word Raw κ T v m =
+    fsome (ThinWords Raw v) λ w. borrowed_at κ T (pointer_of w.address) m

@@ -1,0 +1,180 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -103,23 +103,4 @@
+ #[cfg(feature = "std")]
+ mod deque;
+ #[cfg(feature = "std")]
+-pub use crate::deque::{Injector, Steal, Stealer, Worker};
+-
+-extern crate alloc as __rtalloc;
+-
+-#[inline(always)]
+-fn __sp<T>(p: *mut T, len: usize) -> (*mut T, usize) { (p, len) }
+-#[inline(always)]
+-unsafe fn __ob<T>(parts: (*mut T, usize)) -> crate::__rtalloc::boxed::Box<[T]> {
+-    let (p, len) = parts;
+-    unsafe { crate::__rtalloc::vec::Vec::<T>::from_raw_parts(p, len, len) }.into_boxed_slice()
+-}
+-
+-use self::__rt_move_slice::__ix;
+-mod __rt_move_slice {
+-    #[inline(always)]
+-    #[expect(unused_unsafe, reason = "Rattle requires unsafe for Vec::into_parts")]
+-    pub(super) fn __ix<T>(boxed: crate::__rtalloc::boxed::Box<[T]>) -> *mut T {
+-        unsafe { boxed.into_vec().into_parts() }.0.as_ptr()
+-    }
+-}
++pub use crate::deque::{Injector, JobWords, Steal, Stealer, Worker};
+--- a/src/deque.rs
++++ b/src/deque.rs
+@@ -60,22 +60,25 @@
+     fn alloc(cap: usize) -> Buffer<T> {
+         debug_assert_eq!(cap, cap.next_power_of_two());
+ 
+-        let ptr = crate::__ix  (
+-            (0..cap)
+-                .map(|_| MaybeUninit::<T>::uninit())
+-                .collect::<Box<[_]>>(),
+-        )
+-        .cast::<T>();
++        // A thief can speculatively read a discarded slot. Initialize
++        // every pointer word, even in a fresh or resized buffer.
++        assert_eq!(mem::size_of::<T>(), 16);
++        assert_eq!(mem::align_of::<T>(), 8);
++        let layout = Layout::array::<MaybeUninit<T>>(cap).unwrap();
++        assert_ne!(layout.size(), 0);
++        let raw = unsafe { alloc_zeroed(layout) };
++        if raw.is_null() {
++            handle_alloc_error(layout);
++        }
++        let ptr = raw.cast::<T>();
+ 
+         Buffer { ptr, cap }
+     }
+ 
+     /// Deallocates the buffer.
+     unsafe fn dealloc(self) {
+-        drop(crate::__ob  (crate::__sp                  (
+-            self.ptr.cast::<MaybeUninit<T>>(),
+-            self.cap,
+-        )));
++        let layout = Layout::array::<MaybeUninit<T>>(self.cap).unwrap();
++        unsafe { std::alloc::dealloc(self.ptr.cast(), layout) }
+     }
+ 
+     /// Returns a pointer to the task at the specified `index`.
+@@ -86,25 +89,15 @@
+         self.ptr
+             .offset((index & (self.cap - 1) as WorkerIndex) as isize)
+     }
+-
+-    /// Writes `task` into the specified `index`.
+-    ///
+-    /// This method might be concurrently called with another `read` at the same index, which is
+-    /// technically speaking a data race and therefore UB. We should use an atomic store here, but
+-    /// that would be more expensive and difficult to implement generically for all types `T`.
+-    /// Hence, as a hack, we use a volatile write instead.
++}
++
++impl<T: JobWords> Buffer<T> {
+     unsafe fn write(&self, index: WorkerIndex, task: MaybeUninit<T>) {
+-        ptr::write_volatile(self.at(index).cast::<MaybeUninit<T>>(), task)
+-    }
+-
+-    /// Reads a task from the specified `index`.
+-    ///
+-    /// This method might be concurrently called with another `write` at the same index, which is
+-    /// technically speaking a data race and therefore UB. We should use an atomic load here, but
+-    /// that would be more expensive and difficult to implement generically for all types `T`.
+-    /// Hence, as a hack, we use a volatile load instead.
++        publish(self.at(index).cast::<MaybeUninit<T>>(), task)
++    }
++
+     unsafe fn read(&self, index: WorkerIndex) -> MaybeUninit<T> {
+-        ptr::read_volatile(self.at(index).cast::<MaybeUninit<T>>())
++        observe(self.at(index).cast::<MaybeUninit<T>>())
+     }
+ }
+ 
+@@ -228,7 +221,7 @@
+ 
+ unsafe impl<T: Send> Send for Worker<T> {}
+ 
+-impl<T> Worker<T> {
++impl<T: JobWords> Worker<T> {
+     /// Creates a FIFO worker queue.
+     ///
+     /// Tasks are pushed and popped from opposite ends.
+@@ -597,7 +590,7 @@
+ unsafe impl<T: Send> Send for Stealer<T> {}
+ unsafe impl<T: Send> Sync for Stealer<T> {}
+ 
+-impl<T> Stealer<T> {
++impl<T: JobWords> Stealer<T> {
+     /// Returns `true` if the queue is empty.
+     ///
+     /// ```
+@@ -1357,7 +1350,7 @@
+ unsafe impl<T: Send> Send for Injector<T> {}
+ unsafe impl<T: Send> Sync for Injector<T> {}
+ 
+-impl<T> Default for Injector<T> {
++impl<T: JobWords> Default for Injector<T> {
+     fn default() -> Self {
+         let block = Box::into_raw(Block::<T>::new());
+         Self {
+@@ -1374,7 +1367,7 @@
+     }
+ }
+ 
+-impl<T> Injector<T> {
++impl<T: JobWords> Injector<T> {
+     /// Creates a new injector queue.
+     ///
+     /// # Examples
+@@ -2259,3 +2252,45 @@
+         }
+     }
+ }
++
++/// A pair of initialized pointer words in a worker queue.
++///
++/// # Safety
++///
++/// Each value must occupy exactly two aligned, initialized x86-64 pointer
++/// words. No padding, uninitialized bytes or reference fields. Copying a
++/// speculative pair as MaybeUninit must not create ownership.
++pub unsafe trait JobWords: Send {}
++
++const _: () = {
++    assert!(mem::size_of::<AtomicPtr<u8>>() == 8);
++    assert!(mem::align_of::<AtomicPtr<u8>>() == 8);
++};
++
++// On x86-64 these should compile to two ordinary pointer moves. Publication
++// of the queue index, validation of the buffer and the successful front CAS
++// still decide ownership. This is not one atomic 128-bit transaction.
++#[inline(always)]
++unsafe fn publish<T: JobWords>(to: *mut MaybeUninit<T>, value: MaybeUninit<T>) {
++    let p = to.cast::<AtomicPtr<u8>>();
++    let q = (&value as *const MaybeUninit<T>).cast::<*mut u8>();
++    unsafe {
++        (&*p).store(ptr::read(q), Ordering::Release);
++        (&*p.add(1)).store(ptr::read(q.add(1)), Ordering::Release);
++    }
++}
++
++#[inline(always)]
++unsafe fn observe<T: JobWords>(from: *const MaybeUninit<T>) -> MaybeUninit<T> {
++    let mut out = MaybeUninit::<T>::uninit();
++    let p = from.cast::<AtomicPtr<u8>>();
++    let q = out.as_mut_ptr().cast::<*mut u8>();
++    unsafe {
++        ptr::write(q, (&*p).load(Ordering::Acquire));
++        ptr::write(q.add(1), (&*p.add(1)).load(Ordering::Acquire));
++    }
++    out
++}
++
++#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
++compile_error!("the reviewed pointer representation requires x86-64 Linux");

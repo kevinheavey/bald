@@ -1,0 +1,61 @@
+#![dialect(Rust)]
+
+// Separate positive client. Rattle supplies a live borrow and its own
+// concrete-to-dynamic table to each of the two test coercions.
+mod __rattle_raw;
+mod handles;
+
+pub trait Access {
+    fn read(&self) -> u32;
+    fn set(&mut self, value: u32);
+}
+
+struct Number(u32);
+impl Access for Number {
+    fn read(&self) -> u32 {
+        self.0
+    }
+    fn set(&mut self, value: u32) {
+        self.0 = value;
+    }
+}
+
+#[dyn_form(crate::__rattle_raw::ReadDyn)]
+pub struct Read<'a, T: ?Sized>(pub &'a T);
+
+#[dyn_form(crate::__rattle_raw::WriteDyn)]
+pub struct Write<'a, T: ?Sized>(pub &'a mut T);
+
+fn edit(n: &mut Number, v: u32) {
+    let w: Write<'_, dyn Access> = Write(n);
+    w.into_ref().set(v);
+}
+
+fn one(n: &Number) -> u32 {
+    let r: Read<'_, dyn Access> = Read(n);
+    r.0.read()
+}
+
+fn check_layout(n: &Number) -> bool {
+    let thin: handles::Lens<'_, Number> = handles::Lens::borrow(n);
+    let wide: handles::Lens<'_, dyn Access> = thin;
+    wide.matches(thin.inner.cast())
+}
+
+#[test]
+fn round_trip() {
+    use core::mem::{align_of, size_of};
+    use handles::Lens;
+    type Object = Lens<'static, dyn Access + 'static>;
+    assert_eq!(size_of::<Object>(), 2 * size_of::<usize>());
+    assert_eq!(align_of::<Object>(), align_of::<usize>());
+    assert_eq!(size_of::<Lens<Number>>(), size_of::<usize>());
+    let mut n = Number(5);
+    assert_eq!(one(&n), 5);
+    for i in 0..256u32 {
+        assert!(check_layout(&n));
+        edit(&mut n, i);
+        assert_eq!(n.0, i);
+        assert_eq!(one(&n), i);
+    }
+}

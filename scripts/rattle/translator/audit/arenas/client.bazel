@@ -1,0 +1,15 @@
+rattle_binary(
+    name = "arena_client",
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    axioms = [
+        "arena_client::Pool::impl-Drop::drop",
+        "arena_client::create",
+        "arena_client::fill",
+        "arena_client::page",
+    ],
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)

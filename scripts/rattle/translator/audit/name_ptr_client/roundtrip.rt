@@ -1,0 +1,10 @@
+// The safe client must establish get's entire unsafe contract.
+#[inline(never)]
+pub fn roundtrip<'a>(bytes: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ bytes.now }
+    panics_only_if { 2 ^ 32 ≤ length bytes.now }
+    total_if { length bytes.now < 2 ^ 32 }
+{
+    let (p, n) = NamePtr::new(bytes);
+    unsafe { p.get(n) }
+}

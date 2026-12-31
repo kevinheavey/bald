@@ -1,0 +1,6 @@
+#[total]
+pub asm fn warm(address: usize)
+    for "x86-64-v3" { specs.t0 }
+{
+    let _ = address;
+}

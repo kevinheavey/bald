@@ -1,0 +1,49 @@
+// CStr is a reference form in Rattle. Preserve the original operation
+// on each supported type and carry the borrow through the same lifetime.
+#[doc(hidden)]
+pub mod __bald_c_str {
+    use ::std::borrow::Cow;
+    use ::std::ffi::{CStr, CString};
+
+    pub trait AsCStr {
+        fn as_ref(&self) -> &CStr;
+    }
+
+    impl AsCStr for &CStr {
+        #[inline]
+        fn as_ref(&self) -> &CStr {
+            *self
+        }
+    }
+
+    impl AsCStr for CString {
+        #[inline]
+        fn as_ref(&self) -> &CStr {
+            self.as_c_str()
+        }
+    }
+
+    impl<'a> AsCStr for Cow<'a, CStr> {
+        #[inline]
+        fn as_ref(&self) -> &CStr {
+            match self {
+                Cow::Borrowed(text) => *text,
+                Cow::Owned(text) => text.as_c_str(),
+            }
+        }
+    }
+
+    impl<T: AsCStr> AsCStr for &T {
+        #[inline]
+        fn as_ref(&self) -> &CStr {
+            <T as AsCStr>::as_ref(*self)
+        }
+    }
+
+    impl<T: AsCStr> AsCStr for &mut T {
+        #[inline]
+        fn as_ref(&self) -> &CStr {
+            <T as AsCStr>::as_ref(&**self)
+        }
+    }
+}

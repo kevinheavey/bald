@@ -1,0 +1,52 @@
+#[inline(always)]
+pub unsafe fn _mm_cvtsi128_si64(a: __m128i) -> i64 {
+    a.0.to_array()[0]
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_extract_epi64<const IMM2: i32>(a: __m256i) -> i64 {
+    assert!(IMM2 >= 0 && IMM2 < 4);
+    a.0.to_array()[IMM2 as usize]
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_broadcastsi128_si256(a: __m128i) -> __m256i {
+    __m256i(a.0.swizzle([0, 1, 0, 1]))
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_permute4x64_epi64<const IMM8: i32>(a: __m256i) -> __m256i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    let control = IMM8 as usize;
+    __m256i(a.0.swizzle([control & 3, (control >> 2) & 3, (control >> 4) & 3, (control >> 6) & 3]))
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_permute2x128_si256<const IMM8: i32>(a: __m256i, b: __m256i) -> __m256i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    let control = IMM8 as usize;
+    let i = 2 * (control & 3);
+    let j = 2 * ((control >> 4) & 3);
+    let low = if control & 8 == 0 { -1i64 } else { 0i64 };
+    let high = if control & 128 == 0 { -1i64 } else { 0i64 };
+    let halves = a.0.shuffle(b.0, [i, i + 1, j, j + 1]);
+    __m256i(halves & i64x4::from_array([low, low, high, high]))
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_unpacklo_epi8(a: __m256i, b: __m256i) -> __m256i {
+    let bytes = a.0.to_le_bytes().shuffle(b.0.to_le_bytes(), [
+        0, 32, 1, 33, 2, 34, 3, 35, 4, 36, 5, 37, 6, 38, 7, 39,
+        16, 48, 17, 49, 18, 50, 19, 51, 20, 52, 21, 53, 22, 54, 23, 55,
+    ]);
+    __m256i(i64x4::from_le_bytes(bytes))
+}
+
+#[inline(always)]
+pub unsafe fn _mm256_unpackhi_epi8(a: __m256i, b: __m256i) -> __m256i {
+    let bytes = a.0.to_le_bytes().shuffle(b.0.to_le_bytes(), [
+        8, 40, 9, 41, 10, 42, 11, 43, 12, 44, 13, 45, 14, 46, 15, 47,
+        24, 56, 25, 57, 26, 58, 27, 59, 28, 60, 29, 61, 30, 62, 31, 63,
+    ]);
+    __m256i(i64x4::from_le_bytes(bytes))
+}

@@ -1,0 +1,70 @@
+// Test-only code appended to a copy of the emitted module to exercise the
+// private fields. Read and Write are ordinary live borrows. Their proofs
+// construct the permission needed by the generated unsafe operations.
+// The independent layout check calls the generated FromSized and exclusive.
+
+pub struct ReadDyn<'a, D>(pub RefDyn<'a, D>);
+
+impl<'a, D> Copy for ReadDyn<'a, D> {}
+
+impl<'a, D> Clone for ReadDyn<'a, D> { fn clone(&self) -> Self { *self } }
+
+impl<'a, T: Drop, D> FromSized<crate::Read<'a, T>> for ReadDyn<'a, D> {
+    type Value = T;
+    type Bounds = D;
+    ghost coerces = { λ s t v. specs.RefHides s.field-0 t v.field-0 };
+    fn from_sized(source: crate::Read<'a, T>, table: Table<T, D>) -> Self {
+        ReadDyn(shared(source.0, table))
+    }
+}
+
+#[total]
+pub fn shared<'a, T: 'a, D: 'a>(source: &'a T, table: Table<T, D>) -> RefDyn<'a, D>
+    ensures { specs.RefHides source table result }
+{
+    let data = unsafe { NonNull::new_unchecked(source as *const T as *mut u8) };
+    let word = table.into_raw();
+    let token = Token(word, PhantomData);
+    let raw = Wide { data, table: token, marker: PhantomData };
+    unsafe { raw.load() }
+}
+
+pub struct WriteDyn<'a, D>(pub MutDyn<'a, D>);
+
+impl<'a, D> WriteDyn<'a, D> {
+    pub fn into_ref(self) -> MutDyn<'a, D> { let WriteDyn(value) = self; value }
+}
+
+impl<'a, T: Drop, D> FromSized<crate::Write<'a, T>> for WriteDyn<'a, D> {
+    type Value = T;
+    type Bounds = D;
+    ghost coerces = { λ s t v. specs.MutHides s.field-0 t v.field-0 };
+    fn from_sized(source: crate::Write<'a, T>, table: Table<T, D>) -> Self {
+        WriteDyn(unique(source.0, table))
+    }
+}
+
+#[total]
+pub fn unique<'a, T: 'a, D: 'a>(source: &'a mut T, table: Table<T, D>) -> MutDyn<'a, D>
+    ensures { specs.MutHides source table result }
+{
+    let data = unsafe { NonNull::new_unchecked(source as *mut T as *mut u8) };
+    let word = table.into_raw();
+    let token = Token(word, PhantomData);
+    let raw = Unique { data, table: token, marker: PhantomData };
+    unsafe { raw.update() }
+}
+
+impl<'a, D> Wide<'a, D> {
+    pub fn matches(self, expected: NonNull<u8>) -> bool {
+        let switched = self.exclusive();
+        self.data.as_ptr() == expected.as_ptr()
+            && switched.data.as_ptr() == expected.as_ptr()
+            && tag(self.table).as_ptr() == tag(switched.table).as_ptr()
+    }
+}
+
+#[total]
+pub fn tag<D>(token: Token<D>) -> NonNull<()> {
+    token.0
+}

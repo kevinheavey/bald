@@ -1,0 +1,40 @@
+// PSHUFB ignores bits 4..6, tests bit 7 for zeroing, and never selects
+// across a 128-bit boundary. A full-width dynamic lookup differs.
+#[inline(always)]
+pub unsafe fn @prefix@_shuffle_epi8(a: __m@bits@i, indices: __m@bits@i) -> __m@bits@i {
+    let at = indices.0.to_le_bytes() & u8x@bytes@::splat(0x8f);
+    let bytes = a.0.to_le_bytes().@lookup@(at);
+    __m@bits@i(i64x@lanes@::from_le_bytes(bytes))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_srli_epi16<const IMM8: i32>(a: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    if IMM8 >= 16 {
+        return __m@bits@i(i64x@lanes@::splat(0));
+    }
+    let x = u16x@words@::from_le_bytes(a.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((x >> (IMM8 as u16)).to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_extract_epi8<const IMM@log@: i32>(a: __m@bits@i) -> i32 {
+    assert!(IMM@log@ >= 0 && IMM@log@ < @bytes@);
+    a.0.to_le_bytes().to_array()[IMM@log@ as usize] as i32
+}
+
+// Each block reads b followed by a, then zeros beyond the concatenation.
+#[inline(always)]
+pub unsafe fn @prefix@_alignr_epi8<const IMM8: i32>(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    if IMM8 >= 32 {
+        return __m@bits@i(i64x@lanes@::splat(0));
+    }
+    let left = if IMM8 >= 16 { a.0.to_le_bytes() } else { b.0.to_le_bytes() };
+    let right = if IMM8 >= 16 { u8x@bytes@::splat(0) } else { a.0.to_le_bytes() };
+    let skip = (IMM8 as usize) & 15;
+    let bytes = left.shuffle(right, [
+        @slides@
+    ]);
+    __m@bits@i(i64x@lanes@::from_le_bytes(bytes))
+}

@@ -1,0 +1,35 @@
+// These instructions are available to an ordinary Rattle crate.
+// No general file mapping, placement or protection flags can be supplied.
+use core::operations::{load, map_pages, remap_pages, store, unmap_pages};
+
+// 0 means no mapping, 1 means the original survived a declined remap,
+// and 2 means the contents survived successful growth.
+pub fn exercise() -> u8 {
+    unsafe {
+        let old = map_pages(4096);
+        if old.is_null() {
+            return 0;
+        }
+        assert_eq!(load(old), 0u8);
+        store(old, 37u8);
+        let next = remap_pages(old, 4096, 8192);
+        let status = if next.is_null() {
+            assert_eq!(load(old), 37u8);
+            unmap_pages(old, 4096);
+            1u8
+        } else {
+            assert_eq!(load(next), 37u8);
+            unmap_pages(next, 8192);
+            2u8
+        };
+        for size in [524288usize, 2097152usize] {
+            let ptr = map_pages(size);
+            assert!(!ptr.is_null());
+            assert_eq!(load(ptr), 0u8);
+            store(ptr, 128u8);
+            assert_eq!(load(ptr), 128u8);
+            unmap_pages(ptr, size);
+        }
+        status
+    }
+}

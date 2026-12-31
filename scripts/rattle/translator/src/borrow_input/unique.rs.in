@@ -1,0 +1,18 @@
+// Consume the unique borrow once and keep the lifetime of the given slice.
+pub trait BytesMut<'a> {
+    fn __bald_bytes_mut(self) -> &'a mut [u8];
+}
+
+impl<'a, T: ::core::convert::AsMut<[u8]>> BytesMut<'a> for &'a mut T {
+    #[inline]
+    fn __bald_bytes_mut(self) -> &'a mut [u8] {
+        <T as ::core::convert::AsMut<[u8]>>::as_mut(self)
+    }
+}
+
+impl<'a> BytesMut<'a> for &'a mut [u8] {
+    #[inline]
+    fn __bald_bytes_mut(self) -> &'a mut [u8] {
+        self
+    }
+}

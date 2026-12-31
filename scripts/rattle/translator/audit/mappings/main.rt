@@ -1,0 +1,56 @@
+fn check(image: &Object, n: usize, seed: u8) {
+    let input = view(image, 0);
+    let object = view(image, 1);
+    let scratch = view(image, 2);
+    assert!(view(image, 3).is_empty());
+    assert_eq!(input.len(), n);
+    assert!(object.len() > n);
+    let start = object.len() - n;
+    assert_eq!(start % 4096, 0);
+    assert_eq!(&object[..4], b"\x7fELF");
+    assert_eq!(scratch.len(), 32771);
+    for i in 0..scratch.len() {
+        assert_eq!(scratch[i], seed);
+    }
+    for i in 0..n {
+        assert_eq!(input[i], seed.wrapping_add(i as u8));
+        assert_eq!(input[i], object[start + i]);
+    }
+    println!("view {} {} {} {} {} {}", input.as_ptr() as usize, object.as_ptr() as usize,
+             scratch.as_ptr() as usize, object.len(), n, start);
+}
+
+fn failure(kind: u8, len: usize, wanted: i32) {
+    let mut bad = load(kind, len, 1);
+    assert_eq!(status(&bad), wanted);
+    assert_eq!(discard(&mut bad), wanted);
+    for i in 0..3 {
+        assert!(view(&bad, i).is_empty());
+    }
+    println!("error {} {} {}", kind, len, wanted);
+}
+
+fn main() {
+    let mode = std::env::args().count();
+    // The audit runs each injected failure in its own process.
+    if mode == 2 {
+        failure(0, 4097, 95);
+        return;
+    }
+    for n in [4097usize, 1, 4095, 4096, (2 << 20) + 37] {
+        let mut image = load(0, n, 173);
+        assert_eq!(status(&image), 0);
+        check(&image, n, 173);
+        let rc = discard(&mut image);
+        assert_eq!(rc, if mode == 3 { 12 } else { 0 });
+        check(&image, n, 173);
+        if mode > 2 {
+            return;
+        }
+    }
+    failure(0, 0, 22);
+    failure(0, 16777217, 22);
+    failure(1, 4097, 95);
+    failure(2, 4097, 95);
+    failure(3, 1, 2);
+}

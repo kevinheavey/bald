@@ -1,0 +1,11 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "prefetch",
+    crate_edition = "2024",
+    const_eval = True,
+    debug_assertions = False,
+    deps = ["//library/std"],
+)

@@ -1,0 +1,15 @@
+#![dialect(Rattle)]
+
+ghost { use Rattle.core.specs as basics };
+ghost { from RattleOwnership.Values use pointer_of, slice_start };
+
+use ::core::ptr::NonNull;
+
+#[inline(always)]
+#[total]
+pub fn address<'a, T>(bytes: &'a mut [T]) -> NonNull<T>
+    ensures { bytes.new ≡ bytes.old }
+    ensures* { basics.fact (result ≡ pointer_of (slice_start bytes-mir)) }
+{
+    unsafe { NonNull::new_unchecked(bytes.as_mut_ptr()) }
+}

@@ -1,0 +1,63 @@
+#![dialect(Rattle)]
+
+ghost { use Rattle.core.specs as base };
+ghost { from RattleLanguage.Value use Pointer as PointerValue };
+use ::core::ptr::NonNull;
+use super::Slice;
+
+impl<T> Slice<T> {
+    #[inline(always)]
+    #[total]
+    const fn split(&self) -> (NonNull<T>, usize)
+        ensures { result ≡ self.now }
+    {
+        (self.pointer, self.len)
+    }
+
+    #[inline(always)]
+    #[total]
+    const fn split_mut(&mut self) -> (NonNull<T>, usize)
+        ensures { result ≡ self.old }
+        ensures kept { self.new ≡ self.old }
+    {
+        (self.pointer, self.len)
+    }
+
+    /// # Safety
+    /// The complete range must satisfy the requirements of
+    /// slice::from_raw_parts for the returned lifetime.
+    #[inline(always)]
+    #[total]
+    pub const unsafe fn as_ref<'a>(&self) -> &'a [T]
+        ghost start: { PointerValue }
+        ghost models: { List base.Model }
+        requires count { length models ≡ self.now.1 }
+        requires starts { start ≡ self.now.0 }
+        requires* { base.fact (base.slice.AreParts T-name start (length models)) }
+        requires* { specs.at_start start (λ p. base.slice.shared_values_at T-name lifetime-a p models) }
+        ensures* { base.fact (result-model ≡ base.slice.ref_model models) }
+    {
+        let (pointer, len) = self.split();
+        unsafe { ::core::slice::from_raw_parts(pointer.as_ptr() as *const T, len) }
+    }
+
+    /// # Safety
+    /// The caller must provide exclusive access to a valid, initialized
+    /// range for the full returned lifetime.
+    #[inline(always)]
+    #[total]
+    pub const unsafe fn as_mut<'a>(&mut self) -> &'a mut [T]
+        ghost name: { ℕ }
+        ghost start: { PointerValue }
+        ghost models: { List base.Model }
+        requires count { length models ≡ self.old.1 }
+        requires starts { start ≡ self.old.0 }
+        requires* { base.fact (base.slice.AreParts T-name start (length models)) }
+        requires* { specs.at_start start (λ p. base.slice.borrowed_values_at T-name lifetime-a name p models) }
+        ensures* { base.fact (result-model ≡ base.slice.mut_model name models) }
+        ensures kept { self.new ≡ self.old }
+    {
+        let (pointer, len) = self.split_mut();
+        unsafe { ::core::slice::from_raw_parts_mut(pointer.as_ptr(), len) }
+    }
+}

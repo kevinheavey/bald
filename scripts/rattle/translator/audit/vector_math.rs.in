@@ -1,0 +1,102 @@
+// Use independent register inputs for the products. An implementation
+// that assumes one input is the high half of the other must fail.
+#[inline(never)]
+fn arithmetic@bits@(
+    a: &[u64; 8],
+    b: &[u64; 8],
+    sum: &mut [u64; 8],
+    xor: &mut [u64; 8],
+    product: &mut [u64; 8],
+) {
+    unsafe {
+        for i in 0..8 / @lanes@ {
+            let x = @prefix@_loadu_si@bits@(a.as_ptr().cast::<__m@bits@i>().add(i));
+            let y = @prefix@_loadu_si@bits@(b.as_ptr().cast::<__m@bits@i>().add(i));
+            @prefix@_storeu_si@bits@(sum.as_mut_ptr().cast::<__m@bits@i>().add(i), @prefix@_add_epi64(x, y));
+            @prefix@_storeu_si@bits@(xor.as_mut_ptr().cast::<__m@bits@i>().add(i), @prefix@_xor_si@bits@(x, y));
+            @prefix@_storeu_si@bits@(product.as_mut_ptr().cast::<__m@bits@i>().add(i), @prefix@_mul_epu32(x, y));
+        }
+    }
+}
+
+// Also check the complete chain with constant controls in the hot loop.
+#[inline(never)]
+fn accumulate@bits@(acc: &mut [u64; 8], a: &[u64; 8], b: &[u64; 8]) {
+    unsafe {
+        for i in 0..8 / @lanes@ {
+            let p = acc.as_mut_ptr().cast::<__m@bits@i>().add(i);
+            let prev = @prefix@_loadu_si@bits@(p);
+            let x = @prefix@_loadu_si@bits@(a.as_ptr().cast::<__m@bits@i>().add(i));
+            let y = @prefix@_loadu_si@bits@(b.as_ptr().cast::<__m@bits@i>().add(i));
+            let bits = @prefix@_xor_si@bits@(x, y);
+            let swap = @prefix@_shuffle_epi32::<0b01_00_11_10>(x);
+            let sum = @prefix@_add_epi64(prev, swap);
+            let high = @prefix@_srli_epi64::<32>(bits);
+            let prod = @prefix@_mul_epu32(bits, high);
+            @prefix@_storeu_si@bits@(p, @prefix@_add_epi64(sum, prod));
+        }
+    }
+}
+
+#[inline(always)]
+fn control@bits@<const I: i32>(a: &[u64; 8], shift: &mut [u64; @lanes@], shuffle: &mut [u32; @dwords@]) {
+    unsafe {
+        let x = @prefix@_loadu_si@bits@(a.as_ptr().cast());
+        @prefix@_storeu_si@bits@(shift.as_mut_ptr().cast(), @prefix@_srli_epi64::<I>(x));
+        @prefix@_storeu_si@bits@(shuffle.as_mut_ptr().cast(), @prefix@_shuffle_epi32::<I>(x));
+    }
+}
+
+fn math@bits@() {
+    let mut state = core::hint::black_box(0xba5e_cafe_1234_5678u64);
+    let mut total = 0usize;
+    for round in 0..256usize {
+        let mut a = [0u64; 8];
+        let mut b = [0u64; 8];
+        let mut acc = [0u64; 8];
+        for i in 0..8usize {
+            a[i] = match round {
+                0 => 0,
+                1 => u64::MAX,
+                2 => 0xffff_ffff_0000_0000,
+                3 => ((2 * i + 1) as u64) << 32 | (2 * i) as u64,
+                _ => next(&mut state),
+            };
+            b[i] = if round == 1 { u64::MAX } else { next(&mut state) };
+            acc[i] = next(&mut state);
+        }
+        let old = acc;
+        let mut sum = [0u64; 8];
+        let mut xor = [0u64; 8];
+        let mut product = [0u64; 8];
+        arithmetic@bits@(&a, &b, &mut sum, &mut xor, &mut product);
+        accumulate@bits@(&mut acc, &a, &b);
+        for i in 0..8usize {
+            let bits = a[i] ^ b[i];
+            assert_eq!(sum[i], a[i].wrapping_add(b[i]));
+            assert_eq!(xor[i], bits);
+            assert_eq!(product[i], (a[i] as u32 as u64) * (b[i] as u32 as u64));
+            let term = (bits as u32 as u64) * (bits >> 32);
+            assert_eq!(acc[i], old[i].wrapping_add(a[i ^ 1]).wrapping_add(term));
+        }
+        for imm in 0..256usize {
+            let mut shift = [0u64; @lanes@];
+            let mut shuffle = [0u32; @dwords@];
+            match imm {
+                @cases@
+                _ => unreachable!(),
+            }
+            for i in 0..@lanes@usize {
+                let expected = if imm < 64 { a[i] >> imm } else { 0 };
+                assert_eq!(shift[i], expected);
+            }
+            for i in 0..@dwords@usize {
+                let j = (i & !3) + ((imm >> (2 * (i % 4))) & 3);
+                let expected = (a[j / 2] >> (32 * (j % 2))) as u32;
+                assert_eq!(shuffle[i], expected);
+            }
+            total += 1;
+        }
+    }
+    println!("@bits@ {total}");
+}

@@ -1,0 +1,85 @@
+use bald_aarch64_got_relax::{add_replacing, adr_pair, relaxed, tls_ie_load_registers, tls_ie_pair};
+use bald_elf_abi::{Rela, Sym};
+use bald_elf_types::{
+    R_AARCH64_ADD_ABS_LO12_NC, R_AARCH64_ADR_GOT_PAGE, R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_LD64_GOT_LO12_NC,
+    R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC,
+};
+use bald_reloc_records::{CompactRela, Relocations};
+
+fn records(high: u32, low: u32) -> [Rela; 2] {
+    [
+        Rela { r_offset: 0, r_info: (5 << 32) | u64::from(high), r_addend: 0 },
+        Rela { r_offset: 4, r_info: (5 << 32) | u64::from(low), r_addend: 0 },
+    ]
+}
+
+fn compact(pair: &[Rela; 2]) -> [CompactRela; 2] {
+    [CompactRela::encode(pair[0]).unwrap(), CompactRela::encode(pair[1]).unwrap()]
+}
+
+fn instructions(page: u32, next: u32) -> [u8; 8] {
+    ((u64::from(next) << 32) | u64::from(page)).to_le_bytes()
+}
+
+fn main() {
+    // Run the upstream tests here.
+    let got = records(R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC);
+    let tls = records(R_AARCH64_TLSIE_ADR_GOTTPREL_PAGE21, R_AARCH64_TLSIE_LD64_GOTTPREL_LO12_NC);
+    let adr = records(R_AARCH64_ADR_PREL_PG_HI21, R_AARCH64_ADD_ABS_LO12_NC);
+    let cg = compact(&got);
+    let ct = compact(&tls);
+    let ca = compact(&adr);
+    let symbol = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 1, st_value: 0, st_size: 0 };
+    let mut checked = 0usize;
+    let mut matched = 0usize;
+    let mut loads = 0usize;
+    for (g, t, a) in [
+        (Relocations::Full(&got), Relocations::Full(&tls), Relocations::Full(&adr)),
+        (Relocations::Compact(&cg), Relocations::Compact(&ct), Relocations::Compact(&ca)),
+    ] {
+        for page in 0..32u32 {
+            for base in 0..32u32 {
+                for dest in 0..32u32 {
+                    let high = 0x9000_0000 | page;
+                    let registers = (base << 5) | dest;
+                    let ldr = instructions(high, 0xf940_0800 | registers);
+                    let add = instructions(high, 0x9100_0800 | registers);
+                    let can_load = page != 31 && page == base;
+                    let same = can_load && page == dest;
+                    for index in 0..2 {
+                        let address = adr_pair::<false>(&a, index, &add);
+                        let slot = adr_pair::<true>(&g, index, &ldr);
+                        let fields = tls_ie_load_registers(&t, index, &ldr);
+                        assert_eq!(address.is_some(), same);
+                        assert_eq!(slot.is_some(), same);
+                        assert_eq!(relaxed(&g, index, &ldr, &symbol, None, true), same);
+                        assert!(!relaxed(&g, index, &ldr, &symbol, Some(false), false));
+                        assert_eq!(fields, if can_load { Some((page, dest)) } else { None });
+                        assert_eq!(tls_ie_pair(&t, index, &ldr), same);
+                        checked += 1;
+                        if fields.is_some() {
+                            loads += 1;
+                        }
+                        if let Some(p) = slot {
+                            let (first, register) = p.parts();
+                            assert_eq!(first, index == 0);
+                            assert_eq!(register.bits(), page);
+                            let (adr_first, adr_register) = address.unwrap().parts();
+                            assert_eq!(adr_first, index == 0);
+                            assert_eq!(adr_register.bits(), page);
+                            for addr in [0u64, 1, 4095, 4096, 0x1234, u64::MAX] {
+                                let op = add_replacing(p, addr);
+                                assert_eq!(op >> 22, 0x244);
+                                assert_eq!(op & 31, page);
+                                assert_eq!((op >> 5) & 31, page);
+                                assert_eq!(u64::from((op >> 10) & 4095), addr % 4096);
+                            }
+                            matched += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("pairs {} matches {} loads {}", checked, matched, loads);
+}

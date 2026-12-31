@@ -1,0 +1,347 @@
+use std::ffi::AsOsStr;
+
+#[rust_path = "std::process"]
+extern "Rust" {
+    pub type Command: Drop + Send + Sync;
+    pub type ExitStatus: Drop + Send + Sync;
+    #[rust_name = "ExitStatus::success"]
+    fn success(status: &ExitStatus) -> bool;
+}
+#[rust_path = "std::io"]
+extern "Rust" {
+    type Error: Drop + Send + Sync;
+}
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    type Completed: Drop + Send + Sync;
+    fn new(program: &[u8]) -> Command;
+    fn arg(command: &mut Command, value: &[u8]);
+    fn env(command: &mut Command, key: &[u8], value: &[u8]);
+    fn env_remove(command: &mut Command, key: &[u8]);
+    fn run(command: &mut Command) -> Completed;
+    fn is_ok(result: &Completed) -> bool;
+    fn take_status(result: Completed) -> ExitStatus;
+    fn take_error(result: Completed) -> Error;
+}
+
+impl Command {
+    pub fn new<S: AsOsStr + Drop>(program: S) -> Self {
+        new(program.as_ref().as_bytes())
+    }
+
+    pub fn arg<S: AsOsStr + Drop>(&mut self, value: S) -> &mut Self {
+        arg(self, value.as_ref().as_bytes());
+        self
+    }
+
+    pub fn env<K: AsOsStr + Drop, V: AsOsStr + Drop>(&mut self, key: K, value: V) -> &mut Self {
+        env(self, key.as_ref().as_bytes(), value.as_ref().as_bytes());
+        self
+    }
+
+    pub fn env_remove<K: AsOsStr + Drop>(&mut self, key: K) -> &mut Self {
+        env_remove(self, key.as_ref().as_bytes());
+        self
+    }
+
+    pub fn status(&mut self) -> std::io::Result<ExitStatus> {
+        let result = run(self);
+        if is_ok(&result) {
+            Ok(take_status(result))
+        } else {
+            Err(native_error(take_error(result)))
+        }
+    }
+}
+
+impl ExitStatus {
+    pub fn success(&self) -> bool {
+        success(self)
+    }
+}
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    type Capture: Drop + Send + Sync;
+    pub type Buffer: Drop + Send + Sync;
+    fn current_dir(command: &mut Command, value: &[u8]);
+    fn capture(command: &mut Command) -> Capture;
+    fn captured(result: &Capture) -> bool;
+    fn stdout(result: &mut Capture) -> Buffer;
+    fn stderr(result: &mut Capture) -> Buffer;
+    fn child_status(result: Capture) -> ExitStatus;
+    fn capture_error(result: Capture) -> Error;
+    fn bytes(buffer: &Buffer) -> &[u8];
+    fn debug_error(error: &Error) -> Buffer;
+}
+
+#[derive(Drop)]
+pub struct Output {
+    pub status: ExitStatus,
+    pub stdout: Buffer,
+    pub stderr: Buffer,
+}
+
+impl core::ops::DerefSlice for Buffer {
+    type Elem = u8;
+
+    fn deref(&self) -> &[u8] {
+        bytes(self)
+    }
+}
+
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let encoded = debug_error(self);
+        f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
+    }
+}
+
+impl Command {
+    pub fn current_dir<T: AsOsStr + Drop>(&mut self, path: T) -> &mut Self {
+        current_dir(self, path.as_ref().as_bytes());
+        self
+    }
+
+
+    pub fn output(&mut self) -> std::io::Result<Output> {
+        let mut result = capture(self);
+        if captured(&result) {
+            let out = stdout(&mut result);
+            let err = stderr(&mut result);
+            Ok(Output { status: child_status(result), stdout: out, stderr: err })
+        } else {
+            Err(native_error(capture_error(result)))
+        }
+    }
+}
+
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn program(command: &Command) -> &[u8];
+    fn copy_args(command: &mut Command, source: &Command);
+}
+
+#[derive(Drop)]
+pub struct ArgumentList<'a>(&'a Command);
+
+pub trait Arguments<S>: Drop {
+    fn add(self, command: &mut Command);
+}
+impl<I: IntoIterator<Item = S> + Drop, S: AsOsStr + Drop> Arguments<S> for I where I::IntoIter: Drop {
+    fn add(self, command: &mut Command) {
+        for arg in self {
+            command.arg(arg);
+        }
+    }
+}
+impl<'a> Arguments<std::ffi::RefOsStr<'a>> for ArgumentList<'a> {
+    fn add(self, command: &mut Command) {
+        copy_args(command, self.0)
+    }
+}
+
+impl Command {
+    pub fn args<I: Arguments<S>, S: AsOsStr + Drop>(&mut self, args: I) -> &mut Self {
+        args.add(self);
+        self
+    }
+    pub fn get_args(&self) -> ArgumentList<'_> {
+        ArgumentList(self)
+    }
+    pub fn get_program(&self) -> std::ffi::RefOsStr<'_> {
+        std::ffi::RefOsStr::from_bytes(program(self))
+    }
+}
+
+#[rust_path = "std::process"]
+extern "Rust" {
+    pub type Stdio: Drop + Send + Sync;
+    #[rust_name = "Stdio::null"]
+    fn null() -> Stdio;
+    #[rust_name = "Stdio::inherit"]
+    fn inherit() -> Stdio;
+    #[rust_name = "Stdio::piped"]
+    fn piped() -> Stdio;
+}
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn stdin(command: &mut Command, stream: Stdio);
+    fn stdout_to(command: &mut Command, stream: Stdio);
+    fn stderr_to(command: &mut Command, stream: Stdio);
+}
+impl Stdio {
+    pub fn null() -> Self { null() }
+    pub fn inherit() -> Self { inherit() }
+    pub fn piped() -> Self { piped() }
+}
+impl Command {
+    pub fn stdin(&mut self, stream: Stdio) -> &mut Self {
+        stdin(self, stream);
+        self
+    }
+    pub fn stdout(&mut self, stream: Stdio) -> &mut Self {
+        stdout_to(self, stream);
+        self
+    }
+    pub fn stderr(&mut self, stream: Stdio) -> &mut Self {
+        stderr_to(self, stream);
+        self
+    }
+}
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn os_code(error: &Error, code: &mut i32) -> bool;
+    fn kind_name(error: &Error) -> &str;
+    fn display_error(error: &Error) -> Buffer;
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let encoded = display_error(self);
+        f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
+    }
+}
+
+fn native_error(error: Error) -> std::io::Error {
+    use std::io::ErrorKind as K;
+    let mut code = 0;
+    if os_code(&error, &mut code) {
+        return std::io::Error::from_raw_os_error(code);
+    }
+    let kind = match kind_name(&error) {
+        "NotFound" => K::NotFound,
+        "PermissionDenied" => K::PermissionDenied,
+        "ConnectionRefused" => K::ConnectionRefused,
+        "ConnectionReset" => K::ConnectionReset,
+        "HostUnreachable" => K::HostUnreachable,
+        "NetworkUnreachable" => K::NetworkUnreachable,
+        "ConnectionAborted" => K::ConnectionAborted,
+        "NotConnected" => K::NotConnected,
+        "AddrInUse" => K::AddrInUse,
+        "AddrNotAvailable" => K::AddrNotAvailable,
+        "NetworkDown" => K::NetworkDown,
+        "BrokenPipe" => K::BrokenPipe,
+        "AlreadyExists" => K::AlreadyExists,
+        "WouldBlock" => K::WouldBlock,
+        "NotADirectory" => K::NotADirectory,
+        "IsADirectory" => K::IsADirectory,
+        "DirectoryNotEmpty" => K::DirectoryNotEmpty,
+        "ReadOnlyFilesystem" => K::ReadOnlyFilesystem,
+        "StaleNetworkFileHandle" => K::StaleNetworkFileHandle,
+        "InvalidInput" => K::InvalidInput,
+        "InvalidData" => K::InvalidData,
+        "TimedOut" => K::TimedOut,
+        "WriteZero" => K::WriteZero,
+        "StorageFull" => K::StorageFull,
+        "NotSeekable" => K::NotSeekable,
+        "QuotaExceeded" => K::QuotaExceeded,
+        "FileTooLarge" => K::FileTooLarge,
+        "ResourceBusy" => K::ResourceBusy,
+        "ExecutableFileBusy" => K::ExecutableFileBusy,
+        "Deadlock" => K::Deadlock,
+        "CrossesDevices" => K::CrossesDevices,
+        "TooManyLinks" => K::TooManyLinks,
+        "InvalidFilename" => K::InvalidFilename,
+        "ArgumentListTooLong" => K::ArgumentListTooLong,
+        "Interrupted" => K::Interrupted,
+        "Unsupported" => K::Unsupported,
+        "UnexpectedEof" => K::UnexpectedEof,
+        "OutOfMemory" => K::OutOfMemory,
+        "Other" => K::Other,
+        "Uncategorized" => K::Uncategorized,
+        _ => unreachable!(),
+    };
+    std::io::Error::new(kind, error)
+}
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn exit_code(status: &ExitStatus, value: &mut i32) -> bool;
+    fn display_status(status: &ExitStatus) -> Buffer;
+}
+
+impl ExitStatus {
+    pub fn code(&self) -> Option<i32> {
+        let mut code = 0;
+        if exit_code(self, &mut code) { Some(code) } else { None }
+    }
+}
+
+impl std::fmt::Display for ExitStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let encoded = display_status(self);
+        f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
+    }
+}
+
+// This trait is resolved only for std::process::Command. Changing argv[0]
+// does not change the executable selected by the constructor. exec()
+// returns its I/O error only when the host failed to replace the process.
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn arg0(command: &mut Command, value: &[u8]);
+    fn exec(command: &mut Command) -> Error;
+}
+
+pub trait CommandExt: Drop {
+    fn arg0<S: AsOsStr + Drop>(&mut self, value: S) -> &mut Self;
+    fn exec(&mut self) -> std::io::Error;
+}
+
+impl CommandExt for Command {
+    fn arg0<S: AsOsStr + Drop>(&mut self, value: S) -> &mut Self {
+        arg0(self, value.as_ref().as_bytes());
+        self
+    }
+
+    fn exec(&mut self) -> std::io::Error {
+        native_error(exec(self))
+    }
+}
+
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    pub type Text: Drop + Send + Sync;
+    pub type InvalidText: Drop + Send + Sync;
+    type Decoded: Drop + Send + Sync;
+    fn decode(bytes: Buffer) -> Decoded;
+    fn valid(value: &Decoded) -> bool;
+    fn into_text(value: Decoded) -> Text;
+    fn into_invalid(value: Decoded) -> InvalidText;
+    fn as_str(text: &Text) -> &str;
+    fn debug_invalid(error: &InvalidText) -> Buffer;
+}
+
+impl Text {
+    pub fn from_utf8(bytes: Buffer) -> Result<Self, InvalidText> {
+        let value = decode(bytes);
+        if valid(&value) {
+            Ok(into_text(value))
+        } else {
+            Err(into_invalid(value))
+        }
+    }
+}
+
+impl core::ops::DerefStr for Text {
+    fn deref(&self) -> &str {
+        as_str(self)
+    }
+}
+
+impl std::fmt::Display for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&as_str(self), f)
+    }
+}
+
+impl std::fmt::Debug for InvalidText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let encoded = debug_invalid(self);
+        f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
+    }
+}

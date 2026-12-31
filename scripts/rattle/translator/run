@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+# This workspace keeps rustup outside HOME. Keep Bazel's usual cache location.
+if ! command -v cargo >/dev/null && [[ -x /workspace/tooling/cargo/bin/cargo ]]; then
+    export CARGO_HOME=/workspace/tooling/cargo RUSTUP_HOME=/workspace/tooling/rustup
+    export PATH="$CARGO_HOME/bin:$PATH"
+fi
+exec cargo run --locked --quiet -- "$@"

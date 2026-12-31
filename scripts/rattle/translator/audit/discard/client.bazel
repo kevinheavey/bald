@@ -1,0 +1,15 @@
+rattle_binary(
+    name = "discard_client",
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    axioms = [
+        "discard_client::Inputs::impl-Drop::drop",
+        "discard_client::open",
+        "discard_client::submit",
+        "discard_client::file",
+    ],
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)

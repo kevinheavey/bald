@@ -1,0 +1,45 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use bald_elf_relr::{WordSize, encode};
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+#[repr(C)]
+pub struct Encoded {
+    words: Vec<u64>,
+}
+
+#[repr(C)]
+pub struct View<'a> {
+    contents: &'a [u64],
+}
+
+const _: () = {
+    assert!(std::mem::size_of::<Encoded>() == 24);
+    assert!(std::mem::align_of::<Encoded>() == 8);
+    assert!(std::mem::size_of::<View<'static>>() == 16);
+    assert!(std::mem::align_of::<View<'static>>() == 8);
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_relr_encode(sites: &mut [u64], width: u64) -> Encoded {
+    let size = match width {
+        4 => WordSize::Four,
+        8 => WordSize::Eight,
+        _ => panic!("invalid ELF word size"),
+    };
+    Encoded { words: encode(sites, size) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_relr_view(words: &Encoded) -> View<'_> {
+    View { contents: &words.words }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_relr_release(words: Encoded) {
+    drop(words);
+}

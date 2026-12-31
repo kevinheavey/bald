@@ -1,0 +1,54 @@
+use std::hint::black_box;
+
+// Each control writes six vectors into its own 160-byte output block.
+#[inline(never)]
+fn all_controls(a: &[u8], b: &[u8], output: &mut [u8]) {
+    assert_eq!(a.len(), 32 * 256);
+    assert_eq!(b.len(), 32 * 256);
+    assert_eq!(output.len(), 160 * 256);
+    for control in 0..256usize {
+        let x = a[32 * control..].as_ptr();
+        let y = b[32 * control..].as_ptr();
+        let p = output[160 * control..].as_mut_ptr();
+        match control {
+            @controls@
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn main() {
+    let arg = |i| std::env::args().nth(i).unwrap().parse::<usize>().unwrap();
+    let kind = arg(1);
+    let size = arg(2);
+    let rounds = arg(3);
+    assert!(size >= 32 && size <= 32768 && size % 32 == 0);
+    assert!(rounds != 0);
+    let scale = match kind {
+        0 => 3,
+        1 => 8,
+        2 => 5,
+        _ => panic!(),
+    };
+    let left: Vec<u8> = (0..size + 1).map(|i| (i * 83 + i / 29 + 23) as u8).collect();
+    let right: Vec<u8> = (0..size + 1).map(|i| (i * 47 + i / 11 + 17) as u8).collect();
+    let mut storage = vec![0xa3u8; size * scale + 2];
+    let output = &mut storage[1..size * scale + 1];
+    for _ in 0..rounds {
+        let a = black_box(&left[1..]);
+        let b = black_box(&right[1..]);
+        match kind {
+            0 => move128(a.as_ptr().cast(), b.as_ptr().cast(), output.as_mut_ptr().cast(), size / 16),
+            1 => move256(a.as_ptr().cast(), b.as_ptr().cast(), output.as_mut_ptr().cast(), size / 32),
+            _ => all_controls(a, b, output),
+        }
+        black_box(&*output);
+    }
+    assert_eq!(storage[0], 0xa3);
+    assert_eq!(storage[size * scale + 1], 0xa3);
+    let mut value = 0u64;
+    for byte in storage {
+        value = value.wrapping_mul(257).wrapping_add(byte as u64);
+    }
+    println!("{value}");
+}

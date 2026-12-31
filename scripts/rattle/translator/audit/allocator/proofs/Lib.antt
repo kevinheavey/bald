@@ -1,0 +1,3 @@
+mod Allocator
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.producer.crate.proofs.Allocator use *

@@ -1,0 +1,8 @@
+impl<'a> Append<::std::borrow::Cow<'a, ::std::ffi::OsStr>> for ::std::ffi::OsString {
+    #[inline]
+    fn __rt_extend<I: IntoIterator<Item = ::std::borrow::Cow<'a, ::std::ffi::OsStr>>>(&mut self, items: I) {
+        for item in items {
+            self.push(&item);
+        }
+    }
+}

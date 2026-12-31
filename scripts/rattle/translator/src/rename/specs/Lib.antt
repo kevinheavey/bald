@@ -1,0 +1,8 @@
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.System.Linux use ends_at_first_zero
+from std.Bool use true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub Ready : List ℕ → Type 0
+Ready path = ends_at_first_zero (path ++ [ 0 ]) ≡ true

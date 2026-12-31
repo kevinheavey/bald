@@ -1,0 +1,123 @@
+#![dialect(Rust)]
+ghost { use Rattle.core.specs as base };
+ghost { from RattleLanguage.Value use Pointer as PointerValue };
+ghost { from native.Bool use eqb };
+
+use core::ptr::NonNull;
+mod __rattle_slice_start;
+mod mut_start;
+mod access;
+mod pointers;
+
+#[repr(C)]
+pub struct Slice<T> {
+    pointer: NonNull<T>,
+    len: usize,
+}
+
+// This library targets the 64-bit host. A separate discriminant would
+// change the allocation fast path. The layout is internal to Rattle.
+const _: [u8; 16] = [0; core::mem::size_of::<Slice<u8>>()];
+const _: [u8; 8] = [0; core::mem::align_of::<Slice<u8>>()];
+const _: [u8; 16] = [0; core::mem::size_of::<Option<Slice<u8>>>()];
+const _: [u8; 16] = [0; core::mem::size_of::<Result<Slice<u8>, ()>>()];
+
+impl<T> ::core::marker::Model for Slice<T> {
+    ghost Value = { PointerValue × ℕ };
+    ghost Slice = { λ pointer len. (pointer, len) };
+}
+
+impl<T> Copy for Slice<T> {}
+
+impl<T> Clone for Slice<T> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+#[inline(always)]
+#[total]
+pub const fn parts<T>(pointer: NonNull<T>, len: usize) -> Slice<T>
+    ensures { result ≡ (pointer, len) }
+{
+    Slice { pointer, len }
+}
+
+/// # Safety
+/// Data must be non-null, including for zero-sized slices. No element
+/// needs to be initialized until an operation actually reads it.
+#[inline(always)]
+#[total]
+pub const unsafe fn raw<T>(pointer: *mut T, len: usize) -> Slice<T>
+    requires { 0 < pointer.address }
+    ensures { result ≡ (pointer, len) }
+{
+    parts(unsafe { pointers::non_null(pointer) }, len)
+}
+
+#[inline(always)]
+#[total]
+pub const fn data<T>(slice: Slice<T>) -> *mut T
+    ensures { result ≡ slice.0 }
+{
+    pointers::expose(slice.pointer)
+}
+
+impl<T> Slice<T> {
+    #[inline(always)]
+    #[total]
+    pub const fn len(self) -> usize
+        ensures { result ≡ self.1 }
+    {
+        self.len
+    }
+
+    #[inline(always)]
+    #[total]
+    pub const fn is_empty(self) -> bool
+        ensures { result ≡ eqb self.1 0 }
+    {
+        self.len == 0
+    }
+
+    #[inline(always)]
+    #[total]
+    pub const fn cast<U>(self) -> NonNull<U>
+        ensures { result ≡ self.0 }
+    {
+        self.pointer.cast()
+    }
+}
+
+impl<T> From<&[T]> for Slice<T> {
+    #[inline(always)]
+    fn from(s: &[T]) -> Self {
+        shared(s)
+    }
+}
+
+impl<T> From<&mut [T]> for Slice<T> {
+    #[inline(always)]
+    fn from(s: &mut [T]) -> Self {
+        unique(s)
+    }
+}
+
+#[inline(always)]
+#[total]
+pub fn shared<T>(s: &[T]) -> Slice<T>
+    ensures { result.1 ≡ length s.now }
+{
+    parts(__rattle_slice_start::address(s), s.len())
+}
+
+#[inline(always)]
+#[total]
+pub fn unique<T>(s: &mut [T]) -> Slice<T>
+    ensures { result.1 ≡ length s.old }
+    ensures kept { s.new ≡ s.old }
+{
+    let len = s.len();
+    parts(mut_start::address(s), len)
+}

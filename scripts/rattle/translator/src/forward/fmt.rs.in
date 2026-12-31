@@ -1,0 +1,6 @@
+pub trait ForwardWrite: core::fmt::Write {
+    fn __bald_write_fmt(&mut self, args: core::fmt::Arguments<'_>) -> core::fmt::Result {
+        core::fmt::Write::write_fmt(self, args)
+    }
+}
+impl ForwardWrite for alloc::string::String {}

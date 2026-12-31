@@ -1,0 +1,9 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "checked_search",
+    cc_deps = [],
+    crate_edition = "2024",
+    deps = ["//library/std"],
+    visibility = ["//visibility:public"],
+)

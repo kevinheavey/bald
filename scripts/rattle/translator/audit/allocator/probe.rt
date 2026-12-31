@@ -1,0 +1,19 @@
+// This additional export belongs only to the ownership and failure tests.
+// The test supplies live exclusive allocations and power-of-two alignments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bald_test_memory(op: u8, data: *mut u8, size: usize, align: usize, new_size: usize) -> *mut u8 {
+    let result = match op {
+        0 => HOST.allocate(size, align),
+        1 => HOST.allocate_zeroed(size, align),
+        2 => unsafe { HOST.reallocate(data, size, new_size, align) },
+        3 => {
+            unsafe { HOST.deallocate(data, size, align) };
+            return std::ptr::null_mut();
+        }
+        _ => panic!("bad test operation"),
+    };
+    match result {
+        Ok(p) => p,
+        Err(_) => std::ptr::null_mut(),
+    }
+}

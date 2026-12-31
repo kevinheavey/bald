@@ -1,0 +1,119 @@
+// The control supplies a single aligned block. The two cursor fields,
+// validation, rounding and growth and shrinkage methods come from Bald.
+mod arena {
+    use std::cell::Cell;
+    use std::ptr::NonNull;
+
+    // SIZE CHECK
+    // ROUNDING
+    pub struct AlignArena {
+        // CURSORS
+    }
+    impl AlignArena {
+        // ADJUSTMENTS
+    }
+
+    #[inline(never)]
+    pub unsafe fn extend(
+        bytes: NonNull<[u8]>,
+        cursor: *mut u8,
+        end: *mut u8,
+        len: usize,
+    ) -> (Option<NonNull<[u8]>>, *mut u8) {
+        let arena = AlignArena { cur: Cell::new(cursor), end: Cell::new(end) };
+        let grown = unsafe { arena.grow_last(bytes, len) };
+        (grown, arena.cur.get())
+    }
+
+    // All successful cases have a live, writable, aligned backing array.
+    // The pointer to the allocation is derived separately from the cursor.
+    pub fn check() -> (usize, usize) {
+        let mut grows = 0;
+        let mut shrinks = 0;
+        for prior in 1usize..=64 {
+            for request in 0usize..=96 {
+                for extra in [0, 8] {
+                    let mut block = [0u64; 10];
+                    let base = block.as_mut_ptr().cast::<u8>();
+                    let end = base.wrapping_add(80);
+                    let cursor = base.wrapping_add(prior.div_ceil(8) * 8 + extra);
+                    let input = unsafe { std::slice::from_raw_parts_mut(base, prior) };
+                    input.fill(51);
+                    let bytes: NonNull<[u8]> = input.into();
+                    let (grown, now) = unsafe { extend(bytes, cursor, end, request) };
+                    let success = extra == 0 && prior <= request && request <= 80;
+                    assert_eq!(grown.is_some(), success);
+                    if let Some(mut part) = grown {
+                        assert_eq!(part.len(), request);
+                        assert!(part.cast::<u8>().as_ptr() == base);
+                        assert!(now == base.wrapping_add(request.div_ceil(8) * 8));
+                        let slice = unsafe { part.as_mut() };
+                        for (i, b) in slice.iter().enumerate() {
+                            assert_eq!(*b, if i < prior { 51 } else { 0 });
+                        }
+                        slice[request - 1] = 91;
+                        assert_eq!(unsafe { *part.cast::<u8>().as_ptr().add(request - 1) }, 91);
+                        grows += 1;
+                    } else {
+                        assert!(now == cursor);
+                    }
+                }
+            }
+
+            for used in 0..=prior {
+                for dirtied in [used, prior] {
+                    let mut block = [0u64; 10];
+                    let base = block.as_mut_ptr().cast::<u8>();
+                    let arena = AlignArena {
+                        cur: Cell::new(base.wrapping_add(prior.div_ceil(8) * 8)),
+                        end: Cell::new(base.wrapping_add(80)),
+                    };
+                    let input = unsafe { std::slice::from_raw_parts_mut(base, prior) };
+                    input[..dirtied].fill(73);
+                    let kept = unsafe { arena.shrink_last(input, used, dirtied) };
+                    assert_eq!(kept.len(), used);
+                    assert!(arena.cur.get() == base.wrapping_add(used.div_ceil(8) * 8));
+                    let bytes: NonNull<[u8]> = kept.into();
+                    let grown = unsafe { arena.grow_last(bytes, 80) }.unwrap();
+                    assert!(arena.cur.get() == arena.end.get());
+                    let all = unsafe { grown.as_ref() };
+                    for (i,b) in all.iter().enumerate() {
+                        assert_eq!(*b, if i < used { 73 } else { 0 });
+                    }
+                    shrinks += 1;
+                }
+            }
+        }
+        (grows, shrinks)
+    }
+}
+
+pub fn verify_arena() -> (usize,usize) {
+    arena::check()
+}
+
+#[inline(never)]
+pub fn repeated_growth(rounds: usize, request: usize) -> usize {
+    use std::hint::black_box;
+    use std::ptr::NonNull;
+    let mut block = [0u64; 10];
+    let base = block.as_mut_ptr().cast::<u8>();
+    let mut total = 0;
+    for _ in 0..rounds {
+        // Each iteration starts with a fresh 32-byte allocation in an
+        // otherwise empty block, and discards the result before reuse.
+        let input = unsafe { std::slice::from_raw_parts_mut(base, 32) };
+        let bytes: NonNull<[u8]> = input.into();
+        let (grown, next) = unsafe {
+            arena::extend(
+                black_box(bytes),
+                black_box(base.wrapping_add(32)),
+                black_box(base.wrapping_add(80)),
+                black_box(request),
+            )
+        };
+        total += black_box(grown.map_or(0, |p| p.len()));
+        total += black_box(next as usize - base as usize);
+    }
+    total
+}

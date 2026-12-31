@@ -1,0 +1,136 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from the Rattle slice example and core's Sequences/Slice/Dropping.antt.
+-- Read the data pointer through a mutable slice, then discharge its loan unchanged.
+from RattleGenerated.Prelude use ThisTarget
+mod MutStart {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, naming_latest_pointer, rewriting_latest, scalar_owned, scalars
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact, without_starred
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, bounded_row, calls_bounded, for_ever
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts, slices_used
+from Rattle.core.specs.Lemmas.Written use to_clause
+use Rattle.core.types {𝓁} as types
+use Rattle.rt_slice_ptr.contracts {𝓁} as contracts
+use Rattle.rt_slice_ptr.crate.goals {𝓁} as goals
+use Rattle.rt_slice_ptr.crate.src
+from RattleAssertions.Assertion {𝓁} use Resources, ◌⊢◌
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Types use to_args
+from RattleLanguage.Value use Value, ptr
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, Mut
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Model use Model, left_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of
+from RattleOwnership.Observations.Observing use observed
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use mut_name, mut_now, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Slice {𝓁} use Array
+from RattleOwnership.Values use first_value, pointer_of, slice_length, slice_start
+from RattleSep.Places.Typing use declared_variants, is_non_null
+from RattleSep.Quantifiers use learned
+from RattleSep.Statements.Scalars use as_raw
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, first, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Mutable {𝓁} use mut_drop, mut_shape
+from RattleTypes.Lifetime use meet_right
+from RattleTypes.Slice.Lengths {𝓁} use slice_ends
+from RattleTypes.Slice.References {𝓁} use mut_slice_out
+from RattleTypes.Tracking {𝓁} use tracks_ends
+from RattleTyping.Givens {𝓁} use use_among
+from RattleTyping.Rules.Sequences {𝓁} use two_words
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  ends_as_it_is :
+      HasBuiltins
+      → (κ : Lifetime) (U : Name) (m : Model) (v : Value)
+      → own (Mut κ U) m v ⊢ observed λ π. π (mut_name m) ≡ mut_now m
+  ends_as_it_is builtins κ U m v =
+      learned _ (mut_shape ⦃B = builtins⦄ κ U m v)
+      ⨾ for_each (along λ y. own (Mut κ U) y v)
+      ⨾ mut_drop ⦃B = builtins⦄ κ U (mut_name m) (mut_now m) v
+      ⨾ tracks_ends (mut_name m) (mut_now m)
+
+  pub mut_start-address-by_hand : goals.mut_start-address
+  mut_start-address-by_hand G B g uses met _ =
+      implementing_plain src.mut_start-address [ concrete_of g.T.name ] contracts.mut_start-address-contract none B g
+        (known_by G B.callees goals.mut_start-address-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees goals.mut_start-address-uses uses refl
+          let K = known_by G B.callees goals.mut_start-address-uses uses
+          let has = use_among G B.callees goals.mut_start-address-uses uses
+          let item = g.T
+          let κ = a.ghost.0 0
+          let lives = met.0
+          let slice = first_value a.values
+          let start = pointer_of (slice_start slice)
+          -- A reference to a slice has a NonNull first field even at length zero.
+          typed ← typing 0 refl
+          let declared = K.has_types types.slice-MutSlice-head.id _ refl
+          let fields = declared_variants declared (to_args [ concrete_of item.name ]) refl
+          let nonnull = is_non_null ((two_words fields).it slice typed).0
+          rewriting 0 refl (slice_parts fields typed).0
+          let positive : 0 < start.address =
+              subst (λ w. 0 < (pointer_of w).address) nonnull.1 nonnull.2
+          have [ "pre" ] [ "slice" ] (first _ ⨾ first _)
+          -- bytes.as_mut_ptr()
+          assigning refl
+          assigning refl
+          assigning refl
+          let as_mut_ptr = core.slice-impl-MutSlice-a-T-as_mut_ptr-contract
+          let rows = core.slice-impl-MutSlice-a-T-as_mut_ptr-rows
+          _ ←
+              invoking τ t
+                (bounded_row G B as_mut_ptr rows (record { lifetime-a = []; T = item })
+                  (has (calls_rows lower_rank as_mut_ptr rows) refl) (tt, (for_ever, (lives, tt)))
+                  (row_for_index tt))
+                _ [] "field" refl ⊑_static (passed_on B t _ suits) (calls_bounded B 1) itself
+          is_start ← obtain "field" itself
+          rewriting_latest refl is_start
+          let make = core.ptr-impl-NonNull-T-new_unchecked-contract
+          _ ←
+              invoking τ t
+                (bounded_callee G B make (record { T = item }) (has (calls_function make) refl)
+                  (tt, (lives, tt)))
+                (scalars [ ptr start ]) [] "result" refl (⊑_trans lasts (meet_right κ _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (and_scalar G _ (ptr start) itself
+                  ⨾ without_starred (asking_only B.wanted (record { lower = positive })))
+          same ← obtain "result" (starred_fact _ _ _ λ p. pointer_of p ≡ start)
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap ptr same)
+          let m = left_of a.models
+          have [ "slice" ] [ "ends" ] (
+              mut_slice_out _ κ item.name m slice
+              ⨾ ends_as_it_is G.runtime.builtins κ (Array item.name (slice_length slice)) m
+                (slice_start slice))
+          returning refl
+          leaving [ "ends" ] refl (
+              choosing _ (scalar_model (ptr start), ptr start)
+                (add_emp ⨾ mono (scalar_owned G Ty.non_null _ ⨾ give refl)
+                  (alone ⨾ mono (to_clause λ π e. slice_ends item.decode π m e) (give refl))))

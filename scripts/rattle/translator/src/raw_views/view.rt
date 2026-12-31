@@ -1,0 +1,119 @@
+#![dialect(Rattle)]
+
+//! A raw trait-object pointer. Changing the lifetime marker never creates
+//! a reference. Each unsafe read consumes the corresponding permission.
+
+use TYPEPATH as Source;
+use ::core::marker::{Owns, PhantomData};
+use ::core::object::{FromSized, MutDyn, RefDyn, Table};
+use ::core::ptr::NonNull;
+
+#[repr(C)]
+pub struct Wide<'a, D> {
+    data: NonNull<u8>,
+    table: Token<D>,
+    marker: PhantomData<&'a D>,
+}
+
+impl<'a, D> Copy for Wide<'a, D> {}
+
+impl<'a, D> Clone for Wide<'a, D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, T: Drop, D> FromSized<Source<'a, T>> for Wide<'a, D> {
+    type Value = T;
+    type Bounds = D;
+    ghost coerces = { λ s t v. (v.data ≡ s.POINTERFIELD) × (v.table ≡ t.tag) };
+
+    #[inline]
+    fn from_sized(source: Source<'a, T>, table: Table<T, D>) -> Self {
+        Wide { data: source.POINTERFIELD.cast(), table: keep(table), marker: PhantomData }
+    }
+}
+
+impl<'a, D> Wide<'a, D> {
+    #[inline]
+    #[total]
+    pub unsafe fn REFNAME(self) -> RefDyn<'a, D>
+        ghost model: { specs.raw_view.Model }
+        requires* {
+            specs.raw_view.permission Self-mir
+                (specs.raw_view.concrete_of (types.__rattle_raw-Token-name D-name))
+                (specs.raw_view.shared lifetime-a D-name) self-mir model
+        }
+        ensures* { specs.raw_view.fact (result-model ≡ model) }
+    {
+        let token = self.table;
+        let table = token.0;
+        unsafe { RefDyn::from_parts(self.data, table) }
+    }
+
+    #[inline]
+    pub fn CONVERTNAME(self) -> Unique<'a, D>
+        ensures { (result.data ≡ self.data) × (result.table ≡ self.table) }
+    {
+        Unique { data: self.data, table: self.table, marker: PhantomData }
+    }
+}
+
+#[repr(C)]
+pub struct Unique<'a, D> {
+    data: NonNull<u8>,
+    table: Token<D>,
+    marker: PhantomData<&'a mut D>,
+}
+
+impl<'a, D> Copy for Unique<'a, D> {}
+
+impl<'a, D> Clone for Unique<'a, D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, D> Unique<'a, D> {
+    #[inline]
+    #[total]
+    pub unsafe fn MUTNAME(self) -> MutDyn<'a, D>
+        ghost model: { specs.raw_view.Model }
+        requires* {
+            specs.raw_view.permission Self-mir
+                (specs.raw_view.concrete_of (types.__rattle_raw-Token-name D-name))
+                (specs.raw_view.unique lifetime-a D-name) self-mir model
+        }
+        ensures* { specs.raw_view.fact (result-model ≡ model) }
+    {
+        let token = self.table;
+        let table = token.0;
+        unsafe { MutDyn::from_parts(self.data, table) }
+    }
+}
+
+// Retain the compiler's table tag, without any right to dereference data.
+#[repr(transparent)]
+pub struct Token<D>(NonNull<()>, PhantomData<D>);
+
+unsafe impl<D> Owns for Token<D> {
+    ghost Value = { specs.raw_view.Model };
+    ghost decode = { λ _ m. specs.raw_view.left_of m };
+    ghost definition = { specs.raw_view.definition Self-mir D-name };
+}
+
+impl<D> Copy for Token<D> {}
+
+impl<D> Clone for Token<D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+#[total]
+#[inline]
+fn keep<T, D>(table: Table<T, D>) -> Token<D>
+    ensures { result ≡ table.tag }
+{
+    Token(table.into_raw(), PhantomData)
+}

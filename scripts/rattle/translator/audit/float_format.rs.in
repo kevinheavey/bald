@@ -1,0 +1,35 @@
+//! Each record contains a width and eight little-endian payload bytes.
+//! Reuse each buffer across both widths, including special values.
+use std::io::{Read, Write};
+use zmij::Buffer;
+
+fn main() {
+    let mut input = Vec::new();
+    std::io::stdin().read_to_end(&mut input).unwrap();
+    assert_eq!(input.len() % 9, 0);
+    let mut output = Vec::new();
+    let mut regular = Buffer::new();
+    let mut finite = Buffer::new();
+    for item in input.chunks_exact(9) {
+        let bits = u64::from_le_bytes([item[1], item[2], item[3], item[4], item[5], item[6], item[7], item[8]]);
+        if item[0] == 32 {
+            assert!(bits <= u32::MAX as u64);
+            let value = f32::from_bits(bits as u32);
+            let s = regular.format(value);
+            if bits & 0x7f80_0000 != 0x7f80_0000 {
+                assert_eq!(s, finite.format_finite(value));
+            }
+            output.extend_from_slice(s.as_bytes());
+        } else {
+            assert_eq!(item[0], 64);
+            let value = f64::from_bits(bits);
+            let s = regular.format(value);
+            if bits & 0x7ff0_0000_0000_0000 != 0x7ff0_0000_0000_0000 {
+                assert_eq!(s, finite.format_finite(value));
+            }
+            output.extend_from_slice(s.as_bytes());
+        }
+        output.push(b'\n');
+    }
+    std::io::stdout().write_all(&output).unwrap();
+}

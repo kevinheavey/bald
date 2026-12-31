@@ -1,0 +1,23 @@
+{
+  "abi_and_contracts": "b0374ddc4a1f591760a68871e1cdf68673c03213df37a6e527bc915cab459a47",
+  "build_sha256": "b3be864c18169510d5f165bf448b72695465efec4f3736da9426f04086324d75",
+  "cargo_lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
+  "cargo_sources": "68414b76137b3a501d8db0603efc61946c22d6468ad29252a6253807c116d720",
+  "client_sha256": "927322da0cfc06d0adc14621ef2dfff55bc9f2749ac0b0aa9730b58dca4d0a72",
+  "host_sha256": "b36a6a8b11a522e98a784cbc9aa0af0313ec34e6a5671bb232e8e2ba23b7f8f3",
+  "imports": [
+    "build_chunk",
+    "checksum",
+    "debug_symbol",
+    "detected",
+    "find_byte",
+    "first_nul",
+    "ordinary",
+    "record",
+    "route",
+    "standard_digest",
+    "stream"
+  ],
+  "shim_sha256": "aac5bb1500d29cea5983777d397f0cace671a67423145e5a1c5213caee3967f1",
+  "target": "x86_64-unknown-linux-gnu"
+}

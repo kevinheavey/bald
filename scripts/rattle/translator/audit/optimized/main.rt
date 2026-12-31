@@ -1,0 +1,125 @@
+// The same driver is compiled directly against Bald, through the Rust shim,
+// and with stock Rattle calling those same generated imports.
+fn fill(len: usize) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(len);
+    for i in 0..len {
+        buf.push(1 + ((i * 43 + i / 131 + 53) % 251) as u8);
+    }
+    buf
+}
+
+fn verify() {
+    println!("features {}", detected());
+    assert_eq!(checksum(b"123456789"), 0xcbf43926);
+    let mut data = fill((4 << 20) + 256);
+    let mut target = vec![0u8; data.len()];
+    let mut block = [0u8; 128];
+    let mut digest = [0u8; 32];
+    assert!(!standard_digest(b"x", &mut digest[..31]));
+    assert_eq!(digest, [0u8; 32]);
+    assert!(!build_chunk(0, b"", &mut block[..127]));
+    assert!(!stream(&mut block, b"x"));
+    assert!(!ordinary(&mut block, b"x"));
+    assert_eq!(block, [0u8; 128]);
+    for start in 0usize..64 {
+        for len in [
+            0usize, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 19, 20, 21, 23, 27, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128,
+            129, 255, 256, 257, 511, 512, 513, 1023, 1024, 1025, 4095, 4096, 4097,
+        ] {
+            let end = start + len;
+            let index = start * 7 + len;
+            let bytes = &data[start..end];
+            assert_eq!(first_nul(bytes), len);
+            assert_eq!(find_byte(0, bytes), len);
+            let needle = 1u8 + (index % 251) as u8;
+            let pos = bytes.iter().position(|b| *b == needle).unwrap_or(len);
+            assert_eq!(find_byte(needle, bytes), pos);
+            assert!(build_chunk(index, bytes, &mut block));
+            assert!(standard_digest(bytes, &mut digest));
+            print!("{} {} {} {} {} {} {}", start, len, route(bytes), checksum(bytes), record(bytes), pos, debug_symbol(bytes));
+            for group in digest.chunks_exact(8) {
+                let word: [u8; 8] = group.try_into().unwrap();
+                print!(" {}", u64::from_le_bytes(word));
+            }
+            for group in block.chunks_exact(8) {
+                let word: [u8; 8] = group.try_into().unwrap();
+                print!(" {}", u64::from_le_bytes(word));
+            }
+            println!();
+            if len > 0 {
+                for off in [0usize, len / 2, len - 1] {
+                    let old = data[start + off];
+                    data[start + off] = 0;
+                    assert_eq!(first_nul(&data[start..end]), off);
+                    assert_eq!(find_byte(0, &data[start..end]), off);
+                    data[start + off] = old;
+                }
+            }
+        }
+    }
+    for len in [0usize, 1, 31, 64, 129, 4096, (4 << 20) - 1, 4 << 20, (4 << 20) + 1, (4 << 20) + 63] {
+        for point in [1usize, 2, 7, 15, 16, 31, 32, 63, 64] {
+            let start = 68 - point;
+            let src = &data[start..start + len];
+            for regular in [true, false] {
+                let last = point + len;
+                target[point - 1..last + 1].fill(0);
+                let out = &mut target[point..last];
+                let copied = if regular { ordinary(out, src) } else { stream(out, src) };
+                assert!(copied && out == src);
+                assert_eq!(target[point - 1], 0);
+                assert_eq!(target[last], 0);
+            }
+        }
+    }
+    println!("copy ok");
+}
+
+fn timed(mode: usize, n: usize, rounds: usize) {
+    use std::hint::black_box;
+    let mut data = fill(n + 64);
+    let mut out = vec![0u8; n + 64];
+    let mut sum = 0u64;
+    if mode == 0 || mode == 1 {
+        data[n] = 0;
+    }
+    let mut chunk = [0u8; 128];
+    for i in 0..rounds {
+        let start = i % 64;
+        let bytes = black_box(&data[start..start + n]);
+        let value = match mode {
+            0 => find_byte(0, bytes) as u64,
+            1 => first_nul(bytes) as u64,
+            2 => route(bytes),
+            3 => checksum(bytes) as u64,
+            4 => {
+                assert!(build_chunk(i, bytes, &mut chunk));
+                black_box(&chunk)[i % 128] as u64
+            }
+            5 | 6 => {
+                let dst = &mut out[64 - start..64 - start + n];
+                let ok = if mode == 5 { ordinary(dst, bytes) } else { stream(dst, bytes) };
+                assert!(ok);
+                black_box(dst)[i % n] as u64
+            }
+            7 => record(bytes) as u64,
+            8 => debug_symbol(bytes) as u64,
+            9 => {
+                assert!(standard_digest(bytes, &mut chunk[..32]));
+                black_box(&chunk)[i % 32] as u64
+            }
+            _ => panic!("bad operation"),
+        };
+        sum = sum.wrapping_add(value);
+    }
+    println!("{}", sum);
+}
+
+fn main() {
+    if std::env::args().count() == 1 {
+        verify();
+    } else {
+        let arg = |i| std::env::args().nth(i).unwrap().parse::<usize>().unwrap();
+        timed(arg(1), arg(2), arg(3));
+    }
+}

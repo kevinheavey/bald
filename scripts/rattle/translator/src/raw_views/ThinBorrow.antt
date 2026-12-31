@@ -1,0 +1,33 @@
+  -- Adapted from Rattle's tests/programs/by_hand/held and core/proofs/Unsafe/Memory/Accesses.
+  pub BORROWGOAL-by_hand : goals.BORROWGOAL
+  BORROWGOAL-by_hand G B g uses met _ =
+      let all = goals.BORROWGOAL-uses in
+      let has = use_among G B.callees all uses in
+      let as_ptr = core_contracts.ptr-impl-NonNull-T-as_ptr-contract in
+      implementing src.BORROWGOAL (contracts.BORROWGOAL-contract.at_generics S.declarations g).generic_args
+        (goal_contract contracts.BORROWGOAL-contract none B g) (known_by G B.callees all uses) refl refl
+        λ (a, _) τ t lasts suits. do
+          let instance calm = entered B t suits
+          have [ "pre" ] [ "_", "_", "permission" ] itself
+          z ← obtain "permission" itself
+          rewriting 0 refl (sym z.are)
+          let p = pointer_of z.address
+          past_words refl
+          naming_latest_pointer refl as_raw
+          typed ← typing_latest refl
+          _ ←
+              invoking τ t
+                (bounded_callee G B as_ptr (record { T = g.POINTEE })
+                  (has (calls_function as_ptr) refl) (tt, (live_throughout G B g.POINTEE-lives g.POINTEE.name met.1.0 met.1.1.1.1.1.0, tt)))
+                (scalars [ ptr p ]) [] "raw" refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_nothing B.wanted tt)
+          is_p ← obtain "raw" (starred_fact _ _ _ λ u. pointer_of u ≡ p)
+          naming_latest_pointer refl λ is_raw. is_raw
+          rewriting_latest refl (ap ptr is_p)
+          past_words refl
+          addressing_part refl refl typed
+          past_words refl
+          returning refl
+          leaving [ "permission" ] refl (
+              choosing _ ((ghost_of a).model, _)
+                (alone ⨾ mono (give refl) (add_emp ⨾ mono (observed_always λ _. tt) (give refl))))

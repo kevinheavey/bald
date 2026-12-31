@@ -1,0 +1,6 @@
+impl<'a, T: Ord + Copy + 'a> Append<&'a T> for ::std::collections::BTreeSet<T> {
+    #[inline]
+    fn __rt_extend<I: IntoIterator<Item = &'a T>>(&mut self, items: I) {
+        ::std::iter::Extend::extend(self, items.into_iter().cloned());
+    }
+}

@@ -1,0 +1,5 @@
+// Fixed input for the closed Rattle test. Both vector widths are exercised
+// independently in this binary. The platform build uses the real predicate.
+fn use_wide_vectors() -> u32 {
+    1
+}

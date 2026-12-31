@@ -1,0 +1,88 @@
+//! Public API client shared by the original release and the translated library.
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
+use rustix::path::Arg;
+use rustix::process::Pid;
+use std::borrow::Cow;
+use std::ffi::{OsStr, OsString};
+
+fn check_name(path: Cow<'_, OsStr>, text: &str) {
+    assert_eq!(Arg::as_str(&path).unwrap(), text);
+    assert_eq!(Arg::to_string_lossy(&path).as_ref(), text);
+    assert_eq!(Arg::as_cow_c_str(&path).unwrap().to_bytes(), text.as_bytes());
+    let n = path
+        .into_with_c_str(|s| {
+            assert_eq!(s.to_bytes(), text.as_bytes());
+            Ok(s.to_bytes().len())
+        })
+        .unwrap();
+    assert_eq!(n, text.len());
+}
+
+fn check_nul(path: Cow<'_, OsStr>) {
+    assert_eq!(Arg::as_str(&path).unwrap(), "ab\0cd");
+    assert_eq!(Arg::as_cow_c_str(&path).err(), Some(Errno::INVAL));
+    assert_eq!(path.into_with_c_str(|_| Ok(42)).err(), Some(Errno::INVAL));
+}
+
+mod client {
+    // This name must never resolve in the macro's primitive lookup.
+    #[allow(non_camel_case_types)]
+    struct str;
+    impl str {
+        #[allow(dead_code)]
+        fn bytes(_: &Self) {}
+    }
+    pub fn good() {
+        assert_eq!(rustix::cstr!("α/é").to_bytes(), "α/é".as_bytes());
+    }
+    pub fn bad() {
+        let _ = rustix::cstr!("bad\0name");
+    }
+}
+
+fn file() {
+    let path: Cow<'_, OsStr> = Cow::Borrowed(OsStr::new("input"));
+    let fd = rustix::fs::open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).unwrap();
+    let size = rustix::fs::fstat(&fd).unwrap().st_size;
+    assert_eq!(size, 8192);
+    let mut bytes = [0u8; 4];
+    let n = rustix::io::pread(&fd, &mut bytes[..], 4095).unwrap();
+    assert_eq!(n, 4);
+    assert_eq!(bytes, [17, 35, 35, 35]);
+    assert_eq!(rustix::io::read(&fd, &mut bytes[..]).unwrap(), 4);
+    assert_eq!(bytes, [17, 17, 17, 17]);
+    assert_eq!(rustix::io::pread(&fd, &mut bytes[..], 8191).unwrap(), 1);
+    assert_eq!(bytes, [35, 17, 17, 17]);
+    assert_eq!(rustix::io::pread(&fd, &mut bytes[..], 8192).unwrap(), 0);
+    drop(fd);
+    let missing: Cow<'_, OsStr> = Cow::Owned(OsString::from("no-such-file"));
+    assert_eq!(rustix::fs::open(missing, OFlags::RDONLY, Mode::empty()).err(), Some(Errno::NOENT));
+}
+
+fn main() {
+    if std::env::args().nth(1).is_some() {
+        client::bad();
+        return;
+    }
+    client::good();
+    assert!(Pid::from_raw(0).is_none());
+    let pid = rustix::process::getpid();
+    assert_eq!(pid.as_raw_pid() as u32, std::process::id());
+    assert_eq!(rustix::thread::gettid(), pid);
+    for raw in [1, 10, 37, 123456789, i32::MAX] {
+        let id = Pid::from_raw(raw).unwrap();
+        assert_eq!(id.as_raw_pid(), raw);
+        println!("{:e} {:.3E}", id, id);
+    }
+    for text in ["", "input", "α/é"] {
+        check_name(Cow::Borrowed(OsStr::new(text)), text);
+        check_name(Cow::Owned(OsString::from(text)), text);
+    }
+    check_nul(Cow::Borrowed(OsStr::new("ab\0cd")));
+    check_nul(Cow::Owned(OsString::from("ab\0cd")));
+    file();
+    let first = rustix::thread::sched_getcpu();
+    assert_eq!(rustix::thread::sched_getcpu(), first);
+    println!("cpu {}", first);
+}

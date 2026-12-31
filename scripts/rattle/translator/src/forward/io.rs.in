@@ -1,0 +1,12 @@
+pub trait ForwardIoWrite: std::io::Write {
+    fn __bald_io_write_fmt(&mut self, args: core::fmt::Arguments<'_>) -> std::io::Result<()> {
+        std::io::Write::write_fmt(self, args)
+    }
+}
+impl ForwardIoWrite for std::vec::Vec<u8> {}
+impl ForwardIoWrite for &mut [u8] {}
+impl<T: ForwardIoWrite> ForwardIoWrite for &mut T {
+    fn __bald_io_write_fmt(&mut self, args: core::fmt::Arguments<'_>) -> std::io::Result<()> {
+        T::__bald_io_write_fmt(*self, args)
+    }
+}

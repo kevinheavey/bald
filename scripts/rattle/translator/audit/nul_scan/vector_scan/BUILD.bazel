@@ -1,0 +1,8 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "vector_scan",
+    const_eval = True,
+    visibility = ["//visibility:public"],
+    deps = ["//library/std"],
+)

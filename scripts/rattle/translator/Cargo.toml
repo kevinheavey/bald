@@ -1,0 +1,27 @@
+[package]
+name = "bald-rattle"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+gimli = { version = "=0.34.0", default-features = false, features = ["read", "std"] }
+object = { version = "=0.38.1", default-features = false, features = ["archive", "elf", "read_core", "std", "unaligned"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+syn = { version = "2", features = ["full", "visit"] }
+tempfile = "3"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+
+# Hashing the compiler executable on each invocation dominates small debug runs.
+[profile.dev.package.sha2]
+opt-level = 3
+
+# The reach command checks and replays gigabytes of compiler records.
+[profile.dev.package.miniz_oxide]
+opt-level = 3

@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ℕ, List, length, true, false, ◌<◌, ◌≡◌
+from native.Bits use test_bit
+from native.Bool use eqb
+from native.List use get_or
+
+abbrev pub Marks : List ℕ → ℕ → ℕ → Type 0
+Marks bytes width mask =
+    (k : ℕ) → k < width → test_bit mask k ≡ eqb (get_or bytes k 0) 0
+
+abbrev pub FirstBit : ℕ → ℕ → Type 0
+FirstBit mask i =
+    ((k : ℕ) → k < i → test_bit mask k ≡ false) × (test_bit mask i ≡ true)
+
+-- Combined with i ≤ length, Clear and Found characterize the first
+-- zero or the end of an unterminated slice.
+abbrev pub Clear : List ℕ → ℕ → Type 0
+Clear bytes end =
+    (k : ℕ) → k < end → eqb (get_or bytes k 0) 0 ≡ false
+
+abbrev pub Found : List ℕ → ℕ → Type 0
+Found bytes i =
+    i < length bytes → eqb (get_or bytes i 0) 0 ≡ true

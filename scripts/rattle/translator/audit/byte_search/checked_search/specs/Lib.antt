@@ -1,0 +1,36 @@
+use Rattle.core.specs as basics
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula use Formula
+from RattleOwnership.Source use unsigned_source
+from RattleIntegers.Integer use ℤ, modulo
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌-◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from native.List use length, get_or
+
+abbrev pub Clear : List ℕ → ℕ → ℕ → Type 0
+Clear bytes needle end =
+    (k : ℕ) → k < end → get_or bytes k 0 ≢ needle
+
+abbrev pub Hit : List ℕ → ℕ → ℕ → Type 0
+Hit bytes needle i =
+    (i < length bytes) × (get_or bytes i 0 ≡ needle) × Clear bytes needle i
+
+abbrev pub Answer : List ℕ → ℕ → Option ℕ → Type 0
+Answer bytes needle result =
+    elim result [ none ↦ Clear bytes needle (length bytes) | some i ↦ Hit bytes needle i ]
+
+-- C compares to the argument converted to unsigned char. This includes
+-- negative ints, even though the safe caller only supplies byte values.
+abbrev pub Raw : List ℕ → ℤ → ℕ → ℕ → Type 0
+Raw bytes c start found =
+    ((found ≡ 0) × Clear bytes (modulo c 256) (length bytes))
+    ⊎ ((0 < found) × (start ≤ found) × Hit bytes (modulo c 256) (found - start))
+
+mod _ {𝓁} ⦃D : Declarations⦄ where
+  abbrev pub parts : Pointer → ℕ → Formula {𝓁}
+  parts p n = basics.fact (basics.slice.AreParts {𝓁} (unsigned_source {𝓁} u8).name p n)

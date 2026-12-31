@@ -1,0 +1,52 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from the Rattle example tests/programs/owner/pointer.
+from Rattle.core.specs.Objects.Object use Hides, TableValue
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value, aggregate, to_values
+from RattleOwnership.Builtin use freadable
+from RattleOwnership.Formula use Definition, fbelow, fsome_name, ftrue, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Model use Model
+from RattleOwnership.Name use Name
+from RattleOwnership.Values use pointer_of
+from RattleSpecs.Objects use fobject, Thin
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+abbrev pub stamp {𝓁} : Definition {𝓁}
+stamp = record {
+  owned = λ _ _. ftrue;
+  lent = λ _ _ _. ftrue;
+  pinned = none;
+}
+
+abbrev pub key_value : (Self : Concrete) → (table marker : Value) → Value
+key_value Self table marker = aggregate Self 0 (to_values [ table, marker ])
+
+pub record KeyFields (Self : Concrete) (v : Value) : Type 0 where
+  pub table : Value
+  pub marker : Value
+  pub are : key_value Self table marker ≡ v
+
+-- Keep the evidence that the hidden receiver is a Stamp, even when
+-- covariance changes the bounds on the dyn. A cast can forget table
+-- provenance, so reconstruct the empty receiver at the actual data pointer.
+abbrev pub empty_for {𝓁} : (Name {𝓁} → Name {𝓁}) → Thin {𝓁}
+empty_for carrier T _ _ = fsome_name (λ _. Unit {0}) λ z. fbelow (carrier z.0) T
+
+abbrev pub definition {𝓁} : ⦃D : Declarations⦄ (Self : Concrete) (K : Name {𝓁}) → (Name {𝓁} → Name {𝓁}) → Definition {𝓁}
+definition Self K carrier =
+    let owns = λ (m : Model) (v : Value). fsome (KeyFields Self v)
+          λ z. fobject K (empty_for carrier) m (pointer_of z.table) z.table in
+    record {
+      owned = owns;
+      lent = λ κ m l. fsome Value λ v. freadable Self κ l v ⋆ owns m v;
+      pinned = none;
+    }
+
+-- A coercion retains the tag of the exact table supplied by the compiler.
+abbrev pub hides : {D : Type 0} → TableValue (Unit {0}) D → D → Type 0
+hides = Hides tt

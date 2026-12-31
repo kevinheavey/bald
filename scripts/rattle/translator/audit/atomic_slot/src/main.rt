@@ -1,0 +1,76 @@
+#![targets("x86_64-linux")]
+
+use core::cell::UnsafeCell;
+use core::marker::Owns;
+mod program;
+
+type Entry = unsafe fn(&[u8]) -> usize;
+
+// The field stays private. The only shared operations are for Entry.
+pub struct Slot<T>(UnsafeCell<T>);
+
+// specs/Lib.antt describes the initial value and the atomic history.
+// proofs/Lib.antt proves shared access, the thread obligations, and
+// the three operations. No integer conversion or layout cast is needed.
+unsafe impl<T> Owns for Slot<T> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.definition Self-mir T-name };
+}
+unsafe impl<T: Send + Sync> Sync for Slot<T> {}
+
+static SLOT: Slot<Entry> = Slot(UnsafeCell::new(program::resolve));
+const _: () = assert!(core::mem::size_of::<Slot<Entry>>() == 8);
+const _: () = assert!(core::mem::align_of::<Slot<Entry>>() == 8);
+
+#[inline(always)]
+pub fn read(slot: &Slot<Entry>) -> Entry {
+    unsafe { core::operations::atomic_load(&raw const slot.0 as *const Entry) }
+}
+
+#[inline(always)]
+pub fn write(slot: &Slot<Entry>, f: Entry) {
+    unsafe { core::operations::atomic_store(&raw const slot.0 as *mut Entry, f) }
+}
+
+#[inline(always)]
+pub fn swap(slot: &Slot<Entry>, f: Entry) -> Entry {
+    unsafe { core::operations::swap(&raw const slot.0 as *mut Entry, f) }
+}
+
+// Stable symbols for disassembling the three operations and the hot call.
+#[inline(never)]
+pub fn read_entry() -> Entry {
+    read(&SLOT)
+}
+
+#[inline(never)]
+pub fn write_entry(f: Entry)
+where
+    Entry: core::marker::Unconditional,
+{
+    write(&SLOT, f)
+}
+
+#[inline(never)]
+pub fn swap_entry(f: Entry) -> Entry
+where
+    Entry: core::marker::Unconditional,
+{
+    swap(&SLOT, f)
+}
+
+#[inline(never)]
+pub fn dispatch(bytes: &[u8]) -> usize {
+    lookup(bytes)
+}
+
+#[inline(always)]
+fn lookup(bytes: &[u8]) -> usize {
+    let f = read(&SLOT);
+    unsafe { f(bytes) }
+}
+
+fn main() -> u8 {
+    program::run()
+}

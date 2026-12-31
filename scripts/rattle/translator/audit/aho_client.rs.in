@@ -1,0 +1,110 @@
+// Shared by the Cargo and Rattle release binaries. The audit appends main.
+use aho_corasick::{AhoCorasick, AhoCorasickKind, Anchored, Input, Match, MatchKind, StartKind, packed};
+
+fn emit(m: Match) {
+    print!(" {} {} {}", m.pattern().as_usize(), m.start(), m.end());
+}
+
+fn from_text(text: &str) -> Input<'_> {
+    Input::new(text)
+}
+
+fn from_slice(hay: &[u8]) -> Input<'_> {
+    hay.into()
+}
+
+fn exercise(ac: &AhoCorasick, hay: &[u8], replacements: &[[u8; 1]]) {
+    let input = from_slice(hay);
+    assert_eq!(input.haystack().as_ptr(), hay.as_ptr());
+    assert_eq!(input.haystack().len(), hay.len());
+    assert_eq!(ac.find(hay), ac.find(input.clone()));
+    print!("iter");
+    for m in ac.find_iter(input.clone()) {
+        emit(m);
+    }
+    println!();
+    if ac.match_kind() == MatchKind::Standard {
+        print!("overlap");
+        for m in ac.find_overlapping_iter(input.clone()) {
+            emit(m);
+        }
+        println!();
+    } else {
+        assert!(ac.try_find_overlapping_iter(input.clone()).is_err());
+    }
+    let skip = usize::from(hay.len() >= 2);
+    let inner = input.span(skip..hay.len() - skip);
+    for anchor in [Anchored::No, Anchored::Yes] {
+        print!("find");
+        if let Some(m) = ac.find(inner.clone().anchored(anchor)) {
+            emit(m);
+        }
+        println!();
+    }
+    print!("replace");
+    for byte in ac.replace_all_bytes(hay, replacements) {
+        print!(" {}", byte);
+    }
+    println!();
+}
+
+fn automata(patterns: &[&[u8]], haystacks: &[&[u8]]) {
+    let mut replacements = Vec::new();
+    for i in 0..patterns.len() {
+        replacements.push([i as u8]);
+    }
+    for kind in [AhoCorasickKind::NoncontiguousNFA, AhoCorasickKind::ContiguousNFA, AhoCorasickKind::DFA] {
+        for policy in [MatchKind::Standard, MatchKind::LeftmostFirst, MatchKind::LeftmostLongest] {
+            for folded in [false, true] {
+                for fast in [false, true] {
+                    let ac = AhoCorasick::builder()
+                        .kind(Some(kind))
+                        .match_kind(policy)
+                        .start_kind(StartKind::Both)
+                        .ascii_case_insensitive(folded)
+                        .prefilter(fast)
+                        .build(patterns)
+                        .unwrap();
+                    assert!(ac.kind() == kind);
+                    assert!(ac.match_kind() == policy);
+                    let text = "shehers";
+                    let input = from_text(text);
+                    assert_eq!(input.haystack().as_ptr(), text.as_bytes().as_ptr());
+                    assert_eq!(ac.find(text), ac.find(input));
+                    for &hay in haystacks {
+                        exercise(&ac, hay, &replacements);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn packed_search(patterns: &[&[u8]], haystacks: &[&[u8]]) {
+    for policy in [packed::MatchKind::LeftmostFirst, packed::MatchKind::LeftmostLongest] {
+        for mode in 0..4 {
+            let mut config = packed::Config::new();
+            config.match_kind(policy);
+            if mode == 0 {
+                config.only_rabin_karp(true);
+            } else {
+                config.only_teddy(true).only_teddy_256bit(Some(mode >= 2)).only_teddy_fat(Some(mode == 3));
+            }
+            let searcher = config.builder().extend(patterns).build().unwrap();
+            let minimum = searcher.minimum_len();
+            assert_eq!(minimum == 0, mode == 0);
+            let mut long = false;
+            let mut short = false;
+            for &hay in haystacks {
+                long |= hay.len() >= minimum;
+                short |= hay.len() < minimum;
+                print!("packed");
+                for m in searcher.find_iter(hay) {
+                    emit(m);
+                }
+                println!();
+            }
+            assert!(long && (mode == 0 || short));
+        }
+    }
+}

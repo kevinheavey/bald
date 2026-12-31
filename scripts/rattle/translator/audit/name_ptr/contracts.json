@@ -1,0 +1,34 @@
+{
+  "package": "bald-global-name",
+  "original_sha256": "194ffa7fcd7d8adc11d6363d4563e165c4c291d92841e911a3af9905b276b34d",
+  "translated_sha256": "83f0c980c77a0ad92c2a02906ac2108217ab4bafe52a536cb4dc94093b676bb6",
+  "imports": [
+    "use Rattle.core.specs as basics",
+    "from RattleOwnership.Values use pointer_of, first_value, values_in, slice_start",
+    "from RattleOwnership.Model use unlisted"
+  ],
+  "functions": [
+    {
+      "signature": "pub fn new(name: &'link [u8]) -> (Self, u32)",
+      "clauses": [
+        "ensures { result.1 ≡ length name.now }",
+        "panics_only_if { 2 ^ 32 ≤ length name.now }",
+        "total_if { length name.now < 2 ^ 32 }",
+        "ensures* { basics.fact ((specs.start_of Self-source.name result-mir).address ≡ (pointer_of (slice_start name-mir)).address) }",
+        "ensures* { basics.fact (basics.slice.AreParts (specs.byte_of Self-source.name) (specs.start_of Self-source.name result-mir) (length (unlisted name-model))) }",
+        "ensures* { basics.slice.shared_values_at (specs.byte_of Self-source.name) lifetime-link (specs.start_of Self-source.name result-mir) (unlisted name-model) }"
+      ]
+    },
+    {
+      "signature": "pub unsafe fn get(self, len: u32) -> &'link [u8]",
+      "total": true,
+      "clauses": [
+        "ghost models: { List basics.Model }",
+        "requires { length models ≡ len }",
+        "requires* { basics.fact (basics.slice.AreParts (specs.byte_of Self-source.name) (pointer_of (first_value (values_in self-mir))) (length models)) }",
+        "requires* { basics.slice.shared_values_at (specs.byte_of Self-source.name) lifetime-link (pointer_of (first_value (values_in self-mir))) models }",
+        "ensures* { basics.fact (result-model ≡ basics.slice.ref_model models) }"
+      ]
+    }
+  ]
+}

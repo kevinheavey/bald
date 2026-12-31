@@ -1,0 +1,133 @@
+from RattleGenerated.Prelude use
+    ThisTarget, List, false, length, take, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, test_bit-bitmask
+from Rattle.core.specs.Numbers.Simd use bools
+from Rattle.core.specs.Sequences.Slice use between
+use Rattle.vector_scan.crate.needs as needs
+from Rattle.vector_scan.specs use Clear, FirstBit, Found, Marks
+from RattleSep.Proofs.Ieee.Numbers use pow_mono
+from native.Bits use test_bit, test_bit-mod-two-pow, test_bit_def, zero-test_bit
+from native.Bool use eqb
+from native.List use get_elem?-eq-get_or, get_or, get_or-drop, get_or-replicate, get_or-take
+from native.Nat use lt_of_not-le, lt_of_lt_of_le, mod-eq_of_lt
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+-- The mask tests exactly the bytes loaded into this vector, in lane order.
+pub zero_mask-returns-clause-marks {𝓁} : needs.zero_mask-returns-clause-marks-goal {𝓁}
+zero_mask-returns-clause-marks g it k below =
+  let bytes = it.from_slice-bytes in
+  let zeros = it.splat in
+  ap (λ n. test_bit n k) it.to_bitmask.ensures.bits
+  ∙ test_bit-bitmask (bools it.simd_eq.result) k
+  ∙ ap (λ flags. get_or flags k false) it.simd_eq.ensures.value
+  ∙ get_or-zip_with eqb bytes.result zeros.result k 0 0 false
+      (omega only (bytes.range-length, below)) (omega only (zeros.range-length, below))
+  ∙ grind_qf only (bytes.ensures.value, zeros.ensures.value, get_or-take g.W it.args.s.now k 0 below,
+      get_or-replicate {A = ℕ} 0 0 g.W below)
+
+-- A nonzero mask below 2^W cannot be divisible by 2^count for count ≥ W.
+-- The trailing-zero contract gives the unset prefix and the next set bit.
+pub first_lane-returns {𝓁} : needs.first_lane-returns-goal {𝓁}
+first_lane-returns g it =
+  let k = it.trailing_zeros.result in
+  let mask = it.args.mask in
+  let trailing = it.trailing_zeros.ensures.value in
+  let bounded : k < g.W = lt_of_not-le λ large.
+    let small = lt_of_lt_of_le it.requires.1 (pow_mono large) in
+    let stuck = mod-eq_of_lt small in
+    omega only (it.requires.0, stuck, trailing.zeros) in
+  (bounded, (
+    λ i below. grind_qf only (test_bit-mod-two-pow k mask i, below, trailing.zeros, zero-test_bit i),
+    grind_qf only (test_bit_def mask k, (trailing.below_one it.requires.0).1)))
+
+-- Appending a run of nonzero bytes advances the prefix invariant.
+extend : (bytes : List ℕ) (start count : ℕ)
+    → Clear bytes start
+    → ((k : ℕ) → k < count → eqb (get_or bytes (start + k) 0) 0 ≡ false)
+    → Clear bytes (start + count)
+extend bytes start count prefix run i small =
+    let later : start ≤ i → eqb (get_or bytes i 0) 0 ≡ false = λ large.
+      grind_qf only (large, run (i - start) (omega only (small, large))) in
+    grind_qf only (prefix i, later)
+
+mod _ (bytes : List ℕ) (start width : ℕ) {block : List ℕ} {mask : ℕ}
+    (part : block ≡ between bytes start (start + width))
+    (marks : Marks block width mask) where
+  -- Transport the vector relation through the subslice.
+  at_lane : (k : ℕ) → k < width → test_bit mask k ≡ eqb (get_or bytes (start + k) 0) 0
+  at_lane k below = marks k below ∙ ap (λ n. eqb n 0)
+    (ap (λ list. get_or list k 0) part
+      ∙ get_or-drop start (take (start + width) bytes) k 0
+      ∙ get_or-take (start + width) bytes (start + k) 0 (omega only below))
+
+  entire : Clear bytes start → mask ≡ 0 → Clear bytes (start + width)
+  entire prefix empty = extend bytes start width prefix λ k below.
+      sym (at_lane k below) ∙ ap (λ n. test_bit n k) empty ∙ zero-test_bit k
+
+  matched : Clear bytes start → (k : ℕ) → (k < width × FirstBit mask k)
+      → Clear bytes (start + k) × Found bytes (start + k)
+  matched prefix k hit =
+      (extend bytes start k prefix λ j below.
+          sym (at_lane j (omega only (below, hit.0))) ∙ hit.1.0 j below,
+        λ _. sym (at_lane k hit.0) ∙ hit.1.1)
+
+pub nul_len_simd-returns-then-mask-ne0-clause-clear {𝓁} :
+    needs.nul_len_simd-returns-then-mask-ne0-clause-clear-goal {𝓁}
+nul_len_simd-returns-then-mask-ne0-clause-clear g it =
+    (matched it.args.rest.now it.loop-i.i g.W it.index.ensures.value it.zero_mask-mask.ensures.marks
+        it.loop-i.invariant.1 it.first_lane.result it.first_lane.ensures.value).0
+
+pub nul_len_simd-returns-then-mask-ne0-clause-found {𝓁} :
+    needs.nul_len_simd-returns-then-mask-ne0-clause-found-goal {𝓁}
+nul_len_simd-returns-then-mask-ne0-clause-found g it =
+    (matched it.args.rest.now it.loop-i.i g.W it.index.ensures.value it.zero_mask-mask.ensures.marks
+        it.loop-i.invariant.1 it.first_lane.result it.first_lane.ensures.value).1
+
+pub nul_len_simd-loop-i-preserved {𝓁} : needs.nul_len_simd-loop-i-preserved-goal {𝓁}
+nul_len_simd-loop-i-preserved g it =
+    let next = entire it.args.rest.now it.loop-i.i g.W it.index.ensures.value
+        it.zero_mask-mask.ensures.marks it.loop-i.invariant.1 it.if-mask-ne0.is in
+    (omega only (it.loop-i-test.is, it.len.ensures.value, it.i.is), rw it.i.is next)
+
+pub nul_len_simd-returns-then-mask-ne0-2-clause-clear {𝓁} :
+    needs.nul_len_simd-returns-then-mask-ne0-2-clause-clear-goal {𝓁}
+nul_len_simd-returns-then-mask-ne0-2-clause-clear g it =
+    (matched it.args.rest.now it.loop-i.i 16 it.index-then-i-len.ensures.value
+        it.zero_mask-mask-then-i-len.ensures.marks it.loop-i.invariant.1
+        it.first_lane-then-mask-ne0.result it.first_lane-then-mask-ne0.ensures.value).0
+
+pub nul_len_simd-returns-then-mask-ne0-2-clause-found {𝓁} :
+    needs.nul_len_simd-returns-then-mask-ne0-2-clause-found-goal {𝓁}
+nul_len_simd-returns-then-mask-ne0-2-clause-found g it =
+    (matched it.args.rest.now it.loop-i.i 16 it.index-then-i-len.ensures.value
+        it.zero_mask-mask-then-i-len.ensures.marks it.loop-i.invariant.1
+        it.first_lane-then-mask-ne0.result it.first_lane-then-mask-ne0.ensures.value).1
+
+pub nul_len_simd-loop-i-2-init {𝓁} : needs.nul_len_simd-loop-i-2-init-goal {𝓁}
+nul_len_simd-loop-i-2-init g it =
+    elim it.after-if-width-eq32.branch [
+      | inl way ↦
+        let next = entire it.args.rest.now it.loop-i.i 16 way.index-then-i-len.ensures.value
+            way.zero_mask-mask-then-i-len.ensures.marks it.loop-i.invariant.1 way.if-mask-ne0-then-i-len.is in
+        (omega only (way.i-is, way.i.is, way.if-i-len.is, way.len-then-width-eq32.ensures.value),
+          rw (way.i-is, way.i.is) next)
+      | inr way ↦ rw way.i-is it.loop-i.invariant
+    ]
+
+pub nul_len_simd-returns-then-rest-eq0-clause-found {𝓁} :
+    needs.nul_len_simd-returns-then-rest-eq0-clause-found-goal {𝓁}
+nul_len_simd-returns-then-rest-eq0-clause-found g it below =
+    grind_qf only (it.if-rest-eq0.is, it.element-rest.is,
+        get_elem?-eq-get_or it.args.rest.now 0 below)
+
+pub nul_len_simd-loop-i-2-preserved {𝓁} : needs.nul_len_simd-loop-i-2-preserved-goal {𝓁}
+nul_len_simd-loop-i-2-preserved g it =
+    let bytes = it.args.rest.now in
+    let start = it.loop-i-2.i in
+    let below : start < length bytes = omega only (it.loop-i-2-test.is, it.len-2.ensures.value) in
+    let next = extend bytes start 1 it.loop-i-2.invariant.1 λ k small.
+        grind_qf only (small, it.if-rest-eq0.is, it.element-rest.is, get_elem?-eq-get_or bytes 0 below) in
+    (omega only (below, it.i.is), rw it.i.is next)

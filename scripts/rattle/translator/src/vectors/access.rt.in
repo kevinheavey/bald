@@ -1,0 +1,40 @@
+use crate::x86_64::__m@bits@i;
+
+#[inline(always)]
+pub unsafe fn @prefix@_loadu_si@bits@(p: *const __m@bits@i) -> __m@bits@i
+    ghost share: { specs.Share }
+    ghost bytes: { specs.Bytes }
+    ghost model: { specs.Model }
+    requires* { specs.shared_bytes p share (specs.size_of {0} specs.@type@) bytes }
+    requires* { specs.read_as specs.@type@ bytes model }
+    ensures* { specs.fact (result-model ≡ model) }
+    ensures* { specs.shared_bytes p share (specs.size_of {0} specs.@type@) bytes }
+{
+    unsafe { core::operations::load_unaligned(p) }
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_load_si@bits@(p: *const __m@bits@i) -> __m@bits@i
+    ghost model: { specs.Model }
+    requires* { specs.value_at specs.@type@ p model }
+    ensures* { specs.fact (result-model ≡ model) }
+    ensures* { specs.room_at specs.@type@ p }
+{
+    unsafe { core::operations::load(p) }
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_store_si@bits@(p: *mut __m@bits@i, a: __m@bits@i)
+    requires* { specs.room_at specs.@type@ p }
+    ensures* { specs.value_at specs.@type@ p a-model }
+{
+    unsafe { core::operations::store(p, a) }
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_storeu_si@bits@(p: *mut __m@bits@i, a: __m@bits@i)
+    requires* { specs.bytes_at p (specs.size_of {0} specs.@type@) }
+    ensures* { specs.stored_at specs.@type@ p a-model }
+{
+    unsafe { core::operations::store_unaligned(p, a) }
+}

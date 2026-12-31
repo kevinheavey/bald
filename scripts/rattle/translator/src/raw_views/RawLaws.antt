@@ -1,0 +1,188 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from tests/programs/owner/pointer. A raw table owns no receiver.
+mod RawLaws {𝓁} where
+from Rattle.TRANSLATED.specs.RawView use TokenFields, absent, token_value
+use Rattle.TRANSLATED.specs.RawView as token_specs
+use Rattle.TRANSLATED.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌∗◌, ◌⊢◌, Assertion
+from RattleAssertions.Quantifiers use exists
+from RattleContracts.Copy {𝓁} use start_reading
+from RattleContracts.Objects {𝓁} use with_tag
+from RattleContracts.Proofs.Dyn {𝓁} use object_map, object_twice, table_of, with_listed
+from RattleDescriptions.DataType {𝓁} use fixed_in
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Builtin {𝓁} use field_names
+from RattleOwnership.Formula {𝓁} use Definition, fown, fpoints
+from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
+from RattleOwnership.Model use Model, pair
+from RattleOwnership.Name {𝓁} use
+    Name, Subtype, a_witness, arg_0, arg_1, args, concrete_of, datum, fixed, item, sub_args,
+    sub_nothing, sub_item
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleOwnership.Values use pointer_of
+from RattleSep.Places.Laws {𝓁} use points_join, points_split
+from RattleSep.Script {𝓁} use both_twice
+from RattleSpecs.Markers {𝓁} use CopyLaws
+from RattleSpecs.Objects {𝓁} use Thin
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    add_emp, alone, along, assoc', choosing₁, comm, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, update, ◌>>=◌, ◌>>◌
+from RattleSpecs.Tables use Tagged
+from RattleStatements.Proofs.DataType {𝓁} use same_fixed_part
+from RattleTypes.Builtin.Shared {𝓁} use
+    both_included, freeze_bytes, readable, some_twice, borrow_peek
+from RattleTypes.Pin {𝓁} use never_pinned
+from RattleTypes.Rules.Borrows {𝓁} use fractured_included, fractured_twice
+from RattleTypes.Rules.Ownership {𝓁} use
+    Shares, look, pack, unpack, subtype
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, sym
+
+abbrev definition : ⦃D : Declarations⦄ → Concrete → Name → Definition
+definition c K = token_specs.definition c K
+
+abbrev pub __rattle_raw-Token : Name → Name
+__rattle_raw-Token = types.__rattle_raw-Token-name
+
+abbrev pub token_type : Name → Concrete
+token_type K = concrete_of (__rattle_raw-Token K)
+
+abbrev arguments : (Self : Concrete) (K : Name) → Name
+arguments Self K = args (fixed (field_names [ datum (a_witness Self) ])) (field_names [ K ])
+
+abbrev named : (Self : Concrete) (K : Name) → Name
+named Self K = item Self types.__rattle_raw-Token-head.id (arguments Self K)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  abbrev pub meaning : (arguments : Name) → Definition
+  meaning a = definition (fixed_in a).self (arg_0 (arg_1 a))
+
+  mod _ (it : Defines types.__rattle_raw-Token-head.id meaning) where
+    mod _ (Self : Concrete) (m : Model) where
+      packed : (K T : Name) (z : Tagged m) (table marker : Value)
+          → table_of T K z.tag table
+            ⊢ own (named Self K) m (token_value Self table marker)
+      packed K T z table marker =
+          let v = token_value Self table marker in
+          let words : TokenFields Self v = record {
+            table = table;
+            marker = marker;
+            are = refl;
+          } in
+          choosing _ words
+            (choosing₁ _ (T, z) (
+              alone
+              ⨾ with_listed T K z.tag table _))
+          ⨾ same (defining ((definition Self K).owned m v))
+          ⨾ pack m v it Self (arguments Self K)
+
+    pub token_in : (K T : Name) (tag x : Model) (table marker : Value)
+        → table_of T K tag table
+          ⊢ own (__rattle_raw-Token K) (pair tag x) (token_value (token_type K) table marker)
+    token_in K T tag x = packed (token_type K) (pair tag x) K T (with_tag tag x)
+
+-- Adapted from core/proofs/Unsafe/Any. Copies share the read-only table.
+left_below : {a b : Name} → Subtype a b → Subtype (arg_0 a) (arg_0 b)
+left_below (sub_args s _) = s
+left_below _ = sub_nothing
+
+right_below : {a b : Name} → Subtype a b → Subtype (arg_1 a) (arg_1 b)
+right_below (sub_args _ s) = s
+right_below _ = sub_nothing
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  mod _ (it : Defines types.__rattle_raw-Token-head.id meaning)
+      (c : Concrete) (a : Name) (m : Model) where
+    abbrev token_name : Name
+    token_name = item c types.__rattle_raw-Token-head.id a
+
+    abbrev body : Value → Assertion
+    body v = mean ((meaning a).owned m v)
+
+    -- A client proving a read can inspect the physical table word. This
+    -- yields only the tag and table evidence, never a borrow of the data.
+    pub value_out : (v : Value) → own token_name m v ⊢ body v
+    value_out v = unpack c m v it a λ b below.
+        along (λ x. mean ((definition x (arg_0 (arg_1 b))).owned m v))
+          (ap (λ x. x.self) (same_fixed_part below))
+        ⨾ for_each λ z. choosing _ z (
+            add_emp ⨾ object_map absent absent emp m (pointer_of z.table) z.table
+                (left_below (right_below below)) λ _ _. second _)
+
+    value_in : (v : Value) → body v ⊢ own token_name m v
+    value_in v = pack m v it c a
+
+    body_twice : (v : Value) → body v ⊢ body v ∗ body v
+    body_twice v = some_twice λ z.
+        object_twice (arg_0 (arg_1 a)) absent m (pointer_of z.table) z.table
+          λ _ _. alone
+
+  pub token_copies : Defines types.__rattle_raw-Token-head.id meaning → (a : Name)
+      → CopyLaws (item (fixed_in a).self types.__rattle_raw-Token-head.id a)
+  token_copies it a =
+      let c = (fixed_in a).self in
+      record {
+        is_unpin = never_pinned it (λ _. refl) c a;
+        twice = λ m v.
+            value_out it c a m v ⨾ body_twice it c a m v ⨾ mono (value_in it c a m v) (value_in it c a m v);
+        read = λ κ τ m p live.
+            let seen = exists λ v. readable c κ p v ∗ body it c a m v in
+            let shares : (b : Name) (β : Lifetime) → Subtype b a
+                  → Shares (item c types.__rattle_raw-Token-head.id b) (meaning b) τ.lifetime κ β m p seen =
+                λ b β below.
+              let T = token_name it c b m in
+              let out = λ (v : Value). subtype m _ (sub_item below) ⨾ value_out it c a m v in
+              record {
+                  begins = λ r G σ lasts _. by do
+                    begin [ "borrow", "alive" ]
+                    update [ "borrow", "alive" ] [ "all" ] (freeze_bytes G σ T r m p lasts)
+                    v ← obtain "all" itself
+                    _ ← obtain "all" itself
+                    have [ "all" ] [ "word", "borrow", "alive" ] itself
+                    update [ "borrow", "alive" ] [ "key", "_", "alive" ] (
+                        borrow_peek G (body it c b m v) σ (fown T m v) lasts (
+                          value_out it c b m v
+                          ⨾ body_twice it c b m v
+                          ⨾ mono (value_in it c b m v) itself))
+                    finish [ "word", "key", "alive" ] (
+                        assoc' _ _ _ ⨾ mono
+                          (mono (along (λ x. readable x β p v) (sym (ap (λ x. x.self) (same_fixed_part below))))
+                                itself ⨾ choosing _ v itself) itself);
+                  begins_pinned = tt;
+                  twice = for_each λ v.
+                      both_twice (fractured_twice _ _) (body_twice it c b m v)
+                      ⨾ mono (choosing _ v itself) (choosing _ v itself);
+                  shortens =
+                      comm _ _
+                      ⨾ for_each_beside _ _ λ v.
+                        comm _ _
+                        ⨾ choosing _ v
+                            (both_included κ β _ _
+                              (fractured_included κ β _ ⨾ along (λ x. readable x κ p v)
+                                (ap (λ x. x.self) (same_fixed_part below)))
+                              (second _ ⨾ value_in it c b m v ⨾ out v));
+                } in
+            by do
+              begin [ "key", "alive" ]
+              update [ "key", "alive" ] [ "key", "alive" ] (look c τ m p seen it a live shares)
+              v ← obtain "key" itself
+              have [ "key" ] [ "word", "key" ] (mono itself (value_in it c a m v))
+              update [ "word", "alive" ] [ "word" ] (
+                  start_reading (λ q. fpoints c q p v) τ
+                    (record {
+                      split = λ q. points_split _ _ _ _;
+                      join = λ q. points_join _ _ _ _ _;
+                    })
+                    live)
+              finish [ "word", "key" ] (choosing _ v itself);
+      }

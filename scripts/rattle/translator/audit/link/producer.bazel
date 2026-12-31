@@ -1,0 +1,26 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+
+rattle_library(
+    name = "producer",
+    cc_deps = [],
+    deps = ["//library/std", "@RELR@"],
+    debug_assertions = False,
+    const_eval = True,
+)
+
+rattle_exports(name = "exports", crate = ":producer")
+
+cc_binary(
+    name = "shared_image",
+    linkshared = True,
+    linkopts = ["-Wl,-z,nodelete", "-Wl,-soname,libbald_relr.so"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "shared",
+    crate = ":producer",
+    image = ":shared_image",
+    o3 = True,
+)

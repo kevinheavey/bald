@@ -1,0 +1,27 @@
+mod api;
+use api::exercise;
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+
+static SELECTED: AtomicU8 = AtomicU8::new(0);
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+fn choose_wide() -> bool {
+    let use_wide = use_wide_vectors() == 1;
+    SELECTED.store(if use_wide { 32 } else { 16 }, Ordering::Relaxed);
+    CALLS.fetch_add(1, Ordering::Relaxed);
+    use_wide
+}
+
+pub fn run() -> u8 {
+    exercise();
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+
+    // Exercise both implementations on the supported host and check that
+    // changing the entry doesn't re-enter the resolver.
+    write(&SLOT, narrow);
+    exercise();
+    write(&SLOT, wide);
+    exercise();
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+    SELECTED.load(Ordering::Relaxed)
+}

@@ -1,0 +1,12 @@
+{
+  "host": {
+    "Cargo.lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
+    "crates/bald-layout-records/src/relr.rs": "607f9a0adf3315f3bdba9e319b12f6199f83148dae0c143822d2e73b7c7a54b1",
+    "crates/bald-layout-settle/src/generation.rs": "f89e9a70159c4f623f14cf74b6e24aaae9952b9ca63d93a17401d417b36e9989",
+    "crates/bald-layout-types/src/lib.rs": "5af0a4238212604a3296dba42f1efed7dc66bc8542112f1ae593ebe52c767dd4",
+    "crates/bald-relr-collect/Cargo.toml": "7ef097108a029a1ebb13e621161e373d92c66cff74c3c51e7cc12dadc9bbfb75",
+    "crates/bald-relr-collect/src/lib.rs": "81d808bc5cb1ea2cf3acf0f9a2cbd9f2577adf1578a6a28e1f5b522047ad4e0e"
+  },
+  "label": "//bald_translated/8be40788d79a42ea4fb62711d279bbd47009a7c4674f48b425847b6f8318c303/bald_elf_relr",
+  "source": "586cc73713175f0b296cf8aadd6f20a2b307631cd3b1b8467223886afd501063"
+}

@@ -1,0 +1,31 @@
+fn main() {
+    for mode in 0usize..3 {
+        let inputs = open(mode);
+        let mut ranges = Vec::new();
+        let mut total = 0usize;
+        for i in [2usize, 0, 3, 1] {
+            let bytes = file(&inputs, i);
+            let start = bytes.as_ptr() as usize;
+            assert_eq!(bytes[0], 10 + i as u8);
+            println!("view {} {} {} {}", mode, i, start, bytes.len());
+            total += bytes.len();
+            ranges.push((start, bytes.len()));
+        }
+        let mut chunks = if total < 256 << 20 { Vec::new() } else { input_discard_chunks(ranges, 4096) };
+        assert_eq!(chunks.is_empty(), mode == 0);
+        // Reject both a partial pair and a full-length, corrupted plan.
+        assert!(!submit(&inputs, &[1usize], 4));
+        if !chunks.is_empty() {
+            let address = chunks[0];
+            chunks[0] = 0;
+            assert!(!submit(&inputs, &chunks, 4));
+            chunks[0] = address;
+        }
+        assert!(submit(&inputs, &chunks, 4));
+        for i in 0usize..4 {
+            let bytes = file(&inputs, i);
+            assert_eq!(bytes[0], 10 + i as u8);
+            assert_eq!(bytes[bytes.len() - 1], 10 + i as u8);
+        }
+    }
+}

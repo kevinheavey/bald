@@ -1,0 +1,6 @@
+from RattleAssembly.Body use Body
+from RattleAssembly.Notation use prefetcht0, at, rdi, ret
+from std.List use [], ◌∷◌
+
+abbrev pub t0 : Body
+t0 = record { code = [ prefetcht0 (at rdi 0), ret ]; Claims = Unit }

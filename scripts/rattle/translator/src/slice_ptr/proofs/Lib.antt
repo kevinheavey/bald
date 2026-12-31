@@ -1,0 +1,17 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+mod SliceStart
+pub from Rattle.rt_slice_ptr.crate.proofs.SliceStart use
+    __rattle_slice_start-address-by_hand
+
+mod MutStart
+pub from Rattle.rt_slice_ptr.crate.proofs.MutStart use
+    mut_start-address-by_hand
+
+mod Access
+pub from Rattle.rt_slice_ptr.crate.proofs.Access use
+    access-impl-Slice-T-as_ref-by_hand, access-impl-Slice-T-as_mut-by_hand
+
+mod Pointers
+pub from Rattle.rt_slice_ptr.crate.proofs.Pointers use
+    pointers-non_null-by_hand, pointers-expose-by_hand

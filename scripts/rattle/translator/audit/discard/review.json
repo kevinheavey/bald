@@ -1,0 +1,16 @@
+{
+  "abi_and_contracts": "2715be4b5ec6b240815da9dfc846ce37c6993a28a0d75bde8de6e06e29fd3d97",
+  "build_sha256": "783cf0e7ed54766beedd774ec780c656e4b426aa1601af467e6dcc2947ad4c71",
+  "cargo_lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
+  "cargo_sources": "80c588e5899ce500882388f9986ed04e4690dfba18b860b1d7a844baf0252f16",
+  "client_sha256": "cf1a93e21150050ff4b7119108613151706013153556aa9bbf8a1b9a1256a83e",
+  "host_sha256": "62dce9ff512b31dc09fcbd35ba54e0c54159bd47a1d3d3cfa5a4911ff6c5ba30",
+  "imports": [
+    "Inputs::impl-Drop::drop",
+    "file",
+    "open",
+    "submit"
+  ],
+  "shim_sha256": "56327bb3459dc14c68b80fb1d3366624d646e252ada724d2ab886d2fee639d8f",
+  "target": "x86_64-unknown-linux-gnu"
+}

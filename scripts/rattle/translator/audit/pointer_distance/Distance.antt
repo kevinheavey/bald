@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod specs ⦃this_target : ThisTarget⦄ where
+from RattleLanguage.Value use Pointer
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Target use signed_word
+from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
+
+abbrev pub distance : Pointer → Pointer → ℤ
+distance start end = wrap (signed_word this_target.target) (pos end.address -ℤ pos start.address)

@@ -1,0 +1,10 @@
+#![dialect(Rattle)]
+
+// Select the comparison whose contract relates membership to equality.
+#[inline]
+#[total]
+pub(super) fn present(path: &[u8]) -> bool
+    ensures { (result ≡ false) ↔ specs.Ready path.now }
+{
+    path.contains(&0)
+}

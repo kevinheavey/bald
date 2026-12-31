@@ -1,0 +1,15 @@
+use super::{Entry, SLOT, lookup, write};
+use vector_scan::{narrow, wide};
+
+#[cold]
+pub unsafe fn resolve(rest: &[u8]) -> usize {
+    let use_wide = choose_wide();
+    let implementation: Entry = if use_wide { wide } else { narrow };
+    write(&SLOT, implementation);
+    unsafe { implementation(rest) }
+}
+
+#[inline(always)]
+fn nul_len(rest: &[u8]) -> usize {
+    lookup(rest)
+}

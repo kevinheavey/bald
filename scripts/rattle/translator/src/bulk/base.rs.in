@@ -1,0 +1,3 @@
+pub(crate) trait Append<A> {
+    fn __rt_extend<I: IntoIterator<Item = A>>(&mut self, items: I);
+}

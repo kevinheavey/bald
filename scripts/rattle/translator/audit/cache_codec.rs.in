@@ -1,0 +1,95 @@
+// Instantiations come from rustc's application and test observations.
+fn decode(cursor: &mut Cursor<'_>, size: usize) -> Option<u8> {
+    cursor.take(size).map(|raw| raw[0] ^ raw[raw.len() - 1])
+}
+
+macro_rules! widths {
+    ($($n:literal),+) => {
+        fn count(c: &mut Cursor<'_>, width: usize) -> Option<usize> {
+            match width { $($n => c.count::<$n>(),)+ _ => unreachable!() }
+        }
+        fn list(c: &mut Cursor<'_>, width: usize, calls: &mut usize) -> Option<Vec<u8>> {
+            match width {
+                $($n => c.list::<$n, _>(|c| {
+                    *calls += 1;
+                    decode(c, $n)
+                }),)+
+                _ => unreachable!()
+            }
+        }
+        fn cases() {
+            $(check_width($n);)+
+        }
+    }
+}
+widths!(/*WIDTHS*/);
+
+fn check_width(width: usize) {
+    let mut checked = 0;
+    let mut accepted = 0;
+    for number in [0usize, 1, 2, 7, 8, 9, usize::MAX] {
+        let mut buf = number.to_le_bytes().to_vec();
+        for i in 0..9 * width + 1 {
+            buf.push((i ^ (i >> 3)) as u8);
+        }
+        for end in 0..=buf.len() {
+            let valid = end >= 8 && number <= (end - 8) / width;
+            let payload = if end < 8 { 0 } else { 8 };
+            let mut c = Cursor::new(&buf[..end]);
+            assert_eq!(count(&mut c, width), if valid { Some(number) } else { None });
+            assert_eq!(c.remaining(), &buf[payload..end]);
+            let mut c = Cursor::new(&buf[..end]);
+            let mut calls = 0;
+            let result = list(&mut c, width, &mut calls);
+            if valid {
+                let out = result.unwrap();
+                assert_eq!(out.len(), number);
+                assert_eq!(calls, number);
+                for i in 0..number {
+                    let at = 8 + i * width;
+                    assert_eq!(out[i], buf[at] ^ buf[at + width - 1]);
+                }
+                assert_eq!(c.remaining(), &buf[8 + number * width..end]);
+                accepted += 1;
+            } else {
+                assert!(result.is_none());
+                assert_eq!(calls, 0);
+                assert_eq!(c.remaining(), &buf[payload..end]);
+            }
+            checked += 1;
+        }
+    }
+    println!("width {width} {checked} {accepted}");
+}
+
+fn checksum(length: usize) {
+    let payload: Vec<u8> = (0..length).map(|i| (i ^ (i >> 8)) as u8).collect();
+    let mut stamp = Checksum::<4>::new(b"Bald");
+    stamp.blob(&payload);
+    let mut bytes = stamp.seal();
+    let size = 12 + length;
+    assert_eq!(&bytes[..4], b"Bald");
+    assert_eq!(&bytes[4..12], &length.to_le_bytes());
+    assert_eq!(&bytes[12..size], &payload);
+    let mut c = Cursor::new(&bytes[size..]);
+    let sum = c.word().unwrap();
+    assert!(c.is_done());
+    bytes[2] ^= 4;
+    assert_eq!(Checksum::<4>::unseal(&bytes), Some(&bytes[..size]));
+    for index in [4, 11, size - 1, size, size + 7] {
+        bytes[index] ^= 0x80;
+        assert!(Checksum::<4>::unseal(&bytes).is_none());
+        bytes[index] ^= 0x80;
+    }
+    println!("checksum {length} {sum}");
+}
+
+fn main() {
+    wire_tests::run();
+    tuple_tests::run();
+    println!("tests 7 3");
+    cases();
+    for length in [/*LENGTHS*/] {
+        checksum(length);
+    }
+}

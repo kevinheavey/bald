@@ -1,0 +1,255 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from tests/programs/owner/pointer.
+from RattleGenerated.Prelude use ThisTarget
+mod CallbackFunctions {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core_contracts
+use Rattle.core.mir as core_mir
+from Rattle.core.specs.Lemmas.Numbers.Widening {𝓁} use is_ref_dyn, words_of
+from Rattle.core.specs.Lemmas.Objects.ObjectSteps {𝓁} use past_words
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, callee_floor, calls_down, naming_latest_pointer, passing_in,
+    rewriting_latest, scalars, the_callee, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, for_ever, live_inside
+from Rattle.core.specs.Lemmas.Written use impossible
+use Rattle.core.types {𝓁} as core_types
+use Rattle.TRANSLATED.contracts {𝓁} as contracts
+use Rattle.TRANSLATED.crate.contracts {𝓁} as private
+use Rattle.TRANSLATED.crate.goals {𝓁} as goals
+from Rattle.TRANSLATED.crate.proofs.CallbackLaws {𝓁} use key_copies, key_in, key_out
+use Rattle.TRANSLATED.crate.src
+use Rattle.TRANSLATED.mir
+from Rattle.TRANSLATED.specs use definition
+use Rattle.TRANSLATED.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Proofs.Dyn {𝓁} use ref_dyn_in, with_listed
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleLanguage.Layout use
+    Layout, extent_of, arrange, is_supported, layout_of, layout_within, shape_from
+from RattleLanguage.Layout.Rules use arrangement_of
+from RattleLanguage.Layout.Scalars use unit_layout
+from RattleLanguage.Layout.Shapes use aggregate_layout, tags_differ
+from RattleLanguage.Options use bind, traverse
+from RattleLanguage.Proofs.Options use only_if_found
+from RattleLanguage.Syntax use Ty, u8, Repr
+from RattleLanguage.Types use Concrete, next_arg, no_args
+from RattleLanguage.Value use Value, ptr
+from RattleOwnership.Model use left_of, nil, pair
+from RattleOwnership.Name {𝓁} use concrete_of, life_in, elastic, item, Name
+from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Source {𝓁} use SourceType, unit_source, unsigned_source
+from RattleOwnership.Values use
+    first_value, pointer_of, type_align, type_size, HasLayout, HasVariants, layout_for,
+    layout_if_any, or_else, shape_for
+from RattleSep.Places.Typing use layout_is, declared_variants, has_layout_if, structure_of
+from RattleSep.Places.Variants use deeper
+from RattleSep.Statements.Known use Known
+from RattleSep.Statements.Scalars use as_raw
+from RattleSep.Statements.Steps {𝓁} use returning, rewriting
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Markers {𝓁} use CopyLaws
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, choosing₁, first, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use have, obtain₁, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Proofs.Floors {𝓁} use same_floor
+from RattleStatements.Proofs.Rows {𝓁} use row_declared
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Observing use observed_always
+from RattleTypes.Rules.Ownership {𝓁} use pack_shared_empty, shared_lengthen
+from RattleTyping.Givens {𝓁} use use_among
+from std.Bool use false≢true, false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, Option, none-ne-some, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌, subst
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ (K : Known) (T : Name)
+    (given : K.types types.__rattle_callback-Stamp-head.id ≡ some mir.__rattle_callback-Stamp)
+    (pd : K.types core_types.marker-PhantomData-head.id ≡ some core_mir.marker-PhantomData) where
+  -- Adapted from RattleContractsTests.Async.Local.Drive. Compute both
+  -- layers from their declarations, including the PhantomData field.
+  abbrev phantom : Concrete
+  phantom = concrete_of (core_types.marker-PhantomData-name T)
+  abbrev empty_shape : RattleLanguage.Layout.Shapes.Shape
+  empty_shape = shape_from (arrangement_of S.declarations.target core_mir.marker-PhantomData.repr [ [] ]) [ [] ]
+  abbrev empty_layout : Layout
+  empty_layout = aggregate_layout S.declarations.target phantom empty_shape
+
+  phantom_layout : (l : Layout)
+      → layout_within S.declarations S.declarations.limits.max_type_depth phantom ≡ some l
+      → empty_layout ≡ l
+  phantom_layout l found =
+      let D = S.declarations in
+      let full = deeper D.limits.max_type_depth phantom l found in
+      let h = has_layout_if phantom l full in
+      let def = K.has_types core_types.marker-PhantomData-head.id core_mir.marker-PhantomData pd in
+      let dec : HasVariants phantom false [ [] ] =
+        declared_variants def (next_arg (concrete_of T) no_args) refl in
+      let chosen : arrange D core_mir.marker-PhantomData.repr [ [] ] [ [] ] ≡ some (shape_for phantom) =
+        (λ i. bind (sym def i) λ definition. bind (sym dec.variants_are i) λ each.
+          bind (traverse (traverse (layout_within D D.limits.max_type_depth)) each)
+            (arrange D definition.repr each))
+        ∙ (structure_of h dec).has_shape in
+      let is = (only_if_found (tags_differ empty_shape.tags
+        && is_supported D.target core_mir.marker-PhantomData.repr [ [] ] empty_shape) empty_shape chosen).1 in
+      ap (aggregate_layout D.target phantom) is ∙ (structure_of h dec).is ∙ layout_is phantom l full
+
+  abbrev stamp_type : Concrete
+  stamp_type = concrete_of (types.__rattle_callback-Stamp-name T)
+  abbrev fields : List (List Concrete)
+  fields = [ [ phantom ] ]
+  abbrev rep : Repr
+  rep = mir.__rattle_callback-Stamp.repr
+
+  declared : HasVariants stamp_type false fields
+  declared = declared_variants
+      (K.has_types types.__rattle_callback-Stamp-head.id mir.__rattle_callback-Stamp given)
+      (next_arg (concrete_of T) no_args) refl
+
+  extent : (o : Option Layout)
+      → layout_within S.declarations S.declarations.limits.max_type_depth phantom ≡ o
+      → bind (bind (bind o λ l. some [ l ]) λ ls. some [ ls ])
+          (arrange S.declarations rep fields) ≡ some (shape_for stamp_type)
+      → ((shape_for stamp_type).size ≡ 0) × ((shape_for stamp_type).align ≡ 1)
+  extent none _ e = absurd (none-ne-some _ e)
+  extent (some l) found e =
+      let shape = shape_from (arrangement_of S.declarations.target rep
+        [ [ extent_of empty_layout ] ]) [ [ empty_layout ] ] in
+      let chosen = ap (λ x. arrange S.declarations rep fields [ [ x ] ]) (phantom_layout l found) ∙ e in
+      let is = (only_if_found
+          (tags_differ shape.tags && is_supported S.declarations.target rep fields shape) shape chosen).1 in
+      (λ i. (sym is i).size, λ i. (sym is i).align)
+
+  stamp_shape : HasLayout stamp_type
+      → ((shape_for stamp_type).size ≡ 0) × ((shape_for stamp_type).align ≡ 1)
+  stamp_shape h =
+      let D = S.declarations in
+      let is_declared = K.has_types types.__rattle_callback-Stamp-head.id mir.__rattle_callback-Stamp given in
+      extent _ refl (
+        (λ i. bind (sym is_declared i) λ definition. bind (sym declared.variants_are i) λ each.
+          bind (traverse (traverse (layout_within D D.limits.max_type_depth)) each)
+            (arrange D definition.repr each))
+        ∙ (structure_of h declared).has_shape)
+
+  stamp_is_empty : (found : Option Layout)
+      → layout_of S.declarations stamp_type ≡ found
+      → (type_size stamp_type ≡ 0) × (type_align stamp_type ≡ 1)
+  unfolding layout_for layout_if_any
+  stamp_is_empty none e =
+      (λ i. (or_else unit_layout (e i)).size, λ i. (or_else unit_layout (e i)).align)
+  stamp_is_empty (some it) e =
+      let h = has_layout_if stamp_type it e in
+      let is = sym (structure_of h declared).is in
+      ((λ i. (is i).size) ∙ (stamp_shape h).0, (λ i. (is i).align) ∙ (stamp_shape h).1)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub __rattle_callback-keep-by_hand : goals.__rattle_callback-keep
+  __rattle_callback-keep-by_hand G B g uses met _ =
+      let has = use_among G B.callees goals.__rattle_callback-keep-uses uses in
+      let T = g.T.name in
+      let M : SourceType = record { name = types.__rattle_callback-Stamp-name T; Value = Unit; decode = λ _ _. tt } in
+      let forget_type = core_contracts.object-hidden-impl-Table-T-D-into_raw-contract in
+      implementing_plain src.__rattle_callback-keep [ concrete_of T, concrete_of g.D.name ] private.__rattle_callback-keep-contract none
+        B g (known_by G B.callees goals.__rattle_callback-keep-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let tag = left_of a.models
+          have [ "pre" ] [ "table" ] (first _ ⨾ first _)
+          _ ←
+              invoking τ t
+                (bounded_callee G B forget_type (record { T = M; D = g.D })
+                  (has (calls_function forget_type) refl) (tt, (live_inside G B (life_in T) met.0, (met.1.0, tt))))
+                (passing_in [] [ tag ] [ first_value a.values ]) [ "table" ] "table"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (alone
+                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
+          (_, table) ← obtain "table" itself
+          have [ "table" ] [ "result", "_", "table" ] itself
+          is_table ← obtain "result" itself
+          rewriting_latest refl is_table
+          past_words refl
+          returning refl
+          leaving [ "table" ] refl (
+              choosing _ (pair tag nil) (
+                key_in (has contracts.__rattle_callback-Key-ownership refl) g.D.name T tag nil table _
+                ⨾ with_plain λ π. record { lower = (π, nil, refl, refl) }))
+
+  pub __rattle_callback-impl-Copy-for-Key-D-by_hand : goals.__rattle_callback-impl-Copy-for-Key-D
+  __rattle_callback-impl-Copy-for-Key-D-by_hand _ _ _ has (item _ _ a) is_it _ =
+      subst CopyLaws (λ i. item (is_it.lower.1 i) (is_it.lower.2 i) a) (key_copies has.0 a)
+  __rattle_callback-impl-Copy-for-Key-D-by_hand _ _ _ _ (elastic _ _ _) is_it _ =
+      absurd (false≢true (sym is_it.lower.0))
+  __rattle_callback-impl-Copy-for-Key-D-by_hand _ _ _ _ _ is_it _ = impossible is_it
+
+  pub __rattle_callback-impl-Key-D-methods-by_hand : goals.__rattle_callback-impl-Key-D-methods
+  __rattle_callback-impl-Key-D-methods-by_hand G B g uses _ _ =
+      let has = use_among G B.callees goals.__rattle_callback-impl-Key-D-methods-uses uses in
+      let known = known_by G B.callees goals.__rattle_callback-impl-Key-D-methods-uses uses in
+      let K = g.D.name in
+      let from_parts = core_contracts.object-impl-RefDyn-a-D-from_parts-contract in
+      let its_rows = core_contracts.object-impl-RefDyn-a-D-from_parts-rows in
+      implementing_plain src.__rattle_callback-impl-Key-D-methods [ concrete_of K ] contracts.__rattle_callback-impl-Key-D-methods-contract none B g known refl refl
+        λ no_limit (a, _) τ t during suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let m = left_of a.models
+          have [ "pre" ] [ "object" ] (
+              first _
+              ⨾ first _
+              ⨾ key_out (has contracts.__rattle_callback-Key-ownership refl) K m (first_value a.values))
+          w ← obtain "object" itself
+          let table = w.table
+          rewriting 0 refl (sym w.are)
+          past_words refl
+          let cast = core_contracts.ptr-non_null-impl-NonNull-T-cast-contract
+          v ←
+              invoking τ t
+                (the_callee G B cast (record { T = unit_source; U = unsigned_source u8 })
+                  (has (calls_function cast) refl) (tt, (for_ever, (for_ever, tt))))
+                (scalars [ table ]) [] "cast" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                (and_scalar G Ty.non_null table itself ⨾ with_plain λ _. asking_only B.wanted tt)
+          let p = pointer_of v
+          naming_latest_pointer refl as_raw
+          past_words refl
+          _ ←
+              invoking τ t
+                (row_declared G from_parts its_rows lower_rank
+                  (record { lifetime-a = []; D = g.D; D-lives = [] }) B.wanted (callee_floor B 0)
+                  (callee_floor B 1) (has (calls_rows lower_rank from_parts its_rows) refl)
+                  (same_floor (callee_floor B 1)) tt (for_ever, (for_ever, tt))
+                  (row_for_index tt))
+                (ptr p, table) [] "made" refl ⊑_static (passed_on B t _ suits) (calls_down B 1)
+                itself
+          is_made ← obtain "made" itself
+          rewriting_latest refl is_made
+          past_words refl
+          returning refl
+          -- The table still dispatches through the original word. Use
+          -- the actual cast value as data, independently of provenance.
+          (hidden, z) ← obtain₁ "object" itself
+          have [ "object" ] [ "table", "proof" ] itself
+          _ ← obtain "proof" itself
+          (T, _) ← obtain₁ "proof" itself
+          (Δ, sub) ← obtain₁ "proof" itself
+          let M = types.__rattle_callback-Stamp-name T
+          update [] [ "stamp" ] (
+              pack_shared_empty _ (has contracts.__rattle_callback-Stamp-ownership refl)
+                (concrete_of M) _ [] z.inner p (stamp_is_empty known T refl refl _ refl))
+          have [ "proof", "stamp" ] [ "stamp" ] (shared_lengthen Δ hidden [] z.inner p sub)
+          have [ "table", "stamp" ] [ "object" ] (
+              choosing₁ _ (hidden, z) (with_listed hidden K z.tag table _))
+          leaving [ "object" ] refl (
+              choosing _ m (
+                ref_dyn_in (words_of core_types.object-RefDyn-head.id K) [] K m
+                  (is_ref_dyn (has core_contracts.object-RefDyn-ownership refl)) p table
+                ⨾ with_plain λ _. record { lower = refl }))

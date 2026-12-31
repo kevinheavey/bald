@@ -1,0 +1,10 @@
+mod api;
+
+fn choose_wide() -> bool {
+    use_wide_vectors() == 1
+}
+
+pub fn run() -> u8 {
+    api::exercise();
+    0
+}

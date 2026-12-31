@@ -1,0 +1,421 @@
+//! A wait status stays in the host. Admit only a question mark, a
+//! checked call to a private helper, and observations through a borrow.
+//! In particular a Copy on the Rust side cannot duplicate the handle.
+use super::*;
+use rustc_span::sym;
+
+#[derive(Default)]
+pub(super) struct Flow {
+    locals: HashMap<HirId, Status>,
+    inputs: HashMap<(DefId, usize), HirId>,
+    formats: HashMap<HirId, HashMap<usize, (Span, usize, DefId)>>,
+}
+
+struct Status {
+    span: Span,
+    parameter: bool,
+    incoming: usize,
+    moves: usize,
+    reads: usize,
+}
+
+impl Status {
+    fn new(span: Span, parameter: bool) -> Self {
+        Self { span, parameter, incoming: 0, moves: 0, reads: 0 }
+    }
+}
+
+fn result<'tcx>(tcx: TyCtxt<'tcx>, ty: ty::Ty<'tcx>) -> Option<ty::GenericArgsRef<'tcx>> {
+    let ty::Adt(adt, args) = *ty.kind() else { return None };
+    tcx.is_diagnostic_item(sym::Result, adt.did()).then_some(args)
+}
+
+fn literal_binding(p: &hir::Pat<'_>) -> Option<HirId> {
+    if let hir::PatKind::Binding(hir::BindingMode::NONE, id, _, None) = p.kind { Some(id) } else { None }
+}
+
+impl<'tcx> Commands<'tcx> {
+    pub(super) fn status_parameter(
+        &mut self,
+        owner: hir::def_id::LocalDefId,
+        index: usize,
+        param: &hir::Param<'tcx>,
+        span: Span,
+    ) -> Option<()> {
+        let tcx = self.types.tcx;
+        let sig = tcx.fn_sig(owner).instantiate_identity().skip_norm_wip().skip_binder();
+        if tcx.def_kind(owner) != DefKind::Fn
+            || tcx.visibility(owner).is_public()
+            || tcx.codegen_fn_attrs(owner).contains_extern_indicator()
+            || sig.abi() != rustc_abi::ExternAbi::Rust
+            || tcx.generics_of(owner).count() != 0
+            || span.from_expansion()
+            || param.pat.span.from_expansion()
+            || adt(*sig.inputs().get(index)?) != Some(self.status)
+        {
+            return None;
+        }
+        let id = literal_binding(param.pat)?;
+        self.waits.locals.insert(id, Status::new(span, true));
+        self.waits.inputs.insert((owner.to_def_id(), index), id);
+        self.path("wait", span);
+        Some(())
+    }
+
+    // Accept Result<T,E> -> Result<T,F> only with independent evidence
+    // about the selected implementation. Its name has no significance.
+    fn mapper(
+        &self,
+        ck: &TypeckResults<'tcx>,
+        call: &'tcx hir::Expr<'tcx>,
+        e: &'tcx hir::Expr<'tcx>,
+    ) -> Option<&'static str> {
+        let tcx = self.types.tcx;
+        let ExprKind::MethodCall(seg, receiver, [_], _) = e.kind else { return None };
+        if receiver.hir_id != call.hir_id
+            || e.span.from_expansion()
+            || seg.ident.span.from_expansion()
+            || !ck.expr_adjustments(call).is_empty()
+            || adt(result(tcx, ck.expr_ty(e))?.type_at(0)) != Some(self.status)
+        {
+            return None;
+        }
+        let def = ck.type_dependent_def_id(e.hir_id)?;
+        if self.inherent(def, adt(ck.expr_ty(call))?) && tcx.item_name(def).as_str() == "map_err" {
+            return Some("try_map_err");
+        }
+        tcx.trait_of_assoc(def)?;
+        let owner = tcx.hir_enclosing_body_owner(e.hir_id);
+        let env = ty::TypingEnv::post_analysis(tcx, owner);
+        let target = ty::Instance::try_resolve(tcx, env, def, ck.node_args(e.hir_id)).ok()??.def_id();
+        let (_, DefKind::Impl { of_trait: true }) = tcx.assoc_parent(target)? else { return None };
+        println!(
+            "command_mapper\t{}\t{}\t{}\t{}",
+            location(tcx, seg.ident.span),
+            tcx.item_name(target),
+            tcx.crate_name(target.krate),
+            tcx.def_path(target).to_string_no_crate_verbose()
+        );
+        Some("try_adapter")
+    }
+
+    pub(super) fn try_status(&mut self, ck: &TypeckResults<'tcx>, call: &'tcx hir::Expr<'tcx>) -> Option<&'static str> {
+        let tcx = self.types.tcx;
+        let output = result(tcx, ck.expr_ty(call))?;
+        if adt(output.type_at(0)) != Some(self.status) || adt(output.type_at(1)) != Some(self.io_error) {
+            return None;
+        }
+        let hir::Node::Expr(parent) = tcx.parent_hir_node(call.hir_id) else { return None };
+        let (value, how) = if matches!(parent.kind, ExprKind::MethodCall(..)) {
+            (parent, self.mapper(ck, call, parent)?)
+        } else {
+            (call, "try")
+        };
+        let hir::Node::Expr(branch) = tcx.parent_hir_node(value.hir_id) else { return None };
+        let ExprKind::Call(_, [arg]) = branch.kind else { return None };
+        let hir::Node::Expr(expr) = tcx.parent_hir_node(branch.hir_id) else { return None };
+        let ExprKind::Match(scrutinee, _, hir::MatchSource::TryDesugar(_)) = expr.kind else { return None };
+        let hir::Node::LetStmt(decl) = tcx.parent_hir_node(expr.hir_id) else { return None };
+        if arg.hir_id != value.hir_id
+            || scrutinee.hir_id != branch.hir_id
+            || adt(ck.expr_ty(expr)) != Some(self.status)
+            || !ck.expr_adjustments(value).is_empty()
+            || !ck.expr_adjustments(expr).is_empty()
+            || decl.init?.hir_id != expr.hir_id
+            || decl.ty.is_some()
+            || decl.els.is_some()
+            || decl.span.from_expansion()
+        {
+            return None;
+        }
+        let local = literal_binding(decl.pat)?;
+        self.waits.locals.insert(local, Status::new(decl.pat.span, false));
+        Some(how)
+    }
+
+    // The Rust handle implements Copy. A single written call can still
+    // consume a translated handle repeatedly in a loop or match guard.
+    // A wait inside that loop creates a fresh handle on each iteration.
+    fn single_execution(&self, local: HirId, call: HirId) -> bool {
+        let tcx = self.types.tcx;
+        let Some(block) = tcx
+            .hir_parent_iter(local)
+            .take_while(|(id, _)| id.owner == local.owner)
+            .find_map(|(id, node)| matches!(node, hir::Node::Block(_)).then_some(id))
+        else {
+            return false;
+        };
+        for (id, node) in tcx.hir_parent_iter(call) {
+            if id == block {
+                return true;
+            }
+            if id.owner != local.owner
+                || matches!(node,hir::Node::Expr(expr) if matches!(expr.kind,ExprKind::Loop(..)))
+                || matches!(node,hir::Node::Arm(arm) if arm.guard.is_some())
+            {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn use_status(&mut self, ck: &TypeckResults<'tcx>, e: &'tcx hir::Expr<'tcx>, local: HirId) -> Option<&'static str> {
+        let tcx = self.types.tcx;
+        if e.span.from_expansion()
+            || tcx.hir_enclosing_body_owner(local) != tcx.hir_enclosing_body_owner(e.hir_id)
+            || adt(ck.expr_ty(e)) != Some(self.status)
+        {
+            return None;
+        }
+        let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id) else { return None };
+        let kind = match parent.kind {
+            ExprKind::MethodCall(_, receiver, [], _)
+                if receiver.hir_id == e.hir_id && !parent.span.from_expansion() =>
+            {
+                let method = ck.type_dependent_def_id(parent.hir_id)?;
+                if !self.inherent(method, self.status) {
+                    return None;
+                }
+                match tcx.item_name(method).as_str() {
+                    "success" => "success",
+                    "code" => "code",
+                    _ => return None,
+                }
+            }
+            ExprKind::Call(f, args) if ck.expr_adjustments(e).is_empty() && !parent.span.from_expansion() => {
+                let ExprKind::Path(ref path) = f.kind else { return None };
+                let Res::Def(DefKind::Fn, target) = ck.qpath_res(path, f.hir_id) else { return None };
+                let index = args.iter().position(|a| a.hir_id == e.hir_id)?;
+                let to = *self.waits.inputs.get(&(target, index))?;
+                if !self.single_execution(local, parent.hir_id) {
+                    self.refuse("exit status transfer may repeat", e.span);
+                    return None;
+                }
+                let usage = self.waits.locals.get_mut(&local)?;
+                if usage.parameter {
+                    return None;
+                }
+                usage.moves += 1;
+                self.waits.locals.get_mut(&to)?.incoming += 1;
+                return Some("pass");
+            }
+            ExprKind::AddrOf(_, hir::Mutability::Not, _)
+                if ck.expr_adjustments(e).is_empty() && parent.span.from_expansion() =>
+            {
+                self.register_display(e, parent, self.status)?;
+                "display"
+            }
+            _ => return None,
+        };
+        self.waits.locals.get_mut(&local)?.reads += 1;
+        Some(kind)
+    }
+
+    pub(super) fn register_display(
+        &mut self,
+        e: &hir::Expr<'tcx>,
+        parent: &hir::Expr<'tcx>,
+        expected: DefId,
+    ) -> Option<()> {
+        let tcx = self.types.tcx;
+        // rustc lowers format_args! to a tuple of references and
+        // an array of calls to Argument::new_* on its fields.
+        let hir::Node::Expr(tuple) = tcx.parent_hir_node(parent.hir_id) else { return None };
+        let ExprKind::Tup(values) = tuple.kind else { return None };
+        let hir::Node::LetStmt(def) = tcx.parent_hir_node(tuple.hir_id) else { return None };
+        if !tuple.span.from_expansion() || def.init?.hir_id != tuple.hir_id {
+            return None;
+        }
+        let slot = values.iter().position(|x| x.hir_id == parent.hir_id)?;
+        let id = literal_binding(def.pat)?;
+        self.waits.formats.entry(id).or_default().insert(slot, (e.span, 0, expected));
+        Some(())
+    }
+
+    fn display_use(&mut self, ck: &TypeckResults<'tcx>, e: &'tcx hir::Expr<'tcx>, local: HirId) -> Option<()> {
+        let tcx = self.types.tcx;
+        let hir::Node::Expr(field) = tcx.parent_hir_node(e.hir_id) else { return None };
+        let ExprKind::Field(_, name) = field.kind else { return None };
+        let index = name.name.as_str().parse::<usize>().ok()?;
+        let Some(&(_, _, expected)) = self.waits.formats.get(&local)?.get(&index) else {
+            return Some(());
+        };
+        let hir::Node::Expr(call) = tcx.parent_hir_node(field.hir_id) else { return None };
+        let ExprKind::Call(f, [arg]) = call.kind else { return None };
+        let ExprKind::Path(ref q) = f.kind else { return None };
+        let Res::Def(DefKind::AssocFn, def) = ck.qpath_res(q, f.hir_id) else { return None };
+        if arg.hir_id != field.hir_id
+            || !call.span.from_expansion()
+            || !self.inherent(def, tcx.lang_items().format_argument()?)
+            || tcx.item_name(def) != sym::new_display
+            || adt(ck.expr_ty(field).peel_refs()) != Some(expected)
+        {
+            return None;
+        }
+        self.waits.formats.get_mut(&local)?.get_mut(&index)?.1 += 1;
+        Some(())
+    }
+
+    fn known_source(&self, ck: &TypeckResults<'tcx>, e: &'tcx hir::Expr<'tcx>, index: usize) -> Option<()> {
+        let tcx = self.types.tcx;
+        let hir::Node::Expr(call) = tcx.parent_hir_node(e.hir_id) else { return None };
+        let ExprKind::Call(f, args) = call.kind else { return None };
+        let binding = box_slice::binding(ck, args.get(index)?)?;
+        (f.hir_id == e.hir_id && !call.span.from_expansion() && !self.waits.locals.get(&binding)?.parameter)
+            .then_some(())
+    }
+
+    pub(super) fn inspect_waits(&mut self) {
+        if self.waits.locals.is_empty() && self.texts.is_empty() {
+            return;
+        }
+        struct Uses<'a, 'tcx> {
+            commands: &'a mut Commands<'tcx>,
+            ck: &'tcx TypeckResults<'tcx>,
+        }
+        impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
+            fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+                let c = &mut self.commands;
+                let tcx = c.types.tcx;
+                if let ExprKind::Path(ref q) = e.kind {
+                    match self.ck.qpath_res(q, e.hir_id) {
+                        Res::Local(id) if c.texts.contains_key(&id) => {
+                            if c.read_text(self.ck, e, id).is_none() {
+                                c.refuse("decoded output escapes or has an unsupported use", e.span);
+                            }
+                        }
+                        Res::Local(id) if c.waits.locals.contains_key(&id) => {
+                            if let Some(form) = c.use_status(self.ck, e, id) {
+                                println!(
+                                    "command_wait\t{}\t{}\t{form}",
+                                    location(tcx, e.span),
+                                    location(tcx, e.span.shrink_to_hi())
+                                );
+                            } else {
+                                c.refuse("exit status escapes or has an unsupported use", e.span);
+                            }
+                        }
+                        Res::Local(id) if c.waits.formats.contains_key(&id) => {
+                            if c.display_use(self.ck, e, id).is_none() {
+                                c.refuse("unsupported exit status formatting or decoded output formatting", e.span);
+                            }
+                        }
+                        Res::Def(DefKind::Fn, target) if target.is_local() => {
+                            for &(id, index) in c.waits.inputs.keys() {
+                                if id == target && c.known_source(self.ck, e, index).is_none() {
+                                    c.refuse("exit status helper must receive a checked local", e.span);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                intravisit::walk_expr(self, e);
+            }
+        }
+        let tcx = self.types.tcx;
+        for owner in tcx.hir_body_owners() {
+            Uses { commands: self, ck: tcx.typeck(owner) }.visit_body(tcx.hir_body_owned_by(owner));
+        }
+        for s in self.waits.locals.values() {
+            if s.parameter && s.incoming == 0 || !matches!((s.moves, s.reads), (1, 0) | (0, 1..)) {
+                self.refuse("exit status needs one transfer or checked reads", s.span);
+            }
+        }
+        for &(span, count, _) in self.texts.values() {
+            if count == 0 {
+                self.refuse("unused decoded command output", span);
+            }
+        }
+        for &(span, count, _) in self.waits.formats.values().flat_map(|t| t.values()) {
+            if count == 0 {
+                self.refuse("missing exit status or decoded output display argument", span);
+            }
+        }
+    }
+}
+
+// A trait method may accept Result<ExitStatus, _> and return the same
+// type while replacing the status. Inspect the selected implementation
+// in its defining crate, where its typed body is available. Limit this
+// form to Result<T, E>::map_err(|e| f(context, e)). No part of the
+// success value may enter the conversion.
+pub(super) fn mappers(tcx: TyCtxt<'_>) {
+    for local in tcx.hir_free_items() {
+        let id = local.owner_id.to_def_id();
+        if !matches!(tcx.def_kind(id), DefKind::Impl { of_trait: true }) {
+            continue;
+        }
+        let ty = tcx.type_of(id).instantiate_identity().skip_norm_wip();
+        let Some(args) = result(tcx, ty) else {
+            continue;
+        };
+        let ty::Param(success) = *args.type_at(0).kind() else {
+            continue;
+        };
+        if args.type_at(1) == args.type_at(0) {
+            continue;
+        }
+        for associated in tcx.associated_items(id).in_definition_order() {
+            if associated.is_fn()
+                && let Some(owner) = associated.def_id.as_local()
+                && passthrough(tcx, owner, ty, success).is_some()
+            {
+                println!("status_passthrough\t{}", tcx.def_path(associated.def_id).to_string_no_crate_verbose());
+            }
+        }
+    }
+}
+fn passthrough<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: hir::def_id::LocalDefId,
+    receiver: ty::Ty<'tcx>,
+    success: ty::ParamTy,
+) -> Option<()> {
+    let sig = tcx.fn_sig(owner).instantiate_identity().skip_norm_wip().skip_binder();
+    let [first, context] = sig.inputs() else { return None };
+    let output = result(tcx, sig.output())?;
+    let ok = output.type_at(0);
+    if *first != receiver
+        || *ok.kind() != ty::Param(success)
+        || [result(tcx, receiver)?.type_at(1), *context, output.type_at(1)]
+            .into_iter()
+            .any(|ty| ty.walk().any(|arg| arg.as_type() == Some(ok)))
+    {
+        return None;
+    }
+    let body = tcx.hir_body_owned_by(owner);
+    let [recv, param] = body.params else { return None };
+    let ExprKind::Block(block, None) = body.value.kind else { return None };
+    let call = block.expr?;
+    let ExprKind::MethodCall(_, from, [argument], _) = call.kind else { return None };
+    if !block.stmts.is_empty() || call.span.from_expansion() || argument.span.from_expansion() {
+        return None;
+    }
+    let ck = tcx.typeck(owner);
+    let def = ck.type_dependent_def_id(call.hir_id)?;
+    if tcx.item_name(def).as_str() != "map_err"
+        || tcx.trait_of_assoc(def).is_some()
+        || !tcx.inherent_impls(adt(receiver)?).contains(&tcx.impl_of_assoc(def)?)
+        || box_slice::binding(ck, from)? != literal_binding(recv.pat)?
+        || !ck.expr_adjustments(from).is_empty()
+    {
+        return None;
+    }
+    let ExprKind::Closure(closure) = argument.kind else { return None };
+    let inside = tcx.hir_body(closure.body);
+    let [error] = inside.params else { return None };
+    let ExprKind::Call(callee, [left, right]) = inside.value.kind else { return None };
+    let ExprKind::Path(hir::QPath::Resolved(None, path)) = callee.kind else { return None };
+    if !matches!(path.res, Res::Def(DefKind::Fn, _))
+        || path.segments.iter().any(|seg| seg.args.is_some())
+        || [left, right, callee, inside.value]
+            .iter()
+            .any(|e| e.span.from_expansion() || !ck.expr_adjustments(e).is_empty())
+        || box_slice::binding(ck, left)? != literal_binding(param.pat)?
+        || box_slice::binding(ck, right)? != literal_binding(error.pat)?
+    {
+        return None;
+    }
+    Some(())
+}

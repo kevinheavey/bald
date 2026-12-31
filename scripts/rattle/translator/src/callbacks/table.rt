@@ -1,0 +1,79 @@
+#![dialect(Rattle)]
+
+//! A one-word key to a set of monomorphized callbacks.
+//!
+//! Only the compiler can supply a Table, and only a zero-byte receiver can
+//! become a key. Neither an allocation nor a second word for data is needed.
+
+use ::core::marker::{Owns, PhantomData};
+use ::core::object::{FromSized, RefDyn, Table};
+use ::core::ptr::NonNull;
+
+#[derive(Drop)]
+#[dyn_form(Key)]
+pub struct Pick<T>(pub PhantomData<T>);
+
+/// The actual, zero-byte receiver. T selects the callback implementations.
+#[derive(Drop)]
+pub struct Stamp<T>(PhantomData<T>);
+
+unsafe impl<T> Owns for Stamp<T> {
+    ghost Value = { Unit };
+    ghost decode = { λ _ _. tt };
+    ghost definition = { specs.stamp };
+}
+
+/// The original reference to the promoted table takes exactly one word.
+/// Retain its non-null representation, including in an enclosing struct.
+#[repr(transparent)]
+pub struct Key<D>(NonNull<()>, PhantomData<Stamp<D>>);
+
+unsafe impl<D> Owns for Key<D> {
+    ghost Value = { D };
+    ghost decode = { D-decode };
+    ghost definition = { specs.definition Self-mir D-name types.__rattle_callback-Stamp-name };
+}
+
+impl<T: Drop, D> FromSized<Pick<Stamp<T>>> for Key<D> {
+    type Value = Stamp<T>;
+    type Bounds = D;
+
+    ghost coerces = { λ _. specs.hides };
+
+    fn from_sized(_source: Pick<Stamp<T>>, table: Table<Stamp<T>, D>) -> Self {
+        keep(table)
+    }
+}
+
+#[total]
+#[inline]
+fn keep<T, D>(table: Table<Stamp<T>, D>) -> Key<D>
+    ensures { specs.hides table result }
+{
+    Key(table.into_raw(), PhantomData)
+}
+
+impl<D: 'static> Key<D> {
+    #[total]
+    #[inline]
+    pub fn methods(self) -> RefDyn<'static, D>
+        ensures { result.now ≡ self }
+    {
+        // The method proof constructs a shared Stamp at the returned
+        // address. It needs no bytes and alignment one. Never read the
+        // table as data or reconstruct the table from a numeric address.
+        unsafe { RefDyn::from_parts(self.0.cast(), self.0) }
+    }
+}
+
+impl<D> Copy for Key<D> {}
+
+impl<D> Clone for Key<D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+// The handle carries a shared empty receiver plus a read-only table.
+unsafe impl<D: Send> Send for Key<D> {}
+unsafe impl<D: Sync> Sync for Key<D> {}

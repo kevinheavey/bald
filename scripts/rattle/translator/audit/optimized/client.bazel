@@ -1,0 +1,22 @@
+rattle_binary(
+    name = "optimized",
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    axioms = [
+        "optimized::build_chunk",
+        "optimized::checksum",
+        "optimized::debug_symbol",
+        "optimized::detected",
+        "optimized::find_byte",
+        "optimized::first_nul",
+        "optimized::ordinary",
+        "optimized::record",
+        "optimized::route",
+        "optimized::standard_digest",
+        "optimized::stream",
+    ],
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)

@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+
+use core::ptr::NonNull;
+
+// The standard conversions guarantee equality in a separation-logic
+// fact. Expose equality of their pointer models to plain contracts too.
+#[inline(always)]
+#[total]
+pub const unsafe fn non_null<T>(p: *mut T) -> NonNull<T>
+    requires { 0 < p.address }
+    ensures { result ≡ p }
+{
+    unsafe { NonNull::new_unchecked(p) }
+}
+
+#[inline(always)]
+#[total]
+pub const fn expose<T>(p: NonNull<T>) -> *mut T
+    ensures { result ≡ p }
+{
+    p.as_ptr()
+}

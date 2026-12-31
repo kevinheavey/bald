@@ -1,0 +1,21 @@
+#![dialect(Rattle)]
+
+// Shared slice start. Keep the address (including provenance) and all
+// shared permissions, including for an empty slice or a zero-sized T.
+ghost { use Rattle.core.specs as basics };
+ghost { from RattleOwnership.Values use pointer_of, slice_start };
+ghost { from RattleOwnership.Model use unlisted };
+
+use ::core::ptr::NonNull;
+
+#[inline(always)]
+#[total]
+pub fn address<'a, T>(bytes: &'a [T]) -> NonNull<T>
+    ensures* { basics.fact (result ≡ pointer_of (slice_start bytes-mir)) }
+    ensures* { basics.fact (basics.slice.AreParts T-name result (length (unlisted bytes-model))) }
+    ensures* { basics.slice.shared_values_at T-name lifetime-a result (unlisted bytes-model) }
+{
+    // SAFETY: every slice reference has a non-null data pointer, even
+    // at length zero. Casting the pointer grants no write permission.
+    unsafe { NonNull::new_unchecked(bytes.as_ptr() as *mut T) }
+}

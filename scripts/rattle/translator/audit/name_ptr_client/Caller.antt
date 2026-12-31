@@ -1,0 +1,149 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle core’s slice and pair lemmas. This safe client
+-- uses the contracts of new and get without relying on their bodies.
+from RattleGenerated.Prelude use ThisTarget
+mod Caller {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.specs.Lemmas.Written
+use Rattle.bald_global_name.contracts {𝓁} as contracts
+use Rattle.bald_global_name.crate.goals {𝓁} as goals
+use Rattle.bald_global_name.crate.src
+use Rattle.core.types {𝓁} as types
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    asking_only, rewriting_latest, typing_latest, passing_in, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Pairs {𝓁} use pair_type, pair_out, second_field
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use without_starred
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used, id_of, slice_parts
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Forms.Facts use by_fact
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use
+from RattleLanguage.Syntax use u8, u32
+from RattleLanguage.Types use instance_of, to_args
+from RattleLanguage.Value use to_values, ptr, Value
+from RattleOwnership.Lifetime use ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Model use Model, listed, left_of, unlisted, number_of, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Slice {𝓁} use RefSlice
+from RattleOwnership.Source {𝓁} use unsigned_source
+from RattleOwnership.Values use first_value, values_in
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, typing, rewriting
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, alone, mono, add_emp, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Goal {𝓁} use at_height
+from RattleStatements.Proofs.Calls {𝓁} use known_by, called, declared_at
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Lifetime use ⊑_refl, meet_left
+from RattleTypes.Observing use observed_always, observed_possible
+from RattleTypes.Slice.Elements {𝓁} use unlisted_listed
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length, length-map
+from std.List use map, [], ◌∷◌
+from std.Option use none
+from std.Path use ◌∙◌, ap, refl, sym, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub roundtrip-by_hand : goals.roundtrip
+  roundtrip-by_hand G B g uses met roams =
+      implementing_plain src.roundtrip [] contracts.roundtrip-contract none B g
+        (known_by G B.callees goals.roundtrip-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees goals.roundtrip-uses uses refl
+          let K = known_by G B.callees goals.roundtrip-uses uses
+          let has = use_among G B.callees goals.roundtrip-uses uses
+          let byte = unsigned_source u8
+          let κ = a.ghost.0 0
+          let slice = first_value a.values
+          let model = left_of a.models
+          let models = unlisted model
+          have [ "pre" ] [ "bytes", "asked" ] itself
+          asked ← learn [ "asked" ] (observed_possible _)
+          -- Reborrow the slice without changing either field.
+          typed ← typing 0 refl
+          let parts = slice_parts (declared_variants
+                    (K.has_types types.slice-RefSlice-head.id _ refl) (to_args [ concrete_of byte.name ]) refl) typed
+          rewriting 0 refl parts.0
+          assigning refl
+          assigning refl
+          assigning refl
+          rewriting_latest refl (sym parts.0)
+          let make = contracts.impl-NamePtr-link-new-contract
+          let item : make.Generics = record { lifetime-link = κ }
+          let floor = at_height B κ B.witnesses.level 0
+          let new = declared_at B.wanted (called G make item floor (has (calls_function make) refl) roams
+                (record { satisfied = by_fact ⊑_refl }, (record { satisfied = met.0.satisfied }, tt)))
+          z ← invoking τ t new (passing_in κ [ model ] [ slice ]) [ "bytes" ] "out" refl (⊑_trans lasts (meet_left _ _))
+                (passed_on B t _ suits) (may_call_at B κ B.witnesses.level 1) (without_starred asked.1)
+          o ← obtain {X = Model × Value} "out" itself
+          have [ "out" ] [ "tuple", "post", "address", "parts", "values" ] itself
+          post ← learn [ "post" ] (observed_possible _)
+          is_result ← obtain "tuple" itself
+          let Pair = ((make.at_generics S.declarations item).callable.stated (λ _. κ, tt)).result
+          let id = id_of Pair
+          let N = (contracts.NamePtr-source S.declarations κ).name
+          let word = unsigned_source u32
+          let pm = left_of (right_of o.0)
+          let nm = left_of (right_of (right_of o.0))
+          let p = first_value (values_in o.1)
+          let n = second_field o.1
+          have [ "tuple" ] [ "tuple" ] (along (own Pair o.0) is_result)
+          e ← obtain "tuple" (pair_out N word.name id (has (fields_use (pair_type id)) refl) o.0 o.1)
+          have [ "tuple" ] [ "ptr", "len" ] itself
+          rewriting_latest refl (is_result ∙ e)
+          assigning refl
+          assigning refl
+          let get = contracts.impl-NamePtr-link-get-contract
+          let getter = declared_at B.wanted (called G get (record { lifetime-link = κ }) floor (has (calls_function get) refl) roams
+                (record { satisfied = by_fact ⊑_refl }, tt))
+          let right_size : length models ≡ number_of nm =
+              sym (length-map models number_of) ∙ sym post.1.lower
+          have [ "ptr", "len" ] [ "args" ] (mono itself alone)
+          result ← invoking τ t getter (record {
+                  ghost = (λ _. κ, record { lower = record { models = models } });
+                  models = listed [ pm, nm ];
+                  values = to_values [ p, n ];
+                }, tt)
+                [ "args", "parts", "values" ] "bytes" refl (⊑_trans lasts (meet_left _ _))
+                (passed_on B t _ suits) (may_call_at B κ B.witnesses.level 1)
+                (mono itself (add_emp ⨾ mono
+                     (observed_always λ _. asking_only B.wanted (record { lower = right_size })) itself))
+          output ← obtain {X = Model × Value} "bytes" itself
+          have [ "bytes" ] [ "slice", "_", "decoded" ] itself
+          returned ← obtain "slice" itself
+          dense ← obtain "decoded" itself
+          type2 ← typing_latest refl
+          let shape = slice_parts (declared_variants
+                    (K.has_types types.slice-RefSlice-head.id _ refl) (to_args [ concrete_of byte.name ]) refl) type2
+          rewriting_latest refl shape.0
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          returning refl
+          let c = instance_of types.slice-RefSlice-head.id (to_args [ concrete_of byte.name ])
+          let ret = RefSlice c κ byte.name
+          let original = ap unlisted dense ∙ unlisted_listed models
+          leaving [ "slice" ] refl (choosing _ output.0 (
+              along (own ret output.0) shape.0 ⨾ with_plain λ _.
+                  record { lower = ap (map number_of) original }))

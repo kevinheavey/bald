@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget, ◌<◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.Bits use bit_and-two-pow-sub-one, two-pow-pos
+from Rattle.offset_compare.crate.needs use
+  native-impl-Pow2Alignment-offset-overflow_sub-result-goal,
+  native-impl-Pow2Alignment-offset-returns-goal,
+  compat-impl-Pow2Alignment-offset-sub-allowed-goal,
+  compat-impl-Pow2Alignment-offset-returns-goal
+
+pub native-impl-Pow2Alignment-offset-overflow_sub-result {𝓁} : native-impl-Pow2Alignment-offset-overflow_sub-result-goal {𝓁}
+native-impl-Pow2Alignment-offset-overflow_sub-result known = rw known.requires.1 (two-pow-pos known.requires.0)
+
+pub compat-impl-Pow2Alignment-offset-sub-allowed {𝓁} : compat-impl-Pow2Alignment-offset-sub-allowed-goal {𝓁}
+compat-impl-Pow2Alignment-offset-sub-allowed known bad =
+  let positive : 0 < known.args.self.field-0 = rw known.requires.1 (two-pow-pos known.requires.0) in
+  omega only (bad, positive)
+
+pub native-impl-Pow2Alignment-offset-returns {𝓁} : native-impl-Pow2Alignment-offset-returns-goal {𝓁}
+native-impl-Pow2Alignment-offset-returns known =
+  rw known.requires.1 (bit_and-two-pow-sub-one known.requires.0 known.args.value)
+
+pub compat-impl-Pow2Alignment-offset-returns {𝓁} : compat-impl-Pow2Alignment-offset-returns-goal {𝓁}
+compat-impl-Pow2Alignment-offset-returns known =
+  rw known.requires.1 (bit_and-two-pow-sub-one known.requires.0 known.args.value)

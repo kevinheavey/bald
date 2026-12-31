@@ -1,0 +1,16 @@
+// Compile for the reference x86-64 baseline. Keep the standard library's
+// CPUID and operating system state checks, including XGETBV.
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_cpu_avx2() -> u8 {
+    u8::from(std::is_x86_feature_detected!("avx2"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_cpu_ssse3() -> u8 {
+    u8::from(std::is_x86_feature_detected!("ssse3"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bald_cpu_avx512f() -> u8 {
+    u8::from(std::is_x86_feature_detected!("avx512f"))
+}

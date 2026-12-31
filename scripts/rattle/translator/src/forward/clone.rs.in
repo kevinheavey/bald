@@ -1,0 +1,19 @@
+pub trait ForwardClone: Clone {
+    fn __bald_clone_from(&mut self, source: &Self) {
+        Clone::clone_from(self, source)
+    }
+}
+
+impl ForwardClone for alloc::string::String {
+    fn __bald_clone_from(&mut self, source: &Self) {
+        self.clear();
+        self.push_str(source.as_str());
+    }
+}
+
+macro_rules! by_value {
+    ($($t:ty),*) => { $(impl ForwardClone for $t {})* };
+}
+by_value!(bool, char, i8, u8, i16, u16, i32, u32, i64, u64, isize, usize);
+impl<T> ForwardClone for &T {}
+impl ForwardClone for &str {}

@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget, ℕ
+mod IteratorForward ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Skipping use skips_anyhow, lasts_anyhow, Counts, Anyhow
+from Rattle.core.specs.Traits.Iterator use Steps, Runs, turns, begins, Plain
+from Rattle.core.specs.Traits.Iterator.Results use Tallies
+from Rattle.@crate@.types use @types@
+from std.Logic use inl, inr
+from std.Option use Option, some, none
+use Rattle.@crate@.crate.needs as needs
+
+mod _ {ℓ} {S A T B : Type 0} (steps : Steps {ℓ} S A) (tag : A → B) (outer : T) where
+  replay : {start rest : S} {f : Unit {0}} {n : ℕ}
+      → Runs steps (Plain Tallies) start tt 0 rest f n
+      → Runs {ℓ} {A = B} Anyhow (Plain Tallies) outer tt 0 outer f n
+  replay begins = begins
+  replay (turns _ f k x _ g next prior _ turn) =
+      turns outer f k (tag x) outer g next (replay prior) tt turn
+
+  forwarded : {start : S} {n : ℕ} → Counts steps start n → Counts {ℓ} {A = B} Anyhow outer n
+  forwarded (_, f, runs, _, _) = (outer, f, replay runs, outer, tt)
+

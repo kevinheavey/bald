@@ -1,0 +1,43 @@
+// Packed products and differences wrap in each 16-bit lane. Widen both
+// unsigned operands for the high half so that no product loses a bit.
+#[inline(always)]
+pub unsafe fn @prefix@_mulhi_epu16(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    let x = u16x@words@::from_le_bytes(a.0.to_le_bytes()).cast::<u32>();
+    let y = u16x@words@::from_le_bytes(b.0.to_le_bytes()).cast::<u32>();
+    let high = ((x * y) >> 16u32).cast::<u16>();
+    __m@bits@i(i64x@lanes@::from_le_bytes(high.to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_mullo_epi16(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    let x = u16x@words@::from_le_bytes(a.0.to_le_bytes());
+    let y = u16x@words@::from_le_bytes(b.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((x * y).to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_sub_epi16(a: __m@bits@i, b: __m@bits@i) -> __m@bits@i {
+    let x = u16x@words@::from_le_bytes(a.0.to_le_bytes());
+    let y = u16x@words@::from_le_bytes(b.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((x - y).to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_slli_epi16<const IMM8: i32>(a: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    if IMM8 >= 16 {
+        return __m@bits@i(i64x@lanes@::splat(0));
+    }
+    let x = u16x@words@::from_le_bytes(a.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((x << (IMM8 as u16)).to_le_bytes()))
+}
+
+#[inline(always)]
+pub unsafe fn @prefix@_slli_epi32<const IMM8: i32>(a: __m@bits@i) -> __m@bits@i {
+    assert!(IMM8 >= 0 && IMM8 <= 255);
+    if IMM8 >= 32 {
+        return __m@bits@i(i64x@lanes@::splat(0));
+    }
+    let x = u32x@dwords@::from_le_bytes(a.0.to_le_bytes());
+    __m@bits@i(i64x@lanes@::from_le_bytes((x << (IMM8 as u32)).to_le_bytes()))
+}

@@ -1,0 +1,160 @@
+// A private counterpart to Arc::new_cyclic. Only the generated client's
+// checked subset of Arc and Weak operations is available.
+use self::__bald_cycle::{Observer as __BaldCyclicObserver, Owner as __BaldCyclicOwner};
+
+mod __bald_cycle {
+    use ::core::cell::UnsafeCell;
+    use ::core::mem::{self, MaybeUninit};
+    use ::core::ptr::{self, NonNull};
+    use ::core::sync::atomic::{
+        AtomicUsize,
+        Ordering::{Acquire, Relaxed, Release},
+        fence,
+    };
+    use ::std::boxed::Box;
+
+    // Each live handle owns one count. The builder initially holds one
+    // observer. On publication it transfers that count to the owners
+    // collectively, until the last owner has finished dropping T.
+    #[repr(C)]
+    struct Slot<T> {
+        owners: AtomicUsize,
+        observers: AtomicUsize,
+        value: UnsafeCell<MaybeUninit<T>>,
+    }
+
+    #[repr(transparent)]
+    pub(super) struct Owner<T>(NonNull<Slot<T>>);
+    #[repr(transparent)]
+    pub(super) struct Observer<T>(NonNull<Slot<T>>);
+
+    // SAFETY: the only shared access to a published T is by shared
+    // reference. Any thread with a handle may ultimately run T's drop.
+    // Access to the counts is atomic, including before publication.
+    unsafe impl<T: Send + Sync> Send for Owner<T> {}
+    unsafe impl<T: Send + Sync> Sync for Owner<T> {}
+    unsafe impl<T: Send + Sync> Send for Observer<T> {}
+    unsafe impl<T: Send + Sync> Sync for Observer<T> {}
+
+    #[inline]
+    fn duplicate(count: &AtomicUsize) {
+        // The borrowed handle keeps the count positive. Only publication
+        // and a conditional upgrade have to synchronize a new reader.
+        let old = count.fetch_add(1, Relaxed);
+        if old > isize::MAX as usize {
+            ::std::process::abort();
+        }
+    }
+
+    impl<T> Owner<T> {
+        pub(super) fn new_cyclic<F: FnOnce(&Observer<T>) -> T>(make: F) -> Self {
+            let raw = Box::into_raw(Box::new(Slot {
+                owners: AtomicUsize::new(0),
+                observers: AtomicUsize::new(1),
+                value: UnsafeCell::new(MaybeUninit::uninit()),
+            }));
+            let ptr = NonNull::new(raw).unwrap();
+            let builder = Observer(ptr);
+            // Unwinding here leaves zero owners. The last observer then
+            // releases the box without trying to drop an uninitialized T.
+            let value = make(&builder);
+            // SAFETY: builder holds the allocation. No other writer
+            // exists, and upgrades cannot succeed until publication.
+            let slot = unsafe { ptr.as_ref() };
+            unsafe { slot.value.get().write(MaybeUninit::new(value)) };
+            slot.owners.fetch_add(1, Release);
+            mem::forget(builder);
+            Self(ptr)
+        }
+
+        #[inline]
+        pub(super) fn downgrade(this: &Self) -> Observer<T> {
+            // SAFETY: a live owner keeps the implicit observer alive.
+            duplicate(&unsafe { this.0.as_ref() }.observers);
+            Observer(this.0)
+        }
+    }
+
+    impl<T> Clone for Owner<T> {
+        #[inline]
+        fn clone(&self) -> Self {
+            // SAFETY: self keeps both the allocation and the payload live.
+            duplicate(&unsafe { self.0.as_ref() }.owners);
+            Self(self.0)
+        }
+    }
+
+    impl<T> Clone for Observer<T> {
+        #[inline]
+        fn clone(&self) -> Self {
+            // SAFETY: self keeps the allocation live, even after T's drop.
+            duplicate(&unsafe { self.0.as_ref() }.observers);
+            Self(self.0)
+        }
+    }
+
+    impl<T> ::core::ops::Deref for Owner<T> {
+        type Target = T;
+
+        #[inline]
+        fn deref(&self) -> &T {
+            // SAFETY: only the publisher, a live owner or a successful
+            // upgrade can create an Owner. This borrow keeps it live.
+            unsafe { &*self.0.as_ref().value.get().cast::<T>() }
+        }
+    }
+
+    impl<T> Observer<T> {
+        #[inline]
+        pub(super) fn upgrade(&self) -> Option<Owner<T>> {
+            // SAFETY: an observer keeps the header live. Never touch T
+            // or create an owner from zero, including during construction.
+            let count = &unsafe { self.0.as_ref() }.owners;
+            let mut old = count.load(Relaxed);
+            loop {
+                if old == 0 {
+                    return None;
+                }
+                if old > isize::MAX as usize {
+                    ::std::process::abort();
+                }
+                // All changes after publication are read-modify-writes,
+                // so success acquires the publisher's release sequence.
+                match count.compare_exchange_weak(old, old + 1, Acquire, Relaxed) {
+                    Ok(_) => return Some(Owner(self.0)),
+                    Err(actual) => old = actual,
+                }
+            }
+        }
+    }
+
+    impl<T> Drop for Owner<T> {
+        #[inline]
+        fn drop(&mut self) {
+            // SAFETY: the implicit observer outlives every owner.
+            let slot = unsafe { self.0.as_ref() };
+            if slot.owners.fetch_sub(1, Release) == 1 {
+                fence(Acquire);
+                // Hold through the destructor, including an unwind.
+                let _implicit = Observer(self.0);
+                // SAFETY: the last owner has exclusive access to T,
+                // synchronizes with prior releases and cannot be revived.
+                unsafe { ptr::drop_in_place(slot.value.get().cast::<T>()) };
+            }
+        }
+    }
+
+    impl<T> Drop for Observer<T> {
+        #[inline]
+        fn drop(&mut self) {
+            // SAFETY: self keeps the allocation live until the decrement.
+            if unsafe { self.0.as_ref() }.observers.fetch_sub(1, Release) == 1 {
+                fence(Acquire);
+                // SAFETY: the last observer owns the original box and
+                // synchronizes with all earlier releases. MaybeUninit
+                // has no destructor, whether T was initialized or not.
+                unsafe { mem::drop(Box::from_raw(self.0.as_ptr())) };
+            }
+        }
+    }
+}

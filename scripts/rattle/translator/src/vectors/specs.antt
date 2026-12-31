@@ -1,0 +1,3 @@
+pub from Rattle.core.specs use Share, Bytes, Model, shared_bytes, size_of, read_as, fact, bytes_at, stored_at, value_at, room_at
+pub from Rattle.rt_simd.types use x86_64-__m128i-name as Word
+pub from Rattle.rt_simd.types use x86_64-__m256i-name as Wide

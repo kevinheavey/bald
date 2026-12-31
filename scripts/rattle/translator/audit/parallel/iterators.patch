@@ -1,0 +1,179 @@
+--- a/src/iter/extend.rs
++++ b/src/iter/extend.rs
+@@ -38,6 +38,29 @@
+     };
+ }
+ 
++// OsString and Box<str> lack the corresponding Extend impls in
++// this std. Preserve the collection order and the single reservation.
++macro_rules! extend_parts {
++    ($dst:ident, $iter:ident, $len:ident, $part:ident, $push:expr) => {{
++        let parts = fast_collect($iter);
++        $dst.reserve($len(&parts));
++        match parts {
++            Either::Left(vec) => {
++                for $part in vec {
++                    $push;
++                }
++            }
++            Either::Right(list) => {
++                for vec in list {
++                    for $part in vec {
++                        $push;
++                    }
++                }
++            }
++        }
++    }};
++}
++
+ /// Computes the total length of a `fast_collect` result.
+ fn len<T>(vecs: &Either<Vec<T>, LinkedList<Vec<T>>>) -> usize {
+     match vecs {
+@@ -220,7 +243,14 @@
+     where
+         I: IntoParallelIterator<Item = &'a T>,
+     {
+-        extend!(self, par_iter);
++        match fast_collect(par_iter) {
++            Either::Left(vec) => self.extend(vec.into_iter().copied()),
++            Either::Right(list) => {
++                for vec in list {
++                    self.extend(vec.into_iter().copied());
++                }
++            }
++        }
+     }
+ }
+ 
+@@ -384,7 +414,7 @@
+     where
+         I: IntoParallelIterator<Item = &'a OsStr>,
+     {
+-        extend_reserved!(self, par_iter, osstring_len);
++        extend_parts!(self, par_iter, osstring_len, part, self.push(part));
+     }
+ }
+ 
+@@ -394,7 +424,7 @@
+     where
+         I: IntoParallelIterator<Item = OsString>,
+     {
+-        extend_reserved!(self, par_iter, osstring_len);
++        extend_parts!(self, par_iter, osstring_len, part, self.push(part));
+     }
+ }
+ 
+@@ -404,7 +434,7 @@
+     where
+         I: IntoParallelIterator<Item = Cow<'a, OsStr>>,
+     {
+-        extend_reserved!(self, par_iter, osstring_len);
++        extend_parts!(self, par_iter, osstring_len, part, self.push(part));
+     }
+ }
+ 
+@@ -521,7 +551,7 @@
+     where
+         I: IntoParallelIterator<Item = Box<str>>,
+     {
+-        extend_reserved!(self, par_iter, string_len);
++        extend_parts!(self, par_iter, string_len, part, self.push_str(&part));
+     }
+ }
+ 
+--- a/src/iter/mod.rs
++++ b/src/iter/mod.rs
+@@ -2544,11 +2544,11 @@
+     /// ```
+     fn unzip_into_vecs<A, B>(self, left: &mut Vec<A>, right: &mut Vec<B>)
+     where
+-        Self: IndexedParallelIterator<Item = (A, B)>,
++        Self: UnzipPairs<A, B>,
+         A: Send,
+         B: Send,
+     {
+-        collect::unzip_into_vecs(self, left, right);
++        UnzipPairs::__unzip(self, left, right);
+     }
+ 
+     /// Iterates over tuples `(A, B)`, where the items `A` are from
+@@ -3601,3 +3601,18 @@
+         }
+     }
+ }
++
++/// Pair-producing indexed iterators. This blanket implementation keeps
++/// the item equality visible when dispatching from a trait default.
++#[doc(hidden)]
++pub trait UnzipPairs<A: Send, B: Send>: IndexedParallelIterator<Item = (A, B)> {
++    /// Forward to the original vector collector, including its storage reuse.
++    fn __unzip(self, left: &mut Vec<A>, right: &mut Vec<B>);
++}
++
++impl<A: Send, B: Send, I: IndexedParallelIterator<Item = (A, B)>> UnzipPairs<A, B> for I {
++    #[inline(always)]
++    fn __unzip(self, left: &mut Vec<A>, right: &mut Vec<B>) {
++        collect::unzip_into_vecs(self, left, right);
++    }
++}
+--- a/src/iter/unzip.rs
++++ b/src/iter/unzip.rs
+@@ -244,6 +244,7 @@
+     I: ParallelIterator,
+     OP: UnzipOp<I::Item>,
+     CA: UnindexedConsumer<OP::Left>,
++    CA::Result: 'r,
+ {
+     type Item = OP::Right;
+ 
+--- a/src/slice/chunk_by.rs
++++ b/src/slice/chunk_by.rs
+@@ -3,9 +3,9 @@
+ use std::fmt;
+ use std::marker::PhantomData;
+ 
+-trait ChunkBySlice<T>: AsRef<[T]> + Default + Send {
++trait ChunkBySlice<T, Fun: Fn(&T, &T) -> bool>: AsRef<[T]> + Default + Send {
+     fn split(self, index: usize) -> (Self, Self);
+-    fn chunk_by(self, pred: &impl Fn(&T, &T) -> bool) -> impl Iterator<Item = Self>;
++    fn chunk_by(self, pred: &Fun) -> impl Iterator<Item = Self>;
+ 
+     fn find(&self, pred: &impl Fn(&T, &T) -> bool, start: usize, end: usize) -> Option<usize> {
+         self.as_ref()[start..end].windows(2).position(move |w| !pred(&w[0], &w[1])).map(|i| i + 1)
+@@ -16,22 +16,22 @@
+     }
+ }
+ 
+-impl<T: Sync> ChunkBySlice<T> for &[T] {
++impl<T: Sync, Fun: Fn(&T, &T) -> bool> ChunkBySlice<T, Fun> for &[T] {
+     fn split(self, index: usize) -> (Self, Self) {
+         self.split_at(index)
+     }
+ 
+-    fn chunk_by(self, pred: &impl Fn(&T, &T) -> bool) -> impl Iterator<Item = Self> {
++    fn chunk_by(self, pred: &Fun) -> impl Iterator<Item = Self> {
+         self.chunk_by(pred)
+     }
+ }
+ 
+-impl<T: Send> ChunkBySlice<T> for &mut [T] {
++impl<T: Send, Fun: Fn(&T, &T) -> bool> ChunkBySlice<T, Fun> for &mut [T] {
+     fn split(self, index: usize) -> (Self, Self) {
+         self.split_at_mut(index)
+     }
+ 
+-    fn chunk_by(self, pred: &impl Fn(&T, &T) -> bool) -> impl Iterator<Item = Self> {
++    fn chunk_by(self, pred: &Fun) -> impl Iterator<Item = Self> {
+         self.chunk_by_mut(pred)
+     }
+ }
+@@ -46,7 +46,7 @@
+ // Note: this implementation is very similar to `SplitProducer`.
+ impl<T, Slice, Pred> UnindexedProducer for ChunkByProducer<'_, T, Slice, Pred>
+ where
+-    Slice: ChunkBySlice<T>,
++    Slice: ChunkBySlice<T, Pred>,
+     Pred: Fn(&T, &T) -> bool + Send + Sync,
+ {
+     type Item = Slice;

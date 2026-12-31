@@ -1,0 +1,47 @@
+// IntoIterator is still called inside the destination's method, at the
+// original point relative to reserve, size_hint and other side effects.
+pub(crate) struct FoldInput<T>(pub(crate) T);
+
+pub(crate) trait IntoFold {
+    type Item;
+    type Into: ExtendIter<Item=Self::Item>;
+    fn __bald_into_fold(self) -> Self::Into;
+}
+
+impl<T: IntoIterator> IntoFold for FoldInput<T> where T::IntoIter: ForwardIterator {
+    type Item = T::Item;
+    type Into = MapSource<T::IntoIter>;
+    #[inline]
+    fn __bald_into_fold(self) -> Self::Into { MapSource(self.0.into_iter()) }
+}
+
+impl<I, F, T> IntoFold for Mapped<I, F>
+where I: ExtendIter, F: FnMut(I::Item) -> T {
+    type Item = T;
+    type Into = Self;
+    #[inline]
+    fn __bald_into_fold(self) -> Self::Into { self }
+}
+
+pub(crate) trait ExtendIter: MapFold {
+    fn __bald_size_hint(&self) -> (usize, Option<usize>);
+    #[inline]
+    fn __bald_for_each<F>(self, mut f: F) where F: FnMut(Self::Item) {
+        self.__bald_finish((), move |(), value| f(value))
+    }
+}
+
+impl<I: ForwardIterator> ExtendIter for MapSource<I> {
+    #[inline]
+    fn __bald_size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+}
+
+impl<I, M, T> ExtendIter for Mapped<I, M>
+where I: ExtendIter, M: FnMut(I::Item) -> T {
+    #[inline]
+    fn __bald_size_hint(&self) -> (usize, Option<usize>) { self.0.__bald_size_hint() }
+}
+
+pub(crate) trait ExtendFold<A> {
+    fn __bald_extend<I: IntoFold<Item=A>>(&mut self, input: I);
+}

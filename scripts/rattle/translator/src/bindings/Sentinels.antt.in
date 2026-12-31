@@ -1,0 +1,73 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from the Rattle core and memory address cast proofs.
+-- Read the address returned by the semantics of the cast. This does
+-- not give permission to dereference a pointer at that address.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.@crate@.contracts {𝓁} as contracts
+use Rattle.@crate@.crate.goals {𝓁} as goals
+use Rattle.@crate@.crate.src
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use plain_result
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from Prim.Native.Nat use ◌-◌
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, UnaryOp
+from RattleLanguage.Operators use unary_value
+from RattleLanguage.Target use PointerSize, address_space, bits32, bits64, unsigned_word
+from RattleDenotation.Intrinsics use null
+from RattleLanguage.Value use int, ptr
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSep.Operations.Provenance {𝓁} use find_any_rule
+from RattleSep.Places.Typing use raw_pointer_typed
+from RattleSep.Statements.Effects {𝓁} use finds_exposed, performing
+from RattleSep.Statements.Scalars use of_size, space_at_least
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use returning, computing, receiving
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepScript {𝓁} use ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by, goal_contract
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+all_ones : (s : PointerSize)
+    → unary_value UnaryOp.not (int (unsigned_word (of_size s)) (pos 0))
+        ≡ some (int (unsigned_word (of_size s)) (pos (address_space (of_size s) - 1)))
+all_ones bits32 = refl
+all_ones bits64 = refl
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+-- All ones
+  pub @name@-by_hand : goals.@name@
+  @name@-by_hand G B g uses _ _ =
+      implementing src.@name@ []
+        (goal_contract contracts.@name@-contract none B g)
+        (known_by G B.callees goals.@name@-uses uses) refl refl
+        λ (a, _) τ t _ _. do
+          let target = S.declarations.target
+          let last = address_space target - 1
+          computing refl (all_ones target.pointer_size)
+          p ← performing [] "address" refl finds_exposed (find_any_rule last)
+          address ← obtain "address" itself
+          let exact : last ≡ p.address = address
+          receiving refl refl (raw_pointer_typed p (omega only (exact, space_at_least target)))
+          past_copies refl
+          returning refl
+          leaving [] refl (plain_result G Ty.raw_pointer _ (ptr p) λ _. tt)
+-- Zero
+  pub @name@-by_hand : goals.@name@
+  @name@-by_hand G B g uses _ _ =
+      implementing src.@name@ []
+        (goal_contract contracts.@name@-contract none B g)
+        (known_by G B.callees goals.@name@-uses uses) refl refl
+        λ (a, _) τ t _ _. do
+          past_copies refl
+          returning refl
+          leaving [] refl (plain_result G Ty.raw_pointer _ (ptr null) λ _. tt)

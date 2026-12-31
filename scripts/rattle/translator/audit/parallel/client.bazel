@@ -1,0 +1,23 @@
+rattle_binary(
+    name = "scheduler",
+    deps = ["//library/std", "//bald_translated/8be40788d79a42ea4fb62711d279bbd47009a7c4674f48b425847b6f8318c303/bald_elf_relr"],
+    rust_deps = [":bridge"],
+    axioms = ["scheduler::schedule"],
+    proved = True,
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)
+
+rattle_binary(
+    name = "scheduler_runtime",
+    deps = ["//library/std", "//bald_translated/8be40788d79a42ea4fb62711d279bbd47009a7c4674f48b425847b6f8318c303/bald_elf_relr"],
+    rust_deps = [":bridge"],
+    axioms = [],
+    proved = False,
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)

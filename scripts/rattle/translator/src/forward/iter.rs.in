@@ -1,0 +1,87 @@
+/// Rust iterators that forward specialized operations unavailable as
+/// overrides in the target library. Base methods are deliberately
+/// qualified to avoid recursion.
+pub trait ForwardIterator: Iterator + Sized {
+    // A single closure per receiver and overflow policy, including
+    // across callers. Inlining a fresh closure at each count call site
+    // would multiply the specialized fold instances.
+    #[inline]
+    fn __bald_count_wrapping(self) -> usize {
+        ForwardIterator::__bald_fold(self, 0usize, |n, _| n.wrapping_add(1))
+    }
+    #[inline]
+    fn __bald_count_checked(self) -> usize {
+        ForwardIterator::__bald_fold(self, 0usize, |n, _| n.checked_add(1).expect("attempt to add with overflow"))
+    }
+    fn __bald_fold<B, F>(self, init: B, f: F) -> B
+    where F: FnMut(B, Self::Item) -> B {
+        Iterator::fold(self, init, f)
+    }
+    fn __bald_for_each<F>(self, f: F)
+    where F: FnMut(Self::Item) {
+        Iterator::for_each(self, f)
+    }
+    fn __bald_collect<B>(self) -> B
+    where B: core::iter::FromIterator<Self::Item> {
+        Iterator::collect(self)
+    }
+    fn __bald_partition<B, F>(self, f: F) -> (B, B)
+    where B: Default + Extend<Self::Item>, F: FnMut(&Self::Item) -> bool {
+        Iterator::partition(self, f)
+    }
+    fn __bald_all<F>(&mut self, f: F) -> bool
+    where F: FnMut(Self::Item) -> bool {
+        Iterator::all(self, f)
+    }
+    fn __bald_any<F>(&mut self, f: F) -> bool
+    where F: FnMut(Self::Item) -> bool {
+        Iterator::any(self, f)
+    }
+    fn __bald_find<F>(&mut self, f: F) -> Option<Self::Item>
+    where F: FnMut(&Self::Item) -> bool {
+        Iterator::find(self, f)
+    }
+    fn __bald_find_map<B, F>(&mut self, f: F) -> Option<B>
+    where F: FnMut(Self::Item) -> Option<B> {
+        Iterator::find_map(self, f)
+    }
+    fn __bald_position<F>(&mut self, f: F) -> Option<usize>
+    where F: FnMut(Self::Item) -> bool {
+        Iterator::position(self, f)
+    }
+}
+
+pub trait ForwardDoubleEndedIterator: DoubleEndedIterator + Sized {
+    fn __bald_rfold<B, F>(self, init: B, f: F) -> B
+    where F: FnMut(B, Self::Item) -> B {
+        DoubleEndedIterator::rfold(self, init, f)
+    }
+    fn __bald_rfind<F>(&mut self, f: F) -> Option<Self::Item>
+    where F: FnMut(&Self::Item) -> bool {
+        DoubleEndedIterator::rfind(self, f)
+    }
+}
+
+impl<T> ForwardIterator for core::ops::Range<T> where core::ops::Range<T>: Iterator {}
+impl<T> ForwardDoubleEndedIterator for core::ops::Range<T> where core::ops::Range<T>: DoubleEndedIterator {}
+impl<I: DoubleEndedIterator> ForwardIterator for core::iter::Rev<I> {}
+impl<I: DoubleEndedIterator> ForwardDoubleEndedIterator for core::iter::Rev<I> {}
+// FromFn invokes its closure once per next call. There is no wrapped
+// iterator whose specialized method could be lost, and no reverse scan.
+impl<F> ForwardIterator for core::iter::FromFn<F> where Self: Iterator {}
+impl<T> ForwardIterator for core::iter::Empty<T> {}
+impl<T> ForwardDoubleEndedIterator for core::iter::Empty<T> {}
+impl<I> ForwardIterator for core::iter::Copied<I> where core::iter::Copied<I>: Iterator {}
+impl<I> ForwardDoubleEndedIterator for core::iter::Copied<I> where core::iter::Copied<I>: DoubleEndedIterator {}
+impl<T> ForwardIterator for core::slice::Iter<'_, T> {}
+impl<T> ForwardDoubleEndedIterator for core::slice::Iter<'_, T> {}
+// These adapters only wrap standard slice iterators. A blanket impl
+// could hide a moved override on the underlying iterator.
+impl<T,F> ForwardIterator for core::iter::Map<core::slice::Iter<'_, T>, F> where Self: Iterator {}
+impl<T,F> ForwardDoubleEndedIterator for core::iter::Map<core::slice::Iter<'_, T>, F> where Self: DoubleEndedIterator {}
+impl<T,F> ForwardIterator for core::iter::FilterMap<core::slice::Iter<'_, T>, F> where Self: Iterator {}
+impl<T,F> ForwardDoubleEndedIterator for core::iter::FilterMap<core::slice::Iter<'_, T>, F> where Self: DoubleEndedIterator {}
+impl<T> ForwardIterator for core::slice::IterMut<'_, T> {}
+impl<T> ForwardDoubleEndedIterator for core::slice::IterMut<'_, T> {}
+impl<T> ForwardIterator for alloc::vec::IntoIter<T> {}
+impl<T> ForwardDoubleEndedIterator for alloc::vec::IntoIter<T> {}

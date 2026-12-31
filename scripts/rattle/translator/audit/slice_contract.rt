@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+ghost { from native.Bool use eqb };
+
+// A downstream proof uses the public contract, without opening the helper.
+#[total]
+pub unsafe fn rebuild(p: *mut u8, n: usize) -> (*mut u8, usize, bool)
+    requires { 0 < p.address }
+    ensures pointer { result.0 ≡ p }
+    ensures count { result.1 ≡ n }
+    ensures empty { result.2 ≡ eqb n 0 }
+{
+    let view = unsafe { rt_slice_ptr::raw(p, n) };
+    let other = rt_slice_ptr::parts(view.cast::<u8>(), view.len());
+    (rt_slice_ptr::data(other), other.len(), other.is_empty())
+}
+
+#[total]
+fn main() {
+    let mut bytes = [1u8, 2, 3];
+    let shared = rt_slice_ptr::shared(&bytes);
+    assert!(shared.len() == 3);
+    let unique = rt_slice_ptr::unique(&mut bytes);
+    assert!(unique.len() == 3);
+}

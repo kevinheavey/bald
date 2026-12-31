@@ -1,0 +1,217 @@
+//! Byte-preserving adapter for Rattle's Rust FFI on Linux.
+use std::{
+    ffi::OsStr,
+    io,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
+    process::{Command, ExitStatus},
+};
+
+pub type Completed = io::Result<ExitStatus>;
+
+pub fn new(program: &[u8]) -> Command {
+    Command::new(OsStr::from_bytes(program))
+}
+
+pub fn arg(command: &mut Command, value: &[u8]) {
+    command.arg(OsStr::from_bytes(value));
+}
+
+pub fn arg0(command: &mut Command, value: &[u8]) {
+    command.arg0(OsStr::from_bytes(value));
+}
+
+pub fn exec(command: &mut Command) -> io::Error {
+    command.exec()
+}
+
+pub fn env(command: &mut Command, key: &[u8], value: &[u8]) {
+    command.env(OsStr::from_bytes(key), OsStr::from_bytes(value));
+}
+
+pub fn env_remove(command: &mut Command, key: &[u8]) {
+    command.env_remove(OsStr::from_bytes(key));
+}
+
+pub fn run(command: &mut Command) -> Completed {
+    command.status()
+}
+
+pub fn is_ok(result: &Completed) -> bool {
+    result.is_ok()
+}
+
+pub fn take_status(result: Completed) -> ExitStatus {
+    result.expect("only called for Ok")
+}
+
+pub fn take_error(result: Completed) -> io::Error {
+    result.expect_err("only called for Err")
+}
+
+pub type Capture = io::Result<std::process::Output>;
+pub type Buffer = Vec<u8>;
+
+pub fn current_dir(command: &mut Command, value: &[u8]) {
+    command.current_dir(OsStr::from_bytes(value));
+}
+
+pub fn capture(command: &mut Command) -> Capture {
+    command.output()
+}
+
+pub fn captured(result: &Capture) -> bool {
+    result.is_ok()
+}
+
+pub fn stdout(result: &mut Capture) -> Buffer {
+    std::mem::take(&mut result.as_mut().expect("only called for Ok").stdout)
+}
+
+pub fn stderr(result: &mut Capture) -> Buffer {
+    std::mem::take(&mut result.as_mut().expect("only called for Ok").stderr)
+}
+
+pub fn child_status(result: Capture) -> ExitStatus {
+    result.expect("only called for Ok").status
+}
+
+pub fn capture_error(result: Capture) -> io::Error {
+    result.expect_err("only called for Err")
+}
+
+pub fn bytes(buffer: &Buffer) -> &[u8] {
+    buffer
+}
+
+pub fn debug_error(error: &io::Error) -> Buffer {
+    format!("{error:?}").into_bytes()
+}
+
+pub fn program(command: &Command) -> &[u8] {
+    command.get_program().as_bytes()
+}
+
+pub fn copy_args(command: &mut Command, source: &Command) {
+    command.args(source.get_args());
+}
+
+pub fn stdin(command: &mut Command, stream: std::process::Stdio) {
+    command.stdin(stream);
+}
+pub fn stdout_to(command: &mut Command, stream: std::process::Stdio) {
+    command.stdout(stream);
+}
+pub fn stderr_to(command: &mut Command, stream: std::process::Stdio) {
+    command.stderr(stream);
+}
+
+pub fn display_error(error: &io::Error) -> Buffer {
+    error.to_string().into_bytes()
+}
+
+pub fn os_code(error: &io::Error, code: &mut i32) -> bool {
+    if let Some(n) = error.raw_os_error() {
+        *code = n;
+        true
+    } else {
+        false
+    }
+}
+
+// Pass names of shared standard variants. A non_exhaustive Rust enum
+// has no stable discriminants. Numeric OS errors take the separate path.
+pub fn kind_name(error: &io::Error) -> &'static str {
+    macro_rules! kinds {
+        ($($kind:ident),+ $(,)?) => {
+            match error.kind() {
+                $(io::ErrorKind::$kind => stringify!($kind),)+
+                _ => "Uncategorized",
+            }
+        }
+    }
+    kinds! {
+        NotFound,
+        PermissionDenied,
+        ConnectionRefused,
+        ConnectionReset,
+        HostUnreachable,
+        NetworkUnreachable,
+        ConnectionAborted,
+        NotConnected,
+        AddrInUse,
+        AddrNotAvailable,
+        NetworkDown,
+        BrokenPipe,
+        AlreadyExists,
+        WouldBlock,
+        NotADirectory,
+        IsADirectory,
+        DirectoryNotEmpty,
+        ReadOnlyFilesystem,
+        StaleNetworkFileHandle,
+        InvalidInput,
+        InvalidData,
+        TimedOut,
+        WriteZero,
+        StorageFull,
+        NotSeekable,
+        QuotaExceeded,
+        FileTooLarge,
+        ResourceBusy,
+        ExecutableFileBusy,
+        Deadlock,
+        CrossesDevices,
+        TooManyLinks,
+        InvalidFilename,
+        ArgumentListTooLong,
+        Interrupted,
+        Unsupported,
+        UnexpectedEof,
+        OutOfMemory,
+        Other,
+    }
+}
+
+// Ask the host about its own wait status. In particular, termination
+// by signal has no exit code, even when the signal number fits in u8.
+pub fn exit_code(status: &ExitStatus, value: &mut i32) -> bool {
+    if let Some(code) = status.code() {
+        *value = code;
+        true
+    } else {
+        false
+    }
+}
+
+pub fn display_status(status: &ExitStatus) -> Buffer {
+    status.to_string().into_bytes()
+}
+
+// Preserve the allocation and validate the byte buffer once in its owner.
+pub type Text = String;
+pub type InvalidText = std::string::FromUtf8Error;
+pub type Decoded = Result<Text, InvalidText>;
+
+pub fn decode(bytes: Buffer) -> Decoded {
+    String::from_utf8(bytes)
+}
+
+pub fn valid(value: &Decoded) -> bool {
+    value.is_ok()
+}
+
+pub fn into_text(value: Decoded) -> Text {
+    value.expect("only called for Ok")
+}
+
+pub fn into_invalid(value: Decoded) -> InvalidText {
+    value.expect_err("only called for Err")
+}
+
+pub fn as_str(text: &Text) -> &str {
+    text.as_str()
+}
+
+pub fn debug_invalid(error: &InvalidText) -> Buffer {
+    format!("{error:?}").into_bytes()
+}

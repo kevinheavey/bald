@@ -1,0 +1,7 @@
+#[inline(never)]
+fn first(bytes: &[u8], needle: u8) -> usize {
+    match bald_byte_search::find(needle, bytes) {
+        Some(i) => i,
+        None => bytes.len(),
+    }
+}

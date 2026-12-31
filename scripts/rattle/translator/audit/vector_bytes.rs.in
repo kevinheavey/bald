@@ -1,0 +1,180 @@
+// Both clients exercise the same operations and independently check every
+// returned lane. All unaligned operands have one byte of padding on each
+// side. The loop strides below stay within these arrays.
+#[inline(never)]
+fn move256(a: *const __m256i, b: *const __m256i, result: *mut __m256i, n: usize) {
+    unsafe {
+        for i in 0..n {
+            let x = _mm256_loadu_si256(a.add(i));
+            let y = _mm256_loadu_si256(b.add(i));
+            let p = result.add(i * 8);
+            _mm256_storeu_si256(p, _mm256_shuffle_epi8(x, y));
+            _mm256_storeu_si256(p.add(1), _mm256_alignr_epi8::<15>(x, y));
+            _mm256_storeu_si256(p.add(2), _mm256_srli_epi16::<4>(x));
+            _mm256_storeu_si256(p.add(3), _mm256_unpacklo_epi8(x, y));
+            _mm256_storeu_si256(p.add(4), _mm256_unpackhi_epi8(x, y));
+            _mm256_storeu_si256(p.add(5), _mm256_permute2x128_si256::<0x21>(x, y));
+            _mm256_storeu_si256(p.add(6), _mm256_permute4x64_epi64::<0xD8>(x));
+            _mm256_storeu_si256(p.add(7), _mm256_broadcastsi128_si256(_mm_loadu_si128(a.add(i).cast())));
+        }
+    }
+}
+
+#[inline(never)]
+fn move128(a: *const __m128i, b: *const __m128i, result: *mut __m128i, n: usize) {
+    unsafe {
+        for i in 0..n {
+            let x = _mm_loadu_si128(a.add(i));
+            let y = _mm_loadu_si128(b.add(i));
+            let p = result.add(i * 3);
+            _mm_storeu_si128(p, _mm_shuffle_epi8(x, y));
+            _mm_storeu_si128(p.add(1), _mm_alignr_epi8::<15>(x, y));
+            _mm_storeu_si128(p.add(2), _mm_srli_epi16::<4>(x));
+        }
+    }
+}
+
+#[inline(never)]
+fn controls<const I: i32>(a: *const u8, b: *const u8, p: *mut u8) {
+    unsafe {
+        let x = _mm_loadu_si128(a.cast());
+        let y = _mm_loadu_si128(b.cast());
+        _mm_storeu_si128(p.cast(), _mm_srli_epi16::<I>(x));
+        _mm_storeu_si128(p.add(16).cast(), _mm_alignr_epi8::<I>(x, y));
+        let xx = _mm256_loadu_si256(a.cast());
+        let yy = _mm256_loadu_si256(b.cast());
+        _mm256_storeu_si256(p.add(32).cast(), _mm256_srli_epi16::<I>(xx));
+        _mm256_storeu_si256(p.add(64).cast(), _mm256_alignr_epi8::<I>(xx, yy));
+        _mm256_storeu_si256(p.add(96).cast(), _mm256_permute2x128_si256::<I>(xx, yy));
+        _mm256_storeu_si256(p.add(128).cast(), _mm256_permute4x64_epi64::<I>(xx));
+    }
+}
+
+#[inline(never)]
+fn extracts(a: &[u8]) {
+    unsafe {
+        let x = _mm_loadu_si128(a.as_ptr().cast());
+        let xx = _mm256_loadu_si256(a.as_ptr().cast());
+        @extracts@
+    }
+}
+
+fn shift(a: &[u8], i: usize, bits: usize) -> u8 {
+    if bits >= 16 {
+        return 0;
+    }
+    let j = i & !1usize;
+    let word = (a[j] as u16) | ((a[j + 1] as u16) << 8);
+    ((word >> bits) >> (8 * (i & 1))) as u8
+}
+
+fn slide(a: &[u8], b: &[u8], i: usize, n: usize) -> u8 {
+    let j = (i & 15) + n;
+    let base = i & !15usize;
+    if j < 16 {
+        b[base + j]
+    } else if j < 32 {
+        a[base + j - 16]
+    } else {
+        0
+    }
+}
+
+fn shuffle(a: &[u8], b: &[u8], i: usize) -> u8 {
+    let index = b[i];
+    if index >= 128 { 0 } else { a[(i & !15usize) + (index as usize & 15)] }
+}
+
+fn permute(a: &[u8], b: &[u8], i: usize, control: usize) -> u8 {
+    let code = (control >> (4 * (i / 16))) & 15;
+    let j = (i & 15) + (code & 1) * 16;
+    if code & 8 != 0 {
+        0
+    } else if code & 2 == 0 {
+        a[j]
+    } else {
+        b[j]
+    }
+}
+
+#[inline(never)]
+fn check_controls(a: &[u8], b: &[u8]) -> u64 {
+    let mut total = 0u64;
+    let mut storage = [0x5au8; 162];
+    let x = a.as_ptr();
+    let y = b.as_ptr();
+    let p = storage[1..].as_mut_ptr();
+    for control in 0..256usize {
+        match control {
+            @controls@
+            _ => unreachable!(),
+        }
+        assert_eq!(storage[0], 0x5a);
+        assert_eq!(storage[161], 0x5a);
+        let out = &storage[1..161];
+        for i in 0..32usize {
+            let shifted = shift(a, i, control);
+            let aligned = slide(a, b, i, control);
+            if i < 16 {
+                assert_eq!(out[i], shifted);
+                assert_eq!(out[16 + i], aligned);
+            }
+            assert_eq!(out[32 + i], shifted);
+            assert_eq!(out[64 + i], aligned);
+            assert_eq!(out[96 + i], permute(a, b, i, control));
+            let src = (control >> (2 * (i / 8))) & 3;
+            assert_eq!(out[128 + i], a[8 * src + (i & 7)]);
+        }
+        for v in out {
+            total += *v as u64;
+        }
+    }
+    total
+}
+
+fn main() {
+    let mut state = 0xa2450eb18304b63cu64;
+    let mut total = 0u64;
+    let mut left = [0u8; 514];
+    let mut right = [0u8; 514];
+    let mut wide = [0x42u8; 4098];
+    let mut narrow = [0x29u8; 1538];
+    for sample in 0..256usize {
+        for i in 0..512usize {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            left[1 + i] = (state >> 56) as u8;
+            right[1 + i] = (sample + 53 * i) as u8;
+        }
+        let a = &left[1..513];
+        let b = &right[1..513];
+        extracts(a);
+        total += check_controls(a, b);
+        move256(a.as_ptr().cast(), b.as_ptr().cast(), wide[1..].as_mut_ptr().cast(), 16);
+        move128(a.as_ptr().cast(), b.as_ptr().cast(), narrow[1..].as_mut_ptr().cast(), 32);
+        assert_eq!(wide[0], 0x42);
+        assert_eq!(wide[4097], 0x42);
+        assert_eq!(narrow[0], 0x29);
+        assert_eq!(narrow[1537], 0x29);
+        for i in 0..512usize {
+            let lane = i & 31;
+            let u = 1 + 256 * (i / 32) + lane;
+            let v = 1 + 48 * (i / 16) + (i & 15);
+            assert_eq!(wide[u], shuffle(a, b, i));
+            assert_eq!(wide[u + 32], slide(a, b, i, 15));
+            assert_eq!(wide[u + 64], shift(a, i, 4));
+            let row = if i % 2 == 0 { a } else { b };
+            let pair = (i & !15usize) + (i & 15) / 2;
+            assert_eq!(wide[u + 96], row[pair]);
+            assert_eq!(wide[u + 128], row[pair + 8]);
+            assert_eq!(wide[u + 160], if lane < 16 { a[i + 16] } else { b[i - 16] });
+            let column = (0xd8usize >> (2 * (lane / 8))) & 3;
+            assert_eq!(wide[u + 192], a[(i & !31usize) + 8 * column + (i & 7)]);
+            assert_eq!(wide[u + 224], a[(i & !31usize) + (i & 15)]);
+            assert_eq!(narrow[v], wide[u]);
+            assert_eq!(narrow[v + 16], wide[u + 32]);
+            assert_eq!(narrow[v + 32], wide[u + 64]);
+            total += wide[u] as u64;
+        }
+    }
+    println!("256 256 512 {total}");
+}

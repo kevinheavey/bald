@@ -1,0 +1,12 @@
+
+extern crate alloc as __bald_text_alloc;
+#[doc(hidden)]
+pub trait __BaldProjectText {
+    fn __bald_deref_text(&self) -> &str;
+}
+impl __BaldProjectText for __bald_text_alloc::string::String {
+    fn __bald_deref_text(&self) -> &str { self.as_str() }
+}
+impl __BaldProjectText for &str {
+    fn __bald_deref_text(&self) -> &str { *self }
+}

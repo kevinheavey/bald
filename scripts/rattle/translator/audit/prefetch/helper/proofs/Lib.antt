@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.prefetch.crate.assembly as assembly
+from RattleAssembly.Proofs.Running use begin
+from std.Path use refl
+
+pub warm-asm-by_hand {𝓁} : assembly.warm {𝓁}
+warm-asm-by_hand _ _ _ _ = record {
+    result = tt;
+    left = tt;
+    is_valid = (tt, tt);
+    is_allowed = tt;
+    is_only = λ _ _ _ _. (refl, refl);
+    computes = begin omega λ _ _. (refl, tt, tt);
+}

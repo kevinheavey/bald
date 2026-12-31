@@ -1,0 +1,13 @@
+mod specs {𝓁} where
+from RattleLanguage.Syntax use u8
+from RattleLanguage.Value use Pointer, Value
+from RattleOwnership.Values use pointer_of, first_value, values_in
+from RattleOwnership.Name {𝓁} use Name
+from RattleOwnership.Source {𝓁} use unsigned_source
+
+abbrev pub byte_of : Name → Name
+byte_of _ = (unsigned_source u8).name
+
+-- First field of the first member of the returned (NamePtr, u32).
+abbrev pub start_of : Name → Value → Pointer
+start_of _ result = pointer_of (first_value (values_in (first_value (values_in result))))

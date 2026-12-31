@@ -1,0 +1,312 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Proofs of access to the represented slice. Adapted from Rattle's slice examples.
+from RattleGenerated.Prelude use ThisTarget
+mod Access {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.specs as basics
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_nothing, asking_only, naming_latest_pointer, naming_size, only_starred,
+    passing_in, rewriting_latest, scalars, typing_latest, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Pairs {𝓁} use pair_out, pair_type
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use covering, implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact, without_starred
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, calls_bounded, live_throughout
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts
+from Rattle.core.specs.Lemmas.Written use asked_possible, ghost_of, impossible
+use Rattle.core.types {𝓁} as types
+use Rattle.rt_slice_ptr.contracts {𝓁} as contracts
+use Rattle.rt_slice_ptr.crate.contracts {𝓁} as private
+use Rattle.rt_slice_ptr.crate.goals {𝓁} as goals
+use Rattle.rt_slice_ptr.crate.src
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Target use unsigned_word
+from RattleLanguage.Types use to_args
+from RattleLanguage.Value use Pointer, ptr, to_values
+from RattleOwnership.Builtin {𝓁} use Scalar
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use left_of, listed, number_of, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleOwnership.References use pointer_from, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use HasType, a_usize, first_value, non_null_type, pointer_of, values_in
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing_part
+from RattleSep.Statements.Scalars use as_raw, typed_raw
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, picking
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Owned {𝓁} use scalar_out
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_meet
+from RattleTypes.Observing use observed_mono, observed_possible, observed_twice
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub access-impl-Slice-T-as_ref-by_hand : goals.access-impl-Slice-T-as_ref
+  access-impl-Slice-T-as_ref-by_hand G B g uses met allowed =
+      let used = goals.access-impl-Slice-T-as_ref-uses in
+      let K = known_by G B.callees used uses in
+      implementing_plain src.access-impl-Slice-T-as_ref [ concrete_of g.T.name ]
+        contracts.access-impl-Slice-T-as_ref-contract none B g K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let has = use_among G B.callees used uses
+          let κ = a.ghost.0 0
+          let η = a.ghost.0 1
+          let self = first_value a.values
+          let m = left_of a.models
+          let item = g.T
+          let lives = live_throughout G B g.T-lives item.name met.0 met.1.0
+          let models = (ghost_of a).models
+          have [ "pre" ] [ "self", "requires", "parts", "values" ] itself
+          past_copies refl
+          -- Read the two fields through the receiver, preserving its borrow.
+          let split = private.access-impl-Slice-T-split-contract
+          both ←
+              invoking τ t
+                (bounded_callee G B split (record { T = item }) (has (calls_function split) refl)
+                  (allowed, (lives, tt)))
+                (passing_in η [ m ] [ self ]) [ "self" ] "both" refl
+                (⊑_trans lasts (meet_right κ _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (with_plain λ _. asking_only B.wanted tt)
+          model ← obtain "both" itself
+          have [ "both" ] [ "pair", "same" ] itself
+          let word = Ty.int (unsigned_word S.declarations.target)
+          is_pair ← obtain "pair" (
+              pair_out (Scalar Ty.non_null) (Scalar word) _ (has (fields_use (pair_type _)) refl)
+                  model both)
+          rewriting_latest refl is_pair
+          let pm = left_of (right_of model)
+          let nm = left_of (right_of (right_of model))
+          let stored = (ghost_of a).start
+          same ← learn [ "same" ] (observed_possible _)
+          requested ← learn [ "requires" ] (asked_possible _)
+          let eq : pointer_from pm ≡ stored =
+              ap (λ (z : Pointer × ℕ). z.0) same.1.lower ∙ sym requested.1.0.starts
+          let len : number_of nm ≡ length models =
+              ap (λ (z : Pointer × ℕ). z.1) same.1.lower ∙ sym requested.1.0.count
+          have [ "pair" ] [ "ptr", "len" ] itself
+          assigning refl
+          typed ← typing_latest refl
+          let is_pointer = (typed_raw (as_raw typed)).0
+          pointer ← learn [ "ptr" ] (scalar_out Ty.non_null pm (first_value (values_in both)))
+          let known = ap pointer_from (ap scalar_model (sym is_pointer) ∙ pointer) ∙ eq
+          -- A pointer model forgets non-data provenance. Eliminate the
+          -- permission at the actual pointer before invoking the library.
+          let start = pointer_of (first_value (values_in both))
+          rewriting_latest refl is_pointer
+          have [ "parts" ] [ "parts" ] (
+              along (λ address. mean (basics.fact (basics.slice.AreParts item.name
+                (record start { address = address }) (length models))))
+                (sym (ap (λ (p : Pointer). p.address) known)))
+          have [ "values" ] [ "values" ] (picking _ (start, known))
+          assigning refl
+          have [ "len" ] [ "number" ] alone
+          _ ← naming_size word nm G 4 "number" refl
+          rewriting 4 refl (ap a_usize len)
+          let cast = core.ptr-impl-NonNull-T-as_ptr-contract
+          _ ←
+              invoking τ t
+                (bounded_callee G B cast (record { T = item }) (has (calls_function cast) refl)
+                  (tt, (lives, tt)))
+                (scalars [ ptr start ]) [] "raw" refl
+                (⊑_trans (⊑_trans lasts (meet_right κ _)) (meet_right η _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (and_scalar G _ (ptr start) itself ⨾ without_starred (asking_nothing B.wanted tt))
+          is_start ← obtain "raw" (starred_fact _ _ _ λ p. pointer_of p ≡ start)
+          naming_latest_pointer refl λ is_raw. is_raw
+          rewriting_latest refl (ap ptr is_start)
+          assigning refl
+          -- Pass the caller's lifetime and exact list of element models.
+          let borrow = core.slice-from_raw_parts-contract
+          let count = a_usize (length models)
+          result ←
+              invoking τ t
+                (bounded_callee G B borrow (record { T = item; T-lives = g.T-lives })
+                  (has (calls_function borrow) refl)
+                  (tt, met))
+                (record {
+                  ghost = (λ _. κ, record { lower = record { models = models } });
+                  models = listed [ scalar_model (ptr start), scalar_model count ];
+                  values = to_values [ ptr start, count ];
+                }, tt)
+                [ "parts", "values" ] "slice" refl
+                (⊑_trans lasts (⊑_meet (meet_left κ _) (⊑_trans (meet_right κ _) (meet_right η _))))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (only_starred
+                    (and_scalar G _ (ptr start) (and_scalar G word count itself))
+                    λ _. (record { lower = refl }, λ _. tt,
+                      covering _ B.wanted impossible, (requested.1.3.0, tt)))
+          -- The MIR reconstructs the same two fields at each reborrow.
+          typed_slice ← typing_latest refl
+          let declared = K.has_types types.slice-RefSlice-head.id _ refl
+          let fields = declared_variants declared (to_args [ concrete_of item.name ]) refl
+          let same_slice = (slice_parts fields typed_slice).0
+          rewriting_latest refl same_slice
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          rewriting_latest refl (sym same_slice)
+          returning refl
+          leaving [ "slice" ] refl itself
+
+  pub access-impl-Slice-T-as_mut-by_hand : goals.access-impl-Slice-T-as_mut
+  access-impl-Slice-T-as_mut-by_hand G B g uses met allowed =
+      let used = goals.access-impl-Slice-T-as_mut-uses in
+      let K = known_by G B.callees used uses in
+      implementing_plain src.access-impl-Slice-T-as_mut [ concrete_of g.T.name ]
+        contracts.access-impl-Slice-T-as_mut-contract none B g K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let has = use_among G B.callees used uses
+          let κ = a.ghost.0 0
+          let η = a.ghost.0 1
+          let self = first_value a.values
+          let m = left_of a.models
+          let item = g.T
+          let lives = live_throughout G B g.T-lives item.name met.0 met.1.0
+          let models = (ghost_of a).models
+          have [ "pre" ] [ "self", "requires", "parts", "values" ] itself
+          past_copies refl
+          receiver ← typing 0 refl
+          let is_self = (typed_raw (as_raw receiver)).0
+          addressing_part refl refl (subst (λ v. HasType non_null_type v) is_self receiver)
+          rewriting_latest refl (sym is_self)
+          -- Read the two fields through the receiver, preserving its borrow.
+          let split = private.access-impl-Slice-T-split_mut-contract
+          both ←
+              invoking τ t
+                (bounded_callee G B split (record { T = item }) (has (calls_function split) refl)
+                  (allowed, (lives, tt)))
+                (passing_in η [ m ] [ self ]) [ "self" ] "both" refl
+                (⊑_trans lasts (meet_right κ _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (with_plain λ _. asking_only B.wanted tt)
+          model ← obtain "both" itself
+          have [ "both" ] [ "pair", "same" ] itself
+          let word = Ty.int (unsigned_word S.declarations.target)
+          is_pair ← obtain "pair" (
+              pair_out (Scalar Ty.non_null) (Scalar word) _ (has (fields_use (pair_type _)) refl)
+                  model both)
+          rewriting_latest refl is_pair
+          let pm = left_of (right_of model)
+          let nm = left_of (right_of (right_of model))
+          let stored = (ghost_of a).start
+          -- Keep the receiver's final value for the postcondition.
+          have [ "same" ] [ "same", "end" ] (observed_twice _)
+          same ← learn [ "same" ] (observed_possible _)
+          requested ← learn [ "requires" ] (asked_possible _)
+          let eq : pointer_from pm ≡ stored =
+              ap (λ (z : Pointer × ℕ). z.0) same.1.lower.value ∙ sym requested.1.0.starts
+          let len : number_of nm ≡ length models =
+              ap (λ (z : Pointer × ℕ). z.1) same.1.lower.value ∙ sym requested.1.0.count
+          have [ "pair" ] [ "ptr", "len" ] itself
+          assigning refl
+          typed ← typing_latest refl
+          let is_pointer = (typed_raw (as_raw typed)).0
+          pointer ← learn [ "ptr" ] (scalar_out Ty.non_null pm (first_value (values_in both)))
+          let known = ap pointer_from (ap scalar_model (sym is_pointer) ∙ pointer) ∙ eq
+          -- A pointer model forgets non-data provenance. Eliminate the
+          -- permission at the actual pointer before invoking the library.
+          let start = pointer_of (first_value (values_in both))
+          rewriting_latest refl is_pointer
+          have [ "parts" ] [ "parts" ] (
+              along (λ address. mean (basics.fact (basics.slice.AreParts item.name
+                (record start { address = address }) (length models))))
+                (sym (ap (λ (p : Pointer). p.address) known)))
+          have [ "values" ] [ "values" ] (picking _ (start, known))
+          assigning refl
+          have [ "len" ] [ "number" ] alone
+          _ ← naming_size word nm G 4 "number" refl
+          rewriting 4 refl (ap a_usize len)
+          let cast = core.ptr-impl-NonNull-T-as_ptr-contract
+          _ ←
+              invoking τ t
+                (bounded_callee G B cast (record { T = item }) (has (calls_function cast) refl)
+                  (tt, (lives, tt)))
+                (scalars [ ptr start ]) [] "raw" refl
+                (⊑_trans (⊑_trans lasts (meet_right κ _)) (meet_right η _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (and_scalar G _ (ptr start) itself ⨾ without_starred (asking_nothing B.wanted tt))
+          is_start ← obtain "raw" (starred_fact _ _ _ λ p. pointer_of p ≡ start)
+          naming_latest_pointer refl λ is_raw. is_raw
+          rewriting_latest refl (ap ptr is_start)
+          -- Pass the caller's lifetime and exact list of element models.
+          let borrow = core.slice-from_raw_parts_mut-contract
+          let count = a_usize (length models)
+          result ←
+              invoking τ t
+                (bounded_callee G B borrow (record { T = item; T-lives = g.T-lives })
+                  (has (calls_function borrow) refl)
+                  (tt, (met.0, tt)))
+                (record {
+                  ghost = (λ _. κ, record { lower = record { name = (ghost_of a).name; models = models } });
+                  models = listed [ scalar_model (ptr start), scalar_model count ];
+                  values = to_values [ ptr start, count ];
+                }, tt)
+                [ "parts", "values" ] "slice" refl
+                (⊑_trans lasts (⊑_meet (meet_left κ _) (⊑_trans (meet_right κ _) (meet_right η _))))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (only_starred
+                    (and_scalar G _ (ptr start) (and_scalar G word count itself))
+                    λ _. (record { lower = refl }, λ _. tt,
+                      covering _ B.wanted impossible, (requested.1.3.0, tt)))
+          -- The MIR reconstructs the same two fields at each reborrow.
+          typed_slice ← typing_latest refl
+          let declared = K.has_types types.slice-MutSlice-head.id _ refl
+          let fields = declared_variants declared (to_args [ concrete_of item.name ]) refl
+          let same_slice = (slice_parts fields typed_slice).0
+          rewriting_latest refl same_slice
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          assigning refl
+          past_copies refl
+          rewriting_latest refl (sym same_slice)
+          returning refl
+          output ← obtain "slice" itself
+          have [ "slice" ] [ "own", "_", "model" ] itself
+          leaving [ "own", "end", "model" ] refl (
+              choosing _ output (mono itself (
+                mono (observed_mono λ _ proves. record { lower = record { kept = proves.lower.kept } }) itself)))

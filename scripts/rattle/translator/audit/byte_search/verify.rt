@@ -1,0 +1,102 @@
+// This separate executable additionally trusts the native test fixture.
+// The owner stays local. Only immutable views cross worker boundaries.
+#[rust_path = "mapped_inputs"]
+extern "Rust" {
+    type Inputs: Drop;
+
+    fn open() -> Inputs;
+    fn file(owner: &Inputs, index: usize) -> &[u8];
+    fn address(owner: &Inputs) -> usize;
+    fn guard(owner: &mut Inputs, len: usize, right: bool, mode: u8) -> &[u8];
+    fn check(data: &[u8], searches: &[usize], fields: &[usize], capacity: usize) -> bool;
+    fn finish(owner: Inputs) -> bool;
+}
+
+fn validate(bytes: &[u8], capacity: usize, count: usize) {
+    let mut searches = Vec::with_capacity(count);
+    for needle in 0..count {
+        searches.push(first(bytes, needle as u8));
+    }
+    let names = serial(bytes, capacity);
+    let mut fields = Vec::with_capacity(names.len() * 2);
+    for name in names {
+        fields.push(name.as_ptr() as usize);
+        fields.push(name.len());
+    }
+    assert!(check(bytes, &searches, &fields, capacity));
+}
+
+fn alignments() {
+    let mut data = Vec::with_capacity(8192);
+    for i in 0usize..8192 {
+        data.push((i * 37 + i / 251) as u8);
+    }
+    for pad in 0usize..64 {
+        for len in [0usize, 1, 7, 15, 16, 31, 32, 63, 64, 127, 128, 255, 1024, 4096] {
+            validate(&data[pad..pad + len], pad % 5, 256);
+        }
+    }
+}
+
+fn protected_inputs(owner: &mut Inputs) {
+    for len in 0usize..=4096 {
+        for right in [false, true] {
+            for mode in 0u8..(if len == 0 { 1 } else { 3 }) {
+                let bytes = guard(owner, len, right, mode);
+                assert_eq!(bytes.len(), len);
+                let expected = if mode == 0 { len } else if mode == 1 { len - 1 } else { 0 };
+                assert_eq!(first(bytes, 0), expected);
+                validate(bytes, 0, 1);
+            }
+        }
+    }
+}
+
+fn worker(input: &[u8], offset: usize) {
+    let bytes = &input[offset..];
+    assert_eq!(first(bytes, 254), bytes.len() - 1);
+    assert_eq!(first(bytes, 255), bytes.len());
+    validate(&bytes[..(bytes.len().min(65521))], 1, 1);
+}
+
+fn pair(bytes: &[u8], i: usize, j: usize) {
+    std::thread::join(|| worker(bytes, i), || worker(bytes, j));
+}
+
+fn mapped_files(owner: &Inputs) {
+    let sizes = [0usize, 1, 4095, 4096, 4097, 65535, 65536, 65537, (1 << 20) + 31, (4 << 20) + 7];
+    let mut views = Vec::with_capacity(sizes.len());
+    for index in 0..sizes.len() {
+        let bytes = file(owner, index);
+        assert_eq!(bytes.len(), sizes[index]);
+        assert_eq!(bytes.as_ptr() as usize, address(owner));
+        views.push(bytes);
+    }
+    // Retain each original borrow across all subsequent opens. A host
+    // that reuses or invalidates earlier storage must fail this test.
+    for bytes in views {
+        let len = bytes.len();
+        for i in 0..len {
+            let expected = if i + 1 == len { 254 } else { ((i * 113 + i / 37) % 254) as u8 };
+            assert_eq!(bytes[i], expected);
+        }
+        assert_eq!(first(bytes, 255), len);
+        if len > 0 {
+            assert_eq!(first(bytes, 254), len - 1);
+        }
+        if len < 4 << 20 {
+            validate(bytes, len / 256, 256);
+        }
+        if len >= 65536 {
+            std::thread::join(|| pair(bytes, 0, 1), || pair(bytes, 63, 4095));
+        }
+    }
+}
+
+fn main() {
+    let mut owner = open();
+    alignments();
+    protected_inputs(&mut owner);
+    mapped_files(&owner);
+    assert!(finish(owner));
+}

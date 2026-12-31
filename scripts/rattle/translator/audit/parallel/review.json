@@ -1,0 +1,13 @@
+{
+  "abi_and_contracts": "88ff455bda592598bc2da374dada135a1cc0675b09c324f425081e0282cec621",
+  "build_sha256": "c6f96d5fc58a766a963e4137f578708a1df99161797419a74bfc8fa7a949d01b",
+  "cargo_lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
+  "cargo_sources": "cac279c6b647e054ea84703771220a79bebd13a5ac0edcaa19ca42baa834c692",
+  "client_sha256": "782c9cbf2cadf41531d10130703e818065445d92445ec9f30d02f8f34aa96caf",
+  "host_sha256": "6ae509678c68d115b5b8eb48dfba723b62c6d2fe28e5f14ec3c1de2daae04f32",
+  "imports": [
+    "schedule"
+  ],
+  "shim_sha256": "a083af4f4be9b68e7fa0edea98416c8683c5269c9d3a760b4ff26b3fa5c130eb",
+  "target": "x86_64-unknown-linux-gnu"
+}

@@ -1,0 +1,34 @@
+--- a/src/iter/from_par_iter.rs
++++ b/src/iter/from_par_iter.rs
+@@ -242,16 +242,17 @@
+ /// Note, the standard library only has `FromIterator` for `Cow<'a, str>` and
+ /// `Cow<'a, [T]>`, because no one thought to add a blanket implementation
+ /// before it was stabilized.
+-impl<'a, C, T> FromParallelIterator<T> for Cow<'a, C>
++impl<R, O, T> FromParallelIterator<T> for Cow<R, O>
+ where
+-    C: ToOwned<Owned: FromParallelIterator<T>> + ?Sized,
++    R: std::borrow::IntoOwned<Owned = O>,
++    O: FromParallelIterator<T>,
+     T: Send,
+ {
+     fn from_par_iter<I>(par_iter: I) -> Self
+     where
+         I: IntoParallelIterator<Item = T>,
+     {
+-        Cow::Owned(C::Owned::from_par_iter(par_iter))
++        Cow::Owned(O::from_par_iter(par_iter))
+     }
+ }
+ 
+--- a/src/slice/windows.rs
++++ b/src/slice/windows.rs
+@@ -123,7 +123,7 @@
+ 
+     fn len(&self) -> usize {
+         assert!(N >= 1);
+-        self.slice.len().saturating_sub(const { N - 1 })
++        self.slice.len().saturating_sub(N - 1)
+     }
+ 
+     fn with_producer<CB>(self, callback: CB) -> CB::Output

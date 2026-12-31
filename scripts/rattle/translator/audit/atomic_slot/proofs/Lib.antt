@@ -1,0 +1,327 @@
+-- Portions adapted from Rattle's core library, Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified for a typed, replaceable function pointer. See LICENSE.
+
+from RattleGenerated.Prelude use ThisTarget, true
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.atomic_slot.contracts {𝓁} as contracts
+use Rattle.atomic_slot.crate.goals {𝓁} as goals
+use Rattle.atomic_slot.crate.src
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.atomic_slot.specs {𝓁} as specs
+use Rattle.atomic_slot.types {𝓁} as types
+use Rattle.core.types {𝓁} as core_types
+use Rattle.core.mir as core_mir
+from Prim.Native.Nat use ◌<◌
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use nth_pointer, plain_result, rewriting_latest, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    known_start, known_struct, look_at, owned_in, owned_out, with_a_parameter
+from Rattle.core.specs.Lemmas.Threads.AtomicSharing {𝓁} use Wraps, borrow_inside, cell_wraps, struct_wraps
+from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_longer_word
+from Rattle.core.specs.Lemmas.Written use fact_among
+from RattleAssertions.Assertion {𝓁} use Resources, emp, seen, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use given
+from RattleContracts.AtomicSteps {𝓁} use a_load, a_store, a_swap, on_word, trading
+from RattleContracts.Proofs.WordOps {𝓁} use AtomicType, HasAtomicPointers, found_some
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fixed_in
+from RattleDescriptions.Linking.HostFacts {𝓁} use SupportsAtomicPointers
+from RattleDescriptions.Pointers {𝓁} use has_fn_pointers
+from RattleDescriptions.Use {𝓁} use of_the_host
+from RattleGenerated.Prelude use false
+from RattleLanguage.Bytes use read_number, read_provenance
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Layout.Scalars use pointer_layout
+from RattleLanguage.Options use only_if
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Target use bits32, bits64, word_bytes
+from RattleLanguage.Types use Declarations, instance_of, to_args
+from RattleLanguage.Value use Pointer, Value, ptr
+from RattleMachine.History use View
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use mean, own, shared
+from RattleOwnership.Model use Model, left_of, right_of
+from RattleOwnership.Name {𝓁} use Name, arg_0, arg_1, concrete_of, item
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleOwnership.Tokens use Token
+from RattleOwnership.Values use
+    HasType, HasVariants, IsPlace, first_value, non_null_type, other_values, pointer_of
+from RattleOwnership.Word {𝓁} use fhistory, fword
+from RattleSep.Derived {𝓁} use acquire
+from RattleSep.Places.Typing use declared_variants, layout_is
+from RattleSep.Script {𝓁} use resuming, ◌▸◌
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing, wide_atomic
+from RattleSep.Statements.Operands {𝓁} use is_shown
+from RattleSep.Statements.Steps {𝓁} use returning, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    add_emp, alone, along, assoc, assoc', assuming, at_mono, at_split, comm, first, itself, mono, rotate, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, entailed, finish, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Proofs.Pointers {𝓁} use code_twice
+from RattleTypes.Builtin.Shared {𝓁} use ref_out
+from RattleTypes.Lifetime use meet_left
+from RattleTypes.Rules.Threadless {𝓁} use by_shape, in_some, in_true
+from RattleTypes.Rules.Words {𝓁} use
+    Handles, IsAtomic, share_word, word_ended, word_exactly, word_included, word_made, word_twice
+from RattleTypes.World {𝓁} use on_borrows
+from RattleTyping.Givens {𝓁} use use_among
+from native.Bool use leb
+from std.List use [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+pub Slot-threads-by_hand : goals.Slot-threads
+Slot-threads-by_hand D _ a =
+  let instance declarations = D in
+  (hlevel by_shape,
+    λ sends sync κ _ p. in_some _ _ λ _.
+      in_longer_word κ non_null_type p (specs.cargo (specs.content a))
+        (λ _. in_true, search by_shape depth 20),
+    hlevel by_shape)
+
+mod _ ⦃D : Declarations⦄ where
+  -- A function pointer is one non-null word. A zero address cannot decode.
+  atomic_code : AtomicType non_null_type (pointer_layout D.target 1)
+  atomic_code = record {
+    is = sym (layout_is non_null_type (pointer_layout D.target 1) refl);
+    is_number = λ v b.
+      found_some
+        (λ n. only_if (leb 1 n) (ptr (record {
+          address = n; provenance = read_provenance (word_bytes D.target) b })))
+        (read_number D.target.endianness (word_bytes D.target) b);
+  }
+
+  size_ok : 0 < word_bytes D.target
+  size_ok = elim D.target.pointer_size
+      as (λ size. 0 < word_bytes (record D.target { pointer_size = size })) [
+        | bits32 ↦ omega
+        | bits64 ↦ omega
+      ]
+
+  code_aligned : HasAtomicPointers → IsAtomic non_null_type
+  code_aligned host = record {
+    sized = subst (λ (l : Layout). 0 < l.size) atomic_code.is size_ok;
+    aligned = subst (λ (l : Layout). l.align ≡ l.size) atomic_code.is host.aligned;
+  }
+
+-- Turn the exclusive initial value into the first atomic message. At the
+-- end of a borrow its latest message must still own a value of the same type.
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  word_view :
+      {κ : Lifetime} {wrap : Value → Value} (T : Name) (τ : Token) (m : Model) (p : Pointer)
+      → Defines types.Slot-head.id (λ a. specs.definition (fixed_in a).self (specs.content a))
+      → IsAtomic non_null_type
+      → Wraps (concrete_of (types.Slot-name T)) non_null_type wrap specs.inner
+      → τ.lifetime ⊑ κ
+      → shared (types.Slot-name T) κ m p ∗ alive τ
+        ⇛ given (IsPlace (concrete_of (types.Slot-name T)) p) (mean (fword κ non_null_type p (specs.cargo T))) ∗ alive τ
+  word_view {wrap} T τ m p defined aligned layout within =
+    let c = concrete_of (types.Slot-name T) in
+    let C = specs.cargo T in
+    let payload = λ (v : Value). mean (specs.valid T v) in
+    let description = with_a_parameter types.Slot-head.id specs.definition T defined in
+    look_at description c τ m p _ within λ b β below. record {
+      begins = λ r G σ lasts _.
+        borrow_inside (item c types.Slot-head.id b) m payload View seen
+          (fhistory non_null_type p C) G β σ r p layout
+          (λ v. owned_out below c m (wrap v) ⨾ along payload (layout.undoes v))
+          (λ v. along payload (sym (layout.undoes v)) ⨾ owned_in below c m (wrap v))
+          (λ v. mono itself alone ⨾ word_made p v C aligned
+              ⨾ for_each λ start. choosing _ start (comm _ _))
+          (λ start. word_ended non_null_type p C start
+              ⨾ for_each λ v. choosing _ v (mono itself (first _)))
+          lasts
+        ▸ by do
+          begin [ "slot", "alive" ]
+          placed ← obtain "slot" itself
+          born ← obtain "slot" itself
+          have [ "slot" ] [ "history", "seen" ] itself
+          update [ "history", "seen", "alive" ] [ "word", "alive" ]
+              (share_word G σ non_null_type p C born lasts)
+          finish [ "word", "alive" ] (mono (give placed) itself);
+      begins_pinned = tt;
+      twice = for_each λ placed. word_twice β non_null_type p C ⨾ mono (give placed) (give placed);
+      shortens = comm _ _ ⨾ for_each_beside _ _ λ placed. comm _ _ ⨾ word_included _ β non_null_type p C ⨾ give placed;
+    }
+
+  -- Retain a callable value in the message. The reader acquires its
+  -- own copy with the very same function contract.
+  observed_code : (T : Name) (τ : Token) (v : Value) (w : Option Value)
+     → ((m : Model) → own T m v ⊢ own T m v ∗ own T m v)
+     → none ≡ w
+     → let C = specs.cargo T in Handles C τ true v w emp (alive τ ∗ mean (C.kept v))
+  observed_code T τ v w twice wrote =
+      let C = specs.cargo T in
+      let kept = mean (specs.valid T v) in
+      let duplicate : kept ⊢ kept ∗ kept = for_each λ m. twice m ⨾ mono (choosing _ m itself) (choosing _ m itself) in
+      subst (λ o. Handles C τ true v o emp (alive τ ∗ mean (C.kept v))) wrote
+        λ W. entailed (
+            mono (at_mono _ duplicate ⨾ at_split _ _ _) (first _)
+            ⨾ assoc _ _ _
+            ⨾ mono itself (acquire _ ⨾ assuming _ _ _ (comm _ _ ⨾ add_emp)))
+
+  pub read-by_hand : goals.read
+  read-by_hand G B x uses _ _ =
+    let all = goals.read-uses in
+    let K = known_by G B.callees all uses in
+    let host = fact_among G B.callees all uses (of_the_host 1 SupportsAtomicPointers) refl in
+    let has = use_among G B.callees all uses in
+    implementing_plain src.read [] contracts.read-contract none B x K refl refl
+      λ no_limit g τ t lasts suits. do
+        let instance unlimited = no_limit
+        let instance calm = entered B t suits
+        let T = ((contracts.read-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+        let κ = g.0.ghost.0 0
+        let live = ⊑_trans lasts (meet_left κ B.witnesses.during)
+        let p = nth_pointer g.0.values 0
+        let cell = instance_of core_types.cell-UnsafeCell-head.id (to_args [ non_null_type ])
+        let inside : HasVariants cell true [ [ non_null_type ] ] =
+          declared_variants (K.has_types _ core_mir.cell-UnsafeCell refl) (to_args [ non_null_type ]) refl
+        let fields = known_struct {types = [ cell ]} K (concrete_of (types.Slot-name T)) refl
+        let layout = struct_wraps fields (known_start K fields refl refl)
+              (cell_wraps inside (known_start K inside refl refl))
+        have [ "pre" ] [ "slot" ] (first _ ⨾ first _ ⨾ ref_out ⦃B = G.runtime.builtins⦄ κ (types.Slot-name T) _ _)
+        update [ "slot", "alive" ] [ "slot", "alive" ] (
+          word_view T τ (left_of g.0.models) p (has contracts.Slot-ownership refl)
+            (code_aligned (record { aligned = host.aligned; wide = host.wide })) layout live)
+        placed ← obtain "slot" itself
+        let C = specs.cargo T
+        update [ "slot", "alive" ] [ "word" ] (word_exactly emp τ non_null_type p C live)
+        e ← obtain "word" itself
+        have [ "word" ] [ "word", "alive", "step" ] itself
+        addressing refl placed
+        rewriting_latest refl (ap ptr (known_start K fields refl refl placed.has_layout p))
+        past_copies refl
+        found ← on_word C e.1 (λ v. alive e.1 ∗ mean (C.kept v)) "word" [] "found" refl
+            (a_load atomic_code (wide_atomic (pointer_layout S.declarations.target 1) host.wide)) refl e.2 itself
+            λ v w _. observed_code T e.1 v w (λ m. code_twice (has has_fn_pointers refl) _ m v)
+        have [ "found" ] [ "alive", "value" ] itself
+        update [ "step", "alive" ] [ "alive" ] (on_borrows emp (resuming _))
+        returning refl
+        leaving [ "value" ] refl (for_each λ m. choosing _ m (with_plain λ _. tt))
+
+  -- A store releases a typed value. It consumes no ownership from the
+  -- old message, and it does not assume a result from that message.
+  pub write-by_hand : goals.write
+  write-by_hand G B x uses _ _ =
+    let all = goals.write-uses in
+    let K = known_by G B.callees all uses in
+    let host = fact_among G B.callees all uses (of_the_host 1 SupportsAtomicPointers) refl in
+    let has = use_among G B.callees all uses in
+    implementing_plain src.write [] contracts.write-contract none B x K refl refl
+      λ no_limit g τ t lasts suits. do
+        let instance unlimited = no_limit
+        let instance calm = entered B t suits
+        let parameters = ((contracts.write-contract.at_generics S.declarations x).callable.stated g.0.ghost).parameters
+        let T = arg_0 (arg_1 parameters)
+        let u = first_value (other_values g.0.values)
+        typed ← typing 1 refl
+        let shown : u ≡ ptr (pointer_of u) = is_shown (non_null_type, u) typed
+        let word_typed = subst (HasType non_null_type) shown typed
+        let κ = g.0.ghost.0 0
+        let live = ⊑_trans lasts (meet_left κ B.witnesses.during)
+        let p = nth_pointer g.0.values 0
+        let cell = instance_of core_types.cell-UnsafeCell-head.id (to_args [ non_null_type ])
+        let inside : HasVariants cell true [ [ non_null_type ] ] =
+          declared_variants (K.has_types _ core_mir.cell-UnsafeCell refl) (to_args [ non_null_type ]) refl
+        let fields = known_struct {types = [ cell ]} K (concrete_of (types.Slot-name T)) refl
+        let layout = struct_wraps fields (known_start K fields refl refl)
+              (cell_wraps inside (known_start K inside refl refl))
+        have [ "pre" ] [ "slot", "next" ] (
+          first _ ⨾ mono (ref_out ⦃B = G.runtime.builtins⦄ κ (types.Slot-name T) _ _)
+            (first _ ⨾ choosing (λ m. own T m u) (left_of (right_of g.0.models)) itself
+              ⨾ along (λ v. mean (specs.valid T v)) shown))
+        update [ "slot", "alive" ] [ "slot", "alive" ] (
+          word_view T τ (left_of g.0.models) p (has contracts.Slot-ownership refl)
+            (code_aligned (record { aligned = host.aligned; wide = host.wide })) layout live)
+        placed ← obtain "slot" itself
+        let C = specs.cargo T
+        update [ "slot", "alive" ] [ "word" ] (word_exactly emp τ non_null_type p C live)
+        e ← obtain "word" itself
+        have [ "word" ] [ "word", "alive", "step" ] itself
+        addressing refl placed
+        rewriting_latest refl (ap ptr (known_start K fields refl refl placed.has_layout p))
+        past_copies refl
+        _ ← on_word C e.1 (λ _. alive e.1 ∗ emp) "word" [ "next" ] "alive" refl
+            (a_store atomic_code (wide_atomic (pointer_layout S.declarations.target 1) host.wide) word_typed) refl e.2 itself
+            λ v w _ wrote. trading e.1 _ emp C false v w (some (ptr (pointer_of u))) wrote λ _. entailed (second _ ⨾ alone ⨾ alone)
+        have [ "alive" ] [ "alive" ] (first _)
+        update [ "step", "alive" ] [ "alive" ] (on_borrows emp (resuming _))
+        returning refl
+        leaving [] refl (plain_result G Ty.unit _ _ λ _. tt)
+
+  -- Swapping both acquires a copy of the old code and supplies the
+  -- new message with the caller's ownership of its replacement.
+  replaced_code : (T : Name) (τ : Token) (v : Value) (w : Option Value) (u : Value)
+     → ((m : Model) → own T m v ⊢ own T m v ∗ own T m v)
+     → some u ≡ w
+     → let C = specs.cargo T in Handles C τ true v w (mean (C.kept u)) (alive τ ∗ mean (C.kept v))
+  replaced_code T τ v w u twice wrote =
+      let C = specs.cargo T in
+      let kept = mean (specs.valid T v) in
+      let duplicate : kept ⊢ kept ∗ kept = for_each λ m. twice m ⨾ mono (choosing _ m itself) (choosing _ m itself) in
+      subst (λ o. Handles C τ true v o (mean (C.kept u)) (alive τ ∗ mean (C.kept v))) wrote
+        λ W. entailed (
+            mono (at_mono _ duplicate ⨾ at_split _ _ _) (mono (first _) itself)
+            ⨾ assoc _ _ _
+            ⨾ mono itself (assoc' _ _ _ ⨾ mono (acquire _) itself
+              ⨾ assuming _ _ _ (assoc _ _ _ ⨾ rotate _ _ _ ⨾ mono alone (comm _ _))))
+
+  pub swap-by_hand : goals.swap
+  swap-by_hand G B x uses _ _ =
+    let all = goals.swap-uses in
+    let K = known_by G B.callees all uses in
+    let host = fact_among G B.callees all uses (of_the_host 1 SupportsAtomicPointers) refl in
+    let has = use_among G B.callees all uses in
+    implementing_plain src.swap [] contracts.swap-contract none B x K refl refl
+      λ no_limit g τ t lasts suits. do
+        let instance unlimited = no_limit
+        let instance calm = entered B t suits
+        let parameters = ((contracts.swap-contract.at_generics S.declarations x).callable.stated g.0.ghost).parameters
+        let T = arg_0 (arg_1 parameters)
+        let u = first_value (other_values g.0.values)
+        typed ← typing 1 refl
+        let shown : u ≡ ptr (pointer_of u) = is_shown (non_null_type, u) typed
+        let word_typed = subst (HasType non_null_type) shown typed
+        let κ = g.0.ghost.0 0
+        let live = ⊑_trans lasts (meet_left κ B.witnesses.during)
+        let p = nth_pointer g.0.values 0
+        let cell = instance_of core_types.cell-UnsafeCell-head.id (to_args [ non_null_type ])
+        let inside : HasVariants cell true [ [ non_null_type ] ] =
+          declared_variants (K.has_types _ core_mir.cell-UnsafeCell refl) (to_args [ non_null_type ]) refl
+        let fields = known_struct {types = [ cell ]} K (concrete_of (types.Slot-name T)) refl
+        let layout = struct_wraps fields (known_start K fields refl refl)
+              (cell_wraps inside (known_start K inside refl refl))
+        have [ "pre" ] [ "slot", "next" ] (
+          first _ ⨾ mono (ref_out ⦃B = G.runtime.builtins⦄ κ (types.Slot-name T) _ _)
+            (first _ ⨾ choosing (λ m. own T m u) (left_of (right_of g.0.models)) itself
+              ⨾ along (λ v. mean (specs.valid T v)) shown))
+        update [ "slot", "alive" ] [ "slot", "alive" ] (
+          word_view T τ (left_of g.0.models) p (has contracts.Slot-ownership refl)
+            (code_aligned (record { aligned = host.aligned; wide = host.wide })) layout live)
+        placed ← obtain "slot" itself
+        let C = specs.cargo T
+        update [ "slot", "alive" ] [ "word" ] (word_exactly emp τ non_null_type p C live)
+        e ← obtain "word" itself
+        have [ "word" ] [ "word", "alive", "step" ] itself
+        addressing refl placed
+        rewriting_latest refl (ap ptr (known_start K fields refl refl placed.has_layout p))
+        past_copies refl
+        found ← on_word C e.1 (λ v. alive e.1 ∗ mean (C.kept v)) "word" [ "next" ] "found" refl
+            (a_swap atomic_code (wide_atomic (pointer_layout S.declarations.target 1) host.wide) word_typed) refl e.2 itself
+            λ v w _. replaced_code T e.1 v w (ptr (pointer_of u)) (λ m. code_twice (has has_fn_pointers refl) _ m v)
+        have [ "found" ] [ "alive", "value" ] itself
+        update [ "step", "alive" ] [ "alive" ] (on_borrows emp (resuming _))
+        returning refl
+        leaving [ "value" ] refl (for_each λ m. choosing _ m (with_plain λ _. tt))

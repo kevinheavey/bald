@@ -1,0 +1,52 @@
+-- Portions adapted from Rattle's core library, Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified for a typed, replaceable function pointer. See LICENSE.
+
+mod specs {𝓁} where
+use Rattle.atomic_slot.types {𝓁} as types
+from RattleDescriptions.DataType {𝓁} use fixed_in, parameter_in
+from RattleGenerated.Statics.FirstValues {𝓁} use FirstValues, outright
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleOwnership.Formula {𝓁} use Definition, Formula, fown, ftrue
+from RattleOwnership.Formula.Binders use fgiven, fsome
+from RattleOwnership.Model use Model
+from RattleOwnership.Name {𝓁} use Name
+from RattleOwnership.Setting {𝓁} use the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use IsPlace, first_value, non_null_type, values_in
+from RattleOwnership.Word {𝓁} use Cargo, fword
+from RattleSep.Script {𝓁} use ◌▸◌
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use entailed
+from std.List use [], ◌∷◌
+from std.Option use none
+
+abbrev pub content : (a : Name) → Name
+content a = parameter_in types.Slot-head a 0
+
+abbrev pub inner : Value → Value
+inner v = first_value (values_in (first_value (values_in v)))
+
+-- A message carries an actual callable value at the slot's type.
+abbrev pub valid : Name → Value → Formula
+valid T v = fsome Model λ m. fown T m v
+
+abbrev pub cargo : Name → Cargo
+cargo T = record { passed = λ _. ftrue; kept = valid T }
+
+abbrev pub definition : ⦃D : Declarations⦄ → Concrete → Name → Definition
+definition c T = record {
+  owned = λ _ v. fsome Model λ m. fown T m (inner v);
+  lent = λ κ _ p. fgiven (IsPlace c p) (fword κ non_null_type p (cargo T));
+  pinned = none;
+}
+
+abbrev pub Slot-first_values :
+    FirstValues λ D a. definition ⦃D = D⦄ (fixed_in a).self (content a)
+Slot-first_values = record {
+  of_value = λ _ a v. record outright { parts = [ (content a, inner v) ] };
+  owns = λ a v models each _.
+      each.0 ▸ entailed (choosing _ (models (content a) (inner v)) itself);
+}

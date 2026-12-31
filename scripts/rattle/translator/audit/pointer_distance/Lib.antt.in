@@ -1,0 +1,128 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle's scalar and pointer rules.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.dist.contracts {𝓁} as contracts
+use Rattle.dist.crate.goals {𝓁} as goals
+use Rattle.dist.crate.src
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, calls_down, only_starred, plain_result, scalars, the_partial
+from Rattle.core.specs.Lemmas.Steps.Allowances {𝓁} use asking_no_more
+from Rattle.core.specs.Lemmas.Written use implies
+from RattleTypes.Observing use observed_possible
+from RattleSep.Obtaining use learn
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Linking.HostFacts {𝓁} use on_this_target
+from RattleIntegers.Integer use ℤ, pos, negsuc, negative, ◌/ℤ◌, ◌-ℤ◌
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Syntax use Ty, raw_pointer, u8
+from RattleLanguage.Target use signed_word
+from RattleLanguage.Value use ptr
+from RattleOwnership.Model use left_of, right_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.References use pointer_from, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Source {𝓁} use decode_signed, unsigned_source
+from RattleOwnership.Values use first_value, other_values, pointer_of, type_size, int_type
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Scalars use typed_raw
+from RattleSep.Statements.Steps {𝓁} use returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use for_each, for_each_beside, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_partially
+from RattleTypes.Builtin.Owned {𝓁} use scalar_out
+from RattleTypes.Slice.Buffers {𝓁} use byte_size
+from RattleTyping.Givens {𝓁} use use_among
+from native.Nat use le_refl
+from Prim.Native.Nat use ◌<◌, ℕ, suc, ◌/◌
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use subst, sym, refl, ◌≡◌, ap, ◌∙◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+by_one : (n : ℕ) → n / 1 ≡ n
+by_one n = omega
+
+div_byte : (n : ℤ) → (n /ℤ pos 1) ≡ n
+div_byte (pos n) = ap pos (by_one n)
+div_byte (negsuc n) = ap negative (by_one (suc n))
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  byte_distance : {d result : ℤ}
+      → S.declarations.target ≡ this_target.target
+      → result ≡ (wrap (signed_word S.declarations.target) d /ℤ pos (type_size (int_type u8)))
+      → result ≡ wrap (signed_word this_target.target) d
+  byte_distance {d} target answer =
+      let n = wrap (signed_word S.declarations.target) d in
+      answer ∙ ap (λ size. n /ℤ pos size) byte_size ∙ div_byte n ∙ ap (λ t. wrap (signed_word t) d) target
+
+-- Repeat per module
+  pub @module@-distance-by_hand : goals.@module@-distance
+  @module@-distance-by_hand G B g uses met _ =
+      implementing_plain src.@module@-distance [] contracts.@module@-distance-contract none B g
+        (known_by G B.callees goals.@module@-distance-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let has = use_among G B.callees goals.@module@-distance-uses uses
+          let target = (has on_this_target refl).lower.it
+          have [ "pre" ] [ "arguments", "clauses" ] itself
+          facts ← learn [ "clauses" ] (observed_possible _)
+          let (_, is_partial, allowed, _) = facts.1
+          have [ "arguments" ] [ "start", "end", "_" ] itself
+          let sv = first_value a.values
+          let ev = first_value (other_values a.values)
+          let start = pointer_of sv
+          let end = pointer_of ev
+          -- Relate the input models to the machine values before copying them.
+          s ← obtain "start" (scalar_out raw_pointer (left_of a.models) sv)
+          e ← obtain "end" (scalar_out raw_pointer (left_of (right_of a.models)) ev)
+          ts ← typing 0 refl
+          te ← typing 1 refl
+          let is_start = (typed_raw ts).0
+          let is_end = (typed_raw te).0
+          rewriting 0 refl is_start
+          rewriting 1 refl is_end
+          past_copies refl
+          let f = core.ptr-addresses-impl-const-T-2-offset_from-contract
+          let word = signed_word S.declarations.target
+          let difference = pos end.address -ℤ pos start.address
+          let bytes = wrap word difference
+          let size = type_size (int_type u8)
+          let positive : 0 < size = subst (λ n. 0 < n) (sym byte_size) (le_refl 1)
+          result ← invoking τ t
+              (the_partial G B [] f (record { T = unsigned_source u8 }) (has (calls_partially f) refl) (implies is_partial)
+                 (tt, (for_ever, tt)))
+              (scalars [ ptr end, ptr start ]) [] "answer" refl ⊑_static
+              (passed_on B t _ suits) (calls_down B 1)
+              (give positive ⨾ only_starred
+                (and_scalar G _ (ptr end) (and_scalar G _ (ptr start) itself)) λ _. asking_no_more B.wanted tt)
+          -- The callee's signed result is a model in a starred postcondition.
+          returned ← obtain "answer" (for_each λ o. for_each_beside _ _ λ _.
+              mono (scalar_out (Ty.int word) o.0 result) (second _)
+              ⨾ for_each_beside _ _ λ model.
+                second _ ⨾ for_each λ h.
+                  give (ap (decode_signed word) model ∙ h))
+          let same : decode_signed word (scalar_model result) ≡ (bytes /ℤ pos size) = returned
+          -- The address is unchanged by decoding the scalar model.
+          let sd = ap (λ m. pos (pointer_from m).address) (ap scalar_model (sym is_start) ∙ s)
+          let ed = ap (λ m. pos (pointer_from m).address) (ap scalar_model (sym is_end) ∙ e)
+          let found = byte_distance target same ∙ ap (wrap (signed_word this_target.target))
+            (ap (λ n. n -ℤ pos start.address) ed ∙ ap (λ n. pos (pointer_from (left_of (right_of a.models))).address -ℤ n) sd)
+          returning refl
+          leaving [] refl (plain_result G (Ty.int word) _ result (λ _. @post@))

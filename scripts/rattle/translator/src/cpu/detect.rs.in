@@ -1,0 +1,65 @@
+use core::sync::atomic::{AtomicU8, Ordering};
+
+unsafe extern "C" {
+    fn bald_cpu_avx2() -> u8;
+    fn bald_cpu_ssse3() -> u8;
+    fn bald_cpu_avx512f() -> u8;
+}
+
+// Each feature publishes only its own byte. Racing initializers compute
+// the same answer. A warm query needs no foreign call.
+static AVX2: AtomicU8 = AtomicU8::new(0);
+static SSSE3: AtomicU8 = AtomicU8::new(0);
+static AVX512F: AtomicU8 = AtomicU8::new(0);
+
+#[cold]
+fn init_avx2() -> bool {
+    // SAFETY: the linked standard detector takes no arguments or pointers
+    // and returns a byte. Only an explicit success enables the feature.
+    let supported = unsafe { bald_cpu_avx2() } == 1;
+    AVX2.store(if supported { 2 } else { 1 }, Ordering::Relaxed);
+    supported
+}
+
+#[inline(always)]
+pub fn avx2() -> bool {
+    let state = AVX2.load(Ordering::Relaxed);
+    if state == 0 { init_avx2() } else { state == 2 }
+}
+
+#[cold]
+fn init_ssse3() -> bool {
+    // SAFETY: the linked standard detector takes no arguments or pointers
+    // and returns a byte. Only an explicit success enables the feature.
+    let supported = unsafe { bald_cpu_ssse3() } == 1;
+    SSSE3.store(if supported { 2 } else { 1 }, Ordering::Relaxed);
+    supported
+}
+
+#[inline(always)]
+pub fn ssse3() -> bool {
+    let state = SSSE3.load(Ordering::Relaxed);
+    if state == 0 { init_ssse3() } else { state == 2 }
+}
+
+#[cold]
+fn init_avx512f() -> bool {
+    // SAFETY: the linked standard detector takes no arguments or pointers
+    // and returns a byte. Only an explicit success enables the feature.
+    let supported = unsafe { bald_cpu_avx512f() } == 1;
+    AVX512F.store(if supported { 2 } else { 1 }, Ordering::Relaxed);
+    supported
+}
+
+#[inline(always)]
+pub fn avx512f() -> bool {
+    let state = AVX512F.load(Ordering::Relaxed);
+    if state == 0 { init_avx512f() } else { state == 2 }
+}
+
+#[macro_export]
+macro_rules! detected {
+    ("avx2") => { $crate::avx2() };
+    ("ssse3") => { $crate::ssse3() };
+    ("avx512f") => { $crate::avx512f() };
+}

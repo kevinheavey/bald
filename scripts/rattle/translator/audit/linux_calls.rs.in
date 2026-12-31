@@ -1,0 +1,69 @@
+// Linux x86-64. The parent supplies an 8 KiB regular file on descriptor 0.
+mod backend {
+    mod fd {
+        pub type RawFd = i32;
+    }
+    mod c {
+        pub use core::ffi::{c_int, c_uint, c_void};
+    }
+    mod reg {
+        // REGISTER TYPES
+    }
+    mod arch {
+        // ASSEMBLY WRAPPERS
+    }
+    use arch::*;
+    use reg::{ArgNumber, ArgReg, nr, raw_arg};
+
+    fn word<'a, A: ArgNumber>(value: usize) -> ArgReg<'a, A> {
+        raw_arg(value as *mut _)
+    }
+
+    pub fn exercise() -> ! {
+        let pid = std::process::id() as usize;
+        let mut bytes = [0u8; 4];
+        let output = b"raw linux calls matched\n";
+        // SAFETY: Linux ignores the extra arguments to getpid. The byte
+        // buffers have exactly the lengths passed to read, pread and write.
+        // The private mapping is used only between successful mmap and
+        // munmap. No read-only form writes to user memory.
+        unsafe {
+            assert_eq!(syscall0_readonly(nr(39)).decode_usize(), pid);
+            assert_eq!(syscall1_readonly(nr(39), word(1)).decode_usize(), pid);
+            assert_eq!(syscall2_readonly(nr(39), word(1), word(2)).decode_usize(), pid);
+            assert_eq!(syscall4_readonly(nr(39), word(1), word(2), word(3), word(4)).decode_usize(), pid);
+            assert_eq!(syscall5_readonly(nr(39), word(1), word(2), word(3), word(4), word(5)).decode_usize(), pid);
+            assert_eq!(
+                syscall6_readonly(nr(39), word(1), word(2), word(3), word(4), word(5), word(6)).decode_usize(),
+                pid
+            );
+            assert_eq!(syscall5(nr(39), word(1), word(2), word(3), word(4), word(5)).decode_usize(), pid);
+
+            let bad = syscall1(nr(3), word(usize::MAX));
+            assert_eq!(bad.decode_usize() as isize, -9);
+            let read = syscall3(nr(0), word(0), raw_arg(bytes.as_mut_ptr().cast()), word(4));
+            assert_eq!(read.decode_usize(), 4);
+            assert_eq!(bytes, [17, 17, 17, 17]);
+            let read_at = syscall4(nr(17), word(0), raw_arg(bytes.as_mut_ptr().cast()), word(4), word(4095));
+            assert_eq!(read_at.decode_usize(), 4);
+            assert_eq!(bytes, [17, 35, 35, 35]);
+
+            let page = syscall6(nr(9), word(0), word(4096), word(3), word(2), word(0), word(4096));
+            assert!(!page.is_in_range(-4095..0));
+            let start = page.decode_void_star().cast::<u8>();
+            assert!(!start.is_null());
+            assert_eq!(*start, 35);
+            assert_eq!(*start.add(4095), 35);
+            *start.add(4095) = 77;
+            assert_eq!(*start.add(4095), 77);
+            assert_eq!(syscall2(nr(11), raw_arg(start.cast()), word(4096)).decode_usize(), 0);
+            let written = syscall3_readonly(nr(1), word(1), raw_arg(output.as_ptr() as *mut _), word(output.len()));
+            assert_eq!(written.decode_usize(), output.len());
+            syscall1_noreturn(nr(231), word(73))
+        }
+    }
+}
+
+fn main() {
+    backend::exercise();
+}

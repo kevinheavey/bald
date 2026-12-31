@@ -1,0 +1,16 @@
+rattle_binary(
+    name = "mapping_client",
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    axioms = [
+        "mapping_client::Object::impl-Drop::drop",
+        "mapping_client::load",
+        "mapping_client::status",
+        "mapping_client::view",
+        "mapping_client::discard",
+    ],
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+)

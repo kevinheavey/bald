@@ -1,0 +1,63 @@
+-- Through a reference we see the address and, for data, its block.
+-- A code or table provenance can disappear from this model. Require
+-- permission at the actual pointer even in that case. The quantifier
+-- supplies one loan and is eliminated exactly once.
+from Prim.Native.Nat use ℕ
+use Rattle.core.specs as base
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+from RattleAssertions.Assertion use Resources, ◌⊢◌
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula use Formula, fborrow, ftracks, ◌⋆◌
+from RattleOwnership.Formula.Binders use fall, fsome
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Meaning use mean
+from RattleOwnership.Model use Model, listed
+from RattleOwnership.Name use Name
+from RattleOwnership.References use HasBlock, pointer_from, pointer_model
+from RattleOwnership.Setting use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSpecs.Contract use the_logic
+from RattleSpecs.Proofs.SepAssertion use along, itself
+from RattleSpecs.Proofs.SepQuantifiers use for_all
+from RattleTypes.Builtin.Pointers use decoded_pointer
+from native.List use length
+from std.List use List, []
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub At : Pointer → Type 0
+At start = (actual : Pointer) × (pointer_from (pointer_model actual) ≡ start)
+
+abbrev pub at_start {𝓁} : Pointer → (Pointer → Formula {𝓁}) → Formula {𝓁}
+at_start start permission = fall (At start) λ x. permission x.0
+
+-- Useful ways of supplying that permission. For a pointer into a
+-- data block, the model determines the pointer completely. If there
+-- are no elements, the usual slice permissions work at every start.
+mod _ {𝓁} ⦃R : Resources {𝓁}⦄ ⦃S : Setting {𝓁}⦄ where
+  pub from_block : (start : Pointer) (permission : Pointer → Formula {𝓁})
+      → HasBlock start
+      → mean (permission start) ⊢ mean (at_start start permission)
+  from_block start permission valid =
+      for_all λ x. along (λ p. mean (permission p))
+        (sym (decoded_pointer {𝓁} start x.0 valid x.1))
+
+  pub shared_empty : (T : Name {𝓁}) (κ : Lifetime) (start : Pointer)
+      → mean (base.slice.shared_values_at ⦃D = S.declarations⦄ T κ start [])
+        ⊢ mean (at_start start (λ p. base.slice.shared_values_at ⦃D = S.declarations⦄ T κ p []))
+  shared_empty T κ start = for_all λ _. itself
+
+  -- A loan tracks a list of the same length on return. At length
+  -- zero that list can only be empty, so no place depends on p.
+  empty_tracked : (T : Name {𝓁}) (name : ℕ) (p q : Pointer)
+      → base.slice.tracked_values_at ⦃D = S.declarations⦄ T name p 0 ≡ base.slice.tracked_values_at ⦃D = S.declarations⦄ T name q 0
+  empty_tracked T name p q = λ i.
+      fsome ((ms : List Model) × (length ms ≡ 0)) λ z.
+        let empty = is_nil z.0 z.1 in
+        (ap (base.values_at ⦃D = S.declarations⦄ T p) empty ∙ sym (ap (base.values_at ⦃D = S.declarations⦄ T q) empty)) i
+          ⋆ ftracks name (listed z.0)
+
+  pub unique_empty : (T : Name {𝓁}) (κ : Lifetime) (name : ℕ) (start : Pointer)
+      → mean (base.slice.borrowed_values_at ⦃D = S.declarations⦄ T κ name start [])
+        ⊢ mean (at_start start (λ p. base.slice.borrowed_values_at ⦃D = S.declarations⦄ T κ name p []))
+  unique_empty T κ name start =
+      for_all λ x. along (λ P. mean (ftracks name (listed []) ⋆ fborrow κ P))
+        (empty_tracked T name start x.0)

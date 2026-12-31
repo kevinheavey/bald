@@ -1,0 +1,114 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Modified from the Rattle slice example for a non-null view of the same start pointer.
+from RattleGenerated.Prelude use ThisTarget
+mod SliceStart {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.specs as basics
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, starred_result, asking_only, naming_latest_pointer, rewriting_latest, scalars
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact, without_starred
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever, bounded_callee, bounded_row, calls_bounded
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used
+use Rattle.core.specs.Lemmas.Written
+use Rattle.TRANSLATED.contracts {𝓁} as contracts
+use Rattle.TRANSLATED.crate.goals {𝓁} as goals
+use Rattle.TRANSLATED.crate.src
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Value use ptr
+from RattleOwnership.Model use left_of, unlisted
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use first_value, pointer_of, slice_start
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, typing
+from RattleSep.Places.Typing use declared_variants, is_non_null
+from RattleSep.Statements.Scalars use as_raw
+from RattleTyping.Rules.Sequences {𝓁} use two_words
+from RattleLanguage.Types use to_args
+from RattleOwnership.Name {𝓁} use concrete_of
+use Rattle.core.types {𝓁} as types
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepQuantifiers use give
+from RattleSpecs.Proofs.SepAssertion {𝓁} use mono, add_emp, first, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Lifetime use meet_right
+from RattleTypes.Slice.References {𝓁} use ref_slice_out
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use subst, ap, refl, sym, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub __rattle_slice_start-address-by_hand : goals.__rattle_slice_start-address
+  __rattle_slice_start-address-by_hand G B g uses met _ =
+      implementing_plain src.__rattle_slice_start-address [ concrete_of g.T.name ] contracts.__rattle_slice_start-address-contract none B g
+        (known_by G B.callees goals.__rattle_slice_start-address-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees goals.__rattle_slice_start-address-uses uses refl
+          let K = known_by G B.callees goals.__rattle_slice_start-address-uses uses
+          let has = use_among G B.callees goals.__rattle_slice_start-address-uses uses
+          let item = g.T
+          let κ = a.ghost.0 0
+          let lives = met.0
+          let slice = first_value a.values
+          let start = pointer_of (slice_start slice)
+          -- A reference to a slice has a NonNull first field even at length zero.
+          typed ← typing 0 refl
+          let declared = K.has_types types.slice-RefSlice-head.id _ refl
+          let fields = declared_variants declared (to_args [ concrete_of item.name ]) refl
+          let nonnull = is_non_null ((two_words fields).it slice typed).0
+          let positive : 0 < start.address =
+              subst (λ w. 0 < (pointer_of w).address) nonnull.1 nonnull.2
+          -- Keep the original alignment, extent and shared element permissions.
+          let models = unlisted (left_of a.models)
+          have [ "pre" ] [ "slice" ] (first _ ⨾ first _)
+          facts ← obtain "slice" (ref_slice_out _ κ item.name (left_of a.models) slice)
+          let parts : basics.slice.AreParts item.name start (length models) =
+              subst (basics.slice.AreParts item.name start) (sym facts.0.1)
+                (positive, facts.3, facts.1, omega facts.2)
+          -- bytes.as_ptr()
+          let as_ptr = core.slice-impl-RefSlice-a-T-as_ptr-contract
+          let rows = core.slice-impl-RefSlice-a-T-as_ptr-rows
+          _ ←
+              invoking τ t
+                (bounded_row G B as_ptr rows (record { lifetime-a = []; T = item })
+                  (has (calls_rows lower_rank as_ptr rows) refl) (tt, (for_ever, (lives, tt)))
+                  (row_for_index tt))
+                slice [] "field" refl ⊑_static (passed_on B t _ suits) (calls_bounded B 1) itself
+          is_start ← obtain "field" itself
+          naming_latest_pointer refl λ is_raw. is_raw
+          rewriting_latest refl (ap (λ w. ptr (pointer_of w)) is_start)
+          -- A change of raw pointer mutability moves no data.
+          assigning refl
+          let make = core.ptr-impl-NonNull-T-new_unchecked-contract
+          _ ←
+              invoking τ t
+                (bounded_callee G B make (record { T = item }) (has (calls_function make) refl)
+                  (tt, (lives, tt)))
+                (scalars [ ptr start ]) [] "result" refl (⊑_trans lasts (meet_right κ _))
+                (passed_on B t _ suits) (calls_bounded B 1)
+                (and_scalar G _ (ptr start) itself
+                  ⨾ without_starred (asking_only B.wanted (record { lower = positive })))
+          same ← obtain "result" (starred_fact _ _ _ λ p. pointer_of p ≡ start)
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap ptr same)
+          returning refl
+          leaving [ "slice" ] refl (starred_result G Ty.non_null _ _ _ (λ _. tt)
+            (add_emp ⨾ mono (give refl) (add_emp ⨾ mono (give parts) itself)))

@@ -1,0 +1,19 @@
+/// Shared access is through AsRef<str>. A mutable view can modify case
+/// without changing the original length, storage or UTF-8 boundaries.
+pub struct TextView<'a>(&'a mut alloc::string::String);
+impl TextView<'_> {
+    pub fn as_str(&self) -> &str { self.0.as_str() }
+    pub fn make_ascii_uppercase(&mut self) { self.0.make_ascii_uppercase() }
+    pub fn make_ascii_lowercase(&mut self) { self.0.make_ascii_lowercase() }
+}
+
+pub trait AsMutText {
+    fn __bald_as_mut(&mut self) -> TextView<'_>;
+}
+
+impl AsMutText for alloc::string::String {
+    fn __bald_as_mut(&mut self) -> TextView<'_> { TextView(self) }
+}
+impl<T: AsMutText> AsMutText for &mut T {
+    fn __bald_as_mut(&mut self) -> TextView<'_> { T::__bald_as_mut(*self) }
+}

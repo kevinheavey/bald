@@ -1,0 +1,13 @@
+pub(crate) trait FromPieces<T> {
+    fn __rt_join<I: IntoIterator<Item = T>>(items: I) -> Self;
+}
+impl<'a> FromPieces<&'a ::std::ffi::OsStr> for ::std::ffi::OsString {
+    #[inline]
+    fn __rt_join<I: IntoIterator<Item = &'a ::std::ffi::OsStr>>(items: I) -> Self {
+        let mut out = Self::new();
+        for piece in items {
+            out.push(piece);
+        }
+        out
+    }
+}

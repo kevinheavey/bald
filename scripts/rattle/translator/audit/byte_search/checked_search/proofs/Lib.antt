@@ -1,0 +1,164 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle core’s slice proofs. The two slice fields and the
+-- shared read permission must be for precisely the same memory in this
+-- call to memchr, including the offset of a borrowed subslice.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.specs as basics
+use RattleGenerated.Logic.Types.Forms {𝓁} as Forms
+use Rattle.core.specs.Lemmas.Written
+use Rattle.checked_search.crate.contracts {𝓁} as contracts
+use Rattle.checked_search.crate.goals {𝓁} as goals
+use Rattle.checked_search.crate.src
+use Rattle.core.types {𝓁} as types
+from Prim.Native.Nat use ◌<◌
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, with_plain, naming_latest_pointer, rewriting_latest, calls_down
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use as_tuple, the_row
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used, arguments_of, from_fields, id_of, slice_parts
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Tuple {𝓁} use tuple_type
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleLanguage.Syntax use Ty, u8, i32
+from RattleLanguage.Types use to_args
+from RattleLanguage.Value use to_values, ptr, Value
+from RattleOwnership.Lifetime use ◌⊑◌
+from RattleOwnership.Model use Model, listed, left_of, unlisted, number_of, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use variant, scalar_model
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Source {𝓁} use unsigned_source
+from RattleOwnership.Values use first_value, pointer_of, slice_start, a_usize, slice_length, other_values, values_in
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants, is_non_null
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use mono, add_emp, first, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Goal {𝓁} use at_height
+from RattleStatements.Proofs.Calls {𝓁} use known_by, called, declared_at
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Owned {𝓁} use scalar_out
+from RattleTypes.Lifetime use meet_left, ⊑_meet
+from RattleTypes.Observing use observed_always, observed_possible
+from RattleTypes.Slice.References {𝓁} use ref_slice_out
+from RattleTyping.Givens {𝓁} use use_among
+from RattleTyping.Rules.Sequences {𝓁} use two_words
+from native.List use length, length-map
+from std.List use map, [], ◌∷◌
+from std.Option use none
+from std.Path use ◌∙◌, ap, refl, sym, subst
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub scan-by_hand : goals.scan
+  scan-by_hand G B g uses met roams =
+      implementing_plain src.scan [] contracts.scan-contract none B g
+        (known_by G B.callees goals.scan-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees goals.scan-uses uses refl
+          let K = known_by G B.callees goals.scan-uses uses
+          let has = use_among G B.callees goals.scan-uses uses
+          let item = unsigned_source u8
+          let κ = a.ghost.0 0
+          let slice = first_value a.values
+          let start = pointer_of (slice_start slice)
+          -- A reference to a slice has a NonNull first field even at length zero.
+          typed ← typing 0 refl
+          let declared = K.has_types types.slice-RefSlice-head.id _ refl
+          let fields = declared_variants declared (to_args [ concrete_of item.name ]) refl
+          let nonnull = is_non_null ((two_words fields).it slice typed).0
+          let positive : 0 < start.address =
+              subst (λ w. 0 < (pointer_of w).address) nonnull.1 nonnull.2
+          -- Keep the original alignment, extent and shared element permissions.
+          let models = unlisted (left_of a.models)
+
+          let ch = first_value (other_values a.values)
+          let chmodel = left_of (right_of a.models)
+          let count = slice_length slice
+          let bytes = map number_of models
+          have [ "pre" ] [ "args", "asked" ] itself
+          asked ← learn [ "asked" ] (observed_possible _)
+          have [ "args" ] [ "slice", "ch" ] (mono itself (first _))
+          same ← learn [ "ch" ] (scalar_out ⦃B = G.runtime.builtins⦄ (Ty.int i32) chmodel ch)
+          facts ← obtain "slice" (ref_slice_out _ κ item.name (left_of a.models) slice)
+          let parts : basics.slice.AreParts item.name start (length models) =
+              subst (basics.slice.AreParts item.name start) (sym facts.0.1)
+                (positive, facts.3, facts.1, omega facts.2)
+          -- bytes.as_ptr()
+          let as_ptr = core.slice-impl-RefSlice-a-T-as_ptr-contract
+          let rows = core.slice-impl-RefSlice-a-T-as_ptr-rows
+          _ ←
+              invoking τ t
+                (the_row G B as_ptr rows (record { lifetime-a = []; T = item })
+                  (has (calls_rows lower_rank as_ptr rows) refl) (tt, (for_ever, (for_ever, tt)))
+                  (row_for_index tt))
+                slice [] "field" refl ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+          is_start ← obtain "field" itself
+          naming_latest_pointer refl λ is_raw. is_raw
+          rewriting_latest refl (ap (λ w. ptr (pointer_of w)) is_start)
+
+          -- bytes.len()
+          let len = core.slice-impl-RefSlice-a-T-3-len-contract
+          let len_rows = core.slice-impl-RefSlice-a-T-3-len-rows
+          _ ← invoking τ t
+                (the_row G B len len_rows (record { lifetime-a = []; T = item })
+                  (has (calls_rows lower_rank len len_rows) refl) (tt, (for_ever, tt))
+                  (row_for_index tt))
+                slice [] "len" refl ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+          is_len ← obtain "len" itself
+          rewriting_latest refl (is_len ∙ ap (λ z. first_value (other_values (values_in z))) (slice_parts fields typed).0)
+          let ext = contracts.memchr-contract
+          let target = declared_at B.wanted (called G ext (record {}) (at_height B κ B.witnesses.level 0)
+                        (has (calls_function ext) refl) roams tt)
+          let n = a_usize count
+          let vs = [ ptr start, ch, n ]
+          let ms = [ scalar_model (ptr start), scalar_model ch, scalar_model n ]
+          have [] [ "arguments" ] (and_scalar G Ty.raw_pointer (ptr start)
+             (and_scalar G (Ty.int i32) ch (and_scalar G _ n itself)))
+          have [] [ "parts" ] (give parts)
+          let enough : 0 < count = grind (asked.1.0.lower, length-map models number_of, facts.0.1)
+          let inside = ⊑_trans lasts (meet_left _ _)
+          found ← invoking τ t target (record {
+                      ghost = (λ _. κ, record { lower = record { models = models } });
+                      models = listed ms;
+                      values = to_values vs;
+                  }, tt)
+                  [ "arguments", "parts", "slice" ] "result" refl (⊑_meet inside inside)
+                  (passed_on B t _ suits) (may_call_at B κ B.witnesses.level 1)
+                  (mono itself (add_emp ⨾ mono (observed_always λ _. asking_only B.wanted
+                     (record { lower = (enough, facts.0.1) })) itself))
+          o ← obtain {X = Model × Value} "result" itself
+          have [ "result" ] [ "found", "post", "_" ] itself
+          reply ← learn [ "post" ] (observed_possible _)
+          is_result ← obtain "found" itself
+          canonical ← learn [ "found" ] (scalar_out ⦃B = G.runtime.builtins⦄ Ty.raw_pointer o.0 found)
+          let Pair = ((contracts.scan-contract.at_generics S.declarations g).callable.stated a.ghost).result
+          let pair_type = tuple_type (id_of Pair) 2 Forms.no_layout
+          let pm = scalar_model (ptr start)
+          let fm = scalar_model found
+          let rm = variant 0 [ pm, fm ]
+          have [] [ "pair" ] (and_scalar G Ty.raw_pointer (ptr start) (and_scalar G Ty.raw_pointer found itself)
+            ⨾ from_fields pair_type (has (fields_use (as_tuple Pair 2)) refl) (arguments_of Pair) 0
+                [ pm, fm ] [ ptr start, found ] refl λ _. tt)
+          assigning refl
+          returning refl
+          leaving [ "pair" ] refl (choosing _ rm
+              (with_plain λ _. record { lower = grind (same, is_result, canonical, reply.1.lower) }))

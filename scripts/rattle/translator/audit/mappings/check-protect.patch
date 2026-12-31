@@ -1,0 +1,13 @@
+--- a/mapping.rs
++++ b/mapping.rs
+@@ -81,7 +81,9 @@
+         // SAFETY: the header pages were just mapped writable at `base`.
+         unsafe {
+             std::ptr::copy_nonoverlapping(head.as_ptr(), base.cast::<u8>(), head.len());
+-            libc::mprotect(base, data_off, libc::PROT_READ);
++            if libc::mprotect(base, data_off, libc::PROT_READ) != 0 {
++                return None;
++            }
+         }
+         Some(mapping)
+     }

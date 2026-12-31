@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.offset.crate.needs use word_offset-returns-goal
+
+pub word_offset-returns {𝓁} : word_offset-returns-goal {𝓁}
+word_offset-returns known = bit_and-two-pow-sub-one 3 known.args.value

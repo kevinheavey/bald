@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Search use HasAny
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from std.Bool use Bool, true, false
+from Rattle.rt_rename.specs use Ready
+use Rattle.rt_rename.crate.needs as needs
+from native.List use length, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+-- Appending zero to a path without an earlier zero gives a Linux terminator.
+terminated : (bytes : List ℕ) → ((i : ℕ) → HasAt bytes i 0 → ⊥) → Ready bytes
+terminated [] _ = refl
+terminated (zero ∷ _) absent = absurd (absent 0 refl)
+terminated (suc _ ∷ rest) absent = terminated rest (λ i hit. absent (suc i) hit)
+
+-- Conversely, a well-terminated string cannot have a zero in its path.
+no_hit : (bytes : List ℕ) (i : ℕ) → HasAt bytes i 0 → Ready bytes → ⊥
+no_hit [] _ hit _ = grind only (hit, HasAt)
+no_hit (zero ∷ []) _ _ ready = grind only (ready, Ready)
+no_hit (zero ∷ _ ∷ _) _ _ ready = grind only (ready, Ready)
+no_hit (suc _ ∷ _) zero hit _ = grind only (hit, HasAt)
+no_hit (suc _ ∷ rest) (suc i) hit ready = no_hit rest i hit ready
+
+no_early_zero : (path : List ℕ) (b : Bool)
+    → (b ≡ true → HasAny (λ x. is_eq (nat_cmp x 0)) path) → Ready path → b ≡ false
+no_early_zero _ false _ _ = refl
+no_early_zero path true found ready =
+    let (i, x, hit, same) = found refl in
+    absurd (no_hit path i (grind only (hit, same)) ready)
+
+pub nul-present-returns {𝓁} : needs.nul-present-returns-goal {𝓁}
+nul-present-returns known =
+    ((λ missing. terminated known.args.path.now λ i hit.
+        grind only (missing, known.contains.ensures.value.1 (i, 0, hit, refl))),
+     no_early_zero known.args.path.now known.contains.result known.contains.ensures.value.0)
+
+-- The stack buffer contains the whole prefix followed by the spare byte.
+prefix_zero : (prefix spare : List ℕ) → 0 < length spare
+    → take (suc (length prefix)) (prefix ++ set spare 0 0) ≡ prefix ++ [ 0 ]
+prefix_zero [] [] impossible = absurd (grind only (impossible))
+prefix_zero [] (_ ∷ _) _ = refl
+prefix_zero (x ∷ tail) spare fits = ap (λ rest. x ∷ rest) (prefix_zero tail spare fits)
+
+pub terminated-returns-then-len-lt384-clause-content {𝓁} :
+    needs.terminated-returns-then-len-lt384-clause-content-goal {𝓁}
+terminated-returns-then-len-lt384-clause-content known =
+    let rest = known.split_at_mut-front.result.1.old in
+    grind only (prefix_zero known.args.path.now rest known.check_bound.ensures.value,
+        known.split_at.ensures.front, known.len-n.ensures.value,
+        known.split_at_mut-front.ensures.writes_back, known.end-tail,
+        known.end-front, known.copy_from_slice.ensures.value)

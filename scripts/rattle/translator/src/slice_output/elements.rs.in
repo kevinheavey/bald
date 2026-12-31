@@ -1,0 +1,10 @@
+// Self identifies the selector. Keep the original argument order.
+pub trait ElementIndex<T> {
+    #[track_caller]
+    fn __bald_row_index(slice: &[T], index: Self) -> &T;
+}
+
+pub trait ElementIndexMut<T> {
+    #[track_caller]
+    fn __bald_row_index_mut(slice: &mut [T], index: Self) -> &mut T;
+}

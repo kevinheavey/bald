@@ -1,0 +1,314 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle core's slice proofs, RattleTypes.Slice.Buffers and
+-- RattleChecker.Proofs.Constants. Check NamePtr::new, including the narrowing
+-- conversion, panic path, shared permissions and the concrete result pointer.
+from RattleGenerated.Prelude use ThisTarget
+mod Constructor {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌+◌
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.specs as basics
+use RattleGenerated.Logic.Types.Forms {𝓁} as Forms
+use Rattle.bald_global_name.mir as localmir
+use Rattle.core.mir as mir
+use Rattle.core.specs.Lemmas.Written
+use Rattle.bald_global_name.contracts {𝓁} as contracts
+use Rattle.bald_global_name.crate.goals {𝓁} as goals
+use Rattle.bald_global_name.crate.src
+use Rattle.core.types {𝓁} as types
+use Rattle.std.contracts {𝓁} as stdc
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, naming_latest_pointer, rewriting_latest, scalars, starred_part,
+    plain_part, typing_latest, the_callee, passing_in, with_plain, calls_down, callee_floor
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain, covering
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use without_starred, as_tuple, the_row
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slices_used, arguments_of, from_fields, id_of, slice_parts
+from Rattle.core.specs.Lemmas.Written use fact_of
+from Rattle.std.contracts use string-String-read-Hidden
+from RattleAssertions.Assertion {𝓁} use ◌∗◌, Resources, emp
+from RattleAssertions.Quantifiers use truth
+from RattleChecker.Goals.Constants {𝓁} use array_reader, scalar_reader, static_model
+from RattleChecker.Proofs.Constants {𝓁} use reads_array, reads_scalar
+from RattleChecker.Proofs.Constants.Holding {𝓁} use only_uses
+from RattleContracts.Forms.Facts use by_fact
+from RattleContracts.Proofs.Parts {𝓁} use known_part_is
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleContracts.Threads.Statics {𝓁} use finding_static
+from RattleDescriptions.Calls use panic
+from RattleDescriptions.DataType {𝓁} use fields_use, fields_in
+from RattleDescriptions.Linking.Constant {𝓁} use witnesses_of
+from RattleDescriptions.Linking.ReadOnly {𝓁} use read_only_use
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Tuple {𝓁} use tuple_type
+from RattleDescriptions.Use {𝓁} use lower_rank, a_static
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u8, u32, u64
+from RattleLanguage.Types use instance_of, to_args, array_of, lookup, instantiate, Environment, Concrete
+from RattleLanguage.Value use to_values, ptr, Value, aggregate, Pointer
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Builtin {𝓁} use name_at, HasBuiltins
+from RattleOwnership.Formula {𝓁} use fpoints
+from RattleOwnership.Lifetime use ◌⊑◌, Lifetime
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use Model, listed, left_of, unlisted, number_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use variant, pointer_from, pointer_model, scalar_model
+from RattleOwnership.Setting {𝓁} use Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Slice {𝓁} use Array, U8
+from RattleOwnership.Source {𝓁} use unsigned_source
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleOwnership.Tokens use Token
+from RattleOwnership.Values use first_value, pointer_of, slice_start, a_usize, slice_value, slice_length, int_type
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants, is_non_null
+from RattleSep.Statements.Scalars use as_raw, usize_result, space_at_least
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, typing, rewriting, computing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use along, alone, mono, add_emp, first, itself, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌, update, begin, by, finish, entailed
+from RattleStatements.Proofs.Calls {𝓁} use known_by, called, by_impl, declared_at
+from RattleStatements.ReadOnly {𝓁} use read_only_points
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Frozen {𝓁} use alive_forever, forever
+from RattleTypes.Builtin.Pointers {𝓁} use decoded_pointer, points_has_block, pointer_kept
+from RattleTypes.Builtin.Shared {𝓁} use ref_in, look_scalar, read_open, read_close
+from RattleTypes.Lifetime use ⊑_meet
+from RattleTypes.Observing use observed_always, observed_possible
+from RattleTypes.Rules.Ownership {𝓁} use shared_twice
+from RattleTypes.Slice.Arrays {𝓁} use look_array
+from RattleTypes.Slice.Buffers {𝓁} use byte_size
+from RattleTypes.Slice.References {𝓁} use ref_slice_out, ref_slice_in
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length, length-map
+from std.List use map, [], ◌∷◌, List
+from std.Option use none, some
+from std.Path use ◌∙◌, ap, refl, sym, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ where
+  -- A nonempty byte view has a real block. An empty view imposes no
+  -- requirement on its provenance. It still has to be aligned and non-null.
+  shares_cast : (κ : Lifetime) (τ : Token) (p q : Pointer) (ms : List Model)
+      → τ.lifetime ⊑ κ
+      → pointer_from (pointer_model q) ≡ pointer_from (pointer_model p)
+      → mean (basics.slice.shared_values_at U8 κ p ms) ∗ alive τ
+        ⇛ mean (basics.slice.shared_values_at U8 κ q ms) ∗ alive τ
+  shares_cast _ _ _ _ [] _ _ = entailed itself
+  shares_cast κ τ p q (m ∷ ms) live eq = by do
+    begin [ "all", "alive" ]
+    have [ "all" ] [ "head", "tail" ] itself
+    have [ "head" ] [ "byte", "keep" ] (shared_twice U8 κ m p)
+    have [ "keep", "tail" ] [ "all" ] itself
+    update [ "byte", "alive" ] [ "byte", "alive" ] (look_scalar (Ty.int u8) τ m p live)
+    v ← obtain "byte" itself
+    update [ "byte", "alive" ] [ "both" ] (read_open emp τ (int_type u8) p v.0 live)
+    r ← obtain "both" itself
+    have [ "both" ] [ "opened", "bytes" ] itself
+    has ← learn [ "bytes" ] (points_has_block (int_type u8) r p v.0 (omega byte_size))
+    update [ "opened", "bytes" ] [ "alive" ] (read_close emp κ τ (fpoints (int_type u8) r p v.0))
+    let same = decoded_pointer p q has (eq ∙ pointer_kept p has)
+    finish [ "all", "alive" ] (mono (along (λ a. mean (basics.slice.shared_values_at U8 κ a (m ∷ ms))) (sym same)) itself)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ where
+  pub impl-NamePtr-link-new-by_hand : goals.impl-NamePtr-link-new
+  impl-NamePtr-link-new-by_hand G B g uses met roams =
+      implementing_plain src.impl-NamePtr-link-new [] contracts.impl-NamePtr-link-new-contract none B g
+        (known_by G B.callees goals.impl-NamePtr-link-new-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees goals.impl-NamePtr-link-new-uses uses refl
+          let instance globals = G.runtime.globals
+          let K = known_by G B.callees goals.impl-NamePtr-link-new-uses uses
+          let has = use_among G B.callees goals.impl-NamePtr-link-new-uses uses
+          let byte = unsigned_source u8
+          let κ = g.lifetime-link
+          let slice = first_value a.values
+          let start = pointer_of (slice_start slice)
+          let count = slice_length slice
+          let models = unlisted (left_of a.models)
+          have [ "pre" ] [ "arguments", "asked", "_" ] itself
+          asked ← learn [ "asked" ] (observed_possible _)
+          have [ "arguments" ] [ "slice" ] (first _)
+          facts ← obtain "slice" (ref_slice_out _ κ byte.name (left_of a.models) slice)
+          let bytes = map number_of models
+          let long : length bytes ≡ count = length-map models number_of ∙ facts.0.1
+          typed ← typing 0 refl
+          let declared = K.has_types types.slice-RefSlice-head.id _ refl
+          let parts =
+              slice_parts (declared_variants declared (to_args [ concrete_of byte.name ]) refl)
+                typed
+          rewriting 0 refl parts.0
+          let len = core.slice-impl-RefSlice-a-T-3-len-contract
+          let len_rows = core.slice-impl-RefSlice-a-T-3-len-rows
+          caller ← finding_static t (record { listed = (has (a_static src.file-path-0.id _ _) refl).found }) "string" refl
+          _ ←
+              invoking τ t
+                (the_row G B len len_rows (record { lifetime-a = []; T = byte })
+                  (has (calls_rows lower_rank len len_rows) refl) (tt, (for_ever, tt))
+                  (row_for_index tt))
+                _ [] "_" refl ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+          is_len ← obtain "_" itself
+          rewriting_latest refl is_len
+          -- The integer conversion and expect() are the two original calls.
+          -- Use their specifications for success and for the overflow panic.
+          let narrow = core.convert-fallible-impl-TryFrom-usize-for-u32-try_from-contract
+          let native = a_usize count
+          result ←
+              invoking τ t
+                (the_callee G B narrow (record {}) (has (calls_function narrow) refl)
+                  (tt, tt))
+                (scalars [ native ]) [] "converted" refl ⊑_static
+                (passed_on B t _ suits) (calls_down B 1)
+                (and_scalar G _ native itself ⨾ with_plain λ _. asking_only B.wanted tt)
+          p ← finding_static t (record { listed = (has (a_static src.impl-NamePtr-link-new-string-0.id _ _) refl).found }) "text" refl
+          computing refl (usize_result 29 (omega (space_at_least S.declarations.target)))
+          assigning refl
+          assigning refl
+          assigning refl
+          let expect = stdc.rt-expect-impl-Expect-for-Result-T-E-expect-contract
+          -- Debug witness in the generic environment of the original expect call.
+          let env : Environment = elim (instantiate S.declarations src.impl-NamePtr-link-new.generics []) [ some a ↦ a | none ↦ [] ]
+          let w : Concrete = elim (lookup env 13) [ some concrete ↦ concrete | none ↦ concrete_of byte.name ]
+          let expects : stdc.rt-expect-impl-Expect-for-Result-T-E-expect-contract.Generics = record {
+            T = unsigned_source u32;
+            E = core.num-TryFromIntError-source S.declarations;
+            E-Debug-witness = w;
+            E-Debug = stdc.fmt-errors-impl-Debug-for-TryFromIntError-members;
+          }
+          let try = has (calls_function expect) refl
+          let debug = stdc.fmt-errors-impl-Debug-for-TryFromIntError-fmt-contract
+          let fmt = called G debug (record {}) (callee_floor B 0) (has (calls_function debug) refl) tt
+                (record { satisfied = met.1.0.satisfied }, tt)
+          let uses_fmt = by_impl G B.wanted.is_total K w _ 0 fmt refl
+          let proof = declared_at B.wanted (called G expect expects (callee_floor B 1) try roams
+                (record { satisfied = by_fact (known_part_is K w 0 _ refl) }, (uses_fmt, (for_ever, (for_ever, tt)))))
+          m ← obtain "converted" itself
+          have [ "converted" ] [ "r", "post" ] itself
+          gives ← learn [ "post" ] (observed_possible _)
+          let array = instance_of types.slice-RefSlice-head.id (to_args [ concrete_of byte.name ])
+          let inner = slice_value array (ptr p) (a_usize 29)
+          -- The real string literal and tracked caller location are inputs
+          -- to expect(). Verify both immutable statics and the UTF-8 witness.
+          -- The location encodes zero-based line 33 and column 44 in lib.rt.
+          let message = aggregate (instance_of types.str-RefStr-head.id (to_args [])) 0 (to_values [ inner ])
+          let n64 = Value.int u64 (pos (33 * 4294967296 + 44))
+          let location = aggregate (instance_of types.panicking-Location-head.id (to_args [])) 1 (to_values [ ptr caller, n64 ])
+          let inputs = only_uses G B.callees goals.impl-NamePtr-link-new-uses uses
+          let text = src.impl-NamePtr-link-new-string-0
+          let letters = static_model text (array_reader 256 scalar_reader 29)
+          update [ "text" ] [ "words" ]
+            (read_only_points text (array_of (concrete_of byte.name) 29) p (has (read_only_use text) refl) refl)
+          item ← obtain "words" itself
+          update [ "thread", "words" ] [ "thread", "array" ]
+            ((reads_array inputs slices {E = witnesses_of S.declarations text} 256 byte.name scalar_reader 29 reads_scalar).shares
+                text.initial item.1 t item.0 p refl item.2)
+          have [] [ "eternal" ] alive_forever
+          update [ "array", "eternal" ] [ "bytes", "_" ] (look_array byte.name 29 forever letters p ⊑_static)
+          _ ← obtain "bytes" itself
+          have [ "bytes" ] [ "text" ] (ref_slice_in array [] byte.name letters inner)
+          let textname = (core.str-RefStr-source S.declarations []).name
+          let tm = variant 0 [ letters ]
+          have [ "text" ] [ "message" ] (alone ⨾ from_fields (core.str-RefStr-type mir.str-RefStr)
+            (has core.str-RefStr-ownership refl) (arguments_of textname) 0 [ letters ] [ inner ] refl
+              (λ _. record { lower = record { is_utf8 = refl } }))
+          let file = src.file-path-0
+          let word = unsigned_source u64
+          let fm = static_model file (array_reader 256 scalar_reader 32)
+          update [ "string" ] [ "file" ]
+            (read_only_points file (array_of (concrete_of word.name) 32) caller (has (read_only_use file) refl) refl)
+          fit ← obtain "file" itself
+          update [ "thread", "file" ] [ "thread", "path" ]
+            ((reads_array inputs slices {E = witnesses_of S.declarations file} 256 word.name scalar_reader 32 reads_scalar).shares
+                file.initial fit.1 t fit.0 caller refl fit.2)
+          let lc = (core.panicking-Location-source S.declarations).name
+          let lm = variant 1 [ fm, scalar_model n64 ]
+          have [ "path" ] [ "loc" ] (alone ⨾ mono (ref_in [] (Array word.name 32) fm (ptr caller)) (and_scalar G _ n64 itself)
+            ⨾ from_fields (core.panicking-Location-type mir.panicking-Location)
+                (has core.panicking-Location-ownership refl) (arguments_of lc) 1
+                [ fm, scalar_model n64 ] [ ptr caller, n64 ] refl (λ _. tt))
+          n ← invoking τ t proof (passing_in [] [ m, tm, lm ] [ result, message, location ])
+                [ "r", "message", "loc" ] "size" refl (⊑_meet ⊑_static ⊑_static) (passed_on B t _ suits) (calls_down B 2)
+                (mono itself (mono itself alone) ⨾ with_plain λ _. (tt,
+                  (λ needs. record { lower = (count, grind (gives.1.lower, long, (asked.1.1 needs).lower)) }),
+                  covering _ B.wanted (λ fail. asked.1.2 panic (record { lower = grind (gives.1.lower, long, fail.lower.1) })), tt))
+          assigning refl
+          assigning refl
+          assigning refl
+          rewriting_latest refl (sym parts.0)
+          -- Borrow the original slice for the complete link lifetime.
+          let address = contracts.__rattle_slice_start-address-contract
+          have [ "slice" ] [ "name" ] (give facts ⨾ ref_slice_in array κ byte.name (left_of a.models) slice)
+          p0 ← invoking τ t (the_callee G B address (record { T = byte }) (has (calls_function address) refl)
+                     (roams, (for_ever, tt)))
+                  (passing_in κ [ left_of a.models ] [ slice ]) [ "name" ] "at" refl
+                  (⊑_meet (⊑_trans lasts (fact_of met.0.satisfied)) ⊑_static)
+                  (passed_on B t _ suits) (calls_down B 1)
+                  (alone ⨾ without_starred (asking_only B.wanted tt))
+          have [ "at" ] [ "same", "bounds", "shared" ]
+            (starred_part _ _ (λ p. truth (p ≡ start) ∗ truth (basics.slice.AreParts byte.name p (length models))
+              ∗ mean (basics.slice.shared_values_at byte.name κ p models)) p0)
+          same ← learn [ "same" ] itself
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap ptr same)
+          let cast = core.ptr-non_null-impl-NonNull-T-cast-contract
+          p1 ← invoking τ t (the_callee G B cast (record { T = byte; U = byte }) (has (calls_function cast) refl)
+                     (tt, (for_ever, (for_ever, tt))))
+                  (scalars [ ptr start ]) [] "cast" refl ⊑_static
+                  (passed_on B t _ suits) (calls_down B 1)
+                  (and_scalar G Ty.non_null (ptr start) itself ⨾ with_plain λ _. asking_only B.wanted tt)
+          cast_result ← learn [ "cast" ] (plain_part G Ty.non_null _ p1)
+          -- NonNull::cast promises equality in the public pointer model.
+          -- Recover the actual permissions even in the empty case.
+          typed1 ← typing_latest refl
+          let value = (is_non_null typed1).1
+          let eq = sym (ap (λ v. pointer_from (pointer_model (pointer_of v))) value)
+            ∙ ap (λ v. pointer_from (scalar_model v)) value
+            ∙ cast_result.1.lower
+            ∙ sym (ap (λ p. pointer_from (pointer_model p)) same)
+          update [ "shared", "alive" ] [ "shared", "alive" ]
+            (shares_cast κ τ (pointer_of p0) (pointer_of p1) models (⊑_trans lasts (fact_of met.0.satisfied)) eq)
+          let moved = sym (ap (λ (p : Pointer). p.address) eq)
+          have [ "bounds" ] [ "bounds" ] (along (λ n. truth (basics.slice.AreParts byte.name
+                  (record { address = n; provenance = (pointer_of p0).provenance }) (length models))) moved)
+          naming_latest_pointer refl as_raw
+
+          assigning refl
+          assigning refl
+          assigning refl
+          -- Pack the zero-sized lifetime marker and the original two fields.
+          let q = pointer_of p1
+          let N = (contracts.NamePtr-source S.declarations κ).name
+          let shape = contracts.NamePtr-type localmir.NamePtr
+          let mark = name_at (name_at (fields_in shape S.declarations (arguments_of N)) 0) 1
+          let witness = aggregate (concrete_of mark) 0 (to_values [])
+          let empty = variant 0 []
+          have [] [ "phantom" ] (
+              from_fields (core.marker-PhantomData-type mir.marker-PhantomData)
+                (has core.marker-PhantomData-ownership refl) (arguments_of mark) 0 [] [] refl λ _. tt)
+          let pm = variant 0 [ pointer_model q, empty ]
+          let nv = aggregate (concrete_of N) 0 (to_values [ ptr q, witness ])
+          have [ "phantom" ] [ "object" ] (add_emp ⨾ mono (and_scalar G Ty.non_null (ptr q) itself ⨾ first _) alone
+            ⨾ from_fields shape (has contracts.NamePtr-ownership refl) (arguments_of N) 0
+                [ pointer_model q, empty ] [ ptr q, witness ] refl λ _. tt)
+          let Pair = ((contracts.impl-NamePtr-link-new-contract.at_generics S.declarations g).callable.stated a.ghost).result
+          let pair_type = tuple_type (id_of Pair) 2 Forms.no_layout
+          answer ← learn [ "size" ] (plain_part G (Ty.int u32) _ n)
+          let rm = variant 0 [ pm, scalar_model n ]
+          have [ "object" ] [ "pair" ] (alone ⨾ mono itself (and_scalar G (Ty.int u32) n itself)
+            ⨾ from_fields pair_type (has (fields_use (as_tuple Pair 2)) refl) (arguments_of Pair) 0
+                [ pm, scalar_model n ] [ nv, n ] refl λ _. tt)
+          assigning refl
+          returning refl
+          let rv = aggregate (concrete_of Pair) 0 (to_values [ nv, n ])
+          let same_start = sym moved ∙ ap (λ (p : Pointer). p.address) same
+          leaving [ "pair", "bounds", "shared" ] refl (choosing _ (rm, rv)
+              (mono (give refl) (add_emp ⨾ mono (observed_always λ _. record { lower = grind (answer.1.lower, gives.1.lower, long) })
+                  (add_emp ⨾ mono (give same_start) itself))))

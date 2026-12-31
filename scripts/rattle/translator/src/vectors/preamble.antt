@@ -1,0 +1,65 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle's library/core/proofs/Unsafe/Memory/
+-- Accesses.antt, Unaligned.antt and Rereading.antt. Each instance
+-- discharges the obligations for a concrete vector layout.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.rt_simd.contracts {𝓁} as contracts
+use Rattle.rt_simd.specs as specs
+use Rattle.rt_simd.crate.goals {𝓁} as goals
+use Rattle.rt_simd.crate.src
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use naming_pointer, starred_result
+from Rattle.core.specs.Lemmas.Written use ghost_of
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleLanguage.Syntax use Ty
+from RattleLanguage.Value use Value
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use first_value
+from RattleSep.Places.Laws {𝓁} use points_room
+from RattleSep.Statements.Accesses {𝓁} use loading, storing
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Known use nothing_known
+from RattleSep.Statements.Steps {𝓁} use returning
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract
+from RattleTypes.Builtin.Owned {𝓁} use place_in
+from RattleTypes.Observing use observed_always
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use refl, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleAssertions.Shares use half
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Proofs.Copying use copies_lose
+from RattleLanguage.Types use Concrete, Declarations
+from RattleOwnership.Values use AreBytes, HasLayout, HasType, layout_for, other_values
+from RattleOwnership.Place {𝓁} use points
+from RattleSep.Places.Laws {𝓁} use run_join, run_split
+from RattleSep.Places.Typing use layout_found, typed_by
+from RattleSep.Statements.Steps {𝓁} use laid_out
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSep.Statements.Unaligned {𝓁} use loading_unaligned, storing_unaligned
+from std.Option use some
+
+typed_from : ⦃D : Declarations⦄ (c : Concrete) (bytes : Bytes) (v : Value)
+    → HasLayout c
+    → AreBytes bytes
+    → (layout_for c).decode bytes ≡ some v
+    → HasType c v
+typed_from ⦃D⦄ c bytes v laid are decodes =
+    let stored = copies_lose D c (layout_for c) (layout_found laid) bytes v are decodes in
+    typed_by stored.0 laid stored.1.1
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where

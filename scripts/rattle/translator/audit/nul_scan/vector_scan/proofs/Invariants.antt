@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget, length, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.vector_scan.crate.given use nul_len_simd-given
+from Rattle.vector_scan.specs use Clear
+abbrev pub nul_len_simd {𝓁} : (generics : _) → nul_len_simd-given {𝓁, _} generics
+nul_len_simd generics = record {
+    loop-i = λ s. s.i ≤ length s.rest.now × Clear s.rest.now s.i;
+    loop-i-2 = λ s. s.i ≤ length s.rest.now × Clear s.rest.now s.i;
+}

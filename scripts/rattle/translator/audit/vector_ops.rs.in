@@ -1,0 +1,130 @@
+// All byte pairs in every lane. The load offset covers every residue
+// modulo the register width and both destinations have guard bytes.
+#[inline(never)]
+fn observe@bits@(p: *const u8, needle: i8) -> (i32, i32) {
+    unsafe {
+        let word = @prefix@_loadu_si@bits@(p.cast());
+        let key = @prefix@_set1_epi8(needle);
+        let eq = @prefix@_cmpeq_epi8(word, key);
+        let gt = @prefix@_cmpgt_epi8(word, key);
+        (@prefix@_movemask_epi8(eq), @prefix@_movemask_epi8(gt))
+    }
+}
+
+#[inline(never)]
+fn store@bits@(p: *const u8, needle: i8, q: *mut u8, r: *mut u8) {
+    unsafe {
+        let word = @prefix@_load_si@bits@(p.cast());
+        let key = @prefix@_set1_epi8(needle);
+        let zero = @prefix@_setzero_si@bits@();
+        let negative = @prefix@_cmpgt_epi8(zero, word);
+        // Store full bytes. Checking just a mask misses a partial match.
+        let matches = @prefix@_cmpeq_epi8(word, key);
+        @prefix@_store_si@bits@(q.cast(), @prefix@_or_si@bits@(negative, matches));
+        @prefix@_storeu_si@bits@(r.cast(), @prefix@_and_si@bits@(word, key));
+    }
+}
+
+// Rattle's selector decides whether to combine two halves using loop depth.
+// Exercise both the scan and the first-hit form in real loops.
+#[inline(never)]
+fn aggregate@bits@(p: *const u8, count: usize, needle: i8) -> u64 {
+    let key = unsafe { @prefix@_set1_epi8(needle) };
+    let mut total = 0u64;
+    let mut i = 0usize;
+    while i < count {
+        unsafe {
+            let word = @prefix@_loadu_si@bits@(p.add(i * @bytes@).cast());
+            let cmp = @prefix@_cmpeq_epi8(word, key);
+            total += @prefix@_movemask_epi8(cmp) as u32 as u64;
+        }
+        i += 1;
+    }
+    total
+}
+
+#[inline(never)]
+fn first@bits@(p: *const u8, count: usize, needle: i8) -> u32 {
+    let key = unsafe { @prefix@_set1_epi8(needle) };
+    let mut i = 0usize;
+    while i < count {
+        let mask = unsafe {
+            let word = @prefix@_loadu_si@bits@(p.add(i * @bytes@).cast());
+            @prefix@_movemask_epi8(@prefix@_cmpeq_epi8(word, key)) as u32
+        };
+        if mask != 0 {
+            return mask;
+        }
+        i += 1;
+    }
+    0
+}
+
+fn check@bits@() {
+    let mut source = Block([0u8; 96]);
+    let mut scan = [0u8; 1024];
+    let mut total = 0usize;
+    for x in 0..256usize {
+        for i in 0..96usize {
+            source.0[i] = (x + 53 * i) as u8;
+        }
+        for i in 0..1024usize {
+            scan[i] = (x + 57 * i + i / 127) as u8;
+        }
+        for b in 0..256usize {
+            let offset = 1 + b % @bytes@;
+            let mut eq = 0u32;
+            let mut gt = 0u32;
+            let mut aligned = Block([91u8; 96]);
+            let mut unaligned = Block([37u8; 96]);
+            let mut left = [91u8; 96];
+            let mut right = [37u8; 96];
+            for i in 0..@bytes@usize {
+                let lane = source.0[offset + i];
+                if lane == b as u8 {
+                    eq |= 1u32 << i;
+                }
+                if lane as i8 > b as i8 {
+                    gt |= 1u32 << i;
+                }
+                let value = source.0[32 + i];
+                left[32 + i] = if value >= 128 || value == b as u8 { 255 } else { 0 };
+                right[offset + i] = value & b as u8;
+            }
+            let pair = unsafe { observe@bits@(source.0.as_ptr().add(offset), b as i8) };
+            assert_eq!(pair.0, eq as i32);
+            assert_eq!(pair.1, gt as i32);
+            unsafe {
+                store@bits@(
+                    source.0.as_ptr().add(32),
+                    b as i8,
+                    aligned.0.as_mut_ptr().add(32),
+                    unaligned.0.as_mut_ptr().add(offset),
+                );
+            }
+            assert!(aligned.0 == left);
+            assert!(unaligned.0 == right);
+            total += 1;
+        }
+        for count in 0..=(1024 / @bytes@usize) {
+            let mut sum = 0u64;
+            let mut hit = 0u32;
+            for i in 0..count {
+                let mut bits = 0u32;
+                for j in 0..@bytes@usize {
+                    if scan[i * @bytes@ + j] == 115 {
+                        bits |= 1u32 << j;
+                    }
+                }
+                sum += bits as u64;
+                if hit == 0 {
+                    hit = bits;
+                }
+            }
+            let key = core::hint::black_box(115i8);
+            assert_eq!(aggregate@bits@(scan.as_ptr(), count, key), sum);
+            assert_eq!(first@bits@(scan.as_ptr(), count, key), hit);
+        }
+    }
+    println!("@bits@ {total}");
+}

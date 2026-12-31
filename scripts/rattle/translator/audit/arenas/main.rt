@@ -1,0 +1,21 @@
+fn main() {
+    for count in [1usize, 2, 4] {
+        let mut pool = create(count);
+        for seed in [10u8, 100, 200] {
+            fill(&mut pool, seed);
+            let mut views = Vec::with_capacity(count);
+            for index in 0..count {
+                views.push(page(&pool, index));
+            }
+            for index in 0..count {
+                let bytes = views[index];
+                assert_eq!(bytes.len(), 2 << 20);
+                assert_eq!(bytes.as_ptr() as usize % (2 << 20), 0);
+                println!("view {} {}", index, bytes.as_ptr() as usize);
+                for j in 0..bytes.len() {
+                    assert_eq!(bytes[j], seed + index as u8);
+                }
+            }
+        }
+    }
+}

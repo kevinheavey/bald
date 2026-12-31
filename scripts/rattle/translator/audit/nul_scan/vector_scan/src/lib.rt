@@ -1,0 +1,83 @@
+#![targets("x86_64-linux")]
+
+use core::simd::{Simd, LaneCount, SupportedLaneCount};
+use core::simd::cmp::SimdPartialEq;
+
+#[inline(always)]
+fn zero_mask<const W: usize>(s: &[u8]) -> u64
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { W ≤ length s.now × W ≤ 64 }
+    ensures fits { result < 2 ^ W }
+    ensures marks { specs.Marks s.now W result }
+    panics_only_if { ⊥ }
+{
+    let bytes = Simd::<u8, W>::from_slice(s);
+    bytes.simd_eq(Simd::<u8, W>::splat(0u8)).to_bitmask()
+}
+
+#[inline(always)]
+fn first_lane<const W: usize>(mask: u64) -> usize
+    requires { (0 < mask) × (mask < 2 ^ W) }
+    ensures { (result < W) × specs.FirstBit mask result }
+    panics_only_if { ⊥ }
+{
+    mask.trailing_zeros() as usize
+}
+
+#[inline(always)]
+fn nul_len_simd<const W: usize>(rest: &[u8]) -> usize
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { 0 < W × W ≤ 64 }
+    ensures bound { result ≤ length rest.now }
+    ensures clear { specs.Clear rest.now result }
+    ensures found { specs.Found rest.now result }
+    panics_only_if { ⊥ }
+{
+    let width = W;
+    let mut i = 0;
+    while i + width <= rest.len() {
+        let mask = zero_mask::<W>(&rest[i..i + width]);
+        if mask != 0 {
+            return i + first_lane::<W>(mask);
+        }
+        i += width;
+    }
+    if width == 32 && i + 16 <= rest.len() {
+        let mask = zero_mask::<16>(&rest[i..i + 16]);
+        if mask != 0 {
+            return i + first_lane::<16>(mask);
+        }
+        i += 16;
+    }
+    while i < rest.len() {
+        if rest[i] == 0 {
+            return i;
+        }
+        i += 1;
+    }
+    rest.len()
+}
+
+// Both entry points use Rattle's x86-64-v3 target. The 16-byte version
+// exercises the narrower algorithm on that target, including its scalar tail.
+#[inline(never)]
+pub unsafe fn narrow(rest: &[u8]) -> usize
+    ensures bound { result ≤ length rest.now }
+    ensures clear { specs.Clear rest.now result }
+    ensures found { specs.Found rest.now result }
+    panics_only_if { ⊥ }
+{
+    nul_len_simd::<16>(rest)
+}
+
+#[inline(never)]
+pub unsafe fn wide(rest: &[u8]) -> usize
+    ensures bound { result ≤ length rest.now }
+    ensures clear { specs.Clear rest.now result }
+    ensures found { specs.Found rest.now result }
+    panics_only_if { ⊥ }
+{
+    nul_len_simd::<32>(rest)
+}

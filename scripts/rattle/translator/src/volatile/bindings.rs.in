@@ -1,0 +1,26 @@
+//! Closed-application support for the compiler-observed pointer pair layout.
+use core::mem::MaybeUninit;
+unsafe extern "C" {
+    fn bald_volatile_pair_read(out: *mut u8, slot: *const u8);
+    fn bald_volatile_pair_write(slot: *mut u8, input: *const u8);
+}
+
+/// # Safety
+/// T has the checked two-pointer layout. The address must satisfy
+/// read_volatile for MaybeUninit<T>, including the absence of data races.
+#[inline(always)]
+pub unsafe fn read_volatile<T>(slot: *const MaybeUninit<T>) -> MaybeUninit<T> {
+    assert!(core::mem::size_of::<T>() == 16 && core::mem::align_of::<T>() == 8);
+    let mut output = MaybeUninit::<T>::uninit();
+    unsafe { bald_volatile_pair_read(core::ptr::addr_of_mut!(output).cast(), slot.cast()) };
+    output
+}
+
+/// # Safety
+/// T has the checked two-pointer layout. The address must satisfy
+/// write_volatile for MaybeUninit<T>, including the absence of data races.
+#[inline(always)]
+pub unsafe fn write_volatile<T>(slot: *mut MaybeUninit<T>, value: MaybeUninit<T>) {
+    assert!(core::mem::size_of::<T>() == 16 && core::mem::align_of::<T>() == 8);
+    unsafe { bald_volatile_pair_write(slot.cast(), core::ptr::addr_of!(value).cast()) };
+}

@@ -1,0 +1,175 @@
+-- Portions adapted from Rattle core's RawBytes and Slice proofs and std's
+-- Env.Block proof, Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified to recover a shared byte slice from a separate, narrow length.
+from RattleGenerated.Prelude use ThisTarget
+mod Getter {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+use Rattle.bald_global_name.contracts {𝓁} as contracts
+use Rattle.bald_global_name.crate.goals {𝓁} as goals
+use Rattle.bald_global_name.crate.src
+use Rattle.bald_global_name.types {𝓁} as nt
+use Rattle.core.contracts {𝓁} as core
+use Rattle.core.types {𝓁} as types
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_nothing, calls_down, naming_latest_pointer, only_starred, rewriting_latest,
+    scalars, the_callee, typing_latest
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact
+from Rattle.core.specs.Lemmas.Threads.Cells {𝓁} use struct_fields
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever, outliving
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts
+use Rattle.core.specs.Lemmas.Written
+from Rattle.core.specs.Lemmas.Written use asked_possible, fact_of, ghost_of
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Forms.Facts use by_fact
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Proofs.Value use from_bits-to_bits
+from RattleLanguage.Syntax use Ty, u8, u32
+from RattleLanguage.Target use address_space, unsigned_word
+from RattleLanguage.Types use instance_of, to_args
+from RattleLanguage.Value use Value, fits, ptr, to_values
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Model use Model, left_of, listed, number, number_of, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use pointer_model, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Slice {𝓁} use RefSlice
+from RattleOwnership.Source {𝓁} use unsigned_source
+from RattleOwnership.Values use a_usize, first_value, integer_of, other_values, pointer_of, slice_start
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Statements.Scalars use as_raw, space_at_least, typed_int, unsigned_fits
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Owned {𝓁} use scalar_out
+from RattleTypes.Lifetime use ⊑_meet
+from RattleTypes.Observing use observed_always
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+by_model : (n : ℤ) → fits u32 n ≡ true
+    → Value.int u32 n ≡ Value.int u32 (pos (number_of (scalar_model (Value.int u32 n))))
+by_model (pos _) _ = refl
+by_model (negsuc _) fitting = absurd (grind_qf only fitting)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub impl-NamePtr-link-get-by_hand : goals.impl-NamePtr-link-get
+  impl-NamePtr-link-get-by_hand G B g uses met _ =
+      implementing_plain src.impl-NamePtr-link-get [] contracts.impl-NamePtr-link-get-contract none B g
+        (known_by G B.callees goals.impl-NamePtr-link-get-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let K = known_by G B.callees goals.impl-NamePtr-link-get-uses uses
+          let has = use_among G B.callees goals.impl-NamePtr-link-get-uses uses
+          have [ "pre" ] [ "arguments", "requires", "parts", "values" ] itself
+          have [ "arguments" ] [ "self", "n" ] itself
+          have [ "n" ] [ "n", "_" ] itself
+          -- Recover the numeric argument from the ownership of the u32.
+          let n = first_value (other_values a.values)
+          let len = number_of (left_of (right_of a.models))
+          let models = (ghost_of a).models
+          is_len ← obtain "n" (scalar_out ⦃B = G.runtime.builtins⦄ (Ty.int u32) _ n)
+          asked ← learn [ "requires" ] (asked_possible _)
+          tn ← typing 1 refl
+          let (is_int, fits_len) = typed_int tn
+          rewriting 1 refl (is_int ∙ by_model (integer_of n) fits_len
+            ∙ ap (λ v. Value.int u32 (pos (number_of (scalar_model v)))) (sym is_int)
+            ∙ ap (λ m. Value.int u32 (pos (number_of m))) is_len)
+          word ← typing 1 refl
+          let size : len < address_space S.declarations.target =
+              grind_qf only ((typed_int word).1, space_at_least S.declarations.target)
+          -- NamePtr.start is its first field. Read it through NonNull::as_ptr.
+          typed ← typing 0 refl
+          let byte = unsigned_source u8
+          let self = first_value a.values
+          let start = pointer_of (slice_start self)
+          let decl = K.has_types nt.NamePtr-head.id _ refl
+          let fields = struct_fields (declared_variants decl (to_args []) refl) typed
+          rewriting 0 refl (sym fields.1)
+          assigning refl
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap (λ v. ptr (pointer_of (slice_start v))) fields.1)
+          let as_ptr = core.ptr-impl-NonNull-T-as_ptr-contract
+          _ ←
+              invoking τ t
+                (the_callee G B as_ptr (record { T = byte }) (has (calls_function as_ptr) refl)
+                  (tt, (for_ever, tt)))
+                (scalars [ ptr start ]) [] "pointer" refl ⊑_static
+                (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr start) itself) λ _. asking_nothing B.wanted tt)
+          same ← obtain "pointer" (starred_fact _ _ _ λ v. pointer_of v ≡ start)
+          naming_latest_pointer refl λ raw. raw
+          rewriting_latest refl (ap ptr same)
+          assigning refl
+          assigning refl
+          -- Rust casts use low bits. All u32 values fit in usize on this target.
+          let target = S.declarations.target
+          rewriting_latest refl (ap (Value.int (unsigned_word target))
+              (from_bits-to_bits (unsigned_word target) (pos len) (unsigned_fits target len size)))
+          rewriting_latest refl (ap a_usize (sym asked.1.0))
+          -- Use the caller-supplied extent and shared element permissions,
+          -- at the same lifetime and address, with no additional assumption.
+          let raw = core.slice-from_raw_parts-contract
+          let link = g.lifetime-link
+          let in_use = ⊑_trans lasts (fact_of met.0.satisfied)
+          _ ←
+              invoking τ t
+                (the_callee G B raw (record { T = byte; T-lives = [] })
+                  (has (calls_function raw) refl)
+                  (tt, (record { satisfied = by_fact ⊑_static }, (record { satisfied = by_fact ⊑_static }, tt))))
+                (record {
+                  ghost = (λ _. link, record { lower = record { models = models } });
+                  models = listed [ pointer_model start, number (length models) ];
+                  values = to_values [ ptr start, a_usize (length models) ];
+                }, tt)
+                [ "parts", "values" ] "slice" refl (⊑_meet in_use ⊑_static) (passed_on B t _ suits)
+                (calls_down B 1)
+                (only_starred
+                    (and_scalar G _ (ptr start)
+                       (and_scalar G _ (a_usize (length models)) itself))
+                    λ _. outliving (⊑_static, tt) (Written.asking_no_more B.wanted refl))
+          o ← obtain {X = Model × Value} "slice" itself
+          have [ "slice" ] [ "slice", "_", "model" ] itself
+          same_slice ← obtain "slice" itself
+          is_model ← obtain "model" itself
+          typed_slice ← typing_latest refl
+          let (is_slice, _) =
+              slice_parts
+                (declared_variants (K.has_types types.slice-RefSlice-head.id _ refl)
+                  (to_args [ concrete_of byte.name ]) refl)
+                typed_slice
+          -- Each reborrow deconstructs and rebuilds the same two fields.
+          rewriting_latest refl is_slice
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          returning refl
+          let c = instance_of types.slice-RefSlice-head.id (to_args [ concrete_of byte.name ])
+          let result = RefSlice c link byte.name
+          leaving [ "slice" ] refl (choosing _ o
+              (along (own result o.0) is_slice ⨾ alone ⨾ mono (give (sym is_slice ∙ same_slice))
+                (add_emp ⨾ mono (observed_always λ _. tt) (give is_model))))

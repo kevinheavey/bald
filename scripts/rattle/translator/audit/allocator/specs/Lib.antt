@@ -1,0 +1,38 @@
+pub mod Allows
+-- A distinct, process-long host heap. No assumption about the host
+-- allocator's freelists or the private layout of either vector.
+from Prim.Native.Nat use ℕ
+use Rattle.producer.types as types
+from Rattle.core.specs.Unsafe.Allocator.Static use static_heap
+pub use Rattle.core.specs.Unsafe.Allocator.Words as allocator
+from Rattle.core.specs.Unsafe.Span use IsSpan
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula use Formula, feither, ◌⋆◌
+from RattleOwnership.Formula.Binders use fgiven, ftruth
+from RattleOwnership.Name use Name
+pub from RattleOwnership.Place.Alignments use IsAlignment
+from std.Path use ◌≡◌
+
+abbrev pub host_heap : allocator.HeapModel
+host_heap = static_heap types.HOST-id
+
+abbrev pub HostBlocks {𝓁} : Name {𝓁}
+HostBlocks = types.Host-name
+
+mod _ {𝓁} ⦃D : Declarations⦄ where
+  abbrev pub freeable : Pointer → (size align : ℕ) → Formula {𝓁}
+  freeable p size align = allocator.may_free HostBlocks host_heap p size align
+
+  abbrev pub returned : Pointer → (size align : ℕ) → Formula {𝓁} → Formula {𝓁}
+  returned p size align bytes = feither (ftruth (p.address ≡ 0))
+    (fgiven (IsSpan p size align)
+      (allocator.outlives host_heap types.Host-name ⋆ bytes ⋆ freeable p size align))
+
+  abbrev pub resized : allocator.Prefix → Pointer → (size align : ℕ) → Pointer → ℕ → Formula {𝓁}
+  resized prefix old size align p new_size =
+    feither
+      (fgiven (p.address ≡ 0)
+        (allocator.lent_with host_heap old size prefix ⋆ freeable old size align))
+      (fgiven (IsSpan p new_size align)
+        (allocator.lent_with host_heap p new_size prefix ⋆ freeable p new_size align))

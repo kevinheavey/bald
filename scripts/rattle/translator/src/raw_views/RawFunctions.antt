@@ -1,0 +1,169 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle's tests/programs/{by_hand/held,owner/pointer},
+-- core/proofs/Unsafe/Object/{Functions,Handle} and Unsafe/Memory/Accesses.
+from RattleGenerated.Prelude use ThisTarget
+mod RawFunctions {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core_contracts
+use Rattle.TRANSLATED.contracts {𝓁} as contracts
+use Rattle.TRANSLATED.crate.goals {𝓁} as goals
+use Rattle.TRANSLATED.crate.src
+from Rattle.core.specs.Lemmas.Written use ghost_of
+from RattleTypes.Observing use observed_always
+from std.Path use sym
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Objects.ObjectSteps {𝓁} use past_words
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use callee_floor, calls_down, rewriting_latest
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use for_ever
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleOwnership.Values use first_value
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSep.Statements.Steps {𝓁} use returning, rewriting
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, add_emp, alone, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by, goal_contract
+from RattleStatements.Proofs.Floors {𝓁} use same_floor
+from RattleStatements.Proofs.Rows {𝓁} use row_declared
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Path use refl
+from std.Option use none
+
+use Rattle.TRANSLATED.crate.contracts {𝓁} as private
+from Rattle.TRANSLATED.crate.proofs.RawLaws {𝓁} use token_copies, token_in
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use asking_only, passing_in, with_plain
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, live_throughout
+from Rattle.core.specs.Lemmas.Written use impossible
+from RattleOwnership.Model use nil, pair, left_of
+from RattleOwnership.Name {𝓁} use item, elastic
+from RattleSpecs.Markers {𝓁} use CopyLaws
+from RattleStatements.Use {𝓁} use calls_function
+from RattleSpecs.Proofs.SepAssertion {𝓁} use first
+from std.Bool use false≢true
+from std.Path use subst
+
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    naming_latest_pointer, typing_latest, and_scalar, scalars, only_starred, asking_nothing
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact
+from RattleLanguage.Value use ptr
+from RattleOwnership.Values use pointer_of
+from RattleSep.Statements.Effects {𝓁} use addressing_part
+from RattleSep.Statements.Scalars use as_raw
+from std.Path use ap, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+
+  -- Transfer the supplied permission to the returned reference, preserving
+  -- both words. The table alone cannot supply either borrow.
+  pub __rattle_raw-impl-Wide-a-D-REFNAME-by_hand : goals.__rattle_raw-impl-Wide-a-D-REFNAME
+  __rattle_raw-impl-Wide-a-D-REFNAME-by_hand G B g uses _ _ =
+      let all = goals.__rattle_raw-impl-Wide-a-D-REFNAME-uses in
+      let has = use_among G B.callees all uses in
+      let from_parts = core_contracts.object-impl-RefDyn-a-D-from_parts-contract in
+      let its_rows = core_contracts.object-impl-RefDyn-a-D-from_parts-rows in
+      implementing_plain src.__rattle_raw-impl-Wide-a-D-REFNAME [ concrete_of g.D.name ]
+        contracts.__rattle_raw-impl-Wide-a-D-REFNAME-contract none B g (known_by G B.callees all uses) refl refl
+        λ no_limit (a, _) τ t _ suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          have [ "pre" ] [ "_", "_", "permission" ] itself
+          z ← obtain "permission" itself
+          rewriting 0 refl (sym z.are)
+          past_words refl
+          _ ←
+              invoking τ t
+                (row_declared G from_parts its_rows lower_rank
+                  (record { lifetime-a = []; D = g.D; D-lives = [] }) B.wanted (callee_floor B 0)
+                  (callee_floor B 1) (has (calls_rows lower_rank from_parts its_rows) refl)
+                  (same_floor (callee_floor B 1)) tt (for_ever, (for_ever, tt))
+                  (row_for_index tt))
+                (z.address, z.table) [] "made" refl ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+          is_made ← obtain "made" itself
+          rewriting_latest refl is_made
+          past_words refl
+          returning refl
+          leaving [ "permission" ] refl (
+              choosing _ ((ghost_of a).model, _)
+                (alone ⨾ mono (give refl) (add_emp ⨾ mono (observed_always λ _. tt) (give refl))))
+
+  pub __rattle_raw-impl-Unique-a-D-MUTNAME-by_hand : goals.__rattle_raw-impl-Unique-a-D-MUTNAME
+  __rattle_raw-impl-Unique-a-D-MUTNAME-by_hand G B g uses _ _ =
+      let all = goals.__rattle_raw-impl-Unique-a-D-MUTNAME-uses in
+      let has = use_among G B.callees all uses in
+      let from_parts = core_contracts.object-impl-MutDyn-a-D-from_parts-contract in
+      let its_rows = core_contracts.object-impl-MutDyn-a-D-from_parts-rows in
+      implementing_plain src.__rattle_raw-impl-Unique-a-D-MUTNAME [ concrete_of g.D.name ]
+        contracts.__rattle_raw-impl-Unique-a-D-MUTNAME-contract none B g (known_by G B.callees all uses) refl refl
+        λ no_limit (a, _) τ t _ suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          have [ "pre" ] [ "_", "_", "permission" ] itself
+          z ← obtain "permission" itself
+          rewriting 0 refl (sym z.are)
+          past_words refl
+          _ ←
+              invoking τ t
+                (row_declared G from_parts its_rows lower_rank
+                  (record { lifetime-a = []; D = g.D; D-lives = [] }) B.wanted (callee_floor B 0)
+                  (callee_floor B 1) (has (calls_rows lower_rank from_parts its_rows) refl)
+                  (same_floor (callee_floor B 1)) tt (for_ever, (for_ever, tt))
+                  (row_for_index tt))
+                (z.address, z.table) [] "made" refl ⊑_static (passed_on B t _ suits) (calls_down B 1) itself
+          is_made ← obtain "made" itself
+          rewriting_latest refl is_made
+          past_words refl
+          returning refl
+          leaving [ "permission" ] refl (
+              choosing _ ((ghost_of a).model, _)
+                (alone ⨾ mono (give refl) (add_emp ⨾ mono (observed_always λ _. tt) (give refl))))
+  -- Retain the tag supplied by the compiler.
+  pub __rattle_raw-keep-by_hand : goals.__rattle_raw-keep
+  __rattle_raw-keep-by_hand G B g uses met _ =
+      let has = use_among G B.callees goals.__rattle_raw-keep-uses uses in
+      let T = g.T.name in
+      let forget_type = core_contracts.object-hidden-impl-Table-T-D-into_raw-contract in
+      implementing_plain src.__rattle_raw-keep [ concrete_of T, concrete_of g.D.name ] private.__rattle_raw-keep-contract none
+        B g (known_by G B.callees goals.__rattle_raw-keep-uses uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let tag = left_of a.models
+          have [ "pre" ] [ "table" ] (first _ ⨾ first _)
+          _ ←
+              invoking τ t
+                (bounded_callee G B forget_type (record { T = g.T; D = g.D })
+                  (has (calls_function forget_type) refl) (tt, (met.0, (met.1.0, tt))))
+                (passing_in [] [ tag ] [ first_value a.values ]) [ "table" ] "table"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (alone
+                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
+          (_, table) ← obtain "table" itself
+          have [ "table" ] [ "result", "_", "table" ] itself
+          is_table ← obtain "result" itself
+          rewriting_latest refl is_table
+          past_words refl
+          returning refl
+          leaving [ "table" ] refl (
+              choosing _ (pair tag nil) (
+                token_in (has contracts.__rattle_raw-Token-ownership refl) g.D.name T tag nil table _
+                ⨾ with_plain λ π. record { lower = refl }))
+
+  pub __rattle_raw-impl-Copy-for-Token-D-by_hand : goals.__rattle_raw-impl-Copy-for-Token-D
+  __rattle_raw-impl-Copy-for-Token-D-by_hand _ _ _ has (item _ _ a) is_it _ =
+      subst CopyLaws (λ i. item (is_it.lower.1 i) (is_it.lower.2 i) a) (token_copies has.0 a)
+  __rattle_raw-impl-Copy-for-Token-D-by_hand _ _ _ _ (elastic _ _ _) is_it _ =
+      absurd (false≢true (sym is_it.lower.0))
+  __rattle_raw-impl-Copy-for-Token-D-by_hand _ _ _ _ _ is_it _ = impossible is_it

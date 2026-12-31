@@ -1,0 +1,4 @@
+// Only the conditional build has this one trusted import.
+unsafe extern "C" {
+    safe fn use_wide_vectors() -> u32;
+}

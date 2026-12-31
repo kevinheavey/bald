@@ -1,0 +1,44 @@
+pub use core::alloc::{Layout, LayoutError};
+
+// System is always Rust's system allocator, independent of Global.
+// Explicit implementations must supply all four operations. The translator
+// rejects implicit defaults and global installation before publishing this crate.
+
+#[derive(Copy, Clone, Debug, Default)]
+pub struct System;
+
+pub unsafe trait GlobalAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8;
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout);
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8;
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8;
+}
+
+unsafe extern "C" {
+    fn bald_system_allocate(size: usize, align: usize) -> *mut u8;
+    fn bald_system_zeroed(size: usize, align: usize) -> *mut u8;
+    fn bald_system_free(block: *mut u8, size: usize, align: usize);
+    fn bald_system_resize(block: *mut u8, size: usize, align: usize, new_size: usize) -> *mut u8;
+}
+
+unsafe impl GlobalAlloc for System {
+    #[inline(always)]
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { bald_system_allocate(layout.size(), layout.align()) }
+    }
+
+    #[inline(always)]
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { bald_system_free(ptr, layout.size(), layout.align()) }
+    }
+
+    #[inline(always)]
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        unsafe { bald_system_zeroed(layout.size(), layout.align()) }
+    }
+
+    #[inline(always)]
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        unsafe { bald_system_resize(ptr, layout.size(), layout.align(), new_size) }
+    }
+}

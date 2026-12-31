@@ -1,0 +1,58 @@
+#![dialect(Rust)]
+
+//! Use the ordinary x86-64 Linux rename syscall used by glibc. In
+//! particular a kernel rejecting renameat2 must not break plain renames.
+mod nul;
+
+use std::fs::AsPath;
+use std::io::{self, Error, ErrorKind};
+use std::os::unix::ffi::OsStrExt;
+
+const SHORT: usize = 384;
+const PATH_MAX: usize = 4096;
+const ENOENT: i32 = 2;
+const ENAMETOOLONG: i32 = 36;
+
+#[total]
+fn terminated<'a>(path: &[u8], short: &'a mut [u8; SHORT], long: &'a mut Vec<u8>) -> &'a [u8]
+    requires empty { long.old ≡ [] }
+    requires bound { length path.now < 4096 }
+    ensures content { result.now ≡ path.now ++ [ 0 ] }
+{
+    if path.len() < SHORT {
+        let n = path.len();
+        let (front, tail) = short.split_at_mut(n);
+        front.copy_from_slice(path);
+        tail[0] = 0;
+        return short.split_at(n + 1).0;
+    } else {
+        long.reserve_exact(path.len() + 1);
+        long.extend_from_slice(path);
+        long.push(0);
+        long.as_slice()
+    }
+}
+
+pub fn rename<P: AsPath, Q: AsPath>(from: P, to: Q) -> io::Result<()> {
+    let a = AsPath::as_ref(&from);
+    let b = AsPath::as_ref(&to);
+    let old = a.as_os_str().as_bytes();
+    let new = b.as_os_str().as_bytes();
+    // Rust rejects both interior zeros before the kernel sees either name.
+    if nul::present(old) || nul::present(new) {
+        return Err(Error::new(ErrorKind::InvalidInput, "file name contained an unexpected NUL byte"));
+    }
+    // The syscall copies the source name first. An empty first name fails
+    // before Linux can diagnose an overlong destination. The raw wrapper
+    // accepts at most PATH_MAX bytes including the terminator.
+    if old.len() >= PATH_MAX || new.len() >= PATH_MAX {
+        return Err(Error::from_raw_os_error(if old.is_empty() { ENOENT } else { ENAMETOOLONG }));
+    }
+    let mut first = [0u8; SHORT];
+    let mut second = [0u8; SHORT];
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let rc = std::os::linux::rename(terminated(old, &mut first, &mut left), terminated(new, &mut second, &mut right));
+    // The Rattle API returns negative errno directly on a failed syscall.
+    if rc < 0 { Err(Error::from_raw_os_error((-rc) as i32)) } else { Ok(()) }
+}

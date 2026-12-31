@@ -1,0 +1,28 @@
+// Use the same walk in both compilers. The data are always in bounds.
+// Stride visits every cache line once per full period.
+#[inline(never)]
+fn walk(bytes: &[u8], n: usize) -> usize {
+    let mask = bytes.len() - 1;
+    let mut sum = 0usize;
+    let mut at = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        prefetch_read_at(bytes, (at + 4 * 167 * 64) & mask);
+        sum = sum.wrapping_add(bytes[at] as usize);
+        at = (at + 167 * 64) & mask;
+        i += 1;
+    }
+    sum
+}
+
+fn main() {
+    let count = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let size = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
+    let mut data = vec![0u8; size];
+    let mut at = 0usize;
+    while at < data.len() {
+        data[at] = ((at >> 6) & 255) as u8;
+        at += 64;
+    }
+    println!("{}", walk(std::hint::black_box(data.as_slice()), count));
+}

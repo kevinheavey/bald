@@ -1,0 +1,24 @@
+//! Pinned x86-64 Rust implementation of two MaybeUninit pointer transfers.
+//! No atomicity, synchronization or right to dereference a payload is implied.
+use core::{mem::MaybeUninit, ptr};
+
+#[repr(C)]
+struct Pair(*const (), *const ());
+
+const _: () = {
+    assert!(core::mem::size_of::<Pair>() == 16);
+    assert!(core::mem::align_of::<Pair>() == 8);
+    assert!(core::mem::offset_of!(Pair, 1) == 8);
+};
+
+type Slot = MaybeUninit<Pair>;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bald_volatile_pair_read(out: *mut u8, slot: *const u8) {
+    unsafe { ptr::write(out.cast::<Slot>(), ptr::read_volatile(slot.cast::<Slot>())) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bald_volatile_pair_write(slot: *mut u8, input: *const u8) {
+    unsafe { ptr::write_volatile(slot.cast::<Slot>(), ptr::read(input.cast::<Slot>())) }
+}

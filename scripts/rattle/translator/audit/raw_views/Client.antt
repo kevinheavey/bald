@@ -1,0 +1,327 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle's core/proofs/Unsafe/Object/Functions and Handle,
+-- tests/programs/by_hand/held and tests/programs/owner/pointer.
+-- This proof is for the test bridge alone. It consumes a real borrow, keeps
+-- read-only table evidence and reconstructs that borrow under the same tag.
+from RattleGenerated.Prelude use ThisTarget
+mod Client {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.core.contracts {𝓁} as core_contracts
+use Rattle.core.mir as cm
+use Rattle.core.types {𝓁} as ct
+use Rattle.raw_fixture.contracts {𝓁} as contracts
+use Rattle.raw_fixture.crate.goals {𝓁} as goals
+use Rattle.raw_fixture.crate.src
+use Rattle.raw_fixture.mir as mir
+use Rattle.raw_fixture.specs.RawView as view
+use Rattle.raw_fixture.types {𝓁} as types
+from Rattle.raw_fixture.crate.proofs.RawLaws {𝓁} use token_in, value_out
+from Rattle.core.specs.Lemmas.Numbers.Widening {𝓁} use is_mut_dyn, is_ref_dyn
+from Rattle.core.specs.Lemmas.Objects.ObjectSteps {𝓁} use past_words
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, calls_down, naming_latest_pointer, only_starred, passing_in,
+    plain_result, rewriting_latest, scalars, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use covering, implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee, for_ever, live_throughout
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleContracts.Objects {𝓁} use with_tag
+from RattleContracts.Proofs.Dyn {𝓁} use close_object, open_object, table_twice
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleGenerated.Prelude use ◌<◌
+from RattleLanguage.Syntax use IntTy, Ty
+from RattleLanguage.Value use Pointer, aggregate, ptr, to_values
+from RattleOwnership.Builtin {𝓁} use Ref, Mut
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Model use left_of, listed, nil, pair, right_of
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.References use scalar_model, variant, mut_name, mut_now
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Source {𝓁} use unsigned_source
+from RattleOwnership.Values use first_value, other_values, pointer_of
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Typing use is_non_null
+from RattleSep.Statements.Effects {𝓁} use addressing_part
+from RattleSep.Statements.Scalars use as_raw, typed_raw
+from RattleSep.Statements.Steps {𝓁} use returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Objects use Words
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, first, forget, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Proofs.DataType {𝓁} use owns_its_fields
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Owned {𝓁} use data_in, scalar_in
+from RattleTypes.Builtin.Shared {𝓁} use ref_out
+from RattleTypes.Observing use observed_always, observed_possible
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from std.Option use none
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub __rattle_raw-shared-by_hand : goals.__rattle_raw-shared
+  __rattle_raw-shared-by_hand G B g uses met granted =
+      let all = goals.__rattle_raw-shared-uses in
+      let has = use_among G B.callees all uses in
+      let forget_type = core_contracts.object-hidden-impl-Table-T-D-into_raw-contract in
+      let nn = core_contracts.ptr-impl-NonNull-T-new_unchecked-contract in
+      let byte = unsigned_source IntTy.u8 in
+      let contract = contracts.__rattle_raw-shared-contract in
+      implementing_plain src.__rattle_raw-shared [ concrete_of g.T.name, concrete_of g.D.name ]
+        contract none B g (known_by G B.callees all uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance builtin = G.runtime.builtins
+          let instance calm = entered B t suits
+          let source = first_value a.values
+          let tag = left_of (right_of a.models)
+          have [ "pre" ] [ "parts", "requires" ] itself
+          met_all ← obtain "requires" (observed_possible _)
+          have [ "parts" ] [ "thin", "table" ] (
+              mono
+                  (ref_out ⦃B = G.runtime.builtins⦄ g.lifetime-a g.T.name _ source)
+                  (first _))
+          typed ← typing 0 refl
+          let p = pointer_of source
+          let positive = subst (λ (q : Pointer). 0 < q.address) (ap pointer_of (is_non_null typed).1) (is_non_null typed).2
+          rewriting 0 refl (typed_raw (as_raw typed)).0
+          as_pointer ← typing 0 refl
+          past_words refl
+          addressing_part refl refl as_pointer
+          past_words refl
+          _ ←
+              invoking τ t
+                (bounded_callee G B nn (record { T = byte })
+                  (has (calls_function nn) refl) (tt, (for_ever, tt)))
+                (scalars [ ptr p ]) [] "data" refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_only B.wanted (record { lower = positive }))
+          equal ← obtain "data" (starred_fact _ _ _ λ u. pointer_of u ≡ p)
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap ptr equal)
+          past_words refl
+          let table = first_value (other_values a.values)
+          let T = g.T.name
+          let D = g.D.name
+          _ ←
+              invoking τ t
+                (bounded_callee G B forget_type (record { T = g.T; D = g.D })
+                  (has (calls_function forget_type) refl) (tt, (
+                    live_throughout G B g.T-lives T met.1.0 met.1.1.1.0, (
+                    live_throughout G B g.D-lives D met.1.1.0 met.1.1.1.1.0, tt))))
+                (passing_in [] [ tag ] [ table ]) [ "table" ] "table"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (alone
+                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
+          (_, address) ← obtain "table" itself
+          have [ "table" ] [ "result", "_", "table" ] itself
+          is_table ← obtain "result" itself
+          rewriting_latest refl is_table
+          past_words refl
+          let κ = g.lifetime-a
+          let W = types.__rattle_raw-Wide-name κ D
+          let C = types.__rattle_raw-Token-name D
+          let wide = contracts.__rattle_raw-Wide-type mir.__rattle_raw-Wide
+          let enter = contracts.__rattle_raw-impl-Wide-a-D-load-contract
+          -- The data borrow is linear in the mutable case. Duplicate only the table.
+          have [ "table" ] [ "table", "retained" ] (table_twice T D tag address)
+          let L = left_of a.models
+          let model = pair tag L
+          let marker = aggregate (concrete_of (ct.marker-PhantomData-name (Ref κ D))) 0 (to_values [])
+          let phantom = aggregate (concrete_of (ct.marker-PhantomData-name D)) 0 (to_values [])
+          let word = aggregate (concrete_of C) 0 (to_values [ address, phantom ])
+          let raw = aggregate (concrete_of W) 0 (to_values [ ptr p, word, marker ])
+          let mw = variant 0 [ scalar_model (ptr p), pair tag nil, variant 0 [] ]
+          let Phi = ct.marker-PhantomData-name (Ref κ D)
+          let zero = core_contracts.marker-PhantomData-type cm.marker-PhantomData
+          let marker_own =
+              data_in (structure_in zero S.declarations (arguments_of Phi)) (variant 0 []) marker refl
+              ⨾ with_plain (λ _. tt)
+              ⨾ (owns_its_fields zero (has core_contracts.marker-PhantomData-ownership refl) (arguments_of Phi)).closes _ _
+          have [ "retained" ] [ "handle" ] (
+              token_in (has contracts.__rattle_raw-Token-ownership refl) D T tag nil address phantom
+              ⨾ alone ⨾ mono itself (marker_own ⨾ alone)
+              ⨾ add_emp ⨾ mono (scalar_in ⦃B = G.runtime.builtins⦄ Ty.non_null (ptr p)) itself
+              ⨾ data_in (structure_in wide S.declarations (arguments_of W)) mw raw refl
+              ⨾ with_plain (λ _. tt)
+              ⨾ (owns_its_fields wide (has contracts.__rattle_raw-Wide-ownership refl) (arguments_of W)).closes _ _)
+          -- Pair the original permission with the same address and table.
+          let Dyn = ct.object-RefDyn-name κ D
+          have [ "table", "thin" ] [ "borrowed" ] (
+              close_object (is_ref_dyn (has core_contracts.object-RefDyn-ownership refl)) (concrete_of Dyn)
+                κ D model T (with_tag tag L) p address)
+          let words : view.Words (concrete_of W) (concrete_of C) raw =
+              record { address = ptr p; table = address; marker = marker; phantom = phantom; are = refl }
+          concrete ←
+              invoking τ t
+                (bounded_callee G B enter
+                  (record { lifetime-a = κ; D = g.D; D-lives = g.D-lives })
+                  (has (calls_function enter) refl) (granted, (met.0, (met.1.1.0, (met.1.1.1.1.0, tt)))))
+                (record {
+                    ghost = (λ _. [], record { lower = record { model = model } });
+                    models = listed [ mw ];
+                    values = to_values [ raw ];
+                  }, tt)
+                [ "handle", "borrowed" ] "borrow"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (mono alone (add_emp ⨾ mono
+                    (observed_always λ _. (tt, (λ _. tt), covering _ B.wanted (λ bad. absurd bad.lower), (met_all.1.3.0, tt)))
+                    (choosing _ words itself)))
+          (now, _) ← obtain "borrow" itself
+          have [ "borrow" ] [ "own", "_", "exact" ] itself
+          exact ← obtain "exact" itself
+          _ ← obtain "own" itself
+          past_words refl
+          returning refl
+          leaving [ "own" ] refl (
+              choosing _ model (
+                along (λ m. own Dyn m concrete) exact
+                ⨾ with_plain λ π. record { lower = (π, L, refl, refl) }))
+
+  pub __rattle_raw-unique-by_hand : goals.__rattle_raw-unique
+  __rattle_raw-unique-by_hand G B g uses met granted =
+      let all = goals.__rattle_raw-unique-uses in
+      let has = use_among G B.callees all uses in
+      let forget_type = core_contracts.object-hidden-impl-Table-T-D-into_raw-contract in
+      let nn = core_contracts.ptr-impl-NonNull-T-new_unchecked-contract in
+      let byte = unsigned_source IntTy.u8 in
+      let contract = contracts.__rattle_raw-unique-contract in
+      implementing_plain src.__rattle_raw-unique [ concrete_of g.T.name, concrete_of g.D.name ]
+        contract none B g (known_by G B.callees all uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance builtin = G.runtime.builtins
+          let instance calm = entered B t suits
+          let source = first_value a.values
+          let tag = left_of (right_of a.models)
+          typed ← typing 0 refl
+          have [ "pre" ] [ "parts", "requires" ] itself
+          met_all ← obtain "requires" (observed_possible _)
+          have [ "parts" ] [ "thin", "table" ] (
+              mono
+                  (along (own (Mut g.lifetime-a g.T.name) (left_of a.models)) (typed_raw (as_raw typed)).0)
+                  (first _))
+          let p = pointer_of source
+          let positive = subst (λ (q : Pointer). 0 < q.address) (ap pointer_of (is_non_null typed).1) (is_non_null typed).2
+          rewriting 0 refl (typed_raw (as_raw typed)).0
+          as_pointer ← typing 0 refl
+          past_words refl
+          addressing_part refl refl as_pointer
+          past_words refl
+          _ ←
+              invoking τ t
+                (bounded_callee G B nn (record { T = byte })
+                  (has (calls_function nn) refl) (tt, (for_ever, tt)))
+                (scalars [ ptr p ]) [] "data" refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_only B.wanted (record { lower = positive }))
+          equal ← obtain "data" (starred_fact _ _ _ λ u. pointer_of u ≡ p)
+          naming_latest_pointer refl as_raw
+          rewriting_latest refl (ap ptr equal)
+          past_words refl
+          let table = first_value (other_values a.values)
+          let T = g.T.name
+          let D = g.D.name
+          _ ←
+              invoking τ t
+                (bounded_callee G B forget_type (record { T = g.T; D = g.D })
+                  (has (calls_function forget_type) refl) (tt, (
+                    live_throughout G B g.T-lives T met.1.0 met.1.1.1.0, (
+                    live_throughout G B g.D-lives D met.1.1.0 met.1.1.1.1.0, tt))))
+                (passing_in [] [ tag ] [ table ]) [ "table" ] "table"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (alone
+                  ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
+          (_, address) ← obtain "table" itself
+          have [ "table" ] [ "result", "_", "table" ] itself
+          is_table ← obtain "result" itself
+          rewriting_latest refl is_table
+          past_words refl
+          let κ = g.lifetime-a
+          let W = types.__rattle_raw-Unique-name κ D
+          let C = types.__rattle_raw-Token-name D
+          let wide = contracts.__rattle_raw-Unique-type mir.__rattle_raw-Unique
+          let enter = contracts.__rattle_raw-impl-Unique-a-D-update-contract
+          -- The data borrow is linear in the mutable case. Duplicate only the table.
+          have [ "table" ] [ "table", "retained" ] (table_twice T D tag address)
+          let L = left_of a.models
+          let model = pair tag L
+          let marker = aggregate (concrete_of (ct.marker-PhantomData-name (Mut κ D))) 0 (to_values [])
+          let phantom = aggregate (concrete_of (ct.marker-PhantomData-name D)) 0 (to_values [])
+          let word = aggregate (concrete_of C) 0 (to_values [ address, phantom ])
+          let raw = aggregate (concrete_of W) 0 (to_values [ ptr p, word, marker ])
+          let mw = variant 0 [ scalar_model (ptr p), pair tag nil, variant 0 [] ]
+          let Phi = ct.marker-PhantomData-name (Mut κ D)
+          let zero = core_contracts.marker-PhantomData-type cm.marker-PhantomData
+          let marker_own =
+              data_in (structure_in zero S.declarations (arguments_of Phi)) (variant 0 []) marker refl
+              ⨾ with_plain (λ _. tt)
+              ⨾ (owns_its_fields zero (has core_contracts.marker-PhantomData-ownership refl) (arguments_of Phi)).closes _ _
+          have [ "retained" ] [ "handle" ] (
+              token_in (has contracts.__rattle_raw-Token-ownership refl) D T tag nil address phantom
+              ⨾ alone ⨾ mono itself (marker_own ⨾ alone)
+              ⨾ add_emp ⨾ mono (scalar_in ⦃B = G.runtime.builtins⦄ Ty.non_null (ptr p)) itself
+              ⨾ data_in (structure_in wide S.declarations (arguments_of W)) mw raw refl
+              ⨾ with_plain (λ _. tt)
+              ⨾ (owns_its_fields wide (has contracts.__rattle_raw-Unique-ownership refl) (arguments_of W)).closes _ _)
+          -- Pair the original permission with the same address and table.
+          let Dyn = ct.object-MutDyn-name κ D
+          have [ "table", "thin" ] [ "borrowed" ] (
+              close_object (is_mut_dyn (has core_contracts.object-MutDyn-ownership refl)) (concrete_of Dyn)
+                κ D model T (with_tag tag L) p address)
+          let words : view.Words (concrete_of W) (concrete_of C) raw =
+              record { address = ptr p; table = address; marker = marker; phantom = phantom; are = refl }
+          concrete ←
+              invoking τ t
+                (bounded_callee G B enter
+                  (record { lifetime-a = κ; D = g.D; D-lives = g.D-lives })
+                  (has (calls_function enter) refl) (granted, (met.0, (met.1.1.0, (met.1.1.1.1.0, tt)))))
+                (record {
+                    ghost = (λ _. [], record { lower = record { model = model } });
+                    models = listed [ mw ];
+                    values = to_values [ raw ];
+                  }, tt)
+                [ "handle", "borrowed" ] "borrow"
+                refl lasts (passed_on B t _ suits) (calls_down B 1)
+                (mono alone (add_emp ⨾ mono
+                    (observed_always λ _. (tt, (λ _. tt), covering _ B.wanted (λ bad. absurd bad.lower), (met_all.1.3.0, tt)))
+                    (choosing _ words itself)))
+          (now, _) ← obtain "borrow" itself
+          have [ "borrow" ] [ "own", "_", "exact" ] itself
+          exact ← obtain "exact" itself
+          _ ← obtain "own" itself
+          shape ← learn {fact = Words {𝓁} (concrete_of Dyn) concrete} [ "own" ] (
+              open_object (is_mut_dyn (has core_contracts.object-MutDyn-ownership refl)) (concrete_of Dyn) κ D now concrete
+              ⨾ for_each λ z. forget ⨾ give z)
+          rewriting_latest refl (sym shape.are)
+          past_words refl
+          returning refl
+          leaving [ "own" ] refl (
+              choosing _ model (
+                along (λ m. own Dyn m concrete) exact
+                ⨾ along (λ v. own Dyn model v) (sym shape.are)
+                ⨾ with_plain λ π. record { lower = ((π, mut_now L, refl, refl), (π, π (mut_name L), refl, refl)) }))
+
+  pub __rattle_raw-tag-by_hand : goals.__rattle_raw-tag
+  __rattle_raw-tag-by_hand G B g uses _ _ =
+      let all = goals.__rattle_raw-tag-uses in
+      let has = use_among G B.callees all uses in
+      let C = types.__rattle_raw-Token-name g.D.name in
+      implementing_plain src.__rattle_raw-tag [ concrete_of g.D.name ]
+        contracts.__rattle_raw-tag-contract none B g (known_by G B.callees all uses) refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let token = first_value a.values
+          z ← obtain "pre" (first _ ⨾ first _ ⨾
+              value_out (has contracts.__rattle_raw-Token-ownership refl)
+                (concrete_of C) (arguments_of C) (left_of a.models) token)
+          rewriting 0 refl (sym z.are)
+          past_words refl
+          returning refl
+          leaving [] refl (plain_result G Ty.non_null _ z.table λ _. tt)

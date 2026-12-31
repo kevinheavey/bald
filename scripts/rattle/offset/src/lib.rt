@@ -1,0 +1,7 @@
+// Specialize bald_arithmetic::Pow2Alignment::offset to an eight-byte word.
+#[total]
+pub fn word_offset(value: u64) -> u64
+    ensures { result ≡ value % 8 }
+{
+    value & 7
+}

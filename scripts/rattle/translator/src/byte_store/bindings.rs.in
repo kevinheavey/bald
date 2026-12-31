@@ -1,0 +1,11 @@
+//! The caller must uphold all preconditions of ptr::write_volatile::<u8>.
+//! The two spellings share the same native symbol.
+unsafe extern "C" {
+    pub fn bald_volatile_write_u8(dst: *mut u8, value: u8);
+}
+
+pub use self::bald_volatile_write_u8 as write_volatile;
+
+pub mod via_ptr {
+    pub use super::bald_volatile_write_u8 as write_volatile;
+}

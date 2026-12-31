@@ -1,0 +1,228 @@
+use super::*;
+use crate::{emit, graph::Graph};
+use std::process::Command;
+
+const SOURCE: &str = r#"
+#![forbid(unsafe_code)]
+#![deny(warnings)]
+pub struct View<'h> {
+    pub bytes: &'h [u8],
+    pub len: usize,
+}
+
+impl<'h> View<'h> {
+    #[inline]
+    pub fn new<H: ?Sized + AsRef<[u8]>>(haystack: &'h H) -> View<'h> {
+        View {
+            bytes: haystack.as_ref(),
+            len: haystack.as_ref().len(),
+        }
+    }
+}
+
+impl<'h, H: ?Sized + AsRef<[u8]>> From<&'h H> for View<'h> {
+    #[inline]
+    fn from(haystack: &'h H) -> Self {
+        View::new(haystack)
+    }
+}
+
+pub fn make<'a,T: 'a + AsRef<[u8]> + ?Sized>(x:&'a T)->View<'a> {
+    View::new(x)
+}
+pub fn from_text(s:&str)->View<'_>{View::new(s)}
+pub fn from_slice(s:&[u8])->View<'_>{s.into()}
+
+pub struct Unique<'a>(pub &'a mut [u8]);
+impl Unique<'_> {
+    pub(crate) fn wrap<B: ?Sized + AsMut<[u8]>>(bytes: &mut B) -> Unique<'_> {
+        Unique(bytes.as_mut())
+    }
+}
+pub fn unique(s:&mut [u8])->Unique<'_>{Unique::wrap(s)}
+pub fn writable<T: ?Sized + AsMut<[u8]>>(x:&mut T)->&mut [u8]{x.as_mut()}
+pub fn shared<T: ?Sized + AsRef<[u8]>>(x:&T)->&[u8]{x.as_ref()}
+"#;
+
+const CHECK: &str = r#"
+use borrower::View;
+use std::cell::Cell;
+
+struct Alternating(Cell<bool>);
+struct Counted {
+    bytes: [u8; 3],
+    views: usize,
+}
+impl AsMut<[u8]> for Counted {
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.views += 1;
+        &mut self.bytes[1..]
+    }
+}
+impl AsRef<[u8]> for Alternating {
+    fn as_ref(&self) -> &[u8] {
+        let old = self.0.get();
+        self.0.set(!old);
+        if old { b"second" } else { b"one" }
+    }
+}
+fn check<'a,I:Into<View<'a>>>(arg:I,bytes:&[u8]){
+    let view = arg.into();
+    assert_eq!(view.bytes,bytes);
+    assert_eq!(view.bytes.as_ptr(),bytes.as_ptr());
+    assert_eq!(view.len,bytes.len());
+}
+fn main(){
+    let s=String::from("text");
+    let text=s.as_str();
+    let v=Vec::from([1u8,0,255,4]);
+    let bytes=&v[1..];
+    check(text,text.as_bytes());
+    check(bytes,bytes);
+    check(&s,s.as_bytes());
+    check(&v,&v);
+    check(b"abc",b"abc");
+    let a=borrower::from_text(text);
+    let b=borrower::from_slice(bytes);
+    let c=borrower::make(bytes);
+    assert_eq!(a.bytes.as_ptr(),text.as_bytes().as_ptr());
+    assert_eq!(b.bytes.as_ptr(),bytes.as_ptr());
+    assert_eq!(c.bytes.as_ptr(),bytes.as_ptr());
+    let input=Alternating(Cell::new(false));
+    let got=borrower::make(&input);
+    assert_eq!(got.bytes,b"one");
+    assert_eq!(got.len,6);
+    assert!(!input.0.get());
+    assert_eq!(borrower::shared(text).as_ptr(),text.as_bytes().as_ptr());
+    let mut custom=Counted{bytes:[255,1,2],views:0};
+    let second=custom.bytes[1..].as_ptr();
+    let view=borrower::writable(&mut custom);
+    assert_eq!(view.as_ptr(),second);
+    view[0]=8;
+    assert_eq!(custom.views,1);
+    assert_eq!(custom.bytes,[255,8,2]);
+    let mut data=vec![23u8,0,255,9];
+    let start=data.as_ptr();
+    borrower::writable(&mut data[..])[1]=17;
+    borrower::unique(&mut data[1..]).0[1]=5;
+    borrower::writable(&mut data)[3]=4;
+    assert_eq!(data.as_ptr(),start);
+    assert_eq!(&data[..],&[23,17,5,4]);
+    assert!(borrower::writable(&mut data[2..2]).is_empty());
+    println!("{} {} {} {}",a.len,b.len,c.len,got.len);
+}
+"#;
+
+fn setup(dir: &Path, code: &str) -> Result<Graph> {
+    let src = dir.join("src");
+    fs::create_dir_all(&src)?;
+    fs::write(src.join("lib.rs"), code)?;
+    let p = Package {
+        src,
+        edition: "2024".into(),
+        profile: json!({"debug_assertions":false,"overflow_checks":false}),
+        ..Default::default()
+    };
+    Ok(Graph::from([("borrower".into(), p)]))
+}
+
+fn exercise(root: &Path, dir: &Path, strict: bool) -> Result<()> {
+    let g = setup(dir, SOURCE)?;
+    let p = &g["borrower"];
+    let r = Resolver::new(&g)?;
+    let (label, rules) = emit::generate(root, "borrower", p, &BTreeMap::new(), &r)?;
+    let rule = rules.iter().find(|v| v["rule"] == "borrowed byte inputs").context("missing input edit")?;
+    assert_eq!(rule["parameters"], 6);
+    assert_eq!(rule["views"], 5);
+    assert_eq!(rule["mutable"], 2);
+    assert_eq!(rule["forwarded"], 2);
+    assert_eq!(rule["from"], 1);
+    let src = root.join(label.trim_start_matches("//")).join("src");
+    assert!(fs::read_to_string(src.join("lib.rs"))?.contains(HELPER));
+    assert!(fs::read_to_string(src.join("lib.rs"))?.contains(UNIQUE));
+    assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, SOURCE);
+    let client = dir.join("client.rs");
+    fs::write(&client, CHECK)?;
+    if strict {
+        return crate::compare::run_units(
+            root,
+            &[("borrower".into(), p, &label)],
+            &client,
+            Default::default(),
+            dir,
+            &r,
+        );
+    }
+    for input in [&src, &p.src] {
+        let lib = dir.join("libborrower.rlib");
+        ensure!(
+            Command::new("rustc")
+                .args(["--edition=2024", "--crate-type=lib", "--crate-name=borrower"])
+                .arg(input.join("lib.rs"))
+                .arg("-o")
+                .arg(&lib)
+                .status()?
+                .success(),
+            "shared input compilation failed"
+        );
+        let exe = dir.join("check");
+        ensure!(
+            Command::new("rustc")
+                .args(["--edition=2024", "--extern"])
+                .arg(format!("borrower={}", lib.display()))
+                .arg(&client)
+                .arg("-o")
+                .arg(&exe)
+                .status()?
+                .success(),
+            "client failed"
+        );
+        let out = Command::new(exe).output()?;
+        ensure!(
+            out.status.success() && out.stderr.is_empty() && out.stdout == b"4 3 3 6\n",
+            "byte view mismatch: {out:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn shared_inputs_and_observable_conversions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    exercise(dir.path(), dir.path(), false)
+}
+
+#[test]
+#[ignore = "requires staged Rattle and Bazel"]
+fn checked_borrow_returns() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    exercise(&root, dir.path(), true)
+}
+
+#[test]
+fn reject_namesakes_other_uses_and_incomplete_chains() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    for code in [
+        "pub trait AsMut<T:?Sized>{fn as_mut(&mut self)->&mut T;} pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{x.as_mut()}",
+        "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{let _=x.as_mut();x.as_mut()}",
+        "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->usize{let mut n=0;for _ in 0..3{n+=x.as_mut().len();}n}",
+        "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->usize{(0..2).map(|_|x.as_mut().len()).sum()}",
+        "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{#[cfg(test)]let _=core::mem::size_of_val(x);x.as_mut()}",
+        "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{let _=core::any::type_name::<B>();x.as_mut()}",
+        "pub fn f<B:?Sized+AsRef<[u8]>>(x:&B,n:usize)->&[u8]{ &x.as_ref()[n..] }",
+        "pub trait AsRef<T:?Sized>{fn as_ref(&self)->&T;} pub fn f<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{x.as_ref()}",
+        "pub fn f<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{let _=core::any::type_name::<B>();x.as_ref()}",
+        "pub fn f<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{let _=core::mem::size_of_val(x);x.as_ref()}",
+        "pub fn f<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{#[cfg(test)]let _=core::mem::size_of_val(x);x.as_ref()}",
+        "fn hidden<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{x.as_ref()} pub fn f<'a,B:?Sized+AsRef<[u8]>>(x:&'a B)->&'a [u8]{hidden(x)}",
+    ] {
+        let g = setup(dir.path(), code)?;
+        let p = &g["borrower"];
+        let r = Resolver::new(&g)?;
+        let first = r.discover("borrower", p, &p.src)?;
+        assert!(apply(&p.src, "borrower", p, &r, &first)?.is_none(), "{code}");
+        assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, code);
+    }
+    Ok(())
+}

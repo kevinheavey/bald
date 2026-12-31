@@ -1,0 +1,80 @@
+  pub access-@prefix@_load_si@bits@-by_hand : goals.access-@prefix@_load_si@bits@
+  access-@prefix@_load_si@bits@-by_hand G B g _ _ _ =
+      implementing src.access-@prefix@_load_si@bits@ []
+        (goal_contract contracts.access-@prefix@_load_si@bits@-contract none B g)
+        nothing_known refl refl
+        λ (a, _) τ t _ _. do
+          have [ "pre" ] [ "_", "_", "place" ] itself
+          v ← obtain "place" itself
+          have [ "place" ] [ "place", "value" ] itself
+          past_copies refl
+          loading _ _ "place" refl itself
+          returning refl
+          leaving [ "value", "place" ] refl (
+              choosing _ ((ghost_of a).model, v)
+                (mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt)
+                      (add_emp ⨾ mono (give refl) (points_room _ _ _)))))
+
+  pub access-@prefix@_store_si@bits@-by_hand : goals.access-@prefix@_store_si@bits@
+  access-@prefix@_store_si@bits@-by_hand G B g _ _ _ =
+      implementing src.access-@prefix@_store_si@bits@ []
+        (goal_contract contracts.access-@prefix@_store_si@bits@-contract none B g)
+        nothing_known refl refl
+        λ (a, _) τ t _ _. do
+          have [ "pre" ] [ "arguments", "_", "place" ] itself
+          have [ "arguments" ] [ "_", "value", "_" ] itself
+          past_copies refl
+          storing "place" refl itself
+          past_copies refl
+          returning refl
+          leaving [ "place", "value" ] refl
+              (starred_result G Ty.unit _ _ Value.unit (λ _. tt) (place_in _ _ _ specs.@type@))
+
+  pub access-@prefix@_loadu_si@bits@-by_hand : goals.access-@prefix@_loadu_si@bits@
+  unfolding points
+  access-@prefix@_loadu_si@bits@-by_hand G B g _ _ _ =
+      implementing src.access-@prefix@_loadu_si@bits@ []
+        (goal_contract contracts.access-@prefix@_loadu_si@bits@-contract none B g) nothing_known refl refl
+        λ (a, _) _ _ _ _. do
+          let c = concrete_of (specs.@type@ {𝓁})
+          let ghosts = ghost_of a
+          have [ "pre" ] [ "_", "_", "bytes", "value" ] itself
+          are_bytes ← obtain "bytes" itself
+          z ← obtain "value" itself
+          laid ← laid_out 1 refl
+          naming_pointer 0 refl λ is_raw. is_raw
+          past_copies refl
+          let typed = typed_from c ghosts.bytes z.0 laid are_bytes z.1
+          have [ "bytes" ] [ "half", "rest" ] (run_split _ _ _ _)
+          loading_unaligned (half ghosts.share) z.0 "half" refl refl
+              (choosing _ (ghosts.bytes, z.1, typed, are_bytes) itself)
+          _ ← obtain "half" itself
+          have [ "rest", "half" ] [ "bytes" ] (run_join _ _ _ _ _)
+          past_copies refl
+          returning refl
+          leaving [ "value", "bytes" ] refl (
+              choosing _ (ghosts.model, z.0) (
+                mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt) (add_emp ⨾ mono (give refl) (give are_bytes)))))
+
+  pub access-@prefix@_storeu_si@bits@-by_hand : goals.access-@prefix@_storeu_si@bits@
+  unfolding points
+  access-@prefix@_storeu_si@bits@-by_hand G B g _ _ _ =
+      implementing src.access-@prefix@_storeu_si@bits@ []
+        (goal_contract contracts.access-@prefix@_storeu_si@bits@-contract none B g) nothing_known refl refl
+        λ (a, _) _ _ _ _. do
+          have [ "pre" ] [ "arguments", "_", "place" ] itself
+          have [ "arguments" ] [ "_", "value", "_" ] itself
+          naming_pointer 0 refl λ is_raw. is_raw
+          past_copies refl
+          storing_unaligned "place" refl refl itself
+          z ← obtain "place" itself
+          past_copies refl
+          returning refl
+          leaving [ "place", "value" ] refl (
+              starred_result G Ty.unit _ _ Value.unit (λ _. tt) (
+                choosing {X = Bytes} _ z.0
+                  (mono (give z.3) (choosing _ (first_value (other_values a.values), z.1) itself))))

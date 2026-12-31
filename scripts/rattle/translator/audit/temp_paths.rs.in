@@ -1,0 +1,62 @@
+// The harness supplies an empty private directory. Publish only files
+// below it and leave the requested survivors for an independent inspection.
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{ErrorKind, Write};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+use tempfile::{Builder, NamedTempFile, TempPath};
+
+fn borrowed(path: &TempPath) -> &Path {
+    path
+}
+
+fn check(path: &TempPath, name: &[u8]) {
+    let from_deref = borrowed(path).as_os_str().as_encoded_bytes();
+    let from_path: &Path = path.as_ref();
+    let from_os: &OsStr = path.as_ref();
+    assert_eq!(from_deref.as_ptr(), from_path.as_os_str().as_encoded_bytes().as_ptr());
+    assert_eq!(from_deref.as_ptr(), from_os.as_encoded_bytes().as_ptr());
+    assert!(from_deref.ends_with(name));
+    assert_eq!(path.file_name().unwrap().as_encoded_bytes(), name);
+}
+
+fn main() {
+    let empty = TempPath::try_from_path(PathBuf::new());
+    assert_eq!(empty.unwrap_err().kind(), ErrorKind::InvalidInput);
+    let missing = TempPath::try_from_path("missing").unwrap();
+    assert_eq!(missing.close().unwrap_err().kind(), ErrorKind::NotFound);
+    let mut ordinary = TempPath::try_from_path("auto").unwrap();
+    fs::write(borrowed(&ordinary), b"clean me").unwrap();
+    ordinary.disable_cleanup(true);
+    ordinary.disable_cleanup(false);
+    drop(ordinary);
+    assert!(!Path::new("auto").exists());
+
+    let name = b"bad-\xff-\x80";
+    let input = PathBuf::from(OsString::from_vec(name.to_vec()));
+    fs::write(&input, b"raw file").unwrap();
+    let guard = TempPath::try_from_path(input).unwrap();
+    check(&guard, name);
+    let kept = guard.keep().unwrap();
+    assert!(kept.is_absolute());
+    assert_eq!(kept.file_name().unwrap().as_encoded_bytes(), name);
+
+    fs::write("old", b"original").unwrap();
+    let mut first = NamedTempFile::new_in(".").unwrap();
+    first.as_file_mut().write_all(b"replacement").unwrap();
+    let pending = first.into_temp_path();
+    let failure = pending.persist_noclobber("old").unwrap_err();
+    assert_eq!(failure.error.kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read("old").unwrap(), b"original");
+    assert_eq!(fs::read(borrowed(&failure.path)).unwrap(), b"replacement");
+    failure.path.persist("old").unwrap();
+
+    let dir = Builder::new().prefix(".group-").tempdir_in(".").unwrap();
+    let nested = Builder::new().prefix(".job-").tempfile_in(dir.path()).unwrap();
+    let guard = nested.into_temp_path();
+    fs::write(borrowed(&guard), b"publish").unwrap();
+    guard.persist_noclobber("new").unwrap();
+    dir.close().unwrap();
+    println!("borrowed paths, cleanup, keep, collision and publication passed");
+}

@@ -1,0 +1,58 @@
+use super::{dispatch, read_entry, swap_entry, write, write_entry, Entry, SLOT};
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+// Distinct results make it possible to detect a stale or lost update.
+// Neither function needs a particular CPU feature.
+unsafe fn first(bytes: &[u8]) -> usize {
+    bytes.len()
+}
+
+unsafe fn second(bytes: &[u8]) -> usize {
+    bytes.len() ^ 1
+}
+
+pub static RESOLUTIONS: AtomicUsize = AtomicUsize::new(0);
+
+#[cold]
+pub unsafe fn resolve(bytes: &[u8]) -> usize {
+    RESOLUTIONS.fetch_add(1, Ordering::Relaxed);
+    let f: Entry = second;
+    write(&SLOT, f);
+    unsafe { f(bytes) }
+}
+
+fn race(odd: bool) {
+    let mut i = 0usize;
+    while i < 10_000 {
+        let entry = if (i & 1 != 0) == odd {
+            write_entry(first);
+            read_entry()
+        } else {
+            swap_entry(second)
+        };
+        let got = unsafe { entry(&[0; 3]) };
+        assert!(got == 3 || got == 2);
+        i += 1;
+    }
+}
+
+fn pair() {
+    std::thread::join(|| race(true), || race(false));
+}
+
+pub fn run() -> u8 {
+    assert_eq!(RESOLUTIONS.load(Ordering::Relaxed), 0);
+    assert_eq!(dispatch(&[0; 3]), 2);
+    assert_eq!(dispatch(&[0; 3]), 2);
+    assert_eq!(RESOLUTIONS.load(Ordering::Relaxed), 1);
+    assert_eq!(unsafe { swap_entry(first)(&[0; 3]) }, 2);
+    assert_eq!(dispatch(&[0; 3]), 3);
+    write_entry(second);
+    assert_eq!(dispatch(&[0; 3]), 2);
+
+    std::thread::join(|| pair(), || pair());
+    write_entry(first);
+    assert_eq!(dispatch(&[0; 3]), 3);
+    assert_eq!(RESOLUTIONS.load(Ordering::Relaxed), 1);
+    0
+}

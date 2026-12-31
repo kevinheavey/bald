@@ -1,0 +1,36 @@
+// Only consumed by a compiler-resolved sequence of Iterator::map calls
+// ending in Map::fold or an integral Sum. Keep the receiver and closures
+// in evaluation order. No next-based fallback is available on these types.
+pub(crate) struct MapSource<I>(pub(crate) I);
+pub(crate) struct Mapped<I, F>(I, F);
+
+pub(crate) trait MapFold: Sized {
+    type Item;
+    #[inline]
+    fn __bald_map<B, F>(self, f: F) -> Mapped<Self, F>
+    where F: FnMut(Self::Item) -> B {
+        Mapped(self, f)
+    }
+    fn __bald_finish<B, F>(self, initial: B, f: F) -> B
+    where F: FnMut(B, Self::Item) -> B;
+}
+
+impl<I: ForwardIterator> MapFold for MapSource<I> {
+    type Item = I::Item;
+    #[inline]
+    fn __bald_finish<B, F>(self, initial: B, f: F) -> B
+    where F: FnMut(B, Self::Item) -> B {
+        ForwardIterator::__bald_fold(self.0, initial, f)
+    }
+}
+
+impl<I, M, T> MapFold for Mapped<I, M>
+where I: MapFold, M: FnMut(I::Item) -> T {
+    type Item = T;
+    #[inline]
+    fn __bald_finish<B, F>(self, initial: B, mut f: F) -> B
+    where F: FnMut(B, T) -> B {
+        let Mapped(input, mut map) = self;
+        input.__bald_finish(initial, move |acc, value| f(acc, map(value)))
+    }
+}

@@ -1,0 +1,17 @@
+// Experimental client only. This depends on the representation and operations
+// of the pinned library. Never generate it from size and alignment alone.
+const ENTRY: &AtomicCell<Entry> = {
+    #[repr(transparent)]
+    struct Init(core::cell::UnsafeCell<Entry>);
+    // SAFETY: this block exposes only a shared AtomicCell reference. There is
+    // no ordinary read, write, movement or destruction of the static storage.
+    unsafe impl Sync for Init {}
+    static ENTRY_STORAGE: Init = Init(core::cell::UnsafeCell::new(first));
+    const _: () = assert!(core::mem::size_of::<Init>() == core::mem::size_of::<AtomicCell<Entry>>());
+    const _: () = assert!(core::mem::align_of::<Init>() == core::mem::align_of::<AtomicCell<Entry>>());
+    // SAFETY: both transparent representations place the bytes inside
+    // UnsafeCell. The pinned AtomicCell has MaybeUninit<Entry> inside it.
+    // The initial function pointer is valid and the client only performs
+    // lock-free loads, stores and swaps of live function pointers.
+    unsafe { &*(&ENTRY_STORAGE as *const Init as *const AtomicCell<Entry>) }
+};

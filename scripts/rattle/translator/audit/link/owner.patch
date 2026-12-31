@@ -1,0 +1,101 @@
+--- a/crates/bald-layout-records/src/relr.rs
++++ b/crates/bald-layout-records/src/relr.rs
+@@ -1,5 +1,8 @@
+ //! Carry only the fitting pass's RELR words across the layout/output boundary.
+ use bald_elf_types::Arch;
++
++mod owner;
++pub use owner::Encoded;
+ 
+ /// Derive the width once for both planning and settlement. Only the
+ /// target's four- and eight-byte widths can reach the size calculation.
+@@ -40,10 +43,10 @@
+     assert!(size_of::<Option<SettledTable<&[u64]>>>() == size_of::<Option<&[u64]>>());
+ };
+ 
+-impl SettledTable<Vec<u64>> {
++impl<T: AsRef<[u64]>> SettledTable<T> {
+     #[inline]
+     pub fn as_view(&self) -> SettledTable<&[u64]> {
+-        SettledTable(&self.0)
++        SettledTable(self.0.as_ref())
+     }
+ }
+ 
+--- a/crates/bald-layout-types/src/lib.rs
++++ b/crates/bald-layout-types/src/lib.rs
+@@ -823,7 +823,7 @@
+     /// Final destinations of immutable unconditional branch chains.
+     pub branch_routes: bald_veneer_routes::VeneerRoutes,
+     /// `.relr.dyn`'s encoded entries, once layout has made them fit.
+-    pub relr: Option<bald_layout_records::relr::SettledTable<Vec<u64>>>,
++    pub relr: Option<bald_layout_records::relr::SettledTable<bald_layout_records::relr::Encoded>>,
+     /// Instruction deletions, applied when copying section bytes and
+     /// when mapping symbol values / relocation offsets. Empty otherwise.
+     pub deletions: Deletions,
+--- a/crates/bald-layout-settle/src/generation.rs
++++ b/crates/bald-layout-settle/src/generation.rs
+@@ -5,7 +5,7 @@
+ 
+ pub(super) struct Generation<'pass, 'link> {
+     layout: &'pass mut Layout<'link>,
+-    table: Option<ReservedTable<Vec<u64>>>,
++    table: Option<ReservedTable<bald_layout_records::relr::Encoded>>,
+     size: EntrySize,
+ }
+ 
+--- a/crates/bald-relr-collect/src/lib.rs
++++ b/crates/bald-relr-collect/src/lib.rs
+@@ -7,7 +7,7 @@
+ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId};
+ use bald_layout_merge_types::OutputSection;
+ use bald_layout_placement::{Deletions, Placement};
+-use bald_layout_records::relr::EntrySize;
++use bald_layout_records::relr::{Encoded, EntrySize};
+ use bald_layout_types::GlobalSet;
+ use bald_reloc::{
+     base_relative_site, ifunc_got_resolver, relr_input_alignment, relr_word_site, unaligned_dynamic_word,
+@@ -45,7 +45,7 @@
+     resolution: &Resolution,
+     layout: &bald_layout_types::Layout,
+     entry_size: EntrySize,
+-) -> Result<Vec<u64>> {
++) -> Result<Encoded> {
+     let Some(dynamic) = &layout.dynamic.info else {
+         bail!("internal error: RELR sizing without dynamic sections");
+     };
+@@ -79,11 +79,10 @@
+     files: &[FileRef],
+     resolution: &Resolution,
+     layout: RelrLayout<'_, '_>,
+-) -> Result<Vec<u64>> {
+-    let size =
+-        if layout.entry_size.bytes() == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
++) -> Result<Encoded> {
++    let size = layout.entry_size;
+     let mut addresses = relr_addresses(par, files, resolution, layout)?;
+-    Ok(bald_elf_relr::encode(&mut addresses, size))
++    Ok(Encoded::encode(&mut addresses, size))
+ }
+ // Keep the section test outside the per-site loop in the dense walk.
+ #[inline]
+--- a/crates/bald-relr-collect/Cargo.toml
++++ b/crates/bald-relr-collect/Cargo.toml
+@@ -14,7 +14,6 @@
+ bald-aarch64-memtag.workspace = true
+ bald-elf-abi.workspace = true
+ bald-elf-arch-dynamic.workspace = true
+-bald-elf-relr.workspace = true
+ bald-elf-types.workspace = true
+ bald-got-types.workspace = true
+ bald-got-key.workspace = true
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -21032,7 +21032,6 @@
+  "bald-aarch64-memtag",
+  "bald-elf-abi",
+  "bald-elf-arch-dynamic",
+- "bald-elf-relr",
+  "bald-elf-types",
+  "bald-got-key",
+  "bald-got-types",

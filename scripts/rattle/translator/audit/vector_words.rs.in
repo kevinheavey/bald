@@ -1,0 +1,115 @@
+// Both clients load the same possibly unaligned bytes. Eight boundary
+// values cover each input lane, followed by independently generated pairs.
+fn random(state: &mut u64) -> u16 {
+    *state = (*state).wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    (*state >> 48) as u16
+}
+
+#[inline(never)]
+fn products(a: *const u16, b: *const u16, out: *mut u16) -> i64 {
+    unsafe {
+        let x = _mm_loadu_si128(a.cast());
+        let y = _mm_loadu_si128(b.cast());
+        _mm_storeu_si128(out.cast(), _mm_mulhi_epu16(x, y));
+        _mm_storeu_si128(out.add(8).cast(), _mm_mullo_epi16(x, y));
+        _mm_storeu_si128(out.add(16).cast(), _mm_sub_epi16(x, y));
+        let u = _mm256_loadu_si256(a.cast());
+        let v = _mm256_loadu_si256(b.cast());
+        _mm256_storeu_si256(out.add(24).cast(), _mm256_mulhi_epu16(u, v));
+        _mm256_storeu_si256(out.add(40).cast(), _mm256_mullo_epi16(u, v));
+        _mm256_storeu_si256(out.add(56).cast(), _mm256_sub_epi16(u, v));
+        _mm_cvtsi128_si64(x)
+    }
+}
+
+#[inline(never)]
+fn shifts<const I: i32>(a: *const u16, p: *mut u16) {
+    unsafe {
+        let x = _mm_loadu_si128(a.cast());
+        _mm_storeu_si128(p.cast(), _mm_slli_epi16::<I>(x));
+        _mm_storeu_si128(p.add(8).cast(), _mm_slli_epi32::<I>(x));
+        let u = _mm256_loadu_si256(a.cast());
+        _mm256_storeu_si256(p.add(16).cast(), _mm256_slli_epi16::<I>(u));
+        _mm256_storeu_si256(p.add(32).cast(), _mm256_slli_epi32::<I>(u));
+    }
+}
+
+fn pair(a: &[u16], i: usize) -> u32 {
+    (a[i] as u32) | ((a[i + 1] as u32) << 16)
+}
+
+fn check_products(a: &[u16], b: &[u16]) -> u64 {
+    let mut out = [0xc35au16; 74];
+    let low = products(a.as_ptr(), b.as_ptr(), out[1..].as_mut_ptr());
+    let bits = (pair(a, 0) as u64) | ((pair(a, 2) as u64) << 32);
+    assert_eq!(low, bits as i64);
+    assert_eq!(out[0], 0xc35a);
+    assert_eq!(out[73], 0xc35a);
+    let mut sum = (low as u64) & 0xffff_ffff;
+    for i in 0..16usize {
+        let prod = (a[i] as u32) * (b[i] as u32);
+        let diff = (a[i] as i32 - b[i] as i32) as u16;
+        let hi = (prod >> 16) as u16;
+        let lo = prod as u16;
+        if i < 8 {
+            assert_eq!(out[1 + i], hi);
+            assert_eq!(out[9 + i], lo);
+            assert_eq!(out[17 + i], diff);
+        }
+        assert_eq!(out[25 + i], hi);
+        assert_eq!(out[41 + i], lo);
+        assert_eq!(out[57 + i], diff);
+        sum += out[25 + i] as u64 + out[41 + i] as u64 + out[57 + i] as u64;
+    }
+    sum
+}
+
+#[inline(never)]
+fn check_shifts(a: &[u16]) -> u64 {
+    let mut sum = 0u64;
+    for shift in 0..256usize {
+        let mut out = [0x1234u16; 50];
+        let x = a.as_ptr();
+        let p = out[1..].as_mut_ptr();
+        match shift {
+            @controls@
+            _ => unreachable!(),
+        }
+        assert_eq!(out[0], 0x1234);
+        assert_eq!(out[49], 0x1234);
+        for i in 0..16usize {
+            let w = if shift < 16 { ((a[i] as u32) << shift) as u16 } else { 0 };
+            if i < 8 {
+                assert_eq!(out[1 + i], w);
+            }
+            assert_eq!(out[17 + i], w);
+            sum += out[17 + i] as u64;
+            if i % 2 == 0 {
+                let d = if shift < 32 { ((pair(a, i) as u64) << shift) as u32 } else { 0 };
+                if i < 8 {
+                    assert_eq!(pair(&out, 9 + i), d);
+                }
+                assert_eq!(pair(&out, 33 + i), d);
+                sum += pair(&out, 33 + i) as u64;
+            }
+        }
+    }
+    sum
+}
+
+fn main() {
+    let edge = [0u16, 1, 2, 255, 32767, 32768, 65534, 65535];
+    let mut state = 39238591u64;
+    let mut total = 0u64;
+    for pass in 0..512usize {
+        let mut a = [0u16; 17];
+        let mut b = [0u16; 17];
+        for i in 0..16usize {
+            a[1 + i] = if pass < 64 { edge[(pass + i) % 8] } else { random(&mut state) };
+            b[1 + i] = if pass < 64 { edge[(pass / 8 + 3 * i) % 8] } else { random(&mut state) };
+        }
+        total += check_products(&a[1..], &b[1..]);
+        total += check_shifts(&a[1..]);
+    }
+    println!("512 256 {total}");
+}

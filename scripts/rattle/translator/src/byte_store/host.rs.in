@@ -1,0 +1,6 @@
+//! One volatile byte. The caller is responsible for the address and
+//! the access, just as in the original unsafe Rust operation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bald_volatile_write_u8(dst: *mut u8, value: u8) {
+    unsafe { core::ptr::write_volatile(dst, value) }
+}
