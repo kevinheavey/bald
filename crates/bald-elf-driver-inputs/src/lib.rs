@@ -321,6 +321,7 @@ fn dependent_library_inputs<'link>(
     raw: &[RawInput<'link>],
 ) -> Result<Vec<Input<'static>>> {
     let mut named: Vec<String> = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<String> = Default::default();
     for (index, unit) in raw.iter().enumerate() {
         let obj = match unit {
             RawInput::Object(obj) if obj.has_deplibs => *obj,
@@ -336,7 +337,8 @@ fn dependent_library_inputs<'link>(
                 for name in bald_llvm_deplibs::dependent_libraries(unit.data).unwrap_or_default() {
                     let name = std::str::from_utf8(name)
                         .with_context(|| format!("{}: dependent library holds a non-UTF-8 name", unit.name))?;
-                    if !name.is_empty() && !named.iter().any(|n| n == name) {
+                    if !name.is_empty() && !seen.contains(name) {
+                        seen.insert(name.to_owned());
                         named.push(name.to_owned());
                     }
                 }
@@ -357,9 +359,9 @@ fn dependent_library_inputs<'link>(
                 let Ok(name) = std::str::from_utf8(name) else {
                     anyhow::bail!("{}: .deplibs holds a non-UTF-8 name", obj.name)
                 };
-                let name = name.to_owned();
-                if !named.contains(&name) {
-                    named.push(name);
+                if !seen.contains(name) {
+                    seen.insert(name.to_owned());
+                    named.push(name.to_owned());
                 }
             }
         }
@@ -367,14 +369,17 @@ fn dependent_library_inputs<'link>(
     // A name the command line already carries is not added twice: `-lm`
     // beside an object asking for `m` is one library, in the position the
     // command line gave it.
-    let already = |name: &str| {
-        command_inputs
-            .iter()
-            .any(|input| matches!(&input.kind, InputKind::Lib(lib) if lib == name && input.link_static == link_static))
-    };
+    if named.is_empty() {
+        return Ok(Vec::new());
+    }
+    let already: rustc_hash::FxHashSet<&str> = command_inputs
+        .iter()
+        .filter(|input| input.link_static == link_static)
+        .filter_map(|input| if let InputKind::Lib(lib) = &input.kind { Some(&**lib) } else { None })
+        .collect();
     Ok(named
         .into_iter()
-        .filter(|name| !already(name))
+        .filter(|name| !already.contains(name.as_str()))
         .map(|name| Input {
             kind: InputKind::Lib(name),
             direct: false,

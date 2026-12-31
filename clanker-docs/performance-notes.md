@@ -14646,3 +14646,19 @@ without statements took 4.5 s, and takes 0.09 with one list for a pass (`bald_sc
 
 `--verbose` wrote each line about a library that is not there to standard error in three pieces. One write for a line took a search for
 1,200 libraries in 1,200 directories (2.9 million lines) from 3.0 to 1.8 s, and keeps the lines of parallel links whole.
+
+A relink that patches the image did some work per symbol or section by scanning all of its object's others. After an edit that made
+an object of 40,000 thread-local or zero-filled variables lose most of them, an ELF patch looked for each symbol among all of the object's
+ranges (0.5 to 1.4 s, a full link takes 0.15). `bald_elf_replace_zeroed::ranges::Ranges` finds the first range by address, and scans only where
+ranges overlap. A PE patch that lays a `$`-grouped table out again looked for each row's section among all of its object's: with 20,000
+`.data$N` sections it took 1.3 to 2.2 s, and takes 0.2 to 0.45. New imports (PE, ELF, Mach-O) and RISC-V exports are now looked up in sets too.
+
+More lists from the command line, scripts or objects are now looked up in sets: files that the `-T` scripts of a GNU-mode link INCLUDE (cubic:
+2,000 scripts with one each took 6.7 s, and take 0.6, as each script still goes through all assignments), `-mllvm` and plugin options, `.deplibs` names,
+`/manifestdependency` and `-allowable_client` (40,000 took 1.8 s, and take 0.04). `--cmse-implib` with `--in-implib` compared each secure
+gateway with all others: 16,000 went from 1.03 to 0.04 s. `-rpath` still compares each Mach-O path with all earlier ones (40,000: 1.9 s), as proofs cover
+that code.
+
+`--call-graph-profile-sort=cdsort` wrote the address of each node of both chains for every merge it weighed. Nodes now keep their offset in
+their chain, and the gain adds the first chain's size to those of the second. A function with 80,000 callers and callees went from 2.1 to 1.0 s
+(LLD 18 takes 10.9).

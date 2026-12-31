@@ -81,8 +81,9 @@ impl Loads {
         }
         let added = added.ok_or("the image's exports are not a patch's to change")?;
         let (mut all, mut more) = (defined.to_vec(), added.clone());
+        let names: rustc_hash::FxHashSet<&[u8]> = defined.iter().map(|(name, _)| name.as_slice()).collect();
         for (name, symbol) in &self.exported {
-            if !defined.iter().any(|(defines, _)| defines == name) {
+            if !names.contains(name.as_slice()) {
                 let symbol =
                     symbol.ok_or_else(|| format!("{} is loaded but not defined", String::from_utf8_lossy(name)))?;
                 all.push((name.clone(), symbol));

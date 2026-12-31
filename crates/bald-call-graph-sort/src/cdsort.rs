@@ -19,8 +19,9 @@ struct Node {
     size: u64,
     count: u64,
     chain: usize,
-    /// Scratch: the node's offset in the merge being scored.
-    address: Cell<u64>,
+    /// Where the node starts in its chain. Scoring a merge then costs only its calls: a function that
+    /// everything calls has each of them scored again after every merge.
+    offset: u64,
 }
 
 struct Jump {
@@ -176,7 +177,7 @@ impl CdSort {
                 if counts[i] > 0 {
                     total_size = total_size.wrapping_add(size);
                 }
-                Node { size, count: counts[i], chain: i, address: Cell::new(0) }
+                Node { size, count: counts[i], chain: i, offset: 0 }
             })
             .collect();
         let mut out_jumps: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
@@ -321,7 +322,7 @@ impl CdSort {
         let mut gain = NO_GAIN;
         let frequency_gain = self.frequency_gain(src, dst);
         for kind in [MergeType::XY, MergeType::YX] {
-            let new = self.merge_gain(src, dst, &e.jumps, kind, frequency_gain);
+            let new = self.merge_gain((e.src, e.dst), &e.jumps, kind, frequency_gain);
             // On a tie, keep the functions' original order.
             if (gain.score - new.score).abs() < EPS {
                 if (kind == MergeType::XY && src.id < dst.id) || (kind == MergeType::YX && src.id > dst.id) {
@@ -334,7 +335,7 @@ impl CdSort {
         gain
     }
 
-    fn merge_gain(&self, pred: &Chain, succ: &Chain, jumps: &[usize], kind: MergeType, freq_gain: f64) -> Gain {
+    fn merge_gain(&self, (pred, succ): (usize, usize), jumps: &[usize], kind: MergeType, freq_gain: f64) -> Gain {
         let (first, second) = match kind {
             MergeType::XY => (pred, succ),
             MergeType::YX => (succ, pred),
@@ -343,7 +344,7 @@ impl CdSort {
         let mut score = dist_gain + FREQUENCY_SCALE * freq_gain;
         // Merging short chains matters more.
         if score >= 0.0 {
-            score /= pred.size.min(succ.size) as f64;
+            score /= self.chains[pred].size.min(self.chains[succ].size) as f64;
         }
         Gain { score, kind }
     }
@@ -381,13 +382,13 @@ impl CdSort {
         value
     }
 
-    fn distance_gain(&self, first: &Chain, second: &Chain, jumps: &[usize]) -> f64 {
-        let mut at = 0u64;
-        for &n in first.nodes.iter().chain(&second.nodes) {
-            self.nodes[n].address.set(at);
-            at = at.wrapping_add(self.nodes[n].size);
-        }
-        let address = |node: usize| self.nodes[node].address.get();
+    /// What `jumps`, all between the two chains, gain when `second` follows `first`.
+    fn distance_gain(&self, first: usize, second: usize, jumps: &[usize]) -> f64 {
+        let base = self.chains[first].size;
+        let address = |node: usize| {
+            let node = &self.nodes[node];
+            if node.chain == second { node.offset.wrapping_add(base) } else { node.offset }
+        };
         let score = |from: u64, to: u64, count: u64| {
             let distance = from.abs_diff(to);
             count as f64 * self.distance_factor(distance)
@@ -412,8 +413,12 @@ impl CdSort {
         nodes.reserve_exact(tail.len());
         nodes.append(&mut tail);
         drop(tail);
+        let mut offset = 0u64;
         for &node in &nodes {
-            self.nodes[node].chain = into;
+            let node = &mut self.nodes[node];
+            node.chain = into;
+            node.offset = offset;
+            offset = offset.wrapping_add(node.size);
         }
         let (count, size) = (self.chains[from].count, self.chains[from].size);
         let chain = &mut self.chains[into];

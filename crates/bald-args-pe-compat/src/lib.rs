@@ -191,7 +191,10 @@ pub fn mingw_lto(
         }
         return Ok(());
     }
-    let mut from_mllvm = llvm_options.to_vec();
+    let mut from_mllvm: rustc_hash::FxHashMap<&str, usize> = rustc_hash::FxHashMap::default();
+    for option in llvm_options {
+        *from_mllvm.entry(option).or_default() += 1;
+    }
     let tuning = &mut pe.lto_tuning;
     let mut optimize = None;
     for option in plugin_opts {
@@ -203,8 +206,8 @@ pub fn mingw_lto(
             let Some(level) = decimal_level(text) else { bail!("/opt:lldlto: invalid optimization level: {text}") };
             optimize = Some(level);
         } else if option.starts_with('-') {
-            match from_mllvm.iter().position(|taken| taken == option) {
-                Some(at) => _ = from_mllvm.remove(at),
+            match from_mllvm.get_mut(option.as_str()).filter(|left| **left != 0) {
+                Some(left) => *left -= 1,
                 None => tuning.backend.push(option.clone()),
             }
         } else if let Some(cpu) = option.strip_prefix("mcpu=") {

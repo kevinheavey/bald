@@ -164,7 +164,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // ld64.lld writes one LC_SUB_CLIENT per distinct name.
         "-allowable_client" => {
             let client = value(name)?;
-            if !macho.allowable_clients.contains(&client) {
+            if macho.allowable_client_names.insert(client.clone()) {
                 macho.allowable_clients.push(client);
             }
         }

@@ -62,6 +62,8 @@ pub fn bind(
     }
     // (name, importable entry) for each name nothing resolves yet.
     let mut wanted = Vec::new();
+    // Their names: a changed object can have thousands, and any number of relocations to each.
+    let mut named = rustc_hash::FxHashSet::default();
     let pseudo = std::cell::OnceCell::new();
     for &key in auto_requests.iter() {
         let view = pseudo
@@ -78,7 +80,7 @@ pub fn bind(
             if state.importable.entry(at).is_thunk() {
                 return Err("an auto-import provider is not an IAT cell".into());
             }
-            if !wanted.iter().any(|(n, _)| n == name) {
+            if named.insert(name.to_vec()) {
                 wanted.push((name.to_vec(), state.importable.entry(at)));
             }
         }
@@ -94,11 +96,12 @@ pub fn bind(
                     continue;
                 }
                 let name = object.symbol_name(&symbol);
-                if state.resolve(name).is_some() || wanted.iter().any(|(n, _)| n == name) {
+                if state.resolve(name).is_some() || named.contains(name) {
                     continue;
                 }
                 let names = &state.importable.names;
                 if let Ok(at) = names.binary_search_by_key(&name_key(name), |entry| entry.0) {
+                    named.insert(name.to_vec());
                     wanted.push((name.to_vec(), state.importable.entry(at)));
                 } else if let Some(view) =
                     pseudo.get_or_init(|| state.pseudo.as_deref().and_then(bald_pe_incr_pseudo_state::View::parse))
@@ -115,13 +118,14 @@ pub fn bind(
                     let alias = view.aliases().get(key).ok_or("missing auto-import declaration")?;
                     let slot =
                         view.provider_name(alias.import).ok_or("missing canonical auto-import spelling")?.to_vec();
-                    if state.resolve(&slot).is_some() || wanted.iter().any(|(name, _)| *name == slot) {
+                    if state.resolve(&slot).is_some() || named.contains(&slot) {
                         continue;
                     }
                     if let Ok(at) = names.binary_search_by_key(&name_key(&slot), |entry| entry.0) {
                         if state.importable.entry(at).is_thunk() {
                             return Err("an auto-import provider is not an IAT slot".into());
                         }
+                        named.insert(slot.clone());
                         wanted.push((slot, state.importable.entry(at)));
                     }
                 }
@@ -136,7 +140,7 @@ pub fn bind(
                 let name = slot.strip_prefix(b"__imp_")?;
                 let at = state.importable.names.binary_search_by_key(&name_key(name), |entry| entry.0).ok()?;
                 let entry = state.importable.entry(at);
-                let new = state.resolve(name).is_none() && !wanted.iter().any(|(n, _)| n == name);
+                let new = state.resolve(name).is_none() && !named.contains(name);
                 (new && entry.is_thunk() && entry.spec() == slot_entry.spec()).then(|| (name.to_vec(), entry))
             })
             .collect();
@@ -152,9 +156,10 @@ pub fn bind(
         if !thunk { name.to_vec() } else { [b"__imp_".as_slice(), name].concat() }
     };
     let mut added: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut added_specs = rustc_hash::FxHashSet::default();
     for (name, entry) in &wanted {
         let slot = slot_name(name, entry.is_thunk());
-        if state.resolve(&slot).is_none() && !added.iter().any(|(spec, _)| *spec == entry.spec()) {
+        if state.resolve(&slot).is_none() && added_specs.insert(entry.spec()) {
             added.push((entry.spec(), slot));
         }
     }

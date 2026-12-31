@@ -573,6 +573,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-symbol-pattern",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -832,6 +833,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -21310,6 +21312,7 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
  "bald-relink-reason",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -23085,6 +23088,7 @@ dependencies = [
  "bald-pe-warning",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
  "tempfile",
  "twox-hash",
 ]
@@ -27012,6 +27016,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-version-script-lex",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -246,7 +246,7 @@ pub fn default_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<Str
         .flat_map(|object| object.directive_values(bald_coff_directive_option::DirectiveOption::ManifestDependency));
     // Each dependency once, as link.exe and lld-link write them: every
     // object of a program can carry the same directive.
-    let mut seen = Vec::new();
+    let mut seen = rustc_hash::FxHashSet::default();
     for dependency in opts
         .manifest_dependencies
         .iter()
@@ -254,10 +254,9 @@ pub fn default_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<Str
         .chain(directives.map(|value| std::str::from_utf8(value).context("manifest dependency is not UTF-8")))
     {
         let dependency = dependency?;
-        if seen.contains(&dependency) {
+        if !seen.insert(dependency) {
             continue;
         }
-        seen.push(dependency);
         xml.push_str("<dependency><dependentAssembly><assemblyIdentity ");
         xml.push_str(dependency);
         xml.push_str("/></dependentAssembly></dependency>");
@@ -273,7 +272,7 @@ fn lld_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<String> {
     if opts.uac.enabled {
         xml.push_str(&format!("  <trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\">\n    <security>\n      <requestedPrivileges>\n         <requestedExecutionLevel level={} uiAccess={}/>\n      </requestedPrivileges>\n    </security>\n  </trustInfo>\n", opts.uac.level, opts.uac.ui_access));
     }
-    let mut seen = Vec::new();
+    let mut seen = rustc_hash::FxHashSet::default();
     for dependency in opts.manifest_dependencies.iter().map(|value| Ok(value.as_str())).chain(
         objects
             .iter()
@@ -281,10 +280,9 @@ fn lld_manifest(objects: &[CoffObject<'_>], opts: &PeArgs) -> Result<String> {
             .map(|value| std::str::from_utf8(value).context("manifest dependency is not UTF-8")),
     ) {
         let dependency = dependency?;
-        if seen.contains(&dependency) {
+        if !seen.insert(dependency) {
             continue;
         }
-        seen.push(dependency);
         xml.push_str("  <dependency>\n    <dependentAssembly>\n      <assemblyIdentity ");
         xml.push_str(dependency);
         xml.push_str(" />\n    </dependentAssembly>\n  </dependency>\n");

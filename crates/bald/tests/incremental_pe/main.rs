@@ -28,6 +28,7 @@ mod interior_addresses;
 mod kept_comdat_children;
 mod large_contributions;
 mod lld_link_bss_gains_initializer;
+mod many_grouped_sections;
 mod mixed_nonsection_import;
 mod moved_globals;
 mod ordered_blocks;

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-lto-control.workspace = true
 bald-lto-abi.workspace = true
 bald-error.workspace = true

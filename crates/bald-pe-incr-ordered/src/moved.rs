@@ -12,6 +12,7 @@ use bald_pe_incr_ordered_state::{CALLBACKS, Move, NewOffset, OldOffset, Row, TLS
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
 use bald_relink_reason::Decline;
+use rustc_hash::FxHashMap;
 
 /// After projection: where each kept-out row went, and the records that
 /// say so. Names in a row move with it; its owner's slot (a placed
@@ -28,7 +29,7 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
     let mut moves = Vec::new();
     let mut rows: Vec<(Row, Row)> = Vec::new();
     // Hundreds of thousands of rows in a large link: found by hash.
-    let projected: rustc_hash::FxHashMap<(u32, u32), &Row> =
+    let projected: FxHashMap<(u32, u32), &Row> =
         groups.projected.iter().map(|row| ((row.owner, row.ordinal), row)).collect();
     for old in groups.previous.iter().filter(is_moved).filter(|row| group(&row.name) == Some(CALLBACKS)) {
         let new = *projected.get(&(old.owner, old.ordinal)).ok_or("a kept-out table row has no projected place")?;
@@ -118,7 +119,7 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
             None => groups.proof.owner_rows(owner, TLS).ok_or_else(|| "ordered owner proof is unreadable".into()),
         }
     };
-    let mut by_owner: rustc_hash::FxHashMap<u32, Vec<usize>> = rustc_hash::FxHashMap::default();
+    let mut by_owner: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
     for (at, (old, _)) in rows.iter().enumerate() {
         by_owner.entry(old.owner).or_default().push(at);
     }
@@ -128,12 +129,13 @@ pub(crate) fn commit(par: &bald_par::Par, state: &mut State) -> Result<(), Decli
         let callbacks: Vec<Row> = by_owner.get(&owner).into_iter().flatten().map(|&at| rows[at].1.clone()).collect();
         updates.push((owner, shape, [proof_rows(owner)?, callbacks]));
     }
-    for (old, new) in &rows {
-        let object = &mut state.objects[old.owner as usize];
-        if let Some(detail) = &mut object.detail
-            && let Some(slot) = detail.sections.iter_mut().find(|s| s.key == old.key)
-        {
-            slot.off = new.offset;
+    for (&owner, moved) in &by_owner {
+        let Some(detail) = &mut state.objects[owner as usize].detail else { continue };
+        // By key, for an object of thousands of both: the last row for one counts, in the first section of it.
+        let mut offsets: FxHashMap<&[u8], u64> =
+            moved.iter().map(|&at| (rows[at].0.key.as_slice(), rows[at].1.offset)).collect();
+        for slot in &mut detail.sections {
+            slot.off = offsets.remove(slot.key.as_slice()).unwrap_or(slot.off);
         }
     }
     for &owner in moved.ids() {

@@ -144,14 +144,14 @@ pub fn affected(
             active.contains(id)
                 || state.in_patch.contains(&(row.owner as usize)) && state.objects[row.owner as usize].detail.is_none()
         });
+        // One object can have tens of thousands of both rows and sections: the first of a key counts.
+        let mut slots: FxHashMap<u32, FxHashMap<&[u8], &SectionState>> = FxHashMap::default();
         for row in &mut rows {
             let object = state.objects.get(row.owner as usize).ok_or("ordered contributor is missing")?;
             if let Some(detail) = &object.detail {
-                let slot = detail
-                    .sections
-                    .iter()
-                    .find(|s| s.key == row.key)
-                    .ok_or("ordered contribution has no current slot")?;
+                let by_key = || detail.sections.iter().rev().map(|s| (s.key.as_slice(), s)).collect();
+                let slot = slots.entry(row.owner).or_insert_with(by_key).get(row.key.as_slice());
+                let slot = slot.ok_or("ordered contribution has no current slot")?;
                 row.output = slot.out;
                 row.offset = slot.off;
                 row.len = slot.capacity;

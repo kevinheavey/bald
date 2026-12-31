@@ -8,6 +8,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Pinned};
 use bald_elf_replace_state::State;
+use bald_elf_replace_zeroed::ranges::Ranges;
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHT_NOBITS, STT_FUNC, STT_SECTION, STT_TLS};
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_cache_format::Loaded;
@@ -361,13 +362,13 @@ pub fn from_cache(
         noted.into_iter().partition(|&(section, ..)| section & bald_elf_replace_zeroed::THREAD_LOCAL != 0);
     old.ranges.extend(noted.iter().map(|&(_, at, size)| (at, size, false)));
     old.tls.extend(blocks.iter().map(|&(_, at, size)| (at, size)));
-    // Each global is looked for in the ranges: sorted once, where they are
-    // apart, for an object of thousands of sections and as many names.
-    // Those a zero-filled symbol adds below follow these.
-    let placed = old.ranges.len();
-    let mut sorted: Vec<(u64, u64)> = old.ranges.iter().map(|&(start, size, _)| (start, size)).collect();
-    sorted.sort_unstable();
-    let apart = sorted.windows(2).all(|pair| pair[0].0.saturating_add(pair[0].1) <= pair[1].0);
+    // Each symbol is looked for in all of these, and a zero-filled one can add to them: an object can have
+    // tens of thousands of both.
+    let mut ranges: Ranges = old.ranges.iter().map(|&(start, size, _)| (start, size)).collect();
+    let mut thread_local: Ranges = old.tls.iter().copied().collect();
+    let within_noted: Ranges = noted.iter().map(|&(_, at, size)| (at, size)).collect();
+    let within_blocks: Ranges = blocks.iter().map(|&(_, at, size)| (at, size)).collect();
+    let within_held: Ranges = old.held.iter().copied().collect();
     for (&input, &slot) in &blob.sym_slots {
         let symbol =
             image.addressed(Symbol::read(symtab, slot.index() * SYMBOL_SIZE).ok_or("a symbol slot is out of range")?);
@@ -389,29 +390,24 @@ pub fn from_cache(
             // Thread-local zero-filled data's addresses are the template's,
             // which the sections after it in memory share.
             match tls {
-                Some(_) if blocks.iter().any(|&(_, at, size)| at <= symbol.value && symbol.value - at < size) => {}
-                Some(_) => old.tls.push((symbol.value, symbol.size.max(1))),
-                None if noted.iter().any(|&(_, at, size)| at <= symbol.value && symbol.value - at < size) => {}
-                None => old.ranges.push((symbol.value, symbol.size.max(1), false)),
+                Some(_) if within_blocks.first(symbol.value).is_some() => {}
+                Some(_) => {
+                    old.tls.push((symbol.value, symbol.size.max(1)));
+                    thread_local.push(symbol.value, symbol.size.max(1));
+                }
+                None if within_noted.first(symbol.value).is_some() => {}
+                None => {
+                    old.ranges.push((symbol.value, symbol.size.max(1), false));
+                    ranges.push(symbol.value, symbol.size.max(1));
+                }
             }
         }
         // A slot names the definition the name resolved to, which can be
         // another object's (a weak copy that lost): only its own count.
         // One in a section the link folded into another's is its own,
         // at an address that is not; so is one others were folded into.
-        let within = |&(start, size): &(u64, u64)| start <= symbol.value && symbol.value < start + size;
-        let held = old.held.iter().copied().find(within);
-        let first = if apart {
-            sorted
-                .get(sorted.partition_point(|&(start, _)| start <= symbol.value).wrapping_sub(1))
-                .filter(|r| within(r))
-        } else {
-            None
-        };
-        let rest = &old.ranges[if apart { placed } else { 0 }..];
-        let own = first.copied().or_else(|| {
-            (rest.iter().map(|&(start, size, _)| (start, size))).chain(old.tls.iter().copied()).find(within)
-        });
+        let held = within_held.first(symbol.value);
+        let own = ranges.first(symbol.value).or_else(|| thread_local.first(symbol.value));
         if input.index() < entry.first_global as usize {
             if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
                 old.locals.push(name.to_vec());

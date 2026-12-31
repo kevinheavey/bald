@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-error-core.workspace = true
 bald-script-decls.workspace = true
 bald-script-clause-policy.workspace = true

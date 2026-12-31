@@ -577,7 +577,8 @@ pub fn transitions<'s>(
     // A strong import that nothing bound stands where a library still defines it, as for libstdc++'s
     // `ios_base_library_init`, which every object with <iostream> names and none uses.
     let stands = |name: &Vec<u8>| resolved.contains(name) && imports.get(name).is_some_and(|import| !import.weak);
-    let made = |name: &Vec<u8>| imported.iter().any(|import| &import.name == name);
+    let imported_names: FxHashSet<&[u8]> = imported.iter().map(|import| import.name.as_slice()).collect();
+    let made = |name: &Vec<u8>| imported_names.contains(name.as_slice());
     if let Some(name) = wanted.iter().find(|name| !made(name) && !stands(name)) {
         return Err(format!("{} needs a new strong definition", lossy(name)));
     }

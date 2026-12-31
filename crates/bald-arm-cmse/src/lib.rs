@@ -11,7 +11,8 @@
 use anyhow::{Result, bail};
 use bald_elf_abi::Sym;
 use bald_input_types::ObjectFile;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::LazyCell;
 
 mod elf;
 
@@ -61,6 +62,9 @@ fn scan<'link>(objects: &[&ObjectFile<'link>]) -> Result<Vec<Entry<'link>>> {
     let mut names = Vec::new();
     let mut errors = Vec::new();
     for (file, obj) in objects.iter().enumerate() {
+        let locals = LazyCell::new(|| -> FxHashSet<&[u8]> {
+            obj.symbols[..obj.first_global].iter().map(|local| obj.sym_name(local)).collect()
+        });
         for (index, sym) in obj.symbols.iter().enumerate().skip(1) {
             let name = obj.sym_name(sym);
             let Some(entry) = name.strip_prefix(PREFIX) else {
@@ -83,8 +87,7 @@ fn scan<'link>(objects: &[&ObjectFile<'link>]) -> Result<Vec<Entry<'link>>> {
             }
             let entry_shown = String::from_utf8_lossy(entry);
             let Some(&(owner, standard_index, standard)) = defined.get(entry) else {
-                let local = obj.symbols[..obj.first_global].iter().any(|local| obj.sym_name(local) == entry);
-                errors.push(if local {
+                errors.push(if locals.contains(entry) {
                     format!(
                         "{}: invalid standard symbol `{entry_shown}'; it must be a global or \
                          weak function symbol",
@@ -177,6 +180,8 @@ fn plan<'a>(entries: &[&'a [u8]], previous: &[Previous]) -> Result<Plan<'a>> {
     let mut veneers = Vec::with_capacity(entries.len());
     let mut disappeared = Vec::new();
     let mut next = 0;
+    let current: FxHashSet<&'a [u8]> = entries.iter().copied().collect();
+    let listed: FxHashSet<&[u8]> = previous.iter().map(|veneer| veneer.name.as_slice()).collect();
     for veneer in previous {
         let offset = veneer.address - start.unwrap_or(0);
         if offset % VENEER_SIZE != 0 {
@@ -186,13 +191,13 @@ fn plan<'a>(entries: &[&'a [u8]], previous: &[Previous]) -> Result<Plan<'a>> {
             );
         }
         next = next.max(offset + VENEER_SIZE);
-        match entries.iter().find(|&&name| name == veneer.name) {
+        match current.get(veneer.name.as_slice()) {
             Some(&name) => veneers.push((name, offset)),
             None => disappeared.push(veneer.name.clone()),
         }
     }
     for &name in entries {
-        if !previous.iter().any(|veneer| veneer.name == name) {
+        if !listed.contains(name) {
             veneers.push((name, next));
             next += VENEER_SIZE;
         }
@@ -297,18 +302,21 @@ pub fn append<'link>(
         }
         None => Vec::new(),
     };
+    let bindings: FxHashMap<&[u8], u8> = all_entries.iter().map(|entry| (entry.name, entry.binding)).collect();
+    // Every global definition, only wanted if the earlier library lists what is no entry function now.
+    let definitions = LazyCell::new(|| {
+        let globals = |object: &&ObjectFile<'link>| object.symbols.iter().skip(object.first_global);
+        let defined =
+            |object: &&ObjectFile<'link>, symbol: &Sym| (symbol.st_shndx != SHN_UNDEF).then(|| object.sym_name(symbol));
+        objects.iter().flat_map(|object| globals(object).filter_map(|symbol| defined(object, symbol))).collect()
+    });
+    let definitions: &LazyCell<FxHashSet<&[u8]>, _> = &definitions;
     for entry in &previous {
-        if let Some(current) = all_entries.iter().find(|current| current.name == entry.name) {
-            if current.binding != entry.binding {
+        if let Some(&binding) = bindings.get(entry.name.as_slice()) {
+            if binding != entry.binding {
                 bail!("visibility of symbol `{}` has changed", String::from_utf8_lossy(&entry.name));
             }
-        } else if objects.iter().any(|object| {
-            object
-                .symbols
-                .iter()
-                .skip(object.first_global)
-                .any(|symbol| symbol.st_shndx != SHN_UNDEF && object.sym_name(symbol) == entry.name)
-        }) {
+        } else if definitions.contains(entry.name.as_slice()) {
             bail!("`{}` refers to a non entry function", String::from_utf8_lossy(&entry.name));
         } else {
             eprintln!(
@@ -317,8 +325,8 @@ pub fn append<'link>(
             );
         }
     }
-    let previous: Vec<Previous> =
-        previous.into_iter().filter(|old| entries.iter().any(|&name| name == old.name)).collect();
+    let veneered: FxHashSet<&[u8]> = entries.iter().copied().collect();
+    let previous: Vec<Previous> = previous.into_iter().filter(|old| veneered.contains(old.name.as_slice())).collect();
     if entries.is_empty() && previous.is_empty() {
         return Ok(false);
     }
@@ -342,9 +350,13 @@ pub fn finish(
     if let Some(path) = in_implib {
         let shown = path.display().to_string();
         let previous = read_import_library(&shown, &std::fs::read(path)?)?;
+        let mut addresses: FxHashMap<&[u8], u64> = FxHashMap::default();
+        for veneer in &linked.veneers {
+            addresses.entry(veneer.name).or_insert(veneer.value & !1);
+        }
         for old in &previous {
-            if let Some(current) = linked.veneers.iter().find(|current| current.name == old.name)
-                && current.value & !1 != old.address
+            if let Some(&address) = addresses.get(old.name.as_slice())
+                && address != old.address
             {
                 bail!(
                     "address of secure entry function `{}` is different from previous link",
@@ -353,8 +365,9 @@ pub fn finish(
             }
         }
         if out_implib.is_none() {
+            let known: FxHashSet<&[u8]> = previous.iter().map(|veneer| veneer.name.as_slice()).collect();
             let new: Vec<String> = (linked.veneers.iter())
-                .filter(|new| !previous.iter().any(|veneer| veneer.name == new.name))
+                .filter(|new| !known.contains(new.name))
                 .map(|new| String::from_utf8_lossy(new.name).into_owned())
                 .collect();
             if !new.is_empty() {

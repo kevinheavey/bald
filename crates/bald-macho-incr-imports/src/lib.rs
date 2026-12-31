@@ -670,12 +670,12 @@ pub fn validate_types(
             ));
         }
     }
+    let mut needed: FxHashSet<&[u8]> = references.iter().map(|(n, _, _)| *n).collect();
     for (name, &ordinal) in new_imports {
-        if !references.iter().any(|(n, _, _)| *n == name.as_bytes()) {
+        if needed.insert(name.as_bytes()) {
             references.push((name.as_bytes(), ordinal, false));
         }
     }
-    let needed: FxHashSet<&[u8]> = references.iter().map(|(n, _, _)| *n).collect();
     let mut libraries = FxHashMap::default();
     for (name, ordinal, tlv) in &references {
         let ordinal = std::str::from_utf8(name).ok().and_then(|name| providers.get(name)).unwrap_or(ordinal);

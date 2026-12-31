@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-par.workspace = true
 bald-pe-msvc-dirs.workspace = true
 bald-error-core.workspace = true

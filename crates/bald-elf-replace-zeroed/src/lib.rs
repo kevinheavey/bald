@@ -9,6 +9,8 @@
 //! names what is in it (an object compiled without a section for each
 //! variable has them all in one). The link notes each one's place here.
 
+pub mod ranges;
+
 use bald_par::Mutex;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};

@@ -19,19 +19,13 @@ pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> 
         return Ok(());
     }
     state.script.explicit_script = true;
-    if !state.common.mode.lld() {
-        let script = &mut *state.script;
-        if script.script_names.iter().any(|name| name == path) || script.included_names.iter().any(|name| name == path)
-        {
-            return Err(repeated(path));
-        }
-        script.script_names.push(path.to_owned());
+    if !state.common.mode.lld() && !state.script.script_names.give(path) {
+        return Err(repeated(path));
     }
     apply_now::<false>(&mut state, path)?;
-    let script = &*state.script;
-    match script.script_names.iter().find(|name| script.included_names.iter().any(|include| *include == name.as_str()))
-    {
-        Some(name) => Err(repeated(name)),
+    let included = std::mem::take(&mut state.script.included_names);
+    match state.script.script_names.include(included) {
+        Some(name) => Err(repeated(&name.to_string_lossy())),
         None => Ok(()),
     }
 }
@@ -43,7 +37,7 @@ pub fn check_repeated_inputs(state: &ParseState<'_>) -> Result<()> {
         return Ok(());
     }
     let positional = state.input.inputs.iter().filter(|input| input.direct).filter_map(|input| input.kind.file_path());
-    match positional.into_iter().find(|path| names.iter().any(|name| name == path)) {
+    match positional.into_iter().find(|path| names.contains(path)) {
         Some(path) => Err(repeated(path)),
         None => Ok(()),
     }

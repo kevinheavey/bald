@@ -245,8 +245,10 @@ pub struct MachoArgs {
     pub section_renames: Vec<[String; 4]>,
     /// `-rename_segment`: (from, to).
     pub segment_renames: Vec<(String, String)>,
-    /// `-allowable_client`: LC_SUB_CLIENT, dylibs only.
+    /// `-allowable_client`: LC_SUB_CLIENT, dylibs only, each once.
     pub allowable_clients: Vec<String>,
+    /// The names in `allowable_clients`.
+    pub allowable_client_names: rustc_hash::FxHashSet<String>,
     pub client_name: Option<String>,
     /// `-sub_library` / `-sub_umbrella`: (name, is umbrella) of a dylib
     /// input to re-export.
