@@ -271,6 +271,61 @@ theorem looked_up : ∃ (sec : ScanSec 3#usize) (t : bald_merge_starts.FragStart
       omega
   exact ⟨sec,t,run,(map_offset_ends ready rows 3#u64).imp fun _ _ => trivial⟩
 
+/-- Four two-byte strings occur in the opposite order in the output.
+The third one, at input byte 4, is now at byte 2. -/
+theorem short_probe_hit :
+    ∃ (t : bald_merge_starts.FragStarts) (st : List FragStage),
+      t.try_start 4#u64 = ok (some 2#u64) ∧ Lands st (fun k _ o => o.val = 6 - 2*k) 4 2 := by
+  let st : List FragStage := [⟨1#u64,1#u64,2#u32⟩,⟨2#u64,2#u64,2#u32⟩,⟨3#u64,3#u64,2#u32⟩,⟨4#u64,4#u64,2#u32⟩]
+  let t : bald_merge_starts.FragStarts :=
+    ⟨slice [⟨0#u32,6#u32⟩,⟨2#u32,4#u32⟩,⟨4#u32,2#u32⟩,⟨6#u32,0#u32⟩,⟨8#u32,2#u32⟩],
+      bald_merge_radix.Slots.Wide (slice [0#u32])⟩
+  have rows : StartRows t.starts.val st (fun k _ o => o.val = 6 - 2*k) := by
+    refine ⟨rfl,?_,_,rfl,rfl,?_⟩
+    · intro k f here
+      match k with
+      | 0 | 1 | 2 | 3 => exact ⟨_,rfl,rfl,rfl⟩
+      | _ + 4 => simp [st] at here
+    · intro k f last here
+      obtain rfl : k = 3 := by simp [st] at last; omega
+      cases here
+      exact ⟨0#u32,rfl,rfl⟩
+  have positive : ∀ f ∈ st, 0 < f.len.val := by simp [st]
+  have run : t.try_start 4#u64 = ok (some 2#u64) := by
+    have shift : (core.num.U64.wrapping_sub 4#u64 1#u64 >>> 6#u32 : Result Std.U64) = ok 0#u64 := by rfl
+    have right : Std.U64.wrapping_shr (core.num.U64.wrapping_sub 4#u64 1#u64) 6#u32 = 0#u64 := rfl
+    have first : (UScalar.cast .Usize 0#u64 : Std.Usize) = 0#usize := UScalar.eq_of_val_eq (by simp)
+    have wide : (UScalar.cast .Usize 0#u32 : Std.Usize) = 0#usize := UScalar.eq_of_val_eq (by simp)
+    have minus : Std.Usize.checked_sub (Slice.len (slice [0#u32])) 1#usize = some 0#usize := by
+      rw [show Slice.len (slice [0#u32]) = 1#usize from UScalar.eq_of_val_eq (by simp [slice])]
+      have h := Usize.checked_sub_bv_spec 1#usize 1#usize
+      split at h
+      · rename_i z eq
+        rw [eq]
+        exact congrArg some (UScalar.eq_of_val_eq (by simp [h]))
+      · scalar_tac
+    have plus : Std.Usize.checked_add 0#usize 1#usize = some 1#usize := by
+      have h := Usize.checked_add_bv_spec 0#usize 1#usize
+      split at h
+      · rename_i z eq
+        rw [eq]
+        exact congrArg some (UScalar.eq_of_val_eq (by simp [h]))
+      · scalar_tac
+    obtain ⟨one,add,wrap,what⟩ := Straight.plusSize 1#usize 0#usize (by scalar_tac)
+    obtain rfl : one = 1#usize := UScalar.eq_of_val_eq (by simpa using what)
+    have yes : core.convert.num.FromUsizeBool.from true = 1#usize := rfl
+    have no : core.convert.num.FromUsizeBool.from false = 0#usize := rfl
+    simp [slice] at minus
+    set_option linter.unusedSimpArgs false in
+    simp [bald_merge_starts.FragStarts.try_start,bald_merge_radix.PreparedOffsetMap.start,bald_merge_radix.FRAG_BUCKET_SHIFT,
+      t,slice,shift,right,first,wide,lift,bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual,
+      minus,plus,yes,no,add,wrap,show 1 % Std.Usize.size = 1 by rw [Nat.mod_eq_of_lt (by scalar_tac)],
+      Slice.index_usize,core.cmp.impls.OrdUsize.min,core.slice.Slice.get,
+      core.slice.index.SliceIndexRangeFromUsizeSlice.get,core.slice.Slice.first_chunk,Array.index_usize]
+    exact ⟨rfl,rfl⟩
+  exact ⟨t,st,run,try_start_sound rows positive 4#u64 _ run 2#u64 rfl⟩
+
+
 /-! ## Limits -/
 
 theorem limit {fragments bytes most : Nat} (a : fragments < 2^10) (b : bytes < 2^10) (c : most < 2^10) : Bounded fragments bytes most := by
