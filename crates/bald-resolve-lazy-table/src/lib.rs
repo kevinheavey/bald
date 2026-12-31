@@ -590,40 +590,55 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
         later_definers,
         order,
     };
-    let mut independent_names: FxHashMap<usize, FxHashSet<&[u8]>> = FxHashMap::default();
-    for &(member, index, _) in &versioned {
-        let file_index = member.index();
+    // The sort above keeps each member's versions together. GNU ld uses
+    // the member's independent definitions to decide which aliases to
+    // guard. A few scans are cheaper than indexing the whole member for
+    // up to four versions. A larger group needs just one temporary set.
+    let mut single = Vec::new();
+    for group in versioned.chunk_by(|a, b| a.0 == b.0) {
+        let file_index = group[0].0.index();
         let ExtractionView::Summary { syms, .. } = files[file_index].extraction_view() else {
             continue;
         };
-        let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = syms[index] else {
-            continue;
+        let definitions = || {
+            syms.iter().filter_map(|symbol| match symbol {
+                LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) => Some(*n),
+                LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
+            })
         };
-        let Some(at) = name.windows(2).position(|p| p == b"@@") else {
-            continue;
-        };
-        if let (Some(version), Some(plain)) = (table.entry_by_name(keys, name), table.entry_by_name(keys, &name[..at]))
-        {
-            let (version_key, version_ordinal, plain_key, plain_ordinal) =
-                (version.key(), version.ordinal, plain.key(), plain.ordinal);
-            if table.default_plain.insert(version_key, plain_ordinal).is_none() {
-                table.plain_versions.entry(plain_key).or_default().push(version_ordinal);
-            }
-            if !table.order.is_lld() {
-                let mut single = name.to_vec();
-                single.remove(at);
-                let names = independent_names.entry(file_index).or_insert_with(|| {
-                    syms.iter()
-                        .filter_map(|symbol| match symbol {
-                            LazySym::Def(n) | LazySym::StrongDef(n) | LazySym::Common(n) => Some(*n),
-                            LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
-                        })
-                        .collect()
-                });
-                let independent = names.contains(&name[..at]);
-                if !independent && let Some(guard) = table.entry_by_name(keys, &single) {
-                    let ordinal = guard.ordinal;
-                    table.default_guards.insert((plain_key, file_index), ordinal);
+        let names = (!table.order.is_lld() && group.len() >= 5).then(|| definitions().collect::<FxHashSet<_>>());
+        for &(_, index, _) in group {
+            let (LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name)) = syms[index] else {
+                continue;
+            };
+            let Some((base, _)) = bald_input_types::split_default_version(name) else {
+                continue;
+            };
+            // The member already supplied both hashes when we put its definition in the table.
+            let meta = &lazy_metadata[file_index].0[index];
+            if let (Some(version), Some(plain)) =
+                (table.entry(meta.h, meta.c, name.len()), table.entry_by_name(keys, base))
+            {
+                let (version_key, version_ordinal, plain_key, plain_ordinal) =
+                    (version.key(), version.ordinal, plain.key(), plain.ordinal);
+                if table.default_plain.insert(version_key, plain_ordinal).is_none() {
+                    table.plain_versions.entry(plain_key).or_default().push(version_ordinal);
+                }
+                if !table.order.is_lld() {
+                    let independent = match &names {
+                        Some(set) => set.contains(base),
+                        None => definitions().any(|n| n == base),
+                    };
+                    if independent {
+                        continue;
+                    }
+                    single.clear();
+                    single.extend_from_slice(base);
+                    single.extend_from_slice(&name[base.len() + 1..]);
+                    if let Some(guard) = table.entry_by_name(keys, &single) {
+                        let ordinal = guard.ordinal;
+                        table.default_guards.insert((plain_key, file_index), ordinal);
+                    }
                 }
             }
         }
@@ -644,6 +659,9 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
     (order, providers): (&ScanOrder, &mut [ProviderShard]),
 ) {
     let mask = shards.len() - 1;
+    // Only GNU ld needs the single-@ alias. The table keeps its hashes,
+    // so the next alias can reuse the same storage.
+    let mut buffer = Vec::new();
     for &(member, index, real) in versioned {
         let file_index = member.index();
         let ExtractionView::Summary { syms, .. } = files[file_index].extraction_view() else {
@@ -655,9 +673,15 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
         let Some(at) = bald_byte_search::find(b'@', name) else {
             continue;
         };
-        let mut single = name.to_vec();
-        single.remove(at);
-        for alias in [&name[..at], single.as_slice()].into_iter().take(if order.is_lld() { 1 } else { 2 }) {
+        let single = if order.is_lld() {
+            None
+        } else {
+            buffer.clear();
+            buffer.extend_from_slice(&name[..at]);
+            buffer.extend_from_slice(&name[at + 1..]);
+            Some(buffer.as_slice())
+        };
+        for alias in std::iter::once(&name[..at]).chain(single) {
             let (hash, confirm) = (name_hash(alias), name_confirm(keys, alias));
             let (word, bit) = LazyTable::bloom_slot(hash);
             bloom[word].fetch_or(bit, Ordering::Relaxed);
@@ -691,6 +715,49 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_version_guards_respect_independent_definitions_and_linker_mode() {
+        let context = bald_input_name::NameHashContext::default();
+        let keys = context.keys();
+        let names = ["long_name_across_a_word_boundary", "bar", "baz", "qux", "more"];
+        let full = names.map(|name| format!("{name}@@V"));
+        for count in [4, 5] {
+            let mut syms: Vec<_> = full[..count].iter().map(|n| LazySym::StrongDef(n.as_bytes())).collect();
+            syms.extend([LazySym::WeakUndef(names[0].as_bytes()), LazySym::Common(b"bar"), LazySym::Def(b"baz")]);
+            let mut meta = metadata(keys, &syms);
+            for row in &mut meta[..count] {
+                row.flags |= GsymMeta::DEFAULT_VERSION;
+            }
+            let files = [Input { syms: &syms, meta: &meta, name: "a.a(x)", rank: 1 }];
+            let lazy_meta = [(&meta[..], count + 2)];
+            for lld in [false, true] {
+                let mut order = ScanOrder::new(&files);
+                if lld {
+                    order.choose_as_lld();
+                }
+                let table = bald_test_support_par::par(|par| {
+                    build_table::<_, true, false>(par, keys, &files, &lazy_meta, count + 2, 8, order, None)
+                });
+                for (i, &base) in names[..count].iter().enumerate() {
+                    let plain = table.entry_by_name(keys, base.as_bytes()).unwrap();
+                    let entry = table.entry_by_name(keys, full[i].as_bytes()).unwrap();
+                    assert_eq!(entry.default_plain(&table).unwrap().key(), plain.key());
+                    let single = table.entry_by_name(keys, format!("{base}@V").as_bytes());
+                    assert_eq!(single.is_some(), !lld);
+                    assert!(!table.default_blocked(plain, 0));
+                    if let Some(version) = single {
+                        version.state(&table).store(Definition::Real as u8, Ordering::Relaxed);
+                        assert_eq!(
+                            table.default_blocked(plain, 0),
+                            !matches!(base, "bar" | "baz"),
+                            "{base} of {count}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     struct Input<'a> {
         syms: &'a [LazySym<'a>],

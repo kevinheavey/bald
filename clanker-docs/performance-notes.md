@@ -4,6 +4,31 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Default versions in archives (2026-12-31)
+
+An archive member defining `f@@V` can satisfy a reference to
+`f`. GNU mode also records `f@V`. An independent definition
+of `f` in the same member changes when that alias can block a
+lookup. Undefined references do not count as definitions.
+
+Bald used to keep a set of every defined name in each such member
+until it had processed the entire archive. The versions are already
+sorted by member. For up to four versions, scan that member's symbols
+for the plain spellings. Above four, keep a set just for that member.
+Reuse the full name's hashes from its symbol row, and reuse storage
+for the single-at aliases in GNU mode. The search for a double at
+sign still accepts an earlier single one in the base.
+
+These are specialized cases. Of 177 installed archives sampled on
+one Linux host, only `libbsd.a` had a default version. In generated
+GNU links, a member with one default version and 32,768 short names
+took 11.93 ms with one worker, down from 12.82 ms. An archive of
+256 unneeded members, each with one default among 256 names, took
+5.85 ms with six workers, down from 8.39 ms. Each comparison used
+120 pairs across ten executable copies. The combined changes
+improved 23 of 52 cases with no confirmed loss. The direct scans
+alone improved 13 over using one set per member throughout.
+
 ## Skip unrequested Mach-O library exports on fresh links (2026-12-31)
 
 [Lingua asks its libraries for the exports a link needs](https://github.com/autobutler-org/lingua/blob/860d6e76bb99c24d952ac60da1cfba68cdd5cb43/src/build/link/macho.rs#L492-L513).
