@@ -4,6 +4,25 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Size the wide fragment index from the last start (2026-12-30)
+
+The wide index of merged strings recorded each 64-byte bucket as
+the fragments arrived. A guess of one bucket per string often left
+unused space. Long strings made the buffer grow repeatedly.
+
+Fill the fragment starts first. The last start gives the exact
+number of buckets to keep, even for a very long final string.
+Allocate one extra slot for a start that rounds up past that range.
+In a second pass write each fragment number at the next boundary,
+including the start itself if aligned. Several starts can write
+the same slot. The last one wins. Fill any gaps with the previous
+fragment number. Keep building the compact index in one pass.
+
+On Linux x86-64, a GCC debug build of FeatherPad took 2.1% fewer
+user instructions to link. The Clang build took 1.3% fewer. A
+debug build of cargo-nextest took 0.8% fewer. These are counts
+for the whole GNU-style link with one worker.
+
 ## Skip target probes on raw library inputs (2026-12-30)
 
 A binary payload can itself be an ELF object, archive, or linker

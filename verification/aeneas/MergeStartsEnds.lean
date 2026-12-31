@@ -1,4 +1,5 @@
 import MergeStarts
+import MergeWideSlots
 import MergeRadix
 import MergeDedupEnds
 
@@ -181,42 +182,47 @@ theorem starts_grow {st : List FragStage} (some_ : ∀ f ∈ st, 0 < f.len.val) 
   have := some_ _ (List.mem_of_getElem? at_)
   omega
 
-theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
-    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (lasts : Lasts inst walks) (storage : bald_input_storage.LinkStorage) (compact : Bool)
+private def IfBuilt (r : Option bald_merge_radix.OrderedRadix) (off : Nat → Nat) (n : Nat) : Prop :=
+  match r with
+  | none => True
+  | some ready => Indexed ready off n
+
+private theorem collect_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
+    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (lasts : Lasts inst walks) (storage : bald_input_storage.LinkStorage) (compact : Option bald_merge_radix.OrderedRadix)
+    (fresh_ : IfBuilt compact (startOf st) 0)
     (count : Std.Usize) (all : count.val = st.length) (small : st.length + 1 < 2^32) (total : startOf st st.length < 2^32) (it : T) (start : walks 0 it)
     (some_ : ∀ f ∈ st, 0 < f.len.val) :
-    Ends (FragStarts.build inst storage compact count it) fun t => Prepared t.radix ∧ StartRows t.starts.val st put := by
-  refine Ends.gives ?_ (build_sound feeds storage compact count all small total it start)
+    Ends (bald_merge_starts.collect inst storage count it compact) fun t => IfBuilt t.2 (startOf st) st.length ∧ StartRows t.1.val st put := by
+  refine Ends.gives ?_ (collect_sound feeds storage compact count all small total it start)
   have grows := starts_grow some_
   have low : ∀ k ≤ st.length, startOf st k < 2^32 := fun k le => Nat.lt_of_le_of_lt (start_mono st le) total
-  unfold FragStarts.build
+  unfold bald_merge_starts.collect
   have one : (1#usize : Std.Usize).val = 1 := rfl
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
   obtain ⟨n,run,wraps,sum⟩ := Straight.plusSize count 1#usize (by omega)
   simp only [run,wraps,lift,bald_input_storage.LinkStorage.slice_zeroed,core.slice.Slice.iter_mut,bind_ok]
   dsimp only [uncurry]
-  refine Ends.step (new_ends compact count (startOf st)) fun radix fresh_ => ?_
   generalize zero : (Slice.from (List.replicate n.val (default : FragStart)) _ : Slice FragStart) = blank
   have zeros : blank.val.length = st.length + 1 := by rw [← zero]; simp [sum,all]
   clear zero
-  refine Ends.step (mid := fun r => Indexed r.1 (startOf st) st.length ∧ r.2.2.2.1.val = st.length ∧ r.2.2.2.2.slice.val.length = st.length + 1) ?_ ?_
+  refine Ends.step (mid := fun r => IfBuilt r.1 (startOf st) st.length ∧ r.2.2.2.1.val = st.length ∧ r.2.2.2.2.slice.val.length = st.length + 1) ?_ ?_
   swap
   · rintro ⟨radix,i,o,filled,back⟩ ⟨index,full,len⟩
     dsimp only at index full len
     dsimp only [uncurry]
     rw [ite_eq_left (UScalar.eq_of_val_eq (by rw [full,all]))]
     refine (write_slice (by omega)).step fun rows _ => ?_
-    exact Ends.step (finish_ends index (fun k lt => grows k (by omega)) (fun k lt => low k (by omega)) storage) fun _ ready => Ends.ret ready
-  unfold FragStarts.build_loop
-  refine Ends.loops (fun x : core.slice.iter.IterMut FragStart × Starts × T × bald_merge_radix.OrderedRadix × Std.U32 × Std.U32 × Std.Usize =>
+    exact Ends.ret index
+  unfold collect_loop
+  refine Ends.loops (fun x : core.slice.iter.IterMut FragStart × Starts × T × Option bald_merge_radix.OrderedRadix × Std.U32 × Std.U32 × Std.Usize =>
       ∃ k, k ≤ st.length ∧ x.1.slice.val.length = st.length + 1 ∧ x.1.i = k ∧
       (∀ im, im.slice.val.length = st.length + 1 → (x.2.1 im).slice.val.length = st.length + 1) ∧ walks k x.2.2.1 ∧
-      Indexed x.2.2.2.1 (startOf st) k ∧ x.2.2.2.2.1.val = startOf st k ∧ x.2.2.2.2.2.2.val = k) (fun x => st.length - x.1.i) ?_
+      IfBuilt x.2.2.2.1 (startOf st) k ∧ x.2.2.2.2.1.val = startOf st k ∧ x.2.2.2.2.2.2.val = k) (fun x => st.length - x.1.i) ?_
     ⟨0,Nat.zero_le _,zeros,rfl,fun _ len => len,start,fresh_,rfl,rfl⟩
   rintro ⟨iter,back,it,radix,i,o,filled⟩ ⟨k,within,len,pos,keeps,walk,index,in_off,count_⟩
   dsimp only at len pos keeps walk index in_off count_
   dsimp only [uncurry]
-  unfold FragStarts.build_loop.body
+  unfold collect_loop.body
   refine (element_mut_returns iter).step fun x next => ?_
   obtain ⟨y,run,same,nothing,cases_⟩ := Straight.result (core.slice.iter.IteratorIterMut.next.spec iter)
   rw [next] at run
@@ -244,7 +250,17 @@ theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.
       have fits := low k within
       have cast : (UScalar.cast .U32 filled : Std.U32).val = k := by
         rw [UScalar.cast_val_eq,count_]; exact Nat.mod_eq_of_lt (by show k < 2^32; omega)
-      refine Ends.step (push_ends index (fun j lt => grows j (by omega)) fits rfl _ i cast in_off) fun radix1 index1 => ?_
+      refine Ends.step (mid := fun p => IfBuilt p.1 (startOf st) (k+1) ∧ p.2 = fun fs im => next_back im (some fs)) ?_ ?_
+      · cases radix with
+        | none => exact Ends.ret ⟨trivial,rfl⟩
+        | some radix =>
+          simp only [lift,bind_ok]
+          exact Ends.step (push_ends (r := radix) index (fun j lt => grows j (by omega)) fits rfl _ i cast in_off)
+            fun r valid => Ends.ret ⟨valid,rfl⟩
+      rintro ⟨radix1,fn⟩ ⟨index1,eq⟩
+      dsimp only at index1 eq
+      subst fn
+      dsimp only [uncurry]
       have room := low (k+1) more
       rw [start_step at_] at room
       obtain ⟨a,run1,wraps1,sum1⟩ := Straight.plus32 i f.len (by scalar_tac)
@@ -263,6 +279,36 @@ theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.
       dsimp only
       rw [write]
       exact keeps _ (by simp [Slice.setAtNat,same,len])
+
+theorem build_ends {T : Type} {inst : core.iter.traits.iterator.Iterator T (Std.U32 × Std.U32)} {st : List FragStage} {put : Put}
+    {walks : Nat → T → Prop} (feeds : Feeds inst st put walks) (lasts : Lasts inst walks) (storage : bald_input_storage.LinkStorage) (compact : Bool)
+    (count : Std.Usize) (all : count.val = st.length) (small : st.length + 1 < 2^32) (total : startOf st st.length < 2^32) (it : T) (start : walks 0 it)
+    (some_ : ∀ f ∈ st, 0 < f.len.val) :
+    Ends (FragStarts.build inst storage compact count it) fun t => Prepared t.radix ∧ StartRows t.starts.val st put := by
+  unfold FragStarts.build
+  refine Ends.step (mid := fun r => IfBuilt r (startOf st) 0) ?_ fun radix fresh_ => ?_
+  · split
+    · exact Ends.step (new_ends true count (startOf st)) fun r valid => Ends.ret valid
+    · exact Ends.ret trivial
+  refine Ends.step (collect_ends feeds lasts storage radix fresh_ count all small total it start some_) ?_
+  rintro ⟨starts,index⟩ ⟨built,rows⟩
+  dsimp only at built rows
+  have grows := starts_grow some_
+  cases index with
+  | some r =>
+    refine Ends.step (finish_ends (r := r) built (fun k lt => grows k (by omega)) ?_ storage) fun _ ready => Ends.ret ⟨ready,rows⟩
+    exact fun k lt => Nat.lt_of_le_of_lt (start_mono st (by omega)) total
+  | none =>
+    have size := rows.size
+    refine Ends.step (take_ends (by omega)) fun body taken => ?_
+    have length : body.val.length = st.length := by rw [taken,List.length_take]; omega
+    refine Ends.step (wide_ends storage body (startOf st) rfl (by omega) (fun k lt => grows k (by omega)) ?_) ?_
+    · intro k lt
+      have at_ : st[k]? = some st[k] := List.getElem?_eq_getElem (by omega)
+      obtain ⟨s,here,value,_⟩ := rows.each k _ at_
+      exact ⟨s,by rw [taken,List.getElem?_take,ite_eq_left (by omega)]; exact here,value⟩
+    · rintro _ ⟨slots,rfl,_,_⟩
+      exact Ends.ret ⟨trivial,rows⟩
 
 theorem ordered_starts_ends {shards n : Std.Usize} (storage : bald_input_storage.LinkStorage) (sec : ScanSec n) (st : List FragStage)
     (g : FragStage → Nat) (good : GoodScan sec st g) (small : st.length + 1 < 2^32) (results : Slice Std.U32) (all : results.val.length = st.length)
