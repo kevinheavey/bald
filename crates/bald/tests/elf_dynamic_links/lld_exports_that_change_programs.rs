@@ -139,9 +139,38 @@ fn an_undefined_option_exports_the_image_bounds_it_names() {
                   int main(void) { return !!dlsym(RTLD_DEFAULT, \"_end\") + 2 * !!dlsym(RTLD_DEFAULT, \"etext\"); }\n";
     let main = t.obj("main", source, &[]);
     // GNU ld always exports `_end` with `-E`.
-    for (roots, status) in [(&["-Wl,-u,_end", "-Wl,-u,etext"][..], [3; 4]), (&[], [1, 0, 1, 0])] {
+    for (roots, status) in [
+        (&["-Wl,-u,_end", "-Wl,-u,etext"][..], [3; 4]),
+        // An unrelated active wrapper must not drop the same requests.
+        (&["-Wl,-u,_end", "-Wl,-u,etext", "-Wl,--wrap=malloc"], [3; 4]),
+        (&[], [1, 0, 1, 0]),
+    ] {
         let link = [&[main.as_str(), "-rdynamic"], roots].concat();
         let exported = status.map(|status| (status, status != 0));
         assert_eq!(results(&t, &link, "_end"), exported, "{roots:?}");
+    }
+}
+
+/// A script that hides a wrapped bound must keep it out of dynamic lookup.
+#[test]
+fn a_redirected_provide_can_hide_a_requested_bound() {
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
+    let t = GccLinks::new();
+    let source = r#"#define _GNU_SOURCE
+#include <dlfcn.h>
+int main(void) {
+    dlerror();
+    dlsym(RTLD_DEFAULT, "_end");
+    return dlerror() ? 1 : 2;
+}
+"#;
+    let main = t.obj("main", source, &[]);
+    let args = ["-no-pie", "-rdynamic", &main, "-Wl,--wrap=_end,-u,_end,-T,wrap.ld,--gc-sections"];
+    for (name, status) in [("unrelated", 2), ("_end", 1)] {
+        t.write(
+            "wrap.ld",
+            &format!("SECTIONS {{ .after_user : {{ PROVIDE_HIDDEN({name} = .); BYTE(0) }} }} INSERT AFTER .text;\n"),
+        );
+        assert_eq!(results(&t, &args, "_end"), [(status, status == 2); 4], "{name}");
     }
 }
