@@ -183,25 +183,6 @@ enum Other {
             (proof / "Mid.lean").write_text("")
             self.assertEqual(script.dependents({"verification/Leaf.lean"}, script.modules()), ["Leaf"])
 
-    def test_dependents(self):
-        """The example link is in no catalog, and imports the linker through other modules."""
-        script = load()
-        found = script.dependents({"verification/LinkReferenceEquivalence.lean"}, script.modules())
-        self.assertIn("SystemExampleWitness", found)
-        self.assertNotIn("LinkReferenceEquivalence", found)
-        self.assertEqual(script.dependents({"scripts/changed-proofs.py"}, script.modules()), [])
-
-    def test_python_suites(self):
-        """A script that proves code outside the catalogs may name the crates only in its Python script."""
-        script = load()
-        suites = {command.split()[0]: (read, files) for command, read, files in script.suites(script.modules(), script.dependencies())
-                  if command.endswith("-aeneas.sh FORK")}
-        self.assertGreater(len(suites), 15)
-        self.assertEqual([command for command, (read, _) in suites.items() if not read], [])
-        read, files = suites["scripts/check-wasm-reuse-aeneas.sh"]
-        self.assertLessEqual({"bald-wasm-partial-patch", "bald-wasm-object"}, read)
-        self.assertIn("scripts/wasm-reuse-aeneas-mutations.tsv", files)
-
     def test_directories_of_suites(self):
         """A directory that a script makes for a translation can have the name of a proof, which it does not read."""
         script = load()
@@ -211,11 +192,36 @@ enum Other {
         self.assertEqual(script.suite_reads(text, known, set())[1], {known["Proof"]})
         self.assertEqual(script.suite_reads(text + "compile Target.lean\n", known, set())[1], set(known.values()))
 
+
+class Workspace(unittest.TestCase):
+    """These read-only assertions use the same checkout and suite graph."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = load()
+        cls.known = cls.script.modules()
+        cls.suites = list(cls.script.suites(cls.known, cls.script.dependencies()))
+
+    def test_dependents(self):
+        """The example link is in no catalog, and imports the linker through other modules."""
+        found = self.script.dependents({"verification/LinkReferenceEquivalence.lean"}, self.known)
+        self.assertIn("SystemExampleWitness", found)
+        self.assertNotIn("LinkReferenceEquivalence", found)
+        self.assertEqual(self.script.dependents({"scripts/changed-proofs.py"}, self.known), [])
+
+    def test_python_suites(self):
+        """A script that proves code outside the catalogs may name the crates only in its Python script."""
+        suites = {command.split()[0]: (read, files) for command, read, files in self.suites
+                  if command.endswith("-aeneas.sh FORK")}
+        self.assertGreater(len(suites), 15)
+        self.assertEqual([command for command, (read, _) in suites.items() if not read], [])
+        read, files = suites["scripts/check-wasm-reuse-aeneas.sh"]
+        self.assertLessEqual({"bald-wasm-partial-patch", "bald-wasm-object"}, read)
+        self.assertIn("scripts/wasm-reuse-aeneas-mutations.tsv", files)
+
     def test_image_suites(self):
         """Each names the programs that it runs, with the modules and the linker that these read."""
-        script = load()
-        known, depends = script.modules(), script.dependencies()
-        suites = {command.split()[-1]: (read, script.programs(files, known)) for command, read, files in script.suites(known, depends)
+        suites = {command.split()[-1]: (read, self.script.programs(files, self.known)) for command, read, files in self.suites
                   if "check-relr-proof.sh" in command}
         self.assertEqual(set(suites), {"--static", "--dynamic"})
         for option, named, other in (("--static", "replaced_link.py", "SystemExampleWitness.lean"),

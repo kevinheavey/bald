@@ -67,7 +67,8 @@ def unchecked(sources, scripts, catalogs):
     words, starts = set(), FORMATS
     for text in scripts:
         found, open_ = named(text)
-        words, starts = words | found, starts + open_
+        words.update(found)
+        starts += open_
     for catalog in catalogs:
         for entry in catalog.values():
             words |= {*entry.get("modules", {}), *filter(None, [entry.get("cases")])}
@@ -93,7 +94,11 @@ def plain_modules(scripts):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    # A checkout without origin/main falls back to HEAD. A failed file
+    # listing must never look like an empty set of changed modules.
+    optional = args[0] == "merge-base"
+    return subprocess.run(["git", *args], cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                          check=not optional, stderr=subprocess.DEVNULL if optional else None).stdout
 
 
 def changed():
@@ -104,6 +109,11 @@ def changed():
 
 
 def main():
+    # The default check reports only changed modules. With no candidates
+    # there is no need to build the workspace import graph.
+    selected = None if {"--all", "--remove"}.intersection(sys.argv[1:]) else changed()
+    if selected == set():
+        return 0
     files = git("ls-files", "-co", "--exclude-standard", "--", "verification", "scripts", ".github/workflows").splitlines()
     paths = [path for path in map(ROOT.joinpath, files) if path.exists()]
     sources = {path.stem: path.read_text() for path in paths if path.suffix == ".lean" and ROOT / "verification" in path.parents}
@@ -118,8 +128,8 @@ def main():
         LISTED.write_text("".join(f"{line}\n" for line in lines if line not in listed or line in now))
         return 0
     new, old = now - listed, listed - now
-    if "--all" not in sys.argv[1:]:
-        new &= changed()
+    if selected is not None:
+        new &= selected
     elif old:
         print(f"Compiled now, or gone: {', '.join(sorted(old))}. scripts/check-proof-modules.py --remove takes them out of {LISTED.name}.")
     for name in sorted(new):

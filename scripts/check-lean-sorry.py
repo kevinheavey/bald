@@ -25,7 +25,10 @@ def main():
         # A deleted file stays in the index until the deletion is staged.
         if not path.is_file():
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = path.read_text(encoding="utf-8")
+        if "sorry" not in text:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
             if SORRY.search(line):
                 found.append(f"{name}:{number}: {line.strip()}")
     if found:

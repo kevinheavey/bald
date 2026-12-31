@@ -60,7 +60,6 @@ catalogs() {
     # An edit to a line that a mutation of the Lean catalogs replaces fails this.
     echo "check-before-commit: check-crates-aeneas --check"
     python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
-    unit_test test_crates_aeneas
 }
 
 proof_plan() {
@@ -76,7 +75,6 @@ proofs() {
     # The Lean linkers for the formats may import only their own modules and the shared ones.
     echo "check-before-commit: check-lean-formats --imports"
     python3 scripts/check-lean-formats.py --imports || fail "the imports of the Lean linkers"
-    unit_test test_changed_proofs
 
     # Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
     for branch in proofs main; do
@@ -88,26 +86,25 @@ proofs() {
     done
 }
 
-# Four workers plus formatting. Start the long checks first, then let the
-# next free worker take the plan (which has its own parallelism) and share
-# out the remaining scans. The tests make their edits in temporary trees.
+# Start the long checks first. The tests edit only temporary trees.
 worker() {
-    "$@" || fail "$*"
     local check
-    for check in check-proof-plan check-path-attributes check-include-macros check-publish-deps \
+    for check in test_changed_proofs test_unshown check-lockfiles test_crates_aeneas \
+        check-proof-plan check-path-attributes check-include-macros catalogs check-proof-modules proofs check-publish-deps \
         check-skip-messages check-pub-use check-test-runners check-lean-sorry check-wildcard-imports check-git-size \
-        check-env-reads check-rayon-in-once check-crate-size check-proof-modules; do
+        check-env-reads check-rayon-in-once check-crate-size; do
         # mkdir is atomic even on systems with Bash 3 (no wait -n).
         [[ -d $jobs/$check ]] && continue
         if ! mkdir "$jobs/$check" 2>/dev/null; then
             [[ -d $jobs/$check ]] && continue
             fail "cannot claim $check"
         fi
-        if [[ $check == check-proof-plan ]]; then
-            proof_plan
-        else
-            guard "$check"
-        fi
+        case "$check" in
+        test_*) unit_test "$check" ;;
+        check-proof-plan) proof_plan ;;
+        catalogs | proofs) "$check" ;;
+        *) guard "$check" ;;
+        esac
     done
 }
 
@@ -121,17 +118,18 @@ trap 'exit 143' TERM
 
 python3 scripts/check-format.py >"$format_log" 2>&1 &
 format=$!
-worker unit_test test_unshown &
-unshown=$!
-worker guard check-lockfiles &
-metadata=$!
-worker catalogs &
-catalog_checks=$!
-worker proofs &
-proof_checks=$!
+# Leave room for rustfmt and the subprocesses of the proof plan.
+cpus=$(nproc 2>/dev/null || echo 4)
+workers=4
+if ((cpus >= 8)); then workers=8; fi
+pids=()
+for ((i=0; i<workers; i++)); do
+    worker &
+    pids+=($!)
+done
 
 failed=false
-for pid in "$unshown" "$metadata" "$catalog_checks" "$proof_checks"; do
+for pid in "${pids[@]}"; do
     wait "$pid" || failed=true
 done
 echo "check-before-commit: check-format"

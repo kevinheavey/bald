@@ -302,6 +302,7 @@ class Modules(dict):
         super().__init__()
         self.imports = {}
         self.paths = {}
+        self.standalone = set()
         self.standalone_users = None
 
     def imported(self, path):
@@ -316,10 +317,15 @@ def modules():
     found = Modules()
     control, aeneas, verification = PROOFS
     for path in verification.glob("*.lean"):
+        found.standalone.add(path)
         found.setdefault(path.stem, set()).add(path)
     for path in aeneas.rglob("*.lean"):
-        home = control if path.is_relative_to(control) else aeneas
-        name = path.relative_to(home).with_suffix("").as_posix()
+        # rglob already gives us the common prefix. Control files also
+        # have their own import root, even when a module name coincides.
+        parts = path.parts[len(aeneas.parts):]
+        if parts[0] == control.name:
+            parts = parts[1:]
+        name = "/".join(parts).removesuffix(".lean")
         found.setdefault(name, set()).add(path)
     return found
 
@@ -327,9 +333,9 @@ def modules():
 def imported(path, known):
     """The proof files that this one imports."""
     # The files right in `verification` are compiled without the others, some of which have the same name.
-    alone = path.is_relative_to(PROOFS[-1]) and not path.is_relative_to(PROOFS[-2])
+    alone = path in known.standalone
     return [other for name in re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", path.read_text(), re.M)
-            for other in known.get(name.replace(".", "/"), ()) if not (alone and other.is_relative_to(PROOFS[-2]))]
+            for other in known.get(name.replace(".", "/"), ()) if not alone or other in known.standalone]
 
 
 def closure(names, known):
@@ -345,17 +351,17 @@ def closure(names, known):
 
 def dependents(files, known):
     """The modules right in `verification` that import one of these files, and that no other such module imports."""
+    todo = [ROOT / path for path in files if re.fullmatch(r"verification/[^/]+\.lean", path)]
+    if not todo:
+        return []
     if known.standalone_users is None:
         users = {}
-        for paths in known.values():
-            for path in paths:
-                if path.parent == PROOFS[-1]:
-                    users.setdefault(path, set())
-                    for other in known.imported(path):
-                        users.setdefault(other, set()).add(path)
+        for path in known.standalone:
+            users.setdefault(path, set())
+            for other in known.imported(path):
+                users.setdefault(other, set()).add(path)
         known.standalone_users = users
     users = known.standalone_users
-    todo = [ROOT / path for path in files if re.fullmatch(r"verification/[^/]+\.lean", path)]
     reached = set()
     while todo:
         path = todo.pop()
