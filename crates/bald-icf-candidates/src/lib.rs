@@ -9,8 +9,8 @@ use bald_elf_types::{
 };
 use bald_icf_prefilter::addrsig::MarkedSections;
 use bald_icf_relocations::{field, preserved, size_value};
-use bald_icf_types::{CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
-use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex};
+use bald_icf_types::{CandidateId, IcfMode, Target, fde_identity_end, h};
+use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex, Frame};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
 use bald_name_table::keyed::Keys;
 use bald_resolve_types::{Definition, Resolution};
@@ -244,7 +244,27 @@ fn scan<'link>(
                     scan.lsda.exidx.push((s.sh_link, SectionId::from_usize_unchecked(si)));
                     continue;
                 }
-                let name = obj.section_name(s);
+                let name = obj.section_name_at(si);
+                // Exclude discarded sections and those named by --keep-unique.
+                let mut consider = || {
+                    let section = InputSectionId::from_usize_unchecked(fi, si);
+                    if !dead.is_some_and(|d| d[si]) && (keep_unique.is_empty() || !keep_unique.contains(&section)) {
+                        scan.candidates.push(section.section());
+                    }
+                };
+                // Ordinary text is eligible under either driver. Test it
+                // before the special names and data-section rules below.
+                let text_name = name == b".text" || name.starts_with(b".text.");
+                if text_name
+                    && s.sh_type == SHT_PROGBITS
+                    && s.sh_flags & (SHF_EXECINSTR | SHF_ALLOC | SHF_WRITE | SHF_LINK_ORDER)
+                        == SHF_EXECINSTR | SHF_ALLOC
+                {
+                    if lld || s.sh_size != 0 {
+                        consider();
+                    }
+                    continue;
+                }
                 if let Some(suffix) = name.strip_prefix(b".gcc_except_table.") {
                     // Only GNU folding matches exception tables by function name.
                     if !lld {
@@ -283,12 +303,7 @@ fn scan<'link>(
                     && !bald_elf_types::is_c_identifier(name)
                     && s.sh_flags & SHF_LINK_ORDER == 0;
                 let text = s.sh_flags & SHF_EXECINSTR != 0
-                    && (lld_eligible
-                        || !lld
-                            && (name == b".text"
-                                || name.starts_with(b".text.")
-                                || name == b".ltext"
-                                || name.starts_with(b".ltext.")));
+                    && (lld_eligible || !lld && (text_name || name == b".ltext" || name.starts_with(b".ltext.")));
                 let rodata = s.sh_flags & (SHF_EXECINSTR | SHF_MERGE | SHF_TLS) == 0
                     && (lld_eligible
                         || !lld
@@ -298,15 +313,8 @@ fn scan<'link>(
                                         || name.starts_with(b".rodata.")
                                         || name == b".lrodata"
                                         || name.starts_with(b".lrodata."))));
-                if (text || rodata)
-                    && s.sh_flags & SHF_ALLOC != 0
-                    && (s.sh_flags & SHF_WRITE == 0 || relro)
-                    && !dead.is_some_and(|d| d[si])
-                    // --keep-unique: named as something that must not
-                    // share an address with an identical twin.
-                    && !keep_unique.contains(&InputSectionId::from_usize_unchecked(fi, si))
-                {
-                    scan.candidates.push(SectionId::from_usize_unchecked(si));
+                if (text || rodata) && s.sh_flags & SHF_ALLOC != 0 && (s.sh_flags & SHF_WRITE == 0 || relro) {
+                    consider();
                 }
             }
             scan
@@ -393,7 +401,7 @@ fn number<'link>(
 /// unattributable and therefore ineligible for folding.
 pub struct CandidateContext<'a> {
     pub relocations: RelocationContext<'a>,
-    pub fde_indexes: &'a [Option<FdeIndex>],
+    pub fde_indexes: &'a [Option<FdeIndex<'a>>],
     pub lsda_indexes: &'a [LsdaIndex<'a>],
 }
 
@@ -767,7 +775,7 @@ fn hash_cfi(
     section: InputSectionId,
     mut lsda: Option<SectionId>,
     find_lsda: bool,
-    (index, fdes): (&FdeIndex, &[FdeRef]),
+    (index, fdes): (&FdeIndex<'_>, &[Frame<'_>]),
     seed: &mut u64,
     targets: &mut TargetBuilder<'_>,
 ) -> Option<Option<SectionId>> {
@@ -781,7 +789,18 @@ fn hash_cfi(
         let owner = &context.files[section.file().index()];
         owner.section_name(&owner.sections[section.section().index()]).starts_with(b".gcc_except_table")
     };
-    for fde in fdes {
+    for frame in fdes {
+        let fde = match frame {
+            Frame::PcOnly(plain) => {
+                let keys = Keys::get();
+                *seed = h(h(*seed, u64::from(plain.kind)), plain.anchor);
+                hash_bytes(keys, seed, plain.body);
+                hash_bytes(keys, seed, plain.cie);
+                continue;
+            }
+            Frame::Relocated(fde) => fde,
+            Frame::Excluded => return None,
+        };
         let bytes = obj.section_bytes(fde.eh_shndx.index()).ok()?;
         let relas = index.relocations(obj, fde.eh_shndx)?;
         for (cie, offset, len) in [(false, fde.off, fde.len), (true, fde.cie_off, fde.cie_len)] {
@@ -840,13 +859,8 @@ pub fn build_candidate(
     let (lsda, find_lsda) = if relocations.binding.lld {
         // LLD excludes an FDE whose CIE advertises an LSDA, regardless of
         // the exception section's spelling.
-        for fde in records {
-            let bytes = obj.section_bytes(fde.eh_shndx.index()).ok()?;
-            let cie = bytes.get(fde.cie_off as usize..(fde.cie_off + fde.cie_len) as usize)?;
-            let augmentation = cie.get(9..)?.split(|&byte| byte == 0).next()?;
-            if augmentation.contains(&b'L') {
-                return None;
-            }
+        if records.iter().any(|frame| matches!(frame, Frame::Excluded)) {
+            return None;
         }
         // LLD ignores the rest of the CFI and so folds code that unwinds
         // differently (a cold part in another frame of its hot part), which

@@ -1,20 +1,46 @@
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, records};
 use bald_elf_abi::Rela;
-use bald_icf_types::{FdeRef, target_record::CompactTarget};
+use bald_elf_types::Arch;
+use bald_icf_relocations::field;
+use bald_icf_types::{FdeRef, fde_identity_end, target_record::CompactTarget};
 use bald_input_types::{InputSectionId, ObjectFile, SectionId};
 use bald_reloc_records::Relocations;
-use rustc_hash::FxHashMap;
+
+/// Exact fold identity when the only relocation rewrites the entire PC field.
+/// The FDE contributes its PC offset within the function and the bytes after
+/// the field, without trailing DW_CFA_nop padding. Its CIE contributes every
+/// byte. Both slices borrow the original unwind section.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PcOnly<'a> {
+    pub kind: u32,
+    pub anchor: u64,
+    pub body: &'a [u8],
+    pub cie: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+pub enum Frame<'a> {
+    PcOnly(PcOnly<'a>),
+    /// Additional targets or a PC field whose input bits survive relocation.
+    Relocated(FdeRef),
+    /// LLD mode keeps a function whose CIE advertises an LSDA unique.
+    Excluded,
+}
 
 /// A file's FDEs grouped by the section they describe, in record order.
 /// Dense section offsets locate ranges without searching per candidate.
-pub struct FdeIndex {
+pub struct FdeIndex<'a> {
     offsets: Vec<u32>,
-    fdes: Vec<FdeRef>,
+    fdes: Vec<Frame<'a>>,
     normalized: Vec<(SectionId, Vec<Rela>)>,
 }
-impl FdeIndex {
-    fn new(section_count: usize, mut map: Vec<(u32, FdeRef)>, normalized: Vec<(SectionId, Vec<Rela>)>) -> Option<Self> {
+impl<'link> FdeIndex<'link> {
+    fn new(
+        section_count: usize,
+        mut map: Vec<(u32, Frame<'link>)>,
+        normalized: Vec<(SectionId, Vec<Rela>)>,
+    ) -> Option<Self> {
         // Stable: each section keeps its original FDE record order.
         map.sort_by_key(|&(section, _)| section);
         let total = u32::try_from(map.len()).ok()?;
@@ -60,7 +86,7 @@ impl FdeIndex {
     /// Resolve a candidate's cached record range without treating an
     /// out-of-bounds range as an empty unwind description.
     #[inline]
-    fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[FdeRef]> {
+    fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[Frame<'link>]> {
         self.fdes.get(span.start as usize..span.end as usize)
     }
 }
@@ -96,11 +122,14 @@ pub struct CandidateFrames {
     span: std::ops::Range<u32>,
 }
 
-pub type FrameRecords<'a> = (&'a FdeIndex, &'a [FdeRef]);
+pub type FrameRecords<'a> = (&'a FdeIndex<'a>, &'a [Frame<'a>]);
 
 impl CandidateFrames {
     #[inline]
-    pub fn lookup(indexes: &[Option<FdeIndex>], section: InputSectionId) -> Option<(Self, &FdeIndex, &[FdeRef])> {
+    pub fn lookup<'a>(
+        indexes: &'a [Option<FdeIndex<'a>>],
+        section: InputSectionId,
+    ) -> Option<(Self, &'a FdeIndex<'a>, &'a [Frame<'a>])> {
         let index = indexes[section.file().index()].as_ref()?;
         let span = index.span(section.section());
         let records = index.checked_records(&span)?;
@@ -118,7 +147,7 @@ impl CandidateFrames {
     pub fn pair<'a>(
         &self,
         other: &Self,
-        indexes: &'a [Option<FdeIndex>],
+        indexes: &'a [Option<FdeIndex<'a>>],
     ) -> Option<(FrameRecords<'a>, FrameRecords<'a>)> {
         let (Some(left), Some(right)) = (&indexes[self.section.file().index()], &indexes[other.section.file().index()])
         else {
@@ -135,13 +164,15 @@ impl CandidateFrames {
 /// resolved to its target section. None when .eh_frame does not parse
 /// cleanly — an FDE we cannot attribute could belong to any section, so the
 /// whole file is then ineligible.
-pub fn fde_index(
-    obj: &ObjectFile,
+pub fn fde_index<'link>(
+    obj: &ObjectFile<'link>,
+    arch: Arch,
+    lld: bool,
     eh_frames: &[SectionId],
     candidate_count: usize,
     keep: impl Fn(SectionId) -> bool,
-) -> Option<FdeIndex> {
-    let mut map: Vec<(u32, FdeRef)> = Vec::new();
+) -> Option<FdeIndex<'link>> {
+    let mut map: Vec<(u32, Frame<'link>)> = Vec::new();
     let mut normalized = Vec::new();
     for &section in eh_frames {
         let ei = section.index();
@@ -158,8 +189,8 @@ pub fn fde_index(
             Relocations::Full(owned.as_ref()?)
         };
         u32::try_from(relas.len()).ok()?;
-        // off -> (len, relocation range)
-        let mut cies: FxHashMap<u32, (u32, (u32, u32))> = FxHashMap::default();
+        // CIEs arrive in offset order. Most FDEs use the latest one.
+        let mut cies = Vec::new();
         // Records come in offset order, so in a sorted table each one's
         // relocations start where the previous record's search stopped.
         let mut cursor = 0usize;
@@ -186,15 +217,30 @@ pub fn fde_index(
             let pos_u32 = u32::try_from(pos).ok()?;
             let record_len = u32::try_from(record.total_len()).ok()?;
             if record.is_cie() {
-                cies.insert(pos_u32, (record_len, range(pos_u32, record_len)));
+                let cie = &bytes[pos..record.end()];
+                // Check the augmentation once, even when thousands of FDEs
+                // share a CIE. Short CIEs were already ineligible in LLD mode.
+                let allowed = !lld
+                    || cie.get(9..).is_some_and(|tail| {
+                        let augmentation = tail.split(|&byte| byte == 0).next().unwrap_or_default();
+                        !augmentation.contains(&b'L')
+                    });
+                cies.push((pos_u32, record_len, range(pos_u32, record_len), allowed));
             } else {
                 let cie_off = u32::try_from(record.id_offset()).ok()?.checked_sub(record.id().try_into().ok()?)?;
-                let (cie_len, cie_relas) = *cies.get(&cie_off)?;
+                let &(_, cie_len, cie_relas, allowed) = match cies.last() {
+                    Some(last) if last.0 == cie_off => last,
+                    _ => &cies[cies.binary_search_by_key(&cie_off, |entry| entry.0).ok()?],
+                };
                 let fde_relas = range(pos_u32, record_len);
                 // pc_begin follows the record's CIE-pointer field.
                 let want = (record.id_offset() + 4) as u64;
                 let (first, count) = fde_relas;
-                let r = relas.slice(first as usize..(first + count) as usize).iter().find(|r| r.r_offset == want)?;
+                let r = if count == 1 {
+                    relas.get(first as usize).filter(|r| r.r_offset == want)?
+                } else {
+                    relas.slice(first as usize..(first + count) as usize).iter().find(|r| r.r_offset == want)?
+                };
                 let si = r.sym() as usize;
                 if si >= obj.symbols.len() {
                     return None;
@@ -208,10 +254,27 @@ pub fn fde_index(
                 if map.is_empty() {
                     map.reserve(candidate_count.min(4096));
                 }
-                map.push((
-                    target.index() as u32,
-                    FdeRef {
-                        eh_shndx: SectionId::from_usize_unchecked(ei),
+                // A sole relocation has to be the PC just validated above.
+                // Its kind determines the width and the surviving bits. Equal
+                // records thus take the same path even across input files.
+                let frame = if !allowed {
+                    Frame::Excluded
+                } else if count == 1
+                    && cie_relas.1 == 0
+                    && let (width, 0) = field(arch, r.rtype())
+                {
+                    let start = (want as usize + width).min(record.end());
+                    let end = fde_identity_end(bytes, start, record.end());
+                    let anchor = obj.symbols[si].st_value.wrapping_add(r.r_addend as u64);
+                    Frame::PcOnly(PcOnly {
+                        anchor,
+                        kind: r.rtype(),
+                        body: &bytes[start..end],
+                        cie: &bytes[cie_off as usize..(cie_off + cie_len) as usize],
+                    })
+                } else {
+                    Frame::Relocated(FdeRef {
+                        eh_shndx: section,
                         off: pos_u32,
                         len: record_len,
                         cie_off,
@@ -219,8 +282,9 @@ pub fn fde_index(
                         relocations_sorted: true,
                         fde_relas,
                         cie_relas,
-                    },
-                ));
+                    })
+                };
+                map.push((target.index() as u32, frame));
             }
         }
         if let Some(records) = owned {

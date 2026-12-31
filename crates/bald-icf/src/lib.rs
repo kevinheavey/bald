@@ -93,7 +93,7 @@ pub fn compute(
             if count == 0 {
                 return None;
             }
-            fde_index(obj, eh_frames, count, |section| {
+            fde_index(obj, arch, policy.binding.lld, eh_frames, count, |section| {
                 locations.ids().contains(InputSectionId::from_usize_unchecked(file, section.index()))
             })
         })

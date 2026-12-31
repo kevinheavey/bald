@@ -198,7 +198,7 @@ impl<'a> TargetBuilder<'a> {
     pub fn reserve(&mut self, additional: usize) {
         self.values.reserve(additional);
     }
-    #[inline]
+    #[inline(always)]
     pub fn push(&mut self, target: Target) {
         self.seed = h(self.seed, static_seed(target));
         self.values.push(CompactTarget::from_view(target, self.context));

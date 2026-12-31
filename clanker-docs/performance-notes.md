@@ -7414,6 +7414,28 @@ with eight threads and `--no-fork --stats` took 35.52 → 34.77 billion
 user instructions on x86-64 Chromium and 53.96 → 53.22 billion on Arm64.
 The outputs matched with the build ID disabled.
 
+### Reuse unwind data during identical code folding
+
+[yauld checks for exception tables through the CIE](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/ICF.cpp#L136-L162).
+Bald also checks that the code unwinds the same way, including in LLD
+mode (gold PR 23482). On the Chromium captures every FDE of a surviving
+candidate had a single PC relocation and no CIE relocations. There were
+699,097 of these on x86-64 and 685,804 on Arm64.
+
+The index now reads the CIE augmentation once. Where the relocation
+overwrites the whole PC field, it saves the PC offset within the function,
+the relocation kind and slices of the FDE instructions and CIE. Both
+hashing and exact comparison can use those values directly. Other records
+still go through the relocation-aware comparison. On the same short
+release checks this and the candidate scan changes took Chromium from
+34.78 to 34.00 billion user instructions on x86-64 and 53.22 to 52.45
+billion on Arm64. Outputs matched.
+
+I also tried filtering by size, relocation count and a sample of relocation
+offsets and types ahead of the byte fingerprint. Even in the candidate
+scan, the extra table and reads failed to save time consistently on this
+host. Keep the byte fingerprint as the first filter.
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

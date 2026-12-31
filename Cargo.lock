@@ -6970,10 +6970,11 @@ dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
  "bald-elf-abi",
+ "bald-elf-types",
+ "bald-icf-relocations",
  "bald-icf-types",
  "bald-input-types",
  "bald-reloc-records",
- "rustc-hash",
 ]
 
 [[package]]

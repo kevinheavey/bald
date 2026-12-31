@@ -12,10 +12,11 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-eh-frame-read.workspace = true
 bald-elf-abi.workspace = true
+bald-elf-types.workspace = true
+bald-icf-relocations.workspace = true
 bald-icf-types.workspace = true
 bald-input-types.workspace = true
 bald-reloc-records.workspace = true
-rustc-hash.workspace = true
 
 [lints]
 workspace = true

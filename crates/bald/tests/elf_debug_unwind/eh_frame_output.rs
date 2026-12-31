@@ -240,6 +240,39 @@ fn an_unasked_header_refuses_no_unwind_records() {
 }
 
 #[test]
+fn icf_compares_pc_offsets_and_cie_bytes_but_ignores_fde_padding() {
+    use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
+    let dir = scratch_dir();
+    assemble(&dir, "main", ".text\n.globl _start\n_start: ret\n.data\n.globl probes\nprobes: .quad a,b,c,d,e\n");
+    // All five functions have identical code. Changing only the PC offset,
+    // a CIE rule or an FDE rule must keep a distinct copy. Extra trailing
+    // DW_CFA_nop bytes may change the record length without changing a rule.
+    for (name, pc, rule, tail) in
+        [("a", 0, 8, ""), ("b", 0, 8, ".zero 8"), ("c", 1, 8, ""), ("d", 0, 16, ""), ("e", 0, 8, ".byte 0x0e,16")]
+    {
+        let frame = raw_eh_frame(1, "zR", 0x1b, ".long", &[(&format!("{name}+{pc}-."), 4)])
+            .replace("0x0c,7,8", &format!("0x0c,7,{rule}"))
+            .replace("\t.balign 4", &format!("\t{tail}\n\t.balign 4"));
+        let source = format!(
+            ".section .text.{name},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n\
+             {name}: .fill 7,1,0x90\nret\n.size {name},.-{name}\n{frame}"
+        );
+        assemble(&dir, name, &source);
+    }
+    for driver in ["ld", "ld.lld"] {
+        linked(&dir, driver, &["--icf=all", "main.o", "a.o", "b.o", "c.o", "d.o", "e.o", "-o", "out"]);
+        let image = dir.join("out");
+        let bytes = read_at_va(&image, sym_addr(&image, "probes"), 40);
+        let pointers: Vec<_> = bytes.as_chunks::<8>().0.iter().map(|bytes| u64::from_le_bytes(*bytes)).collect();
+        assert_eq!(pointers[0], pointers[1], "{driver} kept padding in fold identity");
+        let mut distinct = pointers;
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "{driver} folded different unwind rules");
+    }
+}
+
+#[test]
 fn icf_reuse_does_not_carry_folds_across_personalities() {
     let dir = scratch_dir();
     let mut source =

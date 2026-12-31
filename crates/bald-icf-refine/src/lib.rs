@@ -2,7 +2,7 @@ use bald_elf_types::Arch;
 use bald_icf_relocations::{field, preserved};
 use bald_icf_types::target_record::{CompactTarget, TargetContext};
 use bald_icf_types::{FdeRef, fde_identity_end, h};
-use bald_icf_unwind::{Cand, FdeIndex};
+use bald_icf_unwind::{Cand, FdeIndex, Frame};
 use bald_input_types::{FileRef, ObjectFile, SectionId};
 use bald_reloc_records::Relocations;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
@@ -18,7 +18,7 @@ fn initial_seed(index: usize, candidate: Option<&Cand>) -> u64 {
 pub fn refine_classes(
     par: &bald_par::Par,
     files: &[FileRef],
-    fde_indexes: &[Option<FdeIndex>],
+    fde_indexes: &[Option<FdeIndex<'_>>],
     candidates: &[Option<Cand>],
     arch: Arch,
     target_context: &TargetContext,
@@ -153,10 +153,10 @@ fn within(
 /// section layout) and its trailing `DW_CFA_nop` padding are not compared.
 /// Compared in place: ICF compares hundreds of thousands of records.
 fn cfi_records_equal<const IS_FDE: bool>(
-    (left_object, left_index): (&ObjectFile, &FdeIndex),
+    (left_object, left_index): (&ObjectFile, &FdeIndex<'_>),
     left_fde: &FdeRef,
     left: (u32, u32),
-    (right_object, right_index): (&ObjectFile, &FdeIndex),
+    (right_object, right_index): (&ObjectFile, &FdeIndex<'_>),
     right_fde: &FdeRef,
     right: (u32, u32),
     arch: Arch,
@@ -236,7 +236,7 @@ fn targets_equal(classes: &[u32], left: &CompactTarget, right: &CompactTarget, c
 
 fn candidates_equal(
     files: &[FileRef],
-    fde_indexes: &[Option<FdeIndex>],
+    fde_indexes: &[Option<FdeIndex<'_>>],
     classes: &[u32],
     arch: Arch,
     left: &Cand,
@@ -274,6 +274,18 @@ fn candidates_equal(
         return false;
     }
     for (left_fde, right_fde) in left_fdes.iter().zip(right_fdes) {
+        // PcOnly is selected solely by relocation counts, offset and
+        // kind. A disagreement on that choice already prevents a fold.
+        let (left_fde, right_fde) = match (left_fde, right_fde) {
+            (Frame::PcOnly(left), Frame::PcOnly(right)) => {
+                if left != right {
+                    return false;
+                }
+                continue;
+            }
+            (Frame::Relocated(left), Frame::Relocated(right)) => (left, right),
+            _ => return false,
+        };
         if !cfi_records_equal::<true>(
             (left_object, left_index),
             left_fde,
