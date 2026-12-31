@@ -213,30 +213,150 @@ pub fn keeps_first(
         let definer = definers.get(name).filter(|&&(i, _)| i != REPLACED.0 && member(unchanged[i]));
         definer.is_some_and(|&(i, _)| archives.offered_before(name, &unchanged[i].name))
     }));
-    let among = |names: &[String], name: &str| names.binary_search_by(|n| n.as_str().cmp(name)).is_ok();
-    let requests = |o: &Record, name: &str| among(&o.uses, name) && !among(&o.weak_uses, name);
-    let fixed = |name: &str| {
-        let by = unchanged.iter().find(|o| !member(o) && requests(o, name));
-        by.is_some_and(|o| !archives.offered_before(name, &o.name))
-    };
     // From those names, of which a link has few, back to the requests
     // that lead to them.
+    let mut asked = Asked { unchanged, reads: 0, direct: None };
+    let mut fixed = |name: &str| asked.directly(name).is_some_and(|o| !archives.offered_before(name, &o.name));
     let mut leading: HashSet<&str> = names.into_iter().filter(|name| !fixed(name)).collect();
     let mut members: Vec<&&Record> = unchanged.iter().filter(|o| member(o)).collect();
-    loop {
+    let mut opens = |o: &Record| !definitions(o).any(&mut fixed);
+    for _ in 0..PASSES {
         if let Some(name) = leading.iter().find(|name| moved.contains(*name)) {
-            return Err(format!("the edit's use of `{name}` may change which definitions the link takes"));
+            return Err(may_change(name));
         }
         let before = leading.len();
         members.retain(|o| {
-            let leads = o.uses.iter().any(|name| leading.contains(name.as_str()) && !among(&o.weak_uses, name));
-            if leads && !definitions(o).any(fixed) {
+            let leads =
+                o.uses.iter().any(|name| leading.contains(name.as_str()) && o.weak_uses.binary_search(name).is_err());
+            if leads && opens(o) {
                 leading.extend(definitions(o));
             }
             !leads
         });
         if leading.len() == before {
             return Ok(());
+        }
+    }
+    // A chain of members takes a pass for each: look up who requests a name.
+    let mut askers: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, o) in members.iter().enumerate() {
+        requests(o).for_each(|name| askers.entry(name).or_default().push(i));
+    }
+    let mut work: Vec<&str> = leading.iter().copied().collect();
+    while let Some(name) = work.pop() {
+        if moved.contains(name) {
+            return Err(may_change(name));
+        }
+        // A member met again adds no name.
+        for i in askers.remove(name).into_iter().flatten().filter(|&i| opens(members[i])) {
+            work.extend(definitions(members[i]).filter(|name| leading.insert(name)));
+        }
+    }
+    Ok(())
+}
+
+/// The passes over a link's members before an index of their requests repays itself.
+const PASSES: usize = 4;
+
+fn may_change(name: &str) -> String {
+    format!("the edit's use of `{name}` may change which definitions the link takes")
+}
+
+/// Which input other than an archive's member first requests a name.
+struct Asked<'a> {
+    unchanged: &'a [&'a Record],
+    /// The names looked for in every input so far: an index repays itself after some.
+    reads: usize,
+    direct: Option<HashMap<&'a str, &'a Record>>,
+}
+
+impl<'a> Asked<'a> {
+    fn directly(&mut self, name: &str) -> Option<&'a Record> {
+        let mut direct = self.unchanged.iter().copied().filter(|o| !o.name.ends_with(')'));
+        self.reads += 1;
+        if self.reads <= 16 {
+            let among = |names: &[String]| names.binary_search_by(|n| n.as_str().cmp(name)).is_ok();
+            return direct.find(|o| among(&o.uses) && !among(&o.weak_uses));
+        }
+        let index = self.direct.get_or_insert_with(|| {
+            let mut index = HashMap::new();
+            direct.for_each(|o| requests(o).for_each(|name| _ = index.entry(name).or_insert(o)));
+            index
+        });
+        index.get(name).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Archives(Vec<String>);
+
+    impl Inputs<'static> for Archives {
+        fn open(&self, _: &str) -> Option<(String, &'static [u8])> {
+            None
+        }
+        fn member(&self, _: &str) -> Option<(String, &'static [u8])> {
+            None
+        }
+        fn members(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+        fn repeated(&self) -> Vec<&str> {
+            self.0.iter().map(String::as_str).collect()
+        }
+        fn unsearched(&self) -> Option<&str> {
+            None
+        }
+        fn offered_before(&self, _: &str, _: &str) -> bool {
+            true
+        }
+    }
+
+    fn record(name: String, defines: String, uses: String) -> Record {
+        Record { name, bound: vec![defines], uses: vec![uses], ..Record::default() }
+    }
+
+    /// Whether an edit that stops requesting `f0` keeps what the link takes, where member `i` of `count` defines
+    /// `f{i}` and requests the next one's, and several members offer the last one's and `others`.
+    fn keeps(count: usize, broken: Option<usize>, others: usize) -> bool {
+        let link = |i: usize| if broken == Some(i) { "none".into() } else { format!("f{}", i + 1) };
+        let mut records: Vec<_> =
+            (0..count).map(|i| record(format!("l.a(m{i}.o)"), format!("f{i}"), link(i))).collect();
+        records.extend((0..others).map(|i| record(format!("l.a(x{i}.o)"), format!("x{i}"), "none".into())));
+        let unchanged: Vec<&Record> = records.iter().collect();
+        let mut repeated: Vec<_> = (0..others).map(|i| format!("x{i}")).collect();
+        repeated.push(format!("f{}", count - 1));
+        let old = record("a.o".into(), "a".into(), "f0".into());
+        keeps_first(&[&old], &unchanged, &[], &definers(&unchanged), &Archives(repeated)).is_ok()
+    }
+
+    #[test]
+    fn a_long_chain_of_members_leads_back_to_the_edit() {
+        for count in [1, 2, PASSES, PASSES + 1, 40] {
+            for others in [0, 40] {
+                assert!(!keeps(count, None, others), "{count} {others}");
+                for broken in 0..count - 1 {
+                    assert!(keeps(count, Some(broken), others), "{count} {broken} {others}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_direct_request_fixes_a_name_however_many_are_looked_for() {
+        let member = |i: usize| record(format!("l.a(m{i}.o)"), format!("f{i}"), "none".into());
+        let mut records: Vec<_> = (0..40).map(member).collect();
+        records.push(record("b.o".into(), "b".into(), "f39".into()));
+        records.push(Record { weak_uses: vec!["f7".into()], ..record("c.o".into(), "c".into(), "f7".into()) });
+        let unchanged: Vec<&Record> = records.iter().collect();
+        let mut asked = Asked { unchanged: &unchanged, reads: 0, direct: None };
+        for _ in 0..2 {
+            for i in 0..40 {
+                let by = asked.directly(&format!("f{i}")).map(|o| o.name.as_str());
+                assert_eq!(by, (i == 39).then_some("b.o"));
+            }
         }
     }
 }

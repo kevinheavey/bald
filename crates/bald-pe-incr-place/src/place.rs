@@ -215,16 +215,16 @@ pub fn place(
         }
     }
     use rayon::prelude::*;
-    let old: FxHashMap<&[u8], &SectionState> = par.iter(&detail.sections).map(|s| (s.key.as_slice(), s)).collect();
-    // Only definitions something else uses keep their addresses.
-    // Pinned definitions by their names' keys.
+    let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
     let key = bald_pe_incr_state::state::name_key;
-    // Each external definition's name key, hashed once and in parallel: a
-    // Debug object defines tens of thousands (0 for other symbols).
-    let symbols = object.symbols.par_iter(par);
-    let symbol_keys: Vec<u128> = symbols
-        .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(&s)) } else { 0 })
-        .collect();
+    // Each external symbol's name key (0 for others): a Debug object has tens of thousands.
+    let external = |s: bald_coff_types::Symbol| {
+        if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(&s)) } else { 0 }
+    };
+    let symbol_keys: Vec<u128> = match object.symbols.len() {
+        ..1024 => object.symbols.iter().map(external).collect(),
+        _ => object.symbols.par_iter(par).map(external).collect(),
+    };
     // Keeping a usable public entry avoids dirtying loader-table pages for
     // an ordinary code edit. Data and incompatible entries still move.
     let mut code_roots: FxHashMap<_, _> = detail
@@ -257,11 +257,11 @@ pub fn place(
             .collect();
         code_roots.retain(|key, _| current.contains(key));
     }
-    let unused_names: rustc_hash::FxHashSet<u128> = par
-        .iter(&detail.pinned)
-        .filter(|p| !code_roots.contains_key(&p.key) && state.movable(p.key))
-        .map(|p| p.key)
-        .collect();
+    let goes = |p: &Pinned| (!code_roots.contains_key(&p.key) && state.movable(p.key)).then_some(p.key);
+    let unused_names: rustc_hash::FxHashSet<u128> = match detail.pinned.len() {
+        ..1024 => detail.pinned.iter().filter_map(goes).collect(),
+        _ => par.iter(&detail.pinned).filter_map(goes).collect(),
+    };
     let unused = |key: u128| unused_names.contains(&key);
     let pinned: FxHashMap<u128, &Pinned> =
         detail.pinned.iter().filter(|p| !unused(p.key)).map(|p| (p.key, p)).collect();

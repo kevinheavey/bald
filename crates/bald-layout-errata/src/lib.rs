@@ -703,7 +703,8 @@ fn scan_file_a8(file: usize, obj: FileRef, layout: ErrataLayout<'_, '_>) -> Resu
         return Ok(sites);
     }
     let ranges = code_ranges_by(obj, &code, thumb_mapping_symbol)?;
-    for &(section, start, end) in &ranges {
+    for parts in ranges.chunk_by(|a, b| a.0 == b.0) {
+        let section = parts[0].0;
         let placement = layout.placements[file][section];
         let Some(output) = placement.out_sec.output_section() else {
             continue;
@@ -711,9 +712,11 @@ fn scan_file_a8(file: usize, obj: FileRef, layout: ErrataLayout<'_, '_>) -> Resu
         let osec = &layout.outsecs[output];
         let base = osec.addr + placement.offset;
         let bytes = obj.section_bytes(section)?;
-        let relocations = obj.relas_for(section)?;
+        // A section can have thousands of sites among millions of relocations.
+        let mut ordered = Vec::new();
+        let relocations = obj.relas_for(section)?.in_offset_order(&mut ordered);
         let big = layout.big_endian;
-        bald_arm_a8::scan(bytes, base, (start, end), big, |offset| {
+        let mut visit = |offset: usize| {
             let site = base + offset as u64;
             let at = || (osec.offset + placement.offset + offset as u64).get();
             if layout.veneer_route.get_at(site, at).is_some() {
@@ -722,7 +725,8 @@ fn scan_file_a8(file: usize, obj: FileRef, layout: ErrataLayout<'_, '_>) -> Resu
             let insn = bald_arm_a8::thumb32(bytes, offset, big);
             // A relocated branch goes to its symbol (the addend carries the
             // pipeline bias); a resolved one to what it encodes.
-            let target = match relocations.iter().find(|rela| rela.r_offset == offset as u64) {
+            let from = relocations.partition_point(|rela| rela.r_offset < offset as u64);
+            let target = match relocations.get(from).filter(|rela| rela.r_offset == offset as u64) {
                 Some(rela) => {
                     use bald_elf_arm::{R_ARM_THM_CALL, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24};
                     const R_ARM_THM_XPC22: u32 = 16;
@@ -759,7 +763,10 @@ fn scan_file_a8(file: usize, obj: FileRef, layout: ErrataLayout<'_, '_>) -> Resu
             if site & !0xfff == target & !0xfff {
                 sites.push(Site::new(file, section, offset));
             }
-        });
+        };
+        for &(_, start, end) in parts {
+            bald_arm_a8::scan(bytes, base, (start, end), big, &mut visit);
+        }
     }
     Ok(sites)
 }

@@ -157,7 +157,11 @@ pub fn dependencies_without(
     // Each definition's test may look its name up twice in the image's
     // tables, and a Debug object has tens of thousands: test them in parallel.
     use rayon::prelude::*;
-    let counted: Vec<bool> = object.symbols.par_iter(par).map(considered).collect();
+    let counted: Vec<bool> = if object.symbols.len() < 1024 {
+        object.symbols.iter().map(considered).collect()
+    } else {
+        object.symbols.par_iter(par).map(considered).collect()
+    };
     let declared = object.symbols.iter().enumerate().filter(|&(index, _)| counted[index]);
     let ordered: Vec<(usize, bald_coff_types::Symbol)> = declared
         .clone()

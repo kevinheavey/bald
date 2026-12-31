@@ -270,7 +270,11 @@ fn needed_keys(
 fn all_defined(par: &bald_par::Par, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
-    par.iter(objects).map_par(|par, (_, o)| defined_keys(par, o)).flatten().collect()
+    // A chain of members takes a round for each: one is not worth waking the pool.
+    let [(_, object)] = objects else {
+        return par.iter(objects).map_par(|par, (_, o)| defined_keys(par, o)).flatten().collect();
+    };
+    defined_keys(par, object).into_iter().collect()
 }
 
 /// Add the names `objects` need that nothing in the image defines, nor `defined` holds.
@@ -283,20 +287,20 @@ fn add_unresolved(
 ) {
     use rayon::prelude::*;
     let importable = |key: u128| state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok();
-    par.extend(
-        needed,
-        par.iter(objects).flat_map_iter(|(_, object)| {
-            object.symbols.iter().filter_map(|symbol| {
-                // Undefined externals (not commons, not weak) the link must resolve.
-                if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
-                    return None;
-                }
-                let key = name_key(object.symbol_name(&symbol));
-                let unresolved = state.resolve_key(key).is_none() && !collected(state, key) || state.weak_default(key);
-                (unresolved && !defined.contains(&key) && !importable(key)).then_some(key)
-            })
-        }),
-    );
+    let unresolved = |(_, object): &(usize, CoffObject<'_>)| -> Vec<u128> {
+        let need = |symbol: bald_coff_types::Symbol| {
+            // Undefined externals (not commons, not weak) the link must resolve.
+            if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
+                return None;
+            }
+            let key = name_key(object.symbol_name(&symbol));
+            let unresolved = state.resolve_key(key).is_none() && !collected(state, key) || state.weak_default(key);
+            (unresolved && !defined.contains(&key) && !importable(key)).then_some(key)
+        };
+        object.symbols.iter().filter_map(need).collect()
+    };
+    let [object] = objects else { return par.extend(needed, par.iter(objects).flat_map_iter(unresolved)) };
+    needed.extend(unresolved(object));
 }
 
 /// Whether the image has the object that defines a name, but not the

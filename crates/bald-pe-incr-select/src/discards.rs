@@ -36,7 +36,7 @@ pub fn policy_change<'a>(
             state.patch_comdats.contains_key(&k) || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
         })
     };
-    object.symbols.par_iter(par).zip(symbol_keys).find_map_first(|(symbol, &k)| {
+    let changed = |(symbol, &k): (bald_coff_types::Symbol, &u128)| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || keep.get(si).copied().flatten().is_none() {
             return None;
@@ -47,7 +47,12 @@ pub fn policy_change<'a>(
             Some(_) => false,
         };
         changed.then(|| object.symbol_name(&symbol))
-    })
+    };
+    // An edit can lay out thousands of small objects.
+    if object.symbols.len() < 1024 {
+        return object.symbols.iter().zip(symbol_keys).find_map(changed);
+    }
+    object.symbols.par_iter(par).zip(symbol_keys).find_map_first(changed)
 }
 
 /// Whether every COMDAT the object discards is one a full link would also

@@ -14795,3 +14795,16 @@ alignment ended (`Searched`).
 
 A PE link that keeps a state looked through all of an object's symbols for each associative COMDAT section, for one that others can name.
 This also slowed the first link: a DLL with 30,000 COMDAT functions, each with a table of private addresses, went from 17 to 0.27 s.
+
+A Wasm patch traced the names that several archive members offer back to the requests that lead to them, with a pass over all members for each
+step. With a chain of 16,000 members, a relink took 2 to 3 s (a full link 0.09), and takes 0.1: after four passes it looks requests up by name
+(`keeps_first`). The search for a direct request of such a name also uses an index after 16 names.
+
+`--fix-cortex-a8` looked for the relocation of each branch at a page's end from the start of its section's: with 524,288 calls in one
+section, it took 0.2 to 0.4 s longer than without the option, and now takes about as long.
+
+A PE patch woke the thread pool several times for each small object it laid out, and for each step along a chain of new members. Objects of
+fewer than 1,024 symbols are now read on one thread: an edit that loads a chain of 6,000 members went from 0.85 to 0.16 s.
+
+In GNU mode, a group of as-needed libraries where each next one is only needed by a member that the last one draws in still selects all
+inputs again for each library: 1,200 of them take 1.7 s, and 2,400 take 13 s (GNU ld takes 33 s for 1,200).
