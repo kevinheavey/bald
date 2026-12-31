@@ -185,10 +185,6 @@ theorem ifunc_noted (x : X86) (c : Std.U8) (z : Site) (loaded : z.alloc = true) 
       · exact quiet
     · exact quiet
 
-/-- The global with this number in the file. -/
-def globalAt (cx : FileCx) (n : Nat) : Option bald_input_types.GlobalId :=
-  if cx.obj.first_global.val ≤ n then cx.globals.val[n - cx.obj.first_global.val]? else none
-
 /-- The IFUNC of the image that a relocation names. -/
 def ifuncAt (cx : FileCx) (r : bald_elf_abi.Rela) : Option GotTarget := match globalAt cx (row r).symbol with
   | some g => if (cx.global_flags.val[g.val]?.getD 0#u8) &&& 16#u8 = 0#u8 then none else some (.Global g)
@@ -208,21 +204,6 @@ def ifuncsOf (cx : FileCx) (r : bald_elf_abi.Rela) : List GotTarget :=
 /-- Those of them that need a PLT entry with their address. -/
 def stubsOf (cx : FileCx) (head : bald_elf_abi.Shdr) (r : bald_elf_abi.Rela) : List GotTarget :=
   if stubbed cx.common.lld cx.common.pic (head.sh_flags &&& 1#u64 != 0#u64) (row r).code then ifuncsOf cx r else []
-
-theorem global_exact (cx : FileCx) (si : Std.Usize) : FileCx.global cx si = ok (globalAt cx si.val) := by
-  unfold FileCx.global globalAt
-  simp only [lift,bind_ok,bind_tc_ok]
-  have h := Usize.checked_sub_bv_spec si cx.obj.first_global
-  cases e : Usize.checked_sub si cx.obj.first_global with
-  | none =>
-    rw [e] at h
-    have : ¬cx.obj.first_global.val ≤ si.val := by scalar_tac
-    simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,bind_tc_ok,this,ite_false]
-  | some v =>
-    rw [e] at h
-    have : cx.obj.first_global.val ≤ si.val ∧ v.val = si.val - cx.obj.first_global.val := by constructor <;> scalar_tac
-    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_input_types.GlobalId) cx.globals v = ok cx.globals.val[v.val]? := rfl
-    simp only [core.option.Try.branch,get,bind_ok,bind_tc_ok,this.1,this.2,ite_true,core.option.Option.copied]
 
 /-- The same for a row of the table of a loaded section. -/
 theorem ifunc_row (x : X86) (c : Std.U8) (cx : FileCx) (listed_ : Listed cx) (machine : cx.obj.e_machine.val = 62) (shndx : Std.Usize) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela)

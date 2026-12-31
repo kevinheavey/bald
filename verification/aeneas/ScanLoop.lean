@@ -8,6 +8,31 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
+namespace Scan.Loop
+open bald_reloc_scan_loop
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- The global with this number in the file. -/
+def globalAt (cx : FileCx) (n : Nat) : Option bald_input_types.GlobalId :=
+  if cx.obj.first_global.val ≤ n then cx.globals.val[n - cx.obj.first_global.val]? else none
+
+theorem global_exact (cx : FileCx) (si : Std.Usize) : FileCx.global cx si = ok (globalAt cx si.val) := by
+  unfold FileCx.global globalAt
+  simp only [lift,bind_ok,bind_tc_ok]
+  have h := Usize.checked_sub_bv_spec si cx.obj.first_global
+  cases e : Usize.checked_sub si cx.obj.first_global with
+  | none =>
+    rw [e] at h
+    have : ¬cx.obj.first_global.val ≤ si.val := by scalar_tac
+    simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,bind_tc_ok,this,ite_false]
+  | some v =>
+    rw [e] at h
+    have : cx.obj.first_global.val ≤ si.val ∧ v.val = si.val - cx.obj.first_global.val := by constructor <;> scalar_tac
+    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_input_types.GlobalId) cx.globals v = ok cx.globals.val[v.val]? := rfl
+    simp only [core.option.Try.branch,get,bind_ok,bind_tc_ok,this.1,this.2,ite_true,core.option.Option.copied]
+
+end Scan.Loop
+
 namespace Scan.Static
 open Scan.Forms bald_reloc_scan_loop bald_reloc_records
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -72,9 +97,86 @@ abbrev target : RelocScan X86 Std.U8 := X86.Insts.Bald_reloc_scan_loopRelocScanU
 /-- The x86-64 scan leaves out sections that are not loaded. -/
 theorem quiet_debug : RelocScan.DEBUG.default X86 Std.U8 = false := by simp only [RelocScan.DEBUG.default]
 
-theorem classify_exact (x : X86) (cx : FileCx) (r : bald_elf_abi.Rela) (a : Bool) {ifuncs : Bool} (c : Std.U8) (is : X86.class_of x cx.obj r = ok (.Ok c)) :
-    X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify ifuncs x cx r a = ok (.Ok (some c)) := by
-  simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify,is,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch]
+/-- A global keeps a fixed offset in this image when it is base-relative
+and neither preemptible, imported, indirect nor undefined weak. Locals
+need the absolute and IFUNC checks on their own symbol table entry. -/
+def imageTarget (cx : FileCx) (ifuncs : Bool) (n : Nat) : Bool :=
+  match Scan.Loop.globalAt cx n with
+  | none => cx.obj.symbols.val[n]?.any fun s =>
+    s.st_shndx != 65521#u16 && (!ifuncs || (s.st_info &&& 15#u8) != 10#u8)
+  | some g => cx.global_flags.val[g.val]?.any fun f => decide ((f &&& 61#u8) = 4#u8)
+
+theorem image_target_exact (cx : FileCx) (ifuncs : Bool) (si : Std.Usize) :
+    FileCx.bound_to_image ifuncs cx si = ok (imageTarget cx ifuncs si.val) := by
+  unfold FileCx.bound_to_image imageTarget
+  rw [Scan.Loop.global_exact]
+  cases found : Scan.Loop.globalAt cx si.val with
+  | none =>
+    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Sym)
+        cx.obj.symbols si = ok cx.obj.symbols.val[si.val]? := rfl
+    simp only [get,bind_ok,bind_tc_ok]
+    cases cx.obj.symbols.val[si.val]? with
+    | none => rfl
+    | some s =>
+      simp only [core.option.Option.is_some_and,Option.any,
+        FileCx.bound_to_image.closure.Insts.CoreOpsFunctionFnOnceTupleShared1SymBool.call_once,
+        bald_elf_abi.Sym.is_abs,bald_elf_abi.Sym.sym_type,bald_elf_abi.SHN_ABS,bald_elf_types.STT_GNU_IFUNC,
+        lift,bind_ok,bind_tc_ok]
+      by_cases abs : s.st_shndx = 65521#u16 <;> cases ifuncs <;> simp [abs]
+  | some g =>
+    have cast : (UScalar.cast .Usize g : Std.Usize).val = g.val := by
+      rw [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (by have : g.val < 2^32 := g.hBounds; scalar_tac)
+    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8)
+        cx.global_flags (UScalar.cast .Usize g) = ok cx.global_flags.val[g.val]? := by
+      change ok cx.global_flags.val[(UScalar.cast .Usize g : Std.Usize).val]? = _
+      rw [cast]
+    simp only [bald_input_types.GlobalId.index,get,bind_ok,bind_tc_ok]
+    cases cx.global_flags.val[g.val]? with
+    | none => rfl
+    | some f =>
+      have mask : GF_INTERPOSABLE = ok 1#u8 ∧ GF_DYNAMIC = ok 8#u8 ∧ GF_IFUNC = ok 16#u8 ∧
+          GF_UNDEFINED_WEAK = ok 32#u8 ∧ GF_BASE_REL = ok 4#u8 := by
+        simp only [GF_INTERPOSABLE,GF_DYNAMIC,GF_IFUNC,GF_UNDEFINED_WEAK,GF_BASE_REL]
+        repeat' first | constructor | rw [Straight.shl _ _ (by decide)] | rfl
+      obtain ⟨one,eight,sixteen,thirtyTwo,four⟩ := mask
+      simp only [one,eight,sixteen,thirtyTwo,four,lift,bind_ok,bind_tc_ok,Option.any,
+        show (4#u8 ||| (1#u8 ||| 8#u8 ||| 16#u8 ||| 32#u8) : Std.U8) = 61#u8 from by decide]
+
+/-- Only a PC32 or PLT32 use of such a target can bypass the class scan. -/
+def skipPC (ifuncs : Bool) (cx : FileCx) (r : bald_elf_abi.Rela) : Bool :=
+  (ifuncs || cx.common.pic) && decide ((row r).code = 2 ∨ (row r).code = 4) &&
+    !cx.common.gnu_hidden_calls &&
+    imageTarget cx ifuncs (row r).symbol
+
+theorem classify_exact (x : X86) (cx : FileCx) (r : bald_elf_abi.Rela) (a : Bool) {ifuncs : Bool}
+    (c : Std.U8) (is : X86.class_of x cx.obj r = ok (.Ok c)) :
+    X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify ifuncs x cx r a =
+      ok (.Ok (if skipPC ifuncs cx r then none else some c)) := by
+  obtain ⟨t,rt,vt⟩ := code r
+  obtain ⟨u,ru,vu⟩ := symbol r
+  have cast : (UScalar.cast .Usize u : Std.Usize).val = (row r).symbol := by
+    rw [UScalar.cast_val_eq,← vu]
+    exact Nat.mod_eq_of_lt (by have : u.val < 2^32 := u.hBounds; scalar_tac)
+  simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify,skipPC,is,rt,← vt,ru,cast,
+    image_target_exact,bind_ok,bind_tc_ok,lift,core.result.Result.Insts.CoreOpsTry.branch]
+  cases ifuncs <;> by_cases pic : cx.common.pic = true <;>
+    simp [pic] <;> split
+  all_goals try
+    rename_i a b
+    have e : ¬t.val = 2 := fun h => a (UScalar.eq_of_val_eq h)
+    have f : ¬t.val = 4 := fun h => b (UScalar.eq_of_val_eq h)
+    simp [e,f,bind_ok,bind_tc_ok]
+  all_goals
+    have pc : (row r).code = 2 ∨ (row r).code = 4 := by rw [← vt]; decide
+    cases h : cx.common.gnu_hidden_calls <;> simp [vt,pc,h,bind_ok,bind_tc_ok]
+    split <;> rfl
+
+theorem fixed_pc (cx : FileCx) (r : bald_elf_abi.Rela) (pic : cx.common.pic = false) : skipPC false cx r = false := by
+  simp [skipPC,pic]
+
+#print axioms image_target_exact
+#print axioms classify_exact
 
 theorem absolute_total (x : X86) (c : Std.U8) : ∃ b, X86.Insts.Bald_reloc_scan_loopRelocScanU8.absolute x c = ok b := by
   have abs64 : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_ABS64 = ok 2#u8 := by
@@ -377,7 +479,7 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
   · have next_ := one.elim (fun h => single h.2) fun h => absurd (always h.2.2) (by decide)
     refine ⟨1#usize,x,text,a1,?_,Nat.le_refl _,lt,next_,rfl,rfl,got1,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
     unfold scan_relocation
-    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,fixed_pc _ _ pic,quiet_debug,
       core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift]
   rcases one with ⟨zero,alone⟩ | ⟨one,⟨y,rfl,call⟩,_⟩
   · have : n = 0#usize := UScalar.eq_of_val_eq zero
@@ -389,7 +491,7 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
       exact ⟨a,b⟩
     refine ⟨1#usize,x,text,b,?_,Nat.le_refl _,lt,single alone,rfl,rfl,gotb,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
     unfold scan_relocation
-    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,fixed_pc _ _ pic,quiet_debug,
       core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift,ite_true,scan_exact,site,bne_self_eq_false,still_.1,still_.2]
   · have : n = 1#usize := UScalar.eq_of_val_eq one
     subst this
@@ -405,7 +507,7 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
     refine ⟨2#usize,x,text,b',?_,by decide,by change i.val + 2 ≤ _; omega,double ⟨j,y,vj,(after j vj).1,call⟩,rfl,rfl,g.trans gotb,by rw [f]; change _ ≤ _ + (i.val + 2); omega,
       by change _ ≤ _ + (i.val + 2); omega⟩
     unfold scan_relocation
-    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,fixed_pc _ _ pic,quiet_debug,
       core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift,ite_true,scan_exact,site,
       show ((1#usize : Std.Usize) != 0#usize) = true by decide,rp,rq,rb,two.1,two.2]
 

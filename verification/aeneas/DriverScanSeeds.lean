@@ -182,9 +182,10 @@ private theorem skip {x : X86 (σ := σ)} (ready : Ready p x)
     simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves,full,pie,symbol,ready.direct,lift,bind_ok]
     rfl
   unfold scan_relocation
-  simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,
-    Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
-    core.result.Result.Insts.CoreOpsTry.branch,abs,need]
+  cases skipped : skipPC false (context p) r <;>
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,
+      Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,skipped,ite_true,quiet_debug,
+      core.result.Result.Insts.CoreOpsTry.branch,abs,need]
 
 def Direct (rows : Relocations) : Prop :=
   ∀ i r, Relocations.get rows i = ok (some r) → (row r).code = 2 ∨ (row r).code = 0

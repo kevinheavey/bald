@@ -57,6 +57,15 @@ impl RelocScan for X86<'_> {
     }
     #[inline(always)]
     fn classify<const IFUNCS: bool>(&self, cx: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u8>> {
+        // An ordinary PC-relative use needs no slot or loader action.
+        // At fixed addresses without IFUNCs the class table is cheap already.
+        if (IFUNCS || cx.common.pic)
+            && matches!(rela.rtype(), R_X86_64_PC32 | R_X86_64_PLT32)
+            && !cx.common.gnu_hidden_calls
+            && cx.bound_to_image::<IFUNCS>(rela.sym() as usize)
+        {
+            return Ok(None);
+        }
         Ok(Some(self.class_of(cx.obj, rela)?))
     }
     #[inline(always)]

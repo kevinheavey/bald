@@ -30,6 +30,217 @@ theorem named_ (n i : Std.Usize) (h : n.val < 2^32) (k : i.val < 2^32) : bald_in
   simp only [a,b,bind_ok,bind_tc_ok,cut] at rid
   exact rid.symm
 
+section
+open Scan.Slots
+
+theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31]) (moving : match s.gidx with
+    | some _ => s.flags &&& 14#u8 ≠ 2#u8
+    | none => ∀ x, s.cx.obj.symbols.val[s.si.val]? = some x → x.st_shndx.val ≠ 0xfff1) : X86.leaves_image x s = ok false := by
+  have weak (strong : s.flags &&& WEAK = 0#u8) : local_zero_weak s.flags = ok false := by
+    have : s.flags &&& 33#u8 ≠ 32#u8 := by
+      have all : ∀ b : BitVec 8, b &&& 32#8 = 0#8 → b &&& 33#8 ≠ 32#8 := by decide +kernel
+      intro h
+      exact all s.flags.bv ((UScalar.eq_equiv_bv_eq _ _).mp strong) ((UScalar.eq_equiv_bv_eq _ _).mp h)
+    simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
+      show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,show (32#u8 ||| 1#u8 : Std.U8) = 33#u8 from by decide,lift,bind_ok,bind_tc_ok,this,decide_false]
+  unfold X86.leaves_image
+  split
+  swap
+  · rfl
+  obtain ⟨b,rb⟩ : ∃ b : Bool, (match s.rtype with
+      | 2#uscalar => ok true | 4#uscalar => ok true | 24#uscalar => ok true | 13#uscalar => ok true | 15#uscalar => ok true | 25#uscalar => ok true
+      | 31#uscalar => ok true | _ => ok false : Result Bool) = ok b := by split <;> exact ⟨_,rfl⟩
+  refine (Straight.pass rb _).trans ?_
+  cases b
+  · rfl
+  simp only [ite_true]
+  cases gi : s.gidx with
+  | some g =>
+    simp only [gi] at moving
+    have absolute : absolute_global s.flags = ok false := by
+      simp only [absolute_global,GF_RELAXABLE,GF_BASE_REL,GF_DYNAMIC,show (1#u8 <<< 1#i32 : Result Std.U8) = ok 2#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
+        show (1#u8 <<< 2#i32 : Result Std.U8) = ok 4#u8 by rw [Straight.shl _ _ (by decide)]; rfl,show (1#u8 <<< 3#i32 : Result Std.U8) = ok 8#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
+        show (2#u8 ||| 4#u8 : Std.U8) = 6#u8 from by decide,show (6#u8 ||| 8#u8 : Std.U8) = 14#u8 from by decide,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moving,decide_false]
+    obtain ⟨w,rw_⟩ : ∃ w, local_zero_weak s.flags = ok w := by
+      simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
+        show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,lift,bind_ok,bind_tc_ok]
+      exact ⟨_,rfl⟩
+    rcases soft with strong | call
+    · simp only [weak strong,absolute,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+    · simp only [rw_,absolute,bind_ok,bind_tc_ok]
+      cases w
+      · rfl
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at call
+      rcases call with h | h
+      · rw [show s.rtype = 4#u32 from UScalar.eq_of_val_eq h]; exact (ite_eq_left rfl).trans ((Straight.pass (x := true) rfl _).trans rfl)
+      · rw [show s.rtype = 31#u32 from UScalar.eq_of_val_eq h]; exact (ite_eq_left rfl).trans ((Straight.pass (x := true) rfl _).trans rfl)
+  | none =>
+    simp only [gi] at moving
+    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Sym) s.cx.obj.symbols s.si = ok s.cx.obj.symbols.val[s.si.val]? := rfl
+    simp only [get,bind_ok,bind_tc_ok]
+    cases row_ : s.cx.obj.symbols.val[s.si.val]? with
+    | none => rfl
+    | some y =>
+      have := moving y row_
+      have other : ¬y.st_shndx = bald_elf_abi.SHN_ABS := by
+        simp only [bald_elf_abi.SHN_ABS]
+        exact fun h => this (by rw [h]; rfl)
+      simp only [core.option.Option.is_some_and,X86.leaves_image.closure.Insts.CoreOpsFunctionFnOnceTupleShared3SymBool.call_once,bald_elf_abi.Sym.is_abs,other,decide_false]
+
+/-- A type with a full class takes the full path, except for a call that an executable rewrites. -/
+theorem full_path (x : X86) {z : Site} {s : Full} (at_ : Site_ z s) (text : X86Section) (weak : weak_without_plt z text = ok false) (c : Std.U8) (high : c &&& 12#u8 ≠ 0#u8)
+    {a a' : Demands} (quiet : Noted c z a a') (away : s.rtype.val ∉ [19,20]) (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32) :
+    X86.site x c z text a = X86.full x s text a' (ident z.shndx.val z.index.val) := by
+  obtain ⟨u,ru,si⟩ := at_.symbol
+  have rtype : Site.rtype z = ok s.rtype := by rw [Site.rtype,← at_.row]; exact at_.type_
+  have si_ : Site.si z = ok s.si := by
+    simp only [Site.si,← at_.row,ru,bald_input_types.SymbolId.from_u32,bald_input_types.SymbolId.index,bind_ok,bind_tc_ok,si]
+  have gidx : Site.gidx z = ok s.gidx := by
+    simp only [Site.gidx,si_,bind_ok,bind_tc_ok,← at_.file]
+    exact at_.global
+  have flags_ : Site.flags z = ok s.flags := by
+    simp only [Site.flags,gidx,bind_ok,bind_tc_ok,← at_.file]
+    exact at_.flags
+  have built : bald_reloc_scan_x86_64.full_site z = ok s := by
+    simp only [bald_reloc_scan_x86_64.full_site,rtype,si_,gidx,flags_,bind_ok,bind_tc_ok,← at_.file,← at_.row]
+  have rewrites : X86.rewrites_call x z = ok false := by
+    have n1 : s.rtype ≠ 19#u32 := fun e => away (by rw [e]; decide)
+    have n2 : s.rtype ≠ 20#u32 := fun e => away (by rw [e]; decide)
+    unfold X86.rewrites_call
+    simp only [Site.shared,rtype,bind_ok,bind_tc_ok]
+    split
+    · simp only [n1,bald_elf_types.R_X86_64_TLSGD,ite_false]
+    · split
+      · rename_i h; exact absurd h n1
+      · rename_i h; exact absurd h n2
+      · rfl
+  have rid := named_ z.shndx z.index small.1 small.2
+  unfold Noted at quiet
+  unfold X86.site
+  simp only [(kind_exact c).1,(kind_exact c).2,lift,quiet,weak,shift.1,shift.2,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
+    show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,high,rid,rewrites,built]
+
+/-- The mask on a global rules out interposition, undefined weak
+references, absolute targets and IFUNCs. -/
+private theorem image_flags (f : Std.U8) (eq : f &&& 61#u8 = 4#u8) :
+    f.val % 2 = 0 ∧ f &&& 32#u8 = 0#u8 ∧ f &&& 14#u8 ≠ 2#u8 ∧ f &&& 16#u8 = 0#u8 := by
+  have all : ∀ b : BitVec 8, b &&& 61#8 = 4#8 →
+      b.toNat % 2 = 0 ∧ b &&& 32#8 = 0#8 ∧ b &&& 14#8 ≠ 2#8 ∧ b &&& 16#8 = 0#8 := by decide +kernel
+  obtain ⟨even,strong,moving,plain⟩ := all f.bv ((UScalar.eq_equiv_bv_eq _ _).mp eq)
+  exact ⟨even,(UScalar.eq_equiv_bv_eq _ _).mpr strong,fun e => moving ((UScalar.eq_equiv_bv_eq _ _).mp e),
+    (UScalar.eq_equiv_bv_eq _ _).mpr plain⟩
+
+private theorem image_not_ifunc {cx : FileCx} {r : bald_elf_abi.Rela}
+    (image : imageTarget cx true (row r).symbol = true) : ifuncsOf cx r = [] := by
+  have none_ : ifuncAt cx r = none := by
+    unfold imageTarget at image
+    unfold ifuncAt
+    cases e : globalAt cx (row r).symbol with
+    | some g =>
+      cases f : cx.global_flags.val[g.val]? with
+      | none => simp [e,f] at image
+      | some flags =>
+        simp [e,f] at image
+        simp only [f,Option.getD,(image_flags flags image).2.2.2,ite_true]
+    | none =>
+      cases s : cx.obj.symbols.val[(row r).symbol]? with
+      | none => simp [e,s] at image
+      | some sym =>
+        simp [e,s] at image
+        simp [image.2]
+  simp [ifuncsOf,none_]
+
+/-- On the full path a PC32 or PLT32 relocation with this target
+has no error, no dynamic relocation and no GOT entry. -/
+private theorem image_full (x : X86) (s : Full) (text : X86Section) (a : Demands)
+    (id : bald_input_types.SectionRelocationId) (pc : s.rtype.val = 2 ∨ s.rtype.val = 4)
+    (strong : s.flags &&& 32#u8 = 0#u8) (free : Full.interposable s = ok none)
+    (stays : X86.leaves_image x s = ok false) :
+    X86.full x s text a id = ok (.Ok 0#usize,a) := by
+  have shared : Full.shared s = ok s.cx.shared := rfl
+  have weak : Full.settled_weak s text.executable = ok false := by
+    unfold Full.settled_weak
+    simp only [shared,bind_ok,bind_tc_ok,weak_flag,WEAK,strong,bne_self_eq_false,lift,Bool.false_eq_true,ite_false,ite_self]
+  have pc' : s.rtype = 2#u32 ∨ s.rtype = 4#u32 := pc.imp UScalar.eq_of_val_eq UScalar.eq_of_val_eq
+  have reject : X86.reject_pie_absolute x s = ok (.Ok false) := by
+    unfold X86.reject_pie_absolute
+    rcases pc' with h | h <;> rw [h] <;> split
+    all_goals first | rfl | (refine (Straight.pass (x := false) rfl _).trans rfl)
+  have no_slot : X86.record_got_need x s text a = ok (.Ok 0#usize,a) := by
+    unfold X86.record_got_need
+    rcases pc' with h | h <;> rw [h] <;> rfl
+  have short : s.rtype ≠ bald_elf_types.R_X86_64_PC64 := by rcases pc' with h | h <;> rw [h,bald_elf_types.R_X86_64_PC64] <;> decide
+  unfold X86.full
+  simp only [shared,reject,weak,stays,free,no_slot,short,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+    bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
+  split
+  · rcases pc' with h | h <;> rw [h] <;> exact (Straight.pass (x := false) rfl _).trans rfl
+  · rfl
+
+
+/-- The bypass has the same effect as running the ordinary relocation
+site for any class byte, including one that selects the full path. -/
+theorem image_site (ifuncs : Bool) (x : X86) (z : Site) (known : Listed z.cx)
+    (text : X86Section) (c : Std.U8) (a : Demands) (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32)
+    (skip : skipPC ifuncs z.cx z.rela = true) :
+    X86.site x c z text a = ok (.Ok 0#usize,a) := by
+  simp only [skipPC,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true] at skip
+  obtain ⟨⟨⟨_,pc⟩,direct⟩,image⟩ := skip
+  obtain ⟨u,ru,vu⟩ := symbol z.rela
+  obtain ⟨t,rt,vt⟩ := code z.rela
+  have cast : (UScalar.cast .Usize u : Std.Usize).val = (row z.rela).symbol := by
+    rw [UScalar.cast_val_eq,← vu]
+    exact Nat.mod_eq_of_lt (by have : u.val < 2^32 := u.hBounds; scalar_tac)
+  obtain ⟨g,rg,mem⟩ := listed z.cx (UScalar.cast .Usize u)
+  have glob : globalAt z.cx (row z.rela).symbol = g := by
+    rw [global_exact,cast] at rg
+    simpa using rg
+  unfold imageTarget at image
+  rw [glob] at image
+  have flag : ∀ k, g = some k → ∀ f, z.cx.global_flags.val[k.val]? = some f → f &&& 61#u8 = 4#u8 := by
+    intro k found f flags_
+    simpa [found,flags_] using image
+  have even := fun k e f at_ => (image_flags f (flag k e f at_)).1
+  obtain ⟨f,rf,clean,strong,moving⟩ := flag_of z.cx known.known g mem
+    (fun f => f.val % 2 = 0 ∧ f &&& 32#u8 = 0#u8 ∧ f &&& 14#u8 ≠ 2#u8) (by decide)
+    (fun k e f at_ => by
+      obtain ⟨one,two,three,_⟩ := image_flags f (flag k e f at_)
+      exact ⟨one,two,three⟩)
+  let s : Full := ⟨z.cx,z.rela,t,UScalar.cast .Usize u,g,f⟩
+  have at_ : Site_ z s := ⟨⟨rt,⟨u,ru,rfl⟩,rg,rf⟩,rfl,rfl⟩
+  have gidx : Site.gidx z = ok g := by
+    simp only [Site.gidx,Site.si,ru,bald_input_types.SymbolId.from_u32,bald_input_types.SymbolId.index,bind_ok,bind_tc_ok,rg]
+  have flags_ : Site.flags z = ok f := by simp only [Site.flags,gidx,bind_ok,bind_tc_ok]; exact rf
+  have weak := strong_name z text flags_ strong
+  have quiet : Noted c z a a := by unfold Noted; rw [local_call_same a z (by simpa using direct),ite_self]
+  by_cases low : c &&& 12#u8 = 0#u8
+  · have free : Site.interposable z = ok none := by
+      simp only [Site.interposable,gidx,bind_ok,bind_tc_ok]
+      exact no_flag z.cx known.known g mem even
+    unfold X86.site
+    unfold Noted at quiet
+    simp only [(kind_exact c).1,(kind_exact c).2,lift,quiet,weak,shift.1,shift.2,bind_ok,bind_tc_ok,
+      Bool.false_eq_true,ite_false,show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,low,ite_true,free]
+  have types : s.rtype.val = 2 ∨ s.rtype.val = 4 := by rw [show s.rtype.val = (row z.rela).code from vt]; exact pc
+  have away : s.rtype.val ∉ [19,20] := by rcases types with h | h <;> rw [h] <;> decide
+  rw [full_path x at_ text weak c low quiet away small]
+  apply image_full x s text a _ types strong (Scan.Static.interposable s clean)
+  apply stays_inside x s (.inl strong)
+  dsimp only [s]
+  cases g with
+  | some _ => exact moving
+  | none =>
+    intro sym found
+    rw [cast] at found
+    simp [found] at image
+    exact image.1
+
+#print axioms stays_inside
+#print axioms image_site
+
+
+end
+
 /-- One relocation adds these uses of symbols and these slots, and `left` to the fields that the loader may have to write. -/
 structure Notes (uses : List (Id × ImportKind)) (new : List GotEntry) (left : List bald_input_types.SectionRelocationId) (a b : Demands) : Prop where
   honest : Honest b
@@ -158,6 +369,39 @@ theorem round (ifuncs : Bool) (x : X86) (cx : FileCx) (listed_ : Listed cx) (mac
   subst this
   obtain ⟨_,at_⟩ := scratch none
   obtain ⟨c,cls,isWord,site⟩ := ready.class_
+  have ordinary_class := classify_exact x cx r' true (ifuncs := ifuncs) c cls
+  by_cases skip : skipPC ifuncs cx r' = true
+  · -- The shortcut visits exactly one row. The site and IFUNC
+    -- calculations it omits would have left every demand unchanged.
+    simp only [skip,ite_true] at ordinary_class
+    have quiet := image_site ifuncs x ⟨cx,shndx,rows,i,r',true⟩ listed_ text c a
+      ⟨small.1,by change i.val < _; omega⟩ skip
+    obtain ⟨b,run,adds⟩ := site.2 a h (by omega) (by omega) (by omega) (by omega) (by omega)
+    have same : n = 0#usize ∧ b = a := by
+      have := run.symm.trans quiet
+      simpa using this
+    obtain ⟨rfl,eq⟩ := same
+    subst b
+    have pc : (row r').code = 2 ∨ (row r').code = 4 := by
+      simp only [skipPC,Bool.and_eq_true,decide_eq_true_eq] at skip
+      exact skip.1.1.2
+    have no_word : (row r').code ≠ 1 := by omega
+    refine ⟨1#usize,a,?_,rfl,h,adds.uses,adds.got,?_,?_,?_,?_⟩
+    · unfold scan_relocation
+      simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,
+        Bool.false_eq_true,ite_false,ordinary_class,quiet_debug,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.map_err]
+    · simpa only [no_word,decide_false,Bool.false_or] using adds.words
+    · cases ifuncs
+      · simp
+      simp [skipPC] at skip
+      simp [image_not_ifunc skip.2.2]
+    · cases ifuncs
+      · simp
+      simp [skipPC] at skip
+      simp [stubsOf,image_not_ifunc skip.2.2]
+    · constructor <;> omega
+  simp only [skip,ite_false] at ordinary_class
   have rid := named_ shndx i small.1 (by omega)
   obtain ⟨j,add,add',vj⟩ := Straight.plusSize i 1#usize (by change i.val + 1 ≤ _; omega)
   replace vj : j.val = i.val + 1 := vj
@@ -250,10 +494,10 @@ theorem round (ifuncs : Bool) (x : X86) (cx : FileCx) (listed_ : Listed cx) (mac
       cases ifuncs
       · have : a1 = a2 := by simpa using first
         subst this
-        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ordinary_class,quiet_debug,
           core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,bne_self_eq_false,still.1,still.2]
       · have first : scan_ifunc (target (σ := σ)) x c ⟨cx,shndx,rows,i,r',true⟩ a1 = ok (.Ok (),a2) := first
-        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ordinary_class,quiet_debug,
           core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,bne_self_eq_false,still.1,still.2,first]
     · constructor
       · omega
@@ -281,11 +525,11 @@ theorem round (ifuncs : Bool) (x : X86) (cx : FileCx) (listed_ : Listed cx) (mac
       cases ifuncs
       · have : a1 = a2 := by simpa using first
         subst this
-        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ordinary_class,quiet_debug,
           core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,
           show ((1#usize : Std.Usize) != 0#usize) = true by decide,rp,rq,rcb,two.1,two.2]
       · have first : scan_ifunc (target (σ := σ)) x c ⟨cx,shndx,rows,i,r',true⟩ a1 = ok (.Ok (),a2) := first
-        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+        simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ordinary_class,quiet_debug,
           core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,need,add,add',lift,ite_true,scan_exact,site,
           show ((1#usize : Std.Usize) != 0#usize) = true by decide,rp,rq,rcb,two.1,two.2,first]
     · intro keys is

@@ -50,9 +50,10 @@ theorem step (x : X86 (σ := σ)) (absolute : Bool)
     simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves,full,pie,symbol,direct,lift,bind_ok]
     rfl
   unfold scan_relocation
-  simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,
-    Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
-    core.result.Result.Insts.CoreOpsTry.branch,abs,need]
+  cases skipped : skipPC false cx r <;>
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,
+      Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,skipped,ite_true,quiet_debug,
+      core.result.Result.Insts.CoreOpsTry.branch,abs,need]
 
 #print axioms step
 end LinkReference.Equivalence.DriverScanDirect

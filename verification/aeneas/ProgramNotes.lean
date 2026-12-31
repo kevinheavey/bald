@@ -355,60 +355,6 @@ def Moving (cx : FileCx) (r : bald_elf_abi.Rela) : Prop := ∀ s : Full, Reads s
   | some _ => s.flags &&& 14#u8 ≠ 2#u8
   | none => ∀ x, s.cx.obj.symbols.val[s.si.val]? = some x → x.st_shndx.val ≠ 0xfff1
 
-theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31]) (moving : match s.gidx with
-    | some _ => s.flags &&& 14#u8 ≠ 2#u8
-    | none => ∀ x, s.cx.obj.symbols.val[s.si.val]? = some x → x.st_shndx.val ≠ 0xfff1) : X86.leaves_image x s = ok false := by
-  have weak (strong : s.flags &&& WEAK = 0#u8) : local_zero_weak s.flags = ok false := by
-    have : s.flags &&& 33#u8 ≠ 32#u8 := by
-      have all : ∀ b : BitVec 8, b &&& 32#8 = 0#8 → b &&& 33#8 ≠ 32#8 := by decide +kernel
-      intro h
-      exact all s.flags.bv ((UScalar.eq_equiv_bv_eq _ _).mp strong) ((UScalar.eq_equiv_bv_eq _ _).mp h)
-    simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
-      show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,show (32#u8 ||| 1#u8 : Std.U8) = 33#u8 from by decide,lift,bind_ok,bind_tc_ok,this,decide_false]
-  unfold X86.leaves_image
-  split
-  swap
-  · rfl
-  obtain ⟨b,rb⟩ : ∃ b : Bool, (match s.rtype with
-      | 2#uscalar => ok true | 4#uscalar => ok true | 24#uscalar => ok true | 13#uscalar => ok true | 15#uscalar => ok true | 25#uscalar => ok true
-      | 31#uscalar => ok true | _ => ok false : Result Bool) = ok b := by split <;> exact ⟨_,rfl⟩
-  refine (Straight.pass rb _).trans ?_
-  cases b
-  · rfl
-  simp only [ite_true]
-  cases gi : s.gidx with
-  | some g =>
-    simp only [gi] at moving
-    have absolute : absolute_global s.flags = ok false := by
-      simp only [absolute_global,GF_RELAXABLE,GF_BASE_REL,GF_DYNAMIC,show (1#u8 <<< 1#i32 : Result Std.U8) = ok 2#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
-        show (1#u8 <<< 2#i32 : Result Std.U8) = ok 4#u8 by rw [Straight.shl _ _ (by decide)]; rfl,show (1#u8 <<< 3#i32 : Result Std.U8) = ok 8#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
-        show (2#u8 ||| 4#u8 : Std.U8) = 6#u8 from by decide,show (6#u8 ||| 8#u8 : Std.U8) = 14#u8 from by decide,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moving,decide_false]
-    obtain ⟨w,rw_⟩ : ∃ w, local_zero_weak s.flags = ok w := by
-      simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
-        show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,lift,bind_ok,bind_tc_ok]
-      exact ⟨_,rfl⟩
-    rcases soft with strong | call
-    · simp only [weak strong,absolute,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
-    · simp only [rw_,absolute,bind_ok,bind_tc_ok]
-      cases w
-      · rfl
-      simp only [List.mem_cons,List.not_mem_nil,or_false] at call
-      rcases call with h | h
-      · rw [show s.rtype = 4#u32 from UScalar.eq_of_val_eq h]; exact (ite_eq_left rfl).trans ((Straight.pass (x := true) rfl _).trans rfl)
-      · rw [show s.rtype = 31#u32 from UScalar.eq_of_val_eq h]; exact (ite_eq_left rfl).trans ((Straight.pass (x := true) rfl _).trans rfl)
-  | none =>
-    simp only [gi] at moving
-    have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Sym) s.cx.obj.symbols s.si = ok s.cx.obj.symbols.val[s.si.val]? := rfl
-    simp only [get,bind_ok,bind_tc_ok]
-    cases row_ : s.cx.obj.symbols.val[s.si.val]? with
-    | none => rfl
-    | some y =>
-      have := moving y row_
-      have other : ¬y.st_shndx = bald_elf_abi.SHN_ABS := by
-        simp only [bald_elf_abi.SHN_ABS]
-        exact fun h => this (by rw [h]; rfl)
-      simp only [core.option.Option.is_some_and,X86.leaves_image.closure.Insts.CoreOpsFunctionFnOnceTupleShared3SymBool.call_once,bald_elf_abi.Sym.is_abs,other,decide_false]
-
 /-- The full path of such a distance: the use of the symbol if the loader binds it, and no slot. -/
 theorem moved_full (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (s : Full) (program : s.cx.shared = false) (text : X86Section)
     (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31]) (stays : X86.leaves_image x s = ok false)
@@ -464,39 +410,6 @@ theorem moved_full (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (s : Fu
     simp only [shared,reject,stays,weak,bound,need,plt,none_,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
     repeat' split
     all_goals rfl
-
-/-- A type with a full class takes the full path, except for a call that an executable rewrites. -/
-theorem full_path (x : X86) {z : Site} {s : Full} (at_ : Site_ z s) (text : X86Section) (weak : weak_without_plt z text = ok false) (c : Std.U8) (high : c &&& 12#u8 ≠ 0#u8)
-    {a a' : Demands} (quiet : Noted c z a a') (away : s.rtype.val ∉ [19,20]) (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32) :
-    X86.site x c z text a = X86.full x s text a' (ident z.shndx.val z.index.val) := by
-  obtain ⟨u,ru,si⟩ := at_.symbol
-  have rtype : Site.rtype z = ok s.rtype := by rw [Site.rtype,← at_.row]; exact at_.type_
-  have si_ : Site.si z = ok s.si := by
-    simp only [Site.si,← at_.row,ru,bald_input_types.SymbolId.from_u32,bald_input_types.SymbolId.index,bind_ok,bind_tc_ok,si]
-  have gidx : Site.gidx z = ok s.gidx := by
-    simp only [Site.gidx,si_,bind_ok,bind_tc_ok,← at_.file]
-    exact at_.global
-  have flags_ : Site.flags z = ok s.flags := by
-    simp only [Site.flags,gidx,bind_ok,bind_tc_ok,← at_.file]
-    exact at_.flags
-  have built : bald_reloc_scan_x86_64.full_site z = ok s := by
-    simp only [bald_reloc_scan_x86_64.full_site,rtype,si_,gidx,flags_,bind_ok,bind_tc_ok,← at_.file,← at_.row]
-  have rewrites : X86.rewrites_call x z = ok false := by
-    have n1 : s.rtype ≠ 19#u32 := fun e => away (by rw [e]; decide)
-    have n2 : s.rtype ≠ 20#u32 := fun e => away (by rw [e]; decide)
-    unfold X86.rewrites_call
-    simp only [Site.shared,rtype,bind_ok,bind_tc_ok]
-    split
-    · simp only [n1,bald_elf_types.R_X86_64_TLSGD,ite_false]
-    · split
-      · rename_i h; exact absurd h n1
-      · rename_i h; exact absurd h n2
-      · rfl
-  have rid := named_ z.shndx z.index small.1 small.2
-  unfold Noted at quiet
-  unfold X86.site
-  simp only [(kind_exact c).1,(kind_exact c).2,lift,quiet,weak,shift.1,shift.2,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
-    show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,high,rid,rewrites,built]
 
 /-- The scan reads one thing for each relocation. -/
 theorem _root_.Scan.Slots.Site_.unique {z : Site} {s s' : Full} (a : Site_ z s) (b : Site_ z s') : s = s' := by
@@ -810,7 +723,6 @@ theorem slot_kinds (g : Id) : ∀ t ∈ slots ++ offsets, (SystemLink.X86.rule t
     exact (same_slot g).2 t (List.mem_append_left _ ((List.mem_append.mp h).resolve_left a))
 
 #print axioms some_bits
-#print axioms stays_inside
 #print axioms slot_kinds
 #print axioms asked_ready
 end Scan.Loop

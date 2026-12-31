@@ -7482,6 +7482,21 @@ Arm64 Chromium took 45.84 billion user instructions against 52.46 billion
 on `99bae5f475`. Outputs matched. Concurrent verification jobs made these
 runs unsuitable for estimating elapsed time.
 
+### Skip settled x86-64 PC-relative relocations during the scan
+
+PC32 and PLT32 uses of a non-absolute symbol bound to the image
+need neither an import nor a GOT slot. Check the same image-relative
+flags as on AArch64 before looking up the class in position-independent
+links and links with IFUNCs. The fixed-address path without IFUNCs
+already has a cheap class lookup. GNU hidden calls, preemptible or
+imported symbols, undefined weak references and IFUNCs keep the full
+checks. The writer still checks and applies every field.
+
+On the same short release checks the x86-64 Chromium link went from
+33.16 to 32.93 billion user instructions and Clang from 2.98 to 2.95
+billion. Arm64 was unchanged within 0.01 billion. All outputs matched.
+
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

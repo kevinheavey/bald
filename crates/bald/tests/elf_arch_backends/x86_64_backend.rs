@@ -123,6 +123,48 @@ fn a34_x86_64_02_gnu_shared_undefined_references_do_not_warn_about_type_and_size
     assert!(out.status.success() && !stderr.contains("type and size"), "{stderr}");
 }
 
+/// The same PC32 and PLT32 run can mix calls bound to the image,
+/// IFUNCs that require a resolver and a call through the dynamic linker.
+#[test]
+fn pc_relative_calls_keep_local_and_global_ifunc_slots() {
+    let dir = &scratch_dir();
+    assemble(dir, "lib", ".globl outside\n.type outside,@function\noutside: ret");
+    assemble(
+        dir,
+        "calls",
+        "
+.text
+.globl _start, regular, global_resolver
+.hidden regular, global_resolver
+.type regular,@function
+.type local_resolver,@gnu_indirect_function
+.type global_resolver,@gnu_indirect_function
+_start:
+    call regular@PLT
+    lea regular(%rip), %rax
+    call local_resolver@PLT
+    lea local_resolver(%rip), %rax
+    call global_resolver@PLT
+    lea global_resolver(%rip), %rax
+    call outside@PLT
+    ret
+regular: ret
+local_resolver: lea regular(%rip), %rax
+    ret
+global_resolver: lea regular(%rip), %rax
+    ret
+",
+    );
+    for driver in ["ld", "ld.lld"] {
+        linked_as(dir, driver, &["-shared", "lib.o", "-o", "lib.so"]);
+        linked_as(dir, driver, &["-pie", "calls.o", "lib.so", "-o", "out"]);
+        let relocs = tool("readelf", &["-rW"], &dir.join("out"));
+        assert_eq!(relocs.matches("R_X86_64_IRELATIVE").count(), 2, "{driver}: {relocs}");
+        assert_eq!(relocs.matches("R_X86_64_JUMP_SLOT").count(), 1, "{driver}: {relocs}");
+        assert!(relocs.contains("outside") && !relocs.contains("regular"), "{driver}: {relocs}");
+    }
+}
+
 /// GNU ld 2.44 links an `-shared -Bsymbolic` (or
 /// `-Bsymbolic-functions`) library whose code takes a global IFUNC's address
 /// PC-relatively (`lea gi(%rip), %rax`, `R_X86_64_PC32`): `-Bsymbolic` binds

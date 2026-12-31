@@ -159,21 +159,9 @@ impl RelocScan for Aarch64<'_> {
         // with IFUNCs. Only references to the IFUNCs need collection.
         if matches!(rtype, R_AARCH64_CALL26 | R_AARCH64_JUMP26 | R_AARCH64_ADR_PREL_PG_HI21 | R_AARCH64_ADD_ABS_LO12_NC)
             && !cx.common.gnu_hidden_calls
+            && cx.bound_to_image::<IFUNCS>(rela.sym() as usize)
         {
-            let direct =
-                match cx.global(rela.sym() as usize) {
-                    Some(global) => {
-                        let flags = cx.global_flags[global.index()];
-                        let special = GF_INTERPOSABLE | GF_DYNAMIC | GF_IFUNC | bald_reloc_scan::GF_UNDEFINED_WEAK;
-                        flags & (GF_BASE_REL | special) == GF_BASE_REL
-                    }
-                    None => cx.obj.symbols.get(rela.sym() as usize).is_some_and(|sym| {
-                        !sym.is_abs() && (!IFUNCS || sym.sym_type() != bald_elf_types::STT_GNU_IFUNC)
-                    }),
-                };
-            if direct {
-                return Ok(None);
-            }
+            return Ok(None);
         }
         let inert = match rtype {
             R_AARCH64_PREL64 | R_AARCH64_PREL32 | R_AARCH64_PREL16 | R_AARCH64_CONDBR19 | R_AARCH64_TSTBR14 => {

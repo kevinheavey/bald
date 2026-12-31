@@ -270,6 +270,21 @@ def bound (flags : Std.U8) : bald_reloc_scan_loop.FileCx := { file with
   globals := Slice.from [0#u32] (by simp; scalar_tac)
   global_flags := Slice.from [flags] (by simp; scalar_tac)
   common := { common with pic := true, resolution := { defined with file_globals := alloc.vec.Vec.from [Slice.from [0#u32] (by simp; scalar_tac)] (by simp; scalar_tac) } } }
+/-- The extra IFUNC flag prevents an otherwise image-relative target
+from bypassing the class scan. -/
+def ScanImage := [4#u8,20#u8].map fun flags =>
+  found (bald_reloc_scan_loop.FileCx.bound_to_image true (bound flags) 0#usize)
+
+/-- Ordinary PC-relative fields may skip the class. A word still
+needs the full scan even for the same target. -/
+def ScanPC := [2,4,1].map fun code =>
+  let x := { linker with classes := Array.make 256#usize (List.replicate 256 1#u8) (by rw [List.length_replicate]; rfl) }
+  match (X86.Insts.Bald_reloc_scan_loopRelocScanU8.classify false x (bound 4#u8)
+      (row 0#u64 code 0#i64) true).match with
+  | .ok (.Ok c) => some c.isNone
+  | _ => none
+
+
 /-- The words that the loader writes for the address of such a name in `.eh_frame` -/
 def ScanFrame := [9#u8,33#u8].map fun flags => match (bald_reloc_scan_eh.EhSection.relocation ⟨0#usize,⟨0#usize,none⟩⟩ (bound flags)
     (.Full (Slice.from [word] (by simp; scalar_tac))) 0#usize .Absolute bald_elf_x86_64.rtype_name demands).match with

@@ -13,8 +13,8 @@ use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionReloc
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, ScanTargets};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
-    GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, absolute_global, absolute_pc_error,
-    ifunc_target, pic_error, target_moves, target_of,
+    GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult,
+    absolute_global, absolute_pc_error, ifunc_target, pic_error, target_moves, target_of,
 };
 use bald_undefined_references::refused::Collector;
 use demands::Demands;
@@ -124,6 +124,25 @@ impl<'a> FileCx<'a> {
         // bound is the symbol table's.
         let index = si.checked_sub(self.obj.first_global)?;
         self.globals.get(index).copied()
+    }
+    /// A target bound to this image that moves with it. An ordinary
+    /// PC-relative use needs no dynamic relocation or IFUNC processing.
+    #[inline(always)]
+    pub fn bound_to_image<const IFUNCS: bool>(&self, si: usize) -> bool {
+        match self.global(si) {
+            Some(global) => {
+                let Some(&flags) = self.global_flags.get(global.index()) else {
+                    return false;
+                };
+                let special = GF_INTERPOSABLE | GF_DYNAMIC | GF_IFUNC | GF_UNDEFINED_WEAK;
+                flags & (GF_BASE_REL | special) == GF_BASE_REL
+            }
+            None => self
+                .obj
+                .symbols
+                .get(si)
+                .is_some_and(|sym| !sym.is_abs() && (!IFUNCS || sym.sym_type() != bald_elf_types::STT_GNU_IFUNC)),
+        }
     }
     /// `global` if that global has `flag` set.
     #[inline(always)]
