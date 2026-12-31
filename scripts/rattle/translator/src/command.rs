@@ -22,6 +22,7 @@ pub const MANIFEST: &str = "command-dependency.json";
 pub const REFERENCE: &str = "pub use ::std::process::{Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::CommandExt;\npub use ::std::string::String as Text;\n";
 const SOURCE: &str = include_str!("command/lib.rt");
 const HOST: &str = include_str!("command/host.rs");
+const PROOFS: &str = include_str!("command/proofs/Lib.antt");
 
 #[cfg(test)]
 mod exec_tests;
@@ -119,8 +120,8 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                 "command_method",
                 place,
                 name @ ("arg0" | "exec" | "arg" | "args" | "get_args" | "get_program" | "stdin" | "stdout" | "stderr"
-                | "inherit" | "null" | "piped" | "current_dir" | "env" | "env_remove" | "new" | "output"
-                | "status"),
+                | "inherit" | "null" | "piped" | "from" | "current_dir" | "env" | "env_remove" | "new"
+                | "output" | "status"),
                 args,
             ] => {
                 let (file, start) = at(src, place)?;
@@ -407,7 +408,7 @@ pub fn apply(
     };
     let library = inspect(false)?;
     let tests = inspect(true)?;
-    let label = support::publish_rust_adapter(root, NAME, SOURCE, HOST)?;
+    let label = support::publish_rust_adapter(root, NAME, SOURCE, HOST, PROOFS)?;
     let parameters = check_borrows(root, id, p, labels, &label, &library)?;
     check_borrows(root, id, p, labels, &label, &tests)?;
     let merged = modules::merge(src, id, p, r, library, tests, "command uses")?;
@@ -438,9 +439,10 @@ pub fn apply(
         "fixed_width":sites.iter().all(|s|s.get("decode").is_none()),"sites":sites,"separate":merged.separate,"parameters":parameters,
         "rust_facade_sha256":digest_bytes(REFERENCE.as_bytes()),
         "source_sha256":digest_bytes(SOURCE.as_bytes()),"host_sha256":digest_bytes(HOST.as_bytes()),
+        "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings and standard Command behind a Rust FFI handle. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings and standard Command behind a Rust FFI handle. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

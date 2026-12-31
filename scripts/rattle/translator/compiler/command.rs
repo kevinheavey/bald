@@ -39,6 +39,7 @@ struct Types<'tcx> {
     tcx: TyCtxt<'tcx>,
     command: DefId,
     stdio: DefId,
+    descriptors: Vec<(DefId, &'static str)>,
     output: DefId,
     status: DefId,
     paths: HashMap<HirId, (Span, DefId)>,
@@ -220,9 +221,19 @@ impl<'tcx> Commands<'tcx> {
             })
     }
 
+    // Both ends of this conversion are standard types. Coercions or a
+    // user-defined Into<Stdio> would require a different ownership audit.
+    fn descriptor(&self, ck: &TypeckResults<'tcx>, expr: &hir::Expr<'tcx>) -> Option<&'static str> {
+        if !ck.expr_adjustments(expr).is_empty() {
+            return None;
+        }
+        let def = adt(ck.expr_ty(expr))?;
+        self.types.descriptors.iter().find_map(|(ty, name)| (*ty == def).then_some(*name))
+    }
+
     fn stream(&mut self, ck: &TypeckResults<'tcx>, value: &hir::Expr<'tcx>) -> Option<()> {
         let tcx = self.types.tcx;
-        let ExprKind::Call(f, []) = value.kind else {
+        let ExprKind::Call(f, args) = value.kind else {
             return None;
         };
         let ExprKind::Path(ref path @ hir::QPath::TypeRelative(t, segment)) = f.kind else {
@@ -242,16 +253,22 @@ impl<'tcx> Commands<'tcx> {
             || parent.span.from_expansion()
             || arg.hir_id != value.hir_id
             || !ck.expr_adjustments(value).is_empty()
-            || !self.inherent(id, self.types.stdio)
             || !self.inherent(method, self.types.command)
             || !matches!(tcx.item_name(method).as_str(), "stdin" | "stdout" | "stderr")
-            || !matches!(tcx.item_name(id).as_str(), "inherit" | "null" | "piped")
         {
             return None;
         }
+        let name = tcx.item_name(id);
+        let kind = match (name.as_str(), args) {
+            ("inherit" | "null" | "piped", []) if self.inherent(id, self.types.stdio) => "Stdio",
+            ("from", [owner]) if tcx.is_diagnostic_item(rustc_span::sym::From, tcx.trait_of_assoc(id)?) => {
+                self.descriptor(ck, owner)?
+            }
+            _ => return None,
+        };
         let span = self.types.take(t.hir_id, self.types.stdio)?;
         self.path("stream", span);
-        println!("command_method\t{}\t{}\tStdio", location(tcx, segment.ident.span), tcx.item_name(id));
+        println!("command_method\t{}\t{name}\t{kind}", location(tcx, segment.ident.span));
         Some(())
     }
 
@@ -759,6 +776,10 @@ impl<'tcx> Commands<'tcx> {
                     // Values::visit_expr verifies the constructor and its parent.
                     println!("command_method\t{place}\t{name}\tStdio");
                 }
+                ("stdin" | "stdout" | "stderr", [v]) => {
+                    let kind = self.descriptor(ck, v)?;
+                    println!("command_method\t{place}\t{name}\t{kind}");
+                }
                 ("get_args", []) => {
                     self.forwarded(ck, call)?;
                     println!("command_method\t{place}\tget_args\tborrowed");
@@ -880,12 +901,30 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     let Some(output) = process::process_type(tcx, "Output") else {
         return;
     };
+    let mut descriptors = Vec::new();
+    for (path, name) in [(&["fs"][..], "File"), (&["os", "fd"][..], "OwnedFd")] {
+        let Some(module) =
+            path.iter().try_fold(command.krate.as_def_id(), |parent, part| super::external_module(tcx, parent, part))
+        else {
+            continue;
+        };
+        for child in tcx.module_children(module) {
+            if child.vis.is_public()
+                && child.ident.name.as_str() == name
+                && let Res::Def(DefKind::Struct, id) = child.res
+                && id.krate == command.krate
+            {
+                descriptors.push((id, name));
+            }
+        }
+    }
     let mut types = Types {
         extension: unix_extension(tcx, command),
         extension_use: None,
         tcx,
         command,
         stdio,
+        descriptors,
         output,
         status,
         paths: HashMap::new(),

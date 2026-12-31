@@ -90,6 +90,12 @@ fn translate_verified_command_chains_and_test_module() -> Result<()> {
     let dir = root.join(helper.label.trim_start_matches("//"));
     assert_eq!(fs::read_to_string(dir.join("src/lib.rt"))?, SOURCE);
     assert_eq!(fs::read_to_string(dir.join("host.rs"))?, HOST);
+    let proof = dir.join("proofs/Lib.antt");
+    assert_eq!(fs::read_to_string(&proof)?, PROOFS);
+    assert_eq!(edit["proofs_sha256"], digest_bytes(PROOFS.as_bytes()));
+    fs::write(&proof, "")?;
+    assert!(crate::support::libraries(root, &output).is_err());
+    fs::write(proof, PROOFS)?;
     fs::write(dir.join("host.rs"), "// modified")?;
     assert!(crate::support::libraries(root, &output).is_err());
     Ok(())
@@ -159,6 +165,46 @@ fn command_handoffs_bind_the_function_and_parameter() -> Result<()> {
 }
 
 #[test]
+fn file_and_owned_descriptor_sites_are_resolved_before_transfer() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let src = r#"
+use std::process::{Command, Stdio};
+use std::fs::File as Input;
+use std::os::fd::OwnedFd;
+pub fn assign(c: &mut Command, input: Input, output: OwnedFd, log: Input, err: OwnedFd) {
+    c.stdin(Stdio::from(input)).stdout(output).stderr(log);
+    c.stderr(Stdio::from(err));
+}
+"#;
+    let p = package(root, src)?;
+    let graph = Graph::new();
+    let r = Resolver::new(&graph)?;
+    let (label, changes) = emit::generate(root, "commands", &p, &BTreeMap::new(), &r)?;
+    let output = root.join(label.trim_start_matches("//"));
+    assert_eq!(fs::read_to_string(output.join("src/lib.rs"))?, src.replace("std::process", "::rt_command"));
+    let edit = changes.iter().find(|x| x["rule"] == "process command builder").context("missing command edit")?;
+    let methods: Vec<_> = edit["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|site| Some((site["method"].as_str()?, site["arguments"].as_str()?)))
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            ("stdin", "Stdio"),
+            ("from", "File"),
+            ("stdout", "OwnedFd"),
+            ("stderr", "File"),
+            ("stderr", "Stdio"),
+            ("from", "OwnedFd")
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn command_rejects_escapes_wrong_methods_and_ambiguous_uses() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -172,7 +218,9 @@ fn command_rejects_escapes_wrong_methods_and_ambiguous_uses() -> Result<()> {
         "fn pass(a:&mut Command){struct Other;impl Other{fn args<T>(&self,_:T){}} Other.args(a.get_args());}",
         "fn owned(){let mut c=Command::new(\"x\"); c.arg(\"a\"); let _f=move||c.get_program().len();}",
         "fn saved(c:&mut Command){let fd=std::process::Stdio::null();c.stdin(fd);}",
-        "fn file(c:&mut Command,f:std::fs::File){c.stdin(f);}",
+        "struct File; impl From<File> for std::process::Stdio {fn from(_:File)->Self {Self::null()}} fn file(c:&mut Command,f:File){c.stdin(f);}",
+        "struct OwnedFd; impl From<OwnedFd> for std::process::Stdio {fn from(_:OwnedFd)->Self {Self::null()}} fn fd(c:&mut Command,f:OwnedFd){c.stdin(std::process::Stdio::from(f));}",
+        "fn save(c:&mut Command,f:std::fs::File){let input=std::process::Stdio::from(f); c.stdin(input);}",
         "fn unrelated(c:&mut Command){c.env_remove(\"x\");let _=std::mem::size_of::<std::process::Stdio>();}",
         "mod extra { use std::process::{Command as Cmd,Child};fn f(c:&mut Cmd){c.arg(\"x\");}}",
         "fn move_vec(c:&mut Command)->Vec<u8>{let out=c.output().unwrap();out.stdout}",
@@ -337,6 +385,44 @@ pub fn run() {
     assert_eq!(std::str::from_utf8(&next.stdout).unwrap(),"verbatim\n");
     assert_eq!(std::str::from_utf8(&next.stderr).unwrap(),"");
     assert!(Command::new("/bin/true").stdin(Stdio::inherit()).status().is_ok());
+    {
+        use std::fs::File;
+        use std::io::{Read,Write};
+        use std::net::Shutdown;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+        let (mut reader, worker) = UnixStream::pair().unwrap();
+        reader.write_all(b"socket\0payload").unwrap();
+        reader.shutdown(Shutdown::Write).unwrap();
+        {
+            let mut copier = Command::new("/bin/cat");
+            copier.stdin(Stdio::from(File::from(OwnedFd::from(worker))));
+            let copied = copier.output().unwrap();
+            assert!(copied.status.success());
+            assert_eq!(std::str::from_utf8(&copied.stdout).unwrap(), "socket\0payload");
+        }
+        // After the builder drops, no copy of the socket may remain open.
+        reader.set_nonblocking(true).unwrap();
+        assert_eq!(reader.read(&mut [0u8; 1]).unwrap(), 0);
+        let (mut rx, tx) = UnixStream::pair().unwrap();
+        let (mut log, err) = UnixStream::pair().unwrap();
+        assert!(Command::new("/bin/sh").args(["-c", "printf out; printf err >&2"])
+            .stdout(OwnedFd::from(tx)).stderr(File::from(OwnedFd::from(err)))
+            .status().is_ok_and(|s|s.success()));
+        rx.set_nonblocking(true).unwrap();
+        log.set_nonblocking(true).unwrap();
+        let mut bytes = [0u8; 3];
+        rx.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"out");
+        log.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"err");
+        assert_eq!(rx.read(&mut bytes).unwrap(), 0);
+        assert_eq!(log.read(&mut bytes).unwrap(), 0);
+        let (mut peer, child) = UnixStream::pair().unwrap();
+        assert!(Command::new("/dev/null/not-an-executable").stdin(Stdio::from(OwnedFd::from(child))).status().is_err());
+        peer.set_nonblocking(true).unwrap();
+        assert_eq!(peer.read(&mut bytes).unwrap(), 0);
+    }
     let mut direct = Command::new("/bin/false");
     assert!(!through_parameter(&mut direct));
     let mut original = Command::new("./echo");

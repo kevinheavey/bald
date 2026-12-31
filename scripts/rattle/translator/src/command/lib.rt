@@ -168,6 +168,14 @@ extern "Rust" {
 }
 
 #[rust_path = "rt_command_host"]
+unsafe extern "Rust" {
+    // Linux descriptors must fit in a nonnegative C int. This clause
+    // only checks the number. As with std::os::fd, the live kernel
+    // handle and exclusive ownership are outside the proof model.
+    fn stream_from_fd(descriptor: u32) -> Stdio
+        requires { descriptor < 2147483648 };
+}
+#[rust_path = "rt_command_host"]
 extern "Rust" {
     fn stdin(command: &mut Command, stream: Stdio);
     fn stdout_to(command: &mut Command, stream: Stdio);
@@ -178,17 +186,31 @@ impl Stdio {
     pub fn inherit() -> Self { inherit() }
     pub fn piped() -> Self { piped() }
 }
+impl From<std::os::fd::OwnedFd> for Stdio {
+    fn from(owner: std::os::fd::OwnedFd) -> Self {
+        use std::os::fd::IntoRawFd;
+        // The conversion consumes the owner without closing or duplicating it.
+        let descriptor = owner.into_raw_fd().cast_unsigned();
+        assert!(descriptor < 2147483648u32);
+        unsafe { stream_from_fd(descriptor) }
+    }
+}
+impl From<std::fs::File> for Stdio {
+    fn from(file: std::fs::File) -> Self {
+        Stdio::from(std::os::fd::OwnedFd::from(file))
+    }
+}
 impl Command {
-    pub fn stdin(&mut self, stream: Stdio) -> &mut Self {
-        stdin(self, stream);
+    pub fn stdin<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stdin(self, stream.into());
         self
     }
-    pub fn stdout(&mut self, stream: Stdio) -> &mut Self {
-        stdout_to(self, stream);
+    pub fn stdout<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stdout_to(self, stream.into());
         self
     }
-    pub fn stderr(&mut self, stream: Stdio) -> &mut Self {
-        stderr_to(self, stream);
+    pub fn stderr<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stderr_to(self, stream.into());
         self
     }
 }

@@ -95,6 +95,14 @@ pub fn copy_args(command: &mut Command, source: &Command) {
     command.args(source.get_args());
 }
 
+/// # Safety
+/// The caller transfers sole ownership of a live descriptor in 0..=i32::MAX.
+pub unsafe fn stream_from_fd(descriptor: u32) -> std::process::Stdio {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    // SAFETY: the Rattle caller just consumed the file or descriptor.
+    std::process::Stdio::from(unsafe { OwnedFd::from_raw_fd(descriptor.cast_signed()) })
+}
+
 pub fn stdin(command: &mut Command, stream: std::process::Stdio) {
     command.stdin(stream);
 }
