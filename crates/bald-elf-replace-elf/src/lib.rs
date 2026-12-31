@@ -69,6 +69,16 @@ impl Symbol {
     }
 }
 
+/// A relocation table that is malformed or names what its object lacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unreadable;
+
+impl From<Unreadable> for String {
+    fn from(_: Unreadable) -> Self {
+        "a relocation table is unreadable".to_owned()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rela {
     pub offset: u64,
@@ -512,11 +522,11 @@ impl Rela {
     }
 
     /// Visit every ELF64 RELA row, declining an incomplete final record.
-    pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
-        for &row in bald_reloc_records::rela_records(table)? {
+    pub fn visit<E: From<Unreadable>>(table: &[u8], mut visit: impl FnMut(Self) -> Result<(), E>) -> Result<(), E> {
+        for &row in bald_reloc_records::rela_records(table).ok_or(Unreadable)? {
             visit(Self::from_le(row))?;
         }
-        Some(())
+        Ok(())
     }
 
     /// Pair this ELF field with the planner's target for its exact symbol index.

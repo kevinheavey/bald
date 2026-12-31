@@ -6,7 +6,7 @@ pub mod aliases;
 pub mod folded;
 pub(crate) mod trim;
 
-use bald_elf_replace_elf::{Elf, Rela, Section, Symbol, TlsCalls, u32_at};
+use bald_elf_replace_elf::{Elf, Rela, Section, Symbol, TlsCalls, Unreadable, u32_at};
 use bald_elf_types::{
     EM_AARCH64, EM_RISCV, EM_X86_64, ET_REL, SHF_ALLOC, SHT_FINI_ARRAY, SHT_GROUP, SHT_INIT_ARRAY, SHT_NOTE,
     SHT_PREINIT_ARRAY, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, STT_SECTION,
@@ -196,27 +196,27 @@ impl<'a> Object<'a> {
     /// The complete relocation stream against a section, bound to this
     /// object's symbol table. Absence means zero edges. An unreadable
     /// table cannot establish reachability.
-    pub fn visit_relocations(
+    pub fn visit_relocations<E: From<Unreadable>>(
         &self,
         par: &bald_par::Par,
         index: usize,
-        mut visit: impl FnMut(Rela) -> Option<()>,
-    ) -> Option<()> {
-        let Some(table) = *self.relocations.get(index)? else { return Some(()) };
-        let header = self.elf.sections.get(table)?;
+        mut visit: impl FnMut(Rela) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let Some(table) = *self.relocations.get(index).ok_or(Unreadable)? else { return Ok(()) };
+        let header = self.elf.sections.get(table).ok_or(Unreadable)?;
         if header.link as usize != self.symtab {
-            return None;
+            return Err(Unreadable.into());
         }
         if header.kind == SHT_RELA {
             if header.entsize != bald_elf_replace_elf::RELA_SIZE as u64 {
-                return None;
+                return Err(Unreadable.into());
             }
-            return Rela::visit(self.elf.bytes(table)?, visit);
+            return Rela::visit(self.elf.bytes(table).ok_or(Unreadable)?, visit);
         }
-        for row in self.elf.relas(par, table)? {
+        for row in self.elf.relas(par, table).ok_or(Unreadable)? {
             visit(row)?;
         }
-        Some(())
+        Ok(())
     }
 
     pub fn relocations_of(&self, par: &bald_par::Par, index: usize) -> Vec<Rela> {

@@ -1,3 +1,4 @@
+use bald_elf_replace_elf::Unreadable;
 use bald_elf_replace_object::{Object, empty};
 
 #[test]
@@ -24,12 +25,12 @@ fn a_missing_table_is_empty_but_a_truncated_or_misbound_table_declines_collectio
         bald_test_support_par::par(|par| {
             object.visit_relocations(par, 0, |_| {
                 count += 1;
-                Some(())
+                Ok::<_, Unreadable>(())
             })
         })
         .map(|()| count)
     };
-    assert_eq!(visit(&object), Some(0));
+    assert_eq!(visit(&object), Ok(0));
     object.relocations[0] = Some(3);
     let table = &mut object.elf.sections[3];
     table.kind = bald_elf_types::SHT_RELA;
@@ -37,10 +38,10 @@ fn a_missing_table_is_empty_but_a_truncated_or_misbound_table_declines_collectio
     table.entsize = 24;
     table.offset = 64;
     table.size = 24;
-    assert_eq!(visit(&object), Some(1));
+    assert_eq!(visit(&object), Ok(1));
     object.elf.sections[3].size = 23;
-    assert_eq!(visit(&object), None);
+    assert_eq!(visit(&object), Err(Unreadable));
     object.elf.sections[3].size = 24;
     object.elf.sections[3].link = 2;
-    assert_eq!(visit(&object), None);
+    assert_eq!(visit(&object), Err(Unreadable));
 }

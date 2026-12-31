@@ -2,6 +2,7 @@
 mod detached;
 pub mod selection;
 use bald_elf_replace::Changed;
+use bald_elf_replace_elf::Unreadable;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_object::Object;
@@ -186,9 +187,11 @@ fn analyze<'a>(
         let object = &files[file].1;
         let local = |index| (!object.ignored_by_patch(index)).then_some((file, index));
         let global = |index| definitions.get(object.symbol_name(index)).copied();
-        object.visit_relocations(par, section, |row| {
-            bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
-        })
+        object
+            .visit_relocations(par, section, |row| {
+                bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask).ok_or(Unreadable)
+            })
+            .ok()
     };
     let mark = |(file, section): (usize, usize)| !std::mem::replace(&mut masks[file][section], true);
     walk::walk::<_, Vec<_>>(roots, mark, edges)?;

@@ -1,5 +1,6 @@
 //! ELF section shapes accepted by the static reachability proof.
 use crate::archive::ordered::{Binding, Member};
+use bald_elf_replace_elf::Unreadable;
 use bald_elf_replace_object::Object;
 use bald_elf_types::{
     EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS,
@@ -193,12 +194,13 @@ pub fn check_new_definitions(
     // Debug data can carry relocations outside the allocated section graph.
     // Conservatively inspect those as well as every live contribution.
     for (section, _) in live.iter().enumerate().filter(|(i, reached)| **reached || !object.allocated(*i)) {
-        object
-            .visit_relocations(par, section, |row| {
-                let index = row.sym as usize;
-                (!mentioned(index, object.symbols.get(index)?)).then_some(())
-            })
-            .ok_or("a new definition may rebind an unchanged live relocation")?;
+        object.visit_relocations(par, section, |row| {
+            let index = row.sym as usize;
+            if mentioned(index, object.symbols.get(index).ok_or(Unreadable)?) {
+                return Err("a new definition may rebind an unchanged live relocation".to_owned());
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
