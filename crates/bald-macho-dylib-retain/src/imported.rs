@@ -29,6 +29,13 @@ pub fn keep_imported_exports(
         .map(|(index, dylib)| if is_stub.get(index) == Some(&true) { &dylib.exports[..] } else { &[] })
         .chain(shared.iter().map(|library| &library.exports[..]))
         .collect();
+    let offered = lists.iter().map(|names| names.len()).sum::<usize>();
+    if offered >= 512 && patterns.is_empty() && aliases.iter().all(Option::is_none) {
+        let probes = objects.iter().map(|o| o.symbols.len()).sum::<usize>() + roots.len();
+        if probes <= (offered / 4).min(4096) {
+            return keep_sparse(dylibs, is_stub, shared, objects, roots, subtract_definitions);
+        }
+    }
     let hashes: Vec<Vec<u64>> = (par.iter(&lists))
         .map_par(|par, names| {
             par.iter(*names).with_min_len(1 << 9).map(|name| bald_name_table::hash_bytes(name)).collect()
@@ -151,6 +158,60 @@ pub fn keep_imported_exports(
     narrowed
 }
 
+// When the inputs have few symbols, collect their requests and filter
+// each stub in place. A selector also needs its dispatcher, even if an
+// object defines the dispatcher. Preserve weak and thread-local metadata
+// for the later provider checks.
+fn keep_sparse(
+    dylibs: &mut [MachoDylib],
+    is_stub: &[bool],
+    shared: &[Arc<MachoDylib>],
+    objects: &[MachoObject],
+    roots: &[&[u8]],
+    subtract_definitions: bool,
+) -> Vec<Vec<Vec<u8>>> {
+    let mut wanted: rustc_hash::FxHashMap<&[u8], bool> = roots.iter().map(|&name| (name, true)).collect();
+    // A definition wins in either input order. Only the dispatcher
+    // needed by a selector stub overrides that decision.
+    let mut dispatcher = false;
+    for object in objects {
+        for symbol in &object.symbols {
+            if symbol.is_stab() || !symbol.is_ext() {
+                continue;
+            }
+            if symbol.is_undef() && !symbol.is_common() {
+                let name = object.sym_name(symbol);
+                dispatcher |= name.starts_with(b"_objc_msgSend$");
+                wanted.entry(name).or_insert(true);
+            } else if subtract_definitions && symbol.is_defined_sect() {
+                wanted.insert(object.sym_name(symbol), false);
+            }
+        }
+    }
+    if dispatcher {
+        wanted.insert(b"_objc_msgSend", true);
+    }
+    let keep = |name: &Vec<u8>| wanted.get(name.as_slice()) == Some(&true);
+    for (dylib, &stub) in dylibs.iter_mut().zip(is_stub) {
+        if !stub || dylib.exports.is_empty() {
+            continue;
+        }
+        let own = dylib.own_exports;
+        let mut index = 0;
+        let mut retained = 0;
+        dylib.exports.retain(|name| {
+            let wanted = keep(name);
+            if wanted && index < own {
+                retained += 1;
+            }
+            index += 1;
+            wanted
+        });
+        dylib.own_exports = retained;
+    }
+    shared.iter().map(|library| library.exports.iter().filter(|name| keep(name)).cloned().collect()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +255,41 @@ mod tests {
         assert_eq!(dylibs[0].exports, [b"_c".to_vec()]);
         assert_eq!(dylibs[1].exports, expected);
         assert_eq!(kept, [expected.to_vec()]);
+    }
+
+    #[test]
+    fn few_requests_keep_each_occurrence_in_order_and_count_only_own_exports() {
+        let mut library = stub(&[b"_other", b"_two", b"_one", b"_one", b"_two"]);
+        library.own_exports = 3;
+        library.exports.extend((0..510).map(|i| format!("_unused{i}").into_bytes()));
+        let shared = [Arc::new(library.clone())];
+        let mut dylibs = vec![library, stub(&[b"_other"])];
+        let roots: &[&[u8]] = &[b"_one", b"_two", b"_one", b"_missing"];
+        let mut kept = Vec::new();
+        bald_test_support_par::par(|par| {
+            let stubs = (&[true, false][..], &[][..]);
+            kept = keep_imported_exports(par, &mut dylibs, stubs, &shared, (&[], roots), true, &[]);
+        });
+        let expected = [b"_two", b"_one", b"_one", b"_two"].map(|name| name.to_vec());
+        assert_eq!(dylibs[0].exports, expected);
+        assert_eq!(dylibs[0].own_exports, 2);
+        assert_eq!(dylibs[1].exports, [b"_other".to_vec()]);
+        assert_eq!(kept, [expected.to_vec()]);
+    }
+
+    #[test]
+    fn an_alias_copies_the_trimmed_stub_even_with_few_requests() {
+        let mut library = stub(&[b"_one", b"_other", b"_one"]);
+        library.own_exports = 2;
+        library.exports.extend((0..510).map(|i| format!("_unused{i}").into_bytes()));
+        let mut dylibs = vec![library, stub(&[])];
+        bald_test_support_par::par(|par| {
+            let stubs = (&[true, true][..], &[None, Some(0)][..]);
+            _ = keep_imported_exports(par, &mut dylibs, stubs, &[], (&[], &[b"_one"]), false, &[]);
+        });
+        for library in dylibs {
+            assert_eq!(library.exports, [b"_one".to_vec(), b"_one".to_vec()]);
+            assert_eq!(library.own_exports, 1);
+        }
     }
 }
