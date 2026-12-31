@@ -27,8 +27,9 @@ FILE_LIMIT = 16 << 20       # of a file that a portfile reads
 
 # Licences
 
+# Homebrew has a name of its own for what is in the public domain, for which SPDX has none.
 # Beyond the GPL and MPL families: other copyleft, share-alike, non-commercial and source-available licences, and names that say nothing.
-NOT_FREE = re.compile(r"[AL]?GPL|MPL|GFDL|SSPL|EUPL|EPL|CDDL|CPL|CPAL|OSL|MS-RL|BUSL|CC-BY-.*(NC|SA|ND)|LicenseRef|DocumentRef|"
+NOT_FREE = re.compile(r"[AL]?GPL|MPL|GFDL|SSPL|EUPL|EPL|CDDL|CPL|CPAL|OSL|MS-RL|BUSL|CC-BY-.*(NC|SA|ND)|LicenseRef(?!-Homebrew-public-domain$)|DocumentRef|"
                       r"(unknown|other|none|null|noassertion|proprietary|custom)$", re.I)
 
 

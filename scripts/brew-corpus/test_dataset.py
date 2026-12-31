@@ -181,6 +181,12 @@ class Publish(unittest.TestCase):
                     self.check(place)
                 self.assertIn(reason, str(shown.call_args_list))
 
+    def test_public_domain(self):
+        free = dataset.licences.licence_is_free
+        self.assertTrue(free("MIT AND LicenseRef-Homebrew-public-domain"))
+        self.assertFalse(free("MIT AND LicenseRef-Homebrew-cannot-represent"))
+        self.assertFalse(free("GPL-2.0-only AND LicenseRef-Homebrew-public-domain"))
+
     def test_flagged_text_is_shown(self):
         info = self.source("some", ("LICENSE", LICENCE))
         self.capture(1, "release", {"a.o": macho(1, b"before\0someone.else@mail.example.org\0after")}, [info])
