@@ -309,7 +309,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     let known = Known {
         lld: ld_lld,
         groups: !group_libraries.passes.is_empty(),
-        loads: load_order,
+        loads: load_order || !link.wrap.is_empty(),
         forced: !forced.is_empty(),
         partitioned: lazy.is_partitioned(),
     };

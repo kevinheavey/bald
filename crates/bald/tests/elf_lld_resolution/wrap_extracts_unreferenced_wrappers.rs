@@ -66,3 +66,27 @@ fn lld_wrap_leaves_the_wrapper_member_if_an_object_has_the_wrapper() {
         }
     }
 }
+
+/// LLD looks for an implicit wrapper after it reads the inputs. A direct
+/// reference to the wrapper itself extracts it at the archive instead.
+#[test]
+fn lld_wrap_places_the_member_at_the_same_point_with_or_without_a_report() {
+    let Some(t) = AsmLinks::with_tools(&["clang", "ar"]) else { return };
+    let wrapper = t.obj("wrapper", ".text\n.globl __wrap_foo\n__wrap_foo: ret\n.section plugins,\"a\"\n.long 23\n");
+    let archive = t.archive("wrapper", &[&wrapper]);
+    let other = t.obj("other", ".section plugins,\"a\"\n.long 17\n");
+    for (name, order) in [("foo", "11000000 17000000"), ("__wrap_foo", "17000000 11000000")] {
+        let main = t.obj("start", &format!(".text\n.globl _start\n_start: call {name}\n"));
+        for linker in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld")] {
+            let inputs = ["--wrap=foo", &main, &archive, &other];
+            t.link_to_ok(&linker, "image", &inputs, false);
+            let image = t.path("image");
+            let plugins = readelf_stdout(&["-x", "plugins"], &image);
+            assert!(plugins.contains(order), "{} {name}: {plugins}", linker.display());
+            let bytes = std::fs::read(&image).unwrap();
+            let with_report = [&inputs[..], &["--why-extract=report"]].concat();
+            t.link_to_ok(&linker, "image", &with_report, false);
+            assert_eq!(std::fs::read(&image).unwrap(), bytes, "{} {name}", linker.display());
+        }
+    }
+}
