@@ -7497,6 +7497,22 @@ On the same short release checks the x86-64 Chromium link went from
 billion. Arm64 was unchanged within 0.01 billion. All outputs matched.
 
 
+### Reuse the COMDAT discard positions
+
+After choosing owners in load order, Bald has one list of losing
+groups per shard, sorted by file. Searching all 16 lists for each of
+over 40,000 files in Chromium spent about 1.3% of the x86-64 link's
+sampled user cycles on discard processing. Search at the start of
+each batch and walk each list forward as long as files are consecutive.
+The worker starts over on a gap or error. This leaves ownership,
+validation of losing groups and the file order of results unchanged.
+
+With the same eight-thread release checks, user instructions went
+from 32.87 to 32.76 billion for x86-64 Chromium and 44.54 to 44.39
+billion for Arm64. Both outputs matched, as did Clang release and
+Godot debug. No elapsed time estimate from these concurrent runs.
+
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

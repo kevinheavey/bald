@@ -5,7 +5,7 @@ import BindLeaves
 per-section drop test nor the list of omitted definitions is an input. -/
 namespace DriverPassKeep
 open Aeneas Aeneas.Std Result bald_resolve_walk
-open bald_resolve_comdat (LostGroup file_mask)
+open bald_resolve_comdat (LostGroup Cursors maskResult)
 open alloc.vec (Vec)
 open BindLeaves (omitted)
 variable {σ ρ : Type} [bald_resolve_comdat.Foreign σ] [Foreign ρ]
@@ -13,7 +13,8 @@ variable {σ ρ : Type} [bald_resolve_comdat.Foreign σ] [Foreign ρ]
   {inputs : Inputs (σ := ρ)} {rows : Slice (Vec LostGroup)}
 
 /-- Direct order, with the same section counts in the two translations. The
-mask field is the first projection of file_mask's successful return value.
+mask field is the first projection of file_mask's successful per-file
+result, for a fresh search or the position after the preceding file.
 This transfer excludes intervening legacy linkonce changes. -/
 structure Published (files : Slice (bald_resolve_comdat.bald_input_types.ObjectFile (σ := σ)))
     (rows : Slice (Vec LostGroup)) (inputs : Inputs (σ := ρ)) : Prop where
@@ -21,8 +22,9 @@ structure Published (files : Slice (bald_resolve_comdat.bald_input_types.ObjectF
   size : inputs.discarded.val.length = files.val.length
   calls : ∀ (a : Nat) f v mask, files.val[a]? = some f → inputs.files.val[a]? = some v →
     inputs.discarded.val[a]? = some mask →
-    f.sections.val.length = v.sections.val.length ∧ ∃ bytes,
-      file_mask rows ⟨BitVec.ofNat 32 a⟩ f.comdat_groups (Slice.len f.sections) = ok (some (mask,bytes))
+    f.sections.val.length = v.sections.val.length ∧ ∃ bytes starts restart,
+      Cursors rows (⟨BitVec.ofNat 32 a⟩ : Std.U32).val starts 0 restart ∧
+      maskResult rows ⟨BitVec.ofNat 32 a⟩ f.comdat_groups (Slice.len f.sections) starts restart = ok (some (mask,bytes))
 
 /-- The all-None vector constructed by dedup_comdats on the ungrouped branch. -/
 def fast (input : Inputs (σ := ρ)) : Inputs (σ := ρ) :=
@@ -37,7 +39,10 @@ theorem Ungrouped.fastPath (h : Ungrouped files) (count : inputs.files.val.lengt
   simp only [fast,Slice.from_val] at mem
   have eq : mask = none := (List.mem_replicate.mp mem).2
   subst mask
-  exact ⟨same a f v atF atV,_,h.fill h.collect _ _ _⟩
+  let starts := Slice.from (List.replicate 16 0#usize) (by simp; scalar_tac)
+  have ready : Cursors initial (⟨BitVec.ofNat 32 a⟩ : Std.U32).val starts 0 true := by
+    simp [Cursors,initial,starts]
+  exact ⟨same a f v atF atV,_,starts,true,ready,h.fill h.collect _ _ _ _ _ ready⟩
 
 theorem Ungrouped.noMask (h : Ungrouped files) (runs : Collected files rows)
     (pub : Published files rows inputs) (a : Nat) : maskOf inputs a = none := by
@@ -47,9 +52,9 @@ theorem Ungrouped.noMask (h : Ungrouped files) (runs : Collected files rows)
   | some mask =>
     have lt := (List.getElem?_eq_some_iff.mp m).1
     rw [pub.size] at lt
-    obtain ⟨bytes,ran⟩ := (pub.calls a _ _ mask (List.getElem?_eq_getElem lt)
+    obtain ⟨bytes,starts,restart,ready,ran⟩ := (pub.calls a _ _ mask (List.getElem?_eq_getElem lt)
       (List.getElem?_eq_getElem (pub.count.symm ▸ lt)) m).2
-    rw [h.fill runs] at ran
+    rw [h.fill runs _ _ _ _ _ ready] at ran
     have eq : mask = none := by simp at ran; exact ran.1.symm
     rw [eq]
 

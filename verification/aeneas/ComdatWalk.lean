@@ -547,14 +547,15 @@ private theorem shard_exact (groups : Slice ComdatGroup) (sections : Std.Usize) 
     (dropped : Option Std.U64) (so : Marks groups sections.val done mask) (sum : dropped.map (·.val) = saved done)
     (inside : ∀ l ∈ rest shard.val file k.val, nat l.group < groups.val.length)
     (room : ((done ++ rest shard.val file k.val).map (·.bytes.val)).sum ≤ Std.U64.max) :
-    ∃ mask' dropped' failed, file_mask_loop0_loop0 file groups sections mask dropped shard k = ok (mask',dropped',failed) ∧
+    ∃ mask' dropped' stop failed, file_mask_loop0_loop0 file groups sections mask dropped shard k = ok (mask',dropped',stop,failed) ∧
       (failed = true ↔ ∃ l ∈ rest shard.val file k.val, ∃ s ∈ members groups l, sections.val ≤ s) ∧
-      (failed = false → Marks groups sections.val (done ++ rest shard.val file k.val) mask' ∧
+      (failed = false → stop.val = k.val + (rest shard.val file k.val).length ∧
+        Marks groups sections.val (done ++ rest shard.val file k.val) mask' ∧
         dropped'.map (·.val) = saved (done ++ rest shard.val file k.val)) := by
   induction n generalizing k done mask dropped with
   | zero =>
     have empty : rest shard.val file k.val = [] := by rw [rest,List.drop_eq_nil_of_le (by omega)]; rfl
-    refine ⟨mask,dropped,false,?_,by simp [empty],fun _ => by simpa [empty] using ⟨so,sum⟩⟩
+    refine ⟨mask,dropped,k,false,?_,by simp [empty],fun _ => by simpa [empty] using ⟨so,sum⟩⟩
     have none_ : lost_by (alloc.vec.Vec.deref shard) k file = ok none := by
       have : ¬ k < Slice.len (alloc.vec.Vec.deref shard) := by rw [below]; omega
       simp [lost_by,this]
@@ -584,10 +585,10 @@ private theorem shard_exact (groups : Slice ComdatGroup) (sections : Std.Usize) 
           have : (1#usize : Std.Usize).val = 1 := rfl
           omega)
         have val : j.val = k.val + 1 := val
-        obtain ⟨mask'',dropped'',failed,run,bad,good⟩ := ih j (by omega) (done ++ [l]) mask' dropped' (so' fits) sum'
+        obtain ⟨mask'',dropped'',stop,failed,run,bad,good⟩ := ih j (by omega) (done ++ [l]) mask' dropped' (so' fits) sum'
           (by rw [val]; exact fun x m => inside x (List.mem_cons_of_mem _ m)) (by rw [val]; simpa using room)
         rw [val] at bad good
-        refine ⟨mask'',dropped'',failed,?_,?_,by simpa using good⟩
+        refine ⟨mask'',dropped'',stop,failed,?_,?_,?_⟩
         · have one : file_mask_loop0_loop0.body file groups sections shard mask dropped k = ok (cont (mask',dropped',j)) := by
             rw [decide_eq_true fits] at mark
             simp only [file_mask_loop0_loop0.body,some_,bind_ok,add,mark,uncurry,plus,wraps,lift,ite_true]
@@ -598,8 +599,11 @@ private theorem shard_exact (groups : Slice ComdatGroup) (sections : Std.Usize) 
         · rw [bad]
           simp only [List.mem_cons,exists_eq_or_imp]
           exact ⟨.inr,fun h => h.resolve_left fun ⟨s,m,le⟩ => absurd (fits s m) (Nat.not_lt.mpr le)⟩
-      · refine ⟨mask',dropped',true,?_,?_,nofun⟩
-        · have one : file_mask_loop0_loop0.body file groups sections shard mask dropped k = ok (.done (mask',dropped',true)) := by
+        · intro ok_
+          obtain ⟨end_,marks⟩ := good ok_
+          refine ⟨by rw [List.length_cons]; omega,by simpa using marks⟩
+      · refine ⟨mask',dropped',k,true,?_,?_,nofun⟩
+        · have one : file_mask_loop0_loop0.body file groups sections shard mask dropped k = ok (.done (mask',dropped',k,true)) := by
             rw [decide_eq_false fits] at mark
             simp only [file_mask_loop0_loop0.body,some_,bind_ok,add,mark,uncurry,Bool.false_eq_true,ite_false]
           rw [file_mask_loop0_loop0,loop.eq_def]
@@ -612,29 +616,47 @@ private theorem shard_exact (groups : Slice ComdatGroup) (sections : Std.Usize) 
     · have none_ : lost_by (alloc.vec.Vec.deref shard) k file = ok none := by
         simp [lost_by,less,read,bald_input_types.FileId.Insts.CoreCmpPartialEqFileId.eq,mine]
       have empty : rest shard.val file k.val = [] := by simp [rest,cut,mine]
-      refine ⟨mask,dropped,false,?_,by simp [empty],fun _ => by simpa [empty] using ⟨so,sum⟩⟩
+      refine ⟨mask,dropped,k,false,?_,by simp [empty],fun _ => by simpa [empty] using ⟨so,sum⟩⟩
       rw [file_mask_loop0_loop0,loop.eq_def]
       dsimp only
       simp only [file_mask_loop0_loop0.body,none_,bind_ok]
+
+/-- The first place in a sorted shard belonging to file `n` or later. -/
+def start (shard : List LostGroup) (n : Nat) : Nat :=
+  (shard.filter fun x => decide (nat x.file < n)).length
+
+private theorem next_start (shard : List LostGroup) (file : Std.U32) :
+    start shard (file.val + 1) = start shard file.val +
+        (shard.filter fun l => (show Std.U32 from l.file) = file).length := by
+  induction shard with
+  | nil => rfl
+  | cons l tail ih =>
+    have same : (show Std.U32 from l.file) = file ↔ nat l.file = file.val :=
+      ⟨fun h => congrArg _ h,fun h => UScalar.eq_of_val_eq h⟩
+    unfold start at *
+    simp only [List.filter_cons,same,decide_eq_true_eq] at ih ⊢
+    split_ifs <;> (try simp only [List.length_cons]) <;> omega
 
 /-- The losers of a shard are sorted by file, so the search finds the first of a file's groups. -/
 private theorem first_exact (shard : List LostGroup) (file : Std.U32)
     (sorted : shard.Pairwise fun a b => nat a.file ≤ nat b.file) :
     ∃ cut ≤ shard.length, (∀ i (h : i < shard.length), decide (nat shard[i].file < file.val) = decide (i < cut)) ∧
+      cut = start shard file.val ∧
       rest shard file cut = shard.filter fun l => (show Std.U32 from l.file) = file := by
   induction shard with
-  | nil => exact ⟨0,Nat.le_refl _,by simp,rfl⟩
+  | nil => exact ⟨0,Nat.le_refl _,by simp,rfl,rfl⟩
   | cons l tail ih =>
     have whole := sorted
     obtain ⟨first,sorted⟩ := List.pairwise_cons.mp sorted
     have same (x : LostGroup) : (show Std.U32 from x.file) = file ↔ nat x.file = file.val :=
       ⟨fun h => congrArg _ h,fun h => UScalar.eq_of_val_eq h⟩
     by_cases low : nat l.file < file.val
-    · obtain ⟨cut,le,parts,all⟩ := ih sorted
-      refine ⟨cut+1,Nat.succ_le_succ le,?_,?_⟩
+    · obtain ⟨cut,le,parts,at_,all⟩ := ih sorted
+      refine ⟨cut+1,Nat.succ_le_succ le,?_,?_,?_⟩
       · rintro (_ | i) h
         · simpa using low
         · simpa using parts i (by simpa using h)
+      · simp [start,low,at_]
       · have other : ¬ (show Std.U32 from l.file) = file := fun h => by have := (same l).mp h; omega
         rw [List.filter_cons_of_neg (by simpa using other),← all]
         rfl
@@ -642,10 +664,15 @@ private theorem first_exact (shard : List LostGroup) (file : Std.U32)
         rcases List.mem_cons.mp m with rfl | m
         · omega
         · have := first x m; omega
-      refine ⟨0,Nat.zero_le _,fun i h => ?_,?_⟩
+      refine ⟨0,Nat.zero_le _,fun i h => ?_,?_,?_⟩
       · have := high _ (List.getElem_mem h)
         simp only [Nat.not_lt_zero,decide_false,decide_eq_false_iff_not]
         omega
+      · suffices (l :: tail).filter (fun x => decide (nat x.file < file.val)) = [] by
+          simp [start,this]
+        rw [List.filter_eq_nil_iff]
+        intro x m
+        simp [Nat.not_lt.mpr (high x m)]
       · rw [rest,List.drop_zero]
         clear ih
         generalize l :: tail = xs at high whole
@@ -669,57 +696,151 @@ private theorem first_exact (shard : List LostGroup) (file : Std.U32)
 
 private theorem search_exact (shard : alloc.vec.Vec LostGroup) (file : Std.U32)
     (sorted : shard.val.Pairwise fun a b => nat a.file ≤ nat b.file) :
-    ∃ k, core.slice.Slice.partition_point file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared4LostGroupBool
+    ∃ k, core.slice.Slice.partition_point file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared5LostGroupBool
         (alloc.vec.Vec.deref shard) file = ok k ∧
+      k.val = start shard.val file.val ∧
       rest shard.val file k.val = shard.val.filter fun l => (show Std.U32 from l.file) = file := by
-  obtain ⟨cut,le,parts,all⟩ := first_exact shard.val file sorted
+  obtain ⟨cut,le,parts,at_,all⟩ := first_exact shard.val file sorted
   obtain ⟨k,run,is⟩ := Straight.result (core.slice.Slice.partition_point.spec
-    file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared4LostGroupBool (alloc.vec.Vec.deref shard) file cut
+    file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared5LostGroupBool (alloc.vec.Vec.deref shard) file cut
     (by rw [deref_val]; exact le) (fun i hi => by
       have here : i < shard.val.length := by rwa [deref_val] at hi
       have same : (alloc.vec.Vec.deref shard).val[i] = shard.val[i] := by simp only [deref_val]
       rw [same,← parts i here]
-      simp [file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared4LostGroupBool.call_mut,
+      simp [file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared5LostGroupBool.call_mut,
         core.cmp.PartialOrd.lt.trait_default,core.cmp.PartialOrd.lt.default,core.cmp.PartialOrd.lt_body,
         bald_input_types.FileId.Insts.CoreCmpPartialOrdFileId.partial_cmp,bald_input_types.FileId.Insts.CoreCmpOrd.cmp]
       exact Nat.compare_eq_lt))
-  exact ⟨k,run,by rw [show k.val = cut from is]; exact all⟩
+  exact ⟨k,run,is.trans at_,by rw [show k.val = cut from is]; exact all⟩
+
+/-- Shards before `k` point to the following file. The remaining
+shards point to this file, unless this batch starts with a search. -/
+def Cursors (losers : Slice (alloc.vec.Vec LostGroup)) (n : Nat) (starts : Slice Std.Usize)
+    (k : Nat) (restart : Bool) : Prop :=
+  losers.val.length ≤ starts.val.length ∧
+    ∀ i (hi : i < losers.val.length) (hj : i < starts.val.length),
+      (i < k ∨ restart = false) →
+        starts.val[i].val = start losers.val[i].val (if i < k then n+1 else n)
+
+private theorem move (losers : Slice (alloc.vec.Vec LostGroup)) (n : Nat) (starts : Slice Std.Usize)
+    (k : Nat) (restart : Bool) (at_ : Cursors losers n starts k restart)
+    (i : Std.Usize) (iv : i.val = k) (here : k < losers.val.length)
+    (stop : Std.Usize) (end_ : stop.val = start losers.val[k].val (n+1)) :
+    ∃ next, Slice.update starts i stop = ok next ∧ Cursors losers n next (k+1) restart := by
+  obtain ⟨len,old⟩ := at_
+  obtain ⟨next,put,is⟩ := Straight.result (Slice.update_spec starts i stop (by simp only [Slice.length]; omega))
+  refine ⟨next,put,?_⟩
+  subst next
+  constructor
+  · simpa only [Slice.set_val_eq,List.length_set] using len
+  intro j hj hj' before
+  by_cases same : j = k
+  · subst j
+    simp [Slice.set_val_eq,iv,end_,show k < starts.val.length by omega]
+  · have step := old j hj (by omega) (by rcases before with l | r; exact .inl (by omega); exact .inr r)
+    have less : k+1 > j ↔ j < k := by omega
+    simpa [Slice.set_val_eq,List.getElem_set,iv,Ne.symm same,less] using step
+
+private abbrev shards := core.iter.traits.iterator.IteratorSliceIter (alloc.vec.Vec LostGroup)
+
+private theorem stop_shards (losers : Slice (alloc.vec.Vec LostGroup)) (k : Nat) (i : Std.Usize)
+    (stop : ¬ k < losers.val.length) :
+    core.iter.adapters.enumerate.IteratorEnumerate.next shards ⟨⟨losers,k⟩,i⟩ =
+      ok (none,⟨⟨losers,k⟩,i⟩) := by
+  unfold core.iter.adapters.enumerate.IteratorEnumerate.next
+  refine (Straight.pass (x := (none,⟨losers,k⟩)) ?_ _).trans rfl
+  simp [shards,core.slice.iter.IteratorSliceIter.next,stop]
+
+private theorem next_shard (losers : Slice (alloc.vec.Vec LostGroup)) (k : Nat) (i : Std.Usize)
+    (iv : i.val = k) (here : k < losers.val.length) :
+    ∃ j : Std.Usize, j.val = k+1 ∧
+      core.iter.adapters.enumerate.IteratorEnumerate.next shards ⟨⟨losers,k⟩,i⟩ =
+        ok (some (i,losers.val[k]),⟨⟨losers,k+1⟩,j⟩) := by
+  obtain ⟨j,add,_,eq⟩ := Straight.plusSize i 1#usize (by
+    have := losers.property
+    have : (1#usize : Std.Usize).val = 1 := rfl
+    omega)
+  refine ⟨j,by rw [eq,iv]; rfl,?_⟩
+  unfold core.iter.adapters.enumerate.IteratorEnumerate.next
+  refine (Straight.pass (x := (some losers.val[k],⟨losers,k+1⟩)) ?_ _).trans ((Straight.pass add _).trans rfl)
+  simp [shards,core.slice.iter.IteratorSliceIter.next,here]
+  rfl
+
+private theorem next_start_at (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32)
+    (starts : Slice Std.Usize) (k : Nat) (restart : Bool) (cur : Cursors losers file.val starts k restart)
+    (i : Std.Usize) (iv : i.val = k) (here : k < losers.val.length)
+    (sorted : losers.val[k].val.Pairwise fun a b => nat a.file ≤ nat b.file) :
+    ∃ at_ : Std.Usize,
+      (if restart then
+        core.slice.Slice.partition_point file_mask.closure.Insts.CoreOpsFunctionFnMutTupleShared5LostGroupBool
+          (alloc.vec.Vec.deref losers.val[k]) file
+      else Slice.index_usize starts i) = ok at_ ∧
+      at_.val = start losers.val[k].val file.val ∧
+      rest losers.val[k].val file at_.val =
+        losers.val[k].val.filter fun l => (show Std.U32 from l.file) = file := by
+  obtain ⟨pos,run,first,all⟩ := search_exact losers.val[k] file sorted
+  refine ⟨pos,?_,first,all⟩
+  cases restart with
+  | true => exact run
+  | false =>
+    obtain ⟨len,old⟩ := cur
+    obtain ⟨q,read,is⟩ := Straight.result (Slice.index_usize_spec starts i (by simp only [Slice.length]; omega))
+    have value : q = pos := by
+      apply UScalar.eq_of_val_eq
+      rw [is,first]
+      simpa [iv] using old k here (by omega) (.inr rfl)
+    rw [← value]
+    exact read
 
 /-- One file's mask. It marks what the file's losing groups list. Bald
 refuses the file if a group lists a section that does not exist. -/
-theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (groups : Slice ComdatGroup)
-    (sections : Std.Usize) (sorted : ∀ shard ∈ losers.val, shard.val.Pairwise fun a b => nat a.file ≤ nat b.file)
+theorem mask_advance (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (groups : Slice ComdatGroup)
+    (sections : Std.Usize) (starts : Slice Std.Usize) (restart : Bool)
+    (ready : Cursors losers file.val starts 0 restart)
+    (sorted : ∀ shard ∈ losers.val, shard.val.Pairwise fun a b => nat a.file ≤ nat b.file)
     (inside : ∀ l ∈ own losers.val file, nat l.group < groups.val.length)
     (room : ((own losers.val file).map (·.bytes.val)).sum ≤ Std.U64.max) :
-    ∃ out, file_mask losers file groups sections = ok out ∧
+    ∃ out final, file_mask losers file groups sections starts restart = ok (out,final) ∧
       (out = none ↔ ∃ l ∈ own losers.val file, ∃ s ∈ members groups l, sections.val ≤ s) ∧
-      ∀ mask dropped, out = some (mask,dropped) → Marks groups sections.val (own losers.val file) mask ∧
+      ∀ mask dropped, out = some (mask,dropped) →
+        Cursors losers (file.val+1) final 0 false ∧
+        Marks groups sections.val (own losers.val file) mask ∧
         dropped.map (·.val) = saved (own losers.val file) := by
-  have walk (n k : Nat) (left : losers.val.length - k = n) (mask : Option (alloc.vec.Vec Bool)) (dropped : Option Std.U64)
+  have walk (n k : Nat) (left : losers.val.length - k = n)
+      (i : Std.Usize) (iv : i.val = k) (pos : Slice Std.Usize)
+      (curr : Cursors losers file.val pos k restart)
+      (mask : Option (alloc.vec.Vec Bool)) (dropped : Option Std.U64)
       (so : Marks groups sections.val (own (losers.val.take k) file) mask)
       (sum : dropped.map (·.val) = saved (own (losers.val.take k) file)) :
-      ∃ out, file_mask_loop0 ⟨losers,k⟩ file groups sections mask dropped = ok out ∧
+      ∃ out final, file_mask_loop0 ⟨⟨losers,k⟩,i⟩ file groups sections pos restart mask dropped = ok (out,final) ∧
         (out = none ↔ ∃ l ∈ own (losers.val.drop k) file, ∃ s ∈ members groups l, sections.val ≤ s) ∧
-        ∀ mask dropped, out = some (mask,dropped) → Marks groups sections.val (own losers.val file) mask ∧
+        ∀ mask dropped, out = some (mask,dropped) →
+        Cursors losers (file.val+1) final 0 false ∧
+        Marks groups sections.val (own losers.val file) mask ∧
           dropped.map (·.val) = saved (own losers.val file) := by
-    induction n generalizing k mask dropped with
+    induction n generalizing k i pos mask dropped with
     | zero =>
       have all : losers.val.take k = losers.val := List.take_of_length_le (by omega)
       have empty : losers.val.drop k = [] := List.drop_eq_nil_of_le (by omega)
       rw [all] at so sum
-      refine ⟨some (mask,dropped),?_,by simp [empty,own],fun m d e => by cases e; exact ⟨so,sum⟩⟩
-      have stop_ : core.slice.iter.IteratorSliceIter.next ⟨losers,k⟩ = ok (none,⟨losers,k⟩) := by
-        simp [core.slice.iter.IteratorSliceIter.next,show ¬ k < losers.val.length by omega]
-      have one : file_mask_loop0.body file groups sections ⟨losers,k⟩ mask dropped = ok (.done (some (mask,dropped))) := by
+      have ready' : Cursors losers (file.val+1) pos 0 false := by
+        refine ⟨curr.1,?_⟩
+        intro j hj hj' _
+        have lt : j < k := by omega
+        simpa [lt] using curr.2 j hj hj' (.inl lt)
+      refine ⟨some (mask,dropped),pos,?_,by simp [empty,own],fun m d e => by cases e; exact ⟨ready',so,sum⟩⟩
+      have stop_ := stop_shards losers k i (by omega)
+      unfold shards at stop_
+      have one : file_mask_loop0.body file groups sections restart ⟨⟨losers,k⟩,i⟩ pos mask dropped =
+          ok (.done (some (mask,dropped),pos)) := by
         simp only [file_mask_loop0.body,stop_,bind_ok,uncurry]
       rw [file_mask_loop0,loop.eq_def]
       dsimp only
       rw [one,bind_ok]
     | succ n ih =>
       have here : k < losers.val.length := by omega
-      have step : core.slice.iter.IteratorSliceIter.next ⟨losers,k⟩ = ok (some losers.val[k],⟨losers,k+1⟩) := by
-        simp [core.slice.iter.IteratorSliceIter.next,here]
-        rfl
+      obtain ⟨j,v,step⟩ := next_shard losers k i iv here
+      unfold shards at step
       have cut := List.drop_eq_getElem_cons here
       have upto : losers.val.take (k+1) = losers.val.take k ++ [losers.val[k]] := by simp
       have ownsplit : own losers.val file = own (losers.val.take k) file ++ own (losers.val.drop k) file := by
@@ -730,8 +851,9 @@ theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (
       have ownupto : own (losers.val.take (k+1)) file = own (losers.val.take k) file ++
           losers.val[k].val.filter fun l => (show Std.U32 from l.file) = file := by
         rw [upto,own,List.flatMap_append]; simp [own]
-      obtain ⟨at_,search,found⟩ := search_exact losers.val[k] file (sorted _ (List.getElem_mem _))
-      obtain ⟨mask',dropped',failed,run,bad,good⟩ := shard_exact groups sections file losers.val[k] _ at_ rfl
+      obtain ⟨at_,search,first,found⟩ := next_start_at losers file pos k restart curr i iv here
+        (sorted _ (List.getElem_mem _))
+      obtain ⟨mask',dropped',stop,failed,run,bad,good⟩ := shard_exact groups sections file losers.val[k] _ at_ rfl
         (own (losers.val.take k) file) mask dropped so sum
         (fun l m => inside l (by rw [ownsplit,ownhead,← found]; simp [m]))
         (by rw [ownsplit,ownhead] at room
@@ -741,8 +863,8 @@ theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (
       rw [found] at bad good
       cases failed with
       | true =>
-        refine ⟨none,?_,?_,nofun⟩
-        · have one : file_mask_loop0.body file groups sections ⟨losers,k⟩ mask dropped = ok (.done none) := by
+        refine ⟨none,pos,?_,?_,nofun⟩
+        · have one : file_mask_loop0.body file groups sections restart ⟨⟨losers,k⟩,i⟩ pos mask dropped = ok (.done (none,pos)) := by
             simp only [file_mask_loop0.body,step,bind_ok,uncurry,search,run,ite_true]
           rw [file_mask_loop0,loop.eq_def]
           dsimp only
@@ -751,13 +873,16 @@ theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (
           simp only [true_iff]
           exact ⟨l,by rw [ownhead]; exact List.mem_append_left _ m,s⟩
       | false =>
-        obtain ⟨so',sum'⟩ := good rfl
+        obtain ⟨end_,so',sum'⟩ := good rfl
+        obtain ⟨next,put,going⟩ := move losers file.val pos k restart curr i iv here stop
+          (by rw [end_,first,next_start])
         rw [← ownupto] at so' sum'
-        obtain ⟨out,went,fails,works⟩ := ih (k+1) (by rw [← Nat.sub_sub,left]; rfl) mask' dropped' so' sum'
-        refine ⟨out,?_,?_,works⟩
-        · have one : file_mask_loop0.body file groups sections ⟨losers,k⟩ mask dropped =
-              ok (cont (⟨losers,k+1⟩,mask',dropped')) := by
-            simp only [file_mask_loop0.body,step,bind_ok,uncurry,search,run,Bool.false_eq_true,ite_false]
+        obtain ⟨out,final,went,fails,works⟩ := ih (k+1) (by rw [← Nat.sub_sub,left]; rfl)
+          j v next going mask' dropped' so' sum'
+        refine ⟨out,final,?_,?_,works⟩
+        · have one : file_mask_loop0.body file groups sections restart ⟨⟨losers,k⟩,i⟩ pos mask dropped =
+              ok (cont (⟨⟨losers,k+1⟩,j⟩,next,mask',dropped')) := by
+            simp only [file_mask_loop0.body,step,bind_ok,uncurry,search,run,Bool.false_eq_true,ite_false,put]
           rw [← went,file_mask_loop0,loop.eq_def]
           dsimp only
           rw [one,bind_ok]
@@ -765,13 +890,39 @@ theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (
         · rw [fails,ownhead]
           simp only [List.mem_append,or_and_right,exists_or]
           exact ⟨.inr,fun h => h.resolve_left fun h => Bool.false_ne_true (bad.mpr h)⟩
-  have go := walk _ 0 rfl none (some 0#u64) (by simp [own,Marks]) (by simp [own,saved])
+  have go := walk _ 0 rfl 0#usize rfl starts ready none (some 0#u64) (by simp [own,Marks]) (by simp [own,saved])
   rw [List.drop_zero] at go
-  obtain ⟨out,run,rest_⟩ := go
-  refine ⟨out,?_,rest_⟩
+  obtain ⟨out,final,run,rest_⟩ := go
+  refine ⟨out,final,?_,rest_⟩
   rw [← run,file_mask]
-  simp [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+  simp [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.enumerate.trait_default,
+    core.iter.traits.iterator.Iterator.enumerate.default]
+
+/-- Project the per-file result published by the parallel iterator. -/
+def maskResult (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (groups : Slice ComdatGroup)
+    (sections : Std.Usize) (starts : Slice Std.Usize) (restart : Bool) :
+    Result (Option (Option (alloc.vec.Vec Bool) × Option Std.U64)) := do
+  let (out,_) ← file_mask losers file groups sections starts restart
+  ok out
+
+/-- One file's mask. It marks what the file's losing groups list. Bald
+refuses the file if a group lists a section that does not exist. -/
+theorem mask_exact (losers : Slice (alloc.vec.Vec LostGroup)) (file : Std.U32) (groups : Slice ComdatGroup)
+    (sections : Std.Usize) (starts : Slice Std.Usize) (restart : Bool)
+    (ready : Cursors losers file.val starts 0 restart)
+    (sorted : ∀ shard ∈ losers.val, shard.val.Pairwise fun a b => nat a.file ≤ nat b.file)
+    (inside : ∀ l ∈ own losers.val file, nat l.group < groups.val.length)
+    (room : ((own losers.val file).map (·.bytes.val)).sum ≤ Std.U64.max) :
+    ∃ out, maskResult losers file groups sections starts restart = ok out ∧
+      (out = none ↔ ∃ l ∈ own losers.val file, ∃ s ∈ members groups l, sections.val ≤ s) ∧
+      ∀ mask dropped, out = some (mask,dropped) → Marks groups sections.val (own losers.val file) mask ∧
+        dropped.map (·.val) = saved (own losers.val file) := by
+  obtain ⟨out,final,run,bad,good⟩ :=
+    mask_advance losers file groups sections starts restart ready sorted inside room
+  refine ⟨out,?_,bad,fun m d e => (good m d e).2⟩
+  exact Straight.pass run (fun (x,_) => ok x)
 
 #print axioms walk_exact
+#print axioms mask_advance
 #print axioms mask_exact
 end bald_resolve_comdat

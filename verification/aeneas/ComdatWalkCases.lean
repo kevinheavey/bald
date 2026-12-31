@@ -73,9 +73,18 @@ def LaterCopies : Option (List (Nat × Nat × Nat)) :=
 /-- The mask of file 1 and its bytes. It lost a group in each of two shards. -/
 def LostMembers : Option (Option (Option (List Bool) × Option Nat)) :=
   let groups : Slice (ComdatGroup) := list [⟨7#u64,list [1#u32,3#u32],3#u32,0#u8,true⟩,⟨8#u64,list [2#u32],3#u32,1#u8,true⟩]
-  match (file_mask (list [⟨list [⟨0#u32,1#u32,0#u32⟩,⟨1#u32,5#u32,0#u32⟩]⟩,⟨list [⟨1#u32,7#u32,1#u32⟩]⟩]) 1#u32 groups 5#usize).match with
-  | .ok out => some (out.map fun (mask,bytes) => (mask.map (·.val),bytes.map (·.val)))
+  match (file_mask (list [⟨list [⟨0#u32,1#u32,0#u32⟩,⟨1#u32,5#u32,0#u32⟩]⟩,⟨list [⟨1#u32,7#u32,1#u32⟩]⟩]) 1#u32 groups 5#usize (list [0#usize,0#usize]) true).match with
+  | .ok (out,_) => some (out.map fun (mask,bytes) => (mask.map (·.val),bytes.map (·.val)))
   | _ => none
+
+/-- Continue with file 1 after consuming file 0, including an untouched shard. -/
+def LostAdvance : Option (Nat × List Nat) := do
+  let groups : Slice ComdatGroup := list [⟨7#u64,list [1#u32,3#u32],3#u32,0#u8,true⟩,⟨8#u64,list [2#u32],3#u32,1#u8,true⟩]
+  let rows : Slice (alloc.vec.Vec LostGroup) :=
+    list [⟨list [⟨0#u32,1#u32,0#u32⟩,⟨1#u32,5#u32,0#u32⟩]⟩,⟨list [⟨1#u32,7#u32,1#u32⟩]⟩]
+  let .ok (some _,pos) := (file_mask rows 0#u32 groups 5#usize (list [1#usize,1#usize]) true).match | none
+  let .ok (some (_,some bytes),final) := (file_mask rows 1#u32 groups 5#usize pos false).match | none
+  some (bytes.val,final.val.map (·.val))
 
 /-- Section 1 follows section 2, which follows section 3, which is lost. They have 5, 6 and 7 bytes. -/
 def LostFollowers : Option (List Bool × Option Nat) :=

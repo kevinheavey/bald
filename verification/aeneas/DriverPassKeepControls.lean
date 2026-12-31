@@ -57,8 +57,9 @@ private def result (groups : Bool) (member : Std.U32) (flags : Std.U64) :
   let f := object groups member
   let (_,_,lost) ← got (bald_resolve_comdat.walk_shard (sliceOf [f,f]) direct 0#usize [] () (alloc.vec.Vec.new _))
   let rows := sliceOf (lost :: List.replicate 15 (alloc.vec.Vec.new _)) (by simp)
-  let some (first,_) ← got (file_mask rows 0#u32 f.comdat_groups (Slice.len f.sections)) | none
-  let some (second,_) ← got (file_mask rows 1#u32 f.comdat_groups (Slice.len f.sections)) | none
+  let starts := sliceOf (List.replicate 16 0#usize)
+  let (some (first,_),next) ← got (file_mask rows 0#u32 f.comdat_groups (Slice.len f.sections) starts true) | none
+  let (some (second,_),_) ← got (file_mask rows 1#u32 f.comdat_groups (Slice.len f.sections) next false) | none
   let inputs : Inputs (σ := Unit) := ⟨sliceOf [regular 0x21#u8 2#u64,regular 0x11#u8 flags],
     sliceOf [first,second],⟨false,false⟩⟩
   let t := { table with excludes := fun _ _ => ok true }

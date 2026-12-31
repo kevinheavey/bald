@@ -29,8 +29,11 @@ private def ownership : IO Unit := do
     { entry := 6, stop := [5, 9] } [6]
   require fn_store [(0, "_8 = copy _1._2"), (0, "closure#4}"), (0, "::call"),
     (2, "(*_1._0) = move _5")]
-  require fn_masks [(1, "::enumerate"), (2, "discards::{closure} { _0: move _16 }"), (2, "::map"),
-    (3, "::par_collect_ok")]
+  require fn_masks [(1, "::enumerate"), (2, "::with_min_len"), (2, "move _12, const 32usize"),
+    (3, "_16 = bald_resolve_comdat::discards::{closure}"), (3, "_18 = &(*_4)"),
+    (3, "discards::{closure#1} { _0: move _18 }"), (3, "::map_init"), (3, "move _11, move _16, move _17"),
+    (4, "::par_collect_ok"), (4, "move _9, move _10")]
+  require fn_initial [(0, "_3 = [const 0usize; 16usize]"), (0, "_0 = (read core::num::{usize}::MAX, move _3)")]
   require fn_key [(0, "copy (*_3).0")]
   require fn_lookup [(0, "_4 = copy (*_3).0"), (0, "_6 = copy (*_3).1"), (0, "_7 = copy (*(*_1)._0)"),
     (0, "_9 = copy (*(*_1)._1)"), (0, "::same_name"), (0, "move _4, move _5, move _7, move _8")]
@@ -51,9 +54,17 @@ private def ownership : IO Unit := do
     (fun b => ["walk"] ++ if b 0 then ["sort"] else [])
     [(10, "::walk_shard", "walk"), (14, "::sort_unstable_by_key", "sort")]
     { entry := 10, stop := [19] } [12]
-  require fn_fill [(0, "_4 = copy _3.0"), (0, "_5 = copy _3.1"), (0, "::from_usize_unchecked"),
-    (1, "_9 = &(*(*_1)._0)"), (1, "_11 = &(*(*(*_5)).comdat_groups)"), (1, "_13 = &(*(*(*_5)).sections)"),
-    (2, "::file_mask"), (2, "move _9, move _10, move _11, move _12")]
+  -- Reuse the returned indices only for the next file after a successful call.
+  require fn_fill [(0, "_3 = noretag move _2.0"), (0, "_4 = noretag move _2.1"),
+    (0, "_5 = &mut (*_3).0"), (0, "_6 = &mut (*_3).1"), (0, "_7 = copy _4.0"), (0, "_8 = copy _4.1"),
+    (0, "_10 = copy _7"), (0, "::from_usize_unchecked(move _10)"),
+    (1, "_12 = copy (*_5)"), (1, "_13 = copy _7"), (1, "_11 = move _12 != move _13"),
+    (1, "_15 = &(*(*_1)._0)"), (1, "_16 = copy _9"), (1, "_17 = &(*(*(*_8)).comdat_groups)"),
+    (1, "_19 = &(*(*(*_8)).sections)"), (1, "::len"), (1, "(move _19)"),
+    (2, "_21 = &mut (*_6)"), (2, "_20 = unsize_cast"), (2, "(move _21)"), (2, "_22 = copy _11"),
+    (2, "::file_mask"), (2, "move _15, move _16, move _17, move _18, move _20, move _22"),
+    (4, "(*_5) = read core::num::{usize}::MAX"), (16, "_24 = copy _7"),
+    (16, "_25 = copy _24 panic.+ const 1usize"), (16, "(*_5) = move _25")]
   sequences "COMDAT mask result" fn_fill 1 (fun b => [(3, arm (b 0) "Some" "None")])
     (fun b => if b 0 then ["mask"] else ["refuse"])
     [(16, "Result::Ok", "mask"), (9, "Result::Err", "refuse")]

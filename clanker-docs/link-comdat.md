@@ -13,14 +13,18 @@ section is discarded if any losing group lists it.
 [same_name](../crates/bald-resolve-types/src/lib.rs) comparator.
 [Lean](../verification/aeneas/LinkComdatRefines.lean) proves agreement
 on arbitrary confirmation and length values within one shard.
-[ComdatWalk](../verification/aeneas/ComdatWalk.lean) proves the shipped loops:
+[ComdatWalk](../verification/aeneas/ComdatWalk.lean) proves the shipped loops.
 
-* `walk_exact`: in one shard, `walk_shard` lists exactly the COMDAT groups whose
-  hash and length an earlier group of the walk had, in the order of the walk, with
-  their bytes. The walk follows the load order that it is given.
-* `mask_exact`: `file_mask` marks exactly the members of the groups that the file
-  lost, in any shard, and fails if a member is not a section of the file. It counts
-  the dropped bytes if they are known for every such group.
+* In one shard, `walk_exact` shows that `walk_shard` lists exactly the COMDAT groups
+  whose hash and length an earlier group of the walk had, in the order of the walk,
+  with their bytes. The walk follows the load order that it is given.
+* For shards sorted by file, `mask_advance` covers both a fresh binary search and
+  continuing at the first possible group of the current file. After success every
+  cursor points to the first group of a later file or the end of its shard.
+* Projecting the result for this file, `mask_exact` shows that `file_mask` marks
+  exactly the members of the groups the file lost in any shard, and fails if a
+  member is outside the file. It counts the dropped bytes if they are known for
+  every such group.
 
 [discarded_exact](../verification/aeneas/ComdatOwners.lean) joins them for 16 shards:
 the mask of a file marks a section exactly if the reference linker
@@ -63,8 +67,10 @@ and its callbacks with that model and with the calls of the two loops. They
 also check the key fields and reject reversed branches. One scope queues a
 job for every shard ahead of the caller's other work. The checks follow
 each shard's number and losers to its own slot, and the slots to `discards`,
-which fills the masks. The digest covers
-the selected programs including their operands.
+which fills the masks. Each batch starts with a fresh search. The checks
+follow the saved indices through the call and check that only a success
+allows the next file to resume. After an error or a gap, every shard must
+search again. The digest covers the selected programs and their operands.
 
 [The contract](../verification/LinkComdatMir.lean) supplies the decisions
 for the following proofs over arbitrary lists.

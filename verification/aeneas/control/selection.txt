@@ -9,7 +9,8 @@ resolve-comdat key {*}::repeats::{impl * for *::{closure#1}<*}::call
 resolve-comdat queue dedup_comdats::{impl * for *::dedup_comdats::{closure#6}<*}::call_once
 resolve-comdat store dedup_comdats::{closure#6}::{impl * for *::{closure}<*}::call_once
 resolve-comdat masks discards
-resolve-comdat fill discards::{impl * for *::discards::{closure}<*}::call
+resolve-comdat initial discards::{impl * for *::discards::{closure}<*}::call
+resolve-comdat fill discards::{impl * for *::discards::{closure#1}<*}::call
 
 # Cache lookups, archive members, retirement and movement requests.
 elf-replace-inputs holding holding

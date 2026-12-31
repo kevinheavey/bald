@@ -154,17 +154,28 @@ fn discards<'link>(
     losers: &[Vec<LostGroup>],
     lld: bool,
 ) -> Result<Discards> {
-    // Every shard's losers are already in file order, so a file finds its own
-    // by binary search. Member indices are validated for losing groups only.
+    // Each shard's groups are ordered by file. Search at the start of
+    // a batch, then continue from where the preceding file stopped.
+    // The iterator can split at any point, even when a batch is short.
     let filled = par_collect_ok(
         par,
-        par.iter(files).enumerate().map(|(fi, obj)| -> Result<_> {
-            let file = FileId::from_usize_unchecked(fi);
-            match file_mask(losers, file, obj.comdat_groups, obj.sections.len()) {
-                Some(filled) => Ok(filled),
-                None => bail!("{}: group member section index out of range", obj.name),
-            }
-        }),
+        par.iter(files).enumerate().with_min_len(32).map_init(
+            || (usize::MAX, [0usize; NSHARDS]),
+            |(next, starts), (fi, obj)| -> Result<_> {
+                let file = FileId::from_usize_unchecked(fi);
+                let restart = *next != fi;
+                match file_mask(losers, file, obj.comdat_groups, obj.sections.len(), starts, restart) {
+                    Some(filled) => {
+                        *next = fi + 1;
+                        Ok(filled)
+                    }
+                    None => {
+                        *next = usize::MAX;
+                        bail!("{}: group member section index out of range", obj.name)
+                    }
+                }
+            },
+        ),
     )?;
     let (masks, mut dropped): (Vec<_>, Vec<_>) = filled.into_iter().unzip();
     // Legacy linkonce discards are rare; their files' bytes are recomputed.
@@ -189,19 +200,23 @@ fn followed_away(
 }
 
 /// One file's mask, absent if it lost nothing, and the copied bytes that it
-/// drops. Fails if a group lists a section that the file does not have.
+/// drops. On success each cursor points to the first group of a later
+/// file, or the end. Restart unless the previous file succeeded and was
+/// its immediate predecessor. A missing section fails the file.
 #[inline(always)]
 fn file_mask(
     losers: &[Vec<LostGroup>],
     file: FileId,
     groups: &[ComdatGroup<'_>],
     sections: usize,
+    starts: &mut [usize],
+    restart: bool,
 ) -> Option<(Option<Vec<bool>>, Option<u64>)> {
     let mut mask: Option<Vec<bool>> = None;
     let mut dropped = Some(0u64);
-    for shard in losers {
+    for (s, shard) in losers.iter().enumerate() {
         // A shard's losers are in file order.
-        let mut at = shard.partition_point(|lost| lost.file < file);
+        let mut at = if restart { shard.partition_point(|lost| lost.file < file) } else { starts[s] };
         while let Some(lost) = lost_by(shard, at, file) {
             dropped = add_bytes(dropped, lost.bytes);
             if !mark_group(&mut mask, sections, groups, lost.group) {
@@ -209,6 +224,7 @@ fn file_mask(
             }
             at += 1;
         }
+        starts[s] = at;
     }
     Some((mask, dropped))
 }
@@ -783,4 +799,41 @@ impl<'a> SymbolSets<'a> {
         !left.is_empty()
             && left.iter().map(|(_, s)| s).eq(self.0[right.0].as_ref().unwrap().section(right.1).iter().map(|(_, s)| s))
     }
+}
+
+#[test]
+fn discard_cursors_handle_gaps_restarts_and_invalid_members() {
+    let first = [SectionId::from_u32(1), SectionId::from_u32(3)];
+    let last = [SectionId::from_u32(2)];
+    let bad = [SectionId::from_u32(4)];
+    let groups = [
+        ComdatGroup { confirm: 4, members: &first, sig_len: 1, shard: 0, comdat: true },
+        ComdatGroup { confirm: 5, members: &last, sig_len: 1, shard: 15, comdat: true },
+        ComdatGroup { confirm: 6, members: &bad, sig_len: 1, shard: 15, comdat: true },
+    ];
+    let lost =
+        |file, group, bytes| LostGroup { file: FileId::from_u32(file), group: ComdatGroupId::from_u32(group), bytes };
+    let mut shards = vec![vec![]; NSHARDS];
+    shards[0] = vec![lost(0, 0, 10), lost(2, 0, 15), lost(4, 0, 20), lost(5, 0, 30)];
+    shards[15] = vec![lost(0, 1, 5), lost(0, 1, 6), lost(3, 1, COMDAT_BYTES_UNKNOWN), lost(4, 2, 5), lost(5, 1, 3)];
+    let mut starts = [usize::MAX; NSHARDS];
+    let mut check = |file, restart, expected| {
+        let file = FileId::from_u32(file);
+        let got = file_mask(&shards, file, &groups, 4, &mut starts, restart);
+        assert_eq!(got, expected);
+        if got.is_some() {
+            for (shard, start) in shards.iter().zip(starts) {
+                assert_eq!(start, shard.partition_point(|g| g.file <= file));
+            }
+        }
+    };
+    let both = || Some(vec![false, true, true, true]);
+    check(2, true, Some((Some(vec![false, true, false, true]), Some(15))));
+    check(3, false, Some((Some(vec![false, false, true, false]), None)));
+    check(4, false, None);
+    check(5, true, Some((both(), Some(33))));
+    check(6, false, Some((None, Some(0))));
+    check(0, true, Some((both(), Some(21))));
+    check(1, false, Some((None, Some(0))));
+    check(5, true, Some((both(), Some(33))));
 }

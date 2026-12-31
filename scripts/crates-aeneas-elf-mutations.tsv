@@ -646,6 +646,7 @@ ApplyFlip	output-apply-x86-64-section	src/row.rs	^= 1;	^= 2;	some [0x0f, 0x85, 0
 ApplyReach	output-apply-x86-64-section	src/scalar.rs	return Err(Error::Range);	return if off == 0 { Err(Error::Range) } else { Ok(()) };	some true	some false	ApplyDecide	short_refused
 LaterCopies	resolve-comdat	src/lib.rs	if g.comdat && seen.repeats(	if !g.comdat && seen.repeats(	some [(0, 1, 6), (2, 1, 6)]	some [(0, 0, 5), (2, 0, 5)]	ComdatWalk	walk_exact
 LostMembers	resolve-comdat	src/lib.rs	Some(vec![false; sections])	Some(vec![true; sections])	some (some (some [false, true, true, true, false], some 12))	some (some (some [true, true, true, true, true], some 12))	ComdatWalk	mask_exact
+LostAdvance	resolve-comdat	src/lib.rs	starts[s] = at;	starts[s] = 0;	some (12, [2, 1])	some (7, [0, 0])	ComdatWalk	mask_advance
 LostFollowers	resolve-comdat	src/lib.rs	for at in 0..count {	for at in 1..count {	some ([false, true, true, true], some 18)	some ([false, false, true, true], some 13)	Followers	followers_exact
 WaitingOwners	resolve-comdat	src/lib.rs	.filter(|&owner| mask[owner])	.filter(|&owner| !mask[owner])	some ([false, true, true, true], some 18)	some ([false, false, true, true], some 13)	Followers	followers_exact
 RunStrict	layout-bin-chunks	src/lib.rs	if align.get() > run.align.get()	if align.get() < run.align.get()	[some (1, some (0, 16)), some (1, none)]	[some (1, none), some (1, some (0, 4))]	ChunkRuns	choose_exact

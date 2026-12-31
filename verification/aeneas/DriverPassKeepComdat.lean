@@ -63,8 +63,9 @@ theorem Ungrouped.collect (h : Ungrouped files) : Collected files initial := by
 
 /-- No mask allocation and a known byte count of zero, even for an empty file. -/
 theorem Ungrouped.fill (h : Ungrouped files) {rows : Slice (Vec LostGroup)} (runs : Collected files rows)
-    (file : Std.U32) (groups : Slice ComdatGroup) (sections : Std.Usize) :
-    file_mask rows file groups sections = ok (some (none,some 0#u64)) := by
+    (file : Std.U32) (groups : Slice ComdatGroup) (sections : Std.Usize)
+    (starts : Slice Std.Usize) (restart : Bool) (ready : Cursors rows file.val starts 0 restart) :
+    maskResult rows file groups sections starts restart = ok (some (none,some 0#u64)) := by
   have empty : ∀ row ∈ rows.val, row.val = [] := by
     intro row m
     obtain ⟨j,at_⟩ := List.getElem?_of_mem m
@@ -81,7 +82,7 @@ theorem Ungrouped.fill (h : Ungrouped files) {rows : Slice (Vec LostGroup)} (run
     exact List.Perm.eq_nil perm
   have own_ : own rows.val file = [] :=
     List.flatMap_eq_nil_iff.mpr fun row m => by simp [empty row m]
-  obtain ⟨out,ran,bad,marks⟩ := mask_exact rows file groups sections
+  obtain ⟨out,ran,bad,marks⟩ := mask_exact rows file groups sections starts restart ready
     (fun row m => by simp [empty row m]) (by simp [own_]) (by simp [own_])
   obtain _ | ⟨mask,dropped⟩ := out
   · simp [own_] at bad
