@@ -12,6 +12,14 @@ fn copied(input: &BStr) -> BString {
     ToOwned::to_owned(input)
 }
 
+fn inner<'a>(input: &&'a BStr) -> &'a BStr {
+    input
+}
+
+fn bytes_of<'a>(input: &&'a BStr) -> &'a [u8] {
+    input
+}
+
 fn distinct(input: &mut BStr) {
     let through = &*input;
     let copied = through.to_owned();
@@ -40,6 +48,13 @@ fn unpack(input: Cow<'_, BStr>) -> BString {
 fn check(bytes: &[u8]) {
     let shared = bytes.as_bstr();
     let data = copied(shared);
+    let echoed = inner(&shared);
+    let plain = bytes_of(&shared);
+    assert_eq!(plain.as_ptr(), bytes.as_ptr());
+    let mapped = Some(echoed).map(BStr::to_owned).unwrap();
+    assert_eq!(mapped, data);
+    let mapped = Some(echoed).map(<BStr as ToOwned>::to_owned).unwrap();
+    assert_eq!(mapped, data);
     let mut names = HashMap::new();
     names.insert(shared, 1usize);
     assert_eq!(names[shared], 1);

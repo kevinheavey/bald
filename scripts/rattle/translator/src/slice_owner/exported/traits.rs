@@ -111,6 +111,8 @@ pub(super) fn convert(
             let name = &f.owner;
             ensure!(
                 method.sig.ident == "to_owned"
+                    && matches!(method.sig.inputs.first(), Some(syn::FnArg::Receiver(r))
+                        if r.reference.is_some() && r.mutability.is_none() && r.colon_token.is_none())
                     && sites.targets.get(&item.impl_token.span.byte_range().start).map(String::as_str)
                         == Some("core::convert::From::from")
                     && tokens(part(text, &method.block))? == tokens(&format!("{{{name}::from(self)}}"))?,
@@ -121,10 +123,9 @@ pub(super) fn convert(
                 method.sig.fn_token.span.byte_range().start..method.sig.fn_token.span.byte_range().start,
                 "pub ".into(),
             ));
-            let [syn::Stmt::Expr(syn::Expr::Call(c), None)] = method.block.stmts.as_slice() else {
-                bail!("missing owned conversion")
-            };
-            change.set(&c.args[0], "*self");
+            // Preserve the function item's parameter for higher-order
+            // callers. The carrier itself already represents &Self.
+            change.set(&method.sig.inputs[0], "self");
             return Ok(format!("impl {shared} {{ {} }}", change.render(text, method.span().byte_range())?));
         }
         "core::ops::deref::Deref" => {

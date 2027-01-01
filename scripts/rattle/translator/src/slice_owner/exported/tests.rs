@@ -106,6 +106,10 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
+        pub fn read_field<'a>(field:&&'a Packet)->&'a Packet { field }
+        pub fn copied(input:Option<&Packet>)->Option<Buffer> { input.map(Packet::to_owned) }
+        pub fn copied_via_trait(input:Option<&Packet>)->Option<Buffer> { input.map(ToOwned::to_owned) }
+        pub fn ordinary<'a>(input:&&'a Packet)->&'a Packet { ToOwned::to_owned(input) }
         pub fn transfer(input:Box<[u8]>)->Box<[u8]> {
             let parcel:Parcel<Packet>=Packet::wrap(input);
             Packet::unpack(parcel)
@@ -132,6 +136,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let result = fs::read_to_string(file)?;
     assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
+    assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
+    assert!(result.contains("ToOwned::to_owned(input)"));
     assert_eq!(fs::read_to_string(dir.join("lib.rs"))?, input);
     let fake = tmp.path().join("fake");
     fs::create_dir(&fake)?;

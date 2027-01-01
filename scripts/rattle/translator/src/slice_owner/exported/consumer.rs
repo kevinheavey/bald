@@ -161,11 +161,17 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "copy_inner" | "copy_bytes" => {
+                    let suffix = if kind == "copy_bytes" { ")).__bald_as_ref()" } else { "))" };
+                    self.changes.0.push((lo..lo, "(*(".into()));
+                    self.changes.0.push((hi..hi, suffix.into()));
+                    continue;
+                }
                 "compared_borrow" | "compared_receiver" | "compared_place" => {
-                    let (open,close)=match kind.as_str(){
-                        "compared_receiver"=>("(&(", "))"),
-                        "compared_place"=>("(&&(", "))"),
-                        _=>("&(", ")"),
+                    let (open, close) = match kind.as_str() {
+                        "compared_receiver" => ("(&(", "))"),
+                        "compared_place" => ("(&&(", "))"),
+                        _ => ("&(", ")"),
                     };
                     self.changes.0.push((lo..lo, open.into()));
                     self.changes.0.push((hi..hi, close.into()));
@@ -254,10 +260,7 @@ impl Consumer<'_> {
                 continue;
             }
             if self.file.shared_keys.contains(&(lo, hi))
-                || matches!(
-                    target.as_str(),
-                    "core::fmt::Display::fmt" | "core::fmt::Debug::fmt" | "alloc::borrow::ToOwned::to_owned"
-                )
+                || matches!(target.as_str(), "core::fmt::Display::fmt" | "core::fmt::Debug::fmt")
             {
                 self.changes.0.push((lo..lo, "&(".to_owned()));
                 self.changes.0.push((hi..hi, ")".to_owned()));
@@ -268,6 +271,15 @@ impl Consumer<'_> {
 }
 
 impl<'ast> Visit<'ast> for Consumer<'_> {
+    fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+        if self.file.projections.get(&coords(path)).is_some_and(|op| op == "to_owned")
+            && let Some(q) = &path.qself
+        {
+            self.file.types.remove(&coords(&*q.ty));
+        }
+        syn::visit::visit_expr_path(self, path);
+    }
+
     fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
         let pos = coords(expr);
         if self.file.projections.get(&pos).is_some_and(|op| op == "cow_match") {

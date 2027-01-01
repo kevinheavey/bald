@@ -210,7 +210,17 @@ impl<'tcx> Calls<'_, 'tcx> {
             );
         };
         match e.kind {
-            ExprKind::Call(f, [arg]) if let ty::FnDef(target, _) = *ck.expr_ty(f).kind() => {
+            // A function item can be passed to map, stored or called via
+            // UFCS. Check Self on the actual item, including when the
+            // spelled path only names the trait.
+            ExprKind::Path(_)
+                if let ty::FnDef(target, args) = *ck.expr_ty(e).kind()
+                    && let Some(id) = args.skip_binder().types().next().and_then(|t| self.uses.view(t))
+                    && path(tcx, target) == "alloc::borrow::ToOwned::to_owned" =>
+            {
+                emit(id, e, "to_owned");
+            }
+            ExprKind::Call(f, [_]) if let ty::FnDef(target, _) = *ck.expr_ty(f).kind() => {
                 let callee = path(tcx, target);
                 if let Some(id) = self.uses.cow(ck.expr_ty(e)) {
                     match callee.as_str() {
@@ -218,11 +228,6 @@ impl<'tcx> Calls<'_, 'tcx> {
                         "alloc::borrow::Cow::Owned::{constructor#0}" => emit(id, f, "cow_owned"),
                         _ => {}
                     }
-                }
-                if callee == "alloc::borrow::ToOwned::to_owned"
-                    && let Some(id) = self.uses.shared(ck.expr_ty(arg))
-                {
-                    emit(id, f, "to_owned");
                 }
             }
             ExprKind::Match(source, _, hir::MatchSource::Normal)
@@ -253,6 +258,21 @@ impl<'tcx> Calls<'_, 'tcx> {
                 }
             }
             _ => {}
+        }
+        // Match ergonomics can give a binding an extra reference, e.g.
+        // when reading a borrowed field from a borrowed enum. Copy the
+        // inner shared view only where rustc adjusted through that layer.
+        if let ty::Ref(_, inner, _) = *ck.expr_ty(e).kind()
+            && let Some(id) = self.uses.shared(inner)
+        {
+            let adjusted = ck.expr_ty_adjusted(e);
+            if self.uses.shared(adjusted) == Some(id) {
+                emit(id, e, "copy_inner");
+            } else if matches!(*adjusted.kind(),ty::Ref(_, t, hir::Mutability::Not)
+                if t == ty::Ty::new_slice(tcx,tcx.types.u8))
+            {
+                emit(id, e, "copy_bytes");
+            }
         }
         // A mutable reference passed as an argument can be reborrowed
         // implicitly. Its carrier is linear and needs an explicit reborrow.
