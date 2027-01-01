@@ -37,7 +37,8 @@ fn retained_ordinals_keep_their_sections_and_optional_fingerprints() {
 #[test]
 fn a_mapped_target_table_takes_shared_writes() {
     use std::sync::atomic::Ordering::{Acquire, Release};
-    let targets = super::GlobalTargets::new(1 << 16);
+    let targets = super::GlobalTargets::new(1 << 17);
+    assert_eq!(targets.words().len(), 1 << 17);
     assert!(targets.mapped.is_some());
     let last = targets.words().len() - 1;
     std::thread::scope(|scope| {

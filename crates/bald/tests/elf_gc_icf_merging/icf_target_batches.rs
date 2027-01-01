@@ -73,3 +73,46 @@ b: mov $43,%eax
         }
     }
 }
+
+#[test]
+fn repeated_global_targets_keep_their_offsets_and_addends() {
+    let mut t = TestDir::new();
+    let object = t.object(
+        "offsets.s",
+        r#"
+.data
+.globl base,inner,refs
+base: .byte 1,2,3
+inner: .byte 4
+refs: .quad a,b,c,d,e
+.macro candidate name, target
+.section .text.\name,"ax",@progbits
+\name: .quad \target
+.endm
+candidate a, base
+candidate b, inner
+candidate c, inner
+candidate d, base+3
+candidate e, inner-3
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    let output = t.path("out");
+    for threads in ["1", "4"] {
+        bald_ld()
+            .args(["--no-fork", "--icf=all", "--build-id=none", "-e", "0"])
+            .arg(format!("--threads={threads}"))
+            .env("BALD_CACHE", cache(object.parent().unwrap(), true))
+            .input_output(&object, &output)
+            .checked_as("link ICF targets at zero and nonzero offsets");
+        let bytes = read_at_va(&output, sym_addr(&output, "refs"), 5 * 8);
+        let pointers: Vec<_> = bytes.as_chunks::<8>().0.iter().map(|word| u64::from_le_bytes(*word)).collect();
+        assert_ne!(pointers[0], pointers[1]);
+        assert_eq!(pointers[0], pointers[4]);
+        assert_eq!(pointers[1], pointers[2]);
+        assert_eq!(pointers[1], pointers[3]);
+        for (i, sym) in ["base", "inner"].into_iter().enumerate() {
+            assert_eq!(read_at_va(&output, pointers[i], 8), sym_addr(&output, sym).to_le_bytes());
+        }
+    }
+}

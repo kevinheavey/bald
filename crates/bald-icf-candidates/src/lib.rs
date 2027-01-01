@@ -419,16 +419,10 @@ pub struct RelocationContext<'a> {
     pub target_context: &'a TargetContext,
 }
 
-/// Each referenced global's target before its addend, filled the first time
-/// a candidate's relocation reaches it. Later references read one record
-/// instead of chasing the definition into the defining object's symbol and
-/// section tables. Globals no candidate references are never touched, so
-/// (unlike a table built for every global) the zeroed allocation costs
-/// nothing for them.
-///
-/// Per global: a tag word (ready bit, kind, merge section-symbol bit and the
-/// candidate or section identity) and a value word. Concurrent fillers write
-/// identical words, so a reader that sees the ready bit reads a valid value.
+/// Cache the target of a global before applying a relocation's addend.
+/// Most definitions referenced by folding candidates start at offset zero.
+/// Their kind and identity fit in one word. Other offsets take the normal
+/// resolution path on each reference.
 pub struct GlobalTargets {
     /// Fresh anonymous pages for large tables: the allocator may hand back
     /// reused memory and zero all of it on one thread first, while only the
@@ -456,7 +450,7 @@ const _: () = assert!(
 
 impl GlobalTargets {
     pub fn new(globals: usize) -> Self {
-        let len = globals * 2;
+        let len = globals;
         if len * std::mem::size_of::<AtomicU64>() >= 1 << 20
             && let Ok(mapped) = memmap2::MmapMut::map_anon(len * std::mem::size_of::<AtomicU64>())
         {
@@ -531,22 +525,22 @@ fn resolve_global(context: &RelocationContext<'_>, id: GlobalId) -> (u64, u64) {
 
 #[inline(always)]
 fn global_target(context: &RelocationContext<'_>, id: GlobalId, addend: u64) -> Target {
-    let start = id.index() * 2;
-    let slots = &context.globals.words()[start..start + 2];
-    let mut tag = slots[0].load(Ordering::Acquire);
-    let value;
-    if tag & READY != 0 {
-        value = slots[1].load(Ordering::Relaxed);
+    // The entire result is one atomic word. All writers resolve against
+    // the same inputs and a reader can always redo the lookup on a miss.
+    let slot = &context.globals.words()[id.index()];
+    let tag = slot.load(Ordering::Relaxed);
+    let (tag, value) = if tag & READY != 0 {
+        (tag, 0)
     } else {
-        let resolved = resolve_global(context, id);
-        if resolved.0 & READY != 0 {
-            slots[1].store(resolved.1, Ordering::Relaxed);
-            slots[0].store(resolved.0, Ordering::Release);
-        } else {
+        let (tag, value) = resolve_global(context, id);
+        if tag & READY == 0 {
             return slow_global_target(context, id, addend);
         }
-        (tag, value) = resolved;
-    }
+        if value == 0 {
+            slot.store(tag, Ordering::Relaxed);
+        }
+        (tag, value)
+    };
     match tag >> KIND_SHIFT & 3 {
         KIND_CAND => Target::Cand(CandidateId::from_usize_unchecked(tag as u32 as usize), value.wrapping_add(addend)),
         KIND_MERGE => merge_target(context, decode_section(tag), value, tag & IS_SECTION_SYMBOL != 0, addend),
