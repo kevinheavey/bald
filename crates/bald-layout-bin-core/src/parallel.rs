@@ -172,7 +172,7 @@ pub(super) fn bin<'link>(
             None
         }
         Some(MergePreparation::Deduplicated(ps)) => {
-            // GC may have swept prescanned merge sections since. Reconciling
+            // ICF may have removed some prescanned merge inputs. Reconciling
             // reads neither the fold's sections nor its offsets: run it
             // beside the serial fold.
             let (folded, reconciled) =

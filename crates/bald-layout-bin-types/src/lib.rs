@@ -258,18 +258,13 @@ impl<'link> Bin<'link> {
     }
 }
 
-/// What main managed to precompute concurrently with resolution, for the
-/// first layout pass. Non-gc links get the whole BinCore (discard masks
-/// are final before resolve); gc-sections links get the name-heavy
-/// classification pre-pass (gc rewrites the masks after resolve, so
-/// packing must see the final ones), plus — computed concurrently with
-/// the gc mark itself — the content-only merge-fragment prescan. The sweep
-/// drops SHF_MERGE sections whole, and `Prescanned::reconcile` then takes
-/// them out of that prescan.
+/// Work for the first layout pass. When GC or ICF can change the
+/// discard masks, classify the sections beside resolution and wait to
+/// pack them. ICF needs the placement of surviving merge inputs first.
 pub enum PreLayout<'link> {
     /// Completed binning for links whose discard masks are already final.
     Core(Box<BinCore<'link>>),
-    /// Classification and merge work awaiting final GC/ICF masks.
+    /// Classification and optional merge work awaiting final placement.
     Pre(Box<PreLayoutPrescan<'link>>),
 }
 
@@ -298,12 +293,11 @@ impl PreLayout<'_> {
     }
 }
 
-/// Resolution-independent work prepared for a link that must finish binning
-/// after GC or ICF.
+/// Work prepared for a link that must finish binning after GC or ICF.
 pub struct PreLayoutPrescan<'link> {
     pub class: PreClass<'link>,
-    /// Merge strings scanned before GC, for ICF; binning scans the
-    /// surviving sections itself otherwise.
+    /// Merge fragments placed for ICF after any GC sweep. Without
+    /// ICF, binning handles these sections itself.
     pub merge: Option<Prescanned<'link>>,
 }
 

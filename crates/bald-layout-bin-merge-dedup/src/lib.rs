@@ -100,8 +100,8 @@ fn subset_uses_first_surviving_member_of_each_class() {
 }
 
 impl<'link> Prescanned<'link> {
-    /// Rebuild ordinals after GC removes whole inputs. The original scans
-    /// already recorded cache metadata; recording twice can mix shard widths.
+    /// Rebuild ordinals if folding removed whole inputs. The original scans
+    /// already recorded cache metadata. Recording twice can mix shard widths.
     pub fn reconcile(
         self,
         par: &bald_par::Par,
@@ -160,10 +160,7 @@ fn collect_merge_inputs(
     per_file.concat()
 }
 
-/// Scan AND dedup merge fragments from the pre-pass alone — for gc links
-/// this runs CONCURRENTLY with the gc mark. Its scan and initial dedup depend
-/// only on input contents; the completed mark is applied to those fragment
-/// maps later.
+/// Scan and deduplicate the classified merge inputs when GC is disabled.
 pub fn prescan_merge<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -231,8 +228,8 @@ fn prescan_merge_pipelined_inputs<'link>(
     Ok(Prescanned { merge_inputs, dedup, scans })
 }
 
-/// `prescan_merge`, or `prescan_merge_pipelined` given archive parsing's
-/// loaded indices and fragment scans.
+/// Deduplicate the surviving merge sections in input order, reusing
+/// individual archive scans when available.
 pub fn prescan_merge_with<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -428,14 +425,9 @@ pub fn record_and_dedup<'link>(
     }
 }
 
-/// Everything about SHF_MERGE dedup that depends only on section CONTENT:
-/// the fragment scan results, and the sharded first-occurrence dedup with
-/// offsets local to (canonical output name, shard). Resolution-independent
-/// and gc-invariant, so it runs inside resolve's window (non-gc links) or
-/// the gc mark (gc links); binning's serial tail only interns the output
-/// sections and rebases the shard-local offsets. Keying the dedup groups by
-/// canonical output name matches keying by output section, because
-/// `get_sec` interns purely by name.
+/// Fragment scan results and first-occurrence deduplication for a fixed
+/// set of input sections. Offsets are local to a canonical output name and
+/// shard. Binning interns sections by name and rebases those offsets.
 pub struct PreDedupN<'link, const OFFSETS: usize> {
     pub scanned: Vec<ScanSec<'link, OFFSETS>>,
     /// Canonical output names in first-occurrence (command-line) order —

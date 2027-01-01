@@ -347,10 +347,8 @@ pub fn run<'link>(
             let storage = input_context.storage();
             let cache = input_context.cache_recorder();
             if pre_layout.prescan_merges {
-                // Only ICF reads merge strings before GC settles which
-                // merge sections live; otherwise binning scans the survivors.
-                let merge = pre_layout
-                    .icf
+                // Without GC the set of merge inputs is already final.
+                let merge = (pre_layout.icf && !gc.enabled)
                     .then(|| match merge_pipeline {
                         Some((loaded_indices, pipeline)) => {
                             prescan_merge_pipelined(par, storage, cache, files, &pre, loaded_indices, pipeline)
@@ -378,7 +376,7 @@ pub fn run<'link>(
         },
     );
     let resolve_arm = resolve_arm?;
-    let pre_core = pre_core?;
+    let mut pre_core = pre_core?;
     let before_gc = gc.print_collected_sections.then(|| discarded.clone());
     let mut with_roots = None;
     let mut before_common_gc = None;
@@ -675,6 +673,23 @@ pub fn run<'link>(
         resolve.symbols.ld_lld,
         warn_common,
     );
+    if gc.enabled
+        && pre_layout.icf
+        && let Some(PreLayout::Pre(pre)) = &mut pre_core
+    {
+        // ICF compares the addresses assigned to merge fragments. A discarded
+        // copy can satisfy two different alignments even when the first live
+        // copy cannot. Use the same surviving inputs here and in layout.
+        pre.merge = Some(bald_layout_bin_merge_dedup::prescan_merge_with(
+            par,
+            input_context.storage(),
+            input_context.cache_recorder(),
+            files,
+            &pre.class,
+            merge_pipeline,
+            &discarded,
+        )?);
+    }
     Ok(ResolutionOutput { discarded, resolution, pre_core })
 }
 

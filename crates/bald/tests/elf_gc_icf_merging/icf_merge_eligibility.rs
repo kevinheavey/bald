@@ -171,3 +171,53 @@ fn comdat_and_plain_code_fold() {
         assert_eq!(&pointers[..8], &pointers[8..]);
     }
 }
+
+#[test]
+fn collected_string_cannot_make_live_addresses_equal_for_icf() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Before GC both references can use the first, aligned copy of "same".
+    // Once that section disappears, "prefix2" puts a at offset 8 in its
+    // shard. The alignment of b requires another copy at offset 16.
+    t.add_source(
+        "collected.s",
+        r#"
+.text
+.globl _start,f,g
+_start:
+ call f
+ call g
+ cmp $b,%eax
+ setne %dil
+ movzbl %dil,%edi
+ mov $60,%eax
+ syscall
+.section .text.f,"ax",@progbits
+f: mov $a,%eax
+ ret
+.section .text.g,"ax",@progbits
+g: mov $b,%eax
+ ret
+.section .rodata.str.dead,"aMS",@progbits,1
+.p2align 4
+ .asciz "same"
+.section .rodata.str.low,"aMS",@progbits,1
+ .asciz "prefix2"
+a: .asciz "same"
+.section .rodata.str.high,"aMS",@progbits,1
+.p2align 4
+b: .asciz "same"
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    for driver in ["ld.bfd", "ld.lld"] {
+        for (gc, mode, folded) in [
+            ("--no-gc-sections", "--icf=all", true),
+            ("--gc-sections", "--icf=none", false),
+            ("--gc-sections", "--icf=all", false),
+        ] {
+            let image = t.link_ok(&["-flavor", driver, "--no-fork", gc, mode]);
+            assert_eq!(run(&image).status.code(), Some(0), "{driver} {gc} {mode}");
+            assert_eq!(sym_addr(&image, "f") == sym_addr(&image, "g"), folded, "{driver} {gc} {mode}");
+        }
+    }
+}
