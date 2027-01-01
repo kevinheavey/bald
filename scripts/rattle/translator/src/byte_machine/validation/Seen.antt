@@ -26,3 +26,8 @@ Cuts xs n = (i b : ℕ) → i < n → get_elem? xs i ≡ some b → (b < 128) �
 
 abbrev pub Advanced : List ℕ → ℕ → ℕ → Type 0
 Advanced xs s n = (s ≤ @max@) × (n ≤ length xs) × (seen : Seen (take n xs) s) × Cuts xs n × Band s seen.1
+
+-- A complete leading run, including the all-ASCII or empty case.
+abbrev pub AsciiRun : List ℕ → ℕ → Type 0
+AsciiRun xs n = (n ≤ length xs) × ((i b : ℕ) → i < n → get_elem? xs i ≡ some b → b < 128)
+    × ((b : ℕ) → get_elem? xs n ≡ some b → 128 ≤ b)

@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteSkip ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_append
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.@crate@.crate.proofs.ByteMachine use clean, finished
+from Rattle.@crate@.crate.proofs.ByteFault use ready_band
+from Rattle.@crate@.specs.ByteMachine use Advanced, AsciiRun, Cuts
+from native.List use length, length-drop, lengths, take, take-add, drop
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.@crate@.crate.needs use @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-goal
+
+-- Each skipped byte is a scalar, so every intervening offset is a valid
+-- restart position for the error recovery search, including the end.
+pub skip : (xs : List ℕ) (s i k n : ℕ) → Advanced xs s i → s ≡ @accept@
+    → AsciiRun (drop i xs) k → n ≡ i + k → Advanced xs s n
+skip xs s i k n inv accepting run end =
+    let rest = drop i xs in
+    let left = finished inv.2 accepting in
+    let good : (j : ℕ) → i ≤ j → j ≤ n → IsUtf8 (take j xs) = λ j after before.
+        let count = j - i in
+        let sum : j ≡ i + count = omega only after in
+        let below : count ≤ k = omega only (end, before) in
+        let ok = utf8_of_ascii (take count rest) λ a b inside hit.
+            let fits : a < count = grind only (lengths, inside) in
+            run.1 a b (omega only (fits, below)) (sym (at_take rest count a fits) ∙ hit) in
+        let split = ap (λ m. take m xs) sum ∙ take-add i count xs in
+        subst IsUtf8 (sym split) (utf8_append left ok) in
+    let starts : Cuts xs n = λ j b before hit leading.
+        let which : (j < i) ⊎ (i ≤ j) = grind_qf only (i, j) in
+        elim which [
+            | inl early ↦ inv.3 j b early hit leading
+            | inr after ↦ good j after (omega only before)
+        ] in
+    (inv.0, omega only (length-drop i xs, inv.1, run.0, end),
+     clean (good n (omega only end) omega) accepting, starts, ready_band accepting)
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved k =
+    let prev = k.loop-@fast_i@ in
+    let scan = k.@skip@ in
+    let run = subst (λ ys. AsciiRun ys scan.result) k.checked_subslice.ensures.picks scan.ensures.value in
+    skip k.args.@bytes@.now prev.@row@ prev.@fast_i@ scan.result k.@fast_i@.result
+        prev.invariant k.if-@row@-eq@accept@.is run k.@fast_i@.is

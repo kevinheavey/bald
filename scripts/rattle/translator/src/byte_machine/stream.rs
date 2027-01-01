@@ -247,7 +247,13 @@ impl Stream {
         )
     }
 
-    pub fn verify(&self, path: &Path, rows: &str, moved: Option<(&str, usize, usize)>) -> Result<()> {
+    pub fn verify(
+        &self,
+        path: &Path,
+        rows: &str,
+        moved: Option<(&str, usize, usize)>,
+        dispatch: Option<&super::validation::dispatch::Dispatch>,
+    ) -> Result<()> {
         let (span, base, next) = match moved {
             None => (self.scope.clone(), self.start, self.next),
             Some((code, start, next)) => {
@@ -255,7 +261,17 @@ impl Stream {
                 (at..at + self.original.len(), start, next)
             }
         };
-        ensure!(calls(rows, path, span, base, next)? == self.evidence, "changed iterator fields, readers or scanner");
+        let mut observed = calls(rows, path, span, base, next)?;
+        if let Some(old) = &self.evidence["prefix"].scanner
+            && let Some(new) = dispatch.and_then(|d| d.relocated(old))
+        {
+            // Validation has already checked the child's definition and
+            // selected backend. Require this use to follow that same move.
+            let scan = observed.get_mut("prefix").context("missing iterator scan")?;
+            ensure!(scan.scanner.as_ref() == Some(&new), "changed projected iterator scan");
+            scan.scanner = Some(old.clone());
+        }
+        ensure!(observed == self.evidence, "changed iterator fields, readers or scanner");
         Ok(())
     }
 }

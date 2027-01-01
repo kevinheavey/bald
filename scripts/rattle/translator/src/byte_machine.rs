@@ -83,6 +83,7 @@ pub struct Plan {
     spelling: bool,
     validator: Option<lookup::Validation>,
     language: Option<validation::Validation>,
+    prefix: Option<validation::dispatch::Dispatch>,
     casts: Option<validation::casts::Casts>,
     valid_text: Option<valid_text::Checked>,
     reader: Option<reader::Reader>,
@@ -107,6 +108,7 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     }
     if let Some(validation) = &plan.language {
         validation.compare(&plan, &test)?;
+        plan.prefix = validation::dispatch::Dispatch::select(src, validation, &plan.names, &selected, &test)?;
         plan.casts = validation::casts::Casts::select(&plan, src, &selected, &test)?;
     }
     if let Some(reader) = &plan.reader {

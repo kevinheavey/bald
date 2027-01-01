@@ -305,6 +305,7 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
         spelling,
         validator,
         language,
+        prefix: None,
         casts: None,
         valid_text: None,
         reader,

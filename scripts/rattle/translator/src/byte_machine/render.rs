@@ -97,6 +97,9 @@ impl Plan {
         edits.push(src, &self.file, start..start + self.transition.len(), replacement, name, "transition contract")?;
         if let Some(validation) = &self.language {
             validation.export(self, &mut edits, src, &code)?;
+            if let Some(prefix) = &self.prefix {
+                prefix.edits(src, &mut edits)?;
+            }
         } else if let Some(v) = &self.validator {
             ensure!(code.matches(&v.original).count() == 1, "validator changed or ambiguous after type checking");
             let pos = code.find(&v.original).context("missing table validator")?;
@@ -139,6 +142,7 @@ impl Plan {
         let module = self.module(id, true)?;
         write(&generated, &module)?;
         let trace = edits.write(src)?;
+        let prefix_scan = self.prefix.as_ref().map(|s| s.project(src, id, true)).transpose()?;
         let text_contracts = self.valid_text.as_ref().map(|s| s.project(src, true)).transpose()?;
         let specs = stage.join("specs");
         let proofs = stage.join("proofs");
@@ -158,6 +162,9 @@ impl Plan {
             extend(&mut proof, include_str!("validation/Scan.antt"), None)?;
             let fault = concat!(include_str!("validation/Fault.antt"), "\n", include_str!("validation/Stability.antt"));
             write(&proofs.join("ByteFault.antt"), &self.fill(fault, id)?)?;
+            if self.prefix.is_some() {
+                write(&proofs.join("ByteSkip.antt"), &self.fill(include_str!("validation/Skip.antt"), id)?)?;
+            }
         }
         if let Some(casts) = &self.casts {
             write(&proofs.join("ByteCasts.antt"), &self.fill(&casts.proof()?, id)?)?;
@@ -214,6 +221,7 @@ impl Plan {
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
             "validation_contracts":self.language.is_some(),
+            "prefix_scan":prefix_scan,
             "text_contracts":text_contracts,
             "validated_views":self.casts.as_ref().map(|c| c.summary()).unwrap_or_default(),
             "lossy_width":lossy,"iterator_progress":stream,

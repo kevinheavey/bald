@@ -81,8 +81,8 @@ pub(super) fn project(mut rust: String) -> Result<String> {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Scanner {
-    target: String,
-    path: String,
+    pub(super) target: String,
+    pub(super) path: String,
 }
 
 pub(super) struct Stage<'a> {
@@ -205,22 +205,18 @@ impl Stage<'_> {
                 "lost a checked class or unchecked edge in the projected validator"
             );
         }
-        let mut scanner = scanner.context("missing prefix scan")?;
-        if projected {
-            // Source offsets can move. Require the same resolved path
-            // and the same source file, not just a matching final name.
-            scanner.target = scanner.target.rsplit_once(':').context("missing scan position")?.0.to_owned();
-        }
-        Ok(scanner)
+        scanner.context("missing prefix scan")
     }
 }
 
 impl Scanner {
     pub fn check(&self, src: &Path, copy: &Path, after: Self) -> Result<()> {
-        let original = self.target.rsplit_once(':').context("missing prefix location")?.0;
+        // Source offsets can move. Require the same resolved path and
+        // source file, not just a matching final name.
+        let (original, _) = crate::storage::at(src, &self.target)?;
+        let (projected, _) = crate::storage::at(copy, &after.target)?;
         ensure!(
-            self.path == after.path
-                && Path::new(original).strip_prefix(src)? == Path::new(&after.target).strip_prefix(copy)?,
+            self.path == after.path && original.strip_prefix(src)? == projected.strip_prefix(copy)?,
             "changed prefix scan implementation"
         );
         Ok(())

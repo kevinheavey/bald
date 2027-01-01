@@ -1,8 +1,10 @@
 //! Certify the language accepted by a pair of validation loops. This
 //! layer needs both the scalar spelling and the closed table lookup.
-//! In particular it does not assume that the prefix scanner returns
-//! ASCII. The skip branch has its own preservation goal in Rattle.
+//! The skip branch needs a separate prefix theorem. When the scanner
+//! dispatch can be resolved, give it a checked postcondition. Its
+//! implementation is still responsible for proving that contract.
 pub(super) mod casts;
+pub(super) mod dispatch;
 mod shape;
 mod sites;
 
@@ -80,7 +82,11 @@ impl Validation {
         let observed =
             sites::Stage { parent: &parent, file, parent_ast: &parent_ast, moved: &moved, module: &plan.module, rows }
                 .verify(&plan.names)?;
-        self.scanner.check(src, copy, observed)
+        if let Some(prefix) = &plan.prefix {
+            prefix.verify(copy, observed, rows)
+        } else {
+            self.scanner.check(src, copy, observed)
+        }
     }
 
     pub fn export(&self, plan: &Plan, edits: &mut Edits, src: &Path, code: &str) -> Result<()> {

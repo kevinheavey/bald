@@ -56,6 +56,7 @@ fn selected_validator() -> Result<()> {
     };
     let plan = check()?;
     ensure!(plan.language.is_some(), "missing validation contracts");
+    ensure!(plan.prefix.is_some(), "missing cfg-selected prefix dispatch");
     let module = plan.module("octets", true)?;
     assert_eq!(module.matches("ensures { elim result [ Ok _ ↦ IsUtf8").count(), 3);
     assert_eq!(module.matches("IsError slice.now e.valid_up_to e.error_len").count(), 3);
@@ -92,6 +93,46 @@ fn selected_validator() -> Result<()> {
         )?;
         assert!(check().err().context("accepted a shadow comparator")?.to_string().contains("wrong validator target"));
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "re-resolve the selected prefix implementation under both cfg modes"]
+fn prefix_dispatch() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = validation(tmp.path())?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let file = p.src.join("ascii.rs");
+    let original = fs::read_to_string(&file)?;
+    let check = |text: &str| -> Result<Plan> {
+        fs::write(&file, text)?;
+        let rows = r.discover_mode("octets", &p, &p.src, false)?;
+        super::super::check(&p.src, "octets", &p, &r, &rows)?.context("missing validation plan")
+    };
+    let renamed = original.replace("first_non_ascii_byte_sse2", "scan_selected");
+    let plan = check(&renamed)?;
+    let projected = tmp.path().join("selected");
+    emit::copy(&p.src, &projected)?;
+    plan.project(&p.src, &projected, "octets")?;
+    let child = projected.join("ascii/rattle_byte_scan.rs");
+    let src = fs::read_to_string(&child)?;
+    assert!(src.contains("scan_selected(slice)") && !src.contains("fallback"));
+    assert!(fs::read_to_string(projected.join("ascii.rs"))?.contains("fn scan_selected("));
+    for changed in ["scan_selected(slice) + 1", "scan_selected(&slice[1..])", "{ let _ = slice; scan_selected(slice) }"]
+    {
+        let negative = renamed.replacen("scan_selected(slice)", changed, 1);
+        assert_ne!(negative, renamed);
+        let plan = check(&negative)?;
+        ensure!(plan.language.is_some() && plan.prefix.is_none(), "incorrect prefix contract on {changed}");
+    }
+    let split = renamed.replacen("#[cfg(any(miri, not(target_arch = \"x86_64\")))]", "#[cfg(test)]", 1).replacen(
+        "#[cfg(all(not(miri), target_arch = \"x86_64\"))]",
+        "#[cfg(not(test))]",
+        1,
+    );
+    let err = check(&split).err().context("lost a differing test implementation")?;
+    ensure!(err.to_string().contains("different prefix dispatch"), "wrong diagnostic {err}");
     Ok(())
 }
 

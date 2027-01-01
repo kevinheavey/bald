@@ -59,6 +59,14 @@ fn scope_proofs(stage: &Path) -> Result<()> {
         }
     }
     fs::write(inv, selected.replace(nested, root))?;
+    // Keep the general skip lemma in the strict proof, even though this
+    // crate does not contain the optimized loop or the scanner.
+    let path = stage.join("proofs/ByteSkip.antt");
+    let skip = fs::read_to_string(&path)?;
+    let (lemma, _) = skip.split_once(&format!("\npub {nested}fast")).context("missing skip proof")?;
+    let lemma = lemma.lines().filter(|l| !l.contains(nested)).collect::<Vec<_>>().join("\n");
+    ensure!(lemma.contains("pub skip :"), "missing skip lemma");
+    fs::write(path, lemma)?;
     let path = stage.join("proofs/ByteBounds.antt");
     let full = fs::read_to_string(&path)?;
     // The checked proof for the isolated functions is from the same
@@ -97,6 +105,7 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
         fs::copy(scalar.join(file), stage.path().join(file))?;
     }
     let src = stage.path().join("src");
+    fs::remove_file(src.join("ascii/rattle_byte_scan.rt"))?;
     let rt = src.join("utf8/rattle_byte_machine.rt");
     let text = fs::read_to_string(&rt)?;
     let (decoder, _) = text.split_once("pub fn validate(").context("missing validator")?;

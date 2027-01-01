@@ -232,7 +232,7 @@ impl Reader {
             fallback.verify(path, rows, None)?;
         }
         if let Some(stream) = &self.stream {
-            stream.verify(path, rows, None)?;
+            stream.verify(path, rows, None, None)?;
         }
         Ok(())
     }
@@ -279,7 +279,7 @@ impl Reader {
                     code.find(&fallback.routine.rust).context("missing fallback reader")? + fallback.routine.ident;
                 fallback.verify(&file, &rows, Some((base, moved)))?;
                 if let Some(stream) = &self.stream {
-                    stream.verify(&file, &rows, Some((&code, base, moved)))?;
+                    stream.verify(&file, &rows, Some((&code, base, moved)), plan.prefix.as_ref())?;
                 }
             }
             modes.push(rows);
@@ -301,6 +301,9 @@ impl Plan {
         let edits = self.edits(src)?;
         fs::write(&file, &code)?;
         edits.write(copy)?;
+        if let Some(prefix) = &self.prefix {
+            prefix.project(copy, id, false)?;
+        }
         if let Some(validated) = &self.valid_text {
             validated.project(copy, false)?;
         }
