@@ -1,7 +1,8 @@
 //! Exercise strict stock verification on the actual storage modules,
-//! independent of search, Display and whole-slice validation. Copy Rust
+//! independent of memchr, Display and whole-slice validation. Copy Rust
 //! items before invoking the ordinary translator. No trait method body
 //! in this test crate comes from an alternate implementation.
+mod loads;
 use super::*;
 use syn::{Item, TraitItem, Type, spanned::Spanned};
 
@@ -14,6 +15,7 @@ fn extensions(src: &Path, name: &str, imports: &str, methods: &[&str]) -> Result
         let raw = &text[item.span().byte_range()];
         match &item {
             Item::Mod(m) if m.ident == "private" => out.push_str(raw),
+            Item::Fn(f) if name == "ByteSlice" && f.sig.ident == "B" => out.push_str(raw),
             Item::Impl(i)
                 if i.trait_
                     .as_ref()
@@ -132,6 +134,30 @@ fn decoder(path: &Path) -> Result<String> {
     Ok(out)
 }
 
+// Include the complete scalar module, including its own alignment test.
+// The two inverse entry points do not depend on memchr.
+fn inverse_search(source: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    fs::copy(source.join("scalar.rs"), dst.join("scalar.rs"))?;
+    let text = fs::read_to_string(source.join("mod.rs"))?;
+    let mut names = BTreeSet::from(["build_table", "find_not", "rfind_not", "scalar"]);
+    let mut out = String::new();
+    for item in syn::parse_file(&text)?.items {
+        let name = match &item {
+            Item::Mod(m) => &m.ident,
+            Item::Fn(f) => &f.sig.ident,
+            _ => continue,
+        };
+        if names.remove(name.to_string().as_str()) {
+            out.push_str(&text[item.span().byte_range()]);
+            out.push('\n');
+        }
+    }
+    ensure!(names.is_empty(), "missing inverse byte searches");
+    fs::write(dst.join("mod.rs"), out)?;
+    Ok(())
+}
+
 fn storage(tmp: &Path, source: &Package) -> Result<Package> {
     ensure!(source.features == ["alloc", "std"], "unexpected byte features");
     let p = Package {
@@ -145,11 +171,20 @@ fn storage(tmp: &Path, source: &Package) -> Result<Package> {
     for module in ["bstr.rs", "bstring.rs"] {
         fs::copy(source.src.join(module), p.src.join(module))?;
     }
+    inverse_search(&source.src.join("byteset"), &p.src.join("byteset"))?;
     let slice = extensions(
         &source.src.join("ext_slice.rs"),
         "ByteSlice",
-        "use crate::{bstr::BStr,utf8::CharIndices};",
-        &["as_bytes", "as_bytes_mut", "as_bstr", "as_bstr_mut", "char_indices"],
+        "use crate::{bstr::BStr,byteset,utf8::CharIndices};",
+        &[
+            "as_bytes",
+            "as_bytes_mut",
+            "as_bstr",
+            "as_bstr_mut",
+            "char_indices",
+            "find_not_byteset",
+            "rfind_not_byteset",
+        ],
     )?;
     let vector = extensions(
         &source.src.join("ext_vec.rs"),
@@ -177,6 +212,7 @@ fn storage(tmp: &Path, source: &Package) -> Result<Package> {
         r#"extern crate alloc;
 mod bstr;
 mod bstring;
+mod byteset;
 mod ext_slice;
 mod ext_vec;
 mod impls;
@@ -184,7 +220,7 @@ mod utf8;
 pub use crate::utf8::{Utf8Error, CharIndices};
 pub use crate::bstr::BStr;
 pub use crate::bstring::BString;
-pub use crate::ext_slice::ByteSlice;
+pub use crate::ext_slice::{B, ByteSlice};
 pub use crate::ext_vec::ByteVec;
 "#,
     )?;
@@ -194,10 +230,16 @@ pub use crate::ext_vec::ByteVec;
 // Rust reports the index and location in a panic. Rattle aborts with
 // just the category for an out-of-bounds operation. For an assertion,
 // compare the complete payload, including formatted invalid bytes.
-fn failures(reference: &Path, root: &Path, report: &Value, name: &str) -> Result<()> {
+fn check_verdict(reference: &Path, root: &Path, report: &Value, name: &str) -> Result<()> {
     use super::differential::{ASSERTION_PREFIXES, BOUNDS_PREFIXES, assertion_payload, failure_messages};
     use std::{os::unix::process::ExitStatusExt, process::Command};
 
+    let label = report["client_label"].as_str().context("missing strict driver")?;
+    let exe = root.join("bazel-bin").join(label.trim_start_matches("//")).join("driver_compare.verdict");
+    ensure!(report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe)?, "changed executable");
+    if name == "byte_word_search" {
+        return loads::check(&exe);
+    }
     let bounds = name == "byte_index_calls";
     let messages = if bounds {
         failure_messages(reference, 10, &BOUNDS_PREFIXES)?
@@ -206,9 +248,6 @@ fn failures(reference: &Path, root: &Path, report: &Value, name: &str) -> Result
     } else {
         return Ok(());
     };
-    let label = report["client_label"].as_str().context("missing strict driver")?;
-    let exe = root.join("bazel-bin").join(label.trim_start_matches("//")).join("driver_compare.verdict");
-    ensure!(report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe)?, "changed executable");
     for i in 0..if bounds { 10 } else { 11 } {
         let run = |exe: &Path| -> Result<_> {
             let cwd = tempfile::tempdir()?;
@@ -254,9 +293,11 @@ fn strict_storage_comparisons() -> Result<()> {
     let (root, _) = crate::staging::workspace()?;
     let empty = graph::Graph::new();
     let subset = Resolver::new(&empty)?;
-    let (label, _) = crate::emit::generate(&root, "bstr", &p, &BTreeMap::new(), &subset)?;
+    let (label, edits) = crate::emit::generate(&root, "bstr", &p, &BTreeMap::new(), &subset)?;
+    ensure!(edits.iter().any(|e| e["rule"] == "immutable byte cursors"), "missing scalar search projection");
     eprintln!("selected storage library {label}");
     for name in [
+        "byte_word_search",
         "byte_copies",
         "byte_comparisons",
         "byte_identity",
@@ -281,7 +322,7 @@ fn strict_storage_comparisons() -> Result<()> {
                 && report["runs"]["rattle"][0]["stderr"]["bytes"] == 0,
             "{name} differs from complete selected Rust"
         );
-        failures(reference.path(), &root, &report, name)?;
+        check_verdict(reference.path(), &root, &report, name)?;
     }
     Ok(())
 }

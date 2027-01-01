@@ -30,6 +30,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_unicode", &["bstr"], 272),
     ("byte_result_text", &["bstr"], 528),
     ("byte_ascii", &["bstr"], 5600),
+    ("byte_word_search", &["bstr"], 2048),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
@@ -237,9 +238,21 @@ fn slice_defaults(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
     Ok(())
 }
 
+fn word_search(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Value> {
+    let rows = r.discover(id, p, src)?;
+    let edit = crate::word_cursor::apply(src, id, p, r, &rows)?.context("missing inverse byte searches")?;
+    let ops = &edit["files"][0]["operations"];
+    ensure!(
+        ops["word"] == 4 && ops["unaligned"] == 1 && ops["read"] == 2 && ops["input"] == 4 && ops["helper"] == 4,
+        "review scalar search operations {ops}"
+    );
+    Ok(edit)
+}
+
 fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Vec<Value>> {
-    let changes = initial_edits(src, id, p, r)?;
+    let mut changes = initial_edits(src, id, p, r)?;
     slice_defaults(src, id, p, r)?;
+    changes.push(word_search(src, id, p, r)?);
     crate::byte_machine::project_validation(src, id, p, r)?;
     Ok(changes)
 }
@@ -724,7 +737,7 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
     }
-    ensure!(direct == 22, "review direct byte coverage");
+    ensure!(direct == 23, "review direct byte coverage");
     ensure!(units(&graph)? == records["units"], "original Rust graph changed");
     if let Some(dir) = output {
         crate::save_json(&dir.join("reference.json"), &records)?;

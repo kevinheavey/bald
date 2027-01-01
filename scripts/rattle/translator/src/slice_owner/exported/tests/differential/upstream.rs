@@ -160,11 +160,14 @@ fn selected_unit_tests() -> Result<()> {
     ensure!(examples(root, p, &stage, &r)? == docs, "different slice-default doctests");
     // Exercise the final byte algorithms, including sealed view reuse,
     // against the original Rust scanner without the Rattle vector facade.
+    word_search(&stage.src, &id, p, &r)?;
+    ensure!(run(root, p, &stage.src, &args)? == original, "different byte search tests");
+    ensure!(examples(root, p, &stage, &r)? == docs, "different byte search doctests");
     crate::byte_machine::project_validation(&stage.src, &id, p, &r)?;
     ensure!(run(root, p, &stage.src, &args)? == original, "different validator tests");
     ensure!(examples(root, p, &stage, &r)? == docs, "different validator doctests");
     ensure!(r.test_evidence(p)? == Some(evidence), "changed byte test inputs");
     crate::resources::verify(&stage)?;
-    eprintln!("{} unit tests and 158 doctests passed in all four optimized Rust builds", original.len());
+    eprintln!("{} unit tests and 158 doctests passed in all five optimized Rust builds", original.len());
     Ok(())
 }
