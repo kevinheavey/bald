@@ -22,6 +22,8 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_roundtrips", &["bstr"], 1287),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("symbol_lists", &["bald_symbol_pattern", "bald_llvm_glob"], 532),
+    ("macho_patterns", &["bald_args_macho", "bald_symbol_pattern"], 527),
+    ("filename_bytes", &["bald_posix_glob", "bald_symbol_pattern"], 291),
     ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
     (
         "script_selectors",
@@ -29,6 +31,18 @@ const CASES: &[(&str, &[&str], usize)] = &[
         560,
     ),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
+    ("version_files", &["bald_args_implicit_directives", "bald_version_script"], 766),
+    (
+        "implicit_scripts",
+        &[
+            "bald_input_script",
+            "bald_version_script",
+            "bald_version_script_lex",
+            "bald_script_pattern_order",
+            "bald_script_sort_section",
+        ],
+        598,
+    ),
     (
         "version_spans",
         &["bald_script_bytes", "bald_symbol_pattern", "bald_version_script", "bald_version_script_lex", "memmap2"],
@@ -158,7 +172,7 @@ fn labels_with_views(
     let mut affected = BTreeSet::new();
     let mut labels = BTreeMap::new();
     let mut changed = BTreeSet::new();
-    let mut tests = 0;
+    let mut checked_clients = BTreeMap::new();
     for name in order {
         let p = &graph[name];
         let id = ident(name);
@@ -183,8 +197,10 @@ fn labels_with_views(
             changed.insert(name.clone());
         }
         checked(&mut crate::compare::reference_library(projected, &search(projected), &id, &stage, r)?)?;
-        tests += downstream::compare(name, graph, &stage, (original, projected), r)?;
         crate::resources::verify(&stage)?;
+        if downstream::CLIENTS.iter().any(|(client, _)| client == name) {
+            checked_clients.insert(name.clone(), stage);
+        }
         labels.insert(name.clone(), label);
         affected.insert(name.clone());
         if affected.len().is_multiple_of(100) {
@@ -221,7 +237,9 @@ fn labels_with_views(
     ] {
         ensure!(affected.contains(name), "untested byte consumer {name}");
     }
-    ensure!(tests == downstream::CLIENTS.iter().map(|(_, n)| *n).sum::<usize>(), "incomplete downstream unit tests");
+    // A unit test may import a sibling library compiled later in the
+    // application order. Finish both graphs before compiling test targets.
+    let tests = downstream::compare(graph, &checked_clients, (original, projected), r)?;
     eprintln!(
         "{} Rust libraries in byte-string graph, {} clients edited, {tests} unit tests",
         affected.len(),
@@ -315,22 +333,11 @@ fn application_metadata() -> Result<()> {
 #[ignore = "requires all locked release dependencies, upstream test metadata and rustc-dev"]
 fn byte_overlay_vs_original_rust() -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let roots = [
-        "bald-script",
-        "bald-script-pattern-order",
-        "bald-script-claim",
-        "bald-version-script",
-        "bald-coff-tail-merge",
-        "bald-pe-export",
-        "bald-pe-import",
-        "bald-coff-archive",
-        "bald-pe-definition",
-        "bald-pe-dll-import",
-    ]
-    .map(String::from);
     // Select after feature unification. Passing just the client names to
     // Cargo would for example omit the application's bytemuck derives.
     let mut graph = release_graph()?;
+    let mut roots = downstream::cohort(&graph)?;
+    roots.extend(["bald-coff-archive", "bald-pe-definition", "bald-pe-dll-import"].map(String::from));
     let needed = graph::closure(&graph, &roots)?;
     graph.retain(|k, _| needed.contains(k));
     ensure!(graph::order(&graph).len() == graph.len(), "incomplete Rust fixture closure");
