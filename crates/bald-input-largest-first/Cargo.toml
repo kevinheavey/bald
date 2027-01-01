@@ -12,8 +12,11 @@ rust-version.workspace = true
 anyhow.workspace = true
 bald-args-common.workspace = true
 bald-input-expansion-group.workspace = true
+bald-input-expansion-units.workspace = true
 bald-input-io.workspace = true
 bald-input-load.workspace = true
+bald-input-prefetch.workspace = true
+bald-input-types.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 

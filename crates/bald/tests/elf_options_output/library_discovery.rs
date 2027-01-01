@@ -134,6 +134,34 @@ fn a34_libsearch_06_lld_warns_for_non_object_archive_members() {
     assert!(!out.status.success(), "LLD 23 fails under --fatal-warnings");
 }
 
+#[test]
+fn repeated_archives_trace_only_the_opening_that_supplies_a_member() {
+    let dir = scratch_dir();
+    objects(&dir);
+    assemble(&dir, "large", ".globl foo\nfoo: ret\n.data\n.space 131072");
+    ar(&dir, &["rcs", "libj.a", "large.o"]);
+    for threads in ["--threads=1", "--threads=4"] {
+        let out = link(&dir, "ld.lld", &[threads, "--trace", "start.o", "libj.a", "libj.a", "-o", "out"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let trace = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(trace.matches("libj.a(large.o)").count(), 1, "{trace}");
+    }
+}
+
+#[test]
+fn repeated_archives_diagnose_foreign_members_on_every_visit() {
+    let dir = scratch_dir();
+    objects(&dir);
+    std::fs::write(dir.join("notice"), vec![b'x'; 128 << 10]).unwrap();
+    ar(&dir, &["rcs", "libj.a", "foo.o", "notice"]);
+    for threads in ["--threads=1", "--threads=4"] {
+        let out = link(&dir, "ld.lld", &[threads, "start.o", "libj.a", "libj.a", "libj.a", "-o", "out"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stderr}");
+        assert_eq!(stderr.matches("archive member 'notice' is neither ET_REL nor LLVM bitcode").count(), 3, "{stderr}");
+    }
+}
+
 /// Ld.lld 23 reports "archive member 'x' is neither ET_REL nor LLVM bitcode"
 /// through `Warn(ctx)`, so `--fatal-warnings` turns it into an error and the
 /// link fails.

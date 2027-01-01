@@ -8,16 +8,17 @@ use bald_input_expansion_group::path::{FilePath, retain_file_path, searched_libr
 use bald_input_expansion_group::registry::Registry;
 use bald_input_expansion_units::kind::{Kind, detect_kind};
 use bald_input_expansion_units::{binary_input_at, expand_object, lazy_object, lto_unit};
+use bald_input_largest_first::repeated;
 use bald_input_libsearch::{LibrarySearch, probe};
 use bald_input_load::{InputContext, mmap_input, mmap_input_meta_mode};
 use bald_input_scan::scan_member_retained;
 use bald_input_script::ImplicitScript;
 use bald_input_shared::expand_shared_object;
 use bald_input_types::{ExpandedInputs, RawInput};
-use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
 pub fn expand_inputs<'arg: 'link, 'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -102,6 +103,7 @@ struct ExpansionPath<'link> {
 /// initializer reads one file head.
 type FormatFallback = bald_par::Once<String>;
 struct ExpansionContext<'work, 'link> {
+    scans: Option<&'work bald_par::Mutex<repeated::Scans<'link>>>,
     active: Option<&'work bald_input_script_depth::Active>,
     deep_stack: bool,
     source_inputs: &'work [Input<'link>],
@@ -140,6 +142,7 @@ fn open_groups<'arg: 'link, 'link>(
     let deferred_floor = bald_par::Once::new();
     let format_fallback = FormatFallback::new();
     let context = ExpansionContext {
+        scans: None,
         active: None,
         deep_stack: false,
         source_inputs: inputs,
@@ -160,20 +163,9 @@ fn open_groups<'arg: 'link, 'link>(
         let input = (&inputs[index], &ranks[index], index, binary);
         resolve_input(par, input_context, static_mode, input, libraries)
     };
-    let _prefetch = (!serial && inputs.len() >= bald_input_prefetch::MIN_INPUTS).then(|| {
-        bald_input_prefetch::start(
-            inputs
-                .iter()
-                .filter_map(|input| match &input.kind {
-                    InputKind::File(path) => Some(PathBuf::from(&**path)),
-                    InputKind::NativeFile(_)
-                    | InputKind::ScriptFile(_)
-                    | InputKind::Lib(_)
-                    | InputKind::Framework(_) => None,
-                })
-                .collect(),
-        )
-    });
+    let _prefetch = bald_input_largest_first::prefetch(inputs, serial);
+    let scans = (input_context.lld() && input_context.archive_reports().is_none() && !serial)
+        .then(|| bald_par::Mutex::new(repeated::Scans::default()));
     let expand_one = |par: &bald_par::Par, index: usize, stat_len| -> Result<RawGroup<'link>> {
         let input = (&inputs[index], &ranks[index]);
         if let InputKind::ScriptFile(file) = &input.0.kind
@@ -186,6 +178,7 @@ fn open_groups<'arg: 'link, 'link>(
             dependency_group: (context.dependency_group.0, index),
             remap_position: index,
             stat_len,
+            scans: scans.as_ref(),
             ..context
         };
         if input.binary && !input.script_applied {
@@ -194,18 +187,10 @@ fn open_groups<'arg: 'link, 'link>(
         }
         expand_path(par, input, &context, 0, &mut { input.rank })
     };
-    // With one lane there is no work to overlap with a large input. Keep
-    // command order and avoid querying every file just to schedule the lane.
-    let mut groups: Vec<Result<RawGroup<'link>>> =
-        if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
-            (0..inputs.len()).map(|index| expand_one(par, index, None)).collect()
-        } else {
-            if inputs.len() >= bald_input_largest_first::LARGEST_FIRST_INPUTS {
-                bald_input_largest_first::largest_first(par, input_context, inputs, &expand_one, sizes)
-            } else {
-                par.into_iter(0..inputs.len()).map_par(|par, index| expand_one(par, index, None)).collect()
-            }
-        };
+    let mut groups = bald_input_largest_first::expand(par, input_context, inputs, &expand_one, sizes, serial);
+    if let Some(scans) = scans {
+        scans.into_inner().finish(par, input_context, static_mode, &mut groups);
+    }
     let mut script_dirs = input_context.script_search_dirs();
     let mut memory = context.memory.cloned();
     let mut memory_cursor = 0;
@@ -936,6 +921,18 @@ fn expand_path<'link>(
         context.input.storage().note_native_name(path, file_path.as_path().as_os_str().as_encoded_bytes().to_vec(), 0);
     }
     let kind = detect_kind(data);
+    if depth == 0
+        && !file_path.native()
+        && !whole_archive
+        && matches!(kind, Kind::Archive)
+        && let Some(scans) = context.scans
+    {
+        let archive =
+            repeated::Archive { path, data, position: context.remap_position, rank, grouped, as_needed, copy_needed };
+        if scans.with(|known| known.defer(archive)) {
+            return Ok(RawGroup::Many(Vec::new(), 0));
+        }
+    }
     match kind {
         Kind::Object | Kind::Bitcode if lazy => lazy_object(par, context.input, path, data, rank),
         Kind::Object => expand_object(par, context.input, path, data, time, rank, !file_path.native()),

@@ -6,7 +6,9 @@ use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub mod repeated;
 
 /// Start the largest inputs first. In command-line order, one huge library
 /// (Blender's libusd_ms.so: 106k exported symbols, one serial name map) can
@@ -65,4 +67,43 @@ where
         });
     });
     slots.into_iter().map(|slot| slot.into_inner().expect("every input expands")).collect()
+}
+
+pub fn prefetch(inputs: &[Input<'_>], serial: bool) -> Option<bald_input_prefetch::Prefetch> {
+    (!serial && inputs.len() >= bald_input_prefetch::MIN_INPUTS).then(|| {
+        bald_input_prefetch::start(
+            inputs
+                .iter()
+                .filter_map(|input| match &input.kind {
+                    InputKind::File(path) => Some(PathBuf::from(&**path)),
+                    InputKind::NativeFile(_)
+                    | InputKind::ScriptFile(_)
+                    | InputKind::Lib(_)
+                    | InputKind::Framework(_) => None,
+                })
+                .collect(),
+        )
+    })
+}
+
+pub fn expand<'i, 'link, F>(
+    par: &bald_par::Par,
+    context: &InputContext<'_>,
+    inputs: &'i [Input],
+    expand_one: &F,
+    known: &(dyn Fn(usize) -> Option<u64> + Sync + '_),
+    serial: bool,
+) -> Vec<Result<RawGroup<'link>>>
+where
+    F: Fn(&bald_par::Par, usize, Option<(&'i str, usize)>) -> Result<RawGroup<'link>> + Sync,
+{
+    // With one lane there is no work to overlap with a large input. Keep
+    // command order and avoid querying every file just to schedule the lane.
+    if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
+        (0..inputs.len()).map(|index| expand_one(par, index, None)).collect()
+    } else if inputs.len() >= LARGEST_FIRST_INPUTS {
+        largest_first(par, context, inputs, expand_one, known)
+    } else {
+        par.into_iter(0..inputs.len()).map_par(|par, index| expand_one(par, index, None)).collect()
+    }
 }

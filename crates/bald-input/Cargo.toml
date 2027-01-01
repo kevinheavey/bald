@@ -31,7 +31,6 @@ bald-input-types.workspace = true
 bald-input-rank.workspace = true
 bald-input-libsearch.workspace = true
 bald-input-load.workspace = true
-bald-input-prefetch.workspace = true
 bald-script-overwrite.workspace = true
 
 [lints]
