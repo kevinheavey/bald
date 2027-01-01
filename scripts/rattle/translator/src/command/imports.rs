@@ -46,7 +46,7 @@ impl Group<'_> {
         }
         let module = match role.as_str() {
             "Command" | "Stdio" | "Output" | "ExitStatus" => "std::process",
-            "CommandExt" => "std::os::unix::process",
+            "CommandExt" | "ExitStatusExt" => "std::os::unix::process",
             _ => bail!("unknown grouped process role {role}"),
         };
         ensure!(path == module && name == role.as_str(), "expected the resolved {module}::{role} import");

@@ -1,6 +1,6 @@
-//! A wait status stays in the host. Admit only a question mark, a
-//! checked call to a private helper, and observations through a borrow.
-//! In particular a Copy on the Rust side cannot duplicate the handle.
+//! The translator carries the entire Unix wait word as a Copy value.
+//! Check each source and consumer before changing its type. Layout
+//! observations, indirect calls and type-erased escapes stay out of scope.
 use super::*;
 use rustc_span::sym;
 
@@ -15,13 +15,12 @@ struct Status {
     span: Span,
     parameter: bool,
     incoming: usize,
-    moves: usize,
     reads: usize,
 }
 
 impl Status {
     fn new(span: Span, parameter: bool) -> Self {
-        Self { span, parameter, incoming: 0, moves: 0, reads: 0 }
+        Self { span, parameter, incoming: 0, reads: 0 }
     }
 }
 
@@ -144,30 +143,47 @@ impl<'tcx> Commands<'tcx> {
         Some(how)
     }
 
-    // The Rust handle implements Copy. A single written call can still
-    // consume a translated handle repeatedly in a loop or match guard.
-    // A wait inside that loop creates a fresh handle on each iteration.
-    fn single_execution(&self, local: HirId, call: HirId) -> bool {
+    fn unix_status_method(&self, ck: &TypeckResults<'tcx>, def: DefId) -> Option<&'static str> {
         let tcx = self.types.tcx;
-        let Some(block) = tcx
-            .hir_parent_iter(local)
-            .take_while(|(id, _)| id.owner == local.owner)
-            .find_map(|(id, node)| matches!(node, hir::Node::Block(_)).then_some(id))
-        else {
-            return false;
-        };
-        for (id, node) in tcx.hir_parent_iter(call) {
-            if id == block {
-                return true;
-            }
-            if id.owner != local.owner
-                || matches!(node,hir::Node::Expr(expr) if matches!(expr.kind,ExprKind::Loop(..)))
-                || matches!(node,hir::Node::Arm(arm) if arm.guard.is_some())
-            {
-                return false;
-            }
+        if tcx.trait_of_assoc(def) != Some(self.types.status_extension?)
+            || !self.status_imports.iter().any(|import| ck.used_trait_imports.contains(import))
+        {
+            return None;
         }
-        false
+        match tcx.item_name(def).as_str() {
+            "from_raw" => Some("from_raw"),
+            "signal" => Some("signal"),
+            "continued" => Some("continued"),
+            "core_dumped" => Some("core_dumped"),
+            "stopped_signal" => Some("stopped_signal"),
+            "into_raw" => Some("into_raw"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn raw_status(&mut self, ck: &TypeckResults<'tcx>, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+        let tcx = self.types.tcx;
+        let ExprKind::Call(f, [word]) = e.kind else { return None };
+        let ExprKind::Path(ref path @ hir::QPath::TypeRelative(ty, method)) = f.kind else { return None };
+        let Res::Def(DefKind::AssocFn, def) = ck.qpath_res(path, f.hir_id) else { return None };
+        if self.unix_status_method(ck, def)? != "from_raw"
+            || ck.expr_ty(word) != tcx.types.i32
+            || e.span.from_expansion()
+            || method.ident.span.from_expansion()
+            || !ck.expr_adjustments(e).is_empty()
+        {
+            return None;
+        }
+        let hir::Node::LetStmt(decl) = tcx.parent_hir_node(e.hir_id) else { return None };
+        if decl.ty.is_some() || decl.els.is_some() || decl.init?.hir_id != e.hir_id || decl.span.from_expansion() {
+            return None;
+        }
+        let local = literal_binding(decl.pat)?;
+        self.waits.locals.insert(local, Status::new(decl.pat.span, false));
+        let span = self.types.take(ty.hir_id, self.status)?;
+        self.path("wait", span);
+        println!("command_method\t{}\tfrom_raw\ti32", location(tcx, method.ident.span));
+        Some(())
     }
 
     fn use_status(&mut self, ck: &TypeckResults<'tcx>, e: &'tcx hir::Expr<'tcx>, local: HirId) -> Option<&'static str> {
@@ -184,13 +200,14 @@ impl<'tcx> Commands<'tcx> {
                 if receiver.hir_id == e.hir_id && !parent.span.from_expansion() =>
             {
                 let method = ck.type_dependent_def_id(parent.hir_id)?;
-                if !self.inherent(method, self.status) {
-                    return None;
-                }
-                match tcx.item_name(method).as_str() {
-                    "success" => "success",
-                    "code" => "code",
-                    _ => return None,
+                if self.inherent(method, self.status) {
+                    match tcx.item_name(method).as_str() {
+                        "success" => "success",
+                        "code" => "code",
+                        _ => return None,
+                    }
+                } else {
+                    self.unix_status_method(ck, method)?
                 }
             }
             ExprKind::Call(f, args) if ck.expr_adjustments(e).is_empty() && !parent.span.from_expansion() => {
@@ -198,17 +215,11 @@ impl<'tcx> Commands<'tcx> {
                 let Res::Def(DefKind::Fn, target) = ck.qpath_res(path, f.hir_id) else { return None };
                 let index = args.iter().position(|a| a.hir_id == e.hir_id)?;
                 let to = *self.waits.inputs.get(&(target, index))?;
-                if !self.single_execution(local, parent.hir_id) {
-                    self.refuse("exit status transfer may repeat", e.span);
+                if self.waits.locals.get(&local)?.parameter {
                     return None;
                 }
-                let usage = self.waits.locals.get_mut(&local)?;
-                if usage.parameter {
-                    return None;
-                }
-                usage.moves += 1;
                 self.waits.locals.get_mut(&to)?.incoming += 1;
-                return Some("pass");
+                "pass"
             }
             ExprKind::AddrOf(_, hir::Mutability::Not, _)
                 if ck.expr_adjustments(e).is_empty() && parent.span.from_expansion() =>
@@ -329,8 +340,8 @@ impl<'tcx> Commands<'tcx> {
             Uses { commands: self, ck: tcx.typeck(owner) }.visit_body(tcx.hir_body_owned_by(owner));
         }
         for s in self.waits.locals.values() {
-            if s.parameter && s.incoming == 0 || !matches!((s.moves, s.reads), (1, 0) | (0, 1..)) {
-                self.refuse("exit status needs one transfer or checked reads", s.span);
+            if s.parameter && s.incoming == 0 || s.reads == 0 {
+                self.refuse("exit status needs a checked source and use", s.span);
             }
         }
         for &(span, count, _) in self.texts.values() {

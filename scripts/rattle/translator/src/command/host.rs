@@ -2,7 +2,10 @@
 use std::{
     ffi::OsStr,
     io,
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{
+        ffi::OsStrExt,
+        process::{CommandExt, ExitStatusExt},
+    },
     process::{Command, ExitStatus},
 };
 
@@ -62,8 +65,8 @@ pub fn is_ok(result: &Completed) -> bool {
     result.is_ok()
 }
 
-pub fn take_status(result: Completed) -> ExitStatus {
-    result.expect("only called for Ok")
+pub fn take_status(result: Completed) -> i32 {
+    result.expect("only called for Ok").into_raw()
 }
 
 pub fn take_error(result: Completed) -> io::Error {
@@ -93,8 +96,8 @@ pub fn stderr(result: &mut Capture) -> Buffer {
     std::mem::take(&mut result.as_mut().expect("only called for Ok").stderr)
 }
 
-pub fn child_status(result: Capture) -> ExitStatus {
-    result.expect("only called for Ok").status
+pub fn child_status(result: Capture) -> i32 {
+    result.expect("only called for Ok").status.into_raw()
 }
 
 pub fn capture_error(result: Capture) -> io::Error {
@@ -204,17 +207,41 @@ pub fn kind_name(error: &io::Error) -> &'static str {
 
 // Ask the host about its own wait status. In particular, termination
 // by signal has no exit code, even when the signal number fits in u8.
-pub fn exit_code(status: &ExitStatus, value: &mut i32) -> bool {
-    if let Some(code) = status.code() {
-        *value = code;
+pub fn success(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).success()
+}
+
+fn read_number(number: Option<i32>, value: &mut i32) -> bool {
+    if let Some(n) = number {
+        *value = n;
         true
     } else {
         false
     }
 }
 
-pub fn display_status(status: &ExitStatus) -> Buffer {
-    status.to_string().into_bytes()
+pub fn exit_code(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).code(), value)
+}
+
+pub fn signal(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).signal(), value)
+}
+
+pub fn stopped_signal(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).stopped_signal(), value)
+}
+
+pub fn core_dumped(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).core_dumped()
+}
+
+pub fn continued(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).continued()
+}
+
+pub fn display_status(raw: i32) -> Buffer {
+    ExitStatus::from_raw(raw).to_string().into_bytes()
 }
 
 // Preserve the allocation and validate the byte buffer once in its owner.

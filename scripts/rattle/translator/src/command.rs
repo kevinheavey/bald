@@ -19,7 +19,7 @@ use std::{
 
 pub const NAME: &str = "rt_command";
 pub const MANIFEST: &str = "command-dependency.json";
-pub const REFERENCE: &str = "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::CommandExt;\npub use ::std::string::String as Text;\n";
+pub const REFERENCE: &str = "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::{CommandExt,ExitStatusExt};\npub use ::std::string::String as Text;\n";
 const SOURCE: &str = include_str!("command/lib.rt");
 const HOST: &str = include_str!("command/host.rs");
 const PROOFS: &str = include_str!("command/proofs/Lib.antt");
@@ -180,7 +180,7 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                 place,
                 name @ ("arg0" | "exec" | "arg" | "args" | "get_args" | "get_program" | "stdin" | "stdout" | "stderr"
                 | "inherit" | "null" | "piped" | "from" | "current_dir" | "env" | "env_remove" | "new"
-                | "output" | "status" | "spawn" | "id" | "kill" | "wait"),
+                | "output" | "status" | "spawn" | "id" | "kill" | "wait" | "from_raw"),
                 args,
             ] => {
                 let (file, start) = at(src, place)?;
@@ -194,7 +194,13 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                     Site::Mapper { name: name.to_string(), unit: unit.to_string(), function: function.to_string() },
                 )
             }
-            ["command_wait", lo, hi, kind @ ("pass" | "code" | "success" | "display")] => {
+            [
+                "command_wait",
+                lo,
+                hi,
+                kind @ ("pass" | "code" | "success" | "display" | "signal" | "stopped_signal" | "core_dumped"
+                | "continued" | "into_raw"),
+            ] => {
                 let (file, start, end) = range(lo, hi)?;
                 (file, start, Site::Wait(end, kind.to_string()))
             }
@@ -372,8 +378,14 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         "::std::os::unix::process::CommandExt" if role == "unix_import" => {
                             "::rt_command            ::CommandExt"
                         }
+                        "std::os::unix::process::ExitStatusExt" if role == "unix_import" => {
+                            "::rt_command          ::ExitStatusExt"
+                        }
+                        "::std::os::unix::process::ExitStatusExt" if role == "unix_import" => {
+                            "::rt_command            ::ExitStatusExt"
+                        }
                         _ if role == "unix_import" => {
-                            bail!("expected direct Unix CommandExt import at {path:?}:{start}")
+                            bail!("expected direct Unix process trait import at {path:?}:{start}")
                         }
                         "std::process" if role == "import" => "::rt_command",
                         "::std::process" if role == "import" => "::rt_command  ",
@@ -526,7 +538,7 @@ pub fn apply(
         "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

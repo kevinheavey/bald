@@ -20,14 +20,14 @@ mod wait;
 // Only a selected method of the host's actual Unix extension trait
 // is eligible. A local trait with the same name or an untracked import
 // does not authorize an extension method on the opaque handle.
-fn unix_extension(tcx: TyCtxt<'_>, command: DefId) -> Option<DefId> {
+fn unix_extension(tcx: TyCtxt<'_>, command: DefId, name: &str) -> Option<DefId> {
     let mut module = command.krate.as_def_id();
     for name in ["os", "unix", "process"] {
         module = super::external_module(tcx, module, name)?;
     }
     tcx.module_children(module).iter().find_map(|item| match item.res {
         Res::Def(DefKind::Trait, id)
-            if id.krate == command.krate && item.vis.is_public() && item.ident.name.as_str() == "CommandExt" =>
+            if id.krate == command.krate && item.vis.is_public() && item.ident.name.as_str() == name =>
         {
             Some(id)
         }
@@ -37,6 +37,7 @@ fn unix_extension(tcx: TyCtxt<'_>, command: DefId) -> Option<DefId> {
 
 struct Types<'tcx> {
     extension: Option<DefId>,
+    status_extension: Option<DefId>,
     extension_use: Option<Span>,
     tcx: TyCtxt<'tcx>,
     command: DefId,
@@ -54,7 +55,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
         self.tcx
     }
     fn visit_path(&mut self, path: &hir::Path<'tcx>, id: HirId) {
-        if let Some(ext) = self.extension {
+        for ext in [self.extension, self.status_extension].into_iter().flatten() {
             let mentions = match path.res {
                 Res::Def(DefKind::Trait, def) => def == ext,
                 Res::Def(DefKind::AssocFn, def) => self.tcx.trait_of_assoc(def) == Some(ext),
@@ -135,6 +136,7 @@ impl<'tcx> Visitor<'tcx> for Returns<'tcx> {
 struct Commands<'tcx> {
     io_error: DefId,
     imports: Vec<hir::def_id::LocalDefId>,
+    status_imports: Vec<hir::def_id::LocalDefId>,
     return_sites: HashMap<HirId, Span>,
     types: Types<'tcx>,
     status: DefId,
@@ -170,6 +172,10 @@ impl<'tcx> Commands<'tcx> {
                 self.imports.push(id);
                 "CommandExt"
             }
+            Some(Res::Def(DefKind::Trait, d)) if Some(d) == self.types.status_extension => {
+                self.status_imports.push(id);
+                "ExitStatusExt"
+            }
             _ => "-",
         };
         out.push(role);
@@ -186,7 +192,7 @@ impl<'tcx> Commands<'tcx> {
         }
         // The old, fixed-width prefix replacement still covers an entire
         // group taken from the standard process module.
-        if leaves.iter().all(|&r| r != "-" && r != "CommandExt")
+        if leaves.iter().all(|&r| !matches!(r, "-" | "CommandExt" | "ExitStatusExt"))
             && tree.prefix.segments.last().is_some_and(|s| s.ident.name.as_str() == "process")
         {
             return false;
@@ -940,6 +946,12 @@ impl<'tcx> Visitor<'tcx> for Values<'_, 'tcx> {
         let Some(t) = self.ck.expr_ty_opt(e) else {
             return;
         };
+        if adt(t) == Some(c.status) && matches!(e.kind, ExprKind::Call(..)) {
+            if c.raw_status(self.ck, e).is_none() {
+                c.refuse("unsupported exit status constructor or source", e.span);
+            }
+            return;
+        }
         if adt(t.peel_refs()) == Some(c.types.stdio) {
             if c.stream(self.ck, e).is_none() {
                 c.refuse("stream must go directly to a standard I/O setter", e.span);
@@ -1002,7 +1014,8 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         }
     }
     let mut types = Types {
-        extension: unix_extension(tcx, command),
+        extension: unix_extension(tcx, command, "CommandExt"),
+        status_extension: unix_extension(tcx, command, "ExitStatusExt"),
         extension_use: None,
         tcx,
         command,
@@ -1014,7 +1027,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         paths: HashMap::new(),
     };
     tcx.hir_walk_toplevel_module(&mut types);
-    if !types.paths.values().any(|(_, id)| *id == command) {
+    if !types.paths.values().any(|(_, id)| *id == command || *id == status) {
         return;
     }
     let mut strings = vec![];
@@ -1076,6 +1089,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     }
     let mut c = Commands {
         imports: Vec::new(),
+        status_imports: Vec::new(),
         io_error,
         return_sites: HashMap::new(),
         types,
@@ -1097,8 +1111,8 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             if c.group(item, &tree) {
                 continue;
             }
-            if let Some(ext) = c.types.extension
-                && tree.resolutions().any(|r| r.type_ns == Some(Res::Def(DefKind::Trait, ext)))
+            if let Some(Res::Def(DefKind::Trait, ext)) = tree.prefix.res.type_ns
+                && (Some(ext) == c.types.extension || Some(ext) == c.types.status_extension)
             {
                 if !matches!(tree.kind, hir::UseKind::Single(_))
                     || tcx.visibility(id.owner_id).is_public()
@@ -1106,7 +1120,11 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
                 {
                     c.refuse("expected a private direct Unix command trait import", item.span);
                 } else {
-                    c.imports.push(id.owner_id.def_id);
+                    if Some(ext) == c.types.extension {
+                        c.imports.push(id.owner_id.def_id);
+                    } else {
+                        c.status_imports.push(id.owner_id.def_id);
+                    }
                     c.path("unix_import", tree.prefix.span);
                 }
                 continue;
@@ -1217,7 +1235,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         }
     }
     c.inspect_waits();
-    if !c.imports.is_empty()
+    if (!c.imports.is_empty() || !c.status_imports.is_empty())
         && let Some(span) = c.types.extension_use
     {
         c.refuse("Unix command trait used outside method syntax", span);
