@@ -164,6 +164,42 @@ def Strict (first k : Nat) (x : Sym) : Prop :=
   (3 ≤ x.st_info.val / 16 ∧ x.st_info.val / 16 < 10) ∨
   (x.st_shndx.val = 0xfff2 ∧ ∀ n < 32, x.st_value.val ≠ 2^n)
 
+omit [Foreign σ] [Calls σ] in
+/-- The short check excludes the symbol errors of both validation modes. -/
+theorem ordinary_valid {r : SymbolRules} {i x} (h : SymbolRules.ordinary r i x = ok true) :
+    ¬Faulty r.strtab r.shndx_ext r.first_global.val r.sections.val i.val x ∧ ¬Strict r.first_global.val i.val x := by
+  obtain ⟨low,_,inside⟩ := ordinary_symbol h
+  unfold SymbolRules.ordinary at h
+  peel h with b bound
+  need h with accepted
+  peel h with _t _kind
+  need h with _type
+  peel h with _v _op
+  need h with _small
+  need h with _low
+  peel h with n cast
+  need h with placed
+  peel h with _a _name
+  need h with _here
+  peel h with b' again
+  cases same (bound.symm.trans again)
+  have short : x.st_info.val / 16 < 3 := by rw [← binding_ok bound]; exact accepted
+  have within : x.st_shndx.val < r.sections.val := by
+    rw [← same cast] at placed
+    have : (UScalar.cast .Usize x.st_shndx : Std.Usize).val < r.sections.val := placed
+    rwa [UScalar.cast_val_eq,Nat.mod_eq_of_lt (by scalar_tac)] at this
+  have equiv : (i < r.first_global) = (b = bald_elf_types.STB_LOCAL) := of_decide_eq_true (same h)
+  have partition : i.val < r.first_global.val ↔ x.st_info.val / 16 = 0 := by
+    rw [← binding_ok bound]
+    change i < r.first_global ↔ _
+    rw [equiv]
+    exact ⟨fun eq => by rw [eq]; simp [bald_elf_types.STB_LOCAL],
+      fun eq => UScalar.eq_of_val_eq (by rw [eq]; simp [bald_elf_types.STB_LOCAL])⟩
+  unfold Faulty Strict
+  omega
+
+#print axioms ordinary_valid
+
 /-- The range that `symbol` refuses. -/
 theorem bindings_ok {b : Std.U8} (h : core.ops.range.Range.contains core.cmp.PartialOrdU8 core.cmp.PartialOrdU8 core.cmp.PartialOrdU8
     { start := 3#u8, «end» := 10#u8 } b = ok true) : 3 ≤ b.val ∧ b.val < 10 := by
@@ -205,7 +241,9 @@ theorem policy_refuses {nm : Str} {x : Sym} {e} (h : bald_input_policy.symbol nm
 theorem check_refuses_any {lld : Bool} {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts} {e}
     (h : SymbolRules.check lld rules nm i x f = ok (.Err e,g)) :
     Faulty rules.strtab rules.shndx_ext rules.first_global.val rules.sections.val i.val x ∨ (lld = true ∧ Strict rules.first_global.val i.val x) := by
-  unfold SymbolRules.check at h
+  obtain ⟨⟨_,eq⟩,_⟩ | h := check_path h
+  · cases eq
+  unfold SymbolRules.check_special at h
   have local_ {b : Std.U8} (l : b = bald_elf_types.STB_LOCAL) : b.val = 0 := by rw [l]; simp [bald_elf_types.STB_LOCAL]
   have first_ (no : (i != 0#usize) = true) : i.val ≠ 0 := by
     have : ¬i = 0#usize := by simpa using no

@@ -117,6 +117,15 @@ theorem kind_returns {s : SectionScan} {i x nm} (rows : s.relocation_tables.val 
 theorem note_returns {s : SectionScan} {i x nm p} (rows : s.relocation_tables.val < Std.Usize.max)
     (groups : s.groups.val.length < Std.Usize.max) (few : i.val < 4294967296) : Returns (SectionScan.note s i x nm p) := by
   unfold SectionScan.note
+  have flags : Returns SectionScan.ordinary.FLAGS := by
+    unfold SectionScan.ordinary.FLAGS bald_elf_types.SHF_GROUP bald_elf_types.SHF_INFO_LINK
+      bald_elf_types.SHF_ALLOC bald_elf_types.SHF_EXECINSTR bald_elf_types.SHF_WRITE
+      bald_elf_types.SHF_STRINGS bald_elf_types.SHF_MERGE
+    through
+  refine step (by unfold SectionScan.ordinary; refine step flags fun _ _ => ?_; through) fun _ _ => ?_
+  refine either (fun _ => ?_) (fun _ => ?_)
+  · exact step (kind_returns rows groups few) fun _ _ => value
+  unfold SectionScan.note_special
   over a _a
   over b _b
   over c _c

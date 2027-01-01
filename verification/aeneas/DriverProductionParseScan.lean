@@ -41,7 +41,9 @@ private theorem gnu_stop {s t : SectionScan} {x nm p}
 
 private theorem note_stop {s t : SectionScan} {i x nm p}
     (h : SectionScan.note s i x nm p = ok (true,t)) : IR nm.val := by
-  unfold SectionScan.note at h
+  obtain ⟨_,stop,_⟩ | h := note_path h
+  · cases stop
+  unfold SectionScan.note_special at h
   iterate 4 peel h with _a _b
   rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
   · peel h with r gnu

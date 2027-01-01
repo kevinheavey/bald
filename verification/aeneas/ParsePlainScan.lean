@@ -49,7 +49,11 @@ theorem gnu_keeps {s t : SectionScan} {x nm p b}
 theorem note_marker {s t : SectionScan} {i x nm p names}
     (h : SectionScan.note s i x nm p = ok (false,t)) (named : name_at names x.sh_name = ok nm)
     (yes : t.has_rewrites = true) : s.has_rewrites = true ∨ marker names x := by
-  unfold SectionScan.note at h
+  obtain ⟨_,_,kind⟩ | h := note_path h
+  · obtain same_ | ⟨ty,stab⟩ := kind_marker kind
+    · exact .inl (same_.symm.trans yes)
+    exact .inr (.inr (.inr ⟨ty,prefix_drop (by decide) named stab⟩))
+  unfold SectionScan.note_special at h
   peel h with a _a
   peel h with b _b
   peel h with c _c

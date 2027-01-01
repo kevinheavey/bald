@@ -217,6 +217,7 @@ MissingMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1
 CopiedWords	input-parse	input-parse-groups:src/lib.rs	out[i] = u32::from_le_bytes(*word);	out[i] = u32::from_be_bytes(*word);	some [1, 258, 9]	some [16777216, 33619968, 9]	GroupCopies	copies_ok
 FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.write(make(count - 1 - index)?);	some [0, 1, 2]	some [2, 1, 0]	GroupFill	filled
 EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
+QuickBinding	input-parse	input-parse-tables:src/lib.rs	(i < self.first_global) == (symbol.binding() == bald_elf_types::STB_LOCAL)	(i <= self.first_global) == (symbol.binding() == bald_elf_types::STB_LOCAL)	[some true, some false]	[some true, some true]	ParseSymbolErrors	ordinary_valid
 LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
 GroupFlags	input-parse	input-groups:src/lib.rs	Some(0 | bald_elf_types::GRP_COMDAT) => Ok(()),	Some(bald_elf_types::GRP_COMDAT) => Ok(()),	[true, true]	[false, true]	GroupErrors	group_check
 KnownBinding	input-parse	input-policy:src/lib.rs	(3..10).contains(&symbol.binding())	(2..10).contains(&symbol.binding())	[true, true, true]	[true, true, false]	ParseSymbolErrors	tables_refuse

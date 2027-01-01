@@ -60,8 +60,27 @@ theorem policy_returns_ {nm : Str} {x : Sym} : Returns (bald_input_policy.symbol
   refine either (fun _ => by through) fun _ => either (fun _ => ?_) fun _ => value
   exact step ⟨_,rfl⟩ fun _ _ => either (fun _ => by through) fun _ => by through
 
+omit [Foreign σ] [Calls σ] in
+theorem address_limit : bald_input_types.symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
+  rw [bald_input_types.symbol_flags.SMALL_ADDRESS_LIMIT,
+    show 1#u64 <<< 31#i32 = ok 0x80000000#u64 by rfl,Aeneas.Std.bind_ok,
+    show 16#u64 <<< 20#i32 = ok 0x1000000#u64 by rfl,Aeneas.Std.bind_ok]
+  rfl
+
+omit [Foreign σ] [Calls σ] in
+private theorem ordinary_returns {r : SymbolRules} {i s} : Returns (SymbolRules.ordinary r i s) := by
+  rw [SymbolRules.ordinary,address_limit]
+  through
+
 theorem check_returns {lld} {r : SymbolRules} {nm i s} {f : SymbolFacts} : Returns (SymbolRules.check lld r nm i s f) := by
   unfold SymbolRules.check
+  refine step ordinary_returns fun yes run => ?_
+  refine either (fun eq => ?_) (fun _ => ?_)
+  · subst yes
+    have inside := (ordinary_symbol run).2.2
+    through
+    all_goals exact names_merge_bytes_returns _ _ _ _ inside.le
+  unfold SymbolRules.check_special
   refine either (fun _ => ?_) (fun _ => ?_)
   on_goal 1 =>
     refine step policy_returns_ fun _ _ => step branch fun cf _ => ?_

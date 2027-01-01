@@ -169,7 +169,10 @@ theorem observed {x y a s r} (before : bits x = pack r)
 theorem noted {s t : SectionScan} {i x nm p r} (before : bits s.section_features = pack r)
     (h : SectionScan.note s i x nm p = ok (false,t)) :
     bits t.section_features = pack (observe r (entry x nm)) := by
-  unfold SectionScan.note at h
+  obtain ⟨ordinary,_,k⟩ | h := note_path h
+  · rw [kind k,before,observe,ordinary_name ordinary]
+    rfl
+  unfold SectionScan.note_special at h
   peel h with a obs
   have initial := observed before obs
   iterate 3 peel h with _v _a

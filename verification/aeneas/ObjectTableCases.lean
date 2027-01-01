@@ -51,6 +51,13 @@ def EarlyLocal : List (Option Bool) :=
       sections := 1#usize, machine := 62#u16, merge_sections := (Std.Array.empty Std.U64).to_slice }
   [1#usize,2#usize].map fun i => value (rules.misplaced false i ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)
 
+/-- The same local function on either side of the global boundary. -/
+def QuickBinding : List (Option Bool) :=
+  let rules : bald_input_parse_tables.SymbolRules :=
+    { first_global := 2#usize, strtab := (Array.make 1#usize [0#u8]).to_slice, shndx_ext := (Std.Array.empty Std.U32).to_slice,
+      sections := 2#usize, machine := 62#u16, merge_sections := (Std.Array.empty Std.U64).to_slice }
+  [1#usize,2#usize].map fun i => value (rules.ordinary i ⟨0#u32,2#u8,0#u8,1#u16,0#u64,0#u64⟩)
+
 open bald_input_parse_groups
 
 /-- Nothing arbitrary that a case needs is more than a zero. The cache notes a record exactly if it has two globals and one signature. -/

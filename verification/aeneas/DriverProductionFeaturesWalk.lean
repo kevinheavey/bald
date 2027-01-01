@@ -34,7 +34,9 @@ variable {σ : Type} [bald_input_parse.Foreign σ] [bald_input_parse.Calls σ]
 theorem check {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {u}
     (h : SymbolRules.check false rules nm i x f = ok (.Ok u,g)) :
     hasIfunc g.features = (hasIfunc f.features || resolver x) := by
-  unfold SymbolRules.check at h
+  obtain ⟨_,_,_,features,_,ty⟩ | h := check_path h
+  · simp [features,resolver,show x.st_info.val % 16 ≠ 10 by omega]
+  unfold SymbolRules.check_special at h
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
   peel h with sf observed

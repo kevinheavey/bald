@@ -30,6 +30,50 @@ private theorem begins {xs : List Std.U8} (h : text xs = CoreLink.letters ".note
   rw [List.map_take]
   exact pre.symm
 
+/-- A stack note can never skip name processing. Its second byte is
+different from every ordinary name, including the .group prefix. -/
+theorem ordinary_name {x : Shdr} {tail : Slice Std.U8}
+    (h : bald_input_parse_tables.SectionScan.ordinary x tail = ok true) :
+    named (entry x tail) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro yes
+  have matchName := begins (show text tail.val = CoreLink.letters ".note.GNU-stack" by
+    simpa [named,entry] using yes)
+  have second : tail.val[1]? = some 110#u8 := by
+    have read := congrArg (fun l => l[1]?) matchName
+    rw [List.getElem?_take_of_lt (by decide)] at read
+    exact read
+  unfold bald_input_parse_tables.SectionScan.ordinary at h
+  iterate 3 peel h with _word _w
+  need h with _flags
+  iterate 2 peel h with _byte _b
+  need h with _dot
+  peel h with o get
+  have got : o = tail.val[(1#usize).val]? := by
+    simpa [core.slice.Slice.get,core.slice.index.Usize.get,eq_comm] using get
+  rw [show o = some 110#u8 from got.trans second] at h
+  peel h with common result
+  have off : common = false := (same result).symm
+  subst common
+  obtain ⟨bad,_⟩ | ⟨_,h⟩ := tested h
+  · cases bad
+  peel h with group made
+  cases same made
+  unfold core.slice.Slice.starts_with at h
+  obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+  · rw [core.slice.cmp.PartialEqSlice.eq_u8] at h
+    have e := same h
+    rw [beq_iff_eq] at e
+    have take := List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h) e
+    have short := congrArg (List.take 6) matchName
+    rw [List.take_take] at short
+    have bad : [46#u8,103#u8,114#u8,111#u8,117#u8,112#u8] = needle.val.take 6 := by
+      refine take.trans ?_
+      simpa using short
+    revert bad
+    decide +kernel
+  · cases same h
+
 private theorem ends {xs : List Std.U8} (h : xs.take 15 = needle.val) :
     text xs = CoreLink.letters ".note.GNU-stack" ↔ (xs.drop 15).head? = none ∨ (xs.drop 15).head? = some 0#u8 := by
   have eq : text xs = CoreLink.letters ".note.GNU-stack" ++ text (xs.drop 15) := by

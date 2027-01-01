@@ -212,10 +212,63 @@ theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts} (machine : rules.m
     exact this
   · cases same h; exact this
 
+/-- The short check established both bounds before the merge-name lookup. -/
+theorem ordinary_symbol {rules : SymbolRules} {i x}
+    (h : SymbolRules.ordinary rules i x = ok true) :
+    x.st_shndx.val < 0xff00 ∧ x.st_info.val % 16 ≤ 4 ∧ x.st_name.val < rules.strtab.val.length := by
+  unfold SymbolRules.ordinary at h
+  peel h with b _binding
+  need h with _ordinary
+  peel h with t kind
+  need h with small
+  peel h with _v _op
+  need h with _value
+  need h with low
+  peel h with _cast _is
+  need h with _inside
+  peel h with n offset
+  need h with here
+  refine ⟨?_,?_,?_⟩
+  · rw [bald_elf_types.SHN_LORESERVE] at low
+    exact low
+  · have val : (x.st_info &&& 15#u8).val = x.st_info.val % 16 := by
+      rw [UScalar.val_and]
+      exact Nat.and_two_pow_sub_one_eq_mod _ 4
+    have eq : t = x.st_info &&& 15#u8 := (same kind).symm
+    rw [eq,bald_elf_types.STT_FILE] at small
+    rw [← val]
+    exact small
+  · rw [← same offset] at here
+    have : (UScalar.cast .Usize x.st_name : Std.Usize).val < rules.strtab.val.length := here
+    rwa [widened] at this
+
+/-- A symbol admitted by the short check has an ordinary section
+index and type. Only the fact about named merge data may change. -/
+theorem check_path {lld : Bool} {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {r}
+    (h : SymbolRules.check (σ := σ) lld rules nm i x f = ok (r,g)) :
+    ((∃ u, r = .Ok u) ∧ g.lds = f.lds ∧ g.large_common = f.large_common ∧
+      g.features = f.features ∧ x.st_shndx.val < 0xff00 ∧ x.st_info.val % 16 ≤ 4) ∨
+    SymbolRules.check_special lld rules nm i x f = ok (r,g) := by
+  unfold SymbolRules.check at h
+  peel h with yes run
+  obtain ⟨eq,body⟩ | ⟨_,body⟩ := tested h
+  case inr => exact .inr body
+  clear h
+  subst yes
+  revert body
+  intro h
+  obtain ⟨small,ty,_⟩ := ordinary_symbol run
+  repeat' first
+    | (cases same h; exact .inl ⟨⟨_,rfl⟩,rfl,rfl,rfl,small,ty⟩)
+    | (replace h := ParseRun.bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
+    | split at h
+
 theorem checked {lld : Bool} {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {u} (machine : rules.machine.val = 62)
     (h : SymbolRules.check (σ := σ) lld rules nm i x f = ok (.Ok u,g)) : g.lds = f.lds ∧
       (f.large_common = true → g.large_common = true) ∧ (x.st_shndx.val = 0xff02 → g.large_common = true) := by
-  unfold SymbolRules.check at h
+  obtain ⟨_,lds,common,_,small,_⟩ | h := check_path h
+  · exact ⟨lds,fun yes => common.trans yes,by omega⟩
+  unfold SymbolRules.check_special at h
   -- LLD's rules only refuse more symbols.
   rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
   case' inl =>

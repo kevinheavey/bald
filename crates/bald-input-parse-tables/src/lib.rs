@@ -160,6 +160,34 @@ impl SectionScan<'_> {
     /// tells whether to stop for GCC's intermediate representation.
     #[inline(always)]
     fn note(&mut self, i: usize, shdr: &Shdr, nm: &[u8], probe_lto: bool) -> bool {
+        if Self::ordinary(shdr, nm) {
+            self.note_kind(i, shdr, nm);
+            return false;
+        }
+        self.note_special(i, shdr, nm, probe_lto)
+    }
+
+    /// The common code, data, group and relocation names have no special
+    /// meaning for the feature and LTO scans. In particular these prefixes
+    /// rule out identifiers, .gnu.*, .note.* and .zdebug_*. The flags also
+    /// rule out TLS, compression, exclusion and processor-specific features.
+    /// Always observe the type, including SHT_GROUP and relocation counts.
+    #[inline(always)]
+    fn ordinary(shdr: &Shdr, nm: &[u8]) -> bool {
+        const FLAGS: u64 = bald_elf_types::SHF_GROUP
+            | bald_elf_types::SHF_INFO_LINK
+            | bald_elf_types::SHF_ALLOC
+            | bald_elf_types::SHF_EXECINSTR
+            | bald_elf_types::SHF_WRITE
+            | bald_elf_types::SHF_STRINGS
+            | bald_elf_types::SHF_MERGE;
+        shdr.sh_flags & !FLAGS == 0
+            && nm.first() == Some(&b'.')
+            && (matches!(nm.get(1), Some(b't' | b'r' | b'd' | b'c' | b'b')) || nm.starts_with(b".group"))
+    }
+
+    #[inline(never)]
+    fn note_special(&mut self, i: usize, shdr: &Shdr, nm: &[u8], probe_lto: bool) -> bool {
         self.section_features.observe(shdr, nm);
         self.name_facts.observe(shdr, nm);
         if nm.get(1) == Some(&b'g') && self.note_gnu(shdr, nm, probe_lto) {
@@ -366,6 +394,36 @@ struct SymbolFacts {
 impl SymbolRules<'_> {
     #[inline(always)]
     fn check<const LLD: bool>(&self, name: &str, i: usize, symbol: &Sym, found: &mut SymbolFacts) -> Result<()> {
+        if self.ordinary(i, symbol) {
+            if symbol.st_shndx != SHN_UNDEF && !found.merge_symbol && symbol.sym_type() != bald_elf_types::STT_SECTION {
+                found.merge_symbol = names_merge_bytes(self.merge_sections, symbol, None, self.strtab);
+            }
+            return Ok(());
+        }
+        self.check_special::<LLD>(name, i, symbol, found)
+    }
+
+    /// Small values with ordinary types, bindings and section indices
+    /// contribute no feature bits. The name can still pin a merge section.
+    #[inline(always)]
+    fn ordinary(&self, i: usize, symbol: &Sym) -> bool {
+        symbol.binding() < 3
+            && symbol.sym_type() <= bald_elf_types::STT_FILE
+            && symbol.st_value < bald_input_types::symbol_flags::SMALL_ADDRESS_LIMIT
+            && symbol.st_shndx < SHN_LORESERVE
+            && (symbol.st_shndx as usize) < self.sections
+            && (symbol.st_name as usize) < self.strtab.len()
+            && (i < self.first_global) == (symbol.binding() == bald_elf_types::STB_LOCAL)
+    }
+
+    #[inline(never)]
+    fn check_special<const LLD: bool>(
+        &self,
+        name: &str,
+        i: usize,
+        symbol: &Sym,
+        found: &mut SymbolFacts,
+    ) -> Result<()> {
         if LLD {
             bald_input_policy::symbol(name, symbol)?;
         }
@@ -543,3 +601,6 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         versioned_globals,
     })
 }
+
+#[cfg(test)]
+mod tests;

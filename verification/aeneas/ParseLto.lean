@@ -60,7 +60,9 @@ theorem kind_lto {s t : SectionScan} {i x nm} (h : SectionScan.note_kind s i x n
 
 theorem note_lto {s t : SectionScan} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) (yes : t.has_lto = true) :
     s.has_lto = true ∨ gccPrefix <+: nm.val := by
-  unfold SectionScan.note at h
+  obtain ⟨_,_,kind⟩ | h := note_path h
+  · exact .inl ((kind_lto kind).symm.trans yes)
+  unfold SectionScan.note_special at h
   peel h with a _a
   peel h with b _b
   peel h with c _c

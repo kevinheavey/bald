@@ -7397,6 +7397,28 @@ still took about 2.7 billion user instructions. Special cases for
 common CREL headers and symbol deltas gave inconsistent results
 on the two Chromium architectures.
 
+### Recognize common input rows in one check
+
+[yauld checks plain section indices before calling its general index resolver](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Digest.cpp#L877-L969).
+Bald checks the symbol's binding, position in the table, type, value,
+section and string offset together. A row that passes cannot set any
+symbol feature bits. Its name can still affect merging. Reserved
+indices, unrecognized bindings and types, large values and bad bounds
+go through the full checks in the selected input mode.
+
+The section walk also recognizes common names and flags that cannot
+affect the feature summary or trigger an LTO or decompression check.
+It still measures names, dispatches on section type and checks file
+bounds. A single pass that also classified sections saved fewer
+instructions, and required carrying unfinished classification across
+the rest of parsing.
+
+Against `9d58e1db42`, the eight-thread `--no-fork --stats` release
+checks retired 32.21 → 31.05 billion user instructions on x86-64
+Chromium, 42.15 → 41.03 on Arm64 Chromium, 2.94 → 2.84 on Clang
+release and 22.32 → 21.82 on Godot debug. The four output digests
+matched. Other jobs were running during these instruction counts.
+
 ### Skip empty GC work in .eh_frame
 
 [yauld follows the relocations in each frame directly](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/MarkLive.cpp#L243-L279).

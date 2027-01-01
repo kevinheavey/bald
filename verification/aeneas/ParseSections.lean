@@ -91,9 +91,24 @@ theorem gnu_same {s t : SectionScan} {x nm p b}
     peel h with u4 _4
     cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
 
+/-- The shortcut only skips name and feature work. It always goes through
+the same section-type dispatch and cannot tell the walk to stop. -/
+theorem note_path {s t : SectionScan} {i x nm p b} (h : SectionScan.note s i x nm p = ok (b,t)) :
+    (SectionScan.ordinary x nm = ok true ∧ b = false ∧ SectionScan.note_kind s i x nm = ok t) ∨
+    SectionScan.note_special s i x nm p = ok (b,t) := by
+  unfold SectionScan.note at h
+  peel h with yes run
+  rcases tested h with ⟨eq,h⟩ | ⟨_,h⟩
+  · peel h with found kind
+    cases same h
+    exact .inl ⟨eq ▸ run,rfl,kind⟩
+  exact .inr h
+
 theorem note_ok {s t : SectionScan} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) :
     ∃ r, SameFinds s r ∧ SectionScan.note_kind r i x nm = ok t := by
-  unfold SectionScan.note at h
+  obtain ⟨_,_,kind⟩ | h := note_path h
+  · exact ⟨s,⟨rfl,rfl,rfl,rfl⟩,kind⟩
+  unfold SectionScan.note_special at h
   peel h with a _a
   peel h with b _b
   peel h with c _c
