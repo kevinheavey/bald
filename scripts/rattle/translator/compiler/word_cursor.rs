@@ -27,7 +27,9 @@ struct Function<'tcx> {
 
 impl<'tcx> Function<'tcx> {
     fn read(tcx: TyCtxt<'tcx>, item: &'tcx hir::Item<'tcx>) -> Option<Self> {
-        let hir::ItemKind::Fn { sig, ident, body, has_body: true, .. } = item.kind else { return None };
+        let hir::ItemKind::Fn { sig, ident, body, has_body: true, .. } = item.kind else {
+            return None;
+        };
         let body = tcx.hir_body(body);
         let ck = tcx.typeck(item.owner_id.def_id);
         let mut raw = Vec::new();
@@ -35,12 +37,16 @@ impl<'tcx> Function<'tcx> {
         for (i, (param, ty)) in body.params.iter().zip(sig.decl.inputs).enumerate() {
             let t = ck.node_type(param.pat.hir_id);
             if bytes(tcx, t) {
-                let hir::PatKind::Binding(hir::BindingMode::NONE, id, name, None) = param.pat.kind else { return None };
+                let hir::PatKind::Binding(hir::BindingMode::NONE, id, name, None) = param.pat.kind else {
+                    return None;
+                };
                 if input.replace((id, name.span)).is_some() {
                     return None;
                 }
             } else if raw_byte(tcx, t) {
-                let hir::PatKind::Binding(_, id, _, None) = param.pat.kind else { return None };
+                let hir::PatKind::Binding(_, id, _, None) = param.pat.kind else {
+                    return None;
+                };
                 if !matches!(ty.kind, hir::TyKind::Ptr(_)) || !item.vis_span.is_empty() {
                     return None;
                 }
@@ -85,8 +91,12 @@ impl<'tcx> Check<'_, 'tcx> {
     }
 
     fn local(&self, e: Expr<'tcx>) -> Option<HirId> {
-        let ExprKind::Path(ref path) = e.kind else { return None };
-        let Res::Local(id) = self.ck.qpath_res(path, e.hir_id) else { return None };
+        let ExprKind::Path(ref path) = e.kind else {
+            return None;
+        };
+        let Res::Local(id) = self.ck.qpath_res(path, e.hir_id) else {
+            return None;
+        };
         Some(id)
     }
 
@@ -117,12 +127,16 @@ impl<'tcx> Check<'_, 'tcx> {
 
     // A word pointer may only be the immediate operand of a word read.
     fn word(&mut self, e: Expr<'tcx>, ptr: Expr<'tcx>, aligned: bool) -> Option<()> {
-        let ExprKind::Cast(base, _) = ptr.kind else { return None };
+        let ExprKind::Cast(base, _) = ptr.kind else {
+            return None;
+        };
         // A raw dereference can also name a place. A reference to a
         // freshly decoded usize could have a different address. Require
         // a plain by-value initializer for every aligned load.
         if aligned {
-            let hir::Node::LetStmt(local) = self.tcx.parent_hir_node(e.hir_id) else { return None };
+            let hir::Node::LetStmt(local) = self.tcx.parent_hir_node(e.hir_id) else {
+                return None;
+            };
             if !matches!(local.pat.kind, hir::PatKind::Binding(hir::BindingMode::NONE, _, _, None))
                 || local.init.is_none_or(|v| v.hir_id != e.hir_id)
                 || !self.ck.expr_adjustments(e).is_empty()
@@ -190,7 +204,7 @@ impl<'tcx> Check<'_, 'tcx> {
                         self.permit(&args[*index])?;
                     }
                     self.facts.calls.insert((def, f.hir_id));
-                    self.edit("call", e, &[&args[0]])?;
+                    self.facts.edits.push(("call", vec![e.span, args[0].span, callee.ident]));
                 }
             }
             ExprKind::Assign(left, right, _) if self.ck.expr_ty(left).is_raw_ptr() => {
@@ -290,7 +304,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Uses<'_, 'tcx> {
     }
 }
 
-fn group(tcx: TyCtxt<'_>, items: &[hir::ItemId]) -> Option<()> {
+fn group(tcx: TyCtxt<'_>, parent: DefId, items: &[hir::ItemId]) -> Option<()> {
     let mut helpers = HashMap::new();
     let mut entries = Vec::new();
     for id in items {
@@ -358,9 +372,10 @@ fn group(tcx: TyCtxt<'_>, items: &[hir::ItemId]) -> Option<()> {
     let source = tcx.sess.source_map();
     let first = evidence.first()?.1[0];
     let file = source.lookup_source_file(first.lo()).start_pos;
+    let scope = tcx.def_path(parent).to_string_no_crate_verbose();
     let mut rows = Vec::new();
     for (op, spans) in evidence {
-        let mut row = format!("word_cursor\t{op}");
+        let mut row = format!("word_cursor\t{scope}\t{op}");
         for s in spans {
             if s.from_expansion() || s.is_empty() || source.lookup_source_file(s.lo()).start_pos != file {
                 return None;
@@ -377,28 +392,37 @@ fn group(tcx: TyCtxt<'_>, items: &[hir::ItemId]) -> Option<()> {
 }
 
 pub fn discover(tcx: TyCtxt<'_>) {
-    let mut modules = HashMap::new();
-    let mut readers = HashSet::new();
+    // The common case has no reader. Avoid building per-module tables
+    // for it, even when a crate contains many free functions.
+    let mut readers = HashMap::new();
     for id in tcx.hir_free_items() {
         let item = tcx.hir_item(id);
-        let hir::ItemKind::Fn { sig, has_body: true, .. } = item.kind else { continue };
         let def = id.owner_id.to_def_id();
-        let parent = tcx.parent(def);
-        if tcx.def_kind(parent) != DefKind::Mod {
-            continue;
-        }
-        if item.vis_span.is_empty()
+        if let hir::ItemKind::Fn { sig, has_body: true, .. } = item.kind
+            && item.vis_span.is_empty()
             && let [arg] = sig.decl.inputs
             && matches!(arg.kind, hir::TyKind::Ptr(_))
             && let signature = tcx.fn_sig(def).instantiate_identity().skip_binder()
             && raw_byte(tcx, signature.inputs()[0])
             && signature.output() == tcx.types.usize
+            && let parent = tcx.parent(def)
+            && tcx.def_kind(parent) == DefKind::Mod
         {
-            readers.insert(parent);
+            readers.entry(parent).or_insert_with(Vec::new);
         }
-        modules.entry(parent).or_insert_with(Vec::new).push(id);
     }
-    for parent in readers {
-        group(tcx, &modules[&parent]);
+    if readers.is_empty() {
+        return;
+    }
+    for id in tcx.hir_free_items() {
+        let def = id.owner_id.to_def_id();
+        if tcx.def_kind(def) == DefKind::Fn
+            && let Some(group) = readers.get_mut(&tcx.parent(def))
+        {
+            group.push(id);
+        }
+    }
+    for (parent, functions) in readers {
+        group(tcx, parent, &functions);
     }
 }

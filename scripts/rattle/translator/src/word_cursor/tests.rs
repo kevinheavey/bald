@@ -53,6 +53,8 @@ fn recognize_single_origin() -> Result<()> {
     assert_eq!(result.matches("usize::from_ne_bytes").count(), 2);
     assert!(result.contains("native(__bald_cursor_bytes, begin)"));
     assert!(result.contains("let tail = __bald_cursor_bytes[next]"));
+    let wrong = ok.publish(&p.src, "other").unwrap_err();
+    assert!(wrong.to_string().contains("mismatched byte cursor stage"));
     Ok(())
 }
 
@@ -90,8 +92,83 @@ fn reject_different_test_program() -> Result<()> {
     let text = format!("{SCAN} #[cfg(test)] fn redirect() -> unsafe fn(*const u8) -> usize {{ native }}");
     let p = package(tmp.path(), &text)?;
     let facts = r.discover("walk", &p, &p.src)?;
-    let error = apply(&p.src, "walk", &p, &r, &facts).unwrap_err();
+    let error = apply(&p.src, "walk", &p, &r, &facts).err().context("accepted mismatched test")?;
     assert!(error.to_string().contains("under cfg(test)"), "{error:#}");
     assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, text);
+    Ok(())
+}
+
+#[test]
+fn bind_claims_to_the_selected_code() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = package(tmp.path(), SCAN)?;
+    let facts = r.discover("walk", &p, &p.src)?;
+    let plan = apply(&p.src, "walk", &p, &r, &facts)?.context("missing byte cursors")?;
+    let reads = &plan.report["native_reads"];
+    assert_eq!(reads[0]["obligations"], json!(["native-returns", "sample-native-first-requires"]));
+    let path = p.src.join("lib.rs");
+    let body = fs::read_to_string(&path)?;
+    fs::write(&path, body.replace("len() < 17", "len() < 7"))?;
+    let e = plan.publish(&p.src, "walk").unwrap_err();
+    assert!(e.to_string().contains("stale byte cursor proof input"), "{e:#}");
+    assert!(!p.src.join("lib.rt").try_exists()?);
+    assert!(!tmp.path().join("proofs").try_exists()?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires stock proof and rejection of wrong native load and insufficient length"]
+fn strict_native_value() -> Result<()> {
+    use std::process::Command;
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = package(tmp.path(), SCAN)?;
+    let (root, _) = crate::staging::workspace()?;
+    let (label, edits) = crate::emit::generate(&root, "walk", &p, &BTreeMap::new(), &r)?;
+    let edit = edits.iter().find(|e| e["rule"] == "immutable byte cursors").context("missing cursor proof")?;
+    let goals = &edit["native_reads"][0]["obligations"];
+    assert_eq!(goals, &json!(["native-returns", "sample-native-first-requires"]));
+    let build = |name: &str| Command::new("bazel").current_dir(&root).args(["build", "--jobs=1", name]).output();
+    let out = build(&label)?;
+    ensure!(out.status.success(), "missing positive proof: {}", String::from_utf8_lossy(&out.stderr));
+    let library = root.join("bazel-bin").join(label.trim_start_matches("//")).join("walk");
+    ensure!(
+        ["theorem", "tests.theorem", "typing"].iter().all(|ext| library.with_extension(ext).is_file()),
+        "missing word reader verdict"
+    );
+    eprintln!("strict native read {label}");
+    let original = root.join(label.trim_start_matches("//"));
+    let path = "src/lib.rt";
+    let base = fs::read_to_string(original.join(path))?;
+    for (from, to, goal) in [
+        (
+            "::from_ne_bytes(*__bald_cursor_bytes[position..]",
+            "::from_be_bytes(*__bald_cursor_bytes[position..]",
+            "native-returns",
+        ),
+        ("data.len() < 17", "data.len() < 7", "sample-native-first-requires"),
+    ] {
+        assert_eq!(base.matches(from).count(), 1);
+        let bad = tempfile::Builder::new().prefix("invalid_cursor_").tempdir_in(&root)?;
+        let copy = bad.path().join("walk");
+        fs::create_dir(&copy)?;
+        for name in ["src", "proofs"] {
+            crate::emit::copy(&original.join(name), &copy.join(name))?;
+        }
+        fs::copy(original.join("BUILD.bazel"), copy.join("BUILD.bazel"))?;
+        fs::write(copy.join(path), base.replace(from, to))?;
+        let label = format!("//{}/walk", bad.path().file_name().unwrap().to_string_lossy());
+        let result = build(&label)?;
+        let log = String::from_utf8(result.stderr)?;
+        ensure!(
+            result.status.code() == Some(1)
+                && log.contains("/proofs/ByteWords.antt:")
+                && log.contains(&format!("{goal} k = grind auto")),
+            "expected rejection of {goal}: {log}"
+        );
+    }
     Ok(())
 }

@@ -12,6 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod proof;
 #[cfg(test)]
 mod tests;
 
@@ -21,6 +22,7 @@ type Extent = Range<usize>;
 
 #[derive(PartialEq, Eq, Debug)]
 struct Step {
+    scope: String,
     op: String,
     span: Extent,
     args: Vec<Extent>,
@@ -32,7 +34,7 @@ fn records(src: &Path, rows: &str) -> Result<Records> {
     let mut files = Records::new();
     for row in rows.lines().filter_map(|s| s.strip_prefix(TAG)) {
         let fields: Vec<_> = row.split('\t').collect();
-        let [op, start, end, rest @ ..] = fields.as_slice() else { bail!("truncated byte cursor observation") };
+        let [scope, op, start, end, rest @ ..] = fields.as_slice() else { bail!("truncated byte cursor observation") };
         let (file, lo) = at(src, start)?;
         let local = |s: &str| -> Result<usize> {
             let (f, offset) = at(src, s)?;
@@ -45,11 +47,11 @@ fn records(src: &Path, rows: &str) -> Result<Records> {
             let [a, b] = pair else { bail!("missing cursor operand") };
             args.push(local(a)?..local(b)?);
         }
-        files.entry(file).or_default().push(Step { op: (*op).into(), span, args });
+        files.entry(file).or_default().push(Step { scope: (*scope).into(), op: (*op).into(), span, args });
     }
     for steps in files.values_mut() {
         steps.sort_by_key(|s| (s.span.start, Reverse(s.span.end)));
-        ensure!(steps.windows(2).all(|w| w[0].span != w[1].span), "repeated cursor site");
+        ensure!(steps.windows(2).all(|w| w[0].span != w[1].span && w[0].scope == w[1].scope), "repeated cursor site");
     }
     Ok(files)
 }
@@ -118,7 +120,7 @@ fn pieces(source: &str, file: &syn::File, step: &Step, out: &mut Vec<Piece>) -> 
             );
             piece(at.clone(), "::core::primitive::usize".into());
         }
-        ("call", [arg]) => {
+        ("call", [arg, _callee]) => {
             let e = syn::parse_str::<syn::ExprCall>(text)?;
             let start = at.start + e.paren_token.span.open().byte_range().end;
             ensure!(start <= arg.start && arg.end <= at.end, "invalid byte cursor call");
@@ -191,11 +193,13 @@ fn render(source: &str, steps: &[Step]) -> Result<String> {
 pub struct Plan {
     stage: (PathBuf, String),
     pub report: Value,
+    proofs: Vec<proof::Read>,
 }
 
 impl Plan {
     pub fn publish(self, src: &Path, id: &str) -> Result<Value> {
         ensure!(src == self.stage.0 && id == self.stage.1, "mismatched byte cursor stage");
+        proof::publish(&self.proofs, src, id)?;
         Ok(self.report)
     }
 }
@@ -213,9 +217,13 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
     ensure!(other == selected, "different byte cursor computations under cfg(test)");
     crate::script::check_staged_locations(src, id, p, r)?;
     let mut files = vec![];
+    let mut proofs = vec![];
     for (path, steps) in selected {
         let source = fs::read_to_string(&path)?;
         let after = render(&source, &steps)?;
+        if let Some(read) = proof::prepare(src, &path, &steps, [&source, &after], id, p, r)? {
+            proofs.push(read);
+        }
         let mut counts = BTreeMap::new();
         let mut functions = BTreeSet::new();
         for s in &steps {
@@ -235,8 +243,9 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
         "rule":"immutable byte cursors",
         "classification":"experimental",
         "files":files,
+        "native_reads":proofs.iter().map(proof::Read::report).collect::<Vec<_>>(),
         "verification":"Rustc checked one slice origin and the closed private pointer uses in both configurations. The original loops retain their alignment, native word loads and scalar tails.",
         "limit":"Defined pointer steps within the borrowed allocation on x86-64. No transformation of public pointer interfaces, writes or vector loads. Check the Rattle verdict separately."
     });
-    Ok(Some(Plan { stage: (src.into(), id.into()), report }))
+    Ok(Some(Plan { stage: (src.into(), id.into()), report, proofs }))
 }

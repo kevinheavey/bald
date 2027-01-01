@@ -241,6 +241,10 @@ fn slice_defaults(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
 fn word_search(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Value> {
     let rows = r.discover(id, p, src)?;
     let edit = crate::word_cursor::apply(src, id, p, r, &rows)?.context("missing inverse byte searches")?.report;
+    ensure!(
+        edit["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 3),
+        "expected a native word result and both call obligations"
+    );
     let ops = &edit["files"][0]["operations"];
     ensure!(
         ops["word"] == 4 && ops["unaligned"] == 1 && ops["read"] == 2 && ops["input"] == 4 && ops["helper"] == 4,

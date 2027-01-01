@@ -294,7 +294,11 @@ fn strict_storage_comparisons() -> Result<()> {
     let empty = graph::Graph::new();
     let subset = Resolver::new(&empty)?;
     let (label, edits) = crate::emit::generate(&root, "bstr", &p, &BTreeMap::new(), &subset)?;
-    ensure!(edits.iter().any(|e| e["rule"] == "immutable byte cursors"), "missing scalar search projection");
+    let scalar = edits.iter().find(|e| e["rule"] == "immutable byte cursors").context("missing scalar search")?;
+    ensure!(
+        scalar["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 3),
+        "missing scalar search claims"
+    );
     eprintln!("selected storage library {label}");
     for name in [
         "byte_word_search",
