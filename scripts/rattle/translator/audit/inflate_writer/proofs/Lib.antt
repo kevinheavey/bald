@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.inflate_writer.crate.needs as needs
+from Rattle.inflate_writer.specs use Repeats, Match, extent, Width, rounded, Outside, Internal, External
+from RattleGenerated.Prelude use inl, inr
+from native.List use length, take, drop, lengths, get_or, elements, get_elem?-eq-get_or, drop-take
+from Prim.Native.Nat use zero, suc
+from native.Nat use mod-eq-sub-mod, mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from std.List use List
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌%◌
+
+pub load_chunk-returns {𝓁} : needs.load_chunk-returns-goal {𝓁}
+load_chunk-returns g k =
+    let p = k.args.pos in
+    grind (lengths, drop-take p (p + g.N) k.args.buf.now)
+
+pub store_chunk-returns {𝓁} : needs.store_chunk-returns-goal {𝓁}
+store_chunk-returns g k =
+    ((grind lengths, λ i p. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+     λ i p. grind (lengths, elements))
+
+join : (old mid new : List ℕ) (dst n w : ℕ) →
+    Outside old mid dst n → Outside mid new (dst + n) w → Outside old new dst (n + w)
+join old mid new dst n w first last =
+    (grind, λ i lt. grind (first.1 i, last.1 i), λ i p q. grind (first.2 i, last.2 i))
+
+pub impl-Writer-copy_chunk_unchecked-loop-src-init {𝓁} :
+    needs.impl-Writer-copy_chunk_unchecked-loop-src-init-goal {𝓁}
+impl-Writer-copy_chunk_unchecked-loop-src-init g k =
+    let write = k.store_chunk.ensures.value in
+    (grind, grind, grind, grind, (grind, λ i lt h. grind (elements, write.1 i),
+     λ i lt h. grind (elements, write.1 i, write.0.1 (k.args.src + i))))
+
+pub impl-Writer-copy_chunk_unchecked-loop-src-preserved {𝓁} :
+    needs.impl-Writer-copy_chunk_unchecked-loop-src-preserved-goal {𝓁}
+impl-Writer-copy_chunk_unchecked-loop-src-preserved g k =
+    let prev = k.loop-src.invariant.4 in
+    let write = k.store_chunk-2.ensures.value in
+    let n = k.loop-src.src - k.args.src in
+    let end = k.borrow-store_chunk-2.new in
+    let outside = join k.args.buf.old k.loop-src.buf end k.args.dst n g.N prev.0 (grind) in
+    (grind, grind, grind, grind, (grind, λ i lt h. grind,
+     λ i lt h. grind (elements, prev.2 i, write.1 (i - n),
+                     write.0.1 (k.args.src + i), write.0.1 (k.args.dst + i))))
+
+pub impl-Writer-copy_window_unchecked-loop-src-init {𝓁} :
+    needs.impl-Writer-copy_window_unchecked-loop-src-init-goal {𝓁}
+impl-Writer-copy_window_unchecked-loop-src-init g k =
+    let write = k.store_chunk.ensures.value in
+    (grind, grind, grind, grind, (grind, λ i lt. grind (elements, write.1 i)))
+
+pub impl-Writer-copy_window_unchecked-loop-src-preserved {𝓁} :
+    needs.impl-Writer-copy_window_unchecked-loop-src-preserved-goal {𝓁}
+impl-Writer-copy_window_unchecked-loop-src-preserved g k =
+    let prev = k.loop-src.invariant.4 in
+    let write = k.store_chunk-2.ensures.value in
+    let n = k.loop-src.src - k.args.src in
+    let end = k.borrow-store_chunk-2.new in
+    let outside = join k.args.buf.old k.loop-src.buf end k.args.dst n g.N prev.0 (grind) in
+    (grind, grind, grind, grind, (grind,
+     λ i lt. grind (elements, prev.1 i, write.1 (i - n), write.0.1 (k.args.dst + i))))
+
+pub impl-Writer-copy_chunked_within-returns {𝓁} : needs.impl-Writer-copy_chunked_within-returns-goal {𝓁}
+impl-Writer-copy_chunked_within-returns g k =
+    let src = k.expect-start.result in
+    elim k.if-add-capacity.branch [
+        | inl fast ↦
+            let block = fast.copy_chunk_unchecked.ensures.value in
+            (grind, λ i lt. grind (block.1 i, block.2 i, block.0.1 (src + i)),
+             λ i p q h. grind (block.1 i), λ i p q h. grind (block.2 i))
+        | inr exact ↦
+            ((grind, λ i lt. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+             λ i lt. grind (lengths, elements), λ i p q h. grind, λ i p q h. grind)
+    ]
+
+pub impl-Writer-push-returns {𝓁} : needs.impl-Writer-push-returns-goal {𝓁}
+impl-Writer-push-returns k =
+    (grind, (grind lengths, λ i p. grind (lengths, elements), λ i p q. grind (lengths, elements)), grind elements)
+
+pub impl-Writer-extend-returns {𝓁} : needs.impl-Writer-extend-returns-goal {𝓁}
+impl-Writer-extend-returns k =
+    (grind, ((grind lengths, λ i p. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+        λ i p. grind (lengths, elements)))
+
+pub impl-Writer-copy_match_help-loop-i-preserved {𝓁} :
+    needs.impl-Writer-copy_match_help-loop-i-preserved-goal {𝓁}
+impl-Writer-copy_match_help-loop-i-preserved g k =
+    let src = k.args.self.old.filled - k.args.offset_from_end in
+    let prev = k.loop-i.invariant in
+    let read = get_elem?-eq-get_or k.loop-i.buf 0 {n = src + k.loop-i.i} grind in
+    ((grind lengths, λ i lt. grind (elements, prev.0.1 i), λ i p q. grind (elements, prev.0.2 i)),
+     λ i lt. grind (elements, prev.1 i))
+
+pub impl-Writer-copy_match_back-loop-i-preserved {𝓁} :
+    needs.impl-Writer-copy_match_back-loop-i-preserved-goal {𝓁}
+impl-Writer-copy_match_back-loop-i-preserved k =
+    let src = k.args.self.old.filled - k.args.offset_from_end in
+    let prev = k.loop-i.invariant in
+    let read = get_elem?-eq-get_or k.loop-i.buf 0 {n = src + k.loop-i.i} grind in
+    ((grind lengths, λ i lt. grind (elements, prev.0.1 i), λ i p q. grind (elements, prev.0.2 i)),
+     λ i lt. grind (elements, prev.1 i))
+
+pub impl-Writer-copy_match_back-returns-clause-match_bytes {𝓁} : needs.impl-Writer-copy_match_back-returns-clause-match_bytes-goal {𝓁}
+impl-Writer-copy_match_back-returns-clause-match_bytes k =
+    let dst = k.args.self.old.filled in
+    elim k.match-offset_from_end.branch [
+        | inl fill ↦
+            let byte = get_elem?-eq-get_or k.checked_subslice-buf.result.old 0 {n = dst - 1} grind in
+            (grind, (grind lengths, λ i lt. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+             λ i lt. grind (lengths, elements, equal_copies))
+        | inr repeat ↦
+            let prev = repeat.loop-i.invariant in
+            (grind, (grind lengths, λ i lt. grind (lengths, elements, prev.0.1 i),
+                λ i p q. grind (lengths, elements, prev.0.2 i)), λ i lt. grind (lengths, elements, prev.1 i))
+    ]
+
+pub impl-Writer-copy_match_help-returns-clause-match_bytes {𝓁} : needs.impl-Writer-copy_match_help-returns-clause-match_bytes-goal {𝓁}
+impl-Writer-copy_match_help-returns-clause-match_bytes g k =
+    let dst = k.args.self.old.filled in
+    elim k.if-length-offset_from_end.branch [
+        | inl overlap ↦ elim overlap.match-offset_from_end.branch [
+            | inl fill ↦
+                let byte = get_elem?-eq-get_or k.checked_subslice-buf.result.old 0 {n = dst - 1} grind in
+                (grind, ((grind lengths, λ i lt. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+                 λ i lt. grind (lengths, elements, equal_copies), λ i a b c. grind, λ i a b c. grind))
+            | inr repeat ↦
+                let prev = repeat.loop-i.invariant in
+                (grind, ((grind lengths, λ i lt. grind (lengths, elements, prev.0.1 i),
+                    λ i p q. grind (lengths, elements, prev.0.2 i)),
+                    λ i lt. grind (lengths, elements, prev.1 i), λ i a b c. grind, λ i a b c. grind))
+        ]
+        | inr chunk ↦
+            let prev = chunk.copy_chunked_within.ensures.value in
+            (grind, ((grind lengths, λ i lt. grind (lengths, elements, prev.0.1 i),
+                λ i p q. grind (lengths, elements, prev.0.2 i)),
+                λ i lt. grind (lengths, elements, prev.1 i),
+                λ i a b c. grind (lengths, elements, prev.2 i),
+                λ i a b c. grind (lengths, elements, prev.3 i)))
+    ]
+
+pub impl-Writer-extend_from_window_help-returns {𝓁} : needs.impl-Writer-extend_from_window_help-returns-goal {𝓁}
+impl-Writer-extend_from_window_help-returns g k =
+    elim k.if-remaining-add.branch [
+        | inl full ↦ grind
+        | inr exact ↦
+            (grind, ((grind lengths, λ i p. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+                λ i p. grind (lengths, elements)))
+    ]
+
+pub impl-Writer-extend_from_window_back-returns {𝓁} : needs.impl-Writer-extend_from_window_back-returns-goal {𝓁}
+impl-Writer-extend_from_window_back-returns k =
+    (grind, ((grind lengths, λ i p. grind (lengths, elements), λ i p q. grind (lengths, elements)),
+        λ i p. grind (lengths, elements)))
+
+periodic : (old new : List ℕ) (dst dist n count : ℕ) → 0 < dist → dist ≤ dst →
+    Outside old new dst count → Repeats new dst dist n → (steps i : ℕ) → i < steps → i < n →
+    get_or new (dst + i) 0 ≡ get_or old (dst - dist + i % dist) 0
+periodic old new dst dist n count pos enough outside repeated zero i fuel inside = grind
+periodic old new dst dist n count pos enough outside repeated (suc steps) i fuel inside =
+    let read = repeated i inside in
+    let earlier : dist ≤ i →
+            get_or new (dst - dist + i) 0 ≡ get_or old (dst - dist + i % dist) 0 =
+        λ le. grind (periodic old new dst dist n count pos enough outside repeated steps
+                     (i - dist) omega omega, mod-eq-sub-mod le) in
+    let from_history : i < dist →
+            get_or new (dst - dist + i) 0 ≡ get_or old (dst - dist + i % dist) 0 =
+        λ lt. grind (outside.1 (dst - dist + i) omega, mod-eq_of_lt lt) in
+    grind
+
+pub impl-Writer-copy_match_help-returns-clause-periodic {𝓁} :
+    needs.impl-Writer-copy_match_help-returns-clause-periodic-goal {𝓁}
+impl-Writer-copy_match_help-returns-clause-periodic g k =
+    let m = impl-Writer-copy_match_help-returns-clause-match_bytes g k in
+    let old = k.args.self.old in
+    let n = k.args.length in
+    λ i lt. periodic old.buf k.args.self.new.buf old.filled k.args.offset_from_end n _
+                    grind grind m.1.0 m.1.1 n i lt lt
+
+pub impl-Writer-copy_match_back-returns-clause-periodic {𝓁} :
+    needs.impl-Writer-copy_match_back-returns-clause-periodic-goal {𝓁}
+impl-Writer-copy_match_back-returns-clause-periodic k =
+    let m = impl-Writer-copy_match_back-returns-clause-match_bytes k in
+    let old = k.args.self.old in
+    let n = k.args.length in
+    λ i lt. periodic old.buf k.args.self.new.buf old.filled k.args.offset_from_end n n
+                    grind grind m.1 m.2 n i lt lt

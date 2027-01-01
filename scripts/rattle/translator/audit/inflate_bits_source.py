@@ -1,7 +1,6 @@
 """Prove an indexed BitReader and expose the original raw reader only in private clients."""
 from pathlib import Path
 import re
-import shutil
 
 from section_source import checked, once
 
@@ -78,42 +77,18 @@ def annotate(raw):
     return ('#![dialect(Rust)]\n#![targets("x86_64-linux")]\nghost { from native.List use get_or };\n\n' + raw)
 
 
-def stage(root, src):
-    crate = root / "inflate_bits"
-    (crate / "src").mkdir(parents=True)
-    raw = project(checked(src / READER, DIGEST), (src / "lib.rs").read_text())
-    target = crate / "src/lib.rt"
-    target.write_text(annotate(raw) + "\n" + fixture())
-    for name in ("proofs", "specs"):
-        shutil.copytree(CASE / name, crate / name)
-    (crate / "BUILD.bazel").write_text(
-        'load("//bazel:rules.bzl", "rattle_library")\n'
-        'rattle_library(name="inflate_bits", crate_edition="2021", const_eval=True, debug_assertions=False, '
-        'deps=["//library/std"], visibility=["//visibility:public"])\n')
-    app = root / "check"
-    (app / "src").mkdir(parents=True)
-    shutil.copyfile(CASE / "client.rs", app / "src/main.rs")
-    (app / "BUILD.bazel").write_text(
-        'load("//bazel:rules.bzl", "rattle_binary")\n'
-        'rattle_binary(name="check", crate_edition="2024", const_eval=True, debug_assertions=False, '
-        f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/inflate_bits"])\n')
-    return target
+def validate(src):
+    return checked(src / READER, DIGEST)
 
 
-def instrument(root, src, guest=False):
-    # Only append test access to private copies. Even the unsafe methods
-    # and std::io::Read impl come directly from the release units.
-    checked(src / READER, DIGEST)
-    if guest:
-        shutil.copytree(src.parent, root)
-        dest = root / "src"
-    else:
-        shutil.copytree(src, root)
-        dest = root
-    for file, addition in [
-        ("lib.rs", "pub use crate::inflate::exercise;\n"),
-        ("inflate.rs", "pub use self::bitreader::exercise;\n"),
-        (READER, (CASE / "compare.rs").read_text() + "\n" + (CASE / "exercise.rs").read_text()),
-    ]:
-        with (dest / file).open("a") as out:
-            out.write("\n" + addition)
+def library(src):
+    raw = project(validate(src), (src / "lib.rs").read_text())
+    return annotate(raw) + "\n" + fixture()
+
+
+def additions():
+    return {
+        "lib.rs": "pub use crate::inflate::exercise;\n",
+        "inflate.rs": "pub use self::bitreader::exercise;\n",
+        READER: (CASE / "compare.rs").read_text() + "\n" + (CASE / "exercise.rs").read_text(),
+    }

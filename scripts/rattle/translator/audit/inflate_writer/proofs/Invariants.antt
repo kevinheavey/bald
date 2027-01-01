@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_writer.crate.given as given
+from Rattle.inflate_writer.specs use External, Internal, Outside, Repeats
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌%◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub impl-Writer-copy_chunk_unchecked {𝓁} :
+    (g : _) → given.impl-Writer-copy_chunk_unchecked-given {𝓁, _} g
+impl-Writer-copy_chunk_unchecked g = record {
+    loop-src = λ now.
+        let a = now.args in
+        let done = now.src - a.src in
+        (a.src + g.N ≤ now.src) × (done < a.length + g.N)
+        × (done % g.N ≡ 0) × (now.dst ≡ a.dst + done)
+        × Internal a.buf.old now.buf.old a.src a.dst done g.N;
+    loop-src-measure = λ now. now.end - now.src;
+}
+
+abbrev pub impl-Writer-copy_window_unchecked {𝓁} :
+    (g : _) → given.impl-Writer-copy_window_unchecked-given {𝓁, _} g
+impl-Writer-copy_window_unchecked g = record {
+    loop-src = λ now.
+        let a = now.args in
+        let done = now.src - a.src in
+        (a.src + g.N ≤ now.src) × (done < a.length + g.N)
+        × (done % g.N ≡ 0) × (now.dst ≡ a.dst + done)
+        × External a.buf.old now.buf.old a.window.now a.src a.dst done;
+    loop-src-measure = λ now. now.end - now.src;
+}
+
+abbrev pub impl-Writer-copy_match_help {𝓁} :
+    (g : _) → given.impl-Writer-copy_match_help-given {𝓁, _} g
+impl-Writer-copy_match_help g = record {
+    loop-i = λ now.
+        Outside now.buf-initial.old now.buf.old now.current now.i
+        × Repeats now.buf.old now.current now.offset_from_end now.i;
+}
+
+abbrev pub impl-Writer-copy_match_back {𝓁} : given.impl-Writer-copy_match_back-given {𝓁, _}
+impl-Writer-copy_match_back = record {
+    loop-i = λ now.
+        Outside now.buf-initial.old now.buf.old now.current now.i
+        × Repeats now.buf.old now.current now.offset_from_end now.i;
+}
+
+abbrev pub exercise {𝓁} : given.exercise-given {𝓁, _}
+exercise = record {
+    loop-op = λ now.
+        (now.writer.filled ≤ now.cap) × (length now.writer.buf ≡ now.cap);
+}

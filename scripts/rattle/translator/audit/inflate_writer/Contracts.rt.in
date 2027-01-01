@@ -1,0 +1,115 @@
+// load_chunk
+        requires { pos + N ≤ specs.size buf.now }
+        ensures { result ≡ take N (drop pos buf.now) }
+
+// store_chunk
+        requires { pos + N ≤ specs.size buf.old }
+        ensures { specs.External buf.old buf.new chunk 0 pos N }
+
+// copy_chunk_unchecked
+        requires {
+            specs.Width N × src + length ≤ dst × dst + length + N ≤ specs.size buf.old
+        }
+        ensures { specs.Internal buf.old buf.new src dst (specs.rounded length N) N }
+
+// copy_window_unchecked
+        requires {
+            specs.Width N × src + length + N ≤ specs.size window.now × dst + length + N ≤ specs.size buf.old
+        }
+        ensures { specs.External buf.old buf.new window.now src dst (specs.rounded length N) }
+
+// copy_chunked_within
+        requires {
+            specs.Width N × length ≤ offset_from_end × offset_from_end ≤ current
+            × current + length ≤ specs.size buf.old
+            × (current + length + N < capacity → current + length + N ≤ specs.size buf.old)
+        }
+        ensures {
+            specs.Match buf.old buf.new capacity current offset_from_end length N
+        }
+
+// capacity
+        ensures { result ≡ length self.now.buf }
+
+// len
+        ensures { result ≡ self.now.filled }
+
+// remaining
+        requires { self.now.filled ≤ length self.now.buf }
+        ensures { result + self.now.filled ≡ length self.now.buf }
+
+// is_full
+        ensures {
+            (result ≡ true → self.now.filled ≡ length self.now.buf)
+            × (self.now.filled ≡ length self.now.buf → result ≡ true)
+        }
+
+// filled
+        requires { self.now.filled ≤ length self.now.buf }
+        ensures { result.now ≡ take self.now.filled self.now.buf }
+
+// push
+        requires { self.old.filled < length self.old.buf }
+        ensures {
+            self.new.filled ≡ self.old.filled + 1
+            × specs.Outside self.old.buf self.new.buf self.old.filled 1
+            × get_or self.new.buf self.old.filled 0 ≡ byte
+        }
+
+// extend
+        requires { self.old.filled + length buf.now ≤ length self.old.buf }
+        ensures {
+            self.new.filled ≡ self.old.filled + length buf.now
+            × specs.External self.old.buf self.new.buf buf.now 0 self.old.filled (length buf.now)
+        }
+
+// copy_match_back
+        requires {
+            0 < offset_from_end × offset_from_end ≤ self.old.filled
+            × self.old.filled + length ≤ specs.size self.old.buf
+        }
+        ensures match_bytes {
+            self.new.filled ≡ self.old.filled + length
+            × specs.Outside self.old.buf self.new.buf self.old.filled length
+            × specs.Repeats self.new.buf self.old.filled offset_from_end length
+        }
+        ensures periodic {
+            specs.Periodic self.old.buf self.new.buf self.old.filled offset_from_end length
+        }
+
+// copy_match_help
+        requires {
+            specs.Width N × 0 < offset_from_end × offset_from_end ≤ self.old.filled
+            × self.old.filled + length ≤ specs.size self.old.buf
+        }
+        ensures match_bytes {
+            self.new.filled ≡ self.old.filled + length
+            × specs.Match self.old.buf self.new.buf (specs.size self.old.buf)
+                self.old.filled offset_from_end length N
+        }
+        ensures periodic {
+            specs.Periodic self.old.buf self.new.buf self.old.filled offset_from_end length
+        }
+
+// extend_from_window_help
+        requires {
+            specs.Width N × range.start ≤ range.end × range.end + 64 ≤ length window.now
+            × self.old.filled + (range.end - range.start) ≤ length self.old.buf
+        }
+        ensures {
+            let n = range.end - range.start in
+            self.new.filled ≡ self.old.filled + n
+            × specs.External self.old.buf self.new.buf window.now range.start self.old.filled
+                (specs.span (length self.old.buf) self.old.filled n N)
+        }
+
+// extend_from_window_back
+        requires {
+            range.start ≤ range.end × range.end ≤ length window.now
+            × self.old.filled + (range.end - range.start) ≤ length self.old.buf
+        }
+        ensures {
+            let n = range.end - range.start in
+            self.new.filled ≡ self.old.filled + n
+            × specs.External self.old.buf self.new.buf window.now range.start self.old.filled n
+        }

@@ -1,0 +1,59 @@
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌
+from native.List use length, get_or
+from std.Bool use cond
+from native.Bool use ltb, leb
+from std.Path use ◌≡◌
+from std.List use List
+from std.Logic use ◌⊎◌
+
+abbrev pub Width : ℕ → Type 0
+Width w = (w ≡ 8) ⊎ ((w ≡ 16) ⊎ (w ≡ 32))
+
+abbrev pub rounded : ℕ → ℕ → ℕ
+rounded n w = (n + w - 1) / w * w
+
+abbrev pub Outside : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Outside old new dst n =
+    (length new ≡ length old)
+    × ((i : ℕ) → i < dst → get_or new i 0 ≡ get_or old i 0)
+    × ((i : ℕ) → dst + n ≤ i → i < length old → get_or new i 0 ≡ get_or old i 0)
+
+abbrev pub External : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+External old new source src dst n = Outside old new dst n
+    × ((i : ℕ) → i < n → get_or new (dst + i) 0 ≡ get_or source (src + i) 0)
+
+-- A short distance can fit inside the first vector. In that case
+-- the overread includes the still-unmodified destination.
+abbrev pub Internal : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Internal old new src dst n w = Outside old new dst n
+    × ((i : ℕ) → i < n → dst < src + w → get_or new (dst + i) 0 ≡ get_or old (src + i) 0)
+    × ((i : ℕ) → i < n → src + w ≤ dst → get_or new (dst + i) 0 ≡ get_or new (src + i) 0)
+
+abbrev pub size : List ℕ → ℕ
+size xs = length xs
+
+abbrev pub extent : (cap dst dist n w : ℕ) → ℕ
+extent cap dst dist n w = cond (leb n dist)
+    (cond (ltb (dst + n + w) cap) (rounded n w) n) n
+
+-- The logical bytes follow the DEFLATE recurrence even when a match
+-- refers to earlier bytes of the same match. Specify the extra bytes too.
+abbrev pub Repeats : List ℕ → ℕ → ℕ → ℕ → Type 0
+Repeats new dst dist n = (i : ℕ) → i < n →
+    get_or new (dst + i) 0 ≡ get_or new (dst - dist + i) 0
+
+abbrev pub Match : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Match old new cap dst dist n w =
+    let count = extent cap dst dist n w in
+    Outside old new dst count × Repeats new dst dist n
+    × ((i : ℕ) → n ≤ i → i < count → dist < w → get_or new (dst + i) 0 ≡ get_or old (dst - dist + i) 0)
+    × ((i : ℕ) → n ≤ i → i < count → w ≤ dist → get_or new (dst + i) 0 ≡ get_or new (dst - dist + i) 0)
+
+-- A separate source has padding. Its equality case still uses full vectors.
+abbrev pub span : (cap dst n w : ℕ) → ℕ
+span cap dst n w = cond (leb (dst + n + w) cap) (rounded n w) n
+
+-- One period of the original history determines all logical match bytes.
+abbrev pub Periodic : List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Periodic old new dst dist n = (i : ℕ) → i < n →
+    get_or new (dst + i) 0 ≡ get_or old (dst - dist + i % dist) 0
