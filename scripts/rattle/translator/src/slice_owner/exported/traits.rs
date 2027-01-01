@@ -454,7 +454,16 @@ impl {name}<'_> {{
             }
             _ => bail!("unknown byte trait {rule}"),
         };
-        root.push_str(&format!("\n#[doc(hidden)] pub trait {name}{generics} {{ {signature}; }}\n"));
+        // A generic BorrowMut<T> bound also permits a shared borrow.
+        // Keep the supertrait on the projected declaration so the same
+        // implication holds for impl Trait and downstream implementations.
+        let parent = if rule == "BorrowMut" {
+            ensure!(rules.contains("Borrow"), "missing shared byte borrow");
+            format!(": {}", f.carrier("Borrow"))
+        } else {
+            String::new()
+        };
+        root.push_str(&format!("\n#[doc(hidden)] pub trait {name}{generics}{parent} {{ {signature}; }}\n"));
     }
     let field = &f.field;
     let access = f.access;

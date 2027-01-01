@@ -31,6 +31,8 @@ struct File {
     method_receivers: BTreeSet<Span>,
     queries: BTreeMap<Span, bool>,
     borrows: BTreeMap<Span, (String, bool)>,
+    borrow_traits: BTreeMap<Span, String>,
+    borrow_items: BTreeMap<Span, String>,
     accesses: BTreeMap<Span, (String, String)>,
     arguments: BTreeMap<Span, String>,
     indexing: BTreeMap<Span, String>,
@@ -147,6 +149,17 @@ impl Plan {
                 ("borrow", [callee, reference]) => {
                     record(&mut f.borrows, span, (callee.to_string(), reference.parse()?))?
                 }
+                ("borrow_fn", [callee]) => record(&mut f.borrow_items, span, callee.to_string())?,
+                ("borrow_trait", [tr]) => {
+                    let role = match *tr {
+                        "core::convert::AsRef" => "AsRef",
+                        "core::convert::AsMut" => "AsMut",
+                        "core::borrow::Borrow" => "Borrow",
+                        "core::borrow::BorrowMut" => "BorrowMut",
+                        _ => bail!("unverified byte borrow trait"),
+                    };
+                    record(&mut f.borrow_traits, span, role.into())?;
+                }
                 ("argument", [callee, _]) => record(&mut f.arguments, span, callee.to_string())?,
                 _ => bail!("unknown byte consumer operation"),
             }
@@ -209,6 +222,33 @@ impl Consumer<'_> {
         format!("{}{mode}{}", self.prefix, self.name)
     }
 
+    fn trait_target(&mut self, segment: &syn::PathSegment) -> bool {
+        let syn::PathArguments::AngleBracketed(args) = &segment.arguments else { return false };
+        let Some(syn::GenericArgument::Type(t)) = args.args.first() else { return false };
+        args.args.len() == 1 && self.file.types.remove(&coords(t))
+    }
+
+    fn borrow_method(&self, callee: &str) -> Result<String> {
+        let (role, method) = match callee {
+            "core::convert::AsRef::as_ref" => ("AsRef", "as_ref"),
+            "core::convert::AsMut::as_mut" => ("AsMut", "as_mut"),
+            "core::borrow::Borrow::borrow" => ("Borrow", "borrow"),
+            "core::borrow::BorrowMut::borrow_mut" => ("BorrowMut", "borrow_mut"),
+            _ => bail!("unverified byte borrow method"),
+        };
+        Ok(format!("{}::{method}", self.carrier(role)))
+    }
+
+    fn borrow_trait(&mut self, path: &syn::Path) {
+        let pos = coords(path);
+        if self.file.borrow_traits.contains_key(&pos)
+            && path.segments.last().is_some_and(|last| self.trait_target(last))
+        {
+            let role = self.file.borrow_traits.remove(&pos).unwrap();
+            self.changes.set(path, self.carrier(&role));
+        }
+    }
+
     // Delete the resolved trait call, retaining its input and any edits
     // inside it. For a transfer, the projection must take the carrier
     // by value to inherit its lifetime. A local loan must not move it.
@@ -231,6 +271,9 @@ impl Consumer<'_> {
                 let Expr::Path(p) = &*c.func else { return None };
                 if let Some(q) = &p.qself {
                     self.file.types.remove(&coords(&*q.ty));
+                }
+                if let Some(segment) = p.path.segments.iter().rev().nth(1) {
+                    self.trait_target(segment);
                 }
                 &c.args[0]
             }
@@ -327,6 +370,8 @@ impl Consumer<'_> {
 
     fn finish(mut self, tree: &syn::File) -> Result<String> {
         ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
+        ensure!(self.file.borrow_traits.is_empty(), "unsupported byte borrow trait use");
+        ensure!(self.file.borrow_items.is_empty(), "unsupported byte borrow function item");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
@@ -411,25 +456,23 @@ impl Consumer<'_> {
             self.changes.0.push((hi..hi, ").__bald_as_ref()".into()));
         }
         for (&(lo, hi), (callee, reference)) in &self.file.borrows {
-            let Some((trait_name, method)) = callee.rsplit_once("::") else { bail!("invalid view borrow") };
-            let role = trait_name.rsplit("::").next().unwrap();
-            ensure!(matches!(role, "AsRef" | "AsMut" | "Borrow" | "BorrowMut"), "unsupported borrow trait");
+            let target = self.borrow_method(callee)?;
+            let method = callee.rsplit("::").next().unwrap();
             let source = self.text.get(lo..hi).context("invalid borrow extents")?;
             let argument = match syn::parse_str::<Expr>(source)? {
                 Expr::MethodCall(m) if m.method == method && m.turbofish.is_none() && m.args.is_empty() => {
-                    let borrow = if *reference {
-                        ""
-                    } else if role.ends_with("Mut") {
-                        "&mut "
+                    let receiver = part(source, &*m.receiver);
+                    if *reference {
+                        receiver.to_owned()
+                    } else if method.ends_with("_mut") {
+                        format!("&mut ({receiver})")
                     } else {
-                        "&"
-                    };
-                    format!("{borrow}({})", part(source, &*m.receiver))
+                        format!("&({receiver})")
+                    }
                 }
-                Expr::Call(c) if c.args.len() == 1 => part(source, &c.args[0]).to_owned(),
                 _ => bail!("unsupported byte borrow call"),
             };
-            self.changes.0.push((lo..hi, format!("{}::{method}({argument})", self.carrier(role))));
+            self.changes.0.push((lo..hi, format!("{target}({argument})")));
         }
         for &(lo, hi) in &self.file.cow {
             ensure!(tokens(&self.text[lo..hi])? == tokens("Cow::from")?, "indirect cow constructor");
@@ -453,6 +496,18 @@ impl Consumer<'_> {
 }
 
 impl<'ast> Visit<'ast> for Consumer<'_> {
+    fn visit_trait_bound(&mut self, bound: &'ast syn::TraitBound) {
+        self.borrow_trait(&bound.path);
+        syn::visit::visit_trait_bound(self, bound);
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        if let Some((None, path, _)) = &item.trait_ {
+            self.borrow_trait(path);
+        }
+        syn::visit::visit_item_impl(self, item);
+    }
+
     fn visit_expr(&mut self, e: &'ast Expr) {
         if let Some((mode, op)) = self.file.accesses.get(&coords(e)).cloned()
             && self.access(e, &mode, &op).is_some()
@@ -484,6 +539,24 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+        // Preserve the explicit Self and replace only the resolved
+        // borrow path. The same rule works for a call or a callback.
+        if let Some(callee) = self.file.borrow_items.get(&coords(path)).cloned()
+            && let Ok(target) = self.borrow_method(&callee)
+        {
+            if let Some(segment) = path.path.segments.iter().rev().nth(1) {
+                self.trait_target(segment);
+            }
+            if let Some(q) = &path.qself {
+                let (tr, method) = target.rsplit_once("::").unwrap();
+                self.changes.0.push((coords(&*q.ty).1..coords(path).1, format!(" as {tr}>::{method}")));
+                self.visit_type(&q.ty);
+            } else {
+                self.changes.set(path, target);
+            }
+            self.file.borrow_items.remove(&coords(path));
+            return;
+        }
         if self.file.projections.get(&coords(path)).is_some_and(|op| matches!(op.as_str(), "to_owned" | "clone_into"))
             && let Some(q) = &path.qself
         {

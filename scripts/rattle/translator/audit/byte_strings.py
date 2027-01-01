@@ -17,7 +17,7 @@ from verified import ROOT, TARGET, WORKSPACE, completed, package, tree_hash
 REQUEST = "bstr@1.13.1"
 DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_assertions", "byte_ranges",
           "byte_records", "byte_inputs", "byte_arguments", "byte_index_calls", "byte_references", "byte_cow",
-          "byte_roundtrips", "byte_queries")
+          "byte_roundtrips", "byte_queries", "byte_traits")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 
 

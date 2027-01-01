@@ -138,6 +138,12 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
+        pub fn lend<T: std::borrow::Borrow<Packet>>(value:&T)->&Packet {
+            <T as std::borrow::Borrow<Packet>>::borrow(value)
+        }
+        pub fn loans(input:&[Buffer])->Vec<&Packet> {
+            input.iter().map(std::borrow::Borrow::<Packet>::borrow).collect()
+        }
         pub fn direct(value:&Buffer, bytes:&[u8]) -> bool {
             *value == *bytes && bytes.eq(value) && PartialEq::eq(value,bytes)
         }
@@ -186,6 +192,9 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let result = fs::read_to_string(file)?;
     assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
+    assert!(result.contains("T: ::renamed::__BaldBorrowPacket"));
+    assert!(result.contains("<T as ::renamed::__BaldBorrowPacket>::borrow(value)"));
+    assert!(result.contains("map(::renamed::__BaldBorrowPacket::borrow)"));
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
     assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));
@@ -238,6 +247,19 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
     ensure!(err.to_string().contains("opaque macro"), "incorrect rejection {err:#}");
     assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, mixed);
+    let unrelated = r#"
+        use renamed::Packet;
+        pub trait Borrow<T:?Sized> { fn borrow(&self) -> &T; }
+        pub fn check<T:Borrow<Packet>>(value:&T)->&Packet { value.borrow() }
+    "#;
+    fs::write(fake.join("lib.rs"), unrelated)?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    assert!(!rows.contains("borrow_trait\t"));
+    let mut plan = consumer::Plan::default();
+    plan.add(&fake, &rows, "wire::bytes::Packet", &keys)?;
+    let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
+    ensure!(err.to_string().contains("unsupported explicit unsized byte type"), "incorrect rejection {err:#}");
+    assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, unrelated);
     Ok(())
 }
 

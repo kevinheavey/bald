@@ -56,6 +56,31 @@ impl<'tcx> intravisit::Visitor<'tcx> for Uses<'tcx> {
     fn maybe_tcx(&mut self) -> Self::MaybeTyCtxt {
         self.tcx
     }
+    fn visit_trait_ref(&mut self, tr: &'tcx hir::TraitRef<'tcx>) {
+        if self.local.is_none()
+            && !tr.path.span.from_expansion()
+            && let Some(id) = tr.trait_def_id()
+            && let Some(last) = tr.path.segments.last()
+            && let [hir::GenericArg::Type(t)] = last.args().args
+            && let hir::TyKind::Path(hir::QPath::Resolved(_, p)) = t.kind
+            && let Res::Def(DefKind::Struct, view) = p.res
+            && self.selected(view)
+        {
+            let target = path(self.tcx, id);
+            if matches!(
+                target.as_str(),
+                "core::convert::AsRef" | "core::convert::AsMut" | "core::borrow::Borrow" | "core::borrow::BorrowMut"
+            ) {
+                println!(
+                    "borrow_trait\t{}\t{}\t{}\t{target}",
+                    path(self.tcx, view),
+                    location(self.tcx, tr.path.span),
+                    location(self.tcx, tr.path.span.shrink_to_hi())
+                );
+            }
+        }
+        intravisit::walk_trait_ref(self, tr);
+    }
     fn visit_ty(&mut self, t: &'tcx hir::Ty<'tcx, hir::AmbigArg>) {
         if let hir::TyKind::Path(hir::QPath::Resolved(None, p)) = t.kind
             && let Res::Def(DefKind::Struct | DefKind::Enum, container) = p.res
@@ -604,6 +629,30 @@ impl<'tcx> Calls<'_, 'tcx> {
             );
         };
         match e.kind {
+            // A borrow used as a callback has no call expression to
+            // identify its target. Read both Self and the borrowed type
+            // from the actual substitutions on the function item.
+            ExprKind::Path(ref q)
+                if let ty::FnDef(target, args) = *ck.expr_ty(e).kind()
+                    && matches!(ck.qpath_res(q, e.hir_id), Res::Def(DefKind::AssocFn, d) if d == target)
+                    && let Some(id) = args.skip_binder().types().nth(1).and_then(|t| self.uses.view(t))
+                    && args.skip_binder().types().next().is_some_and(|t| self.uses.view(t).is_none())
+                    && matches!(
+                        path(tcx, target).as_str(),
+                        "core::convert::AsRef::as_ref"
+                            | "core::convert::AsMut::as_mut"
+                            | "core::borrow::Borrow::borrow"
+                            | "core::borrow::BorrowMut::borrow_mut"
+                    ) =>
+            {
+                println!(
+                    "borrow_fn\t{}\t{}\t{}\t{}",
+                    path(tcx, id),
+                    location(tcx, e.span),
+                    location(tcx, e.span.shrink_to_hi()),
+                    path(tcx, target)
+                );
+            }
             // A function item can be passed to map, stored or called via
             // UFCS. Check Self on the actual item, including when the
             // spelled path only names the trait.
@@ -810,13 +859,6 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                         let receiver = ck.expr_ty(receiver);
                         let reference = receiver.is_ref() && self.uses.view(receiver.peel_refs()).is_none();
                         ck.type_dependent_def_id(e.hir_id).map(|d| (d, reference))
-                    }
-                    ExprKind::Call(f, _) => {
-                        if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() {
-                            Some((d, true))
-                        } else {
-                            None
-                        }
                     }
                     _ => None,
                 };
