@@ -817,6 +817,10 @@ fn generate_once(
     }
     let slice_output = crate::slice_output::candidate(root, p, labels, &records)?;
     let range_index = crate::range_index::candidate(&records);
+    if let Some(edit) = crate::word_cursor::apply(&src, &id, p, resolver, &records)? {
+        changes.push(edit);
+        records = resolver.discover(&id, p, &src)?;
+    }
     let machine = crate::byte_machine::check(&src, &id, p, resolver, &records)?;
     let mut pending_accessors = None;
     if slice_output {

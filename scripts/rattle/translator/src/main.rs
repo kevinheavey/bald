@@ -118,6 +118,7 @@ mod vec_pointer;
 mod vectors;
 mod volatile;
 mod whole_receiver;
+mod word_cursor;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::json;

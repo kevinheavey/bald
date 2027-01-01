@@ -116,6 +116,7 @@ mod vectors;
 mod volatile;
 mod whole_receiver;
 mod widths;
+mod word_cursor;
 use hir::def_id::LocalDefId;
 use hir::{
     ExprKind,
@@ -1985,6 +1986,7 @@ impl Callbacks for Inspect {
             command::inspect(tcx);
             opaque::inspect(tcx);
             slice_ptr::types(tcx);
+            word_cursor::discover(tcx);
             vec_mut::discover(tcx);
             local_impl::discover(tcx);
             predicate::inspect(tcx);
