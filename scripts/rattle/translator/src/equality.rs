@@ -359,7 +359,7 @@ pub fn apply(
         pair.bare.as_deref() == Some("expanded") && pair.borrowed.as_deref().is_none_or(|site| site == "expanded")
     }) {
         notes.push(format!(
-            "left {} macro-generated unsized PartialEq implementations and all their uses unchanged. Rattle support is unconfirmed",
+            "deferred {} macro-generated unsized PartialEq implementations to subsequent translation and Rattle checks",
             active.len()
         ));
         return Ok(vec![]);

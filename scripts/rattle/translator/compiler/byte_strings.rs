@@ -73,6 +73,32 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         let tcx = self.uses.tcx;
         let ck = self.ck;
         if self.uses.local.is_none() {
+            // A slice projected from &T may outlive the binding that holds
+            // the reference. Keep the input lifetime on the value carrier.
+            let projection = match e.kind {
+                ExprKind::MethodCall(segment, receiver, [], _) => {
+                    ck.type_dependent_def_id(e.hir_id).map(|d| (d, segment.ident.span, receiver, true))
+                }
+                ExprKind::Call(callee, [receiver]) => match *ck.expr_ty(callee).kind() {
+                    ty::FnDef(d, _) => Some((d, callee.span, receiver, false)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some((d, span, receiver, method)) = projection
+                && let Some(id) = self.uses.shared(ck.expr_ty(receiver))
+                && let ty::Ref(_, slice, hir::Mutability::Not) = *ck.expr_ty(e).kind()
+                && matches!(*slice.kind(), ty::Slice(t) if t == tcx.types.u8)
+                && matches!(path(tcx, d).as_str(), "core::convert::AsRef::as_ref" | "core::borrow::Borrow::borrow")
+            {
+                println!(
+                    "bytes\t{}\t{}\t{}\t{}\t{method}",
+                    path(tcx, id),
+                    location(tcx, span),
+                    location(tcx, span.shrink_to_hi()),
+                    tcx.item_name(d)
+                );
+            }
             if let ty::Ref(_, inner, hir::Mutability::Mut) = *ck.expr_ty(e).kind()
                 && let ty::Adt(view, _) = *inner.kind()
                 && self.uses.selected(view.did())
@@ -171,12 +197,21 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 _ => None,
             };
             if let Some(d) = arg {
+                let callee = if tcx.def_kind(d) == DefKind::AssocFn
+                    && let parent = tcx.parent(d)
+                    && matches!(tcx.def_kind(parent), DefKind::Impl { of_trait: false })
+                    && let ty::Adt(adt, _) = *tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind()
+                {
+                    format!("{}::{}", path(tcx, adt.did()), tcx.item_name(d))
+                } else {
+                    path(tcx, d)
+                };
                 println!(
                     "argument\t{}\t{}\t{}\t{}\t{}",
                     path(tcx, id),
                     location(tcx, e.span),
                     location(tcx, e.span.shrink_to_hi()),
-                    path(tcx, d),
+                    callee,
                     ck.expr_ty_adjusted(e)
                 );
             }
@@ -189,7 +224,8 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
 // Cow<[u8]> only for a transparent Vec<u8> owner without a destructor.
 // Identify its transfer and reborrow routines by signature first. The
 // source pass checks each body before using these routines.
-fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<()> {
+fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<DefId> {
+    let view = tcx.impl_trait_ref(imp).skip_binder().self_ty();
     let item =
         tcx.associated_items(imp).in_definition_order().find(|item| tcx.def_kind(item.def_id) == DefKind::AssocTy)?;
     let owned = tcx.type_of(item.def_id).instantiate_identity().skip_norm_wip();
@@ -236,13 +272,79 @@ fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<()> {
             } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Mut),ty::Ref(b,t,hir::Mutability::Mut)) if *s==vec && *t==owned && a==b)
             {
                 "mutable"
+            } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Not),ty::Ref(b,t,hir::Mutability::Not)) if *s==owned && *t==view && a==b)
+            {
+                "view"
             } else {
                 continue;
             };
             println!("vector_op\t{role}\t{}\t{}", tcx.item_name(d), location(tcx, tcx.def_ident_span(d)?));
         }
     }
-    Some(())
+    Some(adt.did())
+}
+
+// The standard Cow<[u8]> can perform the owner's lazy copy only if
+// borrowing and copying use the complete vector, with no other effect.
+fn cow_operation(tcx: TyCtxt<'_>, imp: DefId, view: DefId, owner: DefId) -> Option<&'static str> {
+    let tr = tcx.impl_trait_ref(imp).skip_binder();
+    let ty::Adt(t, args) = *tr.self_ty().kind() else { return None };
+    if path(tcx, t.did()) == "alloc::borrow::Cow" && matches!(args.types().next()?.kind(),ty::Adt(d,_) if d.did()==view)
+    {
+        return Some("required");
+    }
+    if t.did() != owner {
+        return None;
+    }
+    let other = tr.args.types().nth(1)?;
+    match (path(tcx, tr.def_id).as_str(), other.kind()) {
+        ("core::convert::From", ty::Ref(_, t, hir::Mutability::Not)) if matches!(t.kind(),ty::Adt(d,_) if d.did()==view) => {
+            Some("copy")
+        }
+        ("core::convert::From", ty::Adt(_, _)) if operand(tcx, view, Some(owner), other)?.as_str() == "Vec<u8>" => {
+            Some("from_vec")
+        }
+        ("core::borrow::Borrow", ty::Adt(d, _)) if d.did() == view => Some("borrow"),
+        _ => None,
+    }
+}
+
+// Reconstruct the short macro operands from the resolved types. In
+// particular, a second type with the same spelling as the byte owner
+// must never be folded with it.
+fn operand<'tcx>(tcx: TyCtxt<'tcx>, view: DefId, owner: Option<DefId>, ty: ty::Ty<'tcx>) -> Option<String> {
+    Some(match *ty.kind() {
+        ty::Ref(_, t, hir::Mutability::Not) => format!("&'a {}", operand(tcx, view, owner, t)?),
+        ty::Slice(t) if t == tcx.types.u8 => "[u8]".into(),
+        ty::Array(t, n) if t == tcx.types.u8 => format!("[u8;{n}]"),
+        ty::Str => "str".into(),
+        ty::Adt(d, _) if d.did() == view || Some(d.did()) == owner => tcx.item_name(d.did()).to_string(),
+        ty::Adt(d, args) => match path(tcx, d.did()).as_str() {
+            "alloc::vec::Vec"
+                if args.type_at(0) == tcx.types.u8
+                    && matches!(args.type_at(1).kind(),ty::Adt(a,_) if path(tcx,a.did())=="alloc::alloc::Global") =>
+            {
+                "Vec<u8>".into()
+            }
+            "alloc::string::String" => "String".into(),
+            "alloc::borrow::Cow" => format!("Cow<'a,{}>", operand(tcx, view, owner, args.types().next()?)?),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+fn signature(tcx: TyCtxt<'_>, imp: DefId, view: DefId, owner: Option<DefId>) -> Option<String> {
+    let tr = tcx.impl_trait_ref(imp).skip_binder();
+    let mut types = tr.args.types();
+    let left = operand(tcx, view, owner, types.next()?)?;
+    let right = operand(tcx, view, owner, types.next()?)?;
+    let mac = tcx.def_span(imp).ctxt().outer_expn_data().macro_def_id?;
+    if !mac.is_local() || types.next().is_some() {
+        return None;
+    }
+    let decl = location(tcx, tcx.def_ident_span(mac)?);
+    Some(format!("{decl}|{left}|{right}"))
 }
 
 struct Delegation<'tcx> {
@@ -261,7 +363,26 @@ impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
             _ => None,
         };
         if let Some(d) = target {
-            self.targets.push(path(self.tcx, d));
+            let tcx = self.tcx;
+            let mut name = path(tcx, d);
+            if let ExprKind::Call(_, args) = e.kind
+                && matches!(name.as_str(), "core::cmp::PartialEq::eq" | "core::cmp::PartialOrd::partial_cmp")
+                && args.len() == 2
+                && args.iter().all(|a| {
+                    matches!(*self.ck.expr_ty_adjusted(a).kind(),
+                    ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8))
+                })
+            {
+                name.push_str("<[u8]>");
+            }
+            if tcx.def_kind(d) == DefKind::AssocFn
+                && let parent = tcx.parent(d)
+                && matches!(tcx.def_kind(parent), DefKind::Impl { of_trait: false })
+                && let ty::Adt(adt, _) = *tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind()
+            {
+                name = format!("{}::{}", path(tcx, adt.did()), tcx.item_name(d));
+            }
+            self.targets.push(name);
         }
         intravisit::walk_expr(self, e);
     }
@@ -295,6 +416,23 @@ impl Callbacks for Inspect {
                 return Compilation::Stop;
             }
             println!("public\t{}", path(tcx, id));
+            let owner = tcx.hir_free_items().find_map(|i| {
+                let imp = i.owner_id.to_def_id();
+                if !matches!(tcx.def_kind(imp), DefKind::Impl { of_trait: true }) {
+                    return None;
+                }
+                let tr = tcx.impl_trait_ref(imp).skip_binder();
+                if path(tcx, tr.def_id) == "alloc::borrow::ToOwned"
+                    && matches!(tr.self_ty().kind(), ty::Adt(t,_) if t.did()==id)
+                {
+                    let found = vector_owner(tcx, imp);
+                    if found.is_none() {
+                        println!("unsupported\tunsupported byte vector owner\t{}", location(tcx, tcx.hir_item(i).span));
+                    }
+                    return found;
+                }
+                None
+            });
             for i in tcx.hir_free_items() {
                 let imp = i.owner_id.to_def_id();
                 if !matches!(tcx.def_kind(imp), DefKind::Impl { of_trait: true }) {
@@ -305,8 +443,8 @@ impl Callbacks for Inspect {
                     t.walk().filter_map(|a| a.as_type()).any(|t| matches!(t.kind(),ty::Adt(d,_) if d.did()==id))
                 });
                 let span = tcx.hir_item(i).span;
-                if related && path(tcx, tr.def_id) == "alloc::borrow::ToOwned" && vector_owner(tcx, imp).is_none() {
-                    println!("unsupported\tunsupported byte vector owner\t{}", location(tcx, span));
+                if let Some(role) = owner.and_then(|owner| cow_operation(tcx, imp, id, owner)) {
+                    println!("cow_op\t{role}\t{}\t{}", location(tcx, span), delegation(tcx, imp));
                 }
                 // A comparison on the owner may have no view in its
                 // signature. Keep the entire macro expansion inventory.
@@ -317,7 +455,7 @@ impl Callbacks for Inspect {
                         path(tcx, tr.def_id),
                         related,
                         span.from_expansion(),
-                        tr,
+                        signature(tcx, imp, id, owner).unwrap_or_default(),
                         delegation(tcx, imp)
                     );
                 }

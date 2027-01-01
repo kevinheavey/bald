@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod exported;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -138,6 +139,9 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, rows: &str) ->
     let mut candidates = rows.lines().filter_map(|s| s.strip_prefix("owner_candidate\t"));
     let Some(name) = candidates.next() else { return Ok(None) };
     ensure!(candidates.next().is_none(), "multiple slice owners require a joint translation");
+    if rows.lines().any(|row| row.strip_prefix("public_owner\t") == Some(name)) {
+        return exported::apply(src, id, p, r, name).map(Some);
+    }
     let check = |test, after| read(src, &r.slice_owner(id, p, src, test, name)?, after);
     let before = [check(false, false)?, check(true, false)?];
     let sites = &before[0].sites;

@@ -424,7 +424,10 @@ pub(super) fn exported(tcx: TyCtxt<'_>, root: DefId) -> Option<()> {
                 return None;
             }
             let role = family.role(m);
-            if !is_root && role != Some("access") {
+            // The original accessor stays in the defining module. Other
+            // modules may expose forwarding trait methods on the carrier
+            // with the very same input and output types.
+            if !is_root && (role != Some("access") || tcx.parent(id) != tcx.parent(root)) {
                 continue;
             }
             let role = role?;
