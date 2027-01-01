@@ -1,0 +1,21 @@
+-- Extra-bit widths and the first integer in each adjacent range.
+abbrev pub ll_width : ℕ → ℕ
+ll_width n =
+    cond (leb n 15) 0 (cond (leb n 19) 1 (cond (leb n 21) 2
+        (cond (leb n 23) 3 (cond (eqb n 24) 4 (n - 19)))))
+
+abbrev pub ll_base : ℕ → ℕ
+ll_base n =
+    cond (leb n 15) n (cond (leb n 19) (16 + 2 * (n - 16)) (cond (leb n 21) (24 + 4 * (n - 20))
+        (cond (leb n 23) (32 + 8 * (n - 22)) (cond (eqb n 24) 48 (2 ^ (n - 19))))))
+
+abbrev pub ml_width : ℕ → ℕ
+ml_width n =
+    cond (leb n 31) 0 (cond (leb n 35) 1 (cond (leb n 37) 2 (cond (leb n 39) 3
+        (cond (leb n 41) 4 (cond (eqb n 42) 5 (n - 36))))))
+
+abbrev pub ml_base : ℕ → ℕ
+ml_base n =
+    cond (leb n 31) (n + 3) (cond (leb n 35) (35 + 2 * (n - 32)) (cond (leb n 37) (43 + 4 * (n - 36))
+        (cond (leb n 39) (51 + 8 * (n - 38)) (cond (leb n 41) (67 + 16 * (n - 40))
+        (cond (eqb n 42) 99 (3 + 2 ^ (n - 36)))))))

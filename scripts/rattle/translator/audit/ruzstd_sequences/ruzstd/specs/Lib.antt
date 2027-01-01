@@ -1,0 +1,44 @@
+use Rattle.ruzstd.types as row_types
+from std.Bool use cond
+from native.Bool use eqb, leb
+from native.List use length, get_or
+from RattleGenerated.Prelude use None, Some
+
+abbrev pub seq_mode : ℕ → row_types.blocks-sequence_section-ModeType
+seq_mode m =
+    cond (eqb m 0) row_types.blocks-sequence_section-ModeType.Predefined
+    (cond (eqb m 1) row_types.blocks-sequence_section-ModeType.RLE
+    (cond (eqb m 2) row_types.blocks-sequence_section-ModeType.FSECompressed
+        row_types.blocks-sequence_section-ModeType.Repeat))
+
+abbrev pub seq_count : List ℕ → ℕ
+seq_count xs =
+    let a = get_or xs 0 0 in let b = get_or xs 1 0 in let c = get_or xs 2 0 in
+    cond (leb a 127) a (cond (leb a 254) ((a - 128) * 256 + b) (32512 + b + 256 * c))
+
+abbrev pub seq_width : List ℕ → ℕ
+seq_width xs =
+    let a = get_or xs 0 0 in
+    cond (eqb a 0) 1 (cond (leb a 127) 2 (cond (eqb a 255) 4 (cond (eqb (seq_count xs) 0) 2 3)))
+
+abbrev pub seq_need : List ℕ → ℕ
+seq_need xs =
+    cond (eqb (length xs) 0) 1 (cond (eqb (get_or xs 0 0) 255) 4
+        (cond (leb (length xs) 1) 2 (seq_width xs)))
+
+abbrev pub SeqHeader : Type 0
+SeqHeader = row_types.blocks-sequence_section-SequencesHeader
+
+abbrev pub SeqTruncated : List ℕ → SeqHeader → SeqHeader → Type 0
+SeqTruncated xs old new =
+    let b = get_or xs 0 0 in
+    length xs < seq_width xs × new.modes ≡ old.modes
+    × new.num_sequences ≡ cond (eqb b 255) old.num_sequences
+        (cond (eqb (length xs) 2) (seq_count xs) old.num_sequences)
+
+abbrev pub SeqComplete : List ℕ → SeqHeader → SeqHeader → Type 0
+SeqComplete xs old new =
+    let n = seq_count xs in let used = seq_width xs in
+    used ≤ length xs × used ≤ 4 × n ≤ 98047 × new.num_sequences ≡ n
+    × (n ≡ 0 → new.modes ≡ old.modes)
+    × (0 < n → new.modes ≡ Some (record { field-0 = get_or xs (used - 1) 0; }))

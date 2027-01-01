@@ -1,0 +1,15 @@
+// lookup_ll_code
+    total_if { code ≤ 35 }
+    panics_only_if { 35 < code }
+    ensures {
+        code ≤ 35 × result.0 ≡ specs.ll_base code × result.1 ≡ specs.ll_width code
+        × result.1 ≤ 16 × result.0 + 2 ^ result.1 ≤ 131072
+    }
+
+// lookup_ml_code
+    total_if { code ≤ 52 }
+    panics_only_if { 52 < code }
+    ensures {
+        code ≤ 52 × result.0 ≡ specs.ml_base code × result.1 ≡ specs.ml_width code
+        × result.1 ≤ 16 × 3 ≤ result.0 × result.0 + 2 ^ result.1 ≤ 131075
+    }

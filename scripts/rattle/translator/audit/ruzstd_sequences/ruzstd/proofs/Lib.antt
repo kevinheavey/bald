@@ -1,0 +1,35 @@
+from Rattle.ruzstd.specs use seq_mode, seq_count, seq_width, SeqComplete
+from native.List use get_elem?-eq-get_or
+
+pub blocks-sequence_section-impl-CompressionModes-of_mode-returns {𝓁} :
+    needs.blocks-sequence_section-impl-CompressionModes-of_mode-returns-goal {𝓁}
+blocks-sequence_section-impl-CompressionModes-of_mode-returns k =
+    grind (bit_and-two-pow-sub-one 2 (k.args.self.field-0 / 16), default_tactic)
+
+pub blocks-sequence_section-impl-CompressionModes-ml_mode-returns {𝓁} :
+    needs.blocks-sequence_section-impl-CompressionModes-ml_mode-returns-goal {𝓁}
+blocks-sequence_section-impl-CompressionModes-ml_mode-returns k =
+    grind (bit_and-two-pow-sub-one 2 (k.args.self.field-0 / 4), default_tactic)
+
+pub blocks-sequence_section-impl-SequencesHeader-parse_from_header-returns-clause-success {𝓁} :
+    needs.blocks-sequence_section-impl-SequencesHeader-parse_from_header-returns-clause-success-goal {𝓁}
+blocks-sequence_section-impl-SequencesHeader-parse_from_header-returns-clause-success k used ok =
+    let xs = k.args.source.now in
+    let a = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+    elim k.after-match-source.branch [
+      | inl empty ↦ grind (default_tactic)
+      | inr more ↦
+        let b = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+        elim more [
+          | inl wide ↦
+            let c = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+            let d = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+            grind (default_tactic)
+          | inr rest ↦ elim rest [
+              | inl small ↦ grind (default_tactic)
+              | inr medium ↦
+                let third = get_elem?-eq-get_or xs 0 {n = 2} in
+                grind (default_tactic, third)
+            ]
+        ]
+    ]

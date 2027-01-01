@@ -1,0 +1,43 @@
+// new
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result.num_sequences ≡ 0 × result.modes ≡ None }
+
+// decode_mode
+        total_if { m ≤ 3 }
+        panics_only_if { 3 < m }
+        ensures {
+            (m ≡ 0 → result ≡ types.blocks-sequence_section-ModeType.Predefined)
+            × (m ≡ 1 → result ≡ types.blocks-sequence_section-ModeType.RLE)
+            × (m ≡ 2 → result ≡ types.blocks-sequence_section-ModeType.FSECompressed)
+            × (m ≡ 3 → result ≡ types.blocks-sequence_section-ModeType.Repeat)
+        }
+
+// ll_mode
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ specs.seq_mode (self.field-0 / 64 % 4) }
+
+// of_mode
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ specs.seq_mode (self.field-0 / 16 % 4) }
+
+// ml_mode
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ specs.seq_mode (self.field-0 / 4 % 4) }
+
+// parse_from_header
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures success {
+            (used : ℕ) → result ≡ Ok used →
+            used ≡ specs.seq_width source.now × specs.SeqComplete source.now self.old self.new
+        }
+        ensures short {
+            (e : _) → result ≡ Err e →
+            let need_at_least = specs.seq_need source.now in let got = length source.now in
+            e ≡ types.decoding-errors-SequencesHeaderParseError.NotEnoughBytes need_at_least got
+            × specs.SeqTruncated source.now self.old self.new
+        }

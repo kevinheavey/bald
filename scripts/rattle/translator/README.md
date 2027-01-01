@@ -829,6 +829,17 @@ The [stream proof](audit/ruzstd_literal_streams/ruzstd/specs/Lib.antt) follows e
 
 The [full literal frames](audit/ruzstd_literal_frames.py) exercise three four-stream size formats and table reuse across four intervening block types. Concatenation tests check that reuse stops at a new frame and that earlier output survives a subsequent error. In addition to the one-stream overread, ruzstd accepts four streams with all symbols in the first and three empty outputs. The independent libzstd decoder rejects both. The native and fallback audits retain these cases with correct and damaged checksums.
 
+### Zstd sequence sections
+
+With the same release probe, run
+
+```sh
+python3 -B audit/test_ruzstd_sequences.py
+python3 -B audit/ruzstd_sequences.py "$probe" --gdb gdb
+```
+
+The [client](audit/ruzstd_sequences.py) compares the original sequence parser and both optimized loops with [a separate decoder](audit/ruzstd_sequences_cases.py). Requests share headers, FSE tables and target vectors across calls. The response includes every sequence, the live decoder tables and the exact error, including on partial output. The [header contracts](audit/ruzstd_sequences/ruzstd/Contracts.rt.in) cover mode extraction, count, position and retained fields on short input. The [code contracts](audit/ruzstd_sequence_rows/ruzstd/Contracts.rt.in) check bases and widths for all 36 literal and 53 match length codes. GDB distinguishes packed and split extra-bit reads at 56, 57 and 63 bits in each loop.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

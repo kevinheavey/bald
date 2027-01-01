@@ -27,6 +27,8 @@ import ruzstd_literal_streams as streams
 import ruzstd_literals_source as literals
 import ruzstd_measure as timing
 import ruzstd_release as frames
+import ruzstd_sequence_rows as rows
+import ruzstd_sequences_source as sequences
 import ruzstd_strict as strict
 import ruzstd_steps as steps
 import ruzstd_upstream as upstream
@@ -118,7 +120,7 @@ def exercise(programs):
 
 def run(report, *, tests=False, benchmark=False, gdb=None):
     inputs = [CASE, strict.claims.CASE, content_sum.CASE, bits.CASE, forward.CASE, fse.CASE,
-              huffman.CASE, literals.CASE, streams.CASE]
+              huffman.CASE, literals.CASE, streams.CASE, sequences.CASE, rows.CASE]
     original = [tree_hash(d) for d in inputs]
     labels, needed = release.select(report)
     code = client()
@@ -134,6 +136,8 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         huffman.install(root / "ruzstd")
         literals.install(root / "ruzstd")
         streams.install(root / "ruzstd")
+        sequences.install(root / "ruzstd")
+        rows.install(root / "ruzstd")
         stamp = tree_hash(root)
         src = package(labels["ruzstd"], "ruzstd") / "src"
         programs = controls(work, src, root / "twox_hash", needed, code)
