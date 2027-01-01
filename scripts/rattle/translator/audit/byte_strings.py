@@ -66,16 +66,25 @@ def client(folder, name, entry):
     return checked
 
 
+def check_slice_copies(owner):
+    # Keep the pre-fix runs replayable as negative controls. Require
+    # both post-edit observations when the exact copy rule was used.
+    rows = [owner["details"], *owner["checks"]]
+    if len(rows) != 3 or [c.get("exact_slice_copies", 0) for c in rows] not in ([0] * 3, [3] * 3):
+        raise ValueError("incomplete exact slice copy evidence")
+
+
 def validate_provider(entry):
     folder = package(entry["label"], "bstr")
     edits = {edit.get("rule"): edit for edit in entry["transformations"]}
     owner = edits["public byte slice carriers"]
     details = owner["details"]
     marker = json.loads((folder / "byte_strings.json").read_bytes())
+    check_slice_copies(owner)
     comparisons = [f"bstr::bstring::BString|core::cmp::{tr}|{target}" for tr in ("PartialEq", "PartialOrd")
                    for target in ("[u8]", "str")]
     if (entry["features"] != ["alloc", "std"] or not entry["package_id"].endswith("#" + REQUEST)
-            or entry["dependencies"] != ["memchr"] or len(owner["checks"]) != 2
+            or entry["dependencies"] != ["memchr"]
             or details["family"] != "bstr::bstr::BStr" or not marker["local"]
             or details["family"] != marker["family"] or marker["query_key"] != details["query_key"]
             or details["query_key"] != "bstr::bstring::BString" or not details["cow"]
@@ -249,6 +258,7 @@ def inputs(path, reference, cases):
         raise ValueError("not a byte-string comparison")
     details = validate_provider(entries["bstr"])
     return dict(labels=labels, native=native, comparisons=details["comparisons"], command=args,
+                exact_slice_copies=details.get("exact_slice_copies", 0),
                 clients=clients, reductions=reductions)
 
 

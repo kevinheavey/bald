@@ -15,10 +15,26 @@ fn measured<T>(bytes: usize, frees: usize, run: impl FnOnce() -> T) -> T {
     value
 }
 
+fn exact(data: &[u8], run: impl FnOnce() -> BString) {
+    let copy = measured(data.len(), 0, run);
+    assert_eq!(copy.as_slice(), data);
+    assert_eq!(copy.capacity(), data.len());
+    if !data.is_empty() {
+        assert_ne!(copy.as_ptr(), data.as_ptr());
+    }
+    measured(0, usize::from(!data.is_empty()), || drop(copy));
+}
+
 fn check(data: &[u8]) {
     let n = data.len();
     let live = usize::from(n != 0);
     let view: &BStr = measured(0, 0, || data.as_bstr());
+    exact(data, || BString::from(data));
+    exact(data, || BString::from(view));
+    if let Ok(text) = std::str::from_utf8(data) {
+        exact(data, || BString::from(text));
+    }
+    exact(data, || Cow::<'_, BStr>::Borrowed(view).into_owned());
     let boxed = measured(n, 0, || data.to_vec().into_boxed_slice());
     let address = boxed.as_ptr();
     let owner: Box<BStr> = measured(0, 0, || boxed.into());
@@ -52,6 +68,7 @@ fn check(data: &[u8]) {
     let mut lazy: Cow<'_, BStr> = measured(0, 0, || Cow::from(view));
     let materialized = measured(n, 0, || lazy.to_mut());
     assert_eq!(materialized.as_slice(), data);
+    assert_eq!(materialized.capacity(), n);
     let address = materialized.as_ptr();
     assert_eq!(address, measured(0, 0, || lazy.to_mut()).as_ptr());
     let mut target: Cow<'_, BStr> = Cow::from(BString::new(Vec::with_capacity(n + 97)));

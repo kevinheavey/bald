@@ -403,6 +403,10 @@ impl<'__bald> {receiver} {{
             types.edits.0.push((start..lo, format!("{}::{}(", f.carrier("Shared"), f.access)));
         }
     }
+    if let Some(copy) = sites.copies.get(&item.impl_token.span.byte_range().start) {
+        ensure!(tr == "core::convert::From", "unexpected byte copy trait");
+        copy.apply(f, text, item, &mut types.edits)?;
+    }
     let template = types.edits.render(text, range)?;
     let mut result = template.clone();
     result.push_str(&projection);

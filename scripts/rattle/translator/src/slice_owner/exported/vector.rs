@@ -6,9 +6,86 @@ use anyhow::{Context, Result, bail, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use syn::{FnArg, ImplItem, Item, Pat};
+
+const SLICE_COPY: &str = "<crate::__bald_byte_alloc::boxed::Box<[u8]> as ::core::convert::From<&[u8]>>::from(";
+
+pub(super) fn verify_copies(src: &Path, inv: &super::Inventory, rows: &str) -> Result<String> {
+    let mut calls = BTreeSet::new();
+    let mut rest = String::new();
+    for row in rows.lines() {
+        if let Some(site) = row.strip_prefix("checked_copy\t") {
+            ensure!(calls.insert(super::at(src, site)?), "ambiguous byte copy dispatch");
+        } else {
+            rest.push_str(row);
+            rest.push('\n');
+        }
+    }
+    for (path, file) in &inv.files {
+        if file.copies.is_empty() {
+            continue;
+        }
+        let text = fs::read_to_string(path)?;
+        let mut count = 0;
+        for (offset, _) in text.match_indices(SLICE_COPY) {
+            ensure!(calls.remove(&(path.clone(), offset)), "unverified boxed slice transfer in {}", path.display());
+            count += 1;
+        }
+        ensure!(count == file.copies.len(), "unexpected number of boxed slice transfers");
+    }
+    Ok(rest)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct SliceCopy {
+    pub(super) call: std::ops::Range<usize>,
+    pub(super) receiver: usize,
+    pub(super) field: bool,
+}
+
+impl SliceCopy {
+    // The Rust Copy specialization of <[u8]>::to_vec allocates len bytes.
+    // Rattle's ToVec starts with Vec::new and grows to at least eight.
+    // Both standard Box conversions allocate len at the copy and transfer
+    // that allocation unchanged to Vec. Keep the original outer call.
+    pub(super) fn apply(
+        &self,
+        family: &Family<'_>,
+        text: &str,
+        item: &syn::ItemImpl,
+        changes: &mut super::Changes,
+    ) -> Result<()> {
+        use syn::spanned::Spanned;
+        let [ImplItem::Fn(method)] = item.items.as_slice() else { bail!("unexpected byte copy members") };
+        let [syn::Stmt::Expr(syn::Expr::Call(call), None)] = method.block.stmts.as_slice() else {
+            bail!("non-delegating byte copy")
+        };
+        let Some(syn::Expr::MethodCall(copy)) = call.args.first() else { bail!("missing slice copy") };
+        let receiver = copy.receiver.span().byte_range();
+        ensure!(
+            call.args.len() == 1
+                && copy.method == "to_vec"
+                && copy.args.is_empty()
+                && copy.attrs.is_empty()
+                && copy.turbofish.is_none()
+                && copy.span().byte_range() == self.call
+                && receiver == (self.call.start..self.receiver),
+            "unexpected slice copy syntax"
+        );
+        if self.field {
+            ensure!(
+                matches!(&*copy.receiver, syn::Expr::Field(f) if matches!(&f.member,
+                syn::Member::Named(id) if *id == family.field)),
+                "copy of a different view field"
+            );
+        }
+        let bytes = &text[receiver];
+        changes.set(copy, format!("{SLICE_COPY}{bytes}).into_vec()"));
+        Ok(())
+    }
+}
 
 // The evidence for looking up a borrowed key in a hash table does
 // not establish the order used for a search in a tree, or vice versa.

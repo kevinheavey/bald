@@ -13,6 +13,14 @@ import byte_family
 
 
 class ByteAudit(unittest.TestCase):
+    def test_slice_copy_evidence_covers_both_configurations(self):
+        old, new = {}, dict(exact_slice_copies=3)
+        for row in (old, new):
+            audit.check_slice_copies(dict(details=row, checks=[row, row]))
+        for checks in ([new], [old, new], [new, old], [old, old], [new, dict(exact_slice_copies=2)]):
+            with self.assertRaisesRegex(ValueError, "exact slice copy"):
+                audit.check_slice_copies(dict(details=new, checks=checks))
+
     def test_focused_control_checks_the_requested_clients_and_imports(self):
         record = dict(target=audit.TARGET, cases={"symbols": dict(libraries=["pattern", "bstr"])},
                       units=dict(bstr={}, memchr={}, pattern={}))

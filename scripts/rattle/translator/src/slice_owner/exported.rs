@@ -28,6 +28,7 @@ struct File {
     impls: BTreeMap<usize, String>,
     macros: BTreeMap<usize, Vec<Expansion>>,
     targets: BTreeMap<usize, String>,
+    copies: BTreeMap<usize, vector::SliceCopy>,
     referents: BTreeMap<usize, String>,
     indices: BTreeMap<(usize, usize), String>,
     cows: BTreeSet<(usize, usize)>,
@@ -96,6 +97,21 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                 ensure!(
                     inv.vector.ops.insert(role.to_string(), (name.to_string(), at(src, site)?)).is_none(),
                     "ambiguous byte vector operation"
+                );
+            }
+            ["owner_copy", kind @ ("field" | "slice"), site, lo, receiver, hi] => {
+                let (file, start) = at(src, site)?;
+                let (a, lo) = at(src, lo)?;
+                let (b, receiver) = at(src, receiver)?;
+                let (c, hi) = at(src, hi)?;
+                ensure!(
+                    file == a && file == b && file == c && start < lo && lo < receiver && receiver < hi,
+                    "invalid byte owner copy span"
+                );
+                let copy = vector::SliceCopy { call: lo..hi, receiver, field: *kind == "field" };
+                ensure!(
+                    inv.files.entry(file).or_default().copies.insert(start, copy).is_none(),
+                    "duplicate byte owner copy"
                 );
             }
             ["cow_op", "required", _, _] => inv.vector.cow = true,
@@ -293,9 +309,11 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let keys = family.vector.queries(family.access, inv)?;
     let mut files = Vec::new();
     let mut comparisons = 0;
+    let mut slice_copies = 0;
     let mut owner_comparisons = BTreeSet::new();
     for (file, sites) in &inv.files {
         if file == decl {
+            ensure!(sites.copies.is_empty(), "byte copy in the view declaration module");
             continue;
         }
         let text = fs::read_to_string(file)?;
@@ -305,6 +323,13 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         let mut changes = Changes::default();
         let mut covered = Vec::new();
         let mut paths = sites.paths.clone();
+        for (start, copy) in &sites.copies {
+            let item = items.impls.get(start).context("missing byte owner copy")?;
+            if !sites.impls.contains_key(start) {
+                copy.apply(&family, &text, item, &mut changes)?;
+            }
+            slice_copies += 1;
+        }
         for (start, targets) in &sites.targets {
             if !sites.impls.contains_key(start) {
                 let i = items.impls.get(start).context("expected direct owner comparison")?;
@@ -354,6 +379,9 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         files.push(json!({"file":file.strip_prefix(src)?,"input":digest_bytes(text.as_bytes()),"output":digest_bytes(new.as_bytes())}));
     }
     traits::support(&family, &rules, &mut translated, &mut support)?;
+    if slice_copies != 0 {
+        support.push_str("\nextern crate alloc as __bald_byte_alloc;\n");
+    }
     fs::write(decl, &translated)?;
     let root = src.join("lib.rs");
     let mut text = fs::read_to_string(&root)?;
@@ -362,7 +390,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let traits = inv.files.values().map(|file| file.impls.len()).sum::<usize>();
     let input = rules.contains("core::convert::AsRef<[u8]>").then(|| family.carrier("Shared"));
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
-        "shared_input":input,"owner_comparisons":owner_comparisons,
+        "shared_input":input,"owner_comparisons":owner_comparisons,"exact_slice_copies":slice_copies,
         "vector_owner":inv.vector.name, "owner_traits":inv.vector.traits, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
@@ -375,15 +403,14 @@ pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, name: &
     ensure!(ordinary.sites == tests.sites, "public slice constructors vary under cfg(test)");
     ensure!(inv.path == test_inv.path && inv.vector == test_inv.vector, "byte owner varies under cfg(test)");
     ensure!(
-        inv.files
-            .iter()
-            .all(|(file, sites)| test_inv.files.contains_key(file)
-                || sites.targets.is_empty() && sites.macros.is_empty()),
+        inv.files.iter().all(|(file, sites)| test_inv.files.contains_key(file)
+            || sites.targets.is_empty() && sites.macros.is_empty() && sites.copies.is_empty()),
         "byte trait impls vary under cfg(test)"
     );
     let mut merged = inv;
     for (file, other) in test_inv.files {
         let entry = merged.files.entry(file).or_default();
+        ensure!(entry.copies == other.copies, "byte owner copies vary under cfg(test)");
         ensure!(
             entry.impls == other.impls && entry.macros == other.macros && entry.targets == other.targets,
             "byte trait impls vary under cfg(test)"
@@ -397,8 +424,11 @@ pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, name: &
     let mut checks = Vec::new();
     for (test, prior) in [false, true].into_iter().zip([ordinary, tests]) {
         r.check_lints(id, p, src, test)?;
-        let after = super::read(src, &observe(test)?, true)?;
-        checks.push(prior.verify(after)?);
+        let sites = vector::verify_copies(src, &merged, &observe(test)?)?;
+        let after = super::read(src, &sites, true)?;
+        let mut check = prior.verify(after)?;
+        check["exact_slice_copies"] = details["exact_slice_copies"].clone();
+        checks.push(check);
     }
     Ok(json!({"rule":"public byte slice carriers","classification":"experimental","details":details,"checks":checks,
         "verification":"Checked Rust library and test configurations, carrier layouts and constructor calls including both Global box transfers.",

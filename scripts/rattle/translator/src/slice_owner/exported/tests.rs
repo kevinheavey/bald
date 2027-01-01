@@ -29,10 +29,22 @@ fn locked_exported_views() -> Result<()> {
         let keys = inv.vector.queries(&evidence.sites.methods["access"].0, &inv)?;
         assert_eq!((keys.query_key.is_some(), keys.ordered_key.is_some()), (hash, order));
     }
+    let (_, inv) = inventory(&src, &observed)?;
     let edit = super::super::apply(&src, &id, p, &r, &rows)?.context("no public slice transformation")?;
     ensure!(edit["rule"] == "public byte slice carriers", "missing transformation");
     let details = &edit["details"];
     assert_eq!(details["comparisons"], 43);
+    assert_eq!(details["exact_slice_copies"], 3);
+    let copies = fs::read_to_string(src.join("impls.rs"))?;
+    for input in ["s", "s.as_bytes()", "s.bytes"] {
+        assert!(copies.contains(&format!("::from({input}).into_vec()")));
+    }
+    for test in [false, true] {
+        let after = r.byte_strings(&id, p, &src, test, "::bstr::BStr")?;
+        assert_eq!(after.lines().filter(|s| s.starts_with("checked_copy\t")).count(), 3);
+        let hidden = after.replacen("checked_copy\t", "missing\t", 1);
+        assert!(vector::verify_copies(&src, &inv, &hidden).is_err());
+    }
     let comparisons = ["PartialEq", "PartialOrd"]
         .into_iter()
         .flat_map(|tr| ["[u8]", "str"].map(|other| format!("bstr::bstring::BString|core::cmp::{tr}|{other}")))
@@ -234,6 +246,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
     let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
     assert_eq!(report["details"]["comparisons"], 8);
+    assert_eq!(report["details"]["exact_slice_copies"], 1);
     let support = report["details"]["support"].as_array().unwrap();
     assert!(support.contains(&json!("core::convert::AsRef::[u8]")));
     assert!(!support.contains(&json!("core::convert::AsRef::str")));
@@ -531,6 +544,25 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
         "unsupported comparison delegation",
     )?;
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
+    // A syntactically identical conversion must not bypass a custom
+    // method in the test configuration, even if both return Vec<u8>.
+    reject(
+        API,
+        BUFFER,
+        &format!(
+            "{COMPARE}{}",
+            r#"
+        #[cfg(not(test))] fn selected(s:&str) -> &[u8] { s.as_bytes() }
+        #[cfg(test)] struct Other;
+        #[cfg(test)] impl Other { fn to_vec(&self) -> Vec<u8> { vec![99] } }
+        #[cfg(test)] fn selected(_: &str) -> Other { Other }
+        impl From<&str> for Buffer {
+            fn from(s:&str) -> Self { Buffer::make(selected(s).to_vec()) }
+        }
+        "#
+        ),
+        "byte owner copies vary under cfg(test)",
+    )?;
     reject(
         API,
         &format!(

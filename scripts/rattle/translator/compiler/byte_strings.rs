@@ -1276,6 +1276,90 @@ fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<DefId> {
     Some(adt.did())
 }
 
+// A slice copy into the byte owner is not a growable buffer operation.
+// Record the direct argument of the constructor, including its original
+// receiver type. A method selected through another Deref is not evidence.
+fn owner_copy(tcx: TyCtxt<'_>, imp: DefId, span: rustc_span::Span, view: DefId, owner: Option<DefId>) -> Option<()> {
+    let tr = tcx.impl_trait_ref(imp).skip_binder();
+    if !tcx.is_diagnostic_item(rustc_span::sym::From, tr.def_id) || span.from_expansion() {
+        return None;
+    }
+    let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+    if let Some(owner) = owner {
+        let ty::Ref(_, source, hir::Mutability::Not) = *tr.args.types().nth(1)?.kind() else { return None };
+        if !matches!(tr.self_ty().kind(), ty::Adt(d, _) if d.did() == owner)
+            || source != bytes && !source.is_str() && !matches!(source.kind(), ty::Adt(d, _) if d.did() == view)
+        {
+            return None;
+        }
+    }
+    let f = tcx.associated_items(imp).in_definition_order().next()?.def_id.as_local()?;
+    if tcx.def_kind(f) != DefKind::AssocFn {
+        return None;
+    }
+    let ExprKind::Block(body, None) = tcx.hir_body_owned_by(f).value.kind else { return None };
+    let ExprKind::Call(_, [copy]) = body.expr?.kind else { return None };
+    let ExprKind::MethodCall(_, receiver, [], _) = copy.kind else { return None };
+    let ck = tcx.typeck(f);
+    let method = ck.type_dependent_def_id(copy.hir_id)?;
+    let inherent = tcx.inherent_impl_of_assoc(method)?;
+    if !body.stmts.is_empty()
+        || copy.span.from_expansion()
+        || receiver.span.from_expansion()
+        || copy.span.lo() != receiver.span.lo()
+        || method.krate != tcx.get_diagnostic_item(rustc_span::sym::Vec)?.krate
+        || !matches!(tcx.type_of(inherent).instantiate_identity().skip_norm_wip().kind(), ty::Slice(_))
+        || operand(tcx, view, owner, ck.expr_ty(copy))? != "Vec<u8>"
+    {
+        return None;
+    }
+    if owner.is_none() {
+        // Recheck the generated from/into_vec pair. Neither a trait
+        // method nor a coercion from a custom view can stand in for it.
+        let ExprKind::Call(func, [input]) = receiver.kind else { return None };
+        let ty::FnDef(from, _) = *ck.expr_ty(func).kind() else { return None };
+        let ty::Adt(adt, args) = *ck.expr_ty(receiver).kind() else { return None };
+        if tcx.item_name(method).as_str() == "into_vec"
+            && adt.is_box()
+            && args.type_at(0) == bytes
+            && matches!(args.type_at(1).kind(),ty::Adt(d,_) if path(tcx,d.did()) == "alloc::alloc::Global")
+            && ck.expr_ty_adjusted(receiver) == ck.expr_ty(receiver)
+            && matches!(*ck.expr_ty(input).kind(), ty::Ref(_, t, hir::Mutability::Not) if t == bytes)
+            && ck.expr_ty(input) == ck.expr_ty_adjusted(input)
+            && path(tcx, from) == "core::convert::From::from"
+            && tcx.parent(from) == tr.def_id
+        {
+            println!("checked_copy\t{}", location(tcx, copy.span));
+        }
+        return None;
+    }
+    if tcx.item_name(method).as_str() != "to_vec"
+        || !matches!(*ck.expr_ty_adjusted(receiver).kind(), ty::Ref(_, t, hir::Mutability::Not) if t == bytes)
+    {
+        return None;
+    }
+    let kind = match *ck.expr_ty(receiver).kind() {
+        ty::Ref(_, t, hir::Mutability::Not) if t == bytes => "slice",
+        ty::Slice(t) if t == tcx.types.u8 => {
+            let ExprKind::Field(base, _) = receiver.kind else { return None };
+            let ty::Ref(_, t, hir::Mutability::Not) = *ck.expr_ty(base).kind() else { return None };
+            if !matches!(t.kind(), ty::Adt(d, _) if d.did() == view) {
+                return None;
+            }
+            "field"
+        }
+        _ => return None,
+    };
+    println!(
+        "owner_copy\t{kind}\t{}\t{}\t{}\t{}",
+        location(tcx, span),
+        location(tcx, copy.span),
+        location(tcx, receiver.span.shrink_to_hi()),
+        location(tcx, copy.span.shrink_to_hi())
+    );
+    Some(())
+}
+
 // The standard Cow<[u8]> can perform the owner's lazy copy only if
 // borrowing and copying use the complete vector, with no other effect.
 fn cow_operation(tcx: TyCtxt<'_>, imp: DefId, view: DefId, owner: DefId) -> Option<&'static str> {
@@ -1614,6 +1698,12 @@ impl Callbacks for Inspect {
                 return Compilation::Stop;
             }
             if tcx.def_kind(id) == DefKind::Enum {
+                for i in tcx.hir_free_items() {
+                    let imp = i.owner_id.to_def_id();
+                    if matches!(tcx.def_kind(imp), DefKind::Impl { of_trait: true }) {
+                        owner_copy(tcx, imp, tcx.hir_item(i).span, id, None);
+                    }
+                }
                 println!("complete");
                 return Compilation::Stop;
             }
@@ -1662,6 +1752,9 @@ impl Callbacks for Inspect {
                 if let Some(role) = owner.and_then(|owner| cow_operation(tcx, imp, id, owner)) {
                     uses_cow |= role == "required";
                     println!("cow_op\t{role}\t{}\t{}", location(tcx, span), delegation(tcx, imp));
+                }
+                if owner.is_some() {
+                    owner_copy(tcx, imp, span, id, owner);
                 }
                 // Even direct owner comparisons can delegate to a
                 // comparison on bare slices without mentioning the view.
