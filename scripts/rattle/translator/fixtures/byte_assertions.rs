@@ -46,6 +46,14 @@ fn check(input: &[u8]) {
         assert_ne!(*word, *view);
     }
     assert_eq!(calls.get(), 1);
+    if equal {
+        debug_assert_eq!(owner, *count(word, &calls));
+        debug_assert!(*view == *word,);
+    } else {
+        std::debug_assert_ne!(*count(word, &calls), owner);
+        std::debug_assert!(*view != *word);
+    }
+    assert_eq!(calls.get(), if cfg!(debug_assertions) { 2 } else { 1 });
     let mut data = input.to_vec();
     let exclusive = data.as_bstr_mut();
     assert_eq!(*view, *exclusive);
@@ -76,6 +84,9 @@ fn failure(case: u8) {
         5 => std::assert_ne!(value, *raw.as_slice()),
         6 => assert!(value == *word),
         7 => std::assert!(value == *word, "compared {value:?}"),
+        8 => debug_assert!(value == *word),
+        9 => std::debug_assert_eq!(*word, value),
+        10 => debug_assert_ne!(*view, value, "original {view:?}"),
         _ => unreachable!(),
     }
 }

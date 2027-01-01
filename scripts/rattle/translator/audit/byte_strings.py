@@ -267,7 +267,21 @@ def checked_client(folder, name, source, deps):
     return binary
 
 
-def execute(path, expected, case):
+def panic_payload(result, expected):
+    text = result.stderr
+    if text.startswith(b"panicked at "):
+        _, separator, payload = text.partition(b":\n")
+        if not separator:
+            return False
+    elif text.startswith(b"panicked: "):
+        payload = text.removeprefix(b"panicked: ")
+    else:
+        return False
+    return (result.returncode in (-signal.SIGILL, -signal.SIGABRT)
+            and not result.stdout and payload == expected)
+
+
+def execute(path, expected, case, assertions=()):
     for _ in range(2):
         with tempfile.TemporaryDirectory() as work:
             result = subprocess.run([path], cwd=work, capture_output=True, timeout=180, check=True)
@@ -279,20 +293,31 @@ def execute(path, expected, case):
             if actual != want:
                 offset = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
                 raise ValueError(f"{case} {stream} differs at byte {offset} ({len(actual)} vs {len(want)})")
-    if case == "byte_index_calls":
-        # The Rust control checks exact unwind payloads. Rattle aborts
-        # instead, so require a reported panic and its abort signal.
-        for index in range(10):
+    if len(assertions) != (8 if case == "byte_assertions" else 0):
+        raise ValueError(f"incorrect assertion coverage for {case}")
+    if assertions:
+        for index in range(8, 11):
+            with tempfile.TemporaryDirectory() as work:
+                r = subprocess.run([path, str(index)], cwd=work, capture_output=True, timeout=30)
+                if r.returncode or r.stdout or r.stderr or list(Path(work).iterdir()):
+                    raise ValueError(f"unexpected debug assertion {index}: {r}")
+    if case == "byte_index_calls" or assertions:
+        # The Rust control compares complete unwind messages. Rattle
+        # reports the kind of failed bounds check without Rust's indices.
+        # Its assertion text has to agree byte for byte with Rust.
+        failures = [text.encode() for text in assertions] if assertions else [
+            b"index out of bounds\n" if i in (0, 1, 8, 9) else b"range out of bounds, or not on a char boundary\n"
+            for i in range(10)]
+        for index, payload in enumerate(failures):
             previous = None
             for _ in range(2):
                 with tempfile.TemporaryDirectory() as work:
                     r = subprocess.run([path, str(index)], cwd=work, capture_output=True, timeout=30)
-                    if (r.returncode not in (-signal.SIGILL, -signal.SIGABRT) or r.stdout
-                            or not r.stderr.startswith(b"panicked")
+                    if (not panic_payload(r, payload) or list(Path(work).iterdir())
                             or (previous is not None and previous != (r.returncode, r.stderr))):
-                        raise ValueError(f"review byte bounds case {index}: {r.returncode} {r.stderr!r}")
+                        raise ValueError(f"review {case} panic {index}: {r.returncode} {r.stderr!r}")
                     previous = r.returncode, r.stderr
-        print(json.dumps(dict(case=case, expected_aborts=10, repetitions=2)), flush=True)
+        print(json.dumps(dict(case=case, expected_aborts=len(failures), repetitions=2)), flush=True)
 
 
 def compare(path, requested):
@@ -312,7 +337,7 @@ def compare(path, requested):
                 binary = checked_client(Path(build), name, source["client"], libraries)
                 stamp = tree_hash(Path(build))
                 executable = sha256(binary.read_bytes()).hexdigest()
-                execute(binary, source, name)
+                execute(binary, source, name, entry["assertions"])
                 if (tree_hash(Path(build)) != stamp or sha256(binary.read_bytes()).hexdigest() != executable
                         or client(folder, name, entry) != source or inputs(path, reference, cases) != selected):
                     raise ValueError("byte comparison inputs changed")

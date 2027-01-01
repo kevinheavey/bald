@@ -161,18 +161,39 @@ impl<'tcx> Calls<'_, 'tcx> {
         tested
     }
 
+    // debug_assert*! delegates to its ordinary counterpart inside a
+    // cfg! branch. Both branches are type-checked in Rust. Follow only
+    // that exact pair, never an intervening user macro.
+    fn macro_origin(&self, e: &hir::Expr<'_>) -> Option<(DefId, rustc_span::Span)> {
+        use rustc_span::sym;
+        if !e.span.from_expansion() {
+            return None;
+        }
+        let tcx = self.uses.tcx;
+        let x = e.span.ctxt().outer_expn_data();
+        let id = x.macro_def_id?;
+        if !x.call_site.from_expansion() {
+            return Some((id, x.call_site));
+        }
+        let debug = match tcx.get_diagnostic_name(id)? {
+            sym::assert_macro => sym::debug_assert_macro,
+            sym::assert_eq_macro => sym::debug_assert_eq_macro,
+            sym::assert_ne_macro => sym::debug_assert_ne_macro,
+            _ => return None,
+        };
+        let outer = x.call_site.ctxt().outer_expn_data();
+        (tcx.is_diagnostic_item(debug, outer.macro_def_id?) && !outer.call_site.from_expansion())
+            .then_some((id, outer.call_site))
+    }
+
     // Caller expressions interpolated into a macro still have ordinary
     // source spans. Rewriting them is only sound for known expansions.
     // In particular, assert! stringifies its condition on failure.
     fn macro_site(&mut self, e: &hir::Expr<'_>) {
         let tcx = self.uses.tcx;
-        let x = e.span.ctxt().outer_expn_data();
-        let Some(id) = x.macro_def_id else { return };
-        let s = x.call_site;
-        if s.from_expansion() {
-            return;
-        }
-        let assertion = tcx.is_diagnostic_item(rustc_span::sym::assert_macro, id);
+        let Some((id, s)) = self.macro_origin(e) else { return };
+        let assertion = tcx.is_diagnostic_item(rustc_span::sym::assert_macro, id)
+            || tcx.is_diagnostic_item(rustc_span::sym::debug_assert_macro, id);
         if self.seen.insert((s.lo().0, s.hi().0)) {
             let core = Some(id.krate) == tcx.lang_items().index_trait().map(|d| d.krate);
             let alloc = Some(id.krate) == tcx.lang_items().owned_box().map(|d| d.krate);
@@ -181,7 +202,15 @@ impl<'tcx> Calls<'_, 'tcx> {
             } else if core
                 && matches!(
                     tcx.item_name(id).as_str(),
-                    "assert_eq" | "assert_ne" | "matches" | "write" | "writeln" | "format_args" | "panic"
+                    "assert_eq"
+                        | "assert_ne"
+                        | "debug_assert_eq"
+                        | "debug_assert_ne"
+                        | "matches"
+                        | "write"
+                        | "writeln"
+                        | "format_args"
+                        | "panic"
                 )
                 || alloc && matches!(tcx.item_name(id).as_str(), "format" | "vec")
                 || tcx.get_diagnostic_name(id).is_some_and(|name| {
@@ -211,14 +240,9 @@ impl<'tcx> Calls<'_, 'tcx> {
 
     fn assertion(&self, e: &hir::Expr<'_>) -> bool {
         let tcx = self.uses.tcx;
-        if !e.span.from_expansion() {
-            return false;
-        }
-        let data = e.span.ctxt().outer_expn_data();
-        let Some(mac) = data.macro_def_id else { return false };
-        !data.call_site.from_expansion()
-            && (tcx.is_diagnostic_item(rustc_span::sym::assert_eq_macro, mac)
-                || tcx.is_diagnostic_item(rustc_span::sym::assert_ne_macro, mac))
+        let Some((mac, _)) = self.macro_origin(e) else { return false };
+        tcx.is_diagnostic_item(rustc_span::sym::assert_eq_macro, mac)
+            || tcx.is_diagnostic_item(rustc_span::sym::assert_ne_macro, mac)
     }
 
     // Standard equality assertions borrow the two operands once and

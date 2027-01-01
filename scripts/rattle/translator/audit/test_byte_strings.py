@@ -1,6 +1,7 @@
 """Keep the byte audit sensitive to diagnostics, source drift and partial providers."""
 from hashlib import sha256
 import json
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -54,6 +55,24 @@ class ByteAudit(unittest.TestCase):
             self.assertRaisesRegex(ValueError, stream, audit.execute, program, {**streams, stream: b""}, "example")
         program.write_text(program.read_text() + "exit 1\n")
         self.assertRaises(subprocess.CalledProcessError, audit.execute, program, streams, "example")
+
+    def test_panic(self):
+        message = b'assertion failed: name == *word\n'
+        def accepted(stderr, code=-signal.SIGILL, stdout=b""):
+            result = subprocess.CompletedProcess([], code, stdout, stderr)
+            return audit.panic_payload(result, message)
+        for header in (b"panicked: ", b"panicked at client.rs:15:7:\n"):
+            full = header + message
+            self.assertTrue(accepted(full))
+            self.assertTrue(accepted(full, -signal.SIGABRT))
+            self.assertFalse(accepted(full, 101))
+            self.assertFalse(accepted(full, 0))
+            self.assertFalse(accepted(full, stdout=b"returned"))
+            self.assertFalse(accepted(header + b"index out of bounds\n"))
+            self.assertFalse(accepted(full.replace(b"*word", b"&(*word)")))
+            self.assertFalse(accepted(full + b"extra"))
+        self.assertFalse(accepted(message))
+        self.assertFalse(accepted(b"panicked at " + message))
 
     def test_library_and_hosted_runtime_are_separate(self):
         def runtime(folder, label, source, logged, *, dependencies):

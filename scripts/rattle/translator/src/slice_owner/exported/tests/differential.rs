@@ -85,6 +85,17 @@ fn externs(dir: &Path, libs: &[&str]) -> Vec<String> {
 }
 
 fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, resolver: &Resolver<'_>) -> Result<Output> {
+    check_profile(dir, libraries, source, graph, resolver, false)
+}
+
+fn check_profile(
+    dir: &Path,
+    libraries: &[&str],
+    source: &Path,
+    graph: &Graph,
+    resolver: &Resolver<'_>,
+    debug_assertions: bool,
+) -> Result<Output> {
     let executable = dir.join("fixture");
     let mut rustc = Command::new("rustc");
     for id in libraries {
@@ -92,6 +103,9 @@ fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, reso
         resolver.host_tools(&mut rustc, dep, false)?;
     }
     rustc.args(["--target", TARGET, "--edition=2024", "--crate-name", "driver_compare", "-O", "-L", &search(dir)]);
+    if debug_assertions {
+        rustc.arg("-Cdebug-assertions=yes");
+    }
     for arg in externs(dir, libraries) {
         rustc.arg("--extern").arg(arg);
     }
@@ -366,6 +380,7 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
         let args = externs(&original, libs);
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
         let after = check_case(&projected, libs, &client, &graph, &r)?;
+        let mut assertions = Vec::new();
         if fixture == "byte_index_calls" {
             let prefixes = ["index out of bounds", "range end", "range start", "slice index"];
             assert_eq!(failure_messages(&original, 10, &prefixes)?, failure_messages(&projected, 10, &prefixes)?);
@@ -380,6 +395,26 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
             ensure!(errors[..6].iter().all(|s| s.contains(r#""\xffx\0""#)), "expected escaped invalid bytes");
             ensure!(errors[6].starts_with("assertion failed: value == *word"), "missing original expression");
             assert_eq!(errors, failure_messages(&projected, 8, &prefixes)?);
+            // The backtrace hint belongs to Rust's panic hook. The
+            // original assertion text must survive the hosted run.
+            let hint = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+            assertions = errors.iter().map(|s| s.strip_suffix(hint).unwrap_or(s).to_owned()).collect();
+            for (dir, input) in [(&original, &source), (&projected, &client)] {
+                for i in 8..11 {
+                    let out = Command::new(dir.join("fixture")).arg(i.to_string()).output()?;
+                    ensure!(
+                        out.status.success() && out.stdout.is_empty() && out.stderr.is_empty(),
+                        "debug assertion ran"
+                    );
+                }
+                // Only the driver enables its debug assertions. All
+                // library units keep the same release configuration.
+                assert_eq!(before, check_profile(dir, libs, input, &graph, &r, true)?);
+            }
+            let enabled = failure_messages(&original, 11, &prefixes)?;
+            assert_eq!(enabled, failure_messages(&projected, 11, &prefixes)?);
+            assert_eq!(enabled[8], errors[6]);
+            assert_eq!(enabled[10], errors[4]);
         }
         ensure!(
             before == after,
@@ -397,6 +432,7 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
             records["cases"][fixture] = json!({
                 "libraries":libs, "source":source_hash, "client":crate::reports::digest(&client)?,
                 "stdout":digest_bytes(&before.stdout),"stderr":digest_bytes(&before.stderr),"rows":lines,"warnings":warnings,
+                "assertions": assertions,
             });
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
