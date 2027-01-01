@@ -318,7 +318,11 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
             changes.set(*i, new);
             covered.push(range);
         }
-        let (count, owners) = comparisons::apply(&family, &text, file, &items, sites, &mut changes, &mut covered)?;
+        let (count, owners, text_loan) =
+            comparisons::apply(&family, &text, file, &items, sites, &mut changes, &mut covered)?;
+        if text_loan {
+            rules.insert("core::cmp::str".into());
+        }
         comparisons += count;
         owner_comparisons.extend(owners);
         paths.retain(|(lo, _)| !covered.iter().any(|r| r.contains(lo)));

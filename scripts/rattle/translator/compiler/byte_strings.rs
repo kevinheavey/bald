@@ -323,6 +323,44 @@ impl<'tcx> Calls<'_, 'tcx> {
         }
     }
 
+    // Only a whole String loan that is immediately compared can use
+    // the text carrier. A stored &mut str, a custom method or an
+    // overloaded receiver may have other observable operations.
+    fn text_comparison(&self, e: &'tcx hir::Expr<'tcx>, source: &'tcx hir::Expr<'tcx>) -> Option<String> {
+        use hir::BinOpKind::{Eq, Ge, Gt, Le, Lt, Ne};
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let ty::Adt(string, _) = *ck.expr_ty(source).kind() else { return None };
+        let method = ck.type_dependent_def_id(e.hir_id)?;
+        if string.did().krate != tcx.get_diagnostic_item(rustc_span::sym::Vec)?.krate
+            || path(tcx, string.did()) != "alloc::string::String"
+            || !tcx.inherent_impls(string.did()).contains(&tcx.inherent_impl_of_assoc(method)?)
+            || tcx.item_name(method).as_str() != "as_mut_str"
+            || !matches!(*ck.expr_ty(e).kind(), ty::Ref(_, ty, hir::Mutability::Mut) if ty.is_str())
+        {
+            return None;
+        }
+        let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id) else { return None };
+        let ExprKind::Binary(op, a, b) = parent.kind else { return None };
+        let tr = match op.node {
+            Eq | Ne => "core::cmp::PartialEq",
+            Lt | Le | Gt | Ge => "core::cmp::PartialOrd",
+            _ => return None,
+        };
+        let operator = ck.type_dependent_def_id(parent.hir_id)?;
+        if path(tcx, tcx.parent(operator)) != tr {
+            return None;
+        }
+        let other = ck.expr_ty(if e.hir_id == a.hir_id { b } else { a });
+        let ty::Ref(_, target, _) = *other.kind() else { return None };
+        if let Some(id) = self.uses.view(target) {
+            return Some(path(tcx, id));
+        }
+        let ty::Adt(d, args) = *target.kind() else { return None };
+        (!d.did().is_local() && d.repr().transparent() && args.is_empty())
+            .then(|| format!("{}|{tr}|str", path(tcx, d.did())))
+    }
+
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
     // Preserve the original view comparison instead of falling through
@@ -898,6 +936,13 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
             self.input_sites(e);
+            if let ExprKind::MethodCall(m, source, [], _) = e.kind
+                && m.ident.name.as_str() == "as_mut_str"
+                && !e.span.from_expansion()
+            {
+                let target = self.text_comparison(e, source).unwrap_or_else(|| "-".into());
+                println!("text_cmp\t{target}\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+            }
             // A cfg-dependent import can resolve the very same source
             // call to an ordinary function in the other configuration.
             // Its argument type need not even mention the byte wrapper.

@@ -72,10 +72,22 @@ fn compare(input: &[u8]) {
     equality!(edit, bytes);
     equality!(edit, other);
     equality!(&owner, unique);
-    equality!(&owner, text_copy.as_mut_str());
+    // Keep the String loans in source expressions. A user-defined
+    // macro could also stringify or match the supplied tokens.
+    assert_eq!(&owner == text_copy.as_mut_str(), equal);
+    assert_eq!(text_copy.as_mut_str() == &owner, equal);
+    assert_eq!(&owner != text_copy.as_mut_str(), !equal);
+    assert_eq!(text_copy.as_mut_str() != &owner, !equal);
     equality!(&owner, array_copy.as_mut_slice());
     pair!(edit, unique);
-    pair!(edit, text_copy.as_mut_str());
+    assert_eq!(edit == text_copy.as_mut_str(), equal);
+    assert_eq!(text_copy.as_mut_str() == edit, equal);
+    assert_eq!(edit != text_copy.as_mut_str(), !equal);
+    assert_eq!(text_copy.as_mut_str() != edit, !equal);
+    assert_eq!(edit < text_copy.as_mut_str(), less);
+    assert_eq!(text_copy.as_mut_str() < edit, more);
+    assert_eq!(edit >= text_copy.as_mut_str(), !less);
+    assert_eq!(text_copy.as_mut_str() >= edit, !more);
     pair!(edit, array_copy.as_mut_slice());
     edit.push(b'!');
     assert_eq!(vector.pop(), Some(b'!'));
@@ -90,7 +102,17 @@ fn compare(input: &[u8]) {
     equality!(view, &mut vector_copy);
     pair!(exclusive, unique);
     pair!(exclusive, array_copy.as_mut_slice());
-    pair!(exclusive, text_copy.as_mut_str());
+    assert_eq!(exclusive == text_copy.as_mut_str(), equal);
+    assert_eq!(text_copy.as_mut_str() == exclusive, equal);
+    assert_eq!(exclusive != text_copy.as_mut_str(), !equal);
+    assert_eq!(text_copy.as_mut_str() != exclusive, !equal);
+    assert_eq!(exclusive < text_copy.as_mut_str(), less);
+    assert_eq!(text_copy.as_mut_str() < exclusive, more);
+    assert_eq!(exclusive >= text_copy.as_mut_str(), !less);
+    assert_eq!(text_copy.as_mut_str() >= exclusive, !more);
+    assert_eq!(text_copy, rhs);
+    text_copy.make_ascii_uppercase();
+    assert_eq!(text_copy, "WORD");
     pair!(exclusive, &mut array_copy);
     pair!(exclusive, &mut slice_copy);
     pair!(exclusive, &mut vector_copy);

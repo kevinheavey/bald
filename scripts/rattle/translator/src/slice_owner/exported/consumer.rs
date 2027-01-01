@@ -66,6 +66,13 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *kind == "text_cmp" {
+                let selected = *path == provider || keys.owner_comparisons.contains(*path);
+                record(&mut self.observing, ((*lo).into(), (*hi).into()), selected)?;
+                if !selected {
+                    continue;
+                }
+            }
             // A different import in a test build can change the callee
             // without changing the span or the argument adjustments.
             // Ordinary calls supply vetoes only. Never use their paths
@@ -96,7 +103,7 @@ impl Plan {
                         continue;
                     }
                 }
-            } else if *path != provider {
+            } else if *kind != "text_cmp" && *path != provider {
                 continue;
             }
             let (file, start) = at(src, lo)?;
@@ -105,6 +112,7 @@ impl Plan {
             let f = self.files.entry(file).or_default();
             let span = (start, end);
             match (*kind, extra) {
+                ("text_cmp", []) => record(&mut f.projections, span, "text_loan".into())?,
                 ("input_type", []) => {
                     f.input_types.insert(span);
                 }
@@ -512,6 +520,18 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "text_loan" => {
+                    let input = &self.text[lo..hi];
+                    let Expr::MethodCall(call) = syn::parse_str::<Expr>(input)? else {
+                        bail!("indirect mutable text comparison")
+                    };
+                    ensure!(
+                        call.method == "as_mut_str" && call.args.is_empty() && call.turbofish.is_none(),
+                        "unrecognized mutable text comparison"
+                    );
+                    let value = part(input, &*call.receiver);
+                    format!("{}::__bald_str(&mut ({value}))", self.carrier("Text"))
+                }
                 "input_loan" => {
                     self.changes.0.push((lo..lo, "&*(".into()));
                     self.changes.0.push((hi..hi, ")".into()));

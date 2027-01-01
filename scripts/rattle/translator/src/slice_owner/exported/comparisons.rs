@@ -153,7 +153,13 @@ fn pairs(f: &Family<'_>, text: &str, lhs: &Type, rhs: &Type, equality: bool) -> 
         if left == f.owner { (format!("&{left}"), format!("&mut {left}")) } else { (a.clone(), f.view(true, "'_")) };
     let mut pairs = vec![];
     let (read, write) = if bare {
-        let write = if bare_view { f.view(true, "'_") } else { format!("&mut {}", part(text, rhs)) };
+        let write = if bare_view {
+            f.view(true, "'_")
+        } else if matches!(rhs, Type::Path(p) if p.path.is_ident("str")) {
+            format!("{}<'_>", f.carrier("Text"))
+        } else {
+            format!("&mut {}", part(text, rhs))
+        };
         (b, write)
     } else {
         // The by-value pair still handles an explicit dereference in
@@ -181,11 +187,12 @@ pub(super) fn apply(
     sites: &File,
     edits: &mut Changes,
     covered: &mut Vec<Range<usize>>,
-) -> Result<(usize, BTreeSet<String>)> {
+) -> Result<(usize, BTreeSet<String>, bool)> {
     let mut seen = BTreeMap::new();
     let mut owners = BTreeMap::new();
     let mut specialized = BTreeSet::new();
     let mut count = 0;
+    let mut text_loan = false;
     for (start, rows) in &sites.macros {
         let Some(item) = items.macros.get(start) else {
             ensure!(rows.iter().all(|row| !row.related), "non-local byte comparison expansion");
@@ -217,6 +224,7 @@ pub(super) fn apply(
         let def = definitions.next().context("nonlocal comparison macro")?;
         ensure!(definitions.next().is_none(), "ambiguous comparison macro");
         let right = part(text, &args[1]);
+        text_loan |= right == "str";
         let ident = def.ident.as_ref().unwrap();
         let site = format!("{}:{}", path.display(), ident.span().byte_range().start);
         for (expansion, a, b) in [(first, left, right), (reverse, right, left)] {
@@ -281,7 +289,7 @@ pub(super) fn apply(
         count += 1;
     }
     let supported = owners.into_iter().filter_map(|(key, (_, pair))| (pair == [true; 2]).then_some(key)).collect();
-    Ok((count, supported))
+    Ok((count, supported, text_loan))
 }
 
 #[cfg(test)]

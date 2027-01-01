@@ -108,6 +108,26 @@ impl<'a> {cow}<'a> {{
 fn references(f: &Family<'_>, rules: &BTreeSet<String>, root: &mut String) {
     let shared = f.view(false, "'_");
     let unique = f.view(true, "'_");
+    // Rattle has &str but no &mut str. Keep the original exclusive
+    // String borrow for the duration of a whole-string comparison.
+    // No new allocation and no mutable access to UTF-8 bytes.
+    let text = f.carrier("Text");
+    if rules.contains("core::cmp::str") || rules.contains("core::convert::AsRef::str") {
+        let name = text.strip_prefix("crate::").unwrap();
+        root.push_str(&format!(
+            "
+extern crate alloc as __bald_text_storage;
+#[doc(hidden)]
+pub struct {name}<'a>(&'a mut __bald_text_storage::string::String);
+impl<'a> {name}<'a> {{
+    #[inline] pub fn __bald_str(s: &'a mut __bald_text_storage::string::String) -> Self {{ Self(s) }}
+}}
+impl ::core::convert::AsRef<[u8]> for {text}<'_> {{
+    #[inline] fn as_ref(&self) -> &[u8] {{ self.0.as_str().as_bytes() }}
+}}
+"
+        ));
+    }
     if rules.contains("Borrow") {
         // In Rust &T implements Borrow<T>. The shared carrier is &T.
         let tr = f.carrier("Borrow");
@@ -129,6 +149,16 @@ fn references(f: &Family<'_>, rules: &BTreeSet<String>, root: &mut String) {
             let callee = format!("<{ty} as {tr}>");
             if rule == "AsRef" {
                 for qualifier in ["", "mut "] {
+                    if ty == "str" && !qualifier.is_empty() {
+                        root.push_str(&format!(
+                            "
+impl {tr} for {text}<'_> {{
+    #[inline] fn as_ref(&self) -> {shared} {{ {callee}::as_ref(self.0.as_str()) }}
+}}
+"
+                        ));
+                        continue;
+                    }
                     root.push_str(&format!(
                         "
 impl{params} {tr} for &{qualifier}{ty} {{

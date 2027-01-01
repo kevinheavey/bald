@@ -144,7 +144,9 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
             type Target=[u8];
             fn deref(&self)->&[u8]{&self.data}
         }";
-    let pairs = "compare!(Buffer, [u8]); compare!(Buffer, &'a [u8]);";
+    let pairs = "compare!(Buffer, [u8]); compare!(Buffer, &'a [u8]);
+        compare!(Buffer, str); compare!(Buffer, &'a str);
+        compare!(Packet, str); compare!(Packet, &'a str);";
     let p = package(tmp.path(), API, &format!("{BUFFER}{INPUT}{owner}"), &format!("{COMPARE}{pairs}"))?;
     let dir = tmp.path().join("client");
     fs::create_dir(&dir)?;
@@ -166,6 +168,18 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         pub fn pass(input:&[u8])->bool { see(&&input).raw() == input }
         pub fn direct(value:&Buffer, bytes:&[u8]) -> bool {
             *value == *bytes && bytes.eq(value) && PartialEq::eq(value,bytes)
+        }
+        pub fn compare_text(value:&Buffer, input:&Packet, mut text:String) -> bool {
+            let first = value == text.as_mut_str();
+            let second = text.as_mut_str() == input;
+            first && second
+        }
+        pub struct Other(String);
+        impl Other {
+            fn as_mut_str(&mut self)->&mut str { self.0.as_mut_str() }
+        }
+        pub fn unrelated(mut other:Other, mut text:String)->bool {
+            other.as_mut_str() == text.as_mut_str()
         }
         macro_rules! condition { ($p:expr) => { ($p, stringify!($p)) }; }
         pub fn inspect(input:&Packet) -> (bool, &'static str) {
@@ -219,12 +233,15 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let r = Resolver::new(&g)?;
     let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
     let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
-    assert_eq!(report["details"]["comparisons"], 4);
+    assert_eq!(report["details"]["comparisons"], 8);
     let support = report["details"]["support"].as_array().unwrap();
     assert!(support.contains(&json!("core::convert::AsRef::[u8]")));
     assert!(!support.contains(&json!("core::convert::AsRef::str")));
     assert!(!support.contains(&json!("core::convert::AsMut::[u8]")));
-    assert_eq!(report["details"]["owner_comparisons"], json!(["wire::Buffer|core::cmp::PartialEq|[u8]"]));
+    assert_eq!(
+        report["details"]["owner_comparisons"],
+        json!(["wire::Buffer|core::cmp::PartialEq|[u8]", "wire::Buffer|core::cmp::PartialEq|str"])
+    );
     let inputs = edits.iter().find(|e| e["rule"] == "borrowed byte inputs").context("missing byte inputs")?;
     assert_eq!(inputs["shared_carrier"], "crate::__BaldSharedPacket");
     let labels = BTreeMap::from([("wire".into(), label)]);
@@ -247,6 +264,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert!(result.contains("ToOwned::to_owned(input)"));
     assert!(result.contains("((input)).to_owned()"));
     assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));
+    assert_eq!(result.matches("::renamed::__BaldTextPacket::__bald_str(&mut (text))").count(), 2);
+    assert!(result.contains("other.as_mut_str() == text.as_mut_str()"));
     assert!(result.contains("condition!(!input.is_empty() && !input.contains(&0))"));
     assert!(result.contains("renamed::search::<::renamed::__BaldSharedPacket<'_>>"));
     assert!(result.contains("renamed::search::<&[u8]>"));
@@ -647,6 +666,26 @@ fn owner_comparisons_require_the_same_type_trait_and_operand() -> Result<()> {
     assert!(plan.add(src, &mark(supported, "compared_place"), "wire::Packet", &keys).is_err());
     assert_eq!(plan.rewrite(src, "wire::Packet", None)?.len(), 1);
     assert_eq!(fs::read_to_string(&file)?, original.replace("*b", "&(*b)"));
+    Ok(())
+}
+
+#[test]
+fn text_receiver_must_be_the_same_in_both_configurations() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("lib.rs");
+    let source = "fn test(mut s:String, p:&Packet)->bool{p == s.as_mut_str()}";
+    fs::write(&file, source)?;
+    let start = source.find("s.as_mut_str()").unwrap();
+    let end = start + "s.as_mut_str()".len();
+    let mark = |what: &str| format!("text_cmp\t{what}\t{0}:{start}\t{0}:{end}\ncomplete\n", file.display());
+    for (a, b) in [("-", "wire::Packet"), ("wire::Packet", "-")] {
+        let mut plan = consumer::Plan::default();
+        let keys = vector::Queries::default();
+        plan.add(dir.path(), &mark(a), "wire::Packet", &keys)?;
+        let err = plan.add(dir.path(), &mark(b), "wire::Packet", &keys).unwrap_err();
+        ensure!(err.to_string().contains("differs across configurations"), "{err:#}");
+        assert_eq!(fs::read_to_string(&file)?, source);
+    }
     Ok(())
 }
 
