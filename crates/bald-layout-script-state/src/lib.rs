@@ -800,7 +800,7 @@ impl<'a> PassInputs<'a> {
         let index = match reference {
             bald_script_env::SectionRef::Output(index) => Some(*index as usize),
             bald_script_env::SectionRef::Name(name) => {
-                outsecs.iter().position(|output| output.script_name_primary && output.name.as_ref() == name.as_bytes())
+                self.index.names.find(outsecs, name.as_bytes(), |index| outsecs[index].script_name_primary)
             }
             bald_script_env::SectionRef::Undefined => None,
         };

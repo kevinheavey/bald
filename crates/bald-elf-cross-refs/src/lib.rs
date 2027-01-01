@@ -47,76 +47,85 @@ pub fn check_after<'link>(
     base: u64,
     groups: &[(bool, Vec<Vec<u8>>)],
     bounds: BoundPolicy,
-    from: Option<(usize, &[usize])>,
+    from_start: Option<(usize, &[usize])>,
 ) -> Result<()> {
     let outsec_name = |id: OutputSectionId| outsecs[id].name.as_ref();
+    // The placed input sections of each output section, in input order.
+    let mut placed = FxHashMap::<&[u8], Vec<(u32, u32, OutputSectionId)>>::default();
+    for (_, sections) in groups {
+        placed.extend(sections.iter().map(|name| (name.as_slice(), Vec::new())));
+    }
+    for (fi, placements) in placements.iter().enumerate().take(files.len()) {
+        for (shndx, placement) in placements.iter().enumerate() {
+            if let Some(section) = placement.out_sec.output_section()
+                && let Some(inputs) = placed.get_mut(outsec_name(section))
+            {
+                inputs.push((fi as u32, shndx as u32, section));
+            }
+        }
+    }
     for (to_only, sections) in groups {
         // Positions in this group by name: the first, if it is listed again.
         let positions: FxHashMap<&[u8], usize> =
             sections.iter().enumerate().rev().map(|(at, name)| (name.as_slice(), at)).collect();
-        for (fi, obj) in files.iter().enumerate() {
-            let earlier =
-                from.is_some_and(|(start, positions)| positions.get(fi).is_some_and(|position| *position < start));
+        // Under NOCROSSREFS_TO only the sections after the first may not
+        // reference it, and only it.
+        let mut inputs: Vec<_> = positions
+            .iter()
+            .filter(|&(_, &from)| !*to_only || from != 0)
+            .flat_map(|(name, &from)| placed[name].iter().map(move |&(fi, shndx, section)| (fi, shndx, section, from)))
+            .collect();
+        inputs.sort_unstable_by_key(|&(fi, shndx, ..)| (fi, shndx));
+        for (fi, shndx, from_section, from) in inputs {
+            let (fi, shndx) = (fi as usize, shndx as usize);
+            let obj = files[fi];
+            let earlier = from_start.is_some_and(|(start, positions)| positions.get(fi).is_some_and(|at| *at < start));
             let file_globals = &resolution.file_globals[fi];
-            for (shndx, placement) in placements[fi].iter().enumerate() {
-                let Some(from_section) = placement.out_sec.output_section() else {
-                    continue;
-                };
-                let Some(&from) = positions.get(outsec_name(from_section)) else {
-                    continue;
-                };
-                // Under NOCROSSREFS_TO only the sections after the first may
-                // not reference it, and only it.
-                if *to_only && from == 0 {
+            for rela in obj.relas_for(shndx)? {
+                let symbol = SymbolId::from_u32(rela.sym());
+                let si = symbol.index();
+                // Non-allocated sections' relocations are validated
+                // only when applied, after this check.
+                if si >= obj.symbols.len() {
+                    bail!("{}: relocation references bad symbol index {si}", obj.name);
+                }
+                let global = mapped_global(file_globals, obj.first_global, symbol);
+                if earlier && global.is_some() {
                     continue;
                 }
-                for rela in obj.relas_for(shndx)? {
-                    let symbol = SymbolId::from_u32(rela.sym());
-                    let si = symbol.index();
-                    // Non-allocated sections' relocations are validated
-                    // only when applied, after this check.
-                    if si >= obj.symbols.len() {
-                        bail!("{}: relocation references bad symbol index {si}", obj.name);
-                    }
-                    let global = mapped_global(file_globals, obj.first_global, symbol);
-                    if earlier && global.is_some() {
-                        continue;
-                    }
-                    // Keep ordinary definitions out of the alias and script lookup on every relocation.
-                    let target_section = match global {
-                        Some(global) => match resolution.globals[global.index()].def.section() {
-                            Some(symbol) => TargetSection::placed(files, placements, symbol),
-                            None => target_section(files, resolution, placements, outsecs, base, bounds, global),
-                        },
-                        None => obj
-                            .sym_real_section(si)
-                            .and_then(|s| placements[fi].get(s.index()))
-                            .and_then(|p| p.out_sec.output_section())
-                            .map(TargetSection::Output),
-                    };
-                    let Some(target_section) = target_section else {
-                        continue;
-                    };
-                    let target_name = match target_section {
-                        TargetSection::Output(section) => outsec_name(section),
-                        TargetSection::Named(name) => name,
-                    };
-                    let Some(&to) = positions.get(target_name) else {
-                        continue;
-                    };
-                    if to == from || (*to_only && to != 0) {
-                        continue;
-                    }
-                    let sym =
-                        if si < obj.symbols.len() { obj.sym_display_name(si).into_owned() } else { String::new() };
-                    bail!(
-                        "{}: NOCROSSREFS: `{}` in section {} references `{sym}` in section {}",
-                        obj.name,
-                        String::from_utf8_lossy(obj.section_name(&obj.sections[shndx])),
-                        String::from_utf8_lossy(outsec_name(from_section)),
-                        String::from_utf8_lossy(target_name),
-                    );
+                // Keep ordinary definitions out of the alias and script lookup on every relocation.
+                let target_section = match global {
+                    Some(global) => match resolution.globals[global.index()].def.section() {
+                        Some(symbol) => TargetSection::placed(files, placements, symbol),
+                        None => target_section(files, resolution, placements, outsecs, base, bounds, global),
+                    },
+                    None => obj
+                        .sym_real_section(si)
+                        .and_then(|s| placements[fi].get(s.index()))
+                        .and_then(|p| p.out_sec.output_section())
+                        .map(TargetSection::Output),
+                };
+                let Some(target_section) = target_section else {
+                    continue;
+                };
+                let target_name = match target_section {
+                    TargetSection::Output(section) => outsec_name(section),
+                    TargetSection::Named(name) => name,
+                };
+                let Some(&to) = positions.get(target_name) else {
+                    continue;
+                };
+                if to == from || (*to_only && to != 0) {
+                    continue;
                 }
+                let sym = if si < obj.symbols.len() { obj.sym_display_name(si).into_owned() } else { String::new() };
+                bail!(
+                    "{}: NOCROSSREFS: `{}` in section {} references `{sym}` in section {}",
+                    obj.name,
+                    String::from_utf8_lossy(obj.section_name(&obj.sections[shndx])),
+                    String::from_utf8_lossy(outsec_name(from_section)),
+                    String::from_utf8_lossy(target_name),
+                );
             }
         }
     }

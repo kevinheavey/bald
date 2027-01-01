@@ -10,7 +10,7 @@ use bald_output_gdb_hash::symbol_hash;
 use bald_par::Par;
 use hashbrown::HashTable;
 use rayon::prelude::*;
-use rustc_hash::FxHasher;
+use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::Hasher;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -155,7 +155,9 @@ pub fn table_size(count: usize) -> Result<usize> {
 }
 
 fn place(hashes: &[u32], table_size: usize, mask: u32) -> Vec<u32> {
+    const PROBES: u32 = 64;
     let mut slots = vec![0u32; table_size];
+    let mut ends = FxHashMap::<u32, u32>::default();
     #[cfg(target_arch = "x86_64")]
     const AHEAD: usize = 16;
     for (i, &hash) in hashes.iter().enumerate() {
@@ -165,8 +167,20 @@ fn place(hashes: &[u32], table_size: usize, mask: u32) -> Vec<u32> {
         }
         let mut index = hash & mask;
         let step = (hash.wrapping_mul(17) & mask) | 1;
+        let mut probes = 0;
         while slots[index as usize] != 0 {
             index = index.wrapping_add(step) & mask;
+            probes += 1;
+            if probes == PROBES {
+                // Names with the same low bits of the hash take the same
+                // path. Start where the last of them ended.
+                let last = ends.entry(hash & mask).or_insert(index);
+                index = *last;
+                while slots[index as usize] != 0 {
+                    index = index.wrapping_add(step) & mask;
+                }
+                *last = index;
+            }
         }
         slots[index as usize] = i as u32 + 1;
     }
@@ -318,6 +332,31 @@ fn ranges(
         area = rest;
     }
     parts
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::place;
+
+    #[test]
+    fn colliding_names_take_the_slots_of_a_plain_search() {
+        for spread in [1u32, 3, 500, 1 << 20] {
+            let hashes: Vec<_> = (0..3000u32).map(|i| i.wrapping_mul(0x9e37_79b9) % spread * 7).collect();
+            let mut slots = vec![0u32; 4096];
+            for (i, &hash) in hashes.iter().enumerate() {
+                let mut index = hash & 4095;
+                while slots[index as usize] != 0 {
+                    index = index.wrapping_add((hash.wrapping_mul(17) & 4095) | 1) & 4095;
+                }
+                slots[index as usize] = i as u32 + 1;
+            }
+            assert_eq!(place(&hashes, 4096, 4095), slots);
+        }
+        // One walk past all earlier names for each took minutes.
+        let start = std::time::Instant::now();
+        place(&vec![9; 1_000_000], 1 << 21, (1 << 21) - 1);
+        assert!(start.elapsed().as_secs() < 10);
+    }
 }
 
 #[cfg(test)]

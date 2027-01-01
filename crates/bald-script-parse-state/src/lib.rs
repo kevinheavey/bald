@@ -150,9 +150,10 @@ impl Acc {
         // and only for a segment that command declares. Both are cheap to
         // check here, and silently ignoring either would leave a section out
         // of every segment.
+        let segments: std::collections::HashSet<_> = self.phdrs.iter().map(|segment| &segment.name).collect();
         for cmd in &self.commands {
             for name in cmd.phdrs() {
-                let declared = self.phdrs.iter().any(|d| &d.name == name);
+                let declared = segments.contains(name);
                 // `:NONE`, undeclared, puts the section in no segment.
                 if name == "NONE" && !declared {
                     continue;

@@ -70,6 +70,7 @@ fn customs<'a>(frames: &sections::Frames<'a>, o: &mut Object<'a>) -> Result<Cust
 
 fn features(bytes: &[u8], o: &mut Object<'_>) -> Result<()> {
     let mut s = Reader::new(bytes);
+    let mut seen: hashbrown::HashSet<_> = o.features.iter().map(|(_, feature)| feature.clone()).collect();
     for _ in 0..s.u32()? {
         // Current wasm-ld knows only used (+) and
         // disallowed (-) features, not LLVM 18's
@@ -81,10 +82,7 @@ fn features(bytes: &[u8], o: &mut Object<'_>) -> Result<()> {
         // (`-mcpu=bleeding-edge`) still have one memory,
         // and a second one is refused where it is read.
         let feature = s.name()?;
-        ensure!(
-            o.features.iter().all(|(_, seen)| *seen != feature),
-            "target features section contains repeated feature \"{feature}\""
-        );
+        ensure!(seen.insert(feature.clone()), "target features section contains repeated feature \"{feature}\"");
         if feature == "memory64" && policy == crate::object::FeaturePolicy::Used {
             o.memory64 = true;
         }

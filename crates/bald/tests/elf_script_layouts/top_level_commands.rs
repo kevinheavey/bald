@@ -530,3 +530,30 @@ fn lld_input_replay_preserves_symbol_and_output_history() {
         assert!(symbols.lines().any(|line| line.split_whitespace().eq([name, "A", value])), "{name}: {symbols}");
     }
 }
+
+/// Each `NOCROSSREFS` group checks its own sections only, and a reference
+/// that two groups forbid is reported for the first group.
+#[test]
+fn many_nocrossrefs_groups_are_checked_in_order() {
+    let source: String = (0..200)
+        .map(|index| {
+            let to = if index == 150 { 151 } else { index };
+            format!(".section .s{index},\"a\"\n.Ls{index}: .quad .Ls{to}\n.quad _start\n")
+        })
+        .collect();
+    let case = BinCase::assembled("n.o", &format!(".globl _start\n_start: ret\n{source}"));
+    let outputs: String = (0..200).map(|index| format!(".s{index} : {{ *(.s{index}) }} ")).collect();
+    let script = |groups: &str| format!("{groups}\nSECTIONS {{ .text : {{ *(.text) }} {outputs} }}\n");
+    let apart: String = (0..198).map(|index| format!("NOCROSSREFS(.s{index} .s{})\n", index + 2)).collect();
+    case.write("apart.ld", &script(&apart));
+    case.link("ld", &["-T", "apart.ld", "n.o", "-o", "out"]);
+    let to = "NOCROSSREFS_TO(.s150 .s151 .s152)\n";
+    case.write("to.ld", &script(&format!("{apart}{to}")));
+    case.link("ld", &["-T", "to.ld", "n.o", "-o", "out"]);
+    for group in ["NOCROSSREFS(.s151 .s9 .s150)", "NOCROSSREFS_TO(.s151 .s9 .s150)"] {
+        case.write("bad.ld", &script(&format!("{apart}{group}\nNOCROSSREFS(.s150 .s151)")));
+        let out = case.run("ld", &["-T", "bad.ld", "n.o", "-o", "out"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains("in section .s150 references"), "{error}");
+    }
+}

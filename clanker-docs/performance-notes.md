@@ -15171,3 +15171,25 @@ identical code, and files that include each other twice. Most are linear or capp
   to each other in turn, 8,000 links took 1.07 s, and take 0.04. After three scans, the chain is followed (`chase_metadata`).
 
 The search for slow names also found a name with a letter outside ASCII (`??_7B@@6é@`) on which the demangler of Microsoft names panicked.
+
+A thirteenth audit swept names that collide in hash tables, CodeView and unwind data, and options and script commands given thousands of times. The
+rest were linear or as fast as the linkers they imitate. These compared each item with all before it, or all of another list:
+
+| Given 16,000 times, if not otherwise stated | Before | After |
+|---|---:|---:|
+| File names of one hash in a PDB's `/names` (60,000) | 0.98 s | 0.11 s |
+| Names of one hash in `--gdb-index` (60,000) | 1.82 s | 0.03 s |
+| `PHDRS` declarations, each used by one section | 2.0 s | 0.36 s |
+| `:name`s of one section (GNU mode) | 4.0 s | 1.17 s |
+| Empty outputs with `AT` beside a `PHDRS` (LLD mode) | 0.67 s | 0.16 s |
+| Empty outputs that define a symbol (GNU mode) | 1.18 s | 0.19 s |
+| `NOCROSSREFS` groups | 1.53 s | 0.14 s |
+| `--compress-sections` rules | 1.44 s | 0.12 s |
+| Directories of a `/vfsoverlay` | 0.48 s | 0.06 s |
+| `$ld$previous$` directives of a dylib | 0.92 s | 0.19 s |
+| `/pdbstream` names | 0.41 s | 0.26 s |
+| Wasm target features (80,000 in three objects) | 7.27 s | linear |
+
+`bald_symbol_pattern::rules::LastMatch` finds the last of many patterns that matches a name. Still quadratic, at 16,000: `-z
+dead-reloc-in-nonalloc=` rules (4.0 s; their list is in types that proofs read), `MEMORY` regions (1 to 2 s; GNU ld takes longer, as does LLD
+for `>`), `--unique=` patterns (1.2 s; GNU ld 2.2) and chains of `INSERT` (0.5 s; LLD 3.1).

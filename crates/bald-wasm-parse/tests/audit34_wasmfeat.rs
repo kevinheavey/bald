@@ -34,3 +34,17 @@ fn target_features_section_rejects_repeated_feature() {
     let bytes = object_with_features(&[(b'+', "sign-ext"), (b'-', "atomics")]);
     assert!(parse::parse("distinct.o".into(), &bytes).is_ok());
 }
+
+/// Each name is looked up once: comparing it with all before it took seconds.
+#[test]
+fn many_features_are_read_in_order() {
+    let names: Vec<String> = (0..200_000).map(|index| format!("feature-{index}")).collect();
+    let mut features: Vec<_> = names.iter().map(|name| (b'+', name.as_str())).collect();
+    let bytes = object_with_features(&features);
+    let object = parse::parse("many.o".into(), &bytes).unwrap();
+    assert!(object.features.iter().map(|(_, name)| name.as_str()).eq(names.iter().map(String::as_str)));
+    features.push((b'-', "feature-7"));
+    let bytes = object_with_features(&features);
+    let error = parse::parse("repeated.o".into(), &bytes).err().unwrap();
+    assert!(format!("{error:#}").contains("repeated feature \"feature-7\""), "{error:#}");
+}

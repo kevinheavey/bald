@@ -66,23 +66,16 @@ pub fn compress_sections_with_sources<'link>(
     // for `.debug*`, and a later `--compress-sections` rule overrides it —
     // including with `none`, which is how a build compresses everything but
     // one section.
-    let scheme_of = |name: &[u8]| {
-        let mut scheme = if name.starts_with(b".debug") { debug } else { bald_args_elf::DebugCompress::None };
-        for (pat, s) in rules {
-            if pat.matches(name) {
-                scheme = *s;
-            }
-        }
-        scheme
+    let last = bald_symbol_pattern::rules::LastMatch::new(rules.iter().map(|(pattern, _)| pattern));
+    let scheme_of = |name: &[u8]| match last.find(name) {
+        Some(rule) => rules[rule].1,
+        None if name.starts_with(b".debug") => debug,
+        None => bald_args_elf::DebugCompress::None,
     };
     if layout.relocation.lld && !rules.is_empty() {
         for section in layout.relocation.outsecs {
             if section.flags & SHF_ALLOC != 0
-                && rules
-                    .iter()
-                    .rev()
-                    .find(|(pattern, _)| pattern.matches(&section.name))
-                    .is_some_and(|(_, scheme)| *scheme != bald_args_elf::DebugCompress::None)
+                && last.find(&section.name).is_some_and(|rule| rules[rule].1 != bald_args_elf::DebugCompress::None)
             {
                 bail!(
                     "--compress-sections: section '{}' with the SHF_ALLOC flag cannot be compressed",

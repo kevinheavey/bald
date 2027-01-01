@@ -592,3 +592,20 @@ fn lld_empty_input_members_keep_an_empty_load() {
     assert_eq!(headers.len(), 1);
     assert_eq!((headers[0].p_type, headers[0].p_filesz, headers[0].p_memsz), (bald_elf_types::PT_LOAD, 0, 0));
 }
+
+/// Many names, repeated ones among them, on one section and in the
+/// declarations: GNU takes each declaration of a name, and a header once.
+#[test]
+fn many_names_select_their_declarations() {
+    const MANY: usize = 200;
+    let declarations: String = (0..MANY).map(|index| format!("p{} PT_NOTE; ", index % 150)).collect();
+    let tags: String = (0..MANY).map(|index| format!(":p{} ", index * 7 % 100)).collect();
+    for lld in [false, true] {
+        let sections = script(&declarations, &tags, lld);
+        let members = phdr_members(&sections, &[output(4096)], &ORDER).unwrap();
+        for (index, members) in members.iter().enumerate() {
+            let named = index % 150 < 100 && (!lld || index < 150);
+            assert_eq!(members, if named { &[0][..] } else { &[] }, "{index}, lld {lld}");
+        }
+    }
+}

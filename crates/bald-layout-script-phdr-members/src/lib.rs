@@ -5,6 +5,7 @@ use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, PT_TLS, SHF_ALLOC, SHF
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan, SectionNames};
 use bald_script_sections::{Command, Sections};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// PT_ARM_EXIDX, and PT_X86_64_UNWIND, as a `PHDRS` type number.
 const PT_UNWIND_TABLE: u32 = 0x7000_0001;
@@ -89,6 +90,27 @@ fn collect(
     }
 }
 
+/// For each script command, the LOAD that its `:name`s, or the last ones
+/// before it, place a section in.
+pub fn load_bindings(sc: &Sections) -> Vec<Option<usize>> {
+    let mut loads = FxHashMap::<&bald_script_name::Name, usize>::default();
+    for (index, declaration) in sc.phdrs().iter().enumerate() {
+        if declaration.p_type == PT_LOAD {
+            loads.entry(&declaration.name).or_insert(index);
+        }
+    }
+    let mut last = None;
+    let bindings = sc.commands().iter().map(|command| {
+        if let Command::Output(output) = command
+            && !output.phdrs.is_empty()
+        {
+            last = output.phdrs.iter().rev().find_map(|name| loads.get(name).copied());
+        }
+        last
+    });
+    bindings.collect()
+}
+
 fn collect_for<const LLD: bool>(
     sc: &Sections,
     outsecs: &[OutputSection],
@@ -99,31 +121,38 @@ fn collect_for<const LLD: bool>(
 ) -> Result<Vec<Vec<usize>>> {
     let decls = sc.phdrs();
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); decls.len()];
+    // Each name's first declaration, and the next one of the same name.
+    let mut firsts = FxHashMap::<&bald_script_name::Name, usize>::default();
+    let mut nexts = vec![None; decls.len()];
+    for (index, declaration) in decls.iter().enumerate().rev() {
+        nexts[index] = firsts.insert(&declaration.name, index);
+    }
     let assigned = |names: &[bald_script_name::Name]| -> Result<Option<Vec<usize>>> {
         if names.is_empty() {
             return Ok(None);
         }
         let mut assigned = Vec::new();
         for name in names {
-            let mut found = false;
-            for (index, declaration) in decls.iter().enumerate() {
-                if declaration.name == *name {
-                    found = true;
-                    if LLD {
-                        // Repeating a tag still makes it the final placement
-                        // owner; header membership itself remains unique.
-                        assigned.retain(|&previous| previous != index);
-                        assigned.push(index);
-                    } else if !assigned.contains(&index) {
-                        assigned.push(index);
-                    }
-                    if LLD {
-                        break;
-                    }
-                }
-            }
-            if !found && name != "NONE" {
+            let first = firsts.get(name).copied();
+            if first.is_none() && name != "NONE" {
                 return Err(bald_error::implementation::message(format!("linker script: no PHDRS segment `{name}`")));
+            }
+            if LLD {
+                assigned.extend(first);
+            } else {
+                assigned.extend(std::iter::successors(first, |&index| nexts[index]));
+            }
+        }
+        // Header membership is unique. In LLD, repeating a tag still makes it
+        // the final placement owner.
+        if assigned.len() > 1 {
+            let mut seen = FxHashSet::default();
+            if LLD {
+                assigned.reverse();
+            }
+            assigned.retain(|&index| seen.insert(index));
+            if LLD {
+                assigned.reverse();
             }
         }
         Ok(Some(assigned))

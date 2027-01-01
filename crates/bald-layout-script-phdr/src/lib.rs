@@ -12,7 +12,7 @@ use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_output::{FinalLayout, congruent};
 use bald_layout_script_phdr_members::{
-    base_after_tbss, load_members_with_anchors, phdr_members, phdr_members_with_anchors, trips_loaders,
+    base_after_tbss, load_bindings, load_members_with_anchors, phdr_members, phdr_members_with_anchors, trips_loaders,
 };
 use bald_layout_script_state::{ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::{Command, Sections};
@@ -78,12 +78,13 @@ impl LldLoadLmas {
             return Ok(None);
         }
         let mut groups = load_members_with_anchors(sc, outputs, order, &[])?.owners;
+        let mut bindings = None;
         for &section in order {
             let output = &outputs[section];
             if output.size == 0
                 && let Some(command) = output.script_index()
             {
-                groups[section.index()] = load_binding(sc, command);
+                groups[section.index()] = bindings.get_or_insert_with(|| load_bindings(sc))[command];
             }
         }
         let explicit = outputs
@@ -121,16 +122,6 @@ impl LldLoadLmas {
         }
         anchor.get_or_insert((*proposed, None)).0.inherit(proposed.vma)
     }
-}
-fn load_binding(sc: &Sections, command: usize) -> Option<usize> {
-    let output = sc.commands()[..=command].iter().rev().find_map(|command| {
-        if let Command::Output(output) = command { (!output.phdrs.is_empty()).then_some(output) } else { None }
-    })?;
-    output
-        .phdrs
-        .iter()
-        .rev()
-        .find_map(|name| sc.phdrs().iter().position(|decl| decl.name == *name && decl.p_type == PT_LOAD))
 }
 
 /// A LOAD declaration and its (file-order position, section index) members.

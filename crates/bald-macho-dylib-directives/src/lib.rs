@@ -285,6 +285,8 @@ struct Moved {
     libraries: Vec<MachoDylib>,
     /// Where each is, by its install name: one library can name thousands.
     by_name: FxHashMap<String, usize>,
+    /// The names of `MachoDylib::thread_local_exports`, once one is asked for.
+    thread_locals: Option<FxHashSet<Vec<u8>>>,
 }
 
 /// `$ld$previous$<install name>$<compatibility version>$<platform>$<start>$<end>$<symbol>$`:
@@ -346,6 +348,10 @@ fn previous(
         return;
     }
     hidden.insert(symbol.as_bytes().to_vec());
+    let thread_locals = moved
+        .thread_locals
+        .get_or_insert_with(|| dylib.thread_local_exports.iter().map(|name| name.to_vec()).collect());
+    let thread_local = thread_locals.contains(symbol.as_bytes());
     let library = match moved.by_name.get(install) {
         Some(&index) => &mut moved.libraries[index],
         None => {
@@ -370,7 +376,7 @@ fn previous(
             moved.libraries.last_mut().unwrap()
         }
     };
-    if dylib.thread_local_exports.iter().any(|name| name == symbol.as_bytes()) {
+    if thread_local {
         library.thread_local_exports.push(symbol.as_bytes().to_vec());
     }
     library.exports.push(symbol.as_bytes().to_vec());
@@ -537,6 +543,23 @@ mod tests {
         apply(&mut late, MACOS_13);
         assert_eq!(late.install_name, "/usr/lib/libldm.dylib");
         assert_eq!(names(&late), ["_crfn"]);
+    }
+
+    /// A moved name stays thread-local, and each is looked up once.
+    #[test]
+    fn moved_names_keep_their_thread_locals() {
+        const NAMES: usize = 100_000;
+        let directives: Vec<_> =
+            (0..NAMES).map(|i| format!("$ld$previous$/usr/lib/libmoved{}.dylib$$1$10.0$14.0$_s{i}$", i % 2)).collect();
+        let symbols: Vec<_> = (0..NAMES).map(|i| format!("_s{i}")).collect();
+        let mut dylib = stub(&symbols.iter().chain(&directives).map(String::as_str).collect::<Vec<_>>());
+        dylib.thread_local_exports = (0..NAMES).filter(|i| i % 4 < 2).map(|i| format!("_s{i}").into_bytes()).collect();
+        let moved = apply(&mut dylib, MACOS_13);
+        assert_eq!(moved.len(), 2);
+        for (library, moved) in moved.iter().enumerate() {
+            let expected: Vec<_> = (library..NAMES).step_by(4).map(|i| format!("_s{i}").into_bytes()).collect();
+            assert_eq!(moved.thread_local_exports.iter().map(|name| name.to_vec()).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use anyhow::{Context, Result, ensure};
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use yaml::Kind;
@@ -30,13 +31,15 @@ pub(crate) enum Redirect {
 struct Node {
     name: OsString,
     children: Vec<Node>,
+    /// The first child directory of each name.
+    directories: HashMap<OsString, usize>,
     entry: Option<usize>,
 }
 
 impl Node {
     fn directory(&mut self, name: &OsStr) -> &mut Self {
-        let index = self.children.iter().position(|n| n.entry.is_none() && n.name == name);
-        let index = index.unwrap_or_else(|| {
+        let index = self.directories.get(name).copied().unwrap_or_else(|| {
+            self.directories.insert(name.to_owned(), self.children.len());
             self.children.push(Node { name: name.to_owned(), ..Self::default() });
             self.children.len() - 1
         });
@@ -51,7 +54,7 @@ impl Node {
             if components.peek().is_some() || entry.is_none() {
                 node = node.directory(name);
             } else {
-                node.children.push(Node { name: name.to_owned(), entry, children: Vec::new() });
+                node.children.push(Node { name: name.to_owned(), entry, ..Self::default() });
             }
         }
     }

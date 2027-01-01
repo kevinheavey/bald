@@ -17,6 +17,8 @@ pub struct PassIndex {
     pub insert_keys: OnceCell<bald_layout_insert_contract::bounds::ReplayKeys>,
     /// The outputs' commands, with the outputs' positions in the layout order.
     pub command_places: OnceCell<Vec<(usize, usize)>>,
+    /// The outputs by name.
+    pub names: crate::names::SectionNames,
 }
 impl PassIndex {
     /// Whether the empty `section` is stripped, as `ask` first said: each

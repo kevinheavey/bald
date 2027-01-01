@@ -80,3 +80,23 @@ fn contents_only_files_keep_first_entry_status_ownership() {
         );
     }
 }
+
+/// A directory named again adds to the first of its name, among many.
+#[test]
+fn many_directories_merge_by_name() {
+    let cwd = std::env::current_dir().unwrap();
+    let directory = |index: usize, file: &str| {
+        format!(
+            "{{type: directory, name: d{index}, contents: [{{type: file, name: {file}.obj, external-contents: {file}{index}.obj}}]}}"
+        )
+    };
+    let roots: Vec<_> =
+        (0..3_000).map(|index| directory(index, "a")).chain((0..3_000).map(|index| directory(index, "b"))).collect();
+    let overlay = Overlay::parse(&format!("version: 0\nroots: [{}]", roots.join(", ")), Path::new("map.yaml")).unwrap();
+    for index in [0, 1, 1_499, 2_999] {
+        for file in ["a", "b"] {
+            let query = cwd.join(format!("d{index}/{file}.obj"));
+            assert_eq!(overlay.resolve(&query, |_| true), cwd.join(format!("{file}{index}.obj")));
+        }
+    }
+}

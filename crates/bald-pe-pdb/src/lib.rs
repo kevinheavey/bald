@@ -20,7 +20,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail, ensure};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 #[cfg(test)]
 const BLOCK: usize = 4096;
@@ -34,7 +34,7 @@ pub struct BuildOptions<'a> {
     pub type_imports: &'a [Vec<bald_pdb_model::TypeImport>],
     /// Linker-defined publics, including when no input object has a module.
     pub publics: &'a [bald_pdb_model::PublicSymbol<'a>],
-    pub incremental_inputs: Option<&'a rustc_hash::FxHashSet<String>>,
+    pub incremental_inputs: Option<&'a FxHashSet<String>>,
     pub page_size: Option<u32>,
     /// Final image directory, used after the recorded and object-relative PDB paths.
     pub type_server_dir: Option<&'a std::path::Path>,
@@ -614,8 +614,9 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     drop(section_map);
     let crc_positions = rows.crc_positions(&streams[3], options.incremental_inputs.is_some())?;
     let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
+    let mut taken: FxHashSet<_> = named.iter().map(|(name, _)| name.clone()).collect();
     for (name, content) in options.named_streams {
-        anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
+        anyhow::ensure!(taken.insert(name.clone()), "Stream already exists: {name}");
         named.push((name.clone(), u32::try_from(streams.len())?));
         streams.push(content.clone());
     }
