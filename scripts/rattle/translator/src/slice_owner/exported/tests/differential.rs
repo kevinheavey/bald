@@ -13,6 +13,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_comparisons", &["bstr"], 520),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
+    ("byte_inputs", &["bstr"], 640),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     (

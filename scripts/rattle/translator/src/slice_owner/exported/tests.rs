@@ -82,6 +82,13 @@ compare!(Packet, [u8]);
 compare!(Packet, &'a [u8]);
 "#;
 
+const INPUT: &str = r#"
+impl AsRef<[u8]> for Packet {
+    fn as_ref(&self)->&[u8] { self.raw() }
+}
+pub fn search<'a,T:?Sized+AsRef<[u8]>>(input:&'a T)->&'a [u8] {input.as_ref()}
+"#;
+
 fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package> {
     let src = root.join("source");
     fs::create_dir_all(&src)?;
@@ -98,7 +105,7 @@ fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package
 #[test]
 fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let p = package(tmp.path(), API, BUFFER, COMPARE)?;
+    let p = package(tmp.path(), API, &format!("{BUFFER}{INPUT}"), COMPARE)?;
     let dir = tmp.path().join("client");
     fs::create_dir(&dir)?;
     let input = r#"
@@ -107,6 +114,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
         pub fn read_field<'a>(field:&&'a Packet)->&'a Packet { field }
+        pub fn storage(input:&[u8])->&[u8] { renamed::search(Packet::read(input)) }
         pub fn copied(input:Option<&Packet>)->Option<Buffer> { input.map(Packet::to_owned) }
         pub fn copied_via_trait(input:Option<&Packet>)->Option<Buffer> { input.map(ToOwned::to_owned) }
         pub fn ordinary<'a>(input:&&'a Packet)->&'a Packet { ToOwned::to_owned(input) }
@@ -129,6 +137,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
     let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
     assert_eq!(report["details"]["comparisons"], 2);
+    let inputs = edits.iter().find(|e| e["rule"] == "borrowed byte inputs").context("missing byte inputs")?;
+    assert_eq!(inputs["shared_carrier"], "crate::__BaldSharedPacket");
     let labels = BTreeMap::from([("wire".into(), label)]);
     let (client, changes) = crate::emit::generate(tmp.path(), "reader", &g["reader"], &labels, &r)?;
     ensure!(changes.iter().any(|e| e["rule"] == "borrowed byte string consumers"), "missing view consumer");
@@ -207,6 +217,12 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
         "unsupported comparison delegation",
     )?;
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
+    reject(
+        API,
+        &format!("{BUFFER}{}", INPUT.replace("self.raw()", "&self.raw()[1..]")),
+        COMPARE,
+        "non-forwarding slice accessor",
+    )?;
     reject(
         API,
         &format!("{BUFFER}\nimpl Drop for Buffer {{fn drop(&mut self){{}}}}")

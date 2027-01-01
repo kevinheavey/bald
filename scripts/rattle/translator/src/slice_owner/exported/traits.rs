@@ -237,6 +237,10 @@ pub(super) fn convert(
                     // Borrow the original storage, even if the reference
                     // itself is held by a short-lived local or a closure.
                     let name = &m.sig.ident;
+                    if tr == "core::convert::AsRef" {
+                        ensure!(name == "as_ref", "unexpected byte input conversion");
+                        rules.insert("core::convert::AsRef<[u8]>".into());
+                    }
                     let ty = f.view(false, "'a");
                     projection = format!(
                         "\nimpl<'a> {ty} {{ #[doc(hidden)] #[inline] pub fn __bald_{name}(self) -> &'a [u8] {body} }}\n"

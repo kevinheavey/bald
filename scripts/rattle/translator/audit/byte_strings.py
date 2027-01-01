@@ -14,7 +14,8 @@ import research
 from verified import ROOT, TARGET, WORKSPACE, completed, package, tree_hash
 
 REQUEST = "bstr@1.13.1"
-DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_ranges", "byte_records")
+DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_ranges",
+          "byte_records", "byte_inputs")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 
 
@@ -58,7 +59,8 @@ def validate_provider(entry):
             or details["query_key"] != "bstr::bstring::BString" or not details["cow"]
             or details["comparisons"] != 43 or details["direct_traits"] != 59
             or details["layouts"] != {k: [16, 8] for k in ["Shared", "Unique", "Owned"]}
-            or edits["borrowed byte inputs"]["parameters"] != 13):
+            or edits["borrowed byte inputs"]["parameters"] != 13
+            or edits["borrowed byte inputs"]["shared_carrier"] != "crate::__BaldSharedBStr"):
         raise ValueError("review changed release byte projections")
     return details
 

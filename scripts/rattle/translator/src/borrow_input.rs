@@ -183,7 +183,7 @@ pub(super) fn apply(
     p: &Package,
     r: &Resolver<'_>,
     records: &str,
-    _previous: &[Value],
+    previous: &[Value],
 ) -> Result<Option<Value>> {
     let before = inventory(src, records, false)?;
     if before.is_empty() || p.edition == "2015" {
@@ -197,11 +197,32 @@ pub(super) fn apply(
     let expected = relocated(&chosen, &edits)?;
     let old = [r.forward(id, p, src, false)?, r.forward(id, p, src, true)?];
     let mutable = chosen.values().filter(|v| v.mutable).count();
-    let helper = match mutable {
+    let mut helper = match mutable {
         0 => HELPER.into(),
         n if n == chosen.len() => UNIQUE.into(),
         _ => format!("{HELPER}\n{UNIQUE}"),
     };
+    // A public view already represents the reference. Borrowing that
+    // carrier again here would restrict the result to a local temporary.
+    // Only the provider rule can certify the original AsRef<[u8]> body.
+    let mut carrier = None;
+    if mutable != chosen.len() {
+        for prior in previous.iter().filter(|change| change["rule"] == "public byte slice carriers") {
+            if let Some(name) = prior["details"]["shared_input"].as_str() {
+                ensure!(carrier.replace(name).is_none(), "ambiguous byte input carrier");
+                helper.push_str(&format!(
+                    "
+impl<'a> Bytes<'a> for {name}<'a> {{
+    #[inline]
+    fn __bald_bytes(self) -> &'a [u8] {{
+        self.__bald_as_ref()
+    }}
+}}
+"
+                ));
+            }
+        }
+    }
     let sites = write(src, &mut edits, &helper)?;
     let mut after = vec![];
     for test in [false, true] {
@@ -220,7 +241,7 @@ pub(super) fn apply(
         "parameters":chosen.len(),"views":chosen.values().map(|i|i.views.len()).sum::<usize>(),
         "forwarded":chosen.values().map(|i|i.forwarded.len()).sum::<usize>(),
         "from":chosen.values().filter(|i|i.from).count(),"tracked_references":tracked,
-        "mutable":mutable,"helper_sha256":digest_bytes(helper.as_bytes()),
+        "mutable":mutable,"helper_sha256":digest_bytes(helper.as_bytes()), "shared_carrier":carrier,
         "verification":"rustc checked the view trait, each conversion site and each forwarding edge before and after translation in both library and test builds.",
         "limit":"The generic parameter becomes the borrow itself. Shared inputs support str, byte slices and sized AsRef values. A single AsMut conversion consumes a fresh mutable borrow. Check explicit generic arguments, implicit reborrows and other unsized callers separately."
     })))

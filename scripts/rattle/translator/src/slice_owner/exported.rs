@@ -324,7 +324,9 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     text.push_str(&support);
     fs::write(&root, &text)?;
     let traits = inv.files.values().map(|file| file.impls.len()).sum::<usize>();
+    let input = rules.contains("core::convert::AsRef<[u8]>").then(|| family.carrier("Shared"));
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
+        "shared_input":input,
         "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts, "query_key":query_key,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }
