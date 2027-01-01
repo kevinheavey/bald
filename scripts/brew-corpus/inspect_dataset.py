@@ -160,7 +160,7 @@ def check(place):
     sources = {}
     for row in texts:
         info = dict(name=row["formula"], source=dict(url=row["source"], checksum=row["sha256"]))
-        if problem := dataset.fetch_source(info):
+        if problem := dataset.fetch_source(info, attempts=2):
             print(f"  not searched, so that more texts may be reported: {row['formula']}: {problem}")
         else:
             sources[row["sha256"]] = dataset.source_path(info)

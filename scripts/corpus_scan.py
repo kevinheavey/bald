@@ -74,7 +74,8 @@ def no_address(text, domains):
     So are names of up to four letters at a domain of three parts or more that are all of one letter but the last, `ZQH@2.3.ZS`.
     Machine code has them with names of up to eight letters, of which some are digits or capitals, `8-im8NE@8.in`.
     No part of a domain starts or ends with a hyphen. A name of up to eight letters at a domain that does not exist is chance, unless the
-    domain is one of those for private networks, and so is one of up to three at a domain in mixed case, `m0M@Gz.RS`.
+    domain is one of those for private networks, and so is one of up to three at a domain in mixed case, `m0M@Gz.RS`, for which
+    `Example.Com` counts if the name has less than three.
     A longer name is always reported, and so is a short one at what can be a domain."""
     user, _, domain = text.decode("latin-1").partition("@")
     if user.endswith(".") or len(text) <= 6 or user.endswith("Olyq") and "UfhvihU" not in user:
@@ -90,7 +91,7 @@ def no_address(text, domains):
     exists = any(last[:end] in domains for end in range(2, len(last)+1))
     if len(user) <= 8 and not exists and not last.startswith(PRIVATE_DOMAINS):
         return True
-    return len(user) <= 3 and domain not in (domain.lower(), domain.upper(), domain.title())
+    return len(user) <= 3 and domain not in (domain.lower(), domain.upper(), *([domain.title()] if len(user) == 3 else []))
 
 
 def endings(what, text):

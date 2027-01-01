@@ -118,7 +118,7 @@ def address(url):
 UNREACHED = {}
 
 
-def fetch_source(info):
+def fetch_source(info, attempts=7):
     """Download a formula's source archive. The problem, or None. One that may pass is noted in `UNREACHED`."""
     if info["name"] in UNREACHED:
         return UNREACHED[info["name"]]
@@ -130,7 +130,7 @@ def fetch_source(info):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
     problem, gone, part = None, True, path.with_name(f".{path.name}.{os.getpid()}")
-    for attempt in range(7):
+    for attempt in range(attempts):
         try:
             if attempt % 2:     # Some servers refuse the TLS of Python's OpenSSL. Homebrew uses this program, too.
                 subprocess.run(["/usr/bin/curl", "-fsSL", "--proto-redir", "=https,http", "-A", "link-corpus", "-m", "600", "-o", part, "--", address(source["url"])],
