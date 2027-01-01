@@ -501,13 +501,14 @@ theorem push_exact (w : Waiting) (good : Good w) (v : Visit) (s : Std.U32) (m i 
 def Before (x y : Nat × Nat) : Prop := x.1 < y.1 ∨ (x.1 = y.1 ∧ x.2 ≤ y.2)
 
 theorem refill_none (w : Waiting) (none_ : w.later.entries = []) :
-    Waiting.refill w = ok (none,{ w with later := ⟨[],w.later.allocated⟩ }) := by
+    Waiting.refill w = ok (.Err bald_failure.Failure.Malformed,{ w with later := ⟨[],w.later.allocated⟩ }) := by
   unfold Waiting.refill
-  simp only [BTreeMap.pop_first,none_,List.head?_nil,List.tail_nil,bind_ok,uncurry,core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual]
+  simp only [BTreeMap.pop_first,none_,List.head?_nil,List.tail_nil,bind_ok,uncurry,core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
 
 /-- The next visit's references become the current ones. -/
 theorem refill_exact (w : Waiting) (good : Good w) (empty : ScanTies.all w.current = []) (some_ : w.later.entries ≠ []) :
-    ∃ u, Waiting.refill w = ok (some (),u) ∧ Good u ∧ (waits u).Perm (waits w) ∧ ScanTies.all u.current ≠ [] ∧
+    ∃ u, Waiting.refill w = ok (.Ok (),u) ∧ Good u ∧ (waits u).Perm (waits w) ∧ ScanTies.all u.current ≠ [] ∧
       u.buckets.val.length = w.buckets.val.length := by
   obtain ⟨⟨k,b⟩,es,join⟩ := List.exists_cons_of_ne_nil some_
   have mem : (k,b) ∈ w.later.entries := by rw [join]; simp
@@ -531,7 +532,7 @@ theorem refill_exact (w : Waiting) (good : Good w) (empty : ScanTies.all w.curre
     ⟨fine,ordered,first,?_,apart,?_,?_⟩,?_,?_,size⟩
   · unfold Waiting.refill
     have at_ := (alloc.vec.Vec.index_mut_slice_index w.buckets b).trans at_
-    simp only [BTreeMap.pop_first,join,List.head?_cons,List.tail_cons,bind_ok,uncurry,core.option.TryOption.branch,core.option.Try.branch,at_,core.mem.take,
+    simp only [BTreeMap.pop_first,join,List.head?_cons,List.tail_cons,bind_ok,uncurry,core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,at_,core.mem.take,
       alloc.vec.Vec.Insts.CoreDefaultDefault.default,made]
     rcases w.last with _ | ⟨last,_⟩
     · simp [core.option.Option.filter]
@@ -614,7 +615,7 @@ theorem pop_exact (w : Waiting) (good : Good w) :
     by_cases l : w.later.entries = []
     · refine ⟨fun _ => ⟨{ w with later := ⟨[],w.later.allocated⟩ },?_,?_,by simp [waits,e,rows]⟩,fun h => absurd (by simp [waits,e,l,rows]) h⟩
       · rw [refill_none w l]
-        simp only [bind_ok,uncurry,core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual]
+        simp only [bind_ok,uncurry,core.result.Result.ok,core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual]
       · exact { good with ordered := .nil, ahead := by simp, inside := by simp, apart := .nil, used := by simp, last := fun p h => l ▸ good.last p h }
     · obtain ⟨u,run,good',perm,some_,size⟩ := refill_exact w good e l
       refine ⟨fun h => ?_,fun _ => ?_⟩
@@ -624,7 +625,7 @@ theorem pop_exact (w : Waiting) (good : Good w) :
       · obtain ⟨v,s,i,t,z,run',good'',perm',low,least,now,size'⟩ := popped u good' some_
         refine ⟨v,s,i,t,z,?_,good'',perm.symm.trans perm',low,fun y m => least y (perm.symm.mem_iff.mp m),now,size'.trans size⟩
         rw [run]
-        simp only [bind_ok,uncurry,core.option.TryOption.branch,core.option.Try.branch] at run' ⊢
+        simp only [bind_ok,uncurry,core.result.Result.ok,core.option.TryOption.branch,core.option.Try.branch] at run' ⊢
         exact run'
 
 /-- `discard_current` drops only references to that member, and only the current visit's. -/
