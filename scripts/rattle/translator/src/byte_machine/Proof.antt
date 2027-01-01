@@ -123,7 +123,7 @@ pub @prefix@rattle_byte_machine-@step@-returns {𝓁} : @prefix@rattle_byte_mach
     let a = k.args in
     let s = a.@state@.old in
     let c = a.@point@.old in
-    let b = a.b in
+    let b = a.@byte@ in
     let j = k.element-value.value in
     let t = k.element-value-2.value in
     let d = k.if-@state@-eq@accept@.@point@ in
@@ -134,12 +134,13 @@ pub @prefix@rattle_byte_machine-@step@-returns {𝓁} : @prefix@rattle_byte_mach
         (step classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch))
 
 pub @prefix@@caller@-loop-@index@-init {𝓁} : @prefix@@caller@-loop-@index@-init-goal {𝓁}
-@prefix@@caller@-loop-@index@-init _ _ = inl refl
+@prefix@@caller@-loop-@index@-init@generic_arg@ _ = inl refl
 
 pub @prefix@@caller@-loop-@index@-preserved {𝓁} : @prefix@@caller@-loop-@index@-preserved-goal {𝓁}
-@prefix@@caller@-loop-@index@-preserved _ k =
+@prefix@@caller@-loop-@index@-preserved@generic_arg@ k =
     (k.@step@.ensures.value k.loop-@index@.invariant).1 k.if-@s@-eq@reject@.is
 
 pub @prefix@@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
-@prefix@@caller@-from_u32_unchecked-@ch@-requires _ k =
-    (k.@step@.ensures.value k.loop-@index@.invariant).0 k.if-@s@-eq@accept@.is
+@prefix@@caller@-from_u32_unchecked-@ch@-requires@generic_arg@ k =
+    let scalar = (k.@step@.ensures.value k.loop-@index@.invariant).0 k.if-@s@-eq@accept@.is in
+    grind_qf only scalar

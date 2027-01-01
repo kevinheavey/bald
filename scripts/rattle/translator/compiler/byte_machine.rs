@@ -4,6 +4,7 @@ use super::{
     DefKind, ExprKind, LocalDefId, Res, TyCtxt, TypeckResults, Visitor, bindings, hir, intravisit, location, ty,
 };
 use rustc_span::sym;
+use ty::consts::ConstExt;
 
 #[derive(Default)]
 struct Sites {
@@ -91,6 +92,9 @@ pub(super) fn inspect<'tcx>(
     ck: &TypeckResults<'tcx>,
     e: &'tcx hir::Expr<'tcx>,
 ) -> Option<()> {
+    if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
+        return lookup(tcx, owner, ck, e);
+    }
     let ExprKind::Call(f, [arg]) = e.kind else { return None };
     if ck.expr_ty(e) != tcx.types.char
         || ck.expr_ty(arg) != tcx.types.u32
@@ -138,5 +142,65 @@ pub(super) fn inspect<'tcx>(
         line.push_str(&format!("\t{site}\t{def}"));
     }
     println!("{line}");
+    Some(())
+}
+
+// A nested transition may be valid only for states reached by its callers.
+// Record the *definitions* of the class and edge tables. Recheck both
+// resolutions and the checked and unchecked operation after inlining.
+fn lookup<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    if e.span.from_expansion() || tcx.def_kind(owner) != DefKind::Fn {
+        return None;
+    }
+    let outer = tcx.parent(owner.to_def_id());
+    if tcx.def_kind(outer) != DefKind::Fn {
+        return None;
+    }
+    let (kind, base, index) = match e.kind {
+        ExprKind::Index(base, index, _)
+            if ck.expr_ty(e) == tcx.types.u8
+                && matches!(*ck.expr_ty(base).kind(),ty::Array(item,n) if item==tcx.types.u8 && n.try_to_target_usize(tcx)==Some(256))
+                && ck.type_dependent_def_id(e.hir_id).is_none() =>
+        {
+            ("class", base, index)
+        }
+        ExprKind::MethodCall(seg, base, [index], _) if seg.ident.name.as_str() == "get_unchecked" => {
+            let d = ck.type_dependent_def_id(e.hir_id)?;
+            if d.krate != tcx.get_diagnostic_item(sym::From)?.krate
+                || !matches!(
+                    tcx.type_of(tcx.inherent_impl_of_assoc(d)?).instantiate_identity().skip_norm_wip().kind(),
+                    ty::Slice(_)
+                )
+                || !matches!(*ck.expr_ty(base).kind(), ty::Ref(_,ty,hir::Mutability::Not) if ty==ty::Ty::new_slice(tcx,tcx.types.u8))
+                || !matches!(*ck.expr_ty(e).kind(), ty::Ref(_,ty,hir::Mutability::Not) if ty==tcx.types.u8)
+            {
+                return None;
+            }
+            ("edge", base, index)
+        }
+        _ => return None,
+    };
+    let ExprKind::Path(q) = &base.kind else { return None };
+    let Res::Def(DefKind::Const, table) = ck.qpath_res(q, base.hir_id) else { return None };
+    if !table.is_local()
+        || tcx.parent(table) != tcx.parent(outer)
+        || ck.expr_ty(index) != tcx.types.usize
+        || !ck.expr_adjustments(index).is_empty()
+        || base.span.from_expansion()
+    {
+        return None;
+    }
+    println!(
+        "byte_lookup\t{kind}\t{}\t{}\t{}\t{}",
+        location(tcx, tcx.def_ident_span(outer)?),
+        location(tcx, tcx.def_ident_span(owner)?),
+        location(tcx, base.span),
+        location(tcx, tcx.def_ident_span(table)?)
+    );
     Some(())
 }

@@ -197,6 +197,25 @@ fn strict_decoder() -> Result<()> {
     Ok(())
 }
 
+fn reject_edit(root: &Path, label: &str, file: &str, from: &str, to: &str) -> Result<String> {
+    let positive = root.join(label.trim_start_matches("//"));
+    let base = fs::read_to_string(positive.join(file))?;
+    assert_eq!(base.matches(from).count(), 1);
+    let bad = tempfile::Builder::new().prefix("invalid_transition_").tempdir_in(root)?;
+    let copy = bad.path().join("octets");
+    fs::create_dir(&copy)?;
+    for name in ["src", "proofs", "specs"] {
+        emit::copy(&positive.join(name), &copy.join(name))?;
+    }
+    fs::copy(positive.join("BUILD.bazel"), copy.join("BUILD.bazel"))?;
+    fs::write(copy.join(file), base.replace(from, to))?;
+    let target = format!("//{}/octets", bad.path().file_name().unwrap().to_string_lossy());
+    let out = Command::new("bazel").current_dir(root).args(["build", "--jobs=1", &target]).output()?;
+    let log = String::from_utf8(out.stderr)?;
+    ensure!(out.status.code() == Some(1), "unexpected build status {}: {log}", out.status);
+    Ok(log)
+}
+
 #[test]
 #[ignore = "stock checker must reject tables admitting surrogates and values above U+10FFFF"]
 fn invalid_transition_proofs() -> Result<()> {
@@ -206,28 +225,13 @@ fn invalid_transition_proofs() -> Result<()> {
     let r = Resolver::new(&g)?;
     let p = locked(tmp.path())?;
     let (label, _) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
-    let positive = root.join(label.trim_start_matches("//"));
-    let file = "src/utf8.rs";
-    let base = fs::read_to_string(positive.join(file))?;
     for (from, to) in [
         ("0, 24, 0, 0, 0, 0, 0, 0, 0, 24,", "0, 24, 0, 0, 0, 0, 0, 24, 0, 24,"),
         ("0, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,", "0, 36, 0, 0, 0, 0, 0, 36, 0, 0, 0, 0,"),
     ] {
-        assert_eq!(base.matches(from).count(), 1);
-        let bad = tempfile::Builder::new().prefix("invalid_scalar_").tempdir_in(&root)?;
-        let copy = bad.path().join("octets");
-        fs::create_dir(&copy)?;
-        for name in ["src", "proofs", "specs"] {
-            emit::copy(&positive.join(name), &copy.join(name))?;
-        }
-        fs::copy(positive.join("BUILD.bazel"), copy.join("BUILD.bazel"))?;
-        fs::write(copy.join(file), base.replace(from, to))?;
-        let target = format!("//{}/octets", bad.path().file_name().unwrap().to_string_lossy());
-        let out = Command::new("bazel").current_dir(&root).args(["build", "--jobs=1", &target]).output()?;
-        let log = String::from_utf8(out.stderr)?;
+        let log = reject_edit(&root, &label, "src/utf8.rs", from, to)?;
         ensure!(
-            out.status.code() == Some(1)
-                && log.contains("/proofs/ByteMachine.antt:")
+            log.contains("/proofs/ByteMachine.antt:")
                 && log.contains("expected type `false ≡ true`")
                 && log.contains("step classes table refl")
                 && log.lines().filter(|s| s.starts_with("error:")).count() == 1
@@ -235,5 +239,146 @@ fn invalid_transition_proofs() -> Result<()> {
             "wrong decoder proof failure: {log}"
         );
     }
+    Ok(())
+}
+
+const LOOPS: &str = r#"
+pub fn accepts(bytes:&[u8],quick:bool) -> bool {
+    fn rapid(input:&[u8])->bool {
+        let mut row=DONE;
+        let mut cursor=0;
+        while cursor<input.len() {
+            let value=input[cursor];
+            if row==DONE && value<128 {
+                cursor+=1;
+                continue;
+            }
+            row = jump(row, value);
+            if row==BAD {return false;}
+            cursor+=1;
+        }
+        row==DONE
+    }
+    fn careful(input:&[u8])->bool {
+        let mut row=DONE;
+        for (pos,&value) in input.iter().enumerate(){
+            row = jump(row, value);
+            if row==BAD || pos==usize::MAX {return false;}
+        }
+        row==DONE
+    }
+    fn jump(row: usize, value: u8) -> usize {
+        let k=TAGS[value as usize];
+        unsafe { *EDGES.get_unchecked(row + k as usize) as usize }
+    }
+    if quick {rapid(bytes)} else {careful(bytes)}
+}
+"#;
+
+#[test]
+fn recheck_calls_and_tables_in_each_loop() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let good = synthetic() + LOOPS;
+    let try_code = |text: &str| -> Result<_> {
+        let p = input(tmp.path(), text)?;
+        let rows = r.discover("octets", &p, &p.src)?;
+        check(&p.src, "octets", &p, &r, &rows)?.context("missed machine")
+    };
+    let plan = try_code(&good)?;
+    let bounds = plan.validator.context("missed inner validator")?;
+    assert_eq!(bounds.edited.matches("EDGES.get_unchecked").count(), 2);
+    assert!(!bounds.edited.contains("jump("));
+    assert_eq!(plan.names["max"], "4");
+    assert_eq!(plan.names["offset"], "1");
+    for different in [
+        good.replace("let mut row=DONE;", "let mut row=0;"),
+        good.replace("row = jump(row, value);", "_ = jump(row, value);"),
+    ] {
+        assert!(try_code(&different)?.validator.is_none());
+    }
+    for (bad, diagnostic) in [
+        (
+            good.replace("let mut cursor=0;", "const TAGS:[u8;256]=[1;256]; let mut cursor=0;"),
+            "inlining changed a byte table",
+        ),
+        (
+            good.replace("if quick {rapid(bytes)}", "let _other=jump; if quick {rapid(bytes)}"),
+            "exactly two local calls",
+        ),
+    ] {
+        let Err(error) = try_code(&bad) else { anyhow::bail!("accepted a lookup with changed resolution") };
+        ensure!(error.to_string().contains(diagnostic), "{error:#}");
+        assert_eq!(fs::read_to_string(tmp.path().join("src/lib.rs"))?, bad);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "stock checker must reject an out-of-bound row even if the decoder never visits it"]
+fn invalid_row_bound() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = input(tmp.path(), &(synthetic() + LOOPS))?;
+    let (label, _) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
+    // Neither row zero nor this entry is reachable. Only the stronger
+    // whole-table bound used by both unchecked loads must stop checking.
+    let log = reject_edit(&root, &label, "src/lib.rs", "[0,1,2,4,2,1]", "[5,1,2,4,2,1]")?;
+    ensure!(
+        log.matches("/proofs/ByteBounds.antt:").count() == 2
+            && log.matches("`true` (expected), right after `bounded 4 (private.EDGES-value").count() == 2
+            && log.contains("refl (k.loop-pos.row +")
+            && log.contains("refl (k.loop-cursor.row +")
+            && log.lines().any(|s| s == "found 2 errors")
+            && !log.contains("/proofs/ByteMachine.antt:"),
+        "wrong lookup proof failure: {log}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "strict stock verdict for renamed transitions in while/for loops"]
+fn strict_closed_lookups() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = input(tmp.path(), &(synthetic() + LOOPS))?;
+    let (label, edits) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
+    ensure!(edits.iter().any(|e| e["rule"] == "byte_machine" && e["checked_lookups"] == 2), "missing closed lookups");
+    let driver = tmp.path().join("main.rs");
+    fs::write(
+        &driver,
+        r#"
+fn main(){
+    let mut accepted=0;
+    for a in 0..256u32 {
+        for b in 0..256u32 {
+            let data=[a as u8,b as u8];
+            let ok=octets::accepts(&data,true);
+            assert_eq!(ok,octets::accepts(&data,false));
+            if ok {accepted+=1;}
+            assert_eq!(octets::read(&data).is_some(),a < 254 || b < 254);
+        }
+    }
+    assert_eq!(accepted,65024);
+    println!("{accepted}");
+}
+"#,
+    )?;
+    crate::compare::run_units(&root, &[("octets".into(), &p, &label)], &driver, Default::default(), tmp.path(), &r)?;
+    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
+    let client = report["client_label"].as_str().context("missing transition client")?;
+    let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
+    ensure!(
+        report["matched"] == true
+            && !exe.with_extension("unproved").try_exists()?
+            && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
+        "missing strict table lookup verdict"
+    );
+    eprintln!("closed table verdict {client}");
     Ok(())
 }

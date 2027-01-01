@@ -1,0 +1,7 @@
+from Prim.Native.Nat use ◌≤◌
+from Rattle.@crate@.crate.given use @prefix@@validator@-block-1-@fast@-given, @prefix@@validator@-block-1-@slow@-given
+
+abbrev pub @prefix@@validator@-block-1-@fast@ {𝓁} : @prefix@@validator@-block-1-@fast@-given {𝓁, _}
+@prefix@@validator@-block-1-@fast@ = record { loop-@fast_i@ = λ x. x.@row@ ≤ @max@; }
+abbrev pub @prefix@@validator@-block-1-@slow@ {𝓁} : @prefix@@validator@-block-1-@slow@-given {𝓁, _}
+@prefix@@validator@-block-1-@slow@ = record { loop-@slow_i@ = λ x. x.@row@ ≤ @max@; }

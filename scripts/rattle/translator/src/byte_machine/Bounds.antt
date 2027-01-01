@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteBounds ⦃this_target : ThisTarget⦄ where
+use Rattle.@crate@.crate.contracts as private
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from native.Bool use leb
+from native.List use get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ◌≡◌, refl
+from Rattle.@crate@.crate.needs use
+    @prefix@@validator@-block-1-@slow@-loop-@slow_i@-init-goal, @prefix@@validator@-block-1-@slow@-loop-@slow_i@-preserved-goal,
+    @prefix@@validator@-block-1-@slow@-get_unchecked-requires-goal
+from Rattle.@crate@.crate.needs use
+    @prefix@@validator@-block-1-@fast@-loop-@fast_i@-init-goal, @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-goal,
+    @prefix@@validator@-block-1-@fast@-get_unchecked-requires-goal
+from Rattle.@crate@.crate.needs use @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-2-goal
+
+abbrev bounded : ℕ → List ℕ → Bool
+bounded _ [] = true
+bounded n (x ∷ xs) = leb x n && bounded n xs
+
+lookup : (n : ℕ) (xs : List ℕ) → bounded n xs ≡ true → (i v : ℕ) → get_elem? xs i ≡ some v → v ≤ n
+lookup n [] h i v e = absurd (grind_qf only e)
+lookup n (x ∷ xs) h zero v e = grind_qf only (h, some-injective x v e)
+lookup n (x ∷ xs) h (suc i) v e = lookup n xs (grind_qf only h) i v e
+
+pub @prefix@@validator@-block-1-@slow@-loop-@slow_i@-init {𝓁} : @prefix@@validator@-block-1-@slow@-loop-@slow_i@-init-goal {𝓁}
+@prefix@@validator@-block-1-@slow@-loop-@slow_i@-init _ = omega
+
+pub @prefix@@validator@-block-1-@slow@-get_unchecked-requires {𝓁} : @prefix@@validator@-block-1-@slow@-get_unchecked-requires-goal {𝓁}
+@prefix@@validator@-block-1-@slow@-get_unchecked-requires k =
+    let prior : k.loop-@slow_i@.@row@ ≤ @max@ = k.loop-@slow_i@.invariant in
+    let small = lookup @offset@ (private.@prefix@@classes@-value {𝓁}) refl k.in-Some.field-0.1.now k.element-value.value k.element-value.is in
+    let end : k.loop-@slow_i@.@row@ + k.element-value.value < @length@ = omega only (prior, small) in end
+
+pub @prefix@@validator@-block-1-@slow@-loop-@slow_i@-preserved {𝓁} : @prefix@@validator@-block-1-@slow@-loop-@slow_i@-preserved-goal {𝓁}
+@prefix@@validator@-block-1-@slow@-loop-@slow_i@-preserved k =
+    lookup @max@ (private.@prefix@@table@-value {𝓁}).now refl (k.loop-@slow_i@.@row@ + k.element-value.value)
+      k.get_unchecked.result.now k.get_unchecked.ensures.value
+
+pub @prefix@@validator@-block-1-@fast@-loop-@fast_i@-init {𝓁} : @prefix@@validator@-block-1-@fast@-loop-@fast_i@-init-goal {𝓁}
+@prefix@@validator@-block-1-@fast@-loop-@fast_i@-init _ = omega
+
+pub @prefix@@validator@-block-1-@fast@-get_unchecked-requires {𝓁} : @prefix@@validator@-block-1-@fast@-get_unchecked-requires-goal {𝓁}
+@prefix@@validator@-block-1-@fast@-get_unchecked-requires k =
+    let prior : k.loop-@fast_i@.@row@ ≤ @max@ = k.loop-@fast_i@.invariant in
+    let small = lookup @offset@ (private.@prefix@@classes@-value {𝓁}) refl k.element-@bytes@.value k.element-value.value k.element-value.is in
+    let end : k.loop-@fast_i@.@row@ + k.element-value.value < @length@ = omega only (prior, small) in end
+
+pub @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-2 {𝓁} : @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-2-goal {𝓁}
+@prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-2 k =
+    lookup @max@ (private.@prefix@@table@-value {𝓁}).now refl (k.loop-@fast_i@.@row@ + k.element-value.value)
+      k.get_unchecked.result.now k.get_unchecked.ensures.value
+
+pub @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved {𝓁} : @prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved-goal {𝓁}
+@prefix@@validator@-block-1-@fast@-loop-@fast_i@-preserved k = k.loop-@fast_i@.invariant

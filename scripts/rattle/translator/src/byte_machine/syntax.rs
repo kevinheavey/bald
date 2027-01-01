@@ -19,21 +19,21 @@ fn array(expr: &Expr) -> Option<Vec<u8>> {
     a.elems.iter().map(number).collect()
 }
 
-fn name(p: &Pat) -> Option<String> {
+pub(super) fn name(p: &Pat) -> Option<String> {
     let Pat::Ident(i) = p else { return None };
     Some(i.ident.to_string())
 }
 
-fn parameter(arg: &FnArg) -> Option<String> {
+pub(super) fn parameter(arg: &FnArg) -> Option<String> {
     let FnArg::Typed(arg) = arg else { return None };
     name(&arg.pat)
 }
 
-fn init(l: &Local) -> Option<&Expr> {
+pub(super) fn init(l: &Local) -> Option<&Expr> {
     Some(l.init.as_ref()?.expr.as_ref())
 }
 
-fn same(actual: &str, expected: &str) -> Result<bool> {
+pub(super) fn same(actual: &str, expected: &str) -> Result<bool> {
     // Compare integer values across radices and underscores, keeping
     // suffixes and the rest of the tokens (including punctuation) exact.
     fn normalized(input: &str) -> Result<Vec<String>> {
@@ -60,7 +60,7 @@ fn same(actual: &str, expected: &str) -> Result<bool> {
     Ok(normalized(actual)? == normalized(expected)?)
 }
 
-fn function(file: &syn::File, pos: usize) -> Option<&ItemFn> {
+pub(super) fn function(file: &syn::File, pos: usize) -> Option<&ItemFn> {
     file.items.iter().find_map(|item| match item {
         Item::Fn(f) if f.sig.ident.span().byte_range().start == pos => Some(f),
         _ => None,
@@ -180,7 +180,7 @@ fn typed_tables(
 
 // Match the arithmetic before attaching a proof to it. This pattern is
 // never emitted. The generated module contains the original text.
-pub(super) fn recognize(text: &str, sites: &Sites) -> Result<Option<Plan>> {
+pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<Plan>> {
     let file = syn::parse_file(text)?;
     let (Some(f), Some(step)) = (function(&file, sites.caller), function(&file, sites.step)) else { return Ok(None) };
     let Some(Bindings {
@@ -253,7 +253,7 @@ pub(super) fn recognize(text: &str, sites: &Sites) -> Result<Option<Plan>> {
     )? {
         return Ok(None);
     }
-    let names = BTreeMap::from([
+    let mut names = BTreeMap::from([
         ("caller", f.sig.ident.to_string()),
         ("step", name.to_string()),
         ("s", s),
@@ -269,6 +269,8 @@ pub(super) fn recognize(text: &str, sites: &Sites) -> Result<Option<Plan>> {
         ("accept", tables.accept.to_string()),
         ("reject", tables.reject.to_string()),
     ]);
+    let ids = [classes.ident.span().byte_range().start, table.ident.span().byte_range().start];
+    let validator = super::lookup::recognize(text, &file, &sites.file, rows, ids, &tables, &mut names)?;
     ensure!(
         names
             .values()
@@ -286,6 +288,8 @@ pub(super) fn recognize(text: &str, sites: &Sites) -> Result<Option<Plan>> {
         names,
         original,
         windows,
+        validator,
+        generic: !f.sig.generics.params.is_empty(),
         functions: [text[f.span().byte_range()].to_owned(), text[step.span().byte_range()].to_owned()],
         transition: text[begin..range.end].to_owned(),
         body: step.block.brace_token.span.open().byte_range().start - begin,

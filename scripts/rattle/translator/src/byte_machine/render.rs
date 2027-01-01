@@ -22,6 +22,11 @@ impl Plan {
             .collect::<Vec<_>>()
             .join(",\n");
         let mut text = template.replace("@prefix@", &prefix).replace("@crate@", id).replace("@windows@", &windows);
+        for (key, value) in
+            [("@generic_type@", "(generics : _) → "), ("@generic_name@", " generics"), ("@generic_arg@", " _")]
+        {
+            text = text.replace(key, if self.generic { value } else { "" });
+        }
         for (key, value) in &self.names {
             text = text.replace(&format!("@{key}@"), value);
         }
@@ -70,6 +75,18 @@ impl Plan {
         replacement.push_str(&"\n".repeat(self.transition.matches('\n').count().saturating_sub(1)));
         let mut edits = Edits::default();
         edits.push(src, &self.file, start..start + self.transition.len(), replacement, name, "transition contract")?;
+        if let Some(v) = &self.validator {
+            ensure!(code.matches(&v.original).count() == 1, "validator changed or ambiguous after type checking");
+            let pos = code.find(&v.original).context("missing table validator")?;
+            edits.push(
+                src,
+                &self.file,
+                pos..pos + v.original.len(),
+                v.edited.clone(),
+                &self.names["validator"],
+                "inline closed table lookup",
+            )?;
+        }
         let trace = edits.write(src)?;
         let specs = stage.join("specs");
         let proofs = stage.join("proofs");
@@ -80,12 +97,20 @@ impl Plan {
         let current = if index.try_exists()? { fs::read_to_string(&index)? } else { String::new() };
         ensure!(!current.contains("ByteMachine"), "conflicting byte decoder specification");
         fs::write(index, format!("pub mod ByteMachine\n{current}"))?;
-        write(&proofs.join("Invariants.antt"), &self.fill(include_str!("Invariants.antt"), id)?)?;
+        let mut invariants = include_str!("Invariants.antt").to_owned();
+        if self.validator.is_some() {
+            let (imports, loops) = include_str!("Loops.antt").split_once("\n\n").context("missing loop bindings")?;
+            let at = invariants.find("abbrev").context("missing decoder invariant")?;
+            invariants.insert_str(at, &format!("{imports}\n"));
+            invariants.push_str(loops);
+            write(&proofs.join("ByteBounds.antt"), &self.fill(include_str!("Bounds.antt"), id)?)?;
+        }
+        write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
         write(&proofs.join("ByteMachine.antt"), &self.fill(include_str!("Proof.antt"), id)?)?;
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
         Ok(json!({
             "rule":"byte_machine",
-            "module":self.module,"bindings":self.names,"windows":self.windows,
+            "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),
             "generated":generated.strip_prefix(src)?,"sha256":digest_bytes(module.as_bytes()),"edits":trace,
             "evidence":"Both rustc modes resolve the local step, constants, From<u8> for u32 and core scalar constructor. The certificate checks all 256 byte values against the compiled tables.",

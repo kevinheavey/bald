@@ -3,6 +3,7 @@
 //! unchanged into a Rust-dialect module so it can carry a postcondition.
 //! No precondition is imposed on the safe entry point.
 mod automaton;
+mod lookup;
 mod render;
 mod syntax;
 #[cfg(test)]
@@ -71,6 +72,8 @@ pub struct Plan {
     transition: String,
     body: usize,
     windows: Vec<automaton::Window>,
+    validator: Option<lookup::Validation>,
+    generic: bool,
 }
 
 pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records: &str) -> Result<Option<Plan>> {
@@ -79,12 +82,16 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     }
     // Previous passes can move code since the discovery scan. Pair the
     // two current rustc observations, never a mixture of source offsets.
-    let Some(s) = sites(src, &resolver.discover_mode(id, p, src, p.test)?)? else { return Ok(None) };
+    let selected = resolver.discover_mode(id, p, src, p.test)?;
+    let Some(s) = sites(src, &selected)? else { return Ok(None) };
     let text = fs::read_to_string(&s.file)?;
-    let Some(plan) = syntax::recognize(&text, &s)? else { return Ok(None) };
+    let Some(plan) = syntax::recognize(&text, &s, &selected)? else { return Ok(None) };
     let (other, _) = TestScope::inspect(id, p, resolver, || resolver.discover_mode(id, p, src, !p.test))?;
     let test = other.context("byte decoder needs both library and test evidence")?;
     ensure!(sites(src, &test)?.as_ref() == Some(&s), "byte decoder differs by configuration");
+    if let Some(lookup) = &plan.validator {
+        lookup.verify(src, &plan.file, id, p, resolver, &test)?;
+    }
     crate::script::check_staged_locations(src, id, p, resolver)?;
     Ok(Some(plan))
 }
