@@ -151,6 +151,7 @@ pub(super) fn inspect<'tcx>(
 ) -> Option<()> {
     conversion(tcx, owner, ck, e);
     transfer(tcx, owner, ck, e);
+    retained(tcx, owner, ck, e);
     validator(tcx, owner, ck, e);
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
         return lookup(tcx, owner, ck, e);
@@ -610,8 +611,7 @@ fn transfer<'tcx>(
     let member = owner.to_def_id();
     let (tr, DefKind::Trait) = tcx.assoc_parent(member)? else { return None };
     let output = ck.expr_ty(e);
-    let is_string = matches!(*output.kind(),ty::Adt(s,_) if s.did().krate==tcx.get_diagnostic_item(sym::Vec)?.krate
-            && tcx.def_path(s.did()).to_string_no_crate_verbose()=="::string::String");
+    let is_string = owned_text(tcx, output)?;
     let (kind, site, target) = match e.kind {
         ExprKind::Call(f, [arg])
             if is_string
@@ -680,6 +680,95 @@ fn transfer<'tcx>(
         loc(member)?,
         location(tcx, site),
         loc(seal)?
+    );
+    Some(())
+}
+
+fn owned_text<'tcx>(tcx: TyCtxt<'tcx>, t: ty::Ty<'tcx>) -> Option<bool> {
+    Some(matches!(*t.kind(),ty::Adt(s,_) if s.did().krate==tcx.get_diagnostic_item(sym::Vec)?.krate
+            && tcx.def_path(s.did()).to_string_no_crate_verbose()=="::string::String"))
+}
+
+// Locate an owned conversion's actual error payload, independently of
+// field names, alias spellings and inherent methods on other error types.
+// Record the field definitions on both sides of construction/recovery.
+fn retained<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    if !(matches!(e.kind,ExprKind::Call(_, [a]) if matches!(a.kind,ExprKind::Struct(_, [_, _], hir::StructTailExpr::None)))
+        || matches!(e.kind, ExprKind::Field(..)))
+        || e.span.from_expansion()
+        || tcx.def_kind(owner) != DefKind::AssocFn
+    {
+        return None;
+    }
+    let member = owner.to_def_id();
+    let sig = tcx.fn_sig(member).instantiate_identity().skip_norm_wip().skip_binder();
+    let output = sig.output();
+    let (ty, read, site) = match e.kind {
+        ExprKind::Call(ctor, [arg]) if !ctor.span.from_expansion() && !arg.span.from_expansion() => {
+            let ty::Adt(result, args) = *output.kind() else { return None };
+            let ty::FnDef(d, _) = *ck.expr_ty(ctor).kind() else { return None };
+            if !tcx.is_diagnostic_item(sym::Result, result.did())
+                || tcx.opt_parent(d)? != tcx.lang_items().result_err_variant()?
+                || !owned_text(tcx, args.type_at(0))?
+                || args.type_at(1) != ck.expr_ty(arg)
+                || tcx.trait_of_assoc(member).is_none()
+            {
+                return None;
+            }
+            (ck.expr_ty(arg), None, arg.span)
+        }
+        ExprKind::Field(base, field) if matches!(base.kind, ExprKind::Path(_)) && !field.span.from_expansion() => {
+            let imp = tcx.inherent_impl_of_assoc(member)?;
+            (tcx.type_of(imp).instantiate_identity().skip_norm_wip(), Some(field.name), e.span)
+        }
+        _ => return None,
+    };
+    let ty::Adt(def, args) = *ty.kind() else { return None };
+    if !def.is_struct() || !def.did().is_local() || !args.is_empty() || def.has_dtor(tcx) {
+        return None;
+    }
+    let fields = &def.non_enum_variant().fields;
+    if fields.len() != 2 {
+        return None;
+    }
+    let bytes =
+        fields.iter().find(|f| super::join::vector(tcx, f.ty(tcx, args).skip_norm_wip()) == Some(tcx.types.u8))?;
+    let detail = fields.iter().find(|f| f.did != bytes.did)?;
+    let reason = detail.ty(tcx, args).skip_norm_wip();
+    let ty::Adt(err, inner) = *reason.kind() else { return None };
+    if !err.did().is_local() || !err.is_struct() || !inner.is_empty() {
+        return None;
+    }
+    let kind = match read {
+        None => "construct",
+        Some(name) if name == bytes.name && super::join::vector(tcx, output) == Some(tcx.types.u8) => "recover",
+        Some(name)
+            if name == bytes.name
+                && matches!(*output.kind(),ty::Ref(_,t,hir::Mutability::Not) if t==ty::Ty::new_slice(tcx,tcx.types.u8)) =>
+        {
+            "borrow"
+        }
+        Some(name)
+            if name == detail.name && matches!(*output.kind(),ty::Ref(_,t,hir::Mutability::Not) if t==reason) =>
+        {
+            "reason"
+        }
+        _ => return None,
+    };
+    let loc = |d: DefId| Some(location(tcx, tcx.def_ident_span(d)?));
+    println!(
+        "byte_retained\t{kind}\t{}\t{}\t{}\t{}\t{}\t{}",
+        loc(member)?,
+        location(tcx, site),
+        loc(def.did())?,
+        loc(bytes.did)?,
+        loc(detail.did)?,
+        loc(err.did())?
     );
     Some(())
 }
