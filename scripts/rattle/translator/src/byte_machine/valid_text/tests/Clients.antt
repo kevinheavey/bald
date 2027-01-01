@@ -1,5 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Clients ⦃this_target : ThisTarget⦄ where
+from Rattle.octets.crate.needs use round_trip-returns-goal
+from std.List use List, [], ◌∷◌, ◌++◌
+from Prim.Native.Nat use ℕ
+from std.Option use some
+from std.Path use refl, ◌≡◌
+from native.List use get_elem?, length, length-append, take_left
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from std.Path use subst
 from Rattle.octets.crate.needs use
@@ -16,3 +22,14 @@ take-into_string_unchecked-requires k =
 
 pub fixed-to_str_unchecked-requires {𝓁} : fixed-to_str_unchecked-requires-goal {𝓁}
 fixed-to_str_unchecked-requires _ k = (rw k.in-Ok.is at k.from_utf8.ensures.value).0
+
+suffix : (xs : List ℕ) (b : ℕ) → get_elem? (xs ++ [ b ]) (length xs) ≡ some b
+suffix [] b = refl
+suffix (x ∷ xs) b = suffix xs b
+
+pub round_trip-returns {𝓁} : round_trip-returns-goal {𝓁}
+round_trip-returns k =
+    let bytes = k.args.bytes.old in
+    let b = k.args.byte in
+    grind_qf only (k.push_byte.ensures.value, k.pop_byte.ensures.last, k.pop_byte.ensures.rest,
+                   suffix bytes b, take_left bytes [ b ], length-append bytes [ b ])

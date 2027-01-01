@@ -52,6 +52,8 @@ impl Route {
                 let name = &f.sig.ident;
                 let claim = if name == &self.project {
                     "ensures { result.now ≡ self.now }"
+                } else if self.edits.as_ref().is_some_and(|e| name == &e.slice) {
+                    "ensures { result.old ≡ self.old × result.new ≡ self.new }"
                 } else if name == &self.unchecked && f.sig.unsafety.is_some() {
                     "requires { IsUtf8 self.now } ensures { result.now ≡ self.now }"
                 } else if name == &self.text {
@@ -69,7 +71,7 @@ impl Route {
             }
         }
         let mut imports = "ghost { from Rattle.std.types use Borrowed, Owned };\n".to_owned();
-        let mut count = expected + usize::from(mapped.is_some());
+        let mut count = expected + usize::from(mapped.is_some()) + usize::from(self.edits.is_some());
         if self.queries.is_some() {
             imports.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use AsciiRun }};\n"));
             imports.push_str("ghost { from Rattle.core.specs.Text.Str use IsAscii };\nghost { from native.List use length };\nghost { from Prim.Native.Nat use ◌<◌ };\n");
@@ -81,6 +83,10 @@ impl Route {
     pub fn owner_clauses(&self, text: &str, names: &Names) -> Result<String> {
         let mut edits = vec![];
         ensure!(!text.contains("rattle_bytes"), "collision with byte model");
+        let push = self
+            .edits
+            .as_ref()
+            .map(|e| format!("ensures {{ rattle_bytes self.new ≡ rattle_bytes self.old ++ [ {} ] }}", e.argument));
         let retained = self.retained.as_ref().map(|e| {
             format!(
                 "ensures {{ elim result [ Ok text ↦ text ≡ rattle_bytes self | Err e ↦ e.{} ≡ rattle_bytes self ] }} \
@@ -104,6 +110,13 @@ impl Route {
                         let name = &m.sig.ident;
                         let claim = if name == &self.borrow {
                             "ensures { result.now ≡ rattle_bytes self.now }"
+                        } else if self.edits.as_ref().is_some_and(|e| name == &e.vector) {
+                            "ensures { result.old ≡ rattle_bytes self.old × result.new ≡ rattle_bytes self.new }"
+                        } else if self.edits.as_ref().is_some_and(|e| name == &e.push) {
+                            push.as_deref().context("missing append clause")?
+                        } else if self.edits.as_ref().is_some_and(|e| name == &e.pop) {
+                            "ensures last { result ≡ get_elem? (rattle_bytes self.old) (length (rattle_bytes self.old) - 1) } \
+                             ensures rest { rattle_bytes self.new ≡ take (length (rattle_bytes self.old) - 1) (rattle_bytes self.old) }"
                         } else if name == &self.take {
                             "ensures { result ≡ rattle_bytes self }"
                         } else if name == &self.cast && m.sig.unsafety.is_some() {
@@ -159,8 +172,17 @@ impl Route {
                 _ => {}
             }
         }
-        let count = if retained.is_some() { 9 } else { 5 };
-        insert(text, "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n", edits, count)
+        let mut count = if retained.is_some() { 9 } else { 5 };
+        let mut imports = "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n".to_owned();
+        if self.edits.is_some() {
+            count += 3;
+            imports.push_str(
+                "ghost { from Prim.Native.Nat use ◌-◌ };\n\
+                              ghost { from native.List use take, length, get_elem? };\n\
+                              ghost { from std.List use [], ◌++◌, ◌∷◌ };\n",
+            );
+        }
+        insert(text, &imports, edits, count)
     }
 
     pub fn proof(&self) -> Result<String> {
@@ -196,6 +218,17 @@ impl Route {
         if let Some(q) = &self.queries {
             let proof = q.proof();
             let (requires, body) = proof.split_once("\n\n").context("missing query imports")?;
+            imports.insert(format!("{requires}\n"));
+            mapped.push_str(&format!("\n{body}"));
+        }
+        if let Some(e) = &self.edits {
+            let proof = include_str!("Unique.antt")
+                .replace("@slice_mut@", &e.slice)
+                .replace("@vec_mut@", &e.vector)
+                .replace("@push_byte@", &e.push)
+                .replace("@pop_byte@", &e.pop)
+                .replace("@extra@", &extra);
+            let (requires, body) = proof.split_once("\n\n").context("missing edit imports")?;
             imports.insert(format!("{requires}\n"));
             mapped.push_str(&format!("\n{body}"));
         }

@@ -1,6 +1,6 @@
 //! Check the two selected unsafe methods through independent safe callers.
 //! Retain a live byte slice and nonzero spare capacity across the moves.
-use octets::{fixed, read, take};
+use octets::{ByteSlice, ByteVec, fixed, read, round_trip, take};
 
 fn array<const N: usize>(bytes: &[u8; N]) {
     let text = fixed(bytes);
@@ -18,6 +18,25 @@ fn exercise(bytes: &[u8], show: bool) {
     buffer.extend_from_slice(bytes);
     let room = buffer.capacity();
     let address = buffer.as_ptr();
+    if show {
+        let tail = bytes.last().copied();
+        assert_eq!(buffer.pop_byte(), tail);
+        if let Some(b) = tail {
+            assert_eq!(buffer.as_slice(), &bytes[..bytes.len() - 1]);
+            buffer.push_byte(b);
+        }
+        for x in [0, 127, 128, 255] {
+            assert_eq!(round_trip(&mut buffer, x), Some(x));
+            assert_eq!(buffer.as_slice(), bytes);
+            buffer.push_byte(x);
+            let slice = buffer.as_vec_mut().as_mut_slice().as_bytes_mut();
+            assert_eq!(slice.as_ptr(), address);
+            assert_eq!(slice[bytes.len()], x);
+            slice[bytes.len()] ^= 0xff;
+            assert_eq!(buffer.pop_byte(), Some(!x));
+        }
+        assert_eq!(buffer.as_slice(), bytes);
+    }
     let result = take(buffer);
     let vec = match result {
         Ok(s) => {

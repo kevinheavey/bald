@@ -1,0 +1,21 @@
+from Rattle.@crate@.crate.needs use
+    @slices@-@slice_mut@-returns-goal,
+    @concrete@-@vec_mut@-returns-goal,
+    @vectors@-@push_byte@-returns-goal,
+    @vectors@-@pop_byte@-returns-clause-last-goal,
+    @vectors@-@pop_byte@-returns-clause-rest-goal
+
+pub @slices@-@slice_mut@-returns {𝓁} : @slices@-@slice_mut@-returns-goal {𝓁}
+@slices@-@slice_mut@-returns k = grind_qf
+
+pub @concrete@-@vec_mut@-returns {𝓁} : @concrete@-@vec_mut@-returns-goal {𝓁}
+@concrete@-@vec_mut@-returns k = grind_qf
+
+pub @vectors@-@push_byte@-returns {𝓁} : @extra@@vectors@-@push_byte@-returns-goal {𝓁}
+@vectors@-@push_byte@-returns _ k = grind_qf only (k.push.ensures.value, k.@vec_mut@.ensures.value)
+
+pub @vectors@-@pop_byte@-returns-clause-last {𝓁} : @extra@@vectors@-@pop_byte@-returns-clause-last-goal {𝓁}
+@vectors@-@pop_byte@-returns-clause-last _ k = grind_qf only (k.pop.ensures.last, k.@vec_mut@.ensures.value)
+
+pub @vectors@-@pop_byte@-returns-clause-rest {𝓁} : @extra@@vectors@-@pop_byte@-returns-clause-rest-goal {𝓁}
+@vectors@-@pop_byte@-returns-clause-rest _ k = grind_qf only (k.pop.ensures.rest, k.@vec_mut@.ensures.value)

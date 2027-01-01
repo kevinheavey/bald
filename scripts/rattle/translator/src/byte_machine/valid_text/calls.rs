@@ -1,6 +1,7 @@
 //! Match a by-value vector conversion only with its own projection,
 //! accepted branch, and call through the corresponding slice method.
 mod retained;
+mod unique;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use syn::{Expr, ImplItem, ImplItemFn, Item, Stmt, TraitItem, TraitItemFn, Type, spanned::Spanned};
@@ -19,6 +20,7 @@ pub(super) struct Route {
     pub text: String,
     pub mapped: Option<String>,
     pub queries: Option<super::queries::Queries>,
+    pub edits: Option<unique::Edits>,
     pub cast: String,
     pub borrow: String,
     pub take: String,
@@ -353,6 +355,7 @@ fn route(
         text: sl.text,
         mapped: sl.mapped,
         queries: None,
+        edits: None,
         cast: unchecked,
         borrow: project,
         take,
@@ -371,7 +374,11 @@ pub(super) fn select(
     records: &str,
     casts: &super::Casts,
 ) -> Result<Option<Route>> {
-    Ok(route(src, bytes, vector, validator, records, casts, &rows(records)?))
+    let Some(mut matched) = route(src, bytes, vector, validator, records, casts, &rows(records)?) else {
+        return Ok(None);
+    };
+    matched.edits = unique::Edits::select([bytes, vector], (&matched.slice_trait, &matched.vec_trait), records);
+    Ok(Some(matched))
 }
 
 #[cfg(test)]

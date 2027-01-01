@@ -79,13 +79,13 @@ fn subset(module: &Module, tr: &str, names: &[&str], receiver: &str) -> Result<S
         }
         text.push('\n');
     }
-    let supplied = if receiver == "[u8; N]" { 1 } else { 2 };
+    let supplied = if receiver == "[u8; N]" { 1 } else { 3 };
     ensure!(seen == (names.len(), supplied), "incorrect selection for {tr}: {seen:?}");
     Ok(text)
 }
 
 fn proof(r: &Route) -> Result<String> {
-    // Only String is carried by these seven goals. The other owner
+    // Only String is carried by this subset. The other owner
     // contracts belong to the rest of the vector trait.
     let mut local = r.clone();
     local.hidden = "string".to_owned();
@@ -112,7 +112,7 @@ fn proof(r: &Route) -> Result<String> {
         }
     }
     ensure!(
-        keep.lines().filter(|l| l.starts_with("pub ")).count() == 7 && !keep.contains('@'),
+        keep.lines().filter(|l| l.starts_with("pub ")).count() == 12 && !keep.contains('@'),
         "missing transfer proof"
     );
     Ok(keep)
@@ -148,7 +148,19 @@ pub fn take(bytes: Vec<u8>) -> Result<String, Vec<u8>> {
         Err(_) => Err(bytes),
     }
 }
+
+pub fn round_trip(bytes: &mut Vec<u8>, byte: u8) -> Option<u8> {
+    bytes.push_byte(byte);
+    bytes.pop_byte()
+}
 "#;
+
+fn clients() -> Result<String> {
+    let signature = "pub fn round_trip(bytes: &mut Vec<u8>, byte: u8) -> Option<u8>";
+    ensure!(CLIENTS.matches(signature).count() == 1, "missing edit caller");
+    let clause = format!("{signature} ensures {{ result ≡ Some byte × bytes.new ≡ bytes.old }}");
+    Ok(format!("#![dialect(Rust)]\n{}", CLIENTS.replace(signature, &clause)))
+}
 
 fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package, String)> {
     let checked = selected(tmp)?;
@@ -157,10 +169,11 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     ensure!(local.mapped.take().is_some(), "missing checked view");
     ensure!(local.queries.take().is_some(), "missing slice queries");
     let r = &local;
+    let e = r.edits.as_ref().context("missing mutable transfers")?;
     let [view, owner] = &checked.modules;
-    let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8]")?;
+    let slice = subset(view, &r.slice_trait, &[&r.project, &e.slice, &r.unchecked], "[u8]")?;
     let array = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
-    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &r.take, &r.cast], "Vec<u8>")?;
+    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &e.vector, &r.take, &r.cast, &e.push, &e.pop], "Vec<u8>")?;
     let p = Package { src: tmp.join("src"), edition: "2021".to_owned(), ..Default::default() };
     fs::create_dir(&p.src)?;
     fs::write(p.src.join("lib.rs"), CLIENTS)?;
@@ -173,7 +186,7 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     fs::copy(base.join("BUILD.bazel"), stage.path().join("BUILD.bazel"))?;
     let src = stage.path().join("src");
     fs::create_dir(&src)?;
-    fs::write(src.join("lib.rs"), CLIENTS)?;
+    fs::write(src.join("lib.rt"), clients()?)?;
     fs::write(src.join("fixed_view.rt"), arrays::clauses(r, &array)?)?;
     fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2, &Default::default(), "octets")?)?;
     fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector, &Default::default())?)?;
@@ -235,7 +248,7 @@ fn reject_partial_validation() -> Result<()> {
         ("from_utf8(&bytes)", "from_utf8(&bytes[..0])", "take-into_string_unchecked-requires"),
         ("from_utf8(array)", "from_utf8(&array[..0])", "fixed-to_str_unchecked-requires"),
     ] {
-        let log = byte_machine::tests::reject_edit(&root, &label, "src/lib.rs", guard, short)?;
+        let log = byte_machine::tests::reject_edit(&root, &label, "src/lib.rt", guard, short)?;
         let expected = format!("pub {obligation} ");
         let failure = log
             .lines()
@@ -256,5 +269,13 @@ fn reject_partial_validation() -> Result<()> {
             "incorrect {obligation} failure: {log}"
         );
     }
+    let bad =
+        byte_machine::tests::reject_edit(&root, &label, "src/lib.rt", "bytes.push_byte(byte)", "bytes.push_byte(0)")?;
+    ensure!(
+        bad.contains("/proofs/Clients.antt:")
+            && bad.contains("k.args.byte")
+            && bad.lines().any(|l| l == "found 1 error"),
+        "incorrect round trip failure: {bad}"
+    );
     Ok(())
 }

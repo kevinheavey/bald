@@ -169,6 +169,7 @@ pub(super) fn inspect<'tcx>(
 ) -> Option<()> {
     conversion(tcx, owner, ck, e);
     transfer(tcx, owner, ck, e);
+    unique(tcx, owner, ck, e);
     retained(tcx, owner, ck, e);
     validator(tcx, owner, ck, e);
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
@@ -616,6 +617,78 @@ fn one_vector(tcx: TyCtxt<'_>, tr: DefId) -> Option<DefId> {
     }
     let receiver = tcx.impl_trait_ref(imp).skip_binder().self_ty();
     (super::join::vector(tcx, receiver) == Some(tcx.types.u8)).then_some(imp)
+}
+
+// Identify an actual mutable self projection and calls through it.
+// Standard Vec methods can be shadowed by a trait on the reference
+// itself. Require the inherent method and the global allocator.
+fn unique<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    if e.span.from_expansion()
+        || !matches!(e.kind, ExprKind::Path(_) | ExprKind::MethodCall(..))
+        || tcx.def_kind(owner) != DefKind::AssocFn
+    {
+        return None;
+    }
+    let member = owner.to_def_id();
+    let (parent, kind) = tcx.assoc_parent(member)?;
+    let vector = |t| super::join::vector(tcx, t) == Some(tcx.types.u8);
+    let (action, tr, item, site) = match (kind, e.kind) {
+        (DefKind::Impl { of_trait: true }, ExprKind::Path(ref q)) => {
+            let ty::Ref(_, referent, hir::Mutability::Mut) = *ck.expr_ty(e).kind() else { return None };
+            let receiver = tcx.impl_trait_ref(parent).skip_binder().self_ty();
+            let role = if receiver == ty::Ty::new_slice(tcx, tcx.types.u8) {
+                "slice"
+            } else if vector(receiver) {
+                "vector"
+            } else {
+                return None;
+            };
+            let body = tcx.hir_maybe_body_owned_by(owner)?;
+            let [arg] = body.params else { return None };
+            let hir::PatKind::Binding(hir::BindingMode::NONE, id, _, None) = arg.pat.kind else { return None };
+            if referent != receiver
+                || ck.qpath_res(q, e.hir_id) != Res::Local(id)
+                || !matches!(*ck.expr_ty(body.value).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==receiver)
+            {
+                return None;
+            }
+            let decl = tcx.associated_item(member).trait_item_def_id()?;
+            (role, tcx.trait_of_assoc(decl)?, decl, e.span)
+        }
+        (DefKind::Trait, ExprKind::MethodCall(step, view, args, _)) => {
+            let ExprKind::MethodCall(_, _, [], _) = view.kind else { return None };
+            let ty::Ref(_, output, hir::Mutability::Mut) = *ck.expr_ty(view).kind() else { return None };
+            let ty::Adt(adt, _) = *output.kind() else { return None };
+            let op = ck.type_dependent_def_id(e.hir_id)?;
+            let project = ck.type_dependent_def_id(view.hir_id)?;
+            if !vector(output)
+                || step.ident.span.from_expansion()
+                || view.span.from_expansion()
+                || tcx.trait_of_assoc(project)? != parent
+                || !tcx.inherent_impls(adt.did()).contains(&tcx.inherent_impl_of_assoc(op)?)
+            {
+                return None;
+            }
+            let action = match (tcx.item_name(op).as_str(), args) {
+                ("push", [arg]) if ck.expr_ty(arg) == tcx.types.u8 => "push",
+                ("pop", []) => "pop",
+                _ => return None,
+            };
+            (action, parent, project, step.ident.span)
+        }
+        _ => return None,
+    };
+    if !tr.is_local() {
+        return None;
+    }
+    let loc = |d| Some(location(tcx, tcx.def_ident_span(d)?));
+    println!("byte_unique\t{action}\t{}\t{}\t{}\t{}", loc(tr)?, loc(item)?, loc(member)?, location(tcx, site));
+    Some(())
 }
 
 fn transfer<'tcx>(

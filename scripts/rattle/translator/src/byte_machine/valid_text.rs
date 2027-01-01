@@ -158,6 +158,7 @@ impl Checked {
             "checked_callers":[self.route.checked,self.route.lossy],"files":files,
             "checked_borrow":self.route.mapped,
             "queries":self.route.queries.as_ref().map(|q| [&q.ascii, &q.first, &q.utf8]),
+            "mutable_views":self.route.edits.as_ref().map(|e| json!({"slice":e.slice,"vector":e.vector,"push":e.push,"pop":e.pop})),
             "retained_error":self.route.retained.as_ref().map(|e| json!({"type":e.error,
                 "owned":e.bytes,"diagnostic":e.detail,"accessors":[e.getter,e.take,e.reason]})),
             "limit":"Only the concrete slice impl has clauses. The unsized trait default and all proof verdicts are separate."}))
