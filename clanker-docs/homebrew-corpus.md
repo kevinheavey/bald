@@ -183,5 +183,5 @@ the sources of `cdi`, `cdo`, `mmix`, `ptunnel`, `xlispstat`,
 
 A sample from the public copy, 804 links of 59 of these formulae, was linked again in a guest. Apple's `ld` gives the recorded facts for all.
 Bald (built 2026-12-26) makes every link, and 32 differ: 24 of `allegro` only in `dyld_stub_binder`, and 8 debug programs of `rnp`, which
-with Apple's linker import one `std::allocator<...>::construct` as a coalesced weak definition and with Bald do not. The cause of
-the latter has not been looked into. The other new links have only been repeated in the guests that captured them.
+with Apple's linker import one `std::allocator<...>::construct` as a coalesced weak definition and with Bald do not. The latter
+is the copy that is kept of its caller: Bald takes the first weak definition, which is hidden, and Apple's the visible one ([rules](macho-link-claim.md#which-definition-a-name-has)). The other new links have only been repeated in the guests that captured them.

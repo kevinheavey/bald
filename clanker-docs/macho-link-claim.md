@@ -526,6 +526,11 @@ through the table for Bald under both names, the Lean linker and LLD. Where the 
 LLD 18 also leaves out the code of its weak target (23.1.5 keeps it), so that the target's name leads to other code. Before, Bald let the first of a weak definition and an alias with a weak target win, whatever it was called, took two aliases of
 a weak target, and refused an alias together with tentative storage. The Lean linker had Apple's rule only.
 
+**Weak copies that are not alike.** Measured on 2027-01-02 with ld-1230.1, its `-ld_classic` and LLD 23.1.0, for two weak definitions of a name in either order: LLD and Bald, under both of its
+names, take the first. Apple's linkers take a visible one before a private extern one, and that before an auto-hidden one (`.weak_def_can_be_hidden`); among equals the one with the larger
+alignment, and only then the first. All agree on whether the name is exported. The copies are interchangeable if the program keeps C++'s one-definition rule. If it does not, a program can run other code than with Apple's linkers:
+debug builds of `rnp` mix copies of a libc++ function compiled for C++17 and C++20.
+
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by
 `-bundle_loader` comes before all libraries, but only if it doesn't have the name weak where a library has it otherwise (`loaded_is`).
