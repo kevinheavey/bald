@@ -140,7 +140,9 @@ pub fn take(bytes: Vec<u8>) -> Result<String, Vec<u8>> {
 
 fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package, String)> {
     let checked = selected(tmp)?;
-    let r = &checked.route;
+    let mut local = checked.route;
+    ensure!(local.retained.take().is_some(), "missing checked error recovery");
+    let r = &local;
     let [view, owner] = &checked.modules;
     let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], true)?;
     let vector = subset(owner, &r.vec_trait, &[&r.borrow, &r.take, &r.cast], false)?;

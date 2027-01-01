@@ -1,5 +1,6 @@
 //! Match a by-value vector conversion only with its own projection,
 //! accepted branch, and call through the corresponding slice method.
+mod retained;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use syn::{Expr, ImplItem, ImplItemFn, Item, Stmt, TraitItem, TraitItemFn, Type, spanned::Spanned};
@@ -22,6 +23,7 @@ pub(super) struct Route {
     pub checked: String,
     pub lossy: String,
     pub hidden: String,
+    pub retained: Option<retained::Retained>,
 }
 
 struct Call<'a> {
@@ -261,7 +263,7 @@ fn route(
             Expr::Call(f) => {
                 let site = format!("use\t{validator}\t{}:{}\t", path.display(), f.func.span().byte_range().start);
                 if !records.lines().any(|l| l.starts_with(&site))
-                    || checked.replace(owner.sig.ident.to_string()).is_some()
+                    || checked.replace(owner).is_some()
                     || f.args.len() != 1
                 {
                     return None;
@@ -299,6 +301,8 @@ fn route(
     let tr_name = tr.ident.to_string();
     let prefix = prefix(cast.module)?;
     let checked = checked?;
+    let retained = retained::select(vector, records, checked, take, &calls, &prefix);
+    let checked = checked.sig.ident.to_string();
     let unchecked = raw.sig.ident.to_string();
     let take = owned.method.to_string();
     if ![&tr_name, &sl.read, &sl.cast, &sl.text, &unchecked, &project, &take, &checked, &lossy].iter().all(|s| name(s))
@@ -322,6 +326,7 @@ fn route(
         checked,
         lossy,
         hidden: cast.hidden.to_owned(),
+        retained,
     })
 }
 

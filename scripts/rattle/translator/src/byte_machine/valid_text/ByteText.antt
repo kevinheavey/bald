@@ -16,7 +16,7 @@ from Rattle.@crate@.crate.needs use
     @vectors@-@lossy_string@-@raw_string@-requires-goal,
     @concrete@-@vec_ref@-returns-goal,
     @concrete@-@vec_move@-returns-goal
-
+@retained@
 pub @slices@-@shared@-returns {𝓁} : @slices@-@shared@-returns-goal {𝓁}
 @slices@-@shared@-returns k = refl
 

@@ -1,0 +1,21 @@
+from Rattle.@crate@.crate.needs use
+    @vectors@-@checked_string@-returns-goal,
+    @err_impl@-@err_read@-returns-goal,
+    @err_impl@-@err_recover@-returns-goal,
+    @err_impl@-@err_reason@-returns-goal
+
+pub @vectors@-@checked_string@-returns {𝓁} : @extra@@vectors@-@checked_string@-returns-goal {𝓁}
+@vectors@-@checked_string@-returns _ k =
+    elim k.match-@validator@.branch [
+      | inl w ↦ rw w.value-is (w.@first_return@.ensures.value)
+      | inr w ↦ rw w.value-is (w.@second_return@.ensures.value)
+    ]
+
+pub @err_impl@-@err_read@-returns {𝓁} : @err_impl@-@err_read@-returns-goal {𝓁}
+@err_impl@-@err_read@-returns k = k.deref.ensures.value
+
+pub @err_impl@-@err_recover@-returns {𝓁} : @err_impl@-@err_recover@-returns-goal {𝓁}
+@err_impl@-@err_recover@-returns k = refl
+
+pub @err_impl@-@err_reason@-returns {𝓁} : @err_impl@-@err_reason@-returns-goal {𝓁}
+@err_impl@-@err_reason@-returns k = refl

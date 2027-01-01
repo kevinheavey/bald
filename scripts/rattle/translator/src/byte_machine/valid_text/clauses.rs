@@ -56,6 +56,12 @@ impl Route {
     pub fn owner_clauses(&self, text: &str) -> Result<String> {
         let mut edits = vec![];
         ensure!(!text.contains("rattle_bytes"), "collision with byte model");
+        let retained = self.retained.as_ref().map(|e| {
+            format!(
+                "ensures {{ elim result [ Ok text ↦ text ≡ rattle_bytes self | Err e ↦ e.{} ≡ rattle_bytes self ] }}",
+                e.bytes
+            )
+        });
         for item in syn::parse_file(text)?.items {
             match item {
                 Item::Trait(t) if t.ident == self.vec_trait => {
@@ -72,6 +78,10 @@ impl Route {
                             "ensures { result ≡ rattle_bytes self }"
                         } else if name == &self.cast && m.sig.unsafety.is_some() {
                             "requires { IsUtf8 (rattle_bytes self) } ensures { result ≡ rattle_bytes self }"
+                        } else if name == &self.checked
+                            && let Some(clause) = &retained
+                        {
+                            clause
                         } else {
                             continue;
                         };
@@ -93,16 +103,55 @@ impl Route {
                         " ghost rattle_bytes = { λ xs. xs };".to_owned(),
                     ));
                 }
+                Item::Impl(i) if i.trait_.is_none() => {
+                    let Some(e) = &self.retained else { continue };
+                    if !matches!(&*i.self_ty,syn::Type::Path(p) if p.path.is_ident(&e.error)) {
+                        continue;
+                    }
+                    for m in i.items {
+                        let ImplItem::Fn(f) = m else { continue };
+                        let name = &f.sig.ident;
+                        let relation = if name == &e.getter {
+                            format!("result.now ≡ self.now.{}", e.bytes)
+                        } else if name == &e.take {
+                            format!("result ≡ self.{}", e.bytes)
+                        } else if name == &e.reason {
+                            format!("result.now ≡ self.now.{}", e.detail)
+                        } else {
+                            continue;
+                        };
+                        edits.push((
+                            f.block.brace_token.span.open().byte_range().start,
+                            format!(" ensures {{ {relation} }} "),
+                        ));
+                    }
+                }
                 _ => {}
             }
         }
-        insert(text, "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n", edits, 5)
+        let count = if retained.is_some() { 9 } else { 5 };
+        insert(text, "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n", edits, count)
     }
 
     pub fn proof(&self) -> Result<String> {
         let mut imports = BTreeSet::new();
         let extra = Casts::hidden(&self.hidden, &mut imports)?;
+        let retained = self
+            .retained
+            .as_ref()
+            .map(|e| {
+                let (first, second) = if e.first { (&self.take, &self.cast) } else { (&self.cast, &self.take) };
+                include_str!("Retained.antt")
+                    .replace("@err_impl@", &e.scope)
+                    .replace("@err_read@", &e.getter)
+                    .replace("@err_recover@", &e.take)
+                    .replace("@err_reason@", &e.reason)
+                    .replace("@first_return@", first)
+                    .replace("@second_return@", second)
+            })
+            .unwrap_or_default();
         let mut text = include_str!("ByteText.antt")
+            .replace("@retained@", &retained)
             .replace("@extra_imports@", &imports.into_iter().collect::<String>())
             .replace("@extra@", &extra);
         for (name, value) in [

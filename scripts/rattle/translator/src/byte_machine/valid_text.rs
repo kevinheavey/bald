@@ -123,6 +123,8 @@ impl Checked {
         Ok(json!({"concrete_slice":self.route.slices,"vector_trait":self.route.vectors,
             "slice_requires":self.route.unchecked,"owned_requires":self.route.cast,
             "checked_callers":[self.route.checked,self.route.lossy],"files":files,
+            "retained_error":self.route.retained.as_ref().map(|e| json!({"type":e.error,
+                "owned":e.bytes,"diagnostic":e.detail,"accessors":[e.getter,e.take,e.reason]})),
             "limit":"Only the concrete slice impl has clauses. The unsized trait default and all proof verdicts are separate."}))
     }
 
