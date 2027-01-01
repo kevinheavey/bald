@@ -48,7 +48,7 @@ fn malformed_archive_diagnostic_names_the_input() {
     }
 }
 
-fn short_import(dll: &str, symbol: &str, kind: u16, hint: u16) -> Vec<u8> {
+pub(super) fn short_import(dll: &str, symbol: &str, kind: u16, hint: u16) -> Vec<u8> {
     let mut bytes = vec![0; 20];
     bytes[2..4].copy_from_slice(&0xffffu16.to_le_bytes());
     bytes[6..8].copy_from_slice(&X64.to_le_bytes());

@@ -87,12 +87,31 @@ fn legacy_rust(input: &[u8]) -> bool {
     seen.count_ones() >= 5
 }
 
+/// What rustc-demangle prints in place of the rest of a broken v0 name.
+const BROKEN: [&str; 3] = ["{invalid syntax}", "{recursion limit reached}", "{size limit reached}"];
+
+/// Takes a name's text until it turns out to be broken. rustc-demangle goes
+/// on behind an error, and may print the rest over and over, up to 1 MB.
+struct Unbroken(String);
+
+impl std::fmt::Write for Unbroken {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        if BROKEN.contains(&text) {
+            return Err(std::fmt::Error);
+        }
+        self.0.push_str(text);
+        Ok(())
+    }
+}
+
 fn rust(name: &[u8]) -> Option<String> {
-    let text = format!("{:#}", rustc_demangle::try_demangle(std::str::from_utf8(name).ok()?).ok()?);
+    use std::fmt::Write as _;
+    let name = rustc_demangle::try_demangle(std::str::from_utf8(name).ok()?).ok()?;
+    let mut text = Unbroken(String::new());
+    write!(text, "{name:#}").ok()?;
     // rustc-demangle reports a v0 error it meets while printing inline;
     // libiberty and LLVM reject the whole symbol.
-    let broken = ["{invalid syntax}", "{recursion limit reached}", "{size limit reached}"];
-    (!broken.iter().any(|marker| text.contains(marker))).then_some(text)
+    (!BROKEN.iter().any(|marker| text.0.contains(marker))).then_some(text.0)
 }
 
 fn prefixed(prefix: &[u8], text: String) -> String {

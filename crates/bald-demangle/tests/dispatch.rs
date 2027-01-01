@@ -63,3 +63,16 @@ fn d_back_references_are_bounded() {
     // Each word goes in front of the ones before it.
     assert_eq!(llvm(b"_D9x6__initZ9x6__vtblZQsQkZ").as_deref(), Some("vtable for initializer for x6__initZ.x6__vtblZ"));
 }
+
+#[test]
+fn broken_rust_names_are_left_at_their_first_error() {
+    // Each tuple refers back into itself. Printed up to rustc-demangle's
+    // limit of 1 MB, one name takes some 5 ms.
+    let started = std::time::Instant::now();
+    for crate_name in 1000..3000 {
+        let name = format!("_RINvC1a5b{crate_name}TTTTTTTTTTlBh_EBg_EBf_EBe_EBd_EBc_EBb_EBa_EB9_EB8_EE");
+        assert_eq!(bald_demangle::gnu(name.as_bytes()), None);
+        assert_eq!(bald_demangle::llvm(name.as_bytes()), None);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}

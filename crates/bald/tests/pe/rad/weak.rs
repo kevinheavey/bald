@@ -7,7 +7,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_as;
 use bald_test_support_pe::pe::{P, output_with_timeout, pe_section, pe_section_bytes, run_err};
 
-use super::coff::{ADDR64, CODE, DATA, Section, Symbol, X64, console, entry, link_image, write};
+use super::coff::{ADDR32NB, ADDR64, CODE, DATA, Section, Symbol, X64, archive, console, entry, link_image, write};
 use super::image::section_header;
 use super::inputs::reference;
 
@@ -163,6 +163,56 @@ fn weak_cycle() {
         output_with_timeout(console(&t, "cycle.exe").args([entry(&t), a, b]), Duration::from_secs(3));
     assert!(!timed_out, "linker hung on a weak alias cycle");
     assert!(output.status.code().is_some(), "{output:?}");
+}
+
+/// Each name's walk along a chain or a cycle of thousands of alternate names
+/// was as long as that, and there was one for each name.
+#[test]
+fn long_alternate_name_chains_and_cycles() {
+    const NAMES: usize = 6000;
+    let t = P::new();
+    let symbols: Vec<String> = (0..NAMES).map(|at| format!("a{at}")).collect();
+    let uses: Vec<_> = symbols.iter().map(|name| Symbol::external(name, 0, 0)).collect();
+    let relocations: Vec<_> = (0..NAMES as u32).map(|at| (at * 4, at, ADDR32NB)).collect();
+    let data = Section::new(".uses", &[0; NAMES * 4], DATA).with_relocations(&relocations);
+    let uses = write(&t, "uses.obj", X64, &[data], &uses);
+    let member = super::imports::short_import("k.dll", "imported", 1, 0);
+    let library = archive(&t, "k.lib", &[("k.dll", &member, &["imported", "__imp_imported"])], true);
+    let chain = |name: &str, to: &dyn Fn(usize) -> String| {
+        let options: String = (0..NAMES).map(|at| format!("/alternatename:a{at}={}\n", to(at))).collect();
+        let path = t.path(name);
+        fs::write(&path, options).unwrap();
+        format!("@{}", path.display())
+    };
+    let last = |at: usize, end: &str| if at + 1 == NAMES { end.to_owned() } else { format!("a{}", at + 1) };
+    for (name, file, defined) in [
+        ("defined", chain("defined.rsp", &|at| last(at, "entry")), true),
+        ("import", chain("import.rsp", &|at| last(at, "imported")), true),
+        ("undefined", chain("undefined.rsp", &|at| last(at, "nowhere")), false),
+        ("cycle", chain("cycle.rsp", &|at| last(at, "a0")), false),
+        ("lasso", chain("lasso.rsp", &|at| last(at, "a5990")), false),
+        ("self", chain("self.rsp", &|_| "a0".to_owned()), false),
+    ] {
+        for force in [false, true] {
+            let mut linker = console(&t, &format!("{name}.exe"));
+            if force {
+                linker.arg("/force:unresolved");
+            }
+            let (output, timed_out) = output_with_timeout(
+                linker.arg(&file).args([entry(&t), uses.clone(), library.clone()]),
+                Duration::from_secs(20),
+            );
+            assert!(!timed_out, "{name} {force}");
+            assert_eq!(output.status.success(), defined || force, "{name} {force}: {output:?}");
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(text.contains("undefined symbol"), !defined, "{name} {force}: {text}");
+            if defined {
+                // All lead to the same address.
+                let uses = pe_section_bytes(&t.path(&format!("{name}.exe")), b".uses");
+                assert!(uses[..4] != [0; 4] && uses[..NAMES * 4].chunks(4).all(|use_| use_ == &uses[..4]), "{name}");
+            }
+        }
+    }
 }
 
 #[test]

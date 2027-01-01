@@ -31,6 +31,9 @@ pub struct Symbols<'a> {
     pub alias_publics: Vec<&'a [u8]>,
     /// `/FORCE` diagnostics: duplicates and unresolved roots the link kept.
     pub warnings: Vec<bald_pe_warning::Warning>,
+    /// The alternate names and weak externals whose chains to an import
+    /// `bald_pe_unresolved::report` shortened: each leads there at once.
+    pub short_aliases: [Option<FxHashMap<&'a [u8], &'a [u8]>>; 2],
 }
 
 impl<'a> Symbols<'a> {
@@ -46,8 +49,8 @@ impl<'a> Symbols<'a> {
             absolutes: &self.absolutes,
             unresolved: &self.unresolved,
             definitions: &self.definitions,
-            alternate_names: &prepared.symbols.alternate_by_source,
-            coff_weak: &prepared.symbols.coff_weak_by_source,
+            alternate_names: self.short_aliases[0].as_ref().unwrap_or(&prepared.symbols.alternate_by_source),
+            coff_weak: self.short_aliases[1].as_ref().unwrap_or(&prepared.symbols.coff_weak_by_source),
             local_rvas: Locals::NONE,
             placements: Placements::NONE,
             comdats: &[],
@@ -346,6 +349,7 @@ pub fn resolve_with_synthetics<'a>(
         local_rvas,
         public_sources: collect_publics.then(|| duplicates.into_iter().map(|(_, publics)| publics).collect()),
         warnings,
+        short_aliases: [None, None],
     };
     // An input's definition these replace keeps no public.
     add_synthetic_definitions(&mut symbols, prepared, !options.stdcall.msvc || options.stdcall.mingw, options.gnu_ld);

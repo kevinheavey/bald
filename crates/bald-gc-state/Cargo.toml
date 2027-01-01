@@ -16,6 +16,7 @@ bald-reloc-records.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 rayon.workspace = true
+rustc-hash.workspace = true
 bald-gc-pre.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-names.workspace = true

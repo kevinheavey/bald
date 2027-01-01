@@ -21,6 +21,7 @@ bald-resolve-shards.workspace = true
 bald-version-script.workspace = true
 bald-resolve-types.workspace = true
 rayon.workspace = true
+rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-gc-pre.workspace = true
 bald-gc-section-scan.workspace = true

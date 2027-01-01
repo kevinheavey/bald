@@ -1,3 +1,5 @@
+mod chains;
+
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
@@ -9,7 +11,7 @@ use bald_pe_local_rvas::Locals;
 use bald_pe_locations::{Locations, References, Site};
 use bald_pe_names::set::NameSet;
 use bald_pe_placements::Placements;
-use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
+use bald_pe_resolve_target::RelocTargetContext;
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
@@ -50,6 +52,7 @@ pub fn report<'a>(
     (error_limit, mingw_spelling): (usize, bool),
     warnings: &mut Vec<bald_pe_warning::Warning>,
 ) -> Result<()> {
+    chains::shorten(symbols, prepared, imports);
     if !force && !lld_link {
         return Ok(());
     }
@@ -84,9 +87,9 @@ pub fn report<'a>(
     if force {
         // These undefined references originate in options, so an object's
         // relocation or symbol table need not mention them at all.
-        let context = symbols.name_context(prepared, imports);
-        let missing: KeyedSet<_> =
-            roots.iter().map(|s| s.as_slice()).filter(|name| resolve_name(name, &context, || None).is_err()).collect();
+        let undefined = chains::Undefined::new(symbols.name_context(prepared, imports));
+        let missing: KeyedSet<_> = roots.iter().map(|s| s.as_slice()).filter(|name| undefined.contains(name)).collect();
+        drop(undefined);
         let mut missing: Vec<_> = missing.into_iter().collect();
         missing.sort_unstable();
         for name in missing {
@@ -118,6 +121,7 @@ pub fn explain<'a>(
     }
     // References to these are cleared (`bald_pe_image_relocations`).
     let cleared = bald_pe_resolve_target::script_discards(objects, &prepared.placements);
+    let undefined = chains::Undefined::new(symbols.name_context(prepared, imports));
     let found: Vec<Vec<&[u8]>> = par
         .iter(objects)
         .enumerate()
@@ -145,7 +149,7 @@ pub fn explain<'a>(
                         && !(mingw
                             && (bald_pe_resolve_target::absent_symbol(object, symbol, placements)
                                 || bald_pe_resolve_target::dropped_by_partial_link(symbol)))
-                        && resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err()
+                        && !undefined.resolves(object, reloc.symbol, &context)
                 })
                 .map(|(_, symbol)| object.symbol_name(&symbol))
                 .filter(|name| !cleared.contains(name))
@@ -309,6 +313,12 @@ fn unresolved<'a>(
     };
     let collected_names =
         if collected { NameSet::of_symbols(par, objects, table, gone_symbols) } else { NameSet::default() };
+    let collected_ends = chains::Collected::new(&collected_names, prepared);
+    let undefined = chains::Undefined::new(symbols.name_context(prepared, imports));
+    // The same with the imports that a collected COMDAT may use.
+    let offered = bald_par::Once::new();
+    let offered =
+        || offered.get_or_init(|| chains::Undefined::new(symbols.name_context(prepared, collected_imports())));
     // Every scanned relocation's target is resolved: in parallel per object,
     // keeping the first-seen order.
     let failed: Vec<Vec<&[u8]>> = par
@@ -339,8 +349,6 @@ fn unresolved<'a>(
                 && !mingw
                 && (every.is_empty() || !index.common && !index.undefined_locals)
             {
-                let resolves =
-                    |symbol: usize, context: &RelocTargetContext<'_, '_>| self::resolves(object, symbol, context);
                 // Found among the definitions, without its name.
                 let defined = |symbol: usize| {
                     let id = ids.map(|ids| ids[symbol]).filter(|&id| id != u32::MAX);
@@ -348,33 +356,35 @@ fn unresolved<'a>(
                 };
                 let named = || {
                     let context = context(imports);
+                    let resolves =
+                        |symbol: usize| undefined.resolves(object, SymbolId::from_u32(symbol as u32), &context);
                     if index.undefined_locals || referred.is_loose(object_index) {
-                        return referred.symbols(object_index).all(|symbol| resolves(symbol, &context));
+                        return referred.symbols(object_index).all(resolves);
                     }
                     // Its local symbols have addresses, and so has an
                     // external of a section it keeps. Another that the
                     // definitions list resolves there.
-                    let resolves = |external: &External| {
+                    let found = |external: &External| {
                         let symbol = external.index as usize;
                         let section = external.section();
                         section.is_some_and(|section| placements.get(section).is_some_and(|place| !place.dropped()))
                             || section.is_none_or(|section| !object.is_droppable_section(section)) && defined(symbol)
-                            || resolves(symbol, &context)
+                            || resolves(symbol)
                     };
                     let weaks = index.weaks.iter().map(|&symbol| symbol as usize);
                     (index.externals.iter().filter(|external| referred.has(object_index, external.index as usize)))
-                        .all(resolves)
-                        && weaks
-                            .filter(|&symbol| referred.has(object_index, symbol))
-                            .all(|symbol| self::resolves(object, symbol, &context))
+                        .all(found)
+                        && weaks.filter(|&symbol| referred.has(object_index, symbol)).all(resolves)
                 };
                 // Collected sections matter for what no object defines.
                 let gone = || {
                     let context = context(collected_imports());
+                    let resolves =
+                        |symbol: usize| offered().resolves(object, SymbolId::from_u32(symbol as u32), &context);
                     let undefined = index.undefined.iter().chain(&index.weaks).map(|&symbol| symbol as usize);
                     let mut undefined =
                         undefined.filter(|&symbol| !defined(symbol) && object.symbols.at(symbol).section_number == 0);
-                    undefined.all(|symbol| known(symbol) || resolves(symbol, &context))
+                    undefined.all(|symbol| known(symbol) || resolves(symbol))
                 };
                 if (!live || named()) && (every.is_empty() || gone()) {
                     return failed;
@@ -388,6 +398,7 @@ fn unresolved<'a>(
                 }
                 let imports = if placement.dropped() { collected_imports() } else { imports };
                 let context = context(imports);
+                let undefined = if placement.dropped() { offered() } else { &undefined };
                 for reloc in object.relocs(section) {
                     let Some(symbol) = object.symbols.get(reloc.symbol.index()) else {
                         continue;
@@ -401,9 +412,9 @@ fn unresolved<'a>(
                     if placement.collected() && (symbol.section_number != 0 || known(reloc.symbol.index())) {
                         continue;
                     }
-                    if resolve_target(object, &symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err() {
+                    if !undefined.resolves(object, reloc.symbol, &context) {
                         let name = object.symbol_name(&symbol);
-                        if placement.dropped() && reaches_collected(name, prepared, &collected_names) {
+                        if placement.dropped() && collected_ends.reached_from(name) {
                             continue;
                         }
                         failed.push(name);
@@ -424,8 +435,7 @@ fn unresolved<'a>(
     // resolves symbols before it reads a relocation: one only a dropped
     // section (debug data, IMAGE_SCN_LNK_REMOVE) or no section names too.
     if collected {
-        let library = collected_imports();
-        let context = symbols.name_context(prepared, library);
+        let undefined_names = offered();
         // Those that nothing defines, in input order.
         let externals = &prepared.externals;
         let undefined: Vec<Option<(&[u8], usize)>> = (par.iter(&externals.undefined(par)))
@@ -434,8 +444,8 @@ fn unresolved<'a>(
                 let name = object.symbol_name(&object.symbols.at(symbol));
                 let unresolved = symbols.definitions.get_at(externals.table_id(id), || name).is_none()
                     && !collected_names.contains(name)
-                    && resolve_name(name, &context, || None).is_err()
-                    && !reaches_collected(name, prepared, &collected_names);
+                    && undefined_names.contains(name)
+                    && !collected_ends.reached_from(name);
                 unresolved.then_some((name, object_index))
             })
             .collect();
@@ -449,7 +459,7 @@ fn unresolved<'a>(
                         && !collected_names.contains(target)
                         && !discarded_exit(prepared, name, target, &collected_names)
                         && !collected_names.contains(name)
-                        && resolve_name(name, &context, || None).is_err())
+                        && undefined_names.contains(name))
                     .then_some(name)
                 })
                 .collect();
@@ -482,38 +492,4 @@ fn discarded_exit(prepared: &Prepared<'_>, name: &[u8], target: &[u8], collected
             .symbols
             .alias_target(target)
             .is_some_and(|exit| exit.strip_suffix(b"$exit_thunk") == Some(target) && collected.contains(exit))
-}
-
-/// Whether `name`, which nothing live defines, still resolves in lld-link's
-/// symbol table: to a collected COMDAT's definition directly, through a
-/// weak external's default or `/ALTERNATENAME` chain, or as `__imp_X` with
-/// X so defined (lld-link's local import). Checked only for a reference that
-/// failed, so ordinary links never reach it.
-fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: &NameSet<'_>) -> bool {
-    let defined = |name: &[u8]| {
-        collected_names.contains(name)
-            || name.strip_prefix(b"__imp_").is_some_and(|base| collected_names.contains(base))
-    };
-    let mut name = original;
-    for _ in 0..=prepared.symbols.alias_limit() {
-        if defined(name) {
-            return true;
-        }
-        // An anti-dependency chain stops at a target nothing live defines;
-        // a collected COMDAT's definition of it still resolves it.
-        if prepared.symbols.blocked_anti_aliases.iter().any(|&(from, target)| {
-            from == name && (defined(target) || discarded_exit(prepared, from, target, collected_names))
-        }) {
-            return true;
-        }
-        match prepared.symbols.alias_target(name) {
-            Some(next) => name = next,
-            None => return false,
-        }
-    }
-    false
-}
-fn resolves(object: &CoffObject<'_>, symbol: usize, context: &RelocTargetContext<'_, '_>) -> bool {
-    let id = SymbolId::from_u32(symbol as u32);
-    resolve_target(object, &object.symbols.at(symbol), id, context, DiscardedLocal::Winner).is_ok()
 }

@@ -242,12 +242,13 @@ fn global(
     // An `/ALTERNATENAME` alias is listed as what it resolved to, under its
     // own name, as lld-link copies the definition into it.
     let mut name = name;
-    for _ in 0..prepared.symbols.alternate_by_source.len() {
+    let alternates = symbols.short_aliases[0].as_ref().unwrap_or(&prepared.symbols.alternate_by_source);
+    for _ in 0..alternates.len() {
         let known = matches!(name, b"__ImageBase" | b"___ImageBase")
             || symbols.definitions.contains_key(name)
             || symbols.absolutes.contains_key(name)
             || import_address(prepared, import_addresses, name).is_some();
-        match prepared.symbols.alternate_by_source.get(name) {
+        match alternates.get(name) {
             Some(target) if !known => name = target,
             _ => break,
         }

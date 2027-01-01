@@ -38,3 +38,12 @@ fn pointer_extensions_keep_their_distinct_meanings() {
         assert_eq!(output.contains("__unaligned"), unaligned);
     }
 }
+
+#[test]
+fn code_letters_do_not_split_wide_characters() {
+    let mut state = State::default();
+    for input in ["??_7B@@6é@", "??_8BV@@7ΔB@", "??_R4A@@6Δ@"] {
+        assert_eq!(state.parse(input.as_bytes()), None, "{input}");
+    }
+    assert_eq!(state.parse("?é@@3HA".as_bytes()), Some("int é"));
+}

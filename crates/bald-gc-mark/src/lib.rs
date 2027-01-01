@@ -17,6 +17,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, Se
 use bald_par::ParIteratorExt;
 use bald_resolve_types::{Definition, GcParents, Resolution};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 /// Mark state carried across the staged (resolve-overlapped) gc:
 /// `gc_early` builds it at the phase2/merge boundary, `gc_drain` runs the
 /// fixpoint concurrently with `resolve_finish`, and `gc_finish` applies
@@ -502,7 +503,8 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         changed = true;
     }
     let graph = MarkGraph::new(&pre, &targets, &rings, files);
-    let marks = LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded };
+    let marks =
+        LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded, scans: 0 };
     finish_marks(marks, &late_roots, &fdes.groups, fdes.shared(), worklist, changed, !lld);
     if !lld {
         let policy = if script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
@@ -566,6 +568,31 @@ struct LateMarks<'a, 'link> {
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     discarded: &'a [Option<Vec<bool>>],
+    /// How often all metadata was looked through for what it names.
+    scans: usize,
+}
+
+/// A chain in which metadata and code name each other in turn adds a section
+/// with each scan. After this many, such chains are followed to their ends.
+const METADATA_SCANS: usize = 3;
+
+impl LateMarks<'_, '_> {
+    /// Mark all that the newly marked sections `named` lead to, also through
+    /// the metadata `waiting` to be kept, but not through unwind records, and
+    /// add it to them.
+    #[cold]
+    fn chase_metadata(&mut self, mut waiting: FxHashSet<InputSectionId>, named: &mut Vec<InputSectionId>) {
+        let mut next = 0;
+        while let Some(&section) = named.get(next) {
+            next += 1;
+            if waiting.remove(&section) {
+                let targets =
+                    bald_gc_state::metadata_section_targets(section, self.files, self.resolution, self.discarded);
+                named.extend(targets.into_iter().filter(|&target| self.live.mark(target)));
+            }
+            self.threads.expand(section, named);
+        }
+    }
 }
 
 impl Marks for LateMarks<'_, '_> {
@@ -608,7 +635,13 @@ impl Roots for LateMarks<'_, '_> {
 impl Late for LateMarks<'_, '_> {
     fn mark_named(&mut self) -> Vec<InputSectionId> {
         let mut named = bald_gc_state::kept_metadata_targets(self.live, self.files, self.resolution, self.discarded);
+        self.scans += 1;
+        let chase = self.scans > METADATA_SCANS && named.iter().any(|&section| !self.live.get(section));
+        let waiting = chase.then(|| bald_gc_state::waiting_metadata(self.live, self.files, self.discarded));
         named.retain(|&section| self.live.mark(section));
+        if let Some(waiting) = waiting {
+            self.chase_metadata(waiting, &mut named);
+        }
         named
     }
 }

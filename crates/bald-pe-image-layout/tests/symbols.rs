@@ -51,6 +51,7 @@ fn replacing_an_input_definition_invalidates_cached_pdb_publics() {
         local_rvas: Default::default(),
         public_sources: Some(vec![vec![1]]),
         warnings: Vec::new(),
+        short_aliases: [None, None],
     };
     symbols.replace_definition(b"new", Def::synthetic(2, out));
     assert_eq!(symbols.public_sources, Some(vec![vec![1]]));

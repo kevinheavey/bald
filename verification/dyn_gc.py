@@ -15,6 +15,7 @@ SITES = (
      None),
     ("finish_marks(marks, &late_roots,", 'for &x in &late_roots { eprintln!("GC 1 0 {}", gc_id(x)); }'),
     ("named.retain(|&section| self.live.mark", 'for &x in &named { eprintln!("GC 1 0 {}", gc_id(x)); }'),
+    ("named.extend(targets", 'for &x in &targets { eprintln!("GC 1 0 {}", gc_id(x)); }'),
     ("let (collectable, swept) = sweep_pre(",
      "gc_graph(1, files, (&pre, &targets, &rings), &fdes, &live);\n"
      "gc_discard(0, files, discarded, &pre);"),

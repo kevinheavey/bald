@@ -111,3 +111,50 @@ dead: ret
         }
     }
 }
+
+/// Code that only an unallocated section refers to, which refers to the
+/// next such section, and so on, lives with the first; a chain from a dead
+/// function goes, up to its last section, which refers to nothing.
+#[test]
+fn gc_sections_keeps_long_chains_through_unallocated_sections() {
+    let Some(tmp) = TestDir::requiring(&["as", "ld.bfd", "readelf"], "GNU binutils is not available") else {
+        return;
+    };
+    let dir = tmp.dir.path();
+    let links = 30;
+    let mut source = ".globl _start\n.section .text._start,\"ax\"\n_start: .quad live0\n".to_owned();
+    for chain in ["live", "dead"] {
+        source += &format!(".section .text.{chain},\"ax\"\n.quad {chain}0\n");
+        for at in 0..links {
+            let next = at + 1;
+            // Every third section refers to another unallocated one first.
+            let to = if at % 3 == 0 {
+                source +=
+                    &format!(".section .{chain}_note{at},\"\",@progbits\n{chain}_note{at}: .quad {chain}_code{next}\n");
+                format!("{chain}_note{at}")
+            } else {
+                format!("{chain}_code{next}")
+            };
+            source += &format!(
+                ".section .{chain}_meta{at},\"\",@progbits\n{chain}{at}: .quad {to}\n\
+                 .section .text.{chain}{next},\"ax\"\n{chain}_code{next}: .quad {chain}{next}\n"
+            );
+        }
+        source += &format!(".section .{chain}_meta{links},\"\",@progbits\n{chain}{links}: .quad 0\n");
+    }
+    std::fs::write(dir.join("chain.s"), source).expect("write source");
+    Command::new("as").input_output(dir.join("chain.s"), dir.join("chain.o")).checked_output();
+    let sections = |linker: &Path, name: &str| {
+        let output = dir.join(name);
+        Command::new(linker).arg("--gc-sections").input_output(dir.join("chain.o"), &output).checked_output();
+        let listing = Command::new("readelf").arg("-SW").arg(&output).checked_output();
+        let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+        let mut names: Vec<_> =
+            (text.split_whitespace()).filter(|word| word.contains("_meta") || word.contains("_note")).collect();
+        names.sort_unstable();
+        names.join(" ")
+    };
+    let kept = sections(&bald_as(dir, "ld"), "bald.out");
+    assert_eq!(kept, sections(Path::new("ld.bfd"), "gnu.out"));
+    assert!(kept.contains(&format!(".live_meta{links}")) && !kept.contains(".dead_meta0"), "{kept}");
+}

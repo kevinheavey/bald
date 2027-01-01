@@ -6563,6 +6563,7 @@ dependencies = [
  "bald-section-class",
  "bald-test-support-par",
  "bald-version-script",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -6651,6 +6652,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-resolve-types",
  "bald-test-support-par",
+ "rustc-hash",
  "tempfile",
 ]
 

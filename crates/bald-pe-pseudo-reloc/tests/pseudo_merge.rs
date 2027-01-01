@@ -117,6 +117,7 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
             local_import_publics: vec![],
             alias_publics: vec![],
             warnings: vec![],
+            short_aliases: [None, None],
         };
         let imports = ImportAddresses {
             idata_rva: 0x3000,

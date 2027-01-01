@@ -133,7 +133,8 @@ impl Reader<'_, '_> {
     fn raw(&mut self) -> Result<Name> {
         let start = self.pos;
         let len = self.input.as_bytes().get(start..)?.iter().position(|&byte| byte == b'@')?;
-        if len == 0 {
+        // A code letter before may have taken the first byte of a wider character.
+        if len == 0 || !self.input.is_char_boundary(start) {
             return None;
         }
         self.pos += len + 1;

@@ -10,6 +10,7 @@ use bald_resolve_types::{Definition, GcParents, Global};
 pub mod report;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Resolve a global definition to its input section for GC edges.
 #[inline]
@@ -241,6 +242,37 @@ pub fn kept_metadata_targets(
         }
     }
     roots
+}
+
+/// The metadata sections that [`kept_metadata_targets`] would read if they
+/// were live.
+pub fn waiting_metadata(
+    live: &Live,
+    files: &[FileRef<'_>],
+    discarded: &[Option<Vec<bool>>],
+) -> FxHashSet<InputSectionId> {
+    let holders = files.iter().enumerate().filter(|(_, object)| object.name_flags.gc_metadata());
+    holders
+        .flat_map(|(file, object)| {
+            ordinary_metadata_sections::<false>(object, file, live, discarded)
+                .map(move |section| InputSectionId::from_usize_unchecked(file, section))
+        })
+        .collect()
+}
+
+/// What one section of [`waiting_metadata`] roots once it is live.
+pub fn metadata_section_targets(
+    section: InputSectionId,
+    files: &[FileRef<'_>],
+    resolution: &bald_resolve_types::Resolution<'_>,
+    discarded: &[Option<Vec<bool>>],
+) -> Vec<InputSectionId> {
+    let file = section.file().index();
+    let object = &files[file];
+    let Ok(relocations) = object.relas_for(section.section().index()) else {
+        return Vec::new();
+    };
+    metadata_targets(files, Names::of(resolution, file), (file, object), *relocations, discarded, Vec::new())
 }
 
 /// Add each section that these relocations of a file name, unless the link

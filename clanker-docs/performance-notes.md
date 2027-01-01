@@ -15157,3 +15157,17 @@ thousand symbols in images of 100,000, and shapes of archive graphs:
   `OutputTypes` and `NewSlots` index them.
 - A Wasm patch that loads new members listed all names that the link's inputs use again for each, and scanned the chunk that refers to them from
   its start: 4,000 members went from 0.47 to 0.12 s.
+
+A twelfth audit swept chains and cycles of aliases, names that demangle to much more than they are, hashes of similar names and contents, graphs of
+identical code, and files that include each other twice. Most are linear or capped. These were not:
+
+- PE links followed the chain of `/alternatename` names and weak externals again for each name and relocation. 24,000 names in one cycle took
+  over 10 s (LLD 18 does not end), 16,000 in a chain to an undefined name 5.7 s, and to an import 7 s (with `/map`, over 10). They take 0.1 s: the
+  search for undefined names keeps the ends of long chains, and `chains::shorten` lets each alias lead to its import at once. `resolve_name`
+  itself is covered by proofs, and is as it was.
+- rustc-demangle prints on behind an error, and a broken v0 name that refers back to itself cost up to 1 MB of text, or 5 ms. 2,000
+  such names in errors or for a version script with `extern "C++"` took 10 s. Printing now stops at the error.
+- In GNU mode, `--gc-sections` scanned all unallocated sections again for what the last scan had kept. In a chain where such sections and code refer
+  to each other in turn, 8,000 links took 1.07 s, and take 0.04. After three scans, the chain is followed (`chase_metadata`).
+
+The search for slow names also found a name with a letter outside ASCII (`??_7B@@6é@`) on which the demangler of Microsoft names panicked.
