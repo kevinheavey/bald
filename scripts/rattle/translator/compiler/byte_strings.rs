@@ -1293,6 +1293,130 @@ impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
     }
 }
 
+// The byte carrier stores Cow<[u8]>. Before lifting an operation on
+// Cow<T>, check how this compiler's alloc actually dispatches it. In
+// particular, Default and formatting are allowed to observe T::Owned.
+fn cow_dispatch<'tcx>(tcx: TyCtxt<'tcx>, tr: DefId) -> Option<()> {
+    use rustc_middle::mir::{
+        self, Operand, ProjectionElem as P, Rvalue, StatementKind as S, TerminatorKind as K, UnwindAction as U,
+    };
+    let cow = tcx.get_diagnostic_item(rustc_span::sym::Cow)?;
+    let mut impls = tcx.all_impls(tr).filter(|&imp| {
+        imp.krate == cow.krate
+            && matches!(*tcx.type_of(imp).instantiate_identity().skip_norm_wip().kind(), ty::Adt(d,_) if d.did() == cow)
+    });
+    let imp = impls.next()?;
+    let mut items = tcx.associated_items(imp).in_definition_order();
+    let method = items.next()?;
+    let id = method.def_id;
+    if impls.next().is_some() || items.next().is_some() || !tcx.is_mir_available(id) || !tcx.promoted_mir(id).is_empty()
+    {
+        return None;
+    }
+    let ty::Adt(adt, types) = *tcx.type_of(imp).instantiate_identity().skip_norm_wip().kind() else { return None };
+    let borrowed = types.types().next()?;
+    let mir = tcx.optimized_mir(id);
+    let blocks = &mir.basic_blocks;
+    let start = &blocks[mir::START_BLOCK];
+    let dispatch = |op: &Operand<'tcx>, owned: bool| {
+        let (callee, args) = op.const_fn_def()?;
+        if method.trait_item_def_id() != Some(callee) || args.len() != 1 {
+            return None;
+        }
+        let subject = args.type_at(0);
+        if !owned {
+            return (subject == borrowed).then_some(());
+        }
+        let ty::Alias(_, ty::AliasTy { kind: ty::Projection { def_id }, args, .. }) = *subject.kind() else {
+            return None;
+        };
+        let copy = tcx.get_diagnostic_item(rustc_span::sym::to_owned_method)?;
+        (args.len() == 1
+            && args.type_at(0) == borrowed
+            && tcx.trait_of_assoc(def_id)? == tcx.trait_of_assoc(copy)?
+            && tcx.item_name(def_id).as_str() == "Owned")
+            .then_some(())
+    };
+    if tcx.is_diagnostic_item(rustc_span::sym::Default, tr) {
+        let [live] = start.statements.as_slice() else { return None };
+        let S::StorageLive(tmp) = live.kind else { return None };
+        let K::Call { func, args, destination, target: Some(next), unwind: U::Continue, .. } = &start.terminator().kind
+        else {
+            return None;
+        };
+        dispatch(func, true)?;
+        let end = &blocks[*next];
+        let [assign, dead] = end.statements.as_slice() else { return None };
+        let S::Assign(pair) = &assign.kind else { return None };
+        let Rvalue::Aggregate(kind, fields) = &pair.1 else { return None };
+        let mir::AggregateKind::Adt(d, v, _, None, None) = **kind else { return None };
+        return (mir.arg_count == 0
+            && blocks.len() == 2
+            && args.is_empty()
+            && destination.as_local() == Some(tmp)
+            && pair.0.as_local() == Some(mir::RETURN_PLACE)
+            && d == cow
+            && adt.variant(v).name.as_str() == "Owned"
+            && fields.len() == 1
+            && matches!(fields.iter().next()?,Operand::Move(p) if p.as_local()==Some(tmp))
+            && matches!(dead.kind,S::StorageDead(l) if l==tmp)
+            && matches!(end.terminator().kind, K::Return))
+        .then_some(());
+    }
+    // Formatting switches on the actual discriminant. Each arm passes
+    // exactly its own field and the original formatter to the same trait.
+    let [read] = start.statements.as_slice() else { return None };
+    let S::Assign(discr) = &read.kind else { return None };
+    let Rvalue::Discriminant(place) = discr.1 else { return None };
+    let K::SwitchInt { discr: Operand::Move(tag), targets } = &start.terminator().kind else { return None };
+    if mir.arg_count != 2
+        || blocks.len() != 7
+        || place.local.as_usize() != 1
+        || !matches!(place.projection[..], [P::Deref])
+        || *tag != discr.0
+        || targets.iter().count() != 2
+        || !matches!(blocks[targets.otherwise()].terminator().kind, K::Unreachable)
+    {
+        return None;
+    }
+    for (value, target) in targets.iter() {
+        let arm = &blocks[target];
+        let [live, field] = arm.statements.as_slice() else { return None };
+        let S::StorageLive(tmp) = live.kind else { return None };
+        let S::Assign(pair) = &field.kind else { return None };
+        let (source, owned) = match pair.1 {
+            Rvalue::Use(Operand::Copy(p), _) => (p, false),
+            Rvalue::Ref(_, mir::BorrowKind::Shared, p) => (p, true),
+            _ => return None,
+        };
+        let [P::Deref, P::Downcast(_, variant), P::Field(index, _)] = source.projection[..] else { return None };
+        let K::Call { func, args, destination, target: Some(next), unwind: U::Continue, .. } = &arm.terminator().kind
+        else {
+            return None;
+        };
+        dispatch(func, owned)?;
+        let [payload, formatter] = args.as_ref() else { return None };
+        let finish = &blocks[*next];
+        let [dead] = finish.statements.as_slice() else { return None };
+        let K::Goto { target: end } = finish.terminator().kind else { return None };
+        if pair.0.as_local() != Some(tmp)
+            || source.local != place.local
+            || index.as_usize() != 0
+            || adt.discriminant_for_variant(tcx, variant).val != value
+            || adt.variant(variant).name.as_str() != if owned { "Owned" } else { "Borrowed" }
+            || !matches!(payload.node,Operand::Move(p) if p.as_local()==Some(tmp))
+            || !matches!(formatter.node,Operand::Move(p) if p.as_local()?.as_usize()==2)
+            || destination.as_local() != Some(mir::RETURN_PLACE)
+            || !matches!(dead.kind,S::StorageDead(l) if l==tmp)
+            || !blocks[end].statements.is_empty()
+            || !matches!(blocks[end].terminator().kind, K::Return)
+        {
+            return None;
+        }
+    }
+    Some(())
+}
+
 // A Copy view would select the blanket ToOwned impl and clone the
 // reference. Recover the *actual* default of the original implementation
 // before lifting clone_into. Check both the return and cleanup assignment.
@@ -1405,6 +1529,8 @@ impl Callbacks for Inspect {
                 }
                 None
             });
+            let mut uses_cow = false;
+            let mut owner_traits = Vec::new();
             for i in tcx.hir_free_items() {
                 let imp = i.owner_id.to_def_id();
                 if !matches!(tcx.def_kind(imp), DefKind::Impl { of_trait: true }) {
@@ -1415,7 +1541,20 @@ impl Callbacks for Inspect {
                     t.walk().filter_map(|a| a.as_type()).any(|t| matches!(t.kind(),ty::Adt(d,_) if d.did()==id))
                 });
                 let span = tcx.hir_item(i).span;
+                // Cow's formatting dispatches to the active payload.
+                // Its default constructs the original owner. Only forward
+                // these when the owner implements the actual core trait.
+                if let ty::Adt(d, _) = *tr.self_ty().kind()
+                    && Some(d.did()) == owner
+                    && tcx.get_diagnostic_item(rustc_span::sym::From).is_some_and(|core| core.krate == tr.def_id.krate)
+                {
+                    let name = path(tcx, tr.def_id);
+                    if matches!(name.as_str(), "core::fmt::Debug" | "core::fmt::Display" | "core::default::Default") {
+                        owner_traits.push((name, tr.def_id, span));
+                    }
+                }
                 if let Some(role) = owner.and_then(|owner| cow_operation(tcx, imp, id, owner)) {
+                    uses_cow |= role == "required";
                     println!("cow_op\t{role}\t{}\t{}", location(tcx, span), delegation(tcx, imp));
                 }
                 // A comparison on the owner may have no view in its
@@ -1430,6 +1569,15 @@ impl Callbacks for Inspect {
                         signature(tcx, imp, id, owner).unwrap_or_default(),
                         delegation(tcx, imp)
                     );
+                }
+            }
+            if uses_cow {
+                for (name, tr, span) in owner_traits {
+                    if cow_dispatch(tcx, tr).is_some() {
+                        println!("owner_trait\t{name}");
+                    } else {
+                        println!("unsupported\tunverified Cow dispatch for {name}\t{}", location(tcx, span));
+                    }
                 }
             }
         } else if self.0 != "client" {

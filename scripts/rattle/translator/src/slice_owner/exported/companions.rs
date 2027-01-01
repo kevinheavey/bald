@@ -46,6 +46,20 @@ pub(super) fn cow(f: &Family<'_>, root: &mut String) {
     let view = f.name;
     let borrow = f.shared;
     let access = f.access;
+    if f.vector.traits.contains("core::default::Default") {
+        // Cow::default starts in the owned variant. The original
+        // owner's initializer decides the bytes and spare capacity.
+        root.push_str(&format!(
+            "
+impl ::core::default::Default for {cow}<'_> {{
+    #[inline]
+    fn default() -> Self {{
+        Self::__bald_owned(<{owner} as ::core::default::Default>::default())
+    }}
+}}
+"
+        ));
+    }
     root.push_str(&format!(
         "
 #[doc(hidden)]
@@ -227,6 +241,26 @@ impl {ty} {{
                         format!("(&self) -> {shared} {{ self.__bald_shared() }}")
                     };
                     (f.carrier(rule), format!("#[inline] fn {name}{signature}"))
+                }
+                "core::fmt::Debug" | "core::fmt::Display" if cow => {
+                    // Cow formats its active variant. The owner is
+                    // permitted to format differently from a borrow.
+                    if !f.vector.traits.contains(rule) {
+                        continue;
+                    }
+                    let parts = f.carrier("CowParts");
+                    (
+                        format!("::{rule}"),
+                        format!(
+                            "
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{
+        match self.__bald_ref_parts() {{
+            {parts}::Borrowed(v) => ::{rule}::fmt(&v, f),
+            {parts}::Owned(v) => ::{rule}::fmt(v, f),
+        }}
+    }}"
+                        ),
+                    )
                 }
                 "core::fmt::Debug" | "core::fmt::Display" => (
                     format!("::{rule}"),

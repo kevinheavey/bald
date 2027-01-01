@@ -38,6 +38,7 @@ fn locked_exported_views() -> Result<()> {
         .flat_map(|tr| ["[u8]", "str"].map(|other| format!("bstr::bstring::BString|core::cmp::{tr}|{other}")))
         .collect::<Vec<_>>();
     assert_eq!(details["owner_comparisons"], json!(comparisons));
+    assert_eq!(details["owner_traits"], json!(["core::default::Default", "core::fmt::Debug", "core::fmt::Display"]));
     assert_eq!(details["direct_traits"], 59);
     let forwarding = details["support"]
         .as_array()

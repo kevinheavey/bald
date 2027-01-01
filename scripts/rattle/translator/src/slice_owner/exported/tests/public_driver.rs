@@ -23,6 +23,103 @@ fn public_rust_packets() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let p = provider(root)?;
+    compare_packets(root, p, &fs::read_to_string(driver())?, b"1536 3840\n")
+}
+
+// An owner that renders differently from its unsized target makes a
+// shortcut through Cow::deref observable. Its default also has contents
+// and spare capacity that a fresh empty vector would not have.
+const COW_API: &str = r#"
+impl Packet {
+    pub fn new<T: ?Sized + AsRef<[u8]>>(v:&T)->&Packet { Packet::read(v.as_ref()) }
+"#;
+const COW_OWNER: &str = r#"
+extern crate alloc;
+use std::{borrow::Cow, fmt};
+#[repr(transparent)]
+pub struct Buffer { data: Vec<u8> }
+impl Buffer {
+    pub fn make(data:Vec<u8>)->Buffer { Buffer {data} }
+    pub fn take(self)->Vec<u8> { self.data }
+    pub fn view(&self)->&Packet { Packet::new(&self.data) }
+    pub fn shared(v:&Vec<u8>)->&Buffer { unsafe { &*(v as *const Vec<u8> as *const Buffer) } }
+    pub fn edit(v:&mut Vec<u8>)->&mut Buffer { unsafe { &mut *(v as *mut Vec<u8> as *mut Buffer) } }
+}
+impl std::borrow::Borrow<Packet> for Buffer {
+    fn borrow(&self)->&Packet { self.view() }
+}
+impl ToOwned for Packet {
+    type Owned=Buffer;
+    fn to_owned(&self)->Buffer { Buffer::from(self) }
+}
+impl From<Vec<u8>> for Buffer {
+    fn from(v:Vec<u8>)->Self { Buffer::make(v) }
+}
+impl From<&Packet> for Buffer {
+    fn from(v:&Packet)->Self { Buffer::from(v.data.to_vec()) }
+}
+impl<'a> From<&'a Packet> for Cow<'a, Packet> {
+    fn from(v:&'a Packet)->Self { Cow::Borrowed(v) }
+}
+impl Default for Buffer {
+    fn default() -> Self {
+        let mut v = Vec::with_capacity(29);
+        v.push(77);
+        Buffer::make(v)
+    }
+}
+impl fmt::Display for Packet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("packet") }
+}
+impl fmt::Debug for Packet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("bytes") }
+}
+impl fmt::Display for Buffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "owner/{}", self.data[0]) }
+}
+impl fmt::Debug for Buffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("vector") }
+}
+"#;
+const COW_CLIENT: &str = r#"
+use wire::Packet;
+use std::borrow::Cow;
+fn main() {
+    let mut value: Cow<'_, Packet> = Cow::Borrowed(Packet::read(b"abc"));
+    println!("{value} {value:?}");
+    let saved = std::mem::take(&mut value);
+    println!("{value} {value:?}");
+    assert!(matches!(saved, Cow::Borrowed(_)));
+    assert!(matches!(value, Cow::Owned(_)));
+    let data = value.into_owned().take();
+    assert_eq!(data, [77]);
+    assert!(data.capacity() >= 29);
+}
+"#;
+
+#[test]
+fn cow_preserves_the_owner_operations() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let p = package(root, &API.replace("impl Packet {", COW_API), COW_OWNER, COMPARE)?;
+    compare_packets(root, p, COW_CLIENT, b"packet bytes\nowner/77 vector\n")
+}
+
+#[test]
+fn cow_rejects_a_test_only_owner_default() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let graph = graph::Graph::new();
+    let resolver = Resolver::new(&graph)?;
+    let owner = COW_OWNER.replace("impl Default for Buffer", "#[cfg(test)] impl Default for Buffer");
+    let p = package(tmp.path(), &API.replace("impl Packet {", COW_API), &owner, COMPARE)?;
+    let before = fs::read(p.src.join("lib.rs"))?;
+    let error = apply(&p.src, "wire", &p, &resolver, "::bytes::Packet").unwrap_err();
+    assert!(error.to_string().contains("byte owner varies under cfg(test)"), "{error:#}");
+    assert_eq!(fs::read(p.src.join("lib.rs"))?, before);
+    Ok(())
+}
+
+fn compare_packets(root: &Path, p: Package, source: &str, expected: &[u8]) -> Result<()> {
     let g = graph::Graph::new();
     let r = Resolver::new(&g)?;
     let (label, _) = crate::emit::generate(root, "wire", &p, &BTreeMap::new(), &r)?;
@@ -30,7 +127,7 @@ fn public_rust_packets() -> Result<()> {
     let src = root.join("src");
     fs::create_dir(&src)?;
     let client = src.join("main.rs");
-    fs::copy(driver(), &client)?;
+    fs::write(&client, source)?;
     let mut original = None;
     for (directory, library) in [("original", &p), ("projected", &stage)] {
         let dir = root.join(directory);
@@ -47,7 +144,7 @@ fn public_rust_packets() -> Result<()> {
                 .arg(&binary),
         )?;
         let out = Command::new(&binary).output()?;
-        ensure!(out.status.success() && out.stdout == b"1536 3840\n" && out.stderr.is_empty(), "{out:?}");
+        ensure!(out.status.success() && out.stdout == expected && out.stderr.is_empty(), "{out:?}");
         ensure!(out == Command::new(&binary).output()?, "unstable packet fixture");
         if let Some(before) = &original {
             assert_eq!(before, &out);

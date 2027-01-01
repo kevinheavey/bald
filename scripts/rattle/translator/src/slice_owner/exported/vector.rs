@@ -3,7 +3,11 @@
 //! both directions as well as the original exclusive vector projection.
 use super::{Family, part, tokens};
 use anyhow::{Context, Result, bail, ensure};
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 use syn::{FnArg, ImplItem, Item, Pat};
 
 // The evidence for looking up a borrowed key in a hash table does
@@ -15,7 +19,7 @@ pub(super) struct Queries {
     #[serde(default)]
     pub(super) boxed_bytes: bool,
     #[serde(default)]
-    pub(super) owner_comparisons: std::collections::BTreeSet<String>,
+    pub(super) owner_comparisons: BTreeSet<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -25,6 +29,7 @@ pub(super) struct Storage {
     pub(super) decl: (PathBuf, usize),
     pub(super) ops: BTreeMap<String, (String, (PathBuf, usize))>,
     pub(super) cow: bool,
+    pub(super) traits: BTreeSet<String>,
     pub(super) conversions: BTreeMap<String, ((PathBuf, usize), String)>,
 }
 

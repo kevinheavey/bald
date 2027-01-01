@@ -99,6 +99,9 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                 );
             }
             ["cow_op", "required", _, _] => inv.vector.cow = true,
+            ["owner_trait", name @ ("core::fmt::Debug" | "core::fmt::Display" | "core::default::Default")] => {
+                ensure!(inv.vector.traits.insert(name.to_string()), "ambiguous byte owner trait");
+            }
             ["cow_op", role, site, targets] => {
                 ensure!(
                     inv.vector.conversions.insert(role.to_string(), (at(src, site)?, targets.to_string())).is_none(),
@@ -348,7 +351,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let input = rules.contains("core::convert::AsRef<[u8]>").then(|| family.carrier("Shared"));
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
         "shared_input":input,"owner_comparisons":owner_comparisons,
-        "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
+        "vector_owner":inv.vector.name, "owner_traits":inv.vector.traits, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }
