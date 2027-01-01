@@ -155,6 +155,12 @@ def fetch_source(info, attempts=7):
     return problem
 
 
+def fetch_sources(infos, attempts=7):
+    """Download the source archives of different formulae, several at once, since some servers are slow. The problem of each, or None."""
+    with ThreadPoolExecutor(12) as pool:
+        return list(pool.map(lambda info: fetch_source(info, attempts), infos))
+
+
 def licence_text(info):
     """The licence files at the top of a formula's source archive, one after the other, or None."""
     texts, real = {}, False
@@ -211,7 +217,13 @@ def chosen():
     """The units that may be published, the captured file for each hash, and rows for what is left out."""
     kept, wanted, left_out = {}, {}, [("config", "formula", "links", "reason")]
     digests, _ = apple_digests()
-    for (config, formula), (run, place, unit) in units_here().items():
+    units = units_here()
+    # Ahead of `problem_of`, which asks for one after the other.
+    built = {use for (_, formula), (run, _, unit) in units.items() for use in ((run, formula, unit["version"]), *((run, *use) for link in unit["links"] for use in link["uses"].items()))}
+    infos = [(described(*use), use[2]) for use in built]
+    fetch_sources({info["source"]["checksum"]: info for info, version in infos if info and licences.licence_is_free(info["license"])
+                   and re.sub(r"_\d+$", "", version) == info["version"] and (info["source"] or {}).get("checksum")}.values())
+    for (config, formula), (run, place, unit) in units.items():
         if problem := problem_of(run, formula, unit["version"]):
             left_out.append((config, formula, len(unit["links"]), problem))
             continue

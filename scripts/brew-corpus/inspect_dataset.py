@@ -158,9 +158,11 @@ def check(place):
     # What stands in a formula's public sources is no secret, wherever a compiler or an include put it.
     known, left = domains(), set(files)
     sources = {}
+    infos = {row["sha256"]: dict(name=row["formula"], source=dict(url=row["source"], checksum=row["sha256"])) for row in texts}
+    problems = dict(zip(infos, dataset.fetch_sources(infos.values(), attempts=2)))
     for row in texts:
-        info = dict(name=row["formula"], source=dict(url=row["source"], checksum=row["sha256"]))
-        if problem := dataset.fetch_source(info, attempts=2):
+        info = infos[row["sha256"]]
+        if problem := problems[row["sha256"]]:
             print(f"  not searched, so that more texts may be reported: {row['formula']}: {problem}")
         else:
             sources[row["sha256"]] = dataset.source_path(info)
