@@ -2,63 +2,27 @@
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use bald_script_claim::Claim;
+use bald_symbol_pattern::Pattern;
+use bald_version_wildcards::rules::Rules;
 use rustc_hash::FxHashMap;
-use std::borrow::Cow;
 
-/// Wildcards in order, for finding the first that matches a name.
-struct Globs {
-    ranks: Vec<usize>,
-    /// Many wildcards, by the plain bytes each starts with. Empty for a few.
-    prefixes: FxHashMap<Vec<u8>, Vec<usize>>,
-    /// The lengths of those prefixes, ascending.
-    lengths: Vec<usize>,
-}
-impl Globs {
-    /// Fewer wildcards than this are quicker to try in turn.
-    const INDEXED: usize = 32;
-
-    /// Wildcards as written, each with its rank, in ascending order.
-    fn new(globs: &[(usize, Cow<'_, [u8]>)]) -> Self {
-        let mut prefixes: FxHashMap<Vec<u8>, Vec<usize>> = FxHashMap::default();
-        if globs.len() >= Self::INDEXED {
-            for (rank, glob) in globs {
-                let end = glob.iter().position(|b| matches!(b, b'*' | b'?' | b'[' | b'\\')).unwrap_or(glob.len());
-                prefixes.entry(glob[..end].to_vec()).or_default().push(*rank);
-            }
-        }
-        let mut lengths: Vec<usize> = prefixes.keys().map(Vec::len).collect();
-        lengths.sort_unstable();
-        lengths.dedup();
-        Self { ranks: globs.iter().map(|&(rank, _)| rank).collect(), prefixes, lengths }
-    }
-
-    /// The first rank whose wildcard `matches` says fits `name`.
-    fn first(&self, name: &[u8], matches: impl Fn(usize) -> bool) -> Option<usize> {
-        let first = |ranks: &[usize]| ranks.iter().copied().find(|&rank| matches(rank));
-        if self.prefixes.is_empty() {
-            return first(&self.ranks);
-        }
-        let lengths = self.lengths.iter().take_while(|&&length| length <= name.len());
-        lengths.filter_map(|&length| first(self.prefixes.get(&name[..length])?)).min()
-    }
-}
-
+/// The lines of an order file. A plain name's line outranks any wildcard.
 pub struct Ranks<'a> {
-    lines: &'a [Vec<u8>],
     exact: FxHashMap<&'a [u8], usize>,
-    globs: Globs,
+    globs: Rules,
+    /// The line of each wildcard.
+    lines: Vec<usize>,
 }
 impl<'a> Ranks<'a> {
     pub fn new(lines: &'a [Vec<u8>]) -> Self {
         let glob = |line: &[u8]| line.iter().any(|b| matches!(b, b'*' | b'?' | b'['));
-        let globs: Vec<_> = lines
+        let (globs, lines_of_globs): (Vec<_>, _) = lines
             .iter()
             .enumerate()
-            .filter(|(_, line)| glob(line) && std::str::from_utf8(line).is_ok())
-            .map(|(i, line)| (i, Cow::Borrowed(line.as_slice())))
-            .collect();
+            .filter(|(_, line)| glob(line))
+            .filter_map(|(i, line)| Some((Pattern::parse(std::str::from_utf8(line).ok()?), i)))
+            .unzip();
         Self {
-            lines,
             exact: lines
                 .iter()
                 .enumerate()
@@ -66,14 +30,12 @@ impl<'a> Ranks<'a> {
                 .filter(|(_, line)| !glob(line))
                 .map(|(i, line)| (line.as_slice(), i))
                 .collect(),
-            globs: Globs::new(&globs),
+            globs: Rules::first(&globs),
+            lines: lines_of_globs,
         }
     }
     pub fn get(&self, name: &[u8]) -> Option<usize> {
-        self.exact
-            .get(name)
-            .copied()
-            .or_else(|| self.globs.first(name, |line| bald_symbol_pattern::matches_glob_bytes(&self.lines[line], name)))
+        self.exact.get(name).copied().or_else(|| self.globs.find(name).map(|glob| self.lines[glob]))
     }
 }
 
@@ -111,40 +73,9 @@ pub fn apply(files: &[FileRef], lines: &[Vec<u8>], plans: &mut [ScriptSecPlan]) 
     }
 }
 
-/// The section patterns of one input statement.
-struct SpecPatterns<'a> {
-    patterns: &'a [bald_symbol_pattern::Pattern],
-    /// Many patterns' exact names and wildcards, each to its position.
-    index: Option<(FxHashMap<&'a [u8], usize>, Globs)>,
-}
-impl<'a> SpecPatterns<'a> {
-    fn new(patterns: &'a [bald_symbol_pattern::Pattern]) -> Self {
-        let index = (patterns.len() >= Globs::INDEXED).then(|| {
-            let mut exact = FxHashMap::default();
-            let mut globs = Vec::new();
-            for (at, pattern) in patterns.iter().enumerate() {
-                match pattern.exact_name() {
-                    Some(name) => _ = exact.entry(name).or_insert(at),
-                    None => globs.push((at, pattern.expression_bytes())),
-                }
-            }
-            (exact, Globs::new(&globs))
-        });
-        Self { patterns, index }
-    }
-    /// The position of the first pattern that matches `name`.
-    fn position(&self, name: &[u8]) -> Option<usize> {
-        let Some((exact, globs)) = &self.index else {
-            return self.patterns.iter().position(|pattern| pattern.matches(name));
-        };
-        let glob = globs.first(name, |at| self.patterns[at].matches(name));
-        exact.get(name).copied().into_iter().chain(glob).min()
-    }
-}
-
 struct FragmentRanks<'a> {
     script: &'a bald_script_sections::Sections,
-    specs: FxHashMap<bald_script_sections::InputSpecId, SpecPatterns<'a>>,
+    specs: FxHashMap<bald_script_sections::InputSpecId, Rules>,
 }
 impl<'a> FragmentRanks<'a> {
     fn new(script: &'a bald_script_sections::Sections) -> Self {
@@ -154,7 +85,7 @@ impl<'a> FragmentRanks<'a> {
             .filter_map(|command| command.output())
             .flat_map(|output| &output.body)
             .filter_map(|command| match command {
-                bald_script_sections::SecCommand::Input(spec) => Some((spec.rank, SpecPatterns::new(spec.sections()))),
+                bald_script_sections::SecCommand::Input(spec) => Some((spec.rank, Rules::first(spec.sections()))),
                 bald_script_sections::SecCommand::Assign(_)
                 | bald_script_sections::SecCommand::Data(_)
                 | bald_script_sections::SecCommand::Fill(_) => None,
@@ -173,7 +104,7 @@ impl<'a> FragmentRanks<'a> {
         if target != output {
             return None;
         }
-        Some((rank.index(), self.specs.get(&rank)?.position(name)?))
+        Some((rank.index(), self.specs.get(&rank)?.find(name)?))
     }
 }
 
@@ -233,7 +164,6 @@ pub fn fragment_plans(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_symbol_pattern::Pattern;
 
     /// Overlapping wildcards and names, `count` lines of them, in a mixed order.
     fn lines(count: usize) -> Vec<Vec<u8>> {
@@ -271,10 +201,10 @@ mod tests {
             for count in 1..90 {
                 let patterns: Vec<_> =
                     lines(count).iter().map(|line| Pattern::parse_section_bytes(line, lld).unwrap()).collect();
-                let index = SpecPatterns::new(&patterns);
+                let index = Rules::first(&patterns);
                 for name in NAMES {
                     let expected = patterns.iter().position(|pattern| pattern.matches(name));
-                    assert_eq!(index.position(name), expected, "{count} {}", name.escape_ascii());
+                    assert_eq!(index.find(name), expected, "{count} {}", name.escape_ascii());
                 }
             }
         }

@@ -15190,6 +15190,22 @@ rest were linear or as fast as the linkers they imitate. These compared each ite
 | `/pdbstream` names | 0.41 s | 0.26 s |
 | Wasm target features (80,000 in three objects) | 7.27 s | linear |
 
-`bald_symbol_pattern::rules::LastMatch` finds the last of many patterns that matches a name. Still quadratic, at 16,000: `-z
+`bald_version_wildcards::rules::Rules` finds the last (or first) of many patterns that matches a name. Still quadratic, at 16,000: `-z
 dead-reloc-in-nonalloc=` rules (4.0 s; their list is in types that proofs read), `MEMORY` regions (1 to 2 s; GNU ld takes longer, as does LLD
-for `>`), `--unique=` patterns (1.2 s; GNU ld 2.2) and chains of `INSERT` (0.5 s; LLD 3.1).
+for `>`) and chains of `INSERT` (0.5 s; LLD 3.1).
+
+A fourteenth audit gave every option and script command that takes patterns 10,000 of them, and as many names: exact ones, `prefix*`, `*middle*`
+and `name?`. About 70 other shapes (copy relocations, groups, COMDATs, weak and lazy references, and so on) were linear. These tried each pattern
+on each name, and now look them up with `Rules`, which finds exact names and prefixes by hash and the rest by four literal bytes:
+
+| 10,000 patterns and names, slowest kind | Before | After |
+|---|---:|---:|
+| `--undefined-glob` (20,000) | 11.7 s | 0.14 s |
+| Version script with a wildcard in each node | 5.0 s | 0.07 s |
+| `--section-ordering-file` with `*(.text.name)` lines | 3.2 s | 0.04 s |
+| Mach-O `-why_live` | 2.9 s | 0.04 s |
+| `--unique=` | 1.9 s | 0.03 s |
+| `--why-live=` | 1.05 s | 0.03 s |
+
+Left as they are: 10,000 `*middle*` input patterns in a linker script (5 s; LLD 1.6, GNU ld 7.3; other kinds are indexed), and as many
+`--shuffle-sections=` rules (0.8 to 1.6 s; LLD 1.1 to 5.1), each of which moves what the ones before it have placed.

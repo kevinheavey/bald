@@ -13,6 +13,7 @@ bald-macho-live-state.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 
 [lints]
 workspace = true

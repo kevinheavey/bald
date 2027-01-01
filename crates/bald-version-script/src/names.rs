@@ -1,7 +1,7 @@
 //! Which nodes a lookup has to visit, so that a script of many versions is
 //! not read in full for every symbol.
 use crate::VersionNode;
-use bald_version_wildcards::Wildcards;
+use bald_version_wildcards::{Wildcards, nodes::NodeWildcards};
 use bstr::{BString, ByteSlice};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ pub struct NodeIndex {
     /// The first node of each name. Empty for a short script, which `named` scans.
     names: Arc<FxHashMap<BString, usize>>,
     /// The nodes with a wildcard pattern, in order.
-    pub wildcards: Arc<[usize]>,
+    pub wildcards: NodeWildcards,
 }
 
 impl NodeIndex {
@@ -27,9 +27,8 @@ impl NodeIndex {
                 }
             }
         }
-        let wildcards =
-            (0..nodes.len()).filter(|&index| !nodes[index].filters.iter().all(Wildcards::is_empty)).collect();
-        Self { names: Arc::new(names), wildcards }
+        let wildcards = (0..nodes.len()).filter(|&index| !nodes[index].filters.iter().all(Wildcards::is_empty));
+        Self { names: Arc::new(names), wildcards: NodeWildcards::new(wildcards) }
     }
 
     #[inline]

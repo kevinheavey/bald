@@ -6,7 +6,6 @@ use bald_symbol_class::{ClassMatch, match_class};
 
 pub mod bytes;
 pub mod raw;
-pub mod rules;
 pub mod set;
 pub mod text;
 

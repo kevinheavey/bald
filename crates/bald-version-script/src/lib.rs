@@ -589,37 +589,14 @@ impl VersionScript {
         // Anonymous definitions occupy VER_NDX_GLOBAL, before named nodes, whatever file
         // each came from; LLD ranks them all alike, so a global wildcard beats a local one.
         let rank = |i: usize| if self.lld { self.nodes[i].name.as_ref().map_or(0, |_| i + 1) } else { i };
-        let later = |old: Option<usize>, i: usize| old.is_none_or(|old| rank(i) >= rank(old));
-        let mut global = None;
-        let mut local = None;
-        let mut star_global = None;
-        let mut star_local = None;
-        let demangled = demangled.as_deref();
-        for &i in self.index.wildcards.iter() {
+        let lists = |i: usize| {
             let node = &self.nodes[i];
-            for (globals, locals, name, filters) in [
-                (&node.globals, &node.locals, Some(name), &node.filters[..2]),
-                (&node.cpp_globals, &node.cpp_locals, demangled, &node.filters[2..]),
-            ] {
-                let Some(name) = name else {
-                    continue;
-                };
-                let (specific, star) = filters[0].matches(globals, name, accelerate);
-                if specific && later(global, i) {
-                    global = Some(i);
-                }
-                if star && later(star_global, i) {
-                    star_global = Some(i);
-                }
-                let (specific, star) = filters[1].matches(locals, name, accelerate);
-                if specific && later(local, i) {
-                    local = Some(i);
-                }
-                if star && later(star_local, i) {
-                    star_local = Some(i);
-                }
-            }
-        }
+            let list =
+                |cpp, local| (node.patterns(cpp, local), &node.filters[2 * usize::from(cpp) + usize::from(local)]);
+            [list(false, false), list(false, true), list(true, false), list(true, true)]
+        };
+        let [[global, star_global], [local, star_local]] =
+            self.index.wildcards.winners(lists, rank, name, demangled.as_deref(), accelerate);
         for (g, l) in [(global, local), (star_global, star_local)] {
             let later = self.lld && g.zip(l).is_some_and(|(g, l)| rank(l) > rank(g));
             if let Some(export) = decision::plain(self.lld, g.is_some(), l.is_some(), later) {

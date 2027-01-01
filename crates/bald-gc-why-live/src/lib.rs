@@ -163,6 +163,7 @@ pub fn why_live(
     };
     let paths = Paths::new(&referrers, |section| known_root(section).is_some());
     let patterns: Vec<Pattern> = patterns.iter().map(|p| Pattern::parse(p)).collect();
+    let patterns = bald_version_wildcards::rules::Rules::last(&patterns);
     let mut out = Vec::new();
     let globals = resolution.globals.iter().filter_map(|global| {
         let Definition::Section(origin) = global.def else { return None };
@@ -176,7 +177,7 @@ pub fn why_live(
         })
     });
     for (name, origin) in globals.chain(locals) {
-        if !patterns.iter().any(|p| p.matches(name)) {
+        if !patterns.matches(name) {
             continue;
         }
         let Some(shndx) = files[origin.file.index()].sym_real_section(origin.sym.index()) else { continue };

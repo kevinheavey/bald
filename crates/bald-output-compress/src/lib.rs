@@ -66,7 +66,7 @@ pub fn compress_sections_with_sources<'link>(
     // for `.debug*`, and a later `--compress-sections` rule overrides it —
     // including with `none`, which is how a build compresses everything but
     // one section.
-    let last = bald_symbol_pattern::rules::LastMatch::new(rules.iter().map(|(pattern, _)| pattern));
+    let last = bald_version_wildcards::rules::Rules::last(rules.iter().map(|(pattern, _)| pattern));
     let scheme_of = |name: &[u8]| match last.find(name) {
         Some(rule) => rules[rule].1,
         None if name.starts_with(b".debug") => debug,

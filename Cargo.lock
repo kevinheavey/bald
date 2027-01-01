@@ -6681,6 +6681,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-section-class",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "rustc-hash",
 ]
 
@@ -9589,6 +9590,7 @@ dependencies = [
  "bald-script-decls",
  "bald-script-sections",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "rustc-hash",
 ]
 
@@ -9625,6 +9627,7 @@ dependencies = [
  "bald-script-expr",
  "bald-script-sections",
  "bald-section-hints",
+ "bald-version-wildcards",
  "bytemuck",
  "rustc-hash",
 ]
@@ -15956,6 +15959,7 @@ dependencies = [
  "bald-macho-types",
  "bald-ragged-table",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "tempfile",
 ]
 
@@ -17099,6 +17103,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-symbol-pattern",
+ "bald-version-wildcards",
  "bytemuck",
 ]
 

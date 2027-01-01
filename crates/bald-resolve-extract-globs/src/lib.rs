@@ -1,4 +1,6 @@
 //! Expand explicit pattern roots against complete archive/IR summaries.
+use bald_version_wildcards::rules::Rules;
+
 /// `--undefined-glob=<pattern>`: every symbol an archive member defines that
 /// matches becomes a `-u` name. Expanded before extraction because the
 /// fixpoint works in hashes and has no names to match.
@@ -15,6 +17,7 @@ pub fn expand<'link>(
     let patterns: Vec<bald_symbol_pattern::Pattern> =
         undefined_globs.iter().map(|p| bald_symbol_pattern::Pattern::parse(p)).collect();
     let ordered = lld && patterns.len() > 1;
+    let rules = ordered.then(|| Rules::first(&patterns));
     let any = matcher(&patterns);
     let mut ranked = Vec::new();
     let mut seen: rustc_hash::FxHashSet<&[u8]> = Default::default();
@@ -27,8 +30,8 @@ pub fn expand<'link>(
                 bald_input_types::LazySym::StrongUndef(_) | bald_input_types::LazySym::WeakUndef(_) => continue,
             };
             if any.matches(name) && seen.insert(name) {
-                if ordered {
-                    ranked.push((patterns.iter().position(|p| p.matches(name)), name));
+                if let Some(rules) = &rules {
+                    ranked.push((rules.find(name), name));
                 } else {
                     out.push(name.into());
                 }
@@ -199,12 +202,9 @@ pub fn expand_inputs_at_read<'link, T: bald_resolve_extract_types::ExtractionInp
         }
     }
     let patterns: Vec<_> = patterns.iter().map(|pattern| bald_symbol_pattern::Pattern::parse(pattern)).collect();
-    let ordered: Vec<_> = out[undefined.len()..]
-        .iter()
-        .map(|name| {
-            (patterns.iter().position(|pattern| pattern.matches(name.as_bytes())).unwrap(), ranks[name.as_bytes()])
-        })
-        .collect();
+    let rules = Rules::first(&patterns);
+    let ordered: Vec<_> =
+        out[undefined.len()..].iter().map(|name| (rules.find(name.as_bytes()), ranks[name.as_bytes()])).collect();
     // Own the keys before mutating `out`, whose names back the rank map.
     drop(ranks);
     let mut tail: Vec<_> = out.drain(undefined.len()..).zip(ordered).collect();

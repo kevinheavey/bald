@@ -33,6 +33,7 @@ bald-output-bytes.workspace = true
 bald-relink-reuse.workspace = true
 bald-resolve-types.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 bytemuck.workspace = true
 rayon.workspace = true
 

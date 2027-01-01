@@ -67,3 +67,43 @@ fn many_globs_over_many_names_take_no_product_of_both() {
     let found = (0..200_000).filter(|i| filter.matches(&patterns, format!("a_key{i}x_end1").as_bytes(), true).0);
     assert_eq!(found.count(), 20_000);
 }
+
+#[test]
+fn many_nodes_give_the_winners_that_asking_each_does() {
+    let text = |node: usize, list: usize| match (node * 7 + list * 3) % 23 {
+        0 => vec!["*".to_owned()],
+        1 | 2 => vec![format!("a{}*", node % 9), "plain".to_owned()],
+        3 => vec![format!("*mid{}*", node % 11), "a?".to_owned()],
+        4 => vec![format!("*{}", node % 10), "*".to_owned()],
+        5 => vec!["plain".to_owned()],
+        _ => Vec::new(),
+    };
+    for count in [1, 20, 33, 120, 400] {
+        let patterns: Vec<[Vec<Pattern>; 4]> = (0..count)
+            .map(|node| [0, 1, 2, 3].map(|list| text(node, list).iter().map(|text| Pattern::parse(text)).collect()))
+            .collect();
+        let filters: Vec<_> = patterns.iter().map(|lists| lists.each_ref().map(|list| Wildcards::new(list))).collect();
+        let lists = |node: usize| [0, 1, 2, 3].map(|list| (&patterns[node][list][..], &filters[node][list]));
+        // Nodes out of order, some of the same rank.
+        let rank = |node: usize| if node.is_multiple_of(5) { 0 } else { node };
+        let index = nodes::NodeWildcards::new(0..count);
+        for name in ["", "a1", "a33", "x", "plain", "b_mid7_9", "a8mid10", "mid3", "zz5"].map(str::as_bytes) {
+            for demangled in [None, Some(&b"a4()"[..]), Some(b"f(mid2) 7")] {
+                let winner = |local: usize, star: bool| {
+                    let has = |node: usize, list: usize, name: Option<&[u8]>| {
+                        let matches = |pattern: &Pattern| {
+                            let any = matches!(pattern, Pattern::Any);
+                            pattern.is_wildcard() && any == star && name.is_some_and(|name| pattern.matches(name))
+                        };
+                        patterns[node][list].iter().any(matches)
+                    };
+                    let has = |&node: &usize| has(node, local, Some(name)) || has(node, 2 + local, demangled);
+                    (0..count).filter(has).max_by_key(|&node| (rank(node), node))
+                };
+                let expected = [0, 1].map(|local| [winner(local, false), winner(local, true)]);
+                let found = index.winners(lists, rank, name, demangled, false);
+                assert_eq!(found, expected, "{count} {} {demangled:?}", name.escape_ascii());
+            }
+        }
+    }
+}

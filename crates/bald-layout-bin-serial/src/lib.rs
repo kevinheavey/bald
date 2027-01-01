@@ -29,6 +29,7 @@ use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 use bald_script_expr::Expr;
 use bald_script_sections::{Command, OutputSection as Output, Sections};
+use bald_version_wildcards::rules::Rules;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashSet;
 #[inline(always)]
@@ -204,6 +205,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     } else {
         0
     };
+    let unique_names = Rules::last(opts.unique);
     let confined = script.filter(|_| opts.orphan_policy.unique()).map(confined_arrays).unwrap_or_default();
     // The headers and names of the sections are cold, and nothing here depends
     // on the sections before: large links read them in parallel.
@@ -290,8 +292,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             if (!relocatable || opts.mode.lld() && !group_member[shndx])
                 && ordered.is_none()
                 && naming.merge_sections
-                && !(opts.mode.lld()
-                    && (opts.orphan_policy.unique() || opts.unique.iter().any(|pattern| pattern.matches(in_name))))
+                && !(opts.mode.lld() && (opts.orphan_policy.unique() || unique_names.matches(in_name)))
                 && (script_place, naming.replacing_script) == (None, false)
                 && shdr.sh_flags & SHF_MERGE != 0
                 && !bald_layout_bin_classify::inserted_host(naming.lld, script, in_name)
@@ -374,8 +375,8 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             };
             let unique = (group_member[shndx] && rank.spec().is_none())
                 || (opts.orphan_policy.unique() && !sole() && orphan())
-                || opts.unique.iter().any(|p| p.matches(in_name));
-            if !opts.mode.lld() && opts.unique.iter().any(|p| p.matches(in_name)) {
+                || unique_names.matches(in_name);
+            if !opts.mode.lld() && unique_names.matches(in_name) {
                 rank = ContribRank::ORPHAN;
             }
             let (sec_size, align) = obj.section_geometry(shndx);

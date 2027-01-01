@@ -3,6 +3,8 @@ use bald_symbol_pattern::set::StarSet;
 
 pub mod any;
 mod index;
+pub mod nodes;
+pub mod rules;
 use any::AnyPattern;
 
 /// Negative filter for anchored wildcard prefixes. Hash collisions only

@@ -19,6 +19,7 @@ bald-layout-script-types.workspace = true
 bald-script-decls.workspace = true
 bald-script-sections.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 rustc-hash.workspace = true
 
 [lints]
