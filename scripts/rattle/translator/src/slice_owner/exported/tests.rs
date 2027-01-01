@@ -670,6 +670,40 @@ fn owner_comparisons_require_the_same_type_trait_and_operand() -> Result<()> {
 }
 
 #[test]
+fn keep_array_reference_in_unique_view_comparisons() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("lib.rs");
+    for (op, method) in [
+        ("==", "PartialEq::eq"),
+        ("!=", "PartialEq::ne"),
+        ("<", "PartialOrd::lt"),
+        ("<=", "PartialOrd::le"),
+        (">", "PartialOrd::gt"),
+        (">=", "PartialOrd::ge"),
+        ("+", ""),
+    ] {
+        let expression = format!("left(){op}right()");
+        let text = format!("fn cmp()->bool{{{expression}}}");
+        let lo = text.find(&expression).unwrap();
+        let hi = lo + expression.len();
+        fs::write(&file, &text)?;
+        let mut plan = consumer::Plan::default();
+        let mark = format!("project\twire::Packet\t{0}:{lo}\t{0}:{hi}\tarray_comparison\ncomplete\n", file.display());
+        plan.add(dir.path(), &mark, "wire::Packet", &Default::default())?;
+        let result = plan.rewrite(dir.path(), "wire::Packet", None);
+        if method.is_empty() {
+            assert!(result.is_err());
+            assert_eq!(fs::read_to_string(&file)?, text);
+        } else {
+            assert_eq!(result?.len(), 1);
+            let call = format!("::core::cmp::{method}(&(left()), &(right()))");
+            assert_eq!(fs::read_to_string(&file)?, text.replace(&expression, &call));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn text_receiver_must_be_the_same_in_both_configurations() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("lib.rs");

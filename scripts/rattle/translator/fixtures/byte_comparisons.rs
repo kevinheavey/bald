@@ -3,6 +3,11 @@
 use bstr::{BStr, BString, ByteSlice, ByteVec};
 use std::borrow::Cow;
 
+fn counted<'a>(array: &'a mut [u8; 4], calls: &mut usize) -> &'a mut [u8; 4] {
+    *calls += 1;
+    array
+}
+
 fn compare(input: &[u8]) {
     let rhs = "word";
     let text = rhs.to_string();
@@ -96,7 +101,10 @@ fn compare(input: &[u8]) {
     equality!(view, unique);
     equality!(exclusive, bytes);
     equality!(exclusive, rhs);
-    equality!(exclusive, &array);
+    assert_eq!(exclusive == &array, equal);
+    assert_eq!(&array == exclusive, equal);
+    assert_eq!(exclusive != &array, !equal);
+    assert_eq!(&array != exclusive, !equal);
     equality!(exclusive, &vec);
     equality!(view, &mut slice_copy);
     equality!(view, &mut vector_copy);
@@ -113,7 +121,22 @@ fn compare(input: &[u8]) {
     assert_eq!(text_copy, rhs);
     text_copy.make_ascii_uppercase();
     assert_eq!(text_copy, "WORD");
-    pair!(exclusive, &mut array_copy);
+    assert_eq!(exclusive == &mut array_copy, equal);
+    assert_eq!(&mut array_copy == exclusive, equal);
+    assert_eq!(exclusive != &mut array_copy, !equal);
+    assert_eq!(&mut array_copy != exclusive, !equal);
+    assert_eq!(exclusive < &mut array_copy, less);
+    assert_eq!(&mut array_copy < exclusive, more);
+    assert_eq!(exclusive >= &mut array_copy, !less);
+    assert_eq!(&mut array_copy >= exclusive, !more);
+    assert_eq!(exclusive <= &mut array_copy, !more);
+    assert_eq!(&mut array_copy <= exclusive, !less);
+    assert_eq!(exclusive > &mut array_copy, more);
+    assert_eq!(&mut array_copy > exclusive, less);
+    let mut calls = 0;
+    assert_eq!(exclusive < counted(&mut array_copy, &mut calls), less);
+    assert_eq!(calls, 1);
+    assert_eq!(array_copy, array);
     pair!(exclusive, &mut slice_copy);
     pair!(exclusive, &mut vector_copy);
     exclusive.reverse();

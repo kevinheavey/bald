@@ -394,6 +394,26 @@ impl<'tcx> Calls<'_, 'tcx> {
         let (Some(left), Some(right)) = (operand(a), operand(b)) else { return };
         let id = self.uses.view(left).or_else(|| self.uses.view(right));
         let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+        // The dialect's binary operators can discard the reference on
+        // a RHS array during selection. A mutable view has an impl for
+        // that reference but not for a bare array. An explicit call to
+        // the same trait method keeps both types and auto-borrows.
+        if binary
+            && !e.span.from_expansion()
+            && let ty::Ref(_, target, hir::Mutability::Mut) = *left.kind()
+            && let Some(view) = self.uses.view(target)
+            && let ty::Ref(_, array, _) = *right.kind()
+            && matches!(*array.kind(), ty::Array(element, _) if element == tcx.types.u8)
+            && matches!(path(tcx, tcx.parent(method)).as_str(), "core::cmp::PartialEq" | "core::cmp::PartialOrd")
+        {
+            println!(
+                "project\t{}\t{}\t{}\tarray_comparison",
+                path(tcx, view),
+                location(tcx, e.span),
+                location(tcx, e.span.shrink_to_hi())
+            );
+            return;
+        }
         if id.is_none() && !left.is_str() && !right.is_str() && left != bytes && right != bytes {
             return;
         }

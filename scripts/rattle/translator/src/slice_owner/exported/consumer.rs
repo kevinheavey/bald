@@ -520,6 +520,32 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "array_comparison" => {
+                    let parsed = syn::parse_str::<Expr>(&self.text[lo..hi])?;
+                    let mut expr = &parsed;
+                    while let Expr::Paren(p) = expr {
+                        expr = &p.expr;
+                    }
+                    let Expr::Binary(b) = expr else { bail!("indirect byte array comparison") };
+                    let call = match b.op {
+                        syn::BinOp::Eq(_) => "PartialEq::eq",
+                        syn::BinOp::Ne(_) => "PartialEq::ne",
+                        syn::BinOp::Lt(_) => "PartialOrd::lt",
+                        syn::BinOp::Le(_) => "PartialOrd::le",
+                        syn::BinOp::Gt(_) => "PartialOrd::gt",
+                        syn::BinOp::Ge(_) => "PartialOrd::ge",
+                        _ => bail!("non-comparison byte operator"),
+                    };
+                    // Insert around both expressions so nested edits keep
+                    // their spans. Evaluation order and call count stay fixed.
+                    let start = lo + coords(&*b.left).0;
+                    let end = lo + coords(&*b.right).1;
+                    let (a, z) = coords(&b.op);
+                    self.changes.0.push((start..start, format!("::core::cmp::{call}(&(")));
+                    self.changes.0.push((lo + a..lo + z, "), &(".into()));
+                    self.changes.0.push((end..end, "))".into()));
+                    continue;
+                }
                 "text_loan" => {
                     let input = &self.text[lo..hi];
                     let Expr::MethodCall(call) = syn::parse_str::<Expr>(input)? else {
