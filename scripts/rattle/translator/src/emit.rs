@@ -821,7 +821,12 @@ fn generate_once(
     if word_cursors.is_some() {
         records = resolver.discover(&id, p, &src)?;
     }
-    let machine = crate::byte_machine::check(&src, &id, p, resolver, &records)?;
+    let mut machine = crate::byte_machine::check(&src, &id, p, resolver, &records)?;
+    if let Some(plan) = &mut machine
+        && let Some(edit) = plan.stage_borrowed(&src, &id, p, resolver)?
+    {
+        changes.push(edit);
+    }
     let mut pending_accessors = None;
     if slice_output {
         ensure!(
