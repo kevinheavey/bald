@@ -1,0 +1,136 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use elements, lengths, get_elem?-eq-get_or
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from RattleGenerated.Prelude use inl, inr, ◌-◌, ◌%◌, ◌≡◌
+from Rattle.miniz_oxide.specs use Expanded
+from Prim.Native.Nat use ◌+◌
+use Rattle.miniz_oxide.crate.needs as needs
+
+pub inflate-triple-triple-returns-clause-copied {𝓁} : needs.inflate-triple-triple-returns-clause-copied-goal {𝓁}
+inflate-triple-triple-returns-clause-copied k ok = grind (lengths, elements, get_elem?-eq-get_or)
+
+pub inflate-triple-triple-returns-clause-outside {𝓁} : needs.inflate-triple-triple-returns-clause-outside-goal {𝓁}
+inflate-triple-triple-returns-clause-outside k =
+    (grind lengths, λ i h q. grind (lengths, elements))
+
+pub inflate-triple-triple-returns-clause-distance_one {𝓁} : needs.inflate-triple-triple-returns-clause-distance_one-goal {𝓁}
+inflate-triple-triple-returns-clause-distance_one k p a b c i ok =
+    let writes = inflate-triple-triple-returns-clause-copied k grind in
+    grind (lengths, elements)
+
+pub inflate-triple-triple-returns-clause-distance_two {𝓁} : needs.inflate-triple-triple-returns-clause-distance_two-goal {𝓁}
+inflate-triple-triple-returns-clause-distance_two k p a b c =
+    let writes = inflate-triple-triple-returns-clause-copied k grind in
+    grind (lengths, elements)
+
+pub inflate-matched-transfer-loop-out_pos-preserved {𝓁} : needs.inflate-matched-transfer-loop-out_pos-preserved-goal {𝓁}
+inflate-matched-transfer-loop-out_pos-preserved k ok =
+    let earlier = k.loop-out_pos.invariant ok in
+    let seq = earlier.4 in
+    let body = k.copy_within.ensures.value in
+    (grind, grind, grind, grind, (grind lengths,
+     λ i lo. grind (lengths, elements, seq.1 i),
+     λ i hi lt. grind (lengths, elements, seq.2 i),
+     λ j lt. grind (lengths, elements, seq.3 j)))
+
+pub inflate-matched-transfer-loop-out_pos-else-not_wrapping-preserved {𝓁} :
+    needs.inflate-matched-transfer-loop-out_pos-else-not_wrapping-preserved-goal {𝓁}
+inflate-matched-transfer-loop-out_pos-else-not_wrapping-preserved k ok =
+    let earlier = k.loop-out_pos-else-not_wrapping.invariant ok in
+    let x = k.loop-out_pos-else-not_wrapping.source_pos in
+    let w = bit_and-two-pow-sub-one 64 x in
+    let y = bit_and-two-pow-sub-one 64 (x + 1) in
+    let z = bit_and-two-pow-sub-one 64 (x + 2) in
+    let u = bit_and-two-pow-sub-one 64 (x + 3) in
+    let seq = earlier.4 in
+    (grind, grind, grind, grind, (grind lengths,
+     λ i lo. grind (lengths, elements, seq.1 i),
+     λ i hi lt. grind (lengths, elements, seq.2 i),
+     λ j lt. grind (lengths, elements, seq.3 j, get_elem?-eq-get_or)))
+
+pub inflate-matched-transfer-check_bound-in_1-2-allowed {𝓁} : needs.inflate-matched-transfer-check_bound-in_1-2-allowed-goal {𝓁}
+inflate-matched-transfer-check_bound-in_1-2-allowed k bad ok = grind (bit_and-two-pow-sub-one 2 k.args.match_len)
+
+pub inflate-matched-transfer-assert!assertion_failed-else-add-len-3-allowed {𝓁} : needs.inflate-matched-transfer-assert!assertion_failed-else-add-len-3-allowed-goal {𝓁}
+inflate-matched-transfer-assert!assertion_failed-else-add-len-3-allowed k a b = grind (bit_and-two-pow-sub-one 2 k.args.match_len)
+
+pub inflate-matched-transfer-assert!assertion_failed-else-add-len-3-ends {𝓁} : needs.inflate-matched-transfer-assert!assertion_failed-else-add-len-3-ends-goal {𝓁}
+inflate-matched-transfer-assert!assertion_failed-else-add-len-3-ends k a = grind (bit_and-two-pow-sub-one 2 k.args.match_len)
+
+pub inflate-matched-transfer-assert!assertion_failed-else-add-len-5-allowed {𝓁} : needs.inflate-matched-transfer-assert!assertion_failed-else-add-len-5-allowed-goal {𝓁}
+inflate-matched-transfer-assert!assertion_failed-else-add-len-5-allowed k a b = grind (bit_and-two-pow-sub-one 2 k.args.match_len)
+
+pub inflate-matched-transfer-assert!assertion_failed-else-add-len-5-ends {𝓁} : needs.inflate-matched-transfer-assert!assertion_failed-else-add-len-5-ends-goal {𝓁}
+inflate-matched-transfer-assert!assertion_failed-else-add-len-5-ends k a = grind (bit_and-two-pow-sub-one 2 k.args.match_len)
+
+pub inflate-matched-transfer-returns-clause-expanded {𝓁} : needs.inflate-matched-transfer-returns-clause-expanded-goal {𝓁}
+inflate-matched-transfer-returns-clause-expanded k ok =
+    let a = k.args in
+    let mid = k.after-if-not_wrapping in
+    let done = a.match_len - (a.match_len % 4) in
+    let prefix :
+        (mid.source_pos ≡ a.source_pos + done) × (mid.out_pos ≡ a.out_pos + done)
+        × Expanded a.out_slice.old mid.out_slice a.source_pos a.out_pos done =
+        elim mid.branch [
+            | inl fill ↦
+                (grind, grind, (grind lengths, λ i lo. grind (lengths, elements),
+                    λ i hi lt. grind (lengths, elements),
+                    λ j lt. grind (lengths, elements, equal_copies, get_elem?-eq-get_or)))
+            | inr others ↦
+                elim others.after-if-not_wrapping-else-not_wrapping.branch [
+                    | inl batch ↦
+                        let v = batch.loop-out_pos.invariant ok in
+                        (grind default_tactic, grind default_tactic, grind (default_tactic, v.4))
+                    | inr small ↦
+                        let v = small.loop-out_pos-else-not_wrapping.invariant ok in
+                        (grind default_tactic, grind default_tactic, grind (default_tactic, v.4))
+                ]
+        ] in
+    let seq = prefix.2 in
+    let x = mid.source_pos in
+    let u = bit_and-two-pow-sub-one 2 a.match_len in
+    let y = bit_and-two-pow-sub-one 64 x in
+    let z = bit_and-two-pow-sub-one 64 (x + 1) in
+    let w = bit_and-two-pow-sub-one 64 (x + 2) in
+    (grind lengths, λ i lo. grind (lengths, elements, seq.1 i),
+     λ i hi lt. grind (lengths, elements, seq.2 i),
+     λ j lt. grind (lengths, elements, seq.3 j, get_elem?-eq-get_or))
+
+pub inflate-matched-apply_match-returns-then-match_len-eq3-clause-expanded {𝓁} :
+    needs.inflate-matched-apply_match-returns-then-match_len-eq3-clause-expanded-goal {𝓁}
+inflate-matched-apply_match-returns-then-match_len-eq3-clause-expanded k ok =
+    let at = k.wrapping_sub.ensures.exact ok.1 in
+    let mask = bit_and-two-pow-sub-one 64 k.wrapping_sub.result in
+    let x = k.source_pos.result in
+    let src : x ≡ k.args.out_pos - k.args.dist = grind default_tactic in
+    let y = bit_and-two-pow-sub-one 64 (x + 1) in
+    let z = bit_and-two-pow-sub-one 64 (x + 2) in
+    let bytes = k.triple.ensures.copied grind in
+    (grind lengths, λ i lo. grind (lengths, elements), λ i hi lt. grind (lengths, elements),
+     λ j lt. grind (lengths, elements))
+
+pub inflate-matched-apply_match-returns-clause-expanded {𝓁} : needs.inflate-matched-apply_match-returns-clause-expanded-goal {𝓁}
+inflate-matched-apply_match-returns-clause-expanded k ok =
+    let at = k.wrapping_sub.ensures.exact ok.1 in
+    let mask = bit_and-two-pow-sub-one 64 k.wrapping_sub.result in
+    let src : k.source_pos.result ≡ k.args.out_pos - k.args.dist = grind default_tactic in
+    elim k.after-if-source_pos-out_pos.branch [
+        | inl impossible ↦ grind
+        | inr forwards ↦
+            elim forwards.after-if-match_len-dist.branch [
+                | inl distinct ↦
+                    elim distinct.if-source_pos-out_pos-then-add-len.branch [
+                        | inl copied ↦
+                          (grind lengths, λ i lo. grind (lengths, elements, equal_copies),
+                           λ i hi lt. grind (lengths, elements, equal_copies),
+                           λ j lt. grind (lengths, elements, equal_copies))
+                        | inr impossible ↦ grind
+                    ]
+                | inr overlap ↦
+                    let bytes = overlap.transfer-else-match_len-dist.ensures.expanded grind in
+                    grind
+            ]
+    ]

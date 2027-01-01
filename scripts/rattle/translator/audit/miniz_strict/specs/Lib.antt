@@ -1,0 +1,46 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌, ◌-◌, ◌%◌
+from native.List use get_or, length
+from std.List use List
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+use Rattle.core.specs.slice as slice
+
+abbrev pub Fits : (n p a b c : ℕ) → Type 0
+Fits n p a b c = (p + 3 ≤ n) × (a < n) × (b < n) × (c < n)
+
+-- The original obtains all three shared Cells before the first write.
+-- Each subsequent get observes the effects of the preceding sets.
+abbrev pub ordered : List ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
+ordered old pos a b c =
+    let first = slice.set old pos (get_or old a 0) in
+    let next = slice.set first (pos + 1) (get_or first b 0) in
+    slice.set next (pos + 2) (get_or next c 0)
+
+abbrev pub Outside : List ℕ → List ℕ → ℕ → Type 0
+Outside old new pos =
+    (length new ≡ length old)
+    × ((i : ℕ) → i < length old → ((i < pos) ⊎ (pos + 3 ≤ i)) → get_or new i 0 ≡ get_or old i 0)
+
+-- The match starts before its destination. Subsequent reads
+-- may be of bytes that were just produced in this same copy.
+abbrev pub Within : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Within xs src dst n mask =
+    (mask ≡ 18446744073709551615) × (src < dst) × (dst + n ≤ length xs) × (n ≤ 258)
+
+abbrev pub Expanded : List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Expanded old new src dst n =
+    (length new ≡ length old)
+    × ((i : ℕ) → i < dst → get_or new i 0 ≡ get_or old i 0)
+    × ((i : ℕ) → dst + n ≤ i → i < length old → get_or new i 0 ≡ get_or old i 0)
+    × ((j : ℕ) → j < n → get_or new (dst + j) 0 ≡ get_or new (src + j) 0)
+
+abbrev pub Progress : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Progress old new src dst n mask at out =
+    Within old src dst n mask →
+    let done = out - dst in
+    (dst ≤ out) × (out ≤ dst + n) × (done % 4 ≡ 0) × (at ≡ src + done)
+    × Expanded old new src dst done
+
+abbrev pub Valid : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Valid xs dst dist n mask =
+    (0 < dist) × (dist ≤ dst) × (3 ≤ n) × Within xs (dst - dist) dst n mask

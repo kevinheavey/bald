@@ -555,6 +555,21 @@ The indexed window keeps a circular history, spare bytes and the original revers
 
 The audit checks 16 rejected mutations, then compares the restored executables with original Rust, the Rust intermediate and the translated release code. It checks repeated wraps, full replacements, clears, spare bytes and the digest after every step. The gzip comparison also requires the native CRC helpers. The [resumption cases](audit/inflate_resume_cases.py) exercise actual DEFLATE streams with all remaining lengths from 1 through 258 and corrupt trailers.
 
+### Checked DEFLATE pieces and ordered checksum collection
+
+The [miniz audit](audit/miniz_strict.py) uses the resolved miniz probe and zlib reach above. It also needs the x86-64-v3 Adler proof inputs. The optional debugger trace checks exact packed stripe counts, distances, copy lengths and branch selection.
+
+```shell
+python3 -B audit/test_miniz_strict.py
+python3 -B audit/miniz_strict.py "$miniz" "$codec" --gdb gdb
+```
+
+The [projection](audit/miniz_source.py) retains the three zeroed heap buffers and checks each fixed extent on borrow. It gives two test closures explicit unit results. Stock Rattle checks the library, its upstream test harness and a client of Bald’s `deflate_piece`. The [contracts](audit/miniz_strict/specs/Lib.antt) cover ordered reads from a three-byte match, the overlapping and direct copy paths, and the bytes outside each destination. For `transfer` and `apply_match` the proofs assume a valid backreference, room for the entire match, the DEFLATE length limit and a nonwrapping output buffer.
+
+Each successful piece returns the checksum of its entire destination. The [collector](audit/miniz_strict/Collected.rt.in) applies the loop to output chunks in order and uses the checked Adler implementation and trailer decision. This partial correctness proof starts with a proposed partition. The marker search, correspondence of the projection to Cargo and scheduling are separate runtime checks. Ten deliberate changes to the copies, checksum and acceptance conditions must fail the intended obligations.
+
+The [runtime cases](audit/miniz_cases.py) compare original Cargo, the Rust intermediate, projected Rust, the unproved release translation and the checked executable twice. They reconstruct block-boundary states, retry with unused bits and remaining input, compare the entire output and canaries, and permute distinct pieces. The upstream test names and results must also match across both Rust builds and the checked Rattle harness.
+
 ### Parallel compression, decompression and compressed sections
 
 The [focused client](audit/shards.py) needs GNU/Linux x86-64, four available CPUs, system `libzstd.so.1` for an independent oracle, the release Cargo caches and the ruzstd corpus described below. Resolve each report before the next run changes a selection link.

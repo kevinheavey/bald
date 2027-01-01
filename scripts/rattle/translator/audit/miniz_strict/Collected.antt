@@ -1,0 +1,40 @@
+from Rattle.combine.crate.needs use collected-loop-bytes-preserved-goal, collected-returns-clause-accepted-goal
+from Rattle.core.specs.Sequences.Slice.Chunks use CutsMut
+from native.List use ext_get_or, elements
+
+-- Mutations preserve lengths, so the old and new byte sequences
+-- have the same partition. The final piece can be shorter.
+split_after : (whole chunk tail : List ℕ) →
+    whole ≡ chunk ++ tail → length chunk ≡ min 262144 (length whole) →
+    (chunk ≡ take 262144 whole) × (tail ≡ drop 262144 whole)
+split_after whole chunk tail parts size =
+    (ext_get_or 0 _ _ (grind lengths) λ i ok. grind (lengths, elements),
+     ext_get_or 0 _ _ (grind lengths) λ i ok. grind (lengths, elements))
+
+pub collected-loop-bytes-preserved {𝓁} : collected-loop-bytes-preserved-goal {𝓁}
+collected-loop-bytes-preserved k =
+    let it = k.loop-bytes.bytes-iterator in
+    let chunk = k.in-Some.field-0 in
+    let value = k.in_ok-sum.field-0 in
+    let next = k.borrow-next.new in
+    let advance : CutsMut it (some chunk) next = grind in
+    let size = k.loop-bytes.invariant.0 in
+    let length_rest = k.loop-bytes.invariant.1 in
+    let width : length chunk.new ≡ min 262144 (length it.rest.new) = grind lengths in
+    let slices = split_after it.rest.new chunk.new next.rest.new advance.1.2 width in
+    let sum : value ≡ checksum chunk.new =
+        k.deflate_piece-sum.ensures.sum value k.in_ok-sum.is ∙ ap checksum (sym k.end-bytes) in
+    (grind, grind lengths, λ tail ok.
+        let head : Shards (value ∷ tail) it.rest.new =
+            (grind, sum ∙ ap checksum slices.0, subst (Shards tail) slices.1 ok) in
+        let earlier = k.loop-bytes.invariant.2 (value ∷ tail) head in
+        grind only (earlier, k.push.ensures.value, append_assoc k.loop-bytes.sums (value ∷ []) tail))
+
+pub collected-returns-clause-accepted {𝓁} : collected-returns-clause-accepted-goal {𝓁}
+collected-returns-clause-accepted k bytes ok =
+    let sums = k.loop-bytes.sums in
+    let done : CutsMut k.loop-bytes.bytes-iterator none k.borrow-next.new = grind in
+    let all = k.loop-bytes.invariant.2 [] grind in
+    let joined : Shards sums k.borrow-deref_mut.new = grind (append-nil sums) in
+    let verdict = k.finish.ensures.checked sums refl joined in
+    grind

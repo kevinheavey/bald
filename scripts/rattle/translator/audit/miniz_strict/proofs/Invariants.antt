@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.miniz_oxide.crate.given use inflate-matched-transfer-given
+from Rattle.miniz_oxide.specs use Progress
+from Prim.Native.Nat use ◌-◌
+
+abbrev pub inflate-matched-transfer {𝓁} : inflate-matched-transfer-given {𝓁, _}
+inflate-matched-transfer = record {
+  loop-out_pos = λ now.
+      let a = now.args in
+      Progress a.out_slice.old now.out_slice.old a.source_pos a.out_pos a.match_len
+          a.out_buf_size_mask now.source_pos now.out_pos;
+  loop-out_pos-measure = λ now. now.end_pos - now.out_pos;
+  loop-out_pos-else-not_wrapping = λ now.
+      let a = now.args in
+      Progress a.out_slice.old now.out_slice.old a.source_pos a.out_pos a.match_len
+          a.out_buf_size_mask now.source_pos now.out_pos;
+  loop-out_pos-else-not_wrapping-measure = λ now. now.end_pos - now.out_pos;
+}

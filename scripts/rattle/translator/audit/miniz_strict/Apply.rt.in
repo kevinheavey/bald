@@ -1,0 +1,6 @@
+    total_if { specs.Valid out_slice.old out_pos dist match_len out_buf_size_mask }
+    panics_only_if { specs.Valid out_slice.old out_pos dist match_len out_buf_size_mask → ⊥ }
+    ensures expanded {
+        specs.Valid out_slice.old out_pos dist match_len out_buf_size_mask →
+        specs.Expanded out_slice.old out_slice.new (out_pos - dist) out_pos match_len
+    }

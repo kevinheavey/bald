@@ -1,0 +1,6 @@
+    total_if { specs.Within out_slice.old source_pos out_pos match_len out_buf_size_mask }
+    panics_only_if { specs.Within out_slice.old source_pos out_pos match_len out_buf_size_mask → ⊥ }
+    ensures expanded {
+        specs.Within out_slice.old source_pos out_pos match_len out_buf_size_mask →
+        specs.Expanded out_slice.old out_slice.new source_pos out_pos match_len
+    }

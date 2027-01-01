@@ -1,0 +1,20 @@
+#[total]
+SIGNATURE
+    ensures copied {
+        specs.Fits (length data.old) pos a b c → data.new ≡ specs.ordered data.old pos a b c
+    }
+    ensures rejected {
+        (specs.Fits (length data.old) pos a b c → ⊥) → data.new ≡ data.old
+    }
+    ensures outside { specs.Outside data.old data.new pos }
+    ensures distance_one {
+        pos + 3 ≤ length data.old → a + 1 ≡ pos → b ≡ pos → c ≡ pos + 1 →
+        (i : ℕ) → i < 3 → get_or data.new (pos + i) 0 ≡ get_or data.old a 0
+    }
+    ensures distance_two {
+        pos + 3 ≤ length data.old → a + 2 ≡ pos → b ≡ a + 1 → c ≡ pos →
+        get_or data.new pos 0 ≡ get_or data.old a 0
+        × get_or data.new (pos + 1) 0 ≡ get_or data.old b 0
+        × get_or data.new (pos + 2) 0 ≡ get_or data.old a 0
+    }
+BODY

@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from native.List use length
+from Rattle.combine.crate.given use collected-given, deflate_piece-given
+from Rattle.combine.specs use Shards
+from Prim.Native.Nat use ℕ, ◌≤◌
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub deflate_piece {𝓁} : deflate_piece-given {𝓁, _}
+deflate_piece = record {
+  loop-used = λ now. length now.bytes.now ≤ length now.args.bytes.now;
+}
+
+
+abbrev pub collected {𝓁} : collected-given {𝓁, _}
+collected = record {
+  loop-bytes = λ now.
+      let it = now.bytes-iterator in
+      (it.size ≡ 262144)
+      × (length it.rest.new ≡ length it.rest.old)
+      × ((tail : List ℕ) → Shards tail it.rest.new →
+              Shards (now.sums ++ tail) now.bytes-iterator-initial.rest.new);
+}

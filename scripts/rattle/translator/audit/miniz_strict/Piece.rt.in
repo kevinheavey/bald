@@ -1,0 +1,5 @@
+#[partial]
+pub SIGNATURE
+    ensures sum { (v : ℕ) → result ≡ Some v → v ≡ specs.checksum out.new }
+    ensures empty { length bytes.now ≡ 0 → result ≡ None }
+BODY

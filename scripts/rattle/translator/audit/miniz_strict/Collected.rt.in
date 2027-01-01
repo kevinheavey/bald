@@ -1,0 +1,20 @@
+#[partial]
+pub fn collected(pieces: Vec<&[u8]>, mut out: Vec<u8>, trailer: &[u8; 4]) -> Option<Vec<u8>>
+    ensures accepted {
+        (bytes : List ℕ) → result ≡ Some bytes →
+        (length bytes ≡ length out) × (specs.checksum bytes ≡ basics.bits.of_big_endian trailer.now)
+    }
+{
+    let count = pieces.len();
+    let mut sums = Vec::new();
+    for bytes in out.chunks_mut(SHARD) {
+        let i = sums.len();
+        let piece = *pieces.get(i)?;
+        let sum = deflate_piece(piece, bytes, i + 1 == count)?;
+        sums.push(sum);
+    }
+    if count != sums.len() {
+        return None;
+    }
+    finish(Some(sums), out, trailer)
+}
