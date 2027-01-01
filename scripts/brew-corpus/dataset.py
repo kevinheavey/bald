@@ -110,8 +110,21 @@ def source_path(info):
 
 
 def address(url):
-    """Where a source is. Apache's addresses in Homebrew are those of a page that offers mirrors."""
+    """Where a source is. Apache's addresses in Homebrew are those of a page that offers mirrors, and Savannah sends each request to any of many."""
+    url = re.sub(r"^https://download(?:-mirror)?\.savannah\.(?:non)?gnu\.org/releases/", "https://mirror.accum.se/mirror/gnu.org/savannah/", url)
     return re.sub(r"^https://www\.apache\.org/dyn/closer\.(?:lua|cgi)\?(?:.*&)?path=/?([^&]+).*", r"https://archive.apache.org/dist/\1", url)
+
+
+def mirrors(info):
+    """The other addresses of a formula's source that its recipe names, which Homebrew tries after the first."""
+    try:
+        recipe = f"https://raw.githubusercontent.com/Homebrew/homebrew-core/{info['tap_git_head']}/{info['ruby_source_path']}"
+        with urllib.request.urlopen(urllib.request.Request(recipe, headers={"User-Agent": "link-corpus"}), timeout=60) as answer:
+            text = answer.read().decode()
+    except Exception:       # Without the recipe, there is the first address.
+        return []
+    before, found, _ = text.partition(f'sha256 "{info["source"]["checksum"]}"')
+    return re.findall(r'^\s*mirror "(https?://[^"]+)"', before[before.rfind('url "'):], re.M) if found else []
 
 
 # Formulae whose source could not be fetched, though it may be there later.
@@ -130,13 +143,17 @@ def fetch_source(info, attempts=7):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
     problem, gone, part = None, True, path.with_name(f".{path.name}.{os.getpid()}")
+    places = [source["url"]]
     for attempt in range(attempts):
+        # Each address twice, once with either program.
+        place = places[attempt//2 % len(places)]
+        url = address(place)
         try:
             if attempt % 2:     # Some servers refuse the TLS of Python's OpenSSL. Homebrew uses this program, too.
-                subprocess.run(["/usr/bin/curl", "-fsSL", "--proto-redir", "=https,http", "-A", "link-corpus", "-m", "600", "-o", part, "--", address(source["url"])],
+                subprocess.run(["/usr/bin/curl", "-fsSL", "--proto-redir", "=https,http", "-A", "link-corpus", "-m", "600", "-o", part, "--", url],
                                check=True, capture_output=True)
             else:
-                request = urllib.request.Request(address(source["url"]), headers={"User-Agent": "link-corpus"})
+                request = urllib.request.Request(url, headers={"User-Agent": "link-corpus"})
                 with urllib.request.urlopen(request, timeout=120) as answer, open(part, "wb") as file:
                     shutil.copyfileobj(answer, file)
             if sha256(part) == source["checksum"]:
@@ -148,7 +165,11 @@ def fetch_source(info, attempts=7):
             problem, gone = "its source has another checksum", True
         except Exception as error:      # also what http.client raises for an answer that is cut off
             problem = f"its source cannot be downloaded: {error}"
-            if gone := getattr(error, "code", 0) in (401, 403, 404, 410):
+            if attempt == 0:
+                places += mirrors(info)
+            if getattr(error, "code", 0) in (401, 403, 404, 410):
+                places.remove(place)
+            if gone := not places:
                 break
         time.sleep(2**attempt)
     part.unlink(missing_ok=True)

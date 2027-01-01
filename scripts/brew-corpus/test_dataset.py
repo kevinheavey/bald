@@ -264,6 +264,26 @@ class Publish(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "too many"):
                     self.publish()
 
+    def test_mirrors(self):
+        info = self.source("one", ("LICENSE", LICENCE))
+        path = dataset.source_path(info)
+        data, asked = path.read_bytes(), []
+        path.unlink()
+        recipe = f'''  url "https://a.org/one.tar.gz"\n  mirror "https://b.org/one.tar.gz"\n  sha256 "{info["source"]["checksum"]}"\n  resource "x" do\n    mirror "https://c.org/x"\n'''
+
+        def answer(request, timeout):
+            asked.append(request.full_url)
+            if "raw.githubusercontent.com" in request.full_url:
+                return io.BytesIO(recipe.encode())
+            if "b.org" in request.full_url:
+                return io.BytesIO(data)
+            raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, None)
+        with patch.object(dataset.time, "sleep"), patch.object(dataset.urllib.request, "urlopen", side_effect=answer), patch.object(dataset.subprocess, "run", side_effect=lambda words, **_: open(words[words.index("-o")+1], "wb").write(data) if words[-1] == "https://b.org/one.tar.gz" else None):
+            self.assertEqual(dataset.mirrors(info), ["https://b.org/one.tar.gz"])
+            self.assertIsNone(dataset.fetch_source(info))
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(dataset.address("https://download.savannah.gnu.org/releases/nmh/a.tar.gz"), "https://mirror.accum.se/mirror/gnu.org/savannah/nmh/a.tar.gz")
+
     def test_licence_text(self):
         self.assertIn("Permission", dataset.licence_text(self.source("one", ("LICENSES/MIT.txt", LICENCE))))
         self.assertIn("granted", dataset.licence_text(self.source("lua", ("src/lua.h", b"/* a */ int b; /* Permission is hereby granted */"))))
