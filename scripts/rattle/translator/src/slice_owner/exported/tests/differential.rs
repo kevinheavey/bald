@@ -29,6 +29,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_formatting", &["bstr"], 1340),
     ("byte_unicode", &["bstr"], 272),
     ("byte_result_text", &["bstr"], 528),
+    ("byte_ascii", &["bstr"], 5600),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
@@ -693,7 +694,7 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
     }
-    ensure!(direct == 21, "review direct byte coverage");
+    ensure!(direct == 22, "review direct byte coverage");
     ensure!(units(&graph)? == records["units"], "original Rust graph changed");
     if let Some(dir) = output {
         crate::save_json(&dir.join("reference.json"), &records)?;
