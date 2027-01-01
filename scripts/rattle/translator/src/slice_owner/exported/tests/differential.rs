@@ -1,5 +1,6 @@
 //! Both sides of this test are optimized Rust. Isolate the byte rules
 //! from such later, Rattle-only changes as the vector import facade.
+mod allocations;
 mod downstream;
 mod upstream;
 
