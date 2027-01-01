@@ -189,6 +189,17 @@ impl Casts {
         })
     }
 
+    pub fn has_map(&self, file: &Path, tag: &str, text: &str, projection: &str) -> bool {
+        self.clients.iter().any(|c| {
+            c.relative == file
+                && !c.generic
+                && c.tag == tag
+                && c.edited == text
+                && c.form.xs == format!("k.{projection}-{VIEW}.result")
+                && matches!(c.form.branch, Branch::Map)
+        })
+    }
+
     pub fn summary(&self) -> Vec<&str> {
         self.clients.iter().map(|c| c.tag.as_str()).collect()
     }

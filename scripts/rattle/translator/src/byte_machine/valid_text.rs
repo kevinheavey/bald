@@ -90,8 +90,18 @@ pub(super) fn prepare(
     let actual = identify(copy, &validator, [(&slice, &x), (&vector, &y)], &observed, casts)?;
     ensure!(actual.as_ref() == Some(&route), "changed vector transfer after cfg selection");
     let modules = [
-        Module { file: route.slice.clone(), before: xs, annotated: route.view_clauses(&x, 3)?, projected: x },
-        Module { file: route.vector.clone(), before: ys, annotated: route.owner_clauses(&y)?, projected: y },
+        Module {
+            file: route.slice.clone(),
+            before: xs,
+            annotated: route.view_clauses(&x, 3, &plan.names)?,
+            projected: x,
+        },
+        Module {
+            file: route.vector.clone(),
+            before: ys,
+            annotated: route.owner_clauses(&y, &plan.names)?,
+            projected: y,
+        },
     ];
     Ok(Some(Checked { route, modules }))
 }
@@ -123,6 +133,7 @@ impl Checked {
         Ok(json!({"concrete_slice":self.route.slices,"vector_trait":self.route.vectors,
             "slice_requires":self.route.unchecked,"owned_requires":self.route.cast,
             "checked_callers":[self.route.checked,self.route.lossy],"files":files,
+            "checked_borrow":self.route.mapped,
             "retained_error":self.route.retained.as_ref().map(|e| json!({"type":e.error,
                 "owned":e.bytes,"diagnostic":e.detail,"accessors":[e.getter,e.take,e.reason]})),
             "limit":"Only the concrete slice impl has clauses. The unsized trait default and all proof verdicts are separate."}))

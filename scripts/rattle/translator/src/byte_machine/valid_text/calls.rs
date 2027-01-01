@@ -17,6 +17,7 @@ pub(super) struct Route {
     pub project: String,
     pub unchecked: String,
     pub text: String,
+    pub mapped: Option<String>,
     pub cast: String,
     pub borrow: String,
     pub take: String,
@@ -135,6 +136,22 @@ impl Input<'_> {
     }
 }
 
+// In addition to proving a cast safe inside a Result::map, we can
+// relate the returned bytes to the input when the closure returns that
+// very cast. No replacement, secondary call or shortened slice.
+fn returned_cast(f: &ImplItemFn) -> bool {
+    let [Stmt::Local(saved), Stmt::Expr(Expr::MethodCall(map), None)] = f.block.stmts.as_slice() else { return false };
+    let syn::Pat::Ident(view) = &saved.pat else { return false };
+    let Some(Expr::Closure(closure)) = map.args.first() else { return false };
+    let expr = match closure.body.as_ref() {
+        Expr::Block(b) => tail(&b.block),
+        e => Some(e),
+    };
+    let Some(Expr::Unsafe(block)) = expr else { return false };
+    let Some(Expr::Call(call)) = tail(&block.block) else { return false };
+    call.args.len() == 1 && matches!(&call.args[0],Expr::Path(p) if p.path.is_ident(&view.ident))
+}
+
 // Recover the same trait and the existing selected implementation,
 // without relying on a public export name or the order of declarations.
 struct Slice {
@@ -143,6 +160,7 @@ struct Slice {
     read: String,
     cast: String,
     text: String,
+    mapped: Option<String>,
 }
 
 fn slice(input: &Input<'_>, target: &str, records: &str, casts: &super::Casts, relative: &Path) -> Option<Slice> {
@@ -203,12 +221,24 @@ fn slice(input: &Input<'_>, target: &str, records: &str, casts: &super::Casts, r
     if !casts.has_view(relative, &tag, input.text(projected)) {
         return None;
     }
+    let mapped = only(imp.items.iter().filter_map(|item| {
+        let ImplItem::Fn(g) = item else { return None };
+        let id = g.sig.ident.to_string();
+        if !name(&id)
+            || !casts.has_map(relative, &format!("{scope}-{id}"), input.text(g), &read.method.to_string())
+            || !returned_cast(g)
+        {
+            return None;
+        }
+        Some(id)
+    }));
     Some(Slice {
         trait_name: tr.ident.to_string(),
         scope,
         read: read.method.to_string(),
         cast: raw.sig.ident.to_string(),
         text,
+        mapped,
     })
 }
 
@@ -320,6 +350,7 @@ fn route(
         project: sl.read,
         unchecked: sl.cast,
         text: sl.text,
+        mapped: sl.mapped,
         cast: unchecked,
         borrow: project,
         take,
@@ -339,4 +370,28 @@ pub(super) fn select(
     casts: &super::Casts,
 ) -> Result<Option<Route>> {
     Ok(route(src, bytes, vector, validator, records, casts, &rows(records)?))
+}
+
+#[cfg(test)]
+#[test]
+fn a_safe_conversion_need_not_return_the_input() -> Result<()> {
+    let header = |body: &str| -> Result<bool> {
+        let code = format!(
+            "fn text(&self) -> Result<&str, Fault> {{
+                let bytes = self.bytes();
+                validate(bytes).map(|_| {{ unsafe {{ {body} }} }})
+            }}"
+        );
+        Ok(returned_cast(&syn::parse_str(&code)?))
+    };
+    assert!(header("str::from_utf8_unchecked(bytes)")?);
+    for body in [
+        "str::from_utf8_unchecked(&bytes[..0])",
+        "str::from_utf8_unchecked(other)",
+        "str::from_utf8_unchecked(bytes); \"unrelated\"",
+        "str::from_utf8_unchecked(bytes).trim()",
+    ] {
+        assert!(!header(body)?, "{body}");
+    }
+    Ok(())
 }

@@ -1,12 +1,14 @@
 //! The unchecked operation has a documented safety obligation. Lift
 //! precisely the selected callee's UTF-8 requirement over an identity
 //! projection. Its safe callers still owe that obligation in full.
+use super::super::reader::Names;
 use super::{Casts, calls::Route};
 use anyhow::{Result, ensure};
 use std::collections::BTreeSet;
 use syn::{ImplItem, Item, TraitItem, spanned::Spanned};
 
-const PRELUDE: &str = "#![dialect(Rust)]\nghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };\n";
+const PRELUDE: &str = "#![dialect(Rust)]\nghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };\n\
+    ghost { from Rattle.core.specs.Text.Utf8Error use IsError };\n";
 
 fn insert(text: &str, imports: &str, mut edits: Vec<(usize, String)>, expected: usize) -> Result<String> {
     ensure!(edits.len() == expected, "wrong number of text contracts");
@@ -26,8 +28,18 @@ impl Route {
     // own concrete methods can use the slice value directly. Do not
     // give a contract to an abstract trait method by assuming the
     // receiver is a slice.
-    pub fn view_clauses(&self, text: &str, expected: usize) -> Result<String> {
+    pub fn view_clauses(&self, text: &str, expected: usize, names: &Names) -> Result<String> {
         let mut edits = vec![];
+        let mapped = self.mapped.as_ref().map(|m| {
+            (
+                m,
+                format!(
+                    "ensures {{ elim result [ Ok t ↦ IsUtf8 self.now × (t.now ≡ self.now) \
+                | Err e ↦ IsError self.now e.{} e.{} ] }}",
+                    names["valid"], names["invalid"]
+                ),
+            )
+        });
         for item in syn::parse_file(text)?.items {
             let Item::Impl(i) = item else { continue };
             if !i.trait_.as_ref().is_some_and(|(_, t, _)| t.is_ident(&self.slice_trait))
@@ -44,22 +56,36 @@ impl Route {
                     "requires { IsUtf8 self.now } ensures { result.now ≡ self.now }"
                 } else if name == &self.text {
                     "ensures { elim result [ Borrowed _ ↦ IsUtf8 self.now | Owned _ ↦ ⊤ ] }"
+                } else if let Some((method, clause)) = &mapped
+                    && name == *method
+                {
+                    clause
                 } else {
                     continue;
                 };
                 edits.push((f.block.brace_token.span.open().byte_range().start, format!(" {claim} ")));
             }
         }
-        insert(text, "ghost { from Rattle.std.types use Borrowed, Owned };\n", edits, expected)
+        insert(
+            text,
+            "ghost { from Rattle.std.types use Borrowed, Owned };\n",
+            edits,
+            expected + usize::from(mapped.is_some()),
+        )
     }
 
-    pub fn owner_clauses(&self, text: &str) -> Result<String> {
+    pub fn owner_clauses(&self, text: &str, names: &Names) -> Result<String> {
         let mut edits = vec![];
         ensure!(!text.contains("rattle_bytes"), "collision with byte model");
         let retained = self.retained.as_ref().map(|e| {
             format!(
-                "ensures {{ elim result [ Ok text ↦ text ≡ rattle_bytes self | Err e ↦ e.{} ≡ rattle_bytes self ] }}",
-                e.bytes
+                "ensures {{ elim result [ Ok text ↦ text ≡ rattle_bytes self | Err e ↦ e.{} ≡ rattle_bytes self ] }} \
+                 ensures accurate {{ elim result [ Ok _ ↦ IsUtf8 (rattle_bytes self) \
+                 | Err e ↦ IsError (rattle_bytes self) e.{detail}.{} e.{detail}.{} ] }}",
+                e.bytes,
+                names["valid"],
+                names["invalid"],
+                detail = e.detail
             )
         });
         for item in syn::parse_file(text)?.items {
@@ -148,12 +174,26 @@ impl Route {
                     .replace("@err_reason@", &e.reason)
                     .replace("@first_return@", first)
                     .replace("@second_return@", second)
+                    .replace("@failure@", if e.first { "inl" } else { "inr" })
+                    .replace("@success@", if e.first { "inr" } else { "inl" })
             })
             .unwrap_or_default();
+        let mut mapped = String::new();
+        if let Some(method) = &self.mapped {
+            let goal = format!("{}-{method}-returns", self.slices);
+            imports.insert(format!("from Rattle.@crate@.crate.needs use {goal}-goal\n"));
+            mapped = format!(
+                "\npub {goal} {{𝓁}} : {goal}-goal {{𝓁}}\n{goal} k =\n    \
+                 grind_qf only (k.@validator@.ensures.value, k.@validator@.ensures.accurate, \
+                 k.map.ensures.value, k.{}-__view.ensures.value)\n",
+                self.project
+            );
+        }
         let mut text = include_str!("ByteText.antt")
             .replace("@retained@", &retained)
             .replace("@extra_imports@", &imports.into_iter().collect::<String>())
             .replace("@extra@", &extra);
+        text.push_str(&mapped);
         for (name, value) in [
             ("slices", &self.slices),
             ("vectors", &self.vectors),

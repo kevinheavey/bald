@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget, Ok, Err, ⊤
 mod ByteText ⦃this_target : ThisTarget⦄ where
 from Rattle.@crate@.specs.ByteMachine use ValidTo
 from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Text.Utf8Error use IsError
 from std.Path use refl, subst, sym, ◌∙◌
 from Rattle.std.types use Owned, Borrowed
 @extra_imports@from std.Logic use inl, inr

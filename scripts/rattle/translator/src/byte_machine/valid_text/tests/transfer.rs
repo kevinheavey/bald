@@ -142,6 +142,7 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let checked = selected(tmp)?;
     let mut local = checked.route;
     ensure!(local.retained.take().is_some(), "missing checked error recovery");
+    ensure!(local.mapped.take().is_some(), "missing checked view");
     let r = &local;
     let [view, owner] = &checked.modules;
     let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], true)?;
@@ -158,8 +159,8 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let src = stage.path().join("src");
     fs::create_dir(&src)?;
     fs::write(src.join("lib.rs"), CLIENTS)?;
-    fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2)?)?;
-    fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector)?)?;
+    fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2, &Default::default())?)?;
+    fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector, &Default::default())?)?;
     let proofs = stage.path().join("proofs");
     fs::create_dir(&proofs)?;
     fs::create_dir(stage.path().join("specs"))?;

@@ -1,5 +1,6 @@
 from Rattle.@crate@.crate.needs use
     @vectors@-@checked_string@-returns-goal,
+    @vectors@-@checked_string@-returns-clause-accurate-goal,
     @err_impl@-@err_read@-returns-goal,
     @err_impl@-@err_recover@-returns-goal,
     @err_impl@-@err_reason@-returns-goal
@@ -9,6 +10,22 @@ pub @vectors@-@checked_string@-returns {𝓁} : @extra@@vectors@-@checked_string
     elim k.match-@validator@.branch [
       | inl w ↦ rw w.value-is (w.@first_return@.ensures.value)
       | inr w ↦ rw w.value-is (w.@second_return@.ensures.value)
+    ]
+
+pub @vectors@-@checked_string@-returns-clause-accurate {𝓁} : @extra@@vectors@-@checked_string@-returns-clause-accurate-goal {𝓁}
+@vectors@-@checked_string@-returns-clause-accurate _ k =
+    let xs = k.deref.result.now in
+    let bytes = k.deref.ensures.value ∙ k.@vec_ref@.ensures.value in
+    elim k.match-@validator@.branch [
+      | @failure@ w ↦
+        let evidence = subst (λ it. elim it [ Ok _ ↦ ⊤ | Err e ↦ IsError xs e.@valid@ e.@invalid@ ])
+            w.in-Err.is k.@validator@.ensures.accurate in
+        let e = w.in-Err.field-0 in
+        rw w.value-is (subst (λ ys. IsError ys e.@valid@ e.@invalid@) bytes evidence)
+      | @success@ w ↦
+        let evidence = subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ])
+            w.in-Ok.is k.@validator@.ensures.value in
+        rw w.value-is (subst IsUtf8 bytes evidence)
     ]
 
 pub @err_impl@-@err_read@-returns {𝓁} : @err_impl@-@err_read@-returns-goal {𝓁}
