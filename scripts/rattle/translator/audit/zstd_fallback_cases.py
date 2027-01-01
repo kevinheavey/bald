@@ -8,6 +8,7 @@ from zstd_native_cases import skip
 from zstd_replay import MAX, MAX_SIZE, INIT, READ, SHORT, WRONG, OK
 from zstd_sinks import Independent
 import ruzstd_cases
+import ruzstd_literal_frames
 import ruzstd_weights
 
 
@@ -83,14 +84,18 @@ def samples():
     # These frames use one literal stream with a pair of FSE weight
     # decoders. The two final exits can each accept more than 255
     # weights. The next pair reaches TooManyWeights before the exit.
-    for table in ruzstd_weights.reader_inputs():
-        size, raw, wire = table.size, table.plain, table.wire
-        name = f"weights-{size}-{table.total}"
+    def entropy():
+        for table in ruzstd_weights.reader_inputs():
+            yield f"weights-{table.size}-{table.total}", table.size, table.wire, table.plain, table.accepted_native
+        for case in ruzstd_literal_frames.reader_inputs():
+            yield *case, False
+
+    for name, size, wire, raw, native_ok in entropy():
         route = 3 if size == 4 << 20 else 4
         if raw is None:
             yield replace(error(name, size, wire, READ), route=route)
             continue
-        if table.accepted_native:
+        if native_ok:
             yield replace(valid(name, raw, wire, validator=(True, raw)), route=2)
             continue
         for suffix, data, damaged in (("", wire, False), ("-checksum", flip(wire), True)):

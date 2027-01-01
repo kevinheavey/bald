@@ -17,6 +17,8 @@ TRACE = {
     "direct-unfinished", "direct-broken-skip", "direct-junk",
     "weights-4096-255", "weights-4096-256", "weights-131072-257", "weights-131072-258",
     "weights-4194304-256", "weights-4194304-257-checksum", "weights-4194304-258",
+    "literal-4096-one_extra", "literal-131072-unbalanced", "literal-131072-one_padding",
+    "literal-4194304-one_extra-checksum", "literal-4194304-unbalanced", "literal-4194304-one_padding",
 }
 DEC = "ruzstd::decoding::frame_decoder::impl-FrameDecoder::"
 

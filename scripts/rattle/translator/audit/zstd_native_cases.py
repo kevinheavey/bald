@@ -5,6 +5,7 @@ from struct import Struct, pack
 
 from shard_cases import Case, DECLINED, Frames, HEADER, flip, rle_frame, windows
 from zstd_sinks import Independent
+import ruzstd_literal_frames
 import ruzstd_weights
 
 
@@ -207,6 +208,8 @@ def samples():
     for table in ruzstd_weights.reader_inputs():
         yield from pair(f"weights-{table.size}-{table.total}", table.size, table.wire,
                         table.plain if table.accepted_native else None)
+    for name, size, wire, _ in ruzstd_literal_frames.reader_inputs():
+        yield from pair(name, size, wire, None)
 
     for size in (0, 1, 4095, 4096, START - 1, START, START + 1, START * 2, START * 4 + 1):
         data = b"A" * size

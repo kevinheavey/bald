@@ -827,6 +827,8 @@ The [audit](audit/ruzstd_literals.py) compares sessions of actual header parses 
 
 The [stream proof](audit/ruzstd_literal_streams/ruzstd/specs/Lib.antt) follows emitted symbols, the reverse bit cursor, partial output and the exact error. For four streams it requires each cursor to finish one table depth beyond the physical bits. For a single stream it permits a further overread on the last symbol. The count check includes bytes present on entry. The [caller conditions](audit/ruzstd_literal_streams/ruzstd/Contracts.rt.in) require complete declared source prefixes, bounded sizes and a usable table for nonempty treeless reuse. The full frame comparison also installs these contracts in the original module hierarchy.
 
+The [full literal frames](audit/ruzstd_literal_frames.py) exercise three four-stream size formats and table reuse across four intervening block types. Concatenation tests check that reuse stops at a new frame and that earlier output survives a subsequent error. In addition to the one-stream overread, ruzstd accepts four streams with all symbols in the first and three empty outputs. The independent libzstd decoder rejects both. The native and fallback audits retain these cases with correct and damaged checksums.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

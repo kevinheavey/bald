@@ -22,6 +22,7 @@ import ruzstd_forward_source as forward
 import ruzstd_fse_frames as fse_frames
 import ruzstd_fse_source as fse
 import ruzstd_huffman_source as huffman
+import ruzstd_literal_frames as literal_frames
 import ruzstd_literal_streams as streams
 import ruzstd_literals_source as literals
 import ruzstd_measure as timing
@@ -145,6 +146,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         entropy.exercise(work, programs, gdb)
         fse_frames.exercise(work, programs, gdb)
         weights.exercise(programs)
+        literal_frames.exercise(programs)
         if gdb:
             timing.trace(work, gdb, programs["strict"])
         if tests:
