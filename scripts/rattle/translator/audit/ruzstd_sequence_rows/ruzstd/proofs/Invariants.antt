@@ -1,0 +1,45 @@
+from Rattle.ruzstd.specs use all_tables, SeqTrace
+from Rattle.ruzstd.specs use MixedCodes
+from RattleGenerated.Prelude use None
+from RattleGenerated.Prelude use usize_bits
+from Rattle.ruzstd.specs use SeqData, PureCodes, AtBit, SeqWindow, SafeRow
+
+abbrev pub decoding-sequence_section_decoder-decode_sequences_without_rle {𝓁} :
+    given.decoding-sequence_section_decoder-decode_sequences_without_rle-given {𝓁, _}
+decoding-sequence_section_decoder-decode_sequences_without_rle = record {
+    loop-_seq_idx = λ k.
+        let t = k.args.scratch.now in let b = k.br.old in
+        let ll = k.ll_dec in let ml = k.ml_dec in let of = k.of_dec in
+        SeqData k.args.section.now k.args.br.old (2 ^ usize_bits) → PureCodes t →
+        length k.target.old ≡ k._seq_idx
+        × b.source ≡ k.args.br.old.source × SeqWindow b × AtBit b ≤ 8 * length b.source.now + 27
+        × (0 < k._seq_idx → AtBit b ≤ 8 * length b.source.now)
+        × ll.table.now ≡ t.literal_lengths × ml.table.now ≡ t.match_lengths × of.table.now ≡ t.offsets
+        × 0 < t.literal_lengths.accuracy_log × 0 < t.match_lengths.accuracy_log × 0 < t.offsets.accuracy_log
+        × SafeRow (length t.literal_lengths.decode) ll.state × ll.state.symbol ≤ 35
+        × SafeRow (length t.match_lengths.decode) ml.state × ml.state.symbol ≤ 52
+        × SafeRow (length t.offsets.decode) of.state × of.state.symbol ≤ 31
+        × SeqTrace (all_tables t) k.args.br.old.source.now k.args.section.now.num_sequences (AtBit k.args.br.old)
+            k.target.old (AtBit b) ll.state ml.state of.state;
+}
+
+abbrev pub decoding-sequence_section_decoder-decode_sequences_with_rle {𝓁} :
+    given.decoding-sequence_section_decoder-decode_sequences_with_rle-given {𝓁, _}
+decoding-sequence_section_decoder-decode_sequences_with_rle = record {
+    loop-_seq_idx = λ k.
+        let t = k.args.scratch.now in let b = k.br.old in
+        let ll = k.ll_dec in let ml = k.ml_dec in let of = k.of_dec in
+        SeqData k.args.section.now k.args.br.old (2 ^ usize_bits) → MixedCodes t →
+        length k.target.old ≡ k._seq_idx
+        × b.source ≡ k.args.br.old.source × SeqWindow b × AtBit b ≤ 8 * length b.source.now + 27
+        × (0 < k._seq_idx → AtBit b ≤ 8 * length b.source.now)
+        × ll.table.now ≡ t.literal_lengths × ml.table.now ≡ t.match_lengths × of.table.now ≡ t.offsets
+        × (t.ll_rle ≡ None → 0 < t.literal_lengths.accuracy_log
+            × SafeRow (length t.literal_lengths.decode) ll.state × ll.state.symbol ≤ 35)
+        × (t.ml_rle ≡ None → 0 < t.match_lengths.accuracy_log
+            × SafeRow (length t.match_lengths.decode) ml.state × ml.state.symbol ≤ 52)
+        × (t.of_rle ≡ None → 0 < t.offsets.accuracy_log
+            × SafeRow (length t.offsets.decode) of.state × of.state.symbol ≤ 31)
+        × SeqTrace t k.args.br.old.source.now k.args.section.now.num_sequences (AtBit k.args.br.old)
+            k.target.old (AtBit b) ll.state ml.state of.state;
+}

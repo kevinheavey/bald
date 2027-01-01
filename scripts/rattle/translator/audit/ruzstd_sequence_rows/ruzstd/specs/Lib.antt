@@ -1,3 +1,5 @@
+from std.Option use Option, none, some
+from native.List use get_elem?
 -- Extra-bit widths and the first integer in each adjacent range.
 abbrev pub ll_width : ℕ → ℕ
 ll_width n =
@@ -19,3 +21,143 @@ ml_base n =
     cond (leb n 31) (n + 3) (cond (leb n 35) (35 + 2 * (n - 32)) (cond (leb n 37) (43 + 4 * (n - 36))
         (cond (leb n 39) (51 + 8 * (n - 38)) (cond (leb n 41) (67 + 16 * (n - 40))
         (cond (eqb n 42) 99 (3 + 2 ^ (n - 36)))))))
+
+abbrev pub SeqTables : Type 0
+SeqTables = row_types.decoding-scratch-FSEScratch
+
+abbrev pub SeqFSE : Type 0
+SeqFSE = row_types.fse-fse_decoder-FSETable
+
+abbrev pub SeqBits : Type 0
+SeqBits = row_types.bit_io-bit_reader_reverse-BitReaderReversed
+
+abbrev pub AtBit : SeqBits → ℕ
+AtBit b = cursor b.source.now b.index b.bits_consumed b.extra_bits
+
+abbrev pub SeqWindow : SeqBits → Type 0
+SeqWindow b = ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+
+abbrev pub StreamCodes : SeqFSE → ℕ → Type 0
+StreamCodes t max =
+    0 < t.accuracy_log → t.accuracy_log ≤ 9 × length t.decode ≡ 2 ^ t.accuracy_log × length t.decode ≤ 512
+    × SafeRows t.decode × ((i : ℕ) (d : Row) → i < length t.decode → (get_or t.decode i d).symbol ≤ max)
+
+abbrev pub SeqData : SeqHeader → SeqBits → ℕ → Type 0
+SeqData h b max =
+    2 ^ 32 ≤ max × 0 < h.num_sequences × h.num_sequences ≤ 98047
+    × length b.source.now ≤ 131072 × SeqWindow b × AtBit b ≤ 8 * length b.source.now
+
+abbrev pub PureCodes : SeqTables → Type 0
+PureCodes t = StreamCodes t.literal_lengths 35 × StreamCodes t.match_lengths 52 × StreamCodes t.offsets 31
+
+abbrev pub MixedCodes : SeqTables → Type 0
+MixedCodes t =
+    (t.ll_rle ≡ None → StreamCodes t.literal_lengths 35)
+    × (t.ml_rle ≡ None → StreamCodes t.match_lengths 52)
+    × (t.of_rle ≡ None → StreamCodes t.offsets 31)
+    × ((k : ℕ) → t.ll_rle ≡ Some k → k ≤ 35)
+    × ((k : ℕ) → t.ml_rle ≡ Some k → k ≤ 52)
+    × ((k : ℕ) → t.of_rle ≡ Some k → k ≤ 31)
+
+abbrev pub SeqValue : Type 0
+SeqValue = row_types.blocks-sequence_section-Sequence
+
+-- The specialized loop always uses all three tables.
+abbrev pub all_tables : SeqTables → SeqTables
+all_tables t = record {
+    offsets = t.offsets; of_rle = None;
+    literal_lengths = t.literal_lengths; ll_rle = None;
+    match_lengths = t.match_lengths; ml_rle = None;
+}
+
+abbrev pub actual_code : Option ℕ → Row → ℕ
+actual_code none row = row.symbol
+actual_code (some value) _ = value
+
+abbrev pub code_bits : Option ℕ → ℕ → ℕ
+code_bits none n = n
+code_bits (some _) _ = 0
+
+abbrev pub LoadedCode : SeqFSE → Option ℕ → List ℕ → ℕ → Row → Type 0
+LoadedCode t r xs pos v =
+    r ≡ None → 0 < t.accuracy_log × get_elem? t.decode (decode_bits xs pos t.accuracy_log) ≡ Some v
+
+abbrev pub ChangedCode : SeqFSE → Option ℕ → List ℕ → ℕ → Row → Row → Type 0
+ChangedCode t r xs pos v w =
+    let next = v.base_line + decode_bits xs pos v.num_bits in
+    (r ≡ None → next < length t.decode × w ≡ get_or t.decode next v)
+    × ((k : ℕ) → r ≡ Some k → v ≡ w)
+
+-- Initial states use LL, OF, ML order. Their only inputs are table
+-- logs and source bits. An RLE column consumes no bits.
+abbrev pub SeqStart : SeqTables → List ℕ → ℕ → ℕ → Row → Row → Row → Type 0
+SeqStart t xs p i ll ml of =
+    let a = p + code_bits t.ll_rle t.literal_lengths.accuracy_log in
+    let b = a + code_bits t.of_rle t.offsets.accuracy_log in
+    LoadedCode t.literal_lengths t.ll_rle xs p ll × LoadedCode t.offsets t.of_rle xs a of
+    × LoadedCode t.match_lengths t.ml_rle xs b ml × i ≡ b + code_bits t.ml_rle t.match_lengths.accuracy_log
+
+-- Read OF, ML, LL extra bits. The implicit leading one belongs to OF.
+abbrev pub seq_at : SeqTables → List ℕ → ℕ → Row → Row → Row → SeqValue
+seq_at t xs i ll ml of =
+    let l = actual_code t.ll_rle ll in let m = actual_code t.ml_rle ml in let o = actual_code t.of_rle of in
+    record {
+        ll = ll_base l + decode_bits xs (i + o + ml_width m) (ll_width l);
+        ml = ml_base m + decode_bits xs (i + o) (ml_width m);
+        of = 2 ^ o + decode_bits xs i o;
+    }
+
+abbrev pub after_seq : SeqTables → ℕ → Row → Row → Row → ℕ
+after_seq t i ll ml of =
+    i + actual_code t.of_rle of + ml_width (actual_code t.ml_rle ml) + ll_width (actual_code t.ll_rle ll)
+
+-- Only nonfinal sequences update the states, now in LL, ML, OF order.
+abbrev pub NextCodes : SeqTables → List ℕ → ℕ → ℕ → ℕ → ℕ → Row → Row → Row → Row → Row → Row → Type 0
+NextCodes t xs n k u j ll ml of l2 m2 o2 =
+    let a = u + code_bits t.ll_rle ll.num_bits in
+    let b = a + code_bits t.ml_rle ml.num_bits in
+    (k < n → ChangedCode t.literal_lengths t.ll_rle xs u ll l2
+        × ChangedCode t.match_lengths t.ml_rle xs a ml m2 × ChangedCode t.offsets t.of_rle xs b of o2
+        × j ≡ b + code_bits t.of_rle of.num_bits)
+    × (k ≡ n → j ≡ u × l2 ≡ ll × m2 ≡ ml × o2 ≡ of)
+
+pub data SeqTrace (t : SeqTables) (xs : List ℕ) (n p : ℕ) :
+    List SeqValue → ℕ → Row → Row → Row → Type 0 where
+  open_seq : (i : ℕ) (ll ml of : Row) → SeqStart t xs p i ll ml of →
+    SeqTrace t xs n p [] i ll ml of
+  push_seq : (out : List SeqValue) (i j : ℕ) (ll ml of l2 m2 o2 : Row) →
+    SeqTrace t xs n p out i ll ml of → length out < n → (0 < length out → i ≤ 8 * length xs) →
+    NextCodes t xs n (length out + 1) (after_seq t i ll ml of) j ll ml of l2 m2 o2 →
+    SeqTrace t xs n p (out ++ (seq_at t xs i ll ml of ∷ [])) j l2 m2 o2
+
+abbrev pub WrittenSeq : SeqTables → SeqBits → ℕ → List SeqValue → SeqBits → Type 0
+WrittenSeq t initial n out b =
+    (ll : Row) × (ml : Row) × (of : Row) × SeqTrace t initial.source.now n (AtBit initial) out (AtBit b) ll ml of
+
+abbrev pub SeqError : Type 0
+SeqError = row_types.decoding-errors-DecodeSequenceError
+
+-- A repeated, uninitialized table can fail after zero, one or
+-- two successful state reads. No target clear has happened yet.
+abbrev pub MissingCode : SeqTables → ℕ → ℕ → Type 0
+MissingCode t p i =
+    let a = p + code_bits t.ll_rle t.literal_lengths.accuracy_log in
+    let b = a + code_bits t.of_rle t.offsets.accuracy_log in
+    (t.ll_rle ≡ None × t.literal_lengths.accuracy_log ≡ 0 × i ≡ p)
+    ⊎ ((t.ll_rle ≡ None → 0 < t.literal_lengths.accuracy_log)
+        × ((t.of_rle ≡ None × t.offsets.accuracy_log ≡ 0 × i ≡ a)
+            ⊎ ((t.of_rle ≡ None → 0 < t.offsets.accuracy_log)
+                × t.ml_rle ≡ None × t.match_lengths.accuracy_log ≡ 0 × i ≡ b)))
+
+abbrev pub SeqFailure : SeqTables → SeqBits → ℕ → List SeqValue → List SeqValue → SeqBits → SeqError → Type 0
+SeqFailure t initial n old out b e =
+    let end = 8 * length initial.source.now in let i = AtBit b in
+    b.source ≡ initial.source × SeqWindow b ×
+    ((e ≡ row_types.decoding-errors-DecodeSequenceError.FSEDecoderError
+            row_types.decoding-errors-FSEDecoderError.TableIsUninitialized
+        × old ≡ out × MissingCode t (AtBit initial) i)
+    ⊎ (WrittenSeq t initial n out b ×
+        ((end < i × 0 < length out × length out ≤ n
+            × e ≡ row_types.decoding-errors-DecodeSequenceError.NotEnoughBytesForNumSequences)
+        ⊎ (i < end × length out ≡ n
+            × e ≡ row_types.decoding-errors-DecodeSequenceError.ExtraBits (int_of_nat (end - i))))))

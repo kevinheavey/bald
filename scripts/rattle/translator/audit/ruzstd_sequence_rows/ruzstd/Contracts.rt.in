@@ -13,3 +13,41 @@
         code ≤ 52 × result.0 ≡ specs.ml_base code × result.1 ≡ specs.ml_width code
         × result.1 ≤ 16 × 3 ≤ result.0 × result.0 + 2 ^ result.1 ≤ 131075
     }
+
+// decode_sequences_without_rle
+    total_if {
+        specs.SeqData section.now br.old (2 ^ usize_bits) × specs.PureCodes scratch.now
+    }
+    panics_only_if {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.PureCodes scratch.now → ⊥
+    }
+    ensures result {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.PureCodes scratch.now →
+        result ≡ Ok tt → length target.new ≡ section.now.num_sequences
+        × br.new.source ≡ br.old.source × specs.SeqWindow br.new × specs.AtBit br.new ≡ 8 * length br.old.source.now
+        × specs.WrittenSeq (specs.all_tables scratch.now) br.old section.now.num_sequences target.new br.new
+    }
+    ensures failed {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.PureCodes scratch.now →
+        (e : _) → result ≡ Err e →
+        specs.SeqFailure (specs.all_tables scratch.now) br.old section.now.num_sequences target.old target.new br.new e
+    }
+
+// decode_sequences_with_rle
+    total_if {
+        specs.SeqData section.now br.old (2 ^ usize_bits) × specs.MixedCodes scratch.now
+    }
+    panics_only_if {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.MixedCodes scratch.now → ⊥
+    }
+    ensures result {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.MixedCodes scratch.now →
+        result ≡ Ok tt → length target.new ≡ section.now.num_sequences
+        × br.new.source ≡ br.old.source × specs.SeqWindow br.new × specs.AtBit br.new ≡ 8 * length br.old.source.now
+        × specs.WrittenSeq scratch.now br.old section.now.num_sequences target.new br.new
+    }
+    ensures failed {
+        specs.SeqData section.now br.old (2 ^ usize_bits) → specs.MixedCodes scratch.now →
+        (e : _) → result ≡ Err e →
+        specs.SeqFailure scratch.now br.old section.now.num_sequences target.old target.new br.new e
+    }

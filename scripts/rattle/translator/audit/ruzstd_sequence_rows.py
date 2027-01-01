@@ -16,6 +16,15 @@ def install(library, *, activate=False):
         guard = '        #[cfg(feature = "std")]\n'
         printer = '        if crate::VERBOSE {'
         lib.write_text(once(lib.read_text(), guard + printer, printer))
+    errors = (library / source.fse.ERRORS).with_suffix(".rt")
+    raw = errors.read_text()
+    for name in ("FSETableError", "FSEDecoderError"):
+        head = "impl From<" + name + "> for DecodeSequenceError {\n"
+        method = "    fn from(val: " + name + ") -> Self {"
+        claim = ("    ghost from_gives = { λ value result. "
+                 f"result ≡ types.decoding-errors-DecodeSequenceError.{name} value }};\n    #[total]\n")
+        raw = once(raw, head + method, head + claim + method)
+    errors.write_text(raw)
     path = library / source.DECODE
     original = checked(path, source.CODE)
     printer = "    for idx in 0..table.decode.len() {"

@@ -840,6 +840,8 @@ python3 -B audit/ruzstd_sequences.py "$probe" --gdb gdb
 
 The [client](audit/ruzstd_sequences.py) compares the original sequence parser and both optimized loops with [a separate decoder](audit/ruzstd_sequences_cases.py). Requests share headers, FSE tables and target vectors across calls. The response includes every sequence, the live decoder tables and the exact error, including on partial output. The [header contracts](audit/ruzstd_sequences/ruzstd/Contracts.rt.in) cover mode extraction, count, position and retained fields on short input. The [code contracts](audit/ruzstd_sequence_rows/ruzstd/Contracts.rt.in) check bases and widths for all 36 literal and 53 match length codes. GDB distinguishes packed and split extra-bit reads at 56, 57 and 63 bits in each loop.
 
+The [trace relation](audit/ruzstd_sequence_rows/ruzstd/specs/Lib.antt) covers both sequence loops. It requires a positive count at most 98,047, a valid reverse bit reader over at most 128 KiB and either an uninitialized table or safe rows with in-range symbols for every active column. Run-length columns require bounded codes. The trace accounts for implicit leading bits, the order of all three states and the retained sequence prefix on exhaustion. Use the same client to check the proofs.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

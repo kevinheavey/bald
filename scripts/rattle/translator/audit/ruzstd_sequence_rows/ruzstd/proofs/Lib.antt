@@ -1,0 +1,199 @@
+from Rattle.ruzstd.specs use SeqTrace, open_seq, push_seq, SeqStart, NextCodes, WrittenSeq, SeqTables, SeqFSE
+from Rattle.ruzstd.specs use actual_code, code_bits, ll_width, ml_width, after_seq, seq_at, all_tables, Row
+from native.List use get_elem?-eq-get_or
+from std.List use [], ◌∷◌, ◌++◌
+from Rattle.ruzstd.specs use AtBit, SeqWindow, SeqBits, SeqData, PureCodes
+
+field_range : (xs : List ℕ) (p n : ℕ) → decode_bits xs p n < 2 ^ n
+field_range xs p n =
+    mod-lt (of_little_endian xs * 2 ^ (p + n) / 2 ^ (8 * length xs)) (positive n)
+
+-- The high bit belongs to the offset itself. Up to 31 more bits
+-- fit, including the maximum unsigned 32-bit offset.
+pub decoding-sequence_section_decoder-decode_sequences_without_rle-add-offset-allowed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_without_rle-add-offset-allowed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_without_rle-add-offset-allowed k bad ready codes =
+    let b = k.loop-_seq_idx.br in
+    let n = k.decode_symbol-of_code.result in
+    grind (field_range b.source.now (AtBit b) n, limit n 31 grind, default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_with_rle-add-offset-allowed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_with_rle-add-offset-allowed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_with_rle-add-offset-allowed k bad ready codes =
+    let b = k.loop-_seq_idx.br in
+    let n = k.after-match-of_rle.of_code in
+    grind (field_range b.source.now (AtBit b) n, limit n 31 grind, default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-init {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-init-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-init k ready codes =
+    let t = (all_tables k.args.scratch.now) in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let b = k.borrow-init_state-5.new in
+    let ll = k.borrow-init_state-2.new.state in
+    let ml = k.borrow-init_state-6.new.state in
+    let of = k.borrow-init_state-4.new.state in
+    let start : SeqStart t xs p (AtBit b) ll ml of =
+        grind (default_tactic, get_elem?-eq-get_or) in
+    let begin : SeqTrace t xs n p [] (AtBit b) ll ml of =
+        open_seq (AtBit b) ll ml of start in
+    grind (default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-preserved {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-preserved-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_without_rle-loop-_seq_idx-preserved k ready codes =
+    let t = (all_tables k.args.scratch.now) in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let old = k.loop-_seq_idx in
+    let pre = old.invariant ready codes in
+    let ll = old.ll_dec.state in let ml = old.ml_dec.state in let of = old.of_dec.state in
+    let cur = k.if-len-truncating_cast in
+    let l2 = cur.ll_dec.state in let m2 = cur.ml_dec.state in let o2 = cur.of_dec.state in
+    let i = AtBit old.br in let j = AtBit cur.br in
+    let out = old.target in
+    let l = k.decode_symbol-ll_code.result in
+    let m = k.decode_symbol-ml_code.result in
+    let o = k.decode_symbol-of_code.result in
+    let values : actual_code t.ll_rle ll ≡ l × actual_code t.ml_rle ml ≡ m × actual_code t.of_rle of ≡ o =
+        grind (default_tactic) in
+    let fields = after_seq t i ll ml of in
+    let changes : NextCodes t xs n (length out + 1) fields j ll ml of l2 m2 o2 =
+        grind (default_tactic) in
+    let pushed : SeqTrace t xs n p (out ++ (seq_at t xs i ll ml of ∷ [])) j l2 m2 o2 =
+        push_seq out i j ll ml of l2 m2 o2 (grind (default_tactic)) (grind (default_tactic)) grind changes in
+    let s0 = field_range xs i o in
+    let s1 = field_range xs (i + o) (ml_width m) in
+    let s2 = field_range xs (i + o + ml_width m) (ll_width l) in
+    let written : k.borrow-push.new ≡ out ++ (seq_at t xs i ll ml of ∷ []) =
+        grind (default_tactic, limit o 31 (grind (default_tactic))) in
+    grind (default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-init {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-init-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-init k ready codes =
+    let t = k.args.scratch.now in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let b = k.if-is_none-3.br in
+    let ll = k.if-is_none.ll_dec.state in
+    let ml = k.if-is_none-3.ml_dec.state in
+    let of = k.if-is_none-2.of_dec.state in
+    let start : SeqStart t xs p (AtBit b) ll ml of =
+        grind (default_tactic, get_elem?-eq-get_or) in
+    let begin : SeqTrace t xs n p [] (AtBit b) ll ml of =
+        open_seq (AtBit b) ll ml of start in
+    grind (default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-preserved {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-preserved-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_with_rle-loop-_seq_idx-preserved k ready codes =
+    let t = k.args.scratch.now in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let old = k.loop-_seq_idx in
+    let pre = old.invariant ready codes in
+    let ll = old.ll_dec.state in let ml = old.ml_dec.state in let of = old.of_dec.state in
+    let cur = k.if-len-truncating_cast in
+    let l2 = cur.ll_dec.state in let m2 = cur.ml_dec.state in let o2 = cur.of_dec.state in
+    let i = AtBit old.br in let j = AtBit cur.br in
+    let out = old.target in
+    let l = k.after-match-ll_rle.ll_code in
+    let m = k.after-match-ml_rle.ml_code in
+    let o = k.after-match-of_rle.of_code in
+    let values : actual_code t.ll_rle ll ≡ l × actual_code t.ml_rle ml ≡ m × actual_code t.of_rle of ≡ o =
+        grind (default_tactic) in
+    let fields = after_seq t i ll ml of in
+    let changes : NextCodes t xs n (length out + 1) fields j ll ml of l2 m2 o2 =
+        grind (default_tactic) in
+    let pushed : SeqTrace t xs n p (out ++ (seq_at t xs i ll ml of ∷ [])) j l2 m2 o2 =
+        push_seq out i j ll ml of l2 m2 o2 (grind (default_tactic)) (grind (default_tactic)) grind changes in
+    let s0 = field_range xs i o in
+    let s1 = field_range xs (i + o) (ml_width m) in
+    let s2 = field_range xs (i + o + ml_width m) (ll_width l) in
+    let written : k.borrow-push.new ≡ out ++ (seq_at t xs i ll ml of ∷ []) =
+        grind (default_tactic, limit o 31 (grind (default_tactic))) in
+    grind (default_tactic) steps 6800000
+
+pub decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-offset-eq0-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-offset-eq0-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-offset-eq0-clause-failed k ready codes e error =
+    let o = k.decode_symbol-of_code.result in
+    grind (positive o, limit o 31 grind, default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-bits_remaining-lt0-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-bits_remaining-lt0-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_without_rle-returns-then-bits_remaining-lt0-clause-failed k ready codes e error =
+    let t = (all_tables k.args.scratch.now) in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let old = k.loop-_seq_idx in
+    let pre = old.invariant ready codes in
+    let ll = old.ll_dec.state in let ml = old.ml_dec.state in let of = old.of_dec.state in
+    let cur = k.if-len-truncating_cast in
+    let l2 = cur.ll_dec.state in let m2 = cur.ml_dec.state in let o2 = cur.of_dec.state in
+    let i = AtBit old.br in let j = AtBit cur.br in
+    let out = old.target in
+    let l = k.decode_symbol-ll_code.result in
+    let m = k.decode_symbol-ml_code.result in
+    let o = k.decode_symbol-of_code.result in
+    let values : actual_code t.ll_rle ll ≡ l × actual_code t.ml_rle ml ≡ m × actual_code t.of_rle of ≡ o =
+        grind (default_tactic) in
+    let fields = after_seq t i ll ml of in
+    let changes : NextCodes t xs n (length out + 1) fields j ll ml of l2 m2 o2 =
+        grind (default_tactic) in
+    let pushed : SeqTrace t xs n p (out ++ (seq_at t xs i ll ml of ∷ [])) j l2 m2 o2 =
+        push_seq out i j ll ml of l2 m2 o2 (grind (default_tactic)) (grind (default_tactic)) grind changes in
+    let s0 = field_range xs i o in
+    let s1 = field_range xs (i + o) (ml_width m) in
+    let s2 = field_range xs (i + o + ml_width m) (ll_width l) in
+    let written : k.borrow-push.new ≡ out ++ (seq_at t xs i ll ml of ∷ []) =
+        grind (default_tactic, limit o 31 (grind (default_tactic))) in
+    let done : WrittenSeq t k.args.br.old n k.args.target.new k.args.br.new =
+        (l2, m2, o2, grind (default_tactic)) in
+    grind (default_tactic) steps 6800000
+
+pub decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-offset-eq0-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-offset-eq0-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-offset-eq0-clause-failed k ready codes e error =
+    let o = k.after-match-of_rle.of_code in
+    grind (positive o, limit o 31 grind, default_tactic)
+
+pub decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-bits_remaining-lt0-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-bits_remaining-lt0-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-bits_remaining-lt0-clause-failed k ready codes e error =
+    let t = k.args.scratch.now in
+    let xs = k.args.br.old.source.now in
+    let n = k.args.section.now.num_sequences in
+    let p = AtBit k.args.br.old in
+    let old = k.loop-_seq_idx in
+    let pre = old.invariant ready codes in
+    let ll = old.ll_dec.state in let ml = old.ml_dec.state in let of = old.of_dec.state in
+    let cur = k.if-len-truncating_cast in
+    let l2 = cur.ll_dec.state in let m2 = cur.ml_dec.state in let o2 = cur.of_dec.state in
+    let i = AtBit old.br in let j = AtBit cur.br in
+    let out = old.target in
+    let l = k.after-match-ll_rle.ll_code in
+    let m = k.after-match-ml_rle.ml_code in
+    let o = k.after-match-of_rle.of_code in
+    let values : actual_code t.ll_rle ll ≡ l × actual_code t.ml_rle ml ≡ m × actual_code t.of_rle of ≡ o =
+        grind (default_tactic) in
+    let fields = after_seq t i ll ml of in
+    let changes : NextCodes t xs n (length out + 1) fields j ll ml of l2 m2 o2 =
+        grind (default_tactic) in
+    let pushed : SeqTrace t xs n p (out ++ (seq_at t xs i ll ml of ∷ [])) j l2 m2 o2 =
+        push_seq out i j ll ml of l2 m2 o2 (grind (default_tactic)) (grind (default_tactic)) grind changes in
+    let s0 = field_range xs i o in
+    let s1 = field_range xs (i + o) (ml_width m) in
+    let s2 = field_range xs (i + o + ml_width m) (ll_width l) in
+    let written : k.borrow-push.new ≡ out ++ (seq_at t xs i ll ml of ∷ []) =
+        grind (default_tactic, limit o 31 (grind (default_tactic))) in
+    let done : WrittenSeq t k.args.br.old n k.args.target.new k.args.br.new =
+        (l2, m2, o2, grind (default_tactic)) in
+    grind (default_tactic) steps 6800000
