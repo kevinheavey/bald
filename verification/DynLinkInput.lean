@@ -91,20 +91,11 @@ def schedule (c : Cmd) (x : Input) :=
   let fuel := x.candidates.length + x.candidates.foldl (fun k f => k+f.syms.length) 0
   visit fuel 0 [] c.forced [] (x.candidates.map .inl)
 
-def earlier (a b : Nat × Archive.File) :=
-  a.1 < b.1 || (a.1 == b.1 && a.2.id ≤ b.2.id)
-
-/-- Versioned archive names disable Bald's one-pass selector. As with
-extraction reports the ordered engine uses extraction order for ties. -/
-def ordered (c : Cmd) (x : Input) :=
-  c.report || x.candidates.any fun f => !f.eager && f.syms.any (·.1.contains 64)
-
-/-- One-pass equal-time claims use physical position as the tie breaker. -/
+/-- LLD visits a member's references immediately, including when several
+members are extracted at one input position. Requesting an extraction
+report leaves this order unchanged. -/
 def population (c : Cmd) (x : Input) :=
-  if c.lld then
-    let seq := schedule c x
-    (if ordered c x then seq else seq.mergeSort earlier).map Prod.snd
-  else (extract c x).chosen
+  if c.lld then (schedule c x).map Prod.snd else (extract c x).chosen
 
 def agreement (c : Cmd) (x : Input) :=
   decide (((schedule c x).map Prod.snd).Perm (extract c x).chosen)
@@ -115,10 +106,7 @@ theorem population_perm (c : Cmd) (x : Input) (ok : !c.lld || agreement c x) :
   split
   · rename_i h
     simp [h,agreement] at ok
-    dsimp only
-    split
-    · exact ok
-    · exact ((List.mergeSort_perm _ earlier).map Prod.snd).trans ok
+    exact ok
   · exact .refl _
 
 def units (c : Cmd) (x : Input) : Except String (List Gc.UnitFile) :=
