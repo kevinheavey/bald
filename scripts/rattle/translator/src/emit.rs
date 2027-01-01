@@ -773,6 +773,20 @@ fn generate_once(
         );
         changes.push(crate::scalar_values::apply(root, &src, &id, p, labels, resolver, forwarded.as_ref())?);
     }
+    if crate::array_projection::candidate(&records)
+        || p.deps.iter().any(|dep| {
+            root.join(labels[dep].trim_start_matches("//")).join(crate::array_projection::MANIFEST).is_file()
+        })
+    {
+        ensure!(
+            raw.is_none()
+                && callbacks.is_none()
+                && contracts.is_none()
+                && forwarded.as_ref().is_none_or(|f| f.report["native"].is_null()),
+            "array projection overlaps a native overlay"
+        );
+        changes.push(crate::array_projection::apply(&src, &id, p, resolver, forwarded.as_ref())?);
+    }
     // A partial provider can contain packed records requested only by
     // a different consumer. Consult this consumer's verified inventory.
     let packed_deps =

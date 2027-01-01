@@ -1,5 +1,6 @@
 mod abort_joins;
 mod aliases;
+mod array_projection;
 mod bindings;
 mod boolean;
 mod borrow_input;
@@ -16,6 +17,7 @@ mod callback_debug;
 mod callbacks;
 #[cfg(test)]
 mod cargo_tests;
+mod checked_edits;
 mod closure_fields;
 mod closure_index;
 mod coerce;

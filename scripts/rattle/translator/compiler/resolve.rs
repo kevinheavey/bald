@@ -16,6 +16,7 @@ extern crate rustc_span;
 extern crate rustc_trait_selection;
 
 mod aliases;
+mod array_projection;
 mod assoc_cycle;
 mod binding_arrays;
 mod binding_callees;
@@ -2116,6 +2117,7 @@ impl Callbacks for Inspect {
         let mut scale = scale::Capture::default();
         if self.discover {
             scalar_values::inspect(tcx);
+            array_projection::inspect(tcx);
             shared_callback::inspect(tcx);
             layout_queries::inspect(tcx);
             for owner in tcx.hir_body_owners() {

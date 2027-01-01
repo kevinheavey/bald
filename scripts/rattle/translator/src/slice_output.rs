@@ -88,6 +88,7 @@ struct Scan {
     declarations: BTreeMap<Impl, Position>,
     elements: BTreeMap<Impl, element::Element>,
     delegated: BTreeSet<Impl>,
+    slice_predicates: BTreeMap<Impl, Site>,
     bounds: BTreeSet<Site>,
     accessors: BTreeSet<String>,
     hashes: BTreeMap<Impl, String>,
@@ -159,6 +160,17 @@ impl Scan {
                 ["delegated", k, op] => {
                     if scan.owners.contains(*k) {
                         scan.delegated.insert(((*k).into(), (*op).into()));
+                    }
+                }
+                ["slice_predicate", k, op, lo, hi] => {
+                    if scan.owners.contains(*k) {
+                        let key = ((*k).into(), (*op).into());
+                        ensure!(
+                            !after
+                                && scan.delegated.contains(&key)
+                                && scan.slice_predicates.insert(key, site(src, lo, hi)?).is_none(),
+                            "ambiguous slice predicate"
+                        );
                     }
                 }
                 ["dead-operand", k, op, role, body, local, line] => {
@@ -353,6 +365,7 @@ pub fn apply(
         && forwarded.is_none()
         && !stage.join("boolean.json").try_exists()?
         && !stage.join(crate::scalar_values::MANIFEST).try_exists()?
+        && !stage.join(crate::array_projection::MANIFEST).try_exists()?
         && !stage.join("packed.json").try_exists()?
     {
         let mut files = Vec::new();

@@ -703,11 +703,13 @@ pub(crate) fn client(
     let mut selectors = false;
     let mut records = false;
     let mut scalars = false;
+    let mut arrays = false;
     for &(id, label) in libraries {
         let manifest = source(label, root);
         selectors |= manifest.with_file_name(crate::range_index::MANIFEST).try_exists()?;
         records |= manifest.with_file_name("records.json").try_exists()?;
         scalars |= manifest.with_file_name(crate::scalar_values::MANIFEST).try_exists()?;
+        arrays |= manifest.with_file_name(crate::array_projection::MANIFEST).try_exists()?;
         r.client_evidence(id, &manifest)?;
         plan.import(id, &manifest)?;
     }
@@ -740,6 +742,12 @@ pub(crate) fn client(
         let calls = r.concrete_client(Layer::Scalars, externs, search, &main)?;
         if let Some((after, _)) = &dispatch {
             ensure!(*after == plan.concrete(&calls, false)?, "integer translation changed concrete client dispatch");
+        }
+    }
+    if arrays {
+        let calls = r.concrete_client(Layer::Arrays, externs, search, &main)?;
+        if let Some((after, _)) = &dispatch {
+            ensure!(*after == plan.concrete(&calls, false)?, "array projection changed concrete client dispatch");
         }
     }
     let packed = crate::packed::client(root, src, libraries, externs, search, r)?;

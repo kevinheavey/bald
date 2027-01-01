@@ -474,6 +474,40 @@ cargo test --locked slice_output::
 ./run compare bald-ragged-table fixtures/ragged.rs --release
 ```
 
+The pass also accepts a resolved `[T]: Index<I>` or `IndexMut<I>` bound.
+The Rust control keeps the original predicate and output projection, and
+requires the standard slice selector at each use. A custom selector that
+provides only `Index` fails this check. A direct method on `self` may return
+the selected slice. The generated code calls that method exactly once.
+This matters when the slice starts at an offset or the method has effects.
+The [shifted view test](src/slice_output/tests/generic.rs) checks the
+receiver, index and view in order, including a write through a subrange.
+
+## Equalities for fixed array storage
+
+The [compiler adapter](compiler/array_projection.rs) finds bounds such as
+`C: Capacity<Buffer<E> = [E; N]>` and uses of the corresponding field.
+The [translation](src/array_projection.rs) keeps the projected field.
+An identity implementation exposes the same buffer as an associated
+type on a trait parameterized by `E`. Inline methods move the value or
+borrow it in place. The generated code uses no pointer casts or auxiliary
+allocation. The length parameter remains a const generic.
+
+For a range bound the compiler must resolve every implementation in the
+captured family to an array of the same element parameter. Sealed views
+retain checked range indexing on that array. Library and test observations
+must agree. This changes the available bounds, so the translator carries
+`array-projections.json` through the graph and checks downstream Rust
+metadata. The checks cover the captured consumers only.
+
+The [linked test](src/array_projection/tests.rs) exercises zero-length
+storage, non-copyable elements, pointer identity, mutable access and
+single-element references. Run
+`cargo test --locked -- array_projection:: --include-ignored --test-threads=1`
+with the staged workspace. The linked test is explicitly unproved.
+Rattle's theorem checker cannot yet handle these generic associated type
+bounds.
+
 ## Integer trait constants on recursive types
 
 Run `cargo test --locked -- scalar_values:: --include-ignored --test-threads=1` with

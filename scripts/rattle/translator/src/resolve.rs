@@ -56,6 +56,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("integer_defaults", include_bytes!("../compiler/integer_defaults.rs")),
     ("scalar_values", include_bytes!("../compiler/scalar_values.rs")),
     ("scalar_clients", include_bytes!("../compiler/scalar_clients.rs")),
+    ("array_projection", include_bytes!("../compiler/array_projection.rs")),
     ("public_path", include_bytes!("../compiler/public_path.rs")),
     ("derive", include_bytes!("../compiler/derive.rs")),
     ("drop_slices", include_bytes!("../compiler/drop_slices.rs")),
@@ -151,6 +152,7 @@ pub enum Layer {
     Forwarded,
     Combined,
     Scalars,
+    Arrays,
     Packed,
     SliceOutput,
     Records,
@@ -560,7 +562,7 @@ impl<'a> Resolver<'a> {
     fn layers(&self, stage: &Path) -> Vec<PathBuf> {
         let tmp = self.dir.path();
         let mut paths = vec![tmp.to_owned()];
-        for name in ["forward", "boolean", "scalars", "packed", "slice_output", "records"] {
+        for name in ["forward", "boolean", "scalars", "arrays", "packed", "slice_output", "records"] {
             if paths.last().is_some_and(|dir| dir == stage) {
                 break;
             }
@@ -668,6 +670,7 @@ impl<'a> Resolver<'a> {
         let label = match layer {
             Layer::Combined => "boolean",
             Layer::Scalars => "scalars",
+            Layer::Arrays => "arrays",
             Layer::Packed => "packed",
             Layer::SliceOutput => "slice_output",
             Layer::Records => "records",
@@ -1138,6 +1141,7 @@ impl<'a> Resolver<'a> {
             Layer::Forwarded => tmp.join("forward"),
             Layer::Combined => tmp.join("boolean"),
             Layer::Scalars => tmp.join("scalars"),
+            Layer::Arrays => tmp.join("arrays"),
             Layer::Packed => tmp.join("packed"),
             Layer::SliceOutput => tmp.join("slice_output"),
             Layer::Records => tmp.join("records"),
@@ -1155,6 +1159,7 @@ impl<'a> Resolver<'a> {
             ("dispatch.json", "forward", "concrete dispatch"),
             ("boolean.json", "boolean", "boolean"),
             (crate::scalar_values::MANIFEST, "scalars", "recursive integer constants"),
+            (crate::array_projection::MANIFEST, "arrays", "array projections"),
             ("packed.json", "packed", "packed"),
             ("slice_output.json", "slice_output", "slice output"),
             ("records.json", "records", "associated record"),
@@ -1508,6 +1513,7 @@ impl<'a> Resolver<'a> {
                 ("records.json", "records"),
                 ("slice_output.json", "slice_output"),
                 ("packed.json", "packed"),
+                (crate::array_projection::MANIFEST, "arrays"),
                 (crate::scalar_values::MANIFEST, "scalars"),
                 ("boolean.json", "boolean"),
                 ("dispatch.json", "forward"),

@@ -190,7 +190,10 @@ pub(super) fn apply(src: &Path, modes: &[Scan]) -> Result<Vec<Value>> {
     for m in modes {
         ensure!(first.owners == m.owners && first.declarations == m.declarations, "slice impls differ under cfg(test)");
         ensure!(first.elements == m.elements, "element indexing differs under cfg(test)");
-        ensure!(first.delegated == m.delegated && first.bounds == m.bounds, "slice delegation differs under cfg(test)");
+        ensure!(
+            first.delegated == m.delegated && first.bounds == m.bounds && first.slice_predicates == m.slice_predicates,
+            "slice delegation differs under cfg(test)"
+        );
         for (site, target) in &m.calls {
             ensure!(
                 !modes.iter().any(|s| s.ordinary.contains(site))
@@ -225,7 +228,8 @@ pub(super) fn apply(src: &Path, modes: &[Scan]) -> Result<Vec<Value>> {
             }
             let item = syntax.impls.get(place).context("expected unexpanded Index impl")?;
             let shape = if first.delegated.contains(&(key.clone(), op.clone())) {
-                generic::declaration(&file, &text, item, op, &first.bounds, edits)?
+                let predicate = first.slice_predicates.get(&(key.clone(), op.clone()));
+                generic::declaration(&file, &text, item, op, &first.bounds, predicate, edits)?
             } else {
                 declaration(&text, item, op, edits)?
             };

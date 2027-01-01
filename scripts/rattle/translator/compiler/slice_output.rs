@@ -74,6 +74,12 @@ pub fn candidate(tcx: TyCtxt<'_>, id: DefId) -> bool {
             match tcx.type_of(a.def_id).instantiate_identity().skip_norm_wip().kind() {
                 ty::Slice(_) => true,
                 ty::Alias(_, ty::AliasTy { kind: ty::Projection { def_id }, args, .. }) => {
+                    if tcx.trait_of_assoc(*def_id) == tcx.lang_items().index_trait() {
+                        return tcx.item_name(*def_id).as_str() == "Output"
+                            && matches!(tr.args.type_at(1).kind(), ty::Param(_))
+                            && args.type_at(1) == tr.args.type_at(1)
+                            && matches!(args.type_at(0).kind(), ty::Slice(_));
+                    }
                     tcx.trait_of_assoc(*def_id)
                         .is_some_and(|tr| tcx.is_diagnostic_item(rustc_span::sym::SliceIndex, tr))
                         && tcx.item_name(*def_id).as_str() == "Output"
@@ -85,24 +91,64 @@ pub fn candidate(tcx: TyCtxt<'_>, id: DefId) -> bool {
         })
 }
 
-// Permit a generic result only when the entire method delegates to the
-// slice's standard trait method. The syntax pass separately checks the
-// adjusted borrow, arguments and generic signature.
-fn delegates<'tcx>(tcx: TyCtxt<'tcx>, method: DefId, tr: DefId, index: ty::Ty<'tcx>) -> Option<()> {
+// Both forms must delegate to the slice's own Index method. A direct
+// accessor must return the exact borrow without a user-defined conversion.
+enum Delegation {
+    Selector,
+    Slice(Span),
+}
+
+fn delegates<'tcx>(tcx: TyCtxt<'tcx>, imp: DefId, method: DefId, tr: DefId, index: ty::Ty<'tcx>) -> Option<Delegation> {
     let local = method.as_local()?;
     let body = tcx.hir_body_owned_by(local);
     let ExprKind::Block(block, None) = body.value.kind else { return None };
     let e = block.expr?;
-    let ExprKind::Call(f, [_, _]) = e.kind else { return None };
+    let ExprKind::Call(f, [input, _]) = e.kind else { return None };
     let ck = tcx.typeck(local);
     let ty::FnDef(def, args) = ck.expr_ty(f).kind() else { return None };
+    if !block.stmts.is_empty()
+        || tcx.def_kind(*def) != DefKind::AssocFn
+        || tcx.trait_of_assoc(*def) != Some(tr)
+        || tcx.item_name(*def) != tcx.item_name(method)
+    {
+        return None;
+    }
+    // Only the resolved Index or IndexMut method has this parameter
+    // list. Other two-operand functions may have no type parameters.
     let args = args.skip_binder();
-    (block.stmts.is_empty()
-        && tcx.trait_of_assoc(*def) == Some(tr)
-        && tcx.item_name(*def) == tcx.item_name(method)
-        && matches!(args.type_at(0).kind(), ty::Slice(_))
-        && args.type_at(1) == index)
-        .then_some(())
+    let slice = args.type_at(0);
+    if !matches!(slice.kind(), ty::Slice(_)) || args.type_at(1) != index {
+        return None;
+    }
+    let direct = matches!(input.kind, ExprKind::MethodCall(..));
+    if direct {
+        let ExprKind::MethodCall(_, recv, [], _) = input.kind else { return None };
+        let view = ck.type_dependent_def_id(input.hir_id)?;
+        let ty::Ref(_, result, access) = *ck.expr_ty(input).kind() else { return None };
+        // Body typeck erases the receiver's regions. Compare in that
+        // representation. The exact self expression and method are kept
+        // in the generated Rust code, including its lifetime checks.
+        let owner = tcx.impl_trait_ref(imp).skip_binder().self_ty();
+        if !view.is_local()
+            || !matches!(tcx.def_kind(tcx.parent(view)), DefKind::Impl { of_trait: false })
+            || result != slice
+            || access.is_mut() != (Some(tr) == tcx.lang_items().index_mut_trait())
+            || tcx.erase_and_anonymize_regions(ck.expr_ty(recv).peel_refs()) != tcx.erase_and_anonymize_regions(owner)
+            || input.span.from_expansion()
+        {
+            return None;
+        }
+    }
+    let parameters = ty::GenericArgs::identity_for_item(tcx, imp);
+    let mut predicates = tcx.explicit_clauses_of(imp).instantiate_own(tcx, parameters).filter_map(|(clause, span)| {
+        let pred = clause.skip_norm_wip().as_trait_clause()?.no_bound_vars()?.trait_ref;
+        (pred.def_id == tr && pred.self_ty() == slice && pred.args.type_at(1) == index).then_some(span)
+    });
+    match predicates.next() {
+        Some(span) if predicates.next().is_none() => Some(Delegation::Slice(span)),
+        None if !direct => Some(Delegation::Selector),
+        _ => None,
+    }
 }
 
 fn declaration(tcx: TyCtxt<'_>, id: DefId) {
@@ -127,7 +173,9 @@ fn declaration(tcx: TyCtxt<'_>, id: DefId) {
         return;
     };
     let arg = tr.args.type_at(1);
-    let generic = matches!(arg.kind(), ty::Param(_)) && delegates(tcx, method.def_id, tr.def_id, arg).is_some();
+    let route =
+        if matches!(arg.kind(), ty::Param(_)) { delegates(tcx, id, method.def_id, tr.def_id, arg) } else { None };
+    let generic = route.is_some();
     let supported = matches!(tr.self_ty().kind(),ty::Adt(adt,_) if adt.did().is_local())
         && (arg == tcx.types.usize || generic)
         && matches!(tcx.def_kind(tcx.parent(id)), DefKind::Mod)
@@ -135,6 +183,9 @@ fn declaration(tcx: TyCtxt<'_>, id: DefId) {
     println!("impl\t{k}\t{op}\t{supported}\t{}\t{:?}", location(tcx, tcx.def_span(id)), tcx.def_path_hash(id));
     if generic {
         println!("delegated\t{k}\t{op}");
+    }
+    if let Some(Delegation::Slice(span)) = route {
+        println!("slice_predicate\t{k}\t{op}\t{}\t{}", location(tcx, span), location(tcx, span.shrink_to_hi()));
     }
 }
 
