@@ -1,5 +1,6 @@
 //! Both sides of this test are optimized Rust. Isolate the byte rules
 //! from such later, Rattle-only changes as the vector import facade.
+mod downstream;
 mod upstream;
 
 use super::*;
@@ -19,6 +20,12 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_references", &["bstr"], 257),
     ("byte_cow", &["bstr"], 1048),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
+    ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
+    (
+        "script_selectors",
+        &["bald_input_origin", "bald_script", "bald_script_pattern_order", "bald_script_claim", "bald_script_sections"],
+        560,
+    ),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     (
         "version_spans",
@@ -39,6 +46,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
         2332,
     ),
     ("coff_tail_merge", &["bald_coff_tail_merge", "bald_par"], 11),
+    ("coff_suffixes", &["bald_coff_tail_merge", "bald_par"], 12),
     ("pe_tables", &["bald_pe_export", "bald_pe_import"], 139),
     ("coff_import_names", &["bald_coff_archive"], 2115),
     ("pe_definitions", &["bald_pe_definition", "bald_pe_implib", "bald_pe_implib_names", "bald_pe_dll_import"], 642),
@@ -148,6 +156,7 @@ fn labels_with_views(
     let mut affected = BTreeSet::new();
     let mut labels = BTreeMap::new();
     let mut changed = BTreeSet::new();
+    let mut tests = 0;
     for name in order {
         let p = &graph[name];
         let id = ident(name);
@@ -172,6 +181,7 @@ fn labels_with_views(
             changed.insert(name.clone());
         }
         checked(&mut crate::compare::reference_library(projected, &search(projected), &id, &stage, r)?)?;
+        tests += downstream::compare(name, graph, &stage, (original, projected), r)?;
         crate::resources::verify(&stage)?;
         labels.insert(name.clone(), label);
         affected.insert(name.clone());
@@ -181,6 +191,13 @@ fn labels_with_views(
     }
     for name in [
         "bald-symbol-pattern",
+        "bald-script",
+        "bald-script-file-match",
+        "bald-script-sections",
+        "bald-script-parse",
+        "bald-script-parse-selectors",
+        "bald-script-pattern-order",
+        "bald-script-claim",
         "bald-version-script",
         "bald-version-script-lex",
         "bald-version-script-parse",
@@ -202,7 +219,12 @@ fn labels_with_views(
     ] {
         ensure!(affected.contains(name), "untested byte consumer {name}");
     }
-    eprintln!("{} Rust libraries in byte-string graph, {} clients edited", affected.len(), changed.len());
+    ensure!(tests == downstream::CLIENTS.iter().map(|(_, n)| *n).sum::<usize>(), "incomplete downstream unit tests");
+    eprintln!(
+        "{} Rust libraries in byte-string graph, {} clients edited, {tests} unit tests",
+        affected.len(),
+        changed.len()
+    );
     Ok(labels.into_iter().map(|(key, label)| (ident(&key), label)).collect())
 }
 
@@ -292,6 +314,9 @@ fn application_metadata() -> Result<()> {
 fn byte_overlay_vs_original_rust() -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
     let roots = [
+        "bald-script",
+        "bald-script-pattern-order",
+        "bald-script-claim",
         "bald-version-script",
         "bald-coff-tail-merge",
         "bald-pe-export",
