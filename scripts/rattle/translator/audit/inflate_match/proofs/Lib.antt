@@ -1,0 +1,183 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use inl, inr
+from Rattle.inflate_writer.specs use extent
+from Prim.Native.Nat use suc, zero, min
+from native.List use elements, lengths, ext_get_or, take
+use Rattle.inflate_match.crate.needs as needs
+from Rattle.inflate_match.specs use Expansion, at
+from Rattle.inflate_writer.specs use Outside, External, Repeats, Width, span
+from native.List use length, get_or
+from std.List use List
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌
+
+initial : (old xs : List ℕ) (s head dst dist : ℕ) → dst ≤ length old →
+    Expansion old old xs s head dst dist 0
+initial old xs s head dst dist ok = grind
+
+window_piece : (old mid new xs : List ℕ) (s head dst d k src n w : ℕ) →
+    Expansion old mid xs s head dst d k → Width w →
+    let pos = dst + k in
+    let back = d - pos in
+    let count = span (length mid) pos n w in
+    pos + n ≤ d → pos + n ≤ length mid → back ≤ s →
+    src ≡ at s head back → (head < back → n + head ≤ back) →
+    External mid new xs src pos count → Expansion old new xs s head dst d (k + n)
+window_piece old mid new xs s head dst d k src n w prior width stop fit valid origin wrap put =
+    let pos = dst + k in
+    let outside = put.0 in
+    let amount : n ≤ span (length mid) pos n w = grind in
+    let address : (j : ℕ) → pos ≤ j → j < pos + n →
+            at s head (d - j) ≡ src + (j - pos) = λ j p q. grind in
+    (grind, grind, λ j lt. grind (outside.1 j, prior.2 j),
+     λ j p q h. grind (prior.3 j, outside.1 j, address j, put.1 (j - pos)),
+     λ j p q h. grind (prior.4 j, outside.1 j, outside.1 (j - d)))
+
+match_piece : (old mid new xs : List ℕ) (s head dst dist k n count : ℕ) →
+    Expansion old mid xs s head dst dist k → dist ≤ dst + k → dst + k + n ≤ length mid →
+    Outside mid new (dst + k) count → Repeats new (dst + k) dist n →
+    Expansion old new xs s head dst dist (k + n)
+match_piece old mid new xs s head dst d k n count prior near fit outside repeats =
+    (grind, grind, λ j lt. grind (outside.1 j, prior.2 j),
+     λ j p q h. grind (prior.3 j, outside.1 j),
+     λ j p q h. grind (prior.4 j, outside.1 j, outside.1 (j - d), repeats (j - (dst + k))))
+
+pub slow-match_-preserved {𝓁} : needs.slow-match_-preserved-goal {𝓁}
+slow-match_-preserved g k =
+    let a = k.args in
+    let old = a.writer.old in
+    let buf = k.match_.writer.buf in
+    let d = a.offset in
+    let dst = old.filled in
+    let prior = k.match_.invariant.5 in
+    let done = a.remaining - k.match_.remaining in
+    let out = k.if-offset-copy.writer.buf in
+    let n = k.if-offset-copy.copy in
+    let next : Expansion old.buf out a.window.now a.wsize a.wnext dst d (done + n) =
+        elim k.if-offset-copy.branch [
+            | inl from_window ↦
+                let src = from_window.if-copy-wnext.from in
+                window_piece old.buf buf out a.window.now a.wsize a.wnext dst d done src n g.N
+                    prior grind grind grind grind grind grind grind
+            | inr from_output ↦
+                let physical = extent (length buf) (dst + done) d n g.N in
+                match_piece old.buf buf out a.window.now a.wsize a.wnext dst d done n physical
+                    prior grind grind grind grind
+        ] in
+    grind
+
+pub slow-returns-then-remaining-eq0-clause-output {𝓁} :
+    needs.slow-returns-then-remaining-eq0-clause-output-goal {𝓁}
+slow-returns-then-remaining-eq0-clause-output g k valid =
+    let a = k.args in
+    let old = a.writer.old in
+    let buf = k.match_.writer.buf in
+    let d = a.offset in
+    let dst = old.filled in
+    let prior = k.match_.invariant.5 in
+    let done = a.remaining - k.match_.remaining in
+    let out = k.if-offset-copy.writer.buf in
+    let n = k.if-offset-copy.copy in
+    let next : Expansion old.buf out a.window.now a.wsize a.wnext dst d (done + n) =
+        elim k.if-offset-copy.branch [
+            | inl from_window ↦
+                let src = from_window.if-copy-wnext.from in
+                window_piece old.buf buf out a.window.now a.wsize a.wnext dst d done src n g.N
+                    prior grind grind grind grind grind grind grind
+            | inr from_output ↦
+                let physical = extent (length buf) (dst + done) d n g.N in
+                match_piece old.buf buf out a.window.now a.wsize a.wnext dst d done n physical
+                    prior grind grind grind grind
+        ] in
+    grind
+
+-- The fast branch may have to copy the end of the window, then its
+-- beginning, and finally continue from the output it has just written.
+pub fast-returns-clause-output {𝓁} : needs.fast-returns-clause-output-goal {𝓁}
+fast-returns-clause-output g k valid =
+    let a = k.args in
+    let old = a.writer.old.buf in
+    let dst = a.writer.old.filled in
+    let new = a.writer.new.buf in
+    let d = a.dist in
+    let xs = a.window.now in
+    let s = a.window_size in
+    let head = a.window_next in
+    let first = initial old xs s head dst d grind in
+    elim k.if-truncating_cast-written.branch [
+        | inr direct ↦
+            let count = extent (length old) dst d a.len g.N in
+            grind (match_piece old old new xs s head dst d 0 a.len count first grind grind grind grind)
+        | inl history ↦
+            let one = history.if-window_next-eq0 in
+            let pre = a.len - one.len in
+            let mid = one.writer.buf in
+            let part : Expansion old mid xs s head dst d pre =
+                elim one.branch [
+                    | inl just_wrapped ↦ grind
+                    | inr nonzero ↦ elim nonzero.if-window_next-op.branch [
+                        | inl contiguous ↦ grind
+                        | inr wrap ↦ elim wrap.if-op-truncating_cast.branch [
+                            | inr small ↦ grind
+                            | inl crossed ↦
+                                let src = s - pre in
+                                grind (window_piece old old mid xs s head dst d 0 src pre g.N
+                                       first grind grind grind grind grind grind
+                                       (grind, λ i bound. grind (crossed.extend_from_window_help.ensures.value.1.1 i)))
+                        ]
+                    ]
+                ] in
+            let n = history.min-copy.result in
+            let middle = history.borrow-extend_from_window_help-then-truncating_cast-written.new.buf in
+            let more = window_piece old mid middle xs s head dst d pre one.from n g.N
+                           part grind grind grind grind grind grind grind in
+            elim history.if-op-truncating_cast-then-truncating_cast-written.branch [
+                | inr enough ↦ grind
+                | inl rest ↦
+                    let left = one.len - one.op in
+                    let count = extent (length middle) (dst + pre + n) d left g.N in
+                    grind (match_piece old middle new xs s head dst d (pre + n) left count
+                           more grind grind grind
+                           (λ i bound. grind (rest.copy_match_help.ensures.match_bytes.1.1 i)))
+            ]
+    ]
+
+-- The recurrence only refers to earlier bytes. It determines a unique
+-- logical prefix even if the capacities and speculative writes differ.
+agree : (a ax b bx xs : List ℕ) (size head dst d m n : ℕ) → 0 < d → n ≤ m →
+    take dst a ≡ take dst b →
+    Expansion a ax xs size head dst d m → Expansion b bx xs size head dst d n →
+    (steps i : ℕ) → i < steps → i < dst + n → get_or ax i 0 ≡ get_or bx i 0
+agree a ax b bx xs s h dst d m n pos le pre left right zero i fuel inside = grind
+agree a ax b bx xs s h dst d m n pos le pre left right (suc steps) i fuel inside =
+    let before : i < dst → get_or ax i 0 ≡ get_or bx i 0 = λ lt.
+        let old : get_or (take dst a) i 0 ≡ get_or (take dst b) i 0 = grind in
+        grind (lengths, elements, left.2 i, right.2 i) in
+    let smaller : d ≤ i → get_or ax (i - d) 0 ≡ get_or bx (i - d) 0 =
+        λ near. agree a ax b bx xs s h dst d m n pos le pre left right steps (i - d) omega omega in
+    grind (left.3 i, right.3 i, left.4 i, right.4 i)
+
+prefix : (a ax b bx xs : List ℕ) (s h dst d m n : ℕ) → 0 < d → n ≤ m →
+    take dst a ≡ take dst b →
+    Expansion a ax xs s h dst d m → Expansion b bx xs s h dst d n →
+    take (dst + n) ax ≡ take (dst + n) bx
+prefix a ax b bx xs s h dst d m n pos le pre left right =
+    ext_get_or 0 _ _ (grind lengths) λ i ok.
+        grind (lengths, elements, agree a ax b bx xs s h dst d m n pos le pre left right
+                                  (dst + n) i (grind lengths) (grind lengths))
+
+pub paired-returns-clause-prefix {𝓁} : needs.paired-returns-clause-prefix-goal {𝓁}
+paired-returns-clause-prefix k =
+    let r = k.args in
+    let dst = r.a.old.filled in
+    let m = r.len in
+    let n = min m (length r.b.old.buf - dst) in
+    let left = k.fast-quick.ensures.output in
+    let right = k.slow-limited.ensures.output in
+    let same : r.distance ≤ dst + r.have →
+            take (dst + n) r.a.new.buf ≡ take (dst + n) r.b.new.buf = λ valid.
+        prefix r.a.old.buf r.a.new.buf r.b.old.buf r.b.new.buf r.window.now r.size r.head dst
+               r.distance m n grind grind grind (left valid) (grind (right grind)) in
+    grind

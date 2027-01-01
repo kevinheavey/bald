@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.check.crate.needs as needs
+from native.List use lengths, elements, ext_get_or
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies, equal_clones, equal_appends
+
+-- Each vector starts with the same bytes, even with different filler
+-- and capacities. No assumption about the contents of spare output.
+pub main-paired-fast-requires {𝓁} : needs.main-paired-fast-requires-goal {𝓁}
+main-paired-fast-requires k =
+    (grind lengths, grind,
+     grind (default_tactic, equal_appends), grind (default_tactic, equal_appends),
+     ext_get_or 0 _ _ (grind (default_tactic, equal_appends)) λ i lt.
+         grind (lengths, elements, equal_appends, equal_copies, equal_clones),
+     grind, grind, grind, grind)

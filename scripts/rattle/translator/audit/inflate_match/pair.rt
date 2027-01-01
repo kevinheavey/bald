@@ -1,0 +1,42 @@
+
+#[total]
+pub fn paired(
+    a: &mut Writer,
+    b: &mut Writer,
+    window: &[u8],
+    size: usize,
+    head: usize,
+    have: usize,
+    distance: u16,
+    len: u16,
+) -> (Exit, Exit)
+    requires {
+        specs.Window window.now size head have
+        × a.old.filled ≡ b.old.filled
+        × a.old.filled + 260 ≤ length a.old.buf × b.old.filled ≤ length b.old.buf
+        × take a.old.filled a.old.buf ≡ take b.old.filled b.old.buf
+        × 3 ≤ len × len ≤ 258 × 0 < distance × distance ≤ 32768
+    }
+    ensures prefix {
+        a.new.filled ≤ length a.new.buf × b.new.filled ≤ length b.new.buf
+        × b.new.filled ≤ a.new.filled
+        × take b.new.filled a.new.buf ≡ take b.new.filled b.new.buf
+    }
+    ensures status {
+        let dst = a.old.filled in
+        let room = length b.old.buf - dst in
+        (distance ≤ dst + have →
+            result.0 ≡ types.Exit.Done × a.new.filled ≡ dst + len
+            × b.new.filled ≡ dst + min len room
+            × (len ≤ room → result.1 ≡ types.Exit.Done)
+            × (room < len → result.1 ≡ types.Exit.Short (len - room)))
+        × (dst + have < distance →
+            result.0 ≡ types.Exit.TooFar × a.new ≡ a.old × b.new ≡ b.old
+            × (0 < room → result.1 ≡ types.Exit.TooFar)
+            × (room ≡ 0 → result.1 ≡ types.Exit.Short len))
+    }
+{
+    let quick = fast::<32>(a, window, size, head, have, distance, len);
+    let limited = slow::<32>(b, window, size, head, have, distance as usize, len as usize);
+    (quick, limited)
+}

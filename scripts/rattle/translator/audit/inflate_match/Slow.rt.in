@@ -1,0 +1,21 @@
+    requires {
+        specs.Width N × specs.Window window.now wsize wnext have
+        × writer.old.filled ≤ length writer.old.buf
+        × 0 < remaining × remaining ≤ 258 × 0 < offset × offset ≤ 32768
+    }
+    ensures status {
+        let r = writer.old in
+        let room = length r.buf - r.filled in
+        (room ≡ 0 → result ≡ types.Exit.Short remaining × writer.new ≡ r)
+        × (0 < room → r.filled + have < offset → result ≡ types.Exit.TooFar × writer.new ≡ r)
+        × (offset ≤ r.filled + have →
+            writer.new.filled ≡ r.filled + min remaining room
+            × (remaining ≤ room → result ≡ types.Exit.Done)
+            × (room < remaining → result ≡ types.Exit.Short (remaining - room)))
+    }
+    ensures output {
+        let r = writer.old in
+        offset ≤ r.filled + have →
+            specs.Expansion r.buf writer.new.buf window.now wsize wnext r.filled offset
+                (min remaining (length r.buf - r.filled))
+    }

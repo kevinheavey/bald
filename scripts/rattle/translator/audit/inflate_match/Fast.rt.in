@@ -1,0 +1,15 @@
+    requires {
+        specs.Width N × specs.Window window.now window_size window_next have
+        × writer.old.filled + 260 ≤ length writer.old.buf
+        × 3 ≤ len × len ≤ 258 × 0 < dist × dist ≤ 32768
+    }
+    ensures status {
+        let r = writer.old in
+        (r.filled + have < dist → result ≡ types.Exit.TooFar × writer.new ≡ r)
+        × (dist ≤ r.filled + have → result ≡ types.Exit.Done × writer.new.filled ≡ r.filled + len)
+    }
+    ensures output {
+        let r = writer.old in
+        dist ≤ r.filled + have →
+            specs.Expansion r.buf writer.new.buf window.now window_size window_next r.filled dist len
+    }

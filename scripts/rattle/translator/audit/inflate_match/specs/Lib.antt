@@ -1,0 +1,23 @@
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌
+from native.List use length, get_or
+from std.Path use ◌≡◌
+from std.List use List
+from std.Bool use cond
+from native.Bool use leb
+pub from Rattle.inflate_writer.specs use Width
+
+abbrev pub Window : List ℕ → ℕ → ℕ → ℕ → Type 0
+Window xs size next have =
+    (size + 64 ≤ length xs) × (have ≤ size) × (next ≤ have) × (have < size → next ≡ have)
+
+abbrev pub at : (size next back : ℕ) → ℕ
+at size next back = cond (leb back next) (next - back) (size - (back - next))
+
+abbrev pub Expansion : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Expansion old new xs size next dst dist n =
+    (length new ≡ length old) × (dst + n ≤ length old)
+    × ((j : ℕ) → j < dst → get_or new j 0 ≡ get_or old j 0)
+    × ((j : ℕ) → dst ≤ j → j < dst + n → j < dist →
+        get_or new j 0 ≡ get_or xs (at size next (dist - j)) 0)
+    × ((j : ℕ) → dst ≤ j → j < dst + n → dist ≤ j →
+        get_or new j 0 ≡ get_or new (j - dist) 0)

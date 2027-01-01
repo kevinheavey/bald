@@ -524,6 +524,17 @@ Run `python3 -B audit/test_inflate_writer.py` and `python3 -B audit/inflate_writ
 
 The [indexed projection](audit/inflate_writer_source.py) uses initialized bytes instead of MaybeUninit, a vector for the output and separate same-storage and external-window versions of the chunk primitive. It loads each full array before storing it. The [contracts](audit/inflate_writer/Contracts.rt.in) assume a valid positive distance, room for the logical bytes and 64 bytes of window padding on the wide path. They prove the logical matches are repetitions of the original period and specify the physical writes, including spare bytes. At exactly one vector of extra space the window path can round up while an in-buffer match cannot. A short in-buffer source can include the original destination bytes during the first load. Later loads can instead see bytes written by earlier chunks. The [model](audit/inflate_writer_cases.py) checks both cases. The proof leaves raw pointer validity, uninitialized storage and feature detection outside its scope.
 
+### Fast and slow Inflate matches
+
+```sh
+python3 -B audit/test_inflate_match.py
+python3 -B audit/inflate_match.py "$codec" --gdb gdb
+```
+
+The [match audit](audit/inflate_match.py) extracts the fast copy branch in `inflate_fast_help_impl` and the `Mode::Match` loop in `dispatch` from the selected 0.6.9 release. It checks the second slow copy in `len_and_friends`. The [projection](audit/inflate_match_source.py) takes decoded length, distance, window state and initialized storage. It specializes to ordinary SANE operation with strict distance-to-header checking off, as in the original, and uses the checked Writer helpers at the chosen width. In the paired driver this is 32 bytes. The proof starts after Huffman decoding and ends at a return to the decoder. `Short(n)` leaves `n` match bytes, and `TooFar` represents entry to the bad-distance state. The [recurrence](audit/inflate_match/specs/Lib.antt) indexes history modulo the window until references reach the output itself. The two branches produce the same prefix even when the room and speculative spare bytes differ. An empty output takes priority over a bad distance in the slow branch.
+
+The [stream client](audit/inflate_match/stream.rs) drives the ordinary release API with stored history, a single fixed-code match, a zlib trailer and extra input. [Cases](audit/inflate_match_cases.py) cover every length, both ends of all distance ranges, wraparound, transitions into overlapping output, retries and wrong checksums. It checks each step against the oracle and compares both Rust traces and the unproved translation, including canaries, spare bytes and exact cursor positions. GDB additionally checks entry to the actual AVX2 routine above and below the output threshold. The strict executable covers the indexed branches and their composition. Raw pointer operations, the full stream state machine, checksum dispatch and the source projection still require separate evidence.
+
 ### Parallel compression, decompression and compressed sections
 
 The [focused client](audit/shards.py) needs GNU/Linux x86-64, four available CPUs, system `libzstd.so.1` for an independent oracle, the release Cargo caches and the ruzstd corpus described below. Resolve each report before the next run changes a selection link.

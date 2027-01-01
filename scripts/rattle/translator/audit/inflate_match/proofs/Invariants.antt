@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_match.crate.given as given
+from Rattle.inflate_match.specs use Expansion
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub slow {𝓁} : (g : _) → given.slow-given {𝓁, _} g
+slow g = record {
+    match_ = λ now.
+        let a = now.args in
+        let r = a.writer.old in
+        let s = now.writer.old in
+        let done = a.remaining - now.remaining in
+        (0 < now.remaining) × (now.remaining ≤ a.remaining)
+        × (s.filled ≡ r.filled + done) × (done ≡ 0 → s ≡ r)
+        × (0 < done → a.offset ≤ r.filled + a.have)
+        × Expansion r.buf s.buf a.window.now a.wsize a.wnext r.filled a.offset done;
+    match_-measure = λ now. now.remaining;
+}
