@@ -27,6 +27,7 @@ REVIEWED = {
     ("address", b"0@v.me"): "numbers of a table in libcerf's tests",
     ("environment", b'USERNAME="jeremy"'): "a made-up user in Tor's tests, whose source has it with escaped quotes",
     ("address", b"drectve@comp.id"): "the end of .drectve and then @comp.id, names in the COFF files that LLVM's code writes",
+    ("address", b"admin@Manageds-Virtual-Machine.local"): "the account and the name of every guest, which a program notes as where it was compiled",
     ("address", b"brew@Tahoe-arm64.local"): "the machine on which Homebrew built its Open MPI, whose library says so",
     ("address", b"Jl4z@c.gm"): "bytes of a Korean character table of Perl's Encode",
     ("address", b"r@i.fmy"): "bytes amid others by chance in debug information of embree",
