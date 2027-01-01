@@ -52,6 +52,10 @@ def selected(run):
     if (captured["flags"] != ["--release", "--bin", "bald"]
             or json.loads((run / "invocation.json").read_bytes())["args"] != ["reach", "bald", "zlib_rs", "--release"]):
         raise ValueError("need the successful zlib_rs application reach run")
+    return required_libraries(captured)
+
+
+def required_libraries(captured):
     expected = captured["expected_units"]
     command = ["cargo", "build", "--offline", "--locked", "--target", TARGET, "-p", "bald",
                *captured["flags"], "-Z", "unstable-options", "--unit-graph"]
@@ -77,7 +81,7 @@ def selected(run):
     return required
 
 
-def oracle(root, required):
+def oracle(root, required, extra_crates=()):
     root.mkdir()
     names = ROOTS + EXTRA
     encode = native_release.private_reference(
@@ -88,7 +92,7 @@ def oracle(root, required):
     cmd = ["cargo", "build", "--offline", "--manifest-path", root / "Cargo.toml", "--locked",
            "--release", "--target", TARGET, "--target-dir", root / "target", "--bin", "encode",
            "-j2", "--message-format=json-render-diagnostics"]
-    args, _, objects = native_release.cargo_artifacts(cmd, CRATES, required)
+    args, _, objects = native_release.cargo_artifacts(cmd, [*CRATES, *extra_crates], required)
     return encode, args, objects
 
 
@@ -133,7 +137,7 @@ def section(text, first, last):
     return text[begin:text.index(last, begin + len(first))]
 
 
-def sources(endian):
+def extracts():
     """Extract complete functions, retaining the two release-native features."""
     files = {}
     for name, expected in FILES.items():
@@ -163,6 +167,15 @@ def sources(endian):
     # In the control, the ELF32 helper calls the real Cargo library.
     original = "\n".join([load("original.rs"), "mod elf32 { use super::{Context, Result};",
                            elf32, "}", body, encoder, driver])
+    return original, files, body, elf32, encoder, driver
+
+
+def sources(endian):
+    original, files, body, elf32, encoder, driver = extracts()
+
+    def load(file):
+        return (CASE / file).read_text()
+
     # .rt accepts only cfg(test). Evaluate each positive feature guard
     # after checking the captured feature set. Retain every guarded body.
     for feature, count in (("native-zlib", 3), ("native-zstd", 4)):

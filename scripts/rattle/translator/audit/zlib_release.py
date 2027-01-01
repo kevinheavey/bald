@@ -43,7 +43,10 @@ def selected(path):
 
 
 def inputs(path):
-    label, original, item = selected(path)
+    return check_inputs(*selected(path))
+
+
+def check_inputs(label, original, item):
     target = package(label, "zlib_rs")
     edit, = [x for x in item["transformations"] if x["rule"] == "packed checksum codec"]
     host = edit["host"]

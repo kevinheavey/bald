@@ -36,7 +36,7 @@ def observe(work, gdb, name, program, case, counts):
     print(json.dumps(dict(program=name, trace=case.name, hits=counts), sort_keys=True), flush=True)
 
 
-def trace(work, gdb, programs, encoder, frames):
+def trace(work, gdb, programs, encoder, frames, module="shards"):
     size = MINIMUM + 9389
     count = (size + SHARD - 1) // SHARD
     plain = sample(size)
@@ -56,18 +56,18 @@ def trace(work, gdb, programs, encoder, frames):
     split = size // 2
     pair = zlib.compress(plain[:split], 1) + zlib.compress(plain[split:], 1)
     observe(work, gdb, "rattle_unproved", guest, Case("bfd-members", 3, 1, size, pair, plain, threads=1), {
-        "libdeflate_sys::libdeflate_zlib_decompress::adapter": 1, "shards::zlib_member": 2, "shards::fast_zlib_member": 2,
+        "libdeflate_sys::libdeflate_zlib_decompress::adapter": 1, f"{module}::zlib_member": 2, f"{module}::fast_zlib_member": 2,
         "zlib_rs::stable::impl-Inflate::decompress_uninit": 2,
     })
     observe(work, gdb, "rattle_unproved", guest, Case("parallel-zlib", 0, 1, size, z, plain), {
-        "shards::sharded_zlib": 1, "shards::deflate_piece": count, packed: count,
+        f"{module}::sharded_zlib": 1, f"{module}::deflate_piece": count, packed: count,
         "zlib_rs::adler32::adler32_combine": count,
     })
     zstd = b"".join(parts)
     for level, stream in ((0, stored), (1, z)):
         case = encoding(f"encode-zlib-{level}", 1, plain, stream, level, 4)
         observe(work, gdb, "rattle_unproved", guest, case, {
-            "shards::output::raw_deflate_into": count,
+            f"{module}::output::raw_deflate_into": count,
             "adler2::algo::impl-Adler32::compute": count,
             "miniz_oxide::deflate::core::compress_inner": count if level else 0,
         })
@@ -76,17 +76,17 @@ def trace(work, gdb, programs, encoder, frames):
     pure, = [s.split()[-1] for s in table.splitlines() if " T ruzstd::encoding::compress#" in s]
     case = encoding("encode-zstd", 2, plain, zstd, 0, 4)
     observe(work, gdb, "rattle_unproved", guest, case, {
-        "shards::output::compress_frame": count,
+        f"{module}::output::compress_frame": count,
         "zstd_sys::ZSTD_compress2::adapter": count - 1, pure: 1,
     })
     for tag, stream, fallbacks in (("ordinary", zstd, 0), ("checksum-flipped", flip(zstd), 1)):
         observe(work, gdb, "rattle_unproved", guest, Case(f"parallel-zstd-{tag}", 0, 2, size, stream, plain), {
-            "shards::sharded_zstd": 1, "zstd_sys::ZSTD_decompress::adapter": count,
+            f"{module}::sharded_zstd": 1, "zstd_sys::ZSTD_decompress::adapter": count,
             "ruzstd::decoding::frame_decoder::impl-FrameDecoder::decode_all": fallbacks,
         })
 
 
-def widening(work, gdb, guest, records):
+def widening(work, gdb, guest, records, module="shards"):
     # The pair is (implicit ARM addends read, full decodes). For an
     # explicit PowerPC RELA there is no target read during widening.
     expected = {
@@ -96,6 +96,7 @@ def widening(work, gdb, guest, records):
         "read-20-be-zlib-1": (0, 1),
         "read-40-le-zstd-0": (7, 2),
     }
+    arm = f"{module}::widening::bald_elf_arm" if module == "shards" else "bald_elf_arm"
     for case in records:
         if case.name not in expected:
             continue
@@ -103,9 +104,9 @@ def widening(work, gdb, guest, records):
         native = ("zstd_sys::ZSTD_decompress::adapter" if "zstd" in case.name
                   else "libdeflate_sys::libdeflate_zlib_decompress::adapter")
         observe(work, gdb, "rattle_unproved", guest, case, {
-            "shards::widening::bald_elf_arm::encode::read": reads,
-            "shards::sections::parse_for_link": int(case.op == 19),
-            "shards::widening::bald_input_be64::keeps": int(case.op == 20),
+            f"{arm}::encode::read": reads,
+            f"{module}::sections::parse_for_link": int(case.op == 19),
+            f"{module}::widening::bald_input_be64::keeps": int(case.op == 20),
             native: decodes,
         })
     if expected:

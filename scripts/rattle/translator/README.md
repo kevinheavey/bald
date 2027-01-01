@@ -529,6 +529,19 @@ The Cargo reference calls `transcode` and `transcode_summary` with the real stor
 
 [Fixtures](audit/elf32_files.py) include compiler-generated little- and big-endian debug records, both modern encodings, GNU legacy sections and native x86-64 ELF64 controls. Check the original and widened bytes, actual addends including SH-4 and Thumb instructions, diagnostics, summary disposition, both policies on concatenated members, cache reads and word chunk lengths. The complete image and each diagnostic are compared even when an independent oracle checks only selected fields. An unproved callback executable remains separate from the record reader theorem.
 
+### Compression on the translated worker pool
+
+[Run the same workload](audit/shard_pool.py) using one completed release reach for all 36 translated dependencies. Use the three-root command above. A failed overall reach is expected until the remaining parents translate. The runner requires successful MIR checks for the exact closure used here. Use the immutable directory printed by the command, including when the reach exits nonzero.
+
+```sh
+python3 -B audit/test_shard_pool.py
+python3 -B audit/shard_pool.py FULL_REACH_DIR --gdb gdb --bench
+```
+
+The [release checks](audit/shard_pool_release.py) follow the target dependencies of the three roots, verify source and feature identity against the reference build, verify generated Bazel edges, check the native codec inventories and reuse the queue audit. Both native codec features remain enabled on the Rust and Rattle clients. The [projection](audit/shard_pool_source.py) keeps the original Rayon iterator chains, `Par::install`, worker creation and joins, `Once`, error chains, packed records and the generated relocation and byte-order dependencies. Use the same ownership boundary for sections and copied images as above. All three programs return the entire output and the exact diagnostic. The original Cargo reference uses the public APIs and the link storage owner. The second Rust control checks the focused ownership and slice writer changes. The unproved Rattle binary has no Rust scheduler callback library.
+
+The [optional execution trace](audit/shard_activity.py) matches function entry and return on each GDB thread against the translated worker loop. Require 17 balanced jobs with actual overlap on four workers for both encoders and decoders, and zero decoder jobs in the one-worker control. Traces are separate from the checked, interleaved process measurements. The volatile pair transfers, native Zstd and libdeflate, CPU queries, CRC leaf and allocator dependencies remain outside the verification result. The runner requires the specific zlib-rs and volatile theorem refusals before using the unproved build. The experiment leaves the whole-program verdict and race freedom open. To attempt the entire client library theorem separately, run `python3 -B audit/shard_pool.py FULL_REACH_DIR --check-library`. This forwards Bazel’s exit status and all diagnostics. The Rayon contracts action can exhaust a 16 GiB machine.
+
 ### Independent compressed DWARF validation
 
 [This checker](audit/dwarf.py) uses the validator’s own release graph. Its `miniz_oxide` lacks the linker’s `block-boundary` feature, `adler2` has no features, and `twox_hash` has only `xxhash64`. The full probe currently reports unrelated dependency failures. Use its completed output directory. The [release check](audit/dwarf_release.py) needs a fresh identical Cargo unit graph, successful MIR for each codec and a matching feature and source hash for every target rlib. Retain the upstream ruzstd data and install the `zstd` CLI for independent checksummed inputs.
@@ -537,10 +550,11 @@ The Cargo reference calls `transcode` and `transcode_summary` with the real stor
 ./run probe bald-validate-compression --release
 python3 -B audit/test_dwarf.py
 python3 -B audit/dwarf.py VALIDATOR_PROBE_DIR
+python3 -B audit/shard_pool.py FULL_REACH_DIR --validator VALIDATOR_PROBE_DIR --gdb gdb
 python3 -B audit/shards.py --validator VALIDATOR_PROBE_DIR --elf32 FULL_REACH_DIR --gdb gdb "$codec" "$miniz" "$memchr" "$deflate" "$zstd" "$ruzstd" "$records" "$table"
 ```
 
-The last command runs the complete comparison, including both consumers of the same compressed ELF64 payloads. The standalone validator command can be omitted in that case. The [focused source](audit/dwarf_source.py) keeps `codec.rs`, `prepare`, `replaced` and `Pending::resolve`. The test supplies ELF records and the normalized compression options. The reference uses the public Rust `inventory_with`, `expand` and `prepare` and extracts the private `decode` and `shrinks` code unchanged. The focused control and Rattle use two command fields, the actual record declarations and the same DWARF logic. File parsing and later runtime-address checking are separate tasks.
+Either of the last two commands runs both consumers of the same compressed ELF64 payloads. The standalone validator command can be omitted in that case. The [focused source](audit/dwarf_source.py) keeps `codec.rs`, `prepare`, `replaced` and `Pending::resolve`. The test supplies ELF records and the normalized compression options. The reference uses the public Rust `inventory_with`, `expand` and `prepare` and extracts the private `decode` and `shrinks` code unchanged. The focused control and Rattle use two command fields, the actual record declarations and the same DWARF logic. File parsing and later runtime-address checking are separate tasks.
 
 The [samples](audit/dwarf_cases.py) check invalid content checksums, concatenated members, trailing bytes, size limits, exact buffers after failure, incomplete two-phase metadata changes, requested compression, padding, merged strings and relocations. All 101 upstream Zstd frames are checked along with altered and concatenated copies. Empty frames can succeed at a lower API and fail the validator’s progress check. A flipped Zstd checksum accepted by the input reader must fail validation. The validator client produces a library theorem. Failures in its dependencies still prevent an executable verdict. The runtime comparisons use separate unproved targets with fallback disabled.
 

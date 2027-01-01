@@ -21,7 +21,7 @@ import shard_trace
 from verified import WORKSPACE, tree_hash
 
 
-def compare(work, programs, samples, category):
+def compare(work, programs, samples, category, *, callbacks=True):
     """Compare all bytes twice. Allow only scheduling statistics to vary."""
     digest = sha256()
     names = set()
@@ -44,12 +44,12 @@ def compare(work, programs, samples, category):
                     folder = Path(tmp)
                     (folder / "case.bin").write_bytes(request)
                     result = subprocess.run([program], cwd=folder, capture_output=True, timeout=60)
-                    if (result.returncode or result.stderr or (name == "cargo" and result.stdout)
+                    if (result.returncode or result.stderr or ((name == "cargo" or not callbacks) and result.stdout)
                             or (folder / "case.bin").read_bytes() != request
                             or {p.name for p in folder.iterdir()} != {"case.bin", "reply.bin", "bytes.bin"}):
                         raise ValueError(("unexpected process outcome", case.name, name, result.returncode,
                                           result.stdout[:256], result.stderr[:1024]))
-                    if name != "cargo":
+                    if callbacks and name != "cargo":
                         peak = case.trace(result.stdout)
                         if case.jobs in ("complete", "groups", "swap"):
                             key = f"{name}/codec-{case.codec}/{case.threads}"
@@ -65,7 +65,7 @@ def compare(work, programs, samples, category):
                     elif (reply, output) != reference:
                         raise ValueError((case.name, name, "changed result", reply[:300], reference[0][:300],
                                           sha256(output).hexdigest(), sha256(reference[1]).hexdigest()))
-    if category in ("parallel", "encoding", "grouped", "elf-layout"):
+    if callbacks and category in ("parallel", "encoding", "grouped", "elf-layout"):
         for name in ("rattle_unproved", "rust_abi"):
             for codec in ((0,) if category in ("grouped", "elf-layout") else (1, 2)):
                 if peaks.get(f"{name}/codec-{codec}/4", 0) < 2:
@@ -153,6 +153,40 @@ def sources(reports, required, elf32):
     return labels, original, focused
 
 
+def exercise(work, programs, encoder, benchmark, gdb, elf32, validator, *, callbacks=True):
+    from functools import partial
+    check = partial(compare, callbacks=callbacks)
+    module = "shards" if callbacks else "parcodec"
+    frames = cases.Frames()
+    check(work, programs, shard_encoding.cases(encoder, work, frames), "encoding")
+    check(work, programs, cases.parallel(encoder, work, frames), "parallel")
+    check(work, programs, cases.streams(frames), "streams")
+    check(work, programs, cases.sections(frames), "sections")
+    check(work, programs, cases.windows(frames), "windows")
+    check(work, programs, section_cases.policies(frames), "policies")
+    check(work, programs, section_cases.errors(), "invalid-objects")
+    check(work, programs, section_cases.grouped(encoder, work, frames), "grouped")
+    check(work, programs, section_cases.overlap(frames), "overlap")
+    if elf32:
+        check(work, programs, elf32_cases.compiler_inputs(work, frames), "elf-objects")
+        check(work, programs, elf32_cases.records(frames), "elf-addends")
+        check(work, programs, elf32_cases.invalid(), "elf-invalid")
+        check(work, programs, elf32_cases.large(), "elf-layout")
+        check(work, programs, elf32_cases.parallel(encoder, work, frames), "elf-parallel")
+    if gdb:
+        shard_trace.trace(work, gdb, programs, encoder, frames, module)
+        if elf32:
+            shard_trace.widening(work, gdb, programs["rattle_unproved"], elf32_cases.records(frames), module)
+        if not callbacks:
+            import shard_activity
+            shard_activity.trace(work, gdb, programs["rattle_unproved"], encoder, frames)
+    if validator is not None:
+        import dwarf
+        dwarf.run(validator, linker=(encoder, programs, check))
+    if benchmark:
+        bench(work, encoder, programs, frames)
+
+
 def run(reports, benchmark=False, gdb=None, elf32=None, validator=None):
     inputs = [release.CASE] + ([elf32_source.CASE] if elf32 is not None else [])
     stamps = {path: tree_hash(path) for path in inputs}
@@ -170,31 +204,7 @@ def run(reports, benchmark=False, gdb=None, elf32=None, validator=None):
         hashes = {n: measure.digest(f) for n, f in apps.items()}
         host = tree_hash(root)
         print("binaries", json.dumps(hashes, sort_keys=True), flush=True)
-        frames = cases.Frames()
-        compare(work, programs, shard_encoding.cases(encoder, work, frames), "encoding")
-        compare(work, programs, cases.parallel(encoder, work, frames), "parallel")
-        compare(work, programs, cases.streams(frames), "streams")
-        compare(work, programs, cases.sections(frames), "sections")
-        compare(work, programs, cases.windows(frames), "windows")
-        compare(work, programs, section_cases.policies(frames), "policies")
-        compare(work, programs, section_cases.errors(), "invalid-objects")
-        compare(work, programs, section_cases.grouped(encoder, work, frames), "grouped")
-        compare(work, programs, section_cases.overlap(frames), "overlap")
-        if elf32 is not None:
-            compare(work, programs, elf32_cases.compiler_inputs(work, frames), "elf-objects")
-            compare(work, programs, elf32_cases.records(frames), "elf-addends")
-            compare(work, programs, elf32_cases.invalid(), "elf-invalid")
-            compare(work, programs, elf32_cases.large(), "elf-layout")
-            compare(work, programs, elf32_cases.parallel(encoder, work, frames), "elf-parallel")
-        if gdb:
-            shard_trace.trace(work, gdb, programs, encoder, frames)
-            if elf32 is not None:
-                shard_trace.widening(work, gdb, guest, elf32_cases.records(frames))
-        if validator is not None:
-            import dwarf
-            dwarf.run(validator, linker=(encoder, programs, compare))
-        if benchmark:
-            bench(work, encoder, programs, frames)
+        exercise(work, programs, encoder, benchmark, gdb, elf32 is not None, validator)
         if (hashes != {n: measure.digest(f) for n, f in apps.items()} or tree_hash(root) != host
                 or {path: tree_hash(path) for path in inputs} != stamps
                 or sources(reports, required, elf32) != (labels, original, focused)

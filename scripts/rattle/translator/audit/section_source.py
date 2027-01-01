@@ -32,7 +32,7 @@ def adapter(main, repo):
     return once(main, "mod bald_par {", addition)
 
 
-def parser(repo, elf_types):
+def parser(repo, elf_types, *, translated_pool=False):
     src = checked(repo / "crates/bald-input-decompress/src/sections.rs", SECTIONS)
     src = src[src.index("use rustc_hash::FxHashMap;"):src.index("#[cfg(test)]")]
     # Preserve the parser, error ordering, map, real OnceLock, worker
@@ -61,9 +61,12 @@ def parser(repo, elf_types):
     constants = [s for s in elf_types.splitlines() if s.startswith(("pub const SHF_ALLOC:", "pub const SHT_PROGBITS:"))]
     if len(constants) != 2:
         raise ValueError("review ELF section constants")
-    return "\n".join([
-        (CASE / "policy.rs").read_text(),
-        "mod sections {",
-        "use crate::{bald_par, rayon, Context, Policy, Ready, Result, Shdr, SHF_COMPRESSED};",
-        *constants, src, "}",
-    ])
+    policy = (CASE / "policy.rs").read_text()
+    imports = "use crate::{bald_par, rayon, Context, Policy, Ready, Result, Shdr, SHF_COMPRESSED};"
+    if translated_pool:
+        # These imports are the real traits from the selected release.
+        # The caller already runs inside Par::install.
+        imports = ("use bald_par::ParIteratorExt as _;\nuse rayon::prelude::*;\n"
+                   "use crate::{Context, Policy, Ready, Result, Shdr, SHF_COMPRESSED};")
+        policy = policy[:policy.index("fn with_object")] + policy[policy.index("#[derive(Clone, Debug)]"):]
+    return "\n".join([policy, "mod sections {", imports, *constants, src, "}"])

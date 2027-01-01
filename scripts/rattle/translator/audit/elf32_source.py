@@ -56,18 +56,69 @@ def region(source, start, end):
     return source[begin:source.index(end, begin + len(start))]
 
 
-def projection(repo):
+def projection(repo, *, translated_pool=False):
     root = repo / "crates"
     files = {name: checked(root / ("bald-" + name) / "src/lib.rs", digest) for name, digest in FILES.items()}
-    arm_encode = checked(root / "bald-elf-arm/src/encode.rs", ENCODE)
     partial = region(files["input-be64"], "/// What a partial image is for.", "#[cfg(test)]")
     partial = ("mod bald_input_be64 {\nuse bald_elf_types::{SHT_NOBITS, SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, "
                "SHT_SYMTAB_SHNDX, SHT_REL, SHT_RELA, SHT_RELR, SHT_HASH, SHT_GNU_HASH};\n" + partial + "\n}")
+    elf = files["input-elf32"]
+    header = region(elf, "use bald_binary_read::endian", "use bald_input_storage::LinkStorage;")
+    body = region(elf, "// Always inlined:", "#[cfg(test)]")
+    if body.count("storage: &'link LinkStorage") != 2 or body.count("Result<&'link [u8]>") != 3:
+        raise ValueError("review returned ELF lifetimes")
+    body = body.replace("storage: &'link LinkStorage", "storage: &ImagePolicy")
+    # The two outer functions return owned images. The content closure
+    # still borrows its source sections directly.
+    body = body.replace(") -> Result<&'link [u8]> {", ") -> Result<Vec<u8>> {")
+    if body.count("| -> Result<&'link [u8]>") != 1 or body.count("bald_error::unsupported(") != 3:
+        raise ValueError("review input content borrows or error types")
+    minimum = region(files["input-splice"], "pub const MINIMUM:", "\n")
+    if minimum != "pub const MINIMUM: usize = 256 << 10;":
+        raise ValueError("review the copied-image gate")
+    # The input contract explicitly excludes any image that can request
+    # a shared mapping. Check the original computed placement as well.
+    allocation = region(body, "    enum Image<'a> {", "    // New copies")
+    body = once(body, allocation, """    assert!(!spliced.contains(&true));
+    let mut image = vec![0u8; total];
+    let out: &mut [u8] = &mut image;
+
+""")
+    release = region(body, "    match image {", "\n}")
+    body = once(body, release, "    Ok(image)")
+    policy = (CASE / "policy.rs").read_text()
+    if translated_pool:
+        # Keep actual error categories and use the generated relocation,
+        # ARM addend and endian implementations without any local copies.
+        imports = ("use anyhow::{Context, Result, anyhow, bail}; use bald_par::Par;\n"
+                   "use bald_error_core::{ErrorKind, marker_kind};")
+        modules = ""
+        wrapper = region(policy, "pub fn widen_object(", "    result.map_err(")
+        original = (CASE / "original.rs").read_text()
+        result = original[original.index("    result.map("):]
+        result = once(result, "result.map(|bytes| bytes.to_vec()).map_err", "result.map_err")
+        result = once(result, "image_problem(", "crate::image_problem(")
+        policy = policy[:policy.index("enum ImageError")] + wrapper + result
+    else:
+        imports = "use crate::{bald_binary_read, bald_par::Par};"
+        modules = local_modules(files, root)
+        body = body.replace("bald_error::unsupported(", "ImageError::Unsupported(")
+        body = once(body, "anyhow::ensure!(", "ensure!(")
+    return "\n".join([
+        "mod widening {", imports + " use crate as bald_input_decompress;",
+        "mod bald_input_splice {", minimum, "}",
+        partial, modules, header, policy, body, "}",
+        "use widening::widen_object;",
+    ])
+
+
+def local_modules(files, root):
     orders = region(files["elf-byteorder"], "pub type Fields =", "#[cfg(test)]")
     if orders.count("use rayon::prelude::*;") != 2:
         raise ValueError("review word and record iteration")
     orders = "mod bald_elf_byteorder { use crate::bald_par;\n" + orders.replace("use rayon::prelude::*;", "") + "\n}"
 
+    arm_encode = checked(root / "bald-elf-arm/src/encode.rs", ENCODE)
     arm = files["elf-arm"]
     decode = region(arm_encode, "use crate::Field;", "/// Store `val`")
     # The four extracted modules keep their original visibility relative
@@ -90,46 +141,15 @@ def projection(repo):
         generated = "Order::<BE>::__rt_select_414f09f6d866_" + op
         arm = arm.replace(name, generated)
         reloc = reloc.replace(name, generated)
-
-    elf = files["input-elf32"]
-    header = region(elf, "use bald_binary_read::endian", "use bald_input_storage::LinkStorage;")
-    body = region(elf, "// Always inlined:", "#[cfg(test)]")
-    if body.count("storage: &'link LinkStorage") != 2 or body.count("Result<&'link [u8]>") != 3:
-        raise ValueError("review returned ELF lifetimes")
-    body = body.replace("storage: &'link LinkStorage", "storage: &ImagePolicy")
-    # The two outer functions return owned images. The content closure
-    # still borrows its source sections directly.
-    body = body.replace(") -> Result<&'link [u8]> {", ") -> Result<Vec<u8>> {")
-    if body.count("| -> Result<&'link [u8]>") != 1 or body.count("bald_error::unsupported(") != 3:
-        raise ValueError("review input content borrows or error types")
-    body = body.replace("bald_error::unsupported(", "ImageError::Unsupported(")
-    body = once(body, "anyhow::ensure!(", "ensure!(")
-    minimum = region(files["input-splice"], "pub const MINIMUM:", "\n")
-    if minimum != "pub const MINIMUM: usize = 256 << 10;":
-        raise ValueError("review the copied-image gate")
-    # The input contract explicitly excludes any image that can request
-    # a shared mapping. Check the original computed placement as well.
-    allocation = region(body, "    enum Image<'a> {", "    // New copies")
-    body = once(body, allocation, """    assert!(!spliced.contains(&true));
-    let mut image = vec![0u8; total];
-    let out: &mut [u8] = &mut image;
-
-""")
-    release = region(body, "    match image {", "\n}")
-    body = once(body, release, "    Ok(image)")
-    return "\n".join([
-        "mod widening {",
-        "use crate::{bald_binary_read, bald_par::Par}; use crate as bald_input_decompress;",
-        "mod bald_input_splice {", minimum, "}",
-        partial, orders, arm, reloc, header, (CASE / "policy.rs").read_text(), body, "}",
-        "use widening::widen_object;",
-    ])
+    return "\n".join([orders, arm, reloc])
 
 
-def packed(source, repo):
-    """Wrap fields at the four construction sites in generated ABI types."""
+def packed(source, repo, *, external_reloc=False):
+    """Wrap record constructors in generated ABI types, skipping external ones."""
     abi = checked(repo / "crates/bald-elf-abi/src/lib.rs", FILES["elf-abi"])
     for name, count in (("Rela", 3), ("Sym", 6), ("Shdr", 10), ("Ehdr", 14)):
+        if name == "Rela" and external_reloc:
+            continue
         declaration = region(abi, "pub struct " + name + " {", "\n}")
         fields = re.findall(r"^    pub (\w+): (.*),$", declaration, re.M)
         if len(fields) != count:
