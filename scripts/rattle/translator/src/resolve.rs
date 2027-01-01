@@ -84,6 +84,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("slice_forward", include_bytes!("../compiler/slice_forward.rs")),
     ("command", include_bytes!("../compiler/command.rs")),
     ("command_child", include_bytes!("../compiler/command_child.rs")),
+    ("command_hook", include_bytes!("../compiler/command_hook.rs")),
     ("command_reap", include_bytes!("../compiler/command_reap.rs")),
     ("command_store", include_bytes!("../compiler/command_store.rs")),
     ("command_status", include_bytes!("../compiler/command_status.rs")),
@@ -195,6 +196,10 @@ fn checked(c: &mut Command) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 impl<'a> Resolver<'a> {
+    pub(crate) fn reference_graph(&self) -> &'a Graph {
+        self.graph
+    }
+
     pub fn new(graph: &'a Graph) -> Result<Self> {
         let sysroot = checked(Command::new("rustc").args(["--print", "sysroot"]))?;
         let any_macros = graph.values().any(|p| !p.procedures.is_empty());

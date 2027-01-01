@@ -19,7 +19,14 @@ use std::{
 
 pub const NAME: &str = "rt_command";
 pub const MANIFEST: &str = "command-dependency.json";
-pub const REFERENCE: &str = "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::{CommandExt,ExitStatusExt};\npub use ::std::string::String as Text;\n";
+pub const REFERENCE: &str = concat!(
+    "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::{CommandExt,ExitStatusExt};\npub use ::std::string::String as Text;\n",
+    r#"#[macro_export]
+macro_rules! pre_exec_affinity {
+    ($builder:ident, $mask:ident, $original:expr) => { $builder.pre_exec($original) };
+}
+"#,
+);
 const SOURCE: &str = include_str!("command/lib.rt");
 const HOST: &str = include_str!("command/host.rs");
 const PROOFS: &str = include_str!("command/proofs/Lib.antt");
@@ -28,6 +35,9 @@ const PROOFS: &str = include_str!("command/proofs/Lib.antt");
 mod child_tests;
 #[cfg(test)]
 mod exec_tests;
+mod hook;
+#[cfg(test)]
+mod hook_tests;
 mod imports;
 #[cfg(test)]
 mod output_tests;
@@ -82,6 +92,7 @@ enum Returned {
 
 #[derive(Eq, PartialEq)]
 enum Site {
+    Hook(hook::Hook),
     Path(usize, String, Option<Parameter>),
     Group { end: usize, roles: Vec<String> },
     Child { end: usize, calls: usize, param: Parameter },
@@ -126,6 +137,28 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
             }
             ["command_refuse", reason, place] => {
                 bail!("unsupported std::process::Command at {place}: {reason}")
+            }
+            ["command_hook", lo, mid, hi, builder, field, unit, record, function, initializer] => {
+                let (file, start, end) = range(lo, hi)?;
+                let (other, body) = at(src, mid)?;
+                ensure!(file == other && start < body && body < end, "invalid hook boundaries");
+                let operation = hook::Operation {
+                    unit: unit.to_string(),
+                    record: record.to_string(),
+                    function: function.to_string(),
+                    initializer: initializer.to_string(),
+                };
+                (
+                    file,
+                    start,
+                    Site::Hook(hook::Hook {
+                        body,
+                        end,
+                        builder: builder.to_string(),
+                        captured: field.to_string(),
+                        operation,
+                    }),
+                )
             }
             ["command_group", lo, hi, kinds] => {
                 let (file, start, end) = range(lo, hi)?;
@@ -355,6 +388,15 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
         for (start, site) in occurrences {
             ensure!(last <= start, "overlapping command sites");
             match site {
+                Site::Hook(hook) => {
+                    let new = hook.replacement(&code, start)?;
+                    events.push(json!({"path":path,"byte":start,"method":"pre_exec","replacement":new,
+                        "resized":new.len()!=hook.body-start,"capture":hook.captured,"operation":hook.operation,
+                        "hook_sha256":digest_bytes(code[hook.body..hook.end].as_bytes())}));
+                    deferred.push((start..hook.body, new));
+                    last = hook.end;
+                    changed = true;
+                }
                 Site::Group { end, roles } => {
                     let original = code.get(start..end).context("invalid process import boundary")?;
                     let new = imports::rewrite(original, &roles, &code[end..])
@@ -516,6 +558,18 @@ pub fn apply(
     let parameters = check_borrows(root, id, p, labels, &label, &library)?;
     check_borrows(root, id, p, labels, &label, &tests)?;
     let merged = modules::merge(src, id, p, r, library, tests, "command uses")?;
+    let hooks = merged
+        .sites
+        .values()
+        .flat_map(|m| m.values())
+        .filter_map(|s| match s {
+            Site::Hook(h) => Some(&h.operation),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|op| op.verify(p, r))
+        .collect::<Result<Vec<_>>>()?;
     let id_only =
         merged.sites.values().flat_map(|use_sites| use_sites.values()).all(|site| matches!(site, Site::Child { .. }));
     // Fully qualified callback bounds change the compiler-generated
@@ -541,6 +595,7 @@ pub fn apply(
         r.check_facade_steps(id, p, src, (NAME, REFERENCE), merged.inputs.as_ref(), (rename, || rewrite(src, other)))?;
     sites.extend(rest);
     let change = json!({
+        "native_hook_comparisons":hooks,
         "rule":if id_only {"borrowed child process ID"} else {"process command builder"},"classification":"foreign","library":label,
         "fixed_width":sites.iter().all(|s|s.get("decode").is_none() && s["resized"]!=true),"sites":sites,"separate":merged.separate,"parameters":parameters,
         "rust_facade_sha256":digest_bytes(REFERENCE.as_bytes()),
@@ -548,7 +603,7 @@ pub fn apply(
         "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. A private tuple variant can hold that owner. An inherent method can return a checked match of child waits, mapped raw statuses and errors. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. A private tuple variant can hold that owner. An inherent method can return a checked match of child waits, mapped raw statuses and errors. Unix arg0 changes the first argument. An isolated pre_exec CPU mask operation must match the native code and relocations of the Linux affinity hook. The Rust host owns the mask and executes the hook after fork. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

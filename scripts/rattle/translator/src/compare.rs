@@ -251,7 +251,7 @@ fn sources(root: &Path, units: &[Unit<'_>]) -> Result<(Value, BTreeSet<String>)>
     Ok((map, foreign))
 }
 
-fn reference_library(
+pub(crate) fn reference_library(
     temp: &Path,
     search: &str,
     name: &str,

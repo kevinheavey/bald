@@ -450,3 +450,25 @@ impl std::fmt::Debug for InvalidText {
         f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
     }
 }
+
+// Only emitted for an operation that matched the native Linux hook.
+// Copy the checked mask before fork. The original expression remains
+// available to the Rust re-export used for MIR comparison.
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn install_affinity(command: &mut Command, words: &[u64]);
+}
+
+impl Command {
+    pub fn register_affinity(&mut self, words: [u64; 16]) {
+        install_affinity(self, &words);
+    }
+}
+
+#[macro_export]
+macro_rules! pre_exec_affinity {
+    ($builder:ident, $mask:ident, $original:expr) => {{
+        let words: [u64; 16] = ::core::mem::transmute($mask);
+        $builder.register_affinity(words)
+    }};
+}

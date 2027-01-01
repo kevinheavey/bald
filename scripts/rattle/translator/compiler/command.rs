@@ -10,6 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "command_child.rs"]
 mod child;
+#[path = "command_hook.rs"]
+mod hook;
 #[path = "command_reap.rs"]
 mod reap;
 #[path = "command_retry.rs"]
@@ -832,6 +834,7 @@ impl<'tcx> Commands<'tcx> {
             if unix {
                 self.unix_method(ck, id, receiver, call)?;
                 match (name.as_str(), args) {
+                    ("pre_exec", [arg]) if !used => self.select_hook(ck, call, receiver, arg)?,
                     ("arg0", [v]) if matches!(*ck.expr_ty(call).kind(),ty::Ref(_,base,hir::Mutability::Mut) if adt(base)==Some(self.types.command)) =>
                     {
                         let ty = self.text(ck.expr_ty_adjusted(v))?;

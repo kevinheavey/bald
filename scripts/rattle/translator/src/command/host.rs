@@ -272,3 +272,36 @@ pub fn as_str(text: &Text) -> &str {
 pub fn debug_invalid(error: &InvalidText) -> Buffer {
     format!("{error:?}").into_bytes()
 }
+
+// A Linux sched_setaffinity hook must run entirely in the Rust host
+// between fork and exec. Borrow the capture already owned by Command.
+// Preserve the errno lookup on error, even when the result is discarded.
+mod affinity {
+    pub type Words = [u64; 16];
+
+    unsafe extern "C" {
+        fn sched_setaffinity(pid: i32, len: usize, set: *const Words) -> i32;
+        fn __errno_location() -> *mut i32;
+    }
+
+    #[inline(always)]
+    pub fn apply(words: &Words) {
+        // SAFETY: the kernel reads exactly the specified number of bytes.
+        if unsafe { sched_setaffinity(0, std::mem::size_of::<Words>(), words) } == -1 {
+            // SAFETY: this obtains the calling thread's errno location.
+            let _ = unsafe { __errno_location() };
+        }
+    }
+}
+
+pub fn install_affinity(command: &mut Command, words: &[u64]) {
+    let words: affinity::Words = words.try_into().expect("x86-64 Linux CPU set");
+    // SAFETY: the callback borrows only the owned mask and calls the
+    // native affinity primitive and errno accessor. It always returns Ok.
+    unsafe {
+        command.pre_exec(move || {
+            affinity::apply(&words);
+            Ok(())
+        });
+    }
+}
