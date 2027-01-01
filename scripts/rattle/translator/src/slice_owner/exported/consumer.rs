@@ -19,6 +19,7 @@ pub(super) struct Plan {
     files: BTreeMap<PathBuf, File>,
     macros: BTreeMap<PathBuf, macros::Sites>,
     shared_inputs: BTreeMap<String, usize>,
+    observing: BTreeMap<(String, String), bool>,
 }
 
 #[derive(Default)]
@@ -42,7 +43,7 @@ struct File {
     cow: BTreeSet<Span>,
 }
 
-fn record<T: Eq>(sites: &mut BTreeMap<Span, T>, pos: Span, v: T) -> Result<()> {
+fn record<K: Ord, T: Eq>(sites: &mut BTreeMap<K, T>, pos: K, v: T) -> Result<()> {
     if let Some(old) = sites.get(&pos) {
         ensure!(*old == v, "byte view resolution differs across configurations");
     } else {
@@ -65,6 +66,18 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            // A different import in a test build can change the callee
+            // without changing the span or the argument adjustments.
+            // Ordinary calls supply vetoes only. Never use their paths
+            // to read files or authorize changes.
+            if matches!(*kind, "observe" | "ordinary_call") {
+                ensure!(*kind != "ordinary_call" || (*path == "-" && extra.is_empty()), "invalid byte call guard");
+                let selected = *kind == "observe" && *path == provider;
+                record(&mut self.observing, ((*lo).into(), (*hi).into()), selected)?;
+                if !selected {
+                    continue;
+                }
+            }
             if matches!(*kind, "macro_kind" | "macro_text") {
                 macros::observe(&mut self.macros, kind, path, lo, hi, extra)?;
                 continue;

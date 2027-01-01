@@ -862,7 +862,16 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
             self.input_sites(e);
-            self.observation(e);
+            // A cfg-dependent import can resolve the very same source
+            // call to an ordinary function in the other configuration.
+            // Its argument type need not even mention the byte wrapper.
+            if let ExprKind::Call(_, args) = e.kind
+                && matches!(args.len(), 1 | 2)
+                && !e.span.from_expansion()
+                && self.observation(e).is_none()
+            {
+                println!("ordinary_call\t-\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+            }
             self.projections(e);
             self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {

@@ -280,6 +280,25 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         fake.join("lib.rs"),
         r#"
         use renamed::Packet;
+        #[cfg(not(test))] use core::mem::size_of_val as measure;
+        #[cfg(test)] fn measure(_: &Packet) -> usize { 99 }
+        pub fn selected(a: &mut Packet) -> usize { measure(a) }
+    "#,
+    )?;
+    let library = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    let tests = r.byte_strings("reader", &g["reader"], &fake, true, "client")?;
+    assert!(library.contains("observe\t") && tests.contains("ordinary_call\t"));
+    for (a, b) in [(&library, &tests), (&tests, &library)] {
+        let mut plan = consumer::Plan::default();
+        let keys = vector::Queries::default();
+        plan.add(&fake, a, "wire::bytes::Packet", &keys)?;
+        let err = plan.add(&fake, b, "wire::bytes::Packet", &keys).unwrap_err();
+        assert!(err.to_string().contains("differs across configurations"), "{err}");
+    }
+    fs::write(
+        fake.join("lib.rs"),
+        r#"
+        use renamed::Packet;
         pub struct Box<T:?Sized>(pub T);
         pub fn inspect(_: &Box<Packet>) {}
     "#,
