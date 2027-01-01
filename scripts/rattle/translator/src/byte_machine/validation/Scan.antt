@@ -1,0 +1,62 @@
+from Rattle.@crate@.specs.ByteMachine use Seen
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_empty, utf8_encode, utf8_append
+from std.List use append-nil, append_assoc
+
+pub finished : {xs : List ℕ} {s : ℕ} → Seen xs s → s ≡ @accept@ → IsUtf8 xs
+finished {xs} {s} (front, rest, cp, valid, concat, live, state) end =
+  let nil : rest ≡ [] = elim state [
+    inl h ↦ h.1
+    | inr pending ↦ absurd (grind_qf only (end, choice pending))
+  ] in
+  let same : xs ≡ front = concat ∙ ap (λ ys. front ++ ys) nil ∙ append-nil front in
+  subst IsUtf8 (sym same) valid
+
+pub clean : {xs : List ℕ} {s : ℕ} → IsUtf8 xs → s ≡ @accept@ → Seen xs s
+clean {xs} {s} valid end = (xs, [], 0, valid, sym (append-nil xs), inl end, inl (end, refl))
+
+pub begin : Seen [] @accept@
+begin = clean utf8_empty refl
+
+pub scan_byte {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → Seen xs s → t ≢ @reject@ → Seen (xs ++ [ b ]) t
+scan_byte {xs} {s} b k t bound class target (front, partial, cp, valid, concat, live, state) not_bad =
+    let classes = private.@prefix@@classes@-value {𝓁} in
+    let table = (private.@prefix@@table@-value {𝓁}).now in
+    let d = cond (eqb s @accept@) (lead k b) (extend cp b) in
+    let branch : ((s ≡ @accept@) × (d ≡ lead k b)) ⊎ (s ≢ @accept@ × (d ≡ extend cp b)) = grind_qf only s in
+    let law = step classes table refl s cp b k t d bound class target branch live in
+    let later = spelling classes table refl s cp b k t d bound class target branch partial live state in
+    let joined : xs ++ [ b ] ≡ front ++ (partial ++ [ b ]) =
+        ap (λ z. z ++ [ b ]) concat ∙ append_assoc front partial [ b ] in
+    let cases : (t ≡ @accept@) ⊎ (t ≢ @accept@) = grind_qf only t in
+    elim cases [
+        | inl end ↦
+            let text = later.0 end in
+            let suffix = subst IsUtf8 (sym text.1) (utf8_encode d text.0) in
+            clean (subst IsUtf8 (sym joined) (utf8_append valid suffix)) end
+        | inr open_state ↦
+            (front, partial ++ [ b ], d, valid, joined, law.1 not_bad, inr (later.1 open_state not_bad))
+    ]
+
+pub boundary {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → Seen xs s → t ≢ @reject@ → (b < 128) ⊎ (192 ≤ b) → IsUtf8 xs
+boundary {xs} {s} b k t small class target seen nonzero leader =
+    let classes = private.@prefix@@classes@-value {𝓁} in
+    let table = (private.@prefix@@table@-value {𝓁}).now in
+    let checked : row_checks table b k ≡ true =
+        subst (λ j. row_checks table b j ≡ true)
+           (selected classes b k class) (of_all_below 256 (exact classes table) refl b small) in
+    elim seen.6 [
+      | inl ready ↦ finished seen ready.0
+      | inr partial ↦
+        let out = subst (λ j. Out s b j ≡ true)
+            (selected table (s + k) t target) (expand {table = table} {s = s} {b = b} {k = k} checked (choice partial)) in
+        absurd (grind_qf only (leader, nonzero, out))
+    ]

@@ -558,13 +558,21 @@ fn validator<'tcx>(
         return None;
     }
     let target = if d.is_local() { location(tcx, tcx.def_ident_span(d)?) } else { "-".to_owned() };
+    // def_path_str prefers the publicly reexported std::cmp name in
+    // some crates. Compare the defining core item in both modes.
+    let path = if d.is_local() {
+        tcx.def_path_str(d)
+    } else if d.krate == tcx.get_diagnostic_item(sym::From)?.krate {
+        format!("core{}", tcx.def_path(d).to_string_no_crate_verbose())
+    } else {
+        return None;
+    };
     println!(
-        "byte_validator\t{}\t{}\t{}\t{}\t{target}\t{}",
+        "byte_validator\t{}\t{}\t{}\t{}\t{target}\t{path}",
         location(tcx, tcx.def_ident_span(parent)?),
         location(tcx, tcx.def_ident_span(owner)?),
         location(tcx, tcx.def_ident_span(err.did())?),
-        location(tcx, f.span),
-        tcx.def_path_str(d)
+        location(tcx, f.span)
     );
     Some(())
 }

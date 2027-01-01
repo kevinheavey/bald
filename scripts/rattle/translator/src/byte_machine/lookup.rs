@@ -130,7 +130,7 @@ pub(super) struct Validation {
     pub original: String,
     pub edited: String,
     expected: BTreeSet<Load>,
-    outer: usize,
+    pub outer: usize,
     step: usize,
     prior: BTreeSet<Load>,
     calls: BTreeSet<usize>,

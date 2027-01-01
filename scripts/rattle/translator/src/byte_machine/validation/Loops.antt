@@ -1,0 +1,17 @@
+from Rattle.@crate@.crate.given use @prefix@rattle_byte_machine-@validator@-block-1-@slow@-given
+from Rattle.@crate@.specs.ByteMachine use Scanned
+from Rattle.@crate@.crate.given use @prefix@rattle_byte_machine-@validator@-block-1-@recover@-given
+from Prim.Native.Nat use ◌<◌
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+from Rattle.@crate@.crate.given use @prefix@rattle_byte_machine-@validator@-block-1-@fast@-given
+from Rattle.@crate@.specs.ByteMachine use Advanced
+
+abbrev pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-given {𝓁, _}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@ = record { loop-@slow_i@ = λ x.
+    Scanned x.@bytes@.now x.@row@ x.@valid@ x.@slow_i@-iterator.count x.@slow_i@-iterator.source; }
+abbrev pub @prefix@rattle_byte_machine-@validator@-block-1-@recover@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@recover@-given {𝓁, _}
+@prefix@rattle_byte_machine-@validator@-block-1-@recover@ = record { loop-@backup@ = λ x.
+    (x.@backup@ ≡ 0) ⊎ (x.@backup@ < x.@rejected@); }
+abbrev pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-given {𝓁, _}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@ = record { loop-@fast_i@ = λ x. Advanced x.@bytes@.now x.@row@ x.@fast_i@; }

@@ -5,6 +5,7 @@ use std::process::Command;
 use syn::{Item, spanned::Spanned};
 mod conversions;
 mod packets;
+mod validation_cases;
 
 fn synthetic() -> String {
     let mut tags = [0u8; 256];
@@ -127,11 +128,15 @@ fn reject_bad_table_offsets_shifts_and_pending_cycles() {
 
 // These are exact Rust items, including the supplied tables, doc comments
 // and inline attributes. Never replace the selected package with this unit.
-fn locked(tmp: &Path) -> Result<Package> {
+fn locked_package() -> Result<Package> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
     let key = "bstr@1.13.1";
     let g = graph::load(repo, &[key.into()], false, &["--release".into()])?;
-    let package = &g[&graph::root_key(&g, key)?];
+    Ok(g[&graph::root_key(&g, key)?].clone())
+}
+
+fn locked(tmp: &Path) -> Result<Package> {
+    let package = locked_package()?;
     let text = fs::read_to_string(package.src.join("utf8.rs"))?;
     let p = input(tmp, "mod utf8;\npub use utf8::{decode, decode_lossy, decode_step};\n")?;
     let mut module = String::from("use core::{char, cmp};\n");

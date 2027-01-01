@@ -73,6 +73,9 @@ impl Plan {
         if let Some(reader) = &self.reader {
             reader.emit(&mut text, id, &self.names, contracts, self.spelling);
         }
+        if let Some(validation) = &self.language {
+            validation.emit(&mut text, id, &self.names, contracts)?;
+        }
         Ok(text)
     }
 
@@ -89,7 +92,9 @@ impl Plan {
         replacement.push_str(&"\n".repeat(self.transition.matches('\n').count().saturating_sub(1)));
         let mut edits = Edits::default();
         edits.push(src, &self.file, start..start + self.transition.len(), replacement, name, "transition contract")?;
-        if let Some(v) = &self.validator {
+        if let Some(validation) = &self.language {
+            validation.export(self, &mut edits, src, &code)?;
+        } else if let Some(v) = &self.validator {
             ensure!(code.matches(&v.original).count() == 1, "validator changed or ambiguous after type checking");
             let pos = code.find(&v.original).context("missing table validator")?;
             edits.push(
@@ -141,6 +146,10 @@ impl Plan {
         } else {
             proof.push_str(include_str!("Bounded.antt"));
         }
+        if self.language.is_some() {
+            extend(&mut spec, include_str!("validation/Seen.antt"), None)?;
+            extend(&mut proof, include_str!("validation/Scan.antt"), None)?;
+        }
         write(&specs.join("ByteMachine.antt"), &self.fill(&spec, id)?)?;
         let index = specs.join("Lib.antt");
         let current = if index.try_exists()? { fs::read_to_string(&index)? } else { String::new() };
@@ -163,7 +172,18 @@ impl Plan {
             write(&proofs.join("ByteLossy.antt"), &self.fill(include_str!("Lossy.antt"), id)?)?;
         }
         for (matched, extra, name, body) in [
-            (self.validator.is_some(), include_str!("Loops.antt"), "ByteBounds.antt", include_str!("Bounds.antt")),
+            (
+                self.validator.is_some() && self.language.is_none(),
+                include_str!("Loops.antt"),
+                "ByteBounds.antt",
+                include_str!("Bounds.antt"),
+            ),
+            (
+                self.language.is_some(),
+                include_str!("validation/Loops.antt"),
+                "ByteBounds.antt",
+                include_str!("validation/Validate.antt"),
+            ),
             (stream, include_str!("Run.antt"), "ByteStream.antt", include_str!("Stream.antt")),
         ] {
             if !matched {
@@ -178,6 +198,7 @@ impl Plan {
         Ok(json!({
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
+            "validation_contracts":self.language.is_some(),
             "lossy_width":lossy,"iterator_progress":stream,
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),

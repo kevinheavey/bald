@@ -12,6 +12,7 @@ mod stream;
 mod syntax;
 #[cfg(test)]
 mod tests;
+mod validation;
 
 use crate::{graph::Package, resolve::Resolver, storage::at, test_scope::TestScope};
 use anyhow::{Context, Result, ensure};
@@ -80,6 +81,7 @@ pub struct Plan {
     windows: Vec<automaton::Window>,
     spelling: bool,
     validator: Option<lookup::Validation>,
+    language: Option<validation::Validation>,
     reader: Option<reader::Reader>,
     generic: bool,
 }
@@ -99,6 +101,9 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     ensure!(sites(src, &test)?.as_ref() == Some(&s), "byte decoder differs by configuration");
     if let Some(lookup) = &plan.validator {
         lookup.verify(src, &plan.file, id, p, resolver, &test)?;
+    }
+    if let Some(validation) = &plan.language {
+        validation.compare(&plan, &test)?;
     }
     if let Some(reader) = &plan.reader {
         for rows in [&selected, &test] {

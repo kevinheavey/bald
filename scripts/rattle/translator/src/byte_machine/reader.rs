@@ -248,6 +248,9 @@ impl Reader {
         for test in [false, true] {
             let rows = r.discover_mode(id, p, &copy, test)?;
             let observed = super::sites(&copy, &rows)?.context("lost projected byte decoder")?;
+            if let Some(validation) = &plan.language {
+                validation.verify(plan, src, &copy, &file, &rows)?;
+            }
             let expected = Observation {
                 view: start + self.view,
                 maximum: start + self.maximum,

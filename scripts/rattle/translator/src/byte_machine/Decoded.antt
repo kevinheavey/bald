@@ -23,7 +23,7 @@ from Rattle.@crate@.crate.needs use
     @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@-goal,
     @prefix@rattle_byte_machine-@caller@-returns-goal
 
-take_more : (xs : List ℕ) (i b : ℕ) → HasAt xs i b → take i xs ++ [ b ] ≡ take (suc i) xs
+pub take_more : (xs : List ℕ) (i b : ℕ) → HasAt xs i b → take i xs ++ [ b ] ≡ take (suc i) xs
 take_more [] i b e = absurd (grind_qf only e)
 take_more (x ∷ xs) zero b e = ap (λ a. [ a ]) (sym (some-injective x b e))
 take_more (x ∷ xs) (suc i) b e = ap (λ ys. x ∷ ys) (take_more xs i b e)

@@ -1,0 +1,234 @@
+from RattleGenerated.Prelude use ThisTarget, usize_bits, Ok, Err
+mod ByteBounds ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.crate.proofs.ByteMachine use scan_byte, finished, begin
+from Rattle.@crate@.specs.ByteMachine use Seen, Scanned, ValidTo
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_empty
+from Rattle.core.specs.Traits.Iterator use Enumerates, Lifted, YieldsFirstRef
+from native.List use length, length-append, take, take_left
+from std.List use append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.@crate@.crate.contracts as private
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌, ◌<◌
+from native.Bool use leb
+from native.List use get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ◌≡◌, refl
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init-goal, @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-preserved-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires-goal
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-goal, @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-goal
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-init-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-preserved-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@recover@-returns-goal,
+    @prefix@rattle_byte_machine-@boundary@-returns-goal
+from Prim.Native.Nat use bit_and, ◌-◌
+from native.Bool use eqb, ltb, of_all_below
+from std.Bool use ◌||◌
+from native.Nat use min-eq_left
+from native.List use drop, drop-take, length-drop, length-take_of_le, take-append-drop, take-take
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_append
+from Rattle.@crate@.specs.ByteMachine use Cuts
+from Rattle.@crate@.crate.proofs.ByteMachine use boundary
+from Rattle.@crate@.crate.proofs.ByteWidth use take_more
+from native.List use take_of_length-le
+from std.Logic use ◌⊎◌
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@validator@-returns-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-init-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-2-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@fast@-get_unchecked-requires-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-then-@row@-eq@reject@-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-goal
+
+abbrev bounded : ℕ → List ℕ → Bool
+bounded _ [] = true
+bounded n (x ∷ xs) = leb x n && bounded n xs
+
+lookup : (n : ℕ) (xs : List ℕ) → bounded n xs ≡ true → (i v : ℕ) → get_elem? xs i ≡ some v → v ≤ n
+lookup n [] h i v e = absurd (grind_qf only e)
+lookup n (x ∷ xs) h zero v e = grind_qf only (h, some-injective x v e)
+lookup n (x ∷ xs) h (suc i) v e = lookup n xs (grind_qf only h) i v e
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init k =
+    let counted = k.enumerate.ensures.value in
+    (omega, (omega, utf8_empty), [], ap (λ z. z.count) (sym counted), sym k.iter.ensures.value ∙ ap (λ z. z.source) (sym counted), begin)
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@ k = k.loop-@slow_i@.invariant.1
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns k =
+    let xs = k.args.@bytes@.now in
+    let prev = k.loop-@slow_i@ in
+    let inv = prev.invariant in
+    let none = subst (λ item. Enumerates (Lifted YieldsFirstRef) prev.@slow_i@-iterator item k.borrow-next.new)
+          k.in-None.is k.next.ensures.value in
+    let all : xs ≡ inv.2 = inv.4 ∙ ap (λ ys. inv.2 ++ ys) none.0.lower.0 ∙ append-nil inv.2 in
+    elim k.if-@row@-ne@accept@.branch [
+        | inl way ↦ subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) (sym way.value-is) inv.1
+        | inr way ↦ subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) (sym way.value-is)
+            (subst IsUtf8 (sym all) (finished inv.5 way.if-@row@-ne@accept@.is))
+    ]
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires k =
+    let prior : k.loop-@slow_i@.@row@ ≤ @max@ = k.loop-@slow_i@.invariant.0 in
+    let small = lookup @offset@ (private.@prefix@@classes@-value {𝓁}) refl k.in-Some.field-0.1.now k.element-value.value k.element-value.is in
+    let end : k.loop-@slow_i@.@row@ + k.element-value.value < @length@ = omega only (prior, small) in end
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-preserved {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-preserved k =
+    let xs = k.args.@bytes@.now in
+    let prev = k.loop-@slow_i@ in
+    let inv = prev.invariant in
+    let index = k.in-Some.field-0.0 in
+    let b = k.in-Some.field-0.1.now in
+    let tag = k.element-value.value in
+    let t = k.get_unchecked.result.now in
+    let next = k.borrow-next.new in
+    let yielded = subst (λ item. Enumerates (Lifted YieldsFirstRef) prev.@slow_i@-iterator item next)
+          k.in-Some.is k.next.ensures.value in
+    let front = inv.2 in
+    let prefix = front ++ [ b ] in
+    let pieces : xs ≡ prefix ++ next.source =
+      inv.4 ∙ ap (λ ys. front ++ ys) yielded.0.lower ∙ sym (append_assoc front [ b ] next.source) in
+    let total : length prefix ≡ index + 1 =
+        omega only (inv.3, yielded.1, length-append front [ b ]) in
+    let used : length prefix ≤ length xs =
+        omega only (ap length pieces, length-append prefix next.source) in
+    let count : length prefix ≡ next.count =
+        grind_qf only (total, yielded.1, yielded.2, used, k.ranges.@bytes@-length, k.target-width) in
+    let prior = lookup @max@ (private.@prefix@@table@-value {𝓁}).now refl
+          (prev.@row@ + tag) t k.get_unchecked.ensures.value in
+    let gain = scan_byte {𝓁} b tag t k.ranges-@arg@.@arg@ k.element-value.is k.get_unchecked.ensures.value inv.5 in
+    elim k.if-@row@-eq@accept@.branch [
+      | inl way ↦
+        let seen = gain (λ bad. absurd (omega only (bad, way.if-@row@-eq@accept@.is))) in
+        let eq = way.@valid@-is ∙ sym total in
+        let same : take k.if-@row@-eq@accept@.@valid@ xs ≡ prefix =
+            (λ i. take (eq i) (pieces i)) ∙ take_left prefix next.source in
+        let ok = finished seen way.if-@row@-eq@accept@.is in
+        (prior, (omega only (eq, used), subst IsUtf8 (sym same) ok), prefix, count, pieces, seen)
+      | inr way ↦
+        let ok = subst (λ n. ValidTo xs n) (sym way.@valid@-is) inv.1 in
+        (prior, ok, prefix, count, pieces, gain way.if-@row@-eq@reject@.is)
+    ]
+
+pub @prefix@rattle_byte_machine-@boundary@-returns {𝓁} : @prefix@rattle_byte_machine-@boundary@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@boundary@-returns k h =
+    let rule = λ (b : ℕ). eqb (bit_and b 192) 128 || ltb b 128 || leb 192 b in
+    grind_qf only (h, of_all_below 256 rule refl k.args.@boundary_arg@ k.ranges.@boundary_arg@)
+pub @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-init {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-init-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-init k = grind_qf only k.saturating_sub-@backup@.ensures.value
+pub @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-preserved {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@recover@-loop-@backup@-preserved k = grind_qf
+
+combine : (xs : List ℕ) (i j u : ℕ) → i ≤ j → j ≤ length xs
+    → IsUtf8 (take i xs) → ValidTo (drop i (take j xs)) u → ValidTo xs (u + i)
+combine xs i j u inside end past now =
+    let size = length-take_of_le j xs end in
+    let fit : u ≤ j - i = omega only (size, now.0, length-drop i (take j xs)) in
+    let taken = take (u + i) xs in
+    let first : take i taken ≡ take i xs =
+        take-take i (u + i) xs ∙ ap (λ n. take n xs) (min-eq_left (omega)) in
+    let after : drop i taken ≡ take u (drop i xs) =
+        drop-take i (u + i) xs ∙ ap (λ n. take n (drop i xs)) (omega) in
+    let last : take u (drop i (take j xs)) ≡ take u (drop i xs) =
+        ap (take u) (drop-take i j xs) ∙ take-take u (j - i) (drop i xs)
+          ∙ ap (λ n. take n (drop i xs)) (min-eq_left fit) in
+    let whole = utf8_append (subst IsUtf8 (sym first) past)
+         (subst IsUtf8 (last ∙ sym after) now.1) in
+    (omega only (fit, end, inside), subst IsUtf8 (take-append-drop i taken) whole)
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@recover@-returns {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@recover@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@recover@-returns k cuts =
+    let xs = k.args.@bytes@.now in
+    let i = k.loop-@backup@.@backup@ in
+    let j = k.min-@upto@.result in
+    let part = k.checked_subslice.result.now in
+    let n = k.unwrap_err-@err@.result.@valid@ in
+    let piece : ValidTo part n =
+        subst (λ it. elim it [ Ok _ ↦ IsUtf8 part | Err e ↦ ValidTo part e.@valid@ ])
+          k.unwrap_err-@err@.ensures.value k.@slow@.ensures.value in
+    let before : IsUtf8 (take i xs) =
+        elim k.not-then-@backup@-gt0.branch [
+          | inl way ↦
+            let empty : 0 ≡ i = omega only way.if-@backup@-gt0.is in
+            subst (λ p. IsUtf8 (take p xs)) empty utf8_empty
+          | inr way ↦
+            cuts i way.element-@bytes@.value
+              (grind_qf only (k.loop-@backup@.invariant, way.if-@backup@-gt0.is)) way.element-@bytes@.is
+              (way.@boundary@.ensures.value way.if-not-@boundary@.is)
+        ] in
+    let fits = k.checked_subslice.ensures.fits in
+    combine xs i j n fits.0 fits.1 before
+      (subst (λ ys. ValidTo ys n) k.checked_subslice.ensures.picks piece)
+
+pub @prefix@rattle_byte_machine-@validator@-returns {𝓁} : @prefix@rattle_byte_machine-@validator@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-returns k = k.@fast@.ensures.value
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-init {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-init-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-init k =
+    (omega, omega, begin, λ i b below _ _. absurd (omega only below))
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-get_unchecked-requires {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-get_unchecked-requires-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-get_unchecked-requires k =
+    let prior : k.loop-@fast_i@.@row@ ≤ @max@ = k.loop-@fast_i@.invariant.0 in
+    let small = lookup @offset@ (private.@prefix@@classes@-value {𝓁}) refl k.element-@bytes@.value k.element-value.value k.element-value.is in
+    let end : k.loop-@fast_i@.@row@ + k.element-value.value < @length@ = omega only (prior, small) in end
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-then-@row@-eq@reject@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-then-@row@-eq@reject@-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-then-@row@-eq@reject@ k =
+    k.@recover@.ensures.value k.loop-@fast_i@.invariant.3
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-returns k =
+    let xs = k.args.@bytes@.now in
+    let prev = k.loop-@fast_i@ in
+    let inv = prev.invariant in
+    let end : length xs ≤ prev.@fast_i@ = omega only (k.len.ensures.value, k.loop-@fast_i@-test.is) in
+    elim k.if-@row@-ne@accept@.branch [
+      | inl way ↦
+        let n = way.len-then-@row@-ne@accept@.result in
+        let eq : prev.@fast_i@ ≡ n = omega only (way.len-then-@row@-ne@accept@.ensures.value, end, inv.1) in
+        let valid = way.@recover@-then-@row@-ne@accept@.ensures.value (subst (Cuts xs) eq inv.3) in
+        subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) (sym way.value-is) valid
+      | inr way ↦
+        let valid = subst IsUtf8 (take_of_length-le xs end) (finished inv.2 way.if-@row@-ne@accept@.is) in
+        subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) (sym way.value-is) valid
+    ]
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-2 {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-2-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@fast@-loop-@fast_i@-preserved-2 k =
+    let xs = k.args.@bytes@.now in
+    let prev = k.loop-@fast_i@ in
+    let inv = prev.invariant in
+    let i = prev.@fast_i@ in
+    let b = k.element-@bytes@.value in
+    let tag = k.element-value.value in
+    let t = k.get_unchecked.result.now in
+    let size : t ≤ @max@ = lookup @max@ (private.@prefix@@table@-value {𝓁}).now refl
+          (prev.@row@ + tag) t k.get_unchecked.ensures.value in
+    let seen = scan_byte {𝓁} b tag t k.ranges-@arg@.@arg@ k.element-value.is k.get_unchecked.ensures.value
+           inv.2 k.if-@row@-eq@reject@.is in
+    let edge = boundary {𝓁} b tag t k.ranges-@arg@.@arg@ k.element-value.is k.get_unchecked.ensures.value
+           inv.2 k.if-@row@-eq@reject@.is in
+    let end : suc i ≡ k.@fast_i@.result = omega only k.@fast_i@.is in
+    let consumed = take_more xs i b k.element-@bytes@.is ∙ ap (λ n. take n xs) end in
+    let cuts : Cuts xs k.@fast_i@.result = λ j a below hit first.
+      let which : (j < i) ⊎ (j ≡ i) = grind_qf only (below, end) in
+      elim which [
+        | inl earlier ↦ inv.3 j a earlier hit first
+        | inr now ↦
+            let same = some-injective a b (sym hit ∙ ap (get_elem? xs) now ∙ k.element-@bytes@.is) in
+            let leading = subst (λ x. (x < 128) ⊎ (192 ≤ x)) same first in
+            subst (λ n. IsUtf8 (take n xs)) (sym now) (edge leading)
+      ] in
+    (size, omega only (k.check_bound.ensures.value, end),
+     subst (λ ys. Seen ys t) consumed seen, cuts)
