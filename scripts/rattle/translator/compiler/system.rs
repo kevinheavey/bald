@@ -96,6 +96,8 @@ impl super::Callbacks for Entry {
                 }
             }
         }
+        super::startup::inspect(tcx);
+        super::process_inputs::inspect(tcx);
         println!("entry-complete");
         super::Compilation::Stop
     }

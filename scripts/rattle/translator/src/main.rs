@@ -67,6 +67,7 @@ mod path_prefix;
 mod predicate;
 mod probe;
 mod procedures;
+mod process_inputs;
 mod projection;
 mod promoted;
 mod qualify;
@@ -353,6 +354,7 @@ fn translate(
         let resolver = compiler.insert(resolve::Resolver::for_translation(&inputs, &order)?);
         let binaries = matches!(action.as_str(), "generate" | "probe" | "reach" | "build");
         let consumers = entry::binding_order(&inputs, &order, |n| binaries && selected.contains(n));
+        entry::plan_startup(&inputs, &consumers[order.len()..], resolver)?;
         let mut checkpoint = std::time::Instant::now();
         for (index, n) in order.iter().enumerate() {
             if failures.iter().any(|(name, _)| name == n) || graph[n].deps.iter().any(|d| !labels.contains_key(d)) {

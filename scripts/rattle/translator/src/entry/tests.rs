@@ -1,6 +1,9 @@
 use super::*;
 use std::process::Command;
 
+#[path = "startup_tests.rs"]
+mod startup_tests;
+
 const LIB: &str = r#"
 use std::alloc::{GlobalAlloc,Layout,System};
 use std::sync::atomic::{AtomicUsize,Ordering};

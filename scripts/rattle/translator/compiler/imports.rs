@@ -203,10 +203,7 @@ impl<'tcx> Visitor<'tcx> for Access {
 // both the source expression and rustc's evaluated allocation to point to
 // the very same local foreign declaration.
 fn pointer(tcx: TyCtxt<'_>, owner: LocalDefId) -> Option<String> {
-    use rustc_middle::{
-        middle::codegen_fn_attrs::CodegenFnAttrFlags as Flags,
-        mir::interpret::{GlobalAlloc, Scalar},
-    };
+    use rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags as Flags;
     let id = owner.to_def_id();
     let attr = tcx.codegen_fn_attrs(id);
     let used = attr.flags == Flags::USED_LINKER;
@@ -239,6 +236,20 @@ fn pointer(tcx: TyCtxt<'_>, owner: LocalDefId) -> Option<String> {
         return None;
     }
     declaration(tcx, target)?;
+    check_pointer(tcx, id, f)?;
+    Some(format!(
+        "{}\t{}\t{}\t{}\t{used}",
+        tcx.def_path_str(id),
+        tcx.def_path_str(f),
+        tcx.item_name(f),
+        location(tcx, span)
+    ))
+}
+
+// Neither an archive pointer nor a constructor slot may be observed as
+// data. Verify the final allocation and function identity in both cases.
+pub(super) fn check_pointer(tcx: TyCtxt<'_>, id: hir::def_id::DefId, f: hir::def_id::DefId) -> Option<()> {
+    use rustc_middle::mir::interpret::{GlobalAlloc, Scalar};
     let mut uses = Access { id, found: false };
     for body in tcx.hir_body_owners() {
         uses.visit_expr(tcx.hir_body_owned_by(body).value);
@@ -256,13 +267,7 @@ fn pointer(tcx: TyCtxt<'_>, owner: LocalDefId) -> Option<String> {
     if offset.bytes() != 0 || instance.def_id() != f || !instance.args.is_empty() {
         return None;
     }
-    Some(format!(
-        "{}\t{}\t{}\t{}\t{used}",
-        tcx.def_path_str(id),
-        tcx.def_path_str(f),
-        tcx.item_name(f),
-        location(tcx, span)
-    ))
+    Some(())
 }
 
 pub(super) struct Inspect;

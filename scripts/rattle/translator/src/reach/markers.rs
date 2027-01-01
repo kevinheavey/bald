@@ -207,6 +207,7 @@ pub(super) fn verify(
     unit: &str,
     cuts: &[Cut],
     enclosing: &mut BTreeSet<(String, String)>,
+    removed_headers: &BTreeSet<(&str, usize, &str)>,
 ) -> Result<BTreeSet<(String, usize)>> {
     if cuts.iter().any(|c| {
         c.reason == storage::STORAGE && c.owners.iter().any(|k| k.split_once(':').is_some_and(|(name, _)| name == unit))
@@ -223,7 +224,7 @@ pub(super) fn verify(
     let mut receivers = cuts
         .iter()
         .filter(|c| {
-            (c.reason == BOXED || c.reason == views::IMPL)
+            (c.reason == BOXED || c.reason == views::IMPL || c.reason == super::unused_load::FORMAT)
                 && c.owners.iter().any(|s| s.split_once(':').is_some_and(|(k, _)| k == unit))
         })
         .collect::<Vec<_>>();
@@ -238,10 +239,15 @@ pub(super) fn verify(
             ensure!(matches!(row.kind.as_str(), "system" | "wide"), "unexpected omitted header");
             ensure!(omitted.insert((row.scope.clone(), row.index)), "duplicate omitted impl");
         } else if let Some(index)=receivers.iter().position(|cut| {
-            ((row.kind=="boxed" && cut.reason==BOXED) || (views::eligible(&row.kind) && cut.reason==views::IMPL)) && matches!(location(&row.invocation),Some((path,at)) if cut.path == Path::new(path) && cut.range.contains(&at))
+            ((row.kind=="boxed" && cut.reason==BOXED) || (views::eligible(&row.kind) && cut.reason==views::IMPL)
+                || (row.kind=="impl" && cut.reason==super::unused_load::FORMAT &&
+                    [" as core::fmt::Debug>"," as std::fmt::Debug>"].iter().any(|suffix|row.id.ends_with(suffix))))
+                && matches!(location(&row.invocation),Some((path,at)) if cut.path == Path::new(path) && cut.range.contains(&at))
         }) {
             receivers.remove(index);
             ensure!(omitted.insert((row.scope.clone(),row.index)),"duplicate omitted receiver");
+        } else if row.kind=="impl" && removed_headers.contains(&(row.scope.as_str(),row.index,row.invocation.as_str())){
+            ensure!(omitted.insert((row.scope.clone(),row.index)), "duplicate omitted body anchor");
         } else if !matches!(row.kind.as_str(),"other"|"owner_cast"|"inherent"|"storage") {
             kept.push(row);
         }

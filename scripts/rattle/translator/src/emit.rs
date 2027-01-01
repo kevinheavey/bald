@@ -311,6 +311,14 @@ fn generate_once(
     // Discovery only selects validators. Each still checks the staged
     // sources in both configurations before publishing any change.
     let mut records = resolver.discover(&id, p, &src)?;
+    if resolver.hosted.contains(name)
+        && let Some((library, change)) = crate::process_inputs::apply(root, &src, &id, p, resolver, &records)?
+    {
+        ensure!(contracts.is_none(), "hosted input access overlaps a manual contract bundle");
+        deps.push(library);
+        changes.push(change);
+        records = resolver.discover(&id, p, &src)?;
+    }
     let kernel = crate::cpu::leaf::stage(&src, &id, p, resolver, &records)?;
     if kernel.is_some() {
         ensure!(

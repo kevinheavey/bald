@@ -114,6 +114,8 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("slice_storage", include_bytes!("../compiler/slice_storage.rs")),
     ("standard", include_bytes!("../compiler/standard.rs")),
     ("storage", include_bytes!("../compiler/storage.rs")),
+    ("process_inputs", include_bytes!("../compiler/process_inputs.rs")),
+    ("startup", include_bytes!("../compiler/startup.rs")),
     ("system", include_bytes!("../compiler/system.rs")),
     ("test_checks", include_bytes!("../compiler/test_checks.rs")),
     ("vector_controls", include_bytes!("../compiler/vector_controls.rs")),
@@ -174,6 +176,7 @@ pub struct Resolver<'a> {
     graph: &'a Graph,
     any_macros: bool,
     pub(crate) default_clones: BTreeSet<String>,
+    pub(crate) hosted: BTreeSet<String>,
     tests: TestInputs,
     replay: Option<&'a TestInputs>,
 }
@@ -215,6 +218,7 @@ impl<'a> Resolver<'a> {
             graph,
             any_macros,
             default_clones: BTreeSet::new(),
+            hosted: BTreeSet::new(),
             tests: Default::default(),
             replay: None,
         })
@@ -496,6 +500,7 @@ impl<'a> Resolver<'a> {
             (crate::linux::MANIFEST, crate::linux::NAME, crate::linux::REFERENCE),
             (crate::volatile::MANIFEST, crate::volatile::NAME, crate::volatile::REFERENCE),
             (crate::command::MANIFEST, crate::command::NAME, crate::command::REFERENCE),
+            (crate::process_inputs::MANIFEST, crate::process_inputs::NAME, crate::process_inputs::REFERENCE),
         ] {
             if !package.join(manifest).try_exists()? {
                 continue;
