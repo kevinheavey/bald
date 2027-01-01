@@ -1,0 +1,122 @@
+// highest_bit_set
+    total_if { 0 < x }
+    panics_only_if { x ≡ 0 }
+    ensures { result ≡ specs.high x × 0 < result × result ≤ 32 }
+
+// next_position
+    total_if { specs.TableSize table_size × p < table_size }
+    panics_only_if { specs.TableSize table_size → p < table_size → ⊥ }
+    ensures {
+        specs.TableSize table_size → p < table_size →
+        result ≡ (p + table_size / 2 + table_size / 8 + 3) % table_size × result < table_size
+    }
+
+// calc_baseline_and_numbits
+    total_if { specs.Distribution num_states_total num_states_symbol state_number }
+    panics_only_if { specs.Distribution num_states_total num_states_symbol state_number → ⊥ }
+    ensures zero { num_states_symbol ≡ 0 → result ≡ (0, 0) }
+    ensures entry {
+        let total = num_states_total in let count = num_states_symbol in let rank = state_number in
+        specs.Distribution total count rank →
+        result.1 ≤ 9 × result.0 + 2 ^ result.1 ≤ total
+        × result.0 + total ≡ (count + rank) * 2 ^ result.1
+        × result.1 ≡ specs.width total (count + rank)
+    }
+
+// decode_symbol
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.state.symbol }
+
+// init_state
+        total_if {
+            let t = self.old.table.now in let b = bits.old in
+            (0 < t.accuracy_log →
+            t.accuracy_log ≤ 9 × length t.decode ≡ 2 ^ t.accuracy_log × b.extra_bits + 64 < 2 ^ usize_bits
+            × specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container)
+        }
+        panics_only_if {
+            let t = self.old.table.now in let b = bits.old in
+            (0 < t.accuracy_log →
+            t.accuracy_log ≤ 9 × length t.decode ≡ 2 ^ t.accuracy_log × b.extra_bits + 64 < 2 ^ usize_bits
+            × specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container) → ⊥
+        }
+        ensures table { self.new.table ≡ self.old.table }
+        ensures empty {
+            self.old.table.now.accuracy_log ≡ 0 → self.new ≡ self.old × bits.new ≡ bits.old
+            × result ≡ Err types.decoding-errors-FSEDecoderError.TableIsUninitialized
+        }
+        ensures ready {
+            let t = self.old.table.now in let b = bits.old in
+            0 < t.accuracy_log → t.accuracy_log ≤ 9 → length t.decode ≡ 2 ^ t.accuracy_log →
+            b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container →
+            let i = specs.cursor b.source.now b.index b.bits_consumed b.extra_bits in
+            let n = t.accuracy_log in
+            let j = specs.decode_bits b.source.now i n in let v = bits.new in
+            result ≡ Ok tt × j < length t.decode × self.new.state ≡ get_or t.decode j self.old.state
+            × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
+            × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
+            × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+        }
+
+// update_state
+        total_if {
+            let a = self.old.state in let b = bits.old in
+            length self.old.table.now.decode ≤ 512 × a.num_bits ≤ 9 × a.base_line + 2 ^ a.num_bits ≤ length self.old.table.now.decode
+            × b.extra_bits + 64 < 2 ^ usize_bits
+            × specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        }
+        panics_only_if {
+            let t = self.old.table.now in let a = self.old.state in let b = bits.old in
+            length t.decode ≤ 512 → a.num_bits ≤ 9 → a.base_line + 2 ^ a.num_bits ≤ length self.old.table.now.decode →
+            b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container → ⊥
+        }
+        ensures table { self.new.table ≡ self.old.table }
+        ensures next {
+            let t = self.old.table.now in let a = self.old.state in let b = bits.old in
+            length t.decode ≤ 512 → a.num_bits ≤ 9 → a.base_line + 2 ^ a.num_bits ≤ length t.decode →
+            b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container →
+            let i = specs.cursor b.source.now b.index b.bits_consumed b.extra_bits in
+            let n = a.num_bits in
+            let j = a.base_line + specs.decode_bits b.source.now i n in let v = bits.new in
+            j < length t.decode × self.new.state ≡ get_or t.decode j a
+            × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
+            × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
+            × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+        }
+
+// new:table
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures table { result.table ≡ table }
+        ensures empty {
+            length table.now.decode ≡ 0 →
+            result.state.symbol ≡ 0 × result.state.num_bits ≡ 0 × result.state.base_line ≡ 0
+        }
+        ensures valid {
+            0 < length table.now.decode → result.state ≡ get_or table.now.decode 0 result.state
+        }
+
+// new:max_symbol
+        ensures {
+            result.max_symbol ≡ max_symbol × result.accuracy_log ≡ 0
+            × length result.decode ≡ 0 × length result.symbol_counter ≡ 0 × length result.symbol_probabilities ≡ 0
+        }
+
+// reset
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            self.new.max_symbol ≡ self.old.max_symbol × self.new.accuracy_log ≡ 0
+            × length self.new.decode ≡ 0 × length self.new.symbol_counter ≡ 0 × length self.new.symbol_probabilities ≡ 0
+        }
+
+// reinit_from
+        ensures {
+            self.new.max_symbol ≡ self.old.max_symbol × self.new.accuracy_log ≡ other.now.accuracy_log
+            × self.new.decode ≡ other.now.decode × self.new.symbol_counter ≡ other.now.symbol_counter
+            × self.new.symbol_probabilities ≡ other.now.symbol_probabilities
+        }

@@ -776,6 +776,21 @@ The [five original methods](audit/ruzstd_forward_source.py) carry [contracts](au
 
 The [audit](audit/ruzstd_forward.py) compares returned values, positions, remaining bits and complete messages against Rust and an independent integer model. Rewinding before the start and requesting zero bits exactly at EOF panic in the selected source. Subprocess checks distinguish Rust's abort and full bounds text from Rattle's illegal instruction and shorter diagnostic. The [frame audit](audit/ruzstd_frames.py) also installs these proofs in place. Its GDB trace identifies direct forward reads by return address in the actual FSE table constructor and checks for a one-bit return between observed calls. Constant-width calls can inline.
 
+### FSE tables in the Zstd decoder
+
+With the same release probe and Zstd CLI, run
+
+```sh
+python3 -B audit/test_ruzstd_fse.py
+python3 -B audit/ruzstd_fse.py "$probe" --gdb gdb
+```
+
+The [focused audit](audit/ruzstd_fse.py) retains the original decoder, error types and two bit readers in private copies of their modules. This avoids enabling `fuzz_exports`. The [contracts](audit/ruzstd_fse/ruzstd/Contracts.rt.in) establish the empty and copied states, the modulo spread step and the exact baseline and width for a symbol with a positive frequency and a legal rank in a power-of-two table of 32 through 512 entries. For frequency `x` and rank `r`, the width is the table log minus `floor(log2(x + r))`. Adding any field of that width to the baseline stays in range. The decoder proofs connect the initial and subsequent entries to the reverse bit position, assuming the checked table shape, a legal current entry and room in the padding counter.
+
+An [integer model](audit/ruzstd_fse_cases.py) independently spreads every supported frequency, places the rare symbols at the high end and uses the next-state formula. Compare every entry, input byte count, decoded symbol, remaining bit count and partially built table on errors. Rebuilding can leave old entries. A two-byte table can also require a seventeenth bit of lookahead. These tests check the actual builder on both encoded and direct probabilities.
+
+The [full comparison](audit/ruzstd_frames.py) installs the same contracts inside the codec. It also [locates four real tables](audit/ruzstd_fse_frames.py) in the entropy samples, checks their input slices with GDB and truncates each description inside a correctly sized outer block. Every disallowed four-bit accuracy code is exercised. Check the exact nested error, nine-byte cursor, unchanged output, empty checksum and validator decision separately.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

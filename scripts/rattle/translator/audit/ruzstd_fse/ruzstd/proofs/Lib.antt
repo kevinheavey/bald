@@ -1,0 +1,161 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.ruzstd.crate.needs as needs
+from Rattle.ruzstd.specs use TableSize, Distribution, high, width
+from Prim.Native.Nat use log2, ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
+from std.Path use ◌≡◌, refl
+from native.Bits use log2_self-le, lt-log2_self, bit_and-two-pow-sub-one
+from native.Bits use two-pow-pos, two-pow-le-two-pow, two-pow-lt-two-pow
+from native.Nat use mul-lt-mul_of_pos_right, add-mul, pow-add, add-mul-div_right, mod-lt, mul-le-mul_right
+from native.List use get_elem?-eq-get_or
+
+-- FSE state bounds
+width_bound : (n : ℕ) → 0 < n → n ≤ 512 → log2 n ≤ 9
+width_bound n nonzero small = grind (log2_self-le n nonzero, two-pow-le-two-pow 10 (log2 n))
+
+power_width : (n k : ℕ) → n ≡ 2 ^ k → log2 n ≡ k
+power_width n k is =
+    grind (log2_self-le n (grind (two-pow-pos k)), lt-log2_self n, two-pow-lt-two-pow k (log2 n),
+           two-pow-le-two-pow (suc (log2 n)) k)
+
+power_le : (a b : ℕ) → 2 ^ a < 2 * 2 ^ b → a ≤ b
+power_le a b smaller = grind (pow-add 2 b 1, two-pow-le-two-pow (b + 1) a)
+
+word : (b : ℕ) → b ≤ 10 → (1 * (2 ^ b)) % (2 ^ 32) ≡ 2 ^ b
+word b small = grind (two-pow-le-two-pow b 10)
+
+abbrev Slots : ℕ → ℕ → ℕ → Type 0
+Slots n x t = (x ≤ t) × (t < 2 * x) × (t ≤ n) × t ≡ 2 ^ log2 t
+
+rounded : (n x t : ℕ) → TableSize n → 0 < x → x ≤ n →
+    ((1 * 2 ^ log2 x) % 2 ^ 32 ≡ x → t ≡ x) →
+    (((1 * 2 ^ log2 x) % 2 ^ 32 ≡ x → ⊥) → t ≡ (1 * 2 ^ (log2 x + 1)) % 2 ^ 32) →
+    Slots n x t
+rounded n x t table nonzero fits same different =
+    let k = log2 x in
+    let width = width_bound x nonzero grind in
+    let low = log2_self-le x nonzero in
+    let high = lt-log2_self x in
+    let a = word k grind in let b = word (k + 1) grind in
+    let exact : t ≡ 2 ^ log2 t = grind (power_width t k, power_width t (k + 1)) in
+    let below : t < 2 * x = grind (pow-add 2 k 1) in
+    let upper = power_le (log2 t) (log2 n) grind in
+    grind (two-pow-le-two-pow (log2 t) (log2 n) upper)
+
+pub fse-fse_decoder-next_position-returns {𝓁} :
+    needs.fse-fse_decoder-next_position-returns-goal {𝓁}
+fse-fse_decoder-next_position-returns k size before =
+    let t = k.args.table_size in let gt : 0 < t = grind in
+    grind (bit_and-two-pow-sub-one (log2 t) k.p.result, mod-lt k.p.result gt)
+
+pub fse-fse_decoder-calc_baseline_and_numbits-shl-num_state_slices-allowed {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-shl-num_state_slices-allowed-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-shl-num_state_slices-allowed k bad ok =
+    grind (width_bound k.args.num_states_symbol grind grind)
+
+abbrev Slice : ℕ → ℕ → ℕ → Type 0
+Slice n t q = n ≡ t * q × q ≡ 2 ^ log2 q × log2 q + log2 t ≡ log2 n × 0 < q
+
+quotient : (n x t q : ℕ) → TableSize n → 0 < x → Slots n x t → q ≡ n / t → Slice n t q
+quotient n x t q table pos slots is =
+    let le = power_le (log2 t) (log2 n) grind in
+    let d = log2 n - log2 t in
+    let eq : n ≡ 2 ^ d * t = grind (pow-add 2 d (log2 t)) in
+    let gt : 0 < t = grind in
+    let form : q ≡ 2 ^ d = grind (add-mul-div_right 0 (2 ^ d) gt) in
+    grind (power_width q d form, two-pow-pos d)
+
+pub fse-fse_decoder-calc_baseline_and_numbits-sub-num_double_width_state_slices-allowed {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-sub-num_double_width_state_slices-allowed-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-sub-num_double_width_state_slices-allowed k bad ok =
+    let n = k.args.num_states_total in
+    let x = k.args.num_states_symbol in
+    let t = k.if-shl-num_states_symbol.num_state_slices in
+    let slots = rounded n x t ok.0 grind grind (λ eq. grind) (λ ne. grind) in
+    grind
+
+pub fse-fse_decoder-calc_baseline_and_numbits-sub-num_single_width_state_slices-allowed {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-sub-num_single_width_state_slices-allowed-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-sub-num_single_width_state_slices-allowed k bad ok =
+    let n = k.args.num_states_total in
+    let x = k.args.num_states_symbol in
+    let t = k.if-shl-num_states_symbol.num_state_slices in
+    let slots = rounded n x t ok.0 grind grind (λ eq. grind) (λ ne. grind) in
+    grind
+
+pub fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-ends {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-ends-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-ends k ok =
+    let n = k.args.num_states_total in
+    let x = k.args.num_states_symbol in
+    let t = k.if-shl-num_states_symbol.num_state_slices in
+    let slots = rounded n x t ok.0 grind grind (λ eq. grind) (λ ne. grind) in
+    let q = k.slice_width.result in
+    let slice = quotient n x t q ok.0 grind slots grind in
+    grind
+
+pub fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-allowed {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-allowed-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-highest_bit_set-2-allowed k bad ok =
+    let n = k.args.num_states_total in
+    let x = k.args.num_states_symbol in
+    let t = k.if-shl-num_states_symbol.num_state_slices in
+    let slots = rounded n x t ok.0 grind grind (λ eq. grind) (λ ne. grind) in
+    let q = k.slice_width.result in
+    let slice = quotient n x t q ok.0 grind slots grind in
+    grind
+
+-- An interval that crosses the normalization threshold lies in one
+-- dyadic range. Its width agrees with the FSE next-state formula.
+state_width : (n s a b : ℕ) → TableSize n → 0 < s → a + 2 ^ b ≤ n →
+    a + n ≡ s * 2 ^ b → b ≡ width n s
+state_width n s a b table nz bound baseline =
+    let l = log2 s in
+    let pos = two-pow-pos b in
+    let lo = mul-le-mul_right (2 ^ b) (log2_self-le s nz) in
+    let hi = mul-lt-mul_of_pos_right (lt-log2_self s) pos in
+    let le = power_le (l + b) (log2 n) (grind (pow-add 2 l b)) in
+    let ge = power_le (log2 n) (l + b)
+        (grind (pow-add 2 l b, pow-add 2 l 1, pow-add 2 (l + 1) b, pow-add 2 (l + b) 1)) in
+    grind
+
+step : (n x r t q a b : ℕ) →
+    Distribution n x r → Slots n x t → Slice n t q →
+    (r < t - x → a ≡ (x - (t - x)) * q + r * q * 2 × b ≡ log2 q + 1) →
+    (t - x ≤ r → a ≡ (r - (t - x)) * q × b ≡ log2 q) →
+    b ≤ 9 × a + 2 ^ b ≤ n × a + n ≡ (x + r) * 2 ^ b
+step n x r t q a b ok slots slice wide narrow =
+    let d = t - x in
+    let level = width_bound n grind grind in
+    let decomp = add-mul x d q in
+    let single = add-mul (x - d) d q in
+    let rank = add-mul (r - d) d q in
+    let wide_max : r < d → (r + 1) * q ≤ d * q = λ less. mul-le-mul_right q grind in
+    let max : (r + 1) * q ≤ x * q = mul-le-mul_right q grind in
+    grind (pow-add 2 (log2 q) 1, add-mul r 1 q, add-mul x r q, add-mul x r (2 * q))
+
+pub fse-fse_decoder-calc_baseline_and_numbits-returns-clause-entry {𝓁} :
+    needs.fse-fse_decoder-calc_baseline_and_numbits-returns-clause-entry-goal {𝓁}
+fse-fse_decoder-calc_baseline_and_numbits-returns-clause-entry k ok =
+    let n = k.args.num_states_total in
+    let x = k.args.num_states_symbol in
+    let t = k.if-shl-num_states_symbol.num_state_slices in
+    let slots = rounded n x t ok.0 grind grind (λ eq. grind) (λ ne. grind) in
+    let q = k.slice_width.result in
+    let slice = quotient n x t q ok.0 grind slots grind in
+    let y = k.if-state_number-num_double_width_state_slices.value in
+    let bounds = step n x k.args.state_number t q y.0 y.1 ok slots slice (λ less. grind) (λ ge. grind) in
+    grind (state_width n (x + k.args.state_number) y.0 y.1 ok.0 grind grind grind)
+
+pub fse-fse_decoder-impl-FSEDecoder-t-init_state-returns-clause-ready {𝓁} :
+    needs.fse-fse_decoder-impl-FSEDecoder-t-init_state-returns-clause-ready-goal {𝓁}
+fse-fse_decoder-impl-FSEDecoder-t-init_state-returns-clause-ready k nonzero log size room valid =
+    let s = k.args.self.old in
+    grind (get_elem?-eq-get_or s.table.now.decode s.state {n = k.get_bits-new_state.result} grind)
+
+pub fse-fse_decoder-impl-FSEDecoder-t-update_state-returns-clause-next {𝓁} :
+    needs.fse-fse_decoder-impl-FSEDecoder-t-update_state-returns-clause-next-goal {𝓁}
+fse-fse_decoder-impl-FSEDecoder-t-update_state-returns-clause-next k size log end room valid =
+    let s = k.args.self.old in
+    grind (get_elem?-eq-get_or s.table.now.decode s.state {n = k.new_state.result} grind)

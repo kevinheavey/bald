@@ -1,0 +1,127 @@
+"""Finite State Entropy fixtures, normalization and conditional contract placement."""
+from collections import Counter
+import random
+import struct
+import unittest
+
+import ruzstd_fse_cases as fse
+import ruzstd_fse_frames as frames
+import ruzstd_fse_source as source
+
+
+class FSE(unittest.TestCase):
+    def test_short_and_long_codes(self):
+        for log in range(5, 10):
+            n = 1 << log
+            for weight in range(1, n + 1):
+                probs = [n] if weight == n else [weight, n - weight]
+                wire, at = fse.encode(log, probs)
+                self.assertEqual(fse.parse(wire, log, 1, Counter()), (log, probs, (at + 7) // 8, ""))
+        for bad in ([], [-2, 30], [0, 31], [33], [32, 0]):
+            with self.assertRaises(ValueError):
+                fse.encode(5, bad)
+        for bad in ([], [-2, 30], [0, 31], [33], [0] * 256 + [32]):
+            with self.assertRaises(ValueError):
+                list(fse.spread(5, bad))
+
+    def test_zero_runs_and_truncation(self):
+        stats = Counter()
+        probs = [0] * 17 + [-1, 2, 29]
+        raw, at = fse.encode(5, probs)
+        n = (at + 7) // 8
+        self.assertEqual(fse.parse(raw, 5, 19, stats), (5, probs, n, ""))
+        self.assertEqual(stats["run3"], 5)
+        self.assertEqual(stats["run1"], 1)
+        for i in range(n):
+            log, prefix, used, error = fse.parse(raw[:i], 5, 19, stats)
+            self.assertEqual(log, 5 if i else 0)
+            self.assertEqual(probs[:len(prefix)], prefix)
+            self.assertEqual(used, 0)
+            self.assertIn("NotEnoughRemainingBits", error)
+        self.assertEqual(fse.parse(raw, 5, 18, stats), (5, probs, 0, fse.too_many(20)))
+
+    def test_lookahead_at_byte_boundary(self):
+        # A one-bit return can mean the declared bytes consumed are
+        # insufficient to read the same table in isolation.
+        probs = [1, 30, -1]
+        raw, at = fse.encode(5, probs)
+        self.assertEqual(at % 8, 0)
+        size = at // 8
+        self.assertEqual(fse.parse(raw, 5, 255, Counter()), (5, probs, size, ""))
+        self.assertEqual(fse.parse(raw[:size], 5, 255, Counter()),
+                         (5, [1, 30], 0, "NotEnoughRemainingBits { requested: 2, remaining: 1 }"))
+
+    def test_entry_ranges_partition_next_states(self):
+        rng = random.Random(71)
+        for log in range(5, 10):
+            n = 1 << log
+            for probs in fse.samples(rng, log):
+                if len(probs) > 256:
+                    continue
+                counts, states = Counter(), set()
+                for sym, bits, first in fse.spread(log, probs):
+                    counts[sym] += 1
+                    self.assertLessEqual(bits, log)
+                    for index in range(first, first + (1 << bits)):
+                        self.assertLess(index, n)
+                        self.assertNotIn((sym, index), states)
+                        states.add((sym, index))
+                self.assertEqual([counts[i] for i in range(len(probs))], list(map(abs, probs)))
+                self.assertEqual(len(states), n * sum(p != 0 for p in probs))
+
+    def test_reserved_and_signed_positions(self):
+        entries = list(fse.spread(5, [30, -1, -1]))
+        self.assertEqual(entries[-2:], [(2, 5, 0), (1, 5, 0)])
+        trace = fse.stream(b"\xff", 5, entries, 1, Counter())
+        self.assertEqual(trace[10:17], b"\x01" + fse.entry(entries[31]))
+        self.assertEqual(struct.unpack_from("<q", trace, 17), (3,))
+        self.assertEqual(trace[25:32], bytes([entries[28][0]]) + fse.entry(entries[28]))
+        self.assertEqual(struct.unpack_from("<q", trace, 32), (-2,))
+
+    def test_nested_headers(self):
+        def item(body):
+            raw = frames.SHARD + frames.block(len(body) << 3 | 5) + body + bytes(4)
+            return 0, 4, raw, 1, b"copy"
+
+        def literals(inputs):
+            return (10 | 4 << 4 | len(inputs) << 18).to_bytes(4, "little") + inputs
+
+        raw, _ = fse.encode(5, [1, 30, -1])
+        weights = item(literals(b"\x03" + raw[:3]) + b"\x00")
+        sequences = item(literals(b"\x80\x23") + b"\x80\x01\xa8" + raw[:2] * 3 + b"\x80")
+        tables = list(frames.descriptions([weights, sequences]))
+        self.assertEqual([t.used for t in tables], [2] * 4)
+        self.assertEqual([t.limit for t in tables], [255, 35, 31, 52])
+        for desc in tables:
+            for n in range(2):
+                wire = desc.truncate(n)
+                self.assertEqual(wire[6:9], frames.block((len(wire) - 13) << 3 | 5))
+                if desc.name == "weights":
+                    self.assertEqual(wire[13], n)
+                    self.assertEqual(int.from_bytes(wire[9:13], "little") >> 18, n + 1)
+                    self.assertEqual(wire[-5], 0)
+                else:
+                    self.assertEqual(wire[9:-4], desc.item[2][9:desc.begin + n])
+            with self.assertRaises(ValueError):
+                desc.truncate(2)
+        damaged = list(frames.invalid(tables, 8))
+        self.assertEqual(sum("NotEnoughRemainingBits" in note for _, note in damaged), 8)
+        self.assertEqual(sum("AccLogTooBig" in note for _, note in damaged), 48)
+        self.assertIn("HuffmanTableError", damaged[0][1])
+        self.assertIn("DecodeSequenceError", damaged[-1][1])
+
+    def test_signatures_and_contracts(self):
+        code = ""
+        for section in (source.MODULE / "Contracts.rt.in").read_text().strip().split("\n\n"):
+            name, _, param = section.splitlines()[0][3:].partition(":")
+            code += f"    pub fn {name}({param}) {{\n        work();\n    }}\n"
+        annotated = source.annotate(code)
+        self.assertEqual(annotated.count("work();"), code.count("work();"))
+        self.assertEqual(annotated.count("fn new("), 2)
+        for bad in (code.replace("new(table", "new(aside"), code + code):
+            with self.assertRaises(ValueError):
+                source.annotate(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.ruzstd.crate.given as given
+
+-- FSE state

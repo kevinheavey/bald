@@ -1,0 +1,15 @@
+from Prim.Native.Nat use log2, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌
+
+abbrev pub TableSize : ℕ → Type 0
+TableSize n = (32 ≤ n) × (n ≤ 512) × (n ≡ 2 ^ log2 n)
+
+abbrev pub Distribution : ℕ → ℕ → ℕ → Type 0
+Distribution total count rank = TableSize total × (0 < count) × (count ≤ total) × (rank < count)
+
+-- The normalized frequency and zero-based rank determine the entry width.
+abbrev pub width : ℕ → ℕ → ℕ
+width total next = log2 total - log2 next
+
+abbrev pub high : ℕ → ℕ
+high n = log2 n + 1
