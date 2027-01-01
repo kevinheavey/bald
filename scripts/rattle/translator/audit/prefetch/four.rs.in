@@ -1,0 +1,27 @@
+// The sizes tested here are powers of two, and the iteration count is a
+// multiple of four. The hint addresses and byte sequence match the scalar
+// walk. Grouping moves the later hints earlier relative to the loads.
+#[inline(never)]
+fn walk(bytes: &[u8], n: usize) -> usize {
+    assert!(bytes.len().is_power_of_two());
+    assert_eq!(n % 4, 0);
+    let mask = bytes.len() - 1;
+    let mut sum = 0usize;
+    let mut at = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        let first = at.wrapping_add(4 * 167 * 64) & mask;
+        let a = bytes.as_ptr().wrapping_add(first);
+        let b = bytes.as_ptr().wrapping_add(at.wrapping_add(5 * 167 * 64) & mask);
+        let c = bytes.as_ptr().wrapping_add(at.wrapping_add(6 * 167 * 64) & mask);
+        let d = bytes.as_ptr().wrapping_add(at.wrapping_add(7 * 167 * 64) & mask);
+        warm_four(a, b, c, d);
+        sum = sum.wrapping_add(bytes[at] as usize);
+        sum = sum.wrapping_add(bytes[at.wrapping_add(167 * 64) & mask] as usize);
+        sum = sum.wrapping_add(bytes[at.wrapping_add(2 * 167 * 64) & mask] as usize);
+        sum = sum.wrapping_add(bytes[at.wrapping_add(3 * 167 * 64) & mask] as usize);
+        at = first;
+        i += 4;
+    }
+    sum
+}

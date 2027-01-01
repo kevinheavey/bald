@@ -47,10 +47,10 @@ def native(root, name, source):
     return path
 
 
-def build(root, source, mode):
+def build(root, source, mode, *, assembly=ASSETS / "helper"):
     folder = root / mode
     helper = folder / "helper"
-    shutil.copytree(ASSETS / "helper", helper)
+    shutil.copytree(assembly, helper)
     if mode == "without":
         # A prefetch has no architecturally observable effect here. Test
         # whether a strict verdict can also be obtained after omitting it.

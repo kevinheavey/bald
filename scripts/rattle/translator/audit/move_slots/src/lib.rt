@@ -1,0 +1,43 @@
+// Separate native proof experiment. A move empties the source slots.
+// No Copy bound and no per-element initialization flag.
+use std::slot::{self, Slot, Slots};
+
+ghost { from Rattle.core.specs.Unsafe.Slot use filled };
+ghost { from std.List use ◌++◌ };
+
+pub fn move_part<T>(output: &mut [Slot<T>], input: Vec<T>)
+    requires fits { length output.old ≡ length input }
+    ensures transferred { output.new ≡ filled input }
+{
+    let mut slots = Slots::from_vec(input);
+    let (live, _) = slots.as_mut_slice().split_at_mut(output.len());
+    slot::move_from(output, live)
+}
+
+pub fn two_ranges<T: Send>(output: &mut [Slot<T>], front: Vec<T>, back: Vec<T>)
+    requires fits { length output.old ≡ length front + length back }
+    ensures order { output.new ≡ filled front ++ filled back }
+{
+    let (left, right) = output.split_at_mut(front.len());
+    std::thread::join(
+        move ||
+            requires { length left.old ≡ length front }
+            ensures { left.new ≡ filled front }
+        { move_part(left, front) },
+        move ||
+            requires { length right.old ≡ length back }
+            ensures { right.new ≡ filled back }
+        { move_part(right, back) },
+    );
+}
+
+#[inline(never)]
+pub fn flatten<T: Send>(front: Vec<T>, back: Vec<T>, reserve: usize) -> Vec<T>
+    ensures order { result ≡ front ++ back }
+{
+    let len = front.len().checked_add(back.len()).unwrap();
+    let mut slots = Slots::with_capacity(len.max(reserve));
+    let (prefix, _) = slots.as_mut_slice().split_at_mut(len);
+    two_ranges(prefix, front, back);
+    slots.into_vec(len)
+}

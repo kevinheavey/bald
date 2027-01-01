@@ -155,7 +155,16 @@ fn capture_and_move_a_padded_slot() -> Result<()> {
     let nested = root.join("nested.rs");
     fs::write(
         &nested,
-        format!("{SOURCE}\ntype Alias=Lazy<u8,u32>;\nfn main(){{let _=std::mem::size_of::<Option<[Alias; 3]>>();}}"),
+        format!(
+            "{SOURCE}
+            type Alias=Lazy<u8,u32>;
+            struct Wrapper<A:Copy>(Lazy<A,u16>);
+            enum Envelope<T:Copy>{{ Wrapped(Wrapper<T>), Empty }}
+            fn main(){{
+                let _=std::mem::size_of::<Option<[Alias; 3]>>();
+                let _=std::mem::size_of::<Option<[Envelope<u64>; 3]>>();
+            }}"
+        ),
     )?;
     fs::remove_file(root.join("slots.reach"))?;
     let result = Command::new(&wrapper)
@@ -178,7 +187,10 @@ fn capture_and_move_a_padded_slot() -> Result<()> {
     ensure!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert_eq!(
         observations(root)?["slots"],
-        BTreeSet::from(["Payload\tLazy\t4\t4\tcold\t0\t1\t1\thot\t0\t4\t4".to_owned()])
+        BTreeSet::from([
+            "Payload\tLazy\t4\t4\tcold\t0\t1\t1\thot\t0\t4\t4".to_owned(),
+            "Payload\tLazy\t8\t8\tcold\t0\t8\t8\thot\t0\t2\t2".to_owned()
+        ])
     );
     assert!(check_client(root, &measured).unwrap_err().to_string().contains("different union layout"));
     Ok(())

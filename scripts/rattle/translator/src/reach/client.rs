@@ -6,6 +6,8 @@ use crate::{compare, emit, reports, resolve, script, staging};
 #[cfg(test)]
 mod json_tests;
 #[cfg(test)]
+mod parallel;
+#[cfg(test)]
 mod release_tests;
 mod subset;
 

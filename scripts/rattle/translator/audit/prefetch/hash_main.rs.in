@@ -1,0 +1,13 @@
+fn main() {
+    let n = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    assert!(n == 1024 || n == 65536);
+    let mut data = vec![0u8; 256 * n];
+    for i in 0..4 * n {
+        let offset = 64 * i;
+        data[offset..offset + 4].copy_from_slice(&((i % (2 * n)) as u32).to_le_bytes());
+    }
+    let repeats = (1 << 21) / n;
+    let sum = batch(&data, repeats);
+    assert_eq!(sum, n * (n - 2) * repeats);
+    println!("owners {}", sum);
+}

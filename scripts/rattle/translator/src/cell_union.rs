@@ -13,6 +13,8 @@ use std::{
 use syn::{Expr, Item, spanned::Spanned, visit::Visit};
 
 #[cfg(test)]
+mod clients;
+#[cfg(test)]
 mod tests;
 
 const MANIFEST: &str = "cell-union.json";

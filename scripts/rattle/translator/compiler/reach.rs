@@ -705,23 +705,38 @@ fn obligations(tcx: TyCtxt<'_>, path: &Path) -> io::Result<()> {
 // references which need not construct an instance or call a method.
 #[derive(Default)]
 struct CellLayouts<'t> {
+    walked: std::collections::HashSet<rustc_middle::ty::Ty<'t>>,
     checked: std::collections::HashSet<rustc_middle::ty::Ty<'t>>,
     rows: BTreeSet<String>,
 }
 
 impl<'t> CellLayouts<'t> {
     fn observe(&mut self, tcx: TyCtxt<'t>, subject: rustc_middle::ty::Ty<'t>) {
-        // A layout-only use may be nested, e.g. size_of::<Option<[Owner; 2]>>().
-        // Visit type arguments, without recursively expanding arbitrary
-        // field definitions or asking rustc for a layout with parameters.
-        if self.checked.contains(&subject) {
+        // A layout-only use can hide behind generic instantiation and
+        // nested value fields, e.g. size_of::<Option<[Wrapper<U>; 2]>>().
+        // Walk generic arguments once per starting type. A field only
+        // contributes by value. Do not follow arbitrary pointee chains.
+        use rustc_middle::ty::{self, TypeVisitableExt};
+        if !self.walked.insert(subject) {
             return;
         }
-        for part in subject.walk() {
-            if let Some(ty) = part.as_type()
-                && self.checked.insert(ty)
-            {
-                cell_layout(tcx, ty, &mut self.rows);
+        let mut todo = subject.walk().filter_map(|arg| arg.as_type()).collect::<Vec<_>>();
+        while let Some(ty) = todo.pop() {
+            if !self.checked.insert(ty) {
+                continue;
+            }
+            match *ty.kind() {
+                ty::Array(element, _) | ty::Slice(element) => todo.push(element),
+                ty::Tuple(fields) => todo.extend(fields.iter()),
+                ty::Adt(record, args)
+                    if !args.has_non_region_param() && !args.has_escaping_bound_vars() && !args.has_aliases() =>
+                {
+                    cell_layout(tcx, ty, &mut self.rows);
+                    for field in record.all_fields() {
+                        todo.push(field.ty(tcx, args).skip_norm_wip());
+                    }
+                }
+                _ => (),
             }
         }
     }

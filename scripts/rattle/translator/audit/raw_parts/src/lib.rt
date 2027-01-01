@@ -1,0 +1,20 @@
+// Stronger than a comparison of pointer bits. The separating postcondition
+// transfers the live elements, spare room and the allocation if any.
+ghost { from Rattle.alloc.specs.Vec use parts };
+
+pub unsafe fn transfer<T>(values: Vec<T>) -> (*mut T, usize, usize)
+    ensures* { parts T-name result-mir values-model }
+{
+    let (base, len, capacity) = unsafe { values.into_parts() };
+    (base.as_ptr(), len, capacity)
+}
+
+// Return the same allocation to the vector representation. This makes
+// no claim about casting a MaybeUninit<T> allocation to T.
+#[inline(never)]
+pub fn roundtrip<T>(values: Vec<T>) -> Vec<T>
+    ensures { result ≡ values }
+{
+    let (buffer, len, capacity) = unsafe { transfer(values) };
+    unsafe { Vec::from_raw_parts(buffer, len, capacity) }
+}

@@ -1,0 +1,45 @@
+// A single independent shard, with the caller's input order. Run the
+// production loop verbatim. The full parallel client is pdb_first.rs.
+use bald_parallel_write::SharedMut;
+
+#[inline(never)]
+fn shard(candidates: &[(u64, &[u8])], order: &Vec<u32>, first: &mut [u32]) {
+    let shared = SharedMut::new(first);
+    /*PRODUCTION*/
+}
+
+// One of four interleaved streams of 64-byte records. Every entry in
+// the second half is an exact duplicate at a different address.
+#[inline(never)]
+fn batch(data: &[u8], repeats: usize) -> usize {
+    assert!(data.len() % 256 == 0);
+    let n = data.len() / 256;
+    assert!(n >= 32 && n <= 65536 && n.is_power_of_two());
+    let mut candidates = Vec::with_capacity(4 * n);
+    let mut order = Vec::with_capacity(n);
+    for (i, record) in data.chunks_exact(64).enumerate() {
+        let stream = i % 4;
+        let key = (i / 4) % (n / 2);
+        let hash = ((stream as u64) << 40) | ((key / 2) as u64);
+        candidates.push((hash, record));
+        if stream == 0 {
+            order.push(i as u32);
+        }
+    }
+    let mut first = vec![u32::MAX; candidates.len()];
+    let mut sum = 0;
+    for _ in 0..repeats {
+        shard(&candidates, &order, &mut first);
+        for (i, &id) in order.iter().enumerate() {
+            let owner = first[id as usize] as usize;
+            assert_eq!(owner, 4 * (i % (n / 2)));
+            sum += owner;
+        }
+    }
+    for (i, &value) in first.iter().enumerate() {
+        if i % 4 != 0 {
+            assert_eq!(value, u32::MAX);
+        }
+    }
+    sum
+}

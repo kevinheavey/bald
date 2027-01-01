@@ -1,0 +1,39 @@
+// A separate native proof experiment. Slot has no initialization tag.
+// The two borrows keep their storage alive until both callbacks return.
+use std::slot::{Slot, Slots};
+
+ghost { from Rattle.core.specs.Unsafe.Slot use AreFull, filled };
+ghost { from std.List use [], ◌∷◌ };
+
+pub fn finish<T>(slots: Slots<T>, count: usize) -> Vec<T>
+    requires bound { count ≤ length slots }
+    requires initialized { AreFull (take count slots) }
+    ensures { take count slots ≡ filled result }
+{
+    slots.into_vec(count)
+}
+
+pub fn write_two<T: Send>(left: &mut Slot<T>, right: &mut Slot<T>, a: T, b: T)
+    ensures first { left.new ≡ Some a }
+    ensures second { right.new ≡ Some b }
+{
+    std::thread::join(
+        move ||
+            ensures { left.new ≡ Some a }
+        { left.put(a); },
+        move ||
+            ensures { right.new ≡ Some b }
+        { right.put(b); },
+    );
+}
+
+// Publish the two initialized slots. A third remains available for push.
+#[inline(never)]
+pub fn pair<T: Send>(a: T, b: T) -> Vec<T>
+    ensures { result ≡ a ∷ b ∷ [] }
+{
+    let mut storage = Slots::with_capacity(3);
+    let (left, rest) = storage.as_mut_slice().split_at_mut(1);
+    write_two(&mut left[0], &mut rest[0], a, b);
+    finish(storage, 2)
+}
