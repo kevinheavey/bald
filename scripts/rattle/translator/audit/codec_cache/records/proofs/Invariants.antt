@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.records.crate.given as given
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from native.List use length, take
+from Rattle.records.specs use walk, decode
+from std.Path use ◌≡◌
+
+abbrev pub reconstruct {𝓁} : given.reconstruct-given {𝓁, _}
+reconstruct = record {
+    loop-pos = λ now.
+        let n = length now.args.out.old in let size = length now.bytes.now in
+        (5 + 5 * now.i ≤ now.pos) × (now.pos ≤ size) × (now.used ≤ n) × (length now.out.old ≡ n)
+        × (decode now.source.now now.bytes.now n ≡
+            walk (size - now.i) now.source.now now.bytes.now n now.pos now.used now.i (take now.used now.out.old));
+    loop-pos-measure = λ now. length now.bytes - now.pos;
+}

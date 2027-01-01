@@ -1,0 +1,55 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, zero, suc
+from native.List use get_or, length, take, drop
+from std.List use List, [], ◌++◌
+from std.Bool use cond
+from native.Bool use eqb, ltb
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word bytes i =
+    get_or bytes i 0 + 256 * (get_or bytes (i + 1) 0
+        + 256 * (get_or bytes (i + 2) 0 + 256 * get_or bytes (i + 3) 0))
+
+abbrev pub announced : ℕ → List ℕ → ℕ → ℕ
+announced input bytes minimum =
+    let limit = 2 * input + 4096 in
+    let bad : ℕ = 18446744073709551615 in
+    let n = length bytes in
+    let len = word bytes 1 in
+    cond (ltb bad limit) bad
+        (cond (ltb n 5) bad
+            (cond (eqb (get_or bytes 0 0) 1)
+                (cond (ltb (limit + 1) n) bad
+                    (cond (ltb len minimum) bad (cond (ltb limit len) bad len))) bad))
+
+abbrev pub Part : Type 0
+Part = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub part : ℕ → List ℕ → ℕ → ℕ → Part
+part input bytes at room =
+    let tag = get_or bytes at 0 in
+    let n = length bytes in
+    let p = word bytes (at + 1) in
+    let count = word bytes (at + 5) in
+    let bad : Part = (2, at, 0, 0) in
+    let literal : Part = cond (ltb room p) bad (cond (ltb n (at + 5 + p)) bad (0, at + 5 + p, at + 5, p)) in
+    let ref : Part = cond (ltb n (at + 9)) bad
+        (cond (ltb room count) bad (cond (ltb input (p + count)) bad (1, at + 9, p, count))) in
+    cond (ltb n (at + 5)) bad (cond (eqb tag 0) literal (cond (eqb tag 1) ref bad))
+
+abbrev pub Trace : Type 0
+Trace = ℕ × ℕ × ℕ × ℕ × List ℕ
+
+-- One unit of fuel per input byte suffices, including zero-byte writes.
+abbrev pub walk : ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Trace
+walk zero source bytes n pos used i prefix = (3, pos, used, i, prefix)
+walk (suc fuel) source bytes n pos used i prefix =
+    let step = part (length source) bytes pos (n - used) in
+    let input = cond (eqb step.0 0) bytes source in
+    let piece = take step.3 (drop step.2 input) in
+    cond (eqb pos (length bytes))
+        (cond (eqb used n) 0 1, pos, used, i, prefix)
+        (cond (eqb step.0 2) (2, pos, used, i, prefix)
+            (walk fuel source bytes n step.1 (used + step.3) (i + 1) (prefix ++ piece)))
+
+abbrev pub decode : List ℕ → List ℕ → ℕ → Trace
+decode source bytes n = walk (length bytes) source bytes n 5 0 0 []

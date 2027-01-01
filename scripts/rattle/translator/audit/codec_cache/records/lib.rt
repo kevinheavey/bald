@@ -1,0 +1,119 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn field(header: &[u8], offset: usize) -> u32
+    requires { offset + 4 ≤ length header.now }
+    ensures { result ≡ specs.word header.now offset }
+{
+    u32::from_le_bytes([header[offset], header[offset + 1], header[offset + 2], header[offset + 3]])
+}
+
+// usize::MAX never encodes an accepted four-byte length.
+#[total]
+pub fn announced(input: usize, bytes: &[u8], minimum: usize) -> usize
+    ensures policy { result ≡ specs.announced input bytes.now minimum }
+    ensures valid {
+        result < 18446744073709551615 →
+        5 ≤ length bytes.now × length bytes.now ≤ input * 2 + 4097
+        × minimum ≤ result × result ≤ input * 2 + 4096 × result < 4294967296
+    }
+{
+    if input > (usize::MAX - 4096) / 2 || bytes.len() < 5 || bytes[0] != 1 {
+        return usize::MAX;
+    }
+    let limit = input * 2 + 4096;
+    if bytes.len() - 1 > limit {
+        return usize::MAX;
+    }
+    let len = field(bytes, 1) as usize;
+    if len < minimum || len > limit { usize::MAX } else { len }
+}
+
+// A literal (0), a source reference (1) or an invalid record (2).
+// The three other fields are the next cursor, the slice start and length.
+pub type Part = (u8, usize, usize, usize);
+
+#[total]
+pub fn part(input: usize, bytes: &[u8], at: usize, room: usize) -> Part
+    ensures policy { result ≡ specs.part input bytes.now at room }
+    ensures valid {
+        result.0 ≤ 2 × (result.0 < 2 →
+            at + 5 ≤ result.1 × result.1 ≤ length bytes.now × result.3 ≤ room)
+    }
+    ensures literal { result.0 ≡ 0 → result.2 ≡ at + 5 × result.1 ≡ result.2 + result.3 }
+    ensures source { result.0 ≡ 1 → result.1 ≡ at + 9 × result.2 + result.3 ≤ input }
+{
+    let bad = (2, at, 0, 0);
+    if at > bytes.len() || bytes.len() - at < 5 {
+        return bad;
+    }
+    let tag = bytes[at];
+    let word = field(bytes, at + 1) as usize;
+    if tag == 0 {
+        let start = at + 5;
+        if word > room || word > bytes.len() - start {
+            return bad;
+        }
+        return (0, start + word, start, word);
+    }
+    if tag != 1 || bytes.len() - at < 9 || word > input {
+        return bad;
+    }
+    let count = field(bytes, at + 5) as usize;
+    if count > room || count > input - word {
+        return bad;
+    }
+    (1, at + 9, word, count)
+}
+
+#[total]
+fn write(out: &mut [u8], at: usize, data: &[u8], start: usize, n: usize)
+    requires { at + n ≤ length out.old × start + n ≤ length data.now }
+    ensures prefix {
+        take (at + n) out.new ≡ take at out.old ++ take n (drop start data.now)
+    }
+{
+    out[at..at + n].copy_from_slice(&data[start..start + n]);
+}
+
+// Code (0 complete, 1 short, 2 malformed), record cursor, reconstructed
+// bytes and complete records. The prefix on error remains observable.
+pub type Receipt = (u8, usize, usize, usize);
+
+#[total]
+pub fn reconstruct(source: &[u8], bytes: &[u8], out: &mut [u8]) -> Receipt
+    requires { 5 ≤ length bytes.now }
+    ensures exact {
+        (result.0, result.1, result.2, result.3, take result.2 out.new)
+            ≡ specs.decode source.now bytes.now (length out.old)
+    }
+    ensures limits {
+        result.0 ≤ 2 × 5 + 5 * result.3 ≤ result.1 × result.1 ≤ length bytes.now
+        × result.2 ≤ length out.old
+    }
+    ensures accepted { result.0 ≡ 0 → result.1 ≡ length bytes.now × result.2 ≡ length out.old }
+    ensures restored { result.0 ≡ 0 → out.new ≡ (specs.decode source.now bytes.now (length out.old)).4 }
+    ensures short { result.0 ≡ 1 → result.1 ≡ length bytes.now × result.2 < length out.old }
+    ensures malformed { result.0 ≡ 2 → result.1 < length bytes.now }
+{
+    let mut i = 0;
+    let mut pos = 5;
+    let mut used = 0;
+    loop {
+        if pos == bytes.len() {
+            return (if used == out.len() { 0 } else { 1 }, pos, used, i);
+        }
+        let step = part(source.len(), bytes, pos, out.len() - used);
+        if step.0 == 2 {
+            return (2, pos, used, i);
+        }
+        if step.0 == 0 {
+            write(out, used, bytes, step.2, step.3);
+        } else {
+            write(out, used, source, step.2, step.3);
+        }
+        used += step.3;
+        pos = step.1;
+        i += 1;
+    }
+}

@@ -1,0 +1,72 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.records.crate.needs as needs
+from native.List use get_elem?-eq-get_or
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌
+from native.List use length, take, lengths, elements, ext_get_or, take_of_length-le
+from Rattle.records.specs use walk
+from std.Path use ◌≡◌, ◌∙◌, ap
+
+pub field-returns {𝓁} : needs.field-returns-goal {𝓁}
+field-returns k =
+    let a = k.args.header.now in
+    let i = k.args.offset in
+    grind (get_elem?-eq-get_or a 0 {n = i}, get_elem?-eq-get_or a 0 {n = i + 1},
+           get_elem?-eq-get_or a 0 {n = i + 2}, get_elem?-eq-get_or a 0 {n = i + 3})
+
+pub write-returns-clause-prefix {𝓁} : needs.write-returns-clause-prefix-goal {𝓁}
+write-returns-clause-prefix k =
+    ext_get_or 0 _ _ (grind (default_tactic, lengths)) λ i lt.
+        grind (default_tactic, lengths, elements)
+
+pub part-returns-then-word-len-clause-policy {𝓁} : needs.part-returns-then-word-len-clause-policy-goal {𝓁}
+part-returns-then-word-len-clause-policy k = grind (get_elem?-eq-get_or k.args.bytes.now 0 {n = k.args.at})
+
+pub part-returns-then-tag-eq0-clause-policy {𝓁} : needs.part-returns-then-tag-eq0-clause-policy-goal {𝓁}
+part-returns-then-tag-eq0-clause-policy k = grind (get_elem?-eq-get_or k.args.bytes.now 0 {n = k.args.at})
+
+pub part-returns-then-word-input-clause-policy {𝓁} : needs.part-returns-then-word-input-clause-policy-goal {𝓁}
+part-returns-then-word-input-clause-policy k = grind (get_elem?-eq-get_or k.args.bytes.now 0 {n = k.args.at})
+
+pub part-returns-then-count-input-clause-policy {𝓁} : needs.part-returns-then-count-input-clause-policy-goal {𝓁}
+part-returns-then-count-input-clause-policy k = grind (get_elem?-eq-get_or k.args.bytes.now 0 {n = k.args.at})
+
+pub part-returns-clause-policy {𝓁} : needs.part-returns-clause-policy-goal {𝓁}
+part-returns-clause-policy k = grind (get_elem?-eq-get_or k.args.bytes.now 0 {n = k.args.at})
+
+pub reconstruct-returns-then-pos-len-clause-exact {𝓁} : needs.reconstruct-returns-then-pos-len-clause-exact-goal {𝓁}
+reconstruct-returns-then-pos-len-clause-exact k =
+    let size = length k.args.bytes.now in let i = k.loop-pos.i in
+    let more : size - i ≡ suc (size - (i + 1)) = grind only (k.loop-pos.invariant) in
+    let proceed = k.loop-pos.invariant.4 ∙ ap
+        (λ fuel. walk fuel k.args.source.now k.args.bytes.now (length k.args.out.old)
+            k.loop-pos.pos k.loop-pos.used i (take k.loop-pos.used k.loop-pos.out)) more in
+    grind (proceed)
+
+pub reconstruct-returns-then-step-eq2-clause-exact {𝓁} : needs.reconstruct-returns-then-step-eq2-clause-exact-goal {𝓁}
+reconstruct-returns-then-step-eq2-clause-exact k =
+    let size = length k.args.bytes.now in let i = k.loop-pos.i in
+    let more : size - i ≡ suc (size - (i + 1)) = grind only (k.loop-pos.invariant) in
+    let proceed = k.loop-pos.invariant.4 ∙ ap
+        (λ fuel. walk fuel k.args.source.now k.args.bytes.now (length k.args.out.old)
+            k.loop-pos.pos k.loop-pos.used i (take k.loop-pos.used k.loop-pos.out)) more in
+    grind (proceed)
+
+pub reconstruct-loop-pos-preserved {𝓁} : needs.reconstruct-loop-pos-preserved-goal {𝓁}
+reconstruct-loop-pos-preserved k =
+    let size = length k.args.bytes.now in let i = k.loop-pos.i in
+    let more : size - i ≡ suc (size - (i + 1)) = grind only (k.loop-pos.invariant) in
+    let proceed = k.loop-pos.invariant.4 ∙ ap
+        (λ fuel. walk fuel k.args.source.now k.args.bytes.now (length k.args.out.old)
+            k.loop-pos.pos k.loop-pos.used i (take k.loop-pos.used k.loop-pos.out)) more in
+    grind (proceed)
+
+pub reconstruct-returns-then-pos-len-clause-restored {𝓁} : needs.reconstruct-returns-then-pos-len-clause-restored-goal {𝓁}
+reconstruct-returns-then-pos-len-clause-restored k =
+    let size = length k.args.bytes.now in let i = k.loop-pos.i in
+    let more : size - i ≡ suc (size - (i + 1)) = grind only (k.loop-pos.invariant) in
+    let proceed = k.loop-pos.invariant.4 ∙ ap
+        (λ fuel. walk fuel k.args.source.now k.args.bytes.now (length k.args.out.old)
+            k.loop-pos.pos k.loop-pos.used i (take k.loop-pos.used k.loop-pos.out)) more in
+    grind (proceed, take_of_length-le k.args.out.new {i = length k.args.out.new} grind)
