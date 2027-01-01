@@ -144,6 +144,57 @@ class ByteAudit(unittest.TestCase):
             marker.write_bytes(b"other")
             self.assertRaisesRegex(RuntimeError, "runtime marker", client, "tampered", 1, error)
 
+    def test_independent_library_checks_precede_driver_compilation(self):
+        labels = {"bstr": "//bytes", "reader": "//reader", "other": "//other"}
+        graph = dict(labels=labels, clients={"reader": {}})
+        source = dict(client=b"fn main() {}")
+        cases = {k: dict(libraries=["reader", "other"]) for k in ["one", "two"]}
+        seen = []
+
+        def check(folder, label, name, role):
+            seen.append((label, role))
+
+        def rejected(folder, name, contents, libraries):
+            self.assertEqual(libraries, ["//reader", "//other"])
+            seen.append((name, "driver"))
+            raise ValueError("rejected runtime")
+
+        with (patch.object(audit, "WORKSPACE", self.folder), patch.object(audit, "package", return_value=self.folder),
+              patch.object(audit, "checked_reference", return_value=dict(cases=cases)),
+              patch.object(audit, "client", return_value=source), patch.object(audit, "inputs", return_value=graph),
+              patch.object(audit, "strict_library", side_effect=check),
+              patch.object(audit, "checked_client", side_effect=rejected), patch("builtins.print")):
+            with self.assertRaisesRegex(RuntimeError, "failed byte comparisons: one, two"):
+                audit.compare(self.folder, list(cases), keep_going=True)
+        self.assertEqual(seen, [("//bytes", "provider"), ("//reader", "consumer"),
+                                ("one", "driver"), ("two", "driver")])
+
+    def test_failed_case_does_not_supply_a_result_to_a_sibling(self):
+        cases = ["bad", "good"]
+        results = [ValueError("missing MIR"), None]
+        with (patch.object(audit, "checked_reference", return_value=dict(cases=cases)),
+              patch.object(audit, "comparison", side_effect=results) as compare, patch("builtins.print") as report):
+            with self.assertRaisesRegex(RuntimeError, "failed byte comparisons: bad$"):
+                audit.compare(self.folder, cases, keep_going=True)
+            self.assertEqual([c.args[3] for c in compare.call_args_list], cases)
+            self.assertEqual(json.loads(report.call_args.args[0]), dict(case="bad", comparison_error="missing MIR"))
+            compare.reset_mock()
+            compare.side_effect = results
+            self.assertRaisesRegex(ValueError, "missing MIR", audit.compare, self.folder, cases)
+            self.assertEqual(compare.call_count, 1)
+
+    def test_strict_inputs_cannot_change_during_the_build(self):
+        source = self.folder / "lib.rs"
+        source.write_text("pub fn selected() {}")
+
+        def change(*args, **kwargs):
+            source.write_text("pub fn other() {}")
+            return subprocess.CompletedProcess([], 0, stderr="")
+
+        with patch.object(audit.research, "bazel", side_effect=change):
+            self.assertRaisesRegex(RuntimeError, "changed during theorem", audit.strict_library,
+                                   self.folder, "//reader", "reader", "consumer")
+
     def test_closed_derives(self):
         src = self.folder / "src"
         src.mkdir()

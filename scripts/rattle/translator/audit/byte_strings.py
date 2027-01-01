@@ -233,6 +233,22 @@ def inputs(path, reference, cases):
                 clients=clients, reductions=reductions)
 
 
+def strict_library(folder, label, name, role):
+    stamp = tree_hash(folder)
+    strict = research.bazel(label, check=False)
+    if tree_hash(folder) != stamp:
+        raise RuntimeError(f"{name} changed during theorem checks")
+    # A name resolution, MIR or infrastructure failure does not establish
+    # a proof failure. Report each failing theorem action by its own label.
+    actions = research.failures(strict.stderr) if strict.returncode else {}
+    for line in strict.stderr.splitlines():
+        if line.startswith(("ERROR:", "found ", "error:")):
+            print(line)
+    print(json.dumps(dict(case=name, role=role, strict_library=label, input=stamp,
+                          strict_build=not strict.returncode, diagnostics=actions,
+                          executable_verdict_attempted=False)), flush=True)
+
+
 def checked_client(folder, name, source, deps):
     # The release graph imports a native CPU detector. A strict executable
     # would require foreign axioms. Ask for the library theorems with no
@@ -245,19 +261,7 @@ def checked_client(folder, name, source, deps):
         'load("//bazel:rules.bzl", "rattle_library")\n'
         f'rattle_library(name="{name}", crate_edition="2024", const_eval=True, '
         f'debug_assertions=False, deps={libraries})\n')
-    stamp = tree_hash(folder)
-    label = f"//{folder.name}/{name}"
-    strict = research.bazel(label, check=False)
-    if tree_hash(folder) != stamp:
-        raise RuntimeError("byte client changed during theorem checks")
-    # A failed infrastructure or MIR action is not a failed proof. Only
-    # accept complete theorem diagnostics or a successful strict build.
-    actions = research.failures(strict.stderr) if strict.returncode else {}
-    for line in strict.stderr.splitlines():
-        if line.startswith(("ERROR:", "found ", "error:")):
-            print(line)
-    print(json.dumps(dict(case=name, strict_library=label, input=stamp, strict_build=not strict.returncode,
-                          diagnostics=actions, executable_verdict_attempted=False)), flush=True)
+    strict_library(folder, f"//{folder.name}/{name}", name, "driver")
     # Even a successful library build cannot vouch for this hosted
     # executable. Build it in a separate package with the exact same source.
     out = cpu.translated(folder, deps[0], source, False, dependencies=deps[1:])
@@ -322,35 +326,59 @@ def execute(path, expected, case, assertions=()):
         print(json.dumps(dict(case=case, expected_aborts=len(failures), repetitions=2)), flush=True)
 
 
-def compare(path, requested):
+def comparison(path, folder, reference, name, attempted):
+    # A failed sibling shouldn't hide an accepted dependency closure.
+    selected = inputs(path, reference, [name])
+    print(json.dumps(dict(case=name, mir=selected, rust_repetitions=2)), flush=True)
+    entry = reference["cases"][name]
+    source = client(folder, name, entry)
+    # Ask about the actual provider and selected consumer before compiling
+    # a driver. Otherwise a client syntax error can obscure both results.
+    for dep in ["bstr", *entry["libraries"]]:
+        label = selected["labels"][dep]
+        if label not in attempted and (dep == "bstr" or dep in selected["clients"]):
+            strict_library(package(label, dep), label, dep, "provider" if dep == "bstr" else "consumer")
+            attempted.add(label)
+    libraries = [selected["labels"][dep] for dep in entry["libraries"]]
+    with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
+        binary = checked_client(Path(build), name, source["client"], libraries)
+        stamp = tree_hash(Path(build))
+        executable = sha256(binary.read_bytes()).hexdigest()
+        execute(binary, source, name, entry["assertions"])
+        if (tree_hash(Path(build)) != stamp or sha256(binary.read_bytes()).hexdigest() != executable
+                or client(folder, name, entry) != source or inputs(path, reference, [name]) != selected):
+            raise ValueError("byte comparison inputs changed")
+        print(json.dumps(dict(case=name, verdict=False, unproved=True, repetitions=2,
+                              linkage="mixed graph with native Rust CPU detector", executable=executable,
+                              build=stamp, **entry)), flush=True)
+
+
+def compare(path, requested, *, keep_going=False):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "clients"
         reference = checked_reference(folder)
         cases = requested or DIRECT
         if any(name not in reference["cases"] for name in cases):
             raise ValueError("unknown byte fixture")
-        selected = inputs(path, reference, cases)
-        print(json.dumps(dict(mir=selected, rust_repetitions=2)), flush=True)
+        attempted = set()
+        failed = []
         for name in cases:
-            entry = reference["cases"][name]
-            source = client(folder, name, entry)
-            libraries = [selected["labels"][dep] for dep in entry["libraries"]]
-            with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
-                binary = checked_client(Path(build), name, source["client"], libraries)
-                stamp = tree_hash(Path(build))
-                executable = sha256(binary.read_bytes()).hexdigest()
-                execute(binary, source, name, entry["assertions"])
-                if (tree_hash(Path(build)) != stamp or sha256(binary.read_bytes()).hexdigest() != executable
-                        or client(folder, name, entry) != source or inputs(path, reference, cases) != selected):
-                    raise ValueError("byte comparison inputs changed")
-                print(json.dumps(dict(case=name, verdict=False, unproved=True, repetitions=2,
-                                      linkage="mixed graph with native Rust CPU detector", executable=executable,
-                                      build=stamp, **entry)), flush=True)
+            try:
+                comparison(path, folder, reference, name, attempted)
+            except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
+                if not keep_going:
+                    raise
+                print(json.dumps(dict(case=name, comparison_error=str(error))), flush=True)
+                failed.append(name)
+        if failed:
+            raise RuntimeError(f"failed byte comparisons: {', '.join(failed)}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keep-going", action="store_true",
+                        help="run independent cases after an error and still exit nonzero")
     parser.add_argument("run", type=Path)
     parser.add_argument("cases", nargs="*")
     options = parser.parse_args()
-    compare(options.run.resolve(strict=True), options.cases)
+    compare(options.run.resolve(strict=True), options.cases, keep_going=options.keep_going)
