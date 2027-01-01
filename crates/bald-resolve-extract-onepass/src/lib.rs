@@ -310,6 +310,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     roots: &Roots<'_>,
     (pre, on_parsed): Parse<'_, 'link>,
 ) -> Option<Selection> {
+    const MAX_DEFERRED: u32 = 1024;
     let keys = storage.name_hash().keys();
     let end = files.len();
     let member = |index: usize| match files[index].extraction_view() {
@@ -336,9 +337,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // without both, no name can have both, and the map need not be scanned.
     let (any_local, any_shared) = (AtomicBool::new(false), AtomicBool::new(false));
 
-    // Each group's definitions by bucket, in input order within a bucket:
-    // counted first, then placed in one exactly sized array, so no list
-    // grows (growing ones copied ~22 MB into fresh pages on stage-gc x16).
+    // Count before scattering in input order. Growing the lists copied
+    // about 22 MB into fresh pages on stage-gc x16.
     let groups: Vec<GroupDefinitions> = par
         .into_iter(0..end.div_ceil(GROUP))
         .map(|group| {
@@ -474,9 +474,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                         None
                     };
-                    // A generated object can hold most of the roots. The
-                    // updates above are atomic minima or flags, and the
-                    // parallel collect preserves the input reference order.
+                    // A generated object can hold most of the roots. Parallel
+                    // collection preserves their order and the updates are atomic.
                     let rows = 0..globals.len().min(meta.len());
                     if rows.len() >= 16_384 {
                         return par.into_iter(rows).with_min_len(1024).filter_map(visit).collect();
@@ -541,10 +540,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
         extra.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
     }
 
-    // Retain the per-input buffers. A large link can have half a million
-    // references, and collecting them into one Vec copies every one on
-    // the selecting thread. The blocks retain input order for ties and
-    // leave the work in a single large object splittable.
+    // Retain per-input buffers in order for ties. Split large objects
+    // without copying half a million references on the selecting thread.
     let roots_list: Vec<_> = input_roots.iter().chain([&extra]).flat_map(|batch| batch.chunks(1024)).collect();
 
     // Even a weak hidden reference can require the engine below. Preserve
@@ -642,15 +639,30 @@ fn decide<'link, T: ExtractionInput<'link>>(
         };
         let parse_member = &parse_member;
         let time: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
-        let propose = |r: Reference<'_>| -> Option<usize> {
+        // A later reference can be satisfied by a different member reached
+        // through a longer chain. Postpone a bounded number until the other
+        // proposals have settled, then drain once. The same proof checks both.
+        let held = AtomicU32::new(0);
+        let later = Mutex::new(Vec::new());
+        let propose = |r: Reference<'_>, row: Option<Ref>| -> Option<usize> {
             let provider = r.name.entry.first as usize;
-            // (A provider that loads by then needs no look at the other definers.)
-            let sooner = time[provider].load(Relaxed) > r.at && !defined(r) && !met(&time, r);
-            (sooner && time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
+            if time[provider].load(Relaxed) <= r.at || defined(r) || met(&time, r) {
+                return None;
+            }
+            // The second definer cannot load before its input position.
+            if let Some(row) = row
+                && r.name.definers.is_some_and(|d| d.members[1] < r.at)
+                && held.load(Relaxed) < MAX_DEFERRED
+                && held.fetch_add(1, Relaxed) < MAX_DEFERRED
+            {
+                later.with(|list| list.push((r.at, row)));
+                return None;
+            }
+            (time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
         };
         let planned = par.scope(|par, scope| {
             let mut frontier: Vec<usize> =
-                par.iter(&roots_list).flat_map_iter(|batch| batch.iter().filter_map(|&r| propose(r))).collect();
+                par.iter(&roots_list).flat_map_iter(|batch| batch.iter().filter_map(|&r| propose(r, None))).collect();
             while !frontier.is_empty() {
                 frontier.sort_unstable();
                 frontier.dedup();
@@ -677,12 +689,20 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     .flat_map_iter(|&index| {
                         let at = time[index].load(Relaxed);
                         let mut next = Vec::new();
-                        for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                            next.extend(propose(Reference { name, at: name.entry.first.max(at), local }));
+                        for &row in refs_of(index) {
+                            let (name, local) = row.get(&map);
+                            next.extend(propose(Reference { name, at: name.entry.first.max(at), local }, Some(row)));
                         }
                         next
                     })
                     .collect();
+                if frontier.is_empty() && held.load(Relaxed) != 0 {
+                    held.store(MAX_DEFERRED, Relaxed);
+                    for (at, row) in later.with(std::mem::take) {
+                        let (name, local) = row.get(&map);
+                        frontier.extend(propose(Reference { name, local, at }, None));
+                    }
+                }
             }
 
             // Fixpoint: every loaded member's time is its earliest valid reference,
@@ -779,9 +799,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 }
                 Some(loaded)
             };
-            // Only one plan can pass, but whether the relaxation finds it can
-            // depend on how its tasks interleave: a reference may propose its
-            // provider just before the definer that meets it is loaded.
+            // A reference can still propose its provider just before
+            // another definition loads. Only one plan can pass.
             prove(par).or_else(|| {
                 load_in_read_order(&map, &time, &roots_list, &refs_of);
                 prove(par)
@@ -811,13 +830,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
             }
         }
         Some(Selection {
-            live,
             order: by_time.into_iter().map(|(_, index)| index).collect(),
-            load_order: None,
             load_at,
-            script_undefined: None,
-            script_provided: None,
-            script_definitions: Vec::new(),
+            ..Selection::eager(live)
         })
     }
 }

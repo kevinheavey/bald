@@ -317,3 +317,54 @@ fn archive_roots_keep_their_order_across_blocks_and_files() {
         assert!(bytes == std::fs::read(&output).unwrap());
     }
 }
+
+#[test]
+fn member_references_with_competing_definitions_are_all_reconsidered() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut first = ".globl provider\nprovider: ret\n.data\n.quad cycle\n".to_string();
+    let mut other = ".globl other\nother: ret\n".to_string();
+    for i in 0..1025 {
+        writeln!(first, ".globl need{i}\n.set need{i},11").unwrap();
+        writeln!(other, ".weak need{i}\n.set need{i},42").unwrap();
+    }
+    let first = t.object("first.s", &first);
+    let other = t.object("other.s", &other);
+    let indirect = t.object("indirect.s", ".globl indirect\nindirect: jmp other\n");
+    let cycle = t.object("cycle.s", ".globl cycle\ncycle: jmp provider\n");
+    let root = t.object("root.s", ".globl root\nroot: jmp indirect\n");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let image = t.path("image");
+    for count in [1, 1024, 1025] {
+        let mut query = ".data\n.globl demand\ndemand:\n".to_string();
+        for i in 0..count {
+            writeln!(query, ".quad need{i}").unwrap();
+        }
+        let query = t.object(&format!("query{count}.s"), &query);
+        let archive = t.archive(&format!("chain{count}.a"), &[&first, &other, &indirect, &cycle, &root, &query], "crs");
+        // When the entry also requests root, the longer chain reaches other
+        // before query is read. Otherwise the first provider and its cycle load.
+        for (next, exit, live) in [("", 11, 4), (".quad root\n", 42, 5)] {
+            let entry = t.object(
+                &format!("entry{count}_{exit}.s"),
+                &format!(".globl _start\n_start: mov demand(%rip),%edi\n mov $60,%eax\n syscall\n.data\n{next}"),
+            );
+            for threads in [1, 4] {
+                let link = || {
+                    let mut cmd = uncached(&linker);
+                    cmd.args(["--no-fork", "--no-incremental"])
+                        .arg(format!("--threads={threads}"))
+                        .arg(&entry)
+                        .arg(&archive)
+                        .arg("-o")
+                        .arg(&image);
+                    cmd
+                };
+                link().checked_output();
+                assert_eq!(Command::new(&image).status().unwrap().code(), Some(exit));
+                let out = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").checked_output();
+                let text = String::from_utf8_lossy(&out.stderr);
+                assert!(text.contains(&format!("verified one-pass extraction: {live} inputs live")), "{text}");
+            }
+        }
+    }
+}
