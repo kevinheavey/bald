@@ -38,8 +38,6 @@ pub struct EmitRelocInputs<'a, 'link> {
     /// Per resolved global: 0 absent from `.symtab`, 1 global, 2 made local
     /// (written first among the global records).
     pub global_present: &'a [u8],
-    /// Output insertion order, or empty for resolution order.
-    pub global_order: &'a [usize],
     pub placements: &'a [&'link mut [Placement]],
     /// --icf: folded copies, whose records `plan_sections_with_pool` left out.
     pub icf_folded: &'a bald_folded_sections::FoldedSections,
@@ -77,7 +75,6 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
         local_chunks,
         local_idxs,
         global_present,
-        global_order,
         placements,
         icf_folded,
         merge,
@@ -142,9 +139,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
     let mut global_sym: Vec<u32> = vec![0; resolution.globals.len()];
     let mut local_slot = 0u32;
     let mut slot = global_present.iter().filter(|&&present| present == 2).count() as u32;
-    let indices = global_order.iter().copied().chain(0..if global_order.is_empty() { global_present.len() } else { 0 });
-    for gidx in indices {
-        let present = global_present[gidx];
+    for (gidx, &present) in global_present.iter().enumerate() {
         match present {
             1 => {
                 global_sym[gidx] = first_global_out + slot;

@@ -102,13 +102,13 @@ def fast (g : Graph) := project g {
 
 private def choose (emit fast quiet : Bool) (pc : Nat) : Option Output :=
   match pc with
-  | 358 => some (.value fast)
-  | 380 => some (.value emit)
-  | 404 => some (.value quiet)
+  | 373 => some (.value fast)
+  | 396 => some (.value emit)
+  | 420 => some (.value quiet)
   | _ => none
 
 def dispatch (g : Graph) (general direct quiet : Bool) := project g {
-  entry := 356, stop := choose general direct quiet
+  entry := 371, stop := choose general direct quiet
   inputs := [("_282.12",.input "emit"),("_576",.input "fast")] }
 
 def originFlag : Expr :=

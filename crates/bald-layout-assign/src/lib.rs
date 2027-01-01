@@ -2,26 +2,26 @@ use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_abi::Sym;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, GlobalId, SectionFold, SymbolValue};
+use bald_input_types::{FileRef, GlobalId, SectionFold};
 use bald_layout_assign_finish::{FinishInputs, FinishOptions, finish};
 use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
-use bald_layout_assign_records::order;
+use bald_layout_assign_records::table;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local,
+    alias_records, assign_bulk_copies, bulk_copy_records, filter_global_records, localize_export_records, symtab_local,
     symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_reloc_globals::{gc_relocation_candidates, relocation_globals};
 use bald_layout_assign_relocs::{EmitRelocInputs, EmitRelocOutput, build as build_emit_relocs};
 use bald_layout_assign_sections::SectionOptions;
-use bald_layout_assign_state::{Prepared, PreparedLayout};
+use bald_layout_assign_state::Prepared;
 use bald_layout_assign_symbols::prep::{GlobalPrepRequest, prepare_globals};
-use bald_layout_assign_symbols::{collect_global_records, compact_global_records};
+use bald_layout_assign_symbols::{Indexed, collect_global_records, compact_global_records};
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy};
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
-use bald_layout_types::{CopyRelocation, Layout, SymChunk};
+use bald_layout_types::{Layout, SymChunk};
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -404,6 +404,20 @@ pub fn assign_addresses<'link>(
         record
     };
     let globals = resolution.globals.len();
+    let output = table::Plan::new(
+        fast_regular_globals
+            && options.sections.lld
+            && !trim_late
+            && bulk_copies.is_none()
+            && emit_reloc_secs.is_empty()
+            && !options.sections.emit_relocs
+            && options.retain_symbols.is_none(),
+        target.arch,
+        resolution,
+        &layout,
+        options.version_script,
+    );
+    let mut emitted = table::Emitted::default();
     let mut global_records = if prep.emit_symtab {
         if fast_regular_globals {
             GlobalRecords::Fast({
@@ -420,9 +434,10 @@ pub fn assign_addresses<'link>(
                         }?;
                         Ok(record
                             .filter(|_| keep_record(index, global))
-                            .map(|record| unversioned(index, record, global)))
+                            .map(|record| output.prepare(unversioned(index, record, global), global)))
                     },
                     |global, stage| resolve_context.prefetch(global, stage),
+                    output.sink(storage, &mut emitted),
                 )
             }?)
         } else {
@@ -437,6 +452,7 @@ pub fn assign_addresses<'link>(
                         Ok(record.filter(|_| keep_record(index, global)))
                     },
                     |global, stage| resolve_context.prefetch(global, stage),
+                    Indexed,
                 )
             }?)
         }
@@ -450,6 +466,7 @@ pub fn assign_addresses<'link>(
             symbols_per_task,
             |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
             |global, stage| resolve_context.prefetch(global, stage),
+            Indexed,
         )?;
         GlobalRecords::General(Vec::new())
     };
@@ -676,8 +693,6 @@ pub fn assign_addresses<'link>(
         .collect();
     let preserve_bound =
         |symbol: &Sym, name: &[u8]| symbol.binding() != bald_elf_types::STB_LOCAL && gnu_bounds.contains(name);
-    let global_order =
-        if options.sections.lld && prep.emit_symtab { order::indices(par, resolution) } else { Vec::new() };
     let local_record = |symbol: &Sym, name: &[u8]| {
         symtab_local(symbol, name, options.sections.lld, localize_hidden)
             && (options.sections.lld || !preserve_bound(symbol, name))
@@ -706,7 +721,6 @@ pub fn assign_addresses<'link>(
                             GlobalRecords::General(records) => compact_global_records(
                                 par,
                                 records,
-                                &global_order,
                                 prep.record_origins,
                                 |record| local_record(&record.symbol, record.name),
                                 |record, is_local| {
@@ -723,7 +737,6 @@ pub fn assign_addresses<'link>(
                             GlobalRecords::Fast(records) => compact_global_records(
                                 par,
                                 records,
-                                &global_order,
                                 false,
                                 |record| local_record(&record.symbol, record.name),
                                 |r, local| {
@@ -777,19 +790,11 @@ pub fn assign_addresses<'link>(
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };
-    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && file_scope() {
-        let boundary = vec![(
-            Sym {
-                st_info: bald_elf_types::STT_FILE,
-                st_shndx: bald_elf_types::SHN_ABS,
-                st_name: 0,
-                st_other: 0,
-                st_value: 0,
-                st_size: 0,
-            },
-            &b""[..],
-        )];
-        local_chunks.push(storage.retain_copy_slice(boundary));
+    if prep.emit_symtab
+        && (local_globals != 0 || !metadata_locals.is_empty() || !emitted.locals.is_empty())
+        && file_scope()
+    {
+        local_chunks.push(table::END_FILE);
         if prep.record_origins {
             local_idxs.push(&[]);
         }
@@ -800,7 +805,8 @@ pub fn assign_addresses<'link>(
             local_idxs.push(&[]);
         }
     }
-    let mut global_syms = global_syms;
+    local_chunks.extend(emitted.locals);
+    let mut global_syms = if emitted.globals.is_empty() { global_syms } else { emitted.globals };
     if prep.emit_symtab && target.arch == bald_elf_types::Arch::Sparc64 {
         bald_layout_assign_symtab_extras::registers::append(
             files,
@@ -848,7 +854,6 @@ pub fn assign_addresses<'link>(
             local_chunks: &local_chunks,
             local_idxs: &local_idxs,
             global_present: &global_present,
-            global_order: &global_order,
             placements: &layout.sections.placements,
             icf_folded: &icf_folded,
             merge: &layout.sections.merge,
@@ -901,19 +906,6 @@ pub fn assign_addresses<'link>(
             gp_addr: prep.gp_addr,
         },
     )
-}
-#[inline(never)]
-fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {
-    let dynamic = layout.dyn_info.as_mut().unwrap();
-    for copy in copies.iter().rev() {
-        if let Some(global) = resolution.globals.get(copy.global.index())
-            && matches!(global.def, Definition::Dynamic { .. })
-            && dynamic.plt_addr(&layout.sections.outsecs, copy.global).is_none()
-        {
-            resolution.values.set(copy.global, SymbolValue::resolved(copy.address));
-        }
-    }
-    dynamic.metadata.copies = copies;
 }
 fn moved_from_removed_sections(
     symbols: &mut bald_layout_assign_state::PreparedSymbols,

@@ -28,6 +28,26 @@ fn discarded_section(obj: &ObjectFile<'_>, shndx: usize) -> anyhow::Error {
     )
 }
 
+/// Consume the runs in resolution order, returning any records still
+/// needed by later passes that address them by global ID.
+pub trait RecordSink<T: Send> {
+    fn collect<I: IndexedParallelIterator<Item: ExactSizeIterator<Item = Option<T>>>, F: Fn(usize) -> usize + Sync>(
+        self,
+        runs: I,
+        offset: F,
+    ) -> Vec<Option<T>>;
+}
+pub struct Indexed;
+impl<T: Send> RecordSink<T> for Indexed {
+    #[inline]
+    fn collect<I: IndexedParallelIterator<Item: ExactSizeIterator<Item = Option<T>>>, F: Fn(usize) -> usize + Sync>(
+        self,
+        runs: I,
+        offset: F,
+    ) -> Vec<Option<T>> {
+        runs::collect(runs, offset)
+    }
+}
 const MINIMUM_RECORD_RUN: usize = 1024;
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
@@ -37,6 +57,7 @@ pub fn collect_global_records<'link, T, F, P>(
     symbols_per_task: usize,
     resolve: F,
     prefetch: P,
+    sink: impl RecordSink<T>,
 ) -> Result<Vec<Option<T>>>
 where
     T: Send,
@@ -101,7 +122,7 @@ where
             }
         })
     });
-    let records = runs::collect(records, |i| i.saturating_mul(run).min(len));
+    let records = sink.collect(records, |i| i.saturating_mul(run).min(len));
     let error = err.into_inner();
     if let Some(e) = error {
         return Err(e);
@@ -109,8 +130,7 @@ where
     Ok(records)
 }
 
-/// Which of a global's scattered reads `collect_global_records` asks to
-/// prefetch.
+/// Which global data to prefetch when collecting records.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PrefetchStage {
     /// The defining object's symbol-table field and placement-table entry.
@@ -121,19 +141,12 @@ pub enum PrefetchStage {
     Placement,
 }
 
-/// Stable parallel compaction shared by the general global-symbol record and
-/// the narrower giant-table record. `split` projects either representation to
-/// the final symbol plus its optional incremental-cache origin. Records
-/// `local` selects (globals made `STB_LOCAL`) are placed first, as ELF wants
-/// every local before `sh_info`; each group keeps resolution order, or the
-/// order of `order`'s indices into `records` when it is not empty (read in
-/// place, so no reordered copy of every record is made). Returns the
-/// symbols, their origins and how many are local.
+/// Compact both record formats in resolution order within each group.
+/// Return local symbols first, their group size and optional origins.
 #[inline]
 pub fn compact_global_records<'link, T, F, L>(
     par: &bald_par::Par,
     records: &[Option<T>],
-    order: &[usize],
     record_origins: bool,
     local: L,
     split: F,
@@ -144,8 +157,8 @@ where
     L: Fn(&T) -> bool + Sync,
 {
     const CCHUNK: usize = 4096;
-    let len = if order.is_empty() { records.len() } else { order.len() };
-    let chunks = SymbolChunks { records, order, local };
+    let len = records.len();
+    let chunks = SymbolChunks { records, local };
     let counts: Vec<_> = par.into_iter(0..len.div_ceil(CCHUNK)).map(|c| chunks.count::<CCHUNK>(c)).collect();
     // Keep both groups in input order. A run yields the symbol and its origin
     // together, so an origin cannot be written to a different position.
@@ -230,7 +243,6 @@ fn last_fragment(frags: &[MergeFrag], value: u64) -> Option<(MergeFrag, u64)> {
 // Both passes must traverse exactly the same selected records.
 struct SymbolChunks<'a, T, L> {
     records: &'a [Option<T>],
-    order: &'a [usize],
     local: L,
 }
 
@@ -238,17 +250,16 @@ impl<T: Copy, L: Fn(&T) -> bool> SymbolChunks<'_, T, L> {
     /// The positions of chunk `c` of `N` positions.
     #[inline(always)]
     fn positions<const N: usize>(&self, c: usize) -> std::ops::Range<usize> {
-        let len = if self.order.is_empty() { self.records.len() } else { self.order.len() };
+        let len = self.records.len();
         c * N..((c + 1) * N).min(len)
     }
 
     /// The record at position `p`, if it was not skipped.
     #[inline(always)]
     fn record(&self, p: usize) -> Option<&T> {
-        self.records[if self.order.is_empty() { p } else { self.order[p] }].as_ref()
+        self.records[p].as_ref()
     }
 
-    /// How many records and how many local ones are at position `p`.
     #[inline(always)]
     fn tally(&self, p: usize) -> (usize, usize) {
         match self.record(p) {

@@ -134,8 +134,8 @@ Where Bald keeps more than LLD:
   tied members compete for a weak definition. If the parallel search
   ends without a plan, the serial drain decides the order. The result
   must be independent of how the threads interleave.
-- `.symtab` globals follow global numbering under both personalities, except
-  in links whose IFUNC plan keeps LLD's insertion ranks.
+- `.symtab` globals follow global numbering under both personalities.
+  IFUNC planning retains insertion ranks independently of this order.
 
 ## PE/COFF
 

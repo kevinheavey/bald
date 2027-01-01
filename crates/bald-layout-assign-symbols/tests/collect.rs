@@ -1,5 +1,5 @@
 use bald_input_types::SymbolValue;
-use bald_layout_assign_symbols::collect_global_records;
+use bald_layout_assign_symbols::{Indexed, collect_global_records};
 use bald_resolve_types::Global;
 
 #[test]
@@ -32,6 +32,7 @@ fn paired_slices_use_local_offsets_and_publish_in_global_order() {
                         Ok(Some(i))
                     },
                     |_, _| {},
+                    Indexed,
                 )
             })
             .unwrap();
@@ -69,6 +70,7 @@ fn sweep_and_worker_failure_do_not_skip_the_next_record() {
                     Ok(i.is_multiple_of(2).then_some(i))
                 },
                 |_, _| {},
+                Indexed,
             );
             for (i, value) in values.iter().enumerate() {
                 let active = !(960..1024).contains(&i);
@@ -92,7 +94,8 @@ fn sweep_and_worker_failure_do_not_skip_the_next_record() {
 fn missing_value_chunk_is_rejected_before_publication() {
     bald_test_support_par::par(|par| {
         let mut globals = [Global::undefined(b"g")];
-        let _ = collect_global_records(par, (&mut globals, &mut []), &[], 1024, |_, _| Ok(None::<()>), |_, _| {});
+        let _ =
+            collect_global_records(par, (&mut globals, &mut []), &[], 1024, |_, _| Ok(None::<()>), |_, _| {}, Indexed);
     });
 }
 
@@ -105,15 +108,14 @@ fn compaction_preserves_symbol_and_origin_order_across_chunks() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
     let count = 4 * 4096 + 13;
     let records: Vec<_> = (0..count).map(|i| (i / 4096 != 1 && i % 5 != 0).then_some(i)).collect();
-    let reversed: Vec<_> = (0..count).rev().collect();
+    let reversed: Vec<_> = records.iter().copied().rev().collect();
     let local = |i: &usize| i / 4096 == 0 || i / 4096 >= 3 && i.is_multiple_of(2);
-    for order in [&[][..], &reversed[..]] {
-        let mut expected: Vec<_> =
-            (0..count).filter_map(|i| records[if order.is_empty() { i } else { order[i] }]).collect();
+    for records in [&records, &reversed] {
+        let mut expected: Vec<_> = records.iter().copied().flatten().collect();
         expected.sort_by_key(|i| !local(i));
         for keep in [false, true] {
             let (symbols, origins, locals) = bald_test_support_par::install(&pool, |par| {
-                compact_global_records(par, &records, order, keep, local, |i, is_local| {
+                compact_global_records(par, records, keep, local, |i, is_local| {
                     let sym = Sym {
                         st_name: i as u32,
                         st_info: is_local.into(),

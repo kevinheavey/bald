@@ -9,13 +9,11 @@ open bald_layout_assign_symbols
 namespace SymbolRuns
 variable {T L : Type} {N : Std.Usize}
 
-/-- The records at the positions `order` lists, or at every position if it is empty. Some positions have none. -/
-def rows (c : SymbolChunks T L) : List (Option T) :=
-  if c.order.val = [] then c.records.val else c.order.val.map fun p => (c.records.val[p.val]?).join
+/-- Records at global IDs, including skipped positions. -/
+def rows (c : SymbolChunks T L) : List (Option T) := c.records.val
 
-/-- The table can be read: every listed position is inside, and `loc` tells which records are local. -/
+/-- The caller supplies the predicate selecting local records. -/
 structure Reads (fn : core.ops.function.Fn L T Bool) (c : SymbolChunks T L) (loc : T → Bool) : Prop where
-  listed : ∀ p ∈ c.order.val, p.val < c.records.val.length
   tells : ∀ x, fn.call c.local x = ok (loc x)
 
 /-- The positions of chunk `k`. -/
@@ -27,23 +25,11 @@ def chunk (N : Std.Usize) (c : SymbolChunks T L) (k : Nat) : List T := (((rows c
 
 variable {fn : core.ops.function.Fn L T Bool} {copies : core.marker.Copy T} {loc : T → Bool}
 
-private theorem record_exact (c : SymbolChunks T L) (r : Reads fn c loc) (p : Std.Usize) (h : p.val < (rows c).length) :
+private theorem record_exact (c : SymbolChunks T L) (_r : Reads fn c loc) (p : Std.Usize) (h : p.val < (rows c).length) :
     SymbolChunks.record copies fn c p = ok (rows c)[p.val] := by
   unfold SymbolChunks.record
-  by_cases e : c.order.val = []
-  · have blank : core.slice.Slice.is_empty c.order = ok true := by simp [core.slice.Slice.is_empty,e]
-    have is : rows c = c.records.val := by simp [rows,e]
-    obtain ⟨x,run,val⟩ := Straight.result (Slice.index_usize_spec c.records p (by simpa [is] using h))
-    simp only [blank,bind_ok,ite_true,run,core.option.Option.as_ref,val]
-    simp [is]
-  · have some_ : core.slice.Slice.is_empty c.order = ok false := by simp [core.slice.Slice.is_empty,e]
-    have is : rows c = c.order.val.map fun p => (c.records.val[p.val]?).join := by simp [rows,e]
-    have inside : p.val < c.order.val.length := by simpa [is] using h
-    obtain ⟨q,run,at_⟩ := Straight.result (Slice.index_usize_spec c.order p inside)
-    have there : q.val < c.records.val.length := r.listed q (by rw [at_]; exact List.getElem_mem _)
-    obtain ⟨x,run2,val⟩ := Straight.result (Slice.index_usize_spec c.records q there)
-    simp only [some_,bind_ok,Bool.false_eq_true,ite_false,run,run2,core.option.Option.as_ref,val]
-    simp [is,← at_,List.getElem?_eq_getElem there]
+  obtain ⟨x,run,val⟩ := Straight.result (Slice.index_usize_spec c.records p h)
+  simp only [run,bind_ok,core.option.Option.as_ref,val,rows]
 
 set_option linter.unusedSimpArgs false in
 private theorem positions_exact (c : SymbolChunks T L) (k : Std.Usize) (small : k.val + 1 ≤ Std.Usize.max) (fits : (k.val+1) * N.val ≤ Std.Usize.max) :
@@ -56,21 +42,11 @@ private theorem positions_exact (c : SymbolChunks T L) (k : Std.Usize) (small : 
   obtain ⟨e,run3,wrap3,is3⟩ := Straight.timesSize n N (by rw [one]; exact fits)
   have least (x y : Std.Usize) : (core.cmp.impls.OrdUsize.min x y).val = min x.val y.val := by
     simp only [core.cmp.impls.OrdUsize.min]; split <;> scalar_tac
-  have len : ∃ l : Std.Usize, (do
-      let b ← core.slice.Slice.is_empty c.order
-      if b then ok (Slice.len c.records) else ok (Slice.len c.order)) = ok l ∧ l.val = (rows c).length := by
-    by_cases e : c.order.val = []
-    · exact ⟨Slice.len c.records,by simp [core.slice.Slice.is_empty,e],by simp [rows,e]⟩
-    · exact ⟨Slice.len c.order,by simp [core.slice.Slice.is_empty,e],by simp [rows,e]⟩
-  obtain ⟨l,run,isl⟩ := len
-  refine ⟨a,core.cmp.impls.OrdUsize.min e l,?_,is1,by rw [least,is3,one,isl]; rfl⟩
-  unfold SymbolChunks.positions
-  have chain (f : Std.Usize → Result (core.ops.range.Range Std.Usize)) : (do
-      let b ← core.slice.Slice.is_empty c.order
-      let len ← if b then ok (Slice.len c.records) else ok (Slice.len c.order)
-      f len) = f l := (bind_assoc_eq _ _ _).symm.trans (Straight.pass run f)
-  refine (chain _).trans ?_
-  simp only [bind_ok,run1,run2,run3,wrap1,wrap2,wrap3,lift]
+  refine ⟨a,core.cmp.impls.OrdUsize.min e (Slice.len c.records),?_,is1,?_⟩
+  · unfold SymbolChunks.positions
+    simp only [bind_ok,run1,run2,run3,wrap1,wrap2,wrap3,lift]
+  · rw [least,is3,one]
+    simp [hi,rows]
 
 /-- What positions `a` to `b` hold. -/
 def span (c : SymbolChunks T L) (a b : Nat) : List (Option T) := ((rows c).take b).drop a

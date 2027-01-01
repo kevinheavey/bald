@@ -32,43 +32,44 @@ private def returned (variant : Nat) (value : String) :=
     (some variant) [.move value .other]
 
 def collector (t : Table) := writes t [
-    (0,"_7",.use (.move "_2.0" .other)),(0,"_8",.use (.move "_2.1" .other)),
-    (0,"_10",.use (.copy "_4" .usize)),
-    (0,"_9",.call "core::cmp::impls::{impl core::cmp::Ord for usize}::max"
-      [.move "_10" .usize,.read "bald_layout_assign_symbols::MINIMUM_RECORD_RUN" .usize]),
-    (1,"_12",.construct "core::option::Option<anyhow::Error>" (some 0) []),
-    (1,"_11",.call "bald_par::{bald_par::Mutex<T>}::new" [.move "_12" .other]),
-    (2,"_15",.other "&two-phase-mut (*_8) with_metadata(read _8.metadata)"),
-    (2,"_18",.other "&(*_7) with_metadata(read _7.metadata)"),(2,"_17",length "_18"),
-    (3,"_16",rangeTo "_17"),
-    (3,"_14",.call "core::slice::{[T]}::get_mut" [.move "_15" .other,.move "_16" .other]),
-    (4,"_13",.call "core::option::{core::option::Option<T>}::expect" [.move "_14" .other,.move "_19" .other]),
-    (5,"_22",.other "&(*_7) with_metadata(read _7.metadata)"),(5,"_21",length "_22"),
-    (6,"_23",.call "bald_parallel_write::prefetch_ahead" []),
-    (7,"_25",.other "&(*_3) with_metadata(read _3.metadata)"),
-    (7,"_27",.other "&_24"),(7,"_28",.other "&_6"),(7,"_31",.other "&(*_1)"),
-    (7,"_32",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-    (7,"_33",.use (.copy "_9" .usize)),(7,"_30",chunks "_31" "_32" "_33"),
-    (8,"_35",.other "&(*_1)"),(8,"_36",.other "&two-phase-mut (*_13) with_metadata(read _13.metadata)"),
-    (8,"_37",.use (.copy "_9" .usize)),(8,"_34",chunks "_35" "_36" "_37"),
-    (9,"_29",.call "rayon::iter::IndexedParallelIterator::zip" [.move "_30" .other,.move "_34" .other]),
-    (10,"_40",.use (.move "_29" .other)),
-    (10,"_39",.call "rayon::iter::IndexedParallelIterator::enumerate" [.move "_40" .other]),
-    (11,"_42",.other "&_9"),(11,"_43",.other "&_23"),(11,"_44",.other "&_26"),
-    (11,"_45",.other "&_24"),(11,"_46",.other "&_5"),(11,"_47",.other "&_11"),
-    (11,"_38",.call "rayon::iter::ParallelIterator::map" [.move "_39" .other,.move "_41" .other]),
-    (12,"_49",.use (.move "_38" .other)),(12,"_51",.other "&_9"),(12,"_52",.other "&_21"),
-    (12,"_48",.call "bald_parallel_write::runs::collect" [.move "_49" .other,.move "_50" .other]),
-    (13,"_54",.use (.move "_11" .other)),
-    (13,"_53",.call "bald_par::{bald_par::Mutex<T>}::into_inner" [.move "_54" .other]),
-    (15,"_55",.use (.move "(_53 as variant core::option::Option::Some)._0" .other)),
-    (15,"_56",.use (.move "_55" .other)),(15,"_0",returned 1 "_56"),
-    (25,"_57",.use (.move "_48" .other)),(25,"_0",returned 0 "_57")] &&
-  captures t 7 "_24" (root ++ "{closure}<") [.move "_25" .other] &&
-  captures t 7 "_26" (root ++ "{closure#1}<") [.move "_27" .other,.move "_28" .other] &&
-  captures t 11 "_41" (root ++ "{closure#2}<") [.move "_42" .other,.move "_43" .other,
-    .move "_44" .other,.move "_45" .other,.move "_46" .other,.move "_47" .other] &&
-  captures t 12 "_50" (root ++ "{closure#3}<") [.move "_51" .other,.move "_52" .other]
+    (0,"_8",.use (.move "_2.0" .other)),(0,"_9",.use (.move "_2.1" .other)),
+    (0,"_11",.use (.copy "_4" .usize)),
+    (0,"_10",.call "core::cmp::impls::{impl core::cmp::Ord for usize}::max"
+      [.move "_11" .usize,.read "bald_layout_assign_symbols::MINIMUM_RECORD_RUN" .usize]),
+    (1,"_13",.construct "core::option::Option<anyhow::Error>" (some 0) []),
+    (1,"_12",.call "bald_par::{bald_par::Mutex<T>}::new" [.move "_13" .other]),
+    (2,"_16",.other "&two-phase-mut (*_9) with_metadata(read _9.metadata)"),
+    (2,"_19",.other "&(*_8) with_metadata(read _8.metadata)"),(2,"_18",length "_19"),
+    (3,"_17",rangeTo "_18"),
+    (3,"_15",.call "core::slice::{[T]}::get_mut" [.move "_16" .other,.move "_17" .other]),
+    (4,"_14",.call "core::option::{core::option::Option<T>}::expect" [.move "_15" .other,.move "_20" .other]),
+    (5,"_23",.other "&(*_8) with_metadata(read _8.metadata)"),(5,"_22",length "_23"),
+    (6,"_24",.call "bald_parallel_write::prefetch_ahead" []),
+    (7,"_26",.other "&(*_3) with_metadata(read _3.metadata)"),
+    (7,"_28",.other "&_25"),(7,"_29",.other "&_6"),(7,"_32",.other "&(*_1)"),
+    (7,"_33",.other "&two-phase-mut (*_8) with_metadata(read _8.metadata)"),
+    (7,"_34",.use (.copy "_10" .usize)),(7,"_31",chunks "_32" "_33" "_34"),
+    (8,"_36",.other "&(*_1)"),(8,"_37",.other "&two-phase-mut (*_14) with_metadata(read _14.metadata)"),
+    (8,"_38",.use (.copy "_10" .usize)),(8,"_35",chunks "_36" "_37" "_38"),
+    (9,"_30",.call "rayon::iter::IndexedParallelIterator::zip" [.move "_31" .other,.move "_35" .other]),
+    (10,"_41",.use (.move "_30" .other)),
+    (10,"_40",.call "rayon::iter::IndexedParallelIterator::enumerate" [.move "_41" .other]),
+    (11,"_43",.other "&_10"),(11,"_44",.other "&_24"),(11,"_45",.other "&_27"),
+    (11,"_46",.other "&_25"),(11,"_47",.other "&_5"),(11,"_48",.other "&_12"),
+    (11,"_39",.call "rayon::iter::ParallelIterator::map" [.move "_40" .other,.move "_42" .other]),
+    (12,"_50",.use (.move "_7" .other)),
+    (12,"_51",.use (.move "_39" .other)),(12,"_53",.other "&_10"),(12,"_54",.other "&_22"),
+    (12,"_49",.call "TraitClause5::collect" [.move "_50" .other,.move "_51" .other,.move "_52" .other]),
+    (13,"_56",.use (.move "_12" .other)),
+    (13,"_55",.call "bald_par::{bald_par::Mutex<T>}::into_inner" [.move "_56" .other]),
+    (15,"_57",.use (.move "(_55 as variant core::option::Option::Some)._0" .other)),
+    (15,"_58",.use (.move "_57" .other)),(15,"_0",returned 1 "_58"),
+    (26,"_59",.use (.move "_49" .other)),(26,"_0",returned 0 "_59")] &&
+  captures t 7 "_25" (root ++ "{closure}<") [.move "_26" .other] &&
+  captures t 7 "_27" (root ++ "{closure#1}<") [.move "_28" .other,.move "_29" .other] &&
+  captures t 11 "_42" (root ++ "{closure#2}<") [.move "_43" .other,.move "_44" .other,
+    .move "_45" .other,.move "_46" .other,.move "_47" .other,.move "_48" .other] &&
+  captures t 12 "_52" (root ++ "{closure#3}<") [.move "_53" .other,.move "_54" .other]
 
 def boundary (t : Table) := writes t [
   (0,"_3",.use (.move "_2.0" .usize)),(0,"_5",.use (.copy "_3" .usize)),

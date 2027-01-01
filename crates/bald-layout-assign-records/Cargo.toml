@@ -18,6 +18,8 @@ bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-assign-values.workspace = true
+bald-layout-assign-state.workspace = true
+bald-layout-assign-symbols.workspace = true
 bald-layout-symbol-range.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-types.workspace = true
@@ -25,6 +27,9 @@ bald-resolve-types.workspace = true
 bald-version-script.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

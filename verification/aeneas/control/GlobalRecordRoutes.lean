@@ -25,7 +25,7 @@ def branches : IO Unit := do
   reverseAt g plain ["shared","pie","noScript","noVersionScript","noDynamic"] [302,303,305,307]
   reverseAt g fast ["emit","origins","relax","plain","large","moving"] [313,314,315,317,320]
   reverseAt g (fun a => (sizes a).map Prod.fst) ["relax","enough"] [328,331]
-  reverseAt g (dispatch · false true false) ["emit","fast"] [356,357]
+  reverseAt g (dispatch · false true false) ["emit","fast"] [371,372]
 
 def operands : IO Unit := do
   let g := bool_fn_assign
@@ -50,13 +50,14 @@ def operands : IO Unit := do
     (0,"_4",.use (.copy "_1.large_table_min_symbols" .usize)),
     (0,"_0",.binary .gt (.move "_3" .usize) (.move "_4" .usize))]
   rejectChanges g.writes (fun t => directCall {g with writes := t}) [
-    (358,"_635",.other "&mut (*_3).values"),(359,"_639",.use (.copy "_586" .usize)),
-    (360,"_643",.other "&(*_3).globals"),(361,"_646",.other "&_576"),(361,"_647",.other "&_600")]
+    (373,"_652",.other "&mut (*_3).values"),(374,"_656",.use (.copy "_586" .usize)),
+    (375,"_660",.other "&(*_3).globals"),(376,"_663",.other "&_576"),(376,"_664",.other "&_600"),
+    (376,"_671",.use (.copy "_616" .other)),(376,"_674",.other "&mut _623")]
   rejectChanges g.writes (fun t => generalCall {g with writes := t}) [
-    (381,"_666",.other "&mut (*_3).globals"),(383,"_672",.use (.copy "_622" .usize)),
-    (383,"_674",.other "&_600")]
+    (397,"_689",.other "&mut (*_3).globals"),(399,"_695",.use (.copy "_622" .usize)),
+    (399,"_697",.other "&_600"),(399,"_701",.other "&_624")]
   rejectChanges g.writes (fun t => quietCall {g with writes := t}) [
-    (405,"_693",.use (.int .usize 0)),(407,"_700",.other "&_564")]
+    (421,"_717",.use (.int .usize 0)),(423,"_724",.other "&_564"),(423,"_727",.other "&_624")]
   rejectChanges data_fn_fast (direct fn_fast) [
     (0,"_10",.use (.bool false)),(1,"_14",.other "&mut (*_6)"),
     (3,"_17",.use (.int .usize 0)),(3,"_20",.other "&mut (*_5)")]

@@ -466,7 +466,7 @@ LateOrder	resolve-extract-worklist	src/restarts.rs	chosen.released_late && !sort
 ForgetReports	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	records.truncate(recorded);	records.truncate(recorded + 1);	some (some [4])	some (some [4, 5])	LldWatch	forget_exact
 SeedUpgrade	resolve-extract-pipeline	resolve-extract-worklist:src/lib.rs	entry.definition_state(lazy).needs_provider(entry.upgrade_common)	entry.definition_state(lazy).needs_provider(false)	[some true, some true, some true, some false]	[some true, some false, some false, some false]	SeedNeeds	keeps_exact
 SeedHidden	resolve-extract-pipeline	resolve-extract-worklist:src/lib.rs	return entry.entry.regular_state(lazy).needs_provider(false);	return entry.entry.regular_state(lazy).needs_provider(true);	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
-MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
+MEM2	layout-assign-symbols	src/lib.rs	self.records[p].as_ref()	self.records[self.records.len() - 1 - p].as_ref()	some 0	some 3	SymbolRuns	take_exact
 RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
 RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
 EdgeCode	layout-symbol-range	src/edges.rs	if image[index].flags & SHF_EXECINSTR != 0 {	if image[index].flags & SHF_EXECINSTR == 0 {	some (some 2)	some (some 0)	ImageEnds	code_exact

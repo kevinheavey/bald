@@ -1,28 +1,24 @@
 import SymbolRuns
 import SymbolValues
 
-/-! Four records in chunks of two positions, listed as 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local. Also the value of an absolute symbol. -/
+/-! Four records in chunks of two positions, valued 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local. Also the value of an absolute symbol. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_assign_symbols SymbolRuns
 namespace SymbolRunsExample
 
 def table : SymbolChunks Nat Unit :=
-  ⟨.from [some 0,none,some 2,some 3] (by simp; scalar_tac),.from [3#usize,1#usize,0#usize,2#usize] (by simp; scalar_tac),()⟩
+  ⟨.from [some 3,none,some 0,some 2] (by simp; scalar_tac),()⟩
 def loc (n : Nat) : Bool := n == 0 || n == 3
 def told : core.ops.function.Fn Unit Nat Bool :=
   { FnMutInst := { FnOnceInst := ⟨fun _ n => ok (loc n)⟩, call_mut := fun _ n => ok (loc n,()) }, call := fun _ n => ok (loc n) }
 def copies : core.marker.Copy Nat := { cloneInst := { clone := ok, clone_from := fun _ x => ok x } }
 
 theorem reads : Reads told table loc where
-  listed := by
-    rw [show table.order.val = _ from Slice.from_val _ _,show table.records.val = _ from Slice.from_val _ _]
-    decide +kernel
   tells _ := rfl
 
 theorem rows_ : rows table = [some 3,none,some 0,some 2] := by
   unfold rows
-  rw [show table.order.val = _ from Slice.from_val _ _,show table.records.val = _ from Slice.from_val _ _]
-  decide +kernel
+  rw [show table.records.val = _ from Slice.from_val _ _]
 
 theorem counted (n : Std.Usize) (one : n.val = 1) : SymbolChunks.count 2#usize copies told table n = ok (2#usize,1#usize) := by
   obtain ⟨a,b,run,a_,b_⟩ := count_exact (N := 2#usize) (copies := copies) table reads n (by rw [one]; scalar_tac) (by rw [one]; simp; scalar_tac)

@@ -13,14 +13,14 @@ private def tests (p : Program) (xs : List (Nat × Test)) : IO Unit := do
     unless actual == test do throw (IO.userError s!"unexpected test at bb{pc}")
 
 def checkFlow : IO Unit := do
-  tests fn_collect [(14,.variant "_53")]
+  tests fn_collect [(14,.variant "_55")]
   sequences "global collection" fn_collect 1 (fun b => [(14,arm (b 0) "Some" "*")])
     (fun b => ["run","capacity","slice","expect","length","globals","values","zip","enumerate",
       "map","collect","join",if b 0 then "error" else "records"])
     [(0,"::max","run"),(2,"::len","capacity"),(3,"::get_mut","slice"),(4,"::expect","expect"),
      (5,"::len","length"),(7,"::chunks_mut","globals"),(8,"::chunks_mut","values"),
      (9,"::zip","zip"),(10,"::enumerate","enumerate"),(11,"::map","map"),
-     (12,"::collect","collect"),(13,"::into_inner","join"),(15,"::Err","error"),(25,"::Ok","records")]
+     (12,"::collect","collect"),(13,"::into_inner","join"),(15,"::Err","error"),(26,"::Ok","records")]
     {} [14]
   tests fn_chunk [(0,.value "move _11"),(7,.variant "_18"),(14,.variant "_38"),(21,.variant "_58")]
   sequences "paired slices" fn_chunk 1
@@ -57,15 +57,15 @@ def checkFlow : IO Unit := do
 
 def checkInputs : IO Unit := do
   rejectChanges data_fn_collect collector [
-    (0,"_7",.use (.move "_2.1" .other)),(0,"_10",.use (.int .usize 1)),
-    (0,"_9",.call "core::cmp::impls::{impl core::cmp::Ord for usize}::min"
-      [.move "_10" .usize,.read "bald_layout_assign_symbols::MINIMUM_RECORD_RUN" .usize]),
-    (2,"_18",.other "&(*_8) with_metadata(read _8.metadata)"),
-    (3,"_16",.construct "core::ops::range::RangeTo<usize>" none [.move "_4" .usize]),
-    (7,"_33",.use (.copy "_4" .usize)),(8,"_37",.use (.copy "_4" .usize)),
-    (9,"_29",.call "rayon::iter::IndexedParallelIterator::zip" [.move "_34" .other,.move "_30" .other]),
-    (11,"_42",.other "&_4"),(11,"_46",.other "&_6"),(12,"_51",.other "&_21"),
-    (12,"_52",.other "&_9"),(25,"_57",.use (.move "_38" .other))]
+    (0,"_8",.use (.move "_2.1" .other)),(0,"_11",.use (.int .usize 1)),
+    (0,"_10",.call "core::cmp::impls::{impl core::cmp::Ord for usize}::min"
+      [.move "_11" .usize,.read "bald_layout_assign_symbols::MINIMUM_RECORD_RUN" .usize]),
+    (2,"_19",.other "&(*_9) with_metadata(read _9.metadata)"),
+    (3,"_17",.construct "core::ops::range::RangeTo<usize>" none [.move "_4" .usize]),
+    (7,"_34",.use (.copy "_4" .usize)),(8,"_38",.use (.copy "_4" .usize)),
+    (9,"_30",.call "rayon::iter::IndexedParallelIterator::zip" [.move "_35" .other,.move "_31" .other]),
+    (11,"_43",.other "&_4"),(11,"_47",.other "&_6"),(12,"_53",.other "&_22"),
+    (12,"_50",.use (.move "_6" .other)),(12,"_54",.other "&_10"),(26,"_59",.use (.move "_39" .other))]
   rejectChanges data_fn_chunk chunk [
     (0,"_6",.use (.move "_3.1.0" .other)),(0,"_4",.use (.int .usize 0)),
     (0,"_10",.binary (.add .panic) (.copy "_8" .usize) (.copy "_9" .usize)),

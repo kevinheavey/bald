@@ -3,13 +3,14 @@
 //! assignments, defined at the copies a large COPY table placed, sized 0
 //! for `--defsym` aliases and localized by a version script.
 
-pub mod order;
+pub mod table;
 
 use bald_elf_abi::Sym;
 use bald_elf_types::{SHN_ABS, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_TLS};
 use bald_got_key::GotTarget;
 use bald_input_storage::LinkStorage;
-use bald_input_types::GlobalId;
+use bald_input_types::{GlobalId, SymbolValue};
+use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext};
 use bald_layout_placement::symbol_section;
 use bald_layout_types::{CopyRelocation, SymChunk};
@@ -644,37 +645,22 @@ pub fn claim_veneers<'link>(
     }
 }
 
-/// Preserve the precomputed first-mention ranks when available.
-#[inline]
-fn ranked_mentions(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usize> {
-    let ranks = &resolution.lld_symbol_ranks;
-    if ranks.len() >= 1 << 16 {
-        use rayon::prelude::*;
-        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-        // Millions of globals: invert in parallel. Each rank's last index
-        // wins, as in the serial loop below: one more than it, or 0.
-        let len = resolution.globals.len();
-        let slots: Vec<AtomicUsize> = par.into_iter(0..len).map(|_| AtomicUsize::new(0)).collect();
-        par.iter(ranks).enumerate().filter(|&(_, &rank)| rank < len).for_each(|(index, &rank)| {
-            slots[rank].fetch_max(index + 1, Relaxed);
-        });
-        let mut ordered: Vec<usize> =
-            par.into_iter(slots).map(AtomicUsize::into_inner).filter(|&at| at != 0).map(|at| at - 1).collect();
-        par.extend(&mut ordered, par.iter(ranks).enumerate().filter(|&(_, &rank)| rank >= len).map(|(index, _)| index));
-        return ordered;
-    }
-    let mut ordered = vec![usize::MAX; resolution.globals.len()];
-    let mut tail = Vec::new();
-    for (index, &rank) in resolution.lld_symbol_ranks.iter().enumerate() {
-        if rank < ordered.len() {
-            ordered[rank] = index;
-        } else {
-            tail.push(index);
+#[inline(never)]
+pub fn assign_bulk_copies(
+    layout: &mut PreparedLayout<'_>,
+    resolution: &mut Resolution<'_>,
+    copies: Vec<CopyRelocation>,
+) {
+    let dynamic = layout.dyn_info.as_mut().unwrap();
+    for copy in copies.iter().rev() {
+        if let Some(global) = resolution.globals.get(copy.global.index())
+            && matches!(global.def, Definition::Dynamic { .. })
+            && dynamic.plt_addr(&layout.sections.outsecs, copy.global).is_none()
+        {
+            resolution.values.set(copy.global, SymbolValue::resolved(copy.address));
         }
     }
-    ordered.retain(|&index| index != usize::MAX);
-    ordered.extend(tail);
-    ordered
+    dynamic.metadata.copies = copies;
 }
 
 /// Make the hidden definitions a GNU PIE calls local, while records still use

@@ -1,13 +1,13 @@
 import LayoutAssignSymbols
 
-/-! Four records in chunks of two positions, listed as 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local.
+/-! Four records in chunks of two positions, valued 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local.
 Then two merged fragments, at 0 and 5. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_assign_symbols
 namespace SymbolRunsCases
 
 private def table : SymbolChunks Nat Unit :=
-  ⟨(Array.make 4#usize [some 0,none,some 2,some 3]).to_slice,(Array.make 4#usize [3#usize,1#usize,0#usize,2#usize]).to_slice,()⟩
+  ⟨(Array.make 4#usize [some 3,none,some 0,some 2]).to_slice,()⟩
 
 private def loc : core.ops.function.Fn Unit Nat Bool :=
   let once : core.ops.function.FnOnce Unit Nat Bool := ⟨fun _ n => ok (n == 0 || n == 3)⟩
