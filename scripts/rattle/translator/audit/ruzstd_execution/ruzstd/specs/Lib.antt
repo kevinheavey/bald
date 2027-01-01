@@ -1,5 +1,5 @@
 from native.Bool use ltb
-use Rattle.ruzstd.types as exec_types
+use Rattle.ruzstd.types as row_types
 from std.List use [], ◌∷◌
 from Prim.Native.Nat use zero, suc, ◌^◌
 from native.List use take, drop
@@ -22,13 +22,13 @@ remember hs of ll =
     cond (leb slot 1) hs (d ∷ a ∷ cond (leb slot 2) c b ∷ [])
 
 abbrev pub RunBuffer : Type 0
-RunBuffer = exec_types.decoding-decode_buffer-DecodeBuffer
+RunBuffer = row_types.decoding-decode_buffer-DecodeBuffer
 abbrev pub RunScratch : Type 0
-RunScratch = exec_types.decoding-scratch-DecoderScratch
+RunScratch = row_types.decoding-scratch-DecoderScratch
 abbrev pub RunSeq : Type 0
-RunSeq = exec_types.blocks-sequence_section-Sequence
+RunSeq = row_types.blocks-sequence_section-Sequence
 abbrev pub RunError : Type 0
-RunError = exec_types.decoding-errors-ExecuteSequencesError
+RunError = row_types.decoding-errors-ExecuteSequencesError
 
 abbrev pub run_size : RunBuffer → ℕ
 run_size t = let b = t.buffer in live b.cap b.head b.tail
@@ -106,20 +106,20 @@ RunMatchError b d e =
     let used = run_size b in let dict = length b.dict_content in
     used < d ×
     ((b.window_size < b.total_output_counter
-        × e ≡ exec_types.decoding-errors-ExecuteSequencesError.DecodebufferError
-            (exec_types.decoding-errors-DecodeBufferError.OffsetTooBig d used))
+        × e ≡ row_types.decoding-errors-ExecuteSequencesError.DecodebufferError
+            (row_types.decoding-errors-DecodeBufferError.OffsetTooBig d used))
     ⊎ (b.total_output_counter ≤ b.window_size × used + dict < d
-        × e ≡ exec_types.decoding-errors-ExecuteSequencesError.DecodebufferError
-            (exec_types.decoding-errors-DecodeBufferError.NotEnoughBytesInDictionary dict (d - used))))
+        × e ≡ row_types.decoding-errors-ExecuteSequencesError.DecodebufferError
+            (row_types.decoding-errors-DecodeBufferError.NotEnoughBytesInDictionary dict (d - used))))
 
 pub data RunFailed (s t : RunScratch) : RunError → Type 0 where
   need_literals : (j p : ℕ) (q : RunSeq) →
     RunTrace s j p t.offset_hist t.buffer → j < length s.sequences → q ≡ get_seq s.sequences j →
     length s.literals_buffer < p + q.ll →
-    RunFailed s t (exec_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
+    RunFailed s t (row_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
         (p + q.ll) (length s.literals_buffer))
   bad_distance : (j p : ℕ) (hs : List ℕ) (before : RunBuffer) (q : RunSeq) (e : RunError) →
     RunTrace s j p hs before → j < length s.sequences → q ≡ get_seq s.sequences j →
     RunLiterals s.literals_buffer p q before t.buffer → t.offset_hist ≡ remember hs q.of q.ll →
-    ((distance hs q.of q.ll ≡ 0 × e ≡ exec_types.decoding-errors-ExecuteSequencesError.ZeroOffset)
+    ((distance hs q.of q.ll ≡ 0 × e ≡ row_types.decoding-errors-ExecuteSequencesError.ZeroOffset)
     ⊎ (0 < q.ml × RunMatchError t.buffer (distance hs q.of q.ll) e)) → RunFailed s t e

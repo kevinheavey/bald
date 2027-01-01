@@ -14,6 +14,8 @@
         specs.RunPlan scratch.old (2 ^ usize_bits) →
         scratch.new.sequences ≡ scratch.old.sequences × scratch.new.literals_buffer ≡ scratch.old.literals_buffer
         × specs.run_fixed scratch.old.buffer scratch.new.buffer
+        × scratch.new.huf ≡ scratch.old.huf × scratch.new.fse ≡ scratch.old.fse
+        × scratch.new.block_content_buffer ≡ scratch.old.block_content_buffer
     }
     ensures size {
         specs.RunPlan scratch.old (2 ^ usize_bits) → result ≡ Ok tt →

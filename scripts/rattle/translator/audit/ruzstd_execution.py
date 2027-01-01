@@ -102,30 +102,29 @@ def trace(work, app, gdb):
     print("observed execution and match calls", counts, flush=True)
 
 
-def run(report, gdb):
+def compare_observer(report, gdb, *, name, inputs, install, observe, exercise, trace, changes):
+    """Compare a private observer with both the original and the checked projection."""
     labels, needed = dwarf_release.select(report)
     original = ruzstd_inputs.checked()
     generated = package(labels["ruzstd"], "ruzstd")
-    assets = [source.CASE, source.history.CASE, original, generated, strict.CASE]
+    assets = [*inputs, source.history.CASE, original, generated, strict.CASE]
     before = [tree_hash(d) for d in assets]
-    code = (source.CASE / "client.rs").read_bytes()
+    code = (inputs[0] / "client.rs").read_bytes()
     strict.raw_proof(labels)
     with (tempfile.TemporaryDirectory() as d,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="execute_") as a,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="execute_raw_") as b,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="execute_client_") as c):
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=f"{name}_") as a,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=f"{name}_raw_") as b,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=f"{name}_client_") as c):
         work, root, guest, client = map(Path, (d, a, b, c))
         strict.stage(root, labels, code)
-        source.install(root / "ruzstd")
-        source.observe(root / "ruzstd/src", indexed=True, verified=True)
-        roots = source.controls(work, original, generated)
+        install(root / "ruzstd")
+        observe(root / "ruzstd/src", indexed=True, verified=True)
+        roots = source.controls(work, original, generated, observer=observe)
         shutil.copytree(roots["rust_staged"], guest / "ruzstd")
         programs = controls(work, roots, needed, root / "twox_hash", code)
         programs["raw_unproved"] = cpu.translated(client, f"//{guest.name}/ruzstd", code, False) / "queries"
         sources = [root, guest, client, *roots.values()]
         stamp = [tree_hash(d) for d in sources]
-        decoder = "ruzstd/src/decoding/sequence_execution.rt"
-        changes = [(decoder, *item) for item in MUTATIONS]
         app, harness = codec_verdict.verify_pair(root, "frames", "ruzstd", strict.transfers, changes)
         checked = codec_verdict.verdict(harness)
         programs["strict"] = app
@@ -133,13 +132,20 @@ def run(report, gdb):
         print(json.dumps(hashes, sort_keys=True), flush=True)
         exercise(programs)
         if gdb:
-            for name in ("raw_unproved", "strict"):
-                trace(work, programs[name], gdb)
+            for build in ("raw_unproved", "strict"):
+                trace(work, programs[build], gdb)
         if (stamp != [tree_hash(d) for d in sources] or before != [tree_hash(d) for d in assets]
                 or hashes != {name: digest(p) for name, p in programs.items()}
                 or codec_verdict.verdict(harness) != checked or codec_verdict.verdict(app) != hashes["strict"]
                 or dwarf_release.select(report) != (labels, needed)):
-            raise ValueError("sequence executor changed during comparison")
+            raise ValueError(f"{name} inputs changed during comparison")
+
+
+def run(report, gdb):
+    decoder = "ruzstd/src/decoding/sequence_execution.rt"
+    compare_observer(report, gdb, name="execute", inputs=[source.CASE], install=source.install,
+                     observe=source.observe, exercise=exercise, trace=trace,
+                     changes=[(decoder, *item) for item in MUTATIONS])
 
 
 if __name__ == "__main__":

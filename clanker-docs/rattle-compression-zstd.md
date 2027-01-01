@@ -716,3 +716,63 @@ guest inlined the executor and made ten direct calls to repeat,
 with two more from dictionary recursion. Its ring function contained
 45 vector loads and 45 stores. These counts and physical snapshots
 come from execution, separate from the logical copy theorem.
+
+A later complete execution audit rejected all 12 mutations in both
+proofs. The restored executable and harness matched the digests from
+the start of that run,
+`1117e4f847fa02e514590afcdb1f02b35caa0d0b4da945920fb1a0cf7e8a00c6`
+and `b939c41292c70b5186bff755e9ba8271884cff91a178b34bf642cb2f1b62543b`.
+The response and GDB counts were unchanged.
+
+#### From a block header through sequence execution
+
+```sh
+python3 -B audit/ruzstd_block.py "$probe" --gdb gdb
+```
+
+The [block client](../scripts/rattle/translator/audit/ruzstd_block.py)
+uses the validator release selection. In a private copy of the pinned
+reader, two helper boundaries immediately follow successful
+`read_exact` calls. The first contract covers all three header bytes,
+including the last flag, reserved type, the 128 KiB limit, raw sizes,
+the one-byte RLE input, the unknown regenerated size of a compressed
+block, the reset and the next decoder state. The second follows the
+compressed body from the literal header to the trailing literal copy.
+
+For that second theorem, the loaded length agrees with the header
+and is at most 131,072. It needs at least 33 address bits, a positive
+first repeat offset, ready FSE state and a usable previous Huffman
+table if present. The capacity condition uses the literal count and
+all match lengths determined by the input. Their sum must fit u32
+and the preallocated buffer and output counter must have room.
+There is no assumption that each offset can be satisfied. A malformed
+literal header, insufficient payload, a truncated sequence header,
+an entropy failure and an impossible match leave different parts of
+scratch updated. The error constructors record these distinctions.
+With no sequences, extra bytes fail before touching the history or
+clearing the old sequence vector. This path reports eight times the
+number of remaining bytes.
+
+The model checks 658 sessions with 1,423 header and body requests.
+There are 47 failed headers, 243 raw, 228 RLE and 905 compressed
+blocks. Of all requests 1,058 succeed and 365 fail. They include
+111,142 decoded sequences, a block producing exactly 128 KiB, the
+one-, two- and three-byte count boundaries, both reverse readers,
+truncated transfers, history wrap and reuse after failures. Replies
+include the unread suffix, header and state, diagnostics, retained
+literals, sequences and entropy tables, the offsets and the entire
+physical ring. The 16,041,864 bytes agree twice across the original,
+staged and indexed Rust controls and the raw and strict guests.
+Their SHA-256 is
+`a4da6bd9571b9555dd81b3ad913be63ea0efa8e8d5386269aa8bb0042486049d`.
+
+The measured strict executable and harness digests were
+`92ebc25aaab8a5e3bdf7155695ecdf7415cf5e056c2832ebaea5b90168675723`
+and `c84279350a0ebba7c7f368416916184e58bf30b28aa2f4295bea8dfdf7e0d9dc`.
+For four sessions GDB saw eight literal decodes, seven sequence
+decodes, six executor calls and five repeats in the raw guest.
+The indexed guest inlined the literal and execution helpers. It made
+eight calls to the checked body, seven to the sequence decoder and
+five each to ring extension and repeat. Reader transfers, allocations,
+raw and RLE body handling, spare capacity writes and correspondence
+to the original pointer operations remain runtime comparisons.

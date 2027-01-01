@@ -5,7 +5,7 @@ from Prim.Native.Nat use suc, zero, ◌^◌
 from RattleLanguage.Target use address_space
 from RattleGenerated.Prelude use usize_bits
 from Rattle.ruzstd.specs use RunTrace, RunLiterals, RunMatch, more_run, start_run, distance, need_literals, bad_distance, RunFailed
-use Rattle.ruzstd.types as exec_types
+use Rattle.ruzstd.types as weight_types
 
 match_ceiling : (qs : List RunSeq) (i n : ℕ) → i ≤ n → match_total qs i ≤ match_total qs n
 match_ceiling qs i zero le = grind
@@ -127,7 +127,7 @@ decoding-sequence_execution-execute_sequences-returns-then-high-len-clause-faile
     let prev = k.loop-idx.invariant plan in
     let row = get_elem?-eq-get_or s.sequences (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
     let failure : RunFailed s k.args.scratch.new
-        (exec_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
+        (weight_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
             (p + q.ll) (length s.literals_buffer)) = need_literals j p q
         (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
     grind (default_tactic)

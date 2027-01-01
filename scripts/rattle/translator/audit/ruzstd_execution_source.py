@@ -25,18 +25,18 @@ def observe(src, *, indexed=False, verified=False):
             out.write("\n" + extra)
 
 
-def controls(work, original, generated):
+def controls(work, original, generated, *, observer=observe):
     src = work / "indexed/src"
     shutil.copytree(generated / "src", src)
     for name, text in zip(("ringbuffer", "decode_buffer"), strict.project(src / "decoding"), strict=True):
         (src / ("decoding/" + name + ".rs")).write_text(text)
-    observe(src, indexed=True)
+    observer(src, indexed=True)
     roots = {}
     for name, pkg, extra in [("rust_original", original, "Readme.md"), ("rust_staged", generated, "BUILD.bazel")]:
         root = work / name / "ruzstd"
         shutil.copytree(pkg / "src", root / "src")
         shutil.copyfile(pkg / extra, root / extra)
-        observe(root / "src")
+        observer(root / "src")
         roots[name] = root
     roots["rust_indexed"] = src.parent
     return roots

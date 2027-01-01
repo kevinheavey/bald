@@ -1,0 +1,392 @@
+from Rattle.ruzstd.specs use SeqBlock, SeqHeader, LSection, RawInput, RunInput, LiteralInput, ReadyBlock, lit_count, lit_width, seq_bytes, seq_payload
+from Rattle.ruzstd.specs use seq_need, no_header, short_header, wrong_size, wrong_literals, no_sequences_header, extra_sequence_bytes
+from Rattle.ruzstd.specs use wrong_sequences, failed_execution, BlockPrefix, BlockStopped, BeforeSequences, Still
+from Rattle.ruzstd.specs use RunScratch, RunPlan, run_room, run_size, output_size, header_bytes, section_type
+from Rattle.ruzstd.specs use literal_run, BlockLiterals, LitParts, lit_payload, block_first, block_run, initial_seq, RunComplete
+
+-- Every decoded offset contains a leading one. The executor needs the
+-- fact for *all* records, including a zero-literal repeat code.
+offsets_valid : (t : SeqTables) (xs : List ℕ) (n p : ℕ) (out : List RunSeq)
+    (i : ℕ) (ll ml of : Row) → SeqTrace t xs n p out i ll ml of →
+    (j : ℕ) → j < length out → 0 < (get_seq out j).of
+offsets_valid t xs n p out i ll ml of history =
+    elim history as (λ qs _ _ _ _ _. (j : ℕ) → j < length qs → 0 < (get_seq qs j).of) [
+      | open_seq start l m o init ↦ λ j lt. grind lengths
+      | push_seq qs a b l m o l2 m2 o2 (path → valid) left fits changed ↦ λ j lt.
+          let row = seq_at t xs a l m o in
+          let end = row ∷ [] in
+          let z : RunSeq = record { ll = 0; ml = 0; of = 0; } in
+          let nonzero : 0 < row.of = grind (positive (actual_code t.of_rle o)) in
+          grind (valid j, lengths, get_or-append qs end z j, get_or-append_right qs end z j)
+    ]
+
+offsets_ready : (h : SeqHeader) (xs : List ℕ) (old t : SeqTables) (qs : List RunSeq) →
+    SeqBlock h xs old t qs → (j : ℕ) → j < length qs → 0 < (get_seq qs j).of
+offsets_ready h xs old t qs block =
+    let prefix = block.2 in
+    let b = prefix.1 in let last = prefix.2 in
+    let written : WrittenSeq t b h.num_sequences qs last = prefix.9 in
+    offsets_valid t b.source.now h.num_sequences (AtBit b) qs (AtBit last)
+        written.0 written.1 written.2 written.3
+
+-- All literal headers have bounded fields, even for a malformed
+-- compressed payload. RLE has a single payload byte.
+field_bound : (xs : List ℕ) (i w n : ℕ) → w ≤ n → forward_bits xs i w < 2 ^ n
+field_bound xs i w n small =
+    omega (mod-lt (of_little_endian xs / 2 ^ i) (positive w), limit w n small)
+
+-- Recover the compressed-stream preconditions from the header without
+-- requiring the Huffman payload itself to decode successfully.
+coded_input : (n : ℕ) (s : RunScratch) (max : ℕ) (h : LSection) (src out : List ℕ) →
+    ReadyBlock n s max → LitParts s.block_content_buffer h →
+    2 ≤ block_first s.block_content_buffer % 4 →
+    src ≡ lit_payload s.block_content_buffer → out ≡ [] → CompressedInput h s.huf.table src out max
+coded_input n s max h src out ready parts coded slice clear =
+    let xs = s.block_content_buffer in let b = block_first xs in
+    let w = 4 * header_bytes b - 2 in
+    let compressed = field_bound xs (4 + w) w 18 grind in
+    let original = field_bound xs 4 w 20 grind in
+    (grind, λ tree have. ready.3 have, λ k found. grind lengths,
+     λ p found. grind, grind, grind lengths, grind)
+
+-- The same literal observation is retained by a later header, sequence
+-- or execution failure. Establish it once for all four block exits.
+assemble_literals : (n : ℕ) (s : RunScratch) (max : ℕ) (h : LSection)
+    (src start out : List ℕ) (t : weight_types.decoding-scratch-HuffmanScratch) →
+    let xs = s.block_content_buffer in let b = block_first xs in
+    ReadyBlock n s max → LitParts xs h → src ≡ lit_payload xs → start ≡ [] →
+    length out ≡ lit_count xs →
+    (b % 4 ≡ 0 → t ≡ s.huf × out ≡ src) →
+    (b % 4 ≡ 1 → t ≡ s.huf × out ≡ literal_run src (lit_count xs)) →
+    (CompressedInput h s.huf.table src start max →
+        UsableHuff t.table × LiteralEnd h s.huf.table src start t.table out) →
+    (z : RunScratch) → z.huf ≡ t → z.literals_buffer ≡ out → BlockLiterals s z
+assemble_literals n s max h src start out t ready parts slice clear size raw run decode z tab body =
+    (grind, parts.1, grind, grind, λ coded.
+        let payload = decode (coded_input n s max h src start ready parts coded slice clear) in
+        (h, parts, grind, grind))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-ends {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-ends-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-ends k ok =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let qs = k.borrow-decode_sequences-then-num_sequences-ne0.new in
+    let t = k.borrow-decode_sequences.new in
+    let more : 0 < h.num_sequences = grind (default_tactic) in
+    let wire = k.checked_subslice-raw-3.result.now in
+    let decoded = k.decode_sequences.ensures.success (grind (default_tactic)) (grind (default_tactic)) in
+    let block : SeqBlock h (seq_payload xs) s.fse t qs = grind (default_tactic) in
+    let room = ok.6.1 h t qs (grind (default_tactic)) more block in
+    let valid = offsets_ready h (seq_payload xs) s.fse t qs block in
+    grind (default_tactic)
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-allowed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-allowed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-allowed k bad ok =
+    bad (decoding-block_decoder-impl-BlockDecoder-loaded-execute_sequences-ends k ok)
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-push-ends {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-push-ends-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-push-ends k ok =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let room = ok.6.0 (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-push-allowed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-push-allowed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-push-allowed k bad ok =
+    bad (decoding-block_decoder-impl-BlockDecoder-loaded-push-ends k ok)
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-clause-success {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-clause-success-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-clause-success k ok success =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let target = k.args.workspace.new in
+    let section = k.borrow-parse_from_header.new in
+    let valid_header : SeqComplete (seq_bytes xs) initial_seq h = grind (default_tactic) in
+    let prepared = assemble_literals k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new k.borrow-decode_literals-2.new
+        k.borrow-decode_literals.new ok (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic))
+        (λ raw. grind (default_tactic, take_of_length-le)) (λ run. grind (default_tactic))
+        (λ accepted.
+            let payload = k.decode_literals-bytes_used_in_literals_section.ensures.decoded accepted
+                k.in_ok-bytes_used_in_literals_section.field-0 k.in_ok-bytes_used_in_literals_section.is in
+            (payload.2, payload.3)) in
+    elim k.if-num_sequences-ne0.branch [
+      | inl active ↦
+          let qs = active.borrow-decode_sequences-then-num_sequences-ne0.new in
+          let t = active.borrow-decode_sequences.new in
+          let more : 0 < h.num_sequences = grind (default_tactic) in
+          let wire = k.checked_subslice-raw-3.result.now in
+          let decoded = active.decode_sequences.ensures.success (grind (default_tactic)) (grind (default_tactic)) in
+          let block : SeqBlock h (seq_payload xs) s.fse t qs = grind (default_tactic) in
+          let room = ok.6.1 h t qs (grind (default_tactic)) more block in
+          let valid = offsets_ready h (seq_payload xs) s.fse t qs block in
+          let prior : RunScratch = record {
+              huf = k.borrow-decode_literals.new; fse = t; buffer = s.buffer; offset_hist = s.offset_hist;
+              literals_buffer = k.borrow-decode_literals-2.new; sequences = qs; block_content_buffer = xs;
+          } in
+          let plan : RunPlan prior (2 ^ usize_bits) = grind (default_tactic) in
+          let same = active.execute_sequences.ensures.fixed plan in
+          let completed = active.execute_sequences.ensures.written plan (grind (default_tactic)) in
+          let eq : prior ≡ block_run s target = grind only (same.0, same.1, same.3, same.4) in
+          let done = subst (λ z. RunComplete z target) eq completed in
+          let size = active.execute_sequences.ensures.size plan (grind only active.in_ok-execute_sequences.is) in
+          let decoded_lits = prepared target same.3 same.1 in
+          (same.5, decoded_lits, same.2, grind only (eq, size),
+           (h, valid_header, inr (more, grind only (same.4, same.0, block), done)))
+      | inr empty ↦
+          let room = ok.6.0 (grind (default_tactic)) (grind (default_tactic)) in
+          let decoded_lits = prepared target (grind (default_tactic)) (grind (default_tactic)) in
+          (grind (default_tactic), decoded_lits, grind (default_tactic), grind (default_tactic),
+           (h, valid_header, inl (grind (default_tactic))))
+    ]
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_literals_header-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_literals_header-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_literals_header-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let target = k.args.workspace.new in
+    let why = k.in_err-bytes_in_literals_header.field-0 in
+    let parsed = k.parse_from_header-bytes_in_literals_header.ensures in
+    let n = length xs in
+    let w = header_bytes (block_first xs) in
+    let empty : n ≡ 0 → BlockStopped s target e = λ nothing.
+        let rejected = parsed.empty (grind (default_tactic)) in
+        let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.LiteralsSectionParseError (weight_types.decoding-errors-LiteralsSectionParseError.GetBitsError (weight_types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits 2 0))) =
+        no_header nothing (grind (default_tactic)) in
+        grind (default_tactic) in
+    let small : 0 < n → BlockStopped s target e = λ has.
+        let result = parsed.size (grind (default_tactic)) (grind (default_tactic)) in
+        let missing : n < w = grind (default_tactic) in
+        let rejected = result.1 (grind (default_tactic)) in
+        let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.LiteralsSectionParseError
+            (weight_types.decoding-errors-LiteralsSectionParseError.NotEnoughBytes n w)) =
+            short_header n w refl refl has missing (grind (default_tactic)) in
+        grind (default_tactic) in
+    (grind (default_tactic), grind only (empty, small))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-len-upper_limit_for_literals-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-len-upper_limit_for_literals-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-len-upper_limit_for_literals-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let target = k.args.workspace.new in
+    let n = k.len-then-len-upper_limit_for_literals.result in
+    let w = k.match-compressed_size.upper_limit_for_literals in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.MalformedSectionHeader w n) =
+        wrong_size n w (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    (grind (default_tactic), grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_used_in_literals_section-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_used_in_literals_section-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_used_in_literals_section-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let target = k.args.workspace.new in
+    let why = k.in_err-bytes_used_in_literals_section.field-0 in
+    let section = k.borrow-parse_from_header.new in
+    let coded : 2 ≤ block_first xs % 4 = grind (default_tactic) in
+    let parts : LitParts xs section = grind (default_tactic) in
+    let payload_bytes : k.checked_subslice-raw_literals.result.now ≡ lit_payload xs =
+        grind (default_tactic) in
+    let clear : k.borrow-clear.new ≡ [] = grind (default_tactic) in
+    let accepted = coded_input k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new ok parts coded payload_bytes clear in
+    let rejected = k.decode_literals-bytes_used_in_literals_section.ensures.failed
+        accepted why k.in_err-bytes_used_in_literals_section.is in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.DecompressLiteralsError why) =
+        wrong_literals section why parts coded (grind (default_tactic)) (grind (default_tactic)) in
+    (grind (default_tactic), grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_sequence_header-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_sequence_header-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-bytes_in_sequence_header-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let target = k.args.workspace.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let section = k.borrow-parse_from_header.new in
+    let prepared = assemble_literals k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new k.borrow-decode_literals-2.new
+        k.borrow-decode_literals.new ok (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic))
+        (λ raw. grind (default_tactic, take_of_length-le)) (λ run. grind (default_tactic))
+        (λ accepted.
+            let payload = k.decode_literals-bytes_used_in_literals_section.ensures.decoded accepted
+                k.in_ok-bytes_used_in_literals_section.field-0 k.in_ok-bytes_used_in_literals_section.is in
+            (payload.2, payload.3)) in
+    let decoded_lits = prepared target (grind (default_tactic)) (grind (default_tactic)) in
+    let why = k.in_err-bytes_in_sequence_header.field-0 in
+    let rejected = k.parse_from_header-bytes_in_sequence_header.ensures.short
+        why k.in_err-bytes_in_sequence_header.is in
+    let n = length (seq_bytes xs) in let need = seq_need (seq_bytes xs) in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.SequencesHeaderParseError (weight_types.decoding-errors-SequencesHeaderParseError.NotEnoughBytes need n)) =
+        no_sequences_header n need refl refl (grind (default_tactic)) decoded_lits (grind (default_tactic)) in
+    (grind (default_tactic), grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-not-is_empty-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-not-is_empty-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-then-not-is_empty-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let target = k.args.workspace.new in
+    let section = k.borrow-parse_from_header.new in
+    let valid_header : SeqComplete (seq_bytes xs) initial_seq h = grind (default_tactic) in
+    let prepared = assemble_literals k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new k.borrow-decode_literals-2.new
+        k.borrow-decode_literals.new ok (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic))
+        (λ raw. grind (default_tactic, take_of_length-le)) (λ run. grind (default_tactic))
+        (λ accepted.
+            let payload = k.decode_literals-bytes_used_in_literals_section.ensures.decoded accepted
+                k.in_ok-bytes_used_in_literals_section.field-0 k.in_ok-bytes_used_in_literals_section.is in
+            (payload.2, payload.3)) in
+    let decoded_lits = prepared target (grind (default_tactic)) (grind (default_tactic)) in
+    let prefix : BlockPrefix s target h = (decoded_lits, valid_header) in
+    let remaining = length (seq_payload xs) in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.DecodeSequenceError (weight_types.decoding-errors-DecodeSequenceError.ExtraBits (int_of_nat (remaining * 8)))) =
+        extra_sequence_bytes h remaining prefix (grind (default_tactic)) (grind (default_tactic)) refl (grind (default_tactic)) in
+    (grind (default_tactic), grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-decode_sequences-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-decode_sequences-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-decode_sequences-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let target = k.args.workspace.new in
+    let section = k.borrow-parse_from_header.new in
+    let valid_header : SeqComplete (seq_bytes xs) initial_seq h = grind (default_tactic) in
+    let prepared = assemble_literals k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new k.borrow-decode_literals-2.new
+        k.borrow-decode_literals.new ok (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic))
+        (λ raw. grind (default_tactic, take_of_length-le)) (λ run. grind (default_tactic))
+        (λ accepted.
+            let payload = k.decode_literals-bytes_used_in_literals_section.ensures.decoded accepted
+                k.in_ok-bytes_used_in_literals_section.field-0 k.in_ok-bytes_used_in_literals_section.is in
+            (payload.2, payload.3)) in
+    let decoded_lits = prepared target (grind (default_tactic)) (grind (default_tactic)) in
+    let prefix : BlockPrefix s target h = (decoded_lits, valid_header) in
+    let why = k.in_err-decode_sequences.field-0 in
+    let rejected = k.decode_sequences.ensures.failed (grind (default_tactic))
+        why k.in_err-decode_sequences.is in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.DecodeSequenceError why) =
+        wrong_sequences h why prefix (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    (grind (default_tactic), grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-execute_sequences-clause-failed {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-execute_sequences-clause-failed-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-loaded-returns-in_err-execute_sequences-clause-failed k ok e err =
+    let s = k.args.workspace.old in
+    let xs = s.block_content_buffer in
+    let h = k.borrow-parse_from_header-2.new in
+    let rest = k.checked_subslice-raw-2.result.now in
+    let n = k.in_ok-bytes_in_sequence_header.field-0 in
+    let header = k.parse_from_header-bytes_in_sequence_header.ensures.success n
+        k.in_ok-bytes_in_sequence_header.is in
+    let boundary : rest ≡ seq_bytes xs = grind (default_tactic) in
+    let lit : length k.borrow-decode_literals-2.new ≡ lit_count xs = grind (default_tactic) in
+    let target = k.args.workspace.new in
+    let section = k.borrow-parse_from_header.new in
+    let valid_header : SeqComplete (seq_bytes xs) initial_seq h = grind (default_tactic) in
+    let prepared = assemble_literals k.args.header.now.content_size s (2 ^ usize_bits) section
+        k.checked_subslice-raw_literals.result.now k.borrow-clear.new k.borrow-decode_literals-2.new
+        k.borrow-decode_literals.new ok (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic))
+        (λ raw. grind (default_tactic, take_of_length-le)) (λ run. grind (default_tactic))
+        (λ accepted.
+            let payload = k.decode_literals-bytes_used_in_literals_section.ensures.decoded accepted
+                k.in_ok-bytes_used_in_literals_section.field-0 k.in_ok-bytes_used_in_literals_section.is in
+            (payload.2, payload.3)) in
+    let why = k.in_err-execute_sequences.field-0 in
+    let qs = k.borrow-decode_sequences-then-num_sequences-ne0.new in
+    let t = k.borrow-decode_sequences.new in
+    let more : 0 < h.num_sequences = grind (default_tactic) in
+    let wire = k.checked_subslice-raw-3.result.now in
+    let decoded = k.decode_sequences.ensures.success (grind (default_tactic)) (grind (default_tactic)) in
+    let block : SeqBlock h (seq_payload xs) s.fse t qs = grind (default_tactic) in
+    let room = ok.6.1 h t qs (grind (default_tactic)) more block in
+    let valid = offsets_ready h (seq_payload xs) s.fse t qs block in
+    let prior : RunScratch = record {
+        huf = k.borrow-decode_literals.new; fse = t; buffer = s.buffer; offset_hist = s.offset_hist;
+        literals_buffer = k.borrow-decode_literals-2.new; sequences = qs; block_content_buffer = xs;
+    } in
+    let plan : RunPlan prior (2 ^ usize_bits) = grind (default_tactic) in
+    let same = k.execute_sequences.ensures.fixed plan in
+    let rejected = k.execute_sequences.ensures.failed plan why k.in_err-execute_sequences.is in
+    let eq : prior ≡ block_run s target = grind only (same.0, same.1, same.3, same.4) in
+    let stopped = subst (λ z. RunFailed z target why) eq rejected in
+    let decoded_lits = prepared target same.3 same.1 in
+    let emitted : BlockStopped s target (weight_types.decoding-errors-DecompressBlockError.ExecuteSequencesError why) =
+        failed_execution h why (decoded_lits, valid_header) more (grind only (same.4, same.0, block)) same.2 stopped in
+    (same.5, grind (default_tactic))
+
+pub decoding-block_decoder-impl-BlockDecoder-is_last-returns {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-is_last-returns-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-is_last-returns k =
+    grind (default_tactic, bit_and-two-pow-sub-one 1 k.element-self-header_buffer.value,
+           get_elem?-eq-get_or k.args.self.now.header_buffer 0 {n = 0} (grind (default_tactic)))
+
+pub decoding-block_decoder-impl-BlockDecoder-block_type-returns {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-block_type-returns-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-block_type-returns k =
+    let tag = k.element-self-header_buffer.value / 2 in
+    grind (default_tactic, bit_and-two-pow-sub-one 2 tag, mod-lt tag (two-pow-pos 2),
+           get_elem?-eq-get_or k.args.self.now.header_buffer 0 {n = 0} (grind (default_tactic)))
+
+pub decoding-block_decoder-impl-BlockDecoder-block_content_size_unchecked-returns {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-block_content_size_unchecked-returns-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-block_content_size_unchecked-returns k =
+    let xs = k.args.self.now.header_buffer in
+    let a = k.from.result in let b = k.from-2.result in let c = k.from-3.result in
+    let first : a < 2 ^ 5 = grind (default_tactic) in
+    let second : bit_or a (b * 32) ≡ a + b * 32 =
+        grind (bit_or_comm, mul-two-pow-bit_or 5 b a first) in
+    let small : a + b * 32 < 2 ^ 13 = grind (default_tactic) in
+    let full : bit_or (a + b * 32) (c * 8192) ≡ a + b * 32 + c * 8192 =
+        grind (bit_or_comm, mul-two-pow-bit_or 13 c (a + b * 32) small) in
+    grind (default_tactic, get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)),
+           get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)),
+           get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)))

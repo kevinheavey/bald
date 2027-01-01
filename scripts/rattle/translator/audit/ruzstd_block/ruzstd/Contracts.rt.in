@@ -1,0 +1,71 @@
+// loaded
+        total_if { specs.ReadyBlock header.now.content_size workspace.old (2 ^ usize_bits) }
+        panics_only_if { specs.ReadyBlock header.now.content_size workspace.old (2 ^ usize_bits) → ⊥ }
+        ensures success {
+            specs.ReadyBlock header.now.content_size workspace.old (2 ^ usize_bits) → result ≡ Ok tt →
+            specs.BlockDone workspace.old workspace.new
+        }
+        ensures failed {
+            specs.ReadyBlock header.now.content_size workspace.old (2 ^ usize_bits) →
+            (e : _) → result ≡ Err e →
+            workspace.new.block_content_buffer ≡ workspace.old.block_content_buffer
+            × specs.BlockStopped workspace.old workspace.new e
+        }
+
+// parsed
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures ready {
+            let b = self.old.header_buffer in let tag = specs.block_tag b in let size = specs.block_size_field b in
+            tag < 3 → size ≤ 131072 →
+            let h : types.blocks-block-BlockHeader = record {
+                last_block = eqb (get_or b 0 0 % 2) 1;
+                block_type = specs.block_kind b;
+                decompressed_size = cond (eqb tag 2) 0 size;
+                content_size = cond (eqb tag 1) 1 size;
+            } in
+            result ≡ Ok (h, 3)
+            × self.new.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody
+            × self.new.header_buffer ≡ [ 0, 0, 0 ]
+        }
+        ensures reserved {
+            specs.block_tag self.old.header_buffer ≡ 3 →
+            result ≡ Err types.decoding-errors-BlockHeaderReadError.FoundReservedBlock
+            × self.new ≡ self.old
+        }
+        ensures oversized {
+            let b = self.old.header_buffer in let size = specs.block_size_field b in
+            specs.block_tag b < 3 → 131072 < size →
+            result ≡ Err (types.decoding-errors-BlockHeaderReadError.BlockSizeError
+                (types.decoding-errors-BlockSizeError.BlockSizeTooLarge size))
+            × self.new ≡ self.old
+        }
+
+// reset_buffer
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { self.new.header_buffer ≡ [ 0, 0, 0 ] × self.new.internal_state ≡ self.old.internal_state }
+
+// is_last
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ eqb (get_or self.now.header_buffer 0 0 % 2) 1 }
+
+// block_type
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ Ok (specs.block_kind self.now.header_buffer) }
+
+// block_content_size
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            let n = specs.block_size_field self.now.header_buffer in
+            (n ≤ 131072 → result ≡ Ok n)
+            × (131072 < n → result ≡ Err (types.decoding-errors-BlockSizeError.BlockSizeTooLarge n))
+        }
+
+// block_content_size_unchecked
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ specs.block_size_field self.now.header_buffer }

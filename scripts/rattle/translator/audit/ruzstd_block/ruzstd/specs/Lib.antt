@@ -1,0 +1,148 @@
+use Rattle.ruzstd.types as row_types
+from Prim.Native.Nat use ◌^◌
+from native.List use get_or
+
+-- Use the forward header fields to locate the sequence payload and
+-- express capacity independently of the state constructed by the code.
+abbrev pub lit_count : List ℕ → ℕ
+lit_count xs =
+    let b = get_or xs 0 0 in let n = header_bytes b in
+    cond (leb (b % 4) 1)
+        (cond (eqb n 1) (forward_bits xs 3 5) (forward_bits xs 4 (8 * n - 4)))
+        (forward_bits xs 4 (4 * n - 2))
+
+abbrev pub lit_width : List ℕ → ℕ
+lit_width xs =
+    let b = get_or xs 0 0 in let w = 4 * header_bytes b - 2 in
+    cond (eqb (b % 4) 0) (lit_count xs)
+        (cond (eqb (b % 4) 1) 1 (forward_bits xs (4 + w) w))
+
+abbrev pub seq_bytes : List ℕ → List ℕ
+seq_bytes xs = drop (lit_width xs) (drop (header_bytes (get_or xs 0 0)) xs)
+
+abbrev pub seq_payload : List ℕ → List ℕ
+seq_payload xs = let rest = seq_bytes xs in drop (seq_width rest) rest
+
+abbrev pub BlockRoom : RunScratch → Type 0
+BlockRoom s =
+    let xs = s.block_content_buffer in let rest = seq_bytes xs in let ls = lit_count xs in
+    (seq_count rest ≡ 0 → seq_width rest ≡ length rest → run_room s.buffer ls)
+    × ((h : SeqHeader) (t : SeqTables) (qs : List RunSeq) →
+        let init : SeqHeader = record { num_sequences = 0; modes = None; } in
+        SeqComplete rest init h → 0 < h.num_sequences → SeqBlock h (seq_payload xs) s.fse t qs →
+        let n = ls + match_total qs (length qs) in n < 2 ^ 32 × run_room s.buffer n)
+
+abbrev pub ReadyBlock : ℕ → RunScratch → ℕ → Type 0
+ReadyBlock n s max =
+    2 ^ 33 ≤ max × length s.block_content_buffer ≡ n × n ≤ 131072
+    × (0 < s.huf.table.max_num_bits → UsableHuff s.huf.table)
+    × SeqReady s.fse × 0 < get_or s.offset_hist 0 0
+    × BlockRoom s
+
+abbrev pub block_first : List ℕ → ℕ
+block_first xs = get_or xs 0 0
+
+abbrev pub lit_payload : List ℕ → List ℕ
+lit_payload xs = take (lit_width xs) (drop (header_bytes (block_first xs)) xs)
+
+abbrev pub LitParts : List ℕ → LSection → Type 0
+LitParts xs h =
+    let b = block_first xs in let size = header_bytes b in
+    0 < length xs × size + lit_width xs ≤ length xs
+    × h.ls_type ≡ section_type b × h.regenerated_size ≡ lit_count xs
+    × (b % 4 ≤ 1 → h.compressed_size ≡ None × h.num_streams ≡ None)
+    × (2 ≤ b % 4 → h.compressed_size ≡ Some (lit_width xs)
+        × h.num_streams ≡ Some (cond (eqb (b / 4 % 4) 0) 1 4))
+
+abbrev pub BlockLiterals : RunScratch → RunScratch → Type 0
+BlockLiterals s t =
+    let xs = s.block_content_buffer in let src = lit_payload xs in let b = block_first xs in
+    let out = t.literals_buffer in let old = s.huf.table in
+    length out ≡ lit_count xs × header_bytes b + lit_width xs ≤ length xs
+    × (b % 4 ≡ 0 → t.huf ≡ s.huf × out ≡ src)
+    × (b % 4 ≡ 1 → t.huf ≡ s.huf × out ≡ literal_run src (lit_count xs))
+    × (2 ≤ b % 4 → (h : LSection) × LitParts xs h × UsableHuff t.huf.table
+        × LiteralEnd h old src [] t.huf.table out)
+
+abbrev pub initial_seq : SeqHeader
+initial_seq = record { num_sequences = 0; modes = None; }
+
+abbrev pub block_run : RunScratch → RunScratch → RunScratch
+block_run s t = record {
+    huf = t.huf; fse = t.fse; literals_buffer = t.literals_buffer; sequences = t.sequences;
+    offset_hist = s.offset_hist; buffer = s.buffer; block_content_buffer = s.block_content_buffer;
+}
+
+abbrev pub BlockDone : RunScratch → RunScratch → Type 0
+BlockDone s t =
+    let xs = s.block_content_buffer in let rest = seq_bytes xs in
+    let ready = block_run s t in
+    t.block_content_buffer ≡ xs × BlockLiterals s t × run_fixed s.buffer t.buffer
+    × run_size t.buffer ≡ run_size s.buffer + output_size ready
+    × ((h : SeqHeader) × SeqComplete rest initial_seq h
+        × ((h.num_sequences ≡ 0 × length rest ≡ seq_width rest × t.fse ≡ s.fse × t.sequences ≡ []
+            × t.offset_hist ≡ s.offset_hist × run_added s.buffer t.buffer t.literals_buffer)
+        ⊎ (0 < h.num_sequences × SeqBlock h (seq_payload xs) s.fse t.fse t.sequences × RunComplete ready t)))
+
+abbrev pub BlockError : Type 0
+BlockError = row_types.decoding-errors-DecompressBlockError
+
+abbrev pub Still : RunScratch → RunScratch → Type 0
+Still s t = t.buffer ≡ s.buffer × t.offset_hist ≡ s.offset_hist
+
+abbrev pub BeforeSequences : RunScratch → RunScratch → Type 0
+BeforeSequences s t = Still s t × t.fse ≡ s.fse × t.sequences ≡ s.sequences
+
+abbrev pub BlockPrefix : RunScratch → RunScratch → SeqHeader → Type 0
+BlockPrefix s t h =
+    BlockLiterals s t × SeqComplete (seq_bytes s.block_content_buffer) initial_seq h
+
+-- Error variants fix the decoder phase. A short literal header never
+-- clears the old scratch Vec. Sequence decoding can change tables and
+-- output records without touching the ring or repeat offsets.
+pub data BlockStopped (s t : RunScratch) : BlockError → Type 0 where
+  no_header : length s.block_content_buffer ≡ 0 → s ≡ t →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.LiteralsSectionParseError
+        (row_types.decoding-errors-LiteralsSectionParseError.GetBitsError
+            (row_types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits 2 0)))
+  short_header : (n w : ℕ) → n ≡ length s.block_content_buffer →
+    w ≡ header_bytes (block_first s.block_content_buffer) → 0 < n → n < w → s ≡ t →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.LiteralsSectionParseError
+        (row_types.decoding-errors-LiteralsSectionParseError.NotEnoughBytes n w))
+  wrong_size : (n w : ℕ) →
+    n + header_bytes (block_first s.block_content_buffer) ≡ length s.block_content_buffer →
+    w ≡ lit_width s.block_content_buffer → n < w → s ≡ t →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.MalformedSectionHeader w n)
+  wrong_literals : (h : LSection) (e : LError) → LitParts s.block_content_buffer h →
+    2 ≤ block_first s.block_content_buffer % 4 → BeforeSequences s t →
+    LiteralError h s.huf.table (lit_payload s.block_content_buffer) [] t.huf.table t.literals_buffer e →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.DecompressLiteralsError e)
+  no_sequences_header : (n need : ℕ) →
+    n ≡ length (seq_bytes s.block_content_buffer) → need ≡ seq_need (seq_bytes s.block_content_buffer) →
+    n < seq_width (seq_bytes s.block_content_buffer) → BlockLiterals s t → BeforeSequences s t →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.SequencesHeaderParseError
+        (row_types.decoding-errors-SequencesHeaderParseError.NotEnoughBytes need n))
+  extra_sequence_bytes : (h : SeqHeader) (n : ℕ) → BlockPrefix s t h → h.num_sequences ≡ 0 →
+    BeforeSequences s t → n ≡ length (seq_payload s.block_content_buffer) → 0 < n →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.DecodeSequenceError
+        (row_types.decoding-errors-DecodeSequenceError.ExtraBits (int_of_nat (n * 8))))
+  wrong_sequences : (h : SeqHeader) (e : SeqError) → BlockPrefix s t h → 0 < h.num_sequences → Still s t →
+    SeqBlockError h (seq_payload s.block_content_buffer) s.fse t.fse s.sequences t.sequences e →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.DecodeSequenceError e)
+  failed_execution : (h : SeqHeader) (e : RunError) → BlockPrefix s t h → 0 < h.num_sequences →
+    SeqBlock h (seq_payload s.block_content_buffer) s.fse t.fse t.sequences → run_fixed s.buffer t.buffer →
+    RunFailed (block_run s t) t e →
+    BlockStopped s t (row_types.decoding-errors-DecompressBlockError.ExecuteSequencesError e)
+
+abbrev pub block_size_field : List ℕ → ℕ
+block_size_field b = get_or b 0 0 / 8 + 32 * get_or b 1 0 + 8192 * get_or b 2 0
+
+abbrev pub block_tag : List ℕ → ℕ
+block_tag b = get_or b 0 0 / 2 % 4
+
+abbrev pub block_kind : List ℕ → row_types.blocks-block-BlockType
+block_kind b =
+    let t = block_tag b in
+    cond (eqb t 0) row_types.blocks-block-BlockType.Raw
+        (cond (eqb t 1) row_types.blocks-block-BlockType.RLE
+            (cond (eqb t 2) row_types.blocks-block-BlockType.Compressed row_types.blocks-block-BlockType.Reserved))
