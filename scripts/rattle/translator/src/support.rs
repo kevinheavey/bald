@@ -21,6 +21,7 @@ pub struct Library {
 pub fn libraries(root: &Path, package: &Path) -> Result<Vec<Library>> {
     use crate::{buffers, cpu, errno, forward, initialized::methods, join, path_prefix, slice_ptr, system, vectors};
     use Boundary::{Foreign, Rattle};
+    use methods::parts;
     let mut found = Vec::new();
     for (name, field, boundary, label) in [
         (vectors::NAME, "vector_library", Rattle, vectors::dependency(root, package)?),
@@ -63,6 +64,7 @@ pub fn libraries(root: &Path, package: &Path) -> Result<Vec<Library>> {
             dependency(root, package, crate::rename::MANIFEST, crate::rename::NAME)?,
         ),
         (errno::NAME, "errno_library", Foreign, dependency(root, package, errno::MANIFEST, errno::NAME)?),
+        (parts::NAME, "vec_parts_library", Rattle, dependency(root, package, parts::MANIFEST, parts::NAME)?),
         (methods::NAME, "initialized_library", Rattle, dependency(root, package, methods::MANIFEST, methods::NAME)?),
         (
             path_prefix::NAME,

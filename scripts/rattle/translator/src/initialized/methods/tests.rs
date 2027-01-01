@@ -166,3 +166,117 @@ fn main() {
         ],
     )
 }
+
+#[test]
+fn vector_parts_select_owned_global_buffers_only() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let graph = Graph::new();
+    let resolver = Resolver::new(&graph)?;
+    let source = r#"#![deny(unused_imports, unfulfilled_lint_expectations)]
+use std::vec::Vec as Buffer;
+pub struct Owner<T>(Buffer<T>);
+impl<T> Owner<T> {
+    pub fn take(self) -> (*mut T, usize, usize) { self.0.into_raw_parts() }
+}
+pub struct Other;
+impl Other { pub fn into_raw_parts(self) -> usize { 7 } }
+pub fn untouched() -> usize { Other.into_raw_parts() }
+"#;
+    let p = input(root.path(), source)?;
+    let (label, edits) = emit::generate(root.path(), "owned", &p, &BTreeMap::new(), &resolver)?;
+    let package = support::checked_package(root.path(), &label, "owned")?;
+    let actual = fs::read_to_string(package.join("src/lib.rs"))?;
+    let changes = edits.iter().find(|e| e["rule"] == "global vector raw parts").context("no parts extension")?;
+    assert_eq!(changes["sites"].as_array().unwrap().len(), 1);
+    assert_eq!(actual, source.replace("self.0.into", &format!("{}self.0.into", parts::IMPORT)));
+    let dep = support::dependency(root.path(), &package, parts::MANIFEST, parts::NAME)?.unwrap();
+    let helper = support::checked_package(root.path(), &dep, parts::NAME)?.join("src/lib.rs");
+    assert_eq!(fs::read_to_string(&helper)?, parts::SOURCE);
+    fs::write(&helper, parts::SOURCE.replace("base.as_ptr(), len, capacity", "base.as_ptr(), len, len"))?;
+    assert!(support::libraries(root.path(), &package).is_err());
+    Ok(())
+}
+
+#[test]
+fn vector_parts_refuse_macro_drift_and_collision() -> Result<()> {
+    let graph = Graph::new();
+    let resolver = Resolver::new(&graph)?;
+    for extra in [
+        "pub fn value(){let _ = Vec::<u8>::into_raw_parts;}",
+        "pub fn ufcs(v:Vec<u8>){let _ = Vec::into_raw_parts(v);}",
+        "pub fn via_macro(v:Vec<u8>){macro_rules! take{()=>{v.into_raw_parts()}} let _=take!();}",
+        "#[cfg(test)] pub fn changed(v:Vec<u8>){let _ = v.into_raw_parts();}",
+        "pub mod rt_vec_parts {}",
+    ] {
+        let root = tempfile::tempdir()?;
+        let base = "pub fn take(v:Vec<u8>)->(*mut u8,usize,usize){v.into_raw_parts()}";
+        let p = input(root.path(), &format!("{base}\n{extra}"))?;
+        let err = parts::apply(root.path(), &p.src, "owned", &p, &resolver).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(
+            message.contains("unsupported Vec::into_raw_parts")
+                || message.contains("differ under cfg(test)")
+                || message.contains("name collision"),
+            "{message}"
+        );
+        assert!(!p.src.parent().unwrap().join(parts::MANIFEST).exists());
+    }
+    Ok(())
+}
+
+// Force Rust to execute the very same trait implementation that Rattle
+// selects. An ordinary method call here would test only rustc's inherent Vec.
+#[test]
+fn vector_parts_reuse_and_drop() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let file = root.path().join("check.rs");
+    let image = root.path().join("check");
+    fs::write(
+        &file,
+        format!(
+            "{}\n{}",
+            parts::SOURCE,
+            r#"
+use std::sync::atomic::{AtomicUsize,Ordering};
+static DROPS:AtomicUsize=AtomicUsize::new(0);
+#[repr(align(64))]
+struct Item(usize);
+impl Drop for Item {
+    fn drop(&mut self) { DROPS.fetch_add(1,Ordering::Relaxed); }
+}
+fn check<T>(v:Vec<T>)->Vec<T> {
+    let expected=(v.as_ptr(),v.len(),v.capacity());
+    let (ptr,len,cap)=VecParts::into_raw_parts(v);
+    assert_eq!((ptr.cast_const(),len,cap),expected);
+    unsafe { Vec::from_raw_parts(ptr,len,cap) }
+}
+fn main(){
+    assert!(check(Vec::<Item>::new()).is_empty());
+    assert_eq!(check(vec![();31]).len(),31);
+    let mut v=Vec::with_capacity(19);
+    for i in 0..7 { v.push(Item(i)); }
+    let address=v.as_ptr();
+    let mut v=check(v);
+    for i in 7..19 { v.push(Item(i)); }
+    assert_eq!(v.as_ptr(),address);
+    for i in 0..19 { assert_eq!(v[i].0,i); }
+    assert_eq!(DROPS.load(Ordering::Relaxed),0);
+    drop(v);
+    assert_eq!(DROPS.load(Ordering::Relaxed),19);
+}
+"#
+        ),
+    )?;
+    ensure!(
+        std::process::Command::new("rustc")
+            .args(["--edition=2024", "-O", "-Dwarnings"])
+            .arg(file)
+            .arg("-o")
+            .arg(&image)
+            .status()?
+            .success(),
+        "parts fixture did not compile"
+    );
+    ensure!(std::process::Command::new(image).status()?.success(), "ownership changed");
+    Ok(())
+}

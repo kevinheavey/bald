@@ -21,6 +21,7 @@ pub(crate) const HELPER_REPORTS: &[(&str, &str)] = &[
     (crate::byte_store::NAME, "byte-store-probe.json"),
     (crate::rename::NAME, "rename-probe.json"),
     (crate::errno::NAME, "errno-probe.json"),
+    (crate::initialized::methods::parts::NAME, "vec-parts-probe.json"),
     (crate::initialized::methods::NAME, "initialized-probe.json"),
     (crate::path_prefix::NAME, "prefix-probe.json"),
     (crate::buffers::NAME, "buffer-probe.json"),

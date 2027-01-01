@@ -33,6 +33,16 @@ pub(super) fn inspect<'tcx>(
     ck: &TypeckResults<'tcx>,
     e: &'tcx hir::Expr<'tcx>,
 ) -> Option<()> {
+    // UFCS and function values have no method receiver at which to
+    // install the extension. Avoid falling through to an unrelated trait.
+    if let ExprKind::Path(ref path) = e.kind
+        && let Res::Def(DefKind::AssocFn, target) = ck.qpath_res(path, e.hir_id)
+        && tcx.opt_item_name(target)?.as_str() == "into_raw_parts"
+        && standard(tcx, target)
+    {
+        println!("vec_parts\trefuse\t{}", location(tcx, e.span));
+        return Some(());
+    }
     let (target, arg) = match e.kind {
         ExprKind::MethodCall(_, arg, [], _) => (ck.type_dependent_def_id(e.hir_id)?, Some(arg)),
         ExprKind::Call(f, args) => {
@@ -46,6 +56,17 @@ pub(super) fn inspect<'tcx>(
         && tcx.def_path(owner.to_def_id()).to_string_no_crate_verbose() == "::__vp"
     {
         return helper(tcx, target);
+    }
+    if tcx.opt_item_name(target)?.as_str() == "into_raw_parts" && standard(tcx, target) {
+        let ExprKind::MethodCall(segment, receiver, [], _) = e.kind else { return None };
+        let direct = join::vector(tcx, ck.expr_ty(receiver)).is_some()
+            && ck.expr_adjustments(receiver).is_empty()
+            && ck.expr_adjustments(e).is_empty()
+            && tcx.hir_body_const_context(owner).is_none()
+            && ![e.span, segment.ident.span, receiver.span].iter().any(|s| s.from_expansion());
+        let kind = if direct { "move" } else { "refuse" };
+        println!("vec_parts\t{kind}\t{}", location(tcx, segment.ident.span));
+        return Some(());
     }
     let tag = match tcx.opt_item_name(target)?.as_str() {
         "as_mut_ptr" if standard(tcx, target) => "vec_pointer",

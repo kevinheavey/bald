@@ -450,6 +450,11 @@ impl<'a> Resolver<'a> {
             (crate::rename::MANIFEST, crate::rename::NAME, crate::rename::REFERENCE),
             (crate::errno::MANIFEST, crate::errno::NAME, crate::errno::REFERENCE),
             (
+                crate::initialized::methods::parts::MANIFEST,
+                crate::initialized::methods::parts::NAME,
+                crate::initialized::methods::parts::SOURCE,
+            ),
+            (
                 crate::initialized::methods::MANIFEST,
                 crate::initialized::methods::NAME,
                 crate::initialized::methods::SOURCE,

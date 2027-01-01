@@ -548,6 +548,12 @@ fn generate_once(
         changes.push(change);
         records = resolver.discover(&id, p, &src)?;
     }
+    if crate::initialized::methods::parts::candidate(&records) {
+        let (dep, report) = crate::initialized::methods::parts::apply(root, &src, &id, p, resolver)?;
+        deps.push(dep);
+        changes.push(report);
+        records = resolver.discover(&id, p, &src)?;
+    }
     if crate::initialized::methods::candidate(&records) {
         let (dep, report) = crate::initialized::methods::apply(root, &src, &id, p, resolver)?;
         deps.push(dep);

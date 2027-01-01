@@ -28,6 +28,7 @@ HELPERS = {
     "volatile-probe.json": "rt_volatile",
     "process-probe.json": "rt_process",
     "command-probe.json": "rt_command",
+    "vec-parts-probe.json": "rt_vec_parts",
     "initialized-probe.json": "rt_initialized",
     "prefix-probe.json": "rt_prefix",
     "byte-store-probe.json": "rt_byte_store",
