@@ -50,6 +50,58 @@ pub(super) fn cohort(graph: &Graph) -> Result<Vec<String>> {
     Ok(units)
 }
 
+// Check the inputs to generation separately from the byte rewrite. A
+// release library can pass the reference driver suite while a later
+// --test metadata check of the staged source loses a sibling resource
+// or a dev helper's build output.
+#[test]
+#[ignore = "stages all release byte clients and their private Cargo test inputs"]
+fn release_client_inputs() -> Result<()> {
+    let mut graph = release_graph()?;
+    let clients = cohort(&graph)?;
+    let needed = graph::closure(&graph, &clients)?;
+    graph.retain(|key, _| needed.contains(key));
+    let r = Resolver::new(&graph)?;
+    let mut extras = BTreeSet::new();
+    let mut resources = BTreeSet::new();
+    let order = graph::order(&graph);
+    ensure!(order.len() == graph.len(), "incomplete release staging graph");
+    for name in &order {
+        let p = &graph[name];
+        if !clients.contains(name) {
+            // A client can use the same procedural derive as a library
+            // outside the byte cohort. Recreate its normal metadata first.
+            crate::emit::replay_derives(name, p, &r)?;
+            continue;
+        }
+        let id = ident(name);
+        let tmp = tempfile::tempdir()?;
+        let src = tmp.path().join("src");
+        if let Err(e) = r.check_lints(&id, p, &p.src, true) {
+            ensure!(crate::test_scope::needs_test_metadata(p, &format!("{e:#}")), "{name}: {e:#}");
+            ensure!(r.supply_tests(&id, p)?, "missing test inputs for {name}");
+            r.check_lints(&id, p, &p.src, true)?;
+            extras.insert(name.as_str());
+        }
+        let evidence = r.test_evidence(p)?;
+        let edits = crate::emit::prepare(&src, &id, p, &r).with_context(|| format!("staging {name}"))?;
+        for test in [false, true] {
+            r.check_lints(&id, p, &src, test).with_context(|| format!("checking {name}, test={test}"))?;
+        }
+        if edits.iter().any(|e| e["rule"] == "relocate-input") {
+            resources.insert(name.as_str());
+        }
+        ensure!(evidence == r.test_evidence(p)?, "test metadata changed for {name}");
+        eprintln!("staged library and test inputs for {name}");
+    }
+    ensure!(resources.contains("bald-reproduce"), "missing test-only option schema");
+    for name in ["bald-script-locations", "bald-layout-script-phdr-expr"] {
+        ensure!(extras.contains(name), "missing test helper for {name}");
+    }
+    eprintln!("{} byte libraries, {} supplemental test graphs, {resources:?}", clients.len(), extras.len());
+    Ok(())
+}
+
 fn execute(
     name: &str,
     package: &Package,
