@@ -1,6 +1,7 @@
 //! Reuse requires a complete retained-file hash after all metadata writes.
 #![cfg(target_os = "linux")]
 use bald_cache_output_identity::CacheOutputIdentity;
+use bald_failure::Failure;
 use bald_input_name::{change_time_ns, metadata_identity, timestamp_tick};
 use std::fs::{File, Metadata};
 use std::io::Read as _;
@@ -102,17 +103,22 @@ fn hash(
     })
 }
 pub fn refresh(par: &bald_par::Par, output: &Path, kept: &Path, expected: CacheOutputIdentity) -> bool {
-    refresh_checked(par, output, kept, expected).is_some()
+    refresh_checked(par, output, kept, expected).is_ok()
 }
-fn refresh_checked(par: &bald_par::Par, output: &Path, kept: &Path, expected: CacheOutputIdentity) -> Option<()> {
-    let digest = expected.digest()?;
-    if read::<36>(&side(kept, ".digest"))? != record(expected)? {
-        return None;
+fn refresh_checked(
+    par: &bald_par::Par,
+    output: &Path,
+    kept: &Path,
+    expected: CacheOutputIdentity,
+) -> Result<(), Failure> {
+    let digest = expected.digest().ok_or(Failure::Unproven)?;
+    if read::<36>(&side(kept, ".digest")).ok_or(Failure::Unproven)? != record(expected).ok_or(Failure::Unproven)? {
+        return Err(Failure::Unproven);
     }
-    let source = open(output)?;
-    let snapshot = open(kept)?;
-    let before = source.metadata().ok()?;
-    let old = snapshot.metadata().ok()?;
+    let source = open(output).ok_or(Failure::Io)?;
+    let snapshot = open(kept).ok_or(Failure::Io)?;
+    let before = source.metadata().map_err(|_| Failure::Io)?;
+    let old = snapshot.metadata().map_err(|_| Failure::Io)?;
     if before.len() < MIN_SIZE
         || before.len() != old.len()
         || old.nlink() != 1
@@ -120,36 +126,42 @@ fn refresh_checked(par: &bald_par::Par, output: &Path, kept: &Path, expected: Ca
         || !supported(&source)
         || !supported(&snapshot)
         || !source_matches(&source, expected)
-        || read::<40>(&side(kept, ".stamp"))? != cookie(&old)
+        || read::<40>(&side(kept, ".stamp")).ok_or(Failure::Unproven)? != cookie(&old)
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     let mut descriptor = [0; 20];
-    source.read_exact_at(&mut descriptor, digest.build_id_at()?).ok()?;
+    source.read_exact_at(&mut descriptor, digest.build_id_at().ok_or(Failure::Unproven)?).map_err(|_| Failure::Io)?;
     if descriptor != digest.bytes() {
-        return None;
+        return Err(Failure::Unproven);
     }
     // Hints never certify equality. Invalidate before metadata writes,
     // then capture the identity that must remain stable through a complete hash.
-    std::fs::remove_file(side(kept, ".stamp")).ok()?;
-    snapshot.set_permissions(before.permissions()).ok()?;
-    snapshot.set_modified(before.modified().ok()?).ok()?;
-    let stable = snapshot.metadata().ok()?;
-    if !precise(&stable) || hash(par, &snapshot, before.len(), digest)? != digest.bytes() {
-        return None;
+    std::fs::remove_file(side(kept, ".stamp")).map_err(|_| Failure::Io)?;
+    snapshot.set_permissions(before.permissions()).map_err(|_| Failure::Io)?;
+    snapshot.set_modified(before.modified().map_err(|_| Failure::Unproven)?).map_err(|_| Failure::Io)?;
+    let stable = snapshot.metadata().map_err(|_| Failure::Io)?;
+    if !precise(&stable) || hash(par, &snapshot, before.len(), digest).ok_or(Failure::Unproven)? != digest.bytes() {
+        return Err(Failure::Unproven);
     }
     seal(&source, &snapshot, expected, cookie(&stable), kept)?;
-    Some(())
+    Ok(())
 }
-fn seal(source: &File, snapshot: &File, expected: CacheOutputIdentity, stable: [u8; 40], kept: &Path) -> Option<()> {
+fn seal(
+    source: &File,
+    snapshot: &File,
+    expected: CacheOutputIdentity,
+    stable: [u8; 40],
+    kept: &Path,
+) -> Result<(), Failure> {
     if !source_matches(source, expected)
-        || cookie(&snapshot.metadata().ok()?) != stable
-        || cookie(&open(kept)?.metadata().ok()?) != stable
+        || cookie(&snapshot.metadata().map_err(|_| Failure::Io)?) != stable
+        || cookie(&open(kept).ok_or(Failure::Io)?.metadata().map_err(|_| Failure::Io)?) != stable
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     // Seal the captured identity, never a fresh stat that could bless an edit.
-    bald_atomic_write::replace(&side(kept, ".stamp"), &stable).ok()
+    bald_atomic_write::replace(&side(kept, ".stamp"), &stable).map_err(|_| Failure::Io)
 }
 
 #[cfg(test)]

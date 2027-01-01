@@ -178,7 +178,7 @@ fn remove_in(
     deletions.reserve_unreached(unreached.len());
     for (section, ranges) in unreached {
         let size: u32 = ranges.iter().map(|&(_, size)| size).sum();
-        if deletions.try_insert_unreached(section, ranges).is_none() {
+        if deletions.try_insert_unreached(section, ranges).is_err() {
             continue;
         }
         removed.insert(section, u64::from(size));

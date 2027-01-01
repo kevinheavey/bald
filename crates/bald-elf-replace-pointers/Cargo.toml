@@ -28,6 +28,7 @@ bald-elf-replace-relr.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
+bald-failure.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true
 rayon.workspace = true

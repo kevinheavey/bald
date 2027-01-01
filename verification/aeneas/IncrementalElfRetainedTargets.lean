@@ -46,14 +46,14 @@ structure Scan where
   symbols : Slice SectionTargets.Symbol
   spelling : Nat → Spelling
 
-def collect : core.ops.function.FnMut (List Target) Target (Option Unit) :=
-  ⟨⟨fun _ _ => ok (some ())⟩,fun l x => ok (some (),l ++ [x])⟩
+def collect : core.ops.function.FnMut (List Target) Target SectionTargets.Answer :=
+  ⟨⟨fun _ _ => ok (.Ok ())⟩,fun l x => ok (.Ok (),l ++ [x])⟩
 
 def walk (a : Scan) := bald_elf_replace_references.of collect a.from_ a.rows a.symbols []
 def refs (a : Scan) := a.rows.val.flatMap (SectionTargets.targets a.from_ a.symbols.val)
 
-theorem walked (a : Scan) : walk a = ok (some (),refs a) := by
-  have all (xs acc : List Target) : SectionTargets.told collect acc xs = ok (some (),acc ++ xs) := by
+theorem walked (a : Scan) : walk a = ok (.Ok (),refs a) := by
+  have all (xs acc : List Target) : SectionTargets.told collect acc xs = ok (.Ok (),acc ++ xs) := by
     induction xs generalizing acc with
     | nil => simp [SectionTargets.told]
     | cons x xs ih => simpa [SectionTargets.told,collect] using ih (acc ++ [x])
@@ -79,7 +79,7 @@ structure References {Say : Type} (t : Tables) (new : Link File Spelling Say) wh
   read : ∀ s, Active t s → Read new s (scan s)
   binding : ∀ s, Active t s → ∀ n, (new.input s.1).uses s.2 n → new.means n = meaning t (defs n)
   valid : ∀ r ∈ t.current, ∀ i ∈ r.eligible, let a := scan (r.file,i)
-    ∃ xs, walk a = ok (some (),xs) ∧ ∀ x ∈ xs, Valid t defs r a x
+    ∃ xs, walk a = ok (.Ok (),xs) ∧ ∀ x ∈ xs, Valid t defs r a x
 
 variable {Say : Type} {t : Tables} {new : Link File Spelling Say} {live : Nat → Nat → Prop}
   {c : Command File Spelling Say} {before p : Patched File Spelling}

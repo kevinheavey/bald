@@ -14,6 +14,7 @@ bald-elf-types.workspace = true
 bald-elf-image-headers.workspace = true
 bald-elf-incr-cet-state.workspace = true
 bald-elf-incr-endbr-codec.workspace = true
+bald-failure.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-cache-patch.workspace = true
 bald-input-types.workspace = true

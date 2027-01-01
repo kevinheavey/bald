@@ -109,7 +109,7 @@ fn apply_impl<const BATCH: bool>(
             target.take_contents_of(section.chars);
             if !BATCH {
                 par.iter_mut(&mut prepared.placements).try_for_each(|placements| {
-                    placements.join(source, destination, offset).context("merged PE contribution overflows")
+                    placements.join(source, destination, offset).ok().context("merged PE contribution overflows")
                 })?;
                 holders = Holders::default();
             }
@@ -135,7 +135,7 @@ fn apply_impl<const BATCH: bool>(
             if !sources.iter().any(|&source| *holds & Holders::bit(source) != 0) {
                 return Ok(());
             }
-            placements.send(&moved).context("merged PE contribution overflows")
+            placements.send(&moved).ok().context("merged PE contribution overflows")
         })?;
     }
     prepared.order = bald_pe_write_prepare::synthetics::output_order_with_text(

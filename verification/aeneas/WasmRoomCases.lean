@@ -9,9 +9,9 @@ def RoomEnd : Option (List Nat) :=
   | .ok a => some (a.val.map (·.val))
   | _ => none
 
-def written (r : Result (Option Unit × alloc.vec.Vec Std.U8)) : Option (List Nat) :=
+def written (r : Result (core.result.Result Unit bald_failure.Failure × alloc.vec.Vec Std.U8)) : Option (List Nat) :=
   match r.match with
-  | .ok (some (),out) => some (out.val.map (·.val))
+  | .ok (.Ok (),out) => some (out.val.map (·.val))
   | _ => none
 
 def image (parts : List Std.U8) (h : parts.length + 8 ≤ Std.Usize.max := by scalar_tac) : Slice Std.U8 :=

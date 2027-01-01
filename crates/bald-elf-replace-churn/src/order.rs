@@ -4,6 +4,7 @@
 //! put something in one such section would see their parts change order.
 
 use bald_elf_types::{SHF_ALLOC, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_NOTE, SHT_PREINIT_ARRAY, is_c_identifier};
+use bald_failure::Failure;
 use rustc_hash::FxHashSet;
 
 /// The ordered output sections the members of `archive` that its symbol
@@ -20,27 +21,27 @@ pub(crate) fn ordered_sections(archive: &[u8]) -> Option<Vec<Vec<u8>>> {
         if let Some(length) = header.name_field().strip_prefix(b"#1/") {
             body = body.get(bald_ar::decimal_field(length)?..)?;
         }
-        member(body, &mut keys)?;
+        member(body, &mut keys).ok()?;
     }
     Some(keys.into_iter().collect())
 }
 
-fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
+fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Result<(), Failure> {
     if elf.starts_with(b"\0asm") {
         return wasm(elf, keys);
     }
-    if elf.get(..4)? != b"\x7fELF" {
-        return None;
+    if elf.get(..4).ok_or(Failure::Malformed)? != b"\x7fELF" {
+        return Err(Failure::Malformed);
     }
-    let wide = match elf.get(4)? {
+    let wide = match elf.get(4).ok_or(Failure::Malformed)? {
         1 => false,
         2 => true,
-        _ => return None,
+        _ => return Err(Failure::Malformed),
     };
-    let big = match elf.get(5)? {
+    let big = match elf.get(5).ok_or(Failure::Malformed)? {
         1 => false,
         2 => true,
-        _ => return None,
+        _ => return Err(Failure::Malformed),
     };
     if bald_elf64_view::Elf64View::parse(elf).is_ok_and(|view| bald_elf64_view::own_tables::any(view, elf)) {
         keys.insert(b".data".to_vec());
@@ -52,17 +53,27 @@ fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
     };
     let word = if wide { 8 } else { 4 };
     let (shoff, entsize, count, strndx) = if wide {
-        (read(0x28, 8)?, read(0x3A, 2)?, read(0x3C, 2)?, read(0x3E, 2)?)
+        (
+            read(0x28, 8).ok_or(Failure::Malformed)?,
+            read(0x3A, 2).ok_or(Failure::Malformed)?,
+            read(0x3C, 2).ok_or(Failure::Malformed)?,
+            read(0x3E, 2).ok_or(Failure::Malformed)?,
+        )
     } else {
-        (read(0x20, 4)?, read(0x2E, 2)?, read(0x30, 2)?, read(0x32, 2)?)
+        (
+            read(0x20, 4).ok_or(Failure::Malformed)?,
+            read(0x2E, 2).ok_or(Failure::Malformed)?,
+            read(0x30, 2).ok_or(Failure::Malformed)?,
+            read(0x32, 2).ok_or(Failure::Malformed)?,
+        )
     };
     if shoff == 0 {
-        return Some(());
+        return Ok(());
     }
-    let shoff = usize::try_from(shoff).ok()?;
-    let entsize = usize::try_from(entsize).ok()?;
+    let shoff = usize::try_from(shoff).map_err(|_| Failure::DoesNotFit)?;
+    let entsize = usize::try_from(entsize).map_err(|_| Failure::DoesNotFit)?;
     if entsize < if wide { 64 } else { 40 } {
-        return None;
+        return Err(Failure::Malformed);
     }
     let header = |i: usize| shoff.checked_add(i.checked_mul(entsize)?);
     // Fields of section header `i`: type, flags, offset, size, link.
@@ -78,19 +89,26 @@ fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
         ))
     };
     // More sections than the header's fields hold are counted in section 0.
-    let (_, _, _, size0, link0) = field(0)?;
-    let count = usize::try_from(if count == 0 { size0 } else { count }).ok()?;
-    let strndx = usize::try_from(if strndx == 0xffff { link0 } else { strndx }).ok()?;
-    let (_, _, names_at, names_size, _) = field(strndx)?;
-    let names = elf.get(usize::try_from(names_at).ok()?..usize::try_from(names_at.checked_add(names_size)?).ok()?)?;
+    let (_, _, _, size0, link0) = field(0).ok_or(Failure::Malformed)?;
+    let count = usize::try_from(if count == 0 { size0 } else { count }).map_err(|_| Failure::DoesNotFit)?;
+    let strndx = usize::try_from(if strndx == 0xffff { link0 } else { strndx }).map_err(|_| Failure::DoesNotFit)?;
+    let (_, _, names_at, names_size, _) = field(strndx).ok_or(Failure::Malformed)?;
+    let names = elf
+        .get(
+            usize::try_from(names_at).map_err(|_| Failure::DoesNotFit)?
+                ..usize::try_from(names_at.checked_add(names_size).ok_or(Failure::DoesNotFit)?)
+                    .map_err(|_| Failure::DoesNotFit)?,
+        )
+        .ok_or(Failure::Malformed)?;
     for i in 1..count {
-        let (kind, flags, _, size, _) = field(i)?;
+        let (kind, flags, _, size, _) = field(i).ok_or(Failure::Malformed)?;
         if flags & SHF_ALLOC == 0 || size == 0 {
             continue;
         }
-        let name_at = usize::try_from(read(header(i)?, 4)?).ok()?;
-        let name = names.get(name_at..)?;
-        let name = &name[..name.iter().position(|&b| b == 0)?];
+        let name_at = usize::try_from(read(header(i).ok_or(Failure::Malformed)?, 4).ok_or(Failure::Malformed)?)
+            .map_err(|_| Failure::DoesNotFit)?;
+        let name = names.get(name_at..).ok_or(Failure::Malformed)?;
+        let name = &name[..name.iter().position(|&b| b == 0).ok_or(Failure::Malformed)?];
         let arrayed = matches!(kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY);
         // `.init_array.00100` goes with `.init_array`: by priority, then in order.
         let stem = |prefix: &[u8]| name.starts_with(prefix);
@@ -118,60 +136,64 @@ fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
             keys.insert(key.to_vec());
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// A WebAssembly object's initializers run in the link's order, and its data
 /// segments named as C identifiers are spanned by `__start_`/`__stop_`.
-fn wasm(module: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
+fn wasm(module: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Result<(), Failure> {
     let mut at = 8;
     while at < module.len() {
-        let id = *module.get(at)?;
+        let id = *module.get(at).ok_or(Failure::Malformed)?;
         at += 1;
-        let size = leb(module, &mut at)?;
-        let body = module.get(at..at.checked_add(size)?)?;
+        let size = leb(module, &mut at).ok_or(Failure::Malformed)?;
+        let body = module.get(at..at.checked_add(size).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
         at += size;
         if id != 0 {
             continue;
         }
         let mut cursor = 0;
-        let length = leb(body, &mut cursor)?;
-        let name = body.get(cursor..cursor.checked_add(length)?)?;
+        let length = leb(body, &mut cursor).ok_or(Failure::Malformed)?;
+        let name =
+            body.get(cursor..cursor.checked_add(length).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
         cursor += length;
         if name != b"linking" {
             continue;
         }
-        leb(body, &mut cursor)?;
+        leb(body, &mut cursor).ok_or(Failure::Malformed)?;
         while cursor < body.len() {
-            let kind = *body.get(cursor)?;
+            let kind = *body.get(cursor).ok_or(Failure::Malformed)?;
             cursor += 1;
-            let size = leb(body, &mut cursor)?;
-            let sub = body.get(cursor..cursor.checked_add(size)?)?;
+            let size = leb(body, &mut cursor).ok_or(Failure::Malformed)?;
+            let sub =
+                body.get(cursor..cursor.checked_add(size).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
             cursor += size;
             let mut inner = 0;
             match kind {
                 // WASM_SEGMENT_INFO: each segment's name, alignment and flags.
                 5 => {
-                    for _ in 0..leb(sub, &mut inner)? {
-                        let length = leb(sub, &mut inner)?;
-                        let name = sub.get(inner..inner.checked_add(length)?)?;
+                    for _ in 0..leb(sub, &mut inner).ok_or(Failure::Malformed)? {
+                        let length = leb(sub, &mut inner).ok_or(Failure::Malformed)?;
+                        let name = sub
+                            .get(inner..inner.checked_add(length).ok_or(Failure::DoesNotFit)?)
+                            .ok_or(Failure::Malformed)?;
                         inner += length;
-                        leb(sub, &mut inner)?;
-                        leb(sub, &mut inner)?;
+                        leb(sub, &mut inner).ok_or(Failure::Malformed)?;
+                        leb(sub, &mut inner).ok_or(Failure::Malformed)?;
                         if is_c_identifier(name) {
                             keys.insert(name.to_vec());
                         }
                     }
                 }
                 // WASM_INIT_FUNCS
-                6 if leb(sub, &mut inner)? != 0 => {
+                6 if leb(sub, &mut inner).ok_or(Failure::Malformed)? != 0 => {
                     keys.insert(b".init_array".to_vec());
                 }
                 _ => {}
             }
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// An unsigned LEB128 number at `*at`, which moves past it.

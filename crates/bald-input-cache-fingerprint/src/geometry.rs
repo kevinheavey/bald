@@ -1,6 +1,7 @@
 //! Bounded borrowed geometry for refreshing byte-identical inputs' patch blobs.
 use super::CHECK_BITS;
 use bald_binary_read::read_u32_le;
+use bald_failure::{Done, Failure::DoesNotFit};
 use bald_input_cache_types::patch_header::{
     PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PatchArch, PatchBlobHeader,
 };
@@ -94,8 +95,8 @@ pub struct Placement<'a> {
 /// as many symbol slots, the same `.dynsym` presence; and none for a blob
 /// whose fingerprint a link's layout chose (opaque sections, `.text`
 /// slots) or that holds relaxation deletions.
-pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -> Option<()> {
-    let shape = Shape::of(old, placement).filter(|_| blob.len() == old.len())?;
+pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -> Done {
+    let shape = Shape::of(old, placement).filter(|_| blob.len() == old.len()).ok_or(DoesNotFit)?;
     blob.copy_from_slice(old);
     let mut header = shape.header;
     header.out_symtab_off = placement.symtab_off;
@@ -107,16 +108,16 @@ pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -
     super::write_fdes(&mut PlacedFdes { old, at: shape.layout.fdes }, blob, header.fde_count, placement.fde_slots)?;
     // Whether a job's section was dropped is the placement's too.
     for job in placement.jobs {
-        *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index())? &= !128;
+        *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index()).ok_or(DoesNotFit)? &= !128;
     }
     for (i, job) in placement.jobs.iter().enumerate() {
         let row = shape.layout.jobs + i * 16;
         blob[row + 8..row + 16].copy_from_slice(&job.output_offset.to_le_bytes());
         if job.output_offset == u64::MAX {
-            *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index())? |= 128;
+            *blob.get_mut(PATCH_BLOB_HEADER_LEN + job.section.index()).ok_or(DoesNotFit)? |= 128;
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// The rows of `old`, in `blob` with new places.
@@ -131,10 +132,10 @@ impl super::FdeRows for PlacedFdes<'_> {
         read_u32_le(self.old, self.at + i * 16)
     }
     #[inline]
-    fn write(&mut self, blob: &mut [u8], i: usize, output: u64) -> Option<()> {
+    fn write(&mut self, blob: &mut [u8], i: usize, output: u64) -> Done {
         let at = self.at + i * 16 + 8;
         blob[at..at + 8].copy_from_slice(&output.to_le_bytes());
-        Some(())
+        Ok(())
     }
 }
 

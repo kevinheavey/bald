@@ -1,4 +1,5 @@
 //! Finished SHF_MERGE maps and the inputs that supply their bytes.
+use bald_failure::Failure::{self, DoesNotFit};
 use bald_input_storage::LinkStorage;
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{FragMap, MergeFrag, MergeMapId, OutputSectionId};
@@ -87,11 +88,12 @@ impl<'link> MergeRows<'link> {
         index: usize,
         output: OutputSectionId,
         (old, new): (u32, u32),
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         let map = &mut self.maps[index];
         let mut fragments = map.fragments().to_vec();
         for fragment in &mut fragments {
-            fragment.out_off = fragment.out_off.checked_sub(old)?.checked_add(new)?;
+            fragment.out_off =
+                fragment.out_off.checked_sub(old).ok_or(DoesNotFit)?.checked_add(new).ok_or(DoesNotFit)?;
         }
         let fragments = storage.with_arena(|arena| arena.copy_slice(&fragments));
         *map = if map.owns_fragments() {
@@ -99,7 +101,7 @@ impl<'link> MergeRows<'link> {
         } else {
             FragMap::alias(storage, output, fragments, false)
         };
-        Some(())
+        Ok(())
     }
 }
 

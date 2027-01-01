@@ -4,6 +4,8 @@
 //! mixed content, undeclared prefixes) is refused with `None`, and the
 //! caller merges with the SDK tool instead.
 
+use bald_failure::Failure;
+
 /// An element with its namespace resolved; whitespace-only text and
 /// comments are dropped, as `mt.exe` drops them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -48,10 +50,10 @@ pub fn parse(bytes: &[u8]) -> Option<Element> {
         }
         reader.at += end + 2;
     }
-    reader.misc()?;
+    reader.misc().ok()?;
     let mut scope = Scope::new();
     let root = reader.element(&mut scope)?;
-    reader.misc()?;
+    reader.misc().ok()?;
     reader.rest().is_empty().then_some(root)
 }
 
@@ -61,8 +63,8 @@ impl<'a> Reader<'a> {
     }
 
     /// Step over `token`, which must come next.
-    fn expect(&mut self, token: &str) -> Option<()> {
-        self.rest().starts_with(token).then(|| self.at += token.len())
+    fn expect(&mut self, token: &str) -> Result<(), Failure> {
+        self.rest().starts_with(token).then(|| self.at += token.len()).ok_or(Failure::Malformed)
     }
 
     fn skip_whitespace(&mut self) {
@@ -71,21 +73,21 @@ impl<'a> Reader<'a> {
     }
 
     /// Whitespace and comments around the root.
-    fn misc(&mut self) -> Option<()> {
+    fn misc(&mut self) -> Result<(), Failure> {
         loop {
             self.skip_whitespace();
             if self.rest().starts_with("<!--") {
                 self.comment()?;
             } else {
-                return Some(());
+                return Ok(());
             }
         }
     }
 
-    fn comment(&mut self) -> Option<()> {
-        let end = self.rest()[4..].find("-->")?;
+    fn comment(&mut self) -> Result<(), Failure> {
+        let end = self.rest()[4..].find("-->").ok_or(Failure::Malformed)?;
         self.at += 4 + end + 3;
-        Some(())
+        Ok(())
     }
 
     fn name(&mut self) -> Option<&'a str> {
@@ -100,16 +102,16 @@ impl<'a> Reader<'a> {
     }
 
     fn element(&mut self, scope: &mut Scope) -> Option<Element> {
-        self.expect("<")?;
+        self.expect("<").ok()?;
         let qualified = self.name()?.to_owned();
         let mut raw = Vec::new();
         let empty = loop {
             let before = self.at;
             self.skip_whitespace();
-            if self.expect("/>").is_some() {
+            if self.expect("/>").is_ok() {
                 break true;
             }
-            if self.expect(">").is_some() {
+            if self.expect(">").is_ok() {
                 break false;
             }
             // Attributes are separated from the name and each other.
@@ -118,7 +120,7 @@ impl<'a> Reader<'a> {
             }
             let name = self.name()?.to_owned();
             self.skip_whitespace();
-            self.expect("=")?;
+            self.expect("=").ok()?;
             self.skip_whitespace();
             let quote = self.rest().chars().next().filter(|&c| c == '"' || c == '\'')?;
             let end = self.rest()[1..].find(quote)?;
@@ -154,14 +156,14 @@ impl<'a> Reader<'a> {
             loop {
                 let rest = self.rest();
                 if rest.starts_with("<!--") {
-                    self.comment()?;
+                    self.comment().ok()?;
                 } else if rest.starts_with("</") {
-                    self.expect("</")?;
+                    self.expect("</").ok()?;
                     if self.name()? != qualified {
                         return None;
                     }
                     self.skip_whitespace();
-                    self.expect(">")?;
+                    self.expect(">").ok()?;
                     break;
                 } else if rest.starts_with("<!") || rest.starts_with("<?") {
                     return None;

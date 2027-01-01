@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use bald_input_cache_io::stat_path;
 use bald_input_name::MetadataIdentity;
 use std::io::{Read as _, Write as _};
@@ -251,15 +252,15 @@ fn path_proof<const REQUIRED: bool>(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-pub fn save_bytes(path: &Path, bytes: &[u8]) -> Option<()> {
+pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     save_with(path, |file| file.write_all(bytes))
 }
 
 /// Publish a streamed record atomically, leaving the previous file on error.
-pub fn save_with(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Option<()> {
+pub fn save_with(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> Result<(), Failure> {
     // Side caches must never make an invalid output path valid. Atomic
     // replacement already fails harmlessly when its parent does not exist.
-    bald_atomic_write::replace_with(path, write).ok()
+    bald_atomic_write::replace_with(path, write).map_err(|_| Failure::Io)
 }
 
 pub fn read_bounded<const MAXIMUM: usize>(path: &Path) -> Option<Vec<u8>> {
@@ -407,7 +408,7 @@ mod tests {
                 file.write_all(b"incomplete")?;
                 Err(std::io::Error::other("interrupted record"))
             })
-            .is_none()
+            .is_err()
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"previous");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);

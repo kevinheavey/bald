@@ -131,7 +131,7 @@ pub fn rechain(
             }
             loop {
                 let mut bytes = [0; 8];
-                overlay.read_original(file + offset, &mut bytes).ok_or("a fixup lies outside the file")?;
+                overlay.read_original(file + offset, &mut bytes).map_err(|_| "a fixup lies outside the file")?;
                 let (payload, next) = split_link(u64::from_le_bytes(bytes), segment.arm64e);
                 if !freed_contains(page_address + offset) {
                     entries.insert(offset, payload);
@@ -154,7 +154,7 @@ pub fn rechain(
             Unlinkable::Overlap => "a fixup overlaps another or straddles a page boundary",
         })?;
         for (offset, word) in words {
-            overlay.write(file + offset, &word.to_le_bytes()).ok_or("a fixup lies outside the file")?;
+            overlay.write(file + offset, &word.to_le_bytes()).map_err(|_| "a fixup lies outside the file")?;
         }
         directory.set_start(segment_index, page, start);
     }

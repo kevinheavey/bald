@@ -15,6 +15,7 @@
 //! hashes go, but for the few used last (a test binary and a benchmark of
 //! the crate are built in turn with it) and any used within the hour. The
 //! old binaries are cargo's, and stay.
+use bald_failure::Failure;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -42,28 +43,35 @@ fn parts(name: &str) -> Option<(&str, &str)> {
 /// Remove what the links of `output`'s other hashes kept beside them, if
 /// `cache` is beside `output` under its name. Best effort.
 pub fn sweep(output: &Path, cache: &Path) {
-    sweep_at(output, cache, SystemTime::now());
+    let _ = sweep_at(output, cache, SystemTime::now());
 }
 
-fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
-    let name = output.file_name()?.to_str()?;
+fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Result<(), Failure> {
+    let name = output.file_name().ok_or(Failure::Unproven)?.to_str().ok_or(Failure::Unproven)?;
     let default = bald_default_cache::default_cache_path(output).as_deref() == Some(cache);
     // The default cache is above `out/` only in a unit's directory.
     if default && cache.ancestors().nth(2) != output.parent() {
-        return sweep_units(name, cache.ancestors().nth(2)?, now);
+        return sweep_units(name, cache.ancestors().nth(2).ok_or(Failure::Unproven)?, now);
     }
     let extension = extension(name);
-    let (stem, hash) = parts(name.strip_suffix(extension)?)?;
+    let (stem, hash) = parts(name.strip_suffix(extension).ok_or(Failure::Unproven)?).ok_or(Failure::Unproven)?;
     if default {
-        return sweep_directories(cache.parent()?, (stem, hash, extension), now);
+        return sweep_directories(cache.parent().ok_or(Failure::Unproven)?, (stem, hash, extension), now);
     }
-    let directory = output.parent().filter(|_| cache.parent() == output.parent())?;
+    let directory = output.parent().filter(|_| cache.parent() == output.parent()).ok_or(Failure::Unproven)?;
     let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
     // What the cache's name adds to the output's: its side files add more.
-    let suffix = cache.file_name()?.to_str()?.strip_prefix(name).filter(|suffix| !suffix.is_empty())?;
+    let suffix = cache
+        .file_name()
+        .ok_or(Failure::Unproven)?
+        .to_str()
+        .ok_or(Failure::Unproven)?
+        .strip_prefix(name)
+        .filter(|suffix| !suffix.is_empty())
+        .ok_or(Failure::Unproven)?;
     let suffix = &format!("{extension}{suffix}");
     let prefix = format!("{stem}-");
-    let names: Vec<String> = (std::fs::read_dir(directory).ok()?)
+    let names: Vec<String> = (std::fs::read_dir(directory).map_err(|_| Failure::Io)?)
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .filter(|entry| entry.starts_with(&prefix))
         .collect();
@@ -83,7 +91,7 @@ fn sweep_at(output: &Path, cache: &Path, now: SystemTime) -> Option<()> {
             }
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// [`sweep_at`] for the default caches: each in a directory of its own
@@ -93,7 +101,7 @@ fn sweep_directories(
     cache_directory: &Path,
     (stem, hash, extension): (&str, &str, &str),
     now: SystemTime,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let directory = cache_directory.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let prefix = format!(".{stem}-");
     let other = |entry: std::fs::DirEntry| {
@@ -105,20 +113,21 @@ fn sweep_directories(
         let written = std::fs::symlink_metadata(cache).ok().filter(|m| m.is_file())?.modified().ok()?;
         Some((written, entry))
     };
-    let caches = (std::fs::read_dir(directory).ok()?)
+    let caches = (std::fs::read_dir(directory).map_err(|_| Failure::Io)?)
         .filter_map(Result::ok)
         .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)))
         .filter_map(other)
         .map(|(written, entry)| (written, directory.join(entry)))
         .collect();
     remove_unused(caches, now);
-    Some(())
+    Ok(())
 }
 
 /// [`sweep_at`] for `name` in `unit`, `build/<package>/<hash>`: the caches
 /// of the same binary in the package's other units.
-fn sweep_units(name: &str, unit: &Path, now: SystemTime) -> Option<()> {
-    let hash = unit.file_name()?.to_str().filter(|hash| is_hash(hash))?;
+fn sweep_units(name: &str, unit: &Path, now: SystemTime) -> Result<(), Failure> {
+    let hash =
+        unit.file_name().ok_or(Failure::Unproven)?.to_str().filter(|hash| is_hash(hash)).ok_or(Failure::Unproven)?;
     let other = |entry: std::fs::DirEntry| {
         let other = entry.file_name().into_string().ok().filter(|other| is_hash(other) && other != hash)?;
         // (A name may carry its unit's hash too.)
@@ -127,8 +136,14 @@ fn sweep_units(name: &str, unit: &Path, now: SystemTime) -> Option<()> {
         let cache = std::fs::symlink_metadata(directory.join(format!("{binary}.bald-cache"))).ok()?;
         Some((cache.is_file().then_some(cache)?.modified().ok()?, directory))
     };
-    remove_unused(std::fs::read_dir(unit.parent()?).ok()?.filter_map(|entry| other(entry.ok()?)).collect(), now);
-    Some(())
+    remove_unused(
+        std::fs::read_dir(unit.parent().ok_or(Failure::Unproven)?)
+            .map_err(|_| Failure::Io)?
+            .filter_map(|entry| other(entry.ok()?))
+            .collect(),
+        now,
+    );
+    Ok(())
 }
 
 /// Remove the cache directories, each with when its cache was last written,
@@ -171,7 +186,7 @@ fn default_caches_go(extension: &str) {
     // Another kind of binary with a hash of its own is not this one.
     let other = at(&format!(".tool-{}.so.bald-cache.d", hash(1)));
     std::fs::create_dir(&other).unwrap();
-    sweep_at(&output, &cache, now);
+    sweep_at(&output, &cache, now).unwrap();
     assert!(other.exists());
     for n in 1..=6 {
         assert!(at(&format!("tool-{}{extension}", hash(n))).exists());
@@ -206,7 +221,7 @@ fn caches_in_other_cargo_units_go_but_the_last_used_and_the_recent() {
             link("tool", "not-a-unit", &name(&hash(1)), 6000),
         ];
         let (output, cache) = link("tool", &hash(9), &name(&hash(9)), 0);
-        sweep_at(&output, &cache, now);
+        sweep_at(&output, &cache, now).unwrap();
         for (n, (output, cache)) in (1..).zip(&links) {
             assert!(output.exists(), "the binaries are cargo's");
             assert_eq!(cache.parent().unwrap().exists(), n > 3, "{n}");
@@ -214,7 +229,7 @@ fn caches_in_other_cargo_units_go_but_the_last_used_and_the_recent() {
         assert!(cache.exists() && kept.iter().all(|(_, cache)| cache.exists()));
         // Four more used within the hour all stay, and the older ones go.
         let recent: Vec<_> = (11..=14).map(|n| link("tool", &hash(n), &name(&hash(n)), 30)).collect();
-        sweep_at(&output, &cache, now);
+        sweep_at(&output, &cache, now).unwrap();
         assert!(recent.iter().all(|(_, cache)| cache.exists()));
         assert!(links.iter().all(|(_, cache)| !cache.exists()));
         for (_, cache) in &recent {
@@ -242,9 +257,9 @@ fn caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     }
     let output = at(&format!("tool-{}", hash(9)));
     // A cache elsewhere says nothing of what is beside the output.
-    sweep_at(&output, Path::new("/elsewhere/cache"), now);
+    assert!(sweep_at(&output, Path::new("/elsewhere/cache"), now).is_err());
     assert!(at(&format!("tool-{}.bald-cache", hash(1))).exists());
-    sweep_at(&output, &at(&format!("tool-{}.bald-cache", hash(9))), now);
+    sweep_at(&output, &at(&format!("tool-{}.bald-cache", hash(9))), now).unwrap();
     for n in 1..=6 {
         // The binaries stay; the three used last keep their caches.
         assert!(at(&format!("tool-{}", hash(n))).exists());
@@ -265,7 +280,7 @@ fn caches_of_other_hashes_go_but_the_last_used_and_the_recent() {
     }
     let older = std::fs::File::create(at(&format!("tool-{}.bald-cache", hash(8)))).unwrap();
     older.set_modified(now - Duration::from_secs(90)).unwrap();
-    sweep_at(&output, &at(&format!("tool-{}.bald-cache", hash(9))), now);
+    sweep_at(&output, &at(&format!("tool-{}.bald-cache", hash(9))), now).unwrap();
     assert!(at(&format!("tool-{}.bald-cache", hash(8))).exists());
     assert!(!at(&format!("tool-{}.bald-cache", hash(4))).exists());
 }
@@ -281,7 +296,7 @@ fn caches_beside_windows_binaries_of_other_hashes_go() {
             file.set_modified(now - Duration::from_secs(3600 * u64::from(10 - n))).unwrap();
         }
     }
-    sweep_at(&at(9, ""), &at(9, ".bald-cache"), now);
+    sweep_at(&at(9, ""), &at(9, ".bald-cache"), now).unwrap();
     for n in 1..=6 {
         assert!(at(n, "").exists());
         assert_eq!(at(n, ".bald-cache").exists(), n > 3, "{n}");

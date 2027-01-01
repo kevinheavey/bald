@@ -1,5 +1,6 @@
 use crate::{Action, Roots};
 use bald_cache_codec::{Cursor, write_usize};
+use bald_failure::Failure;
 impl Roots<'_> {
     pub fn suppressed(&self, key: u128) -> bool {
         self.suppressed.contains(&key)
@@ -76,61 +77,64 @@ impl Roots<'_> {
         }
     }
     #[inline(always)]
-    pub fn read_updates(&mut self, c: &mut Cursor<'_>) -> Option<()> {
+    pub fn read_updates(&mut self, c: &mut Cursor<'_>) -> Result<(), Failure> {
         self.read_action_updates(c)?;
         if let Some(order) = &mut self.selection_order {
-            let current = crate::order::Order::read(c)?;
+            let current = crate::order::Order::read(c).ok_or(Failure::Malformed)?;
             order.form = current.form;
         }
-        Some(())
+        Ok(())
     }
-    fn read_action_updates(&mut self, c: &mut Cursor<'_>) -> Option<()> {
+    fn read_action_updates(&mut self, c: &mut Cursor<'_>) -> Result<(), Failure> {
         if !self.has_aliases() && !self.has_private_sections() && !self.has_boundary_sources() {
-            return Some(());
+            return Ok(());
         }
         self.read_updates_present(c)
     }
     #[inline(never)]
-    fn read_updates_present(&mut self, c: &mut Cursor<'_>) -> Option<()> {
-        for _ in 0..c.count::<16>()? {
-            let key = u128::from_le_bytes(c.array()?);
+    fn read_updates_present(&mut self, c: &mut Cursor<'_>) -> Result<(), Failure> {
+        for _ in 0..c.count::<16>().ok_or(Failure::Malformed)? {
+            let key = u128::from_le_bytes(c.array().ok_or(Failure::Malformed)?);
             if self.suppressed.last().is_some_and(|&old| old >= key)
                 || !self.for_key(key).any(|r| matches!(r.action, Action::Alias(_)))
             {
-                return None;
+                return Err(Failure::Malformed);
             }
             self.suppressed.insert(key);
         }
-        let count = c.count::<24>()?;
+        let count = c.count::<24>().ok_or(Failure::Malformed)?;
         if count > self.sources.slice().len() / 8 {
-            return None;
+            return Err(Failure::Malformed);
         }
         for _ in 0..count {
-            let key = u128::from_le_bytes(c.array()?);
-            let value = (u32::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?));
+            let key = u128::from_le_bytes(c.array().ok_or(Failure::Malformed)?);
+            let value = (
+                u32::from_le_bytes(c.array().ok_or(Failure::Malformed)?),
+                u32::from_le_bytes(c.array().ok_or(Failure::Malformed)?),
+            );
             if self.boundaries.last_key_value().is_some_and(|(&old, _)| old >= key)
                 || !self
                     .for_key(key)
                     .any(|r| matches!(r.action, Action::BoundarySource { .. } | Action::SectionBoundary { .. }))
             {
-                return None;
+                return Err(Failure::Malformed);
             }
             self.boundaries.insert(key, value);
         }
-        let count = c.count::<20>()?;
+        let count = c.count::<20>().ok_or(Failure::Malformed)?;
         if count > self.private.slice().len() / 8 {
-            return None;
+            return Err(Failure::Malformed);
         }
         for _ in 0..count {
-            let key = u128::from_le_bytes(c.array()?);
-            let size = u32::from_le_bytes(c.array()?);
+            let key = u128::from_le_bytes(c.array().ok_or(Failure::Malformed)?);
+            let size = u32::from_le_bytes(c.array().ok_or(Failure::Malformed)?);
             if self.private_sizes.last_key_value().is_some_and(|(&old, _)| old >= key)
                 || !self.for_key(key).any(|r| matches!(r.action, Action::PrivateSection { .. }))
             {
-                return None;
+                return Err(Failure::Malformed);
             }
             self.private_sizes.insert(key, size);
         }
-        Some(())
+        Ok(())
     }
 }

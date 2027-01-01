@@ -4,6 +4,7 @@ use super::{Pages, Step, place_label, relro};
 use bald_args_elf::Magic;
 use bald_arithmetic::checked_align_up_pow2 as checked_align_up;
 use bald_elf_types::SHF_TLS;
+use bald_failure::Failure;
 use bald_layout_control::SeparateCode;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
@@ -136,7 +137,7 @@ fn load(
     let (address, offset) = start.ok_or(Overflow::Load)?;
     let mut within = Within { address, offset, relro: false, wrote: false, tbss: None };
     sections(outsecs, order, (segment.first, segment.last), &mut within, at, rules, traits)?;
-    close(segment, widest, &within, at, rules).ok_or(Overflow::Load)
+    close(segment, widest, &within, at, rules).map_err(|_| Overflow::Load)
 }
 
 /// Place the sections of a LOAD.
@@ -154,7 +155,7 @@ fn sections(
         let id = order[position].index();
         let section = &mut outsecs[id];
         let found = traits(section);
-        if place(section, rules.bss == Some(id), found, within, at, rules).is_none() {
+        if place(section, rules.bss == Some(id), found, within, at, rules).is_err() {
             return Err(Overflow::Section(id));
         }
         position += 1;
@@ -163,9 +164,9 @@ fn sections(
 }
 
 /// The extent of a LOAD whose sections are placed.
-fn close(segment: &mut Segment, widest: u64, within: &Within, at: &mut Cursor, rules: &Rules) -> Option<()> {
+fn close(segment: &mut Segment, widest: u64, within: &Within, at: &mut Cursor, rules: &Rules) -> Result<(), Failure> {
     let end = if within.relro { rules.pages.relro.checked_align_up(at.address) } else { Some(at.address) };
-    at.address = end?;
+    at.address = end.ok_or(Failure::DoesNotFit)?;
     segment.vaddr = within.address;
     segment.paddr = within.address;
     segment.offset = within.offset;
@@ -173,7 +174,7 @@ fn close(segment: &mut Segment, widest: u64, within: &Within, at: &mut Cursor, r
     segment.memsz = at.address - within.address;
     let aligned = within.address.wrapping_sub(within.offset) & (widest - 1) == 0;
     segment.align = if aligned { widest } else { rules.pages.load.get() };
-    Some(())
+    Ok(())
 }
 
 /// The largest alignment of the sections of a LOAD.
@@ -230,12 +231,12 @@ fn place(
     within: &mut Within,
     at: &mut Cursor,
     rules: &Rules,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let relro = rules.relro && traits.relro;
     let reserved = if traits.lazy { lazy_header(section, rules.lazy) } else { 0 };
-    let extends = reserve(reserved, within, at, rules)?;
+    let extends = reserve(reserved, within, at, rules).ok_or(Failure::DoesNotFit)?;
     let size = if bss { whole_words(section, at.address, rules.word) } else { Some(section.size) };
-    section.size = size?;
+    section.size = size.ok_or(Failure::DoesNotFit)?;
     place_label(
         Step {
             section: &mut *section,
@@ -254,7 +255,7 @@ fn place(
         },
         false,
     )?;
-    let address = past_tbss(section, at.address)?;
+    let address = past_tbss(section, at.address).ok_or(Failure::DoesNotFit)?;
     let protected = if within.relro && at.relro_end == at.address { address } else { at.relro_end };
     at.address = address;
     (at.relro_start, at.relro_end) = if extends {
@@ -262,7 +263,7 @@ fn place(
     } else {
         (at.relro_start, protected)
     };
-    Some(())
+    Ok(())
 }
 
 /// Move the cursors so that `reserved` bytes end on a protection boundary.

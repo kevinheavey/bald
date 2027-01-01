@@ -33,7 +33,7 @@ pub fn record<'a>(base: Option<&'a Path>, object: &[u8], db: Option<&[u8]>) -> i
                     bytes.extend_from_slice(&(section as u32).to_le_bytes());
                 }
             }
-            artifact.save(base, &bytes);
+            let _ = artifact.save(base, &bytes);
         }
     }
 }

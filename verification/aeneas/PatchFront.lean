@@ -45,7 +45,7 @@ theorem get_mut_to (s : Slice Std.U8) (b : Std.Usize) (room : b.val ≤ s.val.le
 
 /-- **The first 112 bytes store the header.** -/
 theorem head_written (buf : Slice Std.U8) (h : PatchBlobHeader) (opaque_ : Bool) (small : Small h) (room : 112 ≤ buf.val.length) :
-    ∃ e b, write_head buf h opaque_ = ok (some (),e) ∧ b.length = 112 ∧ Stores b h ∧ At e.val 0 b ∧ Only (fun n => n < 112) buf.val e.val := by
+    ∃ e b, write_head buf h opaque_ = ok (.Ok (),e) ∧ b.length = 112 ∧ Stores b h ∧ At e.val 0 b ∧ Only (fun n => n < 112) buf.val e.val := by
   have start : PATCH_BLOB_HEADER_LEN = 112#usize := by simp only [global_simps]
   have mode : PATCH_MODE_OFFSET = 24#usize := by simp only [global_simps]
   have two : PATCH_OPAQUE = 2#u8 := by simp only [global_simps]
@@ -62,7 +62,7 @@ theorem head_written (buf : Slice Std.U8) (h : PatchBlobHeader) (opaque_ : Bool)
   cases opaque_
   · refine ⟨back (some (Std.Array.to_slice a)),a.val,?_,al,stores,by rw [ev]; exact here,by rw [ev]; exact new⟩
     unfold write_head
-    follow [start,↓known cut,↓known (branch_some t),↓known encode,↓known copy,Bool.false_eq_true,↓reduceIte]
+    follow [start,↓known cut,↓known (allow_some t),↓known (pass_ok t),↓known encode,↓known copy,Bool.false_eq_true,↓reduceIte]
   · generalize kept : back (some (Std.Array.to_slice a)) = b1 at ev
     have l1 : b1.val.length = buf.val.length := by rw [ev,put_length]
     obtain ⟨v,back1,cut1,is,set1⟩ := byte_mut b1 24#usize (by rw [l1]; exact Nat.lt_of_lt_of_le (by decide) room)
@@ -70,7 +70,7 @@ theorem head_written (buf : Slice Std.U8) (h : PatchBlobHeader) (opaque_ : Bool)
     have at24 : a.val[24]? = some v := by rw [← at_get here (by omega),Nat.zero_add,← ev]; exact is
     refine ⟨back1 (some (v ||| 2#u8)),put a.val 24 [v ||| 2#u8],?_,by rw [put_length,al],stores_opaque al stores at24,?_,?_⟩
     · unfold write_head
-      follow [start,mode,two,↓known cut,↓known (branch_some t),↓known encode,↓known copy,↓reduceIte,kept,↓known cut1,↓known (branch_some v)]
+      follow [start,mode,two,↓known cut,↓known (allow_some t),↓known (pass_ok t),↓known encode,↓known copy,↓reduceIte,kept,↓known cut1,↓known (allow_some v),↓known (pass_ok v)]
     · rw [ev1,ev]
       refine ⟨?_,by simp only [put_length]; omega⟩
       have := put_part (put buf.val 0 a.val) [v ||| 2#u8] 0 112 24 (by simp) (by rw [put_length]; omega)

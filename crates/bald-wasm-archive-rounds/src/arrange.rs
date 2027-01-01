@@ -57,7 +57,7 @@ fn rebind(state: &mut State<'_>, layout: &[usize], rebound: bool, rules: Rules<'
     let again = state.known.learned.duplicate_definitions || rebound;
     let kept = match &mut state.known.slots {
         Some(slots) => {
-            replay_definitions(slots, layout, again, &state.symbols, &state.objects, &state.active, rules).is_some()
+            replay_definitions(slots, layout, again, &state.symbols, &state.objects, &state.active, rules).is_ok()
         }
         None => return,
     };

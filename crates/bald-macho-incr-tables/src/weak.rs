@@ -103,5 +103,5 @@ pub fn redefine(stream: &[u8], definitions: &[Vec<u8>]) -> Result<Vec<u8>, Strin
 pub fn mark_header(image: &OutputImage, overlay: &mut Overlay<'_, '_>, needed: bool) -> Result<(), String> {
     let mut flags = Le::get_at::<u32>(&image.head, 24);
     flags = (flags & !0x10000) | if needed { 0x10000 } else { 0 };
-    overlay.write(24, &flags.to_le_bytes()).ok_or_else(|| "the weak-binding header cannot be updated".into())
+    overlay.write(24, &flags.to_le_bytes()).map_err(|_| "the weak-binding header cannot be updated".into())
 }

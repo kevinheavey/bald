@@ -34,10 +34,10 @@ theorem empty_is : IsEmpty (Frame.wide 11 (padded 5 0).toByteArray) := by
 
 theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : bald_wasm_room.Section} {bare : Bool} {f : Frame}
     (of : Of image s f) (good : f.Good) (data : f.id = 11 → ∃ ds, WasmLink.Tables.dataSection.get f.contents = .ok ds)
-    (run : grow out image s bare = ok (some (),w)) :
+    (run : grow out image s bare = ok (.Ok (),w)) :
     ∃ gs, bytes w.val = bytes out.val ++ putAll Frame.bytes gs ∧ Takes bare f gs := by
   have id := of.id
-  have done {a b : alloc.vec.Vec Std.U8} (h : ok (some (),a) = ok (some (),b)) : a = b := by simpa using h
+  have done {a b : alloc.vec.Vec Std.U8} (h : ok ((.Ok () : core.result.Result Unit bald_failure.Failure),a) = ok (.Ok (),b)) : a = b := by simpa using h
   -- The section as it is.
   have copied {v : Slice Std.U8} {u : alloc.vec.Vec Std.U8} (h : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
       image ⟨s.start,s.end⟩ = ok v) (e : alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out v = ok u) (not : f.id ≠ 10) :
@@ -47,7 +47,7 @@ theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
     simp
   -- The section with a size of five bytes, and room.
   have grown {n : Std.Usize} {u v : alloc.vec.Vec Std.U8} (a : ∃ g, Like f g ∧ bytes u.val = bytes out.val ++ g.bytes)
-      (b : push_room u n = ok (some (),v)) (not : f.id = 10 → bare = false) :
+      (b : push_room u n = ok (.Ok (),v)) (not : f.id = 10 → bare = false) :
       ∃ gs, bytes v.val = bytes out.val ++ putAll Frame.bytes gs ∧ Takes bare f gs := by
     obtain ⟨g,like,e⟩ := a
     obtain ⟨r,is,e'⟩ := push_room_exact b
@@ -57,12 +57,12 @@ theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
   · rename_i ten
     have ten : f.id = 10 := by rw [← id,ten]; rfl
     obtain ⟨⟨o,u⟩,plain,run⟩ := bind_ok.mp run
-    ask o as x from run
+    went o as x from run
     have plain := push_plain of plain
     obtain ⟨_,_,run⟩ := bind_ok.mp run
     obtain ⟨_,_,run⟩ := bind_ok.mp run
     obtain ⟨⟨o,v⟩,room_,run⟩ := bind_ok.mp run
-    ask o as x from run
+    went o as x from run
     cases bare with
     | false =>
       cases done run
@@ -76,7 +76,7 @@ theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
       obtain ⟨a3,p3,run⟩ := bind_ok.mp run
       obtain ⟨_,_,run⟩ := bind_ok.mp run
       obtain ⟨⟨o,y⟩,room',run⟩ := bind_ok.mp run
-      ask o as x from run
+      went o as x from run
       cases done run
       obtain ⟨g,like,e⟩ := plain
       obtain ⟨r,is,e'⟩ := push_room_exact room_
@@ -92,17 +92,17 @@ theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
     have eleven : f.id = 11 := by rw [← id,eleven]; rfl
     obtain ⟨ds,data⟩ := data eleven
     obtain ⟨⟨o,u⟩,counted,run⟩ := bind_ok.mp run
-    ask o as x from run
+    went o as x from run
     obtain ⟨_,_,run⟩ := bind_ok.mp run
     obtain ⟨_,_,run⟩ := bind_ok.mp run
     obtain ⟨⟨o,v⟩,room_,run⟩ := bind_ok.mp run
-    ask o as x from run
+    went o as x from run
     cases done run
     exact grown (push_counted of eleven data counted) room_ fun e => by simp [eleven] at e
   · rename_i zero
     have zero : f.id = 0 := by rw [← id,zero]; rfl
     have not : f.id ≠ 10 := by simp [zero]
-    obtain ⟨o,_,run⟩ := bind_ok.mp run
+    obtain ⟨o,named,run⟩ := bind_ok.mp run
     ask o as x from run
     obtain ⟨label,at_⟩ := x
     obtain ⟨_,_,run⟩ := bind_ok.mp run
@@ -115,11 +115,11 @@ theorem grow_exact {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
       exact copied cut put not
     | some kind =>
       obtain ⟨⟨o,u⟩,plain,run⟩ := bind_ok.mp run
-      ask o as x from run
+      went o as x from run
       obtain ⟨_,_,run⟩ := bind_ok.mp run
       obtain ⟨_,_,run⟩ := bind_ok.mp run
       obtain ⟨⟨o,v⟩,room_,run⟩ := bind_ok.mp run
-      ask o as x from run
+      went o as x from run
       cases done run
       exact grown (push_plain of plain) room_ fun e => absurd e not
   · rename_i other _ _
@@ -217,7 +217,8 @@ theorem loop_exact {image : Slice Std.U8} {code pre : Std.Usize} {bare : Bool} {
         rw [moved,← List.drop_drop,rest]; rfl
       -- What follows the room before the code.
       have after {u : alloc.vec.Vec Std.U8} (body : (do
-          let (o1, out1) ← grow u image s' bare
+          let (r, out1) ← grow u image s' bare
+          let o1 ← core.result.Result.ok r
           let cf ← core.option.Try.branch o1
           match cf with
           | core.ops.control_flow.ControlFlow.Continue _ => ok (cont (it', out1))
@@ -227,12 +228,12 @@ theorem loop_exact {image : Slice Std.U8} {code pre : Std.Usize} {bare : Bool} {
           ∃ gs, bytes w.val = bytes u.val ++ putAll Frame.bytes gs ∧ Roomed bare (f::fs) gs := by
         obtain ⟨⟨o,v⟩,grew,body⟩ := bind_ok.mp body
         cases o with
-        | none =>
-          simp [core.option.Try.branch] at body
+        | Err =>
+          simp [core.result.Result.ok,core.option.Try.branch] at body
           subst body
           cases same run
-        | some =>
-          simp [core.option.Try.branch] at body
+        | Ok =>
+          simp [core.result.Result.ok,core.option.Try.branch] at body
           subst body
           obtain ⟨g1,e1,takes⟩ := grow_exact known.of known.good known.data grew
           obtain ⟨g2,e2,roomed⟩ := ih rest' run
@@ -248,11 +249,13 @@ theorem loop_exact {image : Slice Std.U8} {code pre : Std.Usize} {bare : Bool} {
       · obtain ⟨_,_,body⟩ := bind_ok.mp body
         obtain ⟨⟨o,u⟩,room_,body⟩ := bind_ok.mp body
         cases o with
-        | none =>
-          simp [core.option.Try.branch] at body
+        | Err =>
+          simp [core.result.Result.ok,core.option.Try.branch] at body
           subst body
           cases same run
-        | some =>
+        | Ok =>
+          obtain ⟨_,go,body⟩ := bind_ok.mp body
+          cases same go
           obtain ⟨_,go,body⟩ := bind_ok.mp body
           cases same go
           obtain ⟨r,is,e⟩ := push_room_exact room_

@@ -1,5 +1,6 @@
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
+use bald_failure::Failure;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_record_types::Inputs;
@@ -59,21 +60,21 @@ pub fn update(
     object: &CoffObject<'_>,
     layout: &Layout,
     needed: &BTreeSet<u128>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let mut rows = Vec::new();
     for section in &layout.detail.sections {
         let key = name_key(&section.key);
         if !needed.contains(&key) {
             continue;
         }
-        let output = state.outputs.get(section.out as usize)?;
-        rows.push((key, output.rva.checked_add(section.off)?, section.out, section.len));
+        let output = state.outputs.get(section.out as usize).ok_or(Failure::Unproven)?;
+        rows.push((key, output.rva.checked_add(section.off).ok_or(Failure::DoesNotFit)?, section.out, section.len));
     }
     if rows.len() != needed.len() {
-        return None;
+        return Err(Failure::Unproven);
     }
     tree.set(oi as u128, Some(&encode(bald_pe_write_plan::coff_content_digest(object), &rows)))?;
-    Some(())
+    Ok(())
 }
 pub fn resolve(
     tree: &Tree<'_>,

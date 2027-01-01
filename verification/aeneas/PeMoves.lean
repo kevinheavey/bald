@@ -32,22 +32,27 @@ theorem added {a b x : Std.U64} (h : Std.U64.checked_add a b = some x) : x.val =
   rw [h] at s
   exact s.2.1
 
-theorem gave_up {e : Option Never} {r : Option Unit} (h : core.option.FromResidual.from_residual Unit e = ok r) : r ≠ some () := by
+theorem gave_up {f : core.convert.From bald_failure.Failure bald_failure.Failure} {e : core.result.Result Never bald_failure.Failure} {r : core.result.Result Unit bald_failure.Failure}
+    (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit f e = ok r) : r ≠ .Ok () := by
+  rintro rfl
   cases e with
-  | some n => cases n
-  | none => rintro rfl; simp [core.option.FromResidual.from_residual] at h
+  | Ok n => cases n
+  | Err e =>
+    simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at h
+    cases g : f.«from» e <;> simp [g] at h
 
-theorem went_on {α : Type} {o : Option α} {x : α} (h : core.option.Try.branch o = ok (.Continue x)) : o = some x := by
-  cases o <;> simp_all [core.option.Try.branch]
+theorem went_on {α ε : Type} {o : Option α} {e : ε} {r : core.result.Result α ε} {x : α} (made : core.option.Option.ok_or o e = ok r)
+    (h : core.result.Result.Insts.CoreOpsTry.branch r = ok (.Continue x)) : o = some x := by
+  cases o <;> cases ok_inj made <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- **All behind a place goes up.** -/
 theorem shift_ok (p : Placements) (out : Std.U32) (start by_ : Std.U64) :
-    Gives (p.shift out start by_) fun r => r.1 = some () → List.Forall₂ (Shifted out start.val by_.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+    Gives (p.shift out start by_) fun r => r.1 = .Ok () → List.Forall₂ (Shifted out start.val by_.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
   unfold Placements.shift
   refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
   cases ok_inj hit
-  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
-  refine each p.stored.slice (Shifted out start.val by_.val) ?_ _ hr some_
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun fine => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Shifted out start.val by_.val) ?_ _ hr fine
   intro i back
   unfold Placements.shift_loop.body
   refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
@@ -75,10 +80,10 @@ theorem shift_ok (p : Placements) (out : Std.U32) (start by_ : Std.U64) :
         have same : x.out = out := by simpa [← hs] using same
         split
         · rename_i behind
-          refine Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+          refine Gives.step fun o1 ho1 => Gives.step fun r1 made => Gives.step fun cf went => ?_
           split
           · rename_i a
-            cases went_on went
+            cases went_on made went
             have sum := added (show Std.U64.checked_add x.off by_ = some a by simpa [lift] using ho1)
             exact Gives.ret ⟨x,{x with off := a},rfl,⟨fun _ => ⟨rfl,sum⟩,fun no => (no ⟨Classical.not_not.mp fun h => kept (kept_.mpr h),same,behind⟩).elim⟩,rfl⟩
           · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim
@@ -90,12 +95,12 @@ theorem shift_ok (p : Placements) (out : Std.U32) (start by_ : Std.U64) :
 
 /-- **All of a section goes to another.** -/
 theorem join_ok (p : Placements) (source target : Std.U32) (by_ : Std.U64) :
-    Gives (p.join source target by_) fun r => r.1 = some () → List.Forall₂ (Joined source target by_.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+    Gives (p.join source target by_) fun r => r.1 = .Ok () → List.Forall₂ (Joined source target by_.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
   unfold Placements.join
   refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
   cases ok_inj hit
-  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
-  refine each p.stored.slice (Joined source target by_.val) ?_ _ hr some_
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun fine => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Joined source target by_.val) ?_ _ hr fine
   intro i back
   unfold Placements.join_loop.body
   refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
@@ -121,10 +126,10 @@ theorem join_ok (p : Placements) (source target : Std.U32) (by_ : Std.U64) :
       split
       · rename_i same
         have same : x.out = source := by simpa [← hs] using same
-        refine Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+        refine Gives.step fun o1 ho1 => Gives.step fun r1 made => Gives.step fun cf went => ?_
         split
         · rename_i a
-          cases went_on went
+          cases went_on made went
           have sum := added (show Std.U64.checked_add x.off by_ = some a by simpa [lift] using ho1)
           exact Gives.ret ⟨x,{x with out := target, off := a},rfl,⟨fun _ => ⟨rfl,sum⟩,fun no => (no ⟨Classical.not_not.mp fun h => kept (kept_.mpr h),same⟩).elim⟩,rfl⟩
         · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim
@@ -144,12 +149,12 @@ private theorem number (o : Std.U32) : Gives (bald_pe_write_types.OutputSectionI
 
 /-- **Each section goes to another.** -/
 theorem send_ok (p : Placements) (moved : Slice (Std.U32 × Std.U64)) :
-    Gives (p.send moved) fun r => r.1 = some () → List.Forall₂ (Sent moved.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+    Gives (p.send moved) fun r => r.1 = .Ok () → List.Forall₂ (Sent moved.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
   unfold Placements.send
   refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
   cases ok_inj hit
-  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
-  refine each p.stored.slice (Sent moved.val) ?_ _ hr some_
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun fine => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Sent moved.val) ?_ _ hr fine
   intro i back
   unfold Placements.send_loop.body
   refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
@@ -173,10 +178,10 @@ theorem send_ok (p : Placements) (moved : Slice (Std.U32 × Std.U64)) :
       refine Gives.step fun j hj => Gives.step fun ⟨out,by_⟩ ht => ?_
       have ht := SliceParts.got_slice _ ht
       rw [number x.out j hj] at ht
-      refine Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+      refine Gives.step fun o1 ho1 => Gives.step fun r1 made => Gives.step fun cf went => ?_
       split
       · rename_i a
-        cases went_on went
+        cases went_on made went
         have sum := added (show Std.U64.checked_add x.off by_ = some a by simpa [lift] using ho1)
         exact Gives.ret ⟨x,{x with out := out, off := a},rfl,⟨fun _ => ⟨_,ht,rfl,sum⟩,fun no => (no (Classical.not_not.mp fun h => kept (kept_.mpr h))).elim⟩,rfl⟩
       · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim
@@ -271,12 +276,12 @@ def Spread (out : Std.U32) (breaks : List (Std.U64 × Std.U64)) (p q : Placement
   (Kept p ∧ p.out = out → q = {p with off := q.off} ∧ q.off.val = p.off.val+far breaks p.off.val) ∧ (¬(Kept p ∧ p.out = out) → q = p)
 
 theorem spread_ok (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 × Std.U64)) (sorted : breaks.val.Pairwise fun a b => a.1.val ≤ b.1.val) :
-    Gives (p.spread out breaks) fun r => r.1 = some () → List.Forall₂ (Spread out breaks.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
+    Gives (p.spread out breaks) fun r => r.1 = .Ok () → List.Forall₂ (Spread out breaks.val) p.stored.val r.2.stored.val ∧ r.2.slots = p.slots ∧ r.2.collected = p.collected := by
   unfold Placements.spread
   refine Gives.step (m := alloc.vec.IntoIteratorMutVec.into_iter p.stored) fun ⟨it,into⟩ hit => ?_
   cases ok_inj hit
-  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun some_ => ⟨?_,rfl,rfl⟩
-  refine each p.stored.slice (Spread out breaks.val) ?_ _ hr some_
+  refine Gives.step fun ⟨r,back⟩ hr => Gives.ret fun fine => ⟨?_,rfl,rfl⟩
+  refine each p.stored.slice (Spread out breaks.val) ?_ _ hr fine
   intro i back
   unfold Placements.spread_loop.body
   refine Gives.step fun ⟨o,it1,write⟩ hn => ?_
@@ -302,11 +307,11 @@ theorem spread_ok (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 × S
       split
       · rename_i same
         have same : x.out = out := by simpa [← hs] using same
-        refine Gives.step fun d hd => Gives.step fun o1 ho1 => Gives.step fun cf went => ?_
+        refine Gives.step fun d hd => Gives.step fun o1 ho1 => Gives.step fun r1 made => Gives.step fun cf went => ?_
         have hd := distance_ok breaks x.off sorted d hd
         split
         · rename_i a
-          cases went_on went
+          cases went_on made went
           have sum := added (show Std.U64.checked_add x.off d = some a by simpa [lift] using ho1)
           exact Gives.ret ⟨x,{x with off := a},rfl,⟨fun _ => ⟨rfl,hd ▸ sum⟩,fun no => (no ⟨Classical.not_not.mp fun h => kept (kept_.mpr h),same⟩).elim⟩,rfl⟩
         · exact Gives.step fun _ up => Gives.ret fun h => (gave_up up h).elim

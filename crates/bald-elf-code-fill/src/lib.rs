@@ -1,5 +1,6 @@
 use bald_elf_loongarch as la;
 use bald_elf_types::Arch;
+use bald_failure::Failure;
 
 /// Fill executable padding with the target's GNU default: multi-byte no-ops
 /// on x86-64 (so objtool stays synchronized), two-byte ones on i386, zeros on ARM and RISC-V.
@@ -145,7 +146,12 @@ fn unaligned_lead(dst: &mut [u8], at: u64, width: u64) -> (&mut [u8], &mut [u8])
 /// output. `contents` are (output section, start, end) within the section,
 /// in any order (an input may be placed before one copied earlier);
 /// `offsets` are the sections' file offsets. `None` if a gap is out of range.
-pub(crate) fn fill_gaps(arch: Arch, out: &mut [u8], contents: Vec<(usize, u64, u64)>, offsets: &[u64]) -> Option<()> {
+pub(crate) fn fill_gaps(
+    arch: Arch,
+    out: &mut [u8],
+    contents: Vec<(usize, u64, u64)>,
+    offsets: &[u64],
+) -> Result<(), Failure> {
     fill_gaps_for(arch, false, |_| false, out, contents, offsets)
 }
 
@@ -157,7 +163,7 @@ pub fn fill_gaps_for(
     out: &mut [u8],
     mut contents: Vec<(usize, u64, u64)>,
     offsets: &[u64],
-) -> Option<()> {
+) -> Result<(), Failure> {
     // LLD uses LoongArch NOPs in -r output so later relaxation can consume
     // the padding, while a final image uses BREAK. Keep its per-gap phase.
     let loongarch_nop = lld && arch.is_loongarch();
@@ -166,9 +172,14 @@ pub fn fill_gaps_for(
     for (section, start, end) in contents {
         let at = if reached.0 == section { reached.1 } else { 0 };
         if start > at {
-            let from = usize::try_from(offsets.get(section)?.checked_add(at)?).ok()?;
-            let to = from.checked_add(usize::try_from(start - at).ok()?)?;
-            let gap = out.get_mut(from..to)?;
+            let from = usize::try_from(
+                offsets.get(section).ok_or(Failure::DoesNotFit)?.checked_add(at).ok_or(Failure::DoesNotFit)?,
+            )
+            .map_err(|_| Failure::DoesNotFit)?;
+            let to = from
+                .checked_add(usize::try_from(start - at).map_err(|_| Failure::DoesNotFit)?)
+                .ok_or(Failure::DoesNotFit)?;
+            let gap = out.get_mut(from..to).ok_or(Failure::DoesNotFit)?;
             if loongarch_nop {
                 fill_pattern(gap, la::NOP.to_le_bytes());
             } else {
@@ -177,7 +188,7 @@ pub fn fill_gaps_for(
         }
         reached = (section, at.max(end));
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -244,7 +255,7 @@ mod tests {
     fn lld_relocatable_loongarch_uses_nops_without_zeroing_partial_edges() {
         for arch in [Arch::LoongArch64, Arch::LoongArch32] {
             let mut out = [0xaa; 12];
-            assert_eq!(fill_gaps_for(arch, true, |_| true, &mut out, vec![(0, 8, 12), (0, 0, 3)], &[0]), Some(()));
+            assert_eq!(fill_gaps_for(arch, true, |_| true, &mut out, vec![(0, 8, 12), (0, 0, 3)], &[0]), Ok(()));
             assert_eq!(&out[3..8], &[0x00, 0x00, 0x40, 0x03, 0x00]);
             assert_eq!(&out[..3], &[0xaa; 3]);
             assert_eq!(&out[8..], &[0xaa; 4]);
@@ -255,7 +266,7 @@ mod tests {
     fn relocatable_gaps_are_found_whatever_order_inputs_were_copied_in() {
         // The second input is copied first: no-ops must not start from 0.
         let mut out = [0xaa; 16];
-        assert_eq!(fill_gaps(Arch::Aarch64, &mut out, vec![(0, 8, 12), (0, 0, 2)], &[0]), Some(()));
+        assert_eq!(fill_gaps(Arch::Aarch64, &mut out, vec![(0, 8, 12), (0, 0, 2)], &[0]), Ok(()));
         assert_eq!(out[..8], [0xaa, 0xaa, 0, 0, 0x1f, 0x20, 0x03, 0xd5]);
         assert_eq!(out[8..], [0xaa; 8]);
     }

@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use bald_fast_relink_plan::pe::{InPlacePermit, PatchPermission};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_format::{Generation, PeRevision};
@@ -594,8 +595,8 @@ fn patch(
             }
             *weak_warnings.get_or_init(|| {
                 let prove = || {
-                    let bytes = bald_pe_incr_files::read_state(par, context.cache_read())?;
-                    let state = bald_pe_incr_state::state::State::decode(&bytes)?;
+                    let bytes = bald_pe_incr_files::read_state(par, context.cache_read()).ok_or(Failure::Malformed)?;
+                    let state = bald_pe_incr_state::state::State::decode(&bytes).ok_or(Failure::Malformed)?;
                     bald_pe_incr_weak_state::warnings::unchanged(
                         par,
                         context.cache_read(),
@@ -604,7 +605,7 @@ fn patch(
                         warned.iter().filter_map(|warning| bald_pe_relink_warnings::duplicate_weak_warning(warning)),
                     )
                 };
-                prove().is_some()
+                prove().is_ok()
             })
         },
     )?;
@@ -782,7 +783,7 @@ fn patch(
     }
     let revision = PeRevision(bald_cache_generation::fresh());
     let mut snapshot = plan.snapshot;
-    incremental::bind_revision(&mut snapshot, revision).ok_or("cannot commit the patch snapshot revision")?;
+    incremental::bind_revision(&mut snapshot, revision).map_err(|_| "cannot commit the patch snapshot revision")?;
     let snapshot = incremental::finish_snapshot(par, snapshot, &image);
     commit(
         par,
@@ -859,10 +860,10 @@ fn prepare_in_place(
 fn adopt_copies(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>, sides: &[(PathBuf, &str)]) {
     let restored: Vec<&Path> = sides.iter().map(|(path, _)| path.as_path()).collect();
     let adopt = || {
-        let at = bald_pe_relink_artifact::proof_path(cache)?;
-        let old = read_bounded::<{ 1 << 20 }>(&at)?;
-        let sides = SideOutputs::read(&request.cache_side_outputs())?;
-        sides.copied(&old, &restored).then(|| save_bytes(&at, &sides.proof()))?
+        let at = bald_pe_relink_artifact::proof_path(cache).ok_or(Failure::Malformed)?;
+        let old = read_bounded::<{ 1 << 20 }>(&at).ok_or(Failure::Malformed)?;
+        let sides = SideOutputs::read(&request.cache_side_outputs()).ok_or(Failure::Malformed)?;
+        sides.copied(&old, &restored).then(|| save_bytes(&at, &sides.proof())).ok_or(Failure::Malformed)?
     };
     let _ = adopt();
 }

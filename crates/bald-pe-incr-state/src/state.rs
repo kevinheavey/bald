@@ -905,7 +905,7 @@ impl<'proof> State<'proof> {
             if !roots.valid_owners(objects.len()) {
                 return None;
             }
-            roots.read_updates(&mut c)?;
+            roots.read_updates(&mut c).ok()?;
         }
         let pseudo = if has_pseudo {
             let bytes = c.blob()?;

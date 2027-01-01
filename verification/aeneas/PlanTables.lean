@@ -24,9 +24,9 @@ structure Rerouted (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data
 
 open PlanStep in
 theorem rerouted_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data : Slice Std.U8} {t blob : Std.Usize} {incremental : Bool} {p a b}
-    (run : rerouted pb fp data t blob incremental p = ok (some (),a,b)) :
+    (run : rerouted pb fp data t blob incremental p = ok (.Ok (),a,b)) :
     ∃ words, PlanRoutes.seen a.val = PlanRoutes.seen p.1.val ++ words ∧ Rerouted pb fp data blob incremental t words := by
-  have no {α : Type} {x y : α} (h : ok (none,x) = ok (some (),y)) : False := absurd (Prod.mk.inj (ok_injective h)).1 (by simp)
+  have no {α : Type} {e : bald_failure.Failure} {x y : α} (h : ok ((.Err e : core.result.Result Unit _),x) = ok (.Ok (),y)) : False := absurd (Prod.mk.inj (ok_injective h)).1 (by simp)
   unfold rerouted at run
   step_ run as s es
   step_ run as sec e_
@@ -74,15 +74,15 @@ theorem rerouted_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {
       rw [← e] at here
       simp only [bne_iff_ne,ne_eq,Decidable.not_not] at here
       rw [← here]
-  wanted run as old e1
-  step_ run as rela' er
-  have rela_ : sec.rela = rela' := by simpa [core.option.Option.as_ref] using er
-  rcases rela' with _ | rela <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
-  · step_ run as c ec
-    obtain rfl := ok_injective ec
-    exact (no run).elim
-  wanted run as new e2
-  wanted run as changes e3
+  tried run as old e1
+  · exact (no run).elim
+  tried run as rela er
+  · exact (no run).elim
+  have rela_ : sec.rela = some rela := by simpa [core.option.Option.as_ref] using er
+  tried run as new e2
+  · exact (no run).elim
+  tried run as changes e3
+  · exact (no run).elim
   step_ run as _ _a
   obtain ⟨checks,routes⟩ := p
   exact ⟨_,PlanRoutes.route_checks_sound run,⟨slack,slack'⟩,s,sec,size,es,e_,ez,by rw [same]; exact core.convert.num.FromU64U32.from_val_eq size,by rw [same']; exact ew,eg,⟨at_,ep⟩,old,rela,new,changes,e1,rela_,e2,e3,rfl⟩
@@ -147,7 +147,7 @@ theorem Refreshes.quiet {pb : Record} {fp : bald_input_fingerprint.Fingerprint} 
 /-- **The relocation tables that changed.** Each is `Settled`, and has one part, which `Refreshes` its hashes. -/
 theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data : Slice Std.U8} {tables : alloc.vec.Vec Std.Usize}
     {resized : Slice Bool} {blob : Std.Usize} {incremental : Bool} {p drifted parts a b drifted'} {all : alloc.vec.Vec PatchSec}
-    (run : relocation_parts (pb,fp,data) tables resized blob incremental p (drifted,parts) = ok (some (),a,b,drifted',all)) :
+    (run : relocation_parts (pb,fp,data) tables resized blob incremental p (drifted,parts) = ok (.Ok (),a,b,drifted',all)) :
     (∃ made, all.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) tables.val made) ∧
     ∃ words, PlanRoutes.seen a.val = PlanRoutes.seen p.1.val ++ words.flatten ∧ List.Forall₂ (Settled pb fp data blob resized incremental) tables.val words := by
   unfold relocation_parts at run
@@ -158,7 +158,7 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
     (fun x : alloc.vec.Vec Std.Usize × alloc.vec.Vec (Std.Usize × Std.U32) × alloc.vec.Vec bald_elf_incr_route.Change × alloc.vec.Vec Id × alloc.vec.Vec PatchSec =>
       ∃ before made, tables.val = before ++ x.1.val ∧ x.2.2.2.2.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) before made ∧
         ∃ words, PlanRoutes.seen x.2.1.val = PlanRoutes.seen p.1.val ++ words.flatten ∧ List.Forall₂ (Settled pb fp data blob resized incremental) before words)
-    (fun r => ∀ a b d all, r = (some (),a,b,d,all) → (∃ made, all.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) tables.val made) ∧
+    (fun r => ∀ a b d all, r = (.Ok (),a,b,d,all) → (∃ made, all.val = parts.val ++ made ∧ List.Forall₂ (Refreshes pb fp blob) tables.val made) ∧
       ∃ words, PlanRoutes.seen a.val = PlanRoutes.seen p.1.val ++ words.flatten ∧ List.Forall₂ (Settled pb fp data blob resized incremental) tables.val words)
     ?_ ⟨[],[],by simp,by simp,.nil,[],by simp,.nil⟩ run
   · exact ends _ _ _ _ rfl
@@ -178,11 +178,8 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   rename_i i tl eq
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective ef)
   step_ body as s1 e1
-  step_ body as t0 et
-  rcases t0 with _ | s <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
-  · step_ body as c ec
-    obtain rfl := ok_injective ec
-    obtain rfl := ok_injective body
+  tried body as s et
+  · obtain rfl := ok_injective body
     rintro _ _ _ _ ⟨⟩
   step_ body as t ei'
   step_ body as big eb
@@ -197,11 +194,8 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   cases big with
   | true =>
     rw [ite_eq_left rfl] at body
-    step_ body as f0 ef0
-    rcases f0 with _ | fields <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
-    · step_ body as c ec
-      obtain rfl := ok_injective ec
-      obtain rfl := ok_injective body
+    tried body as fields ef0
+    · obtain rfl := ok_injective body
       rintro _ _ _ _ ⟨⟩
     step_ body as first e5
     step_ body as sec e_
@@ -213,19 +207,14 @@ theorem relocation_parts_sound {pb : Record} {fp : bald_input_fingerprint.Finger
   | false =>
     rw [ite_eq_right (by simp)] at body
     step_ body as ⟨u,c1',c2'⟩ e
-    rcases u with _ | u <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
-    · step_ body as c ec
-      obtain rfl := ok_injective ec
-      obtain rfl := ok_injective body
+    went body by u
+    · obtain rfl := ok_injective body
       rintro _ _ _ _ ⟨⟩
     obtain ⟨ws,told,again⟩ := rerouted_sound e
     step_ body as _ _a
     step_ body as d' _a
-    step_ body as f0 ef0
-    rcases f0 with _ | fields <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
-    · step_ body as c ec
-      obtain rfl := ok_injective ec
-      obtain rfl := ok_injective body
+    tried body as fields ef0
+    · obtain rfl := ok_injective body
       rintro _ _ _ _ ⟨⟩
     step_ body as first e5
     step_ body as sec e_

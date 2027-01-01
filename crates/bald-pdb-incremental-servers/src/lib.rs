@@ -133,6 +133,7 @@ pub fn grow(
             }
             directory
                 .append(at, &map, counts, server.facts.digest)
+                .ok()
                 .context("cannot record the grown compiler PDB map")?;
             map
         };

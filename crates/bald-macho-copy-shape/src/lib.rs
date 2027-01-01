@@ -3,6 +3,7 @@
 use bald_binary_read::endian::{Be, ByteOrder};
 use bald_binary_read::read_u32_le as word;
 use bald_binary_read::read_u64_le as wide;
+use bald_failure::Failure;
 use bald_macho_types::{
     CPU_TYPE_ARM64, LC_BUILD_VERSION, LC_DYSYMTAB, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT,
 };
@@ -147,7 +148,7 @@ fn sole_object(data: &[u8]) -> Option<(usize, &[u8])> {
                 if name.starts_with(b"__.SYMDEF_64") {
                     return None;
                 }
-                bsd_index(member.data, &mut references)?;
+                bsd_index(member.data, &mut references).ok()?;
             } else {
                 headers.push(at);
                 if found.replace((member.offset, member.data)).is_some() {
@@ -172,24 +173,28 @@ fn sole_object(data: &[u8]) -> Option<(usize, &[u8])> {
     }
     found
 }
-fn bsd_index(data: &[u8], references: &mut Vec<usize>) -> Option<()> {
+fn bsd_index(data: &[u8], references: &mut Vec<usize>) -> Result<(), Failure> {
     if data.len() > 64 << 10 {
-        return None;
+        return Err(Failure::Malformed);
     }
-    let len = word(data, 0)? as usize;
+    let len = word(data, 0).ok_or(Failure::Malformed)? as usize;
     if !len.is_multiple_of(8) {
-        return None;
+        return Err(Failure::Malformed);
     }
-    let end = 4usize.checked_add(len)?;
-    let strings = word(data, end)? as usize;
-    data.get(end.checked_add(4)?..end.checked_add(4)?.checked_add(strings)?)?;
-    for row in data.get(4..end)?.as_chunks::<8>().0 {
-        if word(row, 0)? as usize >= strings {
-            return None;
+    let end = 4usize.checked_add(len).ok_or(Failure::DoesNotFit)?;
+    let strings = word(data, end).ok_or(Failure::Malformed)? as usize;
+    data.get(
+        end.checked_add(4).ok_or(Failure::DoesNotFit)?
+            ..end.checked_add(4).ok_or(Failure::DoesNotFit)?.checked_add(strings).ok_or(Failure::DoesNotFit)?,
+    )
+    .ok_or(Failure::Malformed)?;
+    for row in data.get(4..end).ok_or(Failure::Malformed)?.as_chunks::<8>().0 {
+        if word(row, 0).ok_or(Failure::Malformed)? as usize >= strings {
+            return Err(Failure::Malformed);
         }
-        references.push(word(row, 4)? as usize);
+        references.push(word(row, 4).ok_or(Failure::Malformed)? as usize);
     }
-    Some(())
+    Ok(())
 }
 fn name(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len())]

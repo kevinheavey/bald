@@ -71,7 +71,7 @@ pub(crate) fn plan(
             for c in object.customs.iter().filter(|c| c.section == ".debug_info") {
                 let at = info.contents + usize::try_from(c.offset).map_err(|_| "a unit is out of range")?;
                 let len = usize::try_from(c.len).map_err(|_| "a unit is out of range")?;
-                holes.add(&bytes[..info.end], at, len).ok_or("a unit is out of range")?;
+                holes.add(&bytes[..info.end], at, len).map_err(|_| "a unit is out of range")?;
             }
         }
     }

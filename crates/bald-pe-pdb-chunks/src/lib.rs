@@ -9,6 +9,7 @@
 //! callers add from their own plans.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use std::borrow::Cow;
 
 use bald_pdb_model::{CoffGroup, Contribution};
@@ -230,14 +231,15 @@ impl<'a> Image<'a> {
     /// `TABLES`) reaches.
     pub fn table_chunks(&self, directory: usize) -> Vec<Chunk> {
         let mut out = Vec::new();
-        match directory {
+        // A malformed table still gives the pieces before the fault.
+        let _ = match directory {
             0 => self.exports(&mut out),
             1 => self.imports(&mut out),
             5 => self.base_relocations(&mut out),
             6 => self.debug(&mut out),
             10 => self.guard_tables(&mut out),
             13 => self.delay_imports(&mut out),
-            _ => None,
+            _ => Err(Failure::Malformed),
         };
         out
     }
@@ -262,9 +264,9 @@ impl<'a> Image<'a> {
         Some(out)
     }
 
-    fn exports(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, size) = self.directory(0)?;
-        let directory = self.read(rva, 40)?;
+    fn exports(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, size) = self.directory(0).ok_or(Failure::Malformed)?;
+        let directory = self.read(rva, 40).ok_or(Failure::Malformed)?;
         out.push(Chunk::new(rva, 40));
         let functions = u64::from(u32_of(&directory, 20));
         let names = u64::from(u32_of(&directory, 24));
@@ -272,29 +274,29 @@ impl<'a> Image<'a> {
             (u64::from(u32_of(&directory, 28)), u64::from(u32_of(&directory, 32)), u64::from(u32_of(&directory, 36)));
         let name = u64::from(u32_of(&directory, 12));
         if name != 0 {
-            out.push(Chunk::new(name, self.string(name)?));
+            out.push(Chunk::new(name, self.string(name).ok_or(Failure::Malformed)?));
         }
         if functions != 0 && addresses != 0 {
             out.push(Chunk::new(addresses, functions * 4));
             // Forwarders: entries naming a string in the export table.
             for i in 0..functions.min(LIMIT as u64) {
-                let target = u64::from(self.u32(addresses + i * 4)?);
+                let target = u64::from(self.u32(addresses + i * 4).ok_or(Failure::Malformed)?);
                 if (rva..rva + size).contains(&target) {
-                    out.push(Chunk::new(target, self.string(target)?));
+                    out.push(Chunk::new(target, self.string(target).ok_or(Failure::Malformed)?));
                 }
             }
         }
         if names != 0 && name_table != 0 {
             out.push(Chunk::new(name_table, names * 4));
             for i in 0..names.min(LIMIT as u64) {
-                let name = u64::from(self.u32(name_table + i * 4)?);
-                out.push(Chunk::new(name, self.string(name)?));
+                let name = u64::from(self.u32(name_table + i * 4).ok_or(Failure::Malformed)?);
+                out.push(Chunk::new(name, self.string(name).ok_or(Failure::Malformed)?));
             }
         }
         if names != 0 && ordinals != 0 {
             out.push(Chunk::new(ordinals, names * 2));
         }
-        Some(())
+        Ok(())
     }
 
     /// Emit entries through the null terminator, including hint/name chunks
@@ -324,11 +326,11 @@ impl<'a> Image<'a> {
         None
     }
 
-    fn imports(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, _) = self.directory(1)?;
+    fn imports(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, _) = self.directory(1).ok_or(Failure::Malformed)?;
         for i in 0..LIMIT as u64 {
             let at = rva + i * 20;
-            let descriptor = self.read(at, 20)?;
+            let descriptor = self.read(at, 20).ok_or(Failure::Malformed)?;
             out.push(Chunk { rva: at, size: 20, group: Some(Group::ImportDirectory) });
             if descriptor.iter().all(|&b| b == 0) {
                 break;
@@ -339,23 +341,28 @@ impl<'a> Image<'a> {
                 u64::from(u32_of(&descriptor, 16)),
             );
             if lookup != 0 {
-                self.lookups(lookup, LookupTable::Import, out)?;
+                self.lookups(lookup, LookupTable::Import, out).ok_or(Failure::Malformed)?;
             }
             if address != 0 {
-                self.lookups(address, LookupTable::Address { read_names: lookup == 0 }, out)?;
+                self.lookups(address, LookupTable::Address { read_names: lookup == 0 }, out)
+                    .ok_or(Failure::Malformed)?;
             }
             if name != 0 {
-                out.push(Chunk { rva: name, size: self.string(name)?, group: Some(Group::ImportDllName) });
+                out.push(Chunk {
+                    rva: name,
+                    size: self.string(name).ok_or(Failure::Malformed)?,
+                    group: Some(Group::ImportDllName),
+                });
             }
         }
-        Some(())
+        Ok(())
     }
 
-    fn delay_imports(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, _) = self.directory(13)?;
+    fn delay_imports(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, _) = self.directory(13).ok_or(Failure::Malformed)?;
         for i in 0..LIMIT as u64 {
             let at = rva + i * 32;
-            let descriptor = self.read(at, 32)?;
+            let descriptor = self.read(at, 32).ok_or(Failure::Malformed)?;
             out.push(Chunk::new(at, 32));
             if descriptor.iter().all(|&b| b == 0) {
                 break;
@@ -363,55 +370,64 @@ impl<'a> Image<'a> {
             // Attribute bit 0: the fields are RVAs, else addresses.
             let base = if u32_of(&descriptor, 0) & 1 == 0 { self.image_base } else { 0 };
             let field = |at: usize| u64::from(u32_of(&descriptor, at)).checked_sub(base);
-            let (name, module, address, lookup) = (field(4)?, field(8)?, field(12)?, field(16)?);
+            let (name, module, address, lookup) = (
+                field(4).ok_or(Failure::Malformed)?,
+                field(8).ok_or(Failure::Malformed)?,
+                field(12).ok_or(Failure::Malformed)?,
+                field(16).ok_or(Failure::Malformed)?,
+            );
             if module != 0 {
                 out.push(Chunk::new(module, self.word_size()));
             }
-            let count = if lookup != 0 { self.lookups(lookup, LookupTable::DelayImport, out)? } else { 0 };
+            let count = if lookup != 0 {
+                self.lookups(lookup, LookupTable::DelayImport, out).ok_or(Failure::Malformed)?
+            } else {
+                0
+            };
             if address != 0 {
                 for j in 0..=count {
                     out.push(Chunk::new(address + j * self.word_size(), self.word_size()));
                 }
             }
             if name != 0 {
-                out.push(Chunk::new(name, self.string(name)?));
+                out.push(Chunk::new(name, self.string(name).ok_or(Failure::Malformed)?));
             }
         }
-        Some(())
+        Ok(())
     }
 
-    fn base_relocations(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, size) = self.directory(5)?;
+    fn base_relocations(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, size) = self.directory(5).ok_or(Failure::Malformed)?;
         let mut at = 0;
         while at + 8 <= size {
-            let block = u64::from(self.u32(rva + at + 4)?);
+            let block = u64::from(self.u32(rva + at + 4).ok_or(Failure::Malformed)?);
             if block < 8 {
                 break;
             }
             out.push(Chunk::new(rva + at, block));
             at += block;
         }
-        Some(())
+        Ok(())
     }
 
-    fn debug(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, size) = self.directory(6)?;
+    fn debug(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, size) = self.directory(6).ok_or(Failure::Malformed)?;
         out.push(Chunk::new(rva, size));
         for i in 0..size / 28 {
-            let entry = self.read(rva + i * 28, 28)?;
+            let entry = self.read(rva + i * 28, 28).ok_or(Failure::Malformed)?;
             let (data_size, data) = (u32_of(&entry, 16), u32_of(&entry, 20));
             if data_size != 0 && data != 0 {
                 out.push(Chunk::new(u64::from(data), u64::from(data_size)));
             }
         }
-        Some(())
+        Ok(())
     }
 
     /// The load configuration's guard tables (and SafeSEH's, in PE32):
     /// each `count` entries of four bytes and the stride's extra ones.
-    fn guard_tables(&self, out: &mut Vec<Chunk>) -> Option<()> {
-        let (rva, _) = self.directory(10)?;
-        let size = u64::from(self.u32(rva)?);
+    fn guard_tables(&self, out: &mut Vec<Chunk>) -> Result<(), Failure> {
+        let (rva, _) = self.directory(10).ok_or(Failure::Malformed)?;
+        let size = u64::from(self.u32(rva).ok_or(Failure::Malformed)?);
         let field = |at: u64| -> Option<u64> {
             if at + self.word_size() > size {
                 return None;
@@ -423,7 +439,7 @@ impl<'a> Image<'a> {
         } else {
             (0x58, &[(0x40, 0x44), (0x50, 0x54), (0x68, 0x6c), (0x70, 0x74), (0xa4, 0xa8)])
         };
-        let flags = if flags_at + 4 <= size { self.u32(rva + flags_at)? } else { 0 };
+        let flags = if flags_at + 4 <= size { self.u32(rva + flags_at).ok_or(Failure::Malformed)? } else { 0 };
         let stride = 4 + u64::from(flags >> 28);
         for (index, &(table, count)) in tables.iter().enumerate() {
             let (Some(table), Some(count)) = (field(table), field(count)) else {
@@ -435,7 +451,7 @@ impl<'a> Image<'a> {
                 out.push(Chunk::new(table - self.image_base, count * stride));
             }
         }
-        Some(())
+        Ok(())
     }
 }
 

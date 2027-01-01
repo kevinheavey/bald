@@ -162,7 +162,7 @@ pub fn patch<T>(
         }
         (Some(stat), Some((bytes, change))) => {
             let after = OutputStamp::new(stat.identity, stat.change_ns);
-            if bytes.save(&snapshot_path, after, change).is_none() {
+            if bytes.save(&snapshot_path, after, change).is_err() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
         }

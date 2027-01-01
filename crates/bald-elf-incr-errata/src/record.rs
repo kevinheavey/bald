@@ -1,6 +1,7 @@
 use bald_aarch64_errata_types::Patch;
 use bald_elf_incr_errata_state::{Rewrite, Section, encode_section, stub_key, stub_value};
 use bald_elf_types::SHF_EXECINSTR;
+use bald_failure::Failure;
 use bald_input_cache_state::CacheRecorder;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
@@ -49,72 +50,86 @@ impl Capture {
                 let Some(record) = object.cache_record else {
                     continue;
                 };
-                cache.with_record_jobs(record, |jobs| -> Option<()> {
-                    for job in jobs {
-                        let start = job.output_offset;
-                        let end = start.checked_add(job.size)?;
-                        let first = sites.partition_point(|&(at, _)| at < start);
-                        let hits = &sites[first..sites.partition_point(|&(at, _)| at < end)];
-                        if hits.is_empty() {
-                            continue;
-                        }
-                        covered += hits.len();
-                        let input = job.section.index();
-                        let header = &object.sections[input];
-                        let output = &outputs[placements[file][input].out_sec.output_section()?.index()];
-                        let capacity = if slots
-                            && object.section_name(header).starts_with(b".text")
-                            && bald_layout_bin_names::incremental_pad_eligible(
-                                header.sh_type,
-                                header.sh_flags,
-                                &output.name,
-                            ) {
-                            bald_incremental_slots::incremental_slot_of(job.size)
-                        } else {
-                            job.size
-                        };
-                        if sections
-                            .insert(
-                                start,
-                                Section {
-                                    input: input as u32,
-                                    pool: capacity > job.size
-                                        && hits.iter().all(|&(_, patch)| {
-                                            offset(outputs, patch.section, patch.stub).is_some_and(|stub| {
-                                                stub >= end
-                                                    && stub.checked_add(8).is_some_and(|last| last <= start + capacity)
-                                            })
-                                        }),
-                                    offset: start,
-                                    address: output.addr.checked_add(placements[file][input].offset)?,
-                                    len: job.size,
-                                    capacity,
-                                    rewrites: Vec::new(),
-                                    reserved: hits
-                                        .iter()
-                                        .map(|&(_, patch)| offset(outputs, patch.section, patch.stub))
-                                        .collect::<Option<Vec<_>>>()?,
-                                },
-                            )
-                            .is_some()
-                        {
-                            return None;
-                        }
-                        for &(site, patch) in hits {
-                            if site.checked_add(4)? > end {
-                                return None;
+                cache
+                    .with_record_jobs(record, |jobs| -> Result<(), Failure> {
+                        for job in jobs {
+                            let start = job.output_offset;
+                            let end = start.checked_add(job.size).ok_or(Failure::DoesNotFit)?;
+                            let first = sites.partition_point(|&(at, _)| at < start);
+                            let hits = &sites[first..sites.partition_point(|&(at, _)| at < end)];
+                            if hits.is_empty() {
+                                continue;
                             }
-                            let stub = offset(outputs, patch.section, patch.stub)?;
-                            for back in if patch.adr { &[0, 8, 12][..] } else { &[0][..] } {
-                                let Some(at) = site.checked_sub(*back).filter(|&at| at >= start) else {
-                                    continue;
-                                };
-                                before.push((start, at, output_word(image, at)?, (at == site).then_some(stub)));
+                            covered += hits.len();
+                            let input = job.section.index();
+                            let header = &object.sections[input];
+                            let output = &outputs
+                                [placements[file][input].out_sec.output_section().ok_or(Failure::Unproven)?.index()];
+                            let capacity = if slots
+                                && object.section_name(header).starts_with(b".text")
+                                && bald_layout_bin_names::incremental_pad_eligible(
+                                    header.sh_type,
+                                    header.sh_flags,
+                                    &output.name,
+                                ) {
+                                bald_incremental_slots::incremental_slot_of(job.size)
+                            } else {
+                                job.size
+                            };
+                            if sections
+                                .insert(
+                                    start,
+                                    Section {
+                                        input: input as u32,
+                                        pool: capacity > job.size
+                                            && hits.iter().all(|&(_, patch)| {
+                                                offset(outputs, patch.section, patch.stub).is_some_and(|stub| {
+                                                    stub >= end
+                                                        && stub
+                                                            .checked_add(8)
+                                                            .is_some_and(|last| last <= start + capacity)
+                                                })
+                                            }),
+                                        offset: start,
+                                        address: output
+                                            .addr
+                                            .checked_add(placements[file][input].offset)
+                                            .ok_or(Failure::DoesNotFit)?,
+                                        len: job.size,
+                                        capacity,
+                                        rewrites: Vec::new(),
+                                        reserved: hits
+                                            .iter()
+                                            .map(|&(_, patch)| offset(outputs, patch.section, patch.stub))
+                                            .collect::<Option<Vec<_>>>()
+                                            .ok_or(Failure::Unproven)?,
+                                    },
+                                )
+                                .is_some()
+                            {
+                                return Err(Failure::Unproven);
+                            }
+                            for &(site, patch) in hits {
+                                if site.checked_add(4).ok_or(Failure::DoesNotFit)? > end {
+                                    return Err(Failure::Unproven);
+                                }
+                                let stub = offset(outputs, patch.section, patch.stub).ok_or(Failure::Unproven)?;
+                                for back in if patch.adr { &[0, 8, 12][..] } else { &[0][..] } {
+                                    let Some(at) = site.checked_sub(*back).filter(|&at| at >= start) else {
+                                        continue;
+                                    };
+                                    before.push((
+                                        start,
+                                        at,
+                                        output_word(image, at).ok_or(Failure::Unproven)?,
+                                        (at == site).then_some(stub),
+                                    ));
+                                }
                             }
                         }
-                    }
-                    Some(())
-                })??;
+                        Ok(())
+                    })?
+                    .ok()?;
             }
         }
         if covered != patches.len() {
@@ -124,16 +139,21 @@ impl Capture {
         before.dedup();
         Some(Self { sections, before })
     }
-    pub fn finish(mut self, image: &ImageMut<'_>, session: &Session) -> Option<()> {
+    pub fn finish(mut self, image: &ImageMut<'_>, session: &Session) -> Result<(), Failure> {
         let mut items = Vec::new();
         for (owner, offset, original, stub) in self.before {
-            let applied = output_word(image, offset)?;
+            let applied = output_word(image, offset).ok_or(Failure::Unproven)?;
             if applied != original {
                 let stub = stub.filter(|_| applied & 0xfc00_0000 == 0x1400_0000);
                 if let Some(stub) = stub {
                     items.push((stub_key(stub), stub_value(owner, offset)));
                 }
-                self.sections.get_mut(&owner)?.rewrites.push(Rewrite { offset, original, applied, stub });
+                self.sections.get_mut(&owner).ok_or(Failure::Unproven)?.rewrites.push(Rewrite {
+                    offset,
+                    original,
+                    applied,
+                    stub,
+                });
             }
         }
         for (offset, mut section) in self.sections {
@@ -148,6 +168,6 @@ impl Capture {
         }
         items.push((bald_elf_incr_errata_state::COVERAGE_KEY, bald_elf_incr_errata_state::COVERAGE.to_vec()));
         session.stage_state_items(items);
-        Some(())
+        Ok(())
     }
 }

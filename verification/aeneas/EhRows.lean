@@ -93,14 +93,14 @@ theorem collected (data : Slice Std.U8) (address : Std.U64) (fdes : Slice Fde) (
     ∀ table : alloc.vec.Vec (Std.U64 × Std.U64), table.val.length + n ≤ Std.Usize.max →
     ∃ o out, append_header_entries_loop ⟨fdes,i⟩ address table data = ok (o,out) ∧
       match rows data.val address.val (fdes.val.drop i) with
-      | some more => o = some () ∧ out.val.map plain = table.val.map plain ++ more ∧ out.val.length ≤ table.val.length + n
-      | none => o = none := by
+      | some more => o = .Ok () ∧ out.val.map plain = table.val.map plain ++ more ∧ out.val.length ≤ table.val.length + n
+      | none => o ≠ .Ok () := by
   induction n generalizing i with
   | zero =>
     intro table _
     have stop : core.slice.iter.IteratorSliceIter.next ⟨fdes,i⟩ = ok (none,⟨fdes,i⟩) :=
       dite_eq_right (show ¬i < fdes.val.length by omega)
-    refine ⟨some (),table,?_,by rw [List.drop_eq_nil_of_le (by omega)]; simp [rows]⟩
+    refine ⟨.Ok (),table,?_,by rw [List.drop_eq_nil_of_le (by omega)]; simp [rows]⟩
     rw [append_header_entries_loop,loop.eq_1]
     simp only [append_header_entries_loop.body,uncurry,stop,bind_ok]
   | succ n ih =>
@@ -116,9 +116,9 @@ theorem collected (data : Slice Std.U8) (address : Std.U64) (fdes : Slice Fde) (
     | none =>
       rw [f] at nonzero
       obtain rfl : r = none := by cases r <;> simp_all
-      refine ⟨none,table,?_,rfl⟩
+      refine ⟨.Err .Malformed,table,?_,by simp⟩
       rw [append_header_entries_loop,loop.eq_1]
-      simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Try.branch,core.option.FromResidual.from_residual]
+      simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
     | some v =>
       rw [f] at nonzero
       obtain ⟨r,rfl⟩ : ∃ x, r = some x := by cases r <;> simp_all
@@ -126,7 +126,7 @@ theorem collected (data : Slice Std.U8) (address : Std.U64) (fdes : Slice Fde) (
       simp only [Option.bind_some]
       by_cases z : v = 0
       · have step : append_header_entries_loop.body address data ⟨fdes,i⟩ table = ok (.cont (⟨fdes,i+1⟩,table)) := by
-          simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Try.branch,nonzero.mpr z,bne_self_eq_false,
+          simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,nonzero.mpr z,bne_self_eq_false,
             Bool.false_eq_true,ite_false]
         obtain ⟨o,out,run,is⟩ := ih (i+1) (by omega) table (by omega)
         refine ⟨o,out,?_,?_⟩
@@ -141,23 +141,23 @@ theorem collected (data : Slice Std.U8) (address : Std.U64) (fdes : Slice Fde) (
         rw [← at_]
         cases p with
         | none =>
-          refine ⟨none,table,?_,rfl⟩
+          refine ⟨.Err .Malformed,table,?_,by simp⟩
           rw [append_header_entries_loop,loop.eq_1]
-          simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Try.branch,keep,ite_true,first,
-            core.option.FromResidual.from_residual]
+          simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,keep,ite_true,first,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
         | some pc =>
           have cast : (UScalar.cast .U64 fde.start : Std.U64).val = fde.start.val := by simp
           simp only [Option.map_some,Option.bind_some]
           rcases near address (UScalar.cast .U64 fde.start) with ⟨h,no⟩ | ⟨w,h,eq,ok_⟩
           · rw [cast] at no
-            refine ⟨none,table,?_,by simp only [no,ite_false]⟩
+            refine ⟨.Err .DoesNotFit,table,?_,by simp only [no,ite_false]; simp⟩
             rw [append_header_entries_loop,loop.eq_1]
-            simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Try.branch,keep,ite_true,first,lift,h,
-              core.option.FromResidual.from_residual]
+            simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,keep,ite_true,first,lift,h,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
           · rw [cast] at eq ok_
             obtain ⟨table',push,grown⟩ := Straight.result (alloc.vec.Vec.push_spec table (pc,w) (by scalar_tac))
             have step : append_header_entries_loop.body address data ⟨fdes,i⟩ table = ok (.cont (⟨fdes,i+1⟩,table')) := by
-              simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Try.branch,keep,ite_true,first,lift,h,push]
+              simp only [append_header_entries_loop.body,uncurry,adv,bind_ok,size,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,keep,ite_true,first,lift,h,push]
             obtain ⟨o,out,run,is⟩ := ih (i+1) (by omega) table' (by rw [grown]; simp; omega)
             refine ⟨o,out,?_,?_⟩
             · rw [append_header_entries_loop,loop.eq_1]; simp only [step,bind_ok]; exact run
@@ -176,8 +176,8 @@ theorem rows_collected (frames : Frames) (address : Std.U64) (table : alloc.vec.
     (room : table.val.length + frames.fdes.val.length ≤ Std.Usize.max) :
     ∃ o out, append_header_entries frames address table = ok (o,out) ∧
       match rows frames.data.val address.val frames.fdes.val with
-      | some more => o = some () ∧ out.val.map plain = table.val.map plain ++ more
-      | none => o = none := by
+      | some more => o = .Ok () ∧ out.val.map plain = table.val.map plain ++ more
+      | none => o ≠ .Ok () := by
   obtain ⟨o,out,run,is⟩ := collected frames.data address frames.fdes.slice _ 0 rfl table (by simpa using (show table.val.length + frames.fdes.slice.val.length ≤ _ from room))
   refine ⟨o,out,?_,?_⟩
   · have into : alloc.vec.IntoIteratorSharedVec.into_iter frames.fdes = ok ⟨frames.fdes.slice,0⟩ := by

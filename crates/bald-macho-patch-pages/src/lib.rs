@@ -2,6 +2,7 @@
 //! fields, the pages the patch touches, and re-signing them with the UUID a
 //! full link would derive.
 #![cfg(any(unix, windows))]
+use bald_failure::Failure;
 use bald_macho_incr_image::image::read_exact_at;
 use bald_macho_incr_image::overlay::Overlay;
 use std::borrow::Cow;
@@ -137,13 +138,13 @@ impl<'a, 'input> Pages<'a, 'input> {
     }
 
     /// Put `bytes` at file offset `at`, which must lie in the signed prefix.
-    pub fn write(&mut self, at: usize, bytes: &[u8]) -> Option<()> {
+    pub fn write(&mut self, at: usize, bytes: &[u8]) -> Result<(), Failure> {
         self.overlay.write(at as u64, bytes)
     }
 
     /// Whole plain pages can borrow the inspected input until publication.
     /// Partial writes and any later mutation use an owned overlay instead.
-    pub fn write_input(&mut self, at: usize, bytes: &'input [u8]) -> Option<()> {
+    pub fn write_input(&mut self, at: usize, bytes: &'input [u8]) -> Result<(), Failure> {
         if self.borrow_inputs {
             self.overlay.write_borrowed(at as u64, bytes)
         } else {

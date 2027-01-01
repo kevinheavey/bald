@@ -97,7 +97,10 @@ fn exact_private_directories_and_sparse_source_updates_round_trip() {
     assert_eq!(decoded.private_size(11), Some(32));
     for end in 0..bytes.len() {
         let mut cursor = Cursor::new(&bytes[..end]);
-        assert!(Roots::parse(&mut cursor).and_then(|mut r| r.read_updates(&mut cursor)).is_none(), "accepted {end}");
+        assert!(
+            Roots::parse(&mut cursor).and_then(|mut r| r.read_updates(&mut cursor).ok()).is_none(),
+            "accepted {end}"
+        );
     }
 }
 

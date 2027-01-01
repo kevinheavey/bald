@@ -83,7 +83,7 @@ theorem triples_length (l : List Triple) : (triples l).length = l.length * 16 :=
   | cons x l ih => simp only [triples,List.flatMap_cons,List.length_append,List.length_cons,triple_length] at ih ⊢; omega
 
 theorem align_ok (c : Cursor) (room : up c.position.val ≤ c.bytes.val.length) :
-    ∃ e, decode_patch_blob.closure.Insts.CoreOpsFunctionFnTupleMut1CursorOptionTuple.call () c = ok (some (),⟨c.bytes,e⟩) ∧ e.val = up c.position.val := by
+    ∃ e, decode_patch_blob.closure.Insts.CoreOpsFunctionFnTupleMut1CursorResultTupleFailure.call () c = ok (.Ok (),⟨c.bytes,e⟩) ∧ e.val = up c.position.val := by
   have cap : c.bytes.val.length ≤ Std.Usize.max := c.bytes.property
   have spec := UScalar.checked_next_multiple_of_spec c.position 8#usize
   have same : UScalar.roundUp c.position.val (8#usize : Std.Usize).val = up c.position.val := by simp [UScalar.roundUp,up,Nat.mul_comm]
@@ -104,7 +104,7 @@ theorem align_ok (c : Cursor) (room : up c.position.val ≤ c.bytes.val.length) 
     have wrap : lift (Std.Usize.wrapping_sub n c.position) = ok z := congrArg ok wrap
     obtain ⟨m,skip,mv⟩ := skip_ok c z (by omega)
     refine ⟨m,?_,by omega⟩
-    unfold decode_patch_blob.closure.Insts.CoreOpsFunctionFnTupleMut1CursorOptionTuple.call bald_binary_read.Cursor.impl.position
+    unfold decode_patch_blob.closure.Insts.CoreOpsFunctionFnTupleMut1CursorResultTupleFailure.call bald_binary_read.Cursor.impl.position
     follow [↓known run,↓known (some_try n),↓known sub,↓known wrap]
     exact skip
 

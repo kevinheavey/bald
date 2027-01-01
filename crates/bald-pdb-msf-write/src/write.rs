@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use bald_pdb_model::push32;
 use std::num::NonZeroU32;
 
@@ -89,24 +90,30 @@ fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32)
         // Supported MSF sizes are powers of two. Tiny page lists need no
         // division either, while arbitrary public-API inputs keep modulo.
         allocate_small(next, count, &mut blocks, |page| page & (block_size.get() - 1))
+            .ok()
             .context("PDB block count overflow")?;
     } else {
-        allocate_small(next, count, &mut blocks, |page| page % block_size).context("PDB block count overflow")?;
+        allocate_small(next, count, &mut blocks, |page| page % block_size).ok().context("PDB block count overflow")?;
     }
     Ok(blocks)
 }
 
 #[inline]
-fn allocate_small(next: &mut u32, count: u32, blocks: &mut impl BlockList, residue: impl Fn(u32) -> u32) -> Option<()> {
+fn allocate_small(
+    next: &mut u32,
+    count: u32,
+    blocks: &mut impl BlockList,
+    residue: impl Fn(u32) -> u32,
+) -> Result<(), Failure> {
     for _ in 0..count {
         let residue = residue(*next);
         if matches!(residue, 1 | 2) {
-            *next = next.checked_add(3 - residue)?;
+            *next = next.checked_add(3 - residue).ok_or(Failure::DoesNotFit)?;
         }
         blocks.page(*next);
-        *next = next.checked_add(1)?;
+        *next = next.checked_add(1).ok_or(Failure::DoesNotFit)?;
     }
-    Some(())
+    Ok(())
 }
 
 // Extend whole consecutive runs between the two reserved FPM slots. Keep

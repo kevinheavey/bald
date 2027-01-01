@@ -1,6 +1,8 @@
 //! Filler compile units: what a re-placing patch leaves where a replaced
 //! input's `.debug_info` unit was.
 
+use bald_failure::Failure;
+
 /// An abbreviation for a compile unit with no children and one attribute,
 /// DW_AT_lo_user as a DW_FORM_block4: a unit that holds nothing a debugger
 /// reads, as long as its block makes it.
@@ -34,12 +36,13 @@ pub struct Holes(Vec<(usize, usize, u16, u8)>);
 
 impl Holes {
     /// The unit `len` bytes at `at` in `bytes`, a hole once replaced.
-    pub fn add(&mut self, bytes: &[u8], at: usize, len: usize) -> Option<()> {
-        let unit = bytes.get(at..at.checked_add(len)?)?;
-        let version = u16::from_le_bytes([*unit.get(4)?, *unit.get(5)?]);
-        let address_size = *unit.get(if version >= 5 { 7 } else { 10 })?;
+    pub fn add(&mut self, bytes: &[u8], at: usize, len: usize) -> Result<(), Failure> {
+        let unit = bytes.get(at..at.checked_add(len).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
+        let version =
+            u16::from_le_bytes([*unit.get(4).ok_or(Failure::Malformed)?, *unit.get(5).ok_or(Failure::Malformed)?]);
+        let address_size = *unit.get(if version >= 5 { 7 } else { 10 }).ok_or(Failure::Malformed)?;
         self.0.push((at, len, version, address_size));
-        Some(())
+        Ok(())
     }
 
     /// Where a new unit of `len` bytes goes: the smallest hole it fits that

@@ -10,6 +10,7 @@
 use crate::{output_digest, record_path};
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use bald_input_cache_format::Generation;
 use bald_input_cache_state::CacheRead;
 use bald_input_load::InputContext;
@@ -235,24 +236,24 @@ fn keep(
 /// bytes. If that fails there is none.
 fn save(cache: &Path, generation: Generation, digest: Digest, map: &Path, limit: u64) {
     let path = record_path(cache);
-    let write = || -> Option<()> {
-        let before = identity(map)?;
+    let write = || -> Result<(), Failure> {
+        let before = identity(map).ok_or(Failure::Malformed)?;
         let mut bytes = vec![0; 16];
         bytes[..8].copy_from_slice(MAGIC);
         bytes.extend_from_slice(&generation.0);
         bytes.extend_from_slice(&digest);
         bytes.extend(before.iter().flat_map(|word| word.to_le_bytes()));
         if before[0] <= limit {
-            bytes.extend(bald_input_cache_io::read_regular(map).ok()?);
-            if (bytes.len() - HEADER) as u64 != before[0] || identity(map)? != before {
-                return None;
+            bytes.extend(bald_input_cache_io::read_regular(map).map_err(|_| Failure::Malformed)?);
+            if (bytes.len() - HEADER) as u64 != before[0] || identity(map).ok_or(Failure::Malformed)? != before {
+                return Err(Failure::Malformed);
             }
         }
         let checksum = bald_input_fingerprint::probe_hash(&bytes[16..]);
         bytes[8..16].copy_from_slice(&checksum.to_le_bytes());
-        bald_atomic_write::replace(&path, &bytes).ok()
+        bald_atomic_write::replace(&path, &bytes).map_err(|_| Failure::Io)
     };
-    if write().is_none() {
+    if write().is_err() {
         let _ = std::fs::remove_file(&path);
     }
 }

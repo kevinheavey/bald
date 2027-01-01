@@ -218,6 +218,8 @@ theorem begins : ∃ s : bald_args_state.ParseState (σ := Unit), bald_args_stat
   simp [bald_args_state.ParseState.Insts.CoreDefaultDefault.default,i,c,y,l,d,o,m,s,
     bald_args_common.IgnoredArgs.Insts.CoreDefaultDefault.default,bald_args_state.DiagnosticsState.Insts.CoreDefaultDefault.default,
     bald_args_elf.DiagnosticsArgs.Insts.CoreDefaultDefault.default,bald_args_state.ScriptState.Insts.CoreDefaultDefault.default,
+    bald_script_types.names.ScriptNames.Insts.CoreDefaultDefault.default,
+    std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default,std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default,
     bald_script_text.replay.InsertScripts.Insts.CoreDefaultDefault.default,Pair.Insts.CoreDefaultDefault.default,
     bald_args_pe.PeArgs.Insts.CoreDefaultDefault.default,bald_args_pe.entry.Request.Insts.CoreDefaultDefault.default,
     bald_args_state.pe_sizes.SizeErrors.Insts.CoreDefaultDefault.default,bald_args_last_wins.Deferred.Insts.CoreDefaultDefault.default,

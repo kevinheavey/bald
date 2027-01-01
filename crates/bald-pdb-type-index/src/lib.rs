@@ -4,6 +4,7 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{FIRST, Records, u32_at};
+use bald_failure::Failure;
 use rayon::prelude::*;
 
 /// `Records::from_stream`, indexed in parallel when `hashes` (the stream's
@@ -70,24 +71,24 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
             (start, end, block)
         })
         .collect();
-    par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets))?;
+    par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets)).ok()?;
     Some(offsets)
 }
 
 #[inline(always)]
-fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [u32]) -> Option<()> {
+fn fill_block(payload: &[u8], start: usize, end: usize, offsets: &mut [u32]) -> Result<(), Failure> {
     // Only the framing from record_iter is needed. The length includes
     // padding and the kind, but excludes its own two bytes.
-    let mut block = payload.get(start..end)?;
+    let mut block = payload.get(start..end).ok_or(Failure::Malformed)?;
     for slot in offsets {
-        let len = usize::from(bald_binary_read::read_u16_le(block, 0)?) + 2;
+        let len = usize::from(bald_binary_read::read_u16_le(block, 0).ok_or(Failure::Malformed)?) + 2;
         if len < 4 {
-            return None;
+            return Err(Failure::Malformed);
         }
-        *slot = u32::try_from(56 + end - block.len()).ok()?;
-        block = block.get(len..)?;
+        *slot = u32::try_from(56 + end - block.len()).map_err(|_| Failure::DoesNotFit)?;
+        block = block.get(len..).ok_or(Failure::Malformed)?;
     }
-    block.is_empty().then_some(())
+    block.is_empty().then_some(()).ok_or(Failure::Malformed)
 }
 
 #[cfg(test)]
@@ -107,12 +108,12 @@ mod tests {
             Le::put_at(&mut payload, next, 2u16);
             let valid = bald_codeview_types::record_iter(&payload[start..end]).all(|record| record.is_ok());
             let mut slots = [u32::MAX; 2];
-            assert_eq!(fill_block(&payload, start, end, &mut slots).is_some(), valid, "length {len}");
+            assert_eq!(fill_block(&payload, start, end, &mut slots).is_ok(), valid, "length {len}");
             if valid {
                 assert_eq!(slots, [64, 56 + next as u32]);
             }
-            assert!(fill_block(&payload, start, end - 1, &mut slots).is_none());
-            assert!(fill_block(&payload, start, end + 1, &mut slots).is_none());
+            assert!(fill_block(&payload, start, end - 1, &mut slots).is_err());
+            assert!(fill_block(&payload, start, end + 1, &mut slots).is_err());
         }
     }
 

@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 bald-output-stage.workspace = true
 bald-c2-artifacts.workspace = true
 anyhow.workspace = true

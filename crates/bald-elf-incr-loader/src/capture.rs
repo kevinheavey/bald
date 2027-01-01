@@ -1,5 +1,6 @@
 //! Place per-input relocation indices in the ELF64 RELA prefix before publishing them.
 use crate::{LoaderSite, encode_sites, key};
+use bald_failure::Failure;
 use bald_relink_reuse::Session;
 
 /// Position of an emitted RELA record within one input's run.
@@ -48,13 +49,13 @@ impl RelaRun {
         path: &str,
         member: &str,
         sites: Vec<CapturedSite>,
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         if sites.is_empty() || generation == [0; 16] {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let bytes = self.encode(sites)?;
+        let bytes = self.encode(sites).ok_or(Failure::Malformed)?;
         session.record(key(generation, path, member), &bytes);
-        Some(())
+        Ok(())
     }
 }
 

@@ -1,5 +1,6 @@
 use bald_cache_codec::{write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
+use bald_failure::Failure;
 use bald_pe_incremental_debug as advanced;
 pub mod slots;
 fn hash(bytes: &[u8]) -> u128 {
@@ -79,14 +80,15 @@ pub fn shape(object: &CoffObject<'_>, slots: &[Slot], debug: &[DebugSlot]) -> Op
     // slot or C13 range.
     advanced::prove_symbols(&mut proof, object, |section, aux| {
         if let Some(slot) = by_section.get(section).copied().flatten() {
-            aux.get_mut(..4)?.copy_from_slice(&(slot.capacity as u32).to_le_bytes());
-            aux.get_mut(8..12)?.fill(0);
+            aux.get_mut(..4).ok_or(Failure::Malformed)?.copy_from_slice(&(slot.capacity as u32).to_le_bytes());
+            aux.get_mut(8..12).ok_or(Failure::Malformed)?.fill(0);
         }
         if debug_sections.get(section).is_some_and(|r| !r.is_empty()) {
-            aux.get_mut(8..12)?.fill(0);
+            aux.get_mut(8..12).ok_or(Failure::Malformed)?.fill(0);
         }
-        Some(())
-    })?;
+        Ok(())
+    })
+    .ok()?;
     Some(hash(&proof).to_le_bytes())
 }
 

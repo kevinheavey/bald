@@ -98,17 +98,17 @@ theorem sectionsSmall (tests : Tests inst f T) (h : Settings r)
   refine .inl ⟨(outs.set j t,w',d',k'),?_,by omega,u3,by omega,_,(o.write t is jv).1,ready.next keep,
     spec.line.1.trans va,spec.line.2.1.trans fa,spec.line.2.2,?_,no,le_trans later spec.later.2,?_⟩
   · simp only [get,index,LoopRun.slot there,test,eq,run,bind_ok,uncurry_apply_pair,
-      core.option.Option.is_none,Option.isNone,Bool.false_eq_true,ite_false,u1,u2,lift]
+      core.result.Result.is_err,Bool.false_eq_true,ite_false,u1,u2,lift]
   · exact Bool.eq_false_iff.mpr fun a => (spec.starts (by simp [off])).runs a no
   · simp only; omega
 
 theorem closeSmall (g : Segment) (widest : Std.U64) (w : plain.Within) (d : plain.Cursor)
     (r : plain.Rules) (off : w.relro = false) (hw : valid widest.val) (line : Line w d)
-    (low : w.offset.val ≤ d.offset.val) : ∃ g', plain.close g widest w d r = ok (some (),g',d) := by
+    (low : w.offset.val ≤ d.offset.val) : ∃ g', plain.close g widest w d r = ok (.Ok (),g',d) := by
   obtain ⟨m,sub,wrap,_⟩ := skewed widest hw
   obtain ⟨n,sub₁,wrap₁,_⟩ := Straight.minus64 d.offset w.offset low
   obtain ⟨k,sub₂,wrap₂,_⟩ := Straight.minus64 d.address w.address line.1
-  simp only [plain.close,off,Bool.false_eq_true,ite_false,bind_ok,uncurry_apply_pair,goes,
+  simp only [plain.close,off,Bool.false_eq_true,ite_false,bind_ok,uncurry_apply_pair,okSome,branchOk,
     sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
   split <;> exact ⟨_,rfl⟩
 
@@ -134,7 +134,7 @@ theorem loadSmall (tests : Tests inst f T) (h : Settings r) (row : Ordered xs or
   obtain ⟨g',shut⟩ := closeSmall g W w d r off hw line (by rw [fa]; exact later)
   refine ⟨ys,g',d,ts,?_,o,q,none_,by omega,?_⟩
   · simp only [plain.load,get,index,LoopRun.peek there,wide,opened,bind_ok,uncurry_apply_pair,
-      found,fine,run,shut]
+      found,fine,core.result.Result.map_err,run,shut]
   · unfold Line at line; rw [va,fa] at line; omega
 
 #print axioms Pending.next

@@ -106,7 +106,7 @@ fn mark(graph: GcFileEdges<'_>, targets: &[Option<usize>], live: &mut [bool]) {
     let offsets = graph.offsets();
     let pending: Vec<_> = live.iter().enumerate().filter_map(|(section, &yes)| yes.then_some(section)).collect();
     let mark = |section| !std::mem::replace(&mut live[section], true);
-    bald_gc_edges::walk::drain(pending, mark, |section, visit| {
+    let Ok(()) = bald_gc_edges::walk::drain(pending, mark, |section, visit| {
         for edge in &graph.edges()[offsets[section] as usize..offsets[section + 1] as usize] {
             let target = match edge.target() {
                 GcEdgeTarget::Local(section) => Some(section.index()),
@@ -116,7 +116,7 @@ fn mark(graph: GcFileEdges<'_>, targets: &[Option<usize>], live: &mut [bool]) {
                 visit(target);
             }
         }
-        Some(())
+        Ok::<_, std::convert::Infallible>(())
     });
 }
 

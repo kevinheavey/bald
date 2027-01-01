@@ -1,6 +1,7 @@
 use bald_binary_read::FixedRecord;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
+use bald_failure::Failure;
 use bald_par::Par;
 
 pub mod copies;
@@ -72,6 +73,12 @@ impl Symbol {
 /// A relocation table that is malformed or names what its object lacks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unreadable;
+
+impl From<Unreadable> for Failure {
+    fn from(_: Unreadable) -> Self {
+        Self::Malformed
+    }
+}
 
 impl From<Unreadable> for String {
     fn from(_: Unreadable) -> Self {
@@ -268,8 +275,7 @@ impl Writes {
         put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync),
     ) -> std::io::Result<()> {
         use rayon::iter::ParallelIterator as _;
-        // Nothing is dispatched before every range was checked. The raw copy
-        // checks its own too.
+        // Nothing is dispatched before every range was checked. The raw copy checks its own too.
         let Some(alone) = alone(&self.bytes, length) else {
             return Err(std::io::Error::other("a write is past the end of the output"));
         };
@@ -697,8 +703,7 @@ impl<'a> Elf<'a> {
             }
             return Some(symbols);
         }
-        // Each in its place, with no list of parts to join: a failure is
-        // noted aside.
+        // Each in its place, with no list of parts to join: a failure is noted aside.
         let failed = std::sync::atomic::AtomicBool::new(false);
         let or_note = |i: usize| {
             read(i).unwrap_or_else(|| {
@@ -741,8 +746,7 @@ impl<'a> Elf<'a> {
         let Some(strings) = self.sections.get(table).and_then(|section| self.bytes(section.link as usize)) else {
             return Vec::new();
         };
-        // Each once, by its place in the table: the bindings are tens of
-        // thousands.
+        // Each once, by its place in the table: the bindings are tens of thousands.
         let mut seen = vec![false; symbols.len()];
         let mut first = |sym: u32| seen.get_mut(sym as usize).is_some_and(|seen| !std::mem::replace(seen, true));
         let defined = |sym: u32| symbols.get(sym as usize).filter(|s| sym != 0 && s.shndx != u32::from(SHN_UNDEF));
@@ -790,8 +794,7 @@ impl<'a> Elf<'a> {
         loads.map(|segment| segment.align).max().unwrap_or(1)
     }
 
-    /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it
-    /// from the file.
+    /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it from the file.
     pub fn offset_of(&self, vaddr: u64) -> Option<u64> {
         self.segments
             .iter()

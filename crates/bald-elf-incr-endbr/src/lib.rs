@@ -1,4 +1,5 @@
 use bald_elf_incr_endbr_codec as codec;
+use bald_failure::Failure;
 pub mod references;
 use bald_elf_incr_geometry as geometry;
 mod source;
@@ -116,21 +117,27 @@ impl Pending {
 
     /// A new source hash is published only after the corresponding output edit.
     /// Missing publication makes the next patch decline, rather than use old facts.
-    pub fn record(self) -> Option<()> {
+    pub fn record(self) -> Result<(), Failure> {
         for mut update in self.updates {
             if let Some(Observation { rewrite, targets }) = update.observation {
-                let observed = rewrite.observed()?;
+                let observed = rewrite.observed().ok_or(Failure::Unproven)?;
                 if observed.len() != targets.len() || rewrite.sites().len() != targets.len() {
-                    return None;
+                    return Err(Failure::Unproven);
                 }
                 for ((&(member, head), raw), &(_, enabled)) in targets.iter().zip(observed).zip(rewrite.sites()) {
-                    update.members.get_mut(member)?.heads.get_mut(head)?.rewritten =
-                        enabled && *raw == rewrite.kind().pad();
+                    update
+                        .members
+                        .get_mut(member)
+                        .ok_or(Failure::Unproven)?
+                        .heads
+                        .get_mut(head)
+                        .ok_or(Failure::Unproven)?
+                        .rewritten = enabled && *raw == rewrite.kind().pad();
                 }
             }
             self.session.record(update.key, &codec::encode(&update.members));
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -285,8 +292,8 @@ pub fn prepare(
     }
     drop(preview);
     for (offset, state) in changed {
-        overrides.set(tree, offset, state)?;
+        overrides.set(tree, offset, state).ok()?;
     }
-    overrides.finish(tree)?;
+    overrides.finish(tree).ok()?;
     Some(Pending { session, updates })
 }

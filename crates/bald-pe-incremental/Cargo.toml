@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 bald-pe-incr-archive.workspace = true
 bald-pe-incr-container.workspace = true
 bald-input-cache-format.workspace = true

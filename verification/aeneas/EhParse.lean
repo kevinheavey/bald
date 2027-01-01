@@ -50,7 +50,7 @@ def Skips (leb : Reader) (d : Slice Std.U8) (a : Std.Usize) (e : Nat) : Prop :=
   if e % 16 = 1 ∨ e % 16 = 9 then ∃ v, (leb d a).1 = some v else ∃ w, size e = some w ∧ a.val + w ≤ d.val.length
 
 theorem skip_ok {leb : Reader} (reads : Reads leb) (d : Slice Std.U8) (a : Std.Usize) (e : Std.U8) :
-    ∃ o m, skip_encoded d a e = ok (o,m) ∧ (o = some () ↔ Skips leb d a e.val) := by
+    ∃ o m, skip_encoded d a e = ok (o,m) ∧ (o = .Ok () ↔ Skips leb d a e.val) := by
   have low := nibble e
   have most := d.property
   unfold skip_encoded
@@ -58,17 +58,19 @@ theorem skip_ok {leb : Reader} (reads : Reads leb) (d : Slice Std.U8) (a : Std.U
   generalize e &&& 15#u8 = k at low
   have variable_ (h : e.val % 16 = 1 ∨ e.val % 16 = 9) : ∃ o m, (do
       let (o,at1) ← uleb d a
-      let cf ← core.option.Try.branch o
+      let r ← core.option.Option.ok_or o bald_failure.Failure.Malformed
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
-      | core.ops.control_flow.ControlFlow.Continue _ => ok (some (),at1)
+      | core.ops.control_flow.ControlFlow.Continue _ => ok (core.result.Result.Ok (),at1)
       | core.ops.control_flow.ControlFlow.Break residual =>
-        let o1 ← core.option.FromResidual.from_residual Unit residual
-        ok (o1,at1)) = ok (o,m) ∧ (o = some () ↔ Skips leb d a e.val) := by
+        let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit
+          (core.convert.FromSame bald_failure.Failure) residual
+        ok (r1,at1)) = ok (o,m) ∧ (o = .Ok () ↔ Skips leb d a e.val) := by
     rw [Skips,ite_eq_left h,reads.runs]
     simp only [bind_ok,uncurry]
     cases r : (leb d a).1 with
-    | none => exact ⟨none,_,by simp [core.option.Try.branch,core.option.FromResidual.from_residual]; rfl,by simp⟩
-    | some v => exact ⟨some (),_,by simp [core.option.Try.branch]; rfl,by simp⟩
+    | none => exact ⟨.Err .Malformed,_,by simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]; rfl,by simp⟩
+    | some v => exact ⟨.Ok (),_,by simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch]; rfl,by simp⟩
   split
   · exact variable_ (.inl low.symm)
   · exact variable_ (.inr low.symm)
@@ -81,13 +83,13 @@ theorem skip_ok {leb : Reader} (reads : Reads leb) (d : Slice Std.U8) (a : Std.U
     obtain ⟨w,run,is⟩ := width_ok e
     rw [← is]
     cases w with
-    | none => exact ⟨none,a,by simp [run,core.option.Try.branch,core.option.FromResidual.from_residual],by simp⟩
+    | none => exact ⟨.Err .Malformed,a,by simp [run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],by simp⟩
     | some w =>
       have spec := Std.Usize.checked_add_bv_spec a w
       cases c : Usize.checked_add a w with
       | none =>
         rw [c] at spec; simp only at spec
-        refine ⟨none,a,by simp [run,c,core.option.Try.branch,core.option.FromResidual.from_residual],?_⟩
+        refine ⟨.Err .DoesNotFit,a,by simp [run,c,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from],?_⟩
         simp only [Option.map_some,Option.some.injEq,exists_eq_left',reduceCtorEq,false_iff]
         scalar_tac
       | some b =>
@@ -100,9 +102,9 @@ theorem skip_ok {leb : Reader} (reads : Reads leb) (d : Slice Std.U8) (a : Std.U
               simp [core.slice.Slice.get,core.slice.index.SliceIndexRangeToUsizeSlice.get,le,upto],by simp [le]⟩
           · exact ⟨none,by simp [core.slice.Slice.get,core.slice.index.SliceIndexRangeToUsizeSlice.get,le],by simp [le]⟩
         obtain ⟨g,take,there⟩ := got
-        refine ⟨if b.val ≤ d.val.length then some () else none,b,?_,?_⟩
+        refine ⟨if b.val ≤ d.val.length then .Ok () else .Err .Malformed,b,?_,?_⟩
         · by_cases le : b.val ≤ d.val.length <;>
-            simp [run,c,core.option.Try.branch,take,there,core.bool.Bool.then_some,le]
+            simp [run,c,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,take,there,core.bool.Bool.then_some,le]
         · simp only [Option.map_some,Option.some.injEq,exists_eq_left',← bv]
           split <;> simp_all
 
@@ -235,12 +237,13 @@ theorem parse_exact {leb : Reader} (reads : Reads leb) (data : Slice Std.U8) (at
             obtain ⟨o,m',skip,tells⟩ := skip_ok reads (upto data m.val) n e
             simp only [upto_ok data m (by omega),bind_ok,skip,uncurry]
             cases o with
-            | some u =>
-              simp only [bind_ok,bind_tc_ok]
+            | Ok u =>
+              simp only [bind_ok,bind_tc_ok,core.result.Result.map_err]
               exact good _ (holds (some (n,e)) (by rw [f]; rfl) (by
                 intro p h; obtain rfl := Option.some.inj h; exact tells.mp rfl))
-            | none =>
-              simp only [bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+            | Err e' =>
+              simp only [bind_ok,bind_tc_ok,core.result.Result.map_err,parse_fde.closure_2.Insts.CoreOpsFunctionFnOnceTupleFailureShared1Str.call_once,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
               refine bad _ fun w' lsda h => ?_
               obtain ⟨_,l,h⟩ := there h
               rw [f] at l

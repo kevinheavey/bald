@@ -2,6 +2,7 @@
 //! The last link might have changed any bytes. Compare the entire file,
 //! including the padding, without mapping a mutable or running program.
 
+use bald_failure::Failure;
 use rayon::prelude::*;
 use std::fs::File;
 use std::io;
@@ -14,9 +15,15 @@ const PAGE: usize = 16 << 10;
 
 /// Keep the same-length image at `output` over the previous, stamped
 /// copy at `kept`. On failure the caller will make a fresh copy.
-pub fn copy(par: &bald_par::Par, output: &Path, kept: &Path, old: &std::fs::Metadata, links: bool) -> Option<()> {
+pub fn copy(
+    par: &bald_par::Par,
+    output: &Path,
+    kept: &Path,
+    old: &std::fs::Metadata,
+    links: bool,
+) -> Result<(), Failure> {
     if old.nlink() != 1 || old.len() < LEAST {
-        return None;
+        return Err(Failure::Unproven);
     }
     refresh(par, output, kept, Some(old), links)
 }
@@ -24,7 +31,7 @@ pub fn copy(par: &bald_par::Par, output: &Path, kept: &Path, old: &std::fs::Meta
 /// As [`copy`] after the last retained file was moved back to the output.
 /// Reuse the previous program only if the build has dropped every name
 /// for it except the spare, and an exclusive lease proves nobody holds it.
-pub fn restored(par: &bald_par::Par, output: &Path, kept: &Path, links: bool) -> Option<()> {
+pub fn restored(par: &bald_par::Par, output: &Path, kept: &Path, links: bool) -> Result<(), Failure> {
     refresh(par, output, kept, None, links)
 }
 
@@ -34,21 +41,23 @@ fn refresh(
     kept: &Path,
     old: Option<&std::fs::Metadata>,
     links: bool,
-) -> Option<()> {
-    let source = File::open(output).ok()?;
-    let before = source.metadata().ok()?;
+) -> Result<(), Failure> {
+    let source = File::open(output).map_err(|_| Failure::Io)?;
+    let before = source.metadata().map_err(|_| Failure::Io)?;
     // Let the sparse backend handle programs with large holes.
     if !before.is_file()
         || before.len() < LEAST
         || before.blocks() < before.len() / 1024
         || old.is_some_and(|old| before.len() != old.len())
     {
-        return None;
+        return Err(Failure::Unproven);
     }
-    let staging =
-        tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700)).tempdir_in(kept.parent()?).ok()?;
+    let staging = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(kept.parent().ok_or(Failure::Unproven)?)
+        .map_err(|_| Failure::Io)?;
     let path = staging.path().join("clone");
-    let clone = File::create_new(&path).ok()?;
+    let clone = File::create_new(&path).map_err(|_| Failure::Io)?;
     let mut next_spare = None;
     let (destination, path) = if crate::reflink(&source, &clone).is_ok() {
         (clone, path)
@@ -75,31 +84,31 @@ fn refresh(
             // Replacing a temp file here forced ext4 to flush the entire
             // previous copy before the first edit. Use a fresh name.
             let path = staging.path().join("previous");
-            std::fs::rename(from, &path).ok()?;
-            let file = bald_output_spare::claim(&path, &source, std::time::Duration::ZERO)?;
-            if bald_input_name::metadata_identity(&file.metadata().ok()?)
+            std::fs::rename(from, &path).map_err(|_| Failure::Io)?;
+            let file = bald_output_spare::claim(&path, &source, std::time::Duration::ZERO).ok_or(Failure::Unproven)?;
+            if bald_input_name::metadata_identity(&file.metadata().map_err(|_| Failure::Io)?)
                 != bald_input_name::metadata_identity(previous)
             {
-                return None;
+                return Err(Failure::Unproven);
             }
-            update(par, &source, &file, before.len()).ok()?;
+            update(par, &source, &file, before.len()).map_err(|_| Failure::Unproven)?;
             (file, path)
         } else {
-            crate::copy_guarded(&source, &clone, before.len(), &[]).ok()?;
+            crate::copy_guarded(&source, &clone, before.len(), &[]).map_err(|_| Failure::Unproven)?;
             (clone, path)
         }
     };
-    if !crate::verifies(par, &before, &source.metadata().ok()?, &destination, None, links, None) {
-        return None;
+    if !crate::verifies(par, &before, &source.metadata().map_err(|_| Failure::Io)?, &destination, None, links, None) {
+        return Err(Failure::Unproven);
     }
-    destination.set_permissions(before.permissions()).ok()?;
-    destination.set_modified(before.modified().ok()?).ok()?;
+    destination.set_permissions(before.permissions()).map_err(|_| Failure::Io)?;
+    destination.set_modified(before.modified().map_err(|_| Failure::Unproven)?).map_err(|_| Failure::Io)?;
     drop(destination);
-    std::fs::rename(path, kept).ok()?;
+    std::fs::rename(path, kept).map_err(|_| Failure::Io)?;
     if let Some(spare) = next_spare {
         bald_output_spare::name(output, &spare);
     }
-    Some(())
+    Ok(())
 }
 
 fn update(par: &bald_par::Par, source: &File, copy: &File, len: u64) -> io::Result<()> {

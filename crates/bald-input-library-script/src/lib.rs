@@ -15,7 +15,7 @@ pub fn parse(
 ) -> Option<Script> {
     let known = found.map_or(0, |found| found.borrow().len());
     let mut reader = Reader::new(Disk { load, found, names: Vec::new() });
-    if gather(&mut reader, data).is_none() {
+    if gather(&mut reader, data).is_err() {
         if let Some(found) = found {
             found.borrow_mut().truncate(known);
         }

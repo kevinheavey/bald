@@ -1,4 +1,5 @@
 use bald_binary_read::read_u32_le as rd_u32;
+use bald_failure::Failure;
 
 // Revision seven treats dotted frame names as unwind tables, still correct
 // for GNU. Never replay that graph under LLD, or the converse.
@@ -24,11 +25,11 @@ fn table<'a>(blob: &'a [u8], off: &mut usize, count: usize, width: usize) -> Opt
     Some(table)
 }
 
-fn put(buf: &mut [u8], off: &mut usize, bytes: &[u8]) -> Option<()> {
-    let end = off.checked_add(bytes.len())?;
-    buf.get_mut(*off..end)?.copy_from_slice(bytes);
+fn put(buf: &mut [u8], off: &mut usize, bytes: &[u8]) -> Result<(), Failure> {
+    let end = off.checked_add(bytes.len()).ok_or(Failure::DoesNotFit)?;
+    buf.get_mut(*off..end).ok_or(Failure::DoesNotFit)?.copy_from_slice(bytes);
     *off = end;
-    Some(())
+    Ok(())
 }
 
 /// The gc precompute's per-file tables, determined by the ELF mode and input
@@ -137,16 +138,16 @@ impl GcPreEncodePlan<'_> {
         self.encoded_len
     }
 
-    pub fn encode_into(self, buf: &mut [u8]) -> Option<()> {
+    pub fn encode_into(self, buf: &mut [u8]) -> Result<(), Failure> {
         if buf.len() != self.encoded_len {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
-        buf.get_mut(0..4)?.copy_from_slice(&self.section_count.to_le_bytes());
-        buf.get_mut(4..8)?.copy_from_slice(&self.edge_count.to_le_bytes());
-        buf.get_mut(8..12)?.copy_from_slice(&self.referenced_count.to_le_bytes());
-        buf.get_mut(12..16)?.copy_from_slice(&self.pinned_count.to_le_bytes());
-        buf.get_mut(16..20)?.copy_from_slice(&self.fde_word_count.to_le_bytes());
-        buf.get_mut(20..24)?.copy_from_slice(&revision(self.parts.lld).to_le_bytes());
+        buf.get_mut(0..4).ok_or(Failure::DoesNotFit)?.copy_from_slice(&self.section_count.to_le_bytes());
+        buf.get_mut(4..8).ok_or(Failure::DoesNotFit)?.copy_from_slice(&self.edge_count.to_le_bytes());
+        buf.get_mut(8..12).ok_or(Failure::DoesNotFit)?.copy_from_slice(&self.referenced_count.to_le_bytes());
+        buf.get_mut(12..16).ok_or(Failure::DoesNotFit)?.copy_from_slice(&self.pinned_count.to_le_bytes());
+        buf.get_mut(16..20).ok_or(Failure::DoesNotFit)?.copy_from_slice(&self.fde_word_count.to_le_bytes());
+        buf.get_mut(20..24).ok_or(Failure::DoesNotFit)?.copy_from_slice(&revision(self.parts.lld).to_le_bytes());
         let mut off = 24usize;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.referenced))?;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.edges))?;
@@ -155,6 +156,6 @@ impl GcPreEncodePlan<'_> {
         put(buf, &mut off, bytemuck::cast_slice(self.parts.pinned))?;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.fdes))?;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.personalities))?;
-        (off == self.encoded_len).then_some(())
+        (off == self.encoded_len).then_some(()).ok_or(Failure::DoesNotFit)
     }
 }

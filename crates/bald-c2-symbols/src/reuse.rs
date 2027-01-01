@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::Resolver;
 use bald_c2_inputs::{Graph, Inputs, Unit};
+use bald_failure::Failure;
 use std::path::Path;
 use twox_hash::XxHash3_128;
 
@@ -50,24 +51,24 @@ pub struct Fingerprint {
 // Hash a shared compiler PDB only once per link. Restrict the cache to
 // absolute PDBs on local volumes. Keep the read guard through
 // code generation so a writer cannot change the bytes behind this key.
-fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Option<()> {
+fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Result<(), Failure> {
     use std::io::Read;
-    let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data)?);
+    let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data).ok_or(Failure::Unproven)?);
     #[cfg(unix)]
-    let mapped = bald_c2_artifacts::wine::Drives::current().host(path)?;
+    let mapped = bald_c2_artifacts::wine::Drives::current().host(path).ok_or(Failure::Unproven)?;
     #[cfg(unix)]
     let path = mapped.as_path();
     if let Some((_, digest)) = servers.files.get(path) {
         hash.write(digest);
-        return Some(());
+        return Ok(());
     }
-    if !path.is_absolute() || !path.extension()?.eq_ignore_ascii_case("pdb") {
-        return None;
+    if !path.is_absolute() || !path.extension().ok_or(Failure::Unproven)?.eq_ignore_ascii_case("pdb") {
+        return Err(Failure::Unproven);
     }
     #[cfg(windows)]
     if !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_)))
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     let mut options = std::fs::File::options();
     #[cfg(windows)]
@@ -75,14 +76,14 @@ fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Opt
         use std::os::windows::fs::OpenOptionsExt as _;
         options.share_mode(1);
     }
-    let mut file = options.read(true).open(path).ok()?;
+    let mut file = options.read(true).open(path).map_err(|_| Failure::Io)?;
     #[cfg(windows)]
     if !bald_output_windows_map::on_local_volume(&file) {
-        return None;
+        return Err(Failure::Unproven);
     }
-    let meta = file.metadata().ok()?;
+    let meta = file.metadata().map_err(|_| Failure::Io)?;
     if !meta.is_file() || meta.len() == 0 {
-        return None;
+        return Err(Failure::Unproven);
     }
     let role = servers
         .cache
@@ -109,10 +110,11 @@ fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Opt
             }
             Some(content.finish_128().to_le_bytes())
         },
-    )?;
+    )
+    .ok_or(Failure::Unproven)?;
     hash.write(&digest);
     servers.files.insert(path.to_owned(), (file, digest));
-    Some(())
+    Ok(())
 }
 
 fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
@@ -135,7 +137,7 @@ impl IndexKey {
         for data in inputs {
             let mut hash = XxHash3_128::new();
             use bald_c2_inputs::producer::{TypeSource, type_source};
-            if type_source(data) != TypeSource::Embedded && pin_server(&mut servers, &mut hash, data).is_none() {
+            if type_source(data) != TypeSource::Embedded && pin_server(&mut servers, &mut hash, data).is_err() {
                 members.push(None);
                 continue;
             }
@@ -194,7 +196,7 @@ impl Fingerprint {
         let Some(hash) = &mut self.hash else { return Ok(()) };
         let data =
             input.get(unit.offset as usize..).and_then(|s| s.get(..unit.size as usize)).context("invalid IR range")?;
-        if type_server && pin_server(&mut self.servers, hash, data).is_none() {
+        if type_server && pin_server(&mut self.servers, hash, data).is_err() {
             self.hash = None;
             self.servers.files.clear();
             return Ok(());

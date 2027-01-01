@@ -1,6 +1,7 @@
 //! Edits that may stop selecting an already linked archive member.
 
 use crate::{ArchiveMember, Changed};
+use bald_failure::Failure;
 use bald_id::NonMaxU32;
 use bald_macho_incr_retention::contested;
 use bald_macho_incr_retention::{Archive, Member, Unit, slow::Inputs};
@@ -38,7 +39,7 @@ pub fn check(
     if result.is_err()
         && !weak
         && possibly_retained(state, changed, &demands, removed, required)
-        && prove(par, state, (inputs, archives), required, removed, changed).is_some()
+        && prove(par, state, (inputs, archives), required, removed, changed).is_ok()
     {
         return Ok(false);
     }
@@ -104,7 +105,7 @@ fn retained(
     changed: &[Changed],
 ) -> Result<(), String> {
     (prove(par, state, inputs, required, removed, changed))
-        .ok_or_else(|| "an archive demand disappeared; selection must be replanned".into())
+        .map_err(|_| "an archive demand disappeared; selection must be replanned".into())
 }
 
 fn prove(
@@ -114,7 +115,7 @@ fn prove(
     required: &[&str],
     gone: &[usize],
     changed: &[Changed],
-) -> Option<()> {
+) -> Result<(), Failure> {
     let archives: Vec<Archive<'_>> = (archives.iter())
         .map(|(path, members)| Archive {
             path,

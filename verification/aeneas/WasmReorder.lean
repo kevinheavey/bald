@@ -55,11 +55,11 @@ theorem together {α β : Type} {R : β → α → β → Prop} {b c d l m} (h :
 
 theorem file_exact {os : Slice Object} {ss : Slice Sym} {t t' : Table} {b hs g} {p : Std.Usize} {o}
     (run : reorder.replay_definitions_loop0_loop0 ⟨ss,0⟩ t os b hs g p = ok (t',o)) (native : Native ⟨b,hs,g⟩) :
-    o ≠ some (some ()) ∧ (o = none → ∃ calls : List Call, Each (Records os) (winnerOf t) calls (winnerOf t') ∧ calls.map plain = ss.val.filterMap (callOf p.val)) := by
+    o ≠ some (.Ok ()) ∧ (o = none → ∃ calls : List Call, Each (Records os) (winnerOf t) calls (winnerOf t') ∧ calls.map plain = ss.val.filterMap (callOf p.val)) := by
   unfold reorder.replay_definitions_loop0_loop0 at run
   refine PartialLoop.returns (inv := fun x => x.1.slice = ss ∧ ∃ calls : List Call, Each (Records os) (winnerOf t) calls (winnerOf x.2) ∧
       calls.map plain = (ss.val.take x.1.i).filterMap (callOf p.val))
-    (post := fun r => r.2 ≠ some (some ()) ∧ (r.2 = none → ∃ calls : List Call, Each (Records os) (winnerOf t) calls (winnerOf r.1) ∧
+    (post := fun r => r.2 ≠ some (.Ok ()) ∧ (r.2 = none → ∃ calls : List Call, Each (Records os) (winnerOf t) calls (winnerOf r.1) ∧
       calls.map plain = ss.val.filterMap (callOf p.val))) ?_ ⟨rfl,[],.nil,by simp⟩ run
   rintro ⟨it,w⟩ r ⟨rfl,calls,each,made⟩ one
   simp only at each made one
@@ -82,13 +82,14 @@ theorem file_exact {os : Slice Object} {ss : Slice Sym} {t t' : Table} {b hs g} 
       obtain ⟨⟨o1,w'⟩,record,one⟩ := bind_ok.mp one
       obtain ⟨cf,branch,one⟩ := bind_ok.mp one
       cases o1 with
-      | none =>
+      | Err e =>
         cases same branch
-        obtain ⟨o2,none2,one⟩ := bind_ok.mp one
-        cases same none2
+        obtain ⟨o2,stops,one⟩ := bind_ok.mp one
         cases same one
-        exact ⟨by simp,by simp⟩
-      | some u =>
+        refine ⟨fun h => ?_,by simp⟩
+        cases Option.some.inj h
+        exact residual stops
+      | Ok u =>
         cases same branch
         cases same one
         have i_ : i.val = s.id.val := by rw [← same id_]; exact widened _
@@ -101,7 +102,7 @@ theorem file_exact {os : Slice Object} {ss : Slice Sym} {t t' : Table} {b hs g} 
 
 /-- **When Bald records the definitions again, it does so in the new order.** -/
 theorem replay_exact {os : Slice Object} {t t' : Table} {order : Slice Std.Usize} {syms : Syms} {active : Slice Bool} {rules : winner.Rules}
-    (run : reorder.replay_definitions t order true syms os active rules = ok (some (),t')) (native : Native rules) :
+    (run : reorder.replay_definitions t order true syms os active rules = ok (.Ok (),t')) (native : Native rules) :
     ∃ calls : List Call, Each (Records os) (fun _ => none) calls (winnerOf t') ∧ calls.map plain = callsOf syms active.val (order.val.map (·.val)) := by
   unfold reorder.replay_definitions at run
   simp only [ite_true] at run
@@ -117,7 +118,7 @@ theorem replay_exact {os : Slice Object} {t t' : Table} {order : Slice Std.Usize
   unfold reorder.replay_definitions_loop0 at run
   refine PartialLoop.returns (inv := fun x => ∃ k, x.1.iter = ⟨order,k⟩ ∧ x.1.count.val = k ∧ ∃ calls : List Call,
       Each (Records os) (winnerOf t0) calls (winnerOf x.2) ∧ calls.map plain = callsOf syms active.val ((order.val.take k).map (·.val)))
-    (post := fun r => r.1 = some () → ∃ calls : List Call, Each (Records os) (winnerOf t0) calls (winnerOf r.2) ∧
+    (post := fun r => r.1 = .Ok () → ∃ calls : List Call, Each (Records os) (winnerOf t0) calls (winnerOf r.2) ∧
       calls.map plain = callsOf syms active.val (order.val.map (·.val))) ?_ ⟨0,rfl,rfl,[],.nil,by simp [callsOf]⟩ run rfl
   rintro ⟨⟨it,c⟩,w⟩ r ⟨k,rfl,c_,calls,each,made⟩ one
   simp only at c_ each made one
@@ -508,7 +509,7 @@ theorem move_exact {os : Slice Object} {t t' : Table} {order : Slice Std.Usize} 
 /-- **The table is what Bald would have recorded in the new order,** also when it only moved the definitions. It does that if no name has
 two that count. `before` and `alone` are about the old order. -/
 theorem follows {os0 os : Slice Object} {t t' : Table} {order : Slice Std.Usize} {syms : Syms} {active0 active : Slice Bool} {rules : winner.Rules} {rebind : Bool}
-    {calls0 : List Call} (run : reorder.replay_definitions t order rebind syms os active rules = ok (some (),t')) (native : Native rules)
+    {calls0 : List Call} (run : reorder.replay_definitions t order rebind syms os active rules = ok (.Ok (),t')) (native : Native rules)
     (layout : Layout order.val os0.val.length) (before : Each (Records os0) (fun _ => none) calls0 (winnerOf t))
     (all : calls0.map plain = callsOf syms active0.val (List.range os0.val.length)) (alone : rebind = false → ∀ id, (definers os0 calls0 id).length ≤ 1)
     (moved : ∀ (p : Nat) (s : Std.Usize), order.val[p]? = some s → os.val[p]? = os0.val[s.val]? ∧ active.val[p]? = active0.val[s.val]?) :

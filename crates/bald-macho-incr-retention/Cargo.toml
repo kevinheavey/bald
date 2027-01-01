@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-ar.workspace = true
+bald-failure.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-archive.workspace = true
 bald-input-fingerprint.workspace = true

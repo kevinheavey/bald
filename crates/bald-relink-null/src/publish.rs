@@ -99,8 +99,8 @@ pub fn publish(par: &bald_par::Par, finalized: FinalizedCache<'_>) -> Result<()>
     }
     .encode_into(keys, &mut data);
     encode_cache_notes(notes.into_iter(), pending.misses.iter(), pending.direct_inputs.iter(), &mut data[offset..])
-        .ok_or_else(reject)?;
-    seal_notes(&mut data).ok_or_else(reject)?;
+        .map_err(|_| reject())?;
+    seal_notes(&mut data).map_err(|_| reject())?;
     bald_atomic_write::replace(&side, &data)?;
     if let Some(bytes) = blueprint {
         let _ = bald_relink_lazy_layout::codec::publish(&side, &bytes);

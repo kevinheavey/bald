@@ -12,9 +12,9 @@ def write : core.ops.function.FnMut (List Std.U8) Bytes Unit where
   FnOnceInst := ⟨fun _ _ => ok ()⟩
   call_mut w s := ok ((),w ++ s.val)
 
-def visit : core.ops.function.FnMut (List Nat) Bytes (Option Unit) where
-  FnOnceInst := ⟨fun _ _ => ok (some ())⟩
-  call_mut w s := ok (some (),w ++ s.val.map (·.val))
+def visit : core.ops.function.FnMut (List Nat) Bytes (core.result.Result Unit bald_failure.Failure) where
+  FnOnceInst := ⟨fun _ _ => ok (.Ok ())⟩
+  call_mut w s := ok (.Ok (),w ++ s.val.map (·.val))
 
 def written (keys : Option (Slice Bytes)) : List Nat :=
   match (write_members asRef write keys []).match with

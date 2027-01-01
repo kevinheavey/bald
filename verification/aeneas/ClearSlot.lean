@@ -17,15 +17,18 @@ abbrev Gaps := IteratorFilterMap (IteratorChain (IteratorTakeWhile (IteratorCopi
   bald_macho_incr_clear.bald_macho_incr_ranges.Ranges.gaps.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1PairU64U64Bool) (IteratorOnce Range))
   bald_macho_incr_clear.bald_macho_incr_ranges.Ranges.gaps.closure_2.Insts.CoreOpsFunctionFnMutTuplePairU64U64OptionPairU64U64
 
+/-- What a write returns. -/
+abbrev Done := core.result.Result Unit bald_failure.Failure
+
 /-- Make each write, given as an address and a length, until one fails. -/
-def writes (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit)) (fill : F) :
-    List (Std.U64 × Std.U64) → Result (Option Unit)
-  | [] => ok (some ())
+def writes (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done) (fill : F) :
+    List (Std.U64 × Std.U64) → Result Done
+  | [] => ok (.Ok ())
   | w :: rest => do
     let (done_,fill) ← inst.call_mut fill w
     match done_ with
-    | some _ => writes inst fill rest
-    | none => ok none
+    | .Ok _ => writes inst fill rest
+    | .Err e => ok (.Err e)
 
 /-- A range's start and length. -/
 def sized (r : Range) : Std.U64 × Std.U64 := (r.1,core.num.U64.wrapping_sub r.2 r.1)
@@ -40,21 +43,21 @@ def Clears (covered : List Range) (lo hi : Nat) (ws : List (Std.U64 × Std.U64))
   (∀ w ∈ ws, 0 < w.2.val) ∧ ws.Pairwise (fun a b => a.1.val + a.2.val ≤ b.1.val) ∧
   ∀ x, (∃ w ∈ ws, w.1.val ≤ x ∧ x < w.1.val + w.2.val) ↔ lo ≤ x ∧ x < hi ∧ ¬ Holds covered x
 
-theorem body_stop (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit)) {s t} (stop : Gaps.next s = ok (none,t)) (fill : F) :
-    clear_gaps_loop.body inst s fill = ok (done (some ())) := by
+theorem body_stop (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done) {s t} (stop : Gaps.next s = ok (none,t)) (fill : F) :
+    clear_gaps_loop.body inst s fill = ok (done (.Ok ())) := by
   unfold clear_gaps_loop.body
   exact (Straight.pass stop _).trans rfl
 
 private theorem after {α β : Type} (m : Result α) {f g : α → Result β} (h : ∀ x, f x = g x) : (m >>= f) = (m >>= g) := by
   rw [show f = g from funext h]
 
-theorem body_step (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit)) {s t r} (step : Gaps.next s = ok (some r,t))
+theorem body_step (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done) {s t r} (step : Gaps.next s = ok (some r,t))
     (whole : r.1.val ≤ r.2.val) (fill : F) :
     clear_gaps_loop.body inst s fill = (do
       let (done_,fill) ← inst.call_mut fill (sized r)
       match done_ with
-      | some _ => ok (cont (t,fill))
-      | none => ok (done none)) := by
+      | .Ok _ => ok (cont (t,fill))
+      | .Err e => ok (done (.Err e))) := by
   obtain ⟨a,b⟩ := r
   obtain ⟨z,sub,wsub,_⟩ := Straight.minus64 b a whole
   subst wsub
@@ -65,10 +68,14 @@ theorem body_step (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option
   | refine (Straight.pass (x := Std.U64.wrapping_sub b a) rfl _).trans ?_
   refine after (inst.call_mut fill (sized (a,b))) fun ⟨o,g⟩ => ?_
   cases o with
-  | some u => exact (Straight.pass (x := core.ops.control_flow.ControlFlow.Continue u) rfl _).trans rfl
-  | none => exact (Straight.pass (x := core.ops.control_flow.ControlFlow.Break none) rfl _).trans ((Straight.pass (x := (none : Option Unit)) rfl _).trans rfl)
+  | Ok u => exact (Straight.pass (x := core.ops.control_flow.ControlFlow.Continue u) rfl _).trans rfl
+  | Err e =>
+    have residual : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit (core.convert.FromSame bald_failure.Failure) (.Err e) =
+        ok (.Err e) := by
+      simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
+    exact (Straight.pass (x := core.ops.control_flow.ControlFlow.Break (.Err e : core.result.Result Never bald_failure.Failure)) rfl _).trans ((Straight.pass residual _).trans rfl)
 
-theorem loop_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit)) {it} {parts : List Range}
+theorem loop_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done) {it} {parts : List Range}
     (yields : Gaps.Yields it parts) (whole : ∀ r ∈ parts, r.1.val ≤ r.2.val) (fill : F) :
     clear_gaps_loop inst it fill = writes inst fill (parts.map sized) := by
   induction yields generalizing fill with
@@ -84,8 +91,8 @@ theorem loop_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Optio
     simp only [body_step inst step (whole r List.mem_cons_self),List.map_cons,writes,bind_assoc_eq]
     refine (bind_assoc_eq (inst.call_mut fill (sized r)) _ _).trans (after _ fun ⟨o,g⟩ => ?_)
     cases o with
-    | none => exact (Straight.pass (x := done none) rfl _).trans rfl
-    | some u => exact (Straight.pass (x := cont (t,g)) rfl _).trans (ih g)
+    | Err e => exact (Straight.pass (x := done (.Err e : Done)) rfl _).trans rfl
+    | Ok u => exact (Straight.pass (x := cont (t,g)) rfl _).trans (ih g)
 
 theorem ordered_apart {stop : Nat} (low : Nat) (rows : List Range) (o : Ordered stop low rows) :
     (∀ r ∈ rows, low ≤ r.1.val ∧ r.1.val < r.2.val) ∧ rows.Pairwise (fun a b => a.2.val ≤ b.1.val) := by
@@ -100,7 +107,7 @@ theorem ordered_apart {stop : Nat} (low : Nat) (rows : List Range) (o : Ordered 
     · have := here s m; omega
 
 /-- `clear_gaps` writes the uncovered bytes of `lo..hi`, and nothing else. -/
-theorem clear_gaps_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit)) (fill : F)
+theorem clear_gaps_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done) (fill : F)
     (covered : alloc.vec.Vec Range) (proper : Proper covered.val) (lo hi : Std.U64) :
     ∃ ws, Clears covered.val lo.val hi.val ws ∧ clear_gaps inst covered lo hi fill = writes inst fill ws := by
   obtain ⟨it,parts,run,yields,order,cover⟩ := gaps_exact covered proper lo hi
@@ -133,16 +140,16 @@ theorem clear_gaps_exact (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) 
     exact loop_exact inst yields (fun r m => by have := here r m; omega) fill
 
 /-- What `clear_slot` returns after the writes. -/
-def reported (done_ : Option Unit) : core.result.Result Unit Str :=
+def reported (done_ : Done) : core.result.Result Unit Str :=
   match done_ with
-  | some _ => .Ok ()
-  | none => .Err (toStr "a freed atom cannot be cleared")
+  | .Ok _ => .Ok ()
+  | .Err _ => .Err (toStr "a freed atom cannot be cleared")
 
 /-- A slot is cleared if its address was freed. A shared one is kept unless the new image starts something there.
 Clearing one writes exactly the uncovered bytes of the slot. A slot outside the file or past the address space is an error,
 and one that is not cleared is left alone. -/
 theorem clear_slot_exact {T1 T2 T3 T4 : Type}
-    (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) (Option Unit))
+    (inst : core.ops.function.FnMut F (Std.U64 × Std.U64) Done)
     (starts_ : core.ops.function.FnOnce T1 Std.U64 Bool) (cleared_ : core.ops.function.FnOnce T2 Std.U64 Bool)
     (offset_ : core.ops.function.FnOnce T3 Std.U64 (Option Std.U64)) (fill_ : core.ops.function.FnOnce T4 Unit F)
     (atom : bald_macho_incr_state.AtomState) (covered : alloc.vec.Vec Range) (proper : Proper covered.val)
@@ -202,7 +209,8 @@ theorem clear_slot_exact {T1 T2 T3 T4 : Type}
         refine ⟨ws,clears,?_⟩
         simp only [add,bind_ok,run]
         refine after _ fun d => ?_
-        cases d <;> rfl
+        cases d <;> simp only [core.result.Result.map_err,
+          clear_slot.closure.Insts.CoreOpsFunctionFnOnceTupleFailureShared2Str.call_once,reported,bind_tc_ok]
       · rename_i far
         rw [ite_eq_right far,w]
         simp only [core.option.Option.ok_or,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,

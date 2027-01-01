@@ -89,9 +89,9 @@ theorem symbols_taken {i : Input σ} {h : PatchBlobHeader} (head : Heads i h) :
   unfold sizesKept; split <;> simp
 
 theorem frames_kept (i : Input σ) (buf : Slice Std.U8) (k : Std.Usize) (room : k.val + 16 * (framesKept i).length ≤ buf.val.length) :
-    ∃ e, write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (some (),e) ∧ At e.val k.val (triples ((framesKept i).map (PatchFrames.frameRow i.fde_slots.val))) ∧
+    ∃ e, write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (.Ok (),e) ∧ At e.val k.val (triples ((framesKept i).map (PatchFrames.frameRow i.fde_slots.val))) ∧
       Only (fun n => k.val ≤ n ∧ n < k.val + 16 * (framesKept i).length) buf.val e.val := by
-  have none_ : framesKept i = [] → write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (some (),buf) → ∃ e, write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (some (),e) ∧
+  have none_ : framesKept i = [] → write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (.Ok (),buf) → ∃ e, write_frames buf k i.incremental i.fingerprint i.fde_slots = ok (.Ok (),e) ∧
       At e.val k.val (triples ((framesKept i).map (PatchFrames.frameRow i.fde_slots.val))) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + 16 * (framesKept i).length) buf.val e.val := fun e run => by
     rw [e] at room ⊢
     exact ⟨buf,run,⟨by simp [triples,part,Stub.field],by simpa [triples] using room⟩,Only.refl _ _⟩
@@ -160,7 +160,7 @@ theorem agree {i : Input σ} {p : PatchBlobPlan (σ := σ)} {s : Sparse} (h : Pl
   exact ⟨l1,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,by rw [l.length,p12]; simp,l.small⟩
 
 theorem no_deletions (buf : Slice Std.U8) (k : Std.Usize) {a : bald_elf_types.Arch} (d : Slice bald_input_cache_types.SectionDeletion) (native : a ≠ .Riscv64) :
-    write_deletions buf k a d = ok (some (),buf) := by
+    write_deletions buf k a d = ok (.Ok (),buf) := by
   have ne : core.cmp.PartialEq.ne.trait_default bald_elf_types.Arch.Insts.CoreCmpPartialEqArch a .Riscv64 = ok true := by
     revert native
     cases a <;> simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
@@ -214,7 +214,7 @@ set_option maxHeartbeats 2000000 in
 theorem encoded {i : Input σ} {p : PatchBlobPlan (σ := σ)} (made : PatchBlobPlan.new i = ok (some p)) (native : i.fingerprint.arch ≠ .Riscv64)
     (inside : ∀ j ∈ i.jobs.val, (j.section : Std.U32).val < (secs i).length) (frame : ∀ s, framesSection i = some s → (s : Std.U32).val ≠ 2 ^ 32 - 1)
     (buf : Slice Std.U8) (len : buf.len = p.layout.encoded_len) :
-    ∃ e, PatchBlobPlan.encode_into p buf = ok (some (),e) ∧ Holds i p.header e.val := by
+    ∃ e, PatchBlobPlan.encode_into p buf = ok (.Ok (),e) ∧ Holds i p.header e.val := by
   obtain ⟨s,plan⟩ := planned made
   have head := plan.heads
   have other : p.header.arch ≠ .Riscv64 := fun e => by
@@ -282,9 +282,9 @@ theorem encoded {i : Input σ} {p : PatchBlobPlan (σ := σ)} (made : PatchBlobP
   rw [pv] at h12 o9
   have l9 := o9.1
   refine ⟨e9,?_,?_⟩
-  · have run2 : write_sections e1 p.layout (alloc.vec.Vec.deref i.fingerprint.secs) = ok (some (),e2) := by
+  · have run2 : write_sections e1 p.layout (alloc.vec.Vec.deref i.fingerprint.secs) = ok (.Ok (),e2) := by
       unfold write_sections; simpa only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok,bind_tc_ok] using run2
-    have run7 : write_jobs e6 p.layout i.jobs (alloc.vec.Vec.deref i.fingerprint.secs) = ok (some (),e7) := by
+    have run7 : write_jobs e6 p.layout i.jobs (alloc.vec.Vec.deref i.fingerprint.secs) = ok (.Ok (),e7) := by
       unfold write_jobs; simpa only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok,bind_tc_ok] using run7
     have none_ := no_deletions e7 p.layout.deletions i.deletions native
     have same : (buf.len != p.layout.encoded_len) = false := by rw [len]; simp

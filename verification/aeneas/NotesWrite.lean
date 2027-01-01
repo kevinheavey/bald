@@ -298,7 +298,7 @@ theorem files_written {ms ds : List Bytes} {misses : M} {inputs : D} (gm : Yield
     ∀ (ns : List Note) (i : N) (d : Slice Std.U8) (k : Std.Usize) (c : Std.U32), Yields iN (fun r n => noteOf r = n) i ns →
     16 ≤ k.val → pathsEnd (pathsEnd (filesEnd k.val ns) ms) ds = d.val.length → d.val.length + 8 ≤ Std.Usize.max →
     (∀ n ∈ ns, n.path.length ≤ Std.U32.max) → c.val + ns.length ≤ Std.U32.max →
-      ∃ e, encode_cache_notes_loop0 iN iM iD sM sD i misses inputs d k c = ok (some (),e,0#u32) ∧ e.val.length = d.val.length ∧
+      ∃ e, encode_cache_notes_loop0 iN iM iD sM sD i misses inputs d k c = ok (.Ok (),e,0#u32) ∧ e.val.length = d.val.length ∧
         NotesImage.Files e.val k.val ns (filesEnd k.val ns) ∧ NotesImage.Paths e.val (filesEnd k.val ns) ms (pathsEnd (filesEnd k.val ns) ms) ∧
         NotesImage.Paths e.val (pathsEnd (filesEnd k.val ns) ms) ds d.val.length ∧
         num e.val 0 4 = c.val + ns.length ∧ num e.val 4 4 = ms.length ∧ num e.val 8 4 = ds.length ∧ num e.val 12 4 = (if ms.any probe then 1 else 0) ∧
@@ -318,9 +318,9 @@ theorem files_written {ms ds : List Bytes} {misses : M} {inputs : D} (gm : Yield
     rw [last] at rows' rv
     refine ⟨e,?_,by omega,rfl,rows,rows',?_,n4,n8,by simpa using n12,?_⟩
     · have same : r = e.len := UScalar.eq_of_val_eq (by simp; omega)
-      have stop : encode_cache_notes_loop0.body iN iM iD sM sD misses inputs i d k c = ok (.done (some (),e,0#u32)) := by
+      have stop : encode_cache_notes_loop0.body iN iM iD sM sD misses inputs i d k c = ok (.done (.Ok (),e,0#u32)) := by
         unfold encode_cache_notes_loop0.body
-        follow [↓known none_,↓known s1,↓known run,↓known (then_run _),same,decide_true,↓reduceIte]
+        follow [↓known none_,↓known s1,↓known run,↓known (then_run _),same,decide_true,↓reduceIte,core.option.Option.ok_or]
       rw [encode_cache_notes_loop0,loop.eq_def]; simp only [stop,bind_ok,bind_tc_ok]
     · rw [k1.num (by omega) (by omega),e1,num_self32 _ _ _ (by omega)]; rfl
     · refine Keep.trans (e := d1.val) ?_ k2
@@ -358,7 +358,7 @@ structure Small (n : Notes) : Prop where
 theorem notes_written {n : Notes} {notes : N} {misses : M} {inputs : D} {d : Slice Std.U8} (gives : Yields iN (fun r n => noteOf r = n) notes n.files)
     (gm : Yields iM (Shows sM) misses n.misses) (gd : Yields iD (Shows sD) inputs n.inputs) (small : Small n) (len : d.val.length = total n)
     (top : d.val.length + 8 ≤ Std.Usize.max) :
-    ∃ e, encode_cache_notes iN iM iD sM sD notes misses inputs d = ok (some (),e) ∧ NotesHold e.val n ∧ num e.val 12 4 = if n.misses.any probe then 1 else 0 := by
+    ∃ e, encode_cache_notes iN iM iD sM sD notes misses inputs d = ok (.Ok (),e) ∧ NotesHold e.val n ∧ num e.val 12 4 = if n.misses.any probe then 1 else 0 := by
   have := filesEnd_le n.files 16
   have := pathsEnd_le n.misses (filesEnd 16 n.files)
   have := pathsEnd_le n.inputs (pathsEnd (filesEnd 16 n.files) n.misses)

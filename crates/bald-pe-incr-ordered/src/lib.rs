@@ -510,7 +510,7 @@ pub fn project(
                 .note(shape, || {
                     std::array::from_fn(|id| rows[id].iter().filter(|r| r.owner == shape.id).cloned().collect())
                 })
-                .ok_or("ordered owner proof is unreadable")?;
+                .map_err(|_| "ordered owner proof is unreadable")?;
         }
     }
     groups.extents = extents;

@@ -74,7 +74,7 @@ pub fn rewrite(
         if let Some(&(any, strong)) = optional.get(&ordinal) {
             let wanted: u32 = if any && !strong { 0x8000_0018 } else { 0xc };
             if command != wanted {
-                overlay.write(at as u64, &wanted.to_le_bytes()).ok_or("dylib command cannot be updated")?;
+                overlay.write(at as u64, &wanted.to_le_bytes()).map_err(|_| "dylib command cannot be updated")?;
             }
         }
     }

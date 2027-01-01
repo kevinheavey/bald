@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-atomic-write.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-state.workspace = true
+bald-failure.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-input-cache-format.workspace = true
 bald-cache-output-identity.workspace = true

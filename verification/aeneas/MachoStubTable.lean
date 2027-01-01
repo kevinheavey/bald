@@ -172,8 +172,8 @@ theorem import_arm64 (out : Slice Std.U8) (field : Std.Usize) (at_ slot : Std.U6
     (low : at_.val < 2 ^ 63) (low' : slot.val < 2 ^ 63) :
     ∃ r after, encode_stub out .Arm64 field at_ slot = ok (r,after) ∧
       match stub .arm64 at_.val slot.val with
-      | .ok bytes => r = some () ∧ raw after.val = splice (raw out.val) field.val bytes
-      | .error _ => r = none ∧ after = out := by
+      | .ok bytes => r = .Ok () ∧ raw after.val = splice (raw out.val) field.val bytes
+      | .error _ => r ≠ .Ok () ∧ after = out := by
   obtain ⟨r,after,run,iff,none',some'⟩ := MachoStubReach.arm64 out field at_ slot room aligned
   refine ⟨r,after,run,?_⟩
   have pages := near_iff at_ slot low low'
@@ -217,10 +217,7 @@ theorem import_arm64 (out : Slice Std.U8) (field : Std.Usize) (at_ slot : Std.U6
         interval_cases j <;> rfl)
     rw [all,third,← w0,← w1]
     simp
-  · have failed : r = none := by
-      cases r with
-      | none => rfl
-      | some u => exact absurd (iff.mp rfl) close
+  · have failed : r ≠ .Ok () := fun h => close (iff.mp h)
     have bad : (decide (at_.val / 4096 ≤ slot.val / 4096 + 2 ^ (21 - 1)) &&
         decide (slot.val / 4096 < at_.val / 4096 + 2 ^ (21 - 1))) = false := by
       rw [Bool.eq_false_iff]
@@ -281,13 +278,13 @@ theorem import_x86_64 (out : Slice Std.U8) (field : Std.Usize) (at_ slot : Std.U
     (room : field.val + 6 ≤ out.val.length) (low : at_.val < 2 ^ 63 - 6) (low' : slot.val < 2 ^ 63) :
     ∃ r after, encode_stub out .X86_64 field at_ slot = ok (r,after) ∧
       match stub .x64 at_.val slot.val with
-      | .ok bytes => r = some () ∧ raw after.val = splice (raw out.val) field.val bytes
-      | .error _ => r = none := by
+      | .ok bytes => r = .Ok () ∧ raw after.val = splice (raw out.val) field.val bytes
+      | .error _ => r ≠ .Ok () := by
   obtain ⟨r,after,d,run,wraps,lo,hi,iff,first,second,rel,rest⟩ := MachoStubReach.x86_64 out field at_ slot room
   refine ⟨r,after,run,?_⟩
   have value := slot_distance wraps lo hi low low'
   have check := iff.trans (slot_near value)
-  by_cases fits : r = some ()
+  by_cases fits : r = .Ok ()
   · obtain ⟨e,run⟩ := reach_some (check.mp fits)
     have same := signed_field (MachoBytes.word_small _ _) (rel fits) value run
     rw [x64_ok run]
@@ -295,13 +292,9 @@ theorem import_x86_64 (out : Slice Std.U8) (field : Std.Usize) (at_ slot : Std.U
     have len : after.val.length = out.val.length := rest.1
     simp only [List.length_append,MachoLink.Tables.le_length,Nat.reduceAdd]
     exact joined (by omega) first second same
-  · have none' : r = none := by
-      cases r with
-      | none => rfl
-      | some u => exact absurd rfl fits
-    obtain ⟨m,bad⟩ := x64_error (fun h => fits (check.mpr h))
+  · obtain ⟨m,bad⟩ := x64_error (fun h => fits (check.mpr h))
     rw [bad]
-    exact none'
+    exact fits
 
 #print axioms import_arm64
 #print axioms import_x86_64

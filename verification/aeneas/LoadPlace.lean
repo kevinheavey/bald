@@ -284,7 +284,7 @@ theorem boundary {a n align page : Nat} (ha : valid align) (hp : valid page) (wh
 theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules)
     (fit : Fit rules) (align : valid s.align.val) (line : Line w c) (real : traits.lazy = true → zero s = false) :
     ∃ r s' w' c', plain.place s bss traits w c rules = ok (r,s',w',c') ∧
-      (r = some () → Put rules bss traits s s' w w' c c') := by
+      (r = .Ok () → Put rules bss traits s s' w w' c c') := by
   obtain ⟨n,taken,nv⟩ : ∃ n, (if traits.lazy = true then plain.lazy_header s rules.lazy else ok 0#u64) = ok n ∧
       (n.val = 0 ∨ traits.lazy = true ∧ n = rules.lazy ∧ n.val ≤ s.size.val ∧ n.val % s.align.val = 0) := by
     cases traits.lazy
@@ -299,10 +299,10 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
   obtain ⟨r,w₁,c₁,reserve,spec⟩ := reserved n w c rules fit.relro
   simp only [plain.place,own,bind_ok,uncurry_apply_pair,taken,reserve]
   cases r with
-  | none => exact ⟨none,s,w₁,c₁,by simp only [halts,quits,bind_ok],by simp⟩
+  | none => exact ⟨.Err .DoesNotFit,s,w₁,c₁,by simp only [okNone,branchErr,residual,bind_ok],by simp⟩
   | some e =>
   obtain ⟨on,extends_⟩ := spec e rfl
-  simp only [goes,bind_ok]
+  simp only [okSome,branchOk,bind_ok]
   obtain ⟨m,sized,mv⟩ : ∃ m, (if bss = true then do
         let size1 ← plain.whole_words s c₁.address rules.word
         ok (s,c₁,size1) else ok (s,c₁,some s.size) : Result (Section × plain.Cursor × Option Std.U64)) = ok (s,c₁,m) ∧
@@ -313,10 +313,10 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       exact ⟨m,by simp only [ite_true,run,bind_ok],fun k e => ⟨(is k e).1,by simp,by simpa using (is k e).2⟩⟩
   simp only [sized,bind_ok,uncurry_apply_pair]
   cases m with
-  | none => exact ⟨none,s,w₁,c₁,by simp only [halts,quits,bind_ok],by simp⟩
+  | none => exact ⟨.Err .DoesNotFit,s,w₁,c₁,by simp only [okNone,branchErr,residual,bind_ok],by simp⟩
   | some k =>
   obtain ⟨grown,exact_,most⟩ := mv k rfl
-  simp only [goes,bind_ok]
+  simp only [okSome,branchOk,bind_ok]
   generalize step : (Step.mk { s with size := k } bald_args_elf.Magic.Normal rules.pages.relro (rules.relro && traits.relro)
     w₁.address w₁.offset c₁.address c₁.offset c₁.relro_start c₁.relro_end w₁.relro w₁.wrote w₁.tbss) = g
   obtain ⟨o,t,ran,out⟩ := placed_exactly g false (by rw [← step]; exact fit.relro)
@@ -325,8 +325,8 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
   swap
   · rw [ite_eq_right yes] at out
     obtain ⟨rfl,rfl⟩ := out
-    simp only [halts,quits,bind_ok]
-    exact ⟨none,_,_,_,rfl,by simp⟩
+    simp only [okNone,branchErr,residual,bind_ok]
+    exact ⟨.Err .DoesNotFit,_,_,_,rfl,by simp⟩
   rw [ite_eq_left yes] at out
   obtain ⟨rfl,next,spot,sect,-,-,-⟩ := out
   have wa : w₁.address = w.address := by rw [on.same.1]
@@ -498,14 +498,14 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
   have flat : overlay t.section = overlay s := by rw [same]; rfl
   obtain ⟨p,go,far⟩ := past t.section t.address (by rw [same]; exact align)
   rw [flat] at far
-  simp only [goes,bind_ok,go]
+  simp only [okSome,branchOk,bind_ok,go]
   cases p with
   | none =>
-    simp only [halts,quits,bind_ok]
-    exact ⟨none,_,_,_,rfl,by simp⟩
+    simp only [okNone,branchErr,residual,bind_ok]
+    exact ⟨.Err .DoesNotFit,_,_,_,rfl,by simp⟩
   | some v =>
   obtain ⟨beyond,still,over⟩ := far v rfl
-  simp only [goes,bind_ok]
+  simp only [okSome,branchOk,bind_ok]
   obtain ⟨q,guarded,qv⟩ : ∃ q, (if t.previous_relro = true then if t.relro_end = t.address then ok v else ok t.relro_end
       else ok t.relro_end : Result Std.U64) = ok q ∧ q = if t.previous_relro = true ∧ t.relro_end = t.address then v else t.relro_end := by
     by_cases a : t.previous_relro = true <;> by_cases b : t.relro_end = t.address <;> simp [a,b]

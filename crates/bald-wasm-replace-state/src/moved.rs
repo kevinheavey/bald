@@ -3,6 +3,7 @@
 //! even across archive rebuilds. Keep both hashes so we can check the
 //! entire chain back to the full link when a re-place needs the state.
 use super::{Checksum, Cursor, State, moved_path};
+use bald_failure::Failure;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -68,26 +69,26 @@ impl Note {
         original: (u64, u64),
         output: &Path,
         changes: Vec<(String, u64, u64)>,
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         for (name, before, after) in changes {
             let (before, after) = (before.max(1), after.max(1));
             let (first, last) = self.members.remove(&name).unwrap_or((before, before));
             if before != last {
-                return None;
+                return Err(Failure::Malformed);
             }
             if after != first {
                 self.members.insert(name, (first, after));
             }
         }
-        let (_, identity) = bald_input_cache_io::stat_path(output)?;
+        let (_, identity) = bald_input_cache_io::stat_path(output).ok_or(Failure::Malformed)?;
         self.output = (identity.size, identity.mtime_ns);
         // On a coarse clock the output may have its original stamp. A
         // missing note must not then resurrect the original member hashes.
         if self.output == original && !self.members.is_empty() {
-            let bytes = bald_input_cache_io::read_regular(&State::path(cache)).ok()?;
-            (bytes.last_chunk() == Some(&sum)).then_some(())?;
-            self.apply(State::decode(&bytes)?)?.save(cache);
-            return Some(());
+            let bytes = bald_input_cache_io::read_regular(&State::path(cache)).map_err(|_| Failure::Malformed)?;
+            (bytes.last_chunk() == Some(&sum)).then_some(()).ok_or(Failure::Malformed)?;
+            self.apply(State::decode(&bytes).ok_or(Failure::Malformed)?).ok_or(Failure::Malformed)?.save(cache);
+            return Ok(());
         }
         let mut note = Checksum::new(&[]);
         note.bytes(if self.members.is_empty() { STAMP } else { MEMBERS });
@@ -102,6 +103,6 @@ impl Note {
                 note.word(to);
             }
         }
-        bald_atomic_write::replace(&moved_path(cache), &note.seal()).ok()
+        bald_atomic_write::replace(&moved_path(cache), &note.seal()).map_err(|_| Failure::Io)
     }
 }

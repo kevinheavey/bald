@@ -4,6 +4,7 @@ pub mod import_order;
 pub mod plan;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_failure::Failure;
 use bald_input_cache_state::CacheRead;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_provider_facts::codec::{self, Aligner, Owner};
@@ -46,7 +47,7 @@ pub fn record(
     states: &[bald_pe_incr_model::ObjectState],
     view: View<'_>,
     policy: Policy,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let managed = view.aliases().rows().map(|alias| alias.source).collect();
     record_managed(par, session, generation, objects, states, &managed, policy)
 }
@@ -59,7 +60,7 @@ pub fn record_common(
     states: &[bald_pe_incr_model::ObjectState],
     prepared: &bald_pe_write_prepare::Prepared<'_>,
     policy: Policy,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let managed: BTreeSet<_> = objects
         .iter()
         .flat_map(|object| {
@@ -71,7 +72,7 @@ pub fn record_common(
         })
         .collect();
     if managed.is_empty() {
-        return Some(());
+        return Ok(());
     }
     let bytes: Vec<_> = managed.iter().flat_map(|key| key.to_le_bytes()).collect();
     session.record_owned(key(generation, b"common-managed", 0), bytes);
@@ -86,9 +87,9 @@ fn record_managed(
     states: &[bald_pe_incr_model::ObjectState],
     managed: &BTreeSet<u128>,
     policy: Policy,
-) -> Option<()> {
+) -> Result<(), Failure> {
     if managed.is_empty() {
-        return Some(());
+        return Ok(());
     }
     let mut definers = managed.iter().map(|&key| (key, Vec::new())).collect::<BTreeMap<_, _>>();
     let alignments = bald_pe_write_symbols::symbols::common_alignments(objects)
@@ -101,7 +102,8 @@ fn record_managed(
         .iter(objects)
         .enumerate()
         .map(|(owner, object)| scan(object, u32::try_from(owner).ok()?, states, managed))
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+        .ok_or(Failure::Malformed)?;
     let mut alignment_owners = BTreeMap::<u128, Vec<Aligner>>::new();
     let mut owners = Vec::new();
     for (owner, scan) in (0u32..).zip(scans) {
@@ -116,11 +118,11 @@ fn record_managed(
             owners.push((owner, row));
         }
         for (key, row) in scan.definitions {
-            definers.get_mut(&key)?.push(row);
+            definers.get_mut(&key).ok_or(Failure::Malformed)?.push(row);
         }
     }
     for (owner, row) in owners {
-        for (key, bytes) in row.indexed(generation, owner)? {
+        for (key, bytes) in row.indexed(generation, owner).ok_or(Failure::Malformed)? {
             session.record_owned(key, bytes);
         }
         session.record_owned(key(generation, b"owner", u128::from(owner)), row.encode());
@@ -136,7 +138,7 @@ fn record_managed(
         );
     }
     session.record(key(generation, b"policy", 0), &[policy.encode()]);
-    Some(())
+    Ok(())
 }
 /// One object's provider facts. Only an owner (one with bindings or
 /// directives) has a `fixed` digest and spellings.

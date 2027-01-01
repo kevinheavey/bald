@@ -1,4 +1,5 @@
 use bald_cache_codec::{Cursor, write_blob, write_usize};
+use bald_failure::Failure;
 use bald_pe_guard_proof::{Bytes, Proof, Rows};
 use std::collections::BTreeMap;
 
@@ -160,15 +161,15 @@ pub struct Guard<'a> {
 impl<'a> Guard<'a> {
     /// Remove one proven loader cell, preserving the alignment origins of
     /// surviving cells on both sides of a coalesced range.
-    pub fn retire_slot(&mut self, rva: u32, width: u32) -> Option<()> {
+    pub fn retire_slot(&mut self, rva: u32, width: u32) -> Result<(), Failure> {
         if !matches!(width, 4 | 8) {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let end = rva.checked_add(width)?;
-        let at = self.slots.partition_point(|row| row.0 <= rva).checked_sub(1)?;
+        let end = rva.checked_add(width).ok_or(Failure::DoesNotFit)?;
+        let at = self.slots.partition_point(|row| row.0 <= rva).checked_sub(1).ok_or(Failure::Malformed)?;
         let (first, last) = self.slots[at];
         if end > last || !(rva - first).is_multiple_of(width) {
-            return None;
+            return Err(Failure::Malformed);
         }
         match (first < rva, end < last) {
             (true, true) => {
@@ -181,7 +182,7 @@ impl<'a> Guard<'a> {
                 self.slots.remove(at);
             }
         }
-        Some(())
+        Ok(())
     }
     pub fn valid_indices(&self, objects: usize, outputs: usize) -> bool {
         self.origins.iter().flatten().all(|&(owner, _, out)| (owner as usize) < objects && (out as usize) < outputs)

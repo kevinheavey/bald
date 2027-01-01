@@ -1,4 +1,5 @@
 use bald_elf_abi::Rela;
+use bald_failure::{Done, Failure::Unproven};
 use bald_icf_types::{Target, target_record::TargetBuilder};
 
 /// On AArch64 even an IFUNC's target depends only on the symbol and
@@ -10,10 +11,10 @@ pub(super) fn aarch64<T: Copy>(
     decode: impl Fn(T) -> Rela,
     mut resolve: impl FnMut(&Rela) -> Option<Target>,
     targets: &mut TargetBuilder<'_>,
-) -> Option<()> {
+) -> Done {
     while let Some((&head, rest)) = rows.split_first() {
         let rela = decode(head);
-        let target = resolve(&rela)?;
+        let target = resolve(&rela).ok_or(Unproven)?;
         if let Some((&next, tail)) = rest.split_first()
             && same(&rela, &decode(next))
         {
@@ -24,7 +25,7 @@ pub(super) fn aarch64<T: Copy>(
             rows = rest;
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
@@ -84,7 +85,7 @@ mod tests {
             }
         }
         let mut got = TargetBuilder::with_capacity(0, &ctx);
-        assert!(aarch64(&rows, |r| r, |r| (r.sym() != 2).then(|| symbol(r)), &mut got).is_none());
+        assert!(aarch64(&rows, |r| r, |r| (r.sym() != 2).then(|| symbol(r)), &mut got).is_err());
         assert_eq!(got.len(), 2);
     }
 }

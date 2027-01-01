@@ -1,6 +1,7 @@
 //! Unchanged-member proofs without any re-placed output geometry.
 use bald_cache_output_identity::CacheOutputIdentity;
 use bald_elf_replace_state::State;
+use bald_failure::Failure;
 use bald_input_cache_format::{CacheHeader, Loaded};
 use bald_input_cache_state::CacheCommit;
 use bald_input_fingerprint::probe_hash;
@@ -95,15 +96,20 @@ pub fn save(par: &bald_par::Par, cache: CacheCommit<'_>, loaded: &Loaded<'_>, me
     if members.is_empty() {
         return;
     }
-    let write = || -> Option<()> {
-        let output = bald_fast_relink_commit::patched_identity(par, cache, cache.output_path()?, None)?;
+    let write = || -> Result<(), Failure> {
+        let output =
+            bald_fast_relink_commit::patched_identity(par, cache, cache.output_path().ok_or(Failure::Malformed)?, None)
+                .ok_or(Failure::Malformed)?;
         let mut data = scope(loaded.generation, output);
         data.extend_from_slice(&State::ledger(loaded.generation, output.identity().size, members).encode());
         data.extend_from_slice(&probe_hash(&data).to_le_bytes());
         if data.len() as u64 > LIMIT {
-            return None;
+            return Err(Failure::Malformed);
         }
-        bald_atomic_write::replace_with(&path(cache.cache_path()?), |file| file.write_all(&data)).ok()
+        bald_atomic_write::replace_with(&path(cache.cache_path().ok_or(Failure::Malformed)?), |file| {
+            file.write_all(&data)
+        })
+        .map_err(|_| Failure::Io)
     };
     let _ = write();
 }

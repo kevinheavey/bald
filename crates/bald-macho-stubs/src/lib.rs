@@ -1,6 +1,7 @@
 //! Machine code for Mach-O import and selector stubs.
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use bald_macho_core::Arch;
 use std::num::Wrapping;
 
@@ -22,18 +23,18 @@ impl Pc {
 /// an error when the slot lies out of the instruction's reach.
 pub fn write_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Result<()> {
     encode_stub(out, arch, field, stub_addr, slot_addr)
-        .ok_or_else(|| anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}"))
+        .map_err(|_| anyhow::anyhow!("Mach-O stub at {stub_addr:#x} cannot reach its GOT slot at {slot_addr:#x}"))
 }
 
 // Keep the reachability decision and the emitted bytes together so the Lean
 // proof can check every address pair without formatting a diagnostic.
-fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Option<()> {
+fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_addr: u64) -> Result<(), Failure> {
     match arch {
         Arch::Arm64 => {
             // adrp x16, slot@page; ldr x16,[x16,slot@pageoff]; br x16.
             let pages = Pc::at(stub_addr, 0).pages(slot_addr);
             if !(-(1 << 20)..1 << 20).contains(&pages) {
-                return None;
+                return Err(Failure::DoesNotFit);
             }
             Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0010, pages));
             let off12 = ((slot_addr & 0xfff) >> 3) as u32;
@@ -44,7 +45,7 @@ fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_ad
             // jmpq *disp(%rip): ff 25 <rel32 to the GOT slot from end of insn>.
             out[field] = 0xff;
             out[field + 1] = 0x25;
-            let rel = i32::try_from(Pc::at(stub_addr, 6).displacement(slot_addr)).ok()?;
+            let rel = i32::try_from(Pc::at(stub_addr, 6).displacement(slot_addr)).map_err(|_| Failure::DoesNotFit)?;
             Le::put_at::<u32>(out, field + 2, rel as u32);
         }
         Arch::Arm => {
@@ -55,7 +56,7 @@ fn encode_stub(out: &mut [u8], arch: Arch, field: usize, stub_addr: u64, slot_ad
             Le::put_at::<u32>(out, field + 12, Pc::at(stub_addr, 12).displacement(slot_addr) as u32);
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// Apple Clang names these undefined call targets `_objc_msgSend$selector`.

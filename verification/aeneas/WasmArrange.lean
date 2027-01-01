@@ -184,7 +184,7 @@ theorem all_of (found : g.Found l parsed listed firsts) (others_ : others = (Lis
 theorem rebind_exact {s s' : state.State} {layout : Slice Std.Usize} {rebound : Bool} {rules} (run : arrange.rebind s layout rebound rules = ok s') :
     s'.symbols = s.symbols ∧ s'.members = s.members ∧ s'.objects = s.objects ∧ s'.active = s.active ∧ ∀ t', s'.known.slots = some t' → ∃ t, s.known.slots = some t ∧
       bald_wasm_resolution.reorder.replay_definitions t layout (s.known.learned.duplicate_definitions || rebound) s.symbols (alloc.vec.Vec.deref s.objects)
-        (alloc.vec.Vec.deref s.active) rules = ok (some (),t') := by
+        (alloc.vec.Vec.deref s.active) rules = ok (.Ok (),t') := by
   unfold arrange.rebind at run
   obtain ⟨more,more_,run⟩ := bind_ok.mp run
   have more_ : more = (s.known.learned.duplicate_definitions || rebound) := by
@@ -200,13 +200,14 @@ theorem rebind_exact {s s' : state.State} {layout : Slice Std.Usize} {rebound : 
   | some t =>
     rw [slots] at run
     obtain ⟨⟨o,t1⟩,replay_,run⟩ := bind_ok.mp run
-    rcases tested run with ⟨some_,run⟩ | ⟨_,run⟩
+    obtain ⟨whole,whole_,run⟩ := bind_ok.mp run
+    rcases tested run with ⟨clear,run⟩ | ⟨_,run⟩
     · cases same run
       refine ⟨rfl,rfl,rfl,rfl,fun t' e => ?_⟩
       cases e
       cases o with
-      | none => cases some_
-      | some u => exact ⟨t,rfl,replay_⟩
+      | Err _ => cases same whole_; cases clear
+      | Ok u => exact ⟨t,rfl,replay_⟩
     · cases same run
       exact ⟨rfl,rfl,rfl,rfl,fun t' e => by cases e⟩
 

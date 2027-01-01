@@ -4,6 +4,7 @@ use bald_address_domains::{FileOffset, Lma};
 use bald_args_elf::Magic;
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{SHF_TLS, SHF_WRITE};
+use bald_failure::Failure;
 use bald_layout_merge_types::OutputSection;
 
 /// LOAD congruence and the protection boundary may use different page sizes.
@@ -60,37 +61,38 @@ fn file_range(s: &Step<'_>, address: u64, size: u64) -> Option<(u64, u64)> {
 /// Place one section at the cursors, then move them past it. On overflow
 /// neither changes. A removed GNU output still supplies an aligned address
 /// to its input labels, but leaves the cursors alone.
-pub fn place_label(s: Step<'_>, removed: bool) -> Option<()> {
-    let alignment = Pow2Alignment::new(s.section.align)?;
+pub fn place_label(s: Step<'_>, removed: bool) -> Result<(), Failure> {
+    let alignment = Pow2Alignment::new(s.section.align).ok_or(Failure::DoesNotFit)?;
     let nobits = s.section.is_nobits();
     let size = s.section.size;
     // GNU's unpaged data transition keeps dot's within-page offset.
     let first_data = s.magic == Magic::NMagic && !*s.wrote_writable && s.section.flags & SHF_WRITE != 0 && size != 0;
     let gap = if first_data && s.page.offset(*s.address) != 0 { s.page.get() } else { 0 };
-    let dot = s.address.checked_add(gap)?;
+    let dot = s.address.checked_add(gap).ok_or(Failure::DoesNotFit)?;
     let tbss = nobits && s.section.flags & SHF_TLS != 0;
     if tbss {
-        let address = alignment.checked_align_up(s.tbss_cursor.unwrap_or(dot))?;
-        let end = address.checked_add(size)?;
+        let address = alignment.checked_align_up(s.tbss_cursor.unwrap_or(dot)).ok_or(Failure::DoesNotFit)?;
+        let end = address.checked_add(size).ok_or(Failure::DoesNotFit)?;
         s.section.addr = address;
         s.section.lma = Lma::at_vma(address);
         s.section.offset = FileOffset::new(*s.offset);
         if !removed {
             *s.tbss_cursor = Some(end);
         }
-        return Some(());
+        return Ok(());
     }
     let relro = s.relro && (size > 0 || *s.previous_relro);
     let leaves = *s.previous_relro && !relro;
-    let start = if leaves { s.page.checked_align_up(dot) } else { Some(dot) }?;
+    let start = if leaves { s.page.checked_align_up(dot) } else { Some(dot) }.ok_or(Failure::DoesNotFit)?;
     let protected = if leaves && *s.relro_end == dot { start } else { *s.relro_end };
     // A relative INSERT alignment can leave mapped padding inside the
     // same uninterrupted RELRO run. A separately placed LOAD resets the
     // run and still must not extend RELRO across an unmapped gap.
     let contiguous = protected == start || *s.previous_relro && s.segment_address <= protected;
-    let address = alignment.checked_align_up(start)?;
-    let end = address.checked_add(size)?;
-    let (offset, file_end) = if nobits { Some((*s.offset, *s.offset)) } else { file_range(&s, address, size) }?;
+    let address = alignment.checked_align_up(start).ok_or(Failure::DoesNotFit)?;
+    let end = address.checked_add(size).ok_or(Failure::DoesNotFit)?;
+    let (offset, file_end) =
+        if nobits { Some((*s.offset, *s.offset)) } else { file_range(&s, address, size) }.ok_or(Failure::DoesNotFit)?;
     // Only the first RELRO run counts: one a `--section-start` moved
     // elsewhere (`.got=0x600000`) would stretch the range over the gap
     // between, which no LOAD maps and the loader cannot protect. GNU ld
@@ -100,7 +102,7 @@ pub fn place_label(s: Step<'_>, removed: bool) -> Option<()> {
     s.section.lma = Lma::new(address);
     s.section.offset = FileOffset::new(offset);
     if removed {
-        return Some(());
+        return Ok(());
     }
     *s.address = end;
     *s.offset = file_end;
@@ -108,7 +110,7 @@ pub fn place_label(s: Step<'_>, removed: bool) -> Option<()> {
     *s.relro_end = if extends { end } else { protected };
     *s.previous_relro = relro;
     *s.wrote_writable |= first_data;
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ pub mod lookup;
 pub mod nul_strings;
 
 pub mod leb128;
+use bald_failure::Failure;
 use leb128::{Leb128Error, read_sleb128, read_uleb128};
 
 /// Return the exclusive end of a byte range when it fits in `bytes`.
@@ -294,8 +295,8 @@ impl<'a> Cursor<'a> {
     }
 
     #[inline]
-    pub fn skip(&mut self, size: usize) -> Option<()> {
-        self.take(size).map(|_| ())
+    pub fn skip(&mut self, size: usize) -> Result<(), Failure> {
+        self.take(size).map(|_| ()).ok_or(Failure::Malformed)
     }
 
     #[inline]

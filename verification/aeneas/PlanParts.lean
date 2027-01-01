@@ -57,6 +57,25 @@ macro "asked" run:ident "as" x:ident e:ident : tactic => `(tactic| (
   rcases o with _ | $x <;> (step_ $run as c ec; have ec := ok_injective ec; subst ec; dsimp only at $run:ident)
   on_goal 1 => exact absurd (show ok none = _ from $run) (by simp)))
 
+/-- A `?` hands on the failure that stopped it. -/
+theorem refused {α ε : Type} {e : ε} {r : core.result.Result α ε}
+    (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual α (core.convert.FromSame ε) (.Err e) = ok r) : r = .Err e := by
+  simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame,core.convert.FromSame.from] using h.symm
+
+/-- Go on behind a `?` on a result. The first goal is that of the failure. -/
+macro "went" run:ident "by" u:ident : tactic => `(tactic| (
+  rcases $u:ident with $u:ident | f <;> (step_ $run as c ec; have ec := ok_injective ec; subst ec; dsimp only at $run:ident)
+  on_goal 2 => (step_ $run as c ec; have ec := refused ec; subst ec)
+  swap))
+
+/-- Go on behind a `?` on an option that stands for a failure if it has no value. The first goal is that of the failure. -/
+macro "tried" run:ident "as" x:ident e:ident : tactic => `(tactic| (
+  step_ $run as o $e
+  step_ $run as r er
+  rcases o with _ | $x <;> (
+    have er := ok_injective er; subst er; step_ $run as c ec; have ec := ok_injective ec; subst ec; dsimp only at $run:ident)
+  on_goal 1 => (step_ $run as c ec; have ec := refused ec; subst ec)))
+
 /-- The deletions that the last full link made in a section. -/
 def deleted (pb : Record) (s : Id) := std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket Id) bald_input_types.SectionId.Insts.CoreCmpEq pb.deletions s
 

@@ -458,7 +458,7 @@ fn generate<'a>(
         } else {
             bald_c2_driver::generate(work.path(), &manifest, helper, one_shot, &mut session, phase)?
         };
-        session.save(request.output());
+        let _ = session.save(request.output());
         if let Some(marker) = compiler_cache.index_phase() {
             phase(marker);
         }
@@ -564,7 +564,7 @@ fn generate<'a>(
             let result = bald_msvc_librarian::generate(cmd, work.path(), &files, paths, machine, eager)?;
             if pe.no_default_libraries {
                 if let (Some(r), Some(bytes)) = (&replay, &result.0) {
-                    r.object.save(request.output(), bytes);
+                    let _ = r.object.save(request.output(), bytes);
                 }
                 break result;
             }

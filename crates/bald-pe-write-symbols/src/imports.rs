@@ -432,6 +432,7 @@ fn merge_traditional_imports<'a>(
     let (_, descriptor_growth) = output.insert(descriptor_insert, 1, descriptor_size).context(full)?;
     (sections.placements.iter_mut())
         .try_for_each(|placements| placements.shift(traditional.out, descriptor_insert, descriptor_growth))
+        .ok()
         .context(full)?;
     traditional.dir_size =
         traditional.dir_size.checked_add(descriptor_size).context("mixed import layout exceeds 64 bits")?;
@@ -443,6 +444,7 @@ fn merge_traditional_imports<'a>(
     let (_, iat_growth) = output.insert(iat_insert, 1, idata.iat_size).context(full)?;
     (sections.placements.iter_mut())
         .try_for_each(|placements| placements.shift(traditional.out, iat_insert, iat_growth))
+        .ok()
         .context(full)?;
     traditional.iat_size =
         traditional.iat_size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;

@@ -35,9 +35,12 @@ structure Stored (base : Nat) (row : Row T) (b : Bodies) (d : Bytes) : Prop wher
   merged : At d (row.mergescan.val - base) b.merged
   patch : At d (row.patch.val - base) b.patch
 
+/-- What a writer returns. -/
+abbrev Done := core.result.Result Unit bald_failure.Failure
+
 /-- A writer that fills a buffer of this length with `x`, if it holds zeros. One that leaves padding relies on that. -/
-def Gives {F : Type} (fn : core.ops.function.FnOnce F (Slice Std.U8) (Option Unit × Slice Std.U8)) (f : F) (n : Nat) (x : Bytes) : Prop :=
-  ∀ t : Slice Std.U8, t.val.length = n → (∀ y ∈ t.val, y = 0#u8) → ∃ u, fn.call_once f t = ok (some (),u) ∧ u.val = x
+def Gives {F : Type} (fn : core.ops.function.FnOnce F (Slice Std.U8) (Done × Slice Std.U8)) (f : F) (n : Nat) (x : Bytes) : Prop :=
+  ∀ t : Slice Std.U8, t.val.length = n → (∀ y ∈ t.val, y = 0#u8) → ∃ u, fn.call_once f t = ok (.Ok (),u) ∧ u.val = x
 
 /-- `bytemuck` gives the bytes of the three tables that are copied as they are. -/
 structure Casts (r : Record σ) (b : Bodies) : Prop where
@@ -118,8 +121,8 @@ structure Sized5 (symbol : Nat) (r : Record σ) (row : Row T) (b : Bodies) : Pro
   merged : b.merged.length = row.mergescan_len.val
 
 /-- **`fill` copies five tables to their places, and then has the patch written into zeros.** -/
-theorem tables_until {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Option Unit × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Option Unit × Slice Std.U8))
-    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Option Unit × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
+theorem tables_until {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Done × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Done × Slice Std.U8))
+    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Done × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
     {symbol : Nat} (laid : Laid symbol base.val r row e) (sized : Sized5 symbol r row b) (casts : Casts r b) (gives : Gives gI g row.gc_len.val b.reach) (givesM : Gives mI m row.mergescan_len.val b.merged)
     (room : e - base.val ≤ d.val.length) (blank : ∀ y ∈ d.val, y = 0#u8) :
     ∃ (t : Slice Std.U8) (back : Slice Std.U8 → Slice Std.U8), fill (σ := σ) gI mI pI d base r row g m p = (do let (o,s) ← pI.call_once p t; ok (o,back s)) ∧
@@ -169,9 +172,9 @@ theorem tables_until {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.
   obtain ⟨t6,b6,cut6,l6,p6⟩ := table_cut d5 base row.patch row.patch_len (by omega) (by omega)
   refine ⟨t6,fun s => b6 (some s),?_,l6,?_,fun s sl b' is => ?_⟩
   · unfold fill
-    follow [↓known c1,↓known cut1,↓known (CacheEncode.branch_some t1),↓known copy1,k1,↓known c2,↓known cut2,↓known (CacheEncode.branch_some t2),↓known copy2,k2,
-      ↓known c3,↓known cut3,↓known (CacheEncode.branch_some t3),↓known copy3,k3,↓known cut4,↓known (CacheEncode.branch_some t4),↓known call4,↓known (some_try ()),k4,
-      ↓known cut5,↓known (CacheEncode.branch_some t5),↓known call5,k5,↓known cut6,↓known (CacheEncode.branch_some t6)]
+    follow [↓known c1,↓known cut1,↓known (CacheEncode.allow_some t1),↓known (CacheEncode.pass_ok t1),↓known copy1,k1,↓known c2,↓known cut2,↓known (CacheEncode.allow_some t2),↓known (CacheEncode.pass_ok t2),↓known copy2,k2,
+      ↓known c3,↓known cut3,↓known (CacheEncode.allow_some t3),↓known (CacheEncode.pass_ok t3),↓known copy3,k3,↓known cut4,↓known (CacheEncode.allow_some t4),↓known (CacheEncode.pass_ok t4),↓known call4,k4,
+      ↓known cut5,↓known (CacheEncode.allow_some t5),↓known (CacheEncode.pass_ok t5),↓known call5,k5,↓known cut6,↓known (CacheEncode.allow_some t6),↓known (CacheEncode.pass_ok t6)]
   · rw [table_part (by omega) (by omega) cut6]
     exact clear ((only_part o5 _ _ (by omega)).trans (e4 _ _ (by omega)))
   subst is
@@ -190,23 +193,23 @@ theorem tables_until {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.
     intro n lo hi; dsimp only at hi; omega
 
 /-- **The six tables are copied to their places.** -/
-theorem tables_stored {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Option Unit × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Option Unit × Slice Std.U8))
-    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Option Unit × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
+theorem tables_stored {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Done × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Done × Slice Std.U8))
+    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Done × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
     {symbol : Nat} (laid : Laid symbol base.val r row e) (sized : Sized symbol r row b) (casts : Casts r b) (gives : Gives gI g row.gc_len.val b.reach) (givesM : Gives mI m row.mergescan_len.val b.merged)
     (givesP : Gives pI p row.patch_len.val b.patch) (room : e - base.val ≤ d.val.length)
     (blank : ∀ y ∈ d.val, y = 0#u8) :
-    ∃ d', fill (σ := σ) gI mI pI d base r row g m p = ok (some (),d') ∧ d'.val.length = d.val.length ∧ Stored base.val row b d'.val := by
+    ∃ d', fill (σ := σ) gI mI pI d base r row g m p = ok (.Ok (),d') ∧ d'.val.length = d.val.length ∧ Stored base.val row b d'.val := by
   obtain ⟨t,back,run,tl,zeros,after⟩ := tables_until gI mI pI d base r row g m p b laid ⟨sized.names,sized.signatures,sized.lengths,sized.reach,sized.merged⟩ casts gives givesM room blank
   obtain ⟨u,call,uv⟩ := givesP t tl zeros
   obtain ⟨len,stored⟩ := after u (by rw [uv]; exact sized.patch) b (by rw [uv])
   exact ⟨back u,by simp only [run,call,bind_ok,uncurry],len,stored⟩
 
 /-- **If `fill` succeeds, so did the writer of the patch,** on zeros. -/
-theorem patch_ran {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Option Unit × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Option Unit × Slice Std.U8))
-    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Option Unit × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
+theorem patch_ran {G M P : Type} (gI : core.ops.function.FnOnce G (Slice Std.U8) (Done × Slice Std.U8)) (mI : core.ops.function.FnOnce M (Slice Std.U8) (Done × Slice Std.U8))
+    (pI : core.ops.function.FnOnce P (Slice Std.U8) (Done × Slice Std.U8)) (d : Slice Std.U8) (base : Std.Usize) (r : Record σ) (row : Row T) (g : G) (m : M) (p : P) (b : Bodies) {e : Nat}
     {symbol : Nat} (laid : Laid symbol base.val r row e) (sized : Sized5 symbol r row b) (casts : Casts r b) (gives : Gives gI g row.gc_len.val b.reach) (givesM : Gives mI m row.mergescan_len.val b.merged)
-    (room : e - base.val ≤ d.val.length) (blank : ∀ y ∈ d.val, y = 0#u8) {d'} (ran : fill (σ := σ) gI mI pI d base r row g m p = ok (some (),d')) :
-    ∃ t u, pI.call_once p t = ok (some (),u) ∧ t.val = List.replicate row.patch_len.val 0#u8 := by
+    (room : e - base.val ≤ d.val.length) (blank : ∀ y ∈ d.val, y = 0#u8) {d'} (ran : fill (σ := σ) gI mI pI d base r row g m p = ok (.Ok (),d')) :
+    ∃ t u, pI.call_once p t = ok (.Ok (),u) ∧ t.val = List.replicate row.patch_len.val 0#u8 := by
   obtain ⟨t,back,run,tl,zeros,_⟩ := tables_until gI mI pI d base r row g m p b laid sized casts gives givesM room blank
   rw [run] at ran
   obtain ⟨⟨o,u⟩,call,ran⟩ := ParseRun.bind_ok.mp ran

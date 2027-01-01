@@ -51,8 +51,7 @@ pub struct Candidate {
 }
 
 pub struct Changes {
-    /// The changed objects; one a patch adds has an index past the state's
-    /// objects.
+    /// The changed objects; one a patch adds has an index past the state's objects.
     pub objects: Vec<Changed>,
     /// Recorded objects that are gone: members an archive lost.
     pub removed: Vec<usize>,

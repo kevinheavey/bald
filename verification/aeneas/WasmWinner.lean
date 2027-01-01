@@ -174,7 +174,7 @@ def learn (os : List Object) (t : Nat → Option Row) (id : Nat) (new : Row) (i 
 
 /-- **A definition that no COMDAT group takes away is compared with the one in the table.** -/
 theorem record_exact {t t' : Table} {id : Std.Usize} {os : Slice Object} {rules : winner.Rules} {new}
-    (run : winner.record_definition t id os rules new = ok (some (),t')) (native : Native rules) :
+    (run : winner.record_definition t id os rules new = ok (.Ok (),t')) (native : Native rules) :
     ∃ o s gone, os.val[new.1.val]? = some o ∧ o.symbols.val[new.2.val]? = some s ∧ bald_wasm_object.object.Object.discarded o s = ok gone ∧
       if gone then t' = t else winnerOf t' = learn os.val (winnerOf t) id.val (row new) := by
   obtain ⟨n1,n2⟩ := new
@@ -230,9 +230,11 @@ theorem record_exact {t t' : Table} {id : Std.Usize} {os : Slice Object} {rules 
   | some p =>
     obtain ⟨z,old⟩ := p
     obtain ⟨w,won,run⟩ := bind_ok.mp run
+    obtain ⟨r1,checked,run⟩ := bind_ok.mp run
     obtain ⟨cf,branch,run⟩ := bind_ok.mp run
-    rcases tried.mp branch with ⟨r,rfl,rfl⟩ | ⟨rfl,rfl⟩
-    · have := same run; simp only [Prod.mk.injEq] at this
+    rcases branched.mp branch with ⟨r,rfl,rfl⟩ | ⟨e,rfl,rfl⟩
+    · rw [supplied checked] at won
+      have := same run; simp only [Prod.mk.injEq] at this
       obtain ⟨a,b,ha,hb,_,_,rfl⟩ := ordinary_exact won native
       rw [← this.2,after]
       simp only [Option.map_some,ha,hb,Option.getD_some]
@@ -240,7 +242,7 @@ theorem record_exact {t t' : Table} {id : Std.Usize} {os : Slice Object} {rules 
     · obtain ⟨o3,res,run⟩ := bind_ok.mp run
       have := same run; simp only [Prod.mk.injEq] at this
       rw [this.1] at res
-      simp [core.option.FromResidual.from_residual] at res
+      exact (residual res).elim
 
 /-- What Bald's map from names to definitions has to do. It is a hash map, in one of three forms. -/
 structure Lookup (look : bald_wasm_definitions.definitions.Definitions → Str → Option Row) : Prop where
@@ -382,7 +384,7 @@ def Records (os : Slice Object) (t : Nat → Option Row) (call : Nat × (Std.Usi
   Counts os call.2 ∧ t' = learn os.val t call.1 (row call.2) ∨ ¬Counts os call.2 ∧ t' = t
 
 theorem records {t t' : Table} {id : Std.Usize} {os : Slice Object} {rules : winner.Rules} {new}
-    (run : winner.record_definition t id os rules new = ok (some (),t')) (native : Native rules) :
+    (run : winner.record_definition t id os rules new = ok (.Ok (),t')) (native : Native rules) :
     Records os (winnerOf t) (id.val,new) (winnerOf t') := by
   obtain ⟨o,s,gone,ho,hs,dis,which⟩ := record_exact run native
   cases gone with

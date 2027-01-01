@@ -4,6 +4,7 @@ use bald_elf_types::{
     SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_CREL, SHT_PROGBITS, SHT_REL, SHT_RELA,
 };
 use bald_elf64_view::Elf64View;
+use bald_failure::Failure;
 use bald_input_cache_types::SectionCopyRecord;
 use bald_input_fingerprint::probe_hash;
 use std::ops::Range;
@@ -139,27 +140,33 @@ pub fn build(data: &[u8], jobs: &[SectionCopyRecord]) -> Option<Shape> {
 }
 
 pub fn static_image(data: &[u8]) -> bool {
-    let check = || -> Option<()> {
-        let view = Elf64View::parse(data).ok()?;
-        if view.machine() != 62 || data.get(16..18)? != [2, 0] || view.section_count() > 4096 {
-            return None;
+    let check = || -> Result<(), Failure> {
+        let view = Elf64View::parse(data).map_err(|_| Failure::Malformed)?;
+        if view.machine() != 62 || data.get(16..18).ok_or(Failure::Malformed)? != [2, 0] || view.section_count() > 4096
+        {
+            return Err(Failure::Malformed);
         }
-        let at = usize::try_from(read_u64_le(data, 32)?).ok()?;
-        let count = usize::from(Le::read::<u16>(data, 56)?);
-        if !(1..=4096).contains(&count) || data.get(54..56)? != [56, 0] {
-            return None;
+        let at = usize::try_from(read_u64_le(data, 32).ok_or(Failure::Malformed)?).map_err(|_| Failure::DoesNotFit)?;
+        let count = usize::from(Le::read::<u16>(data, 56).ok_or(Failure::Malformed)?);
+        if !(1..=4096).contains(&count) || data.get(54..56).ok_or(Failure::Malformed)? != [56, 0] {
+            return Err(Failure::Malformed);
         }
-        for record in data.get(at..at.checked_add(count.checked_mul(56)?)?)?.as_chunks::<56>().0 {
-            if matches!(read_u32_le(record, 0)?, 2 | 3 | 7) {
-                return None;
+        for record in data
+            .get(at..at.checked_add(count.checked_mul(56).ok_or(Failure::DoesNotFit)?).ok_or(Failure::DoesNotFit)?)
+            .ok_or(Failure::Malformed)?
+            .as_chunks::<56>()
+            .0
+        {
+            if matches!(read_u32_le(record, 0).ok_or(Failure::Malformed)?, 2 | 3 | 7) {
+                return Err(Failure::Malformed);
             }
         }
         if view.sections().any(|s| s.section_type() == 11) {
-            return None;
+            return Err(Failure::Malformed);
         }
-        Some(())
+        Ok(())
     };
-    check().is_some()
+    check().is_ok()
 }
 
 /// A raw data section must not alias code, headers, tables, or another copied

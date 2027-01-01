@@ -1,4 +1,5 @@
 use crate::object::Object;
+use bald_failure::Failure;
 use bald_wasm_binary::binary::{name, section, uint, uint_len};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -116,22 +117,26 @@ fn append_display_name(output: &mut Vec<u8>, symbol: &str, demangle: bool) {
 // A literal subsection has a known encoded size. Count it before writing so
 // its entries can go straight into the section body without a growing scratch
 // buffer and a second copy. Oversized maps use the buffered encoder instead.
-fn literal_name_map<S: AsRef<str>>(body: &mut Vec<u8>, kind: u8, names: &[Option<S>]) -> Option<()> {
+fn literal_name_map<S: AsRef<str>>(body: &mut Vec<u8>, kind: u8, names: &[Option<S>]) -> Result<(), Failure> {
     let mut count = 0u32;
     let mut size = 0usize;
     for (index, symbol) in names.iter().enumerate() {
         let Some(symbol) = symbol else { continue };
-        let len: u32 = symbol.as_ref().len().try_into().ok()?;
-        let index: u32 = index.try_into().ok()?;
-        count = count.checked_add(1)?;
-        size = size.checked_add(uint_len(index) + uint_len(len))?.checked_add(len as usize)?;
+        let len: u32 = symbol.as_ref().len().try_into().map_err(|_| Failure::DoesNotFit)?;
+        let index: u32 = index.try_into().map_err(|_| Failure::DoesNotFit)?;
+        count = count.checked_add(1).ok_or(Failure::DoesNotFit)?;
+        size = size
+            .checked_add(uint_len(index) + uint_len(len))
+            .ok_or(Failure::DoesNotFit)?
+            .checked_add(len as usize)
+            .ok_or(Failure::DoesNotFit)?;
     }
     if count == 0 {
-        return Some(());
+        return Ok(());
     }
-    size = size.checked_add(uint_len(count))?;
-    let encoded: u32 = size.try_into().ok()?;
-    let reserve = size.checked_add(1 + uint_len(encoded))?;
+    size = size.checked_add(uint_len(count)).ok_or(Failure::DoesNotFit)?;
+    let encoded: u32 = size.try_into().map_err(|_| Failure::DoesNotFit)?;
+    let reserve = size.checked_add(1 + uint_len(encoded)).ok_or(Failure::DoesNotFit)?;
     body.reserve(reserve);
     body.push(kind);
     uint(body, encoded);
@@ -142,7 +147,7 @@ fn literal_name_map<S: AsRef<str>>(body: &mut Vec<u8>, kind: u8, names: &[Option
             name(body, symbol.as_ref());
         }
     }
-    Some(())
+    Ok(())
 }
 
 fn module_name(opts: &crate::Options) -> &str {
@@ -185,7 +190,7 @@ fn names_in<S: AsRef<str> + Sync>(
     uint(output, (uint_len(module.len() as u32) + module.len()) as u32);
     name(output, module);
     for (kind, names) in maps {
-        if (!opts.diagnostics.demangle || !matches!(kind, 1 | 7)) && literal_name_map(output, *kind, names).is_some() {
+        if (!opts.diagnostics.demangle || !matches!(kind, 1 | 7)) && literal_name_map(output, *kind, names).is_ok() {
             continue;
         }
         let count = names.iter().flatten().count();

@@ -3,6 +3,7 @@ pub mod link_log;
 pub mod profile;
 #[cfg(unix)]
 pub mod wine;
+use bald_failure::Failure;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -46,37 +47,38 @@ impl Artifact {
         (header[24..] == self.checksum(&body)).then_some(body)
     }
 
-    pub fn save(&self, output: &Path, data: &[u8]) -> Option<()> {
+    pub fn save(&self, output: &Path, data: &[u8]) -> Result<(), Failure> {
         let path = &self.path;
         let exists = match fs::symlink_metadata(path) {
             Ok(meta) if meta.is_file() => {
                 let mut magic = [0; 8];
-                fs::File::open(path).ok()?.read_exact(&mut magic).ok()?;
+                fs::File::open(path).map_err(|_| Failure::Io)?.read_exact(&mut magic).map_err(|_| Failure::Io)?;
                 if &magic != self.magic
                     && !(self.magic == INDEX && &magic == b"BC2IDX01")
                     && !(self.magic == SELECTION && &magic == b"BC2SEL01")
                 {
-                    return None;
+                    return Err(Failure::Malformed);
                 }
                 true
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            _ => return None,
+            _ => return Err(Failure::Io),
         };
         if !exists {
             bald_default_cache::prepare_cache_directory(path, output);
         }
-        let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;
-        temp.write_all(self.magic).ok()?;
-        temp.write_all(&self.key).ok()?;
-        temp.write_all(&self.checksum(data)).ok()?;
-        temp.write_all(data).ok()?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(path.parent().ok_or(Failure::Unproven)?).map_err(|_| Failure::Io)?;
+        temp.write_all(self.magic).map_err(|_| Failure::Io)?;
+        temp.write_all(&self.key).map_err(|_| Failure::Io)?;
+        temp.write_all(&self.checksum(data)).map_err(|_| Failure::Io)?;
+        temp.write_all(data).map_err(|_| Failure::Io)?;
         if exists {
-            temp.persist(path).ok()?;
+            temp.persist(path).map_err(|_| Failure::Io)?;
         } else {
-            temp.persist_noclobber(path).ok()?;
+            temp.persist_noclobber(path).map_err(|_| Failure::Io)?;
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -158,7 +160,8 @@ pub fn memo(
     }
     let value = compute(file)?;
     if stamp(file, role) == Some(key) {
-        artifact.save(base, &value);
+        // Without the memo, the next link computes it again.
+        let _ = artifact.save(base, &value);
     }
     Some(value)
 }

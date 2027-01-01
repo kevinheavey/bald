@@ -39,7 +39,7 @@ def addresses (l : List Std.U64) : alloc.vec.Vec Std.U64 := if h : l.length ≤ 
 /-- The uses of the stub after one reference. -/
 def SelectorUses : Option (Nat × Nat) :=
   match (objc_slots.Slots.count (core.iter.traits.iterator.IteratorVecIntoIter Std.U64) table (addresses [26#u64])).match with
-  | .ok (some _,some t) => t.slots.val[0]?.map fun s => (s.users.live.val,s.users.strong.val)
+  | .ok (.Ok _,some t) => t.slots.val[0]?.map fun s => (s.users.live.val,s.users.strong.val)
   | _ => none
 
 /-- The length of the run that lists one address twice. -/

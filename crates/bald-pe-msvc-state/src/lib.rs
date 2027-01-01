@@ -121,7 +121,7 @@ impl Outputs {
                 fs::write(dir.join("generated.ipdb"), &database)?;
                 self.previous = Some(snapshot);
                 database[10] = stamp;
-                snapshot.unmark(&mut object).context("missing IOBJ timestamp")?;
+                snapshot.unmark(&mut object).ok().context("missing IOBJ timestamp")?;
             }
             if pair.selection() != [0; 16] {
                 self.debug_database = debug.then_some(database);

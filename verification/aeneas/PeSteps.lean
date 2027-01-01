@@ -42,9 +42,9 @@ theorem each_object {op : Placements → Result Placements} {g : Nat → Nat × 
     | zero => simpa using does p q here n
     | succ o => simpa using ih (o,n)
 
-/-- The same if the call may give up. -/
-theorem each_some {op : Placements → Result (Option Unit × Placements)} {g : Nat → Nat × Nat → Nat × Nat} (does : ∀ p, Gives (op p) fun r => r.1 = some () → ∀ n, place r.2 n = (place p n).map (g n))
-    (run : List.Forall₂ (fun p q => op p = ok (some (),q)) all all') (at_ : Nat × Nat) : spot all' at_ = (spot all at_).map (g at_.2) := by
+/-- The same if the call may fail. -/
+theorem each_some {op : Placements → Result (core.result.Result Unit bald_failure.Failure × Placements)} {g : Nat → Nat × Nat → Nat × Nat} (does : ∀ p, Gives (op p) fun r => r.1 = .Ok () → ∀ n, place r.2 n = (place p n).map (g n))
+    (run : List.Forall₂ (fun p q => op p = ok (.Ok (),q)) all all') (at_ : Nat × Nat) : spot all' at_ = (spot all at_).map (g at_.2) := by
   unfold spot
   induction run generalizing at_ with
   | nil => simp
@@ -55,7 +55,7 @@ theorem each_some {op : Placements → Result (Option Unit × Placements)} {g : 
     | succ o => simpa using ih (o,n)
 
 /-- **Room in the middle.** `insert_ok` gives the section its new size. -/
-theorem shift_step {out : Std.U32} {start by_ : Std.U64} (run : List.Forall₂ (fun p q => p.shift out start by_ = ok (some (),q)) all all')
+theorem shift_step {out : Std.U32} {start by_ : Std.U64} (run : List.Forall₂ (fun p q => p.shift out start by_ = ok (.Ok (),q)) all all')
     (rest : ∀ k, own' k = (own k).map fun (o,q) => if o = out.val ∧ start.val ≤ q then (o,q+by_.val) else (o,q)) {n g n' g' : Nat} (at_ : outs[out.val]? = some (n,g))
     (down : ∀ k p, (layout role all outs own).spot k = some (out.val,p) → p < start.val → p+(need k).size ≤ start.val ∨ (need k).size = 0) (offset : g ∣ by_.val) (fits : n+by_.val ≤ n')
     (keeps : g ∣ g') : Step need (layout role all outs own) (layout role all' (outs.set out.val (n',g')) own') := by
@@ -71,7 +71,7 @@ theorem shift_step {out : Std.U32} {start by_ : Std.U64} (run : List.Forall₂ (
   exact .shift moves at_ (fun k p h m => by simpa [moves,h] using m) (fun k p h m => down k p h (by simpa [moves,h] using m)) offset fits keeps
 
 /-- **One section behind another.** `section_ok` says where it begins, and what is left of it. -/
-theorem join_step {source target : Std.U32} {by_ : Std.U64} (run : List.Forall₂ (fun p q => p.join source target by_ = ok (some (),q)) all all')
+theorem join_step {source target : Std.U32} {by_ : Std.U64} (run : List.Forall₂ (fun p q => p.join source target by_ = ok (.Ok (),q)) all all')
     (rest : ∀ k, own' k = (own k).map fun (o,q) => if o = source.val then (target.val,by_.val+q) else (o,q)) (ne : source ≠ target) {n g m f n' g' : Nat} {o : Nat × Nat}
     (hs : outs[source.val]? = some (n,g)) (hd : outs[target.val]? = some (m,f)) (after : m ≤ by_.val) (offset : g ∣ by_.val) (fits : by_.val+n ≤ n') (aligned : g ∣ g') (keeps : f ∣ g') :
     Step need (layout role all outs own) (layout role all' ((outs.set target.val (n',g')).set source.val o) own') := by
@@ -152,7 +152,7 @@ theorem Follows.merge {moves : List (Option (Std.U32 × Std.U64))} {y0 y : Packe
 /-- **`Placements::send` does all of them at once.** `moved` has where each section went, and `rest` says the same of all that no object has. -/
 theorem Follows.send {moves : List (Option (Std.U32 × Std.U64))} {y : Packed} (h : Follows moves (layout role all outs own) y) {moved : Slice (Std.U32 × Std.U64)}
     (trails : ∀ (o : Std.U32) (t : Std.U32 × Std.U64), moved.val[o.val]? = some t → Trail moves o t.1 t.2.val)
-    (run : List.Forall₂ (fun p q => p.send moved = ok (some (),q)) all all') (rest : ∀ k, (∀ o n, k ≠ .part o n ∧ k ≠ .hidden o n) → own' k = y.spot k) : layout role all' y.outs own' = y := by
+    (run : List.Forall₂ (fun p q => p.send moved = ok (.Ok (),q)) all all') (rest : ∀ k, (∀ o n, k ≠ .part o n ∧ k ≠ .hidden o n) → own' k = y.spot k) : layout role all' y.outs own' = y := by
   have moved_ : ∀ at_ : Nat × Nat, (spot all at_ = none → spot all' at_ = none) ∧
       ∀ o q, spot all at_ = some (o,q) → ∃ (a t : Std.U32) (n : Nat), a.val = o ∧ Trail moves a t n ∧ spot all' at_ = some (t.val,q+n) := by
     unfold spot
@@ -303,7 +303,7 @@ private theorem far_none {bs : List (Std.U64 × Std.U64)} {q : Nat} (h : ∀ b �
 
 /-- **What `spread` does to all objects.** `rest` says the same of all else. -/
 theorem spread_all {out : Std.U32} {breaks : Slice (Std.U64 × Std.U64)} (sorted : breaks.val.Pairwise fun a b => a.1.val ≤ b.1.val)
-    (run : List.Forall₂ (fun p q => p.spread out breaks = ok (some (),q)) all all') (rest : ∀ k, own' k = (own k).map fun (o,q) => if o = out.val then (o,q+far breaks.val q) else (o,q))
+    (run : List.Forall₂ (fun p q => p.spread out breaks = ok (.Ok (),q)) all all') (rest : ∀ k, own' k = (own k).map fun (o,q) => if o = out.val then (o,q+far breaks.val q) else (o,q))
     (climbs : Climbs 0 breaks.val) {n g : Nat} (at_ : outs[out.val]? = some (n,g)) (dvd : ∀ b ∈ breaks.val, g ∣ b.2.val)
     (down : ∀ k p, (layout role all outs own).spot k = some (out.val,p) → ∀ b ∈ breaks.val, p < b.1.val → p+(need k).size ≤ b.1.val ∨ (need k).size = 0) :
     Steps need (layout role all outs own) (layout role all' (outs.set out.val (n+last 0 breaks.val,g)) own') := by

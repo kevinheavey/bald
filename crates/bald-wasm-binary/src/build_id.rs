@@ -2,6 +2,7 @@
 //! space-filled identifier placeholder. Hashes use LLVM's 1 MiB chunk tree.
 use crate::binary::uint_bytes;
 use anyhow::Result;
+use bald_failure::Failure;
 use sha1::{Digest, Sha1};
 use std::fmt;
 
@@ -67,22 +68,22 @@ fn parse_hex(digits: &[u8]) -> Result<Vec<u8>, StyleError<'_>> {
 // variable-width identifier length as well as the identifier itself.
 const SECTION_NAME: &[u8] = b"\x08build_id";
 
-fn write_header(output: &mut Vec<u8>, size: usize) -> Option<()> {
-    let size = u32::try_from(size).ok()?;
+fn write_header(output: &mut Vec<u8>, size: usize) -> Result<(), Failure> {
+    let size = u32::try_from(size).map_err(|_| Failure::DoesNotFit)?;
     let (size_bytes, n) = uint_bytes(size);
-    let payload = size.checked_add((SECTION_NAME.len() + n) as u32)?;
+    let payload = size.checked_add((SECTION_NAME.len() + n) as u32).ok_or(Failure::DoesNotFit)?;
     let (payload_bytes, m) = uint_bytes(payload);
     output.push(0);
     output.extend_from_slice(&payload_bytes[..m]);
     output.extend_from_slice(SECTION_NAME);
     output.extend_from_slice(&size_bytes[..n]);
-    Some(())
+    Ok(())
 }
 
-fn append_section(output: &mut Vec<u8>, id: &[u8]) -> Option<()> {
+fn append_section(output: &mut Vec<u8>, id: &[u8]) -> Result<(), Failure> {
     write_header(output, id.len())?;
     output.extend_from_slice(id);
-    Some(())
+    Ok(())
 }
 
 impl BuildId {
@@ -102,7 +103,7 @@ impl BuildId {
             Self::Sha1 => &[b' '; 20],
             Self::Hex(bytes) => bytes,
         };
-        append_section(output, payload).ok_or_else(|| anyhow::anyhow!("build ID section exceeds wasm32 length"))?;
+        append_section(output, payload).map_err(|_| anyhow::anyhow!("build ID section exceeds wasm32 length"))?;
         let bytes = match self {
             Self::Hex(_) => return Ok(()),
             Self::Sha1 => {

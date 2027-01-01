@@ -1,5 +1,6 @@
 //! Store the common unchanged code layout in one word per input function.
 use super::Location;
+use bald_failure::Failure;
 
 use bald_ragged_table::RaggedTable;
 use bald_wasm_binary::Ref;
@@ -23,18 +24,18 @@ impl View<'_> {
 }
 impl Locations {
     pub fn shift(&mut self, keys: &[Ref], delta: u32) -> anyhow::Result<()> {
-        self.try_shift(keys, delta).ok_or_else(|| anyhow::anyhow!("code section overflow"))
+        self.try_shift(keys, delta).map_err(|_| anyhow::anyhow!("code section overflow"))
     }
     #[inline(always)]
-    fn try_shift(&mut self, keys: &[Ref], delta: u32) -> Option<()> {
+    fn try_shift(&mut self, keys: &[Ref], delta: u32) -> Result<(), Failure> {
         if delta == 0 {
-            return Some(());
+            return Ok(());
         }
         for &(oi, ci) in keys {
-            let start = self.start_mut((oi, ci))?;
-            *start = start.checked_add(delta)?;
+            let start = self.start_mut((oi, ci)).ok_or(Failure::DoesNotFit)?;
+            *start = start.checked_add(delta).ok_or(Failure::DoesNotFit)?;
         }
-        Some(())
+        Ok(())
     }
     #[inline]
     fn start_mut(&mut self, (oi, ci): Ref) -> Option<&mut u32> {

@@ -10,7 +10,7 @@ pub fn scopes(objects: &[CoffObject<'_>], names: &Names<'_>) -> Option<Vec<Optio
     // Reject unsupported layouts before allocating per-name work. This is only
     // a faster producer of the existing proof; failure uses the full parser.
     for object in objects.iter().filter(|o| super::semantic(&o.name)) {
-        eligible(object)?;
+        eligible(object).ok()?;
     }
     let mut counts = vec![0usize; objects.len()];
     for (owner, object) in objects.iter().enumerate() {

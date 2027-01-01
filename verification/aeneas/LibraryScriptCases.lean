@@ -39,7 +39,7 @@ def ScriptAssert := items (toStr "ASSERT(0, \"no\") INPUT(b.o)")
 
 /-- Keeps the parts, and finds the same script for each INCLUDE. -/
 def keeper : Gather (List String) Unit where
-  take out _ script item := ok (some (),out ++ [shown script item])
+  take out _ script item := ok (.Ok (),out ++ [shown script item])
   «include» out _ _ :=
     let inner : Std.Str := toStr "INPUT(in.o)"
     ok (some (alloc.vec.Vec.from inner.val inner.property,()),out)
@@ -47,7 +47,8 @@ def keeper : Gather (List String) Unit where
 /-- The parts of the script and of those that it includes. -/
 def parts (script : Std.Str) : Option (Option (List String)) :=
   match (gather keeper [] script).match with
-  | .ok (r,out) => some (r.map fun _ => out)
+  | .ok (.Ok _,out) => some (some out)
+  | .ok (.Err _,_) => some none
   | _ => none
 
 def GatherOrder := parts (toStr "INCLUDE x INPUT(b.o)")
@@ -60,7 +61,7 @@ def kept (script : Std.Str) : Option (List (String × Nat) × List String) :=
   match (do
     let r ← parts.Reader.new disk []
     gather (parts.Reader.Insts.Bald_library_scriptGatherUsize disk) r script).match with
-  | .ok (some _,r) => some (r.parts.files.val.map fun f => (f.name,f.group.val),r.files)
+  | .ok (.Ok _,r) => some (r.parts.files.val.map fun f => (f.name,f.group.val),r.files)
   | _ => none
 
 def ReaderGroup := kept (toStr "GROUP(a.o) INPUT(b.o) GROUP(c.o)")

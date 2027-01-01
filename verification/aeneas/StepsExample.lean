@@ -14,25 +14,25 @@ def need (_ : Key) : Need := ⟨4,4,true⟩
 def outs : List (Nat × Nat) := [(0,4),(24,4),(12,4)]
 def after (l : List bald_pe_write_plan.Placement) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Placements := object l h
 
-theorem shifted : before.shift 1#u32 8#u64 32#u64 = ok (some (),after [at_ 1#u32 4#u64,at_ 2#u32 8#u64,at_ 1#u32 52#u64]) := by
+theorem shifted : before.shift 1#u32 8#u64 32#u64 = ok (.Ok (),after [at_ 1#u32 4#u64,at_ 2#u32 8#u64,at_ 1#u32 52#u64]) := by
   forward [before,after,object,at_]
-theorem joined : before.join 2#u32 1#u32 24#u64 = ok (some (),after [at_ 1#u32 4#u64,at_ 1#u32 32#u64,at_ 1#u32 20#u64]) := by
+theorem joined : before.join 2#u32 1#u32 24#u64 = ok (.Ok (),after [at_ 1#u32 4#u64,at_ 1#u32 32#u64,at_ 1#u32 20#u64]) := by
   forward [before,after,object,at_]
-theorem spread_ : before.spread 1#u32 (.from [(8#u64,16#u64),(16#u64,20#u64)] (by simp; scalar_tac)) = ok (some (),after [at_ 1#u32 4#u64,at_ 2#u32 8#u64,at_ 1#u32 40#u64]) := by
+theorem spread_ : before.spread 1#u32 (.from [(8#u64,16#u64),(16#u64,20#u64)] (by simp; scalar_tac)) = ok (.Ok (),after [at_ 1#u32 4#u64,at_ 2#u32 8#u64,at_ 1#u32 40#u64]) := by
   forward [before,after,object,at_]
 theorem relocated : before.relocate doubled 1#u32 0#u32 () = ok (after [at_ 0#u32 8#u64,at_ 2#u32 8#u64,at_ 0#u32 40#u64]) := by
   forward [before,after,object,at_,doubled,twice]
   rfl
 /-- Section 2 goes to byte 24 of section 1. -/
 def goes_ : Slice (Std.U32 × Std.U64) := .from [(0#u32,0#u64),(1#u32,0#u64),(1#u32,24#u64)] (by simp; scalar_tac)
-theorem sent : before.send goes_ = ok (some (),after [at_ 1#u32 4#u64,at_ 1#u32 32#u64,at_ 1#u32 20#u64]) := by
+theorem sent : before.send goes_ = ok (.Ok (),after [at_ 1#u32 4#u64,at_ 1#u32 32#u64,at_ 1#u32 20#u64]) := by
   forward [before,after,object,at_,goes_]
 
 def role (_ _ : Nat) : Role := .whole
 def nothing (_ : Key) : Option (Nat × Nat) := none
 noncomputable def was : Packed := layout role [before] outs nothing
 
-private theorem all_of {q : Placements} {op : Placements → Result (Option Unit × Placements)} (h : op before = ok (some (),q)) : List.Forall₂ (fun p q => op p = ok (some (),q)) [before] [q] := .cons h .nil
+private theorem all_of {q : Placements} {op : Placements → Result (core.result.Result Unit bald_failure.Failure × Placements)} (h : op before = ok (.Ok (),q)) : List.Forall₂ (fun p q => op p = ok (.Ok (),q)) [before] [q] := .cons h .nil
 
 /-- There is nothing but the three sections. -/
 theorem three_ {k : Key} {i p : Nat} (h : was.spot k = some (i,p)) : i = 1 ∧ (p = 4 ∨ p = 20) ∨ i = 2 ∧ p = 8 := by

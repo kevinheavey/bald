@@ -93,7 +93,7 @@ impl<'c> Transaction<'c> {
     fn reseal_notes(&mut self) -> bool {
         match &mut self.mapped {
             #[cfg(not(feature = "mapped-crash-test"))]
-            Some(cache) => bald_input_cache_format::seal_notes(cache).is_some(),
+            Some(cache) => bald_input_cache_format::seal_notes(cache).is_ok(),
             #[cfg(feature = "mapped-crash-test")]
             Some(cache) => bald_input_cache_format::notes_seal(cache).is_some_and(|patch| {
                 let field = &mut cache[patch.offset()..][..patch.bytes().len()];

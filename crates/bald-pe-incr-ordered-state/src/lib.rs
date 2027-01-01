@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob, write_usize};
+use bald_failure::Failure;
 use std::sync::Arc;
 
 #[repr(u8)]
@@ -498,14 +499,14 @@ impl<'a> Groups<'a> {
     pub fn owner(&self, id: u32) -> Option<Option<Owner>> {
         if let Some(owner) = self.updates.get(&id) { Some(Some(owner.owner)) } else { self.proof.owner(id) }
     }
-    pub fn note(&mut self, owner: Owner, rows: impl FnOnce() -> [Vec<Row>; 2]) -> Option<()> {
-        let original = self.proof.owner(owner.id)?;
+    pub fn note(&mut self, owner: Owner, rows: impl FnOnce() -> [Vec<Row>; 2]) -> Result<(), Failure> {
+        let original = self.proof.owner(owner.id).ok_or(Failure::Malformed)?;
         if original == Some(owner) || original.is_none() && owner.groups.is_empty() {
             self.updates.remove(&owner.id);
         } else {
             self.updates.insert(owner.id, OwnerUpdate { owner, rows: rows() });
         }
-        Some(())
+        Ok(())
     }
     pub fn encode_updates(&self, bytes: &mut Vec<u8>) {
         for extent in self.extents {

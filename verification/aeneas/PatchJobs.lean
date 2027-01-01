@@ -59,7 +59,7 @@ open core.iter.traits.iterator in
 theorem jobs_loop_written (sections : Slice Section) (flags : Std.Usize) {i : core.slice.iter.Iter Job} {l : List Job} (items : (IteratorSliceIter Job).Yields i l) :
     ∀ (b : Slice Std.U8) (k : Std.Usize) (fs : Bytes), At b.val flags.val fs → fs.length = sections.val.length → flags.val + fs.length ≤ k.val →
       k.val + (rowsOf l).length ≤ b.val.length → (∀ x ∈ l, x.section.val < sections.val.length ∧ x.size.val ≤ Std.U32.max) →
-      ∃ e, write_jobs_loop i b flags sections k = ok (some (),e) ∧ At e.val flags.val (marked sections.val fs l) ∧ At e.val k.val (rowsOf l) ∧
+      ∃ e, write_jobs_loop i b flags sections k = ok (.Ok (),e) ∧ At e.val flags.val (marked sections.val fs l) ∧ At e.val k.val (rowsOf l) ∧
         Only (fun n => (flags.val ≤ n ∧ n < flags.val + fs.length) ∨ (k.val ≤ n ∧ n < k.val + (rowsOf l).length)) b.val e.val := by
   induction items with
   | nil stop =>
@@ -121,25 +121,25 @@ theorem jobs_loop_written (sections : Slice Section) (flags : Std.Usize) {i : co
       · have y1 := y1 (by simpa using c)
         have run4 := run4; rw [c] at run4
         have y2 := y2 (by simpa using cmp.mp d)
-        follow [↓known step,c,d,↓known idx,↓known sum,↓known (some_try p),↓known cut1,↓known (branch_some v1),↓known got,↓known (some_try sec),y1,↓known cut2,↓known (branch_some v2),y2,
-          ↓known get_,↓known thinned,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
+        follow [↓known step,c,d,↓known idx,↓known sum,↓known cut1,↓known (allow_some v1),↓known (pass_ok v1),↓known got,y1,↓known cut2,↓known (allow_some v2),↓known (pass_ok v2),y2,
+          ↓known get_,↓known thinned,core.result.Result.map_err,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
       · have y1 := y1 (by simpa using c)
         have run4 := run4; rw [c] at run4
         have n2 := n2 (by simpa using fun h => d (cmp.mpr h))
         subst n2
-        follow [↓known step,c,d,↓known idx,↓known sum,↓known (some_try p),↓known cut1,↓known (branch_some v1),↓known got,↓known (some_try sec),y1,
-          ↓known get_,↓known thinned,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
+        follow [↓known step,c,d,↓known idx,↓known sum,↓known cut1,↓known (allow_some v1),↓known (pass_ok v1),↓known got,y1,
+          ↓known get_,↓known thinned,core.result.Result.map_err,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
       · have n1 := n1 (by simpa using c)
         subst n1
         have y2 := y2 (by simpa using cmp.mp d)
-        follow [↓known step,c,d,↓known idx,↓known sum,↓known (some_try p),↓known got,↓known (some_try sec),↓known cut2,↓known (branch_some v2),y2,
-          ↓known get_,↓known thinned,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
+        follow [↓known step,c,d,↓known idx,↓known sum,↓known got,↓known cut2,↓known (allow_some v2),↓known (pass_ok v2),y2,
+          ↓known get_,↓known thinned,core.result.Result.map_err,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
       · have n1 := n1 (by simpa using c)
         subst n1
         have n2 := n2 (by simpa using fun h => d (cmp.mpr h))
         subst n2
-        follow [↓known step,c,d,↓known idx,↓known sum,↓known (some_try p),↓known got,↓known (some_try sec),
-          ↓known get_,↓known thinned,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
+        follow [↓known step,c,d,↓known idx,↓known sum,↓known got,
+          ↓known get_,↓known thinned,core.result.Result.map_err,↓known packed,↓known run3,↓known run4,↓known (some_try ()),↓reduceIte]
     · rw [split_,at_append,triple_length]
       refine ⟨?_,by rw [show k.val + 16 = k4.val by omega]; exact t2⟩
       change At e.val k.val (both x.section (UScalar.cast .U32 x.size) ++ le64 x.output_offset)

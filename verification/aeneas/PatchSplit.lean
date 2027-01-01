@@ -71,6 +71,7 @@ theorem split_suffix {d q : Slice Std.U8} {a : Bytes} (is : d.val = a ++ q.val) 
   obtain ⟨s,e2,run⟩ := went run (by simp only [none_out])
   obtain ⟨s1,s2⟩ := less_exact e2
   obtain ⟨v,cut2,run⟩ := was run (by simp only [none_out])
+  obtain ⟨r1,checked,run⟩ := bound run
   obtain ⟨u,order,run⟩ := was run (by simp only [none_out])
   obtain ⟨p,cut3,run⟩ := bound run
   obtain ⟨rfl,rfl⟩ : p = z ∧ ({ entries := v } : WindowProofs) = w := by simpa using run
@@ -99,7 +100,7 @@ theorem split_suffix {d q : Slice Std.U8} {a : Bytes} (is : d.val = a ++ q.val) 
   refine ⟨b,?_,by rw [bv,pv,is,show s'.val = a.length + s.val by omega,List.take_append,List.take_of_length_le (by omega),Nat.add_sub_cancel_left],?_⟩
   · unfold WindowProofs.split
     have none_ : ¬ len = 0#usize := some_
-    simp only [lift,bind_ok,bind_tc_ok,e1',some_try,plus',wrap',cut',magic,ne,Bool.false_eq_true,↓reduceIte,read,conv,held,none_,entry,multiple,div,limit,few,e2',cut2',order,cut3']
+    simp only [lift,bind_ok,bind_tc_ok,e1',some_try,plus',wrap',cut',magic,ne,Bool.false_eq_true,↓reduceIte,read,conv,held,none_,entry,multiple,div,limit,few,e2',cut2',checked,order,cut3']
   · change v'.val.length + 16 + p1.val.length = _
     rw [vv,pv,part_length _ _ _ (by omega),List.length_take]; omega
 

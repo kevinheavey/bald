@@ -217,6 +217,7 @@ pub(super) fn apply<'a>(
     if arm64ec || placed {
         par.iter_mut(&mut plan.placements)
             .try_for_each(|placements| placements.send(&moved))
+            .ok()
             .context("merged contribution offset overflow")?;
     }
     Ok(Some(moved.into_iter().map(|(destination, _)| destination).collect()))

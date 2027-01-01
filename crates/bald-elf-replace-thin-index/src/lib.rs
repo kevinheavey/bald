@@ -44,7 +44,7 @@ pub fn covers(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> Result<(), 
                 names.extend(gained);
             }
         });
-        whole.ok_or_else(|| format!("{path} is malformed"))?;
+        whole.map_err(|_| format!("{path} is malformed"))?;
         if names.is_empty() {
             continue;
         }

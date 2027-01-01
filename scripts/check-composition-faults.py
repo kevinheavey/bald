@@ -107,7 +107,7 @@ CASES = (
     Case("bald-pdb-msf", "directory_order_and_page_ownership_are_independent", "tests/directory.rs", (
         Fault("for &block in blocks {", "for &block in blocks.iter().rev() {",
               "assert_eq!(word(dir + 4 * i), value);", "src/write.rs", producer="bald-pdb-msf-write"),
-        Fault("if *mark {", "if *mark && page != 5 {", "assert!(aliased.unaliased().is_none());", "src/msf.rs"),
+        Fault("if *mark {", "if *mark && page != 5 {", "assert!(aliased.unaliased().is_err());", "src/msf.rs"),
     )),
     Case("bald-elf-incr-endbr", "field_history", "scripts/validator_edit_history.py", (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",

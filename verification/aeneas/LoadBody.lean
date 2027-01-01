@@ -472,16 +472,16 @@ theorem section_run {F : Type} (inst : core.ops.function.Fn F Section plain.Trai
     (tests _).2
   simp only [get,index,LoopRun.slot there,(tests s).1,eq,run,bind_ok,uncurry_apply_pair]
   cases r with
-  | none =>
+  | Err e =>
     right
-    exact ⟨(.Err (.Section j),outs.set j s',w₂,c₂),by simp [core.option.Option.is_none],by simp⟩
-  | some u =>
+    exact ⟨(.Err (.Section j),outs.set j s',w₂,c₂),by simp [core.result.Result.is_err],by simp⟩
+  | Ok u =>
     left
     obtain ⟨k',u1,u2,u3⟩ := LoopRun.up k (by omega)
     obtain ⟨o₂,others₂⟩ := o'.write s' is jv
     refine ⟨(outs.set j s',w₂,c₂,k'),?_,by omega,u3,by omega,by omega,_,o₂,others.trans others₂,
       state.next fit le at_ is flag (aligns _ (List.mem_of_getElem? at_)) (spec rfl)⟩
-    simp [core.option.Option.is_none,u1,u2,lift]
+    simp [core.result.Result.is_err,u1,u2,lift]
 
 #print axioms section_run
 

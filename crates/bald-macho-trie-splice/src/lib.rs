@@ -5,6 +5,7 @@
 //! rust-analyzer's 259,000 exports again for a few changed ones took 50 ms
 //! of a patch; this takes what the changed paths take.
 
+use bald_failure::Failure;
 use bald_macho_dyld::EXPORT_ROOT_SLOT;
 use bald_macho_trie_node::{Edge, append_node};
 
@@ -44,7 +45,7 @@ pub fn splice(trie: &[u8], changes: &[Change<'_>]) -> Option<Vec<u8>> {
     let mut out = trie[..used].to_vec();
     let edges = place_children(root.edges, &mut out)?;
     let mut slot = Vec::with_capacity(EXPORT_ROOT_SLOT);
-    write_node(&mut slot, root.terminal.as_deref(), &edges, true)?;
+    write_node(&mut slot, root.terminal.as_deref(), &edges, true).ok()?;
     // Padded as a whole trie is, to the pointer size.
     out.resize(out.len().next_multiple_of(8), 0);
     if slot.len() > EXPORT_ROOT_SLOT - 8 || out.len() > 2 * encoded {
@@ -136,7 +137,7 @@ fn place_children(edges: Vec<(Vec<u8>, Child)>, out: &mut Vec<u8>) -> Option<Vec
             Child::New(node) => {
                 let edges = place_children(node.edges, out)?;
                 let at = out.len();
-                write_node(out, node.terminal.as_deref(), &edges, false)?;
+                write_node(out, node.terminal.as_deref(), &edges, false).ok()?;
                 at
             }
         };
@@ -145,10 +146,15 @@ fn place_children(edges: Vec<(Vec<u8>, Child)>, out: &mut Vec<u8>) -> Option<Vec
     Some(placed)
 }
 
-fn write_node(out: &mut Vec<u8>, terminal: Option<&[u8]>, edges: &[(Vec<u8>, usize)], padded: bool) -> Option<()> {
+fn write_node(
+    out: &mut Vec<u8>,
+    terminal: Option<&[u8]>,
+    edges: &[(Vec<u8>, usize)],
+    padded: bool,
+) -> Result<(), Failure> {
     let positions: Vec<usize> = edges.iter().map(|&(_, at)| at).collect();
     let edges: Vec<Edge<'_>> = edges.iter().enumerate().map(|(i, (label, _))| (label.as_slice(), i)).collect();
-    append_node(out, terminal.unwrap_or_default(), &edges, &positions, padded).then_some(())
+    append_node(out, terminal.unwrap_or_default(), &edges, &positions, padded).then_some(()).ok_or(Failure::Malformed)
 }
 
 fn uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {

@@ -5,6 +5,7 @@
 //! leaves the room past an atom: a smaller atom written over its old self
 //! leaves no stale tail.
 
+use bald_failure::Failure;
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
 use bald_macho_incr_place::place::Mini;
@@ -123,9 +124,9 @@ pub fn pad_frames(
             };
             let length = length.checked_add(bytes.len() as u32).filter(|&length| length < u32::MAX);
             let length = length.ok_or("a frames record cannot grow")?;
-            overlay.write(start + record as u64, &length.to_le_bytes()).ok_or("a frames record cannot grow")?;
+            overlay.write(start + record as u64, &length.to_le_bytes()).map_err(|_| "a frames record cannot grow")?;
         }
-        overlay.write(at, &bytes).ok_or_else(|| String::from("a frames gap cannot be padded"))
+        overlay.write(at, &bytes).map_err(|_| String::from("a frames gap cannot be padded"))
     };
     let mut at = 0;
     while at < slots.len() {
@@ -197,7 +198,7 @@ fn after_zeros(image: &OutputImage, overlay: &Overlay<'_, '_>, from: u64, end: u
 }
 
 #[inline(always)]
-fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
+fn clear_slot<F: FnMut(u64, u64) -> Result<(), Failure>>(
     atom: &bald_macho_incr_state::AtomState,
     covered: &bald_macho_incr_ranges::Ranges,
     starts: impl FnOnce(u64) -> bool,
@@ -210,7 +211,7 @@ fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
     }
     let at = file_offset(atom.addr).ok_or("a freed atom lies outside the file")?;
     let end = at.checked_add(atom.slot).ok_or("an old slot overflows")?;
-    clear_gaps(covered, at, end, fill()).ok_or("a freed atom cannot be cleared")
+    clear_gaps(covered, at, end, fill()).map_err(|_| "a freed atom cannot be cleared")
 }
 
 /// Fill each part of `[at, end)` that `covered` leaves free, until one fails.
@@ -219,10 +220,10 @@ fn clear_gaps(
     covered: &bald_macho_incr_ranges::Ranges,
     at: u64,
     end: u64,
-    mut fill: impl FnMut(u64, u64) -> Option<()>,
-) -> Option<()> {
+    mut fill: impl FnMut(u64, u64) -> Result<(), Failure>,
+) -> Result<(), Failure> {
     for (from, to) in covered.gaps(at, end) {
         fill(from, to - from)?;
     }
-    Some(())
+    Ok(())
 }

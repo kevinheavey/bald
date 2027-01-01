@@ -290,7 +290,7 @@ impl Image {
                         .iter()
                         .zip(staged)
                         .all(|(p, id)| bald_output_stage::entry_identity(p).ok() == Some(id))
-                    && self.proof.save(&self.paths[0], &outputs).is_some()
+                    && self.proof.save(&self.paths[0], &outputs).is_ok()
                     && let Ok(id) = bald_output_stage::entry_identity(&self.proof.path)
                 {
                     let _ = saved.set(id);

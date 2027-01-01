@@ -147,7 +147,7 @@ theorem places : view (.Simple table) 0 0 = none ∧ view (.Simple table) 0 1 = 
 def both : Slice (Std.Usize × Std.Usize) := .from [(0#usize, 1#usize), (1#usize, 0#usize)] (by simp; scalar_tac)
 
 /-- Two bytes are put before both functions. -/
-theorem shifted : ∃ l, Locations.try_shift (.Simple table) both 2#u32 = ok (some (), l) ∧ Fine l ∧
+theorem shifted : ∃ l, Locations.try_shift (.Simple table) both 2#u32 = ok (.Ok (), l) ∧ Fine l ∧
     view l 0 0 = none ∧ view l 0 1 = some (14, []) ∧ view l 1 0 = some (22, []) := by
   obtain ⟨o, l, run, is⟩ := shift_exact fine both 2#u32
   have keys : both.val = [(0#usize, 1#usize), (1#usize, 0#usize)] := Slice.from_val _ _

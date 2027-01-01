@@ -1,4 +1,5 @@
 use crate::patch::{PatchRequest, commit};
+use bald_failure::Failure;
 use bald_fast_relink_plan::ForeignChanges;
 use bald_macho_incr_state::{ObjectNames, StateView};
 
@@ -98,7 +99,7 @@ fn patch_with(
                 context.mac_cleanup_executor(),
                 |par| bald_output_retain::retain_relinked::<false>(par, &output, &cache, restored),
                 |par| {
-                    if refresh(par, &state_path, old_uuid, uuid, &renamed).is_none() {
+                    if refresh(par, &state_path, old_uuid, uuid, &renamed).is_err() {
                         let _ = std::fs::remove_file(&state_path);
                     }
                 },
@@ -116,33 +117,35 @@ fn refresh(
     old_uuid: [u8; 16],
     uuid: [u8; 16],
     renamed: &rustc_hash::FxHashMap<String, String>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     if renamed.is_empty()
         && let Some(file) = bald_output_clone::lock_unique(path)
     {
         // SAFETY: this writer holds the exclusive lock through validation
         // and both writes. Release the mapping before changing any bytes.
-        let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        let writes = StateView::restamp(par, &bytes, old_uuid, uuid)?;
+        let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| Failure::Io)?;
+        let writes = StateView::restamp(par, &bytes, old_uuid, uuid).ok_or(Failure::Malformed)?;
         drop(bytes);
         for (at, field) in writes {
-            bald_input_cache_io::write_all_at(&file, &field, at).ok()?;
+            bald_input_cache_io::write_all_at(&file, &field, at).map_err(|_| Failure::Io)?;
         }
-        return Some(());
+        return Ok(());
     }
-    let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
+    let file = bald_input_cache_io::open_regular::<false>(path).map_err(|_| Failure::Malformed)?;
     if !bald_output_clone::hold(&file) {
         // Another writer owns the state. Leave its file alone.
-        return Some(());
+        return Ok(());
     }
     // SAFETY: the shared lock protects this mapping until MappedUpdate
     // drops it. A replacement by rename leaves it intact.
-    let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-    let bytes = bald_macho_incr_state::MappedState::parse(par, bytes)?;
+    let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| Failure::Io)?;
+    let bytes = bald_macho_incr_state::MappedState::parse(par, bytes).ok_or(Failure::Malformed)?;
     let state = bytes.view();
-    (state.uuid == old_uuid).then_some(())?;
-    let fields = state.rename_fields(par, uuid, |name| renamed.get(name).cloned())?;
-    bald_output_clone::MappedUpdate::Fields(fields).replace(path, file, bytes.into_inner()).ok()
+    (state.uuid == old_uuid).then_some(()).ok_or(Failure::Unproven)?;
+    let fields = state.rename_fields(par, uuid, |name| renamed.get(name).cloned()).ok_or(Failure::Unproven)?;
+    bald_output_clone::MappedUpdate::Fields(fields)
+        .replace(path, file, bytes.into_inner())
+        .map_err(|_| Failure::Malformed)
 }
 
 /// A patch of a link that is not incremental, as one that rests is. An

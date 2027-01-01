@@ -49,9 +49,9 @@ theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops
       ∀ i : Std.Usize, i.val = row.sym.val → g.call_once t2 i = ok (global i.val)) :
     input.edge copy l g a row symbols t1 t2 ask =
       match target row.kind.val symbols.val[row.sym.val]? local_ (global row.sym.val) with
-      | none => ok (none,ask)
-      | some none => ok (some (),ask)
-      | some (some t) => (do let r ← a.call_mut ask t; ok (some (),r.2)) := by
+      | none => ok (.Err .Unproven,ask)
+      | some none => ok (.Ok (),ask)
+      | some (some t) => (do let r ← a.call_mut ask t; ok (.Ok (),r.2)) := by
   obtain ⟨offset,sym,kind,addend⟩ := row
   have index : (UScalar.cast .Usize sym : Std.Usize).val = sym.val := by
     simp
@@ -73,12 +73,12 @@ theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops
     refine (Straight.pass (x := true) rfl _).trans ?_
     simp only [bind_ok,ite_true,lift,found]
     cases here : symbols.val[sym.val]? with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual]
+    | none => simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     | some s =>
       obtain ⟨b,run,value⟩ := binding_ok s
       have hl := fun z i => hl s here z i (UScalar.cast .Usize s.shndx) (by simp)
       have hg := fun z => hg s here z (UScalar.cast .Usize sym) (by simp)
-      simp only [bind_ok,core.option.Try.branch,run,Option.bind_some,in_section_ok,index]
+      simp only [bind_ok,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,run,Option.bind_some,in_section_ok,index]
       have zero : (b = bald_elf_types.STB_LOCAL) ↔ s.info.val / 16 = 0 := by
         rw [← value]; unfold bald_elf_types.STB_LOCAL; exact ⟨fun h => h ▸ rfl,fun h => UScalar.eq_of_val_eq h⟩
       have weak : (b = bald_elf_types.STB_WEAK) ↔ s.info.val / 16 = 2 := by
@@ -91,8 +91,8 @@ theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops
         by_cases i : 0 < s.shndx.val ∧ s.shndx.val < 0xff00
         · simp only [i,and_self,decide_true,ite_true,hl z i,cast,bind_ok]
           cases local_ s.shndx.val with
-          | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual]
-          | some t => simp only [core.option.Try.branch,bind_ok,Option.map_some]; congr 1
+          | none => simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+          | some t => simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,Option.map_some]; congr 1
         · simp only [i,decide_false,Bool.false_eq_true,ite_false]
       · simp only [mt zero.mp z,z,ite_false,hg z,index,bind_ok]
         cases global sym.val with

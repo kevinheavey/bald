@@ -9,7 +9,7 @@ fn deeply_nested_arrays_render_without_repeated_subtree_expansion() {
         id = arena.node(Kind::Array { inner: id, dims: Span::new(0, 1) }, 0);
     }
     let mut output = String::new();
-    assert_eq!(arena.render("", id, "x", &mut output), Some(()));
+    assert_eq!(arena.render("", id, "x", &mut output), Ok(()));
     assert_eq!(output, format!("int x{}", "[1]".repeat(64)));
 }
 
@@ -24,6 +24,6 @@ fn deeply_nested_functions_render_without_repeated_subtree_expansion() {
         );
     }
     let mut output = String::new();
-    assert_eq!(arena.render("", id, "x", &mut output), Some(()));
+    assert_eq!(arena.render("", id, "x", &mut output), Ok(()));
     assert_eq!(output, format!("int x{}", "()".repeat(64)));
 }

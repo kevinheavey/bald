@@ -9,6 +9,7 @@
 //! found by path through 64 tables, each filled on its own thread in the
 //! entries' order.
 
+use bald_failure::Failure;
 use hashbrown::HashTable;
 use std::hash::Hasher as _;
 
@@ -203,14 +204,14 @@ fn index_row<V>(
     at: usize,
     places: &mut Places,
     replaced: &mut Vec<(usize, usize)>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     // Only a zero hash can be a skipped row. Sharding already
     // selects by high hash bits, as does the table's tag. Check the
     // full hash before fetching either large row to compare paths.
     if hash == 0 && entries[at].is_none() {
-        return Some(());
+        return Ok(());
     }
-    let place = u32::try_from(at).ok()?;
+    let place = u32::try_from(at).map_err(|_| Failure::DoesNotFit)?;
     match find_place(places, hash, |other| same_path(entries, other as usize, at)) {
         Some(slot) => {
             replaced.push((*slot as usize, at));
@@ -218,7 +219,7 @@ fn index_row<V>(
         }
         None => add_place(places, hash, place),
     }
-    Some(())
+    Ok(())
 }
 
 /// Drop the earlier of two rows with one path and give the later one.
@@ -244,7 +245,7 @@ impl<'k, V: Send + Sync> Index<'k, V> {
             let mut buckets: Vec<_> = (0..SHARDS).map(|_| (HashTable::new(), Vec::new())).collect();
             for (at, &hash) in hashes.iter().enumerate() {
                 let (table, replaced) = &mut buckets[shard_of(hash)];
-                index_row(&entries, hash, at, table, replaced)?;
+                index_row(&entries, hash, at, table, replaced).ok()?;
             }
             buckets.into_iter().map(Some).collect()
         } else {
@@ -256,7 +257,7 @@ impl<'k, V: Send + Sync> Index<'k, V> {
                 let mut table = if shard == 0 { HashTable::new() } else { HashTable::with_capacity(rows.len()) };
                 let mut replaced = Vec::new();
                 for &at in rows {
-                    index_row(&entries, hashes[at], at, &mut table, &mut replaced)?;
+                    index_row(&entries, hashes[at], at, &mut table, &mut replaced).ok()?;
                 }
                 Some((table, replaced))
             };

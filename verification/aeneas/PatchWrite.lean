@@ -8,7 +8,7 @@ set_option linter.unusedSimpArgs false
 
 /-- **One step of the writer.** -/
 theorem append_ok (buf : Slice Std.U8) (k : Std.Usize) (x : Slice Std.U8) (room : k.val + x.val.length ≤ buf.val.length) :
-    ∃ e m, append buf k x = ok (some (),e,m) ∧ m.val = k.val + x.val.length ∧ At e.val k.val x.val ∧ Only (fun i => k.val ≤ i ∧ i < k.val + x.val.length) buf.val e.val := by
+    ∃ e m, append buf k x = ok (.Ok (),e,m) ∧ m.val = k.val + x.val.length ∧ At e.val k.val x.val ∧ Only (fun i => k.val ≤ i ∧ i < k.val + x.val.length) buf.val e.val := by
   have cap : buf.val.length ≤ Std.Usize.max := buf.property
   have len : x.len.val = x.val.length := by simp
   obtain ⟨m,sum,mv⟩ := add_ok k x.len (by omega)
@@ -20,18 +20,18 @@ theorem append_ok (buf : Slice Std.U8) (k : Std.Usize) (x : Slice Std.U8) (room 
   have ev := set c (by omega)
   refine ⟨back (some c),m,?_,by omega,by rw [ev]; exact put_at _ _ _ room,by rw [ev]; exact put_only _ _ _ room⟩
   unfold append
-  follow [↓known sum,↓known (some_try m),↓known cut,↓known (branch_some t),↓known copy]
+  follow [↓known sum,↓known cut,↓known (allow_some t),↓known (pass_ok t),↓known copy]
 
 /-! ### Rows after one another -/
 
 open core.iter.traits.iterator in
 /-- A loop that appends one row for each item. -/
-theorem rows_written {I T : Type} {it : Iterator I T} (body : I × Slice Std.U8 × Std.Usize → Result (ControlFlow (I × Slice Std.U8 × Std.Usize) (Option Unit × Slice Std.U8)))
-    (bytes : T → Bytes) (stop : ∀ i j b k, it.next i = ok (none,j) → body (i,b,k) = ok (.done (some (),b)))
+theorem rows_written {I T : Type} {it : Iterator I T} (body : I × Slice Std.U8 × Std.Usize → Result (ControlFlow (I × Slice Std.U8 × Std.Usize) (core.result.Result Unit bald_failure.Failure × Slice Std.U8)))
+    (bytes : T → Bytes) (stop : ∀ i j b k, it.next i = ok (none,j) → body (i,b,k) = ok (.done (.Ok (),b)))
     (step : ∀ i x j (b : Slice Std.U8) (k : Std.Usize), it.next i = ok (some x,j) → k.val + (bytes x).length ≤ b.val.length →
       ∃ e m, body (i,b,k) = ok (.cont (j,e,m)) ∧ m.val = k.val + (bytes x).length ∧ At e.val k.val (bytes x) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + (bytes x).length) b.val e.val)
     {i : I} {l : List T} (items : it.Yields i l) : ∀ (b : Slice Std.U8) (k : Std.Usize), k.val + (l.flatMap bytes).length ≤ b.val.length →
-      ∃ e, loop body (i,b,k) = ok (some (),e) ∧ At e.val k.val (l.flatMap bytes) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + (l.flatMap bytes).length) b.val e.val := by
+      ∃ e, loop body (i,b,k) = ok (.Ok (),e) ∧ At e.val k.val (l.flatMap bytes) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + (l.flatMap bytes).length) b.val e.val := by
   induction items with
   | nil last =>
     intro b k room
@@ -81,7 +81,7 @@ open core.iter.traits.iterator in
 private theorem whole {T : Type} (s : Slice T) : (IteratorSliceIter T).Yields ⟨s,0⟩ s.val := by simpa using Iterator.Yields.ofSlice s 0
 
 theorem symbols_written (buf : Slice Std.U8) (k : Std.Usize) (l : Slice Std.U32) (room : k.val + (CacheGc.words4 l.val).length ≤ buf.val.length) :
-    ∃ e, write_symbols buf k l = ok (some (),e) ∧ At e.val k.val (CacheGc.words4 l.val) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + (CacheGc.words4 l.val).length) buf.val e.val := by
+    ∃ e, write_symbols buf k l = ok (.Ok (),e) ∧ At e.val k.val (CacheGc.words4 l.val) ∧ Only (fun n => k.val ≤ n ∧ n < k.val + (CacheGc.words4 l.val).length) buf.val e.val := by
   obtain ⟨e,run,here,new⟩ := rows_written (fun x => write_symbols_loop.body x.1 x.2.1 x.2.2) le32
     (fun i j b k (stop : core.slice.iter.IteratorSliceIter.next i = _) => by
       dsimp only; unfold write_symbols_loop.body; follow [↓known stop])
@@ -104,7 +104,7 @@ theorem pairs_map {α : Type} (row : α → Std.U32 × Std.U32) (l : List α) : 
 
 theorem symtab_written (buf : Slice Std.U8) (k : Std.Usize) (l : Slice (bald_input_cache_types.SymbolSlot bald_input_types.SymbolTableId))
     (room : k.val + (pairs (l.val.map (slotRow id))).length ≤ buf.val.length) :
-    ∃ e, write_symtab_slots buf k l = ok (some (),e) ∧ At e.val k.val (pairs (l.val.map (slotRow id))) ∧
+    ∃ e, write_symtab_slots buf k l = ok (.Ok (),e) ∧ At e.val k.val (pairs (l.val.map (slotRow id))) ∧
       Only (fun n => k.val ≤ n ∧ n < k.val + (pairs (l.val.map (slotRow id))).length) buf.val e.val := by
   rw [pairs_map] at room ⊢
   obtain ⟨e,run,here,new⟩ := rows_written (fun x => write_symtab_slots_loop.body x.1 x.2.1 x.2.2) (fun x => both (slotRow id x).1 (slotRow id x).2)
@@ -128,7 +128,7 @@ theorem symtab_written (buf : Slice Std.U8) (k : Std.Usize) (l : Slice (bald_inp
 
 theorem dynsym_written (buf : Slice Std.U8) (k : Std.Usize) (l : Slice (bald_input_cache_types.SymbolSlot bald_input_types.DynamicSymbolId))
     (room : k.val + (pairs (l.val.map (slotRow id))).length ≤ buf.val.length) :
-    ∃ e, write_dynsym_slots buf k l = ok (some (),e) ∧ At e.val k.val (pairs (l.val.map (slotRow id))) ∧
+    ∃ e, write_dynsym_slots buf k l = ok (.Ok (),e) ∧ At e.val k.val (pairs (l.val.map (slotRow id))) ∧
       Only (fun n => k.val ≤ n ∧ n < k.val + (pairs (l.val.map (slotRow id))).length) buf.val e.val := by
   rw [pairs_map] at room ⊢
   obtain ⟨e,run,here,new⟩ := rows_written (fun x => write_dynsym_slots_loop.body x.1 x.2.1 x.2.2) (fun x => both (slotRow id x).1 (slotRow id x).2)

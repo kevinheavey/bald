@@ -140,8 +140,8 @@ slot's page is out of ADRP range. -/
 theorem arm64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
     (room : field.val + 12 ≤ out.val.length) (aligned : slot.val % 8 = 0) :
     ∃ r after, encode_stub out .Arm64 field stub slot = ok (r,after) ∧
-      (r = some () ↔ near stub slot) ∧ (r = none → after = out) ∧
-      (r = some () → adrpTo (word after.val field.val) 16 stub slot ∧
+      (r = .Ok () ↔ near stub slot) ∧ (r ≠ .Ok () → after = out) ∧
+      (r = .Ok () → adrpTo (word after.val field.val) 16 stub slot ∧
         ldrTo (word after.val (field.val + 4)) 0xf9400210#32 slot ∧
         word after.val (field.val + 8) = 0xd61f0200 ∧ Outside out.val after.val field.val 12) := by
   have top : out.val.length ≤ Std.Usize.max := out.property
@@ -159,7 +159,7 @@ theorem arm64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
   rw [is4] at e2
   rw [is8] at e3
   by_cases close : near stub slot
-  · refine ⟨some (),o3,?_,by simp [close],by simp,fun _ => ⟨?_,?_,?_,?_⟩⟩
+  · refine ⟨.Ok (),o3,?_,by simp [close],by simp,fun _ => ⟨?_,?_,?_,?_⟩⟩
     · straight [encode_stub,start,pages_run,a4,w4,a8,w8]
       simp (disch := decide) only [Straight.holds,window,close,decide_true,ite_true,bind_ok,adr,p1]
       exact (Straight.pass p2 _).trans (Straight.pass p3 _)
@@ -176,7 +176,7 @@ theorem arm64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
     · rw [e3,e2,e1]
       refine ⟨by simp only [LeFields.set_length],fun i away => ?_⟩
       fields
-  · refine ⟨none,out,?_,by simp [close],by simp,by simp⟩
+  · refine ⟨.Err .DoesNotFit,out,?_,by simp [close],by simp,by simp⟩
     straight [encode_stub,start,pages_run,a4,w4,a8,w8]
     simp (disch := decide) only [Straight.holds,window,close,decide_false,Bool.false_eq_true,ite_false,bind_ok]
 
@@ -215,9 +215,9 @@ theorem x86_64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
     (room : field.val + 6 ≤ out.val.length) :
     ∃ r after d, encode_stub out .X86_64 field stub slot = ok (r,after) ∧
       ((stub.val : Int) + 6 + d) % 2 ^ 64 = slot.val ∧ -2 ^ 63 ≤ d ∧ d < 2 ^ 63 ∧
-      (r = some () ↔ -2147483648 ≤ d ∧ d < 2147483648) ∧
+      (r = .Ok () ↔ -2147483648 ≤ d ∧ d < 2147483648) ∧
       after.val[field.val]? = some 255#u8 ∧ after.val[field.val + 1]? = some 37#u8 ∧
-      (r = some () → signed (word after.val (field.val + 2)) = d) ∧ Outside out.val after.val field.val 6 := by
+      (r = .Ok () → signed (word after.val (field.val + 2)) = d) ∧ Outside out.val after.val field.val 6 := by
   have top : out.val.length ≤ Std.Usize.max := out.property
   obtain ⟨n1,a1,w1,is1⟩ := Straight.plusSize field 1#usize (by change field.val + 1 ≤ _; omega)
   obtain ⟨n2,a2,w2,is2⟩ := Straight.plusSize field 2#usize (by change field.val + 2 ≤ _; omega)
@@ -246,19 +246,20 @@ theorem x86_64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
     have vv : v.val = d.val := IScalar.ofInt_val_eq _
     obtain ⟨o3,p3,e3⟩ := put_at (back 37#u8) n2 (IScalar.hcast .U32 v) (by omega)
     rw [is2,v2] at e3
-    refine ⟨some (),o3,d.val,?_,adds,low,high,by simp [fits],?_,?_,fun _ => ?_,?_,fun i outside => ?_⟩
+    refine ⟨.Ok (),o3,d.val,?_,adds,low,high,by simp [fits],?_,?_,fun _ => ?_,?_,fun i outside => ?_⟩
     · have conv : core.convert.num.TryFromI32I64.try_from d = ok (.Ok v) := dite_eq_left fits
-      straight [encode_stub,p1,a1,w1,p2,uncurry,at6,away,conv,core.result.Result.ok,core.option.Try.branch,a2,w2]
+      straight [encode_stub,p1,a1,w1,p2,uncurry,at6,away,conv,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,a2,w2]
       exact Straight.pass p3 _
     · rw [e3,LeFields.set_other _ _ _ _ (by simp; omega) (by omega)]; exact low0
     · rw [e3,LeFields.set_other _ _ _ _ (by simp; omega) (by omega)]; exact low1
     · rw [e3,LeFields.word_self _ _ _ (by simp; omega),field_signed v,vv]
     · rw [e3,LeFields.set_length]; simp
     · rw [e3,LeFields.set_other _ _ _ _ (by simp; omega) (by omega)]; exact rest i (by omega)
-  · refine ⟨none,back 37#u8,d.val,?_,adds,low,high,by simp; omega,?_,?_,by simp,len,fun i outside => ?_⟩
+  · refine ⟨.Err .DoesNotFit,back 37#u8,d.val,?_,adds,low,high,by simp; omega,?_,?_,by simp,len,fun i outside => ?_⟩
     · have conv : core.convert.num.TryFromI32I64.try_from d = ok (.Err ()) := dite_eq_right fits
-      straight [encode_stub,p1,a1,w1,p2,uncurry,at6,away,conv,core.result.Result.ok,core.option.Try.branch,
-        core.option.FromResidual.from_residual]
+      straight [encode_stub,p1,a1,w1,p2,uncurry,at6,away,conv,core.result.Result.map_err,
+        encode_stub.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure,encode_stub.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once,
+        core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
     · rw [v2]; exact low0
     · rw [v2]; exact low1
     · rw [v2]; exact rest i (by omega)
@@ -268,7 +269,7 @@ theorem x86_64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
 the slot's address. Mach-O has no 64-bit ARM pointers here. -/
 theorem arm (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
     (room : field.val + 16 ≤ out.val.length) :
-    ∃ after, encode_stub out .Arm field stub slot = ok (some (),after) ∧
+    ∃ after, encode_stub out .Arm field stub slot = ok (.Ok (),after) ∧
       word after.val field.val = 0xe59fc004 ∧ word after.val (field.val + 4) = 0xe08fc00c ∧
       word after.val (field.val + 8) = 0xe59cf000 ∧
       (stub.val + 12 + word after.val (field.val + 12)) % 2 ^ 32 = slot.val % 2 ^ 32 ∧

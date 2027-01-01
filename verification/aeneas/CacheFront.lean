@@ -13,7 +13,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 /-- **`seal_notes` completes the front.** -/
 theorem front_sealed {hash : Checksum} (is : Checks σ hash) {exe symbol : Nat} {h : Header} {k : Bytes} {d : Slice Std.U8} (w : Heading hash exe symbol h k d.val)
     (within : h.notesAt + h.notesLength ≤ d.val.length) (behind : 8456 ≤ h.notesAt) :
-    ∃ e, seal_notes (σ := σ) d = ok (some (),e) ∧ Front hash exe symbol h k (notesOf d.val h) e.val ∧ ∀ a n, 8456 ≤ a → part e.val a n = part d.val a n := by
+    ∃ e, seal_notes (σ := σ) d = ok (.Ok (),e) ∧ Front hash exe symbol h k (notesOf d.val h) e.val ∧ ∀ a n, 8456 ≤ a → part e.val a n = part d.val a n := by
   have cap : d.val.length ≤ Std.Usize.max := d.property
   have long : 8456 ≤ d.val.length := by omega
   have at_ : num d.val 72 8 = h.notesAt := w.holds.notesAt
@@ -56,7 +56,7 @@ theorem front_sealed {hash : Checksum} (is : Checks σ hash) {exe symbol : Nat} 
   have notes : notesOf e.val h = notesOf d.val h := other _ _ (.inr (by omega))
   refine ⟨e,?_,⟨w.keep el fun a k side => other a k (by omega),notes,by omega,?_⟩,fun a n lo => other a n (.inr (by omega))⟩
   · unfold seal_notes
-    follow [↓known made,↓known (some_try q),CacheHeaderPatch.impl.offset,CacheHeaderPatch.impl.bytes,↓known plus,↓known wrap,raw,↓known cut2,↓known (branch_some t),↓known copy,kept]
+    follow [↓known made,CacheHeaderPatch.impl.offset,CacheHeaderPatch.impl.bytes,↓known plus,↓known wrap,raw,↓known cut2,↓known (allow_some t),↓known (pass_ok t),↓known copy,kept]
   · rw [← nv,← value]
     have := part_self d.val 40 q.bytes.val (by omega)
     rw [ql,← ev] at this
@@ -67,7 +67,7 @@ theorem front_written {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (s
     (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol) (small : symbol.val ≤ Std.U32.max) (h : CacheHeader) (words : bald_input_name.NameHashKeys) {d d' : Slice Std.U8}
     (long : 8456 ≤ d.val.length) (behind : 8456 ≤ h.notes_offset.val) (within : h.notes_offset.val + h.notes_len.val ≤ d.val.length) :
     ∃ e, CacheHeader.encode_prefix (σ := σ) h words d d.len = ok e ∧ (d'.val.length = e.val.length → (∀ a n, a + n ≤ h.notes_offset.val → part d'.val a n = part e.val a n) →
-      ∃ f, seal_notes (σ := σ) d' = ok (some (),f) ∧ Front hash exe.val symbol.val (headOf h) (words.val.flatMap le64) (notesOf d'.val (headOf h)) f.val ∧
+      ∃ f, seal_notes (σ := σ) d' = ok (.Ok (),f) ∧ Front hash exe.val symbol.val (headOf h) (words.val.flatMap le64) (notesOf d'.val (headOf h)) f.val ∧
         ∀ a n, 8456 ≤ a → part f.val a n = part d'.val a n) := by
   obtain ⟨e,run,holds,check,ours,keys_,len,_,_⟩ := header_written is self size small h words d d.len long
   refine ⟨e,run,fun size_ same => ?_⟩

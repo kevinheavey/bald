@@ -73,8 +73,8 @@ def sealAll (σ : Type) [Foreign σ] [Calls σ] (seed : Std.U32) : List Std.Usiz
   | i :: is, d => do
     let (o,e) ← CacheEntryRecord.seal_at (σ := σ) d i (some seed)
     match o with
-    | none => ok none
-    | some _ => sealAll σ seed is e
+    | .Err _ => ok none
+    | .Ok _ => sealAll σ seed is e
 
 /-- The checksums of entry `i`. -/
 def Sealed (hash : Checksum) (c : Contents) (d : Bytes) (i : Nat) (x : Input) : Prop :=

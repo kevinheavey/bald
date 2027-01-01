@@ -15,7 +15,7 @@ fn encoded_blob_records_the_offset_table_width() {
         assert!(MergeScanEncodePlan::new(&[MergeScanSec { order: &[], ..secs[0] }]).is_none());
         let plan = MergeScanEncodePlan::new(&secs).unwrap();
         let mut short = vec![0; plan.encoded_len() - 1];
-        assert!(plan.encode_into(&mut short).is_none());
+        assert!(plan.encode_into(&mut short).is_err());
         let mut blob = vec![0; plan.encoded_len()];
         plan.encode_into(&mut blob).unwrap();
         assert_eq!(Le::get_at::<u32>(&blob, 0), 1);

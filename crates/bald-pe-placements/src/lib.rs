@@ -2,6 +2,7 @@
 
 pub mod spans;
 
+use bald_failure::Failure;
 use bald_parallel_write::SharedMut;
 use bald_pe_write_plan::{Disposition, Placement};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
@@ -207,13 +208,13 @@ impl Placements {
     }
     /// Moves up by `by` all that is in the output section `out` at `from` or
     /// behind it. None if an offset gets too large.
-    pub fn shift(&mut self, out: OutputSectionId, from: u64, by: u64) -> Option<()> {
+    pub fn shift(&mut self, out: OutputSectionId, from: u64, by: u64) -> Result<(), Failure> {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == out && placement.off >= from {
-                placement.off = placement.off.checked_add(by)?;
+                placement.off = placement.off.checked_add(by).ok_or(Failure::DoesNotFit)?;
             }
         }
-        Some(())
+        Ok(())
     }
     /// Sends what is in `from` to `to`, where `place` has an offset for its own.
     pub fn relocate(&mut self, from: OutputSectionId, to: OutputSectionId, place: impl Fn(u64) -> Option<u64>) {
@@ -229,44 +230,51 @@ impl Placements {
     }
     /// Moves up what is in `out` at `from` or behind, but for the sections
     /// that stay.
-    pub fn shift_but(&mut self, out: OutputSectionId, from: u64, by: u64, stays: impl Fn(usize) -> bool) -> Option<()> {
+    pub fn shift_but(
+        &mut self,
+        out: OutputSectionId,
+        from: u64,
+        by: u64,
+        stays: impl Fn(usize) -> bool,
+    ) -> Result<(), Failure> {
         for (section, placement) in self.slots.sections().zip(&mut self.stored) {
             if !placement.dropped() && placement.out == out && placement.off >= from && !stays(section) {
-                placement.off = placement.off.checked_add(by)?;
+                placement.off = placement.off.checked_add(by).ok_or(Failure::DoesNotFit)?;
             }
         }
-        Some(())
+        Ok(())
     }
     /// Moves up what is in `out`, by the `distance` that `breaks` have for it.
-    pub fn spread(&mut self, out: OutputSectionId, breaks: &[(u64, u64)]) -> Option<()> {
+    pub fn spread(&mut self, out: OutputSectionId, breaks: &[(u64, u64)]) -> Result<(), Failure> {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == out {
-                placement.off = placement.off.checked_add(distance(breaks, placement.off))?;
+                placement.off =
+                    placement.off.checked_add(distance(breaks, placement.off)).ok_or(Failure::DoesNotFit)?;
             }
         }
-        Some(())
+        Ok(())
     }
     /// Moves all of the output section `from` to the offset `by` in `to`.
-    pub fn join(&mut self, from: OutputSectionId, to: OutputSectionId, by: u64) -> Option<()> {
+    pub fn join(&mut self, from: OutputSectionId, to: OutputSectionId, by: u64) -> Result<(), Failure> {
         for placement in &mut self.stored {
             if !placement.dropped() && placement.out == from {
                 placement.out = to;
-                placement.off = placement.off.checked_add(by)?;
+                placement.off = placement.off.checked_add(by).ok_or(Failure::DoesNotFit)?;
             }
         }
-        Some(())
+        Ok(())
     }
     /// Sends all that is in each output section to another: `moved` has the
     /// section and how much further on. None if an offset overflows.
-    pub fn send(&mut self, moved: &[(OutputSectionId, u64)]) -> Option<()> {
+    pub fn send(&mut self, moved: &[(OutputSectionId, u64)]) -> Result<(), Failure> {
         for placement in &mut self.stored {
             if !placement.dropped() {
                 let (out, by) = moved[placement.out.index()];
                 placement.out = out;
-                placement.off = placement.off.checked_add(by)?;
+                placement.off = placement.off.checked_add(by).ok_or(Failure::DoesNotFit)?;
             }
         }
-        Some(())
+        Ok(())
     }
     /// Change the placements of `sections`, which ascend. This makes room for
     /// all of them at once, where indexing would for each.

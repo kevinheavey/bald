@@ -39,6 +39,10 @@ theorem get_mut_exact (s : Slice Std.U8) (a b : Std.Usize) (order : a.val ≤ b.
 
 theorem branch_some {T : Type} (x : T) : core.option.Try.branch_mut (some x) =
     ok (.Continue x,fun cf => match cf with | .Continue a => some a | .Break _ => none) := rfl
+theorem allow_some {T E : Type} {e : E} (x : T) : core.option.Option.ok_or_mut (some x) e =
+    ok (.Ok x,fun r => match r with | .Ok a => some a | .Err _ => some x) := rfl
+theorem pass_ok {T E : Type} (x : T) : core.result.Result.Insts.CoreOpsTry.branch_mut (.Ok x : core.result.Result T E) =
+    ok (.Continue x,fun cf => match cf with | .Continue a => .Ok a | .Break _ => .Ok x) := rfl
 
 /-- **What `encode_at` stores.** The bytes of entry `i` become the fields of the record, and all others stay. -/
 theorem entry_written (r : CacheEntryRecord) (d : Slice Std.U8) (i : Std.Usize) (small : Small r) (room : entryAt i.val + 152 ≤ d.val.length) :

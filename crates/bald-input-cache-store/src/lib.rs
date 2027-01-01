@@ -1,5 +1,6 @@
 use bald_cache_gc_codec::GcPreParts;
 use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_failure::Failure;
 use bald_input_cache_fingerprint::decode_patch_blob;
 use bald_input_cache_format::{CacheHeader, CachedTables, Key, MergeScanSec};
 use bald_input_cache_image::{Encoded, place};
@@ -341,22 +342,24 @@ const FOREGROUND_MEMBER_BYTES: usize = 64 << 20;
 // A directory can appear empty without changing a single input file.
 // Keeping the old negative probe would make every later proof fail.
 // Interface records are derived from the files after this decision.
-fn same_probes(stored: &[u8], offset: usize, current: &[String]) -> Option<()> {
-    let mut previous = bald_input_cache_notes::DecodedCacheNotes::decode(stored, offset)?;
+fn same_probes(stored: &[u8], offset: usize, current: &[String]) -> Result<(), Failure> {
+    let mut previous = bald_input_cache_notes::DecodedCacheNotes::decode(stored, offset).ok_or(Failure::Unproven)?;
     if previous.counts.misses == 0 {
-        return current.is_empty().then_some(());
+        return current.is_empty().then_some(()).ok_or(Failure::Unproven);
     }
     for _ in 0..previous.counts.notes {
-        previous.cursor.next_note()?;
+        previous.cursor.next_note().ok_or(Failure::Unproven)?;
     }
     let mut names = current.iter();
     for _ in 0..previous.counts.misses {
-        let path = previous.cursor.next_path()?.path;
-        if !path.starts_with(bald_input_cache_notes::null_only::INTERFACE_RECORD) && names.next()? != path {
-            return None;
+        let path = previous.cursor.next_path().ok_or(Failure::Unproven)?.path;
+        if !path.starts_with(bald_input_cache_notes::null_only::INTERFACE_RECORD)
+            && names.next().ok_or(Failure::Unproven)? != path
+        {
+            return Err(Failure::Unproven);
         }
     }
-    names.next().is_none().then_some(())
+    names.next().is_none().then_some(()).ok_or(Failure::Unproven)
 }
 
 fn try_persist(
@@ -403,7 +406,7 @@ fn try_persist(
                 l.notes,
                 l.notes_off,
                 pending.notes.iter().map(|n| (n.path.as_str(), n.size, n.time, n.racy)),
-            ) || eff_args != 0 && same_probes(l.notes, l.notes_off, &pending.misses).is_none()
+            ) || eff_args != 0 && same_probes(l.notes, l.notes_off, &pending.misses).is_err()
         });
     if !needs_rewrite {
         return {

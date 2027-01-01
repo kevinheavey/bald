@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version = "1.85"
 
 [dependencies]
+bald-failure.workspace = true
 bytemuck.workspace = true
 
 [[bench]]

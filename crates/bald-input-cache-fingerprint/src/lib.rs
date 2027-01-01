@@ -1,6 +1,7 @@
 pub mod geometry;
 use bald_binary_read::{Cursor, FixedRecordIter, FixedRecordTable};
 use bald_elf_types::Arch;
+use bald_failure::{Done, Failure::DoesNotFit};
 use bald_input_cache_types::patch_header::{
     PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PATCH_WINDOW_PROOFS, PatchArch, PatchBlobHeader,
     PatchSymtab,
@@ -16,7 +17,7 @@ use std::num::NonZeroU32;
 trait FdeRows {
     /// Where row `i`'s FDE is in its input.
     fn input(&self, i: usize) -> Option<u32>;
-    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Option<()>;
+    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Done;
 }
 
 /// Rows after one another in a new blob.
@@ -31,8 +32,8 @@ impl FdeRows for AppendedFdes<'_> {
         Some(self.fdes.get(i)?.in_off)
     }
     #[inline]
-    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Option<()> {
-        let fde = self.fdes.get(i)?;
+    fn write(&mut self, buf: &mut [u8], i: usize, output: u64) -> Done {
+        let fde = self.fdes.get(i).ok_or(DoesNotFit)?;
         append(buf, &mut self.at, &pair(fde.in_off, fde.len))?;
         append(buf, &mut self.at, &output.to_le_bytes())
     }
@@ -40,19 +41,19 @@ impl FdeRows for AppendedFdes<'_> {
 
 /// Match the first output slot for each input FDE. Slots follow output
 /// order, which can differ from the input order after layout.
-fn write_fdes(rows: &mut impl FdeRows, buf: &mut [u8], count: usize, slots: &[FdeOutputSlot]) -> Option<()> {
+fn write_fdes(rows: &mut impl FdeRows, buf: &mut [u8], count: usize, slots: &[FdeOutputSlot]) -> Done {
     if count <= 8 || slots.len() <= 8 || !slots.is_sorted_by_key(|s| s.input_offset) {
         for i in 0..count {
-            let at = rows.input(i)?;
+            let at = rows.input(i).ok_or(DoesNotFit)?;
             let slot = slots.iter().find(|s| s.input_offset == at);
             rows.write(buf, i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
         }
-        return Some(());
+        return Ok(());
     }
     let mut remaining = slots;
     let mut last = 0;
     for i in 0..count {
-        let at = rows.input(i)?;
+        let at = rows.input(i).ok_or(DoesNotFit)?;
         if at < last {
             remaining = slots;
         }
@@ -65,7 +66,7 @@ fn write_fdes(rows: &mut impl FdeRows, buf: &mut [u8], count: usize, slots: &[Fd
         let slot = remaining.first().filter(|s| s.input_offset == at);
         rows.write(buf, i, slot.map_or(u64::MAX, |s| s.output_offset.get()))?;
     }
-    Some(())
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -241,24 +242,23 @@ impl<'a> PatchBlobPlan<'a> {
         self.layout.encoded_len
     }
 
-    pub fn encode_into(self, buf: &mut [u8]) -> Option<()> {
+    pub fn encode_into(self, buf: &mut [u8]) -> Done {
         let PatchBlobInputs { fingerprint: fp, incremental, data, .. } = self.input;
         let layout = &self.layout;
         if buf.len() != layout.encoded_len {
-            return None;
+            return Err(DoesNotFit);
         }
-        // Each table has a cursor of its own in the validated layout. Empty
-        // tables and alignment padding consume no writes.
+        // Each table has its own cursor in the validated layout. Empty tables and alignment padding consume no writes.
         write_head(buf, &self.header, self.input.opaque)?;
         write_sections(buf, layout, &fp.secs)?;
-        write_symbols(buf, layout.symbol_sizes, fp.sym_sizes.get(..self.header.symbol_size_count)?)?;
+        write_symbols(buf, layout.symbol_sizes, fp.sym_sizes.get(..self.header.symbol_size_count).ok_or(DoesNotFit)?)?;
         write_symtab_slots(buf, layout.symtab_slots, self.input.symtab_slots)?;
         write_dynsym_slots(buf, layout.dynsym_slots, self.input.dynsym_slots)?;
         write_frames(buf, layout.fdes, incremental, fp, self.input.fde_slots)?;
         write_jobs(buf, layout, self.input.jobs, &fp.secs)?;
         write_deletions(buf, layout.deletions, fp.arch, self.input.deletions)?;
-        if write_snapshots(buf, layout, incremental, &fp.secs, data)? != layout.proofs {
-            return None;
+        if write_snapshots(buf, layout, incremental, &fp.secs, data).ok_or(DoesNotFit)? != layout.proofs {
+            return Err(DoesNotFit);
         }
         let mut at = layout.proofs;
         append(buf, &mut at, &fp.window_proofs)
@@ -266,43 +266,43 @@ impl<'a> PatchBlobPlan<'a> {
 }
 
 #[inline]
-fn write_head(buf: &mut [u8], header: &PatchBlobHeader, opaque: bool) -> Option<()> {
-    buf.get_mut(..PATCH_BLOB_HEADER_LEN)?.copy_from_slice(&header.encode());
+fn write_head(buf: &mut [u8], header: &PatchBlobHeader, opaque: bool) -> Done {
+    buf.get_mut(..PATCH_BLOB_HEADER_LEN).ok_or(DoesNotFit)?.copy_from_slice(&header.encode());
     if opaque {
-        *buf.get_mut(PATCH_MODE_OFFSET)? |= PATCH_OPAQUE;
+        *buf.get_mut(PATCH_MODE_OFFSET).ok_or(DoesNotFit)? |= PATCH_OPAQUE;
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_symbols(buf: &mut [u8], mut at: usize, sizes: &[u32]) -> Option<()> {
+fn write_symbols(buf: &mut [u8], mut at: usize, sizes: &[u32]) -> Done {
     for &size in sizes {
         append(buf, &mut at, &size.to_le_bytes())?;
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_symtab_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<SymbolTableId>]) -> Option<()> {
+fn write_symtab_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<SymbolTableId>]) -> Done {
     for slot in slots {
         append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_dynsym_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<DynamicSymbolId>]) -> Option<()> {
+fn write_dynsym_slots(buf: &mut [u8], mut at: usize, slots: &[SymbolSlot<DynamicSymbolId>]) -> Done {
     for slot in slots {
         append(buf, &mut at, &pair(slot.input.get(), slot.output.get()))?;
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_frames(buf: &mut [u8], at: usize, incremental: bool, fp: &Fingerprint, slots: &[FdeOutputSlot]) -> Option<()> {
+fn write_frames(buf: &mut [u8], at: usize, incremental: bool, fp: &Fingerprint, slots: &[FdeOutputSlot]) -> Done {
     match &fp.eh {
         Some(eh) if incremental => write_fdes(&mut AppendedFdes { at, fdes: &eh.fdes }, buf, eh.fdes.len(), slots),
-        _ => Some(()),
+        _ => Ok(()),
     }
 }
 
@@ -313,19 +313,19 @@ fn pair(first: u32, second: u32) -> [u8; 8] {
 }
 
 #[inline]
-fn append(buf: &mut [u8], at: &mut usize, bytes: &[u8]) -> Option<()> {
-    let end = at.checked_add(bytes.len())?;
-    buf.get_mut(*at..end)?.copy_from_slice(bytes);
+fn append(buf: &mut [u8], at: &mut usize, bytes: &[u8]) -> Done {
+    let end = at.checked_add(bytes.len()).ok_or(DoesNotFit)?;
+    buf.get_mut(*at..end).ok_or(DoesNotFit)?.copy_from_slice(bytes);
     *at = end;
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_sections(buf: &mut [u8], layout: &PatchBlobLayout, sections: &[SecFp]) -> Option<()> {
+fn write_sections(buf: &mut [u8], layout: &PatchBlobLayout, sections: &[SecFp]) -> Done {
     let (mut flag, mut sizes) = (layout.flags, layout.sizes);
     let (mut section_hashes, mut window_hashes) = (layout.section_hashes, layout.window_hashes);
     for section in sections {
-        *buf.get_mut(flag)? = section.eligible as u8
+        *buf.get_mut(flag).ok_or(DoesNotFit)? = section.eligible as u8
             | (section.pad as u8) << 1
             | (section.relocated as u8) << 2
             | check_bits(section.check);
@@ -340,37 +340,37 @@ fn write_sections(buf: &mut [u8], layout: &PatchBlobLayout, sections: &[SecFp]) 
             append(buf, &mut window_hashes, &section.winhash.to_le_bytes())?;
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]
-fn write_jobs(buf: &mut [u8], layout: &PatchBlobLayout, jobs: &[SectionCopyRecord], sections: &[SecFp]) -> Option<()> {
+fn write_jobs(buf: &mut [u8], layout: &PatchBlobLayout, jobs: &[SectionCopyRecord], sections: &[SecFp]) -> Done {
     let mut at = layout.jobs;
     for job in jobs {
         if job.output_offset == u64::MAX {
-            *buf.get_mut(layout.flags.checked_add(job.section.index())?)? |= 128;
+            *buf.get_mut(layout.flags.checked_add(job.section.index()).ok_or(DoesNotFit)?).ok_or(DoesNotFit)? |= 128;
         }
         // Bit 6 retains layout deletions independently of mutable sizes.
-        if job.size < sections.get(job.section.index())?.body.len as u64 {
-            *buf.get_mut(layout.flags.checked_add(job.section.index())?)? |= 64;
+        if job.size < sections.get(job.section.index()).ok_or(DoesNotFit)?.body.len as u64 {
+            *buf.get_mut(layout.flags.checked_add(job.section.index()).ok_or(DoesNotFit)?).ok_or(DoesNotFit)? |= 64;
         }
-        append(buf, &mut at, &pair(job.section.get(), u32::try_from(job.size).ok()?))?;
+        append(buf, &mut at, &pair(job.section.get(), u32::try_from(job.size).map_err(|_| DoesNotFit)?))?;
         append(buf, &mut at, &job.output_offset.to_le_bytes())?;
     }
-    Some(())
+    Ok(())
 }
 
 #[inline(always)]
-fn write_deletions(buf: &mut [u8], mut at: usize, arch: Arch, deletions: &[SectionDeletion]) -> Option<()> {
+fn write_deletions(buf: &mut [u8], mut at: usize, arch: Arch, deletions: &[SectionDeletion]) -> Done {
     if arch != Arch::Riscv64 {
-        return Some(());
+        return Ok(());
     }
-    append(buf, &mut at, &pair(u32::try_from(deletions.len()).ok()?, 0))?;
+    append(buf, &mut at, &pair(u32::try_from(deletions.len()).map_err(|_| DoesNotFit)?, 0))?;
     for deletion in deletions {
         append(buf, &mut at, &deletion.section.get().to_le_bytes())?;
         append(buf, &mut at, &pair(deletion.start, deletion.len))?;
     }
-    Some(())
+    Ok(())
 }
 
 /// Returns where the snapshots end.
@@ -389,8 +389,8 @@ fn write_snapshots(
     let (mut offsets, mut lengths) = (layout.relocation_offsets, layout.relocation_lengths);
     for section in sections {
         let (offset, len) = write_snapshot(buf, &mut snapshots, section, data)?;
-        append(buf, &mut offsets, &offset.to_le_bytes())?;
-        append(buf, &mut lengths, &len.to_le_bytes())?;
+        append(buf, &mut offsets, &offset.to_le_bytes()).ok()?;
+        append(buf, &mut lengths, &len.to_le_bytes()).ok()?;
     }
     Some(snapshots)
 }
@@ -402,7 +402,7 @@ fn write_snapshot(buf: &mut [u8], at: &mut usize, section: &SecFp, data: &[u8]) 
         Some(rela) if snapshotted(section) => {
             let records = rela.bytes(data)?;
             let here = *at;
-            append(buf, at, records)?;
+            append(buf, at, records).ok()?;
             *at = at.checked_next_multiple_of(8)?;
             Some((here as u32, records.len() as u32))
         }
@@ -606,7 +606,7 @@ fn read_hashes(cursor: &mut Cursor<'_>, flags: &[u8], stores: impl Fn(u8) -> boo
 
 fn records<'a, const N: usize>(cursor: &mut Cursor<'a>, count: usize) -> Option<FixedRecordIter<'a, N>> {
     let table = FixedRecordTable::new(cursor.remaining(), 0, count)?;
-    cursor.skip(table.bytes().len())?;
+    cursor.skip(table.bytes().len()).ok()?;
     Some(table.iter())
 }
 
@@ -649,7 +649,7 @@ fn read_jobs(cursor: &mut Cursor<'_>, count: usize, sections: usize) -> Option<F
 #[inline]
 fn read_deletions(cursor: &mut Cursor<'_>) -> Option<FxHashMap<SectionId, Vec<(u32, u32)>>> {
     let count = cursor.read_u32_le()? as usize;
-    cursor.skip(4)?;
+    cursor.skip(4).ok()?;
     let mut deletions: FxHashMap<SectionId, Vec<(u32, u32)>> = FxHashMap::default();
     for row in records::<12>(cursor, count)? {
         let section = SectionId::from_u32(row.u32_le::<0>());
@@ -737,25 +737,26 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
     // life, and a bad length field must read as "no cache", never panic.
     let mut cursor = Cursor::at(blob, PATCH_BLOB_HEADER_LEN)?;
     let flags = cursor.take(nsec)?;
-    let align =
-        |cursor: &mut Cursor<'_>| cursor.skip(cursor.position().checked_next_multiple_of(8)? - cursor.position());
-    align(&mut cursor)?;
+    let align = |cursor: &mut Cursor<'_>| {
+        cursor.skip(cursor.position().checked_next_multiple_of(8).ok_or(DoesNotFit)? - cursor.position())
+    };
+    align(&mut cursor).ok()?;
     // Sizes are stored for hashed and output-compared sections, section
     // hashes for hashed ones, and window hashes for relocated ones.
     let sizes_off = cursor.position();
     let sizes = read_sizes(&mut cursor, flags)?;
-    align(&mut cursor)?;
+    align(&mut cursor).ok()?;
     let sechash_off = cursor.position();
     let (sechash, sechash_slot) = read_hashes(&mut cursor, flags, |flag| flag & CHECK_BITS == 0)?;
     let winhash_off = cursor.position();
     let (winhash, window_slot) = read_hashes(&mut cursor, flags, |flag| flag & 4 != 0)?;
     let offsets = cursor.take(snapshot_table_len)?.as_chunks::<4>().0;
-    align(&mut cursor)?;
+    align(&mut cursor).ok()?;
     let lengths = cursor.take(snapshot_table_len)?.as_chunks::<4>().0;
-    align(&mut cursor)?;
+    align(&mut cursor).ok()?;
     let sym_size_off = cursor.position();
     let sym_sizes = records::<4>(&mut cursor, header.symbol_size_count)?.map(|row| row.u32_le::<0>()).collect();
-    align(&mut cursor)?;
+    align(&mut cursor).ok()?;
     let sym_slots = read_symbol_slots(&mut cursor, header.symtab_slot_count, SymbolTableId::from_u32)?;
     let dynsym_slots = read_symbol_slots(&mut cursor, header.dynsym_slot_count, DynamicSymbolId::from_u32)?;
     let fdes = records::<16>(&mut cursor, header.fde_count)?.map(|row| FdeBlobRec::read(&row)).collect();

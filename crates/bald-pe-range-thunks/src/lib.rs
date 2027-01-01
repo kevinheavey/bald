@@ -478,7 +478,7 @@ fn place_reserved(
 
     if !islands.is_empty() {
         for placements in &mut sections.placements {
-            placements.spread(text, &islands).context("ARM64 range-extension thunks overflow .text")?;
+            placements.spread(text, &islands).ok().context("ARM64 range-extension thunks overflow .text")?;
         }
         *tail += distance(&islands, *tail);
         layout.moves.push((text, islands));

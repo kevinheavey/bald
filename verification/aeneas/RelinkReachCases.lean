@@ -36,7 +36,7 @@ def row (info : Std.U8) (kind : Std.U32) (global : Option Std.Usize) : Option (L
   let ask : core.ops.function.FnMut (List Nat) Std.Usize Unit := ⟨⟨fun _ _ => ok ()⟩,fun l n => ok ((),n.val :: l)⟩
   match (input.edge core.marker.CopyUsize (T1 := Unit) (T2 := Unit) ⟨fun _ i => ok (some i)⟩ ⟨fun _ _ => ok global⟩ ask
       ⟨0#u64,0#u32,kind,0#i64⟩ (.from [symbol] (by simp; scalar_tac)) () () []).match with
-  | .ok (some _,l) => some l
+  | .ok (.Ok _,l) => some l
   | _ => none
 
 def LocalRow := row 0#u8 2#u32 (some 7#usize)

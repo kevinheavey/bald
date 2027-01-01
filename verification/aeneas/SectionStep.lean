@@ -205,19 +205,19 @@ theorem accepts {c : Config} {s : State} {x : Place.Input} : checked c s x = tru
   simp only [checked,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq,and_assoc]
 
 /-- What a call must return. -/
-def Placed (s : Step) (removed : Bool) (r : Result (Option Unit × Step)) : Prop :=
+def Placed (s : Step) (removed : Bool) (r : Result (core.result.Result Unit bald_failure.Failure × Step)) : Prop :=
   ∃ o t, r = ok (o,t) ∧
     if checked (config s) (cursors s) (input s removed) then
-      o = some () ∧ cursors t = advanceState (config s) (cursors s) (input s removed) ∧
+      o = .Ok () ∧ cursors t = advanceState (config s) (cursors s) (input s removed) ∧
         ⟨t.section.addr.val,UScalar.val (ty := .U64) t.section.offset,UScalar.val (ty := .U64) t.section.lma⟩ =
           row (config s) (cursors s) (input s removed) ∧
         t.section = {s.section with addr := t.section.addr, lma := t.section.lma, offset := t.section.offset} ∧
         config t = config s ∧ t.magic = s.magic ∧ t.relro = s.relro
-    else o = none ∧ t = s
+    else o = .Err .DoesNotFit ∧ t = s
 
 theorem refused {s : Step} {removed : Bool} (no : ¬ checked (config s) (cursors s) (input s removed)) :
-    Placed s removed (ok (none,s)) :=
-  ⟨none,s,rfl,by rw [ite_eq_right no]; exact ⟨rfl,rfl⟩⟩
+    Placed s removed (ok (.Err .DoesNotFit,s)) :=
+  ⟨.Err .DoesNotFit,s,rfl,by rw [ite_eq_right no]; exact ⟨rfl,rfl⟩⟩
 
 theorem live_iff (s : Step) (removed : Bool) : (input s removed).live = decide (s.section.size > 0#u64) := by
   simp only [input,Place.Input.live,bne,beq_eq_decide]
@@ -229,6 +229,13 @@ theorem live_iff (s : Step) (removed : Bool) : (input s removed).live = decide (
 theorem goes {α : Type} (v : α) : core.option.Try.branch (some v) = ok (.Continue v) := rfl
 theorem halts {α : Type} : core.option.Try.branch (none : Option α) = ok (.Break none) := rfl
 theorem quits {α : Type} : core.option.FromResidual.from_residual α none = ok none := rfl
+theorem okSome {α ε : Type} (v : α) (e : ε) : core.option.Option.ok_or (some v) e = ok (.Ok v) := rfl
+theorem okNone {α ε : Type} (e : ε) : core.option.Option.ok_or (none : Option α) e = ok (.Err e) := rfl
+theorem branchOk {α ε : Type} (v : α) : core.result.Result.Insts.CoreOpsTry.branch (.Ok v : core.result.Result α ε) = ok (.Continue v) := rfl
+theorem branchErr {α ε : Type} (e : ε) : core.result.Result.Insts.CoreOpsTry.branch (.Err e : core.result.Result α ε) = ok (.Break (.Err e)) := rfl
+theorem residual {α ε : Type} (e : ε) :
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual α (core.convert.FromSame ε) (.Err e) = ok (.Err e) := by
+  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]
 theorem picks {α : Type} (p : Prop) [Decidable p] (x y : α) :
     (if p then ok x else ok y : Result α) = ok (if p then x else y) := (apply_ite ok p x y).symm
 
@@ -282,22 +289,22 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
   by_cases align : (valid s.section.align.val : Prop)
   swap
   · rw [ite_eq_right align]
-    simp only [halts,quits,bind_ok]
+    simp only [okNone,branchErr,residual,bind_ok]
     exact refused fun h => align (accepts.mp h).1
   rw [ite_eq_left align]
   obtain ⟨first,gap,fv,gv,gaps⟩ := gapped s removed page
-  simp only [goes,bald_layout_merge_types.OutputSection.is_nobits,bald_elf_types.SHT_NOBITS,bind_ok]
+  simp only [okSome,branchOk,bald_layout_merge_types.OutputSection.is_nobits,bald_elf_types.SHT_NOBITS,bind_ok]
   rw [gaps]
   have dotted : s.address.val + gap.val = (cursors s).v + extra (config s) (cursors s) (input s removed) := by
     rw [gv,starts]
   rcases sum s.address gap with ⟨dot,e,dv,small⟩|⟨e,ge⟩
   swap
-  · simp only [e,lift,halts,quits,bind_ok]
+  · simp only [e,lift,okNone,branchErr,residual,bind_ok]
     exact refused fun h => by have := (accepts.mp h).2.2.1; omega
   rw [dotted] at dv small
   have tb : (input s removed).tb = if decide (s.section.sh_type = 8#u32) = true then
       s.section.flags.val.testBit 10 else false := both _ _
-  simp only [e,lift,goes,bind_ok,tlsBit,flag s.section.flags 1024#u64 10 rfl,picks,← tb,
+  simp only [e,lift,okSome,branchOk,bind_ok,tlsBit,flag s.section.flags 1024#u64 10 rfl,picks,← tb,
     bald_address_domains.Lma.new,bald_address_domains.Lma.at_vma,bald_address_domains.FileOffset.new]
   by_cases tls : (input s removed).tb = true
   · rw [ite_eq_left tls]
@@ -311,25 +318,25 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
     rcases alignUp s.section.align (core.option.Option.unwrap_or s.tbss_cursor dot) align with
       ⟨a,e₂,av,_⟩|⟨e₂,ge⟩
     swap
-    · simp only [e₂,halts,quits,bind_ok]
+    · simp only [e₂,okNone,branchErr,residual,bind_ok]
       exact refused fun h => by have := (accepts.mp h).2.2.2.1; omega
     rw [← where_] at av
     rcases sum a s.section.size with ⟨z,e₃,zv,fits⟩|⟨e₃,ge⟩
     swap
-    · simp only [e₂,e₃,goes,halts,quits,bind_ok]
+    · simp only [e₂,e₃,okSome,okNone,branchOk,branchErr,residual,bind_ok]
       exact refused fun h => by have := (accepts.mp h).2.2.2.1; rw [av] at ge; simp only [input] at this ge; omega
-    simp only [e₂,e₃,goes,bind_ok]
+    simp only [e₂,e₃,okSome,branchOk,bind_ok]
     have yes : checked (config s) (cursors s) (input s removed) = true :=
       accepts.mpr ⟨align,page,small,by rw [← av]; exact fits,.inl nobits⟩
     cases removed
-    · refine ⟨some (),_,rfl,?_⟩
+    · refine ⟨.Ok (),_,rfl,?_⟩
       rw [ite_eq_left yes]
       refine ⟨rfl,?_,?_,rfl,rfl,rfl,rfl⟩
       · rw [advance_tls rfl tls,← av]
         exact congrArg (fun n => {cursors s with tls := some n}) zv
       · simp only [row,pos,nobits,ite_true,← av]
         rfl
-    · refine ⟨some (),_,rfl,?_⟩
+    · refine ⟨.Ok (),_,rfl,?_⟩
       rw [ite_eq_left yes]
       refine ⟨rfl,?_,?_,rfl,rfl,rfl,rfl⟩
       · exact (Place.removed rfl).symm
@@ -365,19 +372,19 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
   rw [begun]
   rcases start with ⟨a,rfl,av⟩|⟨rfl,ge⟩
   swap
-  · simp only [halts,quits,bind_ok]
+  · simp only [okNone,branchErr,residual,bind_ok]
     exact refused fun h => by have := (accepts.mp h).2.2.2.1; omega
-  simp only [goes,bind_ok]
+  simp only [okSome,branchOk,bind_ok]
   rcases alignUp s.section.align a align with ⟨v,e₂,vv,_⟩|⟨e₂,ge⟩
   swap
-  · simp only [e₂,halts,quits,bind_ok]
+  · simp only [e₂,okNone,branchErr,residual,bind_ok]
     exact refused fun h => by have := (accepts.mp h).2.2.2.1; rw [av] at ge; omega
   rw [av,← where_] at vv
   rcases sum v s.section.size with ⟨z,e₃,zv,fits⟩|⟨e₃,ge⟩
   swap
-  · simp only [e₂,e₃,goes,halts,quits,bind_ok]
+  · simp only [e₂,e₃,okSome,okNone,branchOk,branchErr,residual,bind_ok]
     exact refused fun h => by have := (accepts.mp h).2.2.2.1; rw [vv] at ge; simp only [input] at this ge; omega
-  simp only [e₂,e₃,goes,bind_ok]
+  simp only [e₂,e₃,okSome,branchOk,bind_ok]
   have nb : decide (s.section.sh_type = 8#u32) = (input s removed).nobits := rfl
   rw [nb]
   have near : s.address.val ≤ v.val := by
@@ -417,9 +424,9 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
   rw [got]
   rcases files with ⟨f,g,rfl,fp,gp,room⟩|⟨rfl,no⟩
   swap
-  · simp only [halts,quits,bind_ok]
+  · simp only [okNone,branchErr,residual,bind_ok]
     exact refused fun h => no (accepts.mp h).2.2.2.2
-  simp only [goes,bind_ok]
+  simp only [okSome,branchOk,bind_ok]
   have yes : checked (config s) (cursors s) (input s removed) = true :=
     accepts.mpr ⟨align,page,small,by rw [← vv]; exact fits,room⟩
   cases removed
@@ -448,7 +455,7 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
       simp only [none_,same]
       exact extending _ _ _ _ _
     rw [extends_]
-    refine ⟨some (),_,rfl,?_⟩
+    refine ⟨.Ok (),_,rfl,?_⟩
     rw [ite_eq_left yes]
     refine ⟨rfl,?_,?_,rfl,rfl,rfl,rfl⟩
     · rw [advance_run rfl tls,← vv,← pv,← gp,← fv]
@@ -457,7 +464,7 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
       · simp only [cursors,ite_true,Option.map_some,maybe,zv]
         rfl
     · rw [row,← fp,← vv]
-  · refine ⟨some (),_,rfl,?_⟩
+  · refine ⟨.Ok (),_,rfl,?_⟩
     rw [ite_eq_left yes]
     refine ⟨rfl,(Place.removed rfl).symm,?_,rfl,rfl,rfl,rfl⟩
     rw [row,← fp,← vv]
@@ -468,7 +475,7 @@ theorem placed_exactly (s : Step) (removed : Bool) (page : valid s.page.val) :
 starts at or after both cursors, and has its bytes on that mapping. The next
 cursors keep the property, so it holds along a segment of any length. -/
 theorem placed_safely (s t : Step) (removed : Bool) (page : valid s.page.val)
-    (from_ : Coherent (config s) (cursors s)) (run : place_label s removed = ok (some (),t)) :
+    (from_ : Coherent (config s) (cursors s)) (run : place_label s removed = ok (.Ok (),t)) :
     Safe (config s) (cursors s) (input s removed) (row (config s) (cursors s) (input s removed)) ∧
       t.section.addr.val = addr (config s) (cursors s) (input s removed) ∧
       cursors t = advanceState (config s) (cursors s) (input s removed) ∧
@@ -549,7 +556,7 @@ theorem lands_at_cursors (s : Step) (page : valid s.page.val) (align : valid s.s
     (after : s.segment_address.val ≤ s.address.val)
     (line : s.offset.val + s.segment_address.val = s.address.val + s.segment_offset.val)
     (fits : s.address.val + s.section.size.val < bound ∧ s.offset.val + s.section.size.val < bound) :
-    ∃ t, place_label s false = ok (some (),t) ∧ t.section.addr = s.address ∧
+    ∃ t, place_label s false = ok (.Ok (),t) ∧ t.section.addr = s.address ∧
       UScalar.val (ty := .U64) t.section.offset = s.offset.val ∧
       t.address.val = s.address.val + s.section.size.val ∧ t.offset.val = s.offset.val + s.section.size.val := by
   have tls : (input s false).tb = false := by rw [Place.Input.tb,tls_both,regular,Bool.and_false]

@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_c2_artifacts::profile::digest;
 use bald_env::CacheMode;
+use bald_failure::Failure;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -127,43 +128,45 @@ impl Cache {
             *owners = table;
         } else if let (Some(selection), Some(bytes)) = (self.selection, object) {
             // A cache failure must never fail the link.
-            self.store(selection, bytes, owners);
+            let _ = self.store(selection, bytes, owners);
         }
         Ok(())
     }
 
-    fn store(&self, selection: Digest, object: &[u8], owners: &[u8]) -> Option<()> {
-        let path = self.path.as_ref()?;
+    fn store(&self, selection: Digest, object: &[u8], owners: &[u8]) -> Result<(), Failure> {
+        let path = self.path.as_ref().ok_or(Failure::Unproven)?;
         let exists = match fs::symlink_metadata(path) {
             Ok(meta) if meta.is_file() => {
                 let mut magic = [0; 8];
-                File::open(path).ok()?.read_exact(&mut magic).ok()?;
+                File::open(path).map_err(|_| Failure::Io)?.read_exact(&mut magic).map_err(|_| Failure::Io)?;
                 if &magic != MAGIC && &magic != b"BC2PGO01" {
-                    return None;
+                    return Err(Failure::Malformed);
                 }
                 true
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            _ => return None,
+            _ => return Err(Failure::Io),
         };
         if !exists {
             bald_default_cache::prepare_cache_directory(path, &self.output);
         }
-        let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(path.parent().ok_or(Failure::Unproven)?).map_err(|_| Failure::Io)?;
         let profile = match &self.database {
-            Some(db) => digest(db, Some(path))?,
+            Some(db) => digest(db, Some(path)).ok_or(Failure::Unproven)?,
             None => [0; 16],
         };
         let header = [MAGIC.as_slice(), &selection, &profile, &checksum(selection, profile, object, owners)].concat();
-        temp.write_all(&header).ok()?;
-        temp.write_all(&u32::try_from(object.len()).ok()?.to_le_bytes()).ok()?;
-        temp.write_all(object).ok()?;
-        temp.write_all(owners).ok()?;
+        temp.write_all(&header).map_err(|_| Failure::Io)?;
+        temp.write_all(&u32::try_from(object.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes())
+            .map_err(|_| Failure::Io)?;
+        temp.write_all(object).map_err(|_| Failure::Io)?;
+        temp.write_all(owners).map_err(|_| Failure::Io)?;
         if exists {
-            temp.persist(path).ok()?;
+            temp.persist(path).map_err(|_| Failure::Io)?;
         } else {
-            temp.persist_noclobber(path).ok()?;
+            temp.persist_noclobber(path).map_err(|_| Failure::Io)?;
         }
-        Some(())
+        Ok(())
     }
 }

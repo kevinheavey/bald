@@ -5,6 +5,7 @@
 
 use crate::names::Name;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 
 /// One resource. `order` is its place among the data where that isn't the
 /// order of the tree.
@@ -74,14 +75,14 @@ fn offset(at: usize) -> Option<u32> {
 
 /// The entry at `at` for a directory at `child`. One with a string gets its
 /// name later.
-fn entry(out: &mut [u8], at: usize, name: &Name, child: usize) -> Option<()> {
+fn entry(out: &mut [u8], at: usize, name: &Name, child: usize) -> Result<(), Failure> {
     let id = match name {
         Name::Id(id) => *id,
         Name::String(_) => 0,
     };
     put32(out, at, id);
-    put32(out, at + 4, offset(child)? | 0x8000_0000);
-    Some(())
+    put32(out, at + 4, offset(child).ok_or(Failure::DoesNotFit)? | 0x8000_0000);
+    Ok(())
 }
 
 fn is_text(name: &Name) -> bool {
@@ -118,66 +119,66 @@ fn name_level(
     leaves: &mut Vec<Data>,
     (typ, names): (usize, &[Named<'_>]),
     at: usize,
-) -> Option<()> {
+) -> Result<(), Failure> {
     for index in 0..names.len() {
         let name = &names[index];
         let at = at + 16 + index * 8;
-        let child = directory(out, name.leaves.len(), 0)?;
+        let child = directory(out, name.leaves.len(), 0).ok_or(Failure::DoesNotFit)?;
         entry(out, at, name.name, child)?;
         note(texts, name.name, Text { at, order: name.order, typ, name: index + 1 });
         language_level(leaves, &name.leaves, (typ, index), child);
     }
-    Some(())
+    Ok(())
 }
 
 /// Adds an entry for the data of each leaf and leads the leaf there. Then
 /// the field that leads to the data is the first word of that entry, an
 /// offset until relocated.
-fn data_entries(out: &mut Vec<u8>, types: &[Typed<'_>], leaves: &mut [Data], codepages: bool) -> Option<()> {
+fn data_entries(out: &mut Vec<u8>, types: &[Typed<'_>], leaves: &mut [Data], codepages: bool) -> Result<(), Failure> {
     for index in 0..leaves.len() {
         let data = &leaves[index];
         let leaf = &types[data.typ].names[data.name].leaves[data.leaf];
         let place = out.len();
-        out.resize(place.checked_add(16)?, 0);
+        out.resize(place.checked_add(16).ok_or(Failure::DoesNotFit)?, 0);
         put32(out, data.at, leaf.language);
-        put32(out, data.at + 4, offset(place)?);
-        put32(out, place + 4, u32::try_from(leaf.data.len()).ok()?);
+        put32(out, data.at + 4, offset(place).ok_or(Failure::DoesNotFit)?);
+        put32(out, place + 4, u32::try_from(leaf.data.len()).map_err(|_| Failure::DoesNotFit)?);
         // GNU ld keeps each leaf's code page; lld's writer stores zero.
         put32(out, place + 8, if codepages { leaf.codepage } else { 0 });
         leaves[index].at = place;
     }
-    Some(())
+    Ok(())
 }
 
-fn string(out: &mut Vec<u8>, at: usize, name: &Name) -> Option<()> {
-    let Name::String(chars) = name else { return Some(()) };
-    let place = offset(out.len())?;
+fn string(out: &mut Vec<u8>, at: usize, name: &Name) -> Result<(), Failure> {
+    let Name::String(chars) = name else { return Ok(()) };
+    let place = offset(out.len()).ok_or(Failure::DoesNotFit)?;
     put32(out, at, place | 0x8000_0000);
-    out.extend_from_slice(&u16::try_from(chars.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(&u16::try_from(chars.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
     for ch in chars {
         out.extend_from_slice(&ch.to_le_bytes());
     }
-    Some(())
+    Ok(())
 }
 
-fn strings(out: &mut Vec<u8>, types: &[Typed<'_>], texts: &[Text]) -> Option<()> {
+fn strings(out: &mut Vec<u8>, types: &[Typed<'_>], texts: &[Text]) -> Result<(), Failure> {
     for text in texts {
         let typ = &types[text.typ];
         string(out, text.at, if text.name == 0 { typ.name } else { typ.names[text.name - 1].name })?;
     }
-    Some(())
+    Ok(())
 }
 
-fn pad(out: &mut Vec<u8>, align: usize) -> Option<()> {
-    out.resize(out.len().checked_next_multiple_of(align)?, 0);
-    Some(())
+fn pad(out: &mut Vec<u8>, align: usize) -> Result<(), Failure> {
+    out.resize(out.len().checked_next_multiple_of(align).ok_or(Failure::DoesNotFit)?, 0);
+    Ok(())
 }
 
 /// Each resource's data is eight-byte padded.
-fn contents(out: &mut Vec<u8>, types: &[Typed<'_>], entries: &[Data]) -> Option<()> {
+fn contents(out: &mut Vec<u8>, types: &[Typed<'_>], entries: &[Data]) -> Result<(), Failure> {
     for entry in entries {
         pad(out, 8)?;
-        let place = u32::try_from(out.len()).ok()?;
+        let place = u32::try_from(out.len()).map_err(|_| Failure::DoesNotFit)?;
         put32(out, entry.at, place);
         out.extend_from_slice(types[entry.typ].names[entry.name].leaves[entry.leaf].data);
     }
@@ -192,17 +193,17 @@ fn directories(
     leaves: &mut Vec<Data>,
     types: &[Typed<'_>],
     gnu: bool,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let mut named = 0;
     for typ in types {
         named += usize::from(is_text(typ.name));
     }
-    let root = directory(out, types.len(), named)?;
+    let root = directory(out, types.len(), named).ok_or(Failure::DoesNotFit)?;
     let mut places = Vec::with_capacity(types.len());
     for index in 0..types.len() {
         let typ = &types[index];
         let at = root + 16 + index * 8;
-        let child = type_directory(out, &typ.names)?;
+        let child = type_directory(out, &typ.names).ok_or(Failure::DoesNotFit)?;
         entry(out, at, typ.name, child)?;
         note(texts, typ.name, Text { at, order: typ.order, typ: index, name: 0 });
         places.push(child);
@@ -215,7 +216,7 @@ fn directories(
             name_level(out, texts, leaves, (index, &types[index].names), places[index])?;
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// The directory, and the places in it that hold the address of data. GNU
@@ -225,9 +226,9 @@ pub fn write(types: &[Typed<'_>], gnu: bool) -> Option<(Vec<u8>, Vec<usize>)> {
     let mut out = Vec::new();
     let mut texts = Vec::new();
     let mut leaves = Vec::new();
-    directories(&mut out, &mut texts, &mut leaves, types, gnu)?;
-    pad(&mut out, 4)?;
-    data_entries(&mut out, types, &mut leaves, gnu)?;
+    directories(&mut out, &mut texts, &mut leaves, types, gnu).ok()?;
+    pad(&mut out, 4).ok()?;
+    data_entries(&mut out, types, &mut leaves, gnu).ok()?;
     let mut relocations = Vec::with_capacity(leaves.len());
     for leaf in &leaves {
         relocations.push(leaf.at);
@@ -237,11 +238,11 @@ pub fn write(types: &[Typed<'_>], gnu: bool) -> Option<(Vec<u8>, Vec<usize>)> {
         leaves.sort_by_key(|leaf| leaf.order);
     }
     // LLD and GNU ld store name strings after every data entry.
-    strings(&mut out, types, &texts)?;
+    strings(&mut out, types, &texts).ok()?;
     // LLD's separate .rsrc$02 contribution begins at sixteen-byte alignment.
     if !gnu {
-        pad(&mut out, 16)?;
+        pad(&mut out, 16).ok()?;
     }
-    contents(&mut out, types, &leaves)?;
+    contents(&mut out, types, &leaves).ok()?;
     Some((out, relocations))
 }

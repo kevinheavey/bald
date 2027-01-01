@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 use bald_relink_reuse::Session;
 use bald_relink_state_map::{Tree, empty};
 use std::collections::BTreeMap;
@@ -114,15 +115,16 @@ impl<'a> Overrides<'a> {
             .map(|(key, bytes)| Some((key as u64, Target::decode(&bytes)?)))
             .collect()
     }
-    pub fn set(&mut self, main: &mut Tree<'_>, offset: u64, current: Target) -> Option<()> {
-        let mut record = Record::decode(&main.get(key(offset))??)?;
+    pub fn set(&mut self, main: &mut Tree<'_>, offset: u64, current: Target) -> Result<(), Failure> {
+        let mut record = Record::decode(&main.get(key(offset)).ok_or(Failure::Malformed)?.ok_or(Failure::Malformed)?)
+            .ok_or(Failure::Malformed)?;
         if record.current == current {
-            return Some(());
+            return Ok(());
         }
         for &owner in &record.owners {
             let at = owner_key(owner, offset);
             if current == record.baseline {
-                if self.tree.get(at)?.is_some() {
+                if self.tree.get(at).ok_or(Failure::Malformed)?.is_some() {
                     self.tree.set(at, None)?;
                 }
             } else {
@@ -130,13 +132,13 @@ impl<'a> Overrides<'a> {
             }
         }
         record.current = current;
-        main.set(key(offset), Some(&record.encode()?))
+        main.set(key(offset), Some(&record.encode().ok_or(Failure::Malformed)?))
     }
-    pub fn finish(self, main: &mut Tree<'_>) -> Option<()> {
+    pub fn finish(self, main: &mut Tree<'_>) -> Result<(), Failure> {
         if self.tree.root() != self.original {
             main.set(OVERRIDES_KEY, Some(&self.tree.root()))?;
         }
-        Some(())
+        Ok(())
     }
 }
 pub fn empty_overrides() -> Vec<u8> {

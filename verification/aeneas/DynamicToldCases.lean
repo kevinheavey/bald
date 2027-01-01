@@ -10,7 +10,7 @@ def ToldPlace : Option (List (Nat × Nat)) :=
     let look (tag : Std.U64) := if tag = 5#u64 then some (16#u64,6#u64) else none
     ⟨⟨⟨fun _ tag => ok (look tag)⟩,fun _ tag => ok (look tag,())⟩,fun _ tag => ok (look tag)⟩
   match (bald_elf_replace_image_dynamic.tell get () ⟨.new _,.new _⟩ (.from [(5#i64,some 9#u64),(7#i64,none)] (by simp; scalar_tac))).match with
-  | .ok (some _,w) => some (w.bytes.val.map fun w => (w.1.val,(w.2.val.map (·.val)).headD 0))
+  | .ok (.Ok _,w) => some (w.bytes.val.map fun w => (w.1.val,(w.2.val.map (·.val)).headD 0))
   | _ => none
 
 end DynamicToldCases

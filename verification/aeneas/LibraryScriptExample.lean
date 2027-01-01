@@ -124,7 +124,7 @@ theorem directories : ∃ after n, Gathers files "" false ["/x"] 64 n [] said af
 
 /-- **Bald's reader takes the same from it**: `keeps`, `gather_run` and `source_run` together. -/
 theorem taken : ∃ text items g after, raw text.val = script.toByteArray.data.toList ∧ bald_library_script.read text = ok (some items) ∧
-    bald_library_script.gather (parts.Reader.Insts.Bald_library_scriptGatherUsize (disk files "" false ["/x"])) g text = ok (some (),after) ∧
+    bald_library_script.gather (parts.Reader.Insts.Bald_library_scriptGatherUsize (disk files "" false ["/x"])) g text = ok (.Ok (),after) ∧
       (made after.parts).1 = marks 0 (left.flatMap saying) := by
   obtain ⟨ts,words_,commands_⟩ := parsed
   obtain ⟨text,items,bytes_,reads,count_,views⟩ := source_run (room _ (by decide +kernel)) words_ commands_ (by decide)

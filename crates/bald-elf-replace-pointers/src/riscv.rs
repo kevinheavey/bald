@@ -1,10 +1,12 @@
 //! RISC-V's references to a function: what a link leaves of each.
-use super::{Found, Known, Move, Section, distance};
+use super::{Found, Move, Section, distance, require};
 use bald_elf_replace_elf::Rela;
 use bald_elf_types::{
     R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_GOT_HI20, R_RISCV_HI20, R_RISCV_LO12_I, R_RISCV_LO12_S,
     R_RISCV_NONE, R_RISCV_PCREL_HI20, R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_PLT32,
 };
+use bald_failure::Done;
+use bald_failure::Failure::{self, DoesNotFit, Unproven};
 
 /// Whether the low parts of a reference name this one's label, a local
 /// symbol of the object.
@@ -27,8 +29,9 @@ fn high(word: u32) -> i64 {
     i64::from((word & 0xffff_f000).cast_signed())
 }
 
-fn with_high(word: u32, value: i64) -> Option<u32> {
-    Some(word & 0xfff | i32::try_from(value.wrapping_add(0x800)).ok()?.cast_unsigned() & 0xffff_f000)
+fn with_high(word: u32, value: i64) -> Result<u32, Failure> {
+    let high = i32::try_from(value.wrapping_add(0x800)).map_err(|_| DoesNotFit)?;
+    Ok(word & 0xfff | high.cast_unsigned() & 0xffff_f000)
 }
 
 /// Whether `word` is an instruction with such a low part: one the link
@@ -47,72 +50,72 @@ pub(super) fn field(
     (rela, at): (Rela, usize),
     (to, index): (&Move<'_>, usize),
     found: &mut Found,
-) -> Known {
+) -> Done {
     let placed = section.placed;
     let (was, now) = to.values(rela.addend);
     let word = || placed.instruction(at);
     match rela.kind {
-        R_RISCV_NONE => Some(()),
+        R_RISCV_NONE => Ok(()),
         R_RISCV_64 => {
             found.words.push((placed.address_of(at), was, now, index));
-            Some(())
+            Ok(())
         }
         R_RISCV_32 if !section.pie => {
-            (u64::from(word()?) == was).then_some(())?;
-            placed.put(found, at, &u32::try_from(now).ok()?.to_le_bytes());
-            Some(())
+            require(u64::from(word()?) == was)?;
+            placed.put(found, at, &u32::try_from(now).map_err(|_| DoesNotFit)?.to_le_bytes());
+            Ok(())
         }
         R_RISCV_32_PCREL | R_RISCV_PLT32 => distance(placed, at, (was, now), found),
         R_RISCV_HI20 if !section.pie => {
             // lui
             let value = |address: u64| with_high(0, address.cast_signed());
-            (word()? & 0x7f == 0x37 && high(word()?) as u32 == value(was)?).then_some(())?;
+            require(word()? & 0x7f == 0x37 && high(word()?) as u32 == value(was)?)?;
             placed.put(found, at, &with_high(word()?, now.cast_signed())?.to_le_bytes());
-            Some(())
+            Ok(())
         }
         R_RISCV_LO12_I | R_RISCV_LO12_S if !section.pie => {
             let stores = rela.kind == R_RISCV_LO12_S;
             // (Relaxed, it adds to a register that never changes.)
             let relaxed = matches!(word()? >> 15 & 31, 0 | 3);
             let holds = low(word()?, stores) & 0xfff == was.cast_signed() & 0xfff;
-            (whole(word()?, stores) && !relaxed && holds).then_some(())?;
+            require(whole(word()?, stores) && !relaxed && holds)?;
             placed.put(found, at, &with_low(word()?, stores, now.cast_signed()).to_le_bytes());
-            Some(())
+            Ok(())
         }
         R_RISCV_PCREL_HI20 | R_RISCV_GOT_HI20 => {
             // auipc, and what adds to it.
             let word = word()?;
-            (word & 0x7f == 0x17).then_some(())?;
-            let (label, place) = (section.label?, placed.address_of(at));
+            require(word & 0x7f == 0x17)?;
+            let (label, place) = (section.label.ok_or(Unproven)?, placed.address_of(at));
             let base = place.wrapping_add_signed(high(word));
             let mut parts = Vec::new();
             for n in 0..section.count {
                 let part = (section.rows)(n);
                 let stores = part.kind == R_RISCV_PCREL_LO12_S;
                 if (stores || part.kind == R_RISCV_PCREL_LO12_I) && label(part.sym) == Some(rela.offset) {
-                    let at = placed.at(part.offset)?;
+                    let at = placed.at(part.offset).ok_or(Unproven)?;
                     let word = placed.instruction(at)?;
-                    whole(word, stores).then_some(())?;
+                    require(whole(word, stores))?;
                     parts.push((at, word, stores, base.wrapping_add_signed(low(word, stores))));
                 }
             }
-            let &(_, first, _, target) = parts.first()?;
-            parts.iter().all(|part| part.3 == target).then_some(())?;
+            let &(_, first, _, target) = parts.first().ok_or(Unproven)?;
+            require(parts.iter().all(|part| part.3 == target))?;
             // ld, of the slot.
             if rela.kind == R_RISCV_GOT_HI20 && first & 0x707f == 0x3003 {
-                parts.iter().all(|part| part.1 & 0x707f == 0x3003).then_some(())?;
+                require(parts.iter().all(|part| part.1 & 0x707f == 0x3003))?;
                 found.words.push((target, to.was, to.now, index));
-                return Some(());
+                return Ok(());
             }
-            (target == was).then_some(())?;
+            require(target == was)?;
             let distance = now.wrapping_sub(place).cast_signed();
             placed.put(found, at, &with_high(word, distance)?.to_le_bytes());
             for (at, word, stores, _) in parts {
                 placed.put(found, at, &with_low(word, stores, distance).to_le_bytes());
             }
-            Some(())
+            Ok(())
         }
-        _ => None,
+        _ => Err(Unproven),
     }
 }
 
@@ -130,5 +133,5 @@ fn both_parts_of_a_distance_make_it_again() {
             assert_eq!(high(first) + low(second, stores), distance);
         }
     }
-    assert!(with_high(auipc, i64::from(i32::MAX)).is_none());
+    assert!(with_high(auipc, i64::from(i32::MAX)).is_err());
 }

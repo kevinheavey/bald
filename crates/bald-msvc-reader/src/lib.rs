@@ -182,13 +182,13 @@ impl Reader<'_, '_> {
             self.types = types;
             self.type_len = type_len;
             let start = self.state.arena.text.len();
-            self.state.arena.push(self.input, base)?;
+            self.state.arena.push(self.input, base).ok()?;
             self.state.arena.text.push('<');
             for i in mark..self.state.parts.len() {
                 if i != mark {
                     self.state.arena.text.push_str(", ");
                 }
-                self.state.arena.push(self.input, self.state.parts[i])?;
+                self.state.arena.push(self.input, self.state.parts[i]).ok()?;
             }
             self.state.arena.text.push('>');
             self.state.parts.truncate(mark);
@@ -288,7 +288,7 @@ impl Reader<'_, '_> {
             if i + 1 != self.state.parts.len() {
                 self.state.arena.text.push_str("::");
             }
-            self.state.arena.push(self.input, self.state.parts[i])?;
+            self.state.arena.push(self.input, self.state.parts[i]).ok()?;
         }
         self.state.parts.truncate(mark);
         let n = self.state.arena.finish(start)?;
@@ -360,7 +360,7 @@ impl Reader<'_, '_> {
     fn render(&mut self, id: Id, name: Name) -> Result<Name> {
         let State { arena, scratch, .. } = &mut *self.state;
         scratch.clear();
-        arena.render(self.input, id, arena.name(self.input, name), scratch)?;
+        arena.render(self.input, id, arena.name(self.input, name), scratch).ok()?;
         let start = arena.text.len();
         arena.text.push_str(scratch);
         arena.finish(start)

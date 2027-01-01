@@ -182,14 +182,14 @@ theorem skip_exact {r : Reader} {s : At} (h : Reads r s) (n : Std.Usize) :
   by_cases fits : n.val ≤ s.rest.length
   · obtain ⟨t,q,run,tv,add,wadd,isq⟩ := yes (by omega)
     refine ⟨(.Ok (),{ r with cursor := { r.cursor with position := q } }),?_,?_⟩
-    · simp only [run,bind_ok,core.option.Try.branch,add,wadd,lift,uncurry,core.option.Option.ok_or_else,core.option.Option.map,
+    · simp only [run,bind_ok,core.option.Try.branch,add,wadd,lift,uncurry,core.option.Option.ok_or,core.result.Result.map_err,core.option.Option.map,
         bald_eh_frame_read.bald_binary_read.Cursor.skip.closure.Insts.CoreOpsFunctionFnOnceTupleShared1SliceU8Tuple.call_once,bind_tc_ok]
     · rw [ite_eq_left fits]
       exact ⟨trivial,moved h q n.val isq fits⟩
   · obtain ⟨e,fail,is⟩ := fail_exact h .Truncated
     refine ⟨(.Err e,r),?_,?_⟩
-    · simp only [no (by omega),bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry,core.option.Option.ok_or_else,
-        core.option.Option.map,Reader.skip.closure.Insts.CoreOpsFunctionFnOnceTupleCieError.call_once,fail,bind_tc_ok]
+    · simp only [no (by omega),bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry,core.option.Option.ok_or,
+        core.result.Result.map_err,core.option.Option.map,Reader.skip.closure.Insts.CoreOpsFunctionFnOnceTupleFailureCieError.call_once,fail,bind_tc_ok]
     · rw [ite_eq_right fits]; exact is
 
 theorem byte_exact {r : Reader} {s : At} (h : Reads r s) :

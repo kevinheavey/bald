@@ -9,6 +9,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
+use bald_failure::Failure;
 use bald_macho_incr_slots_state::atom_slots::{Atoms, WIDTH};
 
 pub mod debug_names;
@@ -294,8 +295,8 @@ impl Snapshot {
     }
 
     /// Replace the snapshot at `path` atomically.
-    pub fn save(&self, path: &std::path::Path) -> Option<()> {
-        bald_atomic_write::replace(path, &self.encode()).ok()
+    pub fn save(&self, path: &std::path::Path) -> Result<(), Failure> {
+        bald_atomic_write::replace(path, &self.encode()).map_err(|_| Failure::Io)
     }
 }
 

@@ -40,9 +40,11 @@ instance : Calls Unit where
   function12 := ok 9#u64
   function13 := ok
   function14 := ok
-  function15 _ _ _ t := ok (some (),t)
+  function15 _ _ _ t := ok (.Ok (),t)
   function16 I _ d n p := parts I n.val p n.val d
 
+/-- Whether a step that yields nothing succeeded. -/
+def succeeded (r : core.result.Result Unit bald_failure.Failure) : Option Unit := match r with | .Ok u => some u | .Err _ => none
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def bytes (n : Nat) : Slice Std.U8 := Slice.from ((List.replicate n 0#u8).take 9000) (by have := List.length_take_le 9000 (List.replicate n 0#u8); scalar_tac)
 def edit (s : Slice Std.U8) (at_ : Nat) (b : Std.U8) : Slice Std.U8 := Slice.from (s.val.set at_ b) (by simp)
@@ -117,7 +119,7 @@ def DigestKind := got do
 def NotesSealed := got do
   let d := [(72,8456 % 256),(73,8456 / 256),(80,3),(8456,1),(8457,2),(8458,3)].foldl set (bytes 8459)
   let (o,e) ← seal_notes (σ := Unit) d
-  ok (o.map fun _ => (List.range 4).map fun i => (e.val.getD (40 + i) 0#u8).val)
+  ok (succeeded o |>.map fun _ => (List.range 4).map fun i => (e.val.getD (40 + i) 0#u8).val)
 
 /-- A file note whose path is the byte 65, in 40 bytes after the counts. -/
 def note : Result (Slice Std.U8) := do
@@ -185,10 +187,10 @@ def ImageEntry := got do
   | none => ok none
   | some (rows,_) =>
     let (o,d) ← write_entries (σ := Unit) (blank 8700) one rows.deref 8608#usize
-    ok (o.map fun _ => (at_ d (8456 + 120) 3,at_ d 8608 2))
+    ok (succeeded o |>.map fun _ => (at_ d (8456 + 120) 3,at_ d 8608 2))
 
-def fills : core.ops.function.FnOnce Nat (Slice Std.U8) (Option Unit × Slice Std.U8) :=
-  ⟨fun n t => ok (some (),.from (t.val.map fun _ => ⟨BitVec.ofNat 8 n⟩) (by simp))⟩
+def fills : core.ops.function.FnOnce Nat (Slice Std.U8) (core.result.Result Unit bald_failure.Failure × Slice Std.U8) :=
+  ⟨fun n t => ok (.Ok (),.from (t.val.map fun _ => ⟨BitVec.ofNat 8 n⟩) (by simp))⟩
 /-- The encoded tables in the part of the file that starts at 8616. -/
 def ImageCopy := got do
   let o ← places 8608#usize
@@ -196,7 +198,7 @@ def ImageCopy := got do
   | none => ok none
   | some row =>
     let (o,d) ← fill (σ := Unit) fills fills fills (blank 48) 8616#usize input row 7 8 9
-    ok (o.map fun _ => at_ d 24 20)
+    ok (succeeded o |>.map fun _ => at_ d 24 20)
 
 /-! ### Merged fragments -/
 
@@ -219,7 +221,7 @@ def PlanOrder := planOf [part 2 true]
 /-- Some bytes of the blob. -/
 def stored (secs : List MergeScanSec) (size : Std.Usize) (spots : List Nat) : Option (List Nat) :=
   match (MergeScanEncodePlan.encode_into ⟨fitted secs,1#u32,8#u32,size⟩ (fitted (List.replicate size.val 0xa5#u8))).match with
-  | .ok (some _,b) => some (spots.map fun i => (b.val.getD i 0#u8).val)
+  | .ok (.Ok _,b) => some (spots.map fun i => (b.val.getD i 0#u8).val)
   | _ => none
 
 /-- The top byte of the width tag needs the second hash of every section. -/
@@ -231,7 +233,7 @@ def OPT2 := stored [part 1 true] 68#usize [12,16,28,66]
 /-- A buffer one byte longer than the plan. -/
 def BlobLength : Option Bool :=
   match (MergeScanEncodePlan.encode_into ⟨fitted [part 1 true],1#u32,8#u32,68#usize⟩ (fitted (List.replicate 69 0#u8))).match with
-  | .ok (r,_) => some r.isSome
+  | .ok (r,_) => some (succeeded r).isSome
   | _ => none
 
 /-! ### The whole file -/

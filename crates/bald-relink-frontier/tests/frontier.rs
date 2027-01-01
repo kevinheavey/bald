@@ -85,7 +85,7 @@ fn missing_publication_and_invalid_entries_are_not_empty_proofs() {
     assert!(initial(&s, vec![(1, vec![1]), (1, vec![2])]).is_none());
     assert!(initial(&s, vec![(1, vec![])]).is_none());
     let mut tree = Frontier::new(&s, empty()).unwrap();
-    assert!(tree.set(1, Some(&[])).is_none());
+    assert!(tree.set(1, Some(&[])).is_err());
     assert_eq!(tree.first(), Some(None));
     tree.set(u128::MAX, Some(&[1])).unwrap();
     let root = tree.root();

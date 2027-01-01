@@ -4,6 +4,7 @@ use crate::cache::{Artifact, Cache};
 use anyhow::{Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Originals, Resolver};
 use bald_c2_symbols::reuse::Fingerprint;
+use bald_failure::Failure;
 use std::collections::VecDeque;
 use std::path::Path;
 
@@ -57,11 +58,11 @@ impl<'a, R: Resolver> Session<'a, R> {
         Ok(Some(Generated { selection, object: None, owners: Vec::new() }))
     }
 
-    pub fn save(self, output: &Path) -> Option<()> {
+    pub fn save(self, output: &Path) -> Result<(), Failure> {
         if self.recorded.is_empty() {
-            return None;
+            return Err(Failure::Unproven);
         }
-        self.artifact?.save(output, &self.recorded)
+        self.artifact.ok_or(Failure::Unproven)?.save(output, &self.recorded)
     }
 }
 
@@ -171,7 +172,7 @@ mod tests {
         fs::write(&path, b"unrelated data").unwrap();
         session.artifact = Some(Artifact::selection(path.clone(), [1; 16]));
         session.recorded = trace;
-        assert!(session.save(&path).is_none());
+        assert!(session.save(&path).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"unrelated data");
     }
 }

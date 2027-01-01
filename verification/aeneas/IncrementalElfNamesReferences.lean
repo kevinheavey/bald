@@ -26,8 +26,8 @@ def emit (strings : Strings) (site : Site) : Target → Option Use
   | .Section _ => none
 
 def collect (strings : Strings) (site : Site) :
-    core.ops.function.FnMut (List Use) Target (Option Unit) :=
-  let add := fun (xs : List Use) t => (some (),xs ++ (emit strings site t).toList)
+    core.ops.function.FnMut (List Use) Target SectionTargets.Answer :=
+  let add := fun (xs : List Use) t => (.Ok (),xs ++ (emit strings site t).toList)
   ⟨⟨fun xs t => ok (add xs t).1⟩,fun xs t => ok (add xs t)⟩
 
 def walk (strings : Strings) (site : Site) (sec : Section) :=
@@ -37,10 +37,10 @@ def emitted (strings : Strings) (site : Site) (sec : Section) : List Use :=
   (sec.relas.val.flatMap (SectionTargets.targets sec.index sec.symbols.val)).filterMap (emit strings site)
 
 theorem walk_exact (strings : Strings) (site : Site) (sec : Section) :
-    walk strings site sec = ok (some (),emitted strings site sec) := by
+    walk strings site sec = ok (.Ok (),emitted strings site sec) := by
   have all (ts : List Target) (xs : List Use) :
       SectionTargets.told (collect strings site) xs ts =
-        ok (some (),xs ++ ts.filterMap (emit strings site)) := by
+        ok (.Ok (),xs ++ ts.filterMap (emit strings site)) := by
     induction ts generalizing xs with
     | nil => simp [SectionTargets.told]
     | cons t ts ih =>
@@ -62,7 +62,7 @@ def Refers (strings : Strings) (site : Site) (sec : Section) (n : Spelling) : Pr
     strings site.1 (UScalar.cast .Usize row.sym) = n
 
 theorem reported {strings site sec n} (ref : Refers strings site sec n) :
-    ∃ uses i, walk strings site sec = ok (some (),uses) ∧
+    ∃ uses i, walk strings site sec = ok (.Ok (),uses) ∧
       ⟨site,i,n⟩ ∈ uses ∧ strings site.1 i = n := by
   obtain ⟨_,row,mem,sym,atRow,global,rfl⟩ := ref
   refine ⟨_,_,walk_exact strings site sec,?_,rfl⟩

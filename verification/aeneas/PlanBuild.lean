@@ -170,8 +170,9 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
     · simp [core.option.FromResidual.from_residual] at run
     asked run as plan epl
     step_ run as ⟨u,c1,c2,d,secs⟩ et
-    rcases u with _ | u <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
-    · simp [core.option.FromResidual.from_residual] at run
+    step_ run as o eo
+    rcases u with u | _ <;> (have eo := ok_injective eo; subst eo; step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
+    on_goal 2 => simp [core.option.FromResidual.from_residual] at run
     -- The end, for each way to have symbols and unwind records.
     obtain ⟨steps,len,sums,⟨first,e1st,placed⟩,sound⟩ := PlanLoop.sections_sound epl
     obtain ⟨⟨tables,more,renewed⟩,words,said,settled⟩ := PlanTables.relocation_parts_sound et
@@ -212,8 +213,9 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
       on_goal 1 =>
         rename_i frames_
         step_ run as ⟨w,secs2⟩ e2
-        rcases w with _ | u' <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
-        · simp [core.option.FromResidual.from_residual] at run
+        step_ run as o eo
+        rcases w with u' | _ <;> (have eo := ok_injective eo; subst eo; step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
+        on_goal 2 => simp [core.option.FromResidual.from_residual] at run
         obtain ⟨made',sum2,is'⟩ := PlanFrames.unwind_parts_sound e2
         step_ run as _ _a
         step_ run as size ez

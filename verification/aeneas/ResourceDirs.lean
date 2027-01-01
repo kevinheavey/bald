@@ -156,7 +156,7 @@ private theorem names_loop (names1 : Slice tree.Named) (at_ typ : Std.Usize) (n 
     ∀ (j : Std.Usize) (s : State) (out out' : alloc.vec.Vec Std.U8) (texts texts' : alloc.vec.Vec tree.Text) (leaves leaves' : alloc.vec.Vec tree.Data),
       names1.val.length-j.val = n → j.val ≤ names1.val.length → s.out = out.val →
       (∀ k, j.val ≤ k → k < names1.val.length → Waits s (at_.val+16+8*k) 8 (.name typ.val k)) →
-      tree.name_level_loop ⟨j,Slice.len names1⟩ out texts leaves at_ typ names1 = ok (some (),out',texts',leaves') →
+      tree.name_level_loop ⟨j,Slice.len names1⟩ out texts leaves at_ typ names1 = ok (.Ok (),out',texts',leaves') →
       ∃ s' xs ds, s'.out = out'.val ∧ texts'.val = texts.val ++ xs ∧ leaves'.val = leaves.val ++ ds ∧ Grows (fun t => ∃ k ≥ j.val, t = .name typ.val k) s s' ∧
         Pending s' typ.val j.val xs ds ∧
         ∀ k n, j.val ≤ k → names1.val[k]? = some n → NameAt s' xs ds typ.val k n (at_.val+16+8*k) := by
@@ -194,23 +194,23 @@ private theorem names_loop (names1 : Slice tree.Named) (at_ typ : Std.Usize) (n 
     obtain ⟨⟨o1,out1⟩,dir,run⟩ := got run
     cases o1 with
     | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+      simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
     | some child =>
     obtain ⟨s1,is1,g1,cv,_,h12,h14,w1⟩ := directory_step (fun k => .leaf typ.val j.val k) is (by simp) dir
-    simp only [core.option.Try.branch,bind_ok,uncurry_apply_pair,alloc.vec.Vec.deref_mut] at run
+    simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,lift,bind_tc_ok,bind_ok,uncurry_apply_pair,alloc.vec.Vec.deref_mut] at run
     obtain ⟨⟨o2,sl⟩,ent,run⟩ := got run
     cases o2 with
-    | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+    | Err e =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
-    | some u =>
+    | Ok u =>
     have mine1 := mine.grow g1 (by simp)
     rw [show at_.val+16+8*j.val = p.val by omega] at mine1
     obtain ⟨s2,is2,g2,small,lead,named⟩ := entry_step (is1.trans rfl) mine1 ent
-    simp only [bind_ok,uncurry_apply_pair,core.option.Try.branch] at run
+    simp only [bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch] at run
     obtain ⟨texts1,note,run⟩ := got run
     obtain ⟨leaves1,lang,run⟩ := got run
     simp at run
@@ -305,7 +305,7 @@ private theorem names_loop (names1 : Slice tree.Named) (at_ typ : Std.Usize) (n 
 /-- The names of a type. Its own directory is at `at_`. -/
 theorem names_run {names1 : Slice tree.Named} {at_ typ : Std.Usize} {s : State} {out out' : alloc.vec.Vec Std.U8} {texts texts' : alloc.vec.Vec tree.Text}
     {leaves leaves' : alloc.vec.Vec tree.Data} (is : s.out = out.val) (waits : ∀ k < names1.val.length, Waits s (at_.val+16+8*k) 8 (.name typ.val k))
-    (h : tree.name_level out texts leaves (typ,names1) at_ = ok (some (),out',texts',leaves')) :
+    (h : tree.name_level out texts leaves (typ,names1) at_ = ok (.Ok (),out',texts',leaves')) :
     ∃ s' xs ds, s'.out = out'.val ∧ texts'.val = texts.val ++ xs ∧ leaves'.val = leaves.val ++ ds ∧ Grows (fun t => ∃ k, t = .name typ.val k) s s' ∧
       Pending s' typ.val 0 xs ds ∧ ∀ k n, names1.val[k]? = some n → NameAt s' xs ds typ.val k n (at_.val+16+8*k) := by
   obtain ⟨s',xs,ds,a,b,c,g,d,e⟩ := names_loop names1 at_ typ _ 0#usize s out out' texts texts' leaves leaves' rfl (Nat.zero_le _) is (fun k _ => waits k) h

@@ -4,6 +4,7 @@
 //! its code now is.
 
 use bald_binary_read::leb128::read_uleb128;
+use bald_failure::Failure;
 use bald_macho_core::OutputMode;
 use bald_macho_dyld::{Export, ExportKind};
 use bald_macho_exports::ExportInputs;
@@ -375,15 +376,19 @@ fn edge(trie: &[u8], at: usize) -> Option<(&[u8], usize, usize)> {
 }
 
 /// Each edge of the node whose edges start at `at`: its label and child.
-fn edges<'a>(trie: &'a [u8], at: usize, mut visit: impl FnMut(&'a [u8], usize) -> Option<()>) -> Option<()> {
-    let count = *trie.get(at)?;
+fn edges<'a>(
+    trie: &'a [u8],
+    at: usize,
+    mut visit: impl FnMut(&'a [u8], usize) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let count = *trie.get(at).ok_or(Failure::Malformed)?;
     let mut cursor = at + 1;
     for _ in 0..count {
-        let (label, child, next) = edge(trie, cursor)?;
+        let (label, child, next) = edge(trie, cursor).ok_or(Failure::Malformed)?;
         cursor = next;
         visit(label, child)?;
     }
-    Some(())
+    Ok(())
 }
 
 /// The first of the edges at `at` whose label starts `rest`: the label's
@@ -431,7 +436,7 @@ type Entries = Vec<(Vec<u8>, Terminal)>;
 fn decode(trie: &[u8]) -> Option<Entries> {
     let mut out = Vec::new();
     if !trie.is_empty() {
-        walk(trie, vec![(0, Vec::new())], &mut out, trie.len())?;
+        walk(trie, vec![(0, Vec::new())], &mut out, trie.len()).ok()?;
     }
     Some(out)
 }
@@ -458,18 +463,19 @@ fn decode_par(par: &bald_par::Par, trie: &[u8]) -> Option<Entries> {
             }
             edges(trie, edges_at, |label, child| {
                 if label.is_empty() {
-                    return None;
+                    return Err(Failure::Malformed);
                 }
                 next.push((child, [prefix.as_slice(), label].concat()));
-                Some(())
-            })?;
+                Ok(())
+            })
+            .ok()?;
         }
         frontier = next;
     }
     let parts: Vec<Option<Entries>> = (par.into_iter(frontier))
         .map(|root| {
             let mut part = Vec::new();
-            walk(trie, vec![root], &mut part, trie.len()).map(|()| part)
+            walk(trie, vec![root], &mut part, trie.len()).ok().map(|()| part)
         })
         .collect();
     for part in parts {
@@ -480,14 +486,14 @@ fn decode_par(par: &bald_par::Par, trie: &[u8]) -> Option<Entries> {
 
 /// Pushes every entry under `stack`'s nodes; `None` if malformed or if
 /// more than `limit` nodes are visited, which only a cycle does.
-fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit: usize) -> Option<()> {
+fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit: usize) -> Result<(), Failure> {
     let mut visits = 0usize;
     while let Some((at, prefix)) = stack.pop() {
         visits += 1;
         if visits > limit {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let (entry, edges_at) = node(trie, at)?;
+        let (entry, edges_at) = node(trie, at).ok_or(Failure::Malformed)?;
         if trie.get(edges_at) == Some(&0) {
             if let Some(entry) = entry {
                 out.push((prefix, entry));
@@ -499,16 +505,16 @@ fn walk(trie: &[u8], mut stack: Vec<(usize, Vec<u8>)>, out: &mut Entries, limit:
         }
         edges(trie, edges_at, |label, child| {
             if label.is_empty() {
-                return None;
+                return Err(Failure::Malformed);
             }
             let mut name = Vec::with_capacity(prefix.len() + label.len());
             name.extend_from_slice(&prefix);
             name.extend_from_slice(label);
             stack.push((child, name));
-            Some(())
+            Ok(())
         })?;
     }
-    Some(())
+    Ok(())
 }
 
 /// A private-extern definition an export pattern names, which a full link

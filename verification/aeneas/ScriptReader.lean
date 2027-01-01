@@ -107,7 +107,7 @@ set_option maxHeartbeats 1000000 in
 /-- What `Parts::take` does with one part. -/
 theorem part_taken (p : parts.Parts) (include_ : Option Std.Usize) (text : Slice Std.U8) (item : Item) (included : Std.Usize)
     (good : spelled (view text item)) (enough : 0 < space p included) :
-    ∃ p', parts.Parts.take p include_ text item = ok (some (),p') ∧ made p' = join (view text item) (made p) ∧
+    ∃ p', parts.Parts.take p include_ text item = ok (.Ok (),p') ∧ made p' = join (view text item) (made p) ∧
       space p included ≤ space p' included + 1 := by
   unfold space at *
   unfold parts.Parts.take
@@ -118,7 +118,7 @@ theorem part_taken (p : parts.Parts) (include_ : Option Std.Usize) (text : Slice
       cases e : U32.checked_add p.groups 1#u32 with
       | none => rw [e] at this; simp at this; scalar_tac
       | some v => rw [e] at this; exact ⟨v,rfl,by simpa using this.2.1⟩
-    refine ⟨{p with groups := v},by simp only [lift,add,bind_ok,core.option.Try.branch],?_,by simp only [is]; omega⟩
+    refine ⟨{p with groups := v},by simp only [lift,add,bind_ok,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch],?_,by simp only [is]; omega⟩
     simp only [made,is]; rfl
   | File e =>
     simp only [view,spelled] at good
@@ -127,7 +127,7 @@ theorem part_taken (p : parts.Parts) (include_ : Option Std.Usize) (text : Slice
       (by omega)
     refine ⟨{p with files := v},?_,?_,by simp only [is,List.length_append,List.length_singleton]; omega⟩
     · cases g : e.grouped <;> simp only [g,Bool.false_eq_true,ite_true,ite_false] at pushed ⊢ <;>
-        simp only [spell_run name_,bind_ok,core.option.Try.branch,pushed]
+        simp only [spell_run name_,bind_ok,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,pushed]
     · simp only [made,is,view,name_]
       cases e.grouped <;> simp [join]
   | Format o =>
@@ -143,7 +143,7 @@ theorem part_taken (p : parts.Parts) (include_ : Option Std.Usize) (text : Slice
       obtain ⟨v,pushed,is⟩ := push p.formats (⟨alloc.vec.Vec.len p.files,some (x,y)⟩ : parts.Format) (by omega)
       have grown : v.val.length = p.formats.val.length + 1 := by rw [is]; simp
       refine ⟨{p with formats := v},?_,?_,?_⟩
-      · simp only [uncurry,spell_run big,spell_run little,core.option.Try.branch,pushed,bind_ok]
+      · simp only [uncurry,spell_run big,spell_run little,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,pushed,bind_ok]
       · simp only [view,made,join]
       · simp only [grown]
         clear * - enough
@@ -154,7 +154,7 @@ theorem part_taken (p : parts.Parts) (include_ : Option Std.Usize) (text : Slice
     simp only [view,spelled] at good
     obtain ⟨n,name_⟩ : ∃ n, textOf text w = some n := Option.isSome_iff_exists.mp good
     obtain ⟨v,pushed,is⟩ := push p.dirs n (by omega)
-    exact ⟨{p with dirs := v},by simp only [spell_run name_,core.option.Try.branch,pushed,bind_ok],by simp only [view,name_]; rfl,
+    exact ⟨{p with dirs := v},by simp only [spell_run name_,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,pushed,bind_ok],by simp only [view,name_]; rfl,
       by simp only [is,List.length_append,List.length_singleton]; omega⟩
   | Include w => exact ⟨_,rfl,rfl,by omega⟩
 
@@ -183,7 +183,7 @@ theorem keeps (serves : Serves files base closed start inst dirs room most) (lim
       refine ⟨{r with parts := p, files := f},?_,?_,by simp only; omega⟩
       · change parts.Reader.Insts.Bald_library_scriptGatherUsize.take inst r src text (.Dir w) = _
         unfold parts.Reader.Insts.Bald_library_scriptGatherUsize.take
-        simp only [spell_run name_,bind_ok,core.option.Try.branch,borrow,add,same,taken,uncurry]
+        simp only [spell_run name_,bind_ok,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,borrow,add,same,taken,uncurry]
       · simp only [state,now,is,view,name_,ScriptWalk.after]; rfl
     | Include w => exact absurd rfl (no w)
     | _ =>

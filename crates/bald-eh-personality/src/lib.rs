@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 
-fn leb(bytes: &[u8], cursor: &mut usize) -> Option<()> {
+use bald_failure::Failure;
+
+fn leb(bytes: &[u8], cursor: &mut usize) -> Result<(), Failure> {
     for _ in 0..10 {
-        let byte = *bytes.get(*cursor)?;
+        let byte = *bytes.get(*cursor).ok_or(Failure::Malformed)?;
         *cursor += 1;
         if byte & 0x80 == 0 {
-            return Some(());
+            return Ok(());
         }
     }
-    None
+    Err(Failure::Malformed)
 }
 fn length(bytes: &[u8], cursor: &mut usize) -> Option<usize> {
     let mut value = 0usize;
@@ -37,13 +39,13 @@ pub fn absolute(cie: &[u8]) -> Option<(usize, usize)> {
     let end = 9 + cie.get(9..)?.iter().position(|&byte| byte == 0)?;
     let augmentation = &cie[9..end];
     let mut cursor = end + 1;
-    leb(cie, &mut cursor)?;
-    leb(cie, &mut cursor)?;
+    leb(cie, &mut cursor).ok()?;
+    leb(cie, &mut cursor).ok()?;
     if version == 1 {
         cie.get(cursor)?;
         cursor += 1;
     } else {
-        leb(cie, &mut cursor)?;
+        leb(cie, &mut cursor).ok()?;
     }
     let sized = augmentation.first() == Some(&b'z');
     let bounded = if sized {

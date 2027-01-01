@@ -64,11 +64,11 @@ pub fn record_after_link<'link>(
             }
             snapshot
         });
-        let patchable = snapshot.and_then(|snapshot| snapshot.save(&snapshot_path)).is_some();
+        let patchable = snapshot.and_then(|snapshot| snapshot.save(&snapshot_path).ok()).is_some();
         if !patchable {
             let _ = std::fs::remove_file(&snapshot_path);
         }
-        let saved = state.and_then(|state| state.save(par, &state_path));
+        let saved = state.and_then(|state| state.save(par, &state_path).ok());
         if saved.is_none() {
             let _ = std::fs::remove_file(&state_path);
         }

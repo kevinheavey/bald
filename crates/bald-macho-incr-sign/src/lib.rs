@@ -89,7 +89,7 @@ pub fn sign(
     let end = code_limit + size as u64;
     // The commands first: they are on the pages the hashes cover.
     let write = |overlay: &mut LinkeditOverlay<'_, '_>, at: usize, bytes: &[u8]| -> Result<(), String> {
-        overlay.write(at as u64, bytes).ok_or_else(|| "a load command cannot be written".into())
+        overlay.write(at as u64, bytes).map_err(|_| "a load command cannot be written".into())
     };
     if !unsigned {
         write(overlay, image.signature.command + 8, &(code_limit as u32).to_le_bytes())?;
@@ -105,7 +105,7 @@ pub fn sign(
     if (image.uuid_field as u64 + 16).div_ceil(PAGE) - 1 != uuid_page {
         return Err("the UUID straddles a page".into());
     }
-    overlay.write(image.uuid_field as u64, &[0; 16]).ok_or("the UUID cannot be written")?;
+    overlay.write(image.uuid_field as u64, &[0; 16]).map_err(|_| "the UUID cannot be written")?;
     // A page keeps its old hash if the patch left it as it was and the old
     // signature covered as much of it.
     let old_limit = u64::from(image.signature.offset);
@@ -148,7 +148,7 @@ pub fn sign(
         std::mem::swap(&mut hashes[*index], hash);
     }
     let uuid = bald_macho_finish_emit::uuid_from_page_hashes(&hashes);
-    overlay.write(image.uuid_field as u64, &uuid).ok_or("the UUID cannot be written")?;
+    overlay.write(image.uuid_field as u64, &uuid).map_err(|_| "the UUID cannot be written")?;
     let len = (code_limit - uuid_page * PAGE).min(PAGE) as usize;
     let page = overlay.page_bytes(uuid_page).ok_or("a page cannot be read")?;
     hashes[uuid_page as usize] = bald_sha256::sha256(page.get(..len).ok_or("a page is short")?);

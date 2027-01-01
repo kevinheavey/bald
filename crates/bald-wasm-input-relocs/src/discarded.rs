@@ -29,7 +29,7 @@ fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Opt
         let offset = reader.u32()? as usize;
         let index = reader.u32()? as usize;
         if kind != 13 {
-            reader.s32()?;
+            reader.s32().ok()?;
         } else {
             demand = true;
         }
@@ -48,7 +48,7 @@ fn ordinary_list(bytes: &[u8], chunk: &Chunk<'_>, symbols: &[Symbol<'_>]) -> Opt
             return None;
         }
     }
-    reader.finish()?;
+    reader.finish().ok()?;
     Some(demand)
 }
 

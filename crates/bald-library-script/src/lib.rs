@@ -2,6 +2,8 @@
 //! comments, lists of file names, and the commands that have no effect
 //! on sections. Every other script is left to the general parser, which
 //! reads these alike.
+use bald_failure::Failure;
+
 pub mod parts;
 
 /// Where a word stands in the text. One in quotes has them at its ends.
@@ -78,17 +80,17 @@ pub trait Gather {
     /// The name of an INCLUDE.
     type Source;
     /// Take a part of `text`, the file of this INCLUDE.
-    fn take(&mut self, source: Option<&Self::Source>, text: &[u8], item: Item) -> Option<()>;
+    fn take(&mut self, source: Option<&Self::Source>, text: &[u8], item: Item) -> Result<(), Failure>;
     /// Read the file with this name.
     fn include(&mut self, text: &[u8], name: Word) -> Option<(Vec<u8>, Self::Source)>;
 }
 
 /// Give `to` the parts of a script in order. Those of a file stand where its INCLUDE does.
 /// None if one of the texts has other commands, or if there are too many files.
-pub fn gather<G: Gather>(to: &mut G, text: &[u8]) -> Option<()> {
-    let items = read(text)?;
-    gather_from(to, None, text, &items, 0, DEPTH, FILES)?;
-    Some(())
+pub fn gather<G: Gather>(to: &mut G, text: &[u8]) -> Result<(), Failure> {
+    let items = read(text).ok_or(Failure::Malformed)?;
+    gather_from(to, None, text, &items, 0, DEPTH, FILES).ok_or(Failure::Malformed)?;
+    Ok(())
 }
 
 /// Give `to` the parts from `at` on. Files can be `depth` deep. Returns how many of the `files` are left.
@@ -130,7 +132,7 @@ fn take_until_include<G: Gather>(
     mut at: usize,
 ) -> Option<usize> {
     while at < items.len() && !matches!(items[at], Item::Include(_)) {
-        to.take(source, text, items[at])?;
+        to.take(source, text, items[at]).ok()?;
         at += 1;
     }
     Some(at)

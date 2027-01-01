@@ -38,7 +38,7 @@ structure Keeps {T : Type} (files : Files) (base : String) (closed : Bool) (star
   /-- It starts a script without parts. -/
   fresh : ∀ more : List String, more.length ≤ most → ∃ g, state g = (more,zero) ∧ most ≤ room g
   takes : ∀ g src text item, spelled (view text item) → (∀ w, item ≠ .Include w) → 0 < room g →
-    ∃ g', inst.take g src text item = ok (some (),g') ∧ state g' = after add base closed (view text item) (state g) ∧ room g ≤ room g' + 1
+    ∃ g', inst.take g src text item = ok (.Ok (),g') ∧ state g' = after add base closed (view text item) (state g) ∧ room g ≤ room g' + 1
   /-- For an INCLUDE it reads the first file with this name in the working directory and the directories so far. -/
   includes : ∀ g text w n q b, textOf text w = some n → 0 < room g →
     (locate (fun _ => pure true) (start ++ (state g).1) n false : Snapshot _).run files = .ok q → files.read q = some b → b.size ≤ Usize.max →
@@ -77,7 +77,7 @@ private theorem next {text : Slice Std.U8} {items : Slice Item} {k : Std.Usize} 
 /-- Another part than an INCLUDE. -/
 private theorem step {inst : Gather G N} {g g' : G} {src : Option N} {text : Slice Std.U8} {items : Slice Item} {k j depth left : Std.Usize}
     {item : Item} (lt : k.val < items.val.length) (at_ : Slice.index_usize items k = ok item) (no : ∀ w, item ≠ .Include w)
-    (take : inst.take g src text item = ok (some (),g')) (plus : k + 1#usize = ok j) (plus' : k.wrapping_add 1#usize = j) :
+    (take : inst.take g src text item = ok (.Ok (),g')) (plus : k + 1#usize = ok j) (plus' : k.wrapping_add 1#usize = j) :
     gather_from inst g src text items k depth left = gather_from inst g' src text items j depth left := by
   have same : take_until_include_loop inst g src text items k = take_until_include_loop inst g' src text items j := by
     have inside : k < Slice.len items := by scalar_tac
@@ -87,7 +87,7 @@ private theorem step {inst : Gather G N} {g g' : G} {src : Option N} {text : Sli
       cases item with
       | Include w => exact absurd rfl (no w)
       | _ =>
-        simp only [Std.bind_ok,Std.bind_tc_ok,Bool.false_eq_true,ite_false,take,uncurry,core.option.Try.branch,lift,plus,plus']
+        simp only [Std.bind_ok,Std.bind_tc_ok,Bool.false_eq_true,ite_false,take,uncurry,core.result.Result.ok,core.option.Try.branch,lift,plus,plus']
     conv => lhs; unfold take_until_include_loop; rw [loop.eq_def]
     simp only [body,Std.bind_ok,Std.bind_tc_ok]
     rfl
@@ -253,7 +253,7 @@ theorem gather_run (keeps : Keeps files base closed start inst state zero add ro
     {cs out : List Command} (h : Gathers files base closed start 64 n more cs last out) (few : n ≤ 1000) (known_ : ∀ c ∈ out, known c = true)
     {text : Slice Std.U8} {items : alloc.vec.Vec Item} (reads : read text = ok (some items)) (count_ : items.val.length ≤ long)
     (parts : items.val.map (view text) = cs.flatMap saying) {g : G} (has : state g = (more,zero)) (enough : 1001 * (long+1) ≤ room g) :
-    ∃ g', gather inst g text = ok (some (),g') ∧ state g' = (last,all add (out.flatMap saying) zero) := by
+    ∃ g', gather inst g text = ok (.Ok (),g') ∧ state g' = (last,all add (out.flatMap saying) zero) := by
   have vals : (alloc.vec.Vec.deref items).val = items.val := Slice.from_val _ _
   have total : n * (long+1) ≤ 1000 * (long+1) := Nat.mul_le_mul_right _ few
   obtain ⟨g',r,run,_,has,_⟩ := walk keeps small short h known_ (src := none) (text := text) (items := alloc.vec.Vec.deref items) (k := 0#usize) (depth := DEPTH) (left := FILES)
@@ -261,7 +261,7 @@ theorem gather_run (keeps : Keeps files base closed start inst state zero add ro
   refine ⟨g',?_,has⟩
   unfold gather
   rw [reads]
-  simp only [Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Try.branch,run]
+  simp only [Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,run]
 
 #print axioms gather_run
 #print axioms few_dirs

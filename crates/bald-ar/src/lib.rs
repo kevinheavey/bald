@@ -1,6 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use bald_failure::Failure;
+
 pub const ARCHIVE_MAGIC: &[u8] = b"!<arch>\n";
 pub const THIN_MAGIC: &[u8] = b"!<thin>\n";
 
@@ -183,27 +185,27 @@ pub fn nested_origin(field: &[u8]) -> Option<usize> {
 /// Give `each` a thin archive's members in order: the path of one, and
 /// whether it is a regular archive that the member is taken from. `None`
 /// when malformed, after the members before the fault.
-pub fn thin_members<'a>(data: &'a [u8], mut each: impl FnMut(&'a [u8], bool)) -> Option<()> {
-    data.strip_prefix(THIN_MAGIC)?;
+pub fn thin_members<'a>(data: &'a [u8], mut each: impl FnMut(&'a [u8], bool)) -> Result<(), Failure> {
+    data.strip_prefix(THIN_MAGIC).ok_or(Failure::Malformed)?;
     let mut at = THIN_MAGIC.len();
     let mut long = &[][..];
     while at < data.len() {
-        let header = Header::at(data, at).ok()?;
-        let size = decimal_field(header.size_field())?;
+        let header = Header::at(data, at).map_err(|_| Failure::Malformed)?;
+        let size = decimal_field(header.size_field()).ok_or(Failure::Malformed)?;
         let field = header.name_field();
         let names = field.starts_with(b"//");
         if names || field.starts_with(b"/ ") || field.starts_with(b"/SYM64/") {
-            let body = member_body(data, header.body_start(), size)?;
+            let body = member_body(data, header.body_start(), size).ok_or(Failure::Malformed)?;
             if names {
                 long = body;
             }
-            at = next_member(header.body_start(), size)?;
+            at = next_member(header.body_start(), size).ok_or(Failure::Malformed)?;
         } else {
-            each(gnu_member_name(field, long)?, nested_origin(field).is_some());
+            each(gnu_member_name(field, long).ok_or(Failure::Malformed)?, nested_origin(field).is_some());
             at = header.body_start();
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[inline]

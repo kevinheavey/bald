@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-binary-read.workspace = true
+bald-failure.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-records.workspace = true
 bytemuck.workspace = true

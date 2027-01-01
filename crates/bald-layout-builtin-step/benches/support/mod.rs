@@ -134,14 +134,14 @@ pub fn run() {
     let expected = call();
     let begin = Instant::now();
     for _ in 0..iterations {
-        black_box(call());
+        let _ = black_box(call());
     }
     let ns = begin.elapsed().as_nanos();
     assert_eq!(call(), expected);
     let hash = expected
         .1
         .into_iter()
-        .chain([u64::from(expected.0.is_some())])
+        .chain([u64::from(expected.0.is_ok())])
         .fold(0u64, |h, n| h.wrapping_mul(31).wrapping_add(n));
     println!("{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{ns},\"fingerprint\":{hash}}}");
 }

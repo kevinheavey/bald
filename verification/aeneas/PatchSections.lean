@@ -61,7 +61,7 @@ theorem byte_mut (b : Slice Std.U8) (k : Std.Usize) (room : k.val < b.val.length
 
 /-- A row that is there only for some sections. -/
 theorem append_if (yes : Bool) (b : Slice Std.U8) (k : Std.Usize) (x : Slice Std.U8) (row : Bytes) (rv : row = if yes then x.val else []) (room : k.val + row.length ≤ b.val.length) :
-    ∃ e m, (yes = true → append b k x = ok (some (),e,m)) ∧ (yes = false → e = b ∧ m = k) ∧ m.val = k.val + row.length ∧ At e.val k.val row ∧
+    ∃ e m, (yes = true → append b k x = ok (.Ok (),e,m)) ∧ (yes = false → e = b ∧ m = k) ∧ m.val = k.val + row.length ∧ At e.val k.val row ∧
       Only (fun n => k.val ≤ n ∧ n < k.val + row.length) b.val e.val := by
   cases yes
   · simp only [Bool.false_eq_true,↓reduceIte] at rv
@@ -97,7 +97,7 @@ open core.iter.traits.iterator in
 theorem sections_loop {i : core.slice.iter.Iter Section} {l : List Section} (items : (IteratorSliceIter Section).Yields i l) :
     ∀ (b : Slice Std.U8) (f s h w : Std.Usize), f.val + l.length ≤ s.val → s.val + 4 * (sizesOf l).length ≤ h.val → h.val + 8 * (hashesOf l).length ≤ w.val →
       w.val + 8 * (windowsOf l).length ≤ b.val.length →
-      ∃ e, write_sections_loop i b f s h w = ok (some (),e) ∧ Filled l ⟨f.val,s.val,h.val,w.val⟩ b.val e.val := by
+      ∃ e, write_sections_loop i b f s h w = ok (.Ok (),e) ∧ Filled l ⟨f.val,s.val,h.val,w.val⟩ b.val e.val := by
   induction items with
   | nil stop =>
     intro b f s h w r1 r2 r3 r4
@@ -156,11 +156,11 @@ theorem sections_loop {i : core.slice.iter.Iter Section} {l : List Section} (ite
           · obtain ⟨rfl,rfl⟩ := n4 r
             have z4 := skip
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
           · have z4 := y4 r
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
         · exfalso; revert c d; cases x.check <;> simp [stores,isHashed]
       · have z2 := y2 c
@@ -171,22 +171,22 @@ theorem sections_loop {i : core.slice.iter.Iter Section} {l : List Section} (ite
           · obtain ⟨rfl,rfl⟩ := n4 r
             have z4 := skip
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
           · have z4 := y4 r
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
         · have z3 := y3 d
           rcases r : x.relocated with _ | _
           · obtain ⟨rfl,rfl⟩ := n4 r
             have z4 := skip
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
           · have z4 := y4 r
             simp only [c,d] at big same
-            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (branch_some v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
+            follow [↓known step,↓known c1,↓known c2,↓known c2',↓known c3,↓known c3',↓known c4,↓known cut,↓known (allow_some v),↓known (pass_ok v),sum,hb,↓known plus,↓known wrap,↓known big,↓known same,↓reduceIte,
               Bool.false_eq_true,r,↓known z2,↓known z3,↓known z4,↓known (some_try ())]
     · dsimp only; rw [nf,at_append]
       refine ⟨o5.at (o4.at (o3.at (o2.at f1 ?_) ?_) ?_) ?_,by rw [List.length_singleton,← fv]; exact t1⟩ <;> (intro n lo hi; simp only [List.length_singleton] at hi; omega)

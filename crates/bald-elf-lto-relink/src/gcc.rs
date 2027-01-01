@@ -8,6 +8,7 @@
 #[cfg(unix)]
 use crate::{listing, note_miss, runtime, tool};
 use bald_env::Var;
+use bald_failure::Failure;
 use bald_input_load::InputContext;
 use std::path::{Path, PathBuf};
 
@@ -44,16 +45,16 @@ const ENVIRONMENT: &[Var] = &[
 ];
 
 #[cfg(unix)]
-pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) -> Option<()> {
+pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) -> Result<(), Failure> {
     // The host toolchain proof does not cover mkoffload, its target
     // compilers or the environment selecting accelerators.
     if context.storage().has_gcc_offload() {
-        return None;
+        return Err(Failure::Unproven);
     }
     let cache = context.cache_recorder();
     note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(ENVIRONMENT)));
     let options = match bald_env::get(bald_env::Var::CollectGccOptions) {
-        Some(value) => bald_gcc_options::split(value.to_str()?)?,
+        Some(value) => bald_gcc_options::split(value.to_str().ok_or(Failure::Unproven)?).ok_or(Failure::Unproven)?,
         None => Vec::new(),
     };
     // Options that bring in files or code of their own.
@@ -63,20 +64,23 @@ pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) 
             || option.starts_with("-fplugin")
             || option == "-wrapper"
     }) {
-        return None;
+        return Err(Failure::Unproven);
     }
-    let prefixes = prefixes(&options)?;
+    let prefixes = prefixes(&options).ok_or(Failure::Unproven)?;
     // lto-wrapper, as the plugin host finds it.
     let wrapper = match wrapper {
-        Some(path) => Some(PathBuf::from(path)).filter(|path| path.is_file())?,
+        Some(path) => Some(PathBuf::from(path)).filter(|path| path.is_file()).ok_or(Failure::Unproven)?,
         None => plugin
             .parent()
             .map(|dir| dir.join("lto-wrapper"))
             .filter(|path| path.is_file())
-            .or_else(bald_gcc_lto_discovery::default_lto_wrapper)?,
+            .or_else(bald_gcc_lto_discovery::default_lto_wrapper)
+            .ok_or(Failure::Unproven)?,
     };
-    tool(context, &wrapper).then_some(())?;
-    let path: Vec<PathBuf> = bald_env::get(bald_env::Var::Path).map(|path| std::env::split_paths(&path).collect())?;
+    tool(context, &wrapper).then_some(()).ok_or(Failure::Unproven)?;
+    let path: Vec<PathBuf> = bald_env::get(bald_env::Var::Path)
+        .map(|path| std::env::split_paths(&path).collect())
+        .ok_or(Failure::Unproven)?;
     let compiler_path: Vec<PathBuf> =
         bald_env::get(bald_env::Var::CompilerPath).map_or_else(Vec::new, |path| std::env::split_paths(&path).collect());
     for dir in prefixes.iter().chain(&compiler_path).chain(&path) {
@@ -84,8 +88,8 @@ pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) 
     }
     // The driver lto-wrapper runs, `gcc` as bald's wrapper proxy defaults it.
     let driver = bald_env::get(bald_env::Var::CollectGcc).map_or_else(|| PathBuf::from("gcc"), PathBuf::from);
-    let driver = resolve(&driver, &path)?;
-    tool(context, &driver).then_some(())?;
+    let driver = resolve(&driver, &path).ok_or(Failure::Unproven)?;
+    tool(context, &driver).then_some(()).ok_or(Failure::Unproven)?;
     // The default plugin and lto-wrapper come from the `gcc` or `cc` on PATH.
     for name in ["gcc", "cc"] {
         if let Some(found) = resolve(Path::new(name), &path) {
@@ -101,10 +105,11 @@ pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) 
         output.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
     };
     for program in ["lto1", "as"] {
-        let found = resolve(&ask(&format!("-print-prog-name={program}"))?, &path)?;
-        tool(context, &found).then_some(())?;
+        let found = resolve(&ask(&format!("-print-prog-name={program}")).ok_or(Failure::Unproven)?, &path)
+            .ok_or(Failure::Unproven)?;
+        tool(context, &found).then_some(()).ok_or(Failure::Unproven)?;
         if program == "lto1" {
-            let data = std::fs::read(&found).ok()?;
+            let data = std::fs::read(&found).map_err(|_| Failure::Io)?;
             // glibc's own libraries do not change what the compiler emits.
             runtime(context, &found, &data, |name| !is_glibc(name))?;
         }
@@ -113,12 +118,12 @@ pub fn record(context: &InputContext<'_>, plugin: &Path, wrapper: Option<&str>) 
     if let Some(specs) = ask("-print-file-name=specs").filter(|specs| specs.is_absolute()) {
         tool(context, &specs);
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(not(unix))]
-pub fn record(_: &InputContext<'_>, _: &Path, _: Option<&str>) -> Option<()> {
-    None
+pub fn record(_: &InputContext<'_>, _: &Path, _: Option<&str>) -> Result<(), Failure> {
+    Err(Failure::Unproven)
 }
 
 /// GCC 15's cache of compiled partitions, `-flto-incremental`, for an

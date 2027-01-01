@@ -1,4 +1,5 @@
 //! LLVM template levels, synthetic parameters, constraint identities, and what names mean.
+use bald_failure::Failure;
 use bald_itanium_demangle_ast::{Id, Kind, Numbered, StaticName, Text, Tree};
 use std::collections::HashSet;
 /// The most bytes read again where an attempt cannot be remembered.
@@ -23,14 +24,14 @@ impl Attempts {
     }
     /// Remember a failure that would happen again; give up on the name after
     /// too much work on others.
-    pub fn failed(&mut self, attempt: Option<(State, usize)>, work: usize, exhausted: bool) -> Option<()> {
-        let Some((state, lookups)) = attempt else { return Some(()) };
+    pub fn failed(&mut self, attempt: Option<(State, usize)>, work: usize, exhausted: bool) -> Result<(), Failure> {
+        let Some((state, lookups)) = attempt else { return Ok(()) };
         if lookups == self.lookups && !exhausted {
             self.failed.insert(state);
         } else {
             self.reread += work;
         }
-        (self.reread <= MAX_REREAD).then_some(())
+        (self.reread <= MAX_REREAD).then_some(()).ok_or(Failure::Malformed)
     }
 }
 #[derive(Default)]
@@ -72,16 +73,23 @@ impl Context {
         }
         id
     }
-    pub fn resolve_forward(&self, tree: &mut Tree<'_>, begin: usize) -> Option<()> {
+    pub fn resolve_forward(&self, tree: &mut Tree<'_>, begin: usize) -> Result<(), Failure> {
         for &id in &self.forward_refs[begin..] {
-            let index = usize::try_from(tree.node(id).num).ok()?;
-            let arg = *self.levels.first()?.as_ref()?.get(index)?;
+            let index = usize::try_from(tree.node(id).num).map_err(|_| Failure::DoesNotFit)?;
+            let arg = *self
+                .levels
+                .first()
+                .ok_or(Failure::Malformed)?
+                .as_ref()
+                .ok_or(Failure::Malformed)?
+                .get(index)
+                .ok_or(Failure::Malformed)?;
             if arg == id {
-                return None;
+                return Err(Failure::Malformed);
             }
             *tree.node_mut(id) = *tree.node(arg);
         }
-        Some(())
+        Ok(())
     }
     pub fn resolve(&mut self, tree: &mut Tree<'_>, start: usize, end: usize, level: usize, index: usize) -> Option<Id> {
         if self.incomplete {
@@ -190,28 +198,28 @@ fn llvm_discriminator(rest: &[u8]) -> usize {
     }
 }
 /// A local-name discriminator.
-pub fn discriminator(input: &[u8], pos: &mut usize, llvm: bool) -> Option<()> {
+pub fn discriminator(input: &[u8], pos: &mut usize, llvm: bool) -> Result<(), Failure> {
     if llvm {
         *pos += input.get(*pos..).map_or(0, llvm_discriminator);
-        return Some(());
+        return Ok(());
     }
     if input.get(*pos) != Some(&b'_') {
-        return Some(());
+        return Ok(());
     }
     *pos += 1;
     let double = input.get(*pos) == Some(&b'_');
     *pos += usize::from(double);
-    let value = number(input, pos)?;
+    let value = number(input, pos).ok_or(Failure::Malformed)?;
     if value < 0 {
-        return None;
+        return Err(Failure::Malformed);
     }
     if double && value >= 10 {
         if input.get(*pos) != Some(&b'_') {
-            return None;
+            return Err(Failure::Malformed);
         }
         *pos += 1;
     }
-    Some(())
+    Ok(())
 }
 
 /// Read a length-prefixed identifier's bytes and canonical anonymous namespace.

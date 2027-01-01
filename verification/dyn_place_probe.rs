@@ -77,7 +77,7 @@ fn main() {
                 },
                 removed,
             )
-            .is_none()
+            .is_err()
             {
                 println!("0");
             } else {

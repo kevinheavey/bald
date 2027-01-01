@@ -101,7 +101,7 @@ private theorem field (s : Slice Std.U8) (k : Std.Usize) (v : Std.U32) (room : k
 theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize) (target : Std.I64) (base got : Std.U64)
     (suffix : Bool) (pad : Std.U8) (two : 2 ≤ off.val) (room : off.val + 4 ≤ dst.val.length)
     (place : base.val + off.val + 4 ≤ Std.U64.max) :
-    ∃ out v mid, op.write dst off target (base,got) (suffix,pad) = ok (some (),out) ∧ Opcode op suffix pad off.val dst.val mid ∧
+    ∃ out v mid, op.write dst off target (base,got) (suffix,pad) = ok (.Ok (),out) ∧ Opcode op suffix pad off.val dst.val mid ∧
       out.val = LeFields.set mid (start op suffix off.val) v ∧
       (v.val : Int) = (target.val - origin op suffix off.val base.val got.val) % 2 ^ 32 := by
   have top : dst.val.length ≤ Std.Usize.max := dst.property
@@ -129,7 +129,7 @@ theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize
     obtain ⟨m,x,back,out,add,wadd,cut,copy,fin,is⟩ := last s (by rw [iss,List.length_set]) off (Nat.le_refl _)
       (core.num.I64.wrapping_sub target (UScalar.hcast .I64 got))
     refine ⟨out,_,s.val,?_,by rw [Opcode,iss,isa],is,low _ _ _ (minus target got)⟩
-    simp only [uncurry,suba,wsuba,put,lift,add,wadd,cut,copy,fin,core.option.Try.branch_mut,bind_ok,bind_tc_ok]
+    simp only [uncurry,suba,wsuba,put,lift,add,wadd,cut,copy,fin,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,bind_ok,bind_tc_ok]
   | Immediate =>
     have ha : a.val < dst.val.length := by omega
     have hb : b.val < dst.val.length := by omega
@@ -167,13 +167,13 @@ theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize
           (if v = true then ok 0#u8 else ok (g &&& 7#u8) : Result Std.U8) = ok grp := fun v h => by rw [h]; exact picked
       split
       · obtain rfl : 0#u8 = grp := by simpa using finish true rfl
-        simp only [uncurry,ite_true,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Try.branch_mut]
+        simp only [uncurry,ite_true,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
       · obtain rfl : 0#u8 = grp := by simpa using finish true rfl
-        simp only [uncurry,ite_true,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Try.branch_mut]
+        simp only [uncurry,ite_true,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
       · rename_i x y
         obtain rfl : g &&& 7#u8 = grp := by
           simpa using finish false (decide_eq_false (by rintro (h | h); exacts [x h,y h])).symm
-        simp only [uncurry,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Try.branch_mut]
+        simp only [uncurry,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok,shl,wshl,put',add,wadd,cut,copy,fin,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
     · rw [isu,isg',isr]; rfl
     · simp only [origin,Int.sub_zero]
       rw [IScalar.hcast_val_eq]
@@ -188,7 +188,7 @@ theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize
         (core.num.I64.wrapping_sub target (UScalar.hcast .I64 f))
       refine ⟨out,_,t.val,?_,by rw [Opcode,ite_eq_left rfl,ist,iss,isa,isc],by rw [is,isb]; rfl,?_⟩
       · simp only [uncurry,call_eq,decide_true,ite_true,suba,wsuba,put,subb,wsubb,addc,waddc,put',addd,waddd,addf,waddf,lift,add,wadd,cut,copy,fin,
-          core.option.Try.branch_mut,bind_ok,bind_tc_ok]
+          core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,bind_ok,bind_tc_ok]
       · rw [low _ _ _ (minus target f)]
         simp only [origin,start,ite_true]
         congr 1; omega
@@ -199,7 +199,7 @@ theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize
         (core.num.I64.wrapping_sub target (UScalar.hcast .I64 e))
       refine ⟨out,_,t.val,?_,by simp only [Opcode,Bool.false_eq_true,ite_false]; rw [ist,iss,isa,isb],is,?_⟩
       · simp only [uncurry,Bool.false_eq_true,ite_false,suba,wsuba,put,subb,wsubb,put',addd,waddd,adde,wadde,lift,add,wadd,cut,copy,fin,
-          core.option.Try.branch_mut,bind_ok,bind_tc_ok]
+          core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,bind_ok,bind_tc_ok]
       · rw [low _ _ _ (minus target e)]
         simp only [origin,start,Bool.false_eq_true,ite_false]
         congr 1; omega
@@ -210,7 +210,7 @@ theorem write_exact (op : site.GotRewrite) (dst : Slice Std.U8) (off : Std.Usize
       (core.num.I64.wrapping_sub target (UScalar.hcast .I64 f))
     refine ⟨out,_,t.val,?_,by rw [Opcode,ist,iss,isa,isc],by rw [is,isb]; rfl,?_⟩
     · simp only [uncurry,call_eq,reduceCtorEq,decide_false,Bool.false_eq_true,ite_false,suba,wsuba,put,subb,wsubb,addc,waddc,put',addd,waddd,addf,waddf,
-        lift,add,wadd,cut,copy,fin,core.option.Try.branch_mut,bind_ok,bind_tc_ok]
+        lift,add,wadd,cut,copy,fin,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,bind_ok,bind_tc_ok]
     · rw [low _ _ _ (minus target f)]
       simp only [origin,start]
       congr 1; omega
@@ -244,7 +244,7 @@ theorem branches_reach (dst : Slice Std.U8) (off : Std.Usize) (offset : Std.U64)
     (use : got32_use dst offset (pic,moves) kind addend = ok f) (rewrite : site.GotRewrite.from_use f = ok (some op))
     (branch : op = .Call ∨ op = .Jump) (fixed : pic = false → bias = 0)
     (two : 2 ≤ off.val) (room : off.val + 4 ≤ dst.val.length) (place : page.val + off.val + 4 ≤ Std.U64.max) :
-    ∃ out at_, op.write dst off target (page,got) (suffix,pad) = ok (some (),out) ∧
+    ∃ out at_, op.write dst off target (page,got) (suffix,pad) = ok (.Ok (),out) ∧
       off.val - 1 ≤ at_ ∧ at_ ≤ off.val ∧ out.val.length = dst.val.length ∧
       out.val[at_ - 1]? = some (if op = .Call then 0xe8#u8 else 0xe9#u8) ∧
       ((page.val + bias + at_ + 4 + LeFields.word out.val at_ : Nat) : Int) % 2 ^ 32 = (target.val + if moves then bias else 0) % 2 ^ 32 ∧

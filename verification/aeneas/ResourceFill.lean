@@ -114,7 +114,7 @@ set_option maxHeartbeats 1000000 in
 private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List tree.Data) (once : ds0.Pairwise fun d e => leafTag d ≠ leafTag e) (n : Nat) :
     ∀ (i m : Std.Usize) (s : State) (out out' : alloc.vec.Vec Std.U8) (leaves leaves' : Slice tree.Data), m.val = ds0.length → ds0.length-i.val = n → i.val ≤ ds0.length → s.out = out.val →
       Half s types.val pages i.val ds0 leaves.val → (∀ k ≥ i.val, ∀ d, ds0[k]? = some d → Waits s d.at.val 8 (leafTag d)) →
-      tree.data_entries_loop ⟨i,m⟩ out types leaves pages = ok (some (),out',leaves') →
+      tree.data_entries_loop ⟨i,m⟩ out types leaves pages = ok (.Ok (),out',leaves') →
       ∃ s', s'.out = out'.val ∧ Grows (fun t => ∃ i j k, t = .leaf i j k) s s' ∧ Half s' types.val pages ds0.length ds0 leaves'.val := by
   induction n with
   | zero =>
@@ -151,7 +151,7 @@ private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List 
     have lenv : (alloc.vec.Vec.len out).val = out.val.length := by simp
     cases sum : Std.Usize.checked_add (alloc.vec.Vec.len out) 16#usize with
     | none =>
-      simp [sum,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+      simp [sum,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
     | some z =>
@@ -161,7 +161,7 @@ private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List 
     rw [lenv] at zv
     have ztop : z.val ≤ Std.Usize.max := by scalar_tac
     simp only [UScalar.ofNatCore_val_eq] at zv
-    simp only [sum,core.option.Try.branch,bind_ok] at run
+    simp only [sum,core.option.Option.ok_or,lift,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok] at run
     obtain ⟨out1,grown,run⟩ := got run
     simp only [alloc.vec.Vec.deref_mut,uncurry_apply_pair,bind_ok] at run
     obtain ⟨s1,h1,run⟩ := got run
@@ -173,13 +173,13 @@ private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List 
     obtain ⟨o,ho,run⟩ := got run
     cases o with
     | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+      simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
     | some v1 =>
     obtain ⟨v1v,small⟩ := offset_run ho
     rw [lenv] at v1v small
-    simp only [core.option.Try.branch,bind_ok] at run
+    simp only [core.option.Option.ok_or,lift,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok] at run
     obtain ⟨s3,h3,run⟩ := got run
     obtain ⟨b,add1,wadd1,bv⟩ := Straight.plusSize (alloc.vec.Vec.len out) 4#usize (by rw [lenv]; simp; omega)
     simp only [UScalar.ofNatCore_val_eq,lenv] at bv
@@ -187,13 +187,13 @@ private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List 
     obtain ⟨r,hr,run⟩ := got run
     obtain ⟨o2,ho2,run⟩ := got run
     cases o2 with
-    | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+    | Err e =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
-    | some v2 =>
-    have v2v := small32 hr ho2 rfl
-    simp only [core.option.Try.branch,bind_ok] at run
+    | Ok v2 =>
+    have v2v := small32 hr (kept ho2) rfl
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at run
     obtain ⟨s5,h5,run⟩ := got run
     obtain ⟨e,add2,wadd2,ev⟩ := Straight.plusSize (alloc.vec.Vec.len out) 8#usize (by rw [lenv]; simp; omega)
     simp only [UScalar.ofNatCore_val_eq,lenv] at ev
@@ -237,7 +237,7 @@ private theorem data_loop (types : Slice tree.Typed) (pages : Bool) (ds0 : List 
 
 theorem data_run {types : Slice tree.Typed} {pages : Bool} {s : State} {out out' : alloc.vec.Vec Std.U8} {leaves leaves' : Slice tree.Data} (is : s.out = out.val)
     (once : leaves.val.Pairwise fun d e => leafTag d ≠ leafTag e) (waits : ∀ d ∈ leaves.val, Waits s d.at.val 8 (leafTag d))
-    (h : tree.data_entries out types leaves pages = ok (some (),out',leaves')) :
+    (h : tree.data_entries out types leaves pages = ok (.Ok (),out',leaves')) :
     ∃ s', s'.out = out'.val ∧ Grows (fun t => ∃ i j k, t = .leaf i j k) s s' ∧ Half s' types.val pages leaves.val.length leaves.val leaves'.val :=
   data_loop types pages leaves.val once _ 0#usize (Slice.len leaves) s out out' leaves leaves' (by simp) rfl (Nat.zero_le _) is
     ⟨rfl,fun k lt => by simp at lt,fun _ _ => rfl⟩ (fun k _ d hk => waits d (List.mem_of_getElem? hk)) h
@@ -298,7 +298,7 @@ private theorem units_loop (cs : Slice Std.U16) (n : Nat) : ∀ (i : Nat) (out o
 
 /-- The string of a name, at the end of the file. A number has none. -/
 theorem string_step {s : State} {out out' : alloc.vec.Vec Std.U8} {a : Std.Usize} {n : names.Name} {t : Tag} (is : s.out = out.val) (w : isText n = true → Waits s a.val 4 t)
-    (h : tree.string out a n = ok (some (),out')) :
+    (h : tree.string out a n = ok (.Ok (),out')) :
     ∃ s', s'.out = out'.val ∧ Grows (· = t) s s' ∧ ∀ cs, n = .String cs → Spells s' a.val cs.val := by
   unfold tree.string at h
   cases n with
@@ -312,19 +312,19 @@ theorem string_step {s : State} {out out' : alloc.vec.Vec Std.U8} {a : Std.Usize
     dsimp only at h
     obtain ⟨o,ho,h⟩ := got h
     cases o with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual] at h
+    | none => simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
     | some v =>
     obtain ⟨vv,small⟩ := offset_run ho
     rw [lenv] at vv small
-    simp only [core.option.Try.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut,uncurry_apply_pair] at h
+    simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut,uncurry_apply_pair] at h
     obtain ⟨s1,h1,h⟩ := got h
     obtain ⟨r,hr,h⟩ := got h
     obtain ⟨o2,ho2,h⟩ := got h
     cases o2 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual] at h
-    | some v2 =>
-    have v2v := small16 hr ho2 rfl
-    simp only [core.option.Try.branch,bind_ok] at h
+    | Err e => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
+    | Ok v2 =>
+    have v2v := small16 hr (kept ho2) rfl
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at h
     obtain ⟨o3,h3,h⟩ := got h
     obtain ⟨it,hit,h⟩ := got h
     have start : it = ⟨alloc.vec.Vec.deref cs,0⟩ := by simpa [alloc.vec.IntoIteratorSharedVec.into_iter,core.slice.Slice.iter] using hit.symm
@@ -366,7 +366,7 @@ def titleOf (types : List tree.Typed) (x : tree.Text) : Option names.Name := do
 set_option maxHeartbeats 1000000 in
 private theorem strings_loop (types : Slice tree.Typed) (xs : Slice tree.Text) (once : xs.val.Pairwise fun x y => textTag x ≠ textTag y) (n : Nat) :
     ∀ (i : Nat) (s : State) (out out' : alloc.vec.Vec Std.U8), xs.val.length-i = n → i ≤ xs.val.length → s.out = out.val →
-      (∀ k ≥ i, ∀ x, xs.val[k]? = some x → Waits s x.at.val 4 (textTag x)) → tree.strings_loop ⟨xs,i⟩ out types = ok (some (),out') →
+      (∀ k ≥ i, ∀ x, xs.val[k]? = some x → Waits s x.at.val 4 (textTag x)) → tree.strings_loop ⟨xs,i⟩ out types = ok (.Ok (),out') →
       ∃ s', s'.out = out'.val ∧ Grows (fun t => ∃ k ≥ i, ∃ x, xs.val[k]? = some x ∧ t = textTag x) s s' ∧
         ∀ k ≥ i, ∀ x, xs.val[k]? = some x → ∃ n, titleOf types.val x = some n ∧ ∀ cs, n = .String cs → Spells s' x.at.val cs.val := by
   induction n with
@@ -409,12 +409,12 @@ private theorem strings_loop (types : Slice tree.Typed) (xs : Slice tree.Text) (
         rw [ite_eq_right nz,← jv,vec_indexed h1,← hn]; rfl
     obtain ⟨⟨o,out1⟩,str,run⟩ := got run
     cases o with
-    | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+    | Err e =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
-    | some u =>
-    simp [core.option.Try.branch] at run
+    | Ok u =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch] at run
     subst run
     obtain ⟨s1,is1,g1,sp⟩ := string_step is (fun _ => waits i (Nat.le_refl _) x at_) str
     have apart : ∀ k ≥ i+1, ∀ y, xs.val[k]? = some y → textTag y ≠ textTag x := by
@@ -434,7 +434,7 @@ private theorem strings_loop (types : Slice tree.Typed) (xs : Slice tree.Text) (
       · exact all k (by omega) z hk
 
 theorem strings_run {types : Slice tree.Typed} {xs : Slice tree.Text} {s : State} {out out' : alloc.vec.Vec Std.U8} (is : s.out = out.val)
-    (once : xs.val.Pairwise fun x y => textTag x ≠ textTag y) (waits : ∀ x ∈ xs.val, Waits s x.at.val 4 (textTag x)) (h : tree.strings out types xs = ok (some (),out')) :
+    (once : xs.val.Pairwise fun x y => textTag x ≠ textTag y) (waits : ∀ x ∈ xs.val, Waits s x.at.val 4 (textTag x)) (h : tree.strings out types xs = ok (.Ok (),out')) :
     ∃ s', s'.out = out'.val ∧ Grows (fun t => (∃ i, t = .typ i) ∨ ∃ i j, t = .name i j) s s' ∧
       ∀ x ∈ xs.val, ∃ n, titleOf types.val x = some n ∧ ∀ cs, n = .String cs → Spells s' x.at.val cs.val := by
   unfold tree.strings at h
@@ -451,17 +451,17 @@ theorem strings_run {types : Slice tree.Typed} {xs : Slice tree.Text} {s : State
 
 /-! ## The data -/
 
-theorem pad_run {s : State} {out out' : alloc.vec.Vec Std.U8} {a : Std.Usize} (is : s.out = out.val) (h : tree.pad out a = ok (some (),out')) :
+theorem pad_run {s : State} {out out' : alloc.vec.Vec Std.U8} {a : Std.Usize} (is : s.out = out.val) (h : tree.pad out a = ok (.Ok (),out')) :
     ∃ s', s'.out = out'.val ∧ Grows (fun _ => False) s s' := by
   unfold tree.pad at h
   simp only [lift,bind_ok,bind_tc_ok] at h
   have spec := UScalar.checked_next_multiple_of_spec (alloc.vec.Vec.len out) a
   rw [show Std.Usize.checked_next_multiple_of (alloc.vec.Vec.len out) a = UScalar.checked_next_multiple_of (alloc.vec.Vec.len out) a from rfl] at h
   cases r : UScalar.checked_next_multiple_of (alloc.vec.Vec.len out) a with
-  | none => simp [r,core.option.Try.branch,core.option.FromResidual.from_residual] at h
+  | none => simp [r,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
   | some n =>
     rw [r] at spec h
-    simp only [core.option.Try.branch,bind_ok] at h
+    simp only [core.option.Option.ok_or,lift,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok] at h
     obtain ⟨w,run,h⟩ := got h
     simp at h
     subst h
@@ -481,7 +481,7 @@ theorem Filled.grow {T : Tag → Prop} {s s' : State} {p : Nat} {x : List Std.U8
 set_option maxHeartbeats 1000000 in
 private theorem contents_loop (types : Slice tree.Typed) (ds : Slice tree.Data) (once : ds.val.Pairwise fun d e => dataTag d ≠ dataTag e) (n : Nat) :
     ∀ (i : Nat) (s : State) (out out' : alloc.vec.Vec Std.U8), ds.val.length-i = n → i ≤ ds.val.length → s.out = out.val →
-      (∀ k ≥ i, ∀ d, ds.val[k]? = some d → Waits s d.at.val 4 (dataTag d)) → tree.contents_loop ⟨ds,i⟩ out types = ok (some (),out') →
+      (∀ k ≥ i, ∀ d, ds.val[k]? = some d → Waits s d.at.val 4 (dataTag d)) → tree.contents_loop ⟨ds,i⟩ out types = ok (.Ok (),out') →
       ∃ s', s'.out = out'.val ∧ Grows (fun t => ∃ k ≥ i, ∃ d, ds.val[k]? = some d ∧ t = dataTag d) s s' ∧
         ∀ k ≥ i, ∀ d, ds.val[k]? = some d → ∃ l, found types.val d = some l ∧ Filled s' d.at.val l.data.val (dataTag d) := by
   induction n with
@@ -511,24 +511,24 @@ private theorem contents_loop (types : Slice tree.Typed) (ds : Slice tree.Data) 
     simp only [tree.contents_loop.body,next,bind_ok,uncurry,bind_tc_ok] at run
     obtain ⟨⟨o,out1⟩,pad,run⟩ := got run
     cases o with
-    | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+    | Err e =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
-    | some u =>
+    | Ok u =>
     obtain ⟨s1,is1,g1⟩ := pad_run is pad
-    simp only [core.option.Try.branch,bind_ok,uncurry_apply_pair] at run
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,uncurry_apply_pair] at run
     obtain ⟨r,hr,run⟩ := got run
     obtain ⟨o2,ho2,run⟩ := got run
     cases o2 with
-    | none =>
-      simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at run
+    | Err e =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,uncurry] at run
       subst run
       simp at h
-    | some v =>
-    have vv := small32 hr ho2 rfl
+    | Ok v =>
+    have vv := small32 hr (kept ho2) rfl
     rw [show (alloc.vec.Vec.len out1).val = out1.val.length by simp] at vv
-    simp only [core.option.Try.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut,uncurry_apply_pair] at run
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut,uncurry_apply_pair] at run
     obtain ⟨sl,h1,run⟩ := got run
     obtain ⟨y,hy,run⟩ := got run
     obtain ⟨nm,hn,run⟩ := got run
@@ -573,7 +573,7 @@ private theorem contents_loop (types : Slice tree.Typed) (ds : Slice tree.Data) 
       · exact all k (by omega) z hk
 
 theorem contents_run {types : Slice tree.Typed} {ds : Slice tree.Data} {s : State} {out out' : alloc.vec.Vec Std.U8} (is : s.out = out.val)
-    (once : ds.val.Pairwise fun d e => dataTag d ≠ dataTag e) (waits : ∀ d ∈ ds.val, Waits s d.at.val 4 (dataTag d)) (h : tree.contents out types ds = ok (some (),out')) :
+    (once : ds.val.Pairwise fun d e => dataTag d ≠ dataTag e) (waits : ∀ d ∈ ds.val, Waits s d.at.val 4 (dataTag d)) (h : tree.contents out types ds = ok (.Ok (),out')) :
     ∃ s', s'.out = out'.val ∧ Grows (fun t => ∃ i j k, t = .data i j k) s s' ∧
       ∀ d ∈ ds.val, ∃ l, found types.val d = some l ∧ Filled s' d.at.val l.data.val (dataTag d) := by
   unfold tree.contents at h
@@ -644,9 +644,9 @@ private theorem places_loop (ds : Slice tree.Data) (n : Nat) : ∀ (i : Nat) (r 
 /-- The steps after the directories, whatever the order of strings and data. -/
 private theorem finish {types : Slice tree.Typed} {pages : Bool} {s0 : State} {o0 o1 o2 o3 o4 o5 : alloc.vec.Vec Std.U8} {texts : List tree.Text} {texts1 : Slice tree.Text}
     {leaves leaves1 leaves2 : Slice tree.Data} {relocations : alloc.vec.Vec Std.Usize} (is : s0.out = o0.val) (tree_ : Tree s0 types.val texts leaves.val) (open_ : Open s0 texts leaves.val)
-    (h1 : tree.pad o0 4#usize = ok (some (),o1)) (h2 : tree.data_entries o1 types leaves pages = ok (some (),o2,leaves1)) (hr : relocations.val = leaves1.val.map (·.at))
-    (pt : texts1.val.Perm texts) (pl : leaves2.val.Perm leaves1.val) (h3 : tree.strings o2 types texts1 = ok (some (),o3))
-    (h4 : ∀ s, s.out = o3.val → ∃ s', s'.out = o4.val ∧ Grows (fun _ => False) s s') (h5 : tree.contents o4 types leaves2 = ok (some (),o5)) :
+    (h1 : tree.pad o0 4#usize = ok (.Ok (),o1)) (h2 : tree.data_entries o1 types leaves pages = ok (.Ok (),o2,leaves1)) (hr : relocations.val = leaves1.val.map (·.at))
+    (pt : texts1.val.Perm texts) (pl : leaves2.val.Perm leaves1.val) (h3 : tree.strings o2 types texts1 = ok (.Ok (),o3))
+    (h4 : ∀ s, s.out = o3.val → ∃ s', s'.out = o4.val ∧ Grows (fun _ => False) s s') (h5 : tree.contents o4 types leaves2 = ok (.Ok (),o5)) :
     ∃ s, s.out = o5.val ∧ Complete s types.val pages (relocations.val.map (·.val)) := by
   obtain ⟨s1,is1,g1⟩ := pad_run is h1
   have open1 := open_.grow g1 (by simp) (by simp)
@@ -736,20 +736,20 @@ theorem write_reads {types : Slice tree.Typed} {gnu : Bool} {out : alloc.vec.Vec
   unfold tree.write at h
   obtain ⟨⟨r0,o0,texts,leaves⟩,h0,h⟩ := got h
   cases r0 with
-  | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-  | some u =>
+  | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+  | Ok u =>
   obtain ⟨s0,is0,tree_,open_⟩ := directories_run h0
-  simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok] at h
+  simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok] at h
   obtain ⟨⟨r1,o1⟩,h1,h⟩ := got h
   cases r1 with
-  | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-  | some u =>
-  simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut] at h
+  | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+  | Ok u =>
+  simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok,lift,bind_tc_ok,alloc.vec.Vec.deref_mut] at h
   obtain ⟨⟨r2,o2,leaves1⟩,h2,h⟩ := got h
   cases r2 with
-  | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-  | some u =>
-  simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok] at h
+  | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+  | Ok u =>
+  simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok] at h
   obtain ⟨it,hit,h⟩ := got h
   have start : it = ⟨alloc.vec.Vec.deref { slice := leaves1 },0⟩ := by simpa [alloc.vec.IntoIteratorSharedVec.into_iter,core.slice.Slice.iter] using hit.symm
   subst start
@@ -763,14 +763,14 @@ theorem write_reads {types : Slice tree.Typed} {gnu : Bool} {out : alloc.vec.Vec
     simp only [ite_true,bind_ok,uncurry_apply_pair] at h
     obtain ⟨⟨r3,o3⟩,h3,h⟩ := got h
     cases r3 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-    | some u =>
-    simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok] at h
+    | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+    | Ok u =>
+    simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok] at h
     obtain ⟨⟨r5,o5⟩,h5,h⟩ := got h
     cases r5 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-    | some u =>
-    simp [core.option.Try.branch] at h
+    | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+    | Ok u =>
+    simp [core.result.Result.ok,core.option.Try.branch] at h
     obtain ⟨rfl,rfl⟩ := h
     refine finish is0 tree_ open_ h1 h2 hr ?_ ?_ h3 (fun s is => ⟨s,is,.refl _ _⟩) h5
     · simp [alloc.vec.Vec.deref]
@@ -790,19 +790,19 @@ theorem write_reads {types : Slice tree.Typed} {gnu : Bool} {out : alloc.vec.Vec
     simp only [uncurry_apply_pair] at h
     obtain ⟨⟨r3,o3⟩,h3,h⟩ := got h
     cases r3 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-    | some u =>
-    simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok] at h
+    | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+    | Ok u =>
+    simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok] at h
     obtain ⟨⟨r4,o4⟩,h4,h⟩ := got h
     cases r4 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-    | some u =>
-    simp only [uncurry_apply_pair,core.option.Try.branch,bind_ok] at h
+    | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+    | Ok u =>
+    simp only [uncurry_apply_pair,core.result.Result.ok,core.option.Try.branch,bind_ok] at h
     obtain ⟨⟨r5,o5⟩,h5,h⟩ := got h
     cases r5 with
-    | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
-    | some u =>
-    simp [core.option.Try.branch] at h
+    | Err e => simp [core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry] at h
+    | Ok u =>
+    simp [core.result.Result.ok,core.option.Try.branch] at h
     obtain ⟨rfl,rfl⟩ := h
     refine finish is0 tree_ open_ h1 h2 hr ?_ ?_ h3 (fun s is => pad_run is h4) h5
     · simp [alloc.vec.Vec.deref] at px ⊢; exact px

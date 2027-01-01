@@ -241,7 +241,7 @@ pub fn commit(
         }
         timer.phase("pe-patch-write");
         // Commit the new patch state before restoring the reusable cache header.
-        valid &= c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());
+        valid &= c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_ok());
         for (path, (writes, len)) in &c.tails {
             let rewritten = std::fs::OpenOptions::new().write(true).open(path).and_then(|file| {
                 for (at, bytes) in writes {

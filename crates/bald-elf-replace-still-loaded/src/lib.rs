@@ -12,6 +12,7 @@ use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::Object;
 use bald_elf_types::{ET_DYN, SHN_UNDEF, SHT_DYNSYM, STB_LOCAL, STB_WEAK};
+use bald_failure::Failure;
 use bald_input_name::name_confirm;
 use bald_input_types::GsymMeta;
 use rayon::prelude::*;
@@ -42,7 +43,7 @@ enum Says {
 /// Whether each member that defined one of the names `risky` (hashes) before the edit, or does now, is surely loaded. A
 /// no only means that this does not show it. `changed` are the edited objects, as they are now.
 pub fn all(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], risky: &FxHashSet<u64>) -> bool {
-    try_all(par, shelf, changed, risky).is_some()
+    try_all(par, shelf, changed, risky).is_ok()
 }
 
 fn try_all(
@@ -50,7 +51,7 @@ fn try_all(
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
     risky: &FxHashSet<u64>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let hash = |name: &[u8]| name_confirm(shelf.keys, name);
     let entries: Vec<_> = shelf.loaded.index.iter().collect();
     let placed: Vec<&Object> = shelf.state.iter().flat_map(|state| &state.objects).collect();
@@ -76,12 +77,13 @@ fn try_all(
         }
         let first = goals.len();
         if first + wanted.len() > 32 {
-            return None;
+            return Err(Failure::Unproven);
         }
         for key in wanted.drain() {
-            goals.push(goal(shelf, &archives, key)?);
+            goals.push(goal(shelf, &archives, key).ok_or(Failure::Unproven)?);
         }
-        let found = round(par, shelf, changed, (&entries, &placed, &archives), &goals[first..])?;
+        let found =
+            round(par, shelf, changed, (&entries, &placed, &archives), &goals[first..]).ok_or(Failure::Unproven)?;
         for (goal, (sure, askers)) in goals[first..].iter_mut().zip(found) {
             (goal.sure, goal.askers) = (sure, askers);
         }
@@ -99,7 +101,7 @@ fn try_all(
         let open = goals.iter().filter(|goal| !goal.sure).flat_map(|goal| &goal.askers);
         wanted = open.filter(|key| !known.contains(key.as_str())).cloned().collect();
     }
-    goals.iter().all(|goal| goal.sure).then_some(())
+    goals.iter().all(|goal| goal.sure).then_some(()).ok_or(Failure::Unproven)
 }
 
 fn defined(object: &Object) -> impl Iterator<Item = &[u8]> {

@@ -206,9 +206,9 @@ fn keep_after<const LINKS: bool>(
             && match previous {
                 Some((old, _)) => bald_output_retain_sparse::refresh::copy(par, output, kept, &old, LINKS),
                 None if restored => bald_output_retain_sparse::refresh::restored(par, output, kept, LINKS),
-                None => None,
+                None => Err(bald_failure::Failure::Unproven),
             }
-            .is_some();
+            .is_ok();
         #[cfg(not(target_os = "linux"))]
         let refreshed = false;
         let copied = refreshed || {

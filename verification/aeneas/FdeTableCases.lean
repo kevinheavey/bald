@@ -9,7 +9,7 @@ private def table : Slice (Array Std.U8 8#usize) := .from [row 4#u8 100#u8,row 8
 
 private def merged (gone : List Std.Usize) (small : gone.length ≤ Std.Usize.max) (added : Slice (Std.U64 × Std.U64)) : Option (List Nat) :=
   match (merge_table (.from [] (by simp)) ⟨table,.from gone small⟩ added 1000#u64 (alloc.vec.Vec.new _)).match with
-  | .ok (some _,out) => some (out.val.map (·.val))
+  | .ok (.Ok _,out) => some (out.val.map (·.val))
   | _ => none
 
 /-- The low bytes of the count, then of each function and each record. -/

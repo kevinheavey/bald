@@ -1,6 +1,7 @@
 //! Demand-driven explicit AT queries, without recursive dependency evaluation.
 pub mod effects;
 pub mod settled;
+use bald_failure::Failure;
 use bald_script_env::{DotProvenance, Env, SectionRef, SymbolOrigin};
 use bald_script_expr::Expr;
 use bald_script_relro_types::RelroAdjustment;
@@ -30,7 +31,7 @@ fn record(arena: &mut Vec<Log>, effects: Vec<Effect>) -> usize {
     arena.push(Log { effects, headers });
     arena.len() - 1
 }
-fn commit(effects: &[Effect], arena: &[Log], env: &dyn Env) -> Option<()> {
+fn commit(effects: &[Effect], arena: &[Log], env: &dyn Env) -> Result<(), Failure> {
     let mut stack = vec![effects.iter()];
     let mut replayed = FxHashSet::default();
     while let Some(events) = stack.last_mut() {
@@ -40,7 +41,7 @@ fn commit(effects: &[Effect], arena: &[Log], env: &dyn Env) -> Option<()> {
             Some(Effect::Relro(end, rounded, prefix)) => env.note_relro_end(*end, *rounded, *prefix),
             Some(Effect::Assert(message)) => {
                 if env.note_assert(message) {
-                    return None;
+                    return Err(Failure::Unproven);
                 }
             }
             Some(Effect::Nested(index)) => {
@@ -54,7 +55,7 @@ fn commit(effects: &[Effect], arena: &[Log], env: &dyn Env) -> Option<()> {
             }
         }
     }
-    Some(())
+    Ok(())
 }
 struct Completed {
     value: u64,
@@ -231,7 +232,7 @@ pub fn evaluate<'a>(
                 loads.insert(current_key, value);
             }
             if stack.len() == 1 {
-                return commit(&context.effects.into_inner(), &arena, env).map(|()| value);
+                return commit(&context.effects.into_inner(), &arena, env).map(|()| value).ok();
             }
             let page = context.page.get();
             let effects = record(&mut arena, context.effects.into_inner());

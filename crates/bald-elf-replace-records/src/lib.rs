@@ -2,6 +2,7 @@
 //! asks: `bald_input_cache_fingerprint::decode_patch_blob` without its maps
 //! and hashes. As many objects as there are may name a function that moves.
 use bald_binary_read::Cursor;
+use bald_failure::Failure;
 use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PatchArch, PatchBlobHeader};
 
 /// Section flags: whether its relocations are kept if it is loaded, and
@@ -27,8 +28,8 @@ fn rows<'a, const N: usize>(cursor: &mut Cursor<'a>, count: usize) -> Option<&'a
     Some(cursor.take(count.checked_mul(N)?)?.as_chunks().0)
 }
 
-fn align(cursor: &mut Cursor<'_>) -> Option<()> {
-    cursor.skip(cursor.position().checked_next_multiple_of(8)? - cursor.position())
+fn align(cursor: &mut Cursor<'_>) -> Result<(), Failure> {
+    cursor.skip(cursor.position().checked_next_multiple_of(8).ok_or(Failure::DoesNotFit)? - cursor.position())
 }
 
 impl<'a> Records<'a> {
@@ -37,25 +38,25 @@ impl<'a> Records<'a> {
         let sections = header.section_count;
         let mut cursor = Cursor::at(blob, PATCH_BLOB_HEADER_LEN)?;
         let flags = cursor.take(sections)?;
-        align(&mut cursor)?;
+        align(&mut cursor).ok()?;
         let having = |has: &dyn Fn(u8) -> bool| flags.iter().filter(|&&flag| has(flag)).count();
         rows::<4>(&mut cursor, having(&|flag| matches!(flag & CHECK_BITS, 0 | OUTPUT)))?;
-        align(&mut cursor)?;
+        align(&mut cursor).ok()?;
         rows::<8>(&mut cursor, having(&|flag| flag & CHECK_BITS == 0))?;
         rows::<8>(&mut cursor, having(&|flag| flag & RELOCATED != 0))?;
         let offsets = rows(&mut cursor, sections)?;
-        align(&mut cursor)?;
+        align(&mut cursor).ok()?;
         let lengths = rows(&mut cursor, sections)?;
-        align(&mut cursor)?;
+        align(&mut cursor).ok()?;
         rows::<4>(&mut cursor, header.symbol_size_count)?;
-        align(&mut cursor)?;
+        align(&mut cursor).ok()?;
         rows::<8>(&mut cursor, header.symtab_slot_count)?;
         rows::<8>(&mut cursor, header.dynsym_slot_count)?;
         rows::<16>(&mut cursor, header.fde_count)?;
         let jobs = rows(&mut cursor, header.job_count)?;
         let deletions = if header.arch == PatchArch::Riscv64 {
             let count = cursor.read_u32_le()? as usize;
-            cursor.skip(4)?;
+            cursor.skip(4).ok()?;
             rows(&mut cursor, count)?
         } else {
             &[]

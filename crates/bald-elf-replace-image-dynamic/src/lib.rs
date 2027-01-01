@@ -3,20 +3,25 @@
 
 use bald_elf_replace_elf::{Elf, Rela, Symbol, Writes, string};
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_RELA, STB_LOCAL, STT_OBJECT};
+use bald_failure::Failure;
 use bald_par::Par;
 use rustc_hash::FxHashSet;
 
 /// Let the `.dynamic` entry of each tag in `told` say the value next to it,
 /// if there is one. `get` tells where the entry of a tag is, and its value
 /// before. `None` if a tag that gets a value has no entry.
-pub fn tell(get: impl Fn(u64) -> Option<(u64, u64)>, writes: &mut Writes, told: &[(i64, Option<u64>)]) -> Option<()> {
+pub fn tell(
+    get: impl Fn(u64) -> Option<(u64, u64)>,
+    writes: &mut Writes,
+    told: &[(i64, Option<u64>)],
+) -> Result<(), Failure> {
     for &(tag, value) in told {
         if let Some(value) = value {
-            let (at, _) = get(tag as u64)?;
+            let (at, _) = get(tag as u64).ok_or(Failure::Malformed)?;
             writes.put(at + 8, value.to_le_bytes().to_vec());
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// A COPY relocation's definition: its name, `.dynsym` index and symbol.

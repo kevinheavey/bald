@@ -52,6 +52,7 @@ theorem lay_out_runs (par : bald_par.Par) (o : Object (σ := σ)) (old : Old) (p
   refine Gives.step fun pi _ => Gives.step fun identity _ => Gives.step fun again _ => Gives.step fun own lazy => Gives.step fun s2 was =>
     Gives.step fun o2 _ => Gives.step fun arrays put => Gives.step fun address _ => Gives.step fun it2 h2 => Gives.step fun m h3 =>
     Gives.step fun owns h4 => Gives.step fun align _ => Gives.step fun moved _ => Gives.step fun left _ => Gives.step fun movable _ =>
+    Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _unfolding _ =>
     Gives.step fun thunk size => Gives.step fun ⟨r,done1,areas1,plan1,taken1,own1⟩ ran => Gives.step fun cf b => ?_
   cases r with
   | Err e =>

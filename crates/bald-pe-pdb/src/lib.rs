@@ -769,7 +769,7 @@ pub struct PatchReader<'a>(msf::Reader<'a>);
 impl<'a> PatchReader<'a> {
     pub fn new(bytes: &'a [u8]) -> Option<Self> {
         let reader = msf::Reader::new(bytes).ok()?;
-        reader.unaliased()?;
+        reader.unaliased().ok()?;
         Some(Self(reader))
     }
     pub fn guid_offset(&self) -> Option<usize> {

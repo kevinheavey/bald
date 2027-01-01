@@ -2,6 +2,7 @@
 //! Planners inspect an instruction window without cloning the output image.
 use crate::patched_exec_ranges;
 use bald_elf_types::Arch;
+use bald_failure::Failure;
 use bald_input_cache_patch::PatchPlan;
 use bald_output_patch_validate::{
     ValidatedCopy, ValidatedPatchOperation, ValidatedWindowPatch, ValidatedWrite, validate_patch_plan,
@@ -52,13 +53,13 @@ impl<'a> Preview<'a> {
         let mut bytes = vec![0; range.end.checked_sub(range.start)?];
         overlay(&range, &mut bytes, 0..self.image.len(), self.image);
         for id in self.selected(&range) {
-            self.replay(&range, &mut bytes, id)?;
+            self.replay(&range, &mut bytes, id).ok()?;
         }
         Some(bytes)
     }
 
     /// What operation `id` does to the bytes that were read from `range`.
-    fn replay(&self, range: &Range<usize>, bytes: &mut [u8], id: usize) -> Option<()> {
+    fn replay(&self, range: &Range<usize>, bytes: &mut [u8], id: usize) -> Result<(), Failure> {
         match &self.operations[id] {
             ValidatedPatchOperation::CodeRewrites(_) => {}
             ValidatedPatchOperation::FieldWrite(write) => {
@@ -78,7 +79,7 @@ impl<'a> Preview<'a> {
                 writes(range, bytes, patch.writes());
             }
         }
-        Some(())
+        Ok(())
     }
 
     /// The operations that can change a byte of `range`, in the order they run.
@@ -89,17 +90,17 @@ impl<'a> Preview<'a> {
         }
     }
 
-    fn fill(&self, range: &Range<usize>, bytes: &mut [u8], whole: Range<usize>) -> Option<()> {
+    fn fill(&self, range: &Range<usize>, bytes: &mut [u8], whole: Range<usize>) -> Result<(), Failure> {
         let Some(part) = overlap(range, &whole) else {
-            return Some(());
+            return Ok(());
         };
-        let destination = bytes.get_mut(part.start - range.start..part.end - range.start)?;
+        let destination = bytes.get_mut(part.start - range.start..part.end - range.start).ok_or(Failure::Malformed)?;
         if self.executable.iter().any(|&(a, b)| a <= whole.start && whole.end <= b) {
             padding(self.arch, self.lld, destination, part.start, whole)?;
         } else {
             destination.fill(0);
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -166,14 +167,14 @@ fn overlay(range: &Range<usize>, bytes: &mut [u8], output: Range<usize>, input: 
 
 /// Reproduce the original fill's instruction boundaries, including x86's
 /// ten-byte groups and fixed-width targets' partial leading/trailing words.
-fn padding(arch: Arch, lld: bool, bytes: &mut [u8], at: usize, whole: Range<usize>) -> Option<()> {
-    let end = at.checked_add(bytes.len())?;
+fn padding(arch: Arch, lld: bool, bytes: &mut [u8], at: usize, whole: Range<usize>) -> Result<(), Failure> {
+    let end = at.checked_add(bytes.len()).ok_or(Failure::DoesNotFit)?;
     if at < whole.start || end > whole.end {
-        return None;
+        return Err(Failure::Malformed);
     }
     if lld && matches!(arch, Arch::X86_64 | Arch::X86) {
         bytes.fill(0xcc);
-        return Some(());
+        return Ok(());
     }
     if matches!(arch, Arch::X86_64 | Arch::X86) {
         let mut cursor = at;
@@ -197,12 +198,16 @@ fn padding(arch: Arch, lld: bool, bytes: &mut [u8], at: usize, whole: Range<usiz
             0
         };
         let start = whole.start.max(origin + ((at - origin) & !3));
-        let limit = whole.end.min(origin.checked_add((end - origin).checked_add(3)? & !3)?);
+        let limit = whole.end.min(
+            origin
+                .checked_add((end - origin).checked_add(3).ok_or(Failure::DoesNotFit)? & !3)
+                .ok_or(Failure::DoesNotFit)?,
+        );
         let mut fill = vec![0; limit - start];
         bald_elf_code_fill::code_fill_for(arch, lld, &mut fill, start as u64);
         bytes.copy_from_slice(&fill[at - start..end - start]);
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]

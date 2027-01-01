@@ -167,7 +167,7 @@ fn imports_present(
         for &rva in &found {
             guard
                 .retire_slot(u32::try_from(rva).map_err(|_| "retired guard IAT exceeds PE limits")?, width as u32)
-                .ok_or("retired IAT has no exact guard slot ownership")?;
+                .map_err(|_| "retired IAT has no exact guard slot ownership")?;
         }
     }
     next.resize(next.len() + 20, 0);

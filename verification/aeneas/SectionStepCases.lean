@@ -15,7 +15,7 @@ def step (flags size align : Std.U64) (nobits : Bool) : Step :=
     segment_address := 4352#u64, segment_offset := 256#u64, address := 4360#u64, offset := 264#u64
     relro_start := none, relro_end := 0#u64, previous_relro := false, wrote_writable := false, tbss_cursor := none }
 
-def run (s : Step) (removed : Bool) : Option (Option Unit × Step) :=
+def run (s : Step) (removed : Bool) : Option (core.result.Result Unit bald_failure.Failure × Step) :=
   match (place_label s removed).match with
   | .ok r => some r
   | _ => none

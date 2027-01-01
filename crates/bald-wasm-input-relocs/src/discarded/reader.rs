@@ -1,5 +1,7 @@
 //! Allocation-free field proofs. A rejected encoding is replayed by the full
 //! relocation decoder, which reports its diagnostics.
+use bald_failure::Failure;
+
 pub(super) struct Reader<'a> {
     rest: &'a [u8],
 }
@@ -31,19 +33,19 @@ impl<'a> Reader<'a> {
         (byte < 0x10).then_some(value | (u32::from(byte) << 28))
     }
     #[inline]
-    pub(super) fn s32(&mut self) -> Option<()> {
+    pub(super) fn s32(&mut self) -> Result<(), Failure> {
         // Only validity matters for a discarded signed addend. Up to four
         // bytes always fit. The fifth must sign-extend the 32-bit value.
         for _ in 0..4 {
-            if self.byte()? < 0x80 {
-                return Some(());
+            if self.byte().ok_or(Failure::Malformed)? < 0x80 {
+                return Ok(());
             }
         }
-        let byte = self.byte()?;
-        (byte < 8 || (0x78..0x80).contains(&byte)).then_some(())
+        let byte = self.byte().ok_or(Failure::Malformed)?;
+        (byte < 8 || (0x78..0x80).contains(&byte)).then_some(()).ok_or(Failure::Malformed)
     }
-    pub(super) fn finish(&self) -> Option<()> {
-        self.rest.is_empty().then_some(())
+    pub(super) fn finish(&self) -> Result<(), Failure> {
+        self.rest.is_empty().then_some(()).ok_or(Failure::Malformed)
     }
 }
 
@@ -61,7 +63,7 @@ mod tests {
         let mut expected = bald_wasm_binary::binary::Reader::new(bytes);
         let old = expected.i32().ok().map(|_| ());
         let mut actual = Reader::new(bytes);
-        assert_eq!(actual.s32(), old, "i32 {bytes:?}");
+        assert_eq!(actual.s32(), old.ok_or(Failure::Malformed), "i32 {bytes:?}");
         if old.is_some() {
             assert_eq!(bytes.len() - actual.rest.len(), expected.pos);
         }

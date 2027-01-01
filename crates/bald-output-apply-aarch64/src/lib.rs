@@ -23,6 +23,7 @@ use bald_elf_types::{
     R_AARCH64_TLSLE_MOVW_TPREL_G0, R_AARCH64_TLSLE_MOVW_TPREL_G0_NC, R_AARCH64_TLSLE_MOVW_TPREL_G1,
     R_AARCH64_TLSLE_MOVW_TPREL_G1_NC, R_AARCH64_TLSLE_MOVW_TPREL_G2, R_AARCH64_TSTBR14,
 };
+use bald_failure::Failure;
 use bald_output_apply_util::read32;
 
 pub mod tlsgd;
@@ -79,16 +80,16 @@ fn signed_movw(insn: u32, v: i64, shift: u32, negative: bool) -> u32 {
 /// `off`. A checked form (`bits`) refuses a value outside ±2^`bits` and is
 /// signed (`signed_movw`; 64 checks nothing). GNU unchecked forms copy bits;
 /// LLVM selects MOVN using bit 16 of the shifted value, even for _NC forms.
-fn movw(dst: &mut [u8], off: usize, v: i64, shift: u32, bits: Option<u32>, lld: bool) -> Option<()> {
+fn movw(dst: &mut [u8], off: usize, v: i64, shift: u32, bits: Option<u32>, lld: bool) -> Result<(), Failure> {
     let insn = read32(dst, off);
     let insn = match bits {
-        Some(bits) if bits < 64 && !(-(1i64 << bits)..(1i64 << bits)).contains(&v) => return None,
+        Some(bits) if bits < 64 && !(-(1i64 << bits)..(1i64 << bits)).contains(&v) => return Err(Failure::DoesNotFit),
         _ if lld => signed_movw(insn, v, shift, (v >> shift) & 0x10000 != 0),
         Some(_) => signed_movw(insn, v, shift, v < 0),
         None => patch(insn, 5, 16, (v >> shift) as u32),
     };
     Le::put_at::<u32>(dst, off, insn);
-    Some(())
+    Ok(())
 }
 
 /// A literal `ldr` of the GOT slot at `slot`: its 19-bit word offset.
@@ -360,7 +361,7 @@ pub fn apply_resolved<const BE: bool>(
         R_AARCH64_TLSIE_MOVW_GOTTPREL_G1 | R_AARCH64_TLSIE_MOVW_GOTTPREL_G0_NC => {
             let v = slot_or("has no GOT slot")?.wrapping_sub(got_addr) as i64;
             let (shift, bits) = if rtype == R_AARCH64_TLSIE_MOVW_GOTTPREL_G1 { (16, Some(32)) } else { (0, None) };
-            movw(dst, off, v, shift, bits, false).ok_or_else(|| err("GOT offset out of range for MOVW"))?;
+            movw(dst, off, v, shift, bits, false).map_err(|_| err("GOT offset out of range for MOVW"))?;
         }
         // TLS local-exec: TPREL(x) = x - TP is a link-time constant patched
         // into ADD immediates. HI12 carries bits 23:12, LO12(_NC) bits 11:0.
@@ -392,7 +393,7 @@ pub fn apply_resolved<const BE: bool>(
                 _ => (0, None),
             };
             movw(dst, off, sa.wrapping_sub(tp), shift, bits, lld)
-                .ok_or_else(|| err("TLS offset out of range for MOVW"))?;
+                .map_err(|_| err("TLS offset out of range for MOVW"))?;
         }
         // And into a load/store's scaled 12-bit offset. The checked forms
         // (even numbers) also require 0 <= offset < 4096.
@@ -558,7 +559,7 @@ pub fn apply_resolved<const BE: bool>(
                 R_AARCH64_MOVW_PREL_G2_NC => (sa.wrapping_sub(p), (32, None)),
                 _ => (sa.wrapping_sub(p), (48, Some(64))),
             };
-            movw(dst, off, v, shift, bits, lld && shift != 48).ok_or_else(|| err("out of range for MOVW"))?;
+            movw(dst, off, v, shift, bits, lld && shift != 48).map_err(|_| err("out of range for MOVW"))?;
         }
         other => {
             return Err(bald_error::unsupported(format!("unsupported aarch64 relocation R_AARCH64_<{other}>")));

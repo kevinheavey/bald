@@ -46,7 +46,7 @@ impl Image<'_, '_> {
         let count = self.records.len();
         self.front(buf)?;
         write_entries(buf, self.records, self.rows, self.paths)
-            .ok_or("cache entry fields exceed their wire representation")?;
+            .map_err(|_| "cache entry fields exceed their wire representation")?;
         self.tables(buf)?;
         seal(buf, count, bald_input_cache_check::key_check(self.keys.words()))?;
         Ok((0..count).map(|i| patch_check(buf, i)).collect())
@@ -67,8 +67,8 @@ impl Image<'_, '_> {
             self.direct_inputs.iter().copied(),
             range_mut(buf, offset, len).ok_or("cache write range exceeds planned buffer")?,
         )
-        .ok_or("cache notes exceed their wire representation")?;
-        bald_input_cache_format::seal_notes(buf).ok_or("cache notes cannot be sealed")
+        .map_err(|_| "cache notes exceed their wire representation")?;
+        bald_input_cache_format::seal_notes(buf).map_err(|_| "cache notes cannot be sealed")
     }
 
     /// Each record's tables fill their own stretch of the image, copied in
@@ -98,22 +98,22 @@ impl Parts for Image<'_, '_> {
             row,
             |out| match row.plan.gc {
                 Some(gc) => gc.encode_into(out),
-                None => Some(()),
+                None => Ok(()),
             },
             |out| row.plan.mergescan.encode_into(out),
             |out| match blob {
                 Some(blob) => blob.encode_into(r, self.geometry, out),
-                None => Some(()),
+                None => Ok(()),
             },
         )
-        .ok_or("cache write diverged from its plan")
+        .map_err(|_| "cache write diverged from its plan")
     }
 }
 
 /// The checksums of the entries, once their tables are in place.
 fn seal(buf: &mut [u8], count: usize, keys: u32) -> Result<()> {
     for i in 0..count {
-        CacheEntryRecord::seal_at(buf, i, Some(keys)).ok_or("cache entry regions out of bounds")?;
+        CacheEntryRecord::seal_at(buf, i, Some(keys)).map_err(|_| "cache entry regions out of bounds")?;
     }
     Ok(())
 }

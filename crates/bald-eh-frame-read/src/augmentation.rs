@@ -124,7 +124,7 @@ impl<'a> Reader<'a> {
         self.cursor.read_sleb128().map(DataAlignment).map_err(|error| self.leb_error(error))
     }
     fn skip(&mut self, n: usize) -> Result<()> {
-        self.cursor.skip(n).ok_or_else(|| self.fail(CieErrorKind::Truncated))
+        self.cursor.skip(n).map_err(|_| self.fail(CieErrorKind::Truncated))
     }
     fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         self.cursor.take(n).ok_or_else(|| self.fail(CieErrorKind::Truncated))

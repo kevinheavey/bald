@@ -316,7 +316,8 @@ impl Store {
             bald_output_side::save_with(path, |file| {
                 retained = write(file)?;
                 Ok(())
-            })?;
+            })
+            .ok()?;
             Some(retained)
         }
     }

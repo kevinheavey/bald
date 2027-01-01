@@ -1,3 +1,5 @@
+use bald_failure::Failure;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     X64,
@@ -38,29 +40,38 @@ impl LandingPads {
     }
 
     /// Observe every group before any group transforms its overlapping aliases.
-    pub fn observe(&self, image: &[u8]) -> Option<()> {
+    pub fn observe(&self, image: &[u8]) -> Result<(), Failure> {
         if self.observed.get().is_some() {
-            return None;
+            return Err(Failure::Unproven);
         }
         let mut observed = Vec::with_capacity(self.sites.len());
         for &(offset, _) in &self.sites {
-            let at = usize::try_from(offset).ok()?;
-            observed.push(image.get(at..at.checked_add(4)?)?.try_into().ok()?);
+            let at = usize::try_from(offset).map_err(|_| Failure::DoesNotFit)?;
+            observed.push(
+                image
+                    .get(at..at.checked_add(4).ok_or(Failure::DoesNotFit)?)
+                    .ok_or(Failure::Unproven)?
+                    .try_into()
+                    .map_err(|_| Failure::DoesNotFit)?,
+            );
         }
-        self.observed.set(observed).ok()
+        self.observed.set(observed).map_err(|_| Failure::Unproven)
     }
     /// The caller validates code ownership and stages the image first.
-    pub fn apply_observed(&self, image: &mut [u8]) -> Option<()> {
-        let observed = self.observed.get()?;
+    pub fn apply_observed(&self, image: &mut [u8]) -> Result<(), Failure> {
+        let observed = self.observed.get().ok_or(Failure::Unproven)?;
         for (&(offset, enabled), raw) in self.sites.iter().zip(observed) {
             if enabled && *raw == self.kind.pad() {
-                let at = usize::try_from(offset).ok()?;
-                image.get_mut(at..at.checked_add(4)?)?.copy_from_slice(&self.kind.nop());
+                let at = usize::try_from(offset).map_err(|_| Failure::DoesNotFit)?;
+                image
+                    .get_mut(at..at.checked_add(4).ok_or(Failure::DoesNotFit)?)
+                    .ok_or(Failure::Unproven)?
+                    .copy_from_slice(&self.kind.nop());
             }
         }
-        Some(())
+        Ok(())
     }
-    pub fn apply(&self, image: &mut [u8]) -> Option<()> {
+    pub fn apply(&self, image: &mut [u8]) -> Result<(), Failure> {
         self.observe(image)?;
         self.apply_observed(image)
     }

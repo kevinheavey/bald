@@ -249,6 +249,7 @@ theorem Filled.enter {n : meet.Known} {mt : meet.Meeting} {o : Object} {m m' : m
       obtain ⟨old,got,run⟩ := bind_ok.mp run
       obtain ⟨twice,asked,run⟩ := bind_ok.mp run
       obtain ⟨⟨r,t2⟩,record_,run⟩ := bind_ok.mp run
+      obtain ⟨whole,whole_,run⟩ := bind_ok.mp run
       rcases tested run with ⟨clear,run⟩ | ⟨_,run⟩
       · have := same run
         simp only [Prod.mk.injEq] at this
@@ -266,8 +267,8 @@ theorem Filled.enter {n : meet.Known} {mt : meet.Meeting} {o : Object} {m m' : m
             | none => rfl
             | some _ => cases same asked
         cases r with
-        | none => cases clear
-        | some u =>
+        | Err _ => cases same whole_; cases clear
+        | Ok u =>
           refine ⟨t1,rfl,⟨WasmWinner.records record_ native,fun c _ => empty_ ?_⟩,fun c => ?_⟩
           all_goals
             rw [flag,Bool.or_eq_false_iff,← this.1] at c

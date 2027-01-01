@@ -197,7 +197,7 @@ def Quiet (executable : List (Std.Usize × Std.Usize)) (a b : Nat) : Prop :=
 /-- Slack outside executable sections is zero. -/
 theorem fill_exact (self : preview.Preview) (r whole : Range) (bytes : Slice Std.U8) (m : Image) (v : Views r m bytes.val)
     (quiet : Quiet self.executable.val whole.start.val whole.end.val) :
-    ∃ out, preview.Preview.fill self r bytes whole = ok (some (),out) ∧ Views r (zeroed whole.start.val whole.end.val m) out.val := by
+    ∃ out, preview.Preview.fill self r bytes whole = ok (.Ok (),out) ∧ Views r (zeroed whole.start.val whole.end.val m) out.val := by
   obtain ⟨len,at_⟩ := v
   obtain ⟨s,e,iss,ise,run⟩ := overlap_exact r whole
   unfold preview.Preview.fill
@@ -238,7 +238,7 @@ theorem fill_exact (self : preview.Preview) (r whole : Range) (bytes : Slice Std
   obtain ⟨u,clear,_,are⟩ := Straight.result (core.slice.Slice.fill.spec core.clone.CloneU8 part 0#u8 (by simp))
   have are : u.val = List.replicate (b.val - a.val) 0#u8 := by rw [← lp]; exact are
   refine ⟨back (some u),?_,?_,fun j x y => ?_⟩
-  · simp only [sub1,wsub1,sub2,wsub2,cut,bind_ok,uncurry,lift,core.option.Try.branch_mut,core.slice.Slice.iter,scan,Bool.false_eq_true,ite_false,clear]
+  · simp only [sub1,wsub1,sub2,wsub2,cut,bind_ok,uncurry,lift,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,core.slice.Slice.iter,scan,Bool.false_eq_true,ite_false,clear]
   · rw [put u (by rw [are]; simp)]; simpa using len
   · have lu : u.val.length = b.val - a.val := by rw [are]; simp
     rw [put u lu,set_at _ _ _ (by omega)]

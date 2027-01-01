@@ -12,7 +12,7 @@ instance : Calls Unit := by
   foreign_fn bald_input_window_proof.ENTRY => ok 64#usize
   foreign_fn bald_input_window_proof.LIMIT => ok 64#usize
   foreign_fn bald_input_window_proof.MAGIC => ok magic
-  foreign_fn bald_input_window_proof.check_order => fun _ _ => ok (some ())
+  foreign_fn bald_input_window_proof.check_order => fun _ _ => ok (.Ok ())
   all_goals intros; exact fail .panic
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none

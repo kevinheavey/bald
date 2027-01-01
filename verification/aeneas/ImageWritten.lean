@@ -124,7 +124,7 @@ theorem front_run {hash : Checksum} (is : Checks σ hash) {text : String → Byt
     unfold Image.front CacheHeader.encode_into
     follow [head,core.slice.Slice.iter,core.iter.traits.iterator.Iterator.zip.trait_default,core.iter.traits.iterator.Iterator.zip.default,
       core.iter.traits.iterator.Iterator.map.default,core.iter.traits.iterator.Iterator.copied.default,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,cut,
-      core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,wrote,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,sealed_]
+      core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,wrote,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,sealed_]
   cases same (this.symm.trans run)
   exact ⟨n.val,holds,by rw [← here]; exact front,fun a k lo hi => (rest a k lo).trans (by
     rw [ev]; exact (part_other _ _ _ _ _ (by omega) (by omega)).trans (behind_ a k lo))⟩
@@ -173,9 +173,9 @@ theorem patch_checked (d : Slice Std.U8) (i : Std.Usize) (room : entryAt i.val +
 /-- The checksums that `write` returns are those in the entries. -/
 theorem checks_read {n : Std.Usize} {d : Slice Std.U8} (room : ∀ i, i < n.val → entryAt i + 152 ≤ d.val.length) {m} {v : alloc.vec.Vec Std.U32}
     (made : core.iter.traits.iterator.Iterator.map.default (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
-      Image.write.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 ⟨0#usize,n⟩ d = ok m)
+      Image.write.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32 ⟨0#usize,n⟩ d = ok m)
     (run : core.iter.traits.iterator.Iterator.collect.default (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize)
-      Image.write.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32) (core.iter.traits.collect.FromIteratorVec Std.U32) m = ok v) :
+      Image.write.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32) (core.iter.traits.collect.FromIteratorVec Std.U32) m = ok v) :
     v.val.map (·.val) = (List.range n.val).map fun i => num (slot d.val i) 84 4 := by
   cases same made
   obtain ⟨l,items,order⟩ := core.iter.traits.iterator.Iterator.Yields.range 0#usize n
@@ -188,9 +188,9 @@ theorem checks_read {n : Std.Usize} {d : Slice Std.U8} (room : ∀ i, i < n.val 
     · obtain ⟨c,h⟩ := patch_checked d i (room _ lt); exact ⟨c,fun _ => h⟩
     · exact ⟨0#u32,fun h => absurd h lt⟩
   choose f is using found
-  have mapped := items.map Image.write.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32 d f fun i mem => by
-    show Image.write.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut d i = _
-    unfold Image.write.closure.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
+  have mapped := items.map Image.write.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32 d f fun i mem => by
+    show Image.write.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut d i = _
+    unfold Image.write.closure_1.Insts.CoreOpsFunctionFnMutTupleUsizeU32.call_mut
     simp only [(is i (small i mem)).1,bind_ok]
   have count : l.length = n.val := by simpa using congrArg List.length order
   obtain ⟨w,run',wv⟩ := mapped.collect (by have := n.hmax; rw [List.length_map,count]; scalar_tac)
@@ -199,12 +199,13 @@ theorem checks_read {n : Std.Usize} {d : Slice Std.U8} (room : ∀ i, i < n.val 
   exact List.map_congr_left fun i mem => (is i (small i mem)).2
 
 omit [Foreign σ] [Calls σ] in
-/-- What `ok_or` and `?` pass on. -/
-theorem kept {T : Type} {o : Option T} {x : Str} {r : core.result.Result T Str} (run : core.option.Option.ok_or o x = ok r) {v : T} (is : r = .Ok v) : o = some v := by
+/-- What `map_err` and `?` pass on. -/
+theorem kept {T E F O : Type} {fn : core.ops.function.FnOnce O E F} {o : core.result.Result T E} {f : O} {r : core.result.Result T F}
+    (run : core.result.Result.map_err fn o f = ok r) {v : T} (is : r = .Ok v) : o = .Ok v := by
   subst is
   cases o with
-  | none => cases same run
-  | some w => cases same run; rfl
+  | Err e => obtain ⟨_,_,run⟩ := ParseRun.bind_ok.mp run; cases same run
+  | Ok w => cases same run; rfl
 
 /-! ### The GC table -/
 
@@ -220,7 +221,7 @@ def GcPlanned (r : Record σ) (row : Row EntryPlan) : Prop := match r.gcpre with
 theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat} {r : Record σ} {row : Row EntryPlan}
     (hw : self.rows.val[i]? = some row) (planned : GcPlanned r row) (whole : ∀ p, r.gcpre = some p → CacheGc.Whole p ∧ (CacheGc.layout p).length ≤ Std.Usize.max) :
     Gives (writers self).gI ((writers self).gc i) row.gc_len.val (reachOf r) ∧ (reachOf r).length = row.gc_len.val := by
-  have run : ∀ t, (writers self).gI.call_once ((writers self).gc i) t = PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once row t := fun t => by
+  have run : ∀ t, (writers self).gI.call_once ((writers self).gc i) t = PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure.call_once row t := fun t => by
     simp only [writers,lifted,hw]
   unfold GcPlanned at planned
   unfold reachOf Gives
@@ -228,7 +229,7 @@ theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.I
   | none =>
     rw [has] at planned
     refine ⟨fun t len _ => ⟨t,?_,?_⟩,planned.2.symm⟩
-    · rw [run,PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once,planned.1]
+    · rw [run,PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure.call_once,planned.1]
     · exact List.eq_nil_of_length_eq_zero (len.trans planned.2)
   | some p =>
     rw [has] at planned
@@ -239,7 +240,7 @@ theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.I
     refine ⟨fun t tl _ => ?_,by rw [size]; exact len.symm⟩
     obtain ⟨u,wrote,uv⟩ := writes t (by rw [tl,size]; exact len)
     refine ⟨u,?_,uv⟩
-    rw [run,PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once,kept_]
+    rw [run,PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure.call_once,kept_]
     exact wrote
 
 /-! ### The merged fragments -/
@@ -259,7 +260,7 @@ theorem merged_given {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat}
     (hw : self.rows.val[i]? = some row) (planned : MergedPlanned r row) (real : ∀ s ∈ r.mergescan.val, MergeScanBlob.Real s) :
     Gives (writers self).mI ((writers self).merged i) row.mergescan_len.val (mergedOf r) ∧ (mergedOf r).length = row.mergescan_len.val := by
   have run : ∀ t, (writers self).mI.call_once ((writers self).merged i) t = bald_input_cache_merge_scan.MergeScanEncodePlan.encode_into row.plan.mergescan t := fun t => by
-    simp only [writers,lifted,hw,PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once]
+    simp only [writers,lifted,hw,PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure.call_once]
   have dv : (alloc.vec.Vec.deref r.mergescan).val = r.mergescan.val := by simp [alloc.vec.Vec.deref]
   obtain ⟨made,size⟩ := planned
   obtain ⟨o,made',is⟩ := MergeScanBlob.new_exact (alloc.vec.Vec.deref r.mergescan) (by rw [dv]; exact real)
@@ -286,7 +287,7 @@ theorem merged_given {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat}
     obtain ⟨n,w,e,is,nv,wv,ev⟩ := is
     have is := Option.some.inj is
     have length_ : row.mergescan_len.val = MergeScanBlob.ends 8 (s :: ss) := by rw [size,is]; exact ev
-    have gives : ∀ t : Slice Std.U8, t.val.length = row.mergescan_len.val → (∀ y ∈ t.val, y = 0#u8) → ∃ u, (writers self).mI.call_once ((writers self).merged i) t = ok (some (),u) ∧
+    have gives : ∀ t : Slice Std.U8, t.val.length = row.mergescan_len.val → (∀ y ∈ t.val, y = 0#u8) → ∃ u, (writers self).mI.call_once ((writers self).merged i) t = ok (.Ok (),u) ∧
         u.val = MergeScanBlob.paint (MergeScanBlob.put (List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8) 0
           (MergeScanBlob.word (s :: ss).length ++ MergeScanBlob.word (MergeScanBlob.tag s.offsets.val.length (s :: ss)))) (MergeScanBlob.places 8 (s :: ss)) := fun t len zeros => by
       have tv : t.val = List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8 := by rw [← length_,← len]; exact List.eq_replicate_of_mem zeros
@@ -305,7 +306,7 @@ theorem merged_given {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat}
 
 /-- **The writer of the patch gives back a buffer of the same length,** as any function with a `&mut [u8]` does. -/
 def KeepsLength (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ blob r geometry (t u : Slice Std.U8),
-  bald_input_cache_prepare.Prepared.encode_into (σ := σ) blob r geometry t = ok (some (),u) → u.val.length = t.val.length
+  bald_input_cache_prepare.Prepared.encode_into (σ := σ) blob r geometry t = ok (.Ok (),u) → u.val.length = t.val.length
 
 /-- The tables of each input, except for the patch. -/
 structure Kept (symbol : Nat) (w : Writers (Option (Row EntryPlan)) (Option (Row EntryPlan)) (Option (PartsImage.fill.closure_2 (σ := σ)))) (records : List (Record σ)) (rows : List (Row EntryPlan))
@@ -346,7 +347,7 @@ theorem patches_exist (same_length : KeepsLength σ) {self : bald_input_cache_wr
         simp only [writers,lifted] at call
         split at call
         swap; · simp at call
-        unfold PartsImage.fill.closure_2.Insts.CoreOpsFunctionFnOnceTupleMut11SliceU8OptionTuple.call_once at call
+        unfold PartsImage.fill.closure_2.Insts.CoreOpsFunctionFnOnceTupleMut11SliceU8ResultTupleFailure.call_once at call
         rename_i f _
         obtain ⟨blob,r',image⟩ := f
         cases blob with

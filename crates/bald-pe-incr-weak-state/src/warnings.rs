@@ -1,4 +1,5 @@
 use crate::{GroupInfo, Roots, facts::Owner};
+use bald_failure::Failure;
 use bald_input_cache_state::CacheRead;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_relink_reuse::Session;
@@ -32,30 +33,34 @@ pub fn unchanged<'a>(
     state: &State<'_>,
     changed: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     warnings: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Option<()> {
-    if state.revision == Default::default() || cache.loaded()?.pe_identity().1 != state.revision {
-        return None;
+) -> Result<(), Failure> {
+    if state.revision == Default::default()
+        || cache.loaded().ok_or(Failure::Unproven)?.pe_identity().1 != state.revision
+    {
+        return Err(Failure::Unproven);
     }
-    let session = Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe)?;
-    let roots = Roots::open(&session, state.binding_root)?;
-    let owners = Tree::new(&session, roots.owners)?;
-    let groups = Tree::new(&session, roots.groups)?;
+    let session = Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe).ok_or(Failure::Unproven)?;
+    let roots = Roots::open(&session, state.binding_root).ok_or(Failure::Malformed)?;
+    let owners = Tree::new(&session, roots.owners).ok_or(Failure::Unproven)?;
+    let groups = Tree::new(&session, roots.groups).ok_or(Failure::Unproven)?;
     let objects: FxHashMap<_, _> = state.objects.iter().enumerate().map(|(i, o)| (o.name.as_str(), i)).collect();
     if objects.len() != state.objects.len() {
-        return None;
+        return Err(Failure::Unproven);
     }
     let mut declarations = FxHashMap::<usize, FxHashSet<u128>>::default();
     for (name, data) in changed {
-        let oi = *objects.get(name)?;
-        let old = Owner::decode(&owners.get(oi as u128)??)?;
-        let object = bald_coff::CoffObject::parse(name, data).ok()?;
-        let new = Owner::parse(par, &object, oi.try_into().ok()?, old.rank)?;
+        let oi = *objects.get(name).ok_or(Failure::Unproven)?;
+        let old = Owner::decode(&owners.get(oi as u128).ok_or(Failure::Unproven)?.ok_or(Failure::Unproven)?)
+            .ok_or(Failure::Unproven)?;
+        let object = bald_coff::CoffObject::parse(name, data).map_err(|_| Failure::Unproven)?;
+        let new = Owner::parse(par, &object, oi.try_into().map_err(|_| Failure::DoesNotFit)?, old.rank)
+            .ok_or(Failure::Unproven)?;
         if old.digest != state.objects[oi].digest
             || old.fixed != new.fixed
             || old.public != new.public
             || !same_targets(&old, &new)
         {
-            return None;
+            return Err(Failure::Unproven);
         }
         declarations.insert(oi, old.declarations.iter().map(|row| row.key).collect());
     }
@@ -63,26 +68,28 @@ pub fn unchanged<'a>(
     for (symbol, file) in warnings {
         any = true;
         let key = name_key(symbol.as_bytes());
-        let group = GroupInfo::decode(&groups.get(key)??)?;
+        let group = GroupInfo::decode(&groups.get(key).ok_or(Failure::Unproven)?.ok_or(Failure::Unproven)?)
+            .ok_or(Failure::Unproven)?;
         if group.strong
             || group.name != symbol.as_bytes()
-            || !bald_pe_incr_weak_frontier::Group::open(&session, group.root)?.is_last()
+            || !bald_pe_incr_weak_frontier::Group::open(&session, group.root).ok_or(Failure::Malformed)?.is_last()
         {
-            return None;
+            return Err(Failure::Unproven);
         }
-        let oi = *objects.get(file)?;
+        let oi = *objects.get(file).ok_or(Failure::Unproven)?;
         if let std::collections::hash_map::Entry::Vacant(entry) = declarations.entry(oi) {
-            let owner = Owner::decode(&owners.get(oi as u128)??)?;
+            let owner = Owner::decode(&owners.get(oi as u128).ok_or(Failure::Unproven)?.ok_or(Failure::Unproven)?)
+                .ok_or(Failure::Unproven)?;
             if owner.digest != state.objects[oi].digest {
-                return None;
+                return Err(Failure::Unproven);
             }
             entry.insert(owner.declarations.iter().map(|row| row.key).collect());
         }
         if !declarations[&oi].contains(&key) {
-            return None;
+            return Err(Failure::Unproven);
         }
     }
-    any.then_some(())
+    any.then_some(()).ok_or(Failure::Unproven)
 }
 
 #[cfg(test)]

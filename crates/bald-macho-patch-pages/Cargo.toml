@@ -27,5 +27,8 @@ bald-test-support-par.workspace = true
 [target.'cfg(any(unix, windows))'.dev-dependencies]
 tempfile.workspace = true
 
+[dependencies]
+bald-failure.workspace = true
+
 [lints]
 workspace = true

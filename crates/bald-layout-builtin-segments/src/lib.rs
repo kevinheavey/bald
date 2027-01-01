@@ -670,7 +670,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     },
                     removed_label,
                 )
-                .ok_or_else(|| section_overflow(section))?;
+                .map_err(|_| section_overflow(section))?;
                 section.align = alignment;
                 if !control.ld_lld && section.flags & SHF_TLS != 0 && section.is_nobits() {
                     let aligned = align_up(*vaddr, if exact { 1 } else { alignment });

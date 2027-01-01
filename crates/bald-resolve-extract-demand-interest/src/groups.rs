@@ -1,5 +1,6 @@
 //! Name slots for GNU archive selection and later group passes.
 use super::{Interest, Names, Par, SharedObject, preparation};
+use bald_failure::Failure;
 use bald_input_name::{NameHashKeys, name_bytes_hash, name_confirm};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots};
 use bald_resolve_types::WrapRenames;
@@ -95,13 +96,13 @@ struct Queries {
 }
 
 impl Queries {
-    fn add(&mut self, hashes: impl ExactSizeIterator<Item = u64>) -> Option<()> {
-        self.remaining = self.remaining.checked_sub(hashes.len())?;
+    fn add(&mut self, hashes: impl ExactSizeIterator<Item = u64>) -> Result<(), Failure> {
+        self.remaining = self.remaining.checked_sub(hashes.len()).ok_or(Failure::DoesNotFit)?;
         let mask = self.words.len() - 1;
         for hash in hashes {
             self.words[hash as usize >> 6 & mask] |= 1u64.wrapping_shl(hash as u32);
         }
-        Some(())
+        Ok(())
     }
 
     fn possible(&self, hash: u64) -> bool {
@@ -143,10 +144,10 @@ fn fixed_slots<'link, T: ExtractionInput<'link>>(
     // Use the same cheap routing hash as the parser's GsymMeta.h.
     // The full keyed hash is only needed for possible matches.
     for names in [roots.forced, roots.undefined] {
-        queries.add(names.iter().map(|name| name_bytes_hash(name.as_bytes())))?;
+        queries.add(names.iter().map(|name| name_bytes_hash(name.as_bytes()))).ok()?;
     }
     for (&from, &to) in renames.iter() {
-        queries.add([name_bytes_hash(from), name_bytes_hash(to)].into_iter())?;
+        queries.add([name_bytes_hash(from), name_bytes_hash(to)].into_iter()).ok()?;
     }
     for file in files {
         if file.is_plugin_input() || !file.extraction_queries_complete() {
@@ -167,11 +168,11 @@ fn fixed_slots<'link, T: ExtractionInput<'link>>(
                 meta
             }
             ExtractionView::Dso(dso) => {
-                queries.add(dso.refs.iter().map(|r| name_bytes_hash(r.name)))?;
+                queries.add(dso.refs.iter().map(|r| name_bytes_hash(r.name))).ok()?;
                 continue;
             }
         };
-        queries.add(meta.iter().map(|m| m.h))?;
+        queries.add(meta.iter().map(|m| m.h)).ok()?;
     }
     // Only modify the existing catalog once all eligibility checks pass.
     // Keep an entry for every key in definition order. All excluded

@@ -123,7 +123,7 @@ fn posthash_edit_restored_mtime_truncation_and_path_replacement_cannot_be_sealed
                 std::fs::rename(replacement, &kept).unwrap();
             }
         }
-        assert!(seal(&source, &snapshot, id, stable, &kept).is_none());
+        assert!(seal(&source, &snapshot, id, stable, &kept).is_err());
     }
 }
 #[test]

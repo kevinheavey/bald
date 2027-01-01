@@ -14,6 +14,7 @@
 //! written as default declarations where they change, with no prefixes.
 mod xml;
 
+use bald_failure::Failure;
 use std::collections::{HashMap, HashSet};
 use xml::Element;
 
@@ -47,31 +48,31 @@ pub fn merge(documents: &[&[u8]]) -> Option<Vec<u8>> {
         if (root.namespace.as_str(), root.name.as_str()) != (ASSEMBLY, "assembly") {
             return None;
         }
-        merge_into(&mut merged, root)?;
+        merge_into(&mut merged, root).ok()?;
     }
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
     write(&mut out, &merged, None);
     Some(out.into_bytes())
 }
 
-fn merge_into(into: &mut Element, from: Element) -> Option<()> {
+fn merge_into(into: &mut Element, from: Element) -> Result<(), Failure> {
     for (name, value) in from.attributes {
         match into.attributes.iter().find(|(existing, _)| *existing == name) {
-            Some((_, existing)) if *existing != value => return None,
+            Some((_, existing)) if *existing != value => return Err(Failure::Malformed),
             Some(_) => {}
             None => into.attributes.push((name, value)),
         }
     }
     match (&into.text, from.text) {
-        (Some(existing), Some(text)) if *existing != text => return None,
+        (Some(existing), Some(text)) if *existing != text => return Err(Failure::Malformed),
         (None, Some(text)) if into.children.is_empty() => into.text = Some(text),
-        (None, Some(_)) => return None,
+        (None, Some(_)) => return Err(Failure::Malformed),
         _ => {}
     }
     let mut siblings = None;
     for child in from.children {
         if into.text.is_some() {
-            return None;
+            return Err(Failure::Malformed);
         }
         if into.children.len() > SCANNED && siblings.is_none() {
             siblings = Some(Siblings::of(&into.children));
@@ -88,7 +89,7 @@ fn merge_into(into: &mut Element, from: Element) -> Option<()> {
         }
         match namesake {
             Some(at) if SINGLE.contains(&child.name.as_str()) => merge_into(&mut into.children[at], child)?,
-            Some(_) if !REPEATED.contains(&child.name.as_str()) => return None,
+            Some(_) if !REPEATED.contains(&child.name.as_str()) => return Err(Failure::Malformed),
             _ => {
                 if let Some(siblings) = &mut siblings {
                     siblings.add(into.children.len(), &child);
@@ -97,7 +98,7 @@ fn merge_into(into: &mut Element, from: Element) -> Option<()> {
             }
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// How many children are compared one by one with each to merge.

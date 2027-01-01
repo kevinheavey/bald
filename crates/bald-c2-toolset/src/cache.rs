@@ -2,6 +2,7 @@
 //! cannot use Win32 version APIs on the host, so require the exact worker
 //! and DLL bytes that produced the recorded version and selection.
 use bald_c2_symbols::reuse::IndexKey;
+use bald_failure::Failure;
 use std::cell::{Cell, OnceCell};
 #[cfg(test)]
 use std::fs;
@@ -19,13 +20,14 @@ struct Compiler {
     version: Option<[u16; 4]>,
 }
 
-fn hash_file(hash: &mut XxHash3_128, path: &Path, base: &Path, role: &str) -> Option<()> {
-    let mut file = bald_c2_artifacts::open(path)?;
+fn hash_file(hash: &mut XxHash3_128, path: &Path, base: &Path, role: &str) -> Result<(), Failure> {
+    let mut file = bald_c2_artifacts::open(path).ok_or(Failure::Io)?;
     let digest = bald_c2_artifacts::memo(&mut file, Some(base), role, |file| {
         bald_c2_artifacts::stream(file, file.metadata().ok()?.len(), 256 * 1024)
-    })?;
+    })
+    .ok_or(Failure::Unproven)?;
     hash.write(&digest);
-    Some(())
+    Ok(())
 }
 
 impl Compiler {
@@ -35,9 +37,9 @@ impl Compiler {
         if let Some(worker) = helper {
             hash.write(b"explicit BC26");
             hash.write(worker.as_os_str().as_encoded_bytes());
-            hash_file(&mut hash, worker, base, "c2explicit")?;
+            hash_file(&mut hash, worker, base, "c2explicit").ok()?;
             #[cfg(windows)]
-            hash_file(&mut hash, &path, base, "c2explicitdll")?;
+            hash_file(&mut hash, &path, base, "c2explicitdll").ok()?;
         }
         hash.write(&machine.to_le_bytes());
         hash.write(&[u8::from(one_shot), u8::from(cfg!(windows)), u8::from(cfg!(target_arch = "aarch64"))]);
@@ -53,7 +55,8 @@ impl Compiler {
                             &std::env::current_exe().ok()?.with_file_name(patch.companion_name()),
                             base,
                             "c2patch",
-                        )?;
+                        )
+                        .ok()?;
                     }
                     patch.version
                 }
@@ -62,7 +65,8 @@ impl Compiler {
                 hash.write(&word.to_le_bytes());
             }
             if !one_shot && helper.is_none() {
-                hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-pe.exe"), base, "c2worker")?;
+                hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-pe.exe"), base, "c2worker")
+                    .ok()?;
             }
             Some(version)
         };
@@ -77,9 +81,10 @@ impl Compiler {
             };
             #[cfg(not(unix))]
             let (host, windows) = (path.clone(), path);
-            hash_file(&mut hash, &host, base, "c2dll")?;
+            hash_file(&mut hash, &host, base, "c2dll").ok()?;
             if helper.is_none() {
-                hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-c2.exe"), base, "c2worker")?;
+                hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-c2.exe"), base, "c2worker")
+                    .ok()?;
             }
             (windows, None)
         };
@@ -252,7 +257,7 @@ impl<'a> Cache<'a> {
             }
             for ((slot, artifact), data) in result.iter_mut().zip(&artifacts).filter(|(r, _)| r.is_none()).zip(output) {
                 if let Some(artifact) = artifact
-                    && artifact.save(self.output, &data).is_some()
+                    && artifact.save(self.output, &data).is_ok()
                 {
                     self.conversion_bytes.set(self.conversion_bytes.get() + data.len() + 40);
                 }
@@ -333,11 +338,11 @@ impl<'a> Cache<'a> {
                     }
                 }
                 if !delta.is_empty() {
-                    overlay.save(self.output, &[]);
+                    let _ = overlay.save(self.output, &[]);
                 }
                 &artifact
             };
-            if target.save(self.output, &update).is_some() {
+            if target.save(self.output, &update).is_ok() {
                 self.index_written.set(self.index_written.get() + update.len() + 40);
             }
         }

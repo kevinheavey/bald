@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use std::fmt::Write;
 use std::ops::Range;
 
@@ -75,16 +76,16 @@ impl Arena {
         }
     }
     #[inline]
-    pub fn push(&mut self, input: &str, name: Name) -> Option<()> {
+    pub fn push(&mut self, input: &str, name: Name) -> Result<(), Failure> {
         if self.text.len() + name.len() > 2_000_000 {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         match name {
             Name::Input(s) => self.text.push_str(&input[s.range()]),
             Name::Text(s) => self.text.extend_from_within(s.range()),
             Name::Static(s) => self.text.push_str(s),
         }
-        Some(())
+        Ok(())
     }
     pub fn finish(&self, start: usize) -> Option<Name> {
         let len = self.text.len() - start;
@@ -94,7 +95,7 @@ impl Arena {
     pub fn concat(&mut self, input: &str, parts: &[Name]) -> Option<Name> {
         let start = self.text.len();
         for p in parts {
-            self.push(input, *p)?;
+            self.push(input, *p).ok()?;
         }
         self.finish(start)
     }
@@ -110,11 +111,11 @@ impl Arena {
         let mut cursor = 0;
         while let Some(i) = self.name(input, name)[cursor..].find(needle) {
             let i = cursor + i;
-            self.push(input, part(name, cursor, i - cursor))?;
-            self.push(input, replacement)?;
+            self.push(input, part(name, cursor, i - cursor)).ok()?;
+            self.push(input, replacement).ok()?;
             cursor = i + needle.len();
         }
-        self.push(input, part(name, cursor, name.len() - cursor))?;
+        self.push(input, part(name, cursor, name.len() - cursor)).ok()?;
         self.finish(start)
     }
     pub fn number(&mut self, n: i64) -> Name {
@@ -136,7 +137,7 @@ impl Arena {
     }
     // Each argument expansion creates at most 256 type/declarator frames.
     // Charge branching in shared graphs rather than each linear frame.
-    pub fn render(&self, input: &str, id: Id, name: &str, out: &mut String) -> Option<()> {
+    pub fn render(&self, input: &str, id: Id, name: &str, out: &mut String) -> Result<(), Failure> {
         self.render_type::<false>(input, (id, 0), &Decl::Text(name), out, 0, &mut 262144)
     }
     #[allow(clippy::too_many_arguments)]
@@ -148,9 +149,9 @@ impl Arena {
         out: &mut String,
         depth: usize,
         work: &mut usize,
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         if depth > 256 || out.len() > 65536 {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         let t = &self.nodes[id];
         let cv = t.cv | extra_cv;
@@ -197,7 +198,7 @@ impl Arena {
                 }
             }
         }
-        (out.len() <= 65536).then_some(())
+        (out.len() <= 65536).then_some(()).ok_or(Failure::DoesNotFit)
     }
 }
 pub fn cv_text(cv: u8) -> &'static str {
@@ -252,16 +253,16 @@ impl Decl<'_> {
             }
         }
     }
-    fn emit(&self, a: &Arena, input: &str, out: &mut String, depth: usize, work: &mut usize) -> Option<()> {
+    fn emit(&self, a: &Arena, input: &str, out: &mut String, depth: usize, work: &mut usize) -> Result<(), Failure> {
         if depth > 256 || out.len() > 65536 {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         match self {
             Self::Text(s) => out.push_str(s),
             Self::Pointer(id, cv, n) => {
                 let t = &a.nodes[*id];
                 let Kind::Pointer { op, member, restrict, unaligned, .. } = t.kind else {
-                    return None;
+                    return Err(Failure::DoesNotFit);
                 };
                 if unaligned {
                     out.push_str("__unaligned ");
@@ -303,14 +304,14 @@ impl Decl<'_> {
                 for d in &a.dims[dims.range()] {
                     out.push('[');
                     if *d != 0 {
-                        write!(out, "{d}").ok()?;
+                        write!(out, "{d}").map_err(|_| Failure::DoesNotFit)?;
                     }
                     out.push(']');
                 }
             }
             Self::Function(id, no_call, n) => {
                 let Kind::Function { args, call, suffix, void, .. } = a.nodes[*id].kind else {
-                    return None;
+                    return Err(Failure::DoesNotFit);
                 };
                 if !no_call && !call.is_empty() {
                     out.push_str(call);
@@ -326,7 +327,7 @@ impl Decl<'_> {
                 let count = args.range().len();
                 if count > *work {
                     *work = 0;
-                    return None;
+                    return Err(Failure::DoesNotFit);
                 }
                 *work -= count;
                 for (i, id) in a.args[args.range()].iter().enumerate() {
@@ -353,7 +354,7 @@ impl Decl<'_> {
                 }
             }
         }
-        (out.len() <= 65536).then_some(())
+        (out.len() <= 65536).then_some(()).ok_or(Failure::DoesNotFit)
     }
 }
 /// Render decoded string-literal bytes using the executable oracle's conventions.

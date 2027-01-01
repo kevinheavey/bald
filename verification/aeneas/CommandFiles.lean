@@ -575,7 +575,7 @@ def Script (files : Files) (p text : String) : Prop := (libraryScript p : Snapsh
 /-- `bald_library_script::gather` leads Bald's reader from the directories `more` of scripts to these directories and files. -/
 def Searches.Walks (S : Searches files) (more : List String) (text : Slice Std.U8) (mid : List String) (out : ScriptReader.Made) : Prop :=
   more.length ≤ scriptParts ∧ ∀ g, S.scripts.state g = (more,[],0) → scriptParts ≤ S.scripts.left g →
-    ∃ g', bald_library_script.gather S.scripts.reader g text = ok (some (),g') ∧ S.scripts.state g' = (mid,out)
+    ∃ g', bald_library_script.gather S.scripts.reader g text = ok (.Ok (),g') ∧ S.scripts.state g' = (mid,out)
 
 /-- The text of the script `p`. -/
 structure Reader (files : Files) (p : String) (text : Slice Std.U8) : Prop where

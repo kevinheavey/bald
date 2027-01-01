@@ -16,6 +16,7 @@
 //! definition in a member is the one edge this follows and `slow` does
 //! not: ld64 loads a member over a common when its definition is data
 //! (`bald-macho-archive-tentative`), so the edge is a demand there.
+use bald_failure::Failure;
 use bald_input_fingerprint::probe_hash;
 use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_patch_snapshot::Snapshot;
@@ -56,13 +57,13 @@ pub fn retained(
     required: &[&str],
     gone: &[usize],
     changed: &[Unit<'_>],
-) -> Option<()> {
+) -> Result<(), Failure> {
     // Renamed objects keep their indices, and members their shape: a
     // renamed archive only leaves its linked new members' names unmatched,
     // so their definitions count as left out.
     let snapshot = inputs.1;
     fast(par, state, snapshot, archives, required, gone, changed)
-        .or_else(|| slow::retained(par, state, inputs, required, gone, changed))
+        .or_else(|_| slow::retained(par, state, inputs, required, gone, changed))
 }
 
 /// Where a reference leads: no unit that certainly loads, the one unit
@@ -82,11 +83,11 @@ fn fast(
     required: &[&str],
     gone: &[usize],
     changed: &[Unit<'_>],
-) -> Option<()> {
+) -> Result<(), Failure> {
     if (par.into_iter(0..state.global_count()))
         .any(|index| state.global_at(index).flags & GlobalState::WEAK != 0 && state.weak_copy_counts(index).0 > 1)
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     let count = (changed.iter().map(|unit| unit.index + 1)).fold(state.object_count(), usize::max);
     let mut slot = vec![None; count];
@@ -95,14 +96,15 @@ fn fast(
     }
     let mut is_gone = vec![false; count];
     for &index in gone {
-        *is_gone.get_mut(index)? = true;
+        *is_gone.get_mut(index).ok_or(Failure::Unproven)? = true;
     }
     let name = |index: usize| slot[index].map_or_else(|| state.object_name(index), |at| changed[at].name);
     let retained = |index: usize| slot[index].is_some() || (!is_gone[index] && !state.object_name(index).is_empty());
     let member = |name: &str| name.ends_with(')') && name.contains('(');
     let scans: Vec<_> = (par.iter(changed))
         .map(|unit| bald_macho_archive_scan::scan_archive_symbols(unit.name, unit.data).ok().flatten())
-        .collect::<Option<_>>()?;
+        .collect::<Option<_>>()
+        .ok_or(Failure::Unproven)?;
     // What the changed units define now: the first definer, and how many.
     let mut defined: FxHashMap<&[u8], (usize, u32)> = FxHashMap::default();
     for (unit, scan) in changed.iter().zip(&scans) {
@@ -110,7 +112,7 @@ fn fast(
             defined.entry(name.bytes()).and_modify(|(_, count)| *count += 1).or_insert((unit.index, 1));
         }
     }
-    let unselected = unselected(snapshot, archives, changed)?;
+    let unselected = unselected(snapshot, archives, changed).ok_or(Failure::Unproven)?;
     let left_out = |name: &[u8]| unselected.contains(&probe_hash(name));
     // A name's one definer that loads, among the unchanged units the state
     // names and the changed ones as they are now.
@@ -190,11 +192,12 @@ fn fast(
             }
             Some(edges)
         })
-        .collect::<Option<_>>()?;
+        .collect::<Option<_>>()
+        .ok_or(Failure::Unproven)?;
     let mut queue: Vec<usize> = (0..count).filter(|&index| retained(index) && !member(name(index))).collect();
     for name in required {
         match by_name(name.as_bytes()) {
-            Edge::Fail => return None,
+            Edge::Fail => return Err(Failure::Unproven),
             Edge::To(index) => queue.push(index),
             Edge::None => {}
         }
@@ -205,7 +208,7 @@ fn fast(
             queue.extend_from_slice(&edges[index]);
         }
     }
-    (0..count).all(|index| reached[index] || !retained(index)).then_some(())
+    (0..count).all(|index| reached[index] || !retained(index)).then_some(()).ok_or(Failure::Unproven)
 }
 
 /// The hashes of the names that members the link leaves out define;

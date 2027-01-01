@@ -3,6 +3,7 @@ use crate::types::u32_at;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_failure::Failure::{self, DoesNotFit, Unproven};
 use bald_file_ranges::Ranges;
 use bald_par::Par;
 use rayon::prelude::*;
@@ -557,30 +558,31 @@ impl<'a, T: Ranges + ?Sized> Reader<'a, T> {
     }
 
     /// Patching requires exclusive page ownership, including MSF metadata.
-    pub fn unaliased(&self) -> Option<()> {
+    pub fn unaliased(&self) -> Result<(), Failure> {
         let blocks = self.bytes.size() / self.block_size.0;
         let mut used = owned_pages(blocks, self.block_size, 0, &[], std::iter::empty());
-        let mut claim = |page: usize| -> Option<()> {
-            let mark = used.get_mut(page)?;
+        let mut claim = |page: usize| -> Result<(), Failure> {
+            let mark = used.get_mut(page).ok_or(Unproven)?;
             if *mark {
-                return None;
+                return Err(Unproven);
             }
             *mark = true;
-            Some(())
+            Ok(())
         };
-        let head = self.bytes.range(0, 56)?;
-        let map = u32_at(&head, 52).ok()? as usize;
+        let head = self.bytes.range(0, 56).ok_or(Unproven)?;
+        let map = u32_at(&head, 52).map_err(|_| Unproven)? as usize;
         claim(map)?;
-        let size = u32_at(&head, 44).ok()? as usize;
+        let size = u32_at(&head, 44).map_err(|_| Unproven)? as usize;
         let count = size.div_ceil(self.block_size.0);
-        let directory = self.bytes.range(map.checked_mul(self.block_size.0)?, count * 4)?;
+        let directory =
+            self.bytes.range(map.checked_mul(self.block_size.0).ok_or(DoesNotFit)?, count * 4).ok_or(Unproven)?;
         for i in 0..count {
-            claim(u32_at(&directory, i * 4).ok()? as usize)?;
+            claim(u32_at(&directory, i * 4).map_err(|_| Unproven)? as usize)?;
         }
         for &page in self.streams.iter().flatten().flat_map(|(_, pages)| pages) {
             claim(page as usize)?;
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -869,7 +871,7 @@ mod tests {
                 let payload: Vec<_> = (0..block * 3).map(|i| i as u8).collect();
                 let mut pdb = build_msf_with_block_size(par, &[vec![], payload.clone()], block).unwrap();
                 let reader = Reader::new(&pdb).unwrap();
-                assert!(reader.unaliased().is_some());
+                assert!(reader.unaliased().is_ok());
                 let ranges = reader.ranges_from_end(1, payload.len() - block + 7, block + 19).unwrap();
                 assert!(ranges.len() >= 2);
                 let copied: Vec<_> = ranges.iter().flat_map(|&(at, len)| pdb[at..at + len].iter().copied()).collect();
@@ -881,7 +883,7 @@ mod tests {
                 let directory = u32_at(&pdb, map * block).unwrap() as usize * block;
                 let first = u32_at(&pdb, directory + 12).unwrap();
                 Le::put_at::<u32>(&mut pdb, directory + 16, first);
-                assert!(Reader::new(&pdb).unwrap().unaliased().is_none());
+                assert!(Reader::new(&pdb).unwrap().unaliased().is_err());
             }
         })
     }

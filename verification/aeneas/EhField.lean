@@ -223,39 +223,39 @@ theorem stored_one {data a b : List Std.U8} {i e : Nat} {v : Int} (ha : Stored d
   rw [f] at f'; cases f'
   rw [number_one (l.trans l'.symm) (is.trans is'.symm)]
 
-def Outcome (s : Slice Std.U8) (at_ encoding : Nat) (v : Int) (r : Option Unit × Slice Std.U8) : Prop :=
-  (r.1 = some () ∧ r.2.val.length = s.val.length ∧ Stored s.val at_ encoding v r.2.val) ∨
-  (r.1 = none ∧ r.2 = s ∧
+def Outcome (s : Slice Std.U8) (at_ encoding : Nat) (v : Int) (r : core.result.Result Unit bald_failure.Failure × Slice Std.U8) : Prop :=
+  (r.1 = .Ok () ∧ r.2.val.length = s.val.length ∧ Stored s.val at_ encoding v r.2.val) ∨
+  ((∃ e, r.1 = .Err e) ∧ r.2 = s ∧
     ¬∃ n signed, form encoding = some (n,signed) ∧ Fits n signed v ∧ at_ + n ≤ s.val.length)
 
 -- One arm of `store` for a width whose number might not fit, and one for eight bytes.
-local macro "put " h:term:max ppSpace low:ident ppSpace k:num ppSpace w:num ppSpace sg:term:max ppSpace i:term:max ppSpace s:term:max : tactic => `(tactic| (
+local macro "put " h:term:max ppSpace low:ident ppSpace k:num ppSpace w:num ppSpace sg:term:max ppSpace i:term:max ppSpace s:term:max ppSpace c:ident : tactic => `(tactic| (
   have here : _ % 16 = $k := Eq.symm $low
   have cases_ := $h
   rcases cases_ with ⟨x,run,fits,len,is⟩ | ⟨run,no⟩
-  · simp only [run,bind_ok,core.result.Result.ok,core.option.Try.branch]
+  · simp only [run,bind_ok,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch]
     by_cases room : $w ≤ ($s).val.length - ($i).val
     · have rest : $w + (($s).val.length - (($i).val + $w)) = ($s).val.length - ($i).val := by omega
-      simp only [core.slice.Slice.first_chunk_mut]
+      simp only [core.slice.Slice.first_chunk_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
       simp [room,rest]
       refine .inl ⟨rfl,by simp; omega,$w,$sg,_,by simp [form,here],fits,by omega,len,is,?_⟩
       simp
-    · simp [core.slice.Slice.first_chunk_mut,room,core.option.FromResidual.from_residual]
-      refine .inr ⟨rfl,by simp,?_⟩
+    · simp [core.slice.Slice.first_chunk_mut,room,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      refine .inr ⟨⟨_,rfl⟩,by simp,?_⟩
       simp [form,here]; omega
-  · simp [run,core.result.Result.ok,core.option.Try.branch,core.option.FromResidual.from_residual]
-    exact .inr ⟨rfl,by simp,by simp [form,here,no]⟩))
+  · simp [run,core.result.Result.map_err,$c:ident,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    exact .inr ⟨⟨_,rfl⟩,by simp,by simp [form,here,no]⟩))
 local macro "whole " low:ident ppSpace k:num ppSpace v:term:max ppSpace i:term:max ppSpace s:term:max : tactic => `(tactic| (
   have here : _ % 16 = $k := Eq.symm $low
   obtain ⟨fits,len,is⟩ := to64 $v
   by_cases room : 8 ≤ ($s).val.length - ($i).val
   · have rest : 8 + (($s).val.length - (($i).val + 8)) = ($s).val.length - ($i).val := by omega
-    simp only [core.slice.Slice.first_chunk_mut]
+    simp only [core.slice.Slice.first_chunk_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
     simp [room,rest]
     refine .inl ⟨rfl,by simp; omega,8,true,_,by simp [form,here],fits,by omega,len,is,?_⟩
     simp
-  · simp [core.slice.Slice.first_chunk_mut,room,core.option.FromResidual.from_residual]
-    refine .inr ⟨rfl,by simp,?_⟩
+  · simp [core.slice.Slice.first_chunk_mut,room,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    refine .inr ⟨⟨_,rfl⟩,by simp,?_⟩
     simp [form,here]; omega))
 
 theorem store_ok (s : Slice Std.U8) (i : Std.Usize) (e : Std.U8) (v : Std.I64) :
@@ -265,13 +265,13 @@ theorem store_ok (s : Slice Std.U8) (i : Std.Usize) (e : Std.U8) (v : Std.I64) :
   simp only [core.slice.Slice.get_mut,core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut]
   by_cases inside : i.val ≤ s.val.length
   · simp only [Slice.length,inside,ite_true]
-    simp only [lift,bind_ok,core.option.Try.branch_mut]
+    simp only [lift,bind_ok,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut]
     generalize e &&& 15#u8 = k at low
     split
-    · put (to16 v) low 2 2 false i s
-    · put (toI16 v) low 10 2 true i s
-    · put (to32 v) low 3 4 false i s
-    · put (toI32 v) low 11 4 true i s
+    · put (to16 v) low 2 2 false i s store.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once
+    · put (toI16 v) low 10 2 true i s store.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once
+    · put (to32 v) low 3 4 false i s store.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once
+    · put (toI32 v) low 11 4 true i s store.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once
     · whole low 0 v i s
     · whole low 4 v i s
     · whole low 12 v i s
@@ -279,9 +279,9 @@ theorem store_ok (s : Slice Std.U8) (i : Std.Usize) (e : Std.U8) (v : Std.I64) :
       have none_ := no_form low a b c d e' f g
       have back : (Slice.drop s i).length = s.length - i.val := by simp
       simp
-      exact .inr ⟨rfl,by simp,by simp [none_]⟩
+      exact .inr ⟨⟨_,rfl⟩,by simp,by simp [none_]⟩
   · have no (n : Nat) : ¬i.val + n ≤ s.val.length := by omega
-    simp [Slice.length,inside,core.option.Try.branch_mut,lift,core.option.FromResidual.from_residual]
-    exact .inr ⟨rfl,rfl,by simp [no]⟩
+    simp [Slice.length,inside,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,lift,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    exact .inr ⟨⟨_,rfl⟩,rfl,by simp [no]⟩
 
 end EhField

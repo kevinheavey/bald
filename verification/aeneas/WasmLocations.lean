@@ -380,13 +380,13 @@ private theorem next_none {α} {s : Slice α} {n} (h : s.val.drop n = []) :
 private theorem shift_run (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U32) (some_ : delta.val ≠ 0) : ∀ (rest : List (Std.Usize × Std.Usize)) (n : Nat)
     (l : Locations), keys.val.drop n = rest → Fine l → ∃ o l', Locations.try_shift_loop ⟨keys,n⟩ l delta = ok (o,l') ∧
       match moved delta.val rest (view l) with
-      | some v => o = some () ∧ Fine l' ∧ view l' = v
-      | none => o = none := by
+      | some v => o = .Ok () ∧ Fine l' ∧ view l' = v
+      | none => o = .Err .DoesNotFit := by
   intro rest
   induction rest with
   | nil =>
     intro n l here_ fine
-    refine ⟨some (),l,?_,rfl,fine,rfl⟩
+    refine ⟨.Ok (),l,?_,rfl,fine,rfl⟩
     unfold Locations.try_shift_loop
     rw [loop.eq_def]
     simp only [Locations.try_shift_loop.body,next_none here_,bind_ok,uncurry]
@@ -402,12 +402,14 @@ private theorem shift_run (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U
         cases h : view l r.val c.val with
         | none => rfl
         | some p => rw [h] at o_; simp at o_
-      suffices h : ∃ l', Locations.try_shift_loop ⟨keys,n⟩ l delta = ok (none,l') by
-        obtain ⟨l',h⟩ := h; exact ⟨none,l',h,by rw [gone]; rfl⟩
+      suffices h : ∃ l', Locations.try_shift_loop ⟨keys,n⟩ l delta = ok (.Err .DoesNotFit,l') by
+        obtain ⟨l',h⟩ := h; exact ⟨.Err .DoesNotFit,l',h,by rw [gone]; rfl⟩
       refine ⟨back none,?_⟩
       unfold Locations.try_shift_loop
       rw [loop.eq_def]
-      simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Try.branch_mut,core.option.FromResidual.from_residual]
+      simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,bind_tc_ok]
     | some s =>
       obtain ⟨p,found,s_⟩ : ∃ p, view l r.val c.val = some p ∧ s.val = p.1 := by
         cases h : view l r.val c.val with
@@ -419,13 +421,15 @@ private theorem shift_run (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U
       | none =>
         rw [e] at spec
         have big : ¬ s.val+delta.val < 2^32 := by have : Std.U32.max < _ := spec; scalar_tac
-        suffices h : ∃ l', Locations.try_shift_loop ⟨keys,n⟩ l delta = ok (none,l') by
-          obtain ⟨l',h⟩ := h; exact ⟨none,l',h,by rw [ite_eq_right big]⟩
+        suffices h : ∃ l', Locations.try_shift_loop ⟨keys,n⟩ l delta = ok (.Err .DoesNotFit,l') by
+          obtain ⟨l',h⟩ := h; exact ⟨.Err .DoesNotFit,l',h,by rw [ite_eq_right big]⟩
         refine ⟨back (some s),?_⟩
         unfold Locations.try_shift_loop
         rw [loop.eq_def]
-        simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Try.branch_mut,lift,e,core.option.Try.branch,
-          core.option.FromResidual.from_residual]
+        simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,lift,e,
+          core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,bind_tc_ok]
       | some z =>
         rw [e] at spec
         have z_ : z.val = s.val+delta.val := spec.2.1
@@ -437,7 +441,8 @@ private theorem shift_run (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U
         rw [now] at is
         refine ⟨o',l',?_,by rw [ite_eq_left small]; exact is⟩
         have body : Locations.try_shift_loop.body delta ⟨keys,n⟩ l = ok (.cont (⟨keys,n+1⟩,back (some z))) := by
-          simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Try.branch_mut,lift,e,core.option.Try.branch]
+          simp only [Locations.try_shift_loop.body,next,bind_ok,uncurry,run,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,lift,e,
+            core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch]
         unfold Locations.try_shift_loop at go ⊢
         rw [loop.eq_def]
         exact (Straight.pass body _).trans go
@@ -445,11 +450,11 @@ private theorem shift_run (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U
 /-- `try_shift` moves the bodies, or refuses. -/
 theorem shift_exact {l : Locations} (fine : Fine l) (keys : Slice (Std.Usize × Std.Usize)) (delta : Std.U32) :
     ∃ o l', Locations.try_shift l keys delta = ok (o,l') ∧ match (if delta.val = 0 then some (view l) else moved delta.val keys.val (view l)) with
-      | some v => o = some () ∧ Fine l' ∧ view l' = v
-      | none => o = none := by
+      | some v => o = .Ok () ∧ Fine l' ∧ view l' = v
+      | none => o = .Err .DoesNotFit := by
   by_cases z : delta.val = 0
   · have : delta = 0#u32 := UScalar.eq_of_val_eq z
-    refine ⟨some (),l,by simp only [Locations.try_shift,this,ite_true],?_⟩
+    refine ⟨.Ok (),l,by simp only [Locations.try_shift,this,ite_true],?_⟩
     rw [ite_eq_left z]; exact ⟨rfl,fine,rfl⟩
   · have : ¬ delta = 0#u32 := fun h => z (congrArg _ h)
     obtain ⟨o,l',run,is⟩ := shift_run keys delta z keys.val 0 l rfl fine

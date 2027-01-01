@@ -65,7 +65,7 @@ private theorem product {n w : Std.Usize} {k : Nat} (fits : n.val * w.val ≤ k)
 theorem seal_exact {hash : Checksum} (is : Checks σ hash) {symbol : Std.Usize} (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol)
     (d : Slice Std.U8) (i : Std.Usize) (seed : Option Std.U32) (seeded : ∀ s, seed = some s → s = ⟨hash (keys d.val)⟩) (room : entryAt i.val + 152 ≤ d.val.length)
     (fits : Fits (slot d.val i.val)) (r : Entry) (row : Row (slot d.val i.val) r) (regions : Regions symbol.val d.val i.val r) :
-    ∃ e, CacheEntryRecord.seal_at (σ := σ) d i seed = ok (some (),e) ∧ e.val.length = d.val.length ∧
+    ∃ e, CacheEntryRecord.seal_at (σ := σ) d i seed = ok (.Ok (),e) ∧ e.val.length = d.val.length ∧
       (∀ a n, a + n ≤ entryAt i.val ∨ entryAt i.val + 152 ≤ a → part e.val a n = part d.val a n) ∧ Row (slot e.val i.val) r ∧
       (keyCheck hash (slot e.val i.val) (Table.bytes d.val 1 r.path)).toNat = num (slot e.val i.val) 44 4 ∧
       (namesCheck hash (input symbol.val d.val r).names).toNat = num (slot e.val i.val) 100 4 ∧
@@ -157,7 +157,7 @@ theorem seal_exact {hash : Checksum} (is : Checks σ hash) {symbol : Std.Usize} 
   · unfold CacheEntryRecord.seal_at
     simp only [global_simps]
     follow [↓known dec,↓known entries,↓known kget,↓known size,↓known m1,↓known a1,↓known m2,↓known a2,↓known m3,↓known a3,↓known names,↓known seedRun,↓known a4,↓known a5,↓known tables,
-      ↓known a6,↓known patch,↓known e,↓known cut,↓known (branch_some b),↓known s1,↓known s2,↓known s3,← def1,↓known path,↓known key,↓known add,↓known wadd,↓known s4]
+      ↓known a6,↓known patch,↓known e,↓known cut,↓known (allow_some b),↓known (pass_ok b),↓known s1,↓known s2,↓known s3,← def1,↓known path,↓known key,↓known add,↓known wadd,↓known s4]
   · rw [e4,part_other _ _ _ _ _ room4 (by rw [le32_length]; omega),dv,part_other _ _ _ _ _ fit (by omega)]
   · rw [other a n h1,e3,part_other _ _ _ _ _ (by rw [le32_length,l2]; decide) (by rw [le32_length]; exact h3),e2,
       part_other _ _ _ _ _ (by rw [le32_length,l1]; decide) (by rw [le32_length]; exact h2),e1,part_other _ _ _ _ _ (by rw [le32_length,l0]; decide) (by rw [le32_length]; exact h4),bv]

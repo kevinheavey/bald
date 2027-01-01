@@ -587,6 +587,7 @@ pub fn rebase<'link>(
         for index in block.maps.clone() {
             merge
                 .rebase(storage, index, output, (block.base as u32, new))
+                .ok()
                 .internal_context("internal error: merged fragment offset overflows")?;
         }
         if let Some((group, first)) = block.group {

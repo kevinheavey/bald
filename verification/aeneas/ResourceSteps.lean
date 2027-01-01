@@ -101,6 +101,16 @@ theorem small32 {x : Std.Usize} {o : Option Std.U32} {r : core.result.Result Std
     · have := wide (by omega)
       simp at this
 
+/-- To change the error keeps the value. -/
+theorem kept {α ε ζ O : Type} {f : core.ops.function.FnOnce O ε ζ} {c : O} {r : core.result.Result α ε} {v : α} (h : core.result.Result.map_err f r c = ok (.Ok v)) :
+    core.result.Result.ok r = ok (some v) := by
+  cases r with
+  | Ok x => simpa [core.result.Result.map_err,core.result.Result.ok] using h
+  | Err e =>
+    simp only [core.result.Result.map_err] at h
+    obtain ⟨_,_,h⟩ := got h
+    simp at h
+
 theorem offset_run {x : Std.Usize} {v : Std.U32} (h : tree.offset x = ok (some v)) : v.val = x.val ∧ x.val < 2^31 := by
   unfold tree.offset at h
   obtain ⟨r,hr,h⟩ := got h
@@ -251,7 +261,7 @@ def Named (s : State) (k : Nat) (t : Tag) : names.Name → Prop
 
 /-- A field of an entry that leads to a directory. -/
 theorem entry_step {s : State} {out out' : Slice Std.U8} {k child : Std.Usize} {n : names.Name} {t : Tag} (is : s.out = out.val) (w : Waits s k.val 8 t)
-    (h : tree.entry out k n child = ok (some (),out')) :
+    (h : tree.entry out k n child = ok (.Ok (),out')) :
     ∃ s', s'.out = out'.val ∧ Grows (· = t) s s' ∧ child.val < 2^31 ∧ Holds s' (k.val+4) 4 (child.val+2^31) ∧ Named s' k.val t n := by
   have room := w.room
   have top : out.val.length ≤ Std.Usize.max := out.property
@@ -264,10 +274,10 @@ theorem entry_step {s : State} {out out' : Slice Std.U8} {k child : Std.Usize} {
   simp only [a4,wa4,lift,bind_ok,bind_tc_ok] at h
   obtain ⟨o,ho,h⟩ := got h
   cases o with
-  | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual] at h
+  | none => simp [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
   | some v =>
     obtain ⟨cv,small⟩ := offset_run ho
-    simp only [core.option.Try.branch,bind_ok] at h
+    simp only [core.option.Option.ok_or,lift,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok] at h
     obtain ⟨o2,h2,h⟩ := got h
     simp at h
     subst h

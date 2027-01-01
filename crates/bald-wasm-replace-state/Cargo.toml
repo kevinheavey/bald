@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-ar.workspace = true
 bald-atomic-write.workspace = true
 bald-cache-codec.workspace = true
+bald-failure.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true

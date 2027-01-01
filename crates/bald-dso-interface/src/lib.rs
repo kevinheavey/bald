@@ -10,6 +10,7 @@
 mod file;
 
 use bald_elf_types as elf;
+use bald_failure::Failure;
 use file::{Header, Reader, Section, Segment, Symbol, string};
 use rustc_hash::FxHashMap;
 use twox_hash::XxHash3_128;
@@ -44,8 +45,8 @@ pub fn hash(data: &[u8], detail: Detail) -> Option<u128> {
     let segments: Vec<Segment> = (0..header.phnum).map(|at| file.segment(&header, at)).collect::<Option<_>>()?;
     let sections: Vec<Section> = (0..header.shnum).map(|at| file.section(&header, at)).collect::<Option<_>>()?;
     let library = Library { file, header, machine, segments, sections, detail };
-    library.segments(&mut read)?;
-    library.sections(&mut read)?;
+    library.segments(&mut read).ok()?;
+    library.sections(&mut read).ok()?;
     Some(XxHash3_128::oneshot(&read.0))
 }
 
@@ -89,9 +90,9 @@ impl<'a> Library<'a> {
     }
 
     /// The segments, but for those that only say where to load what.
-    fn segments(&self, read: &mut Read) -> Option<()> {
+    fn segments(&self, read: &mut Read) -> Result<(), Failure> {
         for segment in &self.segments {
-            let contents = self.file.span(segment.offset, segment.filesz)?;
+            let contents = self.file.span(segment.offset, segment.filesz).ok_or(Failure::Malformed)?;
             if !matches!(segment.kind, elf::PT_LOAD | elf::PT_NULL) {
                 read.bytes(&segment.kind.to_le_bytes());
                 read.number(segment.flags.into());
@@ -100,25 +101,36 @@ impl<'a> Library<'a> {
             }
         }
         read.bytes(&[]);
-        Some(())
+        Ok(())
     }
 
-    fn sections(&self, read: &mut Read) -> Option<()> {
-        let names = self.sections.get(self.header.shstrndx).filter(|names| names.kind == elf::SHT_STRTAB)?;
-        let names = self.contents(names)?;
-        let symbols = self.only(elf::SHT_DYNSYM)?;
-        let dynamic = self.only(elf::SHT_DYNAMIC)?;
+    fn sections(&self, read: &mut Read) -> Result<(), Failure> {
+        let names = self
+            .sections
+            .get(self.header.shstrndx)
+            .filter(|names| names.kind == elf::SHT_STRTAB)
+            .ok_or(Failure::Malformed)?;
+        let names = self.contents(names).ok_or(Failure::Malformed)?;
+        let symbols = self.only(elf::SHT_DYNSYM).ok_or(Failure::Malformed)?;
+        let dynamic = self.only(elf::SHT_DYNAMIC).ok_or(Failure::Malformed)?;
         let counts = (self.sections.iter().enumerate())
             .map(|(index, section)| Some(self.counts(index, string(names, section.name)?, section)))
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Failure::Malformed)?;
         let (mut total, mut tls) = (0u64, false);
         for (index, section) in self.sections.iter().enumerate() {
-            let (name, contents) = (string(names, section.name)?, self.contents(section)?);
+            let (name, contents) = (
+                string(names, section.name).ok_or(Failure::Malformed)?,
+                self.contents(section).ok_or(Failure::Malformed)?,
+            );
             // Sections that overlap, or tables with part of an entry, are not in the usual form.
-            total = total.checked_add(contents.len() as u64).filter(|&total| total <= self.file.data.len() as u64)?;
+            total = total
+                .checked_add(contents.len() as u64)
+                .filter(|&total| total <= self.file.data.len() as u64)
+                .ok_or(Failure::DoesNotFit)?;
             if section.entsize > 1 && section.kind != elf::SHT_PROGBITS && !section.size.is_multiple_of(section.entsize)
             {
-                return None;
+                return Err(Failure::Malformed);
             }
             tls |= section.flags & elf::SHF_TLS != 0;
             if !counts[index] {
@@ -126,15 +138,15 @@ impl<'a> Library<'a> {
             }
             // The index of the section that it links to does not count, but which of those that count it is.
             let target = section.link as usize;
-            let link = self.sections.get(target)?;
+            let link = self.sections.get(target).ok_or(Failure::Malformed)?;
             if link.kind == elf::SHT_STRTAB && !counts[target] {
-                return None;
+                return Err(Failure::Malformed);
             }
             read.number(if counts[target] { counts[..target].iter().filter(|&&one| one).count() as u64 } else { !0 });
             read.bytes(name);
             read.number(section.kind.into());
             read.number(section.flags);
-            read.bytes(string(names, link.name)?);
+            read.bytes(string(names, link.name).ok_or(Failure::Malformed)?);
             read.number(link.kind.into());
             read.number(section.info.into());
             read.number(section.align);
@@ -150,7 +162,7 @@ impl<'a> Library<'a> {
             }
         }
         read.number(tls.into());
-        Some(())
+        Ok(())
     }
 
     /// The index of the one section of `kind`.
@@ -203,33 +215,41 @@ impl<'a> Library<'a> {
     }
 
     /// Notes, but for the build ID itself, which differs in every build.
-    fn note(&self, contents: &[u8], read: &mut Read) -> Option<()> {
+    fn note(&self, contents: &[u8], read: &mut Read) -> Result<(), Failure> {
         let note = Reader { data: contents, ..self.file };
-        let build_id = contents.get(12..16) == Some(b"GNU\0") && note.u32(0)? == 4 && note.u32(8)? == 3;
-        if build_id && contents.len() == 16 + (note.u32(4)? as usize).checked_next_multiple_of(4)? {
+        let build_id = contents.get(12..16) == Some(b"GNU\0")
+            && note.u32(0).ok_or(Failure::Malformed)? == 4
+            && note.u32(8).ok_or(Failure::Malformed)? == 3;
+        if build_id
+            && contents.len()
+                == 16
+                    + (note.u32(4).ok_or(Failure::Malformed)? as usize)
+                        .checked_next_multiple_of(4)
+                        .ok_or(Failure::DoesNotFit)?
+        {
             read.number(contents.len() as u64);
         } else {
             read.bytes(contents);
         }
-        Some(())
+        Ok(())
     }
 
     /// The dynamic section: every tag, in order, and the values that are not addresses in the library or
     /// the sizes and counts of its own tables.
-    fn dynamic(&self, section: &Section, read: &mut Read) -> Option<()> {
+    fn dynamic(&self, section: &Section, read: &mut Read) -> Result<(), Failure> {
         let size = if self.file.wide { 16 } else { 8 };
         if section.entsize != size || !section.size.is_multiple_of(size) {
-            return None;
+            return Err(Failure::Malformed);
         }
         // A loader reads the segment, and a link the section.
         let mut found = self.segments.iter().filter(|segment| segment.kind == elf::PT_DYNAMIC);
-        if found.next()?.offset != section.offset || found.next().is_some() {
-            return None;
+        if found.next().ok_or(Failure::Malformed)?.offset != section.offset || found.next().is_some() {
+            return Err(Failure::Malformed);
         }
         let entries = section.size / size;
         read.number(entries);
         for index in 0..entries as usize {
-            let (tag, value) = self.file.dynamic(section, index)?;
+            let (tag, value) = self.file.dynamic(section, index).ok_or(Failure::Malformed)?;
             read.number(tag);
             let place = i64::try_from(tag).is_ok_and(|tag| {
                 matches!(
@@ -262,34 +282,34 @@ impl<'a> Library<'a> {
             });
             read.number(if place { 0 } else { value });
         }
-        Some(())
+        Ok(())
     }
 
-    fn symbols(&self, section: &Section, read: &mut Read) -> Option<()> {
+    fn symbols(&self, section: &Section, read: &mut Read) -> Result<(), Failure> {
         let size = self.file.symbol_size() as u64;
         if section.entsize != size
             || !section.size.is_multiple_of(size)
             || u64::from(section.info) > section.size / size
         {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let count = usize::try_from(section.size / size).ok()?;
+        let count = usize::try_from(section.size / size).map_err(|_| Failure::DoesNotFit)?;
         read.number(count as u64);
         // The first symbol at each address, which stands for the address.
         let mut first = FxHashMap::default();
         for index in 0..count {
-            let symbol = self.file.symbol(section, index)?;
+            let symbol = self.file.symbol(section, index).ok_or(Failure::Malformed)?;
             read.number(symbol.name.into());
             read.number(u64::from(symbol.info) | u64::from(symbol.other) << 8);
             if index < section.info as usize {
                 if symbol.binding() != elf::STB_LOCAL {
-                    return None;
+                    return Err(Failure::Malformed);
                 }
                 continue;
             }
             self.definition(&symbol, index, &mut first, read)?;
         }
-        Some(())
+        Ok(())
     }
 
     /// The size and value of a symbol that is not local. A program never holds the address of what a
@@ -302,13 +322,13 @@ impl<'a> Library<'a> {
         index: usize,
         first: &mut FxHashMap<(u64, Option<u16>), usize>,
         read: &mut Read,
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         let reserved = symbol.shndx == elf::SHN_UNDEF || symbol.shndx >= elf::SHN_LORESERVE;
         read.number(if reserved { symbol.shndx.into() } else { u64::MAX });
         if symbol.shndx == elf::SHN_UNDEF {
             read.number(symbol.value);
             read.number(symbol.size);
-            return Some(());
+            return Ok(());
         }
         for section in [None, Some(symbol.shndx)] {
             read.number(*first.entry((symbol.value, section)).or_insert(index) as u64);
@@ -316,19 +336,19 @@ impl<'a> Library<'a> {
         if reserved {
             // An index kept in another table is not understood here.
             if symbol.shndx == elf::SHN_XINDEX {
-                return None;
+                return Err(Failure::Malformed);
             }
             read.number(symbol.value);
             read.number(symbol.size);
-            return Some(());
+            return Ok(());
         }
-        let section = self.sections.get(usize::from(symbol.shndx))?;
+        let section = self.sections.get(usize::from(symbol.shndx)).ok_or(Failure::Malformed)?;
         read.number(section.kind.into());
         read.number(section.flags);
         if symbol.kind() == elf::STT_TLS {
             read.number(symbol.value);
             read.number(symbol.size);
-            return Some(());
+            return Ok(());
         }
         let all = self.detail == Detail::All;
         if matches!(symbol.kind(), elf::STT_FUNC | elf::STT_GNU_IFUNC) {
@@ -348,7 +368,7 @@ impl<'a> Library<'a> {
         let relro = self.segments.iter().filter(|segment| segment.kind == elf::PT_GNU_RELRO);
         let mut relro = relro.map(|segment| symbol.value.wrapping_sub(segment.vaddr) < segment.memsz);
         read.number(relro.any(|within| within).into());
-        Some(())
+        Ok(())
     }
 }
 

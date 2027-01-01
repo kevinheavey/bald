@@ -20,7 +20,7 @@ fn gc_precompute_layout_requires_representable_structure() {
 
     let valid = GcPreParts { offsets: &[0], rank: &[0], ..empty_offsets }.encode_plan().unwrap();
     let mut short = vec![0; valid.encoded_len() - 1];
-    assert!(valid.encode_into(&mut short).is_none());
+    assert!(valid.encode_into(&mut short).is_err());
     let mut exact = vec![0; valid.encoded_len()];
     valid.encode_into(&mut exact).unwrap();
     assert!(GcPreParts::decode(&exact, 0, 0).is_some());

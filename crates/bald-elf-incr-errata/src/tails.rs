@@ -40,7 +40,7 @@ pub fn prove(cache: CacheRead<'_>, plan: &mut FastPatchPlan, tree: &Tree<'_>) ->
                     return None;
                 }
                 if let Some(stub) = rewrite.stub {
-                    crate::patch::verify_stub(&image, section, rewrite)?;
+                    crate::patch::verify_stub(&image, section, rewrite).ok()?;
                     if stubs.insert(stub, (section.offset, rewrite.offset)).is_some() {
                         return None;
                     }

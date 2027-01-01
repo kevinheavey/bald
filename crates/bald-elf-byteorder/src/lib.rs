@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use bald_failure::Failure;
 use std::ops::{IndexMut, Range};
 
 /// Field widths of one ELF record, in declaration order. A width of 1 is a
@@ -233,7 +234,11 @@ const VERNAUX: Fields = &[4, 2, 2, 4, 4];
 /// Walk a chain of Verdef or Verneed records. Each record ends with the
 /// four-byte offset of the next record relative to this one. The walk is
 /// bounded by the section size so cyclic or out-of-bounds chains stop.
-fn walk<const RECORD: usize>(bytes: &mut [u8], big: bool, mut swap: impl FnMut(&mut [u8], usize, bool) -> Option<()>) {
+fn walk<const RECORD: usize>(
+    bytes: &mut [u8],
+    big: bool,
+    mut swap: impl FnMut(&mut [u8], usize, bool) -> Result<(), Failure>,
+) {
     let next_at = RECORD - size_of::<u32>();
     let mut at = 0usize;
     for _ in 0..=bytes.len() / RECORD {
@@ -243,7 +248,7 @@ fn walk<const RECORD: usize>(bytes: &mut [u8], big: bool, mut swap: impl FnMut(&
         let Some(next) = read(bytes, at + next_at, 4, big) else {
             return;
         };
-        if swap(bytes, at, big).is_none() || next == 0 {
+        if swap(bytes, at, big).is_err() || next == 0 {
             return;
         }
         let Some(following) = at.checked_add(next as usize) else {
@@ -257,11 +262,11 @@ fn walk<const RECORD: usize>(bytes: &mut [u8], big: bool, mut swap: impl FnMut(&
 pub fn swap_verdef<const BIG: bool>(bytes: &mut [u8]) {
     let big = BIG;
     walk::<20>(bytes, big, |bytes, at, big| {
-        let aux = read(bytes, at + 12, 4, big)? as usize;
-        let count = read(bytes, at + 6, 2, big)? as usize;
+        let aux = read(bytes, at + 12, 4, big).ok_or(Failure::Malformed)? as usize;
+        let count = read(bytes, at + 6, 2, big).ok_or(Failure::Malformed)? as usize;
         swap_fields(&mut bytes[at..], VERDEF);
-        swap_auxiliary_chain(bytes, big, at.checked_add(aux)?, count, VERDAUX)?;
-        Some(())
+        swap_auxiliary_chain(bytes, big, at.checked_add(aux).ok_or(Failure::DoesNotFit)?, count, VERDAUX)?;
+        Ok(())
     });
 }
 
@@ -269,28 +274,34 @@ pub fn swap_verdef<const BIG: bool>(bytes: &mut [u8]) {
 pub fn swap_verneed<const BIG: bool>(bytes: &mut [u8]) {
     let big = BIG;
     walk::<16>(bytes, big, |bytes, at, big| {
-        let count = read(bytes, at + 2, 2, big)? as usize;
-        let aux = read(bytes, at + 8, 4, big)? as usize;
+        let count = read(bytes, at + 2, 2, big).ok_or(Failure::Malformed)? as usize;
+        let aux = read(bytes, at + 8, 4, big).ok_or(Failure::Malformed)? as usize;
         swap_fields(&mut bytes[at..], VERNEED);
-        swap_auxiliary_chain(bytes, big, at.checked_add(aux)?, count, VERNAUX)?;
-        Some(())
+        swap_auxiliary_chain(bytes, big, at.checked_add(aux).ok_or(Failure::DoesNotFit)?, count, VERNAUX)?;
+        Ok(())
     });
 }
 
-fn swap_auxiliary_chain(bytes: &mut [u8], big: bool, mut at: usize, count: usize, fields: Fields) -> Option<()> {
+fn swap_auxiliary_chain(
+    bytes: &mut [u8],
+    big: bool,
+    mut at: usize,
+    count: usize,
+    fields: Fields,
+) -> Result<(), Failure> {
     let size = record_size(fields);
     for _ in 0..count {
-        if at.checked_add(size)? > bytes.len() {
+        if at.checked_add(size).ok_or(Failure::DoesNotFit)? > bytes.len() {
             break;
         }
-        let next = read(bytes, at + size - 4, 4, big)? as usize;
+        let next = read(bytes, at + size - 4, 4, big).ok_or(Failure::Malformed)? as usize;
         swap_fields(&mut bytes[at..], fields);
         if next == 0 {
             break;
         }
-        at = at.checked_add(next)?;
+        at = at.checked_add(next).ok_or(Failure::DoesNotFit)?;
     }
-    Some(())
+    Ok(())
 }
 
 /// `.gnu.hash`: four header words, `bloom_size` class-sized bloom words,

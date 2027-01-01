@@ -22,6 +22,7 @@ use bald_elf_replace_references::Target;
 use bald_elf_types::{
     PT_LOAD, SHF_ALLOC, SHF_TLS, SHN_UNDEF, SHT_CREL, SHT_NOBITS, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STB_LOCAL,
 };
+use bald_failure::Failure;
 use bald_input_name::{name_bytes_hash, name_confirm};
 use bald_input_types::SectionId;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -675,14 +676,17 @@ impl Facts {
                 match target {
                     Target::Section(to) => referred.entry(to).or_default().push(from),
                     Target::Name(index) => {
-                        let users = naming.entry(elf.symbol_name(table, symbols[index])?.to_vec()).or_default();
+                        let users = naming
+                            .entry(elf.symbol_name(table, symbols[index]).ok_or(Failure::Malformed)?.to_vec())
+                            .or_default();
                         if !users.contains(&from) {
                             users.push(from);
                         }
                     }
                 }
-                Some(())
-            })?;
+                Ok(())
+            })
+            .ok()?;
         }
         Some(Self { defines, referred, naming })
     }

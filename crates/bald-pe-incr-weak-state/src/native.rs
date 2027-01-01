@@ -247,14 +247,14 @@ fn prepare_present(
         }
         for &(old_at, new_at, _, _) in &changes {
             if old_at != new_at {
-                group.set(old_at, None).ok_or("weak candidate retirement failed")?;
+                group.set(old_at, None).map_err(|_| "weak candidate retirement failed")?;
             }
         }
         for (old_at, new_at, _, current) in changes {
             if old_at != new_at && group.get(new_at) != Some(None) {
                 return Err("weak ordinal collides with another provider".into());
             }
-            group.set(new_at, Some(current)).ok_or("weak candidate update failed")?;
+            group.set(new_at, Some(current)).map_err(|_| "weak candidate update failed")?;
         }
         let current = choose(&group).ok_or("current weak election cannot be proved")?;
         info.root = group.root();
@@ -290,7 +290,7 @@ impl Prepared {
                 continue;
             }
             bald_pe_incr_weak_placement::update(&mut placements, state, *oi, object, layout, sections)
-                .ok_or("weak private placement update is unproved")?;
+                .map_err(|_| "weak private placement update is unproved")?;
         }
         let mut active =
             Tree::new(&self.session, self.roots.active).ok_or("active weak dependency directory is absent")?;
@@ -406,15 +406,15 @@ impl Prepared {
                 if !add && frontier.get(alias).flatten().as_deref() != Some(&[1]) {
                     return Err("prior weak dependency membership is unproved".into());
                 }
-                frontier.set(alias, add.then_some(&[1][..])).ok_or("weak dependency update failed")?;
+                frontier.set(alias, add.then_some(&[1][..])).map_err(|_| "weak dependency update failed")?;
             }
-            active.set(key, Some(&frontier.root())).ok_or("weak dependency publication failed")?;
+            active.set(key, Some(&frontier.root())).map_err(|_| "weak dependency publication failed")?;
         }
         for (key, bytes, _) in self.owners.drain(..) {
-            owners.set(key, Some(&bytes)).ok_or("weak owner publication failed")?;
+            owners.set(key, Some(&bytes)).map_err(|_| "weak owner publication failed")?;
         }
         for (key, update) in self.groups {
-            groups.set(key, Some(&update.info.encode())).ok_or("weak election publication failed")?;
+            groups.set(key, Some(&update.info.encode())).map_err(|_| "weak election publication failed")?;
         }
         let mut root = Tree::new(&self.session, self.root).ok_or("weak root directory is absent")?;
         for (key, id) in [
@@ -425,11 +425,11 @@ impl Prepared {
             (7, user_owners),
             (8, placements.root()),
         ] {
-            root.set(key, Some(&id)).ok_or("weak root publication failed")?;
+            root.set(key, Some(&id)).map_err(|_| "weak root publication failed")?;
         }
         let mut count = Vec::new();
         bald_cache_codec::write_usize(&mut count, state.objects.len());
-        root.set(4, Some(&count)).ok_or("weak owner membership publication failed")?;
+        root.set(4, Some(&count)).map_err(|_| "weak owner membership publication failed")?;
         state.binding_root = root.root();
         Ok(changed)
     }

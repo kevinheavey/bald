@@ -1,6 +1,7 @@
 //! pgomgr records training runs in PGD stream 12. Use it only to prove
 //! a merge is redundant. Unknown layouts and I/O errors go to pgomgr.
 use super::INFO_SIZE;
+use bald_failure::Failure;
 use bald_file_ranges::FileRanges;
 use bald_msvc_profile::history::count_run;
 use bald_pdb_msf::msf::Reader;
@@ -17,25 +18,25 @@ pub(super) fn all_merged(
     reader: &Reader<'_, FileRanges>,
     info: &[u8; INFO_SIZE],
     base: Option<&Path>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let mut merged = None;
-    for entry in fs::read_dir(database.parent()?).ok()? {
-        let entry = entry.ok()?;
+    for entry in fs::read_dir(database.parent().ok_or(Failure::Unproven)?).map_err(|_| Failure::Io)? {
+        let entry = entry.map_err(|_| Failure::Io)?;
         if !Path::new(&entry.file_name()).extension().is_some_and(|e| e.eq_ignore_ascii_case("pgc")) {
             continue;
         }
-        let Some(run) = count_run(&entry, &info[8..12], database)? else { continue };
+        let Some(run) = count_run(&entry, &info[8..12], database).ok_or(Failure::Unproven)? else { continue };
         if info[19] & 0x10 != 0 {
-            return None;
+            return Err(Failure::Unproven);
         }
         if merged.is_none() {
-            merged = Some(bald_c2_artifacts::profile::history(file, reader, base, database)?);
+            merged = Some(bald_c2_artifacts::profile::history(file, reader, base, database).ok_or(Failure::Unproven)?);
         }
-        if !merged.as_ref()?.contains(&run) {
-            return None;
+        if !merged.as_ref().ok_or(Failure::Unproven)?.contains(&run) {
+            return Err(Failure::Unproven);
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -58,7 +59,7 @@ mod tests {
         let reader = Reader::from_ranges(&file).unwrap();
         let mut info = [0; INFO_SIZE];
         info[8..12].copy_from_slice(b"test");
-        let confirmed = |info: &[u8; INFO_SIZE]| all_merged(&pgd, &file, &reader, info, None).is_some();
+        let confirmed = |info: &[u8; INFO_SIZE]| all_merged(&pgd, &file, &reader, info, None).is_ok();
         let mut pgc = [0; 128];
         pgc[..12].copy_from_slice(b"OGOP\x14\0\0\0test");
         pgc[12..16].copy_from_slice(&128u32.to_le_bytes());

@@ -9,7 +9,7 @@ fn observations_preserve_raw_bytes_and_short_sources_keep_their_bytes() {
     rewrite.apply(&mut image).unwrap();
     assert_eq!(image, [nop, pad, [0x90; 4]].concat());
     assert_eq!(rewrite.observed().unwrap(), &[pad, pad, [0x90; 4]]);
-    assert!(rewrite.apply(&mut image).is_none());
+    assert!(rewrite.apply(&mut image).is_err());
 }
 
 #[test]

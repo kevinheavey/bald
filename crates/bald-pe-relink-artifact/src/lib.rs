@@ -1,3 +1,4 @@
+use bald_failure::Failure::{self, Malformed};
 use bald_file_ranges::{FileRanges, Ranges as _};
 use bald_input_cache_io::{settle_staged, stat_path};
 use bald_input_cache_state::{CacheCommit, CacheRead};
@@ -186,7 +187,7 @@ impl Proof {
     }
 
     fn save(&self, cache: CacheRead<'_>) -> bool {
-        proof_path(cache).is_some_and(|path| save_bytes(&path, &self.sides.proof()).is_some())
+        proof_path(cache).is_some_and(|path| save_bytes(&path, &self.sides.proof()).is_ok())
     }
 
     /// Prove the output at `path`, which the patch wrote: never its old bytes,
@@ -404,10 +405,9 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
             settle_staged(working.clone()).or_else(|| identity(&working))
         })
         .collect();
-    // Deferred jobs run only after a commit, before the cache consumes the
-    // input notes the manifest is made of.
+    // Deferred jobs run only after a commit, before the cache consumes the input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
-        let record = || -> Option<()> {
+        let record = || -> Result<(), Failure> {
             let (proof, payload) = prove(&paths, &before, || {
                 args_hash.and_then(|args| {
                     cache_path
@@ -418,16 +418,17 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
                         .filter(|m| !m.is_empty())
                         .and_then(|m| encode(&m, args))
                 })
-            })?;
+            })
+            .ok_or(Malformed)?;
             save_bytes(&path, &proof)?;
             if let (Some(cache), Some(payload)) = (cache_path, payload)
                 && let Some(manifest) = bald_relink_artifact::record_manifest(par, context)
             {
                 let _ = bald_relink_artifact::save_payload(par, &cache, &output, &payload, manifest);
             }
-            Some(())
+            Ok(())
         };
-        if record().is_none() {
+        if record().is_err() {
             let _ = std::fs::remove_file(&path);
         }
     });

@@ -12,6 +12,7 @@ mod gcc;
 mod options;
 
 use bald_args_elf::LinkArgs;
+use bald_failure::Failure;
 use bald_input_cache_state::{note_miss, veto_null};
 use bald_input_load::InputContext;
 use bald_toolchain_proof::{listing, tool};
@@ -41,7 +42,7 @@ pub fn record<'a>(
     plugins: impl IntoIterator<Item = &'a str>,
 ) {
     let cache = context.cache_recorder();
-    if cache.is_enabled() && recorded(par, context, args, plugins).is_none() {
+    if cache.is_enabled() && recorded(par, context, args, plugins).is_err() {
         // External plugin output this proof cannot account for.
         veto_null(cache);
     }
@@ -53,8 +54,8 @@ fn recorded<'a>(
     _: &InputContext<'_>,
     _: &LinkArgs<'_, '_>,
     _: impl IntoIterator<Item = &'a str>,
-) -> Option<()> {
-    None
+) -> Result<(), Failure> {
+    Err(Failure::Unproven)
 }
 
 #[cfg(unix)]
@@ -63,32 +64,32 @@ fn recorded<'a>(
     context: &InputContext<'_>,
     args: &LinkArgs<'_, '_>,
     plugins: impl IntoIterator<Item = &'a str>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let mut plugins = plugins.into_iter();
-    let plugin = plugins.next()?;
+    let plugin = plugins.next().ok_or(Failure::Unproven)?;
     // A second plugin or a side output declines.
     // Only these compilers have a dependency contract this proof models.
     // An arbitrary ABI-compatible plugin can read other files or environment
     // variables, write side outputs, or require cleanup on every invocation.
-    let gcc = plugin_kind(Path::new(plugin))?;
+    let gcc = plugin_kind(Path::new(plugin)).ok_or(Failure::Unproven)?;
     if plugins.next().is_some()
         || !args.elf.linking.plugins.is_empty()
         || args.elf.diagnostics.save_temps
         || args.common.time_trace.is_some()
         || args.common.chroot.is_some()
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     let options = &args.elf.linking.plugin_opts;
     let (reads, wrapper) = if gcc {
-        (Vec::new(), gcc::classify(options)?)
+        (Vec::new(), gcc::classify(options).ok_or(Failure::Unproven)?)
     } else {
         let mut reads = Vec::new();
         for option in options {
             match options::classify(option) {
                 options::Effect::CodegenOnly => {}
                 options::Effect::ReadsProfile(path) => reads.push(path),
-                options::Effect::Decline => return None,
+                options::Effect::Decline => return Err(Failure::Unproven),
             }
         }
         (reads, None)
@@ -98,7 +99,7 @@ fn recorded<'a>(
     bald_input_cache_state::veto_rename(cache);
     // A full link after a toolchain change refreshes the whole ledger.
     bald_input_cache_state::mark_cache_stale(cache);
-    let data = std::fs::read(plugin).ok()?;
+    let data = std::fs::read(plugin).map_err(|_| Failure::Io)?;
     tool(context, Path::new(plugin));
     if gcc {
         gcc::record(context, Path::new(plugin), wrapper)?;
@@ -106,14 +107,14 @@ fn recorded<'a>(
         runtime(context, Path::new(plugin), &data, |name| name.windows(4).any(|w| w == b"LLVM"))?;
         for path in reads {
             // Profiles are inputs: an unchanged rewrite keeps the output.
-            bald_input_probe::record_file_probe(par, context, Path::new(path)).ok()?;
+            bald_input_probe::record_file_probe(par, context, Path::new(path)).map_err(|_| Failure::Unproven)?;
         }
-        if args.elf.linking.plugin.is_none() && bald_env::llvm_plugin().ok()?.is_none() {
+        if args.elf.linking.plugin.is_none() && bald_env::llvm_plugin().map_err(|_| Failure::Unproven)?.is_none() {
             discovery(context)?;
         }
     }
     bald_toolchain_proof::null_only(context);
-    Some(())
+    Ok(())
 }
 
 /// The supported compiler by its installed name, including versioned shared
@@ -198,17 +199,22 @@ pub fn thinlto_cache(
 /// Every system candidate is recorded, since the loader's cache may choose
 /// any of them; a library found nowhere declines.
 #[cfg(unix)]
-fn runtime(context: &InputContext<'_>, binary: &Path, data: &[u8], wanted: impl Fn(&[u8]) -> bool) -> Option<()> {
+fn runtime(
+    context: &InputContext<'_>,
+    binary: &Path,
+    data: &[u8],
+    wanted: impl Fn(&[u8]) -> bool,
+) -> Result<(), Failure> {
     use std::os::unix::ffi::OsStrExt;
-    let dynamic = bald_gcc_lto_discovery::dynamic::read(data)?;
+    let dynamic = bald_gcc_lto_discovery::dynamic::read(data).ok_or(Failure::Unproven)?;
     let cache = context.cache_recorder();
     note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(&[bald_env::Var::LdLibraryPath])));
-    let origin = binary.parent()?.as_os_str().as_bytes();
+    let origin = binary.parent().ok_or(Failure::Unproven)?.as_os_str().as_bytes();
     let mut runpath = Vec::new();
     for entry in &dynamic.runpath {
         let entry = expand_origin(entry, origin);
         if entry.contains(&b'$') {
-            return None;
+            return Err(Failure::Unproven);
         }
         runpath.push(PathBuf::from(std::ffi::OsStr::from_bytes(&entry)));
     }
@@ -242,10 +248,10 @@ fn runtime(context: &InputContext<'_>, binary: &Path, data: &[u8], wanted: impl 
             }
         }
         if !found {
-            return None;
+            return Err(Failure::Unproven);
         }
     }
-    Some(())
+    Ok(())
 }
 
 fn expand_origin(text: &[u8], value: &[u8]) -> Vec<u8> {
@@ -276,7 +282,7 @@ fn expand_origin(text: &[u8], value: &[u8]) -> Vec<u8> {
 /// and `cc` it runs, the installation containers and each installation's
 /// plugin. A plugin newly placed earlier in that compiler's own search,
 /// with the compiler unchanged, is not seen.
-fn discovery(context: &InputContext<'_>) -> Option<()> {
+fn discovery(context: &InputContext<'_>) -> Result<(), Failure> {
     let cache = context.cache_recorder();
     note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(&[bald_env::Var::Path])));
     let path = bald_env::get(bald_env::Var::Path).unwrap_or_default();
@@ -294,7 +300,7 @@ fn discovery(context: &InputContext<'_>) -> Option<()> {
             tool(context, &install.root.join(plugin));
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]

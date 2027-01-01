@@ -9,7 +9,7 @@ def window (m : Std.U8) : Slice Std.U8 := .from [0x55#u8,0xff#u8,m,0#u8,0#u8,0#u
 
 def wrote (op : site.GotRewrite) (m : Std.U8) (suffix : Bool) : List Nat :=
   match (op.write (window m) 3#usize 0x2000#i64 (0x1000#u64,0x3000#u64) (suffix,0x67#u8)).match with
-  | .ok (some _,out) => out.val.map (·.val)
+  | .ok (.Ok _,out) => out.val.map (·.val)
   | _ => []
 
 /-- A jump starts one byte before the old field. -/

@@ -14,6 +14,7 @@
 //! instruction set has no PC-relative data addressing.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 pub mod site;
 
 use anyhow::Result;
@@ -161,7 +162,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
         // Without a slot, an executable's own thread-local: the load of the
         // offset becomes the offset itself (local-exec), as with GNU ld.
         R_386_TLS_IE if got_slot.is_none() => {
-            ie_to_le(dst, off).ok_or_else(|| err("is not in a movl or addl GNU ld relaxes"))?;
+            ie_to_le(dst, off).map_err(|_| err("is not in a movl or addl GNU ld relaxes"))?;
             Le::put_at::<u32>(dst, off, (s + a - tp) as u32);
         }
         R_386_TLS_IE => {
@@ -236,23 +237,24 @@ fn got32_field(dst: &[u8], off: usize, slot: i64, got: i64, addend: i64) -> u32 
 /// immediate: `movl x@indntpoff, %eax` (a1), `movl x@indntpoff, %reg`
 /// (8b /r) or `addl x@indntpoff, %reg` (03 /r) become `movl $x, %eax` (b8),
 /// `movl $x, %reg` (c7 /0) and `addl $x, %reg` (81 /0), of the same length.
-fn ie_to_le(dst: &mut [u8], off: usize) -> Option<()> {
+fn ie_to_le(dst: &mut [u8], off: usize) -> Result<(), Failure> {
     if off >= 1 && dst[off - 1] == 0xa1 {
         dst[off - 1] = 0xb8;
-        return Some(());
+        return Ok(());
     }
-    let (opcode, modrm) = (*dst.get(off.checked_sub(2)?)?, dst[off - 1]);
+    let (opcode, modrm) =
+        (*dst.get(off.checked_sub(2).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?, dst[off - 1]);
     // An absolute disp32 operand: mod 00, r/m 101.
     if modrm & 0xc7 != 0x05 {
-        return None;
+        return Err(Failure::Malformed);
     }
     dst[off - 2] = match opcode {
         0x8b => 0xc7,
         0x03 => 0x81,
-        _ => return None,
+        _ => return Err(Failure::Malformed),
     };
     dst[off - 1] = 0xc0 | (modrm >> 3 & 7);
-    Some(())
+    Ok(())
 }
 
 fn desc_lea_operand(dst: &[u8], off: usize) -> Option<u8> {

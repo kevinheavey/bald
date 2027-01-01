@@ -91,7 +91,7 @@ theorem got : (∃ s, objc_slots.Slots.get (some ⟨stubs,26#u64,stride⟩) 39#u
 
 /-- **Two references to the second stub are counted.** -/
 theorem counted : ∃ u, objc_slots.Slots.count (core.iter.traits.iterator.IteratorVecIntoIter Std.U64) (some ⟨stubs,26#u64,stride⟩)
-      ⟨.from [39#u64,26#u64,39#u64] (by scalar_tac)⟩ = ok (some (),some u) ∧ u.slots.val.map (fun s => s.users.live.val) = [1,3] := by
+      ⟨.from [39#u64,26#u64,39#u64] (by scalar_tac)⟩ = ok (.Ok (),some u) ∧ u.slots.val.map (fun s => s.users.live.val) = [1,3] := by
   let refs : alloc.vec.Vec Std.U64 := ⟨.from [39#u64,26#u64,39#u64] (by scalar_tac)⟩
   obtain ⟨r,u,run,fits,is⟩ := MachoSelectorSlots.count_exact (core.iter.traits.iterator.IteratorVecIntoIter Std.U64) refs.val refs ⟨stubs,26#u64,stride⟩
     (core.iter.traits.iterator.Iterator.Yields.ofVec refs) placed

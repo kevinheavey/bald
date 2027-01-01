@@ -56,9 +56,10 @@ impl<'a> Moves<'a> {
         }
         let (offset, shift) = section.insert(start, align, size)?;
         section.initialized_size = Some(offset + size);
-        par.iter_mut(&mut sections.placements).zip(self.objects).try_for_each(|(placements, object)| {
-            placements.shift_but(out, start, shift, |index| stays(object, index))
-        })?;
+        par.iter_mut(&mut sections.placements)
+            .zip(self.objects)
+            .try_for_each(|(placements, object)| placements.shift_but(out, start, shift, |index| stays(object, index)))
+            .ok()?;
         self.moves.push(Moved { out, start, shift });
         Some(offset)
     }

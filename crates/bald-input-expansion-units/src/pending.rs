@@ -61,7 +61,7 @@ pub(super) fn prepare<'i, 'a>(
     min_len: usize,
 ) -> Result<Ready<'i, 'a>> {
     if index.groups().is_none() {
-        anyhow::ensure!(index.validate(par).is_some(), "malformed GNU archive index");
+        anyhow::ensure!(index.validate(par).is_ok(), "malformed GNU archive index");
     }
     let pending = pairs
         .with_min_len(min_len)
@@ -84,7 +84,7 @@ pub(super) fn prepare<'i, 'a>(
     let names = if certify(par, index, &pending) {
         None
     } else {
-        anyhow::ensure!(index.validate(par).is_some(), "{path}: malformed GNU archive index");
+        anyhow::ensure!(index.validate(par).is_ok(), "{path}: malformed GNU archive index");
         Some(index)
     };
     Ok(Ready { pending, names })

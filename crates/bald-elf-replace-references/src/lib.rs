@@ -1,6 +1,7 @@
 //! What a section of an unchanged object keeps: what it refers to, and the others of its group.
 use bald_elf_replace_elf::{Rela, Symbol};
 use bald_elf_types::STB_LOCAL;
+use bald_failure::Failure;
 
 pub enum Target {
     /// Another section of the object.
@@ -11,7 +12,12 @@ pub enum Target {
 
 /// Tell what the relocations `rows` of section `from` refer to. A name that the object defines is told as well as its
 /// section, also in section `from`: another object's copy may have won. Stops if `tell` has no answer.
-pub fn of(from: usize, rows: &[Rela], symbols: &[Symbol], tell: &mut impl FnMut(Target) -> Option<()>) -> Option<()> {
+pub fn of(
+    from: usize,
+    rows: &[Rela],
+    symbols: &[Symbol],
+    tell: &mut impl FnMut(Target) -> Result<(), Failure>,
+) -> Result<(), Failure> {
     let mut at = 0;
     while at < rows.len() {
         let index = rows[at].sym as usize;
@@ -26,7 +32,7 @@ pub fn of(from: usize, rows: &[Rela], symbols: &[Symbol], tell: &mut impl FnMut(
         }
         at += 1;
     }
-    Some(())
+    Ok(())
 }
 
 /// Tell each member of a section group and the one that it keeps: the next one, or the first for the last.

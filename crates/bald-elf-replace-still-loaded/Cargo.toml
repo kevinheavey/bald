@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-ar.workspace = true
+bald-failure.workspace = true
 bald-par.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace.workspace = true

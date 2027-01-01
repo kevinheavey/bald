@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 bald-input-generation-note.workspace = true
 bald-env.workspace = true
 bald-input-cache-notes.workspace = true

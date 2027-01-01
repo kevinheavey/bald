@@ -373,6 +373,6 @@ fn a_dependency_free_adapter_forwards_queries_and_defers_effects_until_commit() 
         assert!(!probe.forwards_hook(&context, hook), "{hook:?}");
     }
     assert!(probe.log.borrow().is_empty());
-    assert!(commit(&context.effects.borrow(), &[], &probe).is_some());
+    assert!(commit(&context.effects.borrow(), &[], &probe).is_ok());
     assert!(!probe.log.borrow().is_empty());
 }

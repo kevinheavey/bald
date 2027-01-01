@@ -30,7 +30,7 @@ variable {T : Type} (fn : core.ops.function.Fn T Entry (Option Std.Usize)) (f : 
 
 private theorem mapped (asks : ∀ e, fn.call f e = ok (place e)) (index : Slice Std.U32) (entries : Slice Entry)
     (exported : Std.Usize) (small : exported.val + entries.val.length ≤ 2^32) : Gives (map_exports fn index entries exported f) fun r =>
-      r.1 = some () → Placed place entries.val exported.val index.val r.2.val := by
+      r.1 = .Ok () → Placed place entries.val exported.val index.val r.2.val := by
   obtain ⟨xs,yields,are,places⟩ := numbered entries
   unfold map_exports
   refine Gives.step fun it start => Gives.step fun it' start' => ?_
@@ -60,7 +60,7 @@ private theorem mapped (asks : ∀ e, fn.call f e = ok (place e)) (index : Slice
       simp only [run,wrap,lift,bind_ok]
       obtain ⟨r,conv,fits,_⟩ := Straight.result (core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from.step_spec sum)
       obtain ⟨val,rfl,val_⟩ := fits (by scalar_tac)
-      simp only [conv,bind_ok,core.result.Result.ok,core.option.Try.branch]
+      simp only [conv,bind_ok,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch]
       refine Gives.step fun s set => ?_
       obtain ⟨inside,s_⟩ : k.val < now.val.length ∧ s.val = now.val.set k.val val := by
         unfold Slice.update at set
@@ -190,14 +190,18 @@ theorem numbers_exact (count named exported : Std.Usize) (stay : Slice Std.Usize
   have placed := mapped _ () (·.old) (fun _ => rfl) index1.slice entries exported small _ ran
   dsimp only at placed
   cases o with
-  | none =>
+  | Err e =>
+    refine Gives.step fun o way => ?_
+    obtain rfl : none = o := same_value way
     refine Gives.step fun cf way => ?_
     obtain rfl : core.ops.control_flow.ControlFlow.Break none = cf := same_value way
     intro r ran v h
     obtain rfl : none = r := same_value ran
     simp at h
-  | some u =>
+  | Ok u =>
   obtain ⟨len2,all2⟩ := placed rfl
+  refine Gives.step fun o way => ?_
+  obtain rfl : some u = o := same_value way
   refine Gives.step fun cf way => ?_
   obtain rfl : core.ops.control_flow.ControlFlow.Continue u = cf := same_value way
   refine Gives.step fun index3 ran => ?_
@@ -208,14 +212,18 @@ theorem numbers_exact (count named exported : Std.Usize) (stay : Slice Std.Usize
   have placed := mapped _ () (·.numbered) (fun _ => rfl) numbers.slice entries exported small _ ran
   dsimp only at placed
   cases o with
-  | none =>
+  | Err e =>
+    refine Gives.step fun o way => ?_
+    obtain rfl : none = o := same_value way
     refine Gives.step fun cf way => ?_
     obtain rfl : core.ops.control_flow.ControlFlow.Break none = cf := same_value way
     intro r ran v h
     obtain rfl : none = r := same_value ran
     simp at h
-  | some u =>
+  | Ok u =>
   obtain ⟨len4,all4⟩ := placed rfl
+  refine Gives.step fun o way => ?_
+  obtain rfl : some u = o := same_value way
   refine Gives.step fun cf way => ?_
   obtain rfl : core.ops.control_flow.ControlFlow.Continue u = cf := same_value way
   refine Gives.step fun v ran => Gives.ret fun v' h => ?_

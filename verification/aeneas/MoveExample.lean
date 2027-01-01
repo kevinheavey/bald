@@ -24,7 +24,7 @@ theorem merged : Trail (moves.set 1 (some (0#u32,16#u64))) 2#u32 0#u32 ((16#u64 
   rwa [ite_eq_left rfl] at this
 
 /-- What is behind byte 4 of section 1 goes up by 10, and by 20 from byte 16 on. -/
-theorem spread_ : Gives (before.spread 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac))) fun r => r.1 = some () →
+theorem spread_ : Gives (before.spread 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac))) fun r => r.1 = .Ok () →
     ∀ n, place r.2 n = (place before n).map fun (o,q) => if o = (1#u32 : Std.U32).val then (o,q+far [(4#u64,10#u64),(16#u64,20#u64)] q) else (o,q) := by
   have h := spread_place before 1#u32 (.from [(4#u64,10#u64),(16#u64,20#u64)] (by simp; scalar_tac)) (by simp)
   simpa only [Slice.from_val] using h

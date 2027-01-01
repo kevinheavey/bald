@@ -9,6 +9,7 @@
 use bald_args_types::Args;
 use bald_dso_interface_record as record;
 use bald_env::CacheMode;
+use bald_failure::Failure;
 use bald_input_cache_format::{CacheHeader, Loaded};
 use bald_input_cache_io::{open_loaded_cache, read_stable_patch_candidate, stat_path, write_all_at};
 use bald_input_cache_notes::{CacheNoteView, note_stamp_field_offset, null_only};
@@ -39,7 +40,7 @@ pub fn open_for_output<'link>(
         && reads_interfaces_only(args)
         && session
             .loaded()
-            .is_some_and(|loaded| amend(session.cache_path(), loaded, args.common.chroot.as_deref()).is_some());
+            .is_some_and(|loaded| amend(session.cache_path(), loaded, args.common.chroot.as_deref()).is_ok());
     if amended { open() } else { Some(session) }
 }
 
@@ -60,23 +61,29 @@ struct Amended {
 
 /// Write the new identity of each changed library to the cache at `path`. None if there is none, or if
 /// any of them has another interface: then the link is full, whatever the others are.
-fn amend(path: &Path, loaded: &Loaded<'_>, chroot: Option<&Path>) -> Option<()> {
+fn amend(path: &Path, loaded: &Loaded<'_>, chroot: Option<&Path>) -> Result<(), Failure> {
     // Most links have no library of the build's own.
-    memchr::memmem::find(loaded.notes, null_only::INTERFACE_RECORD.as_bytes())?;
-    let mut decoded = loaded.decode_notes()?;
-    let notes = (0..decoded.counts.notes).map(|_| decoded.cursor.next_note()).collect::<Option<Vec<_>>>()?;
+    memchr::memmem::find(loaded.notes, null_only::INTERFACE_RECORD.as_bytes()).ok_or(Failure::Unproven)?;
+    let mut decoded = loaded.decode_notes().ok_or(Failure::Unproven)?;
+    let notes = (0..decoded.counts.notes)
+        .map(|_| decoded.cursor.next_note())
+        .collect::<Option<Vec<_>>>()
+        .ok_or(Failure::Unproven)?;
     let mut amended = Vec::new();
     for _ in 0..decoded.counts.misses {
-        let miss = decoded.cursor.next_path()?.path;
+        let miss = decoded.cursor.next_path().ok_or(Failure::Unproven)?.path;
         if !miss.starts_with(null_only::INTERFACE_RECORD) {
             continue;
         }
-        let (library, detail, interface) = record::parse(miss)?;
-        let note = notes.iter().find(|note| note.path.len() == library.len() && note.path == library)?;
-        amended.extend(changed(note, (detail, interface), chroot)?);
+        let (library, detail, interface) = record::parse(miss).ok_or(Failure::Unproven)?;
+        let note = notes
+            .iter()
+            .find(|note| note.path.len() == library.len() && note.path == library)
+            .ok_or(Failure::Unproven)?;
+        amended.extend(changed(note, (detail, interface), chroot).ok_or(Failure::Unproven)?);
     }
     if amended.is_empty() {
-        return None;
+        return Err(Failure::Unproven);
     }
     write(path, loaded, &amended)
 }
@@ -114,7 +121,7 @@ fn changed(
 
 /// Write `amended` to the file that `loaded` came from. A cache whose notes do not match their check
 /// proves nothing, so one written in part leads to a full link.
-fn write(path: &Path, loaded: &Loaded<'_>, amended: &[Amended]) -> Option<()> {
+fn write(path: &Path, loaded: &Loaded<'_>, amended: &[Amended]) -> Result<(), Failure> {
     let mut notes = loaded.notes.to_vec();
     let mut writes: Vec<(usize, Vec<u8>)> = Vec::with_capacity(4 * amended.len());
     for one in amended {
@@ -124,13 +131,16 @@ fn write(path: &Path, loaded: &Loaded<'_>, amended: &[Amended]) -> Option<()> {
         writes.push((one.hash.0, one.hash.1.to_le_bytes().to_vec()));
     }
     for (offset, bytes) in &writes {
-        let at = offset.checked_sub(loaded.notes_off)?;
-        notes.get_mut(at..at.checked_add(bytes.len())?)?.copy_from_slice(bytes);
+        let at = offset.checked_sub(loaded.notes_off).ok_or(Failure::DoesNotFit)?;
+        notes
+            .get_mut(at..at.checked_add(bytes.len()).ok_or(Failure::DoesNotFit)?)
+            .ok_or(Failure::Unproven)?
+            .copy_from_slice(bytes);
     }
-    let file = open_loaded_cache(path, loaded.file)?;
+    let file = open_loaded_cache(path, loaded.file).ok_or(Failure::Unproven)?;
     for (offset, bytes) in &writes {
-        write_all_at(&file, bytes, *offset as u64).ok()?;
+        write_all_at(&file, bytes, *offset as u64).map_err(|_| Failure::Io)?;
     }
     let check = CacheHeader::notes_check_patch(&notes);
-    write_all_at(&file, check.bytes(), check.offset() as u64).ok()
+    write_all_at(&file, check.bytes(), check.offset() as u64).map_err(|_| Failure::Io)
 }

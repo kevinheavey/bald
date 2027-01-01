@@ -14,6 +14,7 @@
 //! copied, can put a wrong file in place: at worst the link is a full one.
 
 use bald_cache_output_identity::CacheOutputIdentity;
+use bald_failure::Failure;
 use bald_input_cache_io::output_digest::{OutputDigests, holds};
 use bald_input_cache_state::CacheRead;
 use bald_output_stage::cleanup;
@@ -94,7 +95,7 @@ pub fn restore(
     }
     // The patch knows the image it was proven for by its time.
     new.file.set_modified(UNIX_EPOCH + Duration::from_nanos(expected.mtime_ns)).ok()?;
-    new.name(output)?;
+    new.name(output).ok()?;
     new.file.metadata().ok()
 }
 
@@ -128,15 +129,15 @@ impl Unnamed {
 
     /// Give the file its name, unless something has it by now. An interrupt
     /// from here on takes the name away, as it was gone before the link.
-    fn name(&self, output: &Path) -> Option<()> {
+    fn name(&self, output: &Path) -> Result<(), Failure> {
         use rustix::fs::{AtFlags, CWD, linkat};
-        let _change = cleanup::WorkingFileGuard::new().ok()?;
+        let _change = cleanup::WorkingFileGuard::new().map_err(|_| Failure::Io)?;
         match &self.working {
-            None => linkat(CWD, self.path(), CWD, output, AtFlags::SYMLINK_FOLLOW).ok()?,
-            Some(working) => std::fs::hard_link(working, output).ok()?,
+            None => linkat(CWD, self.path(), CWD, output, AtFlags::SYMLINK_FOLLOW).map_err(|_| Failure::Io)?,
+            Some(working) => std::fs::hard_link(working, output).map_err(|_| Failure::Io)?,
         }
         cleanup::remember(output);
-        Some(())
+        Ok(())
     }
 }
 

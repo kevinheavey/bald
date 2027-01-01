@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-build-id-ledger.workspace = true
+bald-failure.workspace = true
 bald-output-patch-windows.workspace = true
 bald-output-bytes.workspace = true
 bald-input-patch-bytes.workspace = true

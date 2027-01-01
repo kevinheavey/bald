@@ -239,10 +239,10 @@ private theorem one_more {l m : List ObjcSlot} {j : Nat} {x : Std.U64} {xs : Lis
 counters and changes nothing else. -/
 theorem count_exact {I : Type} (it : core.iter.traits.iterator.Iterator I Std.U64) : ∀ (refs : List Std.U64) (i : I) (t : Table),
     it.Yields i refs → Placed t.base.val (width t) t.slots.val →
-    ∃ r u, Slots.count it (some t) i = ok (r,some u) ∧ (r = some () ↔ Fits t.slots.val refs) ∧
-      (r = some () → u.base = t.base ∧ u.stride = t.stride ∧ Used t.slots.val u.slots.val refs)
+    ∃ r u, Slots.count it (some t) i = ok (r,some u) ∧ (r = .Ok () ↔ Fits t.slots.val refs) ∧
+      (r = .Ok () → u.base = t.base ∧ u.stride = t.stride ∧ Used t.slots.val u.slots.val refs)
   | [], i, t, .nil ends, placed => by
-    refine ⟨some (),t,?_,by simp [Fits]; intro s _; exact ⟨s.users.live.hBounds,s.users.strong.hBounds⟩,
+    refine ⟨.Ok (),t,?_,by simp [Fits]; intro s _; exact ⟨s.users.live.hBounds,s.users.strong.hBounds⟩,
       fun _ => ⟨rfl,rfl,⟨rfl,by simp⟩⟩⟩
     unfold Slots.count Slots.count_loop
     rw [loop.eq_def]
@@ -253,10 +253,10 @@ theorem count_exact {I : Type} (it : core.iter.traits.iterator.Iterator I Std.U6
     rw [loop.eq_def]
     cases r with
     | none =>
-      have body : Slots.count_loop.body it i (some t) = ok (done (none,some t)) := by
-        simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Try.branch_mut,look,core.option.Try.branch,
-          core.option.FromResidual.from_residual]
-      refine ⟨none,t,by simp only [body,bind_ok],?_,by simp⟩
+      have body : Slots.count_loop.body it i (some t) = ok (done (.Err .Malformed,some t)) := by
+        simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,look,
+          core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      refine ⟨.Err .Malformed,t,by simp only [body,bind_ok],?_,by simp⟩
       simp only [reduceCtorEq,false_iff]
       rintro ⟨all,-⟩
       obtain ⟨s,m,hit⟩ := all x (List.mem_cons_self ..)
@@ -293,10 +293,10 @@ theorem count_exact {I : Type} (it : core.iter.traits.iterator.Iterator I Std.U6
       | none =>
         rw [l_] at live
         have live : Std.U32.max < old.users.live.val + 1 := live
-        have body : Slots.count_loop.body it i (some t) = ok (done (none,some t)) := by
-          simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Try.branch_mut,look,core.option.Try.branch,
-            core.option.FromResidual.from_residual,read,l_,lift,kept]
-        exact ⟨none,t,by simp only [body,bind_ok],by simp only [reduceCtorEq,false_iff]; exact full (.inl (by scalar_tac)),by simp⟩
+        have body : Slots.count_loop.body it i (some t) = ok (done (.Err .DoesNotFit,some t)) := by
+          simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,look,
+            core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,read,l_,lift,kept]
+        exact ⟨.Err .DoesNotFit,t,by simp only [body,bind_ok],by simp only [reduceCtorEq,false_iff]; exact full (.inl (by scalar_tac)),by simp⟩
       | some a =>
         rw [l_] at live
         have av : a.val = old.users.live.val + 1 := live.2.1
@@ -304,18 +304,18 @@ theorem count_exact {I : Type} (it : core.iter.traits.iterator.Iterator I Std.U6
         | none =>
           rw [s_] at strong
           have strong : Std.U32.max < old.users.strong.val + 1 := strong
-          have body : Slots.count_loop.body it i (some t) = ok (done (none,some t)) := by
-            simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Try.branch_mut,look,core.option.Try.branch,
-              core.option.FromResidual.from_residual,read,l_,s_,lift,kept]
-          exact ⟨none,t,by simp only [body,bind_ok],by simp only [reduceCtorEq,false_iff]; exact full (.inr (by scalar_tac)),by simp⟩
+          have body : Slots.count_loop.body it i (some t) = ok (done (.Err .DoesNotFit,some t)) := by
+            simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,look,
+              core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,read,l_,s_,lift,kept]
+          exact ⟨.Err .DoesNotFit,t,by simp only [body,bind_ok],by simp only [reduceCtorEq,false_iff]; exact full (.inr (by scalar_tac)),by simp⟩
         | some b =>
           rw [s_] at strong
           have bv : b.val = old.users.strong.val + 1 := strong.2.1
           let new : ObjcSlot := {old with users := {live := a, strong := b}}
           let next : Table := {t with slots := t.slots.set j new}
           have body : Slots.count_loop.body it i (some t) = ok (cont (i',some next)) := by
-            simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Try.branch_mut,look,core.option.Try.branch,
-              read,l_,s_,lift,next,new]
+            simp [Slots.count_loop.body,step,core.option.Option.as_mut,core.option.Option.ok_or_mut,core.result.Result.Insts.CoreOpsTry.branch_mut,look,
+              core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,read,l_,s_,lift,next,new]
           have list : next.slots.val = t.slots.val.set j.val new := by simp [next]
           have size : next.slots.val.length = t.slots.val.length := by rw [list]; simp
           have self : next.slots.val[j.val]'(by omega) = new := by simp [list]

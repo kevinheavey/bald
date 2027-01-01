@@ -154,6 +154,12 @@ theorem none_step {α β : Type} (f : core.ops.control_flow.ControlFlow (Option 
 
 theorem ok_step {α β E : Type} (x : α) (f : Option α → Result β) : (do let o ← core.result.Result.ok (.Ok x : core.result.Result α E); f o) = f (some x) := by
   simp only [ok_option,bind_ok,bind_tc_ok]
+/-- `ok_or(..)?` on a value that is known. -/
+theorem allowed_step {α β E : Type} (x : α) (e : E) (f : core.result.Result α E → Result β) :
+    (do let r ← core.option.Option.ok_or (some x) e; f r) = f (.Ok x) := by simp only [core.option.Option.ok_or,bind_ok,bind_tc_ok]
+theorem passed_step {α β E : Type} (x : α) (f : core.ops.control_flow.ControlFlow (core.result.Result Never E) α → Result β) :
+    (do let c ← core.result.Result.Insts.CoreOpsTry.branch (.Ok x : core.result.Result α E); f c) = f (.Continue x) := by
+  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok]
 
 /-- `read(..)?` in a region whose length is known. -/
 theorem step32 {β : Type} {s : Slice Std.U8} {n : Nat} (len : s.val.length = n) (k : Std.Usize) (room : k.val + 4 ≤ n)
@@ -177,7 +183,7 @@ theorem long64 {β : Type} {s : Slice Std.U8} {n : Nat} (len : n ≤ s.val.lengt
 /-- Follow code with `?` along values that are known, from the front. Other known steps are given as `↓known run`,
 and constants have to be unfolded before. -/
 macro "follow" "[" fs:Lean.Parser.Tactic.simpLemma,* "]" at_:(Lean.Parser.Tactic.location)? : tactic => `(tactic|
-  simp (disch := decide) only [$fs,*, ↓lift_step,↓ok_step,↓some_step,↓none_step,↓narrow_try,↓bind_ok,↓bind_tc_ok,none_out,uncurry,UScalar.ofNatCore_val_eq] $[$at_]?)
+  simp (disch := decide) only [$fs,*, ↓lift_step,↓ok_step,↓some_step,↓none_step,↓allowed_step,↓passed_step,↓narrow_try,↓bind_ok,↓bind_tc_ok,none_out,uncurry,UScalar.ofNatCore_val_eq] $[$at_]?)
 
 theorem entries_offset : ENTRIES_OFFSET = ok 8456#usize := by
   obtain ⟨a,add,_,av⟩ := Straight.plusSize bald_input_name.NH_CHUNK_WORDS 2#usize (by simp only [global_simps]; scalar_tac)

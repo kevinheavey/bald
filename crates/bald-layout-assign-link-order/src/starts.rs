@@ -53,7 +53,7 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
         if let Some(&pad) = padding.get(&output.index()) {
             bin.merge
                 .rebase(storage, index, output, (0, u32::try_from(pad)?))
-                .ok_or_else(|| anyhow::anyhow!("merged input padding overflows"))?;
+                .map_err(|_| anyhow::anyhow!("merged input padding overflows"))?;
         }
     }
     for group in 0..bin.merge_writes.groups().len() {

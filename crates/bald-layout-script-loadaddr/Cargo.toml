@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 bald-script-env.workspace = true
 bald-script-expr.workspace = true
 bald-script-relro-types.workspace = true

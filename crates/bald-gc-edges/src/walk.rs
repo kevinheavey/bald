@@ -1,5 +1,6 @@
 //! Visit exactly the sections reachable from the current roots. Mark on
 //! insertion so duplicate references never increase the size of the worklist.
+
 pub trait Stack<N>: Default {
     fn push(&mut self, node: N);
     fn pop(&mut self) -> Option<N>;
@@ -14,11 +15,11 @@ impl<N> Stack<N> for Vec<N> {
     }
 }
 
-pub fn walk<N: Copy, S: Stack<N>>(
+pub fn walk<N: Copy, S: Stack<N>, E>(
     roots: impl IntoIterator<Item = N>,
     mark: impl FnMut(N) -> bool,
-    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
-) -> Option<()> {
+    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Result<(), E>,
+) -> Result<(), E> {
     let mut work = Work { pending: S::default(), mark };
     for root in roots {
         work.reach(root);
@@ -28,19 +29,19 @@ pub fn walk<N: Copy, S: Stack<N>>(
 
 /// Expand the roots already marked and queued.
 #[inline(always)]
-pub fn drain<N: Copy, S: Stack<N>>(
+pub fn drain<N: Copy, S: Stack<N>, E>(
     pending: S,
     mark: impl FnMut(N) -> bool,
-    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
-) -> Option<()> {
+    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Result<(), E>,
+) -> Result<(), E> {
     finish(Work { pending, mark }, edges)
 }
 
 #[inline(always)]
-fn finish<N: Copy, S: Stack<N>>(
+fn finish<N: Copy, S: Stack<N>, E>(
     mut work: Work<S, impl FnMut(N) -> bool>,
-    mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
-) -> Option<()> {
+    mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Result<(), E>,
+) -> Result<(), E> {
     expand(&mut work, &mut |section, work: &mut Work<S, _>| edges(section, &mut |target| work.reach(target)))
 }
 
@@ -65,22 +66,22 @@ impl<S, M> Work<S, M> {
 }
 
 /// Passes each target of a section to [`Work::reach`], or fails if they cannot be read.
-trait Edges<N, W> {
-    fn follow(&mut self, section: N, work: &mut W) -> Option<()>;
+trait Edges<N, W, E> {
+    fn follow(&mut self, section: N, work: &mut W) -> Result<(), E>;
 }
 
-impl<N, W, F: FnMut(N, &mut W) -> Option<()>> Edges<N, W> for F {
+impl<N, W, E, F: FnMut(N, &mut W) -> Result<(), E>> Edges<N, W, E> for F {
     #[inline(always)]
-    fn follow(&mut self, section: N, work: &mut W) -> Option<()> {
+    fn follow(&mut self, section: N, work: &mut W) -> Result<(), E> {
         self(section, work)
     }
 }
 
 /// Follow the edges of every pending section.
 #[inline(always)]
-fn expand<N, S: Stack<N>, M>(work: &mut Work<S, M>, edges: &mut impl Edges<N, Work<S, M>>) -> Option<()> {
+fn expand<N, S: Stack<N>, M, E>(work: &mut Work<S, M>, edges: &mut impl Edges<N, Work<S, M>, E>) -> Result<(), E> {
     while let Some(section) = work.pending.pop() {
         edges.follow(section, work)?;
     }
-    Some(())
+    Ok(())
 }

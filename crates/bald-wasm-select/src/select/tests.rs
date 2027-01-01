@@ -61,7 +61,7 @@ fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
         let complete = objects.iter().enumerate().all(|(oi, object)| {
             object.symbols.iter().enumerate().all(|(si, symbol)| {
                 record_definition(&mut slots, names.find(symbol.name).unwrap(), &objects, rules(&opts, &lto), (oi, si))
-                    .is_some()
+                    .is_ok()
             })
         });
         assert_eq!(complete, expected.is_some(), "retained fallback, mode {mode}");

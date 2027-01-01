@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use bald_input_cache_patch::{FieldTarget, FieldWrite};
 /// Ordinary fields retain one allocation-free write; only overlapping fields
 /// need a small list of disjoint byte fragments.
@@ -37,7 +38,7 @@ impl Writes {
             return Some(Self::Empty);
         }
         let mut writes = Vec::new();
-        emit_fragments(offset, changed, stored.len(), &new, |write| writes.push(write))?;
+        emit_fragments(offset, changed, stored.len(), &new, |write| writes.push(write)).ok()?;
         Some(Self::Fragments(writes))
     }
 }
@@ -65,7 +66,7 @@ fn emit_fragments(
     width: usize,
     new: &[u8; 8],
     mut emit: impl FnMut(FieldWrite),
-) -> Option<()> {
+) -> Result<(), Failure> {
     let mut i = 0;
     while i < width {
         if changed & (1 << i) == 0 {
@@ -80,12 +81,12 @@ fn emit_fragments(
         bytes[..i - start].copy_from_slice(&new[start..i]);
         emit(FieldWrite {
             target: FieldTarget::Section,
-            output_offset: offset.checked_add(start as u64)?,
+            output_offset: offset.checked_add(start as u64).ok_or(Failure::DoesNotFit)?,
             value: u64::from_le_bytes(bytes),
             width: (i - start) as u8,
         });
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]

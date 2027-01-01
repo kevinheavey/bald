@@ -260,7 +260,7 @@ theorem index_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U
     (n : Std.Usize) (room : n.val < E.val.length) (t : Table) (R : alloc.vec.Vec (Std.Usize × Std.Usize)) (done : List Nat)
     (last : ∀ k ∈ done, k < n.val) (kept : Kept E.val hash done t) (few : R.val.length ≤ n.val)
     (settled : ∀ f, Settled f E.val done ((pairs R).foldl (swap (value f)) E.val)) :
-    ∃ t' R', index_row E (hash n.val) n t R = ok (some (),t',R') ∧ Kept E.val hash (done ++ [n.val]) t' ∧ R'.val.length ≤ n.val + 1 ∧
+    ∃ t' R', index_row E (hash n.val) n t R = ok (.Ok (),t',R') ∧ Kept E.val hash (done ++ [n.val]) t' ∧ R'.val.length ≤ n.val + 1 ∧
       ∀ f, Settled f E.val (done ++ [n.val]) ((pairs R').foldl (swap (value f)) E.val) := by
   obtain ⟨row,get,er⟩ := Straight.result (Slice.index_usize_spec E n (by exact room))
   have pr : path E.val n.val = row.map (·.1.val) := by rw [path,List.getElem?_eq_getElem room,Option.bind_some,er]
@@ -297,13 +297,13 @@ theorem index_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U
     obtain ⟨nodup,rows,all⟩ := kept
     have wide (q : Std.U32) : (UScalar.cast .Usize q : Std.Usize).val = q.val := U32.cast_Usize_val_eq q
     let g : Std.U32 → Bool := fun q => decide (path E.val q.val ≠ none ∧ path E.val q.val = path E.val n.val)
-    have calls : ∀ e ∈ t, (index_row.closure.Insts.CoreOpsFunctionFnTupleU32Bool V).call (E,n) e.2 = ok (g e.2) := by
+    have calls : ∀ e ∈ t, (index_row.closure_1.Insts.CoreOpsFunctionFnTupleU32Bool V).call (E,n) e.2 = ok (g e.2) := by
       intro e he
       have := last _ (rows e he).1
       have h := same_exact E (UScalar.cast .Usize e.2) n (by rw [wide]; omega) room
       rw [wide] at h
       exact (Straight.pass rfl _).trans h
-    obtain ⟨r,back,find,spec⟩ := find_exact (index_row.closure.Insts.CoreOpsFunctionFnTupleU32Bool V) t (hash n.val) (E,n) g calls
+    obtain ⟨r,back,find,spec⟩ := find_exact (index_row.closure_1.Insts.CoreOpsFunctionFnTupleU32Bool V) t (hash n.val) (E,n) g calls
     have code : ∀ i, i < E.val.length → path E.val i = path E.val n.val → hash i = hash n.val := fun i hi p => by rw [coded i hi,coded _ room,p]
     rcases spec with ⟨rfl,keep,no⟩ | ⟨l,e,u,split,same,hit,rfl,put⟩
     · have new : ∀ k ∈ done, path E.val k ≠ path E.val n.val := by
@@ -315,10 +315,10 @@ theorem index_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U
       · unfold index_row
         by_cases z : hash n.val = 0#u64
         · rw [ite_eq_left z]
-          simp only [get,core.option.Option.is_none,Option.isNone_some,Bool.false_eq_true,ite_false,conv,core.result.Result.ok,core.option.Try.branch,find,keep,add_place,
+          simp only [get,core.option.Option.is_none,Option.isNone_some,Bool.false_eq_true,ite_false,conv,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,find,keep,add_place,
             uncurry,bind_ok,bind_tc_ok]
         · rw [ite_eq_right z]
-          simp only [conv,core.result.Result.ok,core.option.Try.branch,find,keep,add_place,uncurry,bind_ok,bind_tc_ok]
+          simp only [conv,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,find,keep,add_place,uncurry,bind_ok,bind_tc_ok]
       · refine ⟨?_,?_,?_⟩
         · rw [List.map_cons,List.nodup_cons]
           refine ⟨fun h => ?_,nodup⟩
@@ -369,10 +369,10 @@ theorem index_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U
       · unfold index_row
         by_cases z : hash n.val = 0#u64
         · rw [ite_eq_left z]
-          simp only [get,core.option.Option.is_none,Option.isNone_some,Bool.false_eq_true,ite_false,conv,core.result.Result.ok,core.option.Try.branch,find,put,push,lift,
+          simp only [get,core.option.Option.is_none,Option.isNone_some,Bool.false_eq_true,ite_false,conv,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,find,put,push,lift,
             uncurry,bind_ok,bind_tc_ok]
         · rw [ite_eq_right z]
-          simp only [conv,core.result.Result.ok,core.option.Try.branch,find,put,push,lift,uncurry,bind_ok,bind_tc_ok]
+          simp only [conv,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,find,put,push,lift,uncurry,bind_ok,bind_tc_ok]
       · refine ⟨?_,?_,?_⟩
         · have away : ∀ x, x ∈ l ∨ x ∈ u → x.2.val ≠ n.val := fun x hx => by
             have := last _ (rows x (others x hx).1).1; omega
@@ -422,25 +422,25 @@ theorem index_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U
 
 /-- The rows of one shard, one after another. -/
 def walk (E : Slice (Row V)) (hash : Nat → Std.U64) : List Std.Usize → Table → alloc.vec.Vec (Std.Usize × Std.Usize) →
-    Result (Option Unit × Table × alloc.vec.Vec (Std.Usize × Std.Usize))
-  | [],t,R => ok (some (),t,R)
+    Result (core.result.Result Unit bald_failure.Failure × Table × alloc.vec.Vec (Std.Usize × Std.Usize))
+  | [],t,R => ok (.Ok (),t,R)
   | n :: ns,t,R => do
     let (r,t,R) ← index_row E (hash n.val) n t R
     match r with
-    | none => ok (none,t,R)
-    | some _ => walk E hash ns t R
+    | .Err e => ok (.Err e,t,R)
+    | .Ok _ => walk E hash ns t R
 
 /-- After a walk in row order, each path has its last row, adjusted once if an earlier row had
 the same path. Earlier rows are gone, and rows outside the walk stay as they were. -/
 theorem walk_exact (E : Slice (Row V)) (hash : Nat → Std.U64) (H : List Std.U8 → Std.U64)
     (coded : ∀ i, i < E.val.length → hash i = (path E.val i).elim 0#u64 H) (small : E.val.length ≤ 2 ^ 32)
     (rows : List Std.Usize) (order : (rows.map (·.val)).Pairwise (· < ·)) (room : ∀ n ∈ rows, n.val < E.val.length) :
-    ∃ t R, walk E hash rows [] (alloc.vec.Vec.new _) = ok (some (),t,R) ∧ Kept E.val hash (rows.map (·.val)) t ∧
+    ∃ t R, walk E hash rows [] (alloc.vec.Vec.new _) = ok (.Ok (),t,R) ∧ Kept E.val hash (rows.map (·.val)) t ∧
       ∀ f, Settled f E.val (rows.map (·.val)) ((pairs R).foldl (swap (value f)) E.val) := by
   have go : ∀ (ns : List Std.Usize) (done : List Nat) (t : Table) (R : alloc.vec.Vec (Std.Usize × Std.Usize)),
       (done ++ ns.map (·.val)).Pairwise (· < ·) → (∀ n ∈ ns, n.val < E.val.length) → Kept E.val hash done t → (∀ n ∈ ns, R.val.length ≤ n.val) →
       (∀ f, Settled f E.val done ((pairs R).foldl (swap (value f)) E.val)) →
-      ∃ t' R', walk E hash ns t R = ok (some (),t',R') ∧ Kept E.val hash (done ++ ns.map (·.val)) t' ∧
+      ∃ t' R', walk E hash ns t R = ok (.Ok (),t',R') ∧ Kept E.val hash (done ++ ns.map (·.val)) t' ∧
         ∀ f, Settled f E.val (done ++ ns.map (·.val)) ((pairs R').foldl (swap (value f)) E.val) := by
     intro ns
     induction ns with

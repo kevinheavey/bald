@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
         let remaining = self.bytes.remaining();
         let end = memchr::memchr(0, remaining).ok_or_else(short)?;
         let s = &remaining[..end];
-        self.bytes.skip(end + 1).ok_or_else(short)?;
+        self.bytes.skip(end + 1).map_err(|_| short())?;
         Ok(s)
     }
 }

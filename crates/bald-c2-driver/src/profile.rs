@@ -83,7 +83,7 @@ pub fn merge_for_link<'a>(
     if let Some(args) = command_line.filter(|args| bald_msvc_profile::needs_link_info(args)) {
         linkinfo::check(&file, &reader, args, inputs)?;
     }
-    let needs_merge = history::all_merged(database, &file, &reader, &info, base).is_none();
+    let needs_merge = history::all_merged(database, &file, &reader, &info, base).is_err();
     if needs_merge {
         // pgomgr needs exclusive access and may rewrite the MSF directory.
         drop(reader);
@@ -153,7 +153,7 @@ pub fn contribution<'a>(
     let reader = Reader::new(&map)?;
     let (start, mut info) = header(&map[..], &reader, machine)?;
     let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
-    reader.unaliased().context("aliased MSVC PGD pages")?;
+    reader.unaliased().ok().context("aliased MSVC PGD pages")?;
     // LINK stores MEMMIN and MEMMAX in both the database and the runtime record.
     let fields = [80, 284].into_iter().zip(memory).filter_map(|(offset, size)| size.map(|n| (offset, n.to_le_bytes())));
     for (offset, field) in fields.clone() {

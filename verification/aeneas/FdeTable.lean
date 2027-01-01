@@ -146,7 +146,7 @@ theorem rest_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (n i : Nat)
     ∀ out : alloc.vec.Vec Std.U8, out.val.length + 8 * n ≤ Std.Usize.max →
     ∃ out' o, merge_table_loop0_loop0 ⟨added,i⟩ at_ out = ok (out',o) ∧ match o with
       | none => ∃ new, Encodes at_.val (added.val.drop i) new ∧ out'.val = out.val ++ flat new
-      | some x => x = none ∧ ∃ p ∈ added.val.drop i, Far at_.val p := by
+      | some x => x = .Err .Malformed ∧ ∃ p ∈ added.val.drop i, Far at_.val p := by
   induction n generalizing i with
   | zero =>
     intro out _
@@ -166,12 +166,12 @@ theorem rest_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (n i : Nat)
     rw [merge_table_loop0_loop0,loop.eq_1]
     cases o with
     | none =>
-      exact ⟨out,some none,by simp only [merge_table_loop0_loop0.body,uncurry,adv,bind_ok,run,core.option.Try.branch,
-        core.option.FromResidual.from_residual],rfl,p,by simp,is⟩
+      exact ⟨out,some (.Err .Malformed),by simp only [merge_table_loop0_loop0.body,uncurry,adv,bind_ok,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok],rfl,p,by simp,is⟩
     | some row =>
       obtain ⟨w,push,iw⟩ := push_row out row (by omega)
       have step : merge_table_loop0_loop0.body at_ ⟨added,i⟩ out = ok (.cont (⟨added,i+1⟩,w)) := by
-        simp only [merge_table_loop0_loop0.body,uncurry,adv,bind_ok,run,core.option.Try.branch,lift,push]
+        simp only [merge_table_loop0_loop0.body,uncurry,adv,bind_ok,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,lift,push]
       have len : row.val.length = 8 := row.property
       obtain ⟨out',o,run',is'⟩ := ih (i+1) (by omega) w (by rw [iw,List.length_append]; omega)
       refine ⟨out',o,by simp only [step,bind_ok]; exact run',?_⟩
@@ -186,7 +186,7 @@ theorem before_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (a b : St
     ∃ out' q o, merge_table_loop0_loop1 added at_ out i a b = ok (out',q,o) ∧ match o with
       | none => q.val ≤ added.val.length ∧ ∃ ps new, added.val.drop i.val = ps ++ added.val.drop q.val ∧ Encodes at_.val ps new ∧ out'.val = out.val ++ flat new ∧
           (∀ p ∈ ps, Less (plain p) (plain (a,b))) ∧ (∀ p ∈ (added.val.drop q.val).head?, ¬Less (plain p) (plain (a,b)))
-      | some x => x = none ∧ ∃ p ∈ added.val.drop i.val, Far at_.val p := by
+      | some x => x = .Err .Malformed ∧ ∃ p ∈ added.val.drop i.val, Far at_.val p := by
   induction n with
   | zero =>
     intro i out left le _
@@ -206,8 +206,8 @@ theorem before_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (a b : St
     · obtain ⟨o,run,is⟩ := encoded_ok p at_
       cases o with
       | none =>
-        exact ⟨out,i,some none,by simp only [merge_table_loop0_loop1.body,uncurry,ite_eq_left yes,get,bind_ok,less_ok,less,decide_true,
-          ite_true,run,core.option.Try.branch,core.option.FromResidual.from_residual],rfl,p,by rw [cons]; simp,is⟩
+        exact ⟨out,i,some (.Err .Malformed),by simp only [merge_table_loop0_loop1.body,uncurry,ite_eq_left yes,get,bind_ok,less_ok,less,decide_true,
+          ite_true,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok],rfl,p,by rw [cons]; simp,is⟩
       | some row =>
         obtain ⟨w,push,iw⟩ := push_row out row (by omega)
         have most := added.property
@@ -215,7 +215,7 @@ theorem before_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (a b : St
         replace jv : j.val = i.val + 1 := jv
         have step : merge_table_loop0_loop1.body added at_ a b out i = ok (.cont (w,j)) := by
           simp only [merge_table_loop0_loop1.body,uncurry,ite_eq_left yes,get,bind_ok,less_ok,less,decide_true,
-            ite_true,run,core.option.Try.branch,lift,push,j1,j2]
+            ite_true,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,lift,push,j1,j2]
         have len : row.val.length = 8 := row.property
         obtain ⟨out',q,o,run',is'⟩ := ih j w (by omega) (by omega) (by rw [iw,List.length_append]; omega)
         refine ⟨out',q,o,by simp only [step,bind_ok]; exact run',?_⟩
@@ -278,11 +278,11 @@ theorem rows_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (entries : 
     placed.val ≤ added.val.length → Passed (gone.val.map (·.val)) went.val i →
     out.val.length + 8 * n + 8 * (added.val.length - placed.val) ≤ Std.Usize.max →
     ∃ o out', merge_table_loop0 ⟨⟨entries,i⟩,c⟩ added at_ out gone went placed = ok (o,out') ∧ match o with
-      | some _ => ∃ rows new, Encodes at_.val (added.val.drop placed.val) new ∧ out'.val = out.val ++ flat rows ∧
+      | .Ok _ => ∃ rows new, Encodes at_.val (added.val.drop placed.val) new ∧ out'.val = out.val ++ flat rows ∧
           rows.Perm (kept (gone.val.map (·.val)) (entries.val.drop i) i ++ new) ∧
           (Ordered ((entries.val.drop i).map (key at_.val)) → Ordered ((added.val.drop placed.val).map plain) →
             Ordered (rows.map (key at_.val)))
-      | none => ∃ p ∈ added.val.drop placed.val, Far at_.val p := by
+      | .Err e => e = .Malformed ∧ ∃ p ∈ added.val.drop placed.val, Far at_.val p := by
   induction n with
   | zero =>
     intro i c went placed out left le cv pl _ room
@@ -305,11 +305,11 @@ theorem rows_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (entries : 
     cases o with
     | none =>
       obtain ⟨new,e,io⟩ := is
-      refine ⟨some (),out',by simp only [merge_table_loop0.body,uncurry,stop,bind_ok,tail,into,run],new,new,e,io,by simp [kept],?_⟩
+      refine ⟨.Ok (),out',by simp only [merge_table_loop0.body,uncurry,stop,bind_ok,tail,into,run],new,new,e,io,by simp [kept],?_⟩
       intro _ h; rw [encodes_mem e]; exact h
     | some x =>
       obtain ⟨rfl,is⟩ := is
-      exact ⟨none,out',by simp only [merge_table_loop0.body,uncurry,stop,bind_ok,tail,into,run],is⟩
+      exact ⟨.Err .Malformed,out',by simp only [merge_table_loop0.body,uncurry,stop,bind_ok,tail,into,run],rfl,is⟩
   | succ n ih =>
     intro i c went placed out left _ cv pl passed room
     have lt : i < entries.val.length := by omega
@@ -333,7 +333,7 @@ theorem rows_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (entries : 
     cases o with
     | some x =>
       obtain ⟨rfl,is⟩ := is
-      exact ⟨none,out1,by simp only [merge_table_loop0.body,uncurry,adv,bind_ok,ra,rb,run],is⟩
+      exact ⟨.Err .Malformed,out1,by simp only [merge_table_loop0.body,uncurry,adv,bind_ok,ra,rb,run],rfl,is⟩
     | none =>
       obtain ⟨qe,ps,new,split_,e,io,less,stop⟩ := is
       have few : new.length = ps.length := e.length_eq.symm
@@ -402,8 +402,8 @@ theorem rows_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (entries : 
         obtain ⟨o,out',run',is'⟩ := ih (i+1) c' w' q out1 (by omega) (by omega) cv' qe passed' (by omega)
         refine ⟨o,out',by simp only [step,bind_ok]; exact run',?_⟩
         cases o with
-        | none => exact is'.imp fun p h => ⟨by rw [split_]; exact List.mem_append_right _ h.1,h.2⟩
-        | some u =>
+        | Err e => exact is'.imp_right fun ⟨p,h⟩ => ⟨p,by rw [split_]; exact List.mem_append_right _ h.1,h.2⟩
+        | Ok u =>
           obtain ⟨rows2,new2,e2,io2,perm,sort⟩ := is'
           refine ⟨new ++ rows2,new ++ new2,by rw [split_]; exact List.rel_append e e2,by rw [io2,io]; simp [flat],?_,?_⟩
           · simp only [kept,went_,ite_true]
@@ -432,8 +432,8 @@ theorem rows_ok (at_ : Std.U64) (added : Slice (Std.U64 × Std.U64)) (entries : 
         obtain ⟨o,out',run',is'⟩ := ih (i+1) c' went q out2 (by omega) (by omega) cv' qe passed' (by omega)
         refine ⟨o,out',by simp only [step,bind_ok]; exact run',?_⟩
         cases o with
-        | none => exact is'.imp fun p h => ⟨by rw [split_]; exact List.mem_append_right _ h.1,h.2⟩
-        | some u =>
+        | Err e => exact is'.imp_right fun ⟨p,h⟩ => ⟨p,by rw [split_]; exact List.mem_append_right _ h.1,h.2⟩
+        | Ok u =>
           obtain ⟨rows2,new2,e2,io2,perm,sort⟩ := is'
           refine ⟨new ++ row :: rows2,new ++ new2,by rw [split_]; exact List.rel_append e e2,by rw [io2,io',io]; simp [flat],?_,?_⟩
           · simp only [kept,went_,ite_false]
@@ -479,11 +479,12 @@ theorem merged_exact (front : Slice Std.U8) (r : Remaining) (sound : Sound r) (a
     (out : alloc.vec.Vec Std.U8)
     (room : out.val.length + front.val.length + 4 + 8 * (r.entries.val.length + added.val.length) ≤ Std.Usize.max) :
     ∃ o out', merge_table front r added at_ out = ok (o,out') ∧ match o with
-      | some _ => ∃ count rows new, out'.val = out.val ++ front.val ++ count ++ flat rows ∧
+      | .Ok _ => ∃ count rows new, out'.val = out.val ++ front.val ++ count ++ flat rows ∧
           count.length = 4 ∧ number false count = rows.length ∧ Encodes at_.val added.val new ∧
           rows.Perm (kept (r.gone.val.map (·.val)) r.entries.val 0 ++ new) ∧
           (Ordered (r.entries.val.map (key at_.val)) → Ordered (added.val.map plain) → Ordered (rows.map (key at_.val)))
-      | none => 2^32 ≤ (kept (r.gone.val.map (·.val)) r.entries.val 0).length + added.val.length ∨ ∃ p ∈ added.val, Far at_.val p := by
+      | .Err .DoesNotFit => 2^32 ≤ (kept (r.gone.val.map (·.val)) r.entries.val 0).length + added.val.length
+      | .Err e => e = .Malformed ∧ ∃ p ∈ added.val, Far at_.val p := by
   obtain ⟨entries,gone⟩ := r
   obtain ⟨strict,near⟩ := sound
   simp only at strict near room ⊢
@@ -509,18 +510,19 @@ theorem merged_exact (front : Slice Std.U8) (r : Remaining) (sound : Sound r) (a
     have iter : core.slice.Slice.iter entries = ok ⟨entries,0⟩ := rfl
     have count : core.iter.traits.iterator.Iterator.enumerate.trait_default (core.iter.traits.iterator.IteratorSliceIter Row)
         ⟨entries,0⟩ = ok ⟨⟨entries,0⟩,0#usize⟩ := rfl
-    refine ⟨o,out',by simp only [merge_table,Remaining.len,a1,a2,b1,b2,lift,bind_ok,push,conv,core.result.Result.ok,
-      core.option.Try.branch,wire,push2,iter,count,run],?_⟩
+    refine ⟨o,out',by simp only [merge_table,Remaining.len,a1,a2,b1,b2,lift,bind_ok,push,conv,core.result.Result.map_err,
+      core.result.Result.Insts.CoreOpsTry.branch,wire,push2,iter,count,run],?_⟩
     simp only [show (0#usize : Std.Usize).val = 0 from rfl,List.drop_zero] at is
     cases o with
-    | none => exact .inr is
-    | some u =>
+    | Err e => obtain ⟨rfl,is⟩ := is; exact ⟨rfl,is⟩
+    | Ok u =>
       obtain ⟨rows,new,e,io,perm,sort⟩ := is
       refine ⟨(LeFields.bytes y).val,rows,new,by rw [io,i2,i1],LeFields.bytes_length y,?_,e,perm,sort⟩
       rw [number,ite_eq_right (by decide),LeFields.bytes_value,yv,perm.length_eq,List.length_append,← e.length_eq]
       omega
-  · refine ⟨none,out1,by simp only [merge_table,Remaining.len,a1,a2,b1,b2,lift,bind_ok,push,conv,core.result.Result.ok,
-      core.option.Try.branch,core.option.FromResidual.from_residual],.inl (by omega)⟩
+  · refine ⟨.Err .DoesNotFit,out1,by simp only [merge_table,Remaining.len,a1,a2,b1,b2,lift,bind_ok,push,conv,core.result.Result.map_err,
+      merge_table.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorFailure.call_once,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok],by show 2^32 ≤ _; omega⟩
 
 /-- Sorting the rows that went and dropping repeats leaves each of them once, in order. -/
 theorem retirement_exact (entries : Slice Row) (gone : alloc.vec.Vec Std.Usize) (near : ∀ g ∈ gone.val, g.val < entries.val.length) :

@@ -1,10 +1,11 @@
 use anyhow::{Result, bail};
+use bald_failure::Failure;
 
 /// Fail unless `text` is one JSON value with at most 256 recursive descents.
 pub fn check_package_metadata(text: &str) -> Result<()> {
     let bytes = text.as_bytes();
     let mut at = 0usize;
-    if json_value(bytes, &mut at, 0).is_none() || {
+    if json_value(bytes, &mut at, 0).is_err() || {
         json_whitespace(bytes, &mut at);
         at != bytes.len()
     } {
@@ -71,81 +72,83 @@ fn json_whitespace(b: &[u8], at: &mut usize) {
 }
 
 /// One JSON value at `at`, advancing past it. `None` on anything malformed.
-fn json_value(b: &[u8], at: &mut usize, depth: u32) -> Option<()> {
+fn json_value(b: &[u8], at: &mut usize, depth: u32) -> Result<(), Failure> {
     if depth > 256 {
-        return None;
+        return Err(Failure::Malformed);
     }
     json_whitespace(b, at);
-    let byte = *b.get(*at)?;
+    let byte = *b.get(*at).ok_or(Failure::Malformed)?;
     match byte {
         b'{' | b'[' => {
             let (close, is_object) = if byte == b'{' { (b'}', true) } else { (b']', false) };
             *at += 1;
             json_whitespace(b, at);
-            if *b.get(*at)? == close {
+            if *b.get(*at).ok_or(Failure::Malformed)? == close {
                 *at += 1;
-                return Some(());
+                return Ok(());
             }
             loop {
                 if is_object {
-                    if *b.get(*at)? != b'"' {
-                        return None;
+                    if *b.get(*at).ok_or(Failure::Malformed)? != b'"' {
+                        return Err(Failure::Malformed);
                     }
                     json_value(b, at, depth + 1)?;
                     json_whitespace(b, at);
-                    if *b.get(*at)? != b':' {
-                        return None;
+                    if *b.get(*at).ok_or(Failure::Malformed)? != b':' {
+                        return Err(Failure::Malformed);
                     }
                     *at += 1;
                 }
                 json_value(b, at, depth + 1)?;
                 json_whitespace(b, at);
-                match *b.get(*at)? {
+                match *b.get(*at).ok_or(Failure::Malformed)? {
                     b',' => {
                         *at += 1;
                         json_whitespace(b, at);
                     }
                     c if c == close => {
                         *at += 1;
-                        return Some(());
+                        return Ok(());
                     }
-                    _ => return None,
+                    _ => return Err(Failure::Malformed),
                 }
             }
         }
         b'"' => {
             *at += 1;
             loop {
-                match *b.get(*at)? {
+                match *b.get(*at).ok_or(Failure::Malformed)? {
                     b'"' => {
                         *at += 1;
-                        return Some(());
+                        return Ok(());
                     }
                     b'\\' => {
                         *at += 1;
-                        match *b.get(*at)? {
+                        match *b.get(*at).ok_or(Failure::Malformed)? {
                             b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => *at += 1,
                             b'u' => {
                                 *at += 1;
-                                let scalar = unicode_escape(b, at)?;
+                                let scalar = unicode_escape(b, at).ok_or(Failure::Malformed)?;
                                 match scalar {
-                                    0 | 0xdc00..=0xdfff => return None,
+                                    0 | 0xdc00..=0xdfff => return Err(Failure::Malformed),
                                     0xd800..=0xdbff => {
-                                        if b.get(*at..*at + 2)? != b"\\u" {
-                                            return None;
+                                        if b.get(*at..*at + 2).ok_or(Failure::Malformed)? != b"\\u" {
+                                            return Err(Failure::Malformed);
                                         }
                                         *at += 2;
-                                        if !(0xdc00..=0xdfff).contains(&unicode_escape(b, at)?) {
-                                            return None;
+                                        if !(0xdc00..=0xdfff)
+                                            .contains(&unicode_escape(b, at).ok_or(Failure::Malformed)?)
+                                        {
+                                            return Err(Failure::Malformed);
                                         }
                                     }
                                     _ => {}
                                 }
                             }
-                            _ => return None,
+                            _ => return Err(Failure::Malformed),
                         }
                     }
-                    0..=0x1f => return None,
+                    0..=0x1f => return Err(Failure::Malformed),
                     _ => *at += 1,
                 }
             }
@@ -154,10 +157,10 @@ fn json_value(b: &[u8], at: &mut usize, depth: u32) -> Option<()> {
             for word in [&b"true"[..], b"false", b"null"] {
                 if b[*at..].starts_with(word) {
                     *at += word.len();
-                    return Some(());
+                    return Ok(());
                 }
             }
-            None
+            Err(Failure::Malformed)
         }
         b'-' | b'0'..=b'9' => {
             let start = *at;
@@ -165,10 +168,10 @@ fn json_value(b: &[u8], at: &mut usize, depth: u32) -> Option<()> {
             if byte == b'-' {
                 *at += 1;
             }
-            match *b.get(*at)? {
+            match *b.get(*at).ok_or(Failure::Malformed)? {
                 b'0' => *at += 1,
                 b'1'..=b'9' => json_digits(b, at)?,
-                _ => return None,
+                _ => return Err(Failure::Malformed),
             }
             if b.get(*at) == Some(&b'.') {
                 real = true;
@@ -183,24 +186,29 @@ fn json_value(b: &[u8], at: &mut usize, depth: u32) -> Option<()> {
                 }
                 json_digits(b, at)?;
             }
-            let number = std::str::from_utf8(&b[start..*at]).ok()?;
+            let number = std::str::from_utf8(&b[start..*at]).map_err(|_| Failure::Malformed)?;
             if real {
-                number.parse::<f64>().ok()?.is_finite().then_some(())
+                number
+                    .parse::<f64>()
+                    .map_err(|_| Failure::Malformed)?
+                    .is_finite()
+                    .then_some(())
+                    .ok_or(Failure::Malformed)
             } else {
-                number.parse::<i64>().ok().map(|_| ())
+                number.parse::<i64>().ok().map(|_| ()).ok_or(Failure::Malformed)
             }
         }
-        _ => None,
+        _ => Err(Failure::Malformed),
     }
 }
 
 /// Consume one or more decimal digits without imposing a numeric range.
-fn json_digits(b: &[u8], at: &mut usize) -> Option<()> {
+fn json_digits(b: &[u8], at: &mut usize) -> Result<(), Failure> {
     let start = *at;
     while b.get(*at).is_some_and(u8::is_ascii_digit) {
         *at += 1;
     }
-    (*at != start).then_some(())
+    (*at != start).then_some(()).ok_or(Failure::Malformed)
 }
 
 fn unicode_escape(b: &[u8], at: &mut usize) -> Option<u16> {

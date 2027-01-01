@@ -28,7 +28,7 @@ pub fn thin(path: &std::path::Path) -> Option<bool> {
     file.read_exact(&mut data).ok().filter(|()| data == bald_ar::THIN_MAGIC)?;
     let mut nests = false;
     let whole =
-        file.read_to_end(&mut data).is_ok() && bald_ar::thin_members(&data, |_, nested| nests |= nested).is_some();
+        file.read_to_end(&mut data).is_ok() && bald_ar::thin_members(&data, |_, nested| nests |= nested).is_ok();
     Some(nests || !whole)
 }
 

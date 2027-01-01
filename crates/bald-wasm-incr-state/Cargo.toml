@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-atomic-write.workspace = true
 bald-cache-codec.workspace = true
+bald-failure.workspace = true
 bald-par.workspace = true
 bald-input-cache-io.workspace = true
 bald-output-clone.workspace = true

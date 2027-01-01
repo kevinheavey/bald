@@ -4,6 +4,7 @@
 pub mod catalog;
 mod index_offsets;
 pub mod insertion;
+use bald_failure::Failure;
 use rustc_hash::FxHashMap;
 use std::ops::Range;
 type Members<'a> = FxHashMap<usize, Vec<&'a [u8]>>;
@@ -21,7 +22,7 @@ impl<'a> Index<'a> {
     /// Public callers retain eager malformed-name rejection.
     pub fn parse(par: &bald_par::Par, data: &'a [u8], wide: bool) -> Option<Self> {
         let index = Self::deferred(data, wide)?;
-        index.validate(par)?;
+        index.validate(par).ok()?;
         Some(index)
     }
     /// Archive expansion must certify every row or call validate before publish.
@@ -81,8 +82,8 @@ impl<'a> Index<'a> {
             })
             .as_ref()
     }
-    pub fn validate(&self, par: &bald_par::Par) -> Option<()> {
-        self.table(par).map(|_| ())
+    pub fn validate(&self, par: &bald_par::Par) -> Result<(), Failure> {
+        self.table(par).map(|_| ()).ok_or(Failure::Malformed)
     }
     pub fn names(&self, par: &bald_par::Par, offset: usize) -> &[&'a [u8]] {
         self.table(par).and_then(|members| members.get(&offset)).map_or(&[], Vec::as_slice)
@@ -120,7 +121,7 @@ mod tests {
             assert!(bald_test_support_par::par(|par| Index::parse(par, &data, wide)).is_none());
             let pending = Index::deferred(&data, wide).unwrap();
             assert!(!bald_test_support_par::par(|par| pending.is_empty(par, 64)));
-            assert!(bald_test_support_par::par(|par| pending.validate(par)).is_none());
+            assert!(bald_test_support_par::par(|par| pending.validate(par)).is_err());
         }
     }
 }

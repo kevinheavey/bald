@@ -2,6 +2,7 @@
 //! entries, function starts and data-in-code from the image by atom address.
 //! This records atom boundaries, spare capacity, visible names and import slots.
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure::{self, Io};
 use bald_id::NonMaxU32;
 use bald_macho_incr_slots_state::layout::{
     ATOM, CHECKSUM, DEF, GLOBAL, HEADER, IMPORT, IMPORT_REF, LOCAL_GOT, MAGIC, OBJECT, REF, SECTION, TABLE_WIDTHS,
@@ -169,8 +170,7 @@ pub struct AtomState {
     pub section_attrs: u32,
     /// It defines a name other objects may refer to, so it must stay put.
     pub pinned: bool,
-    /// Another object's identical atom was folded into it: its bytes serve
-    /// that object too.
+    /// Another object's identical atom was folded into it: its bytes serve that object too.
     pub shared: bool,
     /// The image names a local label at its end, where the next atom may start.
     pub end_label: bool,
@@ -413,8 +413,8 @@ impl IncrState {
     }
 
     /// Replace the state at `path` atomically.
-    pub fn save(&self, par: &bald_par::Par, path: &std::path::Path) -> Option<()> {
-        bald_atomic_write::replace(path, &self.encode(par)).ok()
+    pub fn save(&self, par: &bald_par::Par, path: &std::path::Path) -> Result<(), Failure> {
+        bald_atomic_write::replace(path, &self.encode(par)).map_err(|_| Io)
     }
 }
 

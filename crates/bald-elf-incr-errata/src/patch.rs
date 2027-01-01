@@ -1,6 +1,7 @@
 use bald_elf_incr_errata_state::{
     Rewrite, Section, checked_section, decode_stub, encode_section, stub_key, stub_value,
 };
+use bald_failure::Failure;
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::{FieldWrite, PatchMode};
 use bald_input_cache_state::CacheRead;
@@ -215,14 +216,14 @@ pub fn prepare(
         }
         miss = Miss::Proof;
         for work in &works {
-            tree.set(u128::from(work.section.offset), None)?;
+            tree.set(u128::from(work.section.offset), None).ok()?;
             for rewrite in &work.section.rewrites {
                 if let Some(stub) = rewrite.stub {
-                    verify_stub(&image, &work.section, rewrite)?;
+                    verify_stub(&image, &work.section, rewrite).ok()?;
                     if decode_stub(&tree.get(stub_key(stub))??)? != (work.section.offset, rewrite.offset) {
                         return None;
                     }
-                    tree.set(stub_key(stub), None)?;
+                    tree.set(stub_key(stub), None).ok()?;
                 }
                 if crate::record::word(&image, rewrite.offset)? != rewrite.applied {
                     return None;
@@ -262,7 +263,7 @@ pub fn prepare(
                     let mut provider = checked_section(&row)?.into_draft();
                     let index = provider.rewrites.iter().position(|r| r.offset == site && r.stub == Some(stub))?;
                     let old = &provider.rewrites[index];
-                    verify_stub(&image, &provider, old)?;
+                    verify_stub(&image, &provider, old).ok()?;
                     let slots = std::iter::once((provider.offset, provider.address, provider.len, provider.capacity))
                         .chain(works.iter().map(|w| (w.section.offset, w.section.address, w.len, w.room)));
                     let mut found = None;
@@ -306,9 +307,9 @@ pub fn prepare(
                     repairs.extend([write(site, applied), write(next, old.original), write(next + 4, back)]);
                     provider.rewrites[index].applied = applied;
                     provider.rewrites[index].stub = Some(next);
-                    tree.set(stub_key(stub), None)?;
-                    tree.set(stub_key(next), Some(&stub_value(owner, site)))?;
-                    tree.set(u128::from(owner), Some(&encode_section(&provider)))?;
+                    tree.set(stub_key(stub), None).ok()?;
+                    tree.set(stub_key(next), Some(&stub_value(owner, site))).ok()?;
+                    tree.set(u128::from(owner), Some(&encode_section(&provider))).ok()?;
                     // Also prove loader ownership of the retired range, even
                     // where the native body copy supplies its final bytes.
                     for at in [stub, stub + 4] {
@@ -420,7 +421,7 @@ pub fn prepare(
                     write(next + 4, branch(stub_address + 4, address + 4)?),
                 ]);
                 section.rewrites.push(Rewrite { offset: site, original, applied, stub: Some(next) });
-                tree.set(stub_key(next), Some(&stub_value(section.offset, site)))?;
+                tree.set(stub_key(next), Some(&stub_value(section.offset, site))).ok()?;
             }
             let key = |rewrites: &[Rewrite]| {
                 let mut key: Vec<_> = rewrites.iter().map(|r| (r.offset, r.stub)).collect();
@@ -432,7 +433,7 @@ pub fn prepare(
             }
             section.len = work.len;
             if section.pool || !section.rewrites.is_empty() {
-                tree.set(u128::from(section.offset), Some(&encode_section(section)))?;
+                tree.set(u128::from(section.offset), Some(&encode_section(section))).ok()?;
             }
         }
         drop(preview);
@@ -447,13 +448,18 @@ pub fn prepare(
     result.ok_or(miss)
 }
 
-pub(crate) fn verify_stub(image: &[u8], section: &Section, rewrite: &Rewrite) -> Option<()> {
-    let stub = rewrite.stub?;
-    let site_va = section.address.checked_add(rewrite.offset.checked_sub(section.offset)?)?;
-    let stub_va = crate::view::address(image, stub)?;
-    (crate::record::word(image, rewrite.offset)? == rewrite.applied
-        && rewrite.applied == branch(site_va, stub_va)?
-        && crate::record::word(image, stub)? == rewrite.original
-        && crate::record::word(image, stub + 4)? == branch(stub_va + 4, site_va + 4)?)
+pub(crate) fn verify_stub(image: &[u8], section: &Section, rewrite: &Rewrite) -> Result<(), Failure> {
+    let stub = rewrite.stub.ok_or(Failure::Unproven)?;
+    let site_va = section
+        .address
+        .checked_add(rewrite.offset.checked_sub(section.offset).ok_or(Failure::DoesNotFit)?)
+        .ok_or(Failure::DoesNotFit)?;
+    let stub_va = crate::view::address(image, stub).ok_or(Failure::Unproven)?;
+    (crate::record::word(image, rewrite.offset).ok_or(Failure::Unproven)? == rewrite.applied
+        && rewrite.applied == branch(site_va, stub_va).ok_or(Failure::Unproven)?
+        && crate::record::word(image, stub).ok_or(Failure::Unproven)? == rewrite.original
+        && crate::record::word(image, stub + 4).ok_or(Failure::Unproven)?
+            == branch(stub_va + 4, site_va + 4).ok_or(Failure::Unproven)?)
     .then_some(())
+    .ok_or(Failure::Unproven)
 }

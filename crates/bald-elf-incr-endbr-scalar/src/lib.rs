@@ -1,4 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_failure::Failure;
 pub mod coverage;
 mod numeric;
 #[cfg(test)]
@@ -233,10 +234,15 @@ pub fn prepare(
     })
 }
 
-pub fn threaded(reference: &Reference, row: &[u8], tree: &Tree<'_>) -> Option<()> {
+pub fn threaded(reference: &Reference, row: &[u8], tree: &Tree<'_>) -> Result<(), Failure> {
     if reference.targets.len() != 1 || Le::get_at::<i64>(row, 16) != -4 {
-        return None;
+        return Err(Failure::Unproven);
     }
-    let offset = *reference.targets.iter().next()?;
-    bald_elf_incr_cet_state::Record::decode(&tree.get(key(offset))??)?.current.raw.then_some(())
+    let offset = *reference.targets.iter().next().ok_or(Failure::Unproven)?;
+    bald_elf_incr_cet_state::Record::decode(&tree.get(key(offset)).ok_or(Failure::Unproven)?.ok_or(Failure::Unproven)?)
+        .ok_or(Failure::Unproven)?
+        .current
+        .raw
+        .then_some(())
+        .ok_or(Failure::Unproven)
 }

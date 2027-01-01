@@ -1,5 +1,6 @@
 //! Probe library architectures and retarget PE SDK search paths.
 
+use bald_failure::Failure;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +20,7 @@ impl Machine {
 
 /// Probe the first object in a library. Bitcode, scripts and unreadable
 /// inputs give no answer. ELF is incompatible but cannot select a COFF target.
-fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<Machine> {
+fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Result<(), Failure>) -> Option<Machine> {
     let machine = |head: &[u8; 8]| {
         let machine = match head {
             [0x7f, b'E', b'L', b'F', ..] => return Some(Machine::Elf),
@@ -30,31 +31,31 @@ fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option
         matches!(machine, 0x014c | 0x01c4 | 0x8664 | 0xaa64).then_some(Machine::Coff(machine))
     };
     let mut head = [0; 8];
-    read(0, &mut head)?;
+    read(0, &mut head).ok()?;
     // A PE image (a DLL, which GNU ld links directly) names its machine
     // after the signature `e_lfanew` locates.
     if head.starts_with(b"MZ") {
         let mut at = [0; 4];
-        read(0x3c, &mut at)?;
-        read(u64::from(u32::from_le_bytes(at)), &mut head)?;
+        read(0x3c, &mut at).ok()?;
+        read(u64::from(u32::from_le_bytes(at)), &mut head).ok()?;
         return head.starts_with(b"PE\0\0").then(|| machine(&[head[4], head[5], 0, 0, 0, 0, 0, 0]))?;
     }
     if &head != b"!<arch>\n" {
         return machine(&head);
     }
     let (at, _) = first_member(&mut read)?;
-    read(at, &mut head)?;
+    read(at, &mut head).ok()?;
     machine(&head)
 }
 
 /// The place and size of an archive's first object.
-fn first_member(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<(u64, u64)> {
+fn first_member(mut read: impl FnMut(u64, &mut [u8]) -> Result<(), Failure>) -> Option<(u64, u64)> {
     let mut at = 8;
     // Past the symbol indexes (an ARM64X library's EC index too) and the
     // long-name table, if any.
     for _ in 0..5 {
         let mut header = [0; 60];
-        read(at, &mut header)?;
+        read(at, &mut header).ok()?;
         let name = std::str::from_utf8(&header[..16]).ok()?.trim_end();
         let size: u64 = std::str::from_utf8(&header[48..58]).ok()?.trim().parse().ok()?;
         if !matches!(name, "/" | "//" | "/SYM64/" | "/<ECSYMBOLS>/") && !name.starts_with("__.SYMDEF") {
@@ -70,8 +71,8 @@ fn file_machine(path: &std::path::Path) -> Option<Machine> {
     // Opening a FIFO here would take its bytes from the input's own read.
     let mut file = path.is_file().then(|| std::fs::File::open(path).ok()).flatten()?;
     library_machine(|at, buffer| {
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(buffer).ok()
+        file.seek(SeekFrom::Start(at)).map_err(|_| Failure::Malformed)?;
+        file.read_exact(buffer).map_err(|_| Failure::Io)
     })
 }
 
@@ -120,11 +121,13 @@ fn data_machine(data: &[u8]) -> Option<Machine> {
     library_machine(reader(data))
 }
 
-fn reader(data: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Option<()> + '_ {
+fn reader(data: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Result<(), Failure> + '_ {
     |at, buffer| {
-        let at = usize::try_from(at).ok()?;
-        buffer.copy_from_slice(data.get(at..at.checked_add(buffer.len())?)?);
-        Some(())
+        let at = usize::try_from(at).map_err(|_| Failure::DoesNotFit)?;
+        buffer.copy_from_slice(
+            data.get(at..at.checked_add(buffer.len()).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?,
+        );
+        Ok(())
     }
 }
 
@@ -169,7 +172,7 @@ fn foreign_members_cannot_supply_a_coff_machine() {
         let actual = library_machine(|pos, bytes| {
             reads += 1;
             bytes.copy_from_slice(&archive[pos as usize..][..bytes.len()]);
-            Some(())
+            Ok(())
         });
         assert_eq!(reads, 3);
         assert_eq!(actual, expected);

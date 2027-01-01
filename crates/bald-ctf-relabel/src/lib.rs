@@ -2,6 +2,7 @@
 
 use bald_binary_read::endian::Endian;
 use bald_binary_read::read_u32_le;
+use bald_failure::Failure::{self, DoesNotFit, Malformed};
 mod patch;
 mod wire;
 
@@ -88,42 +89,43 @@ fn member_context(
     uses: &mut BTreeMap<Vec<u8>, Option<usize>>,
     whole: &mut BTreeSet<Vec<u8>>,
     budget: &mut usize,
-) -> Option<()> {
-    let (end, strings) = wire::strings(source.ctf)?;
-    let mut at = 52usize.checked_add(read_u32_le(source.ctf, 40)? as usize)?;
+) -> Result<(), Failure> {
+    let (end, strings) = wire::strings(source.ctf).ok_or(Malformed)?;
+    let mut at = 52usize.checked_add(read_u32_le(source.ctf, 40).ok_or(Malformed)? as usize).ok_or(DoesNotFit)?;
     for ty in &source.container.entries[0].dictionary.types {
-        let info = read_u32_le(source.ctf, at.checked_add(4)?)?;
-        let raw = read_u32_le(source.ctf, at.checked_add(8)?)?;
+        let info = read_u32_le(source.ctf, at.checked_add(4).ok_or(DoesNotFit)?).ok_or(Malformed)?;
+        let raw = read_u32_le(source.ctf, at.checked_add(8).ok_or(DoesNotFit)?).ok_or(Malformed)?;
         let code = (info >> 26) as u8;
         let count = (info & 0x01ff_ffff) as usize;
         if code != ty.kind.code() {
-            return None;
+            return Err(Malformed);
         }
-        at = at.checked_add(12)?;
+        at = at.checked_add(12).ok_or(DoesNotFit)?;
         if matches!(code, 0 | 1 | 2 | 4 | 6 | 7 | 8 | 14) && raw == u32::MAX {
-            at = at.checked_add(8)?;
+            at = at.checked_add(8).ok_or(DoesNotFit)?;
         }
         let (width, count) = match code {
             1 | 2 => (4, 1),
             4 => (12, 1),
-            5 => (4, count.checked_add(count & 1)?),
+            5 => (4, count.checked_add(count & 1).ok_or(DoesNotFit)?),
             6 | 7 => {
-                let (Kind::Struct { size, members } | Kind::Union { size, members }) = &ty.kind else { return None };
-                let size = *size;
+                let (Kind::Struct { size, members } | Kind::Union { size, members }) = &ty.kind else {
+                    return Err(Malformed);
+                };
                 if members.len() != count {
-                    return None;
+                    return Err(Malformed);
                 }
-                let width = if size >= 536_870_912 { 16usize } else { 12usize };
+                let width = if *size >= 536_870_912 { 16usize } else { 12usize };
                 for (index, member) in members.iter().enumerate() {
-                    *budget = budget.checked_sub(member.name.len().checked_add(1)?)?;
-                    let offset = read_u32_le(source.ctf, at.checked_add(index.checked_mul(width)?)?)?;
+                    *budget = budget.checked_sub(member.name.len() + 1).ok_or(DoesNotFit)?;
+                    let row = at.checked_add(index.checked_mul(width).ok_or(DoesNotFit)?).ok_or(DoesNotFit)?;
+                    let offset = read_u32_le(source.ctf, row).ok_or(Malformed)?;
                     if uses.get(member.name.as_slice()).copied().flatten().is_none() {
                         continue;
                     }
-                    let external = offset & 0x8000_0000 != 0;
-                    let offset = (offset & 0x7fff_ffff) as usize;
-                    let boundary = offset == 0 || strings.get(offset.checked_sub(1)?) == Some(&0);
-                    let last = offset.checked_add(member.name.len())?;
+                    let (external, offset) = (offset & 0x8000_0000 != 0, (offset & 0x7fff_ffff) as usize);
+                    let boundary = offset == 0 || strings.get(offset.checked_sub(1).ok_or(DoesNotFit)?) == Some(&0);
+                    let last = offset.checked_add(member.name.len()).ok_or(DoesNotFit)?;
                     if external
                         || !boundary
                         || strings.get(offset..last) != Some(member.name.as_slice())
@@ -139,14 +141,14 @@ fn member_context(
             8 => (8, count),
             14 => (8, 1),
             0 | 3 | 9 | 10 | 11 | 12 | 13 => (0, 0),
-            _ => return None,
+            _ => return Err(Malformed),
         };
-        at = at.checked_add(width.checked_mul(count)?)?;
+        at = at.checked_add(width.checked_mul(count).ok_or(DoesNotFit)?).ok_or(DoesNotFit)?;
         if at > end {
-            return None;
+            return Err(Malformed);
         }
     }
-    (at == end).then_some(())
+    (at == end).then_some(()).ok_or(Malformed)
 }
 
 /// Prove eligible member labels before the native merger consumes its inputs.
@@ -254,7 +256,7 @@ pub fn prepare(sources: &[Source<'_>], limits: Limits) -> Result<Option<Prepared
     bounds[1] = bounds[1].max(metadata_names);
     let mut whole = BTreeSet::new();
     for source in &order {
-        if member_context(source, &mut uses, &mut whole, &mut comparison_budget).is_none() {
+        if member_context(source, &mut uses, &mut whole, &mut comparison_budget).is_err() {
             return Ok(None);
         }
     }

@@ -31,7 +31,7 @@ private theorem order (rows : List Row) : bald_par.sort.Order (Pair.Insts.CoreCm
 
 /-- The rows in order are encoded, and every schedule finds the same order. -/
 theorem header_sorted (frames : Frames) (frame_address address : Std.U64) (rows : alloc.vec.Vec Row)
-    (collected : append_header_entries frames frame_address (alloc.vec.Vec.new Row) = ok (some (),rows)) :
+    (collected : append_header_entries frames frame_address (alloc.vec.Vec.new Row) = ok (.Ok (),rows)) :
     ∃ sorted : Slice Row, sorted.val.Perm rows.val ∧ (sorted.val.Pairwise fun a b => before b a = false) ∧
       ∀ par, header par frames frame_address address = encode_header sorted frame_address address := by
   have view : (alloc.vec.Vec.deref rows).val = rows.val := by simp [alloc.vec.Vec.deref]
@@ -49,15 +49,15 @@ theorem header_sorted (frames : Frames) (frame_address address : Std.U64) (rows 
   have back : alloc.vec.Vec.deref ⟨out⟩ = out := Slice.ext _ _ (Slice.from_val _ _)
   unfold header
   refine (Straight.pass collected _).trans ?_
-  simp only [uncurry,core.option.Try.branch,bind_ok,alloc.vec.Vec.as_mut_slice,sorted_run,back]
+  simp only [uncurry,core.result.Result.ok,core.option.Try.branch,bind_ok,alloc.vec.Vec.as_mut_slice,sorted_run,back]
 
 /-- Without the rows there is no header. -/
 theorem header_refused (par : bald_par.Par) (frames : Frames) (frame_address address : Std.U64) (rows : alloc.vec.Vec Row)
-    (refused : append_header_entries frames frame_address (alloc.vec.Vec.new Row) = ok (none,rows)) :
+    (cause : bald_failure.Failure) (refused : append_header_entries frames frame_address (alloc.vec.Vec.new Row) = ok (.Err cause,rows)) :
     header par frames frame_address address = ok none := by
   unfold header
   refine (Straight.pass refused _).trans ?_
-  simp only [uncurry,core.option.Try.branch,bind_ok]
+  simp only [uncurry,core.result.Result.ok,core.option.Try.branch,bind_ok]
   rfl
 
 #print axioms header_sorted

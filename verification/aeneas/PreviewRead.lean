@@ -474,7 +474,7 @@ theorem written_exact (op : ValidatedPatchOperation) (fits : Fits op) :
 private theorem replay_exact (self : preview.Preview) (r : Range) (le : r.start.val ≤ r.end.val) (id : Std.Usize) (lt : id.val < self.operations.val.length)
     (fits : Fits self.operations.val[id.val]) (plain : Plain self.executable.val self.operations.val[id.val]) (bytes : Slice Std.U8) (m : Image)
     (view : Views r m bytes.val) :
-    ∃ out, preview.Preview.replay self r bytes id = ok (some (),out) ∧ Views r (does self.operations.val[id.val] m) out.val := by
+    ∃ out, preview.Preview.replay self r bytes id = ok (.Ok (),out) ∧ Views r (does self.operations.val[id.val] m) out.val := by
   have get : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ValidatedPatchOperation) self.operations id = ok self.operations.val[id.val] := by
     have e : self.operations.slice.val[id.val]? = some self.operations.val[id.val] := List.getElem?_eq_getElem lt
     simp [alloc.vec.Vec.index,Slice.index_usize,e]
@@ -489,7 +489,7 @@ private theorem replay_exact (self : preview.Preview) (r : Range) (le : r.start.
     obtain ⟨out',fill,v'⟩ := fill_exact self r ⟨p.output.end,p.slot.end⟩ out _ v plain
     refine ⟨out',?_,views_same v' fun j _ _ => ?_⟩
     · simp only [near,gaps,ValidatedWindowPatch.impl.output,ValidatedWindowPatch.impl.slot,ValidatedRange.impl.end,fill,bind_ok,uncurry,
-        core.option.Try.branch]
+        core.result.Result.Insts.CoreOpsTry.branch]
     · simp only [zeroed,does,around,kept fine.shows]
   | Gaps p =>
     obtain ⟨a,b,c⟩ := fits
@@ -497,7 +497,7 @@ private theorem replay_exact (self : preview.Preview) (r : Range) (le : r.start.
     obtain ⟨out',fill,v'⟩ := fill_exact self r ⟨p.output.end,p.slot.end⟩ out _ v plain
     refine ⟨out',?_,views_same v' fun j _ _ => ?_⟩
     · simp only [copies,ValidatedGapsPatch.impl.copies,ValidatedGapsPatch.impl.output,ValidatedGapsPatch.impl.slot,ValidatedRange.impl.end,fill,bind_ok,
-        uncurry,core.option.Try.branch]
+        uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     · simp [does,alloc.vec.Vec.deref]
   | FieldWrite w =>
     obtain ⟨s,run,sv,sl⟩ := bytes_exact w fits
@@ -511,7 +511,7 @@ private theorem replay_exact (self : preview.Preview) (r : Range) (le : r.start.
     obtain ⟨last,writes,v''⟩ := writes_exact r (alloc.vec.Vec.deref p.writes) (fun x hx => (e x (by simpa [alloc.vec.Vec.deref] using hx)).1) out' _ v'
     refine ⟨last,?_,views_same v'' fun j _ _ => ?_⟩
     · simp only [step,ValidatedResizePatch.impl.input,ValidatedResizePatch.impl.output,ValidatedResizePatch.impl.slot,ValidatedResizePatch.impl.writes,
-        ValidatedRange.as_range,ValidatedRange.impl.end,fill,writes,bind_ok,uncurry,core.option.Try.branch]
+        ValidatedRange.as_range,ValidatedRange.impl.end,fill,writes,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     · simp [does,alloc.vec.Vec.deref]
 
 /-- The image after every operation, in order. -/
@@ -628,7 +628,7 @@ private theorem loop_exact (self : preview.Preview) (r : Range) (le : r.start.va
       exact view')
     refine ⟨out,?_,is⟩
     rw [preview.Preview.read_loop,again (y := (t,⟨mid⟩)) (by
-      simp only [preview.Preview.read_loop.body,next,bind_ok,uncurry,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch])]
+      simp only [preview.Preview.read_loop.body,next,bind_ok,uncurry,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch])]
     exact rest
 
 /-- A read gives the bytes that the operations leave in the range, whichever of them the index skips. -/

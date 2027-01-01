@@ -5,6 +5,7 @@ use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE;
+use bald_failure::Failure;
 use bald_input_cache_format::PeRevision;
 use bald_pe_guid::{GuidHash, GuidImports};
 use bald_pe_incr_container::{Room, SNAPSHOT_LIMIT};
@@ -32,10 +33,10 @@ pub fn recorded_revision(bytes: &[u8]) -> Option<PeRevision> {
 /// use bald_input_cache_format::Generation;
 /// bald_pe_incremental::incremental::bind_revision(&mut [0; 80], Generation([0; 16]));
 /// ```
-pub fn bind_revision(bytes: &mut [u8], revision: PeRevision) -> Option<()> {
-    recorded_revision(bytes)?;
-    bytes.get_mut(64..80)?.copy_from_slice(&revision.0);
-    Some(())
+pub fn bind_revision(bytes: &mut [u8], revision: PeRevision) -> Result<(), Failure> {
+    recorded_revision(bytes).ok_or(Failure::Malformed)?;
+    bytes.get_mut(64..80).ok_or(Failure::Malformed)?.copy_from_slice(&revision.0);
+    Ok(())
 }
 fn hash(bytes: &[u8]) -> u128 {
     twox_hash::XxHash3_128::oneshot(bytes)
@@ -785,19 +786,19 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
         writes.push((at, guid.to_vec()));
         snapshot[32..48].copy_from_slice(&guid);
     }
-    sort_disjoint(&mut writes).ok_or("two patched contributions overlap")?;
+    sort_disjoint(&mut writes).map_err(|_| "two patched contributions overlap")?;
     Ok(Plan { writes, pdb_patches, advanced, state_ranges, old_guid, guid, snapshot })
 }
 
 /// Sort `writes` by offset, rejecting any that overlap.
-fn sort_disjoint(writes: &mut [(usize, Vec<u8>)]) -> Option<()> {
+fn sort_disjoint(writes: &mut [(usize, Vec<u8>)]) -> Result<(), Failure> {
     writes.sort_unstable_by_key(|w| w.0);
     for pair in writes.windows(2) {
-        if pair[0].0.checked_add(pair[0].1.len())? > pair[1].0 {
-            return None;
+        if pair[0].0.checked_add(pair[0].1.len()).ok_or(Failure::DoesNotFit)? > pair[1].0 {
+            return Err(Failure::Malformed);
         }
     }
-    Some(())
+    Ok(())
 }
 
 pub fn finish_snapshot(par: &bald_par::Par, snapshot: Vec<u8>, image: &[u8]) -> Vec<u8> {
@@ -867,7 +868,7 @@ fn prepare_pdb_recorded(
             return None;
         }
     }
-    sort_disjoint(&mut writes)?;
+    sort_disjoint(&mut writes).ok()?;
     if plan.advanced.iter().any(|c| c.has_pdb()) {
         let mut modified;
         let old = if plan.pdb_patches.is_empty() {

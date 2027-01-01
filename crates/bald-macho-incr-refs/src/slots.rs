@@ -166,7 +166,7 @@ pub fn imports(
     } else {
         let arch = bald_macho_core::Arch::from_cputype(source.objects.first()?.cputype)?.as_64()?;
         let mut table = objc(link, cursors, arch);
-        table.count(references)?;
+        table.count(references).ok()?;
         table
     };
     let names: NameSet = (slots.names.iter())

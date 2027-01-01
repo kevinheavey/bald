@@ -3,6 +3,7 @@
 //! equality with a resolved alias is never evidence of its source identity.
 #![forbid(unsafe_code)]
 pub mod source;
+use bald_failure::Failure;
 use bald_relink_frontier::Frontier;
 use bald_relink_reuse::Session;
 use bald_relink_state_map::{Tree, initial};
@@ -99,7 +100,7 @@ impl<'a> Group<'a> {
     }
     /// Update both indexes before the caller commits their common root. A
     /// failed preparation must discard this group and its unpublished roots.
-    pub fn set(&mut self, at: u128, candidate: Option<Candidate>) -> Option<()> {
+    pub fn set(&mut self, at: u128, candidate: Option<Candidate>) -> Result<(), Failure> {
         let (key, nonzero) = self.policy.index_entry(at, candidate.as_ref());
         let bytes = candidate.map(Candidate::encode);
         self.all.set(key, bytes.as_deref())?;

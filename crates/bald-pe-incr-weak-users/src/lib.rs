@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
+use bald_failure::Failure;
 use bald_pe_incr_state::state::name_key;
 use bald_relink_frontier::{Frontier, initial as frontier};
 use bald_relink_reuse::Session;
@@ -11,19 +12,19 @@ type Id = [u8; 16];
 /// symbol indices. A declaration alone cannot require a numeric rewrite.
 pub fn referenced(object: &CoffObject<'_>) -> Option<BTreeSet<u128>> {
     let mut keys = BTreeSet::new();
-    let mut add = |index: usize| -> Option<()> {
-        let symbol = object.symbols.get(index)?;
+    let mut add = |index: usize| -> Result<(), Failure> {
+        let symbol = object.symbols.get(index).ok_or(Failure::Malformed)?;
         if symbol.storage_class == 0 {
-            return None;
+            return Err(Failure::Malformed);
         }
         if bald_pe_incr_refs::policy::refers(object, &symbol) {
             keys.insert(name_key(object.symbol_name(&symbol)));
         }
-        Some(())
+        Ok(())
     };
     for (si, section) in object.sections.iter().enumerate() {
         for reloc in object.relocs(si) {
-            add(reloc.symbol.index())?;
+            add(reloc.symbol.index()).ok()?;
         }
         if [b".gfids$y".as_slice(), b".giats$y", b".gljmp$y", b".gehcont$y", b".sxdata"]
             .contains(&object.section_name_at(si))
@@ -33,7 +34,7 @@ pub fn referenced(object: &CoffObject<'_>) -> Option<BTreeSet<u128>> {
                 return None;
             }
             for word in bytes.as_chunks::<4>().0 {
-                add(u32::from_le_bytes(*word) as usize)?;
+                add(u32::from_le_bytes(*word) as usize).ok()?;
             }
         }
     }
@@ -115,7 +116,7 @@ pub fn update(
         for key in current.difference(&previous) {
             changes.entry(*key).or_default().push((*oi as u128, true));
         }
-        owners.set(*oi as u128, Some(&encode(&current)))?;
+        owners.set(*oi as u128, Some(&encode(&current))).ok()?;
     }
     for (key, changes) in changes {
         let root = directory.get(key)??.as_ref().try_into().ok()?;
@@ -125,9 +126,9 @@ pub fn update(
             if (!add && old.as_deref() != Some(&[1])) || (add && old.is_some()) {
                 return None;
             }
-            users.set(oi, add.then_some(&[1][..]))?;
+            users.set(oi, add.then_some(&[1][..])).ok()?;
         }
-        directory.set(key, Some(&users.root()))?;
+        directory.set(key, Some(&users.root())).ok()?;
     }
     Some((directory.root(), owners.root()))
 }

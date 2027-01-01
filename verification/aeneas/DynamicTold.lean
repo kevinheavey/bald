@@ -39,7 +39,7 @@ private theorem put_exact {w : bald_elf_replace_elf.Writes} {k : Std.U64} {v : a
   exact Gives.step fun u push => Gives.ret ⟨rfl,PartialLoop.pushed _ push⟩
 
 theorem tell_exact (writes : bald_elf_replace_elf.Writes) (told : Slice (Std.I64 × Option Std.U64))
-    (low : ∀ tag e, get.call f tag = ok (some e) → e.1.val + 8 < 2^64) : Gives (bald_elf_replace_image_dynamic.tell get f writes told) fun r => r.1 = some () →
+    (low : ∀ tag e, get.call f tag = ok (some e) → e.1.val + 8 < 2^64) : Gives (bald_elf_replace_image_dynamic.tell get f writes told) fun r => r.1 = .Ok () →
       r.2.copies = writes.copies ∧ ∃ ws, r.2.bytes.val = writes.bytes.val ++ ws ∧ List.Forall₂ (Puts get f) (news told.val) ws := by
   unfold bald_elf_replace_image_dynamic.tell
   refine Gives.step fun it start => ?_
@@ -60,13 +60,14 @@ theorem tell_exact (writes : bald_elf_replace_elf.Writes) (told : Slice (Std.I64
       refine Gives.step fun o found => ?_
       cases o with
       | none =>
-        simp only [core.option.Option.map,core.option.Try.branch,bind_ok,core.option.FromResidual.from_residual]
+        simp only [core.option.Option.map,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
         exact Gives.ret (by simp)
       | some e =>
         have room := low _ e found
         rcases e with ⟨k,v0⟩
         have room : k.val + 8 < 2^64 := room
-        simp only [core.option.Try.branch,bind_ok]
+        simp only [core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
         obtain ⟨z,add,sum,val⟩ := Straight.plus64 k 8#u64 (by scalar_tac)
         have val : z.val = k.val + 8 := val
         obtain ⟨v,copied,same⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8

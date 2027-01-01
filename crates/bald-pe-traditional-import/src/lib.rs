@@ -82,6 +82,7 @@ pub fn plan(
                 // Only an empty `.idata$2` can be there: it ends the table.
                 let descriptor = |si| objects[oi].section_name_at(si) == b".idata$2";
                 (placements[oi].shift_but(idata_out, descriptors_end, inserted, descriptor))
+                    .ok()
                     .context("traditional import layout exceeds 64 bits")?;
             }
         }

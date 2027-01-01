@@ -565,7 +565,7 @@ pub fn rebuild(
             if live {
                 let flags = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
                 let flags = u32::from_le_bytes(flags.try_into().unwrap()) | 0x10000;
-                overlay.write(24, &flags.to_le_bytes()).ok_or("the weak-binding header cannot be updated")?;
+                overlay.write(24, &flags.to_le_bytes()).map_err(|_| "the weak-binding header cannot be updated")?;
                 break;
             }
         }
@@ -577,7 +577,7 @@ pub fn rebuild(
         let flags = u32::from_le_bytes(flags.try_into().unwrap());
         if flags & bald_macho_types::MH_TWOLEVEL == 0 {
             let flags = flags & !bald_macho_types::MH_NOUNDEFS;
-            overlay.write(24, &flags.to_le_bytes()).ok_or("the header's flags cannot be updated")?;
+            overlay.write(24, &flags.to_le_bytes()).map_err(|_| "the header's flags cannot be updated")?;
         }
     }
     // The indirect table names undefined symbols by index, which moved.
@@ -851,5 +851,5 @@ pub fn write_string<const LINKEDIT: bool>(
     if old.iter().position(|&byte| byte == 0) != Some(bytes.len()) {
         return Err("a rename changes a debug map path's length".into());
     }
-    overlay.write(at, bytes).ok_or_else(|| "a debug-map path cannot be written".into())
+    overlay.write(at, bytes).map_err(|_| "a debug-map path cannot be written".into())
 }

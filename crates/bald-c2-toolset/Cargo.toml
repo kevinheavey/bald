@@ -16,6 +16,7 @@ bald-c2-artifacts.workspace = true
 bald-c2-inputs.workspace = true
 bald-c2-symbols.workspace = true
 bald-default-cache.workspace = true
+bald-failure.workspace = true
 twox-hash = { workspace = true, features = ["alloc"] }
 tempfile.workspace = true
 anyhow.workspace = true

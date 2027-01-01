@@ -22,15 +22,15 @@ private def targets : Nat → List Nat
   | 4 => [5]
   | _ => []
 
-private def edges : Edges Unit Nat (Work (List Nat) (List Nat)) where
+private def edges : Edges Unit Nat (Work (List Nat) (List Nat)) Unit where
   follow := fun e n w => do
     let w' ← (targets n).foldlM (fun w t => Work.reach ⟨⟨fun x => ok x,fun _ y => ok y⟩⟩ stack mark w t) w
-    ok (if n < 10 then some () else none,e,w')
+    ok (if n < 10 then .Ok () else .Err (),e,w')
 
 /-- Whether the walk from one section could read all it reached, and what it marked. -/
 def walk (root : Nat) : Option (Bool × List Nat) :=
   match (expand stack edges ⟨[root],[root]⟩ ()).match with
-  | .ok (r,w,_) => some (r.isSome,w.mark)
+  | .ok (r,w,_) => some (r.ok?,w.mark)
   | _ => none
 
 def WalkMarks := walk 0

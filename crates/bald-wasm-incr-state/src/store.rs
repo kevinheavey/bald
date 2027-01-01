@@ -3,6 +3,7 @@
 //! input names or archive member hashes change later in that payload.
 use crate::offsets::Encoded;
 use bald_cache_codec::{Checksum, Cursor, PrefixChecksum};
+use bald_failure::Failure;
 use bald_output_clone::MappedUpdate;
 use std::fs::File;
 use std::io::{Read as _, Write as _};
@@ -111,16 +112,22 @@ impl<const PREFIX: usize> Stored<PREFIX> {
 
     /// The caller validated the entire snapshot and preserved the first
     /// `kept` payload bytes. Hash them together with the new file records.
-    pub fn records(mut self, path: &Path, head: [u8; PREFIX], kept: usize, records: Checksum<0>) -> Option<()> {
+    pub fn records(
+        mut self,
+        path: &Path,
+        head: [u8; PREFIX],
+        kept: usize,
+        records: Checksum<0>,
+    ) -> Result<(), Failure> {
         let tail = match self.prefix.take() {
             Some((len, prefix)) if len == kept => prefix.seal(records),
-            _ => records.seal_after(self.parts().1.get(..kept)?),
+            _ => records.seal_after(self.parts().1.get(..kept).ok_or(Failure::Malformed)?),
         };
         self.replace(path, head, kept, &tail)
     }
 
-    fn replace(self, path: &Path, head: [u8; PREFIX], kept: usize, tail: &[u8]) -> Option<()> {
-        if self.parts().1.len().checked_sub(kept)? == tail.len()
+    fn replace(self, path: &Path, head: [u8; PREFIX], kept: usize, tail: &[u8]) -> Result<(), Failure> {
+        if self.parts().1.len().checked_sub(kept).ok_or(Failure::DoesNotFit)? == tail.len()
             && let Body::Held(bytes, file) = self.body
         {
             // The common case is a handful of path or member hash changes.
@@ -132,7 +139,7 @@ impl<const PREFIX: usize> Stored<PREFIX> {
                     fields.push((at, chunk.to_vec()));
                 }
             }
-            return MappedUpdate::Fields(fields).replace(path, file, bytes).ok();
+            return MappedUpdate::Fields(fields).replace(path, file, bytes).map_err(|_| Failure::Malformed);
         }
         // Size changes, unsupported locks and buffered reads use a new
         // file. Let go of the source mapping before publishing it.
@@ -143,11 +150,11 @@ impl<const PREFIX: usize> Stored<PREFIX> {
             drop(self);
             Ok(())
         })
-        .ok()
+        .map_err(|_| Failure::Io)
     }
 
     /// Restamp a proven output without touching the rest of the snapshot.
-    pub fn restamp(path: &Path, before: [u8; PREFIX], after: [u8; PREFIX]) -> Option<()> {
+    pub fn restamp(path: &Path, before: [u8; PREFIX], after: [u8; PREFIX]) -> Result<(), Failure> {
         let file = if LOCKS {
             bald_output_clone::lock_unique(path)
         } else {
@@ -155,12 +162,12 @@ impl<const PREFIX: usize> Stored<PREFIX> {
         };
         if let Some(mut file) = file {
             let mut head = [0; PREFIX];
-            file.read_exact(&mut head).ok()?;
-            (head == before).then_some(())?;
-            return bald_input_cache_io::write_all_at(&file, &after, 0).ok();
+            file.read_exact(&mut head).map_err(|_| Failure::Io)?;
+            (head == before).then_some(()).ok_or(Failure::Malformed)?;
+            return bald_input_cache_io::write_all_at(&file, &after, 0).map_err(|_| Failure::Io);
         }
-        let previous = Self::read(path)?;
-        (previous.head == before).then_some(())?;
+        let previous = Self::read(path).ok_or(Failure::Malformed)?;
+        (previous.head == before).then_some(()).ok_or(Failure::Malformed)?;
         let kept = previous.parts().1.len();
         previous.replace(path, after, kept, &[])
     }

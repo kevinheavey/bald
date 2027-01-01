@@ -3,6 +3,7 @@
 //! The entries come first, one for each input. Behind them are all paths, and then the tables
 //! of one input after another. An entry says where its path and its tables are.
 #![forbid(unsafe_code)]
+use bald_failure::Failure;
 use bald_input_cache_format::{CacheEntryRecord, CacheHeader};
 use bald_input_cache_records::Record;
 
@@ -50,9 +51,9 @@ fn take(position: &mut usize, len: usize) -> Option<usize> {
     Some(start)
 }
 
-fn align(position: &mut usize) -> Option<()> {
-    *position = position.checked_next_multiple_of(8)?;
-    Some(())
+fn align(position: &mut usize) -> Result<(), Failure> {
+    *position = position.checked_next_multiple_of(8).ok_or(Failure::DoesNotFit)?;
+    Ok(())
 }
 
 /// Give the tables of every record a place behind all paths, which start at `paths`. Also returns where they end.
@@ -83,13 +84,13 @@ fn place_row<T>(r: &Record<'_>, len: Encoded<T>, position: &mut usize) -> Option
     let meta = take(position, size_of_val(r.meta))?;
     let sig = take(position, size_of_val(r.sig))?;
     let seclens = take(position, size_of_val(r.seclens))?;
-    align(position)?;
+    align(position).ok()?;
     let gc = take(position, len.gc)?;
-    align(position)?;
+    align(position).ok()?;
     let mergescan = take(position, len.mergescan)?;
-    align(position)?;
+    align(position).ok()?;
     let patch = take(position, len.patch)?;
-    align(position)?;
+    align(position).ok()?;
     Some(Row {
         plan: len.plan,
         meta,
@@ -137,14 +138,14 @@ fn entry<T>(r: &Record<'_>, row: &Row<T>, path: usize) -> CacheEntryRecord {
 
 /// Write the entry and the path of every record.
 #[inline]
-pub fn write_entries<T>(data: &mut [u8], records: &[Record<'_>], rows: &[Row<T>], paths: usize) -> Option<()> {
+pub fn write_entries<T>(data: &mut [u8], records: &[Record<'_>], rows: &[Row<T>], paths: usize) -> Result<(), Failure> {
     let mut path = paths;
     for (i, (r, row)) in records.iter().zip(rows).enumerate() {
-        entry(r, row, path).encode_at(data, i)?;
-        range_mut(data, path, r.path.len())?.copy_from_slice(r.path.as_bytes());
+        entry(r, row, path).encode_at(data, i).ok_or(Failure::DoesNotFit)?;
+        range_mut(data, path, r.path.len()).ok_or(Failure::DoesNotFit)?.copy_from_slice(r.path.as_bytes());
         path += r.path.len();
     }
-    Some(())
+    Ok(())
 }
 
 /// Fill the tables of one input. `data` starts at `base` in the file.
@@ -153,19 +154,19 @@ pub fn fill<T>(
     base: usize,
     r: &Record<'_>,
     row: &Row<T>,
-    gc: impl FnOnce(&mut [u8]) -> Option<()>,
-    mergescan: impl FnOnce(&mut [u8]) -> Option<()>,
-    patch: impl FnOnce(&mut [u8]) -> Option<()>,
-) -> Option<()> {
+    gc: impl FnOnce(&mut [u8]) -> Result<(), Failure>,
+    mergescan: impl FnOnce(&mut [u8]) -> Result<(), Failure>,
+    patch: impl FnOnce(&mut [u8]) -> Result<(), Failure>,
+) -> Result<(), Failure> {
     let bytes = bytemuck::cast_slice(r.meta);
-    table_mut(data, base, row.meta, bytes.len())?.copy_from_slice(bytes);
+    table_mut(data, base, row.meta, bytes.len()).ok_or(Failure::DoesNotFit)?.copy_from_slice(bytes);
     let bytes = bytemuck::cast_slice(r.sig);
-    table_mut(data, base, row.sig, bytes.len())?.copy_from_slice(bytes);
+    table_mut(data, base, row.sig, bytes.len()).ok_or(Failure::DoesNotFit)?.copy_from_slice(bytes);
     let bytes = bytemuck::cast_slice(r.seclens);
-    table_mut(data, base, row.seclens, bytes.len())?.copy_from_slice(bytes);
-    gc(table_mut(data, base, row.gc, row.gc_len)?)?;
-    mergescan(table_mut(data, base, row.mergescan, row.mergescan_len)?)?;
-    patch(table_mut(data, base, row.patch, row.patch_len)?)
+    table_mut(data, base, row.seclens, bytes.len()).ok_or(Failure::DoesNotFit)?.copy_from_slice(bytes);
+    gc(table_mut(data, base, row.gc, row.gc_len).ok_or(Failure::DoesNotFit)?)?;
+    mergescan(table_mut(data, base, row.mergescan, row.mergescan_len).ok_or(Failure::DoesNotFit)?)?;
+    patch(table_mut(data, base, row.patch, row.patch_len).ok_or(Failure::DoesNotFit)?)
 }
 
 fn table_mut(data: &mut [u8], base: usize, offset: usize, len: usize) -> Option<&mut [u8]> {

@@ -1,5 +1,7 @@
 //! Write an ordered sequence of pieces into a staged output.
 use bald_error::implementation::io_context_message as io_msg;
+#[cfg(target_os = "linux")]
+use bald_failure::Failure;
 use bald_output_io::OutputTransaction;
 use std::path::Path;
 
@@ -8,7 +10,7 @@ use std::path::Path;
 pub fn write(par: &bald_par::Par, path: &Path, parts: &[&[u8]], transaction: &OutputTransaction) -> anyhow::Result<()> {
     let mut file = bald_output_io::create_artifact(par, path, transaction)?;
     #[cfg(target_os = "linux")]
-    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, &Pieces::new(parts), false).is_some() {
+    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, &Pieces::new(parts), false).is_ok() {
         return Ok(());
     }
     parts
@@ -34,7 +36,7 @@ pub fn write_contents(
 ) -> anyhow::Result<()> {
     let mut file = bald_output_io::create_artifact(par, path, transaction)?;
     #[cfg(target_os = "linux")]
-    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, contents, false).is_some() {
+    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, contents, false).is_ok() {
         return Ok(());
     }
     let mut buffer = vec![0; contents.size().min(8 << 20)];
@@ -104,7 +106,7 @@ pub fn replace(
 ) -> bool {
     #[cfg(target_os = "linux")]
     {
-        transaction.resolve(path).as_ref() != path && write_mapped(par, file, &Pieces::new(parts), true).is_some()
+        transaction.resolve(path).as_ref() != path && write_mapped(par, file, &Pieces::new(parts), true).is_ok()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -118,7 +120,12 @@ pub fn replace(
 /// advances the file cursor, so a failed mapping, even after earlier
 /// windows, leaves the sequential fallback ready to rewrite from byte zero.
 #[cfg(target_os = "linux")]
-fn write_mapped(par: &bald_par::Par, file: &std::fs::File, contents: &impl Contents, replace: bool) -> Option<()> {
+fn write_mapped(
+    par: &bald_par::Par,
+    file: &std::fs::File,
+    contents: &impl Contents,
+    replace: bool,
+) -> Result<(), Failure> {
     use nix::fcntl::{FallocateFlags, fallocate};
     use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
     use rayon::prelude::*;
@@ -126,14 +133,18 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, contents: &impl Conte
     // Replacing an ELF can reuse populated pages even with one writer.
     // Extra mapping work pays off at a larger size than a new side file.
     let minimum = if replace { 96 << 20 } else { 16 << 20 };
-    if len < minimum || rayon::current_num_threads() < 2 || fstatfs(file).ok()?.filesystem_type() != EXT4_SUPER_MAGIC {
-        return None;
+    if len < minimum
+        || rayon::current_num_threads() < 2
+        || fstatfs(file).map_err(|_| Failure::Io)?.filesystem_type() != EXT4_SUPER_MAGIC
+    {
+        return Err(Failure::Unproven);
     }
-    let metadata = file.metadata().ok()?;
+    let metadata = file.metadata().map_err(|_| Failure::Io)?;
     if !metadata.is_file() || (!replace && metadata.len() != 0) {
-        return None;
+        return Err(Failure::Unproven);
     }
-    fallocate(file, FallocateFlags::empty(), 0, len.try_into().ok()?).ok()?;
+    fallocate(file, FallocateFlags::empty(), 0, len.try_into().map_err(|_| Failure::DoesNotFit)?)
+        .map_err(|_| Failure::Io)?;
     // Map one window at a time to bound the resident set on multi-GiB files.
     let large = !bald_execution::embedded() && bald_large_folio_output::large_folios(file);
     let _folios = bald_memory_advice::output_folios_if(|| large);
@@ -142,7 +153,8 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, contents: &impl Conte
         let count = (len - offset).min(WINDOW);
         // SAFETY: private transaction-owned regular file with space reserved for
         // the whole image. Each worker receives disjoint output bytes.
-        let mut map = unsafe { memmap2::MmapOptions::new().offset(offset as u64).len(count).map_mut(file) }.ok()?;
+        let mut map = unsafe { memmap2::MmapOptions::new().offset(offset as u64).len(count).map_mut(file) }
+            .map_err(|_| Failure::Io)?;
         if large {
             let _ = map.advise(memmap2::Advice::HugePage);
         }
@@ -151,7 +163,7 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, contents: &impl Conte
         let tile = count.div_ceil(8).next_multiple_of(64 << 10).max(512 << 10);
         par.chunks_mut(&mut map, tile).enumerate().for_each(|(i, dest)| contents.fill(offset + i * tile, dest));
     }
-    Some(())
+    Ok(())
 }
 
 #[test]

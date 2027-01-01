@@ -1,4 +1,5 @@
 use crate::image::read_exact_at;
+use bald_failure::Failure;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -74,7 +75,7 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         Some(current.to_mut().as_mut_slice())
     }
 
-    fn write_inner(&mut self, at: u64, bytes: &[u8], input: Option<&'i [u8]>) -> Option<()> {
+    fn write_inner(&mut self, at: u64, bytes: &[u8], input: Option<&'i [u8]>) -> Result<(), Failure> {
         write_chunks::<PAGE>(at, bytes.len(), self.limit, |offset, index, within, done, count| {
             // Do not allocate an overlay for unchanged pages of a large
             // section. Existing overlays still receive writes in order.
@@ -82,7 +83,7 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
                 !self.pages.contains_key(&index)
                     && mapped.get(offset as usize..offset as usize + count) == Some(&bytes[done..done + count])
             }) {
-                return Some(());
+                return Ok(());
             }
             // A page written whole need not be read first: it counts as
             // changed, as a page past the old end of the file does.
@@ -94,9 +95,9 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
                 // was compared above.
                 let before = if self.mapped.is_none() && self.compare_unmapped && (index + 1) * PAGE <= self.file_len {
                     let mut before = vec![0; PAGE as usize];
-                    read_exact_at(self.file, &mut before, index * PAGE).ok()?;
+                    read_exact_at(self.file, &mut before, index * PAGE).map_err(|_| Failure::Io)?;
                     if before == whole {
-                        return Some(());
+                        return Ok(());
                     }
                     Some(before)
                 } else {
@@ -105,9 +106,9 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
                 let after =
                     input.map_or_else(|| Cow::Owned(whole.to_vec()), |input| Cow::Borrowed(&input[done..done + count]));
                 self.pages.insert(index, (before, after));
-                return Some(());
+                return Ok(());
             }
-            let page = self.page_mut(index)?;
+            let page = self.page_mut(index).ok_or(Failure::DoesNotFit)?;
             copy_partial(page, within, &bytes[done..done + count])
         })
     }
@@ -172,7 +173,7 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
 
     /// Read the pages that `writes` (file offset, length) touch but do not
     /// cover whole, in parallel, ahead of the writes themselves.
-    pub fn preload(&mut self, par: &bald_par::Par, writes: &[(u64, u64)]) -> Option<()> {
+    pub fn preload(&mut self, par: &bald_par::Par, writes: &[(u64, u64)]) -> Result<(), Failure> {
         use rayon::prelude::*;
         let mut wanted = std::collections::BTreeSet::new();
         for &(at, len) in writes {
@@ -203,13 +204,14 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
                     Some((index, bytes))
                 })
                 .collect::<Option<_>>()
-        }?;
+        }
+        .ok_or(Failure::Malformed)?;
         for (index, bytes) in loaded {
             let start = index * PAGE;
             let before = (mapped.is_none() && file_len >= start + PAGE).then(|| bytes.clone());
             self.pages.insert(index, (before, Cow::Owned(bytes)));
         }
-        Some(())
+        Ok(())
     }
 
     /// Page `index` as the patch leaves it, if it is loaded.
@@ -217,14 +219,14 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         self.pages.get(&index).map(|(_, current)| current.as_ref())
     }
 
-    pub fn write(&mut self, at: u64, bytes: &[u8]) -> Option<()> {
+    pub fn write(&mut self, at: u64, bytes: &[u8]) -> Result<(), Failure> {
         self.write_inner(at, bytes, None)
     }
 
     /// As `write`, comparing and copying a long run of pages on all threads.
-    pub fn write_apart(&mut self, par: &bald_par::Par, at: u64, bytes: &[u8]) -> Option<()> {
+    pub fn write_apart(&mut self, par: &bald_par::Par, at: u64, bytes: &[u8]) -> Result<(), Failure> {
         use rayon::prelude::*;
-        let end = at.checked_add(bytes.len() as u64)?;
+        let end = at.checked_add(bytes.len() as u64).ok_or(Failure::DoesNotFit)?;
         let (first, last) = (at.div_ceil(PAGE), end / PAGE);
         let Some(mapped) = self.mapped.clone().filter(|_| end <= self.limit && first + 64 < last) else {
             return self.write(at, bytes);
@@ -235,7 +237,7 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         if mapped.get(at as usize..end as usize).is_some_and(|here| std::ptr::eq(here, bytes))
             && self.untouched(at, bytes.len())
         {
-            return Some(());
+            return Ok(());
         }
         let page = |index: u64| {
             let from = (index * PAGE - at) as usize;
@@ -258,18 +260,18 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
 
     /// Relocated buffers remain immutable until publication. Borrow whole
     /// pages; a later table or relocation repair copies only its own page.
-    pub fn write_borrowed(&mut self, at: u64, bytes: &'i [u8]) -> Option<()> {
+    pub fn write_borrowed(&mut self, at: u64, bytes: &'i [u8]) -> Result<(), Failure> {
         self.write_inner(at, bytes, Some(bytes))
     }
 
-    pub fn zero(&mut self, at: u64, len: u64) -> Option<()> {
+    pub fn zero(&mut self, at: u64, len: u64) -> Result<(), Failure> {
         self.fill(at, len, false)
     }
 
     /// Fill a range with zeros, or with x86 traps (0xcc), without allocating.
-    pub fn fill(&mut self, at: u64, len: u64, trap: bool) -> Option<()> {
-        if at.checked_add(len)? > self.limit {
-            return None;
+    pub fn fill(&mut self, at: u64, len: u64, trap: bool) -> Result<(), Failure> {
+        if at.checked_add(len).ok_or(Failure::DoesNotFit)? > self.limit {
+            return Err(Failure::DoesNotFit);
         }
         // Freed atoms are filled one by one: the two pages are kept, not made per call.
         static PAGES: [[u8; PAGE as usize]; 2] = [[0; PAGE as usize], [0xcc; PAGE as usize]];
@@ -280,12 +282,12 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
             self.write(at + done, &pattern[..count as usize])?;
             done += count;
         }
-        Some(())
+        Ok(())
     }
 
     /// Fill `bytes` from the predecessor file at offset `at`.
-    pub fn read_original(&self, at: u64, bytes: &mut [u8]) -> Option<()> {
-        read_exact_at(self.file, bytes, at).ok()
+    pub fn read_original(&self, at: u64, bytes: &mut [u8]) -> Result<(), Failure> {
+        read_exact_at(self.file, bytes, at).map_err(|_| Failure::Io)
     }
 
     /// The old file's map, which outlives borrows of the overlay: `None`
@@ -365,10 +367,10 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
 }
 
 #[inline(always)]
-fn copy_partial(page: &mut [u8], within: usize, bytes: &[u8]) -> Option<()> {
+fn copy_partial(page: &mut [u8], within: usize, bytes: &[u8]) -> Result<(), Failure> {
     // A cached last page can still be short after the limit is lifted.
-    page.get_mut(within..within + bytes.len())?.copy_from_slice(bytes);
-    Some(())
+    page.get_mut(within..within + bytes.len()).ok_or(Failure::DoesNotFit)?.copy_from_slice(bytes);
+    Ok(())
 }
 
 #[inline(always)]
@@ -376,10 +378,10 @@ fn write_chunks<const SIZE: u64>(
     at: u64,
     len: usize,
     limit: u64,
-    mut write: impl FnMut(u64, u64, usize, usize, usize) -> Option<()>,
-) -> Option<()> {
-    if at.checked_add(len as u64)? > limit {
-        return None;
+    mut write: impl FnMut(u64, u64, usize, usize, usize) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    if at.checked_add(len as u64).ok_or(Failure::DoesNotFit)? > limit {
+        return Err(Failure::DoesNotFit);
     }
     let mut done = 0;
     while done < len {
@@ -390,7 +392,7 @@ fn write_chunks<const SIZE: u64>(
         write(offset, offset / SIZE, within, done, count)?;
         done += count;
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -407,8 +409,8 @@ mod tests {
             let mut overlay = Overlay::with_map::<false>(&file, PAGE + 2, mapped);
             overlay.write(PAGE - 2, b"abc").unwrap();
             overlay.write_borrowed(PAGE - 1, b"xyz").unwrap();
-            assert!(overlay.write(PAGE, b"bad").is_none());
-            assert!(overlay.write(u64::MAX, b"bad").is_none());
+            assert!(overlay.write(PAGE, b"bad").is_err());
+            assert!(overlay.write(u64::MAX, b"bad").is_err());
             assert_eq!(overlay.read(PAGE - 3, 5).unwrap(), b"\x07axyz");
             assert!(overlay.read(PAGE + 1, 2).is_none());
             assert!(overlay.read(PAGE + 3, 1).is_none());
@@ -443,9 +445,7 @@ mod tests {
             }
         }
         let mut short = Overlay::with_map::<false>(&file, 100 * PAGE, None);
-        assert!(
-            bald_test_support_par::par(|par| short.write_apart(par, PAGE, &vec![0; 100 * PAGE as usize])).is_none()
-        );
+        assert!(bald_test_support_par::par(|par| short.write_apart(par, PAGE, &vec![0; 100 * PAGE as usize])).is_err());
     }
 
     #[test]
@@ -478,10 +478,10 @@ mod tests {
         file.write_all(&vec![7; PAGE as usize + 2]).unwrap();
         let mut body = Overlay::new(&file, PAGE);
         body.write(PAGE - 1, b"x").unwrap();
-        assert!(body.write(PAGE, b"y").is_none());
+        assert!(body.write(PAGE, b"y").is_err());
         let mut overlay = body.into_linkedit().unwrap();
         overlay.write(PAGE, b"y").unwrap();
-        assert!(overlay.write(u64::MAX, b"z").is_none());
+        assert!(overlay.write(u64::MAX, b"z").is_err());
         assert_eq!(overlay.read(PAGE - 1, 2).unwrap(), b"xy");
         let mut original = [0; 2];
         overlay.read_original(PAGE - 1, &mut original).unwrap();

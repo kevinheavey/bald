@@ -5,6 +5,7 @@ use bald_elf_types::{
     EM_X86_64, ET_REL, R_X86_64_64, SHF_ALLOC, SHF_WRITE, SHT_CREL, SHT_NOBITS, SHT_PROGBITS, SHT_REL, SHT_RELA,
 };
 use bald_elf64_view::Elf64View;
+use bald_failure::Failure;
 use std::ops::Range;
 
 pub(super) fn body(data: &[u8]) -> Option<Range<usize>> {
@@ -26,9 +27,9 @@ pub(super) fn body(data: &[u8]) -> Option<Range<usize>> {
                 }
                 headers.push(at);
             } else if header.name_field().starts_with(b"/SYM64/") {
-                index_references::<8>(member.data, &mut references)?;
+                index_references::<8>(member.data, &mut references).ok()?;
             } else if header.name_field().starts_with(b"/ ") {
-                index_references::<4>(member.data, &mut references)?;
+                index_references::<4>(member.data, &mut references).ok()?;
             }
             if let Some(range) = object_body(member.data) {
                 if found.is_some() {
@@ -115,9 +116,9 @@ fn object_body(data: &[u8]) -> Option<Range<usize>> {
 
 // An index must not reinterpret bytes inside the writable data body as a
 // member header. Unsupported dialects keep their original eager digest.
-fn index_references<const WIDTH: usize>(data: &[u8], offsets: &mut Vec<usize>) -> Option<()> {
+fn index_references<const WIDTH: usize>(data: &[u8], offsets: &mut Vec<usize>) -> Result<(), Failure> {
     if data.len() > 64 << 10 {
-        return None;
+        return Err(Failure::Malformed);
     }
     let word = |bytes: &[u8]| -> Option<usize> {
         let value = if WIDTH == 4 {
@@ -127,10 +128,10 @@ fn index_references<const WIDTH: usize>(data: &[u8], offsets: &mut Vec<usize>) -
         };
         usize::try_from(value).ok()
     };
-    let count = word(data.get(..WIDTH)?)?;
-    let size = count.checked_mul(WIDTH)?.checked_add(WIDTH)?;
-    for entry in data.get(WIDTH..size)?.as_chunks::<WIDTH>().0 {
-        offsets.push(word(entry.as_slice())?);
+    let count = word(data.get(..WIDTH).ok_or(Failure::Malformed)?).ok_or(Failure::Malformed)?;
+    let size = count.checked_mul(WIDTH).ok_or(Failure::DoesNotFit)?.checked_add(WIDTH).ok_or(Failure::DoesNotFit)?;
+    for entry in data.get(WIDTH..size).ok_or(Failure::Malformed)?.as_chunks::<WIDTH>().0 {
+        offsets.push(word(entry.as_slice()).ok_or(Failure::Malformed)?);
     }
-    Some(())
+    Ok(())
 }

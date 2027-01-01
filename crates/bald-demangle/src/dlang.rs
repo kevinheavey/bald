@@ -1,3 +1,5 @@
+use bald_failure::Failure;
+
 /// A name with more bytes of identifiers than this is left as it is. The Itanium demangler has the same limit.
 const MAX_OUTPUT: usize = 1 << 20;
 /// A name read so far, without the words that go in front of it.
@@ -20,7 +22,7 @@ pub(super) fn demangle(input: &[u8]) -> Option<String> {
         if !output.text.is_empty() || !output.front.is_empty() {
             output.text.push('.');
         }
-        p.identifier(&mut output, 0)?;
+        p.identifier(&mut output, 0).ok()?;
         if p.peek().is_ascii_digit() || p.symbol_ref() {
             continue;
         }
@@ -77,18 +79,19 @@ impl Parser<'_> {
         let mut copy = Self { input: self.input, at: self.at };
         copy.backref().is_some_and(|at| self.input[at].is_ascii_digit())
     }
-    fn identifier(&mut self, out: &mut Output, depth: usize) -> Option<()> {
+    fn identifier(&mut self, out: &mut Output, depth: usize) -> Result<(), Failure> {
         if depth >= 128 {
-            return None;
+            return Err(Failure::Malformed);
         }
         if self.peek() == b'Q' {
-            let at = self.backref()?;
+            let at = self.backref().ok_or(Failure::Malformed)?;
             return Self { input: self.input, at }.lname(out);
         }
-        let len = self.number()?;
-        let name = self.input.get(self.at..self.at.checked_add(len)?)?;
+        let len = self.number().ok_or(Failure::Malformed)?;
+        let name =
+            self.input.get(self.at..self.at.checked_add(len).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
         if len == 0 {
-            return None;
+            return Err(Failure::Malformed);
         }
         if name.starts_with(b"__S") && len >= 4 && name[3..].iter().all(u8::is_ascii_digit) {
             self.at += len;
@@ -96,15 +99,16 @@ impl Parser<'_> {
         }
         self.print_name(out, len)
     }
-    fn lname(&mut self, out: &mut Output) -> Option<()> {
-        let len = self.number()?;
+    fn lname(&mut self, out: &mut Output) -> Result<(), Failure> {
+        let len = self.number().ok_or(Failure::Malformed)?;
         if len == 0 {
-            return None;
+            return Err(Failure::Malformed);
         }
         self.print_name(out, len)
     }
-    fn print_name(&mut self, out: &mut Output, len: usize) -> Option<()> {
-        let name = self.input.get(self.at..self.at.checked_add(len)?)?;
+    fn print_name(&mut self, out: &mut Output, len: usize) -> Result<(), Failure> {
+        let name =
+            self.input.get(self.at..self.at.checked_add(len).ok_or(Failure::DoesNotFit)?).ok_or(Failure::Malformed)?;
         let special = match (name, self.input.get(self.at + len)) {
             (b"__init", Some(b'Z')) => Some("initializer for "),
             (b"__vtbl", Some(b'Z')) => Some("vtable for "),
@@ -119,12 +123,12 @@ impl Parser<'_> {
         } else {
             // Back references can repeat one long name.
             if out.text.len() + len > MAX_OUTPUT {
-                return None;
+                return Err(Failure::Malformed);
             }
-            out.text.push_str(std::str::from_utf8(name).ok()?);
+            out.text.push_str(std::str::from_utf8(name).map_err(|_| Failure::Malformed)?);
         }
         self.at += len;
-        Some(())
+        Ok(())
     }
     /// A type, or a chain of back references to one, each of which has to lead to an earlier place.
     fn ty(&mut self, mut last: usize) -> Option<&'static str> {

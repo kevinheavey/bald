@@ -149,7 +149,7 @@ pub(crate) fn commit(
         // published file after the link.
         drop(replacement);
         bald_output_clone::warm(&output);
-        if snapshot.save(&snapshot_path).is_none() {
+        if snapshot.save(&snapshot_path).is_err() {
             let _ = std::fs::remove_file(&snapshot_path);
         }
         if let Some(cache) = kept {

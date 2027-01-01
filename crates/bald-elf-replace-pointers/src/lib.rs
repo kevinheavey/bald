@@ -32,6 +32,8 @@ use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Pointers;
 use bald_elf_replace_spans::Spans;
 use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS, SHT_RELA, STB_LOCAL};
+use bald_failure::Done;
+use bald_failure::Failure::{self, DoesNotFit, Malformed, Unproven};
 use bald_input_cache_format::EntryView;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -100,10 +102,10 @@ impl Placed<'_> {
         }
         usize::try_from(offset - gone).ok()
     }
-    fn word<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
-        self.bytes.get(at..)?.first_chunk().copied()
+    fn word<const N: usize>(&self, at: usize) -> Result<[u8; N], Failure> {
+        self.bytes.get(at..).and_then(<[u8]>::first_chunk).copied().ok_or(Malformed)
     }
-    fn instruction(&self, at: usize) -> Option<u32> {
+    fn instruction(&self, at: usize) -> Result<u32, Failure> {
         self.word(at).map(u32::from_le_bytes)
     }
     fn address_of(&self, at: usize) -> u64 {
@@ -137,8 +139,10 @@ impl Section<'_> {
     }
 }
 
-/// What a reference of the kind asked about is to be, if known.
-type Known = Option<()>;
+/// An error unless the field holds what the last link wrote.
+fn require(holds: bool) -> Done {
+    if holds { Ok(()) } else { Err(Unproven) }
+}
 
 impl Move<'_> {
     fn values(&self, addend: i64) -> (u64, u64) {
@@ -147,15 +151,13 @@ impl Move<'_> {
 }
 
 /// A 32-bit field that holds the distance to a function from itself.
-fn distance(placed: &Placed<'_>, at: usize, (was, now): (u64, u64), found: &mut Found) -> Known {
+fn distance(placed: &Placed<'_>, at: usize, (was, now): (u64, u64), found: &mut Found) -> Done {
     let place = placed.address_of(at);
     let held = i64::from(i32::from_le_bytes(placed.word(at)?));
-    if place.wrapping_add_signed(held) != was {
-        return None;
-    }
-    let next = i32::try_from(now.wrapping_sub(place).cast_signed()).ok()?;
+    require(place.wrapping_add_signed(held) == was)?;
+    let next = i32::try_from(now.wrapping_sub(place).cast_signed()).map_err(|_| DoesNotFit)?;
     placed.put(found, at, &next.to_le_bytes());
-    Some(())
+    Ok(())
 }
 
 struct Search<'s, 'i, 'n> {
@@ -218,7 +220,7 @@ impl Search<'_, '_, '_> {
             let calls = self.machine.only_calls(rela.kind, section.placed.executable, section.placed.bytes, at as u64);
             let known = match self.machine {
                 Machine::X86_64 => x86::field(section, (rela, at, calls), (to, index), found),
-                _ if calls => Some(()),
+                _ if calls => Ok(()),
                 Machine::Aarch64 => aarch64::field(section, n, (rela, at), (to, index), &mut slots, found),
                 Machine::Riscv64 => {
                     if section.label.is_none() && riscv::paired(rela.kind) {
@@ -227,7 +229,7 @@ impl Search<'_, '_, '_> {
                     riscv::field(section, (rela, at), (to, index), found)
                 }
             };
-            known.ok_or(unproven)?;
+            known.map_err(|_| unproven)?;
         }
         slots.settle(self.moves, found).map_err(Miss::Unproven)
     }

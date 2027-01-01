@@ -1,6 +1,7 @@
 use crate::Captured;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le, read_u64_le};
+use bald_failure::Failure;
 use bald_input_cache_types::SectionCopyRecord;
 use bald_input_fingerprint::probe_hash;
 use bald_input_types::SectionId;
@@ -71,8 +72,8 @@ pub fn prepare(
     Le::put_at::<u64>(&mut bytes, 32, digest);
     Some(bytes)
 }
-pub fn publish(compact: &Path, bytes: &[u8]) -> Option<()> {
-    bald_atomic_write::replace(&path(compact), bytes).ok()
+pub fn publish(compact: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    bald_atomic_write::replace(&path(compact), bytes).map_err(|_| Failure::Io)
 }
 
 pub fn load(compact: &Path, generation: [u8; 16], arguments: u64) -> Option<Blueprint> {

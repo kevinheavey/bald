@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use bald_icf_types::target_record::{TargetBuilder, TargetContext};
 use bald_reloc_records::Relocations;
 mod indirect;
@@ -694,9 +695,9 @@ fn hash_relocation_stream(
     fingerprint: u64,
     seed: &mut u64,
     targets: &mut TargetBuilder<'_>,
-) -> Option<()> {
-    let bytes = obj.section_bytes(section.index()).ok()?;
-    let relas = obj.relas_for(section.index()).ok()?;
+) -> Result<(), Failure> {
+    let bytes = obj.section_bytes(section.index()).map_err(|_| Failure::Unproven)?;
+    let relas = obj.relas_for(section.index()).map_err(|_| Failure::Unproven)?;
     // Keep the address lookup in both relocation loops. Outlining this
     // closure adds a call per relocation even with thin LTO.
     stream::hash(
@@ -723,7 +724,7 @@ fn hash_cfi_record(
     len: u32,
     is_fde: bool,
     mut visit: impl FnMut(&Rela) -> Option<u64>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let start = offset as usize;
     let end = (start + len as usize).min(bytes.len());
     let mut position = start;
@@ -743,12 +744,12 @@ fn hash_cfi_record(
         *seed = h(*seed, (relocation_offset - start) as u64);
         *seed = h(*seed, rela.rtype() as u64);
         *seed = h(*seed, preserved(arch, rela.rtype(), bytes, relocation_offset));
-        *seed = h(*seed, visit(&rela)?);
+        *seed = h(*seed, visit(&rela).ok_or(Failure::Unproven)?);
         position = position.max(relocation_offset + field(arch, rela.rtype()).0);
     }
     let end = if is_fde { fde_identity_end(bytes, position.max(start + 8), end) } else { end };
     hash_range(position, end, seed);
-    Some(())
+    Ok(())
 }
 
 /// Hash each FDE and its CIE, and collect the targets of their relocations,
@@ -822,7 +823,7 @@ fn hash_cfi(
                 Some(0)
             };
             let relas = fde.checked_record_relocations(&relas, cie)?;
-            hash_cfi_record(seed, bytes, &relas, context.arch, offset, len, !cie, visit)?;
+            hash_cfi_record(seed, bytes, &relas, context.arch, offset, len, !cie, visit).ok()?;
         }
     }
     Some(lsda)
@@ -866,7 +867,7 @@ pub fn build_candidate(
     // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
     seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
     let mut targets = TargetBuilder::with_capacity(obj.relocation_count(input.index()), relocations.target_context);
-    hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets)?;
+    hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets).ok()?;
     let lsda = hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?;
     // The EHABI has no CFI: identical code whose `.ARM.exidx` saves other
     // registers or names another handler table must stay apart too.
@@ -879,7 +880,7 @@ pub fn build_candidate(
         _ => return None,
     };
     if let Some(lsda) = lsda {
-        hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets)?;
+        hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets).ok()?;
     }
     // The builder hashed the full target identities as it packed them.
     // Decoding every compact record here used to require a second pass.

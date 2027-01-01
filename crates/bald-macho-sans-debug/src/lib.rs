@@ -9,6 +9,7 @@
 //! it leaves out, and the source path the link takes from them.
 
 use bald_binary_read::Cursor;
+use bald_failure::Failure;
 
 const MH_MAGIC_64: u32 = 0xfeed_facf;
 const MH_OBJECT: u32 = 1;
@@ -150,7 +151,8 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
             // next compilation unit rather than claiming its name as N_SO.
             2 | 6 => return None,
             _ => return None,
-        })?;
+        })
+        .ok()?;
         (off, addr_size)
     } else {
         let off = read_offset(&mut p, WIDE)?;
@@ -227,14 +229,14 @@ fn unit_source_path<'a, const WIDE: bool>(sect: &impl Fn(&str) -> Option<&'a [u8
                     // Step over other forms so the next attribute reads from its own offset.
                     // DW_FORM_implicit_const occupies no bytes in the DIE.
                     if implicit.is_none() {
-                        skip_form::<WIDE>(&mut p, form, addr_size, version)?;
+                        skip_form::<WIDE>(&mut p, form, addr_size, version).ok()?;
                     }
                     *value = None;
                 }
             }
         } else {
             if implicit.is_none() {
-                skip_form::<WIDE>(&mut p, form, addr_size, version)?;
+                skip_form::<WIDE>(&mut p, form, addr_size, version).ok()?;
             }
             continue;
         }
@@ -309,30 +311,30 @@ fn cstr_at(sec: &[u8], off: usize) -> Option<&str> {
 fn read_string<'a>(p: &mut Cursor<'a>) -> Option<&'a str> {
     let rest = p.remaining();
     let end = rest.iter().position(|&b| b == 0)?;
-    p.skip(end + 1)?;
+    p.skip(end + 1).ok()?;
     std::str::from_utf8(&rest[..end]).ok()
 }
 
 /// Advance past one attribute value. Returns None for any form whose size
 /// cannot be determined, which aborts the whole read rather than desynchronise.
-fn skip_form<const WIDE: bool>(p: &mut Cursor<'_>, form: u64, addr_size: u8, version: u16) -> Option<()> {
+fn skip_form<const WIDE: bool>(p: &mut Cursor<'_>, form: u64, addr_size: u8, version: u16) -> Result<(), Failure> {
     let n = match form {
-        0x01 => usize::from(addr_size),                   // addr (64-bit targets only, as here)
-        0x0b | 0x0c | 0x11 | 0x25 | 0x29 => 1,            // data1, flag, ref1, strx1, addrx1
-        0x05 | 0x12 | 0x26 | 0x2a => 2,                   // data2, ref2, strx2, addrx2
-        0x27 | 0x2b => 3,                                 // strx3, addrx3
-        0x06 | 0x13 | 0x28 | 0x2c => 4,                   // data4, ref4, strx4, addrx4
-        0x07 | 0x14 | 0x20 => 8,                          // data8, ref8, ref_sig8
-        0x1e => 16,                                       // data16
-        0x08 => return read_string(p).map(|_| ()),        // string
-        0x09 | 0x18 => p.read_uleb128().ok()? as usize,   // block, exprloc
-        0x0a => p.read_u8()? as usize,                    // block1
-        0x03 => p.read_u16_le()? as usize,                // block2: a u16 length, then the bytes
-        0x04 => p.read_u32_le()? as usize,                // block4: a u32 length, then the bytes
-        0x19 => 0,                                        // flag_present
-        0x0d => return p.read_sleb128().ok().map(|_| ()), // sdata
+        0x01 => usize::from(addr_size),        // addr (64-bit targets only, as here)
+        0x0b | 0x0c | 0x11 | 0x25 | 0x29 => 1, // data1, flag, ref1, strx1, addrx1
+        0x05 | 0x12 | 0x26 | 0x2a => 2,        // data2, ref2, strx2, addrx2
+        0x27 | 0x2b => 3,                      // strx3, addrx3
+        0x06 | 0x13 | 0x28 | 0x2c => 4,        // data4, ref4, strx4, addrx4
+        0x07 | 0x14 | 0x20 => 8,               // data8, ref8, ref_sig8
+        0x1e => 16,                            // data16
+        0x08 => return read_string(p).map(|_| ()).ok_or(Failure::Malformed), // string
+        0x09 | 0x18 => p.read_uleb128().map_err(|_| Failure::Malformed)? as usize, // block, exprloc
+        0x0a => p.read_u8().ok_or(Failure::Malformed)? as usize, // block1
+        0x03 => p.read_u16_le().ok_or(Failure::Malformed)? as usize, // block2: a u16 length, then the bytes
+        0x04 => p.read_u32_le().ok_or(Failure::Malformed)? as usize, // block4: a u32 length, then the bytes
+        0x19 => 0,                             // flag_present
+        0x0d => return p.read_sleb128().ok().map(|_| ()).ok_or(Failure::Malformed), // sdata
         // udata, ref_udata, strx, addrx, loclistx, rnglistx
-        0x0f | 0x15 | 0x1a | 0x1b | 0x22 | 0x23 => return p.read_uleb128().ok().map(|_| ()),
+        0x0f | 0x15 | 0x1a | 0x1b | 0x22 | 0x23 => return p.read_uleb128().ok().map(|_| ()).ok_or(Failure::Malformed),
         0x10 if version == 2 => usize::from(addr_size), // DWARF 2 ref_addr
         0x0e | 0x10 | 0x17 | 0x1f => {
             if WIDE {
@@ -343,10 +345,10 @@ fn skip_form<const WIDE: bool>(p: &mut Cursor<'_>, form: u64, addr_size: u8, ver
         } // strp, ref_addr, sec_offset, line_strp
         0x16 => {
             // indirect: the form itself is in the data
-            let f = p.read_uleb128().ok()?;
+            let f = p.read_uleb128().map_err(|_| Failure::Malformed)?;
             return skip_form::<WIDE>(p, f, addr_size, version);
         }
-        _ => return None,
+        _ => return Err(Failure::Malformed),
     };
     p.skip(n)
 }
@@ -369,7 +371,7 @@ mod leb_tests {
             assert_eq!(p.read_u8(), Some(wide));
         }
         let mut p = Cursor::new(&bytes[..8]);
-        assert!(super::skip_form::<true>(&mut p, 0x16, 4, 3).is_none());
+        assert!(super::skip_form::<true>(&mut p, 0x16, 4, 3).is_err());
     }
 
     #[test]

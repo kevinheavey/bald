@@ -1,6 +1,7 @@
 //! Put the objects in wasm-ld's order, and let the definitions follow.
 use crate::object::Object;
 use crate::winner::{Rules, record_definition};
+use bald_failure::Failure;
 use bald_wasm_binary::Ref;
 use bald_wasm_load_symbols::Symbols;
 use hashbrown::HashMap;
@@ -70,10 +71,10 @@ pub fn replay_definitions<'a>(
     objects: &[Object<'a>],
     active: &[bool],
     rules: Rules<'_>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     if !rebind {
         move_definitions(slots, order, symbols);
-        return Some(());
+        return Ok(());
     }
     // A discarded-only name may never have had a slot. Clear the
     // existing slots and let record_definition grow them for new winners.
@@ -87,7 +88,7 @@ pub fn replay_definitions<'a>(
             }
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// Each name has one definition: follow the moved objects' own.

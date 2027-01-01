@@ -10,5 +10,6 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-cache-codec.workspace = true
 bald-elf-incr-cet-state.workspace = true
+bald-failure.workspace = true
 [lints]
 workspace = true

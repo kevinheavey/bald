@@ -112,16 +112,60 @@ private theorem ten {x} (h : 1#usize + 9#usize = ok x ∨ lift (Std.Usize.wrappi
   subst this
   simpa using e
 
-/-- `?` goes on only with a value. -/
+theorem not_residual {β ε ε' : Type} {inst : core.convert.From ε' ε} {e : ε} {v : β}
+    (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β inst (.Err e) = ok (.Ok v)) : False := by
+  simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  simp at h
+
+theorem mapped {α ε ε' F : Type} {inst : core.ops.function.FnOnce F ε ε'} {r : core.result.Result α ε} {f v}
+    (h : core.result.Result.map_err inst r f = ok (.Ok v)) : r = .Ok v := by
+  cases r with
+  | Ok a => simpa [core.result.Result.map_err] using h
+  | Err e =>
+    simp only [core.result.Result.map_err] at h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    simp at h
+
+/-- A `?` that got a failure does not go on. -/
+syntax "stopped " ident : tactic
+macro_rules
+  | `(tactic| stopped $run) => `(tactic|
+      (exfalso
+       obtain ⟨_,go,rest⟩ := bind_ok.mp $run
+       cases same go
+       obtain ⟨_,res,rest⟩ := bind_ok.mp rest
+       have e := same rest
+       simp only [Prod.mk.injEq] at e
+       rw [e.1] at res
+       exact not_residual res))
+
+/-- `?` on a result goes on only without a failure. -/
+syntax "went " ident " as " ident " from " ident : tactic
+macro_rules
+  | `(tactic| went $r as $c from $run) => `(tactic|
+      (cases $r:ident
+       case Err => stopped $run
+       case' Ok $c:ident =>
+         obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run
+         cases same go))
+
+/-- `?` on an option goes on only with a value. -/
 syntax "ask " ident " as " ident " from " ident : tactic
 macro_rules
   | `(tactic| ask $o as $c from $run) => `(tactic|
-      (rcases $o:ident with _ | $c:ident
-       focus (exfalso; simp [core.option.Try.branch] at $run:ident; done)
-       obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run:ident
-       cases same go))
+      (cases $o:ident
+       case none =>
+         obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run
+         cases same go
+         stopped $run
+       case' some $c:ident =>
+         obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run
+         cases same go
+         obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run
+         cases same go))
 
-theorem push_room_exact {out w : alloc.vec.Vec Std.U8} {n : Std.Usize} (run : push_room out n = ok (some (),w)) :
+theorem push_room_exact {out w : alloc.vec.Vec Std.U8} {n : Std.Usize} (run : push_room out n = ok (.Ok (),w)) :
     ∃ r, IsRoom r ∧ bytes w.val = bytes out.val ++ r.bytes := by
   unfold push_room at run
   obtain ⟨len,hl,run⟩ := bind_ok.mp run
@@ -132,13 +176,12 @@ theorem push_room_exact {out w : alloc.vec.Vec Std.U8} {n : Std.Usize} (run : pu
   ask o as c from run
   have sum := sum_back (same sum)
   obtain ⟨_,conv,run⟩ := bind_ok.mp run
-  obtain ⟨o,num,run⟩ := bind_ok.mp run
-  ask o as c' from run
-  obtain ⟨c',e,size⟩ : ∃ x : Std.U32, some c' = some x ∧ x.val = c.val := by
+  obtain ⟨r,num,run⟩ := bind_ok.mp run
+  went r as c' from run
+  have size : c'.val = c.val := by
     rcases to_u32 conv with ⟨x,rfl,e⟩ | rfl
-    · exact ⟨x,(same num).symm,e⟩
-    · cases same num
-  cases e
+    · cases mapped num; exact e
+    · cases mapped num
   obtain ⟨a1,p1,run⟩ := bind_ok.mp run
   obtain ⟨a,pad,run⟩ := bind_ok.mp run
   obtain ⟨a2,p2,run⟩ := bind_ok.mp run
@@ -205,7 +248,7 @@ theorem sum_is {x y z : Std.Usize} (h : x + y = ok z ∨ lift (Std.Usize.wrappin
   simpa using e
 
 theorem push_plain {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : bald_wasm_room.Section} {f : Frame} (of : Of image s f)
-    (run : push_padded false out image s = ok (some (),w)) : ∃ g, Like f g ∧ bytes w.val = bytes out.val ++ g.bytes := by
+    (run : push_padded false out image s = ok (.Ok (),w)) : ∃ g, Like f g ∧ bytes w.val = bytes out.val ++ g.bytes := by
   have fits : f.contents.size < 2^31 := by
     have := of.contents.bound
     have := of.small
@@ -222,12 +265,12 @@ theorem push_plain {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
   have size := sum_is (by first | exact .inl size | exact .inr size) (by rw [len]; scalar_tac)
   obtain ⟨a1,p1,run⟩ := bind_ok.mp run
   obtain ⟨_,conv,run⟩ := bind_ok.mp run
-  obtain ⟨o,num,run⟩ := bind_ok.mp run
-  ask o as c from run
+  obtain ⟨r,num,run⟩ := bind_ok.mp run
+  went r as c from run
   have c_ : c.val = f.contents.size := by
     rcases to_u32 conv with ⟨x,rfl,e⟩ | rfl
-    · cases same num; rw [e,size,len]; rfl
-    · cases same num
+    · cases mapped num; rw [e,size,len]; rfl
+    · cases mapped num
   obtain ⟨a,pad,run⟩ := bind_ok.mp run
   obtain ⟨a2,p2,run⟩ := bind_ok.mp run
   obtain ⟨a3,p3,run⟩ := bind_ok.mp run
@@ -242,7 +285,7 @@ theorem push_plain {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : ba
 /-- The data section gets its count spelled with five bytes too. -/
 theorem push_counted {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : bald_wasm_room.Section} {f : Frame} (of : Of image s f)
     (eleven : f.id = 11) {ds} (data : WasmLink.Tables.dataSection.get f.contents = .ok ds)
-    (run : push_padded true out image s = ok (some (),w)) : ∃ g, Like f g ∧ bytes w.val = bytes out.val ++ g.bytes := by
+    (run : push_padded true out image s = ok (.Ok (),w)) : ∃ g, Like f g ∧ bytes w.val = bytes out.val ++ g.bytes := by
   obtain ⟨n,short,rest,reads,split,number⟩ := WasmLink.Tables.counted_data data
   have fits : f.contents.size < 2^31 := by
     have := of.contents.bound
@@ -256,14 +299,16 @@ theorem push_counted {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : 
   simp only [ite_true,read,Std.bind_ok] at run
   obtain ⟨_,go,run⟩ := bind_ok.mp run
   cases same go
+  obtain ⟨_,go,run⟩ := bind_ok.mp run
+  cases same go
   obtain ⟨_,conv,run⟩ := bind_ok.mp run
-  obtain ⟨o,num,run⟩ := bind_ok.mp run
-  ask o as count from run
+  obtain ⟨r',num,run⟩ := bind_ok.mp run
+  went r' as count from run
   have count_ : count.val = n := by
     obtain ⟨r',go,yes,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec r)
     cases same (conv.symm.trans go)
     obtain ⟨x,rfl,e⟩ := yes (by scalar_tac)
-    cases same num
+    cases mapped num
     rw [e,rv]
   obtain ⟨o,got,run⟩ := bind_ok.mp run
   ask o as v from run
@@ -279,12 +324,12 @@ theorem push_counted {out w : alloc.vec.Vec Std.U8} {image : Slice Std.U8} {s : 
   have size := sum_is (by first | exact .inl size | exact .inr size) (by rw [len]; scalar_tac)
   obtain ⟨a1,p1,run⟩ := bind_ok.mp run
   obtain ⟨_,conv,run⟩ := bind_ok.mp run
-  obtain ⟨o,num,run⟩ := bind_ok.mp run
-  ask o as c from run
+  obtain ⟨r,num,run⟩ := bind_ok.mp run
+  went r as c from run
   have c_ : c.val = 5+rest.size := by
     rcases to_u32 conv with ⟨x,rfl,e⟩ | rfl
-    · cases same num; rw [e,size,len,Nat.add_comm]; rfl
-    · cases same num
+    · cases mapped num; rw [e,size,len,Nat.add_comm]; rfl
+    · cases mapped num
   obtain ⟨a,pad,run⟩ := bind_ok.mp run
   obtain ⟨a2,p2,run⟩ := bind_ok.mp run
   obtain ⟨b,pad',run⟩ := bind_ok.mp run

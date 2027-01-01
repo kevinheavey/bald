@@ -21,8 +21,8 @@ fn interleaved_references_preserve_each_site_without_repeated_vector_insertion()
 fn duplicate_sites_are_rejected_without_damaging_old_references() {
     let mut rows = vec![reference(1), reference(3)];
     let before = rows.clone();
-    assert!(merge(&mut rows, vec![reference(2), reference(2)]).is_none());
+    assert!(merge(&mut rows, vec![reference(2), reference(2)]).is_err());
     assert_eq!(rows, before);
-    assert!(merge(&mut rows, vec![reference(1)]).is_none());
+    assert!(merge(&mut rows, vec![reference(1)]).is_err());
     assert_eq!(rows, before);
 }

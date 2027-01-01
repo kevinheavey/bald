@@ -426,7 +426,7 @@ pub fn commit(
         }
         let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
         bald_elf_replace_image_dynamic::tell(|tag| dynamic.get(tag), writes, &[(kind.size, Some(array.size))])
-            .ok_or("a dynamic entry is missing")?;
+            .map_err(|_| "a dynamic entry is missing")?;
         sections.push((kind.name, (area.vaddr(), area.offset(), array.size)));
         state.arrays[array.which] = Array {
             area: area.with_used(array.size).ok_or("the array of initializers has no room")?,

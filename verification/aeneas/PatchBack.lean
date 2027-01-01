@@ -189,7 +189,7 @@ theorem tables_end (i : Input σ) : (tablesOf i).stop = (tablesOf i).jobsAt + 16
 theorem read_back {i : Input σ} {p : PatchBlobPlan (σ := σ)} (made : PatchBlobPlan.new i = ok (some p)) (native : i.fingerprint.arch ≠ .Riscv64)
     (inside : ∀ j ∈ i.jobs.val, (j.section : Std.U32).val < (secs i).length) (frame : ∀ s, framesSection i = some s → (s : Std.U32).val ≠ 2 ^ 32 - 1)
     (buf : Slice Std.U8) (len : buf.len = p.layout.encoded_len) :
-    ∃ e v, PatchBlobPlan.encode_into p buf = ok (some (),e) ∧ decode_patch_blob (σ := σ) e = ok (some v) ∧ Heads i p.header ∧ View p.header (tablesOf i) v ∧
+    ∃ e v, PatchBlobPlan.encode_into p buf = ok (.Ok (),e) ∧ decode_patch_blob (σ := σ) e = ok (some v) ∧ Heads i p.header ∧ View p.header (tablesOf i) v ∧
       Saved v.blob.val (recordsAt i) (recordsKept i) ∧
       (if i.fingerprint.window_proofs.val = [] then v.window_proofs.entries.val = [] else
         ∃ z, WindowProofs.split (σ := σ) (alloc.vec.Vec.deref i.fingerprint.window_proofs) p.header.section_count = ok (some (z,v.window_proofs)) ∧ z.val = []) := by

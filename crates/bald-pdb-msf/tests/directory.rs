@@ -25,7 +25,7 @@ fn round_trip(first: &[u8; PAGE + 1], second: &[u8; 3]) {
         }
         let Ok(reader) = Reader::new(&bytes) else { panic!("invalid MSF") };
         assert_eq!(reader.stream_count(), 2);
-        assert!(reader.unaliased().is_some());
+        assert!(reader.unaliased().is_ok());
         let Some(Some(a)) = reader.stream(par, 0).ok() else { panic!("missing first stream") };
         let Some(Some(b)) = reader.stream(par, 1).ok() else { panic!("missing second stream") };
         assert_eq!(a.as_slice(), first);
@@ -36,7 +36,7 @@ fn round_trip(first: &[u8; PAGE + 1], second: &[u8; 3]) {
         bytes[dir + 12..dir + 16].copy_from_slice(&5u32.to_le_bytes());
         bytes[dir + 16..dir + 20].copy_from_slice(&4u32.to_le_bytes());
         let Some(swapped) = Reader::new(&bytes).ok() else { panic!("swapped pages rejected") };
-        assert!(swapped.unaliased().is_some());
+        assert!(swapped.unaliased().is_ok());
         let Some(Some(s)) = swapped.stream(par, 0).ok() else { panic!("missing swapped stream") };
         assert_eq!(s[0], first[PAGE]);
         assert_eq!(s[PAGE], first[0]);
@@ -45,7 +45,7 @@ fn round_trip(first: &[u8; PAGE + 1], second: &[u8; 3]) {
         // but the ownership check must refuse this image before patching.
         bytes[dir + 20..dir + 24].copy_from_slice(&5u32.to_le_bytes());
         let Some(aliased) = Reader::new(&bytes).ok() else { panic!("in-range alias rejected at parse") };
-        assert!(aliased.unaliased().is_none());
+        assert!(aliased.unaliased().is_err());
     })
 }
 

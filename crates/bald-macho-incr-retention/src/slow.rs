@@ -3,6 +3,7 @@
 //! Run only after a demand disappears. Read symbol tables, not bodies or
 //! relocations; ambiguous providers cannot certify an edge. Unlike reference
 //! counts, traversal from loose inputs and command roots cannot root a cycle.
+use bald_failure::Failure;
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
 use bald_macho_incr_state::{GlobalState, StateView};
@@ -33,19 +34,19 @@ pub fn retained(
     required: &[&str],
     gone: &[usize],
     changed: &[crate::Unit<'_>],
-) -> Option<()> {
+) -> Result<(), Failure> {
     // Membership alone cannot certify the winning copy if extraction order
     // could change which of several weak definitions is first.
     if (0..state.global_count())
         .any(|index| state.global_at(index).flags & GlobalState::WEAK != 0 && state.weak_copy_counts(index).0 > 1)
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     // A gone object has no name, and holds nothing.
     let named = (0..state.object_count()).filter(|&index| !state.object_name(index).is_empty());
     let mut indices: FxHashMap<_, _> = named.clone().map(|index| (state.object_name(index), index)).collect();
     if indices.len() != named.count() {
-        return None;
+        return Err(Failure::Unproven);
     }
     indices.extend(changed.iter().map(|object| (object.name, object.index)));
     let count = (changed.iter().map(|object| object.index + 1)).fold(state.object_count(), usize::max);
@@ -75,21 +76,26 @@ pub fn retained(
     let mut units = Vec::new();
     for ((&(original, archive), &path), early) in files.iter().zip(&paths).zip(early) {
         let data = match early {
-            Some(data) => data.ok()?,
-            None => bald_input_load::mmap_input(par, context, Path::new(path)).ok()?,
+            Some(data) => data.map_err(|_| Failure::Unproven)?,
+            None => bald_input_load::mmap_input(par, context, Path::new(path)).map_err(|_| Failure::Io)?,
         };
         if archive {
             let name = context.storage().retain(path.to_owned());
             let thin = data.starts_with(bald_ar::THIN_MAGIC);
-            let members =
-                bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin).ok()?;
+            let members = bald_input_archive::parse_archive_at_path(par, context, name, Path::new(path), data, thin)
+                .map_err(|_| Failure::Unproven)?;
             for member in members {
                 let old = previous.get(member.name).copied().unwrap_or(member.name);
                 let index = indices.get(member.name).or_else(|| indices.get(old)).copied();
                 units.push((member.name, member.data, index.filter(|index| !gone.contains(index)), false));
             }
         } else {
-            units.push((path, data, Some(*indices.get(path).or_else(|| indices.get(original))?), true));
+            units.push((
+                path,
+                data,
+                Some(*indices.get(path).or_else(|| indices.get(original)).ok_or(Failure::Unproven)?),
+                true,
+            ));
         }
     }
     // Unusual layouts/autolink need a full replan, never a guessed edge.
@@ -98,7 +104,7 @@ pub fn retained(
         .collect();
     graph.providers.reserve(symbols.iter().flatten().map(|symbols| symbols.defined.len()).sum());
     for ((_, _, index, root), symbols) in units.into_iter().zip(symbols) {
-        graph.add(symbols?, index)?;
+        graph.add(symbols.ok_or(Failure::Unproven)?, index)?;
         graph.roots.extend(index.filter(|_| root));
     }
     // Nor can a definition a library or a tentative one may have stood in for.
@@ -126,11 +132,12 @@ pub fn retained(
             }
             Some(edges)
         })
-        .collect::<Option<_>>()?;
+        .collect::<Option<_>>()
+        .ok_or(Failure::Unproven)?;
     for name in required {
         match graph.providers.get(name.as_bytes()) {
             Some(&Provider::One(index)) => graph.roots.push(index),
-            Some(Provider::Unselected) => return None,
+            Some(Provider::Unselected) => return Err(Failure::Unproven),
             Some(Provider::Several) | None => {}
         }
     }
@@ -148,6 +155,7 @@ pub fn retained(
             reached || gone.contains(&index) || (index < state.object_count() && state.object_name(index).is_empty())
         })
         .then_some(())
+        .ok_or(Failure::Unproven)
 }
 
 struct Graph<'a> {
@@ -159,7 +167,11 @@ struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    fn add(&mut self, symbols: bald_macho_archive_scan::ArchiveSymbols<'a>, index: Option<usize>) -> Option<()> {
+    fn add(
+        &mut self,
+        symbols: bald_macho_archive_scan::ArchiveSymbols<'a>,
+        index: Option<usize>,
+    ) -> Result<(), Failure> {
         for name in symbols.defined {
             self.providers
                 .entry(name.bytes())
@@ -173,10 +185,10 @@ impl<'a> Graph<'a> {
         }
         if let Some(index) = index {
             if std::mem::replace(&mut self.seen[index], true) {
-                return None;
+                return Err(Failure::Unproven);
             }
             self.refs[index] = symbols.undefined.into_iter().map(|name| name.bytes()).collect();
         }
-        Some(())
+        Ok(())
     }
 }

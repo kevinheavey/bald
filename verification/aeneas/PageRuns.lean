@@ -300,15 +300,15 @@ private theorem small_loop {F : Type} (inst : core.ops.function.Fn F Std.U32 Std
     ∀ (lo hi next : Std.U32) (v : alloc.vec.Vec Std.U32), hi.val - lo.val = n → v.val.length + n ≤ Std.U32.max →
       ∃ o next' w, write.allocate_small_loop list inst ⟨lo,hi⟩ next v f = ok (o,next',w) ∧
         if cursor size next.val n ≤ Std.U32.max then
-          o = some () ∧ w.val.map (·.val) = v.val.map (·.val) ++ pages size next.val n ∧ next'.val = cursor size next.val n
-        else o = none := by
+          o = .Ok () ∧ w.val.map (·.val) = v.val.map (·.val) ++ pages size next.val n ∧ next'.val = cursor size next.val n
+        else o = .Err .DoesNotFit := by
   have wide32 : Std.U32.max ≤ Std.Usize.max := by scalar_tac
   have mx : Std.U32.max = 2 ^ 32 - 1 := by rw [U32.max_eq]; norm_num
   induction n with
   | zero =>
     intro lo hi next v len _
     obtain ⟨⟨_,_⟩,run,rfl,rfl⟩ := Straight.result (core.iter.range.IteratorRange.next_U32_none_spec ⟨lo,hi⟩ (by dsimp; omega))
-    refine ⟨some (),next,v,?_,?_⟩
+    refine ⟨.Ok (),next,v,?_,?_⟩
     · unfold write.allocate_small_loop
       rw [loop.eq_def]
       simp only [write.allocate_small_loop.body,run,bind_ok,bind_tc_ok,uncurry]
@@ -332,8 +332,8 @@ private theorem small_loop {F : Type} (inst : core.ops.function.Fn F Std.U32 Std
           | none => ¬ cursor size next.val (n+1) ≤ Std.U32.max
           | some q => ∃ o next' w, write.allocate_small_loop list inst ⟨j,last⟩ q v' f = ok (o,next',w) ∧
             if cursor size next.val (n+1) ≤ Std.U32.max then
-              o = some () ∧ w.val.map (·.val) = v.val.map (·.val) ++ pages size next.val (n+1) ∧ next'.val = cursor size next.val (n+1)
-            else o = none := by
+              o = .Ok () ∧ w.val.map (·.val) = v.val.map (·.val) ++ pages size next.val (n+1) ∧ next'.val = cursor size next.val (n+1)
+            else o = .Err .DoesNotFit := by
       intro val vv
       obtain ⟨v',push,pv⟩ := Straight.result (alloc.vec.Vec.push_spec v val (by scalar_tac))
       refine ⟨v',push,?_⟩
@@ -367,9 +367,9 @@ private theorem small_loop {F : Type} (inst : core.ops.function.Fn F Std.U32 Std
       cases o : U32.checked_add next i with
       | none =>
         rw [o] at spec
-        refine ⟨none,next,v,?_,?_⟩
+        refine ⟨.Err .DoesNotFit,next,v,?_,?_⟩
         · (simp only [write.allocate_small_loop.body,run,call,uncurry,bind_ok,bind_tc_ok]; split <;> first | (rcases which with e | e <;> exact absurd e (by assumption)) | simp only [sub,wsub,o,lift,bind_ok,bind_tc_ok,ite_true,
-            core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual])
+            core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from])
         · have := cursor_le wide n (skip size next.val + 1)
           rw [ite_eq_right (by simp only [cursor]; dsimp at spec; scalar_tac)]
       | some val =>
@@ -378,16 +378,16 @@ private theorem small_loop {F : Type} (inst : core.ops.function.Fn F Std.U32 Std
         cases a : U32.checked_add val 1#u32 with
         | none =>
           rw [a] at rest
-          refine ⟨none,val,v',?_,by rw [ite_eq_right rest]⟩
+          refine ⟨.Err .DoesNotFit,val,v',?_,by rw [ite_eq_right rest]⟩
           (simp only [write.allocate_small_loop.body,run,call,uncurry,bind_ok,bind_tc_ok]; split <;> first | (rcases which with e | e <;> exact absurd e (by assumption)) | simp only [sub,wsub,o,a,push,lift,bind_ok,bind_tc_ok,ite_true,
-            core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual])
+            core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from])
         | some q =>
           rw [a] at rest
           obtain ⟨r,next',w,go,is⟩ := rest
           refine ⟨r,next',w,?_,is⟩
           have step : write.allocate_small_loop.body list inst f ⟨lo,last⟩ next v = ok (.cont (⟨j,last⟩,q,v')) := by
             (simp only [write.allocate_small_loop.body,run,call,uncurry,bind_ok,bind_tc_ok]; split <;> first | (rcases which with e | e <;> exact absurd e (by assumption)) | simp only [sub,wsub,o,a,push,lift,bind_ok,bind_tc_ok,ite_true,
-              core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual])
+              core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from])
           simp only [step,bind_ok]
           exact go
     · have n1 : res = 1#u32 → False := fun e => map (.inl (by rw [← rv,e]; rfl))
@@ -397,16 +397,16 @@ private theorem small_loop {F : Type} (inst : core.ops.function.Fn F Std.U32 Std
       cases a : U32.checked_add next 1#u32 with
       | none =>
         rw [a] at rest
-        refine ⟨none,next,v',?_,by rw [ite_eq_right rest]⟩
+        refine ⟨.Err .DoesNotFit,next,v',?_,by rw [ite_eq_right rest]⟩
         (simp only [write.allocate_small_loop.body,run,call,uncurry,bind_ok,bind_tc_ok]; split <;> first | exact absurd rfl n1 | exact absurd rfl n2 | simp only [a,push,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
-          core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual])
+          core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from])
       | some q =>
         rw [a] at rest
         obtain ⟨r,next',w,go,is⟩ := rest
         refine ⟨r,next',w,?_,is⟩
         have step : write.allocate_small_loop.body list inst f ⟨lo,last⟩ next v = ok (.cont (⟨j,last⟩,q,v')) := by
           (simp only [write.allocate_small_loop.body,run,call,uncurry,bind_ok,bind_tc_ok]; split <;> first | exact absurd rfl n1 | exact absurd rfl n2 | simp only [a,push,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
-            core.option.TryOption.branch,core.option.Try.branch,core.option.FromResidual.from_residual])
+            core.option.Option.ok_or,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from])
         simp only [step,bind_ok]
         exact go
 
@@ -446,13 +446,14 @@ theorem allocate_exact (next count : Std.U32) (block : core.num.nonzero.NonZero 
   · have power : core.num.nonzero.NonZeroU32.is_power_of_two block = ok (decide block.inner.val.val.isPowerOfTwo) := rfl
     have start : count.val - (0#u32 : Std.U32).val = count.val := by simp
     have few : (alloc.vec.Vec.with_capacity Std.U32 (UScalar.cast .Usize count)).val.length + count.val ≤ Std.U32.max := by rw [none_]; simpa using cm
-    have tail : ∀ (o : Option Unit) (next' : Std.U32) (w : alloc.vec.Vec Std.U32),
+    have tail : ∀ (o : core.result.Result Unit bald_failure.Failure) (next' : Std.U32) (w : alloc.vec.Vec Std.U32),
         (if cursor block.inner.val.val next.val count.val ≤ Std.U32.max then
-          o = some () ∧ w.val.map (·.val) = (alloc.vec.Vec.with_capacity Std.U32 (UScalar.cast .Usize count)).val.map (·.val) ++ pages block.inner.val.val next.val count.val ∧
+          o = .Ok () ∧ w.val.map (·.val) = (alloc.vec.Vec.with_capacity Std.U32 (UScalar.cast .Usize count)).val.map (·.val) ++ pages block.inner.val.val next.val count.val ∧
             next'.val = cursor block.inner.val.val next.val count.val
-        else o = none) →
+        else o = .Err .DoesNotFit) →
         ∃ r, (do
-          let r ← core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) o (toStr "PDB block count overflow")
+          let kept ← core.result.Result.ok o
+          let r ← core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) kept (toStr "PDB block count overflow")
           let cf ← core.result.TryResult.branch r
           match cf with
           | core.ops.control_flow.ControlFlow.Continue _ => ok (core.result.Result.Ok w,next')
@@ -465,17 +466,18 @@ theorem allocate_exact (next count : Std.U32) (block : core.num.nonzero.NonZero 
       intro o next' w is
       split_ifs at is ⊢ with fit
       · obtain ⟨rfl,pg,c⟩ := is
-        exact ⟨.Ok w,by simp [core.option.Option.Insts.AnyhowContextTNever.context,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        exact ⟨.Ok w,by simp [core.result.Result.ok,core.option.Option.Insts.AnyhowContextTNever.context,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from],w,rfl,by simpa [none_] using pg,c⟩
       · subst is
-        exact ⟨.Err (),by simp [core.option.Option.Insts.AnyhowContextTNever.context,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        exact ⟨.Err (),by simp [core.result.Result.ok,core.option.Option.Insts.AnyhowContextTNever.context,core.result.TryResult.branch,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from],rfl⟩
     have unsplit : write.allocate_blocks next count block = (do
         let blocks ← alloc.vec.VecU32.Insts.Bald_pdb_msf_writeWriteBlockList.reserve count
         let (o,next1,blocks1) ← if block.inner.val.val.isPowerOfTwo then
             write.allocate_small list (write.allocate_to.closure.Insts.CoreOpsFunctionFnTupleU32U32 list) next count blocks block
           else write.allocate_small list (write.allocate_to.closure_1.Insts.CoreOpsFunctionFnTupleU32U32 list) next count blocks block
-        let r ← core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) o (toStr "PDB block count overflow")
+        let kept ← core.result.Result.ok o
+        let r ← core.option.Option.Insts.AnyhowContextTNever.context (core.fmt.DisplayShared Str.Insts.CoreFmtDisplay) kept (toStr "PDB block count overflow")
         let cf ← core.result.TryResult.branch r
         match cf with
         | core.ops.control_flow.ControlFlow.Continue _ => ok (core.result.Result.Ok blocks1,next1)

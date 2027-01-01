@@ -10,11 +10,11 @@ def atom (shared : Bool) : bald_macho_incr_state.AtomState :=
 
 /-- Whether clearing succeeds if only the given writes, of an address and a length, do. -/
 def clears (shared begins : Bool) (allowed : List (Nat × Nat)) : Option Bool :=
-  let fill (w : Std.U64 × Std.U64) : Result (Option Unit) :=
-    ok (if (w.1.val,w.2.val) ∈ allowed then some () else none)
-  match (clear_slot (BuiltinFnMut (Std.U64 × Std.U64) (Option Unit)) (BuiltinFnOnce Std.U64 Bool)
+  let fill (w : Std.U64 × Std.U64) : Result (core.result.Result Unit bald_failure.Failure) :=
+    ok (if (w.1.val,w.2.val) ∈ allowed then .Ok () else .Err .DoesNotFit)
+  match (clear_slot (BuiltinFnMut (Std.U64 × Std.U64) (core.result.Result Unit bald_failure.Failure)) (BuiltinFnOnce Std.U64 Bool)
       (BuiltinFnOnce Std.U64 Bool) (BuiltinFnOnce Std.U64 (Option Std.U64))
-      (BuiltinFnOnce Unit ((Std.U64 × Std.U64) → Result (Option Unit)))
+      (BuiltinFnOnce Unit ((Std.U64 × Std.U64) → Result (core.result.Result Unit bald_failure.Failure)))
       (atom shared) (.from [(10#u64,20#u64)] (by simp; scalar_tac)) (fun _ => ok begins) (fun _ => ok true)
       (fun _ => ok (some 5#u64)) (fun _ => ok fill)).match with
   | .ok (.Ok ()) => some true

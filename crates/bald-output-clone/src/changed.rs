@@ -1,4 +1,5 @@
 //! Write only changed blocks of a checksummed cache file.
+use bald_failure::Failure;
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt as _;
@@ -47,25 +48,25 @@ impl<'a> Update<'a> {
 
     /// Another link may have replaced the file. Check its length, identity
     /// and trailing checksum again under the lock before reusing its bytes.
-    fn matches(&self, file: &File) -> Option<()> {
-        let metadata = file.metadata().ok()?;
+    fn matches(&self, file: &File) -> Result<(), Failure> {
+        let metadata = file.metadata().map_err(|_| Failure::Io)?;
         if !metadata.is_file() || metadata.len() != self.old_len as u64 {
-            return None;
+            return Err(Failure::Unproven);
         }
         let mut buffer = [0u8; 4096];
         for (at, bytes) in &self.ends {
             let part = &mut buffer[..bytes.len()];
-            file.read_exact_at(part, *at as u64).ok()?;
+            file.read_exact_at(part, *at as u64).map_err(|_| Failure::Io)?;
             if part != bytes {
-                return None;
+                return Err(Failure::Unproven);
             }
         }
-        Some(())
+        Ok(())
     }
 
     fn lock_to_write(&self, path: &Path) -> Option<File> {
         let file = super::lock_unique(path)?;
-        self.matches(&file)?;
+        self.matches(&file).ok()?;
         Some(file)
     }
 
@@ -99,7 +100,7 @@ impl<'a> Update<'a> {
         if !super::hold(&source) {
             return None;
         }
-        self.matches(&source)?;
+        self.matches(&source).ok()?;
         let mut name = path.as_os_str().to_owned();
         name.push(format!(".{}.{}.clone", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let temporary = std::path::PathBuf::from(name);
@@ -149,7 +150,7 @@ pub(super) fn fields(path: &Path, held: File, old: memmap2::Mmap, fields: &[(usi
     }
     // Another writer may have changed even the open file during the
     // lock transition. Recheck its checksum before using its contents.
-    if !super::hold(&held) || update.matches(&held).is_none() {
+    if !super::hold(&held) || update.matches(&held).is_err() {
         return Err(io::Error::other("the mapped cache file changed before replacement"));
     }
     let mut next = vec![0; update.old_len];

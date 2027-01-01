@@ -1,7 +1,7 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 HeaderRows	elf-replace-eh	src/lib.rs	    par.sort_unstable(table.as_mut_slice());	    let _ = par;	some [5, 0, 0, 0, 108, 0, 0, 0, 9, 0, 0, 0, 100, 0, 0, 0]	some [9, 0, 0, 0, 100, 0, 0, 0, 5, 0, 0, 0, 108, 0, 0, 0]	EhHeaderSort	header_sorted
 HeaderBase	elf-replace-eh	src/lib.rs	address.checked_add(4)?	address.checked_add(0)?	some [96, 0, 0, 0]	some [100, 0, 0, 0]	EhRows	header_exact
-RowEmpty	elf-replace-eh	src/lib.rs	if range_of(data, fde)? != 0 {	if range_of(data, fde)? != 1 {	[(9, 100)]	[(0, 108)]	EhRows	rows_collected
+RowEmpty	elf-replace-eh	src/lib.rs	? != 0 {	? != 1 {	[(9, 100)]	[(0, 108)]	EhRows	rows_collected
 CieDistance	elf-replace-eh	src/lib.rs	.ok()?.checked_add(4)	.ok()?.checked_add(8)	some 16	some 20	EhRows	cie_pointer_exact
 MoveDown	elf-replace-eh	src/lib.rs	from.wrapping_sub(to) as i64	to.wrapping_sub(from) as i64	some [14, 0, 0, 0]	some [6, 0, 0, 0]	EhMove	records_moved
 MoveZero	elf-replace-eh	src/lib.rs	(lsda || delta == 0)	(lsda || delta != 0)	none	some [0, 0, 0, 0]	EhMove	records_moved
@@ -35,7 +35,7 @@ BackwardMember	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	pos
 PassedMember	elf-replace-reach	src/archive.rs	return Some(false);	return Some(true);	[0, 1, 1, 0]	[1, 1, 1, 0]	ArchiveSelect	select_exact
 SameArchive	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] < positions[j]	[1, 1, 1, 1]	[0, 1, 1, 0]	ArchiveSelect	select_exact
 MissingProvider	elf-replace-reach	src/archive.rs	let j = provider(i, k)?;	let Some(j) = provider(i, k) else { continue };	[9, 1, 0, 1]	[1, 1, 0, 1]	ArchiveSelect	select_exact
-LocalRow	elf-replace-reach	src/input.rs	ask(local(symbol.shndx as usize)?);	ask(local(index)?);	some [5]	some [0]	ReachRows	edge_exact
+LocalRow	elf-replace-reach	src/input.rs	local(symbol.shndx as usize)	local(index)	some [5]	some [0]	ReachRows	edge_exact
 WeakRow	elf-replace-reach	src/input.rs	symbol.shndx != 0 {	symbol.shndx == 0 {	some []	none	ReachRows	edge_exact
 StrongRow	elf-replace-reach	src/input.rs	symbol.binding() != STB_WEAK || symbol	symbol	none	some []	ReachRows	edge_exact
 WeakLater	elf-replace-reach	src/archive/ordered.rs	(_, Binding::Weak) => Some(self)	(_, Binding::Weak) => Some(incoming)	some 1	some 2	ReachRows	winner_exact
@@ -150,7 +150,7 @@ PatchPlaces	input-cache-fingerprint	src/lib.rs	sparse.hashed.checked_mul(8)?	spa
 PatchProofs	input-cache-fingerprint	input-window-proof:src/lib.rs	Some((&blob[..start], Self { entries }))	Some((&blob[..footer], Self { entries }))	some (some (232, 64))	some none	PatchSplit	split_suffix
 ImageOrder	input-cache-writer	input-cache-image:src/lib.rs	let sig = take(position, size_of_val(r.sig))?;	let sig = *position;	some (some 152)	some (some 144)	ImagePlace	placed
 ImageEntry	input-cache-writer	input-cache-image:src/lib.rs	merge_scan_offset: row.mergescan,	merge_scan_offset: row.gc,	some (some ([200, 33, 0], [97, 98]))	some (some ([192, 33, 0], [97, 98]))	ImageEntries	entries_written
-ImageCopy	input-cache-writer	input-cache-image:src/lib.rs	table_mut(data, base, row.mergescan, row.mergescan_len)?	table_mut(data, base, row.gc, row.mergescan_len)?	some (some [7, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	some (some [8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	ImageTables	tables_stored
+ImageCopy	input-cache-writer	input-cache-image:src/lib.rs	table_mut(data, base, row.mergescan, row.mergescan_len)	table_mut(data, base, row.gc, row.mergescan_len)	some (some [7, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	some (some [8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	ImageTables	tables_stored
 RelinkCommandAny	fast-relink-cache	src/manifest.rs	if recorded.strict() == Some(args_hash) {	if recorded.strict().is_some() {	some false	some true	RelinkRecord	command_known
 RelinkShortRead	fast-relink-cache	fast-relink-inspect:src/lib.rs	CandidateKind::SameSize if len != check.size => Contents::Moving,	CandidateKind::SameSize if len > check.size => Contents::Moving,	some false	some true	RelinkRecord	contents_known
 RelinkStamp	fast-relink-cache	fast-relink-sweep:src/lib.rs	&& time == check.time() {	&& time.mtime_ns == check.mtime_ns {	some false	some true	RelinkRecord	input_known

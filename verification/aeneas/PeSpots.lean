@@ -92,7 +92,7 @@ theorem unseen {R : Placement → Placement → Prop} {p q : Placements} (slots 
         exact ite_eq_right fun k => no (back _ _ rel k)
 
 /-- `Placements::shift` is `Packed.Step.shift` for the sections of an object. -/
-theorem shift_place (p : Placements) (out : Std.U32) (start by_ : Std.U64) : Gives (p.shift out start by_) fun r => r.1 = some () →
+theorem shift_place (p : Placements) (out : Std.U32) (start by_ : Std.U64) : Gives (p.shift out start by_) fun r => r.1 = .Ok () →
     ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = out.val ∧ start.val ≤ q then (o,q+by_.val) else (o,q) := by
   refine (shift_ok p out start by_).imp fun r h some_ => ?_
   obtain ⟨all,slots,_⟩ := h some_
@@ -108,7 +108,7 @@ theorem shift_place (p : Placements) (out : Std.U32) (start by_ : Std.U64) : Giv
     · rw [ite_eq_right (fun h => c ⟨(same_out _ _).mpr h.1,h.2⟩),rel.2 fun h => c h.2]
 
 /-- `Placements::join` is `Packed.Step.merge`. -/
-theorem join_place (p : Placements) (source target : Std.U32) (by_ : Std.U64) : Gives (p.join source target by_) fun r => r.1 = some () →
+theorem join_place (p : Placements) (source target : Std.U32) (by_ : Std.U64) : Gives (p.join source target by_) fun r => r.1 = .Ok () →
     ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = source.val then (target.val,by_.val+q) else (o,q) := by
   refine (join_ok p source target by_).imp fun r h some_ => ?_
   obtain ⟨all,slots,_⟩ := h some_
@@ -125,7 +125,7 @@ theorem join_place (p : Placements) (source target : Std.U32) (by_ : Std.U64) : 
 
 /-- `Placements::send` follows many merges at once. By `Trail.merge` that is one `Packed.Step.merge` after another. -/
 theorem send_place (p : Placements) (moved : Slice (Std.U32 × Std.U64)) (moves : List (Option (Std.U32 × Std.U64)))
-    (trails : ∀ (o : Std.U32) (t : Std.U32 × Std.U64), moved.val[o.val]? = some t → Trail moves o t.1 t.2.val) : Gives (p.send moved) fun r => r.1 = some () →
+    (trails : ∀ (o : Std.U32) (t : Std.U32 × Std.U64), moved.val[o.val]? = some t → Trail moves o t.1 t.2.val) : Gives (p.send moved) fun r => r.1 = .Ok () →
     ∀ n, (place p n = none → place r.2 n = none) ∧
       ∀ o q, place p n = some (o,q) → ∃ (a t : Std.U32) (by_ : Nat), a.val = o ∧ Trail moves a t by_ ∧ place r.2 n = some (t.val,q+by_) := by
   refine (send_ok p moved).imp fun r h some_ => ?_
@@ -138,7 +138,7 @@ theorem send_place (p : Placements) (moved : Slice (Std.U32 × Std.U64)) (moves 
 
 /-- `Placements::spread`: up by what the breaks say. `far_last` makes one `Packed.Step.shift` of each break. -/
 theorem spread_place (p : Placements) (out : Std.U32) (breaks : Slice (Std.U64 × Std.U64)) (sorted : breaks.val.Pairwise fun a b => a.1.val ≤ b.1.val) :
-    Gives (p.spread out breaks) fun r => r.1 = some () → ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = out.val then (o,q+far breaks.val q) else (o,q) := by
+    Gives (p.spread out breaks) fun r => r.1 = .Ok () → ∀ n, place r.2 n = (place p n).map fun (o,q) => if o = out.val then (o,q+far breaks.val q) else (o,q) := by
   refine (spread_ok p out breaks sorted).imp fun r h some_ => ?_
   obtain ⟨all,slots,_⟩ := h some_
   refine through (fun _ x => if x.1 = out.val then (x.1,x.2+far breaks.val x.2) else x) slots all.length_eq.symm fun j x hj => ?_

@@ -10,6 +10,7 @@ use bald_dwarf_read::{
     DW_FORM_FLAG_PRESENT, DW_FORM_IMPLICIT_CONST, DW_FORM_LINE_STRP, DW_FORM_SDATA, DW_FORM_SEC_OFFSET, DW_FORM_STRING,
     DW_FORM_STRP, DW_FORM_UDATA, Reader, Value,
 };
+use bald_failure::Failure;
 use std::collections::BTreeMap;
 
 use bald_output_gdb_units::{DebugSections, Unit};
@@ -110,22 +111,25 @@ fn attributes<const ROOT: bool>(reader: &mut Reader<'_>, decl: &Decl, unit: &Uni
 
 /// Accept only a completely read, flat label-only assembler compilation unit.
 pub(super) fn label_only_assembler(sections: &DebugSections<'_>, unit: &Unit) -> bool {
-    prove(sections, unit).is_some()
+    prove(sections, unit).is_ok()
 }
 
-fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
+fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Result<(), Failure> {
     if !(2..=5).contains(&unit.version) || unit.type_unit.is_some() {
-        return None;
+        return Err(Failure::Unproven);
     }
     if unit.version == 5 {
-        let at = usize::try_from(unit.offset).ok()?.checked_add(if unit.offset_size == 8 { 14 } else { 6 })?;
-        if sections.info.get(at).copied()? != 1 {
-            return None; // Skeleton, split, partial and type units stay conservative.
+        let at = usize::try_from(unit.offset)
+            .map_err(|_| Failure::DoesNotFit)?
+            .checked_add(if unit.offset_size == 8 { 14 } else { 6 })
+            .ok_or(Failure::DoesNotFit)?;
+        if sections.info.get(at).copied().ok_or(Failure::Unproven)? != 1 {
+            return Err(Failure::Unproven); // Skeleton, split, partial and type units stay conservative.
         }
     }
-    let bytes = sections.info.get(..unit.end_offset)?;
-    let mut reader = Reader::at(bytes, unit.die_offset).ok()?.with_endian(sections.endian);
-    let root = reader.uleb().ok()?;
+    let bytes = sections.info.get(..unit.end_offset).ok_or(Failure::Unproven)?;
+    let mut reader = Reader::at(bytes, unit.die_offset).map_err(|_| Failure::Unproven)?.with_endian(sections.endian);
+    let root = reader.uleb().map_err(|_| Failure::Unproven)?;
     let start = reader.bytes.position();
     let assembler = |reader: &mut Reader<'_>, decl: &Decl| {
         decl.tag == DW_TAG_COMPILE_UNIT && attributes::<true>(reader, decl, unit) == Some(DW_LANG_MIPS_ASSEMBLER)
@@ -133,25 +137,26 @@ fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
     let decls = declarations(sections, unit, |code, decl| {
         code != root
             || Reader::at(bytes, start).is_ok_and(|reader| assembler(&mut reader.with_endian(sections.endian), decl))
-    })?;
-    let root = decls.get(&root)?;
+    })
+    .ok_or(Failure::Unproven)?;
+    let root = decls.get(&root).ok_or(Failure::Unproven)?;
     if !assembler(&mut reader, root) {
-        return None;
+        return Err(Failure::Unproven);
     }
     if root.children {
         loop {
-            let code = reader.uleb().ok()?;
+            let code = reader.uleb().map_err(|_| Failure::Unproven)?;
             if code == 0 {
                 break;
             }
-            let child = decls.get(&code)?;
+            let child = decls.get(&code).ok_or(Failure::Unproven)?;
             if child.tag != DW_TAG_LABEL || child.children {
-                return None;
+                return Err(Failure::Unproven);
             }
-            attributes::<false>(&mut reader, child, unit)?;
+            attributes::<false>(&mut reader, child, unit).ok_or(Failure::Unproven)?;
         }
     }
-    reader.bytes.remaining().iter().all(|&byte| byte == 0).then_some(())
+    reader.bytes.remaining().iter().all(|&byte| byte == 0).then_some(()).ok_or(Failure::Unproven)
 }
 
 #[cfg(test)]

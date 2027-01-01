@@ -47,16 +47,16 @@ theorem chain_starts {T : Type} {symbol p e : Nat} {l : List (Record σ)} {k : L
 variable [Calls σ]
 
 /-- The writer of a table that some inputs lack. -/
-def lifted {F : Type} (fn : core.ops.function.FnOnce F (Slice Std.U8) (Option Unit × Slice Std.U8)) :
-    core.ops.function.FnOnce (Option F) (Slice Std.U8) (Option Unit × Slice Std.U8) :=
+def lifted {F : Type} (fn : core.ops.function.FnOnce F (Slice Std.U8) (Done × Slice Std.U8)) :
+    core.ops.function.FnOnce (Option F) (Slice Std.U8) (Done × Slice Std.U8) :=
   ⟨fun o t => match o with | some f => fn.call_once f t | none => fail .panic⟩
 
 /-- The writers of the tables of each input, as the image has them. -/
 def writers (self : bald_input_cache_writer.Image (σ := σ)) : Writers (Option (Row EntryPlan)) (Option (Row EntryPlan))
     (Option (PartsImage.fill.closure_2 (σ := σ))) where
-  gI := lifted PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple
-  mI := lifted PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple
-  pI := lifted PartsImage.fill.closure_2.Insts.CoreOpsFunctionFnOnceTupleMut11SliceU8OptionTuple
+  gI := lifted PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure
+  mI := lifted PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8ResultTupleFailure
+  pI := lifted PartsImage.fill.closure_2.Insts.CoreOpsFunctionFnOnceTupleMut11SliceU8ResultTupleFailure
   gc i := self.rows.val[i]?
   merged i := self.rows.val[i]?
   patch i := do let b ← self.blobs.val[i]?; let r ← self.records.val[i]?; some (b,r,self)
@@ -66,7 +66,7 @@ theorem part_filled {self : bald_input_cache_writer.Image (σ := σ)} {i : Std.U
     (run : Image.Insts.Bald_input_cache_writerParallelParts.fill self i t = ok (.Ok (),t')) {r row} (hr : self.records.val[i.val]? = some r)
     (hw : self.rows.val[i.val]? = some row) :
     fill (σ := σ) (writers self).gI (writers self).mI (writers self).pI t row.meta r row ((writers self).gc i.val) ((writers self).merged i.val)
-      ((writers self).patch i.val) = ok (some (),t') := by
+      ((writers self).patch i.val) = ok (.Ok (),t') := by
   have got {α : Type} {l : Slice α} {x y : α} (h : Slice.index_usize l i = ok x) (h' : l.val[i.val]? = some y) : x = y := by
     have : i.val < l.val.length := (List.getElem?_eq_some_iff.mp h').1
     simp only [Slice.index_usize,Slice.getElem?_Usize_eq,h'] at h
@@ -88,8 +88,10 @@ theorem part_filled {self : bald_input_cache_writer.Image (σ := σ)} {i : Std.U
   obtain ⟨res,mapped,run⟩ := ParseRun.bind_ok.mp run
   cases same run
   cases o with
-  | none => cases same mapped
-  | some _ =>
+  | Err _ =>
+    obtain ⟨_,_,mapped⟩ := ParseRun.bind_ok.mp mapped
+    cases same mapped
+  | Ok _ =>
     simp only [writers,hr,hw,hb]
     exact filled
 
@@ -251,14 +253,15 @@ theorem seal_run {seed : Std.U32} : ∀ (r : Nat) (it : core.ops.range.Range Std
     obtain ⟨res,mapped,step⟩ := ParseRun.bind_ok.mp step
     obtain ⟨cf,went,step⟩ := ParseRun.bind_ok.mp step
     cases o with
-    | none =>
+    | Err _ =>
+      obtain ⟨_,_,mapped⟩ := ParseRun.bind_ok.mp mapped
       cases same mapped
       cases same went
       obtain ⟨r1,out,step⟩ := ParseRun.bind_ok.mp step
       cases refused out
       cases same step
       cases same run
-    | some _ =>
+    | Ok _ =>
       cases same mapped
       cases same went
       cases same step

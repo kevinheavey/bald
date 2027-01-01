@@ -213,25 +213,26 @@ pub fn record_missing(
     context: &bald_pe_resolve_target::RelocTargetContext<'_, '_>,
     outputs: &[OutSec],
     definitions: &mut [Option<(u64, OutputSectionId)>],
-) -> Option<()> {
+) -> Result<(), bald_failure::Failure> {
     for (si, _) in object.sections.iter().enumerate() {
         if !matches!(object.section_name_at(si), b".debug$S" | b".debug$F") {
             continue;
         }
         for relocation in object.relocs(si) {
             let index = relocation.symbol.index();
-            let definition = definitions.get_mut(index)?;
-            if context.local_rvas.get(index)? != NO_RVA || definition.is_some() {
+            let definition = definitions.get_mut(index).ok_or(bald_failure::Failure::Malformed)?;
+            if context.local_rvas.get(index).ok_or(bald_failure::Failure::Malformed)? != NO_RVA || definition.is_some()
+            {
                 continue;
             }
             let target = bald_pe_resolve_target::resolve_target(
                 object,
-                &object.symbols.get(index)?,
+                &object.symbols.get(index).ok_or(bald_failure::Failure::Malformed)?,
                 relocation.symbol,
                 context,
                 bald_pe_resolve_target::DiscardedLocal::Winner,
             )
-            .ok()?;
+            .map_err(|_| bald_failure::Failure::Malformed)?;
             let out = target
                 .out()
                 .or_else(|| {
@@ -243,5 +244,5 @@ pub fn record_missing(
             *definition = Some((target.rva, out));
         }
     }
-    Some(())
+    Ok(())
 }

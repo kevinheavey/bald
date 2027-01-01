@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-elf-types.workspace = true
 bald-elf64-view.workspace = true
+bald-failure.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-cache-patch.workspace = true
 bald-input-types.workspace = true

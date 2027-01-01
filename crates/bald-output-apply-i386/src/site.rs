@@ -8,6 +8,7 @@ use bald_elf_types::{
     R_386_32, R_386_GOT32, R_386_GOT32X, R_386_PC32, R_386_PLT32, R_386_SIZE32, R_386_TLS_GD, R_386_TLS_GD_32,
     R_386_TLS_GOTDESC, R_386_TLS_GOTIE, R_386_TLS_IE, R_386_TLS_IE_32, R_386_TLS_LDM, R_386_TLS_LDM_32, SHF_ALLOC,
 };
+use bald_failure::Failure;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, SymbolId};
 
@@ -46,7 +47,7 @@ impl GotRewrite {
         target: i64,
         (base, got): (u64, u64),
         (suffix, pad): (bool, u8),
-    ) -> Option<()> {
+    ) -> Result<(), Failure> {
         let mut field = offset;
         let value = match self {
             GotRewrite::Lea => {
@@ -79,8 +80,8 @@ impl GotRewrite {
                 target.wrapping_sub((base + offset as u64 + 3) as i64)
             }
         } as u32;
-        dst.get_mut(field..field + 4)?.copy_from_slice(&value.to_le_bytes());
-        Some(())
+        dst.get_mut(field..field + 4).ok_or(Failure::Malformed)?.copy_from_slice(&value.to_le_bytes());
+        Ok(())
     }
 }
 
@@ -163,7 +164,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
                 (job.addr, layout.got_base),
                 (layout.x86_call_nop.suffix, layout.x86_call_nop.byte),
             )
-            .ok_or_else(|| err("has out-of-bounds offset"));
+            .map_err(|_| err("has out-of-bounds offset"));
     }
     let tls_slot = |kind, policy| -> Result<u64> {
         let key = bald_reloc::got_target(obj, resolution, target)?;

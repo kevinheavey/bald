@@ -7,5 +7,8 @@ repository.workspace = true
 license.workspace = true
 description.workspace = true
 include.workspace = true
+[dependencies]
+bald-failure.workspace = true
+
 [lints]
 workspace = true

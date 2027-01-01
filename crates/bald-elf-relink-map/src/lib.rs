@@ -2,6 +2,7 @@
 //! output sections, addresses and input order fixed inside an incremental slot.
 use bald_elf_types::{SHT_STRTAB, SHT_SYMTAB};
 use bald_elf64_view::{Elf64View, SymbolTable};
+use bald_failure::Failure;
 use bald_fast_relink_plan::FastPatchPlan;
 use bald_input_cache_patch::PatchMode;
 use bald_input_types::SectionId;
@@ -50,7 +51,7 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
             let name = String::from_utf8_lossy(view.section_name(header)?);
             let row = rows.get(&file.path, &name)?;
             if plan.output.lld {
-                lld(&mut lines, row, *section, resized.then_some(header.size()), symbols.as_ref())?;
+                lld(&mut lines, row, *section, resized.then_some(header.size()), symbols.as_ref()).ok()?;
             } else {
                 lines[row.index].replace_range(row.size, &format!("{:#10x}", header.size()));
             }
@@ -170,21 +171,31 @@ fn symbol_sizes<'a>(data: &'a [u8], view: Elf64View<'_>) -> Option<Sizes<'a>> {
     Some(sizes)
 }
 
-fn lld(lines: &mut [String], row: Row, id: SectionId, size: Option<u64>, symbols: Option<&Sizes<'_>>) -> Option<()> {
+fn lld(
+    lines: &mut [String],
+    row: Row,
+    id: SectionId,
+    size: Option<u64>,
+    symbols: Option<&Sizes<'_>>,
+) -> Result<(), Failure> {
     if let Some(size) = size {
         lines[row.index].replace_range(row.size, &format!("{size:>8x}"));
     }
     if let Some(symbols) = symbols {
         for line in &mut lines[row.index + 1..] {
-            let align = column::<3>(line)?;
+            let align = column::<3>(line).ok_or(Failure::Malformed)?;
             let Some(name) = line[align.end..].strip_prefix("                 ") else { break };
-            let value = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
-            let size = (*symbols.get(&(id, value.checked_sub(row.address)?, name.as_bytes()))?)?;
-            let range = column::<2>(line)?;
+            let value = u64::from_str_radix(line.split_ascii_whitespace().next().ok_or(Failure::Malformed)?, 16)
+                .map_err(|_| Failure::Malformed)?;
+            let size = (*symbols
+                .get(&(id, value.checked_sub(row.address).ok_or(Failure::DoesNotFit)?, name.as_bytes()))
+                .ok_or(Failure::Malformed)?)
+            .ok_or(Failure::Malformed)?;
+            let range = column::<2>(line).ok_or(Failure::Malformed)?;
             line.replace_range(range, &format!("{size:>8x}"));
         }
     }
-    Some(())
+    Ok(())
 }
 
 #[cfg(test)]

@@ -40,7 +40,7 @@ theorem take_ok (c : Cursor) (n : Std.Usize) {x : Bytes} (len : n.val = x.length
   follow [↓known run,↓known (some_try r),↓known sum,↓known wrap]
 
 theorem skip_ok (c : Cursor) (n : Std.Usize) (room : c.position.val + n.val ≤ c.bytes.val.length) :
-    ∃ e, bald_binary_read.Cursor.skip c n = ok (some (),⟨c.bytes,e⟩) ∧ e.val = c.position.val + n.val := by
+    ∃ e, bald_binary_read.Cursor.skip c n = ok (.Ok (),⟨c.bytes,e⟩) ∧ e.val = c.position.val + n.val := by
   have len := part_length c.bytes.val c.position.val n.val room
   obtain ⟨r,e,run,_,ev⟩ := take_ok c n (x := part c.bytes.val c.position.val n.val) len.symm ⟨by rw [len],by rw [len]; exact room⟩
   refine ⟨e,?_,by rw [ev,len]⟩

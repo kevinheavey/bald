@@ -1,4 +1,5 @@
 //! The merge-scan blob a cache record keeps of an input's mergeable sections.
+use bald_failure::Failure;
 use bald_input_cache_format::MergeScanSec;
 
 pub mod records;
@@ -94,20 +95,20 @@ impl<'records, 'link> MergeScanEncodePlan<'records, 'link> {
         if hashed2 { self.offsets_bytes | MERGE_SCAN_HASHED2 } else { self.offsets_bytes }
     }
 
-    pub fn encode_into(self, buf: &mut [u8]) -> Option<()> {
+    pub fn encode_into(self, buf: &mut [u8]) -> Result<(), Failure> {
         if buf.len() != self.encoded_len {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         if self.sections.is_empty() {
-            return Some(());
+            return Ok(());
         }
-        write(buf, 0, &self.section_count.to_le_bytes())?;
-        write(buf, 4, &self.width_tag().to_le_bytes())?;
+        write(buf, 0, &self.section_count.to_le_bytes()).ok_or(Failure::DoesNotFit)?;
+        write(buf, 4, &self.width_tag().to_le_bytes()).ok_or(Failure::DoesNotFit)?;
         let mut offset = 8usize;
         for section in self.sections {
-            offset = write_section(buf, offset, section)?;
+            offset = write_section(buf, offset, section).ok_or(Failure::DoesNotFit)?;
         }
-        (offset == self.encoded_len).then_some(())
+        (offset == self.encoded_len).then_some(()).ok_or(Failure::DoesNotFit)
     }
 }
 

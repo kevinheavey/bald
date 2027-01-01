@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
 use bald_cache_output_identity::{CacheOutputIdentity, DIGEST_FIELD_LEN, ENCODED_LEN, OutputDigest};
+use bald_failure::Failure::{self, DoesNotFit, Malformed};
 use bald_input_cache_check::{blob_check, fields_check, key_check, names_check, table_check};
 #[cfg(windows)]
 use bald_input_name::file_identity;
@@ -347,10 +348,10 @@ impl CacheHeader {
 
 /// Write the notes check of `data`, a whole cache image with its notes in
 /// place.
-pub fn seal_notes(data: &mut [u8]) -> Option<()> {
-    let patch = notes_seal(data)?;
-    data.get_mut(patch.offset()..patch.offset() + 4)?.copy_from_slice(patch.bytes());
-    Some(())
+pub fn seal_notes(data: &mut [u8]) -> Result<(), Failure> {
+    let patch = notes_seal(data).ok_or(Malformed)?;
+    data.get_mut(patch.offset()..patch.offset() + 4).ok_or(Malformed)?.copy_from_slice(patch.bytes());
+    Ok(())
 }
 
 /// The notes check of `data`, for a caller that stores it itself.
@@ -484,32 +485,42 @@ impl CacheEntryRecord {
 
     /// Checksum entry `index`'s regions of `data`, a whole cache image with
     /// its keys and every region written, into the entry's check fields.
-    pub fn seal_at(data: &mut [u8], index: usize, key_seed: Option<u32>) -> Option<()> {
-        let DecodedCacheEntry { wire_offset, record } = Self::decode_at(data, index)?;
+    pub fn seal_at(data: &mut [u8], index: usize, key_seed: Option<u32>) -> Result<(), Failure> {
+        let DecodedCacheEntry { wire_offset, record } = Self::decode_at(data, index).ok_or(Malformed)?;
         let region = |offset: usize, len: usize| data.get(offset..offset.checked_add(len)?);
-        let keys = data.get(HEADER_LEN..ENTRIES_OFFSET)?;
+        let keys = data.get(HEADER_LEN..ENTRIES_OFFSET).ok_or(Malformed)?;
         let names = names_check([
-            region(record.metadata_offset, record.metadata_count.checked_mul(size_of::<GsymMeta>())?)?,
-            region(record.signature_offset, record.signature_count.checked_mul(size_of::<GsymMeta>())?)?,
-            region(record.section_lengths_offset, record.section_lengths_count.checked_mul(size_of::<u32>())?)?,
+            region(record.metadata_offset, record.metadata_count.checked_mul(size_of::<GsymMeta>()).ok_or(DoesNotFit)?)
+                .ok_or(Malformed)?,
+            region(
+                record.signature_offset,
+                record.signature_count.checked_mul(size_of::<GsymMeta>()).ok_or(DoesNotFit)?,
+            )
+            .ok_or(Malformed)?,
+            region(
+                record.section_lengths_offset,
+                record.section_lengths_count.checked_mul(size_of::<u32>()).ok_or(DoesNotFit)?,
+            )
+            .ok_or(Malformed)?,
         ]);
         let tables = table_check(
             names,
             key_seed.unwrap_or_else(|| blob_check(keys)),
             [
-                region(record.gc_precompute_offset, record.gc_precompute_len)?,
-                region(record.merge_scan_offset, record.merge_scan_len)?,
+                region(record.gc_precompute_offset, record.gc_precompute_len).ok_or(Malformed)?,
+                region(record.merge_scan_offset, record.merge_scan_len).ok_or(Malformed)?,
             ],
         );
-        let patch = blob_check(region(record.patch_offset, record.patch_len)?);
-        let entry = data.get_mut(wire_offset..wire_offset.checked_add(ENTRY_LEN)?)?;
+        let patch = blob_check(region(record.patch_offset, record.patch_len).ok_or(Malformed)?);
+        let entry =
+            data.get_mut(wire_offset..wire_offset.checked_add(ENTRY_LEN).ok_or(DoesNotFit)?).ok_or(Malformed)?;
         Le::put_at::<u32>(entry, ENTRY_NAMES_CHECK, names);
         Le::put_at::<u32>(entry, ENTRY_TABLE_CHECK, tables);
         Le::put_at::<u32>(entry, ENTRY_PATCH_CHECK, patch);
-        let path = region_path(data, record.path_offset, record.path_len)?;
-        let check = entry_key_check(data, wire_offset, path)?;
+        let path = region_path(data, record.path_offset, record.path_len).ok_or(Malformed)?;
+        let check = entry_key_check(data, wire_offset, path).ok_or(Malformed)?;
         Le::put_at::<u32>(data, wire_offset + ENTRY_KEY_CHECK, check);
-        Some(())
+        Ok(())
     }
 
     /// An entry's stamp field, from its mtime field.

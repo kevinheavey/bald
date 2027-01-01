@@ -256,12 +256,12 @@ private theorem onward (lo hi : Std.Usize) (h : lo.val < hi.val) :
   simp [val]
 
 section Reading
-variable {K : Type} (visit : core.ops.function.FnMut K (Slice Std.U8) (Option Unit))
+variable {K : Type} (visit : core.ops.function.FnMut K (Slice Std.U8) (core.result.Result Unit bald_failure.Failure))
 
 /-- The callback takes these keys in this order. -/
 inductive Visits : List (Slice Std.U8) → K → K → Prop
   | done (k) : Visits [] k k
-  | next {s l k k' e} (call : visit.call_mut k s = ok (some (),k')) (rest : Visits l k' e) : Visits (s :: l) k e
+  | next {s l k k' e} (call : visit.call_mut k s = ok (.Ok (),k')) (rest : Visits l k' e) : Visits (s :: l) k e
 
 private theorem read_loop {keys : List (Slice Std.U8)} {k e : K} (h : Visits visit keys k e) :
     ∀ (i n : Std.Usize) (r : Reader), i.val + keys.length = n.val → r.val = keys.flatMap record →
@@ -280,7 +280,7 @@ private theorem read_loop {keys : List (Slice Std.U8)} {k e : K} (h : Visits vis
     obtain ⟨j,jv,step⟩ := onward i n (by omega)
     obtain ⟨t,run,tv⟩ := bytes_read r s (l.flatMap record) (by rw [rv,List.flatMap_cons])
     rw [← ih j n t (by omega) tv,read_members_loop,read_members_loop,loop.eq_1]
-    simp only [read_members_loop.body,step,run,call,core.option.Try.branch,bind_ok,bind_tc_ok,uncurry]
+    simp only [read_members_loop.body,step,run,call,core.result.Result.ok,core.option.Try.branch,bind_ok,bind_tc_ok,uncurry]
 
 private theorem loop_sound (total : ∀ k s, ∃ o k', visit.call_mut k s = ok (o,k')) (left : Nat) : ∀ (i n : Std.Usize) (k e : K) (r : Reader), i.val + left = n.val →
     read_members_loop visit ⟨i,n⟩ k r = ok (some true,e) →
@@ -305,10 +305,10 @@ private theorem loop_sound (total : ∀ k s, ∃ o k', visit.call_mut k s = ok (
     · simp only [read_members_loop.body,step,bytes,core.option.Try.branch,bind_ok,bind_tc_ok,uncurry] at run
       obtain ⟨o,k',call⟩ := total k key
       cases o with
-      | none =>
-        simp [call] at run
-      | some u =>
-        simp only [call,bind_ok,bind_tc_ok,uncurry] at run
+      | Err f =>
+        simp [call,core.result.Result.ok] at run
+      | Ok u =>
+        simp only [call,core.result.Result.ok,core.option.Try.branch,bind_ok,bind_tc_ok,uncurry] at run
         obtain ⟨keys,kl,kv,rest⟩ := ih j n k' e t (by omega) (by rw [read_members_loop]; exact run)
         exact ⟨key :: keys,by rw [List.length_cons,kl],by rw [tv,kv,List.flatMap_cons],.next call rest⟩
 

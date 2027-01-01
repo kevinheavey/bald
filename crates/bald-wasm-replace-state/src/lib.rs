@@ -428,7 +428,7 @@ pub fn follow_members(
 ) {
     let Some((original, sum)) = ends(cache) else { return };
     let Some(note) = moved::Note::read(cache, sum, original) else { return };
-    if note.output == before && note.save(cache, sum, original, output, changes).is_none() {
+    if note.output == before && note.save(cache, sum, original, output, changes).is_err() {
         let _ = std::fs::remove_file(State::path(cache));
     }
 }

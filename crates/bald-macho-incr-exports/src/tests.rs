@@ -10,6 +10,7 @@ fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Entry)>> {
 fn lookup(trie: &[u8], name: &[u8]) -> Option<Option<Entry>> {
     Some(super::lookup(trie, name)?.map(raw))
 }
+use bald_failure::Failure;
 use bald_macho_dyld::Export;
 use std::collections::BTreeMap;
 
@@ -204,9 +205,9 @@ fn edge_labels_keep_exact_nul_bounds_at_search_boundaries() {
                 assert_eq!(
                     super::edges(&bytes, padding, |label, child| {
                         found.push((label.to_vec(), child));
-                        Some(())
+                        Ok(())
                     }),
-                    Some(())
+                    Ok(())
                 );
                 assert_eq!(found, [(label, child)]);
                 for cut in [nul_at, bytes.len() - 1] {
@@ -214,9 +215,9 @@ fn edge_labels_keep_exact_nul_bounds_at_search_boundaries() {
                     assert_eq!(
                         super::edges(&bytes[..cut], padding, |_, _| {
                             visited = true;
-                            Some(())
+                            Ok(())
                         }),
-                        None
+                        Err(Failure::Malformed)
                     );
                     assert!(!visited);
                 }

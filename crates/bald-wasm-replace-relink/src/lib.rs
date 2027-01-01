@@ -110,7 +110,7 @@ pub fn record(
         Some(objects)
     });
     let saved = placed.and_then(|placed| {
-        bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path)
+        bald_wasm_incr_snapshot::record::record_output(&opts.module.output, files, placed)?.save(&path).ok()
     });
     if saved.is_none() {
         let _ = std::fs::remove_file(&path);

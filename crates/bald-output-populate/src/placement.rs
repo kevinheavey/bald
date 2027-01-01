@@ -1,21 +1,22 @@
 //! All fresh output faults contend on the same file's page-cache lock.
 //! On a machine with many L3 caches, keep the lock on one of them.
 
+use bald_failure::Failure;
 use nix::sched::{CpuSet, sched_getaffinity, sched_getcpu, sched_setaffinity};
 use nix::unistd::Pid;
 
 /// The dedicated preparation thread calls this just before spawning its
 /// workers. They inherit its mask. No foreground or pool thread moves.
 pub(super) fn workers(requested: usize) -> usize {
-    if place(requested).is_some() { requested } else { requested.min(4) }
+    if place(requested).is_ok() { requested } else { requested.min(4) }
 }
 
-fn place(workers: usize) -> Option<()> {
+fn place(workers: usize) -> Result<(), Failure> {
     let own = Pid::from_raw(0);
-    let allowed = sched_getaffinity(own).ok()?;
+    let allowed = sched_getaffinity(own).map_err(|_| Failure::Io)?;
     // Follow the scheduler's choice of cache. Concurrent links need not
     // all pile onto the first one.
-    let here = sched_getcpu().ok()?;
+    let here = sched_getcpu().map_err(|_| Failure::Io)?;
     let group = domain(
         &allowed,
         here,
@@ -26,8 +27,9 @@ fn place(workers: usize) -> Option<()> {
             let siblings = bald_cache_domain::cpu_list(&list)?;
             siblings.contains(&cpu).then(|| siblings[0])
         },
-    )?;
-    sched_setaffinity(own, &group).ok()
+    )
+    .ok_or(Failure::Unproven)?;
+    sched_setaffinity(own, &group).map_err(|_| Failure::Io)
 }
 
 fn domain(

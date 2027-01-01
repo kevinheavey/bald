@@ -134,7 +134,7 @@ def Made (relas : List (Std.U64 × Std.U64)) (fields : bald_input_cache_fingerpr
 
 theorem frame_parts_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {records : Slice bald_input_fingerprint.FdeRec} {relas : Slice (Std.U64 × Std.U64)}
     {fields} {blob : Std.Usize} {parts all : alloc.vec.Vec PatchSec} {hash_ windows_ : Std.U64} (old : PlanStep.Hashed pb i hash_ windows_)
-    (run : frame_parts pb (i,sec) records relas fields blob parts = ok (some (),all)) :
+    (run : frame_parts pb (i,sec) records relas fields blob parts = ok (.Ok (),all)) :
     ∃ made : List (List PatchSec), all.val = parts.val ++ made.flatten ∧ made.length = min records.val.length pb.fdes.val.length ∧
       ∀ (k : Nat) m, made[k]? = some m → ∃ new old, records.val[k]? = some new ∧ pb.fdes.val[k]? = some old ∧ Made relas.val fields blob sec hash_ windows_ new old m := by
   unfold frame_parts at run
@@ -156,7 +156,7 @@ theorem frame_parts_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {records :
         alloc.vec.Vec PatchSec => ∃ made : List (List PatchSec), x.1.fst.slice = records ∧ x.1.snd.slice.val = pb.fdes.val ∧
       x.1.fst.i = made.length ∧ x.1.snd.i = made.length ∧ made.length ≤ min records.val.length pb.fdes.val.length ∧ x.2.val = parts.val ++ made.flatten ∧
       ∀ (k : Nat) m, made[k]? = some m → ∃ new old, records.val[k]? = some new ∧ pb.fdes.val[k]? = some old ∧ Made relas.val fields blob sec hash_ windows_ new old m)
-    (fun r => ∀ all, r = (some (),all) → ∃ made : List (List PatchSec), all.val = parts.val ++ made.flatten ∧
+    (fun r => ∀ all, r = (.Ok (),all) → ∃ made : List (List PatchSec), all.val = parts.val ++ made.flatten ∧
       made.length = min records.val.length pb.fdes.val.length ∧
       ∀ (k : Nat) m, made[k]? = some m → ∃ new old, records.val[k]? = some new ∧ pb.fdes.val[k]? = some old ∧ Made relas.val fields blob sec hash_ windows_ new old m)
     ?_ ⟨[],starts.1,starts.2.2.1,starts.2.1,starts.2.2.2,by simp,by simp,by simp⟩ run
@@ -228,11 +228,8 @@ theorem frame_parts_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {records :
         obtain rfl := ok_injective ew
         step_ body as len ew
         obtain rfl := ok_injective ew
-        step_ body as ws ew
-        rcases ws with _ | ws <;> (step_ body as c ec; have ec := ok_injective ec; subst ec; dsimp only at body)
-        · step_ body as c ec
-          obtain rfl := ok_injective ec
-          obtain rfl := ok_injective body
+        tried body as ws ew
+        · obtain rfl := ok_injective body
           rintro _ ⟨⟩
         step_ body as ⟨h1,h2⟩ eh
         step_ body as size es
@@ -370,7 +367,7 @@ structure Unwound (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data 
 
 open PlanStep in
 theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data output : Slice Std.U8} {blob : Std.Usize}
-    {parts all : alloc.vec.Vec PatchSec} (run : unwind_parts (pb,fp,data,output) blob parts = ok (some (),all)) :
+    {parts all : alloc.vec.Vec PatchSec} (run : unwind_parts (pb,fp,data,output) blob parts = ok (.Ok (),all)) :
     ∃ made, all.val = parts.val ++ made ∧ Unwound pb fp data blob made := by
   unfold unwind_parts at run
   step_ run as shifts es
@@ -378,18 +375,25 @@ theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprin
   | true => simp at run
   | false =>
   rw [ite_eq_right (by simp)] at run
-  rcases place : pb.eh_shndx with _ | s <;> rw [place] at run <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
+  step_ run as c ec
+  rcases place : pb.eh_shndx with _ | s <;> (rw [place] at ec; have ec := ok_injective ec; subst ec)
   · step_ run as c ec
-    obtain rfl := ok_injective ec
+    have ec := ok_injective ec
+    subst ec
+    dsimp only at run
+    step_ run as c ec
+    obtain rfl := PlanParts.refused ec
     exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+  step_ run as c ec
+  have ec := ok_injective ec
+  subst ec
+  dsimp only at run
   step_ run as i ei
-  wanted run as fields ef
-  step_ run as eh' ee
-  have eh_ : fp.eh = eh' := by simpa [core.option.Option.as_ref] using ee
-  rcases eh' with _ | eh <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
-  · step_ run as c ec
-    obtain rfl := ok_injective ec
-    exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+  tried run as fields ef
+  · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+  tried run as eh ee
+  · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+  have eh_ : fp.eh = some eh := by simpa [core.option.Option.as_ref] using ee
   split at run
   case isFalse => exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
   rename_i slack
@@ -410,7 +414,7 @@ theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprin
   have ends {relas : Slice (Std.U64 × Std.U64)} {bs : Slice bald_input_fingerprint.FdeRec} {parts1 parts2 : alloc.vec.Vec PatchSec} {h1 h2}
       (same : ∀ j, found = some j → ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs j = ok t ∧
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash j = ok t.sechash)
-      (written : Fields fp data sec relas) (is : bs.val = eh.fdes.val) (made : frame_parts pb (i,sec) bs relas fields blob parts = ok (some (),parts1))
+      (written : Fields fp data sec relas) (is : bs.val = eh.fdes.val) (made : frame_parts pb (i,sec) bs relas fields blob parts = ok (.Ok (),parts1))
       (eh2 : new_hashes pb i sec fields blob = ok (h1,h2)) (last : alloc.vec.Vec.push parts1 ⟨none,h1,h2⟩ = ok parts2) :
       ∃ made, parts2.val = parts.val ++ made ∧ Unwound pb fp data blob made := by
     obtain ⟨hash_,windows_,was⟩ := PlanStep.hashed pb i
@@ -438,19 +442,20 @@ theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprin
   all_goals
     rcases rela : sec.rela with _ | table_ <;> rw [rela] at run
     on_goal 2 =>
-      wanted run as bytes eb
-      wanted run as relas er
+      tried run as bytes eb
+      · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+      tried run as relas er
+      · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
     all_goals
       step_ run as _ _a
       step_ run as _ _a
       step_ run as _ _a
       step_ run as _ _a
-      wanted run as _u _a
+      tried run as _u _a
+      · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
       step_ run as ⟨u,parts1⟩ ep
-      rcases u with _ | u <;> (step_ run as c ec; have ec := ok_injective ec; subst ec; dsimp only at run)
-      · step_ run as c ec
-        obtain rfl := ok_injective ec
-        exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
+      went run by u
+      · exact absurd (Prod.mk.inj (ok_injective run)).1 (by simp)
       step_ run as ⟨h1,h2⟩ eh2
       step_ run as parts2 last
       obtain rfl := (Prod.mk.inj (ok_injective run)).2

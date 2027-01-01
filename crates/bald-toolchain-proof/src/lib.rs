@@ -5,6 +5,7 @@
 //! (any changed input links in full; the compiler's output is never
 //! patched). None of these are inputs, so a null relink's
 //! `--dependency-file` leaves them out as the full link did.
+use bald_failure::Failure;
 use bald_input_cache_state::{note_miss, veto_null};
 use bald_input_load::InputContext;
 use std::path::Path;
@@ -45,25 +46,25 @@ pub fn tool(context: &InputContext<'_>, path: &Path) -> bool {
 
 /// A directory's exact entries, proved by enumerating it again; a missing
 /// one is recorded as missing. `None` when it cannot be proved.
-pub fn listing(context: &InputContext<'_>, dir: &Path) -> Option<()> {
+pub fn listing(context: &InputContext<'_>, dir: &Path) -> Result<(), Failure> {
     let cache = context.cache_recorder();
     let Ok(listing) = bald_input_cache_notes::directory::read(&context.resolve(dir)) else {
         note_miss(cache, dir);
-        return Some(());
+        return Ok(());
     };
     // Zero: the directory changed while it was read.
-    (listing.hash != 0).then_some(())?;
+    (listing.hash != 0).then_some(()).ok_or(Failure::Unproven)?;
     bald_input_cache_state::note_input_with_size(
         cache,
-        dir.to_str()?,
+        dir.to_str().ok_or(Failure::Unproven)?,
         bald_input_note::Bytes::Unproven(&[]),
         bald_input_cache_notes::directory::SIZE,
         listing.time,
         false,
         Some(listing.hash),
     );
-    exclude(context, dir.to_str()?);
-    Some(())
+    exclude(context, dir.to_str().ok_or(Failure::Unproven)?);
+    Ok(())
 }
 
 /// The values of environment variables, which a relink must find unchanged.

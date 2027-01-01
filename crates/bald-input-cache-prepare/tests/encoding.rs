@@ -121,7 +121,7 @@ fn direct_encoding_matches_the_existing_wire_bytes_and_bounds_memory() {
                     let mut actual = vec![0; prepared.encoded_len()];
                     prepared.encode_into(&record, geometry, &mut actual).unwrap();
                     assert_eq!(actual, expected);
-                    assert!(prepared.encode_into(&record, geometry, &mut actual[..1]).is_none());
+                    assert!(prepared.encode_into(&record, geometry, &mut actual[..1]).is_err());
                 }
             }
         }
@@ -208,7 +208,7 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             for offset in [0x8000, u64::MAX] {
                 after.jobs = vec![SectionCopyRecord::new(section, offset, body.body.len as u64)];
                 let expected = encode(&after, &data, now);
-                assert_eq!(replace_placement(&old, &placement(&after, now)).as_deref(), Some(&expected[..]));
+                assert_eq!(replace_placement(&old, &placement(&after, now)).as_deref(), Ok(&expected[..]));
                 // And back.
                 let back = replace_placement(&expected, &placement(&before, was)).unwrap();
                 assert_eq!(back, old);
@@ -218,13 +218,11 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             let other = Record { jobs: shorter, ..record(&data) };
             assert!(
                 replace_placement(&old, &Placement { symtab_slots: &after.sym_slots, ..placement(&other, now) })
-                    .is_none()
+                    .is_err()
             );
-            assert!(replace_placement(&old, &Placement { jobs: &[], ..placement(&after, now) }).is_none());
-            assert!(
-                replace_placement(&old, &Placement { has_dynsym: !has_dynsym, ..placement(&after, now) }).is_none()
-            );
-            assert!(replace_placement(&old, &Placement { symtab_slots: &[], ..placement(&after, now) }).is_none());
+            assert!(replace_placement(&old, &Placement { jobs: &[], ..placement(&after, now) }).is_err());
+            assert!(replace_placement(&old, &Placement { has_dynsym: !has_dynsym, ..placement(&after, now) }).is_err());
+            assert!(replace_placement(&old, &Placement { symtab_slots: &[], ..placement(&after, now) }).is_err());
             // Nor are a blob of sections a link took as opaque, a link
             // without `--incremental`'s, or a torn one.
             let mut opaque = record(&data);
@@ -232,10 +230,10 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             opaque.sym_slots.clone_from(&before.sym_slots);
             opaque.dynsym_slots.clone_from(&before.dynsym_slots);
             opaque.opaque = vec![section].into_boxed_slice();
-            assert!(replace_placement(&encode(&opaque, &data, was), &placement(&after, now)).is_none());
+            assert!(replace_placement(&encode(&opaque, &data, was), &placement(&after, now)).is_err());
             let full = OutputGeometry { incremental: false, ..was };
-            assert!(replace_placement(&encode(&before, &data, full), &placement(&after, now)).is_none());
-            assert!(replace_placement(&old[..old.len() / 2], &placement(&after, now)).is_none());
+            assert!(replace_placement(&encode(&before, &data, full), &placement(&after, now)).is_err());
+            assert!(replace_placement(&old[..old.len() / 2], &placement(&after, now)).is_err());
         }
     }
 }

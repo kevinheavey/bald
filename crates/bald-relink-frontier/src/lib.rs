@@ -2,6 +2,7 @@
 //! empty branches, so minimum lookup never scans a history of tombstones.
 #![forbid(unsafe_code)]
 mod node;
+use bald_failure::Failure;
 use bald_relink_reuse::{Key, Session};
 use node::{Node, branch, page};
 use std::cell::RefCell;
@@ -76,32 +77,32 @@ impl<'a> Frontier<'a> {
     /// only when every current row represents an affected binding.
     pub fn rows(&self) -> Option<Vec<(u128, Arc<[u8]>)>> {
         let mut rows = Vec::new();
-        self.collect(self.root, None, &mut rows)?;
+        self.collect(self.root, None, &mut rows).ok()?;
         Some(rows)
     }
-    fn collect(&self, root: Id, previous: Option<u8>, out: &mut Vec<(u128, Arc<[u8]>)>) -> Option<()> {
+    fn collect(&self, root: Id, previous: Option<u8>, out: &mut Vec<(u128, Arc<[u8]>)>) -> Result<(), Failure> {
         if root == empty() {
-            return Some(());
+            return Ok(());
         }
-        let bytes = self.load(root)?;
-        match Node::new(&bytes)? {
+        let bytes = self.load(root).ok_or(Failure::Malformed)?;
+        match Node::new(&bytes).ok_or(Failure::Malformed)? {
             Node::Page(page) => {
-                for (key, value) in page.rows()? {
+                for (key, value) in page.rows().ok_or(Failure::Malformed)? {
                     if out.last().is_some_and(|row| row.0 >= key) {
-                        return None;
+                        return Err(Failure::Malformed);
                     }
                     out.push((key, Arc::from(value)));
                 }
             }
             Node::Branch { at, left, right, .. } => {
                 if previous.is_some_and(|old| old >= at) {
-                    return None;
+                    return Err(Failure::Malformed);
                 }
                 self.collect(left, Some(at), out)?;
                 self.collect(right, Some(at), out)?;
             }
         }
-        Some(())
+        Ok(())
     }
     fn load(&self, key: Id) -> Option<Arc<[u8]>> {
         if let Some(bytes) = self.staged.get(&key).cloned().or_else(|| self.verified.borrow().get(&key).cloned()) {
@@ -172,15 +173,15 @@ impl<'a> Frontier<'a> {
         }
         None
     }
-    pub fn set(&mut self, key: u128, value: Option<&[u8]>) -> Option<()> {
+    pub fn set(&mut self, key: u128, value: Option<&[u8]>) -> Result<(), Failure> {
         if value.is_some_and(<[u8]>::is_empty) {
-            return None;
+            return Err(Failure::Malformed);
         }
-        if self.get(key)?.as_deref() == value {
-            return Some(());
+        if self.get(key).ok_or(Failure::Malformed)?.as_deref() == value {
+            return Ok(());
         }
-        self.root = self.update(self.root, key, value, 0)?;
-        Some(())
+        self.root = self.update(self.root, key, value, 0).ok_or(Failure::Malformed)?;
+        Ok(())
     }
     fn update(&mut self, root: Id, key: u128, value: Option<&[u8]>, depth: u16) -> Option<Id> {
         if depth > 128 {

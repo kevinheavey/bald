@@ -186,7 +186,7 @@ def FrameWindow : Bool := windowed [(20#u64,4#u64)] == some [(4,8),(10,14)]
 def framed : Option (List (Option Nat)) :=
   match (frame_parts { record 10#u32 [] with fdes := vec [⟨2#u32,8#u32,some 40#u64⟩] } (0#usize,section_ 10#usize) (.from [⟨2#u32,8#u32⟩] (room _ (by simp)))
       (.from [] (room _ (by simp))) ⟨none,none⟩ 100#usize (vec [])).match with
-  | .ok (some _,all) => some (all.val.map fun p => p.output.map (·.src_off.val))
+  | .ok (.Ok _,all) => some (all.val.map fun p => p.output.map (·.src_off.val))
   | _ => none
 def FramePlace : Bool := framed == some [some 4]
 
@@ -199,7 +199,7 @@ def FieldWidth : Bool :=
 def RecordShape : Bool :=
   match (unwind_parts ({ record 10#u32 [] with eh_shndx := some (0#u32 : Std.U32) },
       { fresh with eh := some ⟨(0#u32 : Std.U32),1#u64,vec []⟩, secs := vec [section_ 10#usize], rela_target := vec [none] },bytes 12,bytes 12) 100#usize (vec [])).match with
-  | .ok (none,_) => true
+  | .ok (.Err _,_) => true
   | _ => false
 
 def moved : bald_input_fingerprint.Fingerprint :=
@@ -208,21 +208,21 @@ def moved : bald_input_fingerprint.Fingerprint :=
 /-- The relocation windows of a section differ, which has its size and its place. -/
 def RouteWindows : Bool :=
   match (rerouted { placed with winhash := vec [0#u64] } moved (bytes 12) 0#usize 100#usize true (vec [],vec [])).match with
-  | .ok (none,_,_) => true
+  | .ok (.Err _,_,_) => true
   | _ => false
 
 /-- The table's section was not written anew, and its windows differ. -/
 def TableTarget : Bool :=
   match (relocation_parts ({ placed with winhash := vec [0#u64] },moved,bytes 12) (vec [0#usize]) (.from [false] (room _ (by simp))) 100#usize true
       (vec [],vec []) (vec [],vec [])).match with
-  | .ok (none,_) => true
+  | .ok (.Err _,_) => true
   | _ => false
 
 /-- The hashes that are written for the table of a section that was written anew, with their places. The table's own are 2 and 1. -/
 def tableHashes : Option (List (Option (Nat × Nat) × Option (Nat × Nat))) :=
   match (relocation_parts ({ placed with winhash := vec [0#u64] },moved,bytes 12) (vec [0#usize]) (.from [true] (room _ (by simp))) 100#usize true
       (vec [],vec []) (vec [],vec [])).match with
-  | .ok (some _,_,_,_,parts) => some (parts.val.map fun m => (m.section_hash.map fun h => (h.offset.val,h.value.val),m.window_hash.map fun h => (h.offset.val,h.value.val)))
+  | .ok (.Ok _,_,_,_,parts) => some (parts.val.map fun m => (m.section_hash.map fun h => (h.offset.val,h.value.val),m.window_hash.map fun h => (h.offset.val,h.value.val)))
   | _ => none
 def TableHash : Bool := tableHashes == some [(some (103,2),some (105,1))]
 def TableWindows : Bool := tableHashes == some [(some (103,2),some (105,1))]
@@ -230,7 +230,7 @@ def TableWindows : Bool := tableHashes == some [(some (103,2),some (105,1))]
 /-- What goes into the cache for relocation 1 of the records at 5 of a blob at 100, whose first and last of four words changed. -/
 def rewords : Option (List (Nat × Nat)) :=
   match (route_checks (vec [⟨1#u32,Std.Array.make 4#usize [6#u32,7#u32,8#u32,9#u32],9#u8⟩]) 100#usize 0#u32 5#usize (vec [],vec [])).match with
-  | .ok (some _,checks,_) => some (checks.val.map fun c => (c.1.val,c.2.val))
+  | .ok (.Ok _,checks,_) => some (checks.val.map fun c => (c.1.val,c.2.val))
   | _ => none
 def RouteField : Bool := rewords == some [(137,6),(149,9)]
 def RouteMask : Bool := RouteField

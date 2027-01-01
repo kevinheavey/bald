@@ -24,14 +24,17 @@ def targets (from_ : Std.Usize) (symbols : List Symbol) (row : Rela) : List Targ
   | some s => (if Here s ∧ s.shndx.val ≠ from_.val then [.Section (UScalar.cast .Usize s.shndx)] else []) ++
       if Local s then [] else [.Name (UScalar.cast .Usize row.sym)]
 
+/-- What a callback answers. -/
+abbrev Answer := core.result.Result Unit bald_failure.Failure
+
 /-- Tell a list, up to the first that has no answer. -/
-def told {T : Type} (tell : core.ops.function.FnMut T Target (Option Unit)) : T → List Target → Result (Option Unit × T)
-  | t,[] => ok (some (),t)
+def told {T : Type} (tell : core.ops.function.FnMut T Target Answer) : T → List Target → Result (Answer × T)
+  | t,[] => ok (.Ok (),t)
   | t,x :: rest => do
     let r ← tell.call_mut t x
     match r.1 with
-    | none => ok (none,r.2)
-    | some _ => told tell r.2 rest
+    | .Err e => ok (.Err e,r.2)
+    | .Ok _ => told tell r.2 rest
 
 private theorem next (i n : Std.Usize) (h : i.val < n.val) : ∃ j : Std.Usize, (i + 1#usize = ok j ∧ Std.Usize.wrapping_add i 1#usize = j) ∧
     j.val = i.val + 1 := by
@@ -65,7 +68,7 @@ private theorem local_ (s : Symbol) : ∃ b, bald_elf_replace_elf.Symbol.binding
 private theorem same {A B : Type} (x : Result A) {f g : A → Result B} (h : ∀ a, f a = g a) : (x >>= f) = (x >>= g) := by
   rw [funext h]
 
-theorem of_exact {T : Type} (tell : core.ops.function.FnMut T Target (Option Unit)) (from_ : Std.Usize) (rows : Slice Rela)
+theorem of_exact {T : Type} (tell : core.ops.function.FnMut T Target Answer) (from_ : Std.Usize) (rows : Slice Rela)
     (symbols : Slice Symbol) (t : T) :
     bald_elf_replace_references.of tell from_ rows symbols t = told tell t (rows.val.flatMap (targets from_ symbols.val)) := by
   have unroll (t : T) (i : Std.Usize) : of_loop tell from_ rows symbols t i = (do
@@ -102,8 +105,8 @@ theorem of_exact {T : Type} (tell : core.ops.function.FnMut T Target (Option Uni
     | some s =>
       obtain ⟨b,run,is⟩ := local_ s
       by_cases h : Here s <;> by_cases other : s.shndx.val = from_.val <;> by_cases l : Local s <;>
-        simp [of_loop.body,lt,row,lift,get,known,step,go,targets,here,run,is,h,other,l,told,core.option.Try.branch,
-          core.option.FromResidual.from_residual,bind_assoc_eq]
+        simp [of_loop.body,lt,row,lift,get,known,step,go,targets,here,run,is,h,other,l,told,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_assoc_eq]
       all_goals
         refine same _ fun ⟨answer,t⟩ => ?_
         cases answer <;> simp [go]

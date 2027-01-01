@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use std::collections::HashSet;
 use std::{fs, io::Read, path::Path};
 
@@ -46,7 +47,7 @@ pub struct History {
 }
 
 impl History {
-    pub fn feed(&mut self, mut bytes: &[u8]) -> Option<()> {
+    pub fn feed(&mut self, mut bytes: &[u8]) -> Result<(), Failure> {
         while !bytes.is_empty() {
             if self.padding != 0 {
                 let n = bytes.len().min(self.padding);
@@ -64,7 +65,7 @@ impl History {
                 continue;
             }
             let Some(end) = bytes.iter().position(|&b| b == 0) else {
-                self.used = self.used.checked_add(bytes.len())?;
+                self.used = self.used.checked_add(bytes.len()).ok_or(Failure::DoesNotFit)?;
                 break;
             };
             self.padding = (self.used + end + 1).wrapping_neg() & 7;
@@ -74,15 +75,18 @@ impl History {
             match u32::from_le_bytes(self.operation) {
                 0 => self.runs.clear(), // /clear retains the preceding history
                 1 => {
-                    self.runs.insert((head[8..16].try_into().ok()?, head[16..32].try_into().ok()?));
+                    self.runs.insert((
+                        head[8..16].try_into().map_err(|_| Failure::DoesNotFit)?,
+                        head[16..32].try_into().map_err(|_| Failure::DoesNotFit)?,
+                    ));
                 }
                 // Input objects (3) and PGUPDATE optimization reports (4)
                 // carry no run identity and leave previously merged counts intact.
                 3 | 4 if head[8..32] == [0; 24] => {}
-                _ => return None,
+                _ => return Err(Failure::Malformed),
             }
         }
-        Some(())
+        Ok(())
     }
 
     pub fn finish(self) -> Option<HashSet<Run>> {
@@ -92,7 +96,7 @@ impl History {
 
 pub fn merged_runs(bytes: &[u8]) -> Option<HashSet<Run>> {
     let mut history = History::default();
-    history.feed(bytes)?;
+    history.feed(bytes).ok()?;
     history.finish()
 }
 

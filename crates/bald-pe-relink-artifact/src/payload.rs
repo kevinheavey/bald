@@ -52,7 +52,7 @@ impl Artifact {
         let data = bytes.as_deref().unwrap_or_default();
         let hash = digest(data);
         let target = path(base, index);
-        bald_output_side::save_bytes(&target, data)?;
+        bald_output_side::save_bytes(&target, data).ok()?;
         Self::load(base, index, data.len() as u64, hash, true)
     }
     fn load(base: &Path, index: u32, size: u64, hash: [u8; 16], verify: bool) -> Option<Self> {
@@ -84,8 +84,7 @@ pub fn capture(paths: &[PathBuf], base: &Path, maps: &[PathBuf], optional: &[Pat
             // An optional side output may legitimately never have been emitted.
             // Its missing identity remains in the generation's ordinary proof.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            // Unretained, it keeps its ordinary strict proof; drop the
-            // previous generation's copy.
+            // Unretained, it keeps its ordinary strict proof; drop the previous generation's copy.
             Ok(file) if optional.contains(path) || file.len() > RETAIN_LIMIT && !maps.contains(path) => {
                 let _ = std::fs::remove_file(self::path(base, index));
                 continue;

@@ -6,6 +6,7 @@ pub mod map;
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_output_identity::OUTPUT_DIGEST_LEN;
+use bald_failure::Failure;
 use bald_fast_relink_plan::{FastRelinkMiss, ForeignVerdict};
 use bald_input_cache_state::CacheRead;
 use rayon::prelude::*;
@@ -173,21 +174,30 @@ fn joins_another(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<b
 
 /// Retain a bounded artifact payload, sealed to image and input generation.
 /// The caller encodes any artifact paths or formats needed for replay.
-pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &[u8], manifest: u64) -> Option<()> {
-    let record = || -> Option<()> {
+pub fn save_payload(
+    par: &bald_par::Par,
+    cache: &Path,
+    output: &Path,
+    payload: &[u8],
+    manifest: u64,
+) -> Result<(), Failure> {
+    let record = || -> Result<(), Failure> {
         if payload.len() as u64 > PAYLOAD_LIMIT {
-            return None;
+            return Err(Failure::Malformed);
         }
         let mut bytes = b"BRLMAPAR".to_vec();
-        let mut sealed = bald_input_cache_io::output_digest::take(par, output, None, None)?.bytes().to_vec();
+        let mut sealed = bald_input_cache_io::output_digest::take(par, output, None, None)
+            .ok_or(Failure::Malformed)?
+            .bytes()
+            .to_vec();
         sealed.extend_from_slice(&manifest.to_le_bytes());
         sealed.extend_from_slice(payload);
         bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&sealed).to_le_bytes());
         bytes.extend(sealed);
-        bald_atomic_write::replace(&record_path(cache), &bytes).ok()
+        bald_atomic_write::replace(&record_path(cache), &bytes).map_err(|_| Failure::Io)
     };
     let result = record();
-    if result.is_none() {
+    if result.is_err() {
         let _ = std::fs::remove_file(record_path(cache));
     }
     result

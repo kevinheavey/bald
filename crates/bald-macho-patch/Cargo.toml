@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 anyhow.workspace = true
 bald-output-clone.workspace = true
 bald-output-io.workspace = true

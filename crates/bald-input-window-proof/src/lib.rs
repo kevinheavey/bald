@@ -3,6 +3,7 @@
 mod record;
 use bald_binary_read::{read_u32_le as u32_at, read_u64_le as u64_at};
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_COMPRESSED, SHF_EXECINSTR, SHF_MERGE};
+use bald_failure::Failure;
 use bald_input_patch_spans::union::RegularWindows;
 
 const ENTRY: usize = 64;
@@ -55,7 +56,7 @@ impl<'a> WindowProofs<'a> {
         }
         let start = footer.checked_sub(len)?;
         let entries = blob.get(start..footer)?;
-        check_order(entries, sections)?;
+        check_order(entries, sections).ok()?;
         Some((&blob[..start], Self { entries }))
     }
 
@@ -104,17 +105,17 @@ impl<'a> WindowProofs<'a> {
 
 /// Each entry is whole and names a section of the object, in rising order.
 #[inline]
-fn check_order(entries: &[u8], sections: usize) -> Option<()> {
+fn check_order(entries: &[u8], sections: usize) -> Result<(), Failure> {
     let mut previous = None;
     for bytes in entries.as_chunks::<ENTRY>().0 {
-        let section = u32_at(bytes, 0)? as usize;
+        let section = u32_at(bytes, 0).ok_or(Failure::Malformed)? as usize;
         if section >= sections || previous.is_some_and(|prev| section <= prev) {
-            return None;
+            return Err(Failure::Malformed);
         }
         previous = Some(section);
-        Descriptor::read(bytes)?;
+        Descriptor::read(bytes).ok_or(Failure::Malformed)?;
     }
-    Some(())
+    Ok(())
 }
 
 struct Descriptor {

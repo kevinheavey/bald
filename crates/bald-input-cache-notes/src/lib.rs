@@ -4,6 +4,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
+use bald_failure::Failure::{self, DoesNotFit};
 use bald_input_name::NoteTime;
 pub mod archives;
 pub mod dependencies;
@@ -95,7 +96,12 @@ fn encode_note(data: &mut [u8], offset: usize, note: &CacheNoteRecord<'_>) -> Op
 /// Encode the variable-width notes manifest. Callers size `data` with
 /// `cache_notes_encoded_len`; all hashing stays in the teardown caller so the
 /// wire-format crate never reads input files or adds work to the link path.
-pub fn encode_cache_notes<'a, N, M, D, MP, DP>(notes: N, misses: M, direct_inputs: D, data: &mut [u8]) -> Option<()>
+pub fn encode_cache_notes<'a, N, M, D, MP, DP>(
+    notes: N,
+    misses: M,
+    direct_inputs: D,
+    data: &mut [u8],
+) -> Result<(), Failure>
 where
     N: Iterator<Item = CacheNoteRecord<'a>>,
     M: Iterator<Item = MP>,
@@ -103,30 +109,30 @@ where
     MP: AsRef<str>,
     DP: AsRef<str>,
 {
-    data.get(..NOTES_HEADER_LEN)?;
+    data.get(..NOTES_HEADER_LEN).ok_or(DoesNotFit)?;
     let mut offset = NOTES_HEADER_LEN;
     let mut note_count = 0u32;
     for note in notes {
-        offset = encode_note(data, offset, &note)?;
-        note_count = note_count.checked_add(1)?;
+        offset = encode_note(data, offset, &note).ok_or(DoesNotFit)?;
+        note_count = note_count.checked_add(1).ok_or(DoesNotFit)?;
     }
     Le::put_at::<u32>(data, 0, note_count);
     let mut miss_count = 0u32;
     let mut probes = false;
     for path in misses {
         probes |= environment::is_probe(path.as_ref());
-        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref())?;
-        miss_count = miss_count.checked_add(1)?;
+        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref()).ok_or(DoesNotFit)?;
+        miss_count = miss_count.checked_add(1).ok_or(DoesNotFit)?;
     }
     Le::put_at::<u32>(data, 4, miss_count);
     Le::put_at::<u32>(data, 12, u32::from(probes));
     let mut direct_count = 0u32;
     for path in direct_inputs {
-        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref())?;
-        direct_count = direct_count.checked_add(1)?;
+        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref()).ok_or(DoesNotFit)?;
+        direct_count = direct_count.checked_add(1).ok_or(DoesNotFit)?;
     }
     Le::put_at::<u32>(data, 8, direct_count);
-    (offset == data.len()).then_some(())
+    (offset == data.len()).then_some(()).ok_or(DoesNotFit)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -40,7 +40,7 @@ def rows : Slice (Option (Slice Std.U8 × Nat)) := slice [some (slice [1#u8],10)
 /-- The kept places and the pairs. -/
 def PUB4 : Option (List Nat × List (Nat × Nat)) := do
   let step := fun (t,r) at_ => match (index_row rows 0#u64 at_ t r).match with
-    | .ok (some _,t,r) => some (t,r)
+    | .ok (.Ok _,t,r) => some (t,r)
     | _ => none
   let (t,r) ← [0#usize,1#usize,2#usize].foldlM step ([],alloc.vec.Vec.new _)
   some (t.map (·.2.val),r.val.map fun p => (p.1.val,p.2.val))

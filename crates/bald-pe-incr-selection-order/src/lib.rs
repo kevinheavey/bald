@@ -627,7 +627,7 @@ fn prepare_present(
             },
         )?;
         valid &= witnessed;
-        owners.set(*oi as u128, Some(&row)).ok_or("selected owner publication failed")?;
+        owners.set(*oi as u128, Some(&row)).map_err(|_| "selected owner publication failed")?;
     }
     if !valid {
         // Keep dependency tracking when the graph leaves the commutative
@@ -641,26 +641,26 @@ fn prepare_present(
             require_recorded_membership(state).map_err(|why| Decline::because(Cause::ArchiveSelectionChanged, why))?;
             require_stable(state, objects)?;
         }
-        tree.set(6, Some(&[0])).ok_or("selected dependency mode publication failed")?;
+        tree.set(6, Some(&[0])).map_err(|_| "selected dependency mode publication failed")?;
     }
     if born || retired {
         // Without an image-input GUID consumer, preserve the current physical
         // membership and selection-only mode. A later
         // permutation still needs a complete commutative namespace proof.
         let physical = indices(state).ok_or("physical owner index overflows")?;
-        tree.set(4, Some(&encode(&physical))).ok_or("selected membership publication failed")?;
+        tree.set(4, Some(&encode(&physical))).map_err(|_| "selected membership publication failed")?;
         tree.set(7, Some(&(state.objects.len() as u64).to_le_bytes()))
-            .ok_or("selected owner ceiling publication failed")?;
+            .map_err(|_| "selected owner ceiling publication failed")?;
     }
     if !independent {
-        tree.set(8, Some(&[0])).ok_or("native selection scope publication failed")?;
+        tree.set(8, Some(&[0])).map_err(|_| "native selection scope publication failed")?;
     }
-    tree.set(2, Some(&owners.root())).ok_or("selected owner directory publication failed")?;
+    tree.set(2, Some(&owners.root())).map_err(|_| "selected owner directory publication failed")?;
     if let Some(order) = state.roots.as_ref().unwrap().selection_order.as_ref().unwrap().owners.as_deref() {
-        tree.set(4, Some(&encode(order))).ok_or("selected order publication failed")?;
+        tree.set(4, Some(&encode(order))).map_err(|_| "selected order publication failed")?;
         let physical = indices(state).ok_or("physical owner index overflows")?;
         tree.set(5, Some(&[u8::from(order == physical.as_slice())]))
-            .ok_or("selected order identity publication failed")?;
+            .map_err(|_| "selected order identity publication failed")?;
     }
     state.roots.as_mut().unwrap().selection_order.as_mut().unwrap().form = Form::Tree(tree.root());
     Ok(())

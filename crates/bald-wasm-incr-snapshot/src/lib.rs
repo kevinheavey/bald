@@ -5,6 +5,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::Cursor;
+use bald_failure::Failure;
 
 pub mod record;
 
@@ -143,13 +144,13 @@ impl Stored {
 
     /// Keep a validated prefix when only file records changed. Reflow
     /// provides a completely new layout, including the offset table.
-    pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Option<()> {
+    pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Result<(), Failure> {
         match change {
             Change::Reflow(mut next) => {
                 let size = self.payload_size();
                 drop(self);
                 next.output = output;
-                bald_atomic_write::replace(path, &next.encode_with_size(size)).ok()
+                bald_atomic_write::replace(path, &next.encode_with_size(size)).map_err(|_| Failure::Io)
             }
             Change::Records { kept, records } => self.0.records(path, header(output), kept, records),
         }
@@ -303,8 +304,8 @@ impl Snapshot {
     }
 
     /// Replace the snapshot at `path` atomically.
-    pub fn save(&self, path: &std::path::Path) -> Option<()> {
-        bald_atomic_write::replace(path, &self.encode()).ok()
+    pub fn save(&self, path: &std::path::Path) -> Result<(), Failure> {
+        bald_atomic_write::replace(path, &self.encode()).map_err(|_| Failure::Io)
     }
 }
 
@@ -338,13 +339,13 @@ pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, r
         if renamed.is_empty() {
             return bald_wasm_incr_state::store::Stored::restamp(path, header(before), header(after));
         }
-        let stored = Stored::read(path)?;
-        let mut snapshot = stored.view().filter(|snapshot| snapshot.output == before)?;
+        let stored = Stored::read(path).ok_or(Failure::Io)?;
+        let mut snapshot = stored.view().filter(|snapshot| snapshot.output == before).ok_or(Failure::Unproven)?;
         snapshot.rename(renamed);
         let change = snapshot.changed_files_with_size(stored.payload_size());
         stored.save(path, after, change)
     })();
-    if followed.is_none() {
+    if followed.is_err() {
         let _ = std::fs::remove_file(path);
     }
 }

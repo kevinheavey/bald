@@ -1,6 +1,7 @@
 //! GNU scan priorities. Only the current visit's references are kept in
 //! order; those of later visits are collected, and sorted at their turn.
 
+use bald_failure::Failure;
 use bald_resolve_scan_order::Visit;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -103,7 +104,7 @@ impl Waiting {
     #[inline]
     pub fn pop(&mut self) -> Option<(Visit, u32, usize)> {
         if self.current.is_empty() {
-            self.refill()?;
+            self.refill().ok()?;
         }
         let tie = self.current.pop()?;
         let (visit, sweep) = Visit::from_sweep_key(self.priority);
@@ -119,12 +120,12 @@ impl Waiting {
     }
     #[cold]
     #[inline(never)]
-    fn refill(&mut self) -> Option<()> {
-        let (priority, bucket) = self.later.pop_first()?;
+    fn refill(&mut self) -> Result<(), Failure> {
+        let (priority, bucket) = self.later.pop_first().ok_or(Failure::Malformed)?;
         self.priority = priority;
         self.current = Ties::new(std::mem::take(&mut self.buckets[bucket]));
         self.last = self.last.filter(|&(last, _)| last != priority);
-        Some(())
+        Ok(())
     }
 }
 

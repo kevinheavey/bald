@@ -555,7 +555,7 @@ pub fn patch(
     writes.sort_by_key(|(at, _)| *at);
     let spans: Vec<(u64, u64)> = (writes.iter()).map(|(at, bytes)| (*at, bytes.len() as u64)).collect();
     bald_macho_incr_clear::fill(&image, &mut overlay, &state, &mini, &spans)?;
-    overlay.preload(par, &spans).ok_or("the output cannot be read")?;
+    overlay.preload(par, &spans).map_err(|_| "the output cannot be read")?;
     let mut run: Vec<u8> = Vec::new();
     let mut run_at = 0;
     let mut borrowed_end = None;
@@ -565,25 +565,25 @@ pub fn patch(
             && at - end <= 4096
             && in_fresh(end, at)
         {
-            overlay.zero(end, at - end).ok_or("a fresh gap lies outside the file")?;
+            overlay.zero(end, at - end).map_err(|_| "a fresh gap lies outside the file")?;
         }
         if bytes.len() >= 1 << 20 {
             if !run.is_empty() {
                 let end = run_at + run.len() as u64;
-                overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
+                overlay.write(run_at, &run).map_err(|_| "a new atom lies outside the file")?;
                 run.clear();
                 if at > end && at - end <= 4096 && in_fresh(end, at) {
-                    overlay.zero(end, at - end).ok_or("a fresh gap lies outside the file")?;
+                    overlay.zero(end, at - end).map_err(|_| "a fresh gap lies outside the file")?;
                 }
             }
-            overlay.write_borrowed(at, bytes).ok_or("a new atom lies outside the file")?;
+            overlay.write_borrowed(at, bytes).map_err(|_| "a new atom lies outside the file")?;
             borrowed_end = Some(at + bytes.len() as u64);
             continue;
         }
         let end = run_at + run.len() as u64;
         let joins = !run.is_empty() && (at == end || (at > end && at - end <= 4096 && in_fresh(end, at)));
         if !joins && !run.is_empty() {
-            overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
+            overlay.write(run_at, &run).map_err(|_| "a new atom lies outside the file")?;
             run.clear();
         }
         if run.is_empty() {
@@ -594,7 +594,7 @@ pub fn patch(
         run.extend_from_slice(bytes);
     }
     if !run.is_empty() {
-        overlay.write(run_at, &run).ok_or("a new atom lies outside the file")?;
+        overlay.write(run_at, &run).map_err(|_| "a new atom lies outside the file")?;
     }
     bald_macho_incr_clear::pad_frames(&image, &mut overlay, &state, &mini)?;
     let weak_imports = if state.has_weak_dylib_exports {
@@ -738,7 +738,7 @@ pub fn patch(
         let bytes = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
         let flags = u32::from_le_bytes(bytes.try_into().unwrap());
         let flags = (flags & !0x8000) | if weak || overrides { 0x8000 } else { 0 };
-        overlay.write(24, &flags.to_le_bytes()).ok_or("weak export header flags cannot be updated")?;
+        overlay.write(24, &flags.to_le_bytes()).map_err(|_| "weak export header flags cannot be updated")?;
         weak
     } else {
         state.has_weak_exports
@@ -748,7 +748,9 @@ pub fn patch(
     let flags = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
     let flags = u32::from_le_bytes(flags.try_into().unwrap());
     if has_weak_exports && !image.static_image {
-        overlay.write(24, &(flags | 0x1_0000).to_le_bytes()).ok_or("weak export header flags cannot be updated")?;
+        overlay
+            .write(24, &(flags | 0x1_0000).to_le_bytes())
+            .map_err(|_| "weak export header flags cannot be updated")?;
     }
     let added_optional = bald_macho_incr_imports::policy::rewrite(
         par,
@@ -884,7 +886,7 @@ pub fn patch(
             if next.replace(&state_path, state_file, state_map.into_inner()).is_err() {
                 let _ = std::fs::remove_file(&state_path);
             }
-            if snapshot.save(&snapshot_path).is_none() {
+            if snapshot.save(&snapshot_path).is_err() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
         };

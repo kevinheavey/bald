@@ -40,7 +40,7 @@ theorem input_ok (a : AppendedFdes) (i : Std.Usize) (h : i.val < a.fdes.val.leng
   follow [↓known (get_ok a.fdes i h),↓known (some_try _)]
 
 theorem write_ok (a : AppendedFdes) (b : Slice Std.U8) (i : Std.Usize) (h : i.val < a.fdes.val.length) (v : Std.U64) (room : a.at.val + 16 ≤ b.val.length) :
-    ∃ e m, Appended.write a b i v = ok (some (),⟨m,a.fdes⟩,e) ∧ m.val = a.at.val + 16 ∧ At e.val a.at.val (triple (a.fdes.val[i.val].in_off,a.fdes.val[i.val].len,v)) ∧
+    ∃ e m, Appended.write a b i v = ok (.Ok (),⟨m,a.fdes⟩,e) ∧ m.val = a.at.val + 16 ∧ At e.val a.at.val (triple (a.fdes.val[i.val].in_off,a.fdes.val[i.val].len,v)) ∧
       Only (fun n => a.at.val ≤ n ∧ n < a.at.val + 16) b.val e.val := by
   obtain ⟨r,packed,rv⟩ := pair_ok a.fdes.val[i.val].in_off a.fdes.val[i.val].len
   have s1 : (Std.Array.to_slice r).val = both a.fdes.val[i.val].in_off a.fdes.val[i.val].len := (as_slice r).trans rv
@@ -95,7 +95,7 @@ private theorem framed_end {slots : List Slot} {a : AppendedFdes} {i : Nat} {b :
 
 theorem searched (slots : Slice Slot) (fdes : Slice Frame) (n : Std.Usize) (nv : n.val = fdes.val.length) : ∀ (left : Nat) (i : Std.Usize) (k : Std.Usize) (b : Slice Std.U8),
     n.val - i.val = left → k.val + 16 * left ≤ b.val.length →
-      ∃ e r, write_fdes_loop0 Appended ⟨i,n⟩ ⟨k,fdes⟩ b slots = ok (some (),r,e) ∧ Framed slots.val ⟨k,fdes⟩ i.val b.val e.val := by
+      ∃ e r, write_fdes_loop0 Appended ⟨i,n⟩ ⟨k,fdes⟩ b slots = ok (.Ok (),r,e) ∧ Framed slots.val ⟨k,fdes⟩ i.val b.val e.val := by
   intro left
   induction left with
   | zero =>
@@ -184,7 +184,7 @@ theorem greedy {slots pre rest : List Slot} {v : Std.U32} (sorted : slots.Pairwi
 theorem sorted_search (slots : Slice Slot) (sorted : slots.val.Pairwise fun a b => a.input_offset.val ≤ b.input_offset.val) (fdes : Slice Frame) (n : Std.Usize)
     (nv : n.val = fdes.val.length) : ∀ (left : Nat) (i k : Std.Usize) (b : Slice Std.U8) (rest : Slice Slot) (last : Std.U32) (pre : List Slot), slots.val = pre ++ rest.val →
       (∀ s ∈ pre, s.input_offset.val < last.val) → n.val - i.val = left → k.val + 16 * left ≤ b.val.length →
-        ∃ e r, write_fdes_loop2 Appended ⟨i,n⟩ ⟨k,fdes⟩ b slots rest last = ok (some (),r,e) ∧ Framed slots.val ⟨k,fdes⟩ i.val b.val e.val := by
+        ∃ e r, write_fdes_loop2 Appended ⟨i,n⟩ ⟨k,fdes⟩ b slots rest last = ok (.Ok (),r,e) ∧ Framed slots.val ⟨k,fdes⟩ i.val b.val e.val := by
   intro left
   induction left with
   | zero =>
@@ -230,7 +230,7 @@ theorem sorted_search (slots : Slice Slot) (sorted : slots.val.Pairwise fun a b 
 /-- **Each unwind record keeps the first output place that is given for it.** -/
 theorem frames_written (buf : Slice Std.U8) (k : Std.Usize) (fdes : Slice Frame) (n : Std.Usize) (nv : n.val = fdes.val.length) (slots : Slice Slot)
     (room : k.val + (triples (fdes.val.map (frameRow slots.val))).length ≤ buf.val.length) :
-    ∃ e r, write_fdes Appended ⟨k,fdes⟩ buf n slots = ok (some (),r,e) ∧ At e.val k.val (triples (fdes.val.map (frameRow slots.val))) ∧
+    ∃ e r, write_fdes Appended ⟨k,fdes⟩ buf n slots = ok (.Ok (),r,e) ∧ At e.val k.val (triples (fdes.val.map (frameRow slots.val))) ∧
       Only (fun i => k.val ≤ i ∧ i < k.val + (triples (fdes.val.map (frameRow slots.val))).length) buf.val e.val := by
   rw [triples_length,List.length_map] at room ⊢
   have done : ∀ {e}, Framed slots.val ⟨k,fdes⟩ (0#usize : Std.Usize).val buf.val e → At e k.val (triples (fdes.val.map (frameRow slots.val))) ∧

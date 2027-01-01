@@ -9,6 +9,8 @@
 //! bytes, as LEB128 allows, so that growth never lengthens a header; CODE's
 //! function count is not, as code offsets count from it.
 
+use bald_failure::Failure;
+
 pub const NAME: &str = "bald.room";
 
 /// A section of an image: its id, and where it starts, its payload starts
@@ -237,37 +239,42 @@ pub fn code_room(len: usize) -> usize {
 }
 
 /// Append a room section with `size` zeros, or `None` if a module cannot hold it.
-fn push_room(out: &mut Vec<u8>, size: usize) -> Option<()> {
+fn push_room(out: &mut Vec<u8>, size: usize) -> Result<(), Failure> {
     // The section's payload: the name, then zeros; its size padded too.
-    let contents = u32::try_from(size.checked_add(1 + NAME.len())?).ok()?;
+    let contents =
+        u32::try_from(size.checked_add(1 + NAME.len()).ok_or(Failure::DoesNotFit)?).map_err(|_| Failure::DoesNotFit)?;
     out.push(0);
     out.extend(padded(contents));
     out.push(NAME.len() as u8);
     out.extend(NAME.as_bytes());
-    let end = out.len().checked_add(size)?;
+    let end = out.len().checked_add(size).ok_or(Failure::DoesNotFit)?;
     out.resize(end, 0);
-    Some(())
+    Ok(())
 }
 
 /// Copy section `s` with its size field, and for DATA the count that
 /// starts the payload, padded to five bytes.
-fn push_padded<const COUNTED: bool>(out: &mut Vec<u8>, image: &[u8], s: Section) -> Option<()> {
+fn push_padded<const COUNTED: bool>(out: &mut Vec<u8>, image: &[u8], s: Section) -> Result<(), Failure> {
     let mut body = s.payload;
-    let count = if COUNTED { Some(u32::try_from(uleb(image, &mut body)?).ok()?) } else { None };
-    let rest = image.get(body..s.end)?;
+    let count = if COUNTED {
+        Some(u32::try_from(uleb(image, &mut body).ok_or(Failure::DoesNotFit)?).map_err(|_| Failure::DoesNotFit)?)
+    } else {
+        None
+    };
+    let rest = image.get(body..s.end).ok_or(Failure::DoesNotFit)?;
     let size = rest.len() + const { if COUNTED { 5 } else { 0 } };
     out.push(s.id);
-    out.extend(padded(u32::try_from(size).ok()?));
+    out.extend(padded(u32::try_from(size).map_err(|_| Failure::DoesNotFit)?));
     if let Some(count) = count {
         out.extend(padded(count));
     }
     out.extend_from_slice(rest);
-    Some(())
+    Ok(())
 }
 
 /// Copy section `s` of `image`, with room after it if a patch can grow it.
 /// Without data the code is `bare`.
-fn grow(out: &mut Vec<u8>, image: &[u8], s: Section, bare: bool) -> Option<()> {
+fn grow(out: &mut Vec<u8>, image: &[u8], s: Section, bare: bool) -> Result<(), Failure> {
     match s.id {
         10 => {
             // CODE's count stays as it is: debug info and other code
@@ -290,7 +297,7 @@ fn grow(out: &mut Vec<u8>, image: &[u8], s: Section, bare: bool) -> Option<()> {
             push_room(out, room(Kind::Grown, s.end - s.payload))?;
         }
         0 => {
-            let name = custom_name(image, s)?.0;
+            let name = custom_name(image, s).ok_or(Failure::DoesNotFit)?.0;
             let kind = if name == b".debug_info" || name == b".debug_str" {
                 Some(Kind::Grown)
             } else if name.starts_with(b".debug_") {
@@ -307,7 +314,7 @@ fn grow(out: &mut Vec<u8>, image: &[u8], s: Section, bare: bool) -> Option<()> {
         }
         _ => out.extend_from_slice(&image[s.start..s.end]),
     }
-    Some(())
+    Ok(())
 }
 
 /// The size from which an image gets no room: making it takes a second copy
@@ -334,9 +341,9 @@ pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
     let bare = !sections.iter().any(|s| s.id == 11);
     for (i, &s) in sections.iter().enumerate() {
         if i == code {
-            push_room(&mut out, room(Kind::Prefix, prefix))?;
+            push_room(&mut out, room(Kind::Prefix, prefix)).ok()?;
         }
-        grow(&mut out, image, s, bare)?;
+        grow(&mut out, image, s, bare).ok()?;
     }
     u32::try_from(out.len()).ok()?;
     Some(out)

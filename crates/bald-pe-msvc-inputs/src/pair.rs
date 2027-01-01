@@ -2,6 +2,7 @@
 //! IOBJ/IPDB pair. These checks detect stale or damaged files in a trusted
 //! build directory. They are not an authentication mechanism.
 use anyhow::{Context, Result, ensure};
+use bald_failure::Failure;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -29,14 +30,14 @@ impl Snapshot {
         Some(Self { trailer, index, original })
     }
 
-    pub fn unmark(self, object: &mut [u8]) -> Option<()> {
-        *object.get_mut(self.index)? = self.original;
-        Some(())
+    pub fn unmark(self, object: &mut [u8]) -> Result<(), Failure> {
+        *object.get_mut(self.index).ok_or(Failure::Malformed)? = self.original;
+        Ok(())
     }
 
     pub fn read(self, dir: &Path) -> Option<Vec<u8>> {
         let mut object = fs::read(dir.join("previous.iobj")).ok()?;
-        self.unmark(&mut object)?;
+        self.unmark(&mut object).ok()?;
         Some(object)
     }
 }

@@ -112,7 +112,10 @@ impl<'a> PatchImage<'a> {
         for operation in &operations {
             match operation {
                 ValidatedPatchOperation::CodeRewrites(rewrite) => {
-                    rewrite.observe(&map).context("code transformation was already observed or exceeded the output")?;
+                    rewrite
+                        .observe(&map)
+                        .ok()
+                        .context("code transformation was already observed or exceeded the output")?;
                 }
                 // Already copied, and such a program fills no slack.
                 ValidatedPatchOperation::Window(_) if parallel => {}
@@ -127,7 +130,7 @@ impl<'a> PatchImage<'a> {
         }
         for operation in &operations {
             if let ValidatedPatchOperation::CodeRewrites(rewrite) = operation {
-                rewrite.apply_observed(&mut map).context("landing-pad observations were unavailable")?;
+                rewrite.apply_observed(&mut map).ok().context("landing-pad observations were unavailable")?;
                 dirty.extend(rewrite.sites().iter().map(|&(at, _)| at as usize..at as usize + 4));
             }
         }

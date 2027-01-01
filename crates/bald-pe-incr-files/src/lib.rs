@@ -1,4 +1,5 @@
 use bald_elf_replace_counters::RefusalBackoff;
+use bald_failure::Failure;
 use bald_input_load::InputContext;
 use bald_output_side::{read_bounded, save_bytes, save_with};
 use bald_pe_write_plan::StateBytes;
@@ -162,8 +163,8 @@ pub fn read_state(par: &bald_par::Par, cache: bald_input_cache_state::CacheRead<
 }
 
 /// Save the checksum of the state as it is now on disk.
-fn save_check(cache: bald_input_cache_state::CacheRead<'_>, check: u32) -> Option<()> {
-    save_bytes(&state_check_path(cache)?, &check.to_le_bytes())
+fn save_check(cache: bald_input_cache_state::CacheRead<'_>, check: u32) -> Result<(), Failure> {
+    save_bytes(&state_check_path(cache).ok_or(Failure::Unproven)?, &check.to_le_bytes())
 }
 
 /// Drop the re-placing state before a full link writes the image: should
@@ -202,8 +203,8 @@ pub fn save_state(
             snapshot.filter(|s| !s.is_empty()).and_then(|s| bald_pe_incr_container::pack(bytes, s, uses, churn))
         && let Some(path) = state_path(context.cache_read())
     {
-        if save_bytes(&path, &packed).is_none()
-            || save_check(context.cache_read(), bald_input_cache_check::blob_check(&packed)).is_none()
+        if save_bytes(&path, &packed).is_err()
+            || save_check(context.cache_read(), bald_input_cache_check::blob_check(&packed)).is_err()
         {
             forget_state(context);
             return Err("cannot publish packed incremental state".into());
@@ -225,7 +226,7 @@ pub fn save_state(
     // would retire nothing, or the wrong records, so it links in full.
     if let Some(paths) = uses_paths(context.cache_read()) {
         let saved = match uses {
-            Some(uses) => (paths.iter().zip(uses)).all(|(p, b)| save_bytes(p, b).is_some()),
+            Some(uses) => (paths.iter().zip(uses)).all(|(p, b)| save_bytes(p, b).is_ok()),
             None => paths.iter().all(|path| std::fs::remove_file(path).is_ok() || !path.exists()),
         };
         if !saved {
@@ -251,7 +252,7 @@ pub fn save_state(
         });
         if len > STATE_LIMIT {
             let _ = std::fs::remove_file(&path);
-        } else if saved.is_none() || save_check(context.cache_read(), check.finish()).is_none() {
+        } else if saved.is_err() || save_check(context.cache_read(), check.finish()).is_err() {
             let _ = std::fs::remove_file(&path);
             return Err(format!("cannot write the incremental link state {}", path.display()));
         }

@@ -7,6 +7,7 @@ use bald_coff_types::{
     IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_BRANCH26, IMAGE_REL_I386_REL32, IMAGE_SCN_CNT_CODE,
     IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_CLASS_STATIC, SectionHeader,
 };
+use bald_failure::Failure::{self, DoesNotFit, Unproven};
 use bald_pdb_incremental::incremental;
 use bald_pe_comdat::Comdat;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
@@ -168,8 +169,8 @@ pub fn prove_section(out: &mut Vec<u8>, s: &SectionHeader, size: usize) {
 pub fn prove_symbols(
     out: &mut Vec<u8>,
     o: &CoffObject<'_>,
-    mut section_aux: impl FnMut(usize, &mut [u8]) -> Option<()>,
-) -> Option<()> {
+    mut section_aux: impl FnMut(usize, &mut [u8]) -> Result<(), Failure>,
+) -> Result<(), Failure> {
     let mut i = 0;
     while i < o.symbols.len() {
         let sym = &o.symbols.at(i);
@@ -184,9 +185,10 @@ pub fn prove_symbols(
             put(out, n);
         }
         if sym.aux_count != 0 {
-            let first = o.first_aux_record(i)?;
-            let at = (first.as_ptr() as usize).checked_sub(o.data.as_ptr() as usize)?;
-            let mut aux = o.data.get(at..at.checked_add(first.len() * sym.aux_count as usize)?)?.to_vec();
+            let first = o.first_aux_record(i).ok_or(Unproven)?;
+            let at = (first.as_ptr() as usize).checked_sub(o.data.as_ptr() as usize).ok_or(DoesNotFit)?;
+            let end = at.checked_add(first.len() * sym.aux_count as usize).ok_or(DoesNotFit)?;
+            let mut aux = o.data.get(at..end).ok_or(Unproven)?.to_vec();
             if sym.storage_class == IMAGE_SYM_CLASS_STATIC
                 && sym.value == 0
                 && sym.sym_type == 0
@@ -199,7 +201,7 @@ pub fn prove_symbols(
         }
         i += 1 + sym.aux_count as usize;
     }
-    Some(())
+    Ok(())
 }
 /// Returns header/symbol and section proofs, or why the object cannot patch.
 fn shape(
@@ -276,16 +278,13 @@ fn shape(
         if previous.is_some() && required.iter().any(|r| !calls.contains(r)) {
             return Err("it no longer makes a call the last link bound");
         }
-        put(&mut out, required.len());
-        for (sym, kind) in required {
-            put(&mut out, sym);
-            put(&mut out, kind as usize);
-        }
         bindings.sort_unstable();
-        put(&mut out, bindings.len());
-        for (sym, kind) in bindings {
-            put(&mut out, sym);
-            put(&mut out, kind as usize);
+        for pairs in [required, bindings] {
+            put(&mut out, pairs.len());
+            for (sym, kind) in pairs {
+                put(&mut out, sym);
+                put(&mut out, kind as usize);
+            }
         }
         for &(a, b) in &cached.protected {
             blob(&mut out, bytes.get(a..b).ok_or(RANGE)?);
@@ -295,17 +294,18 @@ fn shape(
         proofs.push(hash(&out).to_le_bytes());
     }
     prove_symbols(&mut head, o, |section, aux| {
-        let s = c.sections.get(section)?;
+        let s = c.sections.get(section).ok_or(Unproven)?;
         if s.editable || s.debug {
-            aux.get_mut(..4)?.copy_from_slice(&(if s.debug { 0 } else { s.capacity as u32 }).to_le_bytes());
-            aux.get_mut(8..12)?.fill(0);
+            let aux = aux.first_chunk_mut::<12>().ok_or(Unproven)?;
+            aux[..4].copy_from_slice(&(if s.debug { 0 } else { s.capacity as u32 }).to_le_bytes());
+            aux[8..].fill(0);
             if s.debug || o.sections[section].characteristics & IMAGE_SCN_CNT_CODE != 0 {
-                aux.get_mut(4..6)?.fill(0);
+                aux[4..6].fill(0);
             }
         }
-        Some(())
+        Ok(())
     })
-    .ok_or(RANGE)?;
+    .map_err(|_| RANGE)?;
     Ok((hash(&head).to_le_bytes(), proofs))
 }
 fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>) -> Option<Vec<u8>> {
@@ -402,7 +402,7 @@ pub fn record(
         ..symbols.name_context(p, imports)
     };
     if has_pdb {
-        bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
+        bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs).ok()?;
     }
     let data_end = symbols.definitions.get(b"__data_end__");
     for (si, sh) in o.sections.iter().enumerate() {

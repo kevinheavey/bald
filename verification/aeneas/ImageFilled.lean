@@ -41,9 +41,9 @@ variable [Calls σ] {G M P : Type}
 
 /-- The writers of the GC table, the merged fragments and the patch, for each input. -/
 structure Writers (G M P : Type) where
-  gI : core.ops.function.FnOnce G (Slice Std.U8) (Option Unit × Slice Std.U8)
-  mI : core.ops.function.FnOnce M (Slice Std.U8) (Option Unit × Slice Std.U8)
-  pI : core.ops.function.FnOnce P (Slice Std.U8) (Option Unit × Slice Std.U8)
+  gI : core.ops.function.FnOnce G (Slice Std.U8) (Done × Slice Std.U8)
+  mI : core.ops.function.FnOnce M (Slice Std.U8) (Done × Slice Std.U8)
+  pI : core.ops.function.FnOnce P (Slice Std.U8) (Done × Slice Std.U8)
   gc : Nat → G
   merged : Nat → M
   patch : Nat → P
@@ -53,7 +53,7 @@ Nothing else changed. This is what the proof takes from `parallel_map` and `spli
 structure Copied (w : Writers G M P) (records : List (Record σ)) (rows : List (Row T)) (d e : Bytes) : Prop where
   length : e.length = d.length
   each : ∀ (i : Nat) r row, records[i]? = some r → rows[i]? = some row → ∃ t t' : Slice Std.U8, t.val = part d row.meta.val (stop row - row.meta.val) ∧
-    fill (σ := σ) w.gI w.mI w.pI t row.meta r row (w.gc i) (w.merged i) (w.patch i) = ok (some (),t') ∧ part e row.meta.val (stop row - row.meta.val) = t'.val
+    fill (σ := σ) w.gI w.mI w.pI t row.meta r row (w.gc i) (w.merged i) (w.patch i) = ok (.Ok (),t') ∧ part e row.meta.val (stop row - row.meta.val) = t'.val
   rest : ∀ a k, (∀ (i : Nat) row, rows[i]? = some row → a + k ≤ row.meta.val ∨ stop row ≤ a) → part e a k = part d a k
 
 /-- `b` are the tables of record `r`. -/
@@ -84,7 +84,7 @@ structure Given (symbol : Nat) (w : Writers G M P) (records : List (Record σ)) 
 theorem store_fills {F : Type} {hash : Checksum} {exe symbol align : Nat} (eight : align ∣ 8) (whole : 8 ∣ symbol) (sizes : Measures σ symbol) {h : Header} {k n : Bytes} {d d' e : Slice Std.U8}
     (front : Front hash exe symbol h k n d.val) {records : Slice (Record σ)} {rows : alloc.vec.Vec (Row T)} {bodies : List Bodies} {w : Writers G M P} (given : Given symbol w records.val rows.val bodies)
     (fn : core.ops.function.FnMut F (Record σ) (Option (Encoded T))) {f : F} {p finish : Std.Usize} (count : h.count = records.val.length) (first : p.val = entryAt h.count) (last : h.notesAt = finish.val)
-    (places : place (σ := σ) fn records p f = ok (some (rows,finish))) (entries : write_entries d records (alloc.vec.Vec.deref rows) p = ok (some (),d')) (copied : Copied w records.val rows.val d'.val e.val)
+    (places : place (σ := σ) fn records p f = ok (some (rows,finish))) (entries : write_entries d records (alloc.vec.Vec.deref rows) p = ok (.Ok (),d')) (copied : Copied w records.val rows.val d'.val e.val)
     (blank : ∀ i y, pathsEnd p.val records.val ≤ i → i < h.notesAt → d.val[i]? = some y → y = 0#u8) :
     Filled hash exe symbol align ⟨h,k,n,(records.val.zip (rows.val.zip bodies)).zipIdx.map fun x => inputFor x.1.1 x.1.2.1 (pathAt p.val records.val x.2) x.1.2.2⟩ e.val := by
   have chain := ImagePlace.placed sizes fn places

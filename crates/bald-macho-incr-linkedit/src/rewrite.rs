@@ -83,18 +83,18 @@ pub(crate) fn rebuild(
     pieces.sort_by_key(|&(offset, bytes)| (offset, !bytes.is_empty()));
     let mut cursor = start;
     for (at, bytes) in pieces {
-        overlay.zero(cursor, at - cursor).ok_or("cannot zero LINKEDIT")?;
+        overlay.zero(cursor, at - cursor).map_err(|_| "cannot zero LINKEDIT")?;
         cursor = match kept_ranges.iter().find(|&&(start, _)| start == at && bytes.is_empty()) {
             Some(&(_, end)) => end,
             None => {
-                overlay.write_apart(par, at, bytes).ok_or("cannot write LINKEDIT")?;
+                overlay.write_apart(par, at, bytes).map_err(|_| "cannot write LINKEDIT")?;
                 at + bytes.len() as u64
             }
         };
     }
-    overlay.zero(cursor, code_limit - cursor).ok_or("cannot pad LINKEDIT")?;
+    overlay.zero(cursor, code_limit - cursor).map_err(|_| "cannot pad LINKEDIT")?;
     let mut head =
-        |at: usize, value: u32| overlay.write(at as u64, &value.to_le_bytes()).ok_or("cannot write load command");
+        |at: usize, value: u32| overlay.write(at as u64, &value.to_le_bytes()).map_err(|_| "cannot write load command");
     if let Some(info) = image.dyld_info {
         for (field, offset, size) in [
             (8, layout.rebase(), payload.rebase.len()),

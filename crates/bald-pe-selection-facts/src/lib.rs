@@ -11,6 +11,7 @@
 //! symbol index holds also names that entry, so a replay can take its ID
 //! from the index without hashing the name.
 use bald_coff::CoffObject;
+use bald_failure::Failure;
 use bald_pe_extract_types::ExtractionCache;
 use bald_pe_symbol_plan::SymbolPlan;
 use rayon::prelude::*;
@@ -209,7 +210,7 @@ fn encode(identity: [u64; 3], slot: usize, members: &[(u64, &CoffObject<'_>)], h
     let mut count = 0u32;
     for &(offset, object) in members {
         let start = body.len();
-        if member(&mut body, (slot, offset), object, hints, &mut table).is_some() {
+        if member(&mut body, (slot, offset), object, hints, &mut table).is_ok() {
             count += 1;
         } else {
             body.truncate(start);
@@ -244,7 +245,7 @@ fn member(
     object: &CoffObject<'_>,
     hints: &Hints<'_, '_>,
     table: &mut Table,
-) -> Option<()> {
+) -> Result<(), Failure> {
     let plan = SymbolPlan::new(object, false);
     let anti_dependencies = plan.weak_indices.iter().any(|&index| {
         let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
@@ -277,12 +278,12 @@ fn member(
     out.extend_from_slice(&drectve.0.to_le_bytes());
     out.extend_from_slice(&drectve.1.to_le_bytes());
     out.extend_from_slice(&drectve.2.to_le_bytes());
-    out.extend_from_slice(&u32::try_from(plan.names.len()).ok()?.to_le_bytes());
-    out.extend_from_slice(&u32::try_from(weak.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(plan.names.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(weak.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
     let base = object.data.as_ptr() as usize;
     let end = base + object.data.len();
     let mut inline = Vec::new();
-    let mut entry = |out: &mut Vec<u8>, name: &[u8], flags: u32, id: Option<usize>| -> Option<()> {
+    let mut entry = |out: &mut Vec<u8>, name: &[u8], flags: u32, id: Option<usize>| -> Result<(), Failure> {
         let at = name.as_ptr() as usize;
         let (position, mut flags) = if at >= base && at + name.len() <= end {
             (at - base, flags)
@@ -296,11 +297,11 @@ fn member(
         {
             (flags, rank) = (flags | u32::from(index) << TABLE_SHIFT, at);
         }
-        out.extend_from_slice(&u32::try_from(position).ok()?.to_le_bytes());
-        out.extend_from_slice(&u32::try_from(name.len()).ok()?.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(position).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(name.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
         out.extend_from_slice(&flags.to_le_bytes());
         out.extend_from_slice(&rank.to_le_bytes());
-        Some(())
+        Ok(())
     };
     let id = |index: usize| ids.get(index).copied().flatten();
     for (index, (name, &defined)) in plan.names.iter().zip(&plan.defined).enumerate() {
@@ -309,7 +310,7 @@ fn member(
     for (index, name) in weak.into_iter().enumerate() {
         entry(out, name, 0, id(plan.names.len() + index))?;
     }
-    out.extend_from_slice(&u32::try_from(inline.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(inline.len()).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
     out.extend_from_slice(&inline);
-    Some(())
+    Ok(())
 }

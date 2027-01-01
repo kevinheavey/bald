@@ -138,7 +138,8 @@ pub(super) fn blob(data: &[u8]) -> Option<Vec<u8>> {
         plain &= !nested && !name.is_empty() && !name.contains(&0);
         names.extend_from_slice(&(name.len() as u64).to_le_bytes());
         names.extend_from_slice(name);
-    })?;
+    })
+    .ok()?;
     if !plain {
         return None;
     }

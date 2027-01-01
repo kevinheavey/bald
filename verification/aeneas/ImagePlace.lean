@@ -27,12 +27,12 @@ theorem take_ok {p n o e : Std.Usize} (run : take p n = ok (some o,e)) : o = p �
   | some m =>
     obtain ⟨rfl,rfl⟩ : p = o ∧ m = e := by simpa [lift,s] using run
     exact ⟨rfl,sum_exact s⟩
-theorem align_ok {p e : Std.Usize} (run : align p = ok (some (),e)) : e.val = up p.val := by
+theorem align_ok {p e : Std.Usize} (run : align p = ok (.Ok (),e)) : e.val = up p.val := by
   unfold align at run
   cases s : Std.Usize.checked_next_multiple_of p 8#usize with
-  | none => simp [lift,s,core.option.FromResidual.from_residual] at run
+  | none => simp [lift,s,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at run
   | some m =>
-    obtain rfl : m = e := by simpa [lift,s] using run
+    obtain rfl : m = e := by simpa [lift,s,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch] using run
     exact next_exact s
 
 /-- A run through `?` whose state goes on. -/
@@ -42,6 +42,13 @@ theorem through {α β γ δ : Type} {x : Result (Option α × β)} {K : Option 
   cases o with
   | none => obtain ⟨z,no⟩ := stop s; rw [no] at run; simp at run
   | some v => exact ⟨v,s,here,run⟩
+/-- The same through `.ok()?`. -/
+theorem through_ok {α ε β γ δ : Type} {x : Result (core.result.Result α ε × β)} {K : core.result.Result α ε × β → Result (Option γ × δ)} {y : γ} {z : δ}
+    (run : (x >>= K) = ok (some y,z)) (stop : ∀ f s, ∃ z, K (.Err f,s) = ok (none,z)) : ∃ v s, x = ok (.Ok v,s) ∧ K (.Ok v,s) = ok (some y,z) := by
+  obtain ⟨⟨o,s⟩,here,run⟩ := bound run
+  cases o with
+  | Err f => obtain ⟨z,no⟩ := stop f s; rw [no] at run; simp at run
+  | Ok v => exact ⟨v,s,here,run⟩
 
 variable [Calls σ]
 
@@ -66,27 +73,27 @@ theorem row_placed {T : Type} {symbol : Nat} (sizes : Measures σ symbol) {r : R
   obtain ⟨_,p3,h3,run3⟩ := through run2 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   obtain ⟨rfl,t3⟩ := take_ok h3
   simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run3
-  obtain ⟨_,p4,h4,run4⟩ := through run3 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
+  obtain ⟨_,p4,h4,run4⟩ := through_ok run3 (fun _ _ => ⟨_,by simp only [uncurry,core.result.Result.ok,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   have t4 := align_ok h4
-  simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run4
+  simp only [uncurry,core.result.Result.ok,some_try,bind_ok,bind_tc_ok] at run4
   obtain ⟨_,p5,h5,run5⟩ := through run4 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   obtain ⟨rfl,t5⟩ := take_ok h5
   simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run5
-  obtain ⟨_,p6,h6,run6⟩ := through run5 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
+  obtain ⟨_,p6,h6,run6⟩ := through_ok run5 (fun _ _ => ⟨_,by simp only [uncurry,core.result.Result.ok,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   have t6 := align_ok h6
-  simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run6
+  simp only [uncurry,core.result.Result.ok,some_try,bind_ok,bind_tc_ok] at run6
   obtain ⟨_,p7,h7,run7⟩ := through run6 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   obtain ⟨rfl,t7⟩ := take_ok h7
   simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run7
-  obtain ⟨_,p8,h8,run8⟩ := through run7 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
+  obtain ⟨_,p8,h8,run8⟩ := through_ok run7 (fun _ _ => ⟨_,by simp only [uncurry,core.result.Result.ok,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   have t8 := align_ok h8
-  simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run8
+  simp only [uncurry,core.result.Result.ok,some_try,bind_ok,bind_tc_ok] at run8
   obtain ⟨_,p9,h9,run9⟩ := through run8 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   obtain ⟨rfl,t9⟩ := take_ok h9
   simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run9
-  obtain ⟨_,p10,h10,run10⟩ := through run9 (fun _ => ⟨_,by simp only [uncurry,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
+  obtain ⟨_,p10,h10,run10⟩ := through_ok run9 (fun _ _ => ⟨_,by simp only [uncurry,core.result.Result.ok,none_try,bind_ok,bind_tc_ok,none_out]; rfl⟩)
   have t10 := align_ok h10
-  simp only [uncurry,some_try,bind_ok,bind_tc_ok] at run10
+  simp only [uncurry,core.result.Result.ok,some_try,bind_ok,bind_tc_ok] at run10
   simp only [Result.ok.injEq,Prod.mk.injEq,Option.some.injEq] at run10
   obtain ⟨rfl,rfl⟩ := run10
   exact ⟨rfl,by rw [t1,v1],by rw [t2,v2],by rw [t4,t3,v3],by rw [t6,t5],by rw [t8,t7],by rw [t10,t9]⟩

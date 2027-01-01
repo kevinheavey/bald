@@ -8,7 +8,7 @@ import Mathlib.Data.Finset.Dedup
 open Aeneas Aeneas.Std Result
 open bald_gc_edges.walk
 namespace Walk
-variable {N S M E : Type} [DecidableEq N]
+variable {N S M E F : Type} [DecidableEq N]
 
 /-- `b` is reached from `a` along edges. -/
 def Reach (targets : N → List N) : N → N → Prop := Relation.ReflTransGen fun a b => b ∈ targets a
@@ -24,17 +24,17 @@ def reachAll (copies : core.marker.Copy N) (stack : Stack S N) (mark : core.ops.
 /-- `stack` takes back the item it was given last, `mark` says whether its section is new and keeps it, and `edges`
 reaches the targets of a section that it can read. It keeps a record of its calls. -/
 structure Contract (copies : core.marker.Copy N) (stack : Stack S N) (mark : core.ops.function.FnMut M N Bool)
-    (edges : Edges E N (Work S M)) (items : S → List N) (held : M → Finset N) (calls : E → List N) (reads : N → Bool)
+    (edges : Edges E N (Work S M) F) (items : S → List N) (held : M → Finset N) (calls : E → List N) (reads : N → Bool)
     (targets : N → List N) : Prop where
   push : ∀ s n, (items s).length < Std.Usize.max → ∃ s', stack.push s n = ok s' ∧ items s' = items s ++ [n]
   pop : ∀ s, ∃ s', stack.pop s = ok ((items s).getLast?,s') ∧ items s' = (items s).dropLast
   marks : ∀ m n, ∃ m', mark.call_mut m n = ok (decide (n ∉ held m),m') ∧ held m' = insert n (held m)
   follow : ∀ e n w, reads n → ∃ e', calls e' = calls e ++ [n] ∧
-    edges.follow e n w = (do let w' ← reachAll copies stack mark w (targets n); ok (some (),e',w'))
-  refuse : ∀ e n w, reads n = false → ∃ w' e', edges.follow e n w = ok (none,e',w')
+    edges.follow e n w = (do let w' ← reachAll copies stack mark w (targets n); ok (.Ok (),e',w'))
+  refuse : ∀ e n w, reads n = false → ∃ x w' e', edges.follow e n w = ok (.Err x,e',w')
 
 variable {copies : core.marker.Copy N} {stack : Stack S N} {mark : core.ops.function.FnMut M N Bool}
-  {edges : Edges E N (Work S M)} {items : S → List N} {held : M → Finset N} {calls : E → List N} {reads : N → Bool}
+  {edges : Edges E N (Work S M) F} {items : S → List N} {held : M → Finset N} {calls : E → List N} {reads : N → Bool}
   {targets : N → List N}
 
 /-- The queue holds distinct marked sections of the graph `all`. -/
@@ -144,8 +144,8 @@ private theorem walk (c : Contract copies stack mark edges items held calls read
     (small : all.card ≤ Std.Usize.max) (closed : ∀ n ∈ all, ∀ t ∈ targets n, t ∈ all) (w : Work S M) (e : E)
     (ready : Ready items held all w) (queued : ∀ n ∈ held w.mark, n ∈ items w.pending ∨ ∀ t ∈ targets n, t ∈ held w.mark) :
     expand stack edges w e ⦃ r => match r.1 with
-      | some _ => Closed held calls targets (held w.mark) (items w.pending) (calls e) r.2.1 r.2.2
-      | none => ∃ a ∈ held w.mark, ∃ n, Reach targets a n ∧ reads n = false ⦄ := by
+      | .Ok _ => Closed held calls targets (held w.mark) (items w.pending) (calls e) r.2.1 r.2.2
+      | .Err _ => ∃ a ∈ held w.mark, ∃ n, Reach targets a n ∧ reads n = false ⦄ := by
   unfold expand expand_loop
   apply loop.spec_decr_nat (fun p => 2 * (all \ held p.1.mark).card + (items p.1.pending).length)
     (fun p => ∃ seen, Between items held calls targets all (held w.mark) (items w.pending) (calls e) p.1 p.2 seen)
@@ -171,8 +171,9 @@ private theorem walk (c : Contract copies stack mark edges items held calls read
       obtain ⟨a,ha,path⟩ := b.reached n hn
       cases ok_ : reads n with
       | false =>
-        obtain ⟨u',x',run⟩ := c.refuse x n ⟨s',u.mark⟩ ok_
-        simp only [pop,run,bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual,uncurry,WP.spec_ok]
+        obtain ⟨y,u',x',run⟩ := c.refuse x n ⟨s',u.mark⟩ ok_
+        simp only [pop,run,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,bind_tc_ok,uncurry,WP.spec_ok]
         exact ⟨a,ha,n,path,ok_⟩
       | true =>
         have d := b.ready.distinct
@@ -185,7 +186,7 @@ private theorem walk (c : Contract copies stack mark edges items held calls read
         dsimp only at queue marks exact_
         rw [left] at queue
         obtain ⟨x',log,follow⟩ := c.follow x n ⟨s',u.mark⟩ ok_
-        simp only [pop,follow,run,bind_ok,core.option.Try.branch,uncurry,WP.spec_ok]
+        simp only [pop,follow,run,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,uncurry,WP.spec_ok]
         have grows : held u.mark ⊆ held u'.mark := by rw [marks]; exact Finset.subset_union_left
         refine ⟨⟨seen ++ [n],ready2,b.grows.trans grows,fun m hm => ?_,fun m hm => ?_,by rw [log,b.log,List.append_assoc],?_,fun m => ?_⟩,?_⟩
         · rw [marks,Finset.mem_union,List.mem_toFinset] at hm
@@ -232,20 +233,20 @@ theorem closure (c : Contract copies stack mark edges items held calls reads tar
     (small : all.card ≤ Std.Usize.max) (closed : ∀ n ∈ all, ∀ t ∈ targets n, t ∈ all) (w : Work S M) (e : E)
     (ready : Ready items held all w) (queued : ∀ n ∈ held w.mark, n ∈ items w.pending ∨ ∀ t ∈ targets n, t ∈ held w.mark)
     (readable : ∀ a ∈ held w.mark, ∀ n, Reach targets a n → reads n) :
-    ∃ w' e', expand stack edges w e = ok (some (),w',e') ∧
+    ∃ w' e', expand stack edges w e = ok (.Ok (),w',e') ∧
       Closed held calls targets (held w.mark) (items w.pending) (calls e) w' e' := by
   obtain ⟨⟨r,w',e'⟩,run,post⟩ := Straight.result (walk c small closed w e ready queued)
   cases r with
-  | some => exact ⟨w',e',run,post⟩
-  | none =>
+  | Ok => exact ⟨w',e',run,post⟩
+  | Err =>
     obtain ⟨a,ha,n,path,bad⟩ := post
     simp [readable a ha n path] at bad
 
 /-- A walk fails only at a section that it reached and could not read. -/
 theorem refused (c : Contract copies stack mark edges items held calls reads targets) {all : Finset N}
-    (small : all.card ≤ Std.Usize.max) (closed : ∀ n ∈ all, ∀ t ∈ targets n, t ∈ all) (w w' : Work S M) (e e' : E)
+    (small : all.card ≤ Std.Usize.max) (closed : ∀ n ∈ all, ∀ t ∈ targets n, t ∈ all) (w w' : Work S M) (e e' : E) (x : F)
     (ready : Ready items held all w) (queued : ∀ n ∈ held w.mark, n ∈ items w.pending ∨ ∀ t ∈ targets n, t ∈ held w.mark)
-    (failed : expand stack edges w e = ok (none,w',e')) :
+    (failed : expand stack edges w e = ok (.Err x,w',e')) :
     ∃ a ∈ held w.mark, ∃ n, Reach targets a n ∧ reads n = false := by
   have := walk c small closed w e ready queued
   rwa [failed,WP.spec_ok] at this

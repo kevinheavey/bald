@@ -190,7 +190,8 @@ fn rebuild(
         misses.iter(),
         direct.iter(),
         &mut encoded,
-    )?;
+    )
+    .ok()?;
     let keys = NameHashContext::default();
     if !keys.install(&CacheHeader::decode_name_hash_keys(data)?) {
         return None;

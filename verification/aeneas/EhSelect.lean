@@ -189,7 +189,9 @@ theorem copy_fde_ok (s : Selected) (data : Slice Std.U8) (l : Slice Rela) (sorte
     (order : fde.start.val + 8 ≤ fde.end.val) (inner : fde.end.val ≤ data.val.length)
     (room : Roomy (view s) (fde.end.val - fde.start.val) l.val.length) :
     ∃ o s', Selected.copy_fde s data l fde cie = ok (o,s') ∧
-      (view s).copyFde data.val l.val fde cie.val = o.map fun _ => view s' := by
+      (view s).copyFde data.val l.val fde cie.val = match o with
+        | .Ok _ => some (view s')
+        | .Err _ => none := by
   obtain ⟨m,copied,vm⟩ := copy_ok s data l sorted fde.start fde.end (by omega) inner room
   have there : (alloc.vec.Vec.len s.bytes).val = s.bytes.val.length := by simp
   obtain ⟨o,run,is⟩ := cie_pointer_exact (alloc.vec.Vec.len s.bytes) cie
@@ -218,19 +220,19 @@ theorem copy_fde_ok (s : Selected) (data : Slice Std.U8) (l : Slice Rela) (sorte
       have cut' : core.slice.index.SliceIndexRangeUsizeSlice.index_mut ⟨a,n⟩ m.bytes.slice = ok (hole,back) := cut
       simp only [alloc.vec.Vec.index_mut,cut',pure_tc_eq]; exact bind_ok ..
     have four : (LeFields.bytes x).val.length = 4 := LeFields.bytes_length x
-    refine ⟨some (),{ m with bytes := ⟨out⟩ },?_,?_⟩
+    refine ⟨.Ok (),{ m with bytes := ⟨out⟩ },?_,?_⟩
     · have wire : Array.to_slice (core.num.U32.to_le_bytes x) = LeFields.bytes x := rfl
-      simp only [Selected.copy_fde,copied,bind_ok,uncurry,run,core.option.Try.branch,a1,a2,b1,b2,lift,borrow,wire,put,result]
+      simp only [Selected.copy_fde,copied,bind_ok,uncurry,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,a1,a2,b1,b2,lift,borrow,wire,put,result]
     · have found : pointer s.bytes.val.length cie.val = some x := by
         rw [pointer,dite_eq_left fits]
         exact congrArg some (UScalar.eq_of_val_eq (by rw [is]; exact UScalar.ofNatCore_val_eq _))
-      simp only [Out.copyFde,Option.map_some]
+      simp only [Out.copyFde]
       rw [show (view s).bytes.length = s.bytes.val.length from rfl,found,Option.map_some,← vm]
       simp only [view,Option.some.injEq,Out.mk.injEq,and_self,and_true]
       rw [← mb]; exact (io.trans (by rw [av]; rfl)).symm
   · obtain rfl : o = none := by cases o <;> simp_all
-    refine ⟨none,m,?_,?_⟩
-    · simp only [Selected.copy_fde,copied,bind_ok,uncurry,run,core.option.Try.branch,core.option.FromResidual.from_residual]
+    refine ⟨.Err .Malformed,m,?_,?_⟩
+    · simp only [Selected.copy_fde,copied,bind_ok,uncurry,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok]
     · rw [Out.copyFde,show (view s).bytes.length = s.bytes.val.length from rfl,pointer,dite_eq_right fits]; rfl
 
 /-- Where the CIEs are. The first use of one copies it to the end of what is selected, and later uses find it there. -/
@@ -367,8 +369,8 @@ theorem tail_ok (agrees : Agrees sections lives places x section_of live at_) (l
     (ll : l.val = x.relocations) (sorted : Sorted l.val) (fde : Fde) (fits : Inside x fde) (f : Std.Usize) (s : Selected)
     (c : Std.Usize) (room : Roomy (view s) (fde.end.val - fde.start.val) l.val.length)
     (few : s.functions.val.length + 1 ≤ Std.Usize.max ∧ s.lsdas.val.length + 1 ≤ Std.Usize.max) :
-    ((view s).copyFde x.data x.relocations fde c.val = none ∧ ∃ s', Selected.copy_fde s data l fde c = ok (none,s')) ∨
-    ∃ s' functions tables m, Selected.copy_fde s data l fde c = ok (some (),s') ∧ alloc.vec.Vec.push s'.functions f = ok functions ∧
+    ((view s).copyFde x.data x.relocations fde c.val = none ∧ ∃ s' e, Selected.copy_fde s data l fde c = ok (.Err e,s')) ∨
+    ∃ s' functions tables m, Selected.copy_fde s data l fde c = ok (.Ok (),s') ∧ alloc.vec.Vec.push s'.functions f = ok functions ∧
       lsda_of sections l fde section_of = ok (x.table fde) ∧
       (x.table fde = none ∧ tables = s'.lsdas ∨ ∃ d, x.table fde = some d ∧ alloc.vec.Vec.push s'.lsdas d = ok tables) ∧
       (view s).copyFde x.data x.relocations fde c.val = some m ∧
@@ -377,10 +379,9 @@ theorem tail_ok (agrees : Agrees sections lives places x section_of live at_) (l
   obtain ⟨o,s',run,is⟩ := copy_fde_ok s data l sorted fde c fits.size (by rw [ld]; exact fits.inner) room
   rw [ld,ll] at is
   cases o with
-  | none => exact .inl ⟨is,s',run⟩
-  | some u =>
+  | Err e => exact .inl ⟨is,s',e,run⟩
+  | Ok u =>
     right
-    simp only [Option.map_some] at is
     obtain ⟨_,_,sf,st⟩ := copy_fde_size is
     replace sf : s'.functions.val.length = s.functions.val.length := by simpa [view] using congrArg List.length sf
     replace st : s'.lsdas.val.length = s.lsdas.val.length := by simpa [view] using congrArg List.length st
@@ -451,17 +452,17 @@ theorem body_ok (agrees : Agrees sections lives places x section_of live at_) (l
           obtain ⟨p,t',call,pv,kept⟩ := agrees.places.found t fde.cie (alloc.vec.Vec.len s.bytes) home known
           simp only [Input.keep,known]
           rcases tail_ok agrees ld ll sorted fde fits f s p ⟨by simp only [view]; omega,by simp only [view,List.length_map]; omega⟩
-            ⟨by omega,by omega⟩ with ⟨bad,s',run⟩ | ⟨s',functions,tables,m,run,push,found,last,good,is⟩
+            ⟨by omega,by omega⟩ with ⟨bad,s',_,run⟩ | ⟨s',functions,tables,m,run,push,found,last,good,is⟩
           · rw [← pv,bad]
             exact ⟨"a selected FDE cannot reach its CIE",by simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,ite_true,core.convert.IntoFrom.into,owned]⟩
+                call,bind_ok,uncurry,run,core.result.Result.is_err,ite_true,core.convert.IntoFrom.into,owned]⟩
           · rw [← pv,good]
             refine ⟨t',⟨s'.bytes,s'.relocations,functions,tables⟩,?_,kept,is⟩
             rcases last with ⟨no,rfl⟩ | ⟨d,yes,push'⟩
             · simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,Bool.false_eq_true,ite_false,push,found,no]
+                call,bind_ok,uncurry,run,core.result.Result.is_err,Bool.false_eq_true,ite_false,push,found,no]
             · simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,Bool.false_eq_true,ite_false,push,found,yes,push']
+                call,bind_ok,uncurry,run,core.result.Result.is_err,Bool.false_eq_true,ite_false,push,found,yes,push']
         | none =>
           obtain ⟨e,t',call,ev,kept⟩ := agrees.places.first t fde.cie (alloc.vec.Vec.len s.bytes) known
           have there : (alloc.vec.Vec.len s.bytes).val = s.bytes.val.length := by simp
@@ -480,18 +481,18 @@ theorem body_ok (agrees : Agrees sections lives places x section_of live at_) (l
           rw [← vs,show (view s).bytes.length = (alloc.vec.Vec.len s.bytes).val from there.symm]
           rcases tail_ok agrees ld ll sorted fde fits f s1 (alloc.vec.Vec.len s.bytes)
             ⟨by simp only [view]; omega,by simp only [view,List.length_map]; omega⟩ ⟨by omega,by omega⟩ with
-            ⟨bad,s',run⟩ | ⟨s',functions,tables,m,run,push,found,last,good,is⟩
+            ⟨bad,s',_,run⟩ | ⟨s',functions,tables,m,run,push,found,last,good,is⟩
           · rw [bad]
             exact ⟨"a selected FDE cannot reach its CIE",by simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,copied,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,ite_true,
+                call,bind_ok,uncurry,copied,run,core.result.Result.is_err,ite_true,
               core.convert.IntoFrom.into,owned]⟩
           · rw [good]
             refine ⟨t',⟨s'.bytes,s'.relocations,functions,tables⟩,?_,kept,is⟩
             rcases last with ⟨no,rfl⟩ | ⟨d,yes,push'⟩
             · simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,copied,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,Bool.false_eq_true,ite_false,push,found,no]
+                call,bind_ok,uncurry,copied,run,core.result.Result.is_err,Bool.false_eq_true,ite_false,push,found,no]
             · simp only [body,select_fdes_loop.body,adv,lift,go,first,r,agrees.owner,o,agrees.live,b,ite_true,ite_false,Bool.false_eq_true,
-                call,bind_ok,uncurry,copied,run,core.option.Option.is_none,Option.isNone_none,Option.isNone_some,Bool.false_eq_true,ite_false,push,found,yes,push']
+                call,bind_ok,uncurry,copied,run,core.result.Result.is_err,Bool.false_eq_true,ite_false,push,found,yes,push']
 
 theorem loop_ok (agrees : Agrees sections lives places x section_of live at_) (ld : data.val = x.data)
     (ll : l.val = x.relocations) (sorted : Sorted l.val) (w : Slice Fde) (fits : ∀ fde ∈ w.val, Inside x fde) (n : Nat) :

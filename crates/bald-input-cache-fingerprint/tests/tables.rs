@@ -58,7 +58,7 @@ fn patch_blob_plan_couples_validation_size_and_encoding() {
     };
     let plan = PatchBlobPlan::new(input).unwrap();
     let mut short = vec![0; plan.encoded_len() - 1];
-    assert!(plan.encode_into(&mut short).is_none());
+    assert!(plan.encode_into(&mut short).is_err());
     let mut exact = vec![0; plan.encoded_len()];
     plan.encode_into(&mut exact).unwrap();
     let decoded = decode_patch_blob(&exact).unwrap();

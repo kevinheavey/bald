@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-failure.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
 memchr.workspace = true

@@ -1,5 +1,6 @@
 //! What a library script asks for, collected from its parts.
 use crate::{Gather, Item, Word};
+use bald_failure::Failure;
 
 /// A file that INPUT or GROUP names.
 pub struct File {
@@ -35,11 +36,11 @@ pub struct Parts {
 impl Parts {
     /// Take a part of `text`, the file of this INCLUDE. None if a name is not
     /// UTF-8, or after 2^32 - 1 groups.
-    pub fn take(&mut self, include: Option<usize>, text: &[u8], item: Item) -> Option<()> {
+    pub fn take(&mut self, include: Option<usize>, text: &[u8], item: Item) -> Result<(), Failure> {
         match item {
-            Item::Group => self.groups = self.groups.checked_add(1)?,
+            Item::Group => self.groups = self.groups.checked_add(1).ok_or(Failure::DoesNotFit)?,
             Item::File(entry) => {
-                let name = spell(text, entry.name)?;
+                let name = spell(text, entry.name).ok_or(Failure::Malformed)?;
                 self.files.push(File {
                     name,
                     quoted: entry.quoted,
@@ -51,17 +52,20 @@ impl Parts {
             }
             Item::Format(others) => {
                 let others = match others {
-                    Some((big, little)) => Some((spell(text, big)?, spell(text, little)?)),
+                    Some((big, little)) => Some((
+                        spell(text, big).ok_or(Failure::Malformed)?,
+                        spell(text, little).ok_or(Failure::Malformed)?,
+                    )),
                     None => None,
                 };
                 self.formats.push(Format { files: self.files.len(), others });
             }
             Item::Arch => self.arch = true,
             Item::Target => self.target = true,
-            Item::Dir(dir) => self.dirs.push(spell(text, dir)?),
+            Item::Dir(dir) => self.dirs.push(spell(text, dir).ok_or(Failure::Malformed)?),
             Item::Include(_) => {}
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -91,9 +95,9 @@ impl<F: Files> Gather for Reader<F> {
     /// The number of an INCLUDE, from zero.
     type Source = usize;
 
-    fn take(&mut self, include: Option<&usize>, text: &[u8], item: Item) -> Option<()> {
+    fn take(&mut self, include: Option<&usize>, text: &[u8], item: Item) -> Result<(), Failure> {
         if let Item::Dir(dir) = item {
-            self.files.add(&spell(text, dir)?);
+            self.files.add(&spell(text, dir).ok_or(Failure::Malformed)?);
         }
         self.parts.take(include.copied(), text, item)
     }

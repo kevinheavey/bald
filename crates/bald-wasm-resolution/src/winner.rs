@@ -2,6 +2,7 @@
 use crate::definitions::Definitions;
 use crate::link::same_function_type;
 use crate::object::{Object, Symbol};
+use bald_failure::Failure;
 use bald_wasm_binary::Ref;
 use hashbrown::HashSet;
 
@@ -60,20 +61,20 @@ pub fn record_definition<'a>(
     objects: &[Object<'a>],
     rules: Rules<'_>,
     new: Ref,
-) -> Option<()> {
+) -> Result<(), Failure> {
     if objects[new.0].discarded(&objects[new.0].symbols[new.1]) {
-        return Some(());
+        return Ok(());
     }
     if slots.len() <= id {
         slots.resize(id + 1, None);
     }
     match &mut slots[id] {
         Some((_, old)) => {
-            *old = ordinary_winner(objects, rules, *old, new)?;
+            *old = ordinary_winner(objects, rules, *old, new).ok_or(Failure::Malformed)?;
         }
         slot @ None => *slot = Some((objects[new.0].symbols[new.1].name, new)),
     }
-    Some(())
+    Ok(())
 }
 
 /// As in wasm-ld, a definition met first keeps its name against an equally

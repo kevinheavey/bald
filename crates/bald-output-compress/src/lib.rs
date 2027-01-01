@@ -5,6 +5,7 @@ use bald_address_domains::FileOffset;
 use bald_elf_abi::Chdr;
 use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_ALLOC, SHF_COMPRESSED};
 use bald_error::InternalErrorExt as _;
+use bald_failure::Failure;
 use bald_input_cache_state as cache;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
@@ -252,15 +253,15 @@ fn assemble<'link>(
         apart &= previous_end <= job.output.start();
         previous_end = job.output.end();
     }
-    let copy = |par: &Par, job: &Job, dst: &mut [u8]| -> Option<()> {
-        let obj = files.get(job.section.file().index())?;
-        let src = obj.section_bytes(job.section.section().index()).ok()?;
+    let copy = |par: &Par, job: &Job, dst: &mut [u8]| -> Result<(), Failure> {
+        let obj = files.get(job.section.file().index()).ok_or(Failure::Malformed)?;
+        let src = obj.section_bytes(job.section.section().index()).map_err(|_| Failure::Malformed)?;
         let relaxed = layout.relocation.deletions.relaxed(job.section, src);
         if dst.len() != relaxed.len() {
-            return None;
+            return Err(Failure::Malformed);
         }
         copy_bytes(dst, &relaxed);
-        apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src).ok()
+        apply_relocations(par, job, dst, obj, resolution, &layout.relocation, src).map_err(|_| Failure::Malformed)
     };
     if apart && jobs.len() > 1 && scratch_len >= 256 << 10 {
         let mut rest = scratch.as_mut_slice();
@@ -274,12 +275,12 @@ fn assemble<'link>(
         par.iter(jobs)
             .zip(par.into_iter(destinations))
             .with_max_len(1)
-            .try_for_each_par(|par, (job, dst)| copy(par, job, dst).ok_or(()))
+            .try_for_each_par(|par, (job, dst)| copy(par, job, dst).map_err(|_| ()))
             .ok()?;
     } else {
         for job in jobs {
             let place = job.output.start() - output_offset..job.output.end() - output_offset;
-            copy(par, job, scratch.get_mut(place)?)?;
+            copy(par, job, scratch.get_mut(place)?).ok()?;
         }
     }
     if !is_merge {

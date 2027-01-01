@@ -4,6 +4,7 @@
 use crate::adjacent;
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
+use bald_failure::{Done, Failure::Unproven};
 use bald_icf_relocations::{field, preserved};
 use bald_icf_types::{Target, h, target_record::TargetBuilder};
 use bald_name_table::keyed::Keys;
@@ -29,7 +30,7 @@ pub fn hash(
     seed: &mut u64,
     targets: &mut TargetBuilder<'_>,
     resolve: impl Fn(&Rela) -> Option<Target>,
-) -> Option<()> {
+) -> Done {
     if fingerprint == 0 {
         scan::<false>(arch, bytes, relas, fingerprint, seed, targets, resolve)
     } else {
@@ -45,7 +46,7 @@ fn scan<const PRICED: bool>(
     seed: &mut u64,
     targets: &mut TargetBuilder<'_>,
     resolve: impl Fn(&Rela) -> Option<Target>,
-) -> Option<()> {
+) -> Done {
     // The fingerprint covers length, unchanged bytes, offsets and types.
     // Add each target and any surviving instruction bits left out by
     // the prefilter. Exact comparison still checks each original site.
@@ -63,9 +64,9 @@ fn scan<const PRICED: bool>(
             };
         }
         for rela in relas {
-            targets.push(resolve(&rela)?);
+            targets.push(resolve(&rela).ok_or(Unproven)?);
         }
-        return Some(());
+        return Ok(());
     }
     for rela in relas {
         let offset = rela.r_offset as usize;
@@ -81,10 +82,10 @@ fn scan<const PRICED: bool>(
             *seed = h(*seed, rela.r_offset);
             *seed = h(*seed, rela.rtype() as u64);
         }
-        targets.push(resolve(&rela)?);
+        targets.push(resolve(&rela).ok_or(Unproven)?);
     }
     if !PRICED {
         hash_bytes(keys, seed, &bytes[position.min(bytes.len())..]);
     }
-    Some(())
+    Ok(())
 }

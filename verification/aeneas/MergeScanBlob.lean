@@ -589,14 +589,14 @@ private theorem unroll_encode (e : Std.Usize) (it : core.slice.iter.Iter Sec) (b
 
 private theorem encode_loop (secs : Slice Sec) (width : Nat) (e : Std.Usize) (ss : List Sec) (real : ∀ s ∈ ss, Real s) (valid : ∀ s ∈ ss, Valid width s) :
     ∀ (k : Nat) (a : Std.Usize) (b : Slice Std.U8), secs.val.drop k = ss → e.val = ends a.val ss → b.val.length = e.val →
-      ∃ after, MergeScanEncodePlan.encode_into_loop ⟨secs,k⟩ e b a = ok (some (),after) ∧ after.val = paint b.val (places a.val ss) := by
+      ∃ after, MergeScanEncodePlan.encode_into_loop ⟨secs,k⟩ e b a = ok (.Ok (),after) ∧ after.val = paint b.val (places a.val ss) := by
   induction ss with
   | nil =>
     intro k a b h he _
     have : a = e := UScalar.eq_of_val_eq he.symm
     refine ⟨b,?_,rfl⟩
     rw [unroll_encode]
-    simp only [MergeScanEncodePlan.encode_into_loop.body,finished secs k h,core.bool.Bool.then_some,this,decide_true,ite_true,uncurry,bind_ok,bind_tc_ok]
+    simp only [MergeScanEncodePlan.encode_into_loop.body,finished secs k h,core.bool.Bool.then_some,core.option.Option.ok_or,this,decide_true,ite_true,uncurry,bind_ok,bind_tc_ok]
   | cons s ss ih =>
     intro k a b h he hb
     obtain ⟨step,h'⟩ := advance secs k s ss h
@@ -608,7 +608,7 @@ private theorem encode_loop (secs : Slice Sec) (width : Nat) (e : Std.Usize) (ss
       (by rw [eb,put_length _ _ _ fits,hb])
     refine ⟨after,?_,by rw [e',ea,eb]; rfl⟩
     rw [unroll_encode]
-    simp only [MergeScanEncodePlan.encode_into_loop.body,step,run,core.option.Try.branch,uncurry,bind_ok,bind_tc_ok]
+    simp only [MergeScanEncodePlan.encode_into_loop.body,step,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,bind_tc_ok]
     exact go
 
 /-- The table width, with the top bit set when every section carries second hashes. -/
@@ -616,7 +616,7 @@ def tag (width : Nat) (ss : List Sec) : Nat := width + if ss.all (·.hashed2) th
 
 /-- A buffer of another length stays as it was. -/
 theorem wrong_length (p : MergeScanEncodePlan) (b : Slice Std.U8) (h : b.val.length ≠ p.encoded_len.val) :
-    MergeScanEncodePlan.encode_into p b = ok (none,b) := by
+    MergeScanEncodePlan.encode_into p b = ok (.Err .DoesNotFit,b) := by
   have : (b.len != p.encoded_len) = true := bne_iff_ne.mpr fun e => h (congrArg UScalar.val e)
   unfold MergeScanEncodePlan.encode_into
   simp only [this,ite_true]
@@ -624,7 +624,7 @@ theorem wrong_length (p : MergeScanEncodePlan) (b : Slice Std.U8) (h : b.val.len
 /-- The encoder stores the head and then every section of the plan. -/
 theorem encode_exact (secs : Slice Sec) (n o : Std.U32) (e : Std.Usize) (b : Slice Std.U8) (some_ : secs.val ≠ []) (real : ∀ s ∈ secs.val, Real s)
     (valid : ∀ s ∈ secs.val, Valid o.val s) (small : o.val < 2 ^ 31) (fits : e.val = ends 8 secs.val) (size : b.val.length = e.val) :
-    ∃ after, MergeScanEncodePlan.encode_into ⟨secs,n,o,e⟩ b = ok (some (),after) ∧
+    ∃ after, MergeScanEncodePlan.encode_into ⟨secs,n,o,e⟩ b = ok (.Ok (),after) ∧
       after.val = paint (put b.val 0 (word n.val ++ word (tag o.val secs.val))) (places 8 secs.val) := by
   have room := ends_ge secs.val 8
   have l1 := word_length n.val
@@ -656,7 +656,7 @@ theorem encode_exact (secs : Slice Sec) (n o : Std.U32) (e : Std.Usize) (b : Sli
     (by rw [joined,put_length _ _ _ (by rw [List.length_append]; omega),size])
   refine ⟨after,?_,by rw [ea,joined]; rfl⟩
   unfold MergeScanEncodePlan.encode_into core.slice.Slice.is_empty
-  simp only [same,bne_self_eq_false,Bool.false_eq_true,ite_false,full,decide_false,lift,run1,wt,run2,core.option.Try.branch,
+  simp only [same,bne_self_eq_false,Bool.false_eq_true,ite_false,full,decide_false,lift,run1,wt,run2,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,core.slice.Slice.iter,uncurry,bind_ok,bind_tc_ok]
   exact go
 

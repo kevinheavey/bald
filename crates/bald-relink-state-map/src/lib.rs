@@ -6,6 +6,7 @@ mod bounded;
 mod pages;
 #[cfg(test)]
 mod tests;
+use bald_failure::Failure;
 use bald_par::Lazy;
 use bald_relink_reuse::{Key, Session};
 use base::{Base, Branch};
@@ -172,30 +173,30 @@ impl<'a> Tree<'a> {
         }
         self.base_get(base, key)
     }
-    pub fn set(&mut self, key: u128, value: Option<&[u8]>) -> Option<()> {
-        if self.get(key)?.as_deref() == value {
-            return Some(());
+    pub fn set(&mut self, key: u128, value: Option<&[u8]>) -> Result<(), Failure> {
+        if self.get(key).ok_or(Failure::Malformed)?.as_deref() == value {
+            return Ok(());
         }
         if let Some(value) = value
             && let Some(bytes) = self.load(self.root)
             && let Some(bytes) = base::replace(&bytes, key, value)
         {
             self.root = self.store(bytes);
-            return Some(());
+            return Ok(());
         }
-        let (base, delta) = self.roots()?;
+        let (base, delta) = self.roots().ok_or(Failure::Malformed)?;
         let value = match value {
             Some(bytes) if !bytes.is_empty() => Some(self.store(bytes.to_vec())),
-            Some(_) => return None,
+            Some(_) => return Err(Failure::Malformed),
             None => None,
         };
-        let delta = self.insert(delta, key, value, 0)?;
+        let delta = self.insert(delta, key, value, 0).ok_or(Failure::Malformed)?;
         let mut overlay = Vec::with_capacity(33);
         overlay.push(2);
         overlay.extend_from_slice(&base);
         overlay.extend_from_slice(&delta);
         self.root = self.store(overlay);
-        Some(())
+        Ok(())
     }
     fn insert(&mut self, root: Id, key: u128, value: Option<Id>, depth: u16) -> Option<Id> {
         if depth > 128 {
@@ -254,8 +255,8 @@ impl<'a> Tree<'a> {
         let Some(keys) = KeyInterval::new(low, high) else { return Some(Vec::new()) };
         let (base, delta) = self.roots()?;
         let mut items = BTreeMap::new();
-        self.range_base(base, &keys, &mut items, 0)?;
-        self.range_delta(delta, &keys, &mut items, 0)?;
+        self.range_base(base, &keys, &mut items, 0).ok()?;
+        self.range_delta(delta, &keys, &mut items, 0).ok()?;
         Some(items.into_iter().collect())
     }
     fn base_get(&self, mut root: Id, key: u128) -> Option<Option<Arc<[u8]>>> {
@@ -295,16 +296,22 @@ impl<'a> Tree<'a> {
         }
         None
     }
-    fn range_base(&self, root: Id, keys: &KeyInterval, out: &mut BTreeMap<u128, Arc<[u8]>>, depth: u16) -> Option<()> {
+    fn range_base(
+        &self,
+        root: Id,
+        keys: &KeyInterval,
+        out: &mut BTreeMap<u128, Arc<[u8]>>,
+        depth: u16,
+    ) -> Result<(), Failure> {
         if root == empty() {
-            return Some(());
+            return Ok(());
         }
         if depth > 128 {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let bytes = self.load(root)?;
+        let bytes = self.load(root).ok_or(Failure::Malformed)?;
         if bytes.first() == Some(&6) {
-            let index = self.index(root, &bytes)?;
+            let index = self.index(root, &bytes).ok_or(Failure::Malformed)?;
             let first = index.0.partition_point(|row| pages::Index::entry(row).1 < keys.low);
             for row in &index.0[first..] {
                 let (start, _, child) = pages::Index::entry(row);
@@ -313,20 +320,20 @@ impl<'a> Tree<'a> {
                 }
                 self.range_base(child, keys, out, depth + 1)?;
             }
-            return Some(());
+            return Ok(());
         }
         if bytes.first() == Some(&1) {
-            let base = Base::new(&bytes)?;
+            let base = Base::new(&bytes).ok_or(Failure::Malformed)?;
             let first = base.rows.partition_point(|row| Base::key(row) < keys.low);
             for row in &base.rows[first..] {
                 let key = Base::key(row);
                 if key >= keys.high {
                     break;
                 }
-                out.insert(key, Arc::from(base.value(row)?));
+                out.insert(key, Arc::from(base.value(row).ok_or(Failure::Malformed)?));
             }
         } else {
-            let branch = Branch::new(&bytes)?;
+            let branch = Branch::new(&bytes).ok_or(Failure::Malformed)?;
             if keys.low < branch.pivot {
                 self.range_base(branch.left, keys, out, depth + 1)?;
             }
@@ -334,22 +341,28 @@ impl<'a> Tree<'a> {
                 self.range_base(branch.right, keys, out, depth + 1)?;
             }
         }
-        Some(())
+        Ok(())
     }
-    fn range_delta(&self, root: Id, keys: &KeyInterval, out: &mut BTreeMap<u128, Arc<[u8]>>, depth: u16) -> Option<()> {
+    fn range_delta(
+        &self,
+        root: Id,
+        keys: &KeyInterval,
+        out: &mut BTreeMap<u128, Arc<[u8]>>,
+        depth: u16,
+    ) -> Result<(), Failure> {
         if root == empty() {
-            return Some(());
+            return Ok(());
         }
         if depth > 128 {
-            return None;
+            return Err(Failure::Malformed);
         }
-        let bytes = self.load(root)?;
-        match Node::new(&bytes)? {
+        let bytes = self.load(root).ok_or(Failure::Malformed)?;
+        match Node::new(&bytes).ok_or(Failure::Malformed)? {
             Node::Leaf { key, value } => {
                 if keys.low <= key && key < keys.high {
                     match value {
                         Some(id) => {
-                            out.insert(key, self.load(id)?);
+                            out.insert(key, self.load(id).ok_or(Failure::Malformed)?);
                         }
                         None => {
                             out.remove(&key);
@@ -366,7 +379,7 @@ impl<'a> Tree<'a> {
                 }
             }
         }
-        Some(())
+        Ok(())
     }
 }
 #[derive(Clone, Copy)]

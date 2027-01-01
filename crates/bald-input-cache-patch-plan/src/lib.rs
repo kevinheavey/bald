@@ -7,6 +7,7 @@ use bald_elf_types::{
     Arch, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_PREL32, R_AARCH64_PREL64, R_RISCV_32, R_RISCV_32_PCREL,
     R_RISCV_64, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32,
 };
+use bald_failure::Failure;
 use bald_incremental_slots::checked_incremental_slot;
 use bald_input_cache_fingerprint::{PatchBlobView, PatchHashFieldOffsets, decode_patch_blob};
 use bald_input_cache_patch::{
@@ -468,7 +469,7 @@ fn rerouted(
     blob_offset: usize,
     incremental: bool,
     (additional_checks, route_changes): (&mut Vec<(usize, u32)>, &mut Vec<bald_elf_incr_route::Change>),
-) -> Option<()> {
+) -> Result<(), Failure> {
     let id = SectionId::from_usize_unchecked(target);
     let sec = &fp.secs[target];
     let deleted = pb.deletions.get(&id);
@@ -479,14 +480,14 @@ fn rerouted(
         || deleted.is_some()
         || pb.jobs.get(&id).is_none_or(|&(_, size)| size != sec.body.len as u64)
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     // Fixed coordinates and identical scalar windows need no slot
     // slack: this path changes only relocation metadata, including
     // data fields that materialize an indirect target address.
-    let snapshot = pb.relocation_snapshot(id)?;
-    let new = sec.rela.as_ref()?.bytes(data)?;
-    let changes = bald_elf_incr_route::scalar_changes(fp.arch, snapshot.bytes, new)?;
+    let snapshot = pb.relocation_snapshot(id).ok_or(Failure::Unproven)?;
+    let new = sec.rela.as_ref().ok_or(Failure::Unproven)?.bytes(data).ok_or(Failure::Unproven)?;
+    let changes = bald_elf_incr_route::scalar_changes(fp.arch, snapshot.bytes, new).ok_or(Failure::Unproven)?;
     route_checks(changes, blob_offset, target as u32, snapshot.offset, (additional_checks, route_changes))
 }
 
@@ -498,25 +499,31 @@ fn route_checks(
     section: u32,
     snapshot: usize,
     (additional_checks, route_changes): (&mut Vec<(usize, u32)>, &mut Vec<bald_elf_incr_route::Change>),
-) -> Option<()> {
+) -> Result<(), Failure> {
     for change in changes {
         let ordinal = change.ordinal;
-        let at = blob_offset.checked_add(snapshot)?.checked_add((ordinal as usize).checked_mul(24)?)?.checked_add(8)?;
+        let at = blob_offset
+            .checked_add(snapshot)
+            .ok_or(Failure::DoesNotFit)?
+            .checked_add((ordinal as usize).checked_mul(24).ok_or(Failure::DoesNotFit)?)
+            .ok_or(Failure::DoesNotFit)?
+            .checked_add(8)
+            .ok_or(Failure::DoesNotFit)?;
         word_checks(at, change.words, change.mask, additional_checks)?;
         route_changes.push(bald_elf_incr_route::Change { blob_offset, section, ordinal });
     }
-    Some(())
+    Ok(())
 }
 
 /// The words of a record at `at` that `mask` names.
 #[inline(always)]
-fn word_checks(at: usize, words: [u32; 4], mask: u8, checks: &mut Vec<(usize, u32)>) -> Option<()> {
+fn word_checks(at: usize, words: [u32; 4], mask: u8, checks: &mut Vec<(usize, u32)>) -> Result<(), Failure> {
     for (i, word) in words.into_iter().enumerate() {
         if mask & (1 << i) != 0 {
-            checks.push((at.checked_add(i * 4)?, word));
+            checks.push((at.checked_add(i * 4).ok_or(Failure::DoesNotFit)?, word));
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// Add a section to a sorted list, once.
@@ -693,16 +700,16 @@ fn relocation_parts(
     incremental: bool,
     (additional_checks, route_changes): (&mut Vec<(usize, u32)>, &mut Vec<bald_elf_incr_route::Change>),
     (drifted, parts): (&mut Vec<SectionId>, &mut Vec<PatchSec>),
-) -> Option<()> {
+) -> Result<(), Failure> {
     for i in tables {
         let section = SectionId::from_usize_unchecked(i);
-        let target = fp.rela_target[i]?.index();
+        let target = fp.rela_target[i].ok_or(Failure::Unproven)?.index();
         if !resized[target] {
             let changes = (&mut *additional_checks, &mut *route_changes);
             rerouted(pb, fp, data, target, blob_offset, incremental, changes)?;
             insert_section(drifted, SectionId::from_usize_unchecked(target));
         }
-        let hash_fields = pb.hash_field_offsets(section)?;
+        let hash_fields = pb.hash_field_offsets(section).ok_or(Failure::Unproven)?;
         parts.push(refreshed(
             hash_fields.section.map(|offset| blob_offset + offset),
             fp.secs[i].sechash,
@@ -710,7 +717,7 @@ fn relocation_parts(
             fp.secs[i].winhash,
         ));
     }
-    Some(())
+    Ok(())
 }
 
 /// One part for each unwind record that the output has, and that kept its place in the input.
@@ -723,16 +730,16 @@ fn frame_parts(
     hash_fields: &PatchHashFieldOffsets,
     blob_offset: usize,
     parts: &mut Vec<PatchSec>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     for (nf, of) in records.iter().zip(&pb.fdes) {
         if nf.in_off != of.in_off || nf.len != of.len {
-            return None;
+            return Err(Failure::Unproven);
         }
         let Some(out_off) = of.out_off else {
             continue; // not emitted (function gc'd): nothing to repair
         };
         let (in_off, len) = (nf.in_off as usize, nf.len as usize);
-        let windows = frame_windows(relas, in_off, len)?;
+        let windows = frame_windows(relas, in_off, len).ok_or(Failure::Unproven)?;
         let (section_hash, window_hash) = new_hashes(pb, i, sec, hash_fields, blob_offset);
         parts.push(PatchSec {
             output: Some(OutputPatch {
@@ -745,7 +752,7 @@ fn frame_parts(
             window_hash,
         });
     }
-    Some(())
+    Ok(())
 }
 
 /// The sizes of symbols that changed with the sections that they are in, and what the cache then holds.
@@ -786,14 +793,14 @@ fn unwind_parts(
     (pb, fp, data, output): (&PatchBlobView, &Fingerprint, &[u8], &[u8]),
     blob_offset: usize,
     parts: &mut Vec<PatchSec>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     if deletes_code(pb) {
-        return None;
+        return Err(Failure::Unproven);
     }
-    let eh_shndx = pb.eh_shndx?;
+    let eh_shndx = pb.eh_shndx.ok_or(Failure::Unproven)?;
     let i = eh_shndx.index();
-    let hash_fields = pb.hash_field_offsets(eh_shndx)?;
-    let eh = fp.eh.as_ref()?;
+    let hash_fields = pb.hash_field_offsets(eh_shndx).ok_or(Failure::Unproven)?;
+    let eh = fp.eh.as_ref().ok_or(Failure::Unproven)?;
     // The output's FDE bytes are the input's verbatim except the fields
     // the linker writes: the CIE-pointer at record+4 and every
     // relocated field (pc_begin, LSDA pointer). So the repair is a
@@ -806,7 +813,7 @@ fn unwind_parts(
     // layout keeps fixed.
     if !pb.incremental || eh.shndx != eh_shndx || eh.struct_hash != pb.eh_struct_hash || eh.fdes.len() != pb.fdes.len()
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     let sec = &fp.secs[i];
     // Relocation identity: the .rela.eh_frame section must be
@@ -815,24 +822,24 @@ fn unwind_parts(
     if let Some(j) = (0..fp.secs.len()).find(|&j| fp.rela_target[j].is_some_and(|target| target.index() == i))
         && fp.secs[j].sechash != pb.sechash[j]
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     // Per-FDE restore windows from the CURRENT relas (verified equal to
     // the old): field offsets are record-relative.
     let relas = match &sec.rela {
-        Some(rela) => frame_fields(fp.arch, rela.bytes(data)?)?,
+        Some(rela) => frame_fields(fp.arch, rela.bytes(data).ok_or(Failure::Unproven)?).ok_or(Failure::Unproven)?,
         None => Vec::new(),
     };
     let records = eh.fdes.iter().zip(&pb.fdes).filter_map(|(new, old)| {
         let at = sec.body.offset + new.in_off as usize;
         Some((old.out_off?, data.get(at..at + new.len as usize)?))
     });
-    bald_elf_replace_eh::ranges::fit(output, records).then_some(())?;
+    bald_elf_replace_eh::ranges::fit(output, records).then_some(()).ok_or(Failure::Unproven)?;
     frame_parts(pb, (i, sec), &eh.fdes, &relas, &hash_fields, blob_offset, parts)?;
     // All FDEs skipped (nothing emitted): still refresh the hashes.
     let (section_hash, window_hash) = new_hashes(pb, i, sec, &hash_fields, blob_offset);
     parts.push(PatchSec { output: None, section_hash, window_hash });
-    Some(())
+    Ok(())
 }
 
 /// Shape-check one changed object against its cached fingerprint and build
@@ -887,14 +894,15 @@ pub fn build_patch_file(
         cached.incremental,
         changes,
         (&mut drifted, &mut secs),
-    )?;
+    )
+    .ok()?;
     if plan.symbols {
         let commits = symbol_part((&pb, &fp, &data, output), &patched, patch_blob_file_off, &mut secs)?;
         symbol_sizes_changed = !commits.is_empty();
         symsize_commits.extend(commits);
     }
     if plan.frames {
-        unwind_parts((&pb, &fp, &data, output), patch_blob_file_off, &mut secs)?;
+        unwind_parts((&pb, &fp, &data, output), patch_blob_file_off, &mut secs).ok()?;
     }
     Some(PatchFile {
         protected_tails,

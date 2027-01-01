@@ -6,6 +6,7 @@ use bald_elf_types::{
     EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS,
     STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
 };
+use bald_failure::Failure;
 
 /// The supported sections have ordinary script placement, and each nonempty
 /// one is checked separately for a name witnessing its previous presence.
@@ -76,24 +77,24 @@ pub fn edge<N: Copy>(
     local: impl FnOnce(usize) -> Option<N>,
     global: impl FnOnce(usize) -> Option<N>,
     ask: &mut (impl FnMut(N) + ?Sized),
-) -> Option<()> {
+) -> Result<(), Failure> {
     use bald_elf_types::{R_X86_64_64, R_X86_64_PLT32};
     if !matches!(row.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_64) {
-        return None;
+        return Err(Failure::Unproven);
     }
     let index = row.sym as usize;
-    let symbol = symbols.get(index)?;
+    let symbol = symbols.get(index).ok_or(Failure::Unproven)?;
     if symbol.binding() == STB_LOCAL {
         if !symbol.in_section() {
-            return None;
+            return Err(Failure::Unproven);
         }
-        ask(local(symbol.shndx as usize)?);
+        ask(local(symbol.shndx as usize).ok_or(Failure::Unproven)?);
     } else if let Some(target) = global(index) {
         ask(target);
     } else if symbol.binding() != STB_WEAK || symbol.shndx != 0 {
-        return None;
+        return Err(Failure::Unproven);
     }
-    Some(())
+    Ok(())
 }
 
 /// The strong alias and the independent section witness name the same live

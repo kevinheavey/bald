@@ -8,5 +8,8 @@ version = "3.2.0"
 edition.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+bald-failure.workspace = true
+
 [lints]
 workspace = true

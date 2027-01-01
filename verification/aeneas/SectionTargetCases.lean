@@ -8,8 +8,8 @@ namespace SectionTargetCases
 def symbol (binding : Std.U8) (section_ : Std.U32) : bald_elf_replace_elf.Symbol :=
   ⟨0#u32,match binding with | 0#uscalar => 0#u8 | 1#uscalar => 16#u8 | _ => 32#u8,0#u8,section_,0#u64,0#u64⟩
 def table : List bald_elf_replace_elf.Symbol := [symbol 0#u8 1#u32,symbol 2#u8 1#u32,symbol 1#u8 2#u32,symbol 1#u8 0#u32]
-def keep : core.ops.function.FnMut (List (Nat × Nat)) Target (Option Unit) :=
-  let f := fun l t => (some (),l ++ [match t with | .Section n => (0,n.val) | .Name n => (1,n.val)])
+def keep : core.ops.function.FnMut (List (Nat × Nat)) Target (core.result.Result Unit bald_failure.Failure) :=
+  let f := fun l t => (.Ok (),l ++ [match t with | .Section n => (0,n.val) | .Name n => (1,n.val)])
   ⟨⟨fun l t => ok (f l t).1⟩,fun l t => ok (f l t)⟩
 
 /-- What the callback hears of one relocation: 0 with a section, or 1 with a symbol. -/

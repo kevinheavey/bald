@@ -157,13 +157,13 @@ fn publish_table(
     // advertised size and would miss the entries past it.
     let size = blob.len() as u64;
     let at = u64::from(section.offset);
-    overlay.write_apart(par, at, &blob).ok_or("__unwind_info lies outside the file")?;
-    overlay.zero(at + size, section.extent.allocated() - size).ok_or("__unwind_info lies outside the file")?;
+    overlay.write_apart(par, at, &blob).map_err(|_| "__unwind_info lies outside the file")?;
+    overlay.zero(at + size, section.extent.allocated() - size).map_err(|_| "__unwind_info lies outside the file")?;
     let header = section_header(image, &section.segname, &section.sectname).ok_or("missing __unwind_info header")?;
     let advertised = overlay.peek(header + 40, 8).and_then(|bytes| read_u64_le(&bytes, 0));
     let advertised = advertised.ok_or("the __unwind_info header cannot be read")?;
     if size > advertised {
-        overlay.write(header + 40, &size.to_le_bytes()).ok_or("__unwind_info header cannot be updated")?;
+        overlay.write(header + 40, &size.to_le_bytes()).map_err(|_| "__unwind_info header cannot be updated")?;
     }
     Ok(())
 }

@@ -31,7 +31,7 @@ pub fn live(
     let mut live = vec![false; object.elf.sections.len()];
     let mut mark = |section| live.get_mut(section).is_some_and(|slot| !std::mem::replace(slot, true));
     let pending: Vec<_> = roots.into_iter().filter(|&root| mark(root)).collect();
-    bald_gc_edges::walk::drain(pending, mark, |section, visit| {
+    let Ok(()) = bald_gc_edges::walk::drain(pending, mark, |section, visit| {
         let siblings = object.group_of[section].filter(|&group| !std::mem::replace(&mut expanded_groups[group], true));
         let relocations = object.relocations_of(par, section);
         let targets = relocations.iter().filter(|rela| follows(rela.sym as usize)).filter_map(|rela| {
@@ -47,7 +47,7 @@ pub fn live(
                 visit(target);
             }
         }
-        Some(())
+        Ok::<_, std::convert::Infallible>(())
     });
     live
 }

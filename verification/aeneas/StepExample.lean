@@ -110,7 +110,7 @@ def step : Step := ⟨data,.Normal,4096#u64,false,4206584#u64,12280#u64,4206592#
 
 theorem coherent : Relr.Dynamic.Place.Coherent (SectionStep.config step) (SectionStep.cursors step) := by unfold Relr.Dynamic.Place.Coherent; decide +kernel
 
-theorem example_step : ∃ t, place_label step false = ok (some (),t) ∧ t.section.addr = 4206592#u64 ∧ t.address.val = 4206616 ∧
+theorem example_step : ∃ t, place_label step false = ok (.Ok (),t) ∧ t.section.addr = 4206592#u64 ∧ t.address.val = 4206616 ∧
     Relr.Dynamic.Place.Monotone (SectionStep.cursors step) (SectionStep.cursors t) := by
   obtain ⟨t,run,at_,-,stop,-⟩ := SectionStep.lands_at_cursors step (by decide) (by decide) (by decide) rfl rfl rfl (by decide) (by decide) (by decide)
   exact ⟨t,run,at_,stop,(SectionStep.placed_safely step t false (by decide) coherent run).2.2.2.2⟩

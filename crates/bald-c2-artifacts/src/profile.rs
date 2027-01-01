@@ -80,7 +80,7 @@ pub fn history(
     let mut history = History::default();
     for (offset, len) in ranges {
         for start in (0..len).step_by(64 * 1024) {
-            history.feed(&file.range(offset + start, (len - start).min(64 * 1024))?)?;
+            history.feed(&file.range(offset + start, (len - start).min(64 * 1024))?).ok()?;
         }
     }
     let runs = history.finish()?;
@@ -92,7 +92,7 @@ pub fn history(
             data.extend_from_slice(stamp);
             data.extend_from_slice(id);
         }
-        entry.save(database, &data);
+        let _ = entry.save(database, &data);
     }
     Some(runs)
 }

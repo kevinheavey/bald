@@ -4,6 +4,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SCN_LNK_COMDAT, IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
 };
+use bald_failure::Failure;
 use bald_pe_incr_state::state::name_key;
 use bald_relink_reuse::Key;
 #[inline]
@@ -23,23 +24,23 @@ pub struct Namespace {
     pub common: Vec<u128>,
     pub guard: [u8; 16],
 }
-fn eligible(object: &CoffObject<'_>) -> Option<()> {
+fn eligible(object: &CoffObject<'_>) -> Result<(), Failure> {
     let command_line = bald_coff_types::SyntheticObject::CommandLine.is(&object.name);
     if !command_line
         && object.directives().any(|(name, value)| !name.eq_ignore_ascii_case(b"aligncomm") || value.is_none())
     {
-        return None;
+        return Err(Failure::Unproven);
     }
     for (si, header) in object.sections.iter().enumerate() {
         if header.characteristics & IMAGE_SCN_LNK_COMDAT != 0 {
-            return None;
+            return Err(Failure::Unproven);
         }
         let name = object.section_name_at(si);
         if name != b".drectve"
             && (name.contains(&b'$')
                 || matches!(name, b".tls" | b".CRT" | b".pdata" | b".xdata" | b".llvm.call-graph-profile"))
         {
-            return None;
+            return Err(Failure::Unproven);
         }
         if object.is_droppable_section(si) {
             continue;
@@ -47,16 +48,16 @@ fn eligible(object: &CoffObject<'_>) -> Option<()> {
         // A private section-relative reference can denote the end of an empty
         // contribution, whose neighbour changes when archive members commute.
         for relocation in object.relocs(si).filter(|r| r.rtype != 0) {
-            let target = object.symbols.get(relocation.symbol.index())?;
+            let target = object.symbols.get(relocation.symbol.index()).ok_or(Failure::Unproven)?;
             if target.storage_class != IMAGE_SYM_CLASS_EXTERNAL && target.section_number != IMAGE_SYM_ABSOLUTE {
-                return None;
+                return Err(Failure::Unproven);
             }
         }
     }
-    Some(())
+    Ok(())
 }
 pub fn parse(object: &CoffObject<'_>) -> Option<Namespace> {
-    eligible(object)?;
+    eligible(object).ok()?;
     let mut strong = Vec::new();
     let mut common = Vec::new();
     for symbol in object.symbols.iter() {

@@ -54,14 +54,10 @@ private theorem bit (mask : Std.U8) (i : Std.Usize) (low : i.val < 4) {b x : Std
     · exact ok_injective (h.trans rfl)
     · rw [small 3#usize 3#u32 rfl] at h; exact (ok_injective h).trans (by decide)
 
-/-- Go on behind a `?` on an option in the body of a loop: without a value, the loop ends without an answer. -/
+/-- Go on behind a `?` in the body of a loop: without a value, the loop ends without an answer. -/
 local macro "checked" er:ident "then" run:ident "as" x:ident e:ident : tactic => `(tactic| (
-  step_ $er as o $e
-  rcases o with _ | $x <;> (step_ $er as c ec; have ec := ok_injective ec; subst ec; dsimp only at $er:ident)
+  tried $er as $x $e
   on_goal 1 => (
-    step_ $er as o ec
-    have ec := ok_injective ec
-    subst ec
     cases ok_injective $er
     simp at $run:ident)))
 
@@ -83,7 +79,7 @@ private theorem four (i : Std.Usize) (low : i.val < 4) {x : Std.Usize} {r : Resu
   rw [this,v]; exact Nat.mul_comm _ _
 
 private theorem words_loop (at_ : Std.Usize) (mask : Std.U8) : ∀ (ws : List Std.U32) (n : Std.Usize) (checks all : alloc.vec.Vec (Std.Usize × Std.U32)), n.val + ws.length = 4 →
-    word_checks_loop ⟨⟨ws⟩,n⟩ at_ mask checks = ok (some (),all) → seen all.val = seen checks.val ++ named at_.val mask.val n.val ws := by
+    word_checks_loop ⟨⟨ws⟩,n⟩ at_ mask checks = ok (.Ok (),all) → seen all.val = seen checks.val ++ named at_.val mask.val n.val ws := by
   intro ws
   induction ws with
   | nil =>
@@ -132,7 +128,7 @@ private theorem words_loop (at_ : Std.Usize) (mask : Std.U8) : ∀ (ws : List St
       rw [rest,named,ite_eq_right yes,mv]; simp
 
 theorem word_checks_sound {at_ : Std.Usize} {words : Std.Array Std.U32 4#usize} {mask : Std.U8} {checks all : alloc.vec.Vec (Std.Usize × Std.U32)}
-    (run : word_checks at_ words mask checks = ok (some (),all)) : seen all.val = seen checks.val ++ named at_.val mask.val 0 words.val := by
+    (run : word_checks at_ words mask checks = ok (.Ok (),all)) : seen all.val = seen checks.val ++ named at_.val mask.val 0 words.val := by
   unfold word_checks at run
   step_ run as ii ei
   step_ run as it et
@@ -149,7 +145,7 @@ def renamed (table : Nat) (changes : List bald_elf_incr_route.ScalarChange) : Li
 
 private theorem routes_loop (blob snapshot : Std.Usize) (section_ : Std.U32) {i : alloc.vec.into_iter.IntoIter bald_elf_incr_route.ScalarChange} {cs}
     (it : (core.iter.traits.iterator.IteratorVecIntoIter bald_elf_incr_route.ScalarChange).Yields i cs) :
-    ∀ checks routes all more, route_checks_loop i blob section_ snapshot checks routes = ok (some (),all,more) →
+    ∀ checks routes all more, route_checks_loop i blob section_ snapshot checks routes = ok (.Ok (),all,more) →
       seen all.val = seen checks.val ++ renamed (blob.val + snapshot.val) cs := by
   induction it with
   | nil stop =>
@@ -178,20 +174,10 @@ private theorem routes_loop (blob snapshot : Std.Usize) (section_ : Std.U32) {i 
     checked er then run as v3 e3
     checked er then run as v4 e4
     step_ er as ⟨o,checks'⟩ e5
-    cases o with
-    | none =>
-      step_ er as x ex
-      obtain rfl := ok_injective ex
-      dsimp only at er
-      step_ er as x ex
-      obtain rfl := ok_injective ex
-      cases ok_injective er
+    went er by o
+    · cases ok_injective er
       simp at run
-    | some u =>
-      step_ er as x ex
-      obtain rfl := ok_injective ex
-      dsimp only at er
-      step_ er as routes' ex
+    · step_ er as routes' ex
       cases ok_injective er
       have place : v4.val = blob.val + snapshot.val + 24 * c.ordinal.val + 8 := by
         rw [added e4,added e3,added e1,multiplied e2,Std.U32.cast_Usize_val_eq]
@@ -200,7 +186,7 @@ private theorem routes_loop (blob snapshot : Std.Usize) (section_ : Std.U32) {i 
       simp [renamed]
 
 /-- **Each word that a change names is written**, and `route_checks` writes nothing else. -/
-theorem route_checks_sound {changes} {blob snapshot : Std.Usize} {section_ : Std.U32} {checks routes all more} (run : route_checks changes blob section_ snapshot (checks,routes) = ok (some (),all,more)) :
+theorem route_checks_sound {changes} {blob snapshot : Std.Usize} {section_ : Std.U32} {checks routes all more} (run : route_checks changes blob section_ snapshot (checks,routes) = ok (.Ok (),all,more)) :
     seen all.val = seen checks.val ++ renamed (blob.val + snapshot.val) changes.val := by
   unfold route_checks at run
   step_ run as it ei

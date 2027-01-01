@@ -12,8 +12,8 @@ def buffer : Slice Std.U8 := Array.to_slice (Array.repeat 32#usize 0#u8)
 /-- The word at `k` of an import stub, or none if the encoder refuses it. -/
 def stub (arch : bald_macho_core.Arch) (at_ slot : Std.U64) (k : Nat) : Option (Option Nat) :=
   match (encode_stub buffer arch 0#usize at_ slot).match with
-  | .ok (some _,out) => some (some (word out.val k))
-  | .ok (none,_) => some none
+  | .ok (.Ok _,out) => some (some (word out.val k))
+  | .ok (.Err _,_) => some none
   | _ => none
 
 def StubPages := stub .Arm64 0x7ffffffffffff000#u64 0x8000000000000000#u64 0

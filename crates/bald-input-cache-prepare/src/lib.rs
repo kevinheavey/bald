@@ -1,3 +1,4 @@
+use bald_failure::Failure;
 use bald_input_cache_fingerprint::geometry::Placement;
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
 use bald_input_cache_records::Record;
@@ -32,17 +33,17 @@ impl Prepared<'_> {
         }
     }
 
-    pub fn encode_into(&self, record: &Record<'_>, output: OutputGeometry, bytes: &mut [u8]) -> Option<()> {
+    pub fn encode_into(&self, record: &Record<'_>, output: OutputGeometry, bytes: &mut [u8]) -> Result<(), Failure> {
         match self {
             Self::Encoded(encoded) if encoded.len() == bytes.len() => {
                 bytes.copy_from_slice(encoded);
-                Some(())
+                Ok(())
             }
-            Self::Encoded(_) => None,
+            Self::Encoded(_) => Err(Failure::DoesNotFit),
             Self::Deferred { fingerprint, len } if *len == bytes.len() => {
-                plan(record, fingerprint, output)?.encode_into(bytes)
+                plan(record, fingerprint, output).ok_or(Failure::DoesNotFit)?.encode_into(bytes)
             }
-            Self::Deferred { .. } => None,
+            Self::Deferred { .. } => Err(Failure::DoesNotFit),
             Self::Placed(old) => {
                 bald_input_cache_fingerprint::geometry::write_placement(old, &placement(record, output), bytes)
             }
@@ -115,8 +116,7 @@ pub fn fresh(
         Prepared::Deferred { fingerprint: Box::new(fingerprint), len }
     } else {
         let mut bytes = vec![0; len];
-        plan.encode_into(&mut bytes)
-            .ok_or_else(|| std::io::Error::other("patch cache write diverged from its plan"))?;
+        plan.encode_into(&mut bytes).map_err(|_| std::io::Error::other("patch cache write diverged from its plan"))?;
         Prepared::Encoded(bytes)
     };
     Ok((Some(prepared), sized))

@@ -7,6 +7,7 @@ use bald_eh_frame_read::{
     entry_at,
 };
 use bald_elf_replace_elf::{Rela, u16_at, u32_at, u64_at};
+use bald_failure::Failure;
 use rustc_hash::FxHashMap;
 
 const PCREL: u8 = 0x10;
@@ -60,15 +61,15 @@ fn width(encoding: u8) -> Option<usize> {
     }
 }
 
-fn skip_encoded(data: &[u8], at: &mut usize, encoding: u8) -> Option<()> {
+fn skip_encoded(data: &[u8], at: &mut usize, encoding: u8) -> Result<(), Failure> {
     match encoding & 0x0f {
         0x01 | 0x09 => {
-            uleb(data, at)?;
-            Some(())
+            uleb(data, at).ok_or(Failure::Malformed)?;
+            Ok(())
         }
         _ => {
-            *at = at.checked_add(width(encoding)?)?;
-            (data.get(..*at).is_some()).then_some(())
+            *at = at.checked_add(width(encoding).ok_or(Failure::Malformed)?).ok_or(Failure::DoesNotFit)?;
+            (data.get(..*at).is_some()).then_some(()).ok_or(Failure::Malformed)
         }
     }
 }
@@ -104,7 +105,7 @@ fn parse_fde(data: &[u8], at: usize, end: usize, cie_at: usize, cie: Cie) -> Res
         let aug_end = after + length;
         if let Some(encoding) = cie.lsda.filter(|&e| e != OMIT && length > 0) {
             let mut stop = after;
-            skip_encoded(&data[..aug_end], &mut stop, encoding).ok_or("an FDE LSDA exceeds its augmentation")?;
+            skip_encoded(&data[..aug_end], &mut stop, encoding).map_err(|_| "an FDE LSDA exceeds its augmentation")?;
             lsda = Some((after, encoding));
         }
     }
@@ -207,38 +208,50 @@ fn move_records(
     let mut out = data.to_vec();
     let delta = from.wrapping_sub(to) as i64;
     for (at, encoding) in personalities {
-        move_field(&mut out, at, encoding, false, delta)?;
+        move_field(&mut out, at, encoding, false, delta).ok()?;
     }
     for fde in fdes {
-        move_field(&mut out, fde.begin, fde.encoding, false, delta)?;
+        move_field(&mut out, fde.begin, fde.encoding, false, delta).ok()?;
         if let Some((at, encoding)) = fde.lsda {
-            move_field(&mut out, at, encoding, true, delta)?;
+            move_field(&mut out, at, encoding, true, delta).ok()?;
         }
     }
     Some(out)
 }
 
 /// Keep what the pointer at `at` names when its section moves by `-delta`.
-fn move_field(out: &mut [u8], at: usize, encoding: u8, lsda: bool, delta: i64) -> Option<()> {
+fn move_field(out: &mut [u8], at: usize, encoding: u8, lsda: bool, delta: i64) -> Result<(), Failure> {
     if encoding & 0x70 != PCREL {
-        return Some(());
+        return Ok(());
     }
-    let value = rebased(read(out, at, encoding)?, lsda, delta)?;
+    let value = rebased(read(out, at, encoding).ok_or(Failure::Malformed)?, lsda, delta).ok_or(Failure::Malformed)?;
     store(out, at, encoding, value)
 }
 
 /// Write a fixed-width field that [`read`] gives back as `value`.
-fn store(data: &mut [u8], at: usize, encoding: u8, value: i64) -> Option<()> {
-    let field = data.get_mut(at..)?;
+fn store(data: &mut [u8], at: usize, encoding: u8, value: i64) -> Result<(), Failure> {
+    let field = data.get_mut(at..).ok_or(Failure::Malformed)?;
     match encoding & 0x0f {
-        0x02 => *field.first_chunk_mut::<2>()? = u16::try_from(value).ok()?.to_le_bytes(),
-        0x0a => *field.first_chunk_mut::<2>()? = i16::try_from(value).ok()?.to_le_bytes(),
-        0x03 => *field.first_chunk_mut::<4>()? = u32::try_from(value).ok()?.to_le_bytes(),
-        0x0b => *field.first_chunk_mut::<4>()? = i32::try_from(value).ok()?.to_le_bytes(),
-        0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>()? = value.to_le_bytes(),
-        _ => return None,
+        0x02 => {
+            *field.first_chunk_mut::<2>().ok_or(Failure::Malformed)? =
+                u16::try_from(value).map_err(|_| Failure::DoesNotFit)?.to_le_bytes()
+        }
+        0x0a => {
+            *field.first_chunk_mut::<2>().ok_or(Failure::Malformed)? =
+                i16::try_from(value).map_err(|_| Failure::DoesNotFit)?.to_le_bytes()
+        }
+        0x03 => {
+            *field.first_chunk_mut::<4>().ok_or(Failure::Malformed)? =
+                u32::try_from(value).map_err(|_| Failure::DoesNotFit)?.to_le_bytes()
+        }
+        0x0b => {
+            *field.first_chunk_mut::<4>().ok_or(Failure::Malformed)? =
+                i32::try_from(value).map_err(|_| Failure::DoesNotFit)?.to_le_bytes()
+        }
+        0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>().ok_or(Failure::Malformed)? = value.to_le_bytes(),
+        _ => return Err(Failure::Malformed),
     }
-    Some(())
+    Ok(())
 }
 
 /// A zero LSDA means the function has no exception table. For other
@@ -249,7 +262,7 @@ fn rebased(value: i64, lsda: bool, delta: i64) -> Option<i64> {
 }
 
 /// Empty an FDE's address range, so no unwinder takes it for its function.
-pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
+pub fn empty(data: &mut [u8], fde: &Fde) -> Result<(), Failure> {
     store(data, fde.range, fde.encoding, 0)
 }
 
@@ -348,11 +361,11 @@ impl Selected {
     }
 
     /// Copy an FDE whose CIE is at `cie`, if it can reach it there.
-    fn copy_fde(&mut self, data: &[u8], sorted: &[Rela], fde: &Fde, cie: usize) -> Option<()> {
+    fn copy_fde(&mut self, data: &[u8], sorted: &[Rela], fde: &Fde, cie: usize) -> Result<(), Failure> {
         let at = self.copy(data, sorted, fde.start, fde.end);
-        let pointer = cie_pointer(at, cie)?;
+        let pointer = cie_pointer(at, cie).ok_or(Failure::Malformed)?;
         self.bytes[at + 4..at + 8].copy_from_slice(&pointer.to_le_bytes());
-        Some(())
+        Ok(())
     }
 }
 
@@ -386,7 +399,7 @@ fn select_fdes(
             CiePlacement::Placed(at) => at,
             CiePlacement::CopyThrough(end) => selected.copy(data, sorted, fde.cie, end),
         };
-        if selected.copy_fde(data, sorted, fde, cie_at).is_none() {
+        if selected.copy_fde(data, sorted, fde, cie_at).is_err() {
             return Err("a selected FDE cannot reach its CIE".into());
         }
         selected.functions.push(function);
@@ -399,22 +412,26 @@ fn select_fdes(
 
 /// Append the nonempty FDEs to a header being rebuilt or updated. Both
 /// callers discard the table if a record cannot be decoded.
-pub fn append_header_entries(frames: &Frames<'_>, frame_address: u64, table: &mut Vec<(u64, u64)>) -> Option<()> {
+pub fn append_header_entries(
+    frames: &Frames<'_>,
+    frame_address: u64,
+    table: &mut Vec<(u64, u64)>,
+) -> Result<(), Failure> {
     let data = frames.data;
     for fde in &frames.fdes {
-        if range_of(data, fde)? != 0 {
-            let pc = initial_location(data, fde, frame_address)?;
-            table.push((pc, frame_address.checked_add(fde.start as u64)?));
+        if range_of(data, fde).ok_or(Failure::Malformed)? != 0 {
+            let pc = initial_location(data, fde, frame_address).ok_or(Failure::Malformed)?;
+            table.push((pc, frame_address.checked_add(fde.start as u64).ok_or(Failure::DoesNotFit)?));
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// `.eh_frame_hdr` for `frames`, its section loaded at `frame_address`, the
 /// header itself at `address`: every FDE with a non-empty range, sorted.
 pub fn header(par: &bald_par::Par, frames: &Frames<'_>, frame_address: u64, address: u64) -> Option<Vec<u8>> {
     let mut table = Vec::new();
-    append_header_entries(frames, frame_address, &mut table)?;
+    append_header_entries(frames, frame_address, &mut table).ok()?;
     par.sort_unstable(table.as_mut_slice());
     encode_header(&table, frame_address, address)
 }

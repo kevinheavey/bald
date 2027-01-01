@@ -39,14 +39,14 @@ theorem Ahead.more {T : Type} {back : core.slice.iter.IterMut T → core.slice.i
   rw [h _ (by simpa [put,Slice.setAtNat] using e)]
   simp [put,Slice.setAtNat,drop_set _ _ _ (e ▸ lt)]
 
-/-- A loop that changes one element after another by `R`, and may give up in between. -/
-theorem each {T : Type} (s : Slice T) (R : T → T → Prop)
+/-- A loop that changes one element after another by `R`, and may fail in between. -/
+theorem each {T ε : Type} (s : Slice T) (R : T → T → Prop)
     {body : core.slice.iter.IterMut T × (core.slice.iter.IterMut T → core.slice.iter.IterMut T) →
-      Result (ControlFlow (core.slice.iter.IterMut T × (core.slice.iter.IterMut T → core.slice.iter.IterMut T)) (Option Unit × core.slice.iter.IterMut T))}
+      Result (ControlFlow (core.slice.iter.IterMut T × (core.slice.iter.IterMut T → core.slice.iter.IterMut T)) (core.result.Result Unit ε × core.slice.iter.IterMut T))}
     (step : ∀ i back, Gives (body (⟨s,i⟩,back)) fun r => match r with
       | cont y => ∃ a b, s.val[i]? = some a ∧ R a b ∧ y = (⟨s,i+1⟩,fun t => back (put i t (some b)))
-      | done r => r.1 = some () → s.val.length ≤ i ∧ r.2 = back ⟨s,i⟩) :
-    Gives (loop body (⟨s,0⟩,fun x => x)) fun r => r.1 = some () → List.Forall₂ R s.val r.2.slice.val := by
+      | done r => r.1 = .Ok () → s.val.length ≤ i ∧ r.2 = back ⟨s,i⟩) :
+    Gives (loop body (⟨s,0⟩,fun x => x)) fun r => r.1 = .Ok () → List.Forall₂ R s.val r.2.slice.val := by
   refine Gives.loops (fun x => x.1.slice = s ∧ ∃ out, List.Forall₂ R (s.val.take x.1.i) out ∧ Ahead x.2 x.1.i s.val.length out) ?_ ⟨rfl,[],by simp,Ahead.start _⟩
   rintro ⟨⟨s',i⟩,back⟩ ⟨rfl,out,made,returns⟩
   refine (step i back).imp ?_
@@ -60,8 +60,8 @@ theorem each {T : Type} (s : Slice T) (R : T → T → Prop)
     rw [List.take_succ_eq_append_getElem lt,at_]
     exact List.rel_append made (.cons rel .nil)
   | done r =>
-    intro some_
-    obtain ⟨past,e⟩ := h some_
+    intro fine
+    obtain ⟨past,e⟩ := h fine
     rw [e,returns ⟨s',i⟩ rfl]
     dsimp only at made ⊢
     rw [List.take_of_length_le past] at made

@@ -85,15 +85,15 @@ theorem rebased_ok (src dst : Std.U64) (f : Field) (was delta : Std.I64)
 theorem move_field_ok (src dst : Std.U64) (s : Slice Std.U8) (i : Std.Usize) (e : Std.U8) (table : Bool) (delta : Std.I64)
     (gap : delta.val = Int.bmod ((src.val : Int) - dst.val) (2^64)) :
     ∃ o out, move_field s i e table delta = ok (o,out) ∧
-      ((o = some () ∧ out.val.length = s.val.length ∧ Moves src.val dst.val ⟨i.val,e.val,table⟩ s.val out.val) ∨
-       (o = none ∧ ∀ out', ¬Moves src.val dst.val ⟨i.val,e.val,table⟩ s.val out')) := by
+      ((o = .Ok () ∧ out.val.length = s.val.length ∧ Moves src.val dst.val ⟨i.val,e.val,table⟩ s.val out.val) ∨
+       ((∃ e, o = .Err e) ∧ ∀ out', ¬Moves src.val dst.val ⟨i.val,e.val,table⟩ s.val out')) := by
   by_cases r : e.val / 16 % 8 = 1
   · have relative : (⟨i.val,e.val,table⟩ : Field).relative := r
     obtain ⟨o,run,is⟩ := read_ok s i e
     cases o with
     | none =>
-      refine ⟨none,s,?_,.inr ⟨rfl,fun out' h => ?_⟩⟩
-      · simp [move_field,lift,(kind e).mpr r,run,core.option.Try.branch,core.option.FromResidual.from_residual]
+      refine ⟨.Err .Malformed,s,?_,.inr ⟨⟨_,rfl⟩,fun out' h => ?_⟩⟩
+      · simp [move_field,lift,(kind e).mpr r,run,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
       · simp only [Moves,relative,ite_true] at h
         obtain ⟨was,_,h,_⟩ := h
         rw [← is] at h; simp at h
@@ -102,8 +102,8 @@ theorem move_field_ok (src dst : Std.U64) (s : Slice Std.U8) (i : Std.Usize) (e 
       obtain ⟨o,run',names⟩ := rebased_ok src dst ⟨i.val,e.val,table⟩ was delta gap
       cases o with
       | none =>
-        refine ⟨none,s,?_,.inr ⟨rfl,fun out' h => ?_⟩⟩
-        · simp [move_field,lift,(kind e).mpr r,run,run',core.option.Try.branch,core.option.FromResidual.from_residual]
+        refine ⟨.Err .Malformed,s,?_,.inr ⟨⟨_,rfl⟩,fun out' h => ?_⟩⟩
+        · simp [move_field,lift,(kind e).mpr r,run,run',core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
         · simp only [Moves,relative,ite_true] at h
           obtain ⟨was',now,h,n,k,sg,_,fm,fits,_⟩ := h
           rw [is] at h; cases h
@@ -111,7 +111,7 @@ theorem move_field_ok (src dst : Std.U64) (s : Slice Std.U8) (i : Std.Usize) (e 
       | some now =>
         obtain ⟨⟨o,out⟩,put,done⟩ := Straight.result (store_ok s i e now)
         refine ⟨o,out,?_,?_⟩
-        · simp [move_field,lift,(kind e).mpr r,run,run',core.option.Try.branch,put]
+        · simp [move_field,lift,(kind e).mpr r,run,run',core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,put]
         · rcases done with ⟨a,len,b⟩ | ⟨a,_,b⟩
           · refine .inl ⟨a,len,?_⟩
             simp only [Moves,relative,ite_true]
@@ -123,7 +123,7 @@ theorem move_field_ok (src dst : Std.U64) (s : Slice Std.U8) (i : Std.Usize) (e 
             have same := names_one n names (fits_wide fm fits) (to64 now).1
             exact ⟨k,sg,fm,same ▸ fits,room⟩
   · have fixed : ¬(⟨i.val,e.val,table⟩ : Field).relative := r
-    refine ⟨some (),s,?_,.inl ⟨rfl,rfl,by simp [Moves,fixed]⟩⟩
+    refine ⟨.Ok (),s,?_,.inl ⟨rfl,rfl,by simp [Moves,fixed]⟩⟩
     simp only [move_field,lift,bind_ok,bne_iff_ne.mpr (mt (kind e).mp r),ite_true]
 
 /-- Fields that move one after another. -/
@@ -170,13 +170,13 @@ theorem frames_move (src dst : Std.U64) (delta : Std.I64) (gap : delta.val = Int
     rw [List.drop_eq_getElem_cons lt,List.flatMap_cons]
     generalize fdes.val[i] = fde at adv
     obtain ⟨o,mid,run,done⟩ := move_field_ok src dst out.slice fde.begin fde.encoding false delta gap
-    rcases done with ⟨rfl,_,first⟩ | ⟨rfl,refused⟩
+    rcases done with ⟨rfl,_,first⟩ | ⟨⟨_,rfl⟩,refused⟩
     · cases table : fde.lsda with
       | none =>
         obtain ⟨o,run',is⟩ := ih (i+1) (by omega) ⟨mid⟩
         refine ⟨o,?_,?_⟩
         · have step : move_records_loop0_loop0.body delta ⟨fdes,i⟩ out = ok (.cont (⟨fdes,i+1⟩,⟨mid⟩)) := by
-            simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch,table]
+            simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch,table]
           rw [move_records_loop0_loop0,loop.eq_1]
           simp only [step,bind_ok]
           exact run'
@@ -189,11 +189,11 @@ theorem frames_move (src dst : Std.U64) (delta : Std.I64) (gap : delta.val = Int
             exact is new b
       | some p =>
         obtain ⟨o,mid',run2,done⟩ := move_field_ok src dst mid p.1 p.2 true delta gap
-        rcases done with ⟨rfl,_,second⟩ | ⟨rfl,refused⟩
+        rcases done with ⟨rfl,_,second⟩ | ⟨⟨_,rfl⟩,refused⟩
         · obtain ⟨o,run',is⟩ := ih (i+1) (by omega) ⟨mid'⟩
           refine ⟨o,?_,?_⟩
           · have step : move_records_loop0_loop0.body delta ⟨fdes,i⟩ out = ok (.cont (⟨fdes,i+1⟩,⟨mid'⟩)) := by
-              simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch,table,run2]
+              simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch,table,run2]
             rw [move_records_loop0_loop0,loop.eq_1]
             simp only [step,bind_ok]
             exact run'
@@ -207,7 +207,7 @@ theorem frames_move (src dst : Std.U64) (delta : Std.I64) (gap : delta.val = Int
               exact is new c
         · refine ⟨none,?_,?_⟩
           · rw [move_records_loop0_loop0,loop.eq_1]
-            simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch,table,run2,
+            simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch,table,run2,
               core.option.FromResidual.from_residual]
           · simp only [pointers,table,List.cons_append,List.nil_append]
             rintro new (⟨⟩ | ⟨a,⟨⟩ | ⟨b,c⟩⟩)
@@ -215,7 +215,7 @@ theorem frames_move (src dst : Std.U64) (delta : Std.I64) (gap : delta.val = Int
             exact refused _ b
     · refine ⟨none,?_,?_⟩
       · rw [move_records_loop0_loop0,loop.eq_1]
-        simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch,
+        simp only [move_records_loop0_loop0.body,uncurry,adv,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch,
           core.option.FromResidual.from_residual]
       · simp only [pointers,List.cons_append]
         rintro new (⟨⟩ | ⟨a,b⟩)
@@ -248,11 +248,11 @@ theorem persons_move {I : Type} (it : core.iter.traits.iterator.Iterator I (Std.
     intro out
     rename_i s t x xs _
     obtain ⟨o,mid,run,done⟩ := move_field_ok src dst out.slice x.1 x.2 false delta gap
-    rcases done with ⟨rfl,_,first⟩ | ⟨rfl,refused⟩
+    rcases done with ⟨rfl,_,first⟩ | ⟨⟨_,rfl⟩,refused⟩
     · obtain ⟨o,run',is⟩ := ih ⟨mid⟩
       refine ⟨o,?_,?_⟩
       · have step : move_records_loop0.body it fdes delta s out = ok (.cont (t,⟨mid⟩)) := by
-          simp only [move_records_loop0.body,uncurry,h,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch]
+          simp only [move_records_loop0.body,uncurry,h,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch]
         rw [move_records_loop0,loop.eq_1]
         simp only [step,bind_ok]
         exact run'
@@ -264,7 +264,7 @@ theorem persons_move {I : Type} (it : core.iter.traits.iterator.Iterator I (Std.
           exact is new b
     · refine ⟨none,?_,?_⟩
       · rw [move_records_loop0,loop.eq_1]
-        simp only [move_records_loop0.body,uncurry,h,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.option.Try.branch,
+        simp only [move_records_loop0.body,uncurry,h,bind_ok,lift,alloc.vec.Vec.deref_mut,run,core.result.Result.ok,core.option.Try.branch,
           core.option.FromResidual.from_residual]
       · rintro new (⟨⟩ | ⟨a,b⟩)
         exact refused _ a
@@ -365,8 +365,8 @@ theorem targets_kept {src dst : Nat} {fs : List Field} {data out : List Std.U8} 
 
 /-- An emptied FDE has a zero range, which leaves it out of the table, and no other byte changes. -/
 theorem range_emptied (data : Slice Std.U8) (fde : Fde) : ∃ r out, empty data fde = ok (r,out) ∧
-    ((r = some () ∧ Stored data.val fde.range.val fde.encoding.val 0 out.val ∧ field out.val fde.range.val fde.encoding.val = some 0) ∨
-     (r = none ∧ out = data ∧ field data.val fde.range.val fde.encoding.val = none)) := by
+    ((r = .Ok () ∧ Stored data.val fde.range.val fde.encoding.val 0 out.val ∧ field out.val fde.range.val fde.encoding.val = some 0) ∨
+     ((∃ e, r = .Err e) ∧ out = data ∧ field data.val fde.range.val fde.encoding.val = none)) := by
   obtain ⟨⟨r,out⟩,run,is⟩ := Straight.result (store_ok data fde.range fde.encoding 0#i64)
   refine ⟨r,out,run,?_⟩
   rcases is with ⟨a,_,b⟩ | ⟨a,b,c⟩

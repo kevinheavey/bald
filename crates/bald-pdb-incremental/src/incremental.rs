@@ -98,7 +98,7 @@ pub fn prepare_with_aliases(
         Some(file) => reader.with_file(file),
         None => reader,
     };
-    reader.unaliased().context("aliased MSF")?;
+    reader.unaliased().ok().context("aliased MSF")?;
     let stream = |i| reader.stream(par, i)?.context("missing PDB stream");
     // The streams a patch appends to (types, ids, global symbols) are read
     // with room to grow, so appending does not copy them whole.

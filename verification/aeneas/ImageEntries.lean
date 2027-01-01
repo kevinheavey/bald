@@ -94,7 +94,7 @@ theorem path_last (p : Nat) (l : List (Record σ)) : pathAt p l l.length = paths
 theorem entries_loop (records : Slice (Record σ)) (rows : Slice (Row T)) (same : records.val.length = rows.val.length) (p : Nat)
     (small : ∀ (i : Nat) r row, records.val[i]? = some r → rows.val[i]? = some row → Narrow r row) (behind : entryAt rows.val.length ≤ p) :
     ∀ (n : Nat) (i path : Std.Usize) (d : Slice Std.U8), rows.val.length - i.val = n → i.val ≤ rows.val.length → path.val = pathAt p records.val i.val → pathsEnd p records.val ≤ d.val.length →
-      ∃ e, write_entries_loop ⟨⟨⟨records,i.val⟩,⟨rows,i.val⟩⟩,i⟩ d path = ok (some (),e) ∧
+      ∃ e, write_entries_loop ⟨⟨⟨records,i.val⟩,⟨rows,i.val⟩⟩,i⟩ d path = ok (.Ok (),e) ∧
         (∀ (j : Nat) r row, i.val ≤ j → records.val[j]? = some r → rows.val[j]? = some row → Written e.val j r row (pathAt p records.val j)) ∧
         Only (fun k => (entryAt i.val ≤ k ∧ k < entryAt rows.val.length) ∨ (pathAt p records.val i.val ≤ k ∧ k < pathsEnd p records.val)) d.val e.val := by
   intro n
@@ -150,7 +150,7 @@ theorem entries_loop (records : Slice (Record σ)) (rows : Slice (Row T)) (same 
       have len : core.str.Str.len r.path = ok (Slice.len r.path) := rfl
       dsimp only
       unfold write_entries_loop.body
-      follow [↓known next,↓known made,↓known run1,↓known (some_try a),↓known len,↓known cut,↓known (CacheEncode.branch_some t),↓known bytes,↓known copy,↓known plus2,↓known wrap2,kept]
+      follow [↓known next,↓known made,↓known run1,↓known len,↓known cut,↓known (CacheEncode.allow_some t),↓known (CacheEncode.pass_ok t),↓known bytes,↓known copy,↓known plus2,↓known wrap2,kept]
     · intro k r' row' lo at_r at_w
       by_cases same_ : k = i.val
       · subst same_
@@ -170,7 +170,7 @@ theorem entries_loop (records : Slice (Record σ)) (rows : Slice (Row T)) (same 
 /-- **Every entry and every path is written.** The rest of the file stays as it was. -/
 theorem entries_written (records : Slice (Record σ)) (rows : Slice (Row T)) (d : Slice Std.U8) (paths : Std.Usize) (same : records.val.length = rows.val.length)
     (small : ∀ (i : Nat) r row, records.val[i]? = some r → rows.val[i]? = some row → Narrow r row) (behind : entryAt rows.val.length ≤ paths.val) (room : pathsEnd paths.val records.val ≤ d.val.length) :
-    ∃ e, write_entries d records rows paths = ok (some (),e) ∧
+    ∃ e, write_entries d records rows paths = ok (.Ok (),e) ∧
       (∀ (i : Nat) r row, records.val[i]? = some r → rows.val[i]? = some row → Written e.val i r row (pathAt paths.val records.val i)) ∧
       Only (fun k => (8456 ≤ k ∧ k < entryAt rows.val.length) ∨ (paths.val ≤ k ∧ k < pathsEnd paths.val records.val)) d.val e.val := by
   obtain ⟨e,run,all,new⟩ := entries_loop records rows same paths.val small behind _ 0#usize paths d rfl (Nat.zero_le _) (by simp [pathAt,pathsEnd]) room

@@ -6,7 +6,7 @@ namespace ObjectPlacesCases
 
 /-- Every foreign type is a range here: a `Taken` is the last range that it got. -/
 abbrev Range := Std.U64 × Std.U64
-instance : Foreign Range := by constructor <;> first | exact Range | exact fun _ => Range
+instance : Foreign Range := by constructor <;> first | exact Range | exact fun _ => Range | exact fun _ _ => Range
 /-- Questions are answered with yes, `stays` gives the address 100, and `push` keeps the new range. The thread-local block has 5 bytes,
 aligned to 8, and a segment is empty from the number of bytes that it is asked for. -/
 instance : Calls Range := by

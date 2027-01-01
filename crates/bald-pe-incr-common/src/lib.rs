@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 pub mod codec;
 pub mod storage;
+use bald_failure::Failure;
 use bald_pe_incr_model::OutputState;
 use bald_relink_reason::{Decline, Kind};
 use bald_relink_reuse::{Key, Session};
@@ -105,40 +106,49 @@ pub fn load(session: &Session, generation: [u8; 16], name: u128) -> Option<Arena
 /// Cold COMMONs have exactly their selected size; subsequent native growth
 /// reserves spare room only for the changed binding. Full links save the same
 /// session after all derived records are staged.
-pub fn record(session: &Session, generation: [u8; 16], prepared: &bald_pe_write_prepare::Prepared<'_>) -> Option<()> {
+pub fn record(
+    session: &Session,
+    generation: [u8; 16],
+    prepared: &bald_pe_write_prepare::Prepared<'_>,
+) -> Result<(), Failure> {
     let symbols = &prepared.symbols;
     let Some(index) = symbols.common_out else {
-        return Some(());
+        return Ok(());
     };
-    let source = prepared.outsecs.get(index.index())?;
+    let source = prepared.outsecs.get(index.index()).ok_or(Failure::Malformed)?;
     let index = prepared.canonical(index);
-    let output = prepared.outsecs.get(index.index())?;
+    let output = prepared.outsecs.get(index.index()).ok_or(Failure::Malformed)?;
     if output.rva == 0 || source.rva == 0 {
-        return None;
+        return Err(Failure::Malformed);
     }
-    let base = source.rva.checked_sub(output.rva)?;
+    let base = source.rva.checked_sub(output.rva).ok_or(Failure::DoesNotFit)?;
     let mut rows = Vec::with_capacity(symbols.common_place.len());
     for (&name, &offset) in &symbols.common_place {
-        let at = symbols.common_spans.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
+        let at = symbols.common_spans.binary_search_by_key(&offset, |&(at, _)| at).map_err(|_| Failure::Malformed)?;
         let size = symbols.common_spans[at].1;
-        let offset = base.checked_add(offset)?;
-        let end = offset.checked_add(size)?;
+        let offset = base.checked_add(offset).ok_or(Failure::DoesNotFit)?;
+        let end = offset.checked_add(size).ok_or(Failure::DoesNotFit)?;
         if size == 0 || end > output.size {
-            return None;
+            return Err(Failure::Malformed);
         }
         // Preserve the strongest actual alignment of this original address.
         // New selected alignments are independently checked before slot reuse.
-        let address = output.rva.checked_add(offset)?;
-        let alignment = 1u64.checked_shl(address.trailing_zeros().min(31))?;
-        let arena = Arena { output: u32::try_from(index.index()).ok()?, offset, capacity: size, alignment };
+        let address = output.rva.checked_add(offset).ok_or(Failure::DoesNotFit)?;
+        let alignment = 1u64.checked_shl(address.trailing_zeros().min(31)).ok_or(Failure::DoesNotFit)?;
+        let arena = Arena {
+            output: u32::try_from(index.index()).map_err(|_| Failure::DoesNotFit)?,
+            offset,
+            capacity: size,
+            alignment,
+        };
         // Use the PE name key, rather than a separate hash namespace.
         let name = bald_pe_incr_ordered_state::symbol_key(name);
-        rows.push((key(generation, name), codec::encode(arena)?));
+        rows.push((key(generation, name), codec::encode(arena).ok_or(Failure::Malformed)?));
     }
     for (key, bytes) in rows {
         session.record_owned(key, bytes);
     }
-    Some(())
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

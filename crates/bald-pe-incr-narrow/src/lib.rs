@@ -125,7 +125,7 @@ pub fn patch<D: AsRef<[u8]>>(
     }
     state.revision = bald_input_cache_format::PeRevision(bald_cache_generation::fresh());
     let mut snapshot = plan.snapshot;
-    incremental::bind_revision(&mut snapshot, state.revision)?;
+    incremental::bind_revision(&mut snapshot, state.revision).ok()?;
     let snapshot = incremental::finish_snapshot_digest(snapshot, state.image_hash);
     phase("pe-narrow");
     Some((

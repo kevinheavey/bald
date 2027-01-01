@@ -18,7 +18,7 @@ pub enum RecordedCommand {
 }
 
 impl RecordedCommand {
-    pub(crate) fn decode(args_hash: u64, rename_args_hash: u64) -> Self {
+    pub fn decode(args_hash: u64, rename_args_hash: u64) -> Self {
         match (NonZeroU64::new(args_hash), NonZeroU64::new(rename_args_hash)) {
             (None, None) => Self::Unrecorded,
             (Some(strict), None) => Self::Strict(strict),
@@ -64,20 +64,5 @@ impl StrictChurn {
 
     pub(crate) fn encode(self) -> u64 {
         self.0.map_or(0, NonZeroU64::get)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NonZeroU64, RecordedCommand};
-
-    #[test]
-    fn zero_hashes_decode_as_absent() {
-        assert_eq!(RecordedCommand::decode(0, 0), RecordedCommand::Unrecorded);
-        assert_eq!(RecordedCommand::decode(7, 0).strict(), NonZeroU64::new(7));
-        assert_eq!(RecordedCommand::decode(7, 0).rename(), None);
-        assert_eq!(RecordedCommand::decode(7, 9).rename(), NonZeroU64::new(9));
-        assert_eq!(RecordedCommand::decode(0, 9).strict(), None);
-        assert_eq!(RecordedCommand::decode(0, 9).rename(), NonZeroU64::new(9));
     }
 }

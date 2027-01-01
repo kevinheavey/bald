@@ -164,7 +164,7 @@ theorem table_exact (d : Slice Std.U8) (a n w : Std.Usize) : ∃ o e, table d a 
 
 /-- The next bytes go in whole. -/
 theorem put_exact (d : Slice Std.U8) (a : Std.Usize) (x : Slice Std.U8) (room : a.val + x.val.length ≤ d.val.length) :
-    ∃ e b, bald_cache_gc_codec.put d a x = ok (some (),e,b) ∧ b.val = a.val + x.val.length ∧ e.val = CacheWrites.put d.val a.val x.val := by
+    ∃ e b, bald_cache_gc_codec.put d a x = ok (.Ok (),e,b) ∧ b.val = a.val + x.val.length ∧ e.val = CacheWrites.put d.val a.val x.val := by
   have top : d.val.length ≤ Std.Usize.max := d.property
   have len : x.len.val = x.val.length := by simp
   rcases add_or a x.len with ⟨_,b,run,bv⟩ | ⟨over,_⟩
@@ -176,7 +176,7 @@ theorem put_exact (d : Slice Std.U8) (a : Std.Usize) (x : Slice Std.U8) (room : 
   subst same
   refine ⟨back (some c),b,?_,by omega,set c (by omega)⟩
   unfold bald_cache_gc_codec.put
-  follow [↓known run,↓known cut,↓known (branch_some t),↓known copy]
+  follow [↓known run,↓known cut,↓known (allow_some t),↓known (pass_ok t),↓known copy]
 
 /-! ### Writing -/
 
@@ -219,7 +219,7 @@ theorem layout_length (p : GcPreParts) : (layout p).length = 24 + p.referenced.v
 /-- **The writer plans the length of the tables, and then stores just them.** -/
 theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : (layout p).length ≤ Std.Usize.max) :
     ∃ plan, GcPreParts.encode_plan p = ok (some plan) ∧ plan.encoded_len.val = (layout p).length ∧
-      ∀ d : Slice Std.U8, d.val.length = (layout p).length → ∃ e, GcPreEncodePlan.encode_into (σ := σ) plan d = ok (some (),e) ∧ e.val = layout p := by
+      ∀ d : Slice Std.U8, d.val.length = (layout p).length → ∃ e, GcPreEncodePlan.encode_into (σ := σ) plan d = ok (.Ok (),e) ∧ e.val = layout p := by
   have total := layout_length p
   have small : Std.U32.max = 2 ^ 32 - 1 := by scalar_tac
   have w1 := whole.offsets; have w2 := whole.rank; have w3 := whole.edges; have w4 := whole.referenced; have w5 := whole.pinned; have w6 := whole.fdes
@@ -327,9 +327,9 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
       rw [this]; simp
     have ends_ : o13 = a7 := UScalar.eq_of_val_eq (by rw [ov13,v7]; omega)
     simp only [global_simps]
-    follow [revision_exact,fit,Bool.false_eq_true,↓reduceIte,↓known f1,↓known (branch_some u1),↓known g1,← e1,↓known f2,↓known (branch_some u2),↓known g2,← e2,↓known f3,↓known (branch_some u3),↓known g3,← e3,
-      ↓known f4,↓known (branch_some u4),↓known g4,← e4,↓known f5,↓known (branch_some u5),↓known g5,← e5,↓known f6,↓known (branch_some u6),↓known g6,← e6,
-      ↓known y1,↓known p7,↓known y2,↓known p8,↓known y3,↓known p9,↓known y4,↓known p10,↓known y5,↓known p11,↓known y6,↓known p12,↓known y7,↓known p13,↓known (then_run _),ends_,decide_true]
+    follow [revision_exact,fit,Bool.false_eq_true,↓reduceIte,↓known f1,↓known (allow_some u1),↓known (pass_ok u1),↓known g1,← e1,↓known f2,↓known (allow_some u2),↓known (pass_ok u2),↓known g2,← e2,↓known f3,↓known (allow_some u3),↓known (pass_ok u3),↓known g3,← e3,
+      ↓known f4,↓known (allow_some u4),↓known (pass_ok u4),↓known g4,← e4,↓known f5,↓known (allow_some u5),↓known (pass_ok u5),↓known g5,← e5,↓known f6,↓known (allow_some u6),↓known (pass_ok u6),↓known g6,← e6,
+      ↓known y1,↓known p7,↓known y2,↓known p8,↓known y3,↓known p9,↓known y4,↓known p10,↓known y5,↓known p11,↓known y6,↓known p12,↓known y7,↓known p13,↓known (then_run _),ends_,decide_true,core.option.Option.ok_or]
   · have cl : ∀ n, (count n).length = 4 := count_length
     rw [c0] at h1; rw [c1] at h2; rw [c2] at h3; rw [c3] at h4; rw [c4] at h5
     have hd : d6.val = CacheWrites.put d.val 0 (head p) := by

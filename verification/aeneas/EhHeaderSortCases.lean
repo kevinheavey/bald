@@ -29,7 +29,7 @@ def RowEmpty : List (Nat × Nat) :=
   let empty_ : Frames := ⟨(Array.make 6#usize [9#u8,0#u8,0#u8,0#u8,1#u8,0#u8]).to_slice,⟨[]⟩,
     .from [fde 0#usize 0#usize,⟨8#usize,8#usize,0#usize,2#usize,2#usize,2#u8,none⟩] (by simp; scalar_tac),16#usize⟩
   match (append_header_entries empty_ 100#u64 (alloc.vec.Vec.new _)).match with
-  | .ok (some _,rows) => rows.val.map fun r => (r.1.val,r.2.val)
+  | .ok (.Ok _,rows) => rows.val.map fun r => (r.1.val,r.2.val)
   | _ => []
 
 def CieDistance : Option Nat :=

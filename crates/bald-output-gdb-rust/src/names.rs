@@ -1,6 +1,7 @@
 use super::{Contribution, Discovery, Forest, Node};
 use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
+use bald_failure::Failure;
 use bald_output_gdb_units::Unit;
 use bald_output_gdb_units::pubnames::{self, finish, header};
 use gimli::DwTag;
@@ -147,13 +148,13 @@ impl<'nodes, 'data> Resolver<'nodes, 'data> {
         Some(effective)
     }
 
-    fn prefix(&mut self, parent: Option<usize>, chain: &mut Vec<usize>, name: &mut Vec<u8>) -> Option<()> {
-        let Some(index) = parent else { return Some(()) };
+    fn prefix(&mut self, parent: Option<usize>, chain: &mut Vec<usize>, name: &mut Vec<u8>) -> Result<(), Failure> {
+        let Some(index) = parent else { return Ok(()) };
         if chain.len() == 128 || chain.contains(&index) || name.len() > 65_536 {
-            return None;
+            return Err(Failure::Malformed);
         }
         chain.push(index);
-        let value = self.get(index)?;
+        let value = self.get(index).ok_or(Failure::Malformed)?;
         self.prefix(value.parent, chain, name)?;
         if self.locate(index).1.scope
             && let Some(part) = value.name.filter(|name| !name.is_empty())
@@ -162,7 +163,7 @@ impl<'nodes, 'data> Resolver<'nodes, 'data> {
             name.extend_from_slice(b"::");
         }
         chain.pop();
-        Some(())
+        Ok(())
     }
 }
 
@@ -206,7 +207,7 @@ fn encode_unit(nodes: &Forest<'_>, (unit_index, unit): (usize, &Unit), endian: E
         let die = node.offset.checked_sub(unit.offset).filter(|&offset| offset != 0)?;
         if let Some(name) = value.name {
             qualified.clear();
-            resolver.prefix(value.parent, &mut scopes, &mut qualified)?;
+            resolver.prefix(value.parent, &mut scopes, &mut qualified).ok()?;
             qualified.extend_from_slice(name);
             if node.main {
                 contribution.main = Some(qualified.clone());
@@ -259,7 +260,7 @@ fn encode_serial(nodes: &Forest<'_>, missing: &[Unit], endian: Endian) -> Result
                 .context("invalid Rust DIE offset")?;
             if let Some(name) = value.name {
                 qualified.clear();
-                if resolver.prefix(value.parent, &mut scopes, &mut qualified).is_none() {
+                if resolver.prefix(value.parent, &mut scopes, &mut qualified).is_err() {
                     return Ok(Discovery::Unsupported(format!(
                         "Rust DIE {:#x}: cyclic or over-budget scope",
                         node.offset

@@ -13,6 +13,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_state::State;
 use bald_elf_replace_unbind::GONE;
 use bald_elf_types::{DT_GNU_HASH, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERNEED, DT_VERNEEDNUM, DT_VERSYM, SHN_UNDEF};
+use bald_failure::Failure;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod arena;
@@ -352,7 +353,8 @@ pub fn rewrite(
         (DT_VERNEED, moved(4)),
         (DT_VERNEEDNUM, versioned.map(u64::from)),
     ];
-    bald_elf_replace_image_dynamic::tell(|tag| dynamic.get(tag), writes, &told).ok_or("a dynamic entry is missing")?;
+    bald_elf_replace_image_dynamic::tell(|tag| dynamic.get(tag), writes, &told)
+        .map_err(|_| "a dynamic entry is missing")?;
     let mut sections = Vec::with_capacity(NAMES.len());
     for (n, size) in sizes.into_iter().enumerate().filter(|&(_, size)| size != 0) {
         sections.push((NAMES[n], (areas[n].vaddr(), areas[n].offset(), size)));
@@ -368,13 +370,13 @@ fn map_exports(
     entries: &[Entry],
     exported: usize,
     place: impl Fn(&Entry) -> Option<usize>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     for (n, entry) in entries.iter().enumerate() {
         if let Some(i) = place(entry) {
-            index[i] = u32::try_from(exported + n).ok()?;
+            index[i] = u32::try_from(exported + n).map_err(|_| Failure::DoesNotFit)?;
         }
     }
-    Some(())
+    Ok(())
 }
 
 /// The version of each row that is kept, imported or exported. A name the patch adds is of the base version, as the rest.
@@ -403,12 +405,12 @@ fn symbol_indices(
     for (n, &old) in stay.iter().enumerate() {
         index[old] = n as u32;
     }
-    map_exports(&mut index, entries, exported, |entry| entry.old)?;
+    map_exports(&mut index, entries, exported, |entry| entry.old).ok()?;
     for at in stay.len()..exported {
         index.push(at as u32);
     }
     let mut numbered = vec![GONE; numbered_count];
-    map_exports(&mut numbered, entries, exported, |entry| entry.numbered)?;
+    map_exports(&mut numbered, entries, exported, |entry| entry.numbered).ok()?;
     index.extend(numbered);
     Some(index)
 }

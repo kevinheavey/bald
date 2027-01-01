@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-cache-codec.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-failure.workspace = true
 bald-pdb-model.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incremental-debug.workspace = true

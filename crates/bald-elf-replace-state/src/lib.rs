@@ -3,6 +3,7 @@
 pub mod calls;
 use bald_elf_replace_spans::cursor::Area;
 use bald_elf_replace_state_words::{Array, Reader, Writer};
+use bald_failure::Failure;
 
 /// A table a patch moved to the end of the file, with room to grow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -299,13 +300,13 @@ pub fn write_members(selected: Option<&[impl AsRef<[u8]>]>, write: &mut impl FnM
 
 /// Visit the exact owner keys stored in the trailing member list. A
 /// missing trailer returns false and an authoritative empty list returns true.
-pub fn read_members<'a>(trailer: &'a [u8], key: &mut impl FnMut(&'a [u8]) -> Option<()>) -> Option<bool> {
+pub fn read_members<'a>(trailer: &'a [u8], key: &mut impl FnMut(&'a [u8]) -> Result<(), Failure>) -> Option<bool> {
     let mut r = Reader(trailer);
     if r.0.is_empty() {
         return Some(false);
     }
     for _ in 0..r.count()? {
-        key(r.bytes()?)?;
+        key(r.bytes()?).ok()?;
     }
     r.0.is_empty().then_some(true)
 }
@@ -752,8 +753,8 @@ impl State {
         state.unchanged = std::sync::Arc::new(unchanged);
         let mut members = Vec::new();
         if read_members(r.0, &mut |key| {
-            members.push(std::str::from_utf8(key).ok()?.to_owned());
-            Some(())
+            members.push(std::str::from_utf8(key).map_err(|_| Failure::Malformed)?.to_owned());
+            Ok(())
         })? {
             state.selected_members = Some(members);
         }

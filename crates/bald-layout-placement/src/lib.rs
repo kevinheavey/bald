@@ -1,5 +1,6 @@
 use bald_elf_abi::layout::ElfClass;
 use bald_elf_types::{Arch, PF_W, PF_X};
+use bald_failure::Failure::{self, DoesNotFit};
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{MergeMapId, OutputSectionId};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -523,10 +524,10 @@ impl Deletions {
 
     /// Record deletions that no symbol reaches: each symbol ends before the
     /// first range. Reject bad ranges before changing the map or the set.
-    pub fn try_insert_unreached(&mut self, section: InputSectionId, ranges: Vec<(u32, u32)>) -> Option<()> {
-        self.map.insert(section, SectionDels::try_new(ranges)?);
+    pub fn try_insert_unreached(&mut self, section: InputSectionId, ranges: Vec<(u32, u32)>) -> Result<(), Failure> {
+        self.map.insert(section, SectionDels::try_new(ranges).ok_or(DoesNotFit)?);
         self.unreached.insert(section);
-        Some(())
+        Ok(())
     }
 
     /// Whether a deletion can move or resize a symbol, so symbol values

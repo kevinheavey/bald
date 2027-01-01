@@ -55,7 +55,7 @@ theorem acceptsSmall (h : Settings r) (d : Small s) (line : Line w c)
 and the extra alignment of a TLS overlay. -/
 theorem putSmall (h : Settings r) (d : Small s) (line : Line w c)
     (off : w.relro = false) (v : c.address.val ≤ 2^47) (f : w.offset.val ≤ 2^47) :
-    ∃ t w' c', plain.place s false ⟨false,false⟩ w c r = ok (some (),t,w',c') ∧
+    ∃ t w' c', plain.place s false ⟨false,false⟩ w c r = ok (.Ok (),t,w',c') ∧
       Put r false ⟨false,false⟩ s t w w' c c' := by
   let g := Step.mk s .Normal r.pages.relro false w.address w.offset c.address c.offset
     c.relro_start c.relro_end w.relro w.wrote w.tbss
@@ -72,10 +72,10 @@ theorem putSmall (h : Settings r) (d : Small s) (line : Line w c)
   have reserve : plain.reserve 0#u64 w c r = ok (some false,w,c) := by
     simp [plain.reserve]
   obtain ⟨res,y,w',c',call,spec⟩ := put s false ⟨false,false⟩ w c r h.fit d.validAlign line (by simp)
-  have yes : res = some () := by
+  have yes : res = .Ok () := by
     unfold g at ran
     simp only [plain.place,own,ite_self,bind_ok,uncurry_apply_pair,Bool.false_eq_true,ite_false,
-      reserve,goes,ran,next] at call
+      reserve,okSome,branchOk,ran,next] at call
     split_ifs at call <;> simp only [bind_ok,Result.ok.injEq,Prod.mk.injEq] at call
     all_goals exact call.1.symm
   exact ⟨y,w',c',by rw [← yes]; exact call,spec yes⟩

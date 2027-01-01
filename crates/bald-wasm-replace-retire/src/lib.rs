@@ -6,6 +6,8 @@
 //! name tables and line programs would otherwise stay, still naming the
 //! addresses that other code now occupies: symbolizers and tools that read
 //! whole sections would then attribute live code to removed functions.
+use bald_failure::Failure;
+
 pub mod freed;
 
 /// The contribution rewritten so that it describes nothing, with the same
@@ -37,9 +39,9 @@ pub fn retire(section: &str, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
         let end = at.checked_add(4 + len).ok_or_else(bad)?;
         let unit = out.get_mut(at + 4..end).ok_or_else(bad)?;
         if section == ".debug_line" {
-            line(unit).ok_or_else(bad)?;
+            line(unit).map_err(|_| bad())?;
         } else if section == ".debug_aranges" {
-            aranges(unit).ok_or_else(bad)?;
+            aranges(unit).map_err(|_| bad())?;
         } else {
             unit.get_mut(skip..).ok_or_else(bad)?.fill(0);
         }
@@ -71,37 +73,38 @@ pub fn writes<'a>(
 
 /// Empties an address-range set (its unit after the length): each tuple
 /// becomes an empty range at the tombstone address, before the terminator.
-fn aranges(unit: &mut [u8]) -> Option<()> {
-    let width = usize::from(*unit.get(6)?);
-    let tuple = width.checked_mul(2).filter(|&t| t > 0)?;
+fn aranges(unit: &mut [u8]) -> Result<(), Failure> {
+    let width = usize::from(*unit.get(6).ok_or(Failure::Malformed)?);
+    let tuple = width.checked_mul(2).filter(|&t| t > 0).ok_or(Failure::DoesNotFit)?;
     // Tuples start at a multiple of their size from the unit's start.
     let start = 12usize.next_multiple_of(tuple) - 4;
-    let tuples = unit.get_mut(start..)?;
-    let count = (tuples.len() / tuple).checked_sub(1)?;
+    let tuples = unit.get_mut(start..).ok_or(Failure::Malformed)?;
+    let count = (tuples.len() / tuple).checked_sub(1).ok_or(Failure::Malformed)?;
     tuples.fill(0);
     for t in tuples.chunks_exact_mut(tuple).take(count) {
         t[..width].fill(0xff);
     }
-    Some(())
+    Ok(())
 }
 
 /// Tombstones every `DW_LNE_set_address` of a line program (its unit after
 /// the length), as wasm-ld does for discarded functions, so that no row of
 /// it covers an address.
-fn line(unit: &mut [u8]) -> Option<()> {
-    let version = bald_binary_read::read_u16_le(unit, 0)?;
+fn line(unit: &mut [u8]) -> Result<(), Failure> {
+    let version = bald_binary_read::read_u16_le(unit, 0).ok_or(Failure::Malformed)?;
     let mut at = if version >= 5 { 4 } else { 2 };
-    let header = usize::try_from(bald_binary_read::read_u32_le(unit, at)?).ok()?;
+    let header = usize::try_from(bald_binary_read::read_u32_le(unit, at).ok_or(Failure::Malformed)?)
+        .map_err(|_| Failure::DoesNotFit)?;
     at += 4;
-    let program = at.checked_add(header)?;
+    let program = at.checked_add(header).ok_or(Failure::DoesNotFit)?;
     // minimum_instruction_length, [maximum_operations_per_instruction],
     // default_is_stmt, line_base, line_range.
     at += if version >= 4 { 5 } else { 4 };
-    let base = *unit.get(at)?;
+    let base = *unit.get(at).ok_or(Failure::Malformed)?;
     at += 1;
     let mut lengths = Vec::with_capacity(usize::from(base));
     for _ in 1..base {
-        lengths.push(bald_wasm_room::uleb(unit, &mut at)?);
+        lengths.push(bald_wasm_room::uleb(unit, &mut at).ok_or(Failure::Malformed)?);
     }
     at = program;
     while at < unit.len() {
@@ -109,10 +112,11 @@ fn line(unit: &mut [u8]) -> Option<()> {
         at += 1;
         match op {
             0 => {
-                let len = usize::try_from(bald_wasm_room::uleb(unit, &mut at)?).ok()?;
-                let end = at.checked_add(len)?;
+                let len = usize::try_from(bald_wasm_room::uleb(unit, &mut at).ok_or(Failure::Malformed)?)
+                    .map_err(|_| Failure::DoesNotFit)?;
+                let end = at.checked_add(len).ok_or(Failure::DoesNotFit)?;
                 if len > 1 && unit.get(at) == Some(&2) {
-                    unit.get_mut(at + 1..end)?.fill(0xff);
+                    unit.get_mut(at + 1..end).ok_or(Failure::Malformed)?.fill(0xff);
                 }
                 at = end;
             }
@@ -120,13 +124,13 @@ fn line(unit: &mut [u8]) -> Option<()> {
             9 => at += 2,
             op if op < base => {
                 for _ in 0..lengths[usize::from(op) - 1] {
-                    bald_wasm_room::uleb(unit, &mut at)?;
+                    bald_wasm_room::uleb(unit, &mut at).ok_or(Failure::Malformed)?;
                 }
             }
             _ => {}
         }
     }
-    (at == unit.len()).then_some(())
+    (at == unit.len()).then_some(()).ok_or(Failure::Malformed)
 }
 
 #[cfg(test)]

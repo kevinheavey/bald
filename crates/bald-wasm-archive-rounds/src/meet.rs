@@ -68,7 +68,7 @@ fn enter<'a>(slots: &mut Slots<'a>, id: usize, objects: &[Object<'a>], rules: Ru
     let (duplicate, clear) = match slots {
         Some(table) => {
             let duplicate = matches!(table.get(id), Some(Some(_)));
-            (duplicate, record_definition(table, id, objects, rules, at).is_some())
+            (duplicate, record_definition(table, id, objects, rules, at).is_ok())
         }
         None => return false,
     };

@@ -63,7 +63,7 @@ structure Closed (rules : plain.Rules) (widest : Nat) (w : plain.Within) (c c' :
 
 theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules) (fit : Fit rules)
     (hw : valid widest.val) (line : Line w c) (low : w.offset.val ≤ c.offset.val) :
-    ∃ r g' c', plain.close g widest w c rules = ok (r,g',c') ∧ (r = some () → Closed rules widest.val w c c' g g') := by
+    ∃ r g' c', plain.close g widest w c rules = ok (r,g',c') ∧ (r = .Ok () → Closed rules widest.val w c c' g g') := by
   obtain ⟨m,sub,wrap,skew⟩ := skewed widest hw
   obtain ⟨n,sub₁,wrap₁,nv⟩ := Straight.minus64 c.offset w.offset low
   have done_ (z : Std.U64) (le : c.address.val ≤ z.val)
@@ -91,14 +91,14 @@ theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cu
   | true =>
     rcases alignUp rules.pages.relro c.address fit.relro with ⟨z,up₁,zv,_⟩|⟨up₁,_⟩
     · obtain ⟨k,sub₂,wrap₂,fin_⟩ := done_ z (by rw [zv]; exact (aligned _ _ (valid_pos fit.relro)).1) (by rw [run]; exact zv)
-      simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,goes,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
+      simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,okSome,branchOk,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
       by_cases h : core.num.U64.wrapping_sub w.address w.offset &&& m = 0#u64
       · exact ⟨_,_,_,by rw [ite_eq_left h],fun _ => fin_ _ (.inl ⟨rfl,agree h⟩)⟩
       · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr ⟨rfl,differ h⟩)⟩
-    · exact ⟨none,g,c,by simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,halts,quits],by simp⟩
+    · exact ⟨.Err .DoesNotFit,g,c,by simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,okNone,branchErr,residual],by simp⟩
   | false =>
     obtain ⟨k,sub₂,wrap₂,fin_⟩ := done_ c.address le_rfl (by rw [run]; rfl)
-    simp only [run,Bool.false_eq_true,ite_false,bind_ok,uncurry_apply_pair,goes,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
+    simp only [run,Bool.false_eq_true,ite_false,bind_ok,uncurry_apply_pair,okSome,branchOk,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
     by_cases h : core.num.U64.wrapping_sub w.address w.offset &&& m = 0#u64
     · exact ⟨_,_,_,by rw [ite_eq_left h],fun _ => fin_ _ (.inl ⟨rfl,agree h⟩)⟩
     · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr ⟨rfl,differ h⟩)⟩
@@ -216,9 +216,10 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   obtain ⟨r,g',c₃,shut,spec₃⟩ := closed g W w₂ c₂ rules fit hw l₂.2.2 (by rw [l₂.2.1]; omega)
   simp only [fine,shut,bind_ok,uncurry_apply_pair]
   cases r with
-  | none => exact ⟨.Err .Load,outs,g',c₃,by simp only [lost,bind_ok],by simp⟩
-  | some u =>
-  refine ⟨.Ok (),outs,g',c₃,by simp only [found,bind_ok],fun _ => ⟨ss',o',others,?_,fun a b => ?_⟩⟩
+  | Err e => exact ⟨.Err .Load,outs,g',c₃,by simp only [core.result.Result.map_err,
+      plain.load.closure.Insts.CoreOpsFunctionFnOnceTupleFailureOverflow.call_once,bind_ok,bind_tc_ok],by simp⟩
+  | Ok u =>
+  refine ⟨.Ok (),outs,g',c₃,by simp only [core.result.Result.map_err,bind_ok],fun _ => ⟨ss',o',others,?_,fun a b => ?_⟩⟩
   rotate_left
   · have h := start.headers a b
     have o : g'.offset.val = 0 := by rw [(spec₃ rfl).same]; show w₂.offset.val = 0; rw [l₂.2.1]; exact congrArg UScalar.val h.2.1

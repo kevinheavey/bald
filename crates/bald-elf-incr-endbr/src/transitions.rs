@@ -168,8 +168,8 @@ pub fn prepare(
                         if repaired.writes.changed() {
                             return None;
                         }
-                        bald_elf_incr_endbr_scalar::threaded(prior.as_ref()?, old_row, tree)?;
-                        bald_elf_incr_endbr_scalar::threaded(&repaired.reference, row, tree)?;
+                        bald_elf_incr_endbr_scalar::threaded(prior.as_ref()?, old_row, tree).ok()?;
+                        bald_elf_incr_endbr_scalar::threaded(&repaired.reference, row, tree).ok()?;
                     }
                     if let Some(prior) = &prior
                         && !prior.direct
@@ -233,7 +233,7 @@ pub fn prepare(
             }
             // Cold records omit references with no eligible head targets.
             member.references.retain(|reference| !reference.targets.is_empty());
-            bald_elf_incr_endbr_codec::references::merge(&mut member.references, insertions)?;
+            bald_elf_incr_endbr_codec::references::merge(&mut member.references, insertions).ok()?;
         }
         if consumed != file.route_changes.len() {
             return None;
@@ -274,7 +274,7 @@ pub fn prepare(
                 width: 4,
             });
         }
-        overrides.set(tree, offset, current)?;
+        overrides.set(tree, offset, current).ok()?;
         result.old.insert(offset, old);
     }
     plan.output.repairs.extend(repairs);

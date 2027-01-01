@@ -132,7 +132,7 @@ impl<'a> Parser<'a> {
         self.tagging = hold;
         let name = name?;
         if self.llvm && self.context.forward_refs.len() != forward_begin {
-            self.context.resolve_forward(&mut self.tree, forward_begin)?;
+            self.context.resolve_forward(&mut self.tree, forward_begin).ok()?;
         }
 
         if matches!(self.peek(), 0 | b'E') || (self.llvm && self.peek() == b'.') {
@@ -493,7 +493,7 @@ impl<'a> Parser<'a> {
         bald_itanium_context::compact_number(self.tree.input, &mut self.pos)
     }
     pub fn discriminator(&mut self) -> R<()> {
-        bald_itanium_context::discriminator(self.tree.input, &mut self.pos, self.llvm)
+        bald_itanium_context::discriminator(self.tree.input, &mut self.pos, self.llvm).ok()
     }
     fn ctor_dtor_name(&mut self) -> R<Id> {
         match self.peek() {
@@ -714,7 +714,7 @@ impl<'a> Parser<'a> {
                             self.add_substitution(ret);
                             ret = self.add(Kind::Template, Some(ret), args);
                         } else {
-                            self.context.attempts.failed(attempt, self.pos - pos, self.budget.exhausted())?;
+                            self.context.attempts.failed(attempt, self.pos - pos, self.budget.exhausted()).ok()?;
                             self.pos = pos;
                             self.subs.truncate(subs);
                             self.tree.nodes.truncate(nodes);

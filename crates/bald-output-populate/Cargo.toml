@@ -31,5 +31,6 @@ bald-output-policy.workspace = true
 nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+bald-failure.workspace = true
 bald-cache-domain.workspace = true
 nix = { workspace = true, features = ["sched"] }

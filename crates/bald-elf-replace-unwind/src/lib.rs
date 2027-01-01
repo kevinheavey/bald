@@ -16,6 +16,7 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_reloc::Context;
 use bald_elf_replace_state::State;
+use bald_failure::Failure;
 
 /// The four bytes a search table of this crate starts with: version 1, a
 /// PC-relative pointer to the records, a count, and entries relative to the
@@ -151,7 +152,7 @@ fn rebuild(
             if old_code(begin) {
                 let mut record = bytes[fde.start..fde.end].to_vec();
                 let within = bald_elf_replace_eh::Fde { range: fde.range - fde.start, ..*fde };
-                empty(&mut record, &within).ok_or("an original FDE is malformed")?;
+                empty(&mut record, &within).map_err(|_| "an original FDE is malformed")?;
                 writes.put(section.offset + fde.start as u64, record);
             }
         }
@@ -176,7 +177,7 @@ fn rebuild(
     for fde in &fdes {
         let begin = initial_location(&records, fde, state.eh_frame.vaddr()).ok_or("an FDE is malformed")?;
         if old_code(begin) {
-            empty(&mut records, fde).ok_or("an FDE is malformed")?;
+            empty(&mut records, fde).map_err(|_| "an FDE is malformed")?;
         }
     }
     let kept = records.len();
@@ -236,7 +237,7 @@ fn update(
             // A record with its address range emptied, as `bytes` have it.
             let emptied = |bytes: &[u8]| {
                 let mut record = bytes.get(fde.start..fde.end)?.to_vec();
-                empty(&mut record, &bald_elf_replace_eh::Fde { range: fde.range - fde.start, ..fde })?;
+                empty(&mut record, &bald_elf_replace_eh::Fde { range: fde.range - fde.start, ..fde }).ok()?;
                 Some(record)
             };
             // The original copy holds the image's own records where the
@@ -259,7 +260,7 @@ fn update(
             let base = (frame.vaddr() + frame.used()).checked_add(tail.len() as u64).ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
             let frames = parse(&bytes)?;
-            append_header_entries(&frames, base, &mut added).ok_or("an FDE is malformed")?;
+            append_header_entries(&frames, base, &mut added).map_err(|_| "an FDE is malformed")?;
             if !lld {
                 new.extend(ranges::functions(&frames, 0, base).ok_or("an FDE is malformed")?);
             }
@@ -270,7 +271,7 @@ fn update(
     added.sort_unstable();
     let count = remaining.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
-    merge_table(&table[..8], remaining, &added, at, &mut built).ok_or_else(malformed)?;
+    merge_table(&table[..8], remaining, &added, at, &mut built).map_err(|_| malformed())?;
     apart(&built, at, new)?;
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     let sizes = (frame.used() + tail.len() as u64, built.len() as u64);
@@ -333,17 +334,17 @@ fn merge_table(
     added: &[(u64, u64)],
     at: u64,
     out: &mut Vec<u8>,
-) -> Option<()> {
+) -> Result<(), Failure> {
     // The table without the entries that went, and with the new in place.
     let count = remaining.len() + added.len();
     let Remaining { entries, gone } = remaining;
     out.extend_from_slice(prefix);
-    out.extend_from_slice(&u32::try_from(count).ok()?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(count).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
     let (mut went, mut placed) = (0, 0);
     for (index, entry) in entries.iter().enumerate() {
         let row = (entry_address::<0>(entry, at), entry_address::<4>(entry, at));
         while placed < added.len() && added[placed] < row {
-            out.extend_from_slice(&encoded(added[placed], at)?);
+            out.extend_from_slice(&encoded(added[placed], at).ok_or(Failure::Malformed)?);
             placed += 1;
         }
         if went < gone.len() && gone[went] == index {
@@ -353,9 +354,9 @@ fn merge_table(
         }
     }
     for &new in &added[placed..] {
-        out.extend_from_slice(&encoded(new, at)?);
+        out.extend_from_slice(&encoded(new, at).ok_or(Failure::Malformed)?);
     }
-    Some(())
+    Ok(())
 }
 
 /// A row of the table at `at`, the inverse of [`entry_address`].

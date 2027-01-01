@@ -430,7 +430,7 @@ impl Layout {
             let size = usize::try_from(input.read_uleb128().ok()?).ok()?;
             // Bound reads by the section end but keep file-relative offsets.
             let start = input.position();
-            input.skip(size)?;
+            input.skip(size).ok()?;
             let mut section = Cursor::at(&image[..input.position()], start)?;
             match id {
                 0 => {
@@ -446,7 +446,7 @@ impl Layout {
                     for _ in 0..section.read_uleb128().ok()? {
                         let size = section.read_uleb128().ok()?;
                         layout.bodies.push((section.position() as u64, size));
-                        section.skip(usize::try_from(size).ok()?)?;
+                        section.skip(usize::try_from(size).ok()?).ok()?;
                     }
                 }
                 11 => {
@@ -468,7 +468,7 @@ impl Layout {
                             relative += u32::from(address.relative);
                             layout.segments.push((address.value, section.position() as u64, size));
                         }
-                        section.skip(usize::try_from(size).ok()?)?;
+                        section.skip(usize::try_from(size).ok()?).ok()?;
                     }
                     // Two bases would make addresses ambiguous.
                     if relative > 1 || (relative == 1 && layout.segments.len() > 1) {

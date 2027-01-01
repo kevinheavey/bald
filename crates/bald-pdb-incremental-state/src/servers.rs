@@ -16,6 +16,7 @@
 use anyhow::Context as _;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{FIRST, Index, Map, Merged, Space};
+use bald_failure::Failure;
 
 /// The stream's name in the PDB's named-stream map.
 pub const STREAM: &str = "/bald-type-servers";
@@ -51,11 +52,11 @@ pub struct Update {
 }
 
 /// Append `indices`, all of `space`, as a chunk's bytes.
-fn write_chunk(out: &mut Vec<u8>, indices: &[Index], space: Space) -> Option<()> {
+fn write_chunk(out: &mut Vec<u8>, indices: &[Index], space: Space) -> Result<(), Failure> {
     let mut previous = i64::from(FIRST);
     for index in indices {
         if index.space != space || index.value < FIRST {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         let delta = i64::from(index.value) - previous;
         previous = i64::from(index.value);
@@ -66,18 +67,18 @@ fn write_chunk(out: &mut Vec<u8>, indices: &[Index], space: Space) -> Option<()>
         }
         out.push(zigzag as u8);
     }
-    Some(())
+    Ok(())
 }
 
 /// A chunk's `count` indices of `space`, from its bytes.
-fn read_chunk(bytes: &[u8], count: usize, space: Space, out: &mut Vec<Index>) -> Option<()> {
+fn read_chunk(bytes: &[u8], count: usize, space: Space, out: &mut Vec<Index>) -> Result<(), Failure> {
     let mut previous = i64::from(FIRST);
     let mut at = 0;
     for _ in 0..count {
         let mut zigzag = 0u64;
         let mut shift = 0;
         loop {
-            let byte = *bytes.get(at)?;
+            let byte = *bytes.get(at).ok_or(Failure::DoesNotFit)?;
             at += 1;
             zigzag |= u64::from(byte & 0x7f) << shift;
             if byte < 0x80 {
@@ -85,18 +86,21 @@ fn read_chunk(bytes: &[u8], count: usize, space: Space, out: &mut Vec<Index>) ->
             }
             shift += 7;
             if shift > 35 {
-                return None;
+                return Err(Failure::DoesNotFit);
             }
         }
         previous += (zigzag >> 1) as i64 ^ -((zigzag & 1) as i64);
-        out.push(Index { space, value: u32::try_from(previous).ok().filter(|&value| value >= FIRST)? });
+        out.push(Index {
+            space,
+            value: u32::try_from(previous).ok().filter(|&value| value >= FIRST).ok_or(Failure::DoesNotFit)?,
+        });
     }
-    (at == bytes.len()).then_some(())
+    (at == bytes.len()).then_some(()).ok_or(Failure::DoesNotFit)
 }
 
-fn put(out: &mut Vec<u8>, value: usize) -> Option<()> {
-    out.extend_from_slice(&u32::try_from(value).ok()?.to_le_bytes());
-    Some(())
+fn put(out: &mut Vec<u8>, value: usize) -> Result<(), Failure> {
+    out.extend_from_slice(&u32::try_from(value).map_err(|_| Failure::DoesNotFit)?.to_le_bytes());
+    Ok(())
 }
 
 /// The stream for the compiler PDBs of the modules `wanted` says a patch
@@ -124,7 +128,7 @@ pub fn encode(par: &bald_par::Par, merged: &Merged, wanted: impl Fn(usize) -> bo
             for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
                 let space = if kind == 0 { Space::Type } else { Space::Id };
                 let offset = bytes.len();
-                write_chunk(&mut bytes, &map.records.own()[first..first + count], space)?;
+                write_chunk(&mut bytes, &map.records.own()[first..first + count], space).ok()?;
                 chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
             }
             let entry = Entry {
@@ -147,11 +151,11 @@ pub fn encode(par: &bald_par::Par, merged: &Merged, wanted: impl Fn(usize) -> bo
     if entries.is_empty() {
         return None;
     }
-    write_directory(&mut out, &entries)?;
+    write_directory(&mut out, &entries).ok()?;
     Some(out)
 }
 
-fn write_directory(out: &mut Vec<u8>, entries: &[Entry]) -> Option<()> {
+fn write_directory(out: &mut Vec<u8>, entries: &[Entry]) -> Result<(), Failure> {
     let at = out.len();
     put(out, entries.len())?;
     for entry in entries {
@@ -171,7 +175,7 @@ fn write_directory(out: &mut Vec<u8>, entries: &[Entry]) -> Option<()> {
     }
     put(out, at)?;
     out.extend_from_slice(MAGIC);
-    Some(())
+    Ok(())
 }
 
 struct Reader<'a> {
@@ -247,7 +251,7 @@ impl Directory {
                 return None;
             }
             let space = if chunk.kind == 0 { Space::Type } else { Space::Id };
-            read_chunk(self.bytes.get(chunk.offset..chunk.offset + chunk.len)?, chunk.count, space, part)?;
+            read_chunk(self.bytes.get(chunk.offset..chunk.offset + chunk.len)?, chunk.count, space, part).ok()?;
         }
         if parts.iter().map(Vec::len).ne(entry.counts) {
             return None;
@@ -260,17 +264,17 @@ impl Directory {
 
     /// Append just the new indices. If any part fails to encode, roll back
     /// all three parts together, including partially written chunk bytes.
-    pub fn append(&mut self, at: usize, map: &Map, counts: [usize; 3], digest: [u8; 16]) -> Option<()> {
-        let entry = self.entries.get_mut(at)?;
-        let strings = counts[0].checked_add(counts[1])?;
+    pub fn append(&mut self, at: usize, map: &Map, counts: [usize; 3], digest: [u8; 16]) -> Result<(), Failure> {
+        let entry = self.entries.get_mut(at).ok_or(Failure::DoesNotFit)?;
+        let strings = counts[0].checked_add(counts[1]).ok_or(Failure::DoesNotFit)?;
         if map.id_start != Some(counts[0])
-            || map.records.len() != strings.checked_add(counts[2])?
+            || map.records.len() != strings.checked_add(counts[2]).ok_or(Failure::DoesNotFit)?
             || counts.iter().zip(entry.counts).any(|(&new, old)| new < old)
         {
-            return None;
+            return Err(Failure::DoesNotFit);
         }
         if counts == entry.counts {
-            return Some(());
+            return Ok(());
         }
         let previous = (self.bytes.len(), entry.chunks.len());
         for (kind, start) in [0, counts[0], strings].into_iter().enumerate() {
@@ -282,16 +286,16 @@ impl Directory {
             let space = if kind == 0 { Space::Type } else { Space::Id };
             let offset = self.bytes.len();
             let records = &map.records.own()[start + first..start + counts[kind]];
-            if write_chunk(&mut self.bytes, records, space).is_none() {
+            if write_chunk(&mut self.bytes, records, space).is_err() {
                 self.bytes.truncate(previous.0);
                 entry.chunks.truncate(previous.1);
-                return None;
+                return Err(Failure::DoesNotFit);
             }
             entry.chunks.push(Chunk { kind, first, count, offset, len: self.bytes.len() - offset });
         }
         entry.counts = counts;
         entry.digest = digest;
-        Some(())
+        Ok(())
     }
 
     /// Consume the maps, reusing the original stream allocation. Unchanged
@@ -300,7 +304,7 @@ impl Directory {
         if self.bytes.len() == self.kept {
             return Ok(None);
         }
-        write_directory(&mut self.bytes, &self.entries).context("cannot record the compiler PDB maps")?;
+        write_directory(&mut self.bytes, &self.entries).ok().context("cannot record the compiler PDB maps")?;
         Ok(Some(Update { bytes: self.bytes, kept: self.kept }))
     }
 }
@@ -325,9 +329,9 @@ mod tests {
         read_chunk(&bytes, indices.len(), Space::Id, &mut read).unwrap();
         assert_eq!(read, indices);
         // Truncated, padded, or of the other space: no chunk.
-        assert!(read_chunk(&bytes[..bytes.len() - 1], indices.len(), Space::Id, &mut Vec::new()).is_none());
-        assert!(read_chunk(&[&bytes[..], &[0]].concat(), indices.len(), Space::Id, &mut Vec::new()).is_none());
-        assert!(write_chunk(&mut Vec::new(), &indices, Space::Type).is_none());
+        assert!(read_chunk(&bytes[..bytes.len() - 1], indices.len(), Space::Id, &mut Vec::new()).is_err());
+        assert!(read_chunk(&[&bytes[..], &[0]].concat(), indices.len(), Space::Id, &mut Vec::new()).is_err());
+        assert!(write_chunk(&mut Vec::new(), &indices, Space::Type).is_err());
     }
 
     #[test]
@@ -375,7 +379,7 @@ mod tests {
         let mut invalid = grown.records.own().to_vec();
         invalid.last_mut().unwrap().space = Space::Type;
         let invalid = Map { records: invalid.into(), id_start: Some(5) };
-        assert!(directory.append(0, &invalid, [5, 2, 3], [3; 16]).is_none());
+        assert!(directory.append(0, &invalid, [5, 2, 3], [3; 16]).is_err());
         assert_eq!(directory.bytes.len(), kept);
         assert_eq!(directory.entries()[0].digest, [2; 16]);
         assert_eq!(directory.map(0).unwrap().records, merged.maps[0].records);
@@ -391,6 +395,6 @@ mod tests {
         assert_eq!(again.map(0).unwrap().records, grown.records);
         assert_eq!(again.map(1).unwrap().records, merged.maps[3].records);
         // A compiler PDB that lost records is another one.
-        assert!(again.append(0, &map(4, 2, 3), [4, 2, 3], [0; 16]).is_none());
+        assert!(again.append(0, &map(4, 2, 3), [4, 2, 3], [0; 16]).is_err());
     }
 }

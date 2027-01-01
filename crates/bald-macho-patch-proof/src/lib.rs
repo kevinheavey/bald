@@ -376,7 +376,7 @@ fn copy_atom<'input>(
                 .ok_or_else(|| String::from("an atom lies outside its section"))?;
             pages
                 .write_input((atom.output + from - atom.start) as usize, source)
-                .ok_or_else(|| String::from("an atom lies outside the signed image"))?;
+                .map_err(|_| String::from("an atom lies outside the signed image"))?;
         }
         Ok(())
     };
@@ -491,7 +491,7 @@ fn rename_debug_map(
         let len = (longest + 1).min(end.saturating_sub(at));
         let name = pages.peek(at, len).ok_or_else(|| String::from("the output's string table cannot be read"))?;
         for new in renames.apply(&name) {
-            pages.write(at, new).ok_or_else(|| String::from("the output's string table cannot be written"))?;
+            pages.write(at, new).map_err(|_| String::from("the output's string table cannot be written"))?;
             let now =
                 name_at(pages, at, end).ok_or_else(|| String::from("the output's string table cannot be read"))?;
             (entry.whole, entry.path) = bald_macho_patch_snapshot::debug_names::name_hashes(&now);
