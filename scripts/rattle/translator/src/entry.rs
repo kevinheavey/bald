@@ -98,6 +98,9 @@ pub(super) fn generate(
     ensure!(emit::hash(&p.src)? == emit::hash(&src)?, "binary source changed during copy");
     crate::script::check_locations(&src)?;
     let mut changes = crate::script::stage(&src, p, &id, r)?;
+    if let Some(change) = r.check_view_client(root, stage.path(), name, p, labels)? {
+        changes.push(change);
+    }
     let env = emit::crate_env(&src, p)?;
     let mut deps = vec!["//library/std".to_owned()];
     for key in &p.deps {

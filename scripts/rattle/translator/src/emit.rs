@@ -311,6 +311,8 @@ fn generate_once(
     // Discovery only selects validators. Each still checks the staged
     // sources in both configurations before publishing any change.
     let mut records = resolver.discover(&id, p, &src)?;
+    let named_views =
+        records.lines().filter_map(|s| s.strip_prefix("named_view_candidate\t").map(str::to_owned)).collect::<Vec<_>>();
     if resolver.hosted.contains(name)
         && let Some((library, change)) = crate::process_inputs::apply(root, &src, &id, p, resolver, &records)?
     {
@@ -1041,6 +1043,20 @@ fn generate_once(
     if deref && !pointer_overlay {
         ensure!(calls.is_none(), "dereference overlaps a specialized binding");
         changes.extend(crate::dyn_views::dereferences(&src, &id, p, resolver, &src)?);
+    }
+    if let Some(change) = resolver.check_view_client(root, stage.path(), name, p, labels)? {
+        changes.push(change);
+    }
+    if !named_views.is_empty() {
+        ensure!(
+            named_views.len() == 1
+                && changes.iter().all(|c| c["rule"] == "relocate-input")
+                && contracts.is_none()
+                && kernel.is_none()
+                && calls.is_none(),
+            "a named slice view requires an independent projection"
+        );
+        changes.push(crate::named_view::apply(&src, name, p, resolver, &named_views[0])?);
     }
     if let Some(mut tests) = resolver.test_evidence(p)? {
         if !p.test && test_deps.is_empty() {

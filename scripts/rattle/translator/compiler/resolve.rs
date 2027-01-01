@@ -68,6 +68,7 @@ mod layout_queries;
 mod linux;
 mod local_impl;
 mod locations;
+mod named_view;
 mod once_eq;
 mod opaque;
 mod os_collect;
@@ -2015,6 +2016,7 @@ impl Callbacks for Inspect {
             }
             if self.discover && tcx.def_kind(id) == DefKind::Struct {
                 borrowed::candidate(tcx, id);
+                named_view::candidate(tcx, id);
                 slice_owner::candidate(tcx, id);
                 let repr = tcx.adt_def(id).repr();
                 if repr.pack.is_some() {
@@ -2719,6 +2721,10 @@ fn main() {
     } else if args.get(1).is_some_and(|s| s == "--bald-vec-mut") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut vec_mut::Inspect);
+    } else if args.get(1).is_some_and(|s| s == "--bald-named-view") {
+        args.remove(1);
+        let target = args.remove(1);
+        rustc_driver::run_compiler(&args, &mut named_view::Inspect(target));
     } else if args.get(1).is_some_and(|s| s == "--bald-borrowed") {
         args.remove(1);
         let target = args.remove(1);

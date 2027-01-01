@@ -57,6 +57,7 @@ mod linux;
 mod local_impl;
 mod mir_labels;
 mod mutable;
+mod named_view;
 mod once_eq;
 mod opaque;
 mod overlap;

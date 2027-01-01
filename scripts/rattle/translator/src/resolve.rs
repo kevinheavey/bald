@@ -8,6 +8,7 @@ use std::{
 };
 mod bindings;
 mod cpu;
+mod named_view;
 pub(crate) use bindings::{CallCheck, call_arguments};
 
 // Build the adapters lazily, but pin their sources when building the
@@ -36,6 +37,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("boolean", include_bytes!("../compiler/boolean.rs")),
     ("boolean_value", include_bytes!("../compiler/boolean_value.rs")),
     ("borrowed", include_bytes!("../compiler/borrowed.rs")),
+    ("named_view", include_bytes!("../compiler/named_view.rs")),
     ("slice_owner", include_bytes!("../compiler/slice_owner.rs")),
     ("bounds", include_bytes!("../compiler/bounds.rs")),
     ("bulk", include_bytes!("../compiler/bulk.rs")),
@@ -171,12 +173,13 @@ pub(crate) enum BodyRule {
 type TestInputs = std::cell::RefCell<std::collections::BTreeMap<PathBuf, crate::test_scope::dev::Inputs>>;
 
 pub struct Resolver<'a> {
-    dir: tempfile::TempDir,
+    dir: std::sync::Arc<tempfile::TempDir>,
     sysroot: PathBuf,
     graph: &'a Graph,
     any_macros: bool,
     pub(crate) default_clones: BTreeSet<String>,
     pub(crate) hosted: BTreeSet<String>,
+    views: std::cell::RefCell<Option<named_view::Projected>>,
     tests: TestInputs,
     replay: Option<&'a TestInputs>,
 }
@@ -211,17 +214,21 @@ impl<'a> Resolver<'a> {
 
     pub fn new(graph: &'a Graph) -> Result<Self> {
         let sysroot = checked(Command::new("rustc").args(["--print", "sysroot"]))?;
+        Ok(Self::in_directory(graph, sysroot.trim().into(), tempfile::tempdir()?.into()))
+    }
+    fn in_directory(graph: &'a Graph, sysroot: PathBuf, dir: std::sync::Arc<tempfile::TempDir>) -> Self {
         let any_macros = graph.values().any(|p| !p.procedures.is_empty());
-        Ok(Self {
-            dir: tempfile::tempdir()?,
-            sysroot: sysroot.trim().into(),
+        Self {
+            dir,
+            sysroot,
             graph,
             any_macros,
             default_clones: BTreeSet::new(),
             hosted: BTreeSet::new(),
+            views: Default::default(),
             tests: Default::default(),
             replay: None,
-        })
+        }
     }
 
     // Re-export checks rebuild all normal metadata, including the
@@ -1392,6 +1399,12 @@ impl<'a> Resolver<'a> {
 
     pub(crate) fn test_checks(&self, id: &str, p: &Package, src: &Path) -> Result<String> {
         self.staged_inspect(id, p, src, true, "--bald-test-checks")
+    }
+
+    pub(crate) fn named_view(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-named-view", target, "--sysroot"]).arg(&self.sysroot);
+        checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
     pub fn borrowed(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
