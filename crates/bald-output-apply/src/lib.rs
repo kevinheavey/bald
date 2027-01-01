@@ -239,9 +239,34 @@ fn apply_relocations_loop<'link, T: Target, const MERGE_FIRST: bool, const BE: b
     let (mut i, end) = (0, relas.len());
     let mut aarch64_plt = None;
     let mut decoded = std::mem::MaybeUninit::uninit();
+    // Nonzero B and BL targets in an allocated section
+    // are settled here. Zero targets, shared-library calls and rewritten
+    // branch chains still need the ordinary symbol and routing decisions.
+    let direct_branches = matches!(T::FAMILY, Arch::Aarch64)
+        && !MERGE_FIRST
+        && !unallocated
+        && section_deletions.is_none()
+        && layout.branch_routes.is_none()
+        && shared_dyn.is_none()
+        && debug_tombstones.is_none();
     while i < end {
         let rela = relas.at_with_scratch(i, &mut decoded);
         i += 1;
+        if direct_branches
+            && matches!(rela.rtype(), bald_elf_types::R_AARCH64_CALL26 | bald_elf_types::R_AARCH64_JUMP26)
+            && rela.r_offset as usize <= dst.len()
+            && let sym = rela.sym() as usize
+            && let Some(&value) = values.get(sym)
+            && value.resolved_value() != 0
+            && symbol_flags[sym] & (bald_input_types::symbol_flags::DEFERRED | bald_input_types::symbol_flags::MERGE)
+                == 0
+        {
+            let target = (value.resolved_value(), rela.r_addend);
+            bald_output_apply_aarch64_site::branch_at(dst, job, rela.r_offset, target, routes, &|what| {
+                located_reloc_err(obj, (shndx, rela.r_offset), rela.rtype(), sym, what)
+            })?;
+            continue;
+        }
         if section_deletions.is_some_and(|d| d.erased(rela.r_offset)) {
             continue;
         }

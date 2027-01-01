@@ -494,6 +494,44 @@ fn insn_at(image: &std::path::Path, address: u64) -> u32 {
 }
 
 #[test]
+fn direct_branches_keep_their_addends_across_an_undefined_weak_call() {
+    let Some(t) = A::with_tools() else { return };
+    let caller = t.cc(
+        "caller.s",
+        r"
+.text
+.weak absent
+.globl _start
+_start:
+  bl destination+4
+  bl absent
+  b destination-4
+",
+    );
+    let callee = t.cc(
+        "callee.s",
+        r"
+.text
+.globl destination
+  ret
+destination:
+  nop
+  ret
+",
+    );
+    let image = t.path("branches");
+    for objects in [[caller.as_path(), callee.as_path()], [callee.as_path(), caller.as_path()]] {
+        bald_ok(&image, &["-static", "-e", "_start"], &objects);
+        let start = sym_addr(&image, "_start");
+        let target = sym_addr(&image, "destination");
+        let branch = |at: u64, to: u64| (to.wrapping_sub(at) >> 2) as u32 & 0x03ff_ffff;
+        assert_eq!(insn_at(&image, start), 0x9400_0000 | branch(start, target + 4));
+        assert_eq!(insn_at(&image, start + 4), 0xd503_201f);
+        assert_eq!(insn_at(&image, start + 8), 0x1400_0000 | branch(start + 8, target - 4));
+    }
+}
+
+#[test]
 fn branches_to_unresolved_weak_symbols_become_nops() {
     // A B/BL to an undefined weak symbol with no PLT entry to stand in for
     // it goes nowhere (AAELF64; GNU ld writes a NOP, lld a branch to the

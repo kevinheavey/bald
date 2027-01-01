@@ -38,6 +38,24 @@ fn weak_zero_reachable(rtype: u32, addend: i64, place: i64) -> bool {
     }
 }
 
+/// Apply a settled branch destination, checking for a veneer at the
+/// instruction's address (and output offset for aliased addresses).
+#[inline(always)]
+pub fn branch_at(
+    dst: &mut [u8],
+    job: &bald_output_apply_types::Job,
+    offset: u64,
+    (symbol, addend): (u64, i64),
+    routes: impl bald_veneer_routes::calls::Lookup,
+    err: &dyn Fn(&str) -> Error,
+) -> Result<()> {
+    let place = job.addr + offset;
+    let target = routes
+        .get_at(place, || (job.output.start() + offset as usize) as u64)
+        .unwrap_or_else(|| symbol.wrapping_add_signed(addend));
+    aarch64::branch26(dst, offset as usize, target.wrapping_sub(place) as i64, err)
+}
+
 /// Apply one AArch64 relocation. Return true when this also handled
 /// the next relocation of an ADRP/ADD pair, an IE pair or a rewritten
 /// general-dynamic call. Pair checks use the immutable input section
@@ -56,12 +74,8 @@ pub fn apply_site<const BE: bool>(
         && site.symbol != 0
         && site.layout.branch_routes.is_none()
     {
-        let off = site.rela.r_offset as usize;
-        let place = site.job.addr + site.rela.r_offset;
-        let target = routes
-            .get_at(place, || (site.job.output.start() + off) as u64)
-            .map_or_else(|| site.symbol.wrapping_add(site.addend), |veneer| veneer as i64);
-        aarch64::branch26(dst, off, target.wrapping_sub(place as i64), err)?;
+        let target = (site.symbol as u64, site.addend);
+        branch_at(dst, site.job, site.rela.r_offset, target, routes, err)?;
         return Ok(false);
     }
     // Same symbol and input addend imply the very same lookup, including
@@ -98,6 +112,16 @@ pub fn apply_site<const BE: bool>(
         }
         return Ok(true);
     }
+    remaining_site::<BE>(dst, site, err, routes, (relas, index, original))
+}
+#[inline(never)]
+fn remaining_site<const BE: bool>(
+    dst: &mut [u8],
+    site: Site<'_, '_>,
+    err: &dyn Fn(&str) -> Error,
+    routes: impl bald_veneer_routes::calls::Lookup,
+    (relas, index, original): (&bald_reloc_records::Relocations<'_>, usize, &[u8]),
+) -> Result<bool> {
     if (580..=598).contains(&site.rela.rtype()) {
         if site.rela.rtype() == bald_aarch64_pauth::R_AARCH64_AUTH_ABS64 {
             return apply_authenticated(dst, site.job, site.obj, site.resolution, site.layout, site.rela, err);
