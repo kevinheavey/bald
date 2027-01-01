@@ -825,6 +825,8 @@ python3 -B audit/ruzstd_literals.py "$probe" --gdb gdb
 
 The [audit](audit/ruzstd_literals.py) compares sessions of actual header parses and raw, RLE, compressed and treeless calls. It records the entire output and Huffman state after errors. The [header proof](audit/ruzstd_literals/ruzstd/Contracts.rt.in) covers all five byte widths, exact fields, errors and values retained from a preceding header. The [generator](audit/ruzstd_literals_cases.py) includes all 256 first bytes, every truncation of each header, 16-bit jump lengths and invalid stop bits in each of four streams.
 
+The [stream proof](audit/ruzstd_literal_streams/ruzstd/specs/Lib.antt) follows emitted symbols, the reverse bit cursor, partial output and the exact error. For four streams it requires each cursor to finish one table depth beyond the physical bits. For a single stream it permits a further overread on the last symbol. The count check includes bytes present on entry. The [caller conditions](audit/ruzstd_literal_streams/ruzstd/Contracts.rt.in) require complete declared source prefixes, bounded sizes and a usable table for nonempty treeless reuse. The full frame comparison also installs these contracts in the original module hierarchy.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

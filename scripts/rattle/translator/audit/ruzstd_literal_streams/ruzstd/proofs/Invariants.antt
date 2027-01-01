@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use usize_bits
+from Rattle.ruzstd.specs use CompressedInput, UsableHuff, literal, LiteralCodes, Joined
+from std.List use [], ◌∷◌
+from native.List use get_or
+
+abbrev pub decoding-literals_section_decoder-decompress_literals {𝓁} :
+    given.decoding-literals_section_decoder-decompress_literals-given {𝓁, _}
+decoding-literals_section_decoder-decompress_literals = record {
+    loop-stream = λ k.
+        let streams = k.stream1 ∷ k.stream2 ∷ k.stream3 ∷ k.stream4 ∷ [] in
+        let remaining = length k.stream-iterator in
+        let chunks = k.stream1.now ∷ k.stream2.now ∷ k.stream3.now ∷ k.stream4.now ∷ [] in
+        remaining ≤ 4 × k.stream-iterator ≡ drop (4 - remaining) streams
+        × (CompressedInput k.args.section.now k.args.scratch.old.table k.args.source.now k.args.target.old (2 ^ usize_bits) →
+            Joined k.scratch.old.table chunks k.target-initial.old k.target.old (4 - remaining));
+
+    loop-val = λ k.
+        let b = k.br in let i = magnitude k.skipped_bits in
+        k.skipped_bits ≡ int_of_nat i × i ≤ 8
+        × b.source ≡ k.stream.now × b.extra_bits ≤ 64 * i
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × cursor b.source.now b.index b.bits_consumed b.extra_bits ≡ i
+        × ZeroPrefix b.source.now i;
+    loop-val-measure = λ k. 9 - magnitude k.skipped_bits;
+    loop-br = λ k.
+        let b = k.br in let t = k.decoder.table.now in let i = cursor b.source.now b.index b.bits_consumed b.extra_bits in
+        CompressedInput k.args.section.now k.args.scratch.old.table k.args.source.now k.args.target.old (2 ^ usize_bits) →
+        t ≡ k.scratch.old.table × UsableHuff t × k.decoder.state < length t.decode
+        × b.source ≡ k.stream.now × length b.source.now < 2 ^ 18
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × i ≤ 8 * length b.source.now + 22 × b.extra_bits ≤ i + 64
+        × LiteralCodes t b.source.now k.target-initial.old k.target.old i k.decoder.state;
+    loop-br-measure = λ k.
+        let b = k.br in 8 * length b.source.now + k.decoder.table.now.max_num_bits -
+            cursor b.source.now b.index b.bits_consumed b.extra_bits;
+
+    loop-val-else-num_streams-eq4 = λ k.
+        let b = k.br in let i = magnitude k.skipped_bits in
+        k.skipped_bits ≡ int_of_nat i × i ≤ 8
+        × b.source ≡ k.source × b.extra_bits ≤ 64 * i
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × cursor b.source.now b.index b.bits_consumed b.extra_bits ≡ i
+        × ZeroPrefix b.source.now i;
+    loop-val-else-num_streams-eq4-measure = λ k. 9 - magnitude k.skipped_bits;
+    loop-br-else-num_streams-eq4 = λ k.
+        let b = k.br in let t = k.decoder.table.now in let i = cursor b.source.now b.index b.bits_consumed b.extra_bits in
+        CompressedInput k.args.section.now k.args.scratch.old.table k.args.source.now k.args.target.old (2 ^ usize_bits) →
+        t ≡ k.scratch.old.table × UsableHuff t × k.decoder.state < length t.decode
+        × b.source ≡ k.source × length b.source.now < 2 ^ 18
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × i ≤ 8 * length b.source.now + 22 × b.extra_bits ≤ i + 64
+        × LiteralCodes t b.source.now k.target-initial.old k.target.old i k.decoder.state;
+    loop-br-else-num_streams-eq4-measure = λ k.
+        let b = k.br in 8 * length b.source.now + k.decoder.table.now.max_num_bits -
+            cursor b.source.now b.index b.bits_consumed b.extra_bits;
+}

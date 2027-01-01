@@ -1,0 +1,533 @@
+from Rattle.core.specs.Lemmas.Traits.Iterator use drains_first_by
+from RattleOwnership.References use RefValue
+from Rattle.ruzstd.specs use HuffBuilt
+from std.Path use subst, sym
+from RattleIntegers.Integer use ◌-ℤ◌
+from native.List use drop-take
+from Rattle.ruzstd.specs use LError, LiteralPayload, LiteralEnd, SplitOK, groups_of, jump_end, jump_word, PartError, no_stop, excess_read
+from Rattle.ruzstd.specs use StreamError, short_jump, short_payload, single_padding, group_failed, TreeError
+from Rattle.ruzstd.specs use LiteralError, size_absent, count_absent, no_table, invalid_codes, invalid_payload, wrong_count
+from Rattle.ruzstd.specs use CompressedInput, UsableHuff, LiteralCodes, open_codes, emit_code, Joined, begin_group, add_group, ExactStream, SingleStream
+
+-- A four-stream jump table always advances through the four original slices.
+next_group : {A : Type 0} (a b c d x : A) (xs : List A) →
+    let all = a ∷ b ∷ c ∷ d ∷ [] in
+    length (x ∷ xs) ≤ 4 → x ∷ xs ≡ drop (4 - length (x ∷ xs)) all →
+    length xs ≤ 4 × xs ≡ drop (4 - length xs) all × (x ≡ a ⊎ x ≡ b ⊎ x ≡ c ⊎ x ≡ d)
+next_group a b c d x xs small eq =
+    let r = 4 - length (x ∷ xs) in
+    let cases : r ≡ 0 ⊎ r ≡ 1 ⊎ r ≡ 2 ⊎ r ≡ 3 = grind in
+    grind
+
+
+head_group : {A : Type 0} (value : A → List ℕ) (a b c d x : A) (xs : List A) →
+    let all = a ∷ b ∷ c ∷ d ∷ [] in
+    let n = 4 - length (x ∷ xs) in
+    length (x ∷ xs) ≤ 4 → x ∷ xs ≡ drop n all →
+    value x ≡ get_or (value a ∷ value b ∷ value c ∷ value d ∷ []) n []
+head_group value a b c d x xs small eq =
+    let r = 4 - length (x ∷ xs) in
+    let cases : r ≡ 0 ⊎ r ≡ 1 ⊎ r ≡ 2 ⊎ r ≡ 3 = grind in
+    grind
+
+pub decoding-literals_section_decoder-decompress_literals-loop-stream-init {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-stream-init-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-stream-init k =
+    (grind (default_tactic), grind (default_tactic), λ valid.
+        let t = k.after-match-ls_type.scratch-table in
+        let chunks = k.checked_subslice-stream1.result.now ∷ k.checked_subslice-stream2.result.now ∷
+            k.checked_subslice-stream3.result.now ∷ k.checked_subslice-stream4.result.now ∷ [] in
+        let first : Joined t chunks k.borrow-reserve.new k.borrow-reserve.new 0 = begin_group in
+        grind (default_tactic))
+
+pub decoding-literals_section_decoder-decompress_literals-loop-br-init {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-br-init-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-br-init k valid =
+    let x = k.in-Some.field-0.now in
+    let y = k.borrow-next.new in
+    let a = k.checked_subslice-stream1.result in
+    let b = k.checked_subslice-stream2.result in
+    let c = k.checked_subslice-stream3.result in
+    let d = k.checked_subslice-stream4.result in
+    let progress = next_group a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    let bound : length x.now < 2 ^ 18 = grind (progress.2, lengths, default_tactic) in
+    let src = k.loop-val.br.source.now in
+    let p = magnitude k.skipped_bits.result in
+    let t = k.after-match-ls_type.scratch-table in
+    let out = k.loop-stream.target in
+    let mark : Marker src p = grind (default_tactic) in
+    let start : LiteralCodes t src out out (p + t.max_num_bits) (decode_bits src p t.max_num_bits) =
+        open_codes p mark in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-loop-br-preserved {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-br-preserved-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-br-preserved k valid =
+    let step = k.loop-br in
+    let pre = step.invariant valid in
+    let src = step.br.source.now in
+    let t = step.decoder.table.now in
+    let a = step.decoder.state in
+    let e = literal t.decode a in
+    let b = step.br in
+    let i = cursor src b.index b.bits_consumed b.extra_bits in
+    let done : LiteralCodes t src k.loop-stream.target (step.target ++ (e.symbol ∷ []))
+        (i + e.num_bits) ((a * 2 ^ e.num_bits + decode_bits src i e.num_bits) % 2 ^ t.max_num_bits) =
+            emit_code step.target i a pre.8 pre.2 (grind (default_tactic)) in
+    grind (pre.1.3 a, default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-init {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-init-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-init k valid =
+    let src = k.loop-val-else-num_streams-eq4.br.source.now in
+    let p = magnitude k.skipped_bits.result in
+    let t = k.after-match-ls_type.scratch-table in
+    let out = k.borrow-reserve.new in
+    let mark : Marker src p = grind (default_tactic) in
+    let start : LiteralCodes t src out out (p + t.max_num_bits) (decode_bits src p t.max_num_bits) =
+        open_codes p mark in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-preserved {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-preserved-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-br-else-num_streams-eq4-preserved k valid =
+    let step = k.loop-br-else-num_streams-eq4 in
+    let pre = step.invariant valid in
+    let src = step.br.source.now in
+    let t = step.decoder.table.now in
+    let a = step.decoder.state in
+    let e = literal t.decode a in
+    let b = step.br in
+    let i = cursor src b.index b.bits_consumed b.extra_bits in
+    let done : LiteralCodes t src k.borrow-reserve.new (step.target ++ (e.symbol ∷ []))
+        (i + e.num_bits) ((a * 2 ^ e.num_bits + decode_bits src i e.num_bits) % 2 ^ t.max_num_bits) =
+            emit_code step.target i a pre.8 pre.2 (grind (default_tactic)) in
+    grind (pre.1.3 a, default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-loop-stream-preserved {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-loop-stream-preserved-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-loop-stream-preserved k =
+    let x = k.in-Some.field-0.now in
+    let y = k.borrow-next.new in
+    let a = k.checked_subslice-stream1.result in
+    let b = k.checked_subslice-stream2.result in
+    let c = k.checked_subslice-stream3.result in
+    let d = k.checked_subslice-stream4.result in
+    let progress = next_group a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    (progress.0, progress.1, λ valid.
+        let t = k.after-match-ls_type.scratch-table in
+        let chunks = a.now ∷ b.now ∷ c.now ∷ d.now ∷ [] in
+        let n = 4 - length (x ∷ y) in
+        let move = head_group (λ z. z.now) a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+        let pre = k.loop-stream.invariant.2 valid in
+        let cur = k.loop-br.invariant valid in
+        let last : ExactStream t (get_or chunks n []) k.loop-stream.target k.loop-br.target =
+            (k.loop-br.decoder.state, grind (default_tactic)) in
+        let part : Joined t chunks k.borrow-reserve.new k.loop-br.target (n + 1) =
+            add_group k.loop-stream.target k.loop-br.target n (grind (default_tactic)) grind last in
+        grind (lengths, default_tactic))
+
+pub decoding-literals_section_decoder-decompress_literals-returns-in_err-ok_or-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-in_err-ok_or-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-in_err-ok_or-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let bad : LiteralError sec old src out old out weight_types.decoding-errors-DecompressLiteralsError.MissingCompressedSize =
+        size_absent (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-in_err-num_streams-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-in_err-num_streams-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-in_err-num_streams-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let bad : LiteralError sec old src out old out weight_types.decoding-errors-DecompressLiteralsError.MissingNumStreams =
+        count_absent n (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-max_num_bits-eq0-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-max_num_bits-eq0-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-max_num_bits-eq0-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let bad : LiteralError sec old src out old out weight_types.decoding-errors-DecompressLiteralsError.UninitializedHuffmanTable =
+        no_table n p (grind (default_tactic)) (grind (default_tactic)) grind grind in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-in_err-build_decoder-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-in_err-build_decoder-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-in_err-build_decoder-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.borrow-build_decoder.new in
+    let error = k.in_err-build_decoder.field-0 in
+    let issue : TreeError (take n src) old t error = grind (default_tactic) in
+    let bad : LiteralError sec old src out t out
+        (weight_types.decoding-errors-DecompressLiteralsError.HuffmanTableError error) =
+            invalid_codes n p t error (grind (default_tactic)) (grind (default_tactic)) grind issue in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-len-lt6-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-len-lt6-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-len-lt6-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let jump_problem : StreamError t xs out p out
+        (weight_types.decoding-errors-DecompressLiteralsError.MissingBytesForJumpHeader (length xs)) =
+            short_jump grind (grind (default_tactic)) in
+    let issue : StreamError t xs out p out e = grind (default_tactic, jump_problem) in
+    let bad : LiteralError sec old src out t out e = invalid_payload n p offset t out e payload
+        (grind only (view, issue)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-len-jump3-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-len-jump3-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-len-jump3-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let u0 = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+    let u1 = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+    let u2 = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+    let u3 = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+    let u4 = get_elem?-eq-get_or xs 0 {n = 4} (grind (default_tactic)) in
+    let u5 = get_elem?-eq-get_or xs 0 {n = 5} (grind (default_tactic)) in
+    let end : k.jump3.result ≡ jump_end xs = grind (default_tactic) in
+    let jump_problem : StreamError t xs out p out
+        (weight_types.decoding-errors-DecompressLiteralsError.MissingBytesForLiterals
+            (length xs - 6) (jump_end xs)) =
+            short_payload grind (grind (default_tactic)) (grind (default_tactic, lengths)) in
+    let issue : StreamError t xs out p out e = grind (default_tactic, jump_problem) in
+    let bad : LiteralError sec old src out t out e = invalid_payload n p offset t out e payload
+        (grind only (view, issue)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-2-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-2-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-2-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let problem : StreamError t xs out p out
+        (weight_types.decoding-errors-DecompressLiteralsError.ExtraPadding (int_of_nat 9)) =
+            single_padding (grind (default_tactic)) (grind (default_tactic)) in
+    let issue : StreamError t xs out p out e = grind (default_tactic, problem) in
+    let bad : LiteralError sec old src out t out e = invalid_payload n p offset t out e payload
+        (grind only (view, issue)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-skipped_bits-gt8-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let u0 = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+    let u1 = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+    let u2 = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+    let u3 = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+    let u4 = get_elem?-eq-get_or xs 0 {n = 4} (grind (default_tactic)) in
+    let u5 = get_elem?-eq-get_or xs 0 {n = 5} (grind (default_tactic)) in
+    let end : k.jump3.result ≡ jump_end xs = grind (default_tactic) in
+    let split : SplitOK xs = grind (default_tactic, lengths) in
+    let body = drop 6 xs in
+    let second = drop-take k.jump1.result k.jump2.result body in
+    let third = drop-take k.jump2.result k.jump3.result body in
+    let chunks : groups_of xs ≡
+        k.checked_subslice-stream1.result.now ∷ k.checked_subslice-stream2.result.now ∷
+        k.checked_subslice-stream3.result.now ∷ k.checked_subslice-stream4.result.now ∷ [] =
+            grind (default_tactic, lengths) in
+    let x = k.in-Some.field-0.now in
+    let y = k.borrow-next.new in
+    let a = k.checked_subslice-stream1.result in
+    let b = k.checked_subslice-stream2.result in
+    let c = k.checked_subslice-stream3.result in
+    let d = k.checked_subslice-stream4.result in
+    let progress = next_group a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    let prior = k.loop-stream.target in
+    let j = 4 - length (x ∷ y) in
+    let move = head_group (λ z. z.now) a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    let prior_ok = k.loop-stream.invariant.2 valid in
+    let problem : PartError t x.now prior prior
+        (weight_types.decoding-errors-DecompressLiteralsError.ExtraPadding (int_of_nat 9)) =
+            no_stop (grind (default_tactic)) in
+    let issue : StreamError t xs out p prior e = group_failed prior prior j e grind split grind (grind (default_tactic)) (grind (default_tactic)) in
+    let bad : LiteralError sec old src out t prior e = invalid_payload n p offset t prior e payload
+        (grind only (view, issue)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-bits_remaining-neg-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-bits_remaining-neg-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-bits_remaining-neg-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let u0 = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+    let u1 = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+    let u2 = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+    let u3 = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+    let u4 = get_elem?-eq-get_or xs 0 {n = 4} (grind (default_tactic)) in
+    let u5 = get_elem?-eq-get_or xs 0 {n = 5} (grind (default_tactic)) in
+    let end : k.jump3.result ≡ jump_end xs = grind (default_tactic) in
+    let split : SplitOK xs = grind (default_tactic, lengths) in
+    let body = drop 6 xs in
+    let second = drop-take k.jump1.result k.jump2.result body in
+    let third = drop-take k.jump2.result k.jump3.result body in
+    let chunks : groups_of xs ≡
+        k.checked_subslice-stream1.result.now ∷ k.checked_subslice-stream2.result.now ∷
+        k.checked_subslice-stream3.result.now ∷ k.checked_subslice-stream4.result.now ∷ [] =
+            grind (default_tactic, lengths) in
+    let x = k.in-Some.field-0.now in
+    let y = k.borrow-next.new in
+    let a = k.checked_subslice-stream1.result in
+    let b = k.checked_subslice-stream2.result in
+    let c = k.checked_subslice-stream3.result in
+    let d = k.checked_subslice-stream4.result in
+    let progress = next_group a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    let prior = k.loop-stream.target in
+    let j = 4 - length (x ∷ y) in
+    let move = head_group (λ z. z.now) a b c d x y (grind (default_tactic)) (grind (default_tactic)) in
+    let prior_ok = k.loop-stream.invariant.2 valid in
+    let final = k.loop-br.target in
+    let br = k.loop-br.br in
+    let i = cursor br.source.now br.index br.bits_consumed br.extra_bits in
+    let state = k.loop-br.decoder.state in
+    let ok = k.loop-br.invariant valid in
+    let problem : PartError t x.now prior final
+        (weight_types.decoding-errors-DecompressLiteralsError.BitstreamReadMismatch
+            (int_of_nat (8 * length x.now) -ℤ int_of_nat i) (int_of_nat 0 -ℤ int_of_nat t.max_num_bits)) =
+            excess_read final i state (grind (default_tactic)) (grind (default_tactic)) in
+    let issue : StreamError t xs out p final e = group_failed prior final j e grind split grind (grind (default_tactic)) (grind (default_tactic)) in
+    let bad : LiteralError sec old src out t final e = invalid_payload n p offset t final e payload
+        (grind only (view, issue)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-then-len-truncating_cast-clause-failed {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-then-len-truncating_cast-clause-failed-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-then-len-truncating_cast-clause-failed k valid e same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let final = k.if-num_streams-eq4.target in
+    let done : LiteralEnd sec old src out t final =
+        (n, p, offset, payload,
+        λ one. elim k.if-num_streams-eq4.branch [
+          | inl four ↦ grind
+          | inr single ↦
+            let last = single.loop-br-else-num_streams-eq4 in
+            let ok = last.invariant valid in
+            let b = last.br in
+            let i = cursor b.source.now b.index b.bits_consumed b.extra_bits in
+            (i, last.decoder.state, grind (default_tactic), grind (default_tactic))
+        ],
+        λ many. elim k.if-num_streams-eq4.branch [
+          | inl four ↦
+            let u0 = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+            let u1 = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+            let u2 = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+            let u3 = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+            let u4 = get_elem?-eq-get_or xs 0 {n = 4} (grind (default_tactic)) in
+            let u5 = get_elem?-eq-get_or xs 0 {n = 5} (grind (default_tactic)) in
+            let end : four.jump3.result ≡ jump_end xs = grind (default_tactic) in
+            let split : SplitOK xs = grind (default_tactic, lengths) in
+            let body = drop 6 xs in
+            let second = drop-take four.jump1.result four.jump2.result body in
+            let third = drop-take four.jump2.result four.jump3.result body in
+            let chunks : groups_of xs ≡
+                four.checked_subslice-stream1.result.now ∷ four.checked_subslice-stream2.result.now ∷
+                four.checked_subslice-stream3.result.now ∷ four.checked_subslice-stream4.result.now ∷ [] =
+                    grind (default_tactic, lengths) in
+            let ok = four.loop-stream.invariant.2 valid in
+            (grind (default_tactic), grind (default_tactic))
+          | inr single ↦ grind (default_tactic)
+        ]) in
+    let bad : LiteralError sec old src out t final
+        (weight_types.decoding-errors-DecompressLiteralsError.DecodedLiteralCountMismatch
+            (length final) sec.regenerated_size) = wrong_count t final done (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decompress_literals-returns-clause-written {𝓁} :
+    needs.decoding-literals_section_decoder-decompress_literals-returns-clause-written-goal {𝓁}
+decoding-literals_section_decoder-decompress_literals-returns-clause-written k valid consumed same =
+    let sec = k.args.section.now in let src = k.args.source.now in
+    let old = k.args.scratch.old.table in let out = k.args.target.old in
+    let n = k.in_ok-ok_or.field-0 in
+    let p = k.in_ok-num_streams.field-0 in
+    let t = k.after-match-ls_type.scratch-table in
+    let offset = k.after-match-ls_type.bytes_read in
+    let xs = k.checked_subslice-source-2.result.now in
+    let payload : LiteralPayload sec old src t n p offset =
+        elim k.after-match-ls_type.branch [
+          | inl built ↦
+            let ready = built.build_decoder.ensures.decoded (grind (default_tactic))
+                built.in_ok-build_decoder.field-0 built.in_ok-build_decoder.is in
+            let canonical = subst HuffBuilt (sym built.scratch-table-is) ready.1 in
+            (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+                grind (default_tactic), grind (default_tactic),
+                λ compressed. (grind (default_tactic), canonical, grind (default_tactic)))
+          | inr reused ↦ grind (default_tactic)
+        ] in
+    let view : xs ≡ drop offset (take n src) = grind (default_tactic) in
+    let final = k.if-num_streams-eq4.target in
+    let done : LiteralEnd sec old src out t final =
+        (n, p, offset, payload,
+        λ one. elim k.if-num_streams-eq4.branch [
+          | inl four ↦ grind
+          | inr single ↦
+            let last = single.loop-br-else-num_streams-eq4 in
+            let ok = last.invariant valid in
+            let b = last.br in
+            let i = cursor b.source.now b.index b.bits_consumed b.extra_bits in
+            (i, last.decoder.state, grind (default_tactic), grind (default_tactic))
+        ],
+        λ many. elim k.if-num_streams-eq4.branch [
+          | inl four ↦
+            let u0 = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+            let u1 = get_elem?-eq-get_or xs 0 {n = 1} (grind (default_tactic)) in
+            let u2 = get_elem?-eq-get_or xs 0 {n = 2} (grind (default_tactic)) in
+            let u3 = get_elem?-eq-get_or xs 0 {n = 3} (grind (default_tactic)) in
+            let u4 = get_elem?-eq-get_or xs 0 {n = 4} (grind (default_tactic)) in
+            let u5 = get_elem?-eq-get_or xs 0 {n = 5} (grind (default_tactic)) in
+            let end : four.jump3.result ≡ jump_end xs = grind (default_tactic) in
+            let split : SplitOK xs = grind (default_tactic, lengths) in
+            let body = drop 6 xs in
+            let second = drop-take four.jump1.result four.jump2.result body in
+            let third = drop-take four.jump2.result four.jump3.result body in
+            let chunks : groups_of xs ≡
+                four.checked_subslice-stream1.result.now ∷ four.checked_subslice-stream2.result.now ∷
+                four.checked_subslice-stream3.result.now ∷ four.checked_subslice-stream4.result.now ∷ [] =
+                    grind (default_tactic, lengths) in
+            let ok = four.loop-stream.invariant.2 valid in
+            (grind (default_tactic), grind (default_tactic))
+          | inr single ↦ grind (default_tactic)
+        ]) in
+    grind (default_tactic)
+
+pub decoding-literals_section_decoder-decode_literals-returns-clause-raw {𝓁} :
+    needs.decoding-literals_section_decoder-decode_literals-returns-clause-raw-goal {𝓁}
+decoding-literals_section_decoder-decode_literals-returns-clause-raw k valid raw =
+    elim k.match-ls_type.branch [
+      | inl direct ↦
+        let (made, same, copy) = direct.extend.ensures.value in
+        let (refs, drains, appends) = copy in
+        let copied = drains_first_by (λ (b : RefValue ℕ). b.now) made refs drains in
+        grind (default_tactic)
+      | inr other ↦ grind (default_tactic)
+    ]
+
+pub decoding-literals_section_decoder-decode_literals-returns-clause-run {𝓁} :
+    needs.decoding-literals_section_decoder-decode_literals-returns-clause-run-goal {𝓁}
+decoding-literals_section_decoder-decode_literals-returns-clause-run k valid run =
+    elim k.match-ls_type.branch [
+      | inl direct ↦ grind (default_tactic)
+      | inr other ↦ elim other [
+          | inl r ↦
+            let (copies, copy, appends) = r.resize.ensures.value in
+            let cloned = all_equal {A = ℕ} {R = or_itself Equal} (λ x y h. grind) _ copies copy in
+            let first = get_elem?-eq-get_or k.args.source.now 0 {n = 0} (grind (default_tactic)) in
+            grind (default_tactic, take_of_length-le)
+          | inr coded ↦ grind (default_tactic)
+        ]
+    ]

@@ -1,0 +1,152 @@
+use Rattle.ruzstd.types as row_types
+from RattleGenerated.Prelude use Some, None
+from std.Logic use ◌⊎◌
+
+abbrev pub UsableHuff : HuffTable → Type 0
+UsableHuff t =
+    let m = t.max_num_bits in
+    0 < m × m ≤ 11 × length t.decode ≡ 2 ^ m
+    × ((x : ℕ) → x < length t.decode → 0 < (literal t.decode x).num_bits × (literal t.decode x).num_bits ≤ m)
+
+abbrev pub LSection : Type 0
+LSection = row_types.blocks-literals_section-LiteralsSection
+
+abbrev pub CompressedInput : LSection → HuffTable → List ℕ → List ℕ → ℕ → Type 0
+CompressedInput section tab src out max =
+    let c = row_types.blocks-literals_section-LiteralsSectionType.Compressed in
+    let t = row_types.blocks-literals_section-LiteralsSectionType.Treeless in
+    (section.ls_type ≡ c ⊎ section.ls_type ≡ t)
+    × (section.ls_type ≡ t → 0 < tab.max_num_bits → UsableHuff tab)
+    × ((k : ℕ) → section.compressed_size ≡ Some k → k ≤ length src × k < 2 ^ 18)
+    × ((p : ℕ) → section.num_streams ≡ Some p → p ≡ 1 ⊎ p ≡ 4)
+    × 2 ^ 32 ≤ max × length out < 2 ^ 30 × section.regenerated_size < 2 ^ 20
+
+-- i is the reverse-reader cursor, with the current m-bit lookahead.
+-- Each transition appends exactly the symbol of the current canonical
+-- row before reading the next suffix, including low-end zero extension.
+pub data LiteralCodes (t : HuffTable) (src initial : List ℕ) :
+    List ℕ → ℕ → ℕ → Type 0 where
+  open_codes : (p : ℕ) → Marker src p →
+    LiteralCodes t src initial initial (p + t.max_num_bits) (decode_bits src p t.max_num_bits)
+  emit_code : (out : List ℕ) (i a : ℕ) → LiteralCodes t src initial out i a →
+    a < length t.decode → i < 8 * length src + t.max_num_bits →
+    LiteralCodes t src initial (out ++ ((literal t.decode a).symbol ∷ []))
+        (i + (literal t.decode a).num_bits)
+        ((a * 2 ^ (literal t.decode a).num_bits + decode_bits src i (literal t.decode a).num_bits) % 2 ^ t.max_num_bits)
+
+abbrev pub SingleStream : HuffTable → List ℕ → List ℕ → List ℕ → Type 0
+SingleStream t src initial final =
+    (i : ℕ) × (a : ℕ) × LiteralCodes t src initial final i a × 8 * length src + t.max_num_bits ≤ i
+
+abbrev pub ExactStream : HuffTable → List ℕ → List ℕ → List ℕ → Type 0
+ExactStream t src initial final =
+    (a : ℕ) × LiteralCodes t src initial final (8 * length src + t.max_num_bits) a
+
+pub data Joined (t : HuffTable) (streams : List (List ℕ)) (initial : List ℕ) : List ℕ → ℕ → Type 0 where
+  begin_group : Joined t streams initial initial 0
+  add_group : (before after : List ℕ) (n : ℕ) → Joined t streams initial before n → n < 4 →
+    ExactStream t (get_or streams n []) before after → Joined t streams initial after (n + 1)
+
+abbrev pub LError : Type 0
+LError = row_types.decoding-errors-DecompressLiteralsError
+
+-- The transmitted lengths are independent. The fourth consumes the
+-- remainder, which may be empty even if the jump table is in range.
+abbrev pub jump_word : List ℕ → ℕ → ℕ
+jump_word xs i = get_or xs i 0 + get_or xs (i + 1) 0 * 256
+
+abbrev pub jump_end : List ℕ → ℕ
+jump_end xs = jump_word xs 0 + jump_word xs 2 + jump_word xs 4
+
+abbrev pub SplitOK : List ℕ → Type 0
+SplitOK xs = 6 ≤ length xs × jump_end xs ≤ length xs - 6
+
+abbrev pub groups_of : List ℕ → List (List ℕ)
+groups_of xs =
+    let a = jump_word xs 0 in let b = jump_word xs 2 in let c = jump_word xs 4 in
+    let body = drop 6 xs in
+    take a body ∷ take b (drop a body) ∷ take c (drop (a + b) body) ∷ drop (a + b + c) body ∷ []
+
+-- Construction or treeless reuse followed by the exact payload slice.
+abbrev pub LiteralPayload : LSection → HuffTable → List ℕ → HuffTable → ℕ → ℕ → ℕ → Type 0
+LiteralPayload section old src t n p k =
+    section.compressed_size ≡ Some n × section.num_streams ≡ Some p × k ≤ n × UsableHuff t
+    × (section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.Treeless → t ≡ old × k ≡ 0)
+    × (section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.Compressed →
+        WeightsRead (take n src) old.fse_table t k × HuffBuilt t
+        × t.fse_table.max_symbol ≡ old.fse_table.max_symbol)
+
+abbrev pub LiteralEnd : LSection → HuffTable → List ℕ → List ℕ → HuffTable → List ℕ → Type 0
+LiteralEnd section old src out t final =
+    (n : ℕ) × (p : ℕ) × (k : ℕ) × LiteralPayload section old src t n p k
+    × (p ≡ 1 → SingleStream t (drop k (take n src)) out final)
+    × (p ≡ 4 → let xs = drop k (take n src) in SplitOK xs × Joined t (groups_of xs) out final 4)
+
+-- Only the four-way loop requires exact negative remaining bits.
+pub data PartError (t : HuffTable) (src out : List ℕ) : List ℕ → LError → Type 0 where
+  no_stop : ZeroPrefix src 8 →
+    PartError t src out out (row_types.decoding-errors-DecompressLiteralsError.ExtraPadding (int_of_nat 9))
+  excess_read : (final : List ℕ) (i a : ℕ) → LiteralCodes t src out final i a →
+    8 * length src + t.max_num_bits < i →
+    PartError t src out final (row_types.decoding-errors-DecompressLiteralsError.BitstreamReadMismatch
+        (int_of_nat (8 * length src) -ℤ int_of_nat i) (int_of_nat 0 -ℤ int_of_nat t.max_num_bits))
+
+pub data StreamError (t : HuffTable) (src out : List ℕ) (p : ℕ) : List ℕ → LError → Type 0 where
+  short_jump : p ≡ 4 → length src < 6 →
+    StreamError t src out p out (row_types.decoding-errors-DecompressLiteralsError.MissingBytesForJumpHeader (length src))
+  short_payload : p ≡ 4 → 6 ≤ length src → length src - 6 < jump_end src →
+    StreamError t src out p out (row_types.decoding-errors-DecompressLiteralsError.MissingBytesForLiterals
+        (length src - 6) (jump_end src))
+  single_padding : p ≡ 1 → ZeroPrefix src 8 →
+    StreamError t src out p out (row_types.decoding-errors-DecompressLiteralsError.ExtraPadding (int_of_nat 9))
+  group_failed : (prior final : List ℕ) (j : ℕ) (e : LError) → p ≡ 4 → SplitOK src → j < 4 →
+    Joined t (groups_of src) out prior j → PartError t (get_or (groups_of src) j []) prior final e →
+    StreamError t src out p final e
+
+abbrev pub TreeError : List ℕ → HuffTable → HuffTable → WError → Type 0
+TreeError src old t e =
+    length t.decode ≡ 0 × t.rank_indexes ≡ old.rank_indexes × t.bit_ranks ≡ old.bit_ranks
+    × t.fse_table.max_symbol ≡ old.fse_table.max_symbol
+    × (WeightsRejected src old t e ⊎
+        ((n : ℕ) × WeightsRead src old.fse_table t n × RejectedSizes t.weights old.max_num_bits t.bits t.max_num_bits e))
+
+pub data LiteralError (section : LSection) (old : HuffTable) (src out : List ℕ) :
+    HuffTable → List ℕ → LError → Type 0 where
+  size_absent : section.compressed_size ≡ None →
+    LiteralError section old src out old out row_types.decoding-errors-DecompressLiteralsError.MissingCompressedSize
+  count_absent : (n : ℕ) → section.compressed_size ≡ Some n → section.num_streams ≡ None →
+    LiteralError section old src out old out row_types.decoding-errors-DecompressLiteralsError.MissingNumStreams
+  no_table : (n p : ℕ) → section.compressed_size ≡ Some n → section.num_streams ≡ Some p →
+    section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.Treeless → old.max_num_bits ≡ 0 →
+    LiteralError section old src out old out row_types.decoding-errors-DecompressLiteralsError.UninitializedHuffmanTable
+  invalid_codes : (n p : ℕ) (t : HuffTable) (e : WError) →
+    section.compressed_size ≡ Some n → section.num_streams ≡ Some p →
+    section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.Compressed → TreeError (take n src) old t e →
+    LiteralError section old src out t out (row_types.decoding-errors-DecompressLiteralsError.HuffmanTableError e)
+  invalid_payload : (n p k : ℕ) (t : HuffTable) (final : List ℕ) (e : LError) →
+    LiteralPayload section old src t n p k → StreamError t (drop k (take n src)) out p final e →
+    LiteralError section old src out t final e
+  wrong_count : (t : HuffTable) (final : List ℕ) →
+    LiteralEnd section old src out t final → (length final ≡ section.regenerated_size → ⊥) →
+    LiteralError section old src out t final (row_types.decoding-errors-DecompressLiteralsError.DecodedLiteralCountMismatch
+        (length final) section.regenerated_size)
+
+abbrev pub RawInput : LSection → List ℕ → Type 0
+RawInput section src =
+    section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.Raw
+    × section.regenerated_size ≤ length src
+
+abbrev pub RunInput : LSection → List ℕ → List ℕ → ℕ → Type 0
+RunInput section src out max =
+    section.ls_type ≡ row_types.blocks-literals_section-LiteralsSectionType.RLE
+    × 0 < length src × length out + section.regenerated_size < max
+
+abbrev pub LiteralInput : LSection → HuffTable → List ℕ → List ℕ → ℕ → Type 0
+LiteralInput section tab src out max =
+    2 ^ 32 ≤ max × (RawInput section src ⊎ RunInput section src out max ⊎ CompressedInput section tab src out max)
+
+abbrev pub literal_run : List ℕ → ℕ → List ℕ
+literal_run src n = replicate n (get_or src 0 0)
+
+abbrev pub raw_literals : List ℕ → ℕ → List ℕ
+raw_literals src n = take n src

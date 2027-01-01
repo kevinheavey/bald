@@ -11,6 +11,8 @@ from ruzstd_bits_frames import FORWARD, REFILL, listing
 from ruzstd_fse import control, upstream
 from ruzstd_huffman import TABLE
 from ruzstd_inputs import checked
+import ruzstd_literal_streams as streams
+from ruzstd_literal_streams_mutations import MUTATIONS as STREAMS
 import ruzstd_literals_cases as cases
 from ruzstd_literals_mutations import MUTATIONS
 import ruzstd_literals_source as source
@@ -55,15 +57,17 @@ def run(report, gdb):
         raise ValueError("literal source differs")
     fse, huffman = source.fse, source.huffman
     files[huffman.FILE] += (huffman.CASE / "observe.rs").read_text()
-    assets = [source.CASE, huffman.CASE, fse.CASE, fse.reverse.CASE, fse.forward.CASE]
+    assets = [source.CASE, streams.CASE, huffman.CASE, fse.CASE, fse.reverse.CASE, fse.forward.CASE]
     before = [tree_hash(p) for p in assets]
     with (tempfile.TemporaryDirectory() as name,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="literal_bits_") as stage):
         work, root = Path(name), Path(stage)
         rust, tests = control(work, files, main=main, client=source.CASE / "client.rs")
         source.stage(root, selected[1])
+        streams.install(root / "ruzstd")
         stamp = tree_hash(root)
         changes = [("ruzstd/src/blocks/literals_section.rt", *item) for item in MUTATIONS]
+        changes.extend(("ruzstd/src/decoding/literals_section_decoder.rt", *item) for item in STREAMS)
         app, harness = codec_verdict.verify_pair(root, "check", "ruzstd", machine, changes)
         upstream(tests, harness)
         hashes = digest(rust), digest(tests), codec_verdict.verdict(app), codec_verdict.verdict(harness)

@@ -1,0 +1,55 @@
+// decompress_literals
+    total_if {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits)
+    }
+    panics_only_if {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) → ⊥
+    }
+    ensures complete {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        (k : ℕ) → result ≡ Ok k →
+        section.now.compressed_size ≡ Some k × length target.new ≡ section.now.regenerated_size
+        × specs.UsableHuff scratch.new.table
+    }
+    ensures written {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        (k : ℕ) → result ≡ Ok k →
+        specs.LiteralEnd section.now scratch.old.table source.now target.old scratch.new.table target.new
+    }
+    ensures failed {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        (e : _) → result ≡ Err e →
+        specs.LiteralError section.now scratch.old.table source.now target.old scratch.new.table target.new e
+    }
+
+// decode_literals
+    total_if {
+        specs.LiteralInput section.now scratch.old.table source.now target.old (2 ^ usize_bits)
+    }
+    panics_only_if {
+        specs.LiteralInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) → ⊥
+    }
+    ensures raw {
+        specs.LiteralInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        specs.RawInput section.now source.now →
+        result ≡ Ok section.now.regenerated_size × scratch.new ≡ scratch.old
+        × target.new ≡ target.old ++ specs.raw_literals source.now section.now.regenerated_size
+    }
+    ensures run {
+        specs.LiteralInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        specs.RunInput section.now source.now target.old (2 ^ usize_bits) →
+        result ≡ Ok 1 × scratch.new ≡ scratch.old
+        × target.new ≡ target.old ++ specs.literal_run source.now section.now.regenerated_size
+    }
+    ensures decoded {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        (k : ℕ) → result ≡ Ok k →
+        section.now.compressed_size ≡ Some k × length target.new ≡ section.now.regenerated_size
+        × specs.UsableHuff scratch.new.table
+        × specs.LiteralEnd section.now scratch.old.table source.now target.old scratch.new.table target.new
+    }
+    ensures failed {
+        specs.CompressedInput section.now scratch.old.table source.now target.old (2 ^ usize_bits) →
+        (e : _) → result ≡ Err e →
+        specs.LiteralError section.now scratch.old.table source.now target.old scratch.new.table target.new e
+    }
