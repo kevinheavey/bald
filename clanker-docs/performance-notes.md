@@ -7498,6 +7498,20 @@ Chromium link retired 45.32 → 44.53 billion user instructions with the
 same output. The three pairs took 245 → 217, 226 → 217 and 264 → 214 ms
 in ICF. Whole-link times varied while other checks ran.
 
+### Hash code directly when the relocation fields are clear
+
+In the whole-section filter on x86-64 and AArch64, dispatch on the
+record format once. Hash the offsets and kinds as before and check
+the destination bits of all four-byte sites with one accumulated OR.
+If every site is already clear, hash the input bytes directly.
+Otherwise restart with the masking pass, including for overlapping,
+wide, unknown or incomplete fields. Keep the same hash on either path.
+
+In short eight-thread release checks after the parser change, Chromium
+retired 31.13 → 30.82 billion user instructions on x86-64 and
+41.05 → 40.74 billion on Arm64. Both outputs matched. The machine was
+also checking proofs, so these runs only measure work.
+
 ### Keep folding targets in one word
 
 Surviving Chromium candidates had 5.81 million relocation targets on

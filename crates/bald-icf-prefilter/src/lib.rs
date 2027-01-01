@@ -95,8 +95,52 @@ fn fingerprint_inner<const INSTRUCTIONS: bool>(
     hash.finish().max(1)
 }
 
+// When the destination bits are already clear we can hash the code as
+// stored. Choose the relocation representation once per section. The OR
+// detects a change at any site, including overlapping ones. On a miss
+// restart from the beginning to apply the masks in their original order.
+#[inline(always)]
+fn clear_fields<T: Copy>(
+    rows: &[T],
+    decode: impl Fn(T) -> bald_elf_abi::Rela,
+    bytes: &[u8],
+    fields: &[Field],
+) -> Option<u64> {
+    let mut hash = bald_name_table::KeyedHasher::default();
+    hash.write_usize(bytes.len());
+    let mut dirty = 0u32;
+    for &record in rows {
+        let row = decode(record);
+        let field = fields.get(row.rtype() as usize)?;
+        if field.width != 4 {
+            return None;
+        }
+        let offset = usize::try_from(row.r_offset).ok()?;
+        let word = u32::from_le_bytes(*bytes.get(offset..)?.first_chunk()?);
+        dirty |= word & !field.keep;
+        hash.write_u64(row.r_offset);
+        hash.write_u32(row.rtype());
+    }
+    if dirty != 0 {
+        return None;
+    }
+    hash.write(bytes);
+    Some(hash.finish().max(1))
+}
+
 #[inline]
 fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, fields: &[Field], scratch: &mut Vec<u8>) -> u64 {
+    // Only try forms that fingerprint_inner hashes as a whole.
+    if bytes.len() <= MAX_COPY && (arch.is_aarch64() || (arch.is_x86_64() && relas.len() >= 3)) && !fields.is_empty() {
+        let direct = match *relas {
+            Relocations::Compact(rows) => clear_fields(rows, bald_reloc_records::CompactRela::decode, bytes, fields),
+            Relocations::Full(rows) => clear_fields(rows, |r| r, bytes, fields),
+        };
+        if let Some(value) = direct {
+            scratch.clear();
+            return value;
+        }
+    }
     if covers_instructions(arch, bytes.len()) {
         fingerprint_inner::<true>(arch, bytes, relas, fields, scratch)
     } else {
@@ -197,6 +241,66 @@ mod tests {
     use bald_elf_abi::Rela;
     use bald_elf_types::{Arch, R_AARCH64_CALL26, R_X86_64_PC32};
     use bald_reloc_records::Relocations;
+
+    #[test]
+    fn direct_hash_matches_masking_for_full_and_compact_rows() {
+        use bald_reloc_records::CompactRela;
+
+        for (arch, kind, opcode) in [
+            (Arch::X86_64, R_X86_64_PC32, 0u32),
+            (Arch::Aarch64, R_AARCH64_CALL26, 0x9400_0000),
+            (Arch::Aarch64Be, R_AARCH64_CALL26, 0x9400_0000),
+        ] {
+            let fields: [Field; 2048] = std::array::from_fn(|kind| decode(arch, kind as u32));
+            let record = |r_offset| Rela { r_offset, r_info: (17 << 32) | u64::from(kind), r_addend: -4 };
+            let mut scratch = vec![0x55; 32];
+            let mut check = |rows: [Rela; 3], bytes: &[u8], direct: bool| {
+                let slim = rows.map(|row| CompactRela::encode(row).unwrap());
+                let expected = fingerprint(arch, bytes, &Relocations::Full(&rows), &[], &mut Vec::new());
+                assert_eq!(super::clear_fields(&slim, CompactRela::decode, bytes, &fields), direct.then_some(expected));
+                for relas in [Relocations::Compact(&slim), Relocations::Full(&rows)] {
+                    assert_eq!(fingerprint(arch, bytes, &relas, &fields, &mut scratch), expected);
+                    if direct {
+                        assert!(scratch.is_empty());
+                    }
+                }
+            };
+            let mut bytes = [0; 24];
+            bytes[1..5].copy_from_slice(&opcode.to_le_bytes());
+            bytes[9..13].copy_from_slice(&opcode.to_le_bytes());
+            bytes[19] = 0xff;
+            let rows = [record(9), record(1), record(9)];
+            check(rows, &bytes, true);
+            // Any nonzero destination bit requires normalization, even in
+            // the middle of a sequence of otherwise clear words.
+            bytes[1] = 2;
+            check(rows, &bytes, false);
+            bytes[1] = 0;
+            check([record(1), record(9), record(21)], &bytes, false);
+            check([record(1), record(9), record(u64::from(u32::MAX))], &bytes, false);
+            bytes.fill(0);
+            let overlap = [record(5), record(4), record(7)];
+            check(overlap, &bytes, true);
+            bytes[6] = 1;
+            check(overlap, &bytes, false);
+        }
+    }
+
+    #[test]
+    fn direct_hash_declines_unknown_and_wide_fields() {
+        use bald_elf_types::R_X86_64_64;
+        let fields: [Field; 2048] = std::array::from_fn(|kind| decode(Arch::X86_64, kind as u32));
+        for (r_info, r_offset) in [(R_X86_64_64, 0), (u32::MAX, 0), (R_X86_64_PC32, u64::MAX)] {
+            let rows = [Rela { r_offset, r_info: u64::from(r_info), r_addend: 0 }; 3];
+            let bytes = [0u8; 16];
+            assert_eq!(super::clear_fields(&rows, |r| r, &bytes, &fields), None);
+            let relas = Relocations::Full(&rows);
+            assert_eq!(
+                fingerprint(Arch::X86_64, &bytes, &relas, &fields, &mut Vec::new()),
+                fingerprint(Arch::X86_64, &bytes, &relas, &[], &mut Vec::new())
+            );
+        }
+    }
 
     #[test]
     fn cached_fields_preserve_fingerprints_across_architectures_and_fallbacks() {
