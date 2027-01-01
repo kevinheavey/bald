@@ -2,9 +2,9 @@
 from hashlib import sha256
 from pathlib import Path
 import re
-import shutil
 import textwrap
 
+import inflate_check
 import inflate_writer_source as writer
 from section_source import once
 
@@ -117,31 +117,18 @@ pub enum Exit {
 """ + fast(raw) + "\n" + slow(raw) + (CASE / "pair.rt").read_text()
 
 
-def stage(root, src):
+def indexed_writer(src):
     # The checked executable needs the same indexed helpers as the writer
     # audit, with the fields and two specialized entry points visible.
     parent = once(writer.library(src), "    buf: Vec<u8>,", "    pub buf: Vec<u8>,")
     parent = once(parent, "    filled: usize,\n}", "    pub filled: usize,\n}")
     for method in ("copy_match_help", "extend_from_window_help"):
         parent = once(parent, f"    fn {method}<", f"    pub fn {method}<")
-    writer_dep = f', "//{root.name}/inflate_writer"'
-    match_dep = f', "//{root.name}/inflate_match"'
-    for assets, code, deps in [(writer.CASE, parent, ""), (CASE, library(src), writer_dep)]:
-        path = root / assets.name
-        (path / "src").mkdir(parents=True)
-        (path / "src/lib.rt").write_text(code)
-        for name in ("proofs", "specs"):
-            shutil.copytree(assets / name, path / name)
-        (path / "BUILD.bazel").write_text(
-            'load("//bazel:rules.bzl", "rattle_library")\n'
-            f'rattle_library(name="{path.name}", crate_edition="2021", const_eval=True, debug_assertions=False, '
-            f'deps=["//library/std"{deps}], visibility=["//visibility:public"])\n')
-    app = root / "check"
-    (app / "src").mkdir(parents=True)
-    shutil.copyfile(CASE / "client.rs", app / "src/main.rs")
-    shutil.copytree(CASE / "driver", app / "proofs")
-    (app / "BUILD.bazel").write_text(
-        'load("//bazel:rules.bzl", "rattle_binary")\n'
-        'rattle_binary(name="check", crate_edition="2024", const_eval=True, debug_assertions=False, '
-        f'proved=True, o3=True, fallback=False, deps=["//library/std"{writer_dep}{match_dep}])\n')
-    return root / CASE.name / "src/lib.rt"
+    return parent
+
+
+def stage(root, src):
+    inflate_check.library(root, writer.CASE, indexed_writer(src))
+    target = inflate_check.library(root, CASE, library(src), (writer.CASE.name,))
+    inflate_check.client(root, "check", CASE / "client.rs", (writer.CASE.name, CASE.name), CASE / "driver")
+    return target

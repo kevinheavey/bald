@@ -1,0 +1,109 @@
+pub struct Retry {
+    pub initial: ReturnCode,
+    pub visible: u32,
+    pub current: u32,
+    pub status: ReturnCode,
+    pub mode: Mode,
+    pub message: Option<&'static str>,
+    pub bits: u8,
+    pub hold: u64,
+    pub checksum: u32,
+}
+
+#[total]
+pub fn divided(
+    wire: &[u8],
+    at: usize,
+    cut: usize,
+    total: usize,
+    checksum: u32,
+    writer: Writer,
+    window: &mut Window,
+    stream: &mut Stream,
+    first_flush: InflateFlush,
+    retry_flush: InflateFlush,
+) -> Retry
+    requires {
+        let w = window.old in
+        writer.filled ≤ length writer.buf × length writer.buf < 4294967296
+        × cut < 4 × at + cut ≤ length wire.now × length wire.now < 4294967296
+        × 0 < w.size × specs.State w.buf w.size w.have w.next
+    }
+    ensures totals {
+        let whole = min (length wire.now) (at + 4) in
+        let a = stream.new in
+        a.total_in ≡ (stream.old.total_in + whole) % 18446744073709551616
+        × a.total_out ≡ (total + writer.filled) % 18446744073709551616
+        × a.next_in + at + cut ≡ whole × a.avail_in + whole ≡ length wire.now
+        × a.next_out ≡ 0 × a.avail_out ≡ 0 × a.data_type ≡ 64 + result.bits
+    }
+    ensures checksum {
+        let check = specs.digest checksum (take writer.filled writer.buf) in
+        result.visible ≡ checksum × result.current ≡ check × result.checksum ≡ check × stream.new.adler ≡ check
+    }
+    ensures cumulative {
+        specs.Completion checksum (take writer.filled writer.buf) result.checksum
+    }
+    ensures history {
+        let w = window.old in let v = window.new in let xs = take writer.filled writer.buf in
+        (w.size ≡ v.size) × specs.State v.buf v.size v.have v.next
+        × specs.Move w.size w.have w.next (length xs) v.have v.next
+        × specs.Spare w.buf v.buf v.have
+        × specs.History w.buf v.buf xs w.size w.next v.next v.have
+    }
+    ensures initial {
+        (first_flush ≡ types.InflateFlush.Finish → result.initial ≡ types.ReturnCode.BufError)
+        × (at + cut + writer.filled ≡ 0 → result.initial ≡ types.ReturnCode.BufError)
+        × ((first_flush ≡ types.InflateFlush.Finish → ⊥) →
+              0 < at + cut + writer.filled → result.initial ≡ types.ReturnCode.Ok)
+    }
+    ensures short {
+        length wire.now < at + 4 →
+        result.mode ≡ types.Mode.Check × result.message ≡ None
+        × result.bits ≡ 8 * (length wire.now - at)
+        × result.hold ≡ specs.prefix wire.now at (length wire.now - at)
+        × (retry_flush ≡ types.InflateFlush.Finish → result.status ≡ types.ReturnCode.BufError)
+        × (at + cut ≡ length wire.now → result.status ≡ types.ReturnCode.BufError)
+        × ((retry_flush ≡ types.InflateFlush.Finish → ⊥) →
+              at + cut < length wire.now → result.status ≡ types.ReturnCode.Ok)
+    }
+    ensures full {
+        let check = specs.digest checksum (take writer.filled writer.buf) in
+        let given = specs.of_big_endian (take 4 (drop at wire.now)) in
+        at + 4 ≤ length wire.now →
+        (given ≡ check → result.status ≡ types.ReturnCode.StreamEnd × result.mode ≡ types.Mode.Done
+            × result.message ≡ None × result.bits ≡ 0 × result.hold ≡ 0)
+        × ((given ≡ check → ⊥) → result.status ≡ types.ReturnCode.DataError × result.mode ≡ types.Mode.Bad
+            × result.message ≡ Some specs.error × result.bits ≡ 32 × result.hold ≡ specs.prefix wire.now at 4)
+    }
+{
+    let (left, right) = wire.split_at(at + cut);
+    let mut bits = BitReader::new(left);
+    bits.advance(at);
+    let out_available = writer.capacity();
+    let mut state = State {
+        bit_reader: bits,
+        mode: Mode::Check,
+        checksum,
+        total,
+        out_available,
+        writer,
+        error_message: None,
+    };
+    let initial = end_call(&mut state, window, stream, first_flush);
+    let visible = stream.adler;
+    let current = state.checksum;
+
+    state.bit_reader.update_slice(right);
+    state.writer = Writer { buf: Vec::new(), filled: 0 };
+    state.out_available = 0;
+    let status = end_call(&mut state, window, stream, retry_flush);
+    Retry {
+        initial, visible, current, status,
+        mode: state.mode,
+        message: state.error_message,
+        bits: state.bit_reader.bits_in_buffer(),
+        hold: state.bit_reader.hold(),
+        checksum: state.checksum,
+    }
+}

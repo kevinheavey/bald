@@ -16,26 +16,41 @@ from verified import WORKSPACE, package, tree_hash
 import zlib_release as release
 
 
-def stage(root, src, source, *, check="check", libraries=()):
-    name = source.CASE.name
-    deps = json.dumps(["//library/std", *(f"//{root.name}/{lib}" for lib in libraries)])
+def dependencies(root, libraries):
+    return json.dumps(["//library/std", *(f"//{root.name}/{lib}" for lib in libraries)])
+
+
+def library(root, assets, code, libraries=()):
+    name = assets.name
+    deps = dependencies(root, libraries)
     crate = root / name
     (crate / "src").mkdir(parents=True)
     target = crate / "src/lib.rt"
-    target.write_text(source.library(src))
+    target.write_text(code)
     for folder in ("proofs", "specs"):
-        shutil.copytree(source.CASE / folder, crate / folder)
+        shutil.copytree(assets / folder, crate / folder)
     (crate / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_library")\n'
         f'rattle_library(name="{name}", crate_edition="2021", const_eval=True, debug_assertions=False, '
         f'deps={deps}, visibility=["//visibility:public"])\n')
+    return target
+
+
+def client(root, check, code, libraries, driver=None):
     app = root / check
     (app / "src").mkdir(parents=True)
-    shutil.copyfile(source.CASE / "client.rs", app / "src/main.rs")
+    shutil.copyfile(code, app / "src/main.rs")
+    if driver:
+        shutil.copytree(driver, app / "proofs")
     (app / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_binary")\n'
         f'rattle_binary(name="{check}", crate_edition="2024", const_eval=True, debug_assertions=False, '
-        f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/{name}"])\n')
+        f'proved=True, o3=True, fallback=False, deps={dependencies(root, libraries)})\n')
+
+
+def stage(root, src, source, *, check="check", libraries=()):
+    target = library(root, source.CASE, source.library(src), libraries)
+    client(root, check, source.CASE / "client.rs", (source.CASE.name,))
     return target
 
 

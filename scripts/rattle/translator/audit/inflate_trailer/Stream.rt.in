@@ -1,0 +1,73 @@
+pub struct Stream {
+    pub total_in: u64,
+    pub total_out: u64,
+    pub avail_in: u32,
+    pub avail_out: u32,
+    pub next_in: usize,
+    pub next_out: usize,
+    pub adler: u32,
+    pub data_type: u32,
+}
+
+#[total]
+pub fn end_call(state: &mut State, window: &mut Window, stream: &mut Stream, flush: InflateFlush) -> ReturnCode
+    requires {
+        let s = state.old in let r = s.bit_reader in let w = window.old in
+        s.mode ≡ types.Mode.Check × s.error_message ≡ None
+        × s.writer.filled ≤ length s.writer.buf × s.out_available ≡ length s.writer.buf
+        × specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+        × r.end < 4294967296 × s.out_available < 4294967296
+        × 0 < w.size × specs.State w.buf w.size w.have w.next
+    }
+    ensures counts {
+        let s = state.old in let t = state.new in let a = stream.new in
+        let r = s.bit_reader in let f = t.bit_reader in
+        (s.writer ≡ t.writer) × (r.bytes ≡ f.bytes) × (r.end ≡ f.end)
+        × (a.next_in ≡ f.ptr) × (f.ptr ≡ r.ptr + specs.read32 r.end r.ptr r.bits_used)
+        × (a.avail_in + a.next_in ≡ r.end) × (a.total_in ≡ (stream.old.total_in + a.next_in) % 18446744073709551616)
+        × (a.next_out ≡ s.writer.filled) × (a.avail_out + a.next_out ≡ s.out_available)
+        × (a.total_out ≡ (s.total + a.next_out) % 18446744073709551616) × (a.total_out ≡ t.total)
+        × (a.data_type ≡ 64 + f.bits_used)
+    }
+    ensures history {
+        let s = state.old in let r = s.bit_reader in let w = window.old in let v = window.new in
+        let payload = take s.writer.filled s.writer.buf in
+        let xs = specs.for_window r.ptr r.end r.bits_used payload in
+        (w.size ≡ v.size) × specs.State v.buf v.size v.have v.next
+        × specs.Move w.size w.have w.next (length xs) v.have v.next
+        × specs.Spare w.buf v.buf v.have
+        × specs.History w.buf v.buf xs w.size w.next v.next v.have
+    }
+    ensures internal {
+        let s = state.old in
+        state.new.checksum ≡ specs.digest s.checksum (take s.writer.filled s.writer.buf)
+    }
+    ensures cumulative {
+        let s = state.old in
+        specs.Completion s.checksum (take s.writer.filled s.writer.buf) state.new.checksum
+    }
+    ensures pending {
+        let s = state.old in let t = state.new in let a = stream.new in
+        let r = s.bit_reader in let f = t.bit_reader in
+        r.end < r.ptr + specs.needed r.bits_used 32 →
+        (a.adler ≡ s.checksum) × (t.mode ≡ types.Mode.Check) × (t.error_message ≡ None)
+        × (t.out_available ≡ s.out_available) × (f.ptr ≡ r.end)
+        × (f.bits_used ≡ r.bits_used + 8 * (r.end - r.ptr))
+        × (f.bit_buffer ≡ specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer (r.end - r.ptr))
+        × (f.bit_buffer < 2 ^ f.bits_used)
+        × (flush ≡ types.InflateFlush.Finish → result ≡ types.ReturnCode.BufError)
+        × (r.end + s.writer.filled ≡ 0 → result ≡ types.ReturnCode.BufError)
+        × ((flush ≡ types.InflateFlush.Finish → ⊥) → 0 < r.end + s.writer.filled → result ≡ types.ReturnCode.Ok)
+    }
+    ensures complete {
+        let s = state.old in let t = state.new in let a = stream.new in
+        let r = s.bit_reader in let f = t.bit_reader in
+        let word = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer (specs.needed r.bits_used 32) in
+        let check = specs.digest s.checksum (take s.writer.filled s.writer.buf) in
+        r.ptr + specs.needed r.bits_used 32 ≤ r.end →
+        a.adler ≡ check × t.out_available + s.writer.filled ≡ s.out_available
+        × (specs.swap word ≡ check → result ≡ types.ReturnCode.StreamEnd × t.mode ≡ types.Mode.Done
+            × t.error_message ≡ None × f.bits_used ≡ 0 × f.bit_buffer ≡ 0)
+        × ((specs.swap word ≡ check → ⊥) → result ≡ types.ReturnCode.DataError × t.mode ≡ types.Mode.Bad
+            × t.error_message ≡ Some specs.error × f.bits_used ≡ 32 × f.bit_buffer ≡ word)
+    }

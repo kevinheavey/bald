@@ -1,0 +1,81 @@
+use adler::packed::adler32_avx2_help as adler32;
+use inflate_window::Window;
+use inflate_writer::Writer;
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Check,
+    Done,
+    Bad,
+}
+
+pub struct State<'a> {
+    pub bit_reader: BitReader<'a>,
+    pub mode: Mode,
+    pub checksum: u32,
+    pub total: usize,
+    pub out_available: usize,
+    pub writer: Writer,
+    pub error_message: Option<&'static str>,
+}
+
+#[total]
+const fn zswap32(q: u32) -> u32
+    ensures swapped { result ≡ specs.swap q }
+{
+    SWAP
+}
+
+impl<'a> State<'a> {
+    #[total]
+    fn bad(&mut self, msg: &'static str) -> ReturnCode
+        ensures {
+            result ≡ types.ReturnCode.DataError × self.new.error_message ≡ Some msg
+            × self.new.mode ≡ self.old.mode × self.new.checksum ≡ self.old.checksum
+            × self.new.writer ≡ self.old.writer × self.new.bit_reader ≡ self.old.bit_reader
+            × self.new.total ≡ self.old.total × self.new.out_available ≡ self.old.out_available
+        }
+    BAD
+
+    #[total]
+    fn check(&mut self) -> ReturnCode
+        requires {
+            let s = self.old in
+            let r = s.bit_reader in
+            s.mode ≡ types.Mode.Check × s.error_message ≡ None
+            × s.writer.filled ≤ length s.writer.buf × s.out_available ≡ length s.writer.buf
+            × specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+        }
+        ensures writer { self.new.writer ≡ self.old.writer }
+        ensures cursor {
+            let r = self.old.bit_reader in let f = self.new.bit_reader in
+            f.bytes ≡ r.bytes × f.end ≡ r.end
+            × f.ptr ≡ r.ptr + specs.read32 r.end r.ptr r.bits_used
+        }
+        ensures short {
+            let s = self.old in let t = self.new in
+            let r = s.bit_reader in let f = t.bit_reader in
+            r.end < r.ptr + specs.needed r.bits_used 32 →
+            result ≡ types.ReturnCode.Ok × t.mode ≡ types.Mode.Check
+            × t.error_message ≡ None × t.total ≡ s.total × t.out_available ≡ s.out_available
+            × t.checksum ≡ s.checksum
+            × f.bits_used ≡ r.bits_used + 8 * (r.end - r.ptr)
+            × f.bit_buffer ≡ specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer (r.end - r.ptr)
+            × f.bit_buffer < 2 ^ f.bits_used
+        }
+        ensures full {
+            let s = self.old in let t = self.new in
+            let r = s.bit_reader in let f = t.bit_reader in
+            let word = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer (specs.needed r.bits_used 32) in
+            let check = specs.digest s.checksum (take s.writer.filled s.writer.buf) in
+            r.ptr + specs.needed r.bits_used 32 ≤ r.end →
+            t.total ≡ (s.total + s.writer.filled) % 18446744073709551616
+            × t.out_available + s.writer.filled ≡ s.out_available
+            × t.checksum ≡ check
+            × (specs.swap word ≡ check → result ≡ types.ReturnCode.StreamEnd × t.mode ≡ types.Mode.Done
+                × t.error_message ≡ None × f.bits_used ≡ 0 × f.bit_buffer ≡ 0)
+            × ((specs.swap word ≡ check → ⊥) → result ≡ types.ReturnCode.DataError × t.mode ≡ types.Mode.Bad
+                × t.error_message ≡ Some specs.error × f.bits_used ≡ 32 × f.bit_buffer ≡ word)
+        }
+    CHECK
+}

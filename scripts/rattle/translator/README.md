@@ -555,6 +555,18 @@ The indexed window keeps a circular history, spare bytes and the original revers
 
 The audit checks 16 rejected mutations, then compares the restored executables with original Rust, the Rust intermediate and the translated release code. It checks repeated wraps, full replacements, clears, spare bytes and the digest after every step. The gzip comparison also requires the native CRC helpers. The [resumption cases](audit/inflate_resume_cases.py) exercise actual DEFLATE streams with all remaining lengths from 1 through 258 and corrupt trailers.
 
+### Inflater checksum and trailer retries
+
+```sh
+python3 -B audit/test_deflate_wire.py
+python3 -B audit/test_inflate_trailer.py
+python3 -B audit/inflate_trailer.py "$codec" --gdb gdb
+```
+
+The [trailer audit](audit/inflate_trailer.py) extracts the active zlib branches of Check, Length, the error setter and the inflate epilogue. The [projection](audit/inflate_trailer_source.py) starts with a byte-aligned clean accumulator holding up to four bytes, an initialized history window, validation enabled, and a writer containing the output of the last DEFLATE step. An empty history is valid when its window has positive capacity. The existing checked BitReader, Writer, Window and assembled Adler kernels supply the primitives. The [return contract](audit/inflate_trailer/Stream.rt.in) covers the two stages of output accounting, consuming input through the checksum, wrapping totals, history, data type, message, status and the potentially different public and internal Adler values. The [two-call composition](audit/inflate_trailer/Call.rt) proves the big-endian decision or continued suspension for every cut before byte four. It covers arbitrary valid initial histories, earlier checksums and trailing bytes. The second call offers no output space. The harness is a partial file reader that checks these preconditions.
+
+The [wire client](audit/inflate_trailer/client.rs) runs both Rust controls and unproved release Rattle from the beginning of each member. Only private copies get read-only state observers. It compares full buffers, including overwritten spare bytes, every live history byte, pending bits and repeated errors. The [fixture parser](audit/deflate_wire.py) walks RFC 1951 blocks and models wide stores to derive the starting image for the strict client. The [cases](audit/inflate_trailer_cases.py) exercise truncation, appended members, every single-bit checksum and length error, wraparound, empty reads and output through 256 KiB. With GDB the audit checks actual nonempty AVX2 calls, starting sums, lengths and the checked assembly's stripe counts. Gzip, native CRC, pointer validity, the path into Check, and post-terminal calls are runtime comparisons. The strict proof is limited to the indexed zlib transitions.
+
 ### Checked DEFLATE pieces and ordered checksum collection
 
 The [miniz audit](audit/miniz_strict.py) uses the resolved miniz probe and zlib reach above. It also needs the x86-64-v3 Adler proof inputs. The optional debugger trace checks exact packed stripe counts, distances, copy lengths and branch selection.

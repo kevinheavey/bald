@@ -1,0 +1,132 @@
+from native.List use length-eq-zero_iff
+from std.List use append-nil
+from Rattle.inflate_window.specs use digest, first, second, State, History, Spare, at
+from Rattle.core.specs.Numbers.Bits use little_endian, of_big_endian
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from native.List use drop_of_length-le
+from RattleGenerated.Prelude use inl, inr
+from native.List use take-take
+from Rattle.inflate_bits.specs use read32, swap, Ready
+
+COMPOSITION
+
+pub impl-State-a-check-returns-in-Err-clause-short {𝓁} : needs.impl-State-a-check-returns-in-Err-clause-short-goal {𝓁}
+impl-State-a-check-returns-in-Err-clause-short k = λ short.
+    let r = k.args.self.old.bit_reader in
+    let i = r.end - r.ptr in
+    let valid = k.ranges.self-bit_reader-bytes-items in
+    grind (prefix_bound r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind,
+           loaded_exact r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind grind)
+
+-- Reading the checksum from an aligned bit cursor can never pick up a
+-- fifth byte. In particular, the conversion of hold() to u32 is exact.
+complete32 : (xs : List ℕ) (p end b h : ℕ) → Bytes xs → Ready xs p end b h →
+    p + needed b 32 ≤ end →
+    let n = needed b 32 in
+    (b + 8 * n ≡ 32) × (loaded xs p b h n ≡ packed xs p b h n) × (packed xs p b h n < 2 ^ 32)
+complete32 xs p end b h valid ok enough =
+    let n = needed b 32 in
+    let count : b + 8 * n ≡ 32 = grind in
+    grind (prefix_bound xs p b h n valid grind grind, loaded_exact xs p b h n valid grind grind grind)
+
+pub impl-State-a-check-returns-then-given_checksum-checksum-clause-full {𝓁} :
+    needs.impl-State-a-check-returns-then-given_checksum-checksum-clause-full-goal {𝓁}
+impl-State-a-check-returns-then-given_checksum-checksum-clause-full k = λ enough.
+    let r = k.args.self.old.bit_reader in
+    let valid = k.ranges.self-bit_reader-bytes-items in
+    let value = complete32 r.bytes.now r.ptr r.end r.bits_used r.bit_buffer valid grind enough in
+    grind
+
+pub impl-State-a-check-returns-clause-full {𝓁} : needs.impl-State-a-check-returns-clause-full-goal {𝓁}
+impl-State-a-check-returns-clause-full k = λ enough.
+    let r = k.args.self.old.bit_reader in
+    let valid = k.ranges.self-bit_reader-bytes-items in
+    let value = complete32 r.bytes.now r.ptr r.end r.bits_used r.bit_buffer valid grind enough in
+    grind
+
+-- The final block contributes bit 6 to data_type in Check, Done and Bad.
+last : (n : ℕ) → n < 64 → bit_or n 64 ≡ 64 + n
+last n h = grind (bit_or_comm n 64, mul-two-pow-bit_or 6 1 n h)
+
+pub end_call-returns-clause-counts {𝓁} : needs.end_call-returns-clause-counts-goal {𝓁}
+end_call-returns-clause-counts k =
+    let b = k.bits_in_buffer.result in
+    let below : b < 64 = grind in
+    grind (last b below, lengths)
+
+pub end_call-returns-clause-history {𝓁} : needs.end_call-returns-clause-history-goal {𝓁}
+end_call-returns-clause-history k =
+    let s = k.args.state.old in
+    let step = take-take k.out_written.result s.writer.filled s.writer.buf in
+    elim k.if-size-ne0.branch [
+        | inl path ↦ grind (lengths, step)
+        | inr path ↦ grind
+    ]
+
+pub end_call-returns-clause-internal {𝓁} : needs.end_call-returns-clause-internal-goal {𝓁}
+end_call-returns-clause-internal k =
+    let s = k.args.state.old in
+    let step = take-take k.out_written.result s.writer.filled s.writer.buf in
+    elim k.if-size-ne0.branch [
+        | inl path ↦ grind (lengths, step)
+        | inr path ↦ grind
+    ]
+
+-- Concatenating the bytes seen by two calls gives exactly the original
+-- little-endian accumulator. No byte past the trailer contributes.
+continue_read : (xs : List ℕ) (p cut n : ℕ) → p + cut ≤ length xs →
+    let h = packed (take (p + cut) xs) p 0 0 cut in
+    packed (drop (p + cut) xs) 0 (8 * cut) h n ≡ prefix xs p (cut + n)
+continue_read xs p cut n fits =
+    let rest = drop p xs in
+    let first = take cut rest in
+    let second = take n (drop cut rest) in
+    grind (lengths, drop-take p (p + cut) xs, take-take cut cut rest,
+           drop-drop cut p xs, length-take_of_le cut rest (grind lengths),
+           take-add cut n rest, join_bytes first second)
+
+as_bytes : (xs : List ℕ) → length xs ≡ 4 → ((i : ℕ) → i < 4 → get_or xs i 0 < 256) →
+    little_endian 4 (of_little_endian xs) ≡ xs
+as_bytes xs len small =
+    let a = get_or xs 0 0 in
+    let b = get_or xs 1 0 in
+    let c = get_or xs 2 0 in
+    let d = get_or xs 3 0 in
+    let form : xs ≡ a ∷ b ∷ c ∷ d ∷ [] =
+        grind (drop_at xs 0 (get_elem?-eq-get_or xs 0 omega), drop_at xs 1 (get_elem?-eq-get_or xs 0 omega),
+               drop_at xs 2 (get_elem?-eq-get_or xs 0 omega), drop_at xs 3 (get_elem?-eq-get_or xs 0 omega),
+               drop_of_length-le xs {i = 4} omega) in
+    grind (small 0 omega, small 1 omega, small 2 omega, small 3 omega)
+
+pub divided-returns-clause-short {𝓁} : needs.divided-returns-clause-short-goal {𝓁}
+divided-returns-clause-short k = λ short.
+    let bytes = k.args.wire.now in
+    let p = k.args.at in
+    let n = length bytes - (p + k.args.cut) in
+    grind (lengths, continue_read bytes p k.args.cut n grind)
+
+pub divided-returns-clause-full {𝓁} : needs.divided-returns-clause-full-goal {𝓁}
+divided-returns-clause-full k = λ enough.
+    let bytes = k.args.wire.now in
+    let p = k.args.at in
+    let n = 4 - k.args.cut in
+    let valid = k.ranges.wire-items in
+    let xs = take 4 (drop p bytes) in
+    let small : (i : ℕ) → i < 4 → get_or xs i 0 < 256 =
+        λ i lt. grind (elements, valid (p + i) (get_or bytes (p + i) 0) (get_elem?-eq-get_or bytes 0 omega)) in
+    let order = as_bytes xs (grind lengths) small in
+    grind (lengths, continue_read bytes p k.args.cut n grind)
+
+pub divided-returns-clause-cumulative {𝓁} : needs.divided-returns-clause-cumulative-goal {𝓁}
+divided-returns-clause-cumulative k = λ seed front eq.
+    grind (joined front (take k.args.writer.filled k.args.writer.buf) seed, lengths)
+
+pub end_call-returns-clause-cumulative {𝓁} : needs.end_call-returns-clause-cumulative-goal {𝓁}
+end_call-returns-clause-cumulative k = λ seed front eq.
+    let s = k.args.state.old in
+    let step = take-take k.out_written.result s.writer.filled s.writer.buf in
+    let join = joined front (take s.writer.filled s.writer.buf) seed in
+    elim k.if-size-ne0.branch [
+        | inl path ↦ grind (lengths, step)
+        | inr path ↦ grind
+    ]

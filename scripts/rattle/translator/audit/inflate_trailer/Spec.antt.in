@@ -1,0 +1,28 @@
+from std.Bool use cond
+from native.Bool use ltb
+from RattleOwnership.References use RefValue
+pub from Rattle.inflate_window.specs use State, Move, History, Spare, digest, Completion
+pub from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Prim.Native.Nat use min
+from std.List use []
+
+abbrev pub wrong : List ℕ
+wrong = 105 ∷ 110 ∷ 99 ∷ 111 ∷ 114 ∷ 114 ∷ 101 ∷ 99 ∷ 116 ∷ 32 ∷ 100 ∷ 97 ∷ 116 ∷ 97 ∷ 32 ∷ 99 ∷ 104 ∷ 101 ∷ 99 ∷ 107 ∷ 0 ∷ []
+
+abbrev pub Ready : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Ready bytes ptr end bits hold =
+    (ptr ≤ end) × (end ≡ length bytes) × (bits ≤ 32) × (bits % 8 ≡ 0) × (hold < 2 ^ bits)
+
+abbrev pub read32 : ℕ → ℕ → ℕ → ℕ
+read32 end ptr bits = min (end - ptr) (needed bits 32)
+
+abbrev pub swap : ℕ → ℕ
+swap word = of_big_endian (little_endian 4 word)
+
+abbrev pub error : RefValue (List ℕ)
+error = record { now = wrong; }
+
+abbrev pub for_window : ℕ → ℕ → ℕ → List ℕ → List ℕ
+for_window ptr end b payload =
+    cond (ltb end (ptr + needed b 32)) payload []
