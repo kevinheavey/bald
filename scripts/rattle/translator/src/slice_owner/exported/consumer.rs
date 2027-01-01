@@ -22,6 +22,7 @@ pub(super) struct Plan {
 struct File {
     types: BTreeSet<Span>,
     bindings: BTreeSet<Span>,
+    dereferences: BTreeSet<Span>,
     borrows: BTreeMap<Span, (String, bool)>,
     bytes: BTreeMap<Span, (String, bool)>,
     arguments: BTreeMap<Span, String>,
@@ -39,7 +40,7 @@ fn record<T: Eq>(sites: &mut BTreeMap<Span, T>, pos: Span, v: T) -> Result<()> {
 }
 
 impl Plan {
-    pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str) -> Result<()> {
+    pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str, query_key: Option<&str>) -> Result<()> {
         let mut complete = false;
         for row in rows.lines() {
             ensure!(!complete, "ambiguous byte consumer records");
@@ -63,6 +64,24 @@ impl Plan {
                 }
                 ("mutable", []) => {
                     f.bindings.insert(span);
+                }
+                ("deref", []) => {
+                    f.dereferences.insert(span);
+                }
+                ("lookup", [target, key]) => {
+                    let method = target.rsplit_once("::").context("invalid byte query")?;
+                    ensure!(
+                        Some(*key) == query_key
+                            && matches!(
+                                method,
+                                (
+                                    "std::collections::hash::map::HashMap",
+                                    "get" | "contains_key" | "get_mut" | "get_key_value" | "remove" | "remove_entry"
+                                ) | ("std::collections::hash::set::HashSet", "contains" | "get" | "remove" | "take")
+                            ),
+                        "unverified byte hash lookup"
+                    );
+                    f.dereferences.insert(span);
                 }
                 ("cow_from", []) => {
                     f.cow.insert(span);
@@ -123,6 +142,10 @@ impl Consumer<'_> {
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
         ensure!(self.file.bindings.is_empty(), "unsupported mutable byte binding");
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
+        for &(lo, hi) in &self.file.dereferences {
+            self.changes.0.push((lo..lo, "(".into()));
+            self.changes.0.push((hi..hi, ").__bald_as_ref()".into()));
+        }
         for (&(lo, hi), (name, method)) in &self.file.bytes {
             ensure!(matches!(name.as_str(), "as_ref" | "borrow"), "unsupported byte conversion");
             let prefix = if *method {
@@ -160,6 +183,9 @@ impl Consumer<'_> {
         }
         ensure!(self.changes.0.is_empty() || !self.prefix.is_empty(), "byte view provider must be a direct dependency");
         for (&(lo, hi), target) in &self.file.arguments {
+            if self.file.dereferences.contains(&(lo, hi)) {
+                continue;
+            }
             if matches!(
                 target.as_str(),
                 "core::fmt::Display::fmt" | "core::fmt::Debug::fmt" | "std::collections::hash::set::HashSet::contains"
@@ -214,6 +240,19 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
         {
             let (mode, method, borrow) =
                 if expr.mutability.is_some() { ("IndexMut", "index_mut", "&mut ") } else { ("Index", "index", "&") };
+            if expr.mutability.is_none() && tr == "core::ops::index::Index::index/shared" {
+                self.file.indexing.remove(&coords(i));
+                self.changes.set(
+                    expr,
+                    format!(
+                        "{}::index({}, {})",
+                        self.carrier("Slice"),
+                        part(self.text, &*i.expr),
+                        part(self.text, &*i.index)
+                    ),
+                );
+                return;
+            }
             if tr == &format!("core::ops::index::{mode}::{method}") {
                 self.file.indexing.remove(&coords(i));
                 self.changes.set(
@@ -229,5 +268,22 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
             }
         }
         syn::visit::visit_expr_reference(self, expr)
+    }
+
+    fn visit_expr_index(&mut self, expr: &'ast syn::ExprIndex) {
+        if self.file.indexing.get(&coords(expr)).is_some_and(|v| v == "core::ops::index::Index::index/slice") {
+            self.file.indexing.remove(&coords(expr));
+            self.changes.set(
+                expr,
+                format!(
+                    "{}::index({}, {}).__bald_as_ref()",
+                    self.carrier("Slice"),
+                    part(self.text, &*expr.expr),
+                    part(self.text, &*expr.index)
+                ),
+            );
+            return;
+        }
+        syn::visit::visit_expr_index(self, expr)
     }
 }

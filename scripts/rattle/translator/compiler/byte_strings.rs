@@ -72,7 +72,17 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
+        let as_bytes = matches!(*ck.expr_ty_adjusted(e).kind(),
+            ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
+            if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {
+                println!(
+                    "deref\t{}\t{}\t{}",
+                    path(tcx, view),
+                    location(tcx, e.span),
+                    location(tcx, e.span.shrink_to_hi())
+                );
+            }
             // A slice projected from &T may outlive the binding that holds
             // the reference. Keep the input lifetime on the value carrier.
             let projection = match e.kind {
@@ -153,17 +163,20 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 }
             }
         }
-        if let ExprKind::Index(..) = e.kind
+        if let ExprKind::Index(receiver, ..) = e.kind
             && let ty::Adt(d, _) = *ck.expr_ty(e).kind()
             && self.uses.selected(d.did())
         {
-            let target = ck.type_dependent_def_id(e.hir_id).map(|d| path(tcx, d));
+            let mut target = ck.type_dependent_def_id(e.hir_id).map(|d| path(tcx, d)).unwrap_or_default();
+            if self.uses.local.is_none() && self.uses.shared(ck.expr_ty(receiver)) == Some(d.did()) {
+                target.push_str(if as_bytes { "/slice" } else { "/shared" });
+            }
             println!(
                 "index\t{}\t{}\t{}\t{}",
                 path(tcx, d.did()),
                 location(tcx, e.span),
                 location(tcx, e.span.shrink_to_hi()),
-                target.unwrap_or_default()
+                target
             );
         }
         if let ExprKind::Call(callee, _) = e.kind
@@ -206,6 +219,26 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 } else {
                     path(tcx, d)
                 };
+                if self.uses.local.is_none()
+                    && let ExprKind::MethodCall(_, receiver, ..) = parent.kind
+                    && let ty::Adt(container, parameters) = *ck.expr_ty(receiver).peel_refs().kind()
+                    && matches!(
+                        path(tcx, container.did()).as_str(),
+                        "std::collections::hash::map::HashMap" | "std::collections::hash::set::HashSet"
+                    )
+                    && let Some(key) = parameters.types().next()
+                    && let ty::Adt(key, _) = *key.kind()
+                    && key.did().krate == id.krate
+                {
+                    println!(
+                        "lookup\t{}\t{}\t{}\t{}\t{}",
+                        path(tcx, id),
+                        location(tcx, e.span),
+                        location(tcx, e.span.shrink_to_hi()),
+                        callee,
+                        path(tcx, key.did())
+                    );
+                }
                 println!(
                     "argument\t{}\t{}\t{}\t{}\t{}",
                     path(tcx, id),
@@ -275,6 +308,9 @@ fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<DefId> {
             } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Not),ty::Ref(b,t,hir::Mutability::Not)) if *s==owned && *t==view && a==b)
             {
                 "view"
+            } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Not),ty::Ref(b,t,hir::Mutability::Not)) if *s==owned && *t==ty::Ty::new_slice(tcx,tcx.types.u8) && a==b)
+            {
+                "bytes"
             } else {
                 continue;
             };
@@ -305,6 +341,7 @@ fn cow_operation(tcx: TyCtxt<'_>, imp: DefId, view: DefId, owner: DefId) -> Opti
             Some("from_vec")
         }
         ("core::borrow::Borrow", ty::Adt(d, _)) if d.did() == view => Some("borrow"),
+        ("core::borrow::Borrow", ty::Slice(t)) if *t == tcx.types.u8 => Some("key"),
         _ => None,
     }
 }

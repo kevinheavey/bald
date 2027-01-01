@@ -8,22 +8,28 @@ use crate::{
     test_scope::TestScope,
 };
 use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 
 const MANIFEST: &str = "byte_strings.json";
 
-fn imported<'a>(root: &Path, labels: impl Iterator<Item = &'a str>) -> Result<Option<String>> {
+#[derive(Deserialize, PartialEq, Eq)]
+struct Provider {
+    family: String,
+    query_key: Option<String>,
+}
+
+fn imported<'a>(root: &Path, labels: impl Iterator<Item = &'a str>) -> Result<Option<Provider>> {
     let mut family = None;
     for label in labels {
         let path = root.join(label.trim_start_matches("//")).join(MANIFEST);
         if !path.try_exists()? {
             continue;
         }
-        let metadata: Value = serde_json::from_slice(&fs::read(path)?)?;
-        let provider = metadata["family"].as_str().context("missing public byte family")?;
-        ensure!(family.is_none() || family.as_deref() == Some(provider), "multiple imported byte families");
-        family = Some(provider.to_owned());
+        let provider: Provider = serde_json::from_slice(&fs::read(path)?)?;
+        ensure!(family.as_ref().is_none_or(|p| p == &provider), "multiple imported byte families");
+        family = Some(provider);
     }
     Ok(family)
 }
@@ -44,19 +50,19 @@ pub(crate) fn apply(
     let mut files = Vec::new();
     let family = if let Some(edit) = local {
         ensure!(imported.is_none(), "multiple public byte families");
-        edit["details"]["family"].as_str().context("missing byte owner")?.to_owned()
+        serde_json::from_value(edit["details"].clone())?
     } else if let Some(family) = imported {
-        let provider = family.split_once("::").context("invalid byte provider")?.0;
+        let provider = family.family.split_once("::").context("invalid byte provider")?.0;
         let alias = p.deps.iter().find(|dep| ident(dep) == provider).map(|dep| p.extern_name(dep));
         let observe = |test| r.byte_strings(id, p, src, test, "client");
         let mut plan = Plan::default();
-        plan.add(src, &observe(p.test)?, &family)?;
+        plan.add(src, &observe(p.test)?, &family.family, family.query_key.as_deref())?;
         let (other, seen) = TestScope::inspect(id, p, r, || observe(!p.test))?;
         scope = seen;
         if let Some(rows) = other {
-            plan.add(src, &rows, &family)?;
+            plan.add(src, &rows, &family.family, family.query_key.as_deref())?;
         }
-        files = plan.rewrite(src, &family, alias.as_deref())?;
+        files = plan.rewrite(src, &family.family, alias.as_deref())?;
         family
     } else {
         return Ok(None);
@@ -65,8 +71,7 @@ pub(crate) fn apply(
     if let (Some(before), slices) = previous {
         before.recheck_slices(p, src, &dispatch, slices)?;
     }
-    let report =
-        json!({"family":family,"local":local.is_some(),"files":files,"missing_test_dependencies":scope.missing});
+    let report = json!({"family":family.family,"query_key":family.query_key, "local":local.is_some(),"files":files,"missing_test_dependencies":scope.missing});
     crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
     if files.is_empty() {
         return Ok(None);
@@ -84,14 +89,14 @@ pub(crate) fn driver(
     r: &Resolver<'_>,
 ) -> Result<Option<Value>> {
     let Some(family) = imported(root, libraries.iter().map(|(_, label)| *label))? else { return Ok(None) };
-    let name = family.split_once("::").context("invalid byte provider")?.0;
+    let name = family.family.split_once("::").context("invalid byte provider")?.0;
     let alias = libraries.iter().find_map(|(id, _)| (*id == name).then_some(*id));
     let main = src.join("main.rs");
     let mut plan = Plan::default();
-    plan.add(src, &r.byte_string_client(externs, search, &main)?, &family)?;
-    let files = plan.rewrite(src, &family, alias)?;
+    plan.add(src, &r.byte_string_client(externs, search, &main)?, &family.family, family.query_key.as_deref())?;
+    let files = plan.rewrite(src, &family.family, alias)?;
     if !files.is_empty() {
         crate::script::check_locations(src)?;
     }
-    Ok(Some(json!({"family":family,"files":files})))
+    Ok(Some(json!({"family":family.family,"files":files})))
 }

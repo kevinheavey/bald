@@ -126,6 +126,11 @@ pub(super) fn convert(
         }
         "core::ops::deref::Deref" => {
             ensure!(self_view, "unexpected byte Deref");
+            let [ImplItem::Type(_), ImplItem::Fn(m)] = item.items.as_slice() else { bail!("unexpected Deref members") };
+            ensure!(
+                tokens(part(text, &m.block))? == tokens(&format!("{{&self.{}}}", f.field))?,
+                "nontrivial byte Deref"
+            );
             copies.extend([&unique, &owned]);
         }
         "core::ops::deref::DerefMut" => {
@@ -161,6 +166,27 @@ pub(super) fn convert(
                     let Some(ImplItem::Type(t)) = item.items.first() else { bail!("missing slice output") };
                     ensure!(t.ident == "Output" && types.nominal(&t.ty), "unexpected index output");
                     associated = Some(t.span().byte_range());
+                    let [_, ImplItem::Fn(method)] = item.items.as_slice() else { bail!("unexpected range methods") };
+                    ensure!(
+                        method.sig.ident == "index"
+                            && method.sig.inputs.len() == 2
+                            && tokens(part(text, &method.sig.inputs[0]))? == tokens("&self")?,
+                        "unexpected Index receiver"
+                    );
+                    // A shared input can be copied into its range method.
+                    // Use exactly the original range body. In particular an
+                    // inclusive range may inspect *both* original endpoints.
+                    rules.insert("Slice".into());
+                    let by_value = f.carrier("Slice");
+                    let receiver = f.view(false, "'__bald");
+                    let index = part(text, arg);
+                    let parameter = part(text, &method.sig.inputs[1]);
+                    let body = part(text, &method.block);
+                    projection = format!(
+                        "\nimpl<'__bald> {by_value}<'__bald, {index}> for {receiver} {{
+                            #[inline] fn index(self, {parameter}) -> {receiver} {body}
+                        }}\n"
+                    );
                 }
             }
         }
@@ -294,6 +320,7 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
         let name = name.strip_prefix("crate::").unwrap();
         let (generics, signature) = match rule.as_str() {
             "Index" => ("<I>", format!("fn index(&self, index:I)->{shared}")),
+            "Slice" => ("<'a,I>", format!("fn index(self, index:I)->{}", f.view(false, "'a"))),
             "IndexMut" => ("<I>", format!("fn index_mut(&mut self, index:I)->{unique}")),
             "AsRef" => ("", format!("fn as_ref(&self)->{shared}")),
             "AsMut" => ("", format!("fn as_mut(&mut self)->{unique}")),

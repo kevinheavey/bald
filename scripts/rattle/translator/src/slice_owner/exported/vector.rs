@@ -25,7 +25,10 @@ impl Storage {
         let (file, offset) = &self.decl;
         let name = &self.name;
         let field = &self.field;
-        ensure!(self.ops.len() == 3 + usize::from(self.ops.contains_key("view")), "incomplete byte vector operations");
+        ensure!(
+            self.ops.keys().all(|k| matches!(k.as_str(), "wrap" | "unwrap" | "mutable" | "view" | "bytes")),
+            "unknown byte vector operation"
+        );
         let text = fs::read_to_string(file)?;
         let parsed = syn::parse_file(&text)?;
         ensure!(
@@ -77,6 +80,69 @@ impl Storage {
             ensure!(tokens(part(&text, &member.block))? == tokens(&body)?, "nontrivial byte vector {role}");
         }
         Ok(())
+    }
+
+    // A hash table can use its existing Borrow<[u8]> only when both
+    // Borrow impls expose the complete vector, and the original unsized
+    // key delegates both Hash and equality to those bytes.
+    pub(super) fn query_key(&self, f: &Family<'_>, inv: &super::Inventory) -> Result<Option<String>> {
+        let Some(((file, start), target)) = self.conversions.get("key") else { return Ok(None) };
+        let Some((bytes, (path, offset))) = self.ops.get("bytes") else { return Ok(None) };
+        if !self.cow {
+            return Ok(None);
+        }
+        let Some(key) = target.strip_suffix(&format!("::{bytes}")) else { return Ok(None) };
+        if !key.ends_with(&format!("::{}", self.name)) {
+            return Ok(None);
+        }
+        let text = fs::read_to_string(path)?;
+        let parsed = syn::parse_file(&text)?;
+        let mut items = super::Items::default();
+        syn::visit::Visit::visit_file(&mut items, &parsed);
+        let method = items
+            .impls
+            .values()
+            .flat_map(|i| i.items.iter())
+            .find_map(|m| {
+                let ImplItem::Fn(m) = m else { return None };
+                (m.sig.ident.span().byte_range().start == *offset).then_some(m)
+            })
+            .context("missing byte vector accessor")?;
+        if tokens(part(&text, &method.block))? != tokens(&format!("{{ &self.{} }}", self.field))? {
+            return Ok(None);
+        }
+        let mut borrow = false;
+        let mut hash = false;
+        let mut equal = false;
+        let accessor = format!("{}::{}", inv.path, f.access);
+        for (path, sites) in &inv.files {
+            let text = fs::read_to_string(path)?;
+            let parsed = syn::parse_file(&text)?;
+            let mut items = super::Items::default();
+            syn::visit::Visit::visit_file(&mut items, &parsed);
+            for (pos, item) in items.impls {
+                let [ImplItem::Fn(m)] = item.items.as_slice() else { continue };
+                let body = tokens(part(&text, &m.block))?;
+                if path == file && pos == *start {
+                    borrow = body == tokens(&format!("{{self.{bytes}()}}"))?;
+                }
+                if !sites.paths.contains(&super::coords(&*item.self_ty)) {
+                    continue;
+                }
+                let Some(targets) = sites.targets.get(&pos) else { continue };
+                match sites.impls[&pos].as_str() {
+                    "core::hash::Hash" => {
+                        hash = targets == &format!("core::hash::Hash::hash,{accessor}")
+                            && body == tokens(&format!("{{self.{}().hash(state);}}", f.access))?;
+                    }
+                    "core::cmp::PartialEq" if targets == &format!("{accessor},{accessor}") => {
+                        equal = body == tokens(&format!("{{self.{0}()==other.{0}()}}", f.access))?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok((borrow && hash && equal).then(|| key.to_owned()))
     }
 
     pub(super) fn check_cow(&self, f: &Family<'_>, new: &str) -> Result<()> {

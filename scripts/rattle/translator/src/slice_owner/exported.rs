@@ -255,6 +255,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         let new = &ev.sites.methods.get("borrow").context("missing generic byte constructor")?.0;
         family.vector.check_cow(&family, new)?;
     }
+    let query_key = family.vector.query_key(&family, inv)?;
     let mut files = Vec::new();
     let mut comparisons = 0;
     for (file, sites) in &inv.files {
@@ -312,7 +313,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     fs::write(&root, &text)?;
     let traits = inv.files.values().map(|file| file.impls.len()).sum::<usize>();
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
-        "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
+        "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts, "query_key":query_key,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }
 
@@ -322,6 +323,11 @@ pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, name: &
     let (tests, test_inv) = inventory(src, &observe(true)?)?;
     ensure!(ordinary.sites == tests.sites, "public slice constructors vary under cfg(test)");
     ensure!(inv.path == test_inv.path && inv.vector == test_inv.vector, "byte owner varies under cfg(test)");
+    ensure!(
+        inv.files.iter().all(|(file,sites)| test_inv.files.contains_key(file)
+            || sites.impls.is_empty() && sites.macros.is_empty()),
+        "byte trait impls vary under cfg(test)"
+    );
     let mut merged = inv;
     for (file, other) in test_inv.files {
         let entry = merged.files.entry(file).or_default();
