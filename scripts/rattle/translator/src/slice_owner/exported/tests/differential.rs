@@ -47,6 +47,18 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
     ("script_locations", &["bald_script_parse", "bald_script_locations", "bald_args_script_aliases"], 1024),
     (
+        "script_phdr",
+        &[
+            "bald_elf_abi",
+            "bald_error_core",
+            "bald_layout_script_phdr_expr",
+            "bald_script_env",
+            "bald_script_expr",
+            "bald_script_parse",
+        ],
+        1088,
+    ),
+    (
         "script_selectors",
         &["bald_input_origin", "bald_script", "bald_script_pattern_order", "bald_script_claim", "bald_script_sections"],
         560,
