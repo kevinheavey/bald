@@ -1,0 +1,111 @@
+diff --git a/crates/bald-pdb-dbi/src/lib.rs b/crates/bald-pdb-dbi/src/lib.rs
+index 114a12b027..4bd6d47691 100644
+--- a/crates/bald-pdb-dbi/src/lib.rs
++++ b/crates/bald-pdb-dbi/src/lib.rs
+@@ -320,7 +320,7 @@ fn append_names(
+     offsets_at: usize,
+     candidates: &[(u64, &[u8])],
+ ) -> Result<(), std::num::TryFromIntError> {
+-    let first = bald_pdb_index::index::first_occurrences(par, candidates);
++    let first = bald_pdb_index::index::try_first_occurrences(par, candidates)?;
+     // Each duplicate refers to an earlier row, so its offset is already
+     // in the output table. Append unique strings directly after that table.
+     let names_at = out.len();
+diff --git a/crates/bald-pdb-index/src/index.rs b/crates/bald-pdb-index/src/index.rs
+index ca2df0775c..b760a5cae7 100644
+--- a/crates/bald-pdb-index/src/index.rs
++++ b/crates/bald-pdb-index/src/index.rs
+@@ -317,13 +317,33 @@ fn shard_order(buckets: &[Vec<Vec<u32>>], index: usize) -> Vec<u32> {
+     buckets.iter().flat_map(|part| part[index].iter().copied()).collect()
+ }
+
+-/// For each candidate, the index of the first candidate with equal bytes,
+-/// exact even when hashes collide. Shards by hash bits 40-45 (the shards'
+-/// tables index by a product of all 64), and visits each shard's candidates
+-/// in input order.
++/// For each candidate, the index of the first candidate with equal bytes.
++/// Equal byte strings must have equal hashes. Collisions are allowed.
++///
++/// # Panics
++/// Panics above `u32::MAX` candidates. Use [`try_first_occurrences`] to
++/// handle a larger input as an error.
+ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Vec<u32> {
++    try_first_occurrences(par, candidates).expect("too many PDB candidates for 32-bit indices")
++}
++
++fn shard_chunk_size(count: usize, workers: usize) -> Result<usize, std::num::TryFromIntError> {
++    // The largest valid owner is u32::MAX - 1. The table reserves
++    // u32::MAX for empty slots. Larger indices would also wrap and
++    // let different shards write to the same output position.
++    u32::try_from(count)?;
++    Ok(count.div_ceil(4 * workers).max(1 << 14))
++}
++
++/// Like [`first_occurrences`], returning an error if the candidate count
++/// exceeds `u32::MAX`. Shard by hash bits 40-45 (the tables index by a
++/// product of all 64) and visit each shard's candidates in input order.
++pub fn try_first_occurrences(
++    par: &bald_par::Par,
++    candidates: &[(u64, &[u8])],
++) -> Result<Vec<u32>, std::num::TryFromIntError> {
+     const SHARDS: usize = 64;
+-    let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
++    let chunk = shard_chunk_size(candidates.len(), rayon::current_num_threads())?;
+     let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
+     let buckets: Vec<Vec<Vec<u32>>> = (par.chunks(candidates, chunk).enumerate())
+         .map(|(at, part)| {
+@@ -347,11 +367,12 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
+                     Some(j) => j,
+                     None => seen.insert(hash, i, bytes),
+                 };
+-                // SAFETY: every candidate index belongs to exactly one shard.
++                // SAFETY: every index belongs to one shard and the count
++                // check above ensures the u32 conversion preserves it.
+                 unsafe { shared.write(i as usize, owner) };
+             }
+         });
+-        first
++        Ok(first)
+     }
+ }
+
+@@ -402,7 +423,7 @@ pub fn build(
+             scope_free.iter().chain(selected.iter().filter(dedup)).map(|entry| (entry.hash, entry.record))
+         })
+         .collect();
+-    let first = first_occurrences(par, &candidates);
++    let first = try_first_occurrences(par, &candidates).context("too many PDB global record candidates")?;
+     drop(candidates);
+     phase("pe-pdb-global-dedup");
+     // Lay the records out in module order: each module's candidates, bytes
+@@ -696,6 +717,17 @@ mod tests {
+         assert_eq!(u32_at(&indexes.globals, 16).unwrap(), output[0].len() as u32 + 1);
+     }
+
++    #[test]
++    fn candidate_positions_leave_the_empty_owner_free() {
++        assert_eq!(shard_chunk_size(0, 1).unwrap(), 1 << 14);
++        assert_eq!(shard_chunk_size(u32::MAX as usize, 4).unwrap(), 1 << 28);
++        #[cfg(target_pointer_width = "64")]
++        {
++            assert!(shard_chunk_size(1 << 32, 4).is_err());
++            assert!(shard_chunk_size(usize::MAX, 1).is_err());
++        }
++    }
++
+     #[test]
+     fn global_record_hash_collisions_keep_distinct_records() {
+         // Some twenty records share each hash; only bytes tell them apart.
+diff --git a/crates/bald-pe-pdb/src/lib.rs b/crates/bald-pe-pdb/src/lib.rs
+index a85027d0b1..13869e2493 100644
+--- a/crates/bald-pe-pdb/src/lib.rs
++++ b/crates/bald-pe-pdb/src/lib.rs
+@@ -679,7 +679,7 @@ fn build_names_with_extra(par: &bald_par::Par, modules: &[Module<'_>], extra: &[
+         })
+         .collect();
+     candidates.extend(extra.iter().map(hashed));
+-    let first = index::first_occurrences(par, &candidates);
++    let first = index::try_first_occurrences(par, &candidates).context("too many PDB name candidates")?;
+     let mut ids = NameIds::default();
+     let mut buffer = vec![0u8];
+     for (at, &(_, source)) in candidates.iter().enumerate() {

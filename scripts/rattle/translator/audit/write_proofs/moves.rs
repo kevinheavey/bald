@@ -64,7 +64,7 @@ fn split_and_move() {
 }
 
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(4)]
 fn append_pieces() {
     let (a, b, c) = (small(), small(), small());
     let left = [1u8, 2, 3];
@@ -76,7 +76,12 @@ fn append_pieces() {
     data.push(70u8);
     data.push(71);
     let base = data.as_ptr();
-    append_branch(&mut data, IntoIterator::into_iter(views));
+    let checked = append_branch(&mut data, IntoIterator::into_iter(views));
+    let expected = usize::from(a != 0) + usize::from(b != 0) + usize::from(c != 0);
+    assert_eq!(checked, expected == APPEND_JOBS, "number of nonempty runs");
+    if !checked {
+        return;
+    }
     assert_eq!(data.len(), 2 + a + b + c, "published length");
     assert_eq!(data.as_ptr(), base, "buffer reused");
     assert_eq!(data[0], 70, "prefix");
@@ -89,7 +94,13 @@ fn append_pieces() {
         }
     }
     assert_eq!(data.len(), i, "published length");
-    kani::cover!(i == 2, "no suffix");
-    kani::cover!(a == 3 && b == 0 && c == 3, "empty run");
-    kani::cover!(i == 11, "three full runs");
+    kani::cover!(
+        match APPEND_JOBS {
+            0 => i == 2,
+            1 => a == 0 && b == 3 && c == 0,
+            2 => a == 3 && b == 0 && c == 3,
+            _ => i == 11,
+        },
+        "full selected runs"
+    );
 }

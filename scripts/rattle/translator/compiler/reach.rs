@@ -815,30 +815,63 @@ fn cell_layout<'t>(tcx: TyCtxt<'t>, subject: rustc_middle::ty::Ty<'t>, seen: &mu
     Some(())
 }
 
-struct Inspect(PathBuf);
+// One compiler invocation per wrapper process. A generic function can
+// ask for size_of::<Owner<T, U>>() without ever naming Owner<Concrete, U>
+// in HIR or in its instance arguments. Collect the concrete layouts rustc
+// actually computes, including those requested after analysis. Keep HIR
+// coverage too: rustc need not compute a layout for discarded expressions.
+static QUERIED_CELLS: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+
+struct Inspect {
+    dir: PathBuf,
+    cells: Option<PathBuf>,
+}
+
 impl Callbacks for Inspect {
     fn config(&mut self, c: &mut Config) {
+        if self.dir.join("observe-cells").is_file() {
+            c.override_queries = Some(|_, providers| {
+                providers.queries.layout_of = |tcx, input| {
+                    let result = (rustc_interface::DEFAULT_QUERY_PROVIDERS.queries.layout_of)(tcx, input);
+                    if let Ok(layout) = result
+                        && let rustc_middle::ty::Adt(record, args) = *layout.ty.kind()
+                        && record.is_struct()
+                        && args.len() == 2
+                    {
+                        // Measuring members may run this provider recursively.
+                        // Never hold the lock while asking rustc a question.
+                        let mut rows = BTreeSet::new();
+                        cell_layout(tcx, layout.ty, &mut rows);
+                        if !rows.is_empty() {
+                            QUERIED_CELLS.lock().unwrap().extend(rows);
+                        }
+                    }
+                    result
+                };
+            });
+        }
         c.opts.unstable_opts.always_encode_mir = true;
-        c.file_loader = Some(Box::new(Overlay(self.0.join("overlay"))))
+        c.file_loader = Some(Box::new(Overlay(self.dir.join("overlay"))))
     }
     fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let krate = tcx.crate_name(LOCAL_CRATE);
-        owned_types(tcx, &self.0).unwrap();
-        if self.0.join(format!("{krate}.index")).is_file() {
-            impl_index(tcx, &self.0.join(format!("{krate}.impls"))).unwrap();
-            markers(tcx, &self.0.join(format!("{krate}.markers"))).unwrap();
+        owned_types(tcx, &self.dir).unwrap();
+        if self.dir.join(format!("{krate}.index")).is_file() {
+            impl_index(tcx, &self.dir.join(format!("{krate}.impls"))).unwrap();
+            markers(tcx, &self.dir.join(format!("{krate}.markers"))).unwrap();
         }
-        let pending = self.0.join(format!("{krate}.pending"));
-        if self.0.join("observe-widths").is_file() {
+        let pending = self.dir.join(format!("{krate}.pending"));
+        if self.dir.join("observe-widths").is_file() {
             let rows = widths::rows(tcx, raw_pos);
-            fs::write(self.0.join(format!("{krate}.widths")), rows.into_iter().collect::<Vec<_>>().join("\n")).unwrap();
+            fs::write(self.dir.join(format!("{krate}.widths")), rows.into_iter().collect::<Vec<_>>().join("\n"))
+                .unwrap();
         }
         let mut data = io::BufWriter::new(fs::File::create_new(&pending).unwrap());
         writeln!(data, "U\t{krate}\t{:?}", tcx.stable_crate_id(LOCAL_CRATE)).unwrap();
         // The additional specialization check compares bindings. The two
         // full captures above it always collect every concrete item.
-        let mut cells = self.0.join("observe-cells").is_file().then(CellLayouts::default);
-        if !self.0.join("bindings-only").exists() {
+        let mut cells = self.dir.join("observe-cells").is_file().then(CellLayouts::default);
+        if !self.dir.join("bindings-only").exists() {
             let mut mono = BTreeSet::new();
             for unit in tcx.collect_and_partition_mono_items(()).codegen_units {
                 for item in unit.items().keys() {
@@ -855,8 +888,8 @@ impl Callbacks for Inspect {
                 writeln!(data, "{line}").unwrap()
             }
         }
-        let mut extra = self.0.join("inventory").is_file().then(|| {
-            let path = self.0.join(format!("{krate}.platform"));
+        let mut extra = self.dir.join("inventory").is_file().then(|| {
+            let path = self.dir.join(format!("{krate}.platform"));
             let mut out = io::BufWriter::new(fs::File::create_new(path).unwrap());
             let mut base: Vec<_> = tcx.sess.internal_target_features.iter().map(|x| x.as_str()).collect();
             base.sort();
@@ -903,24 +936,22 @@ impl Callbacks for Inspect {
             }
         }
         if let Some(CellLayouts { rows, .. }) = cells {
-            let mut out = fs::File::create_new(self.0.join(format!("{krate}.cells"))).unwrap();
-            for row in rows {
-                writeln!(out, "{row}").unwrap();
-            }
+            QUERIED_CELLS.lock().unwrap().extend(rows);
+            self.cells = Some(self.dir.join(format!("{krate}.cells")));
         }
         // Also inventory compile-time effects for workspace packages
         // nominated by the resolved std call, before proposing any edits.
         if environment {
-            fs::write(self.0.join(format!("{krate}.environment")), "").unwrap();
+            fs::write(self.dir.join(format!("{krate}.environment")), "").unwrap();
         }
         if !unwind.is_empty() {
-            let mut out = fs::File::create_new(self.0.join(format!("{krate}.unwind"))).unwrap();
+            let mut out = fs::File::create_new(self.dir.join(format!("{krate}.unwind"))).unwrap();
             for target in unwind {
                 writeln!(out, "{target}").unwrap();
             }
         }
-        if environment || self.0.join(format!("{krate}.watch")).is_file() {
-            obligations(tcx, &self.0.join(format!("{krate}.obligations"))).unwrap();
+        if environment || self.dir.join(format!("{krate}.watch")).is_file() {
+            obligations(tcx, &self.dir.join(format!("{krate}.obligations"))).unwrap();
         }
         if let Some(mut out) = extra {
             out.flush().unwrap();
@@ -928,7 +959,7 @@ impl Callbacks for Inspect {
         data.flush().unwrap();
         // Publish only complete records. Duplicate crate names must never
         // overwrite a trace from an earlier compiler process.
-        fs::hard_link(&pending, self.0.join(format!("{krate}.reach"))).unwrap();
+        fs::hard_link(&pending, self.dir.join(format!("{krate}.reach"))).unwrap();
         fs::remove_file(pending).unwrap();
         Compilation::Continue
     }
@@ -942,5 +973,12 @@ fn main() {
         panic!("{}", Command::new(&args[0]).args(&args[1..]).exec());
     }
     let root = PathBuf::from(env::var_os("REACH_DIR").unwrap());
-    rustc_driver::run_compiler(&args, &mut Inspect(root));
+    let mut inspect = Inspect { dir: root, cells: None };
+    rustc_driver::run_compiler(&args, &mut inspect);
+    if let Some(path) = inspect.cells {
+        let mut out = fs::File::create_new(path).unwrap();
+        for row in QUERIED_CELLS.lock().unwrap().iter() {
+            writeln!(out, "{row}").unwrap();
+        }
+    }
 }

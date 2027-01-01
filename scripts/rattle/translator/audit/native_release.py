@@ -43,9 +43,9 @@ def build(packages, names, *, expected=None, features=()):
     return cargo_artifacts(command, names, expected)
 
 
-def cargo_artifacts(command, names, expected):
+def cargo_artifacts(command, names, expected, *, env=None):
     """Resolve the target artifacts from one Cargo JSON stream, including private test builds."""
-    records = subprocess.check_output(command, cwd=ROOT.parents[2], text=True)
+    records = subprocess.check_output(command, cwd=ROOT.parents[2], text=True, env=env)
     directories = set()
     libraries = {}
     observed = {}
@@ -113,7 +113,7 @@ def private_reference(root, client, source, expected, dependencies, *, features=
     return _private_binary(root, client, source, expected, lines)[0]
 
 
-def exact_reference(root, client, source, expected):
+def exact_reference(root, client, source, expected, *, build_env=None):
     """Recreate a selected closure, including feature unions on transitive registry dependencies.
 
     Some target packages have no workspace dependency entry. Derive those
@@ -123,7 +123,7 @@ def exact_reference(root, client, source, expected):
     if not expected:
         raise ValueError("missing private reference inputs")
     lines = [_requirement(key, unit) for key, unit in sorted(expected.items())]
-    return _private_binary(root, client, source, expected, lines)
+    return _private_binary(root, client, source, expected, lines, build_env=build_env)
 
 
 def _requirement(key, unit):
@@ -155,7 +155,7 @@ def _requirement(key, unit):
     return f"{package} = {{ {fields} }}\n"
 
 
-def _private_binary(root, client, source, expected, lines):
+def _private_binary(root, client, source, expected, lines, *, build_env=None):
     repo = ROOT.parents[2]
     profile = tomllib.loads((repo / "Cargo.toml").read_text())["profile"]["release"]
     release = "\n".join(f"{k} = {json.dumps(v)}" for k, v in profile.items())
@@ -173,5 +173,5 @@ def _private_binary(root, client, source, expected, lines):
     target = root / "target"
     command = ["cargo", "build", *options, "--locked", "--release", "--target", TARGET,
                "--target-dir", target, "--bin", client, "-j2", "--message-format=json-render-diagnostics"]
-    _, _, artifacts = cargo_artifacts(command, [], expected)
+    _, _, artifacts = cargo_artifacts(command, [], expected, env=build_env)
     return target / TARGET / "release" / client, artifacts

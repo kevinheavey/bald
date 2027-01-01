@@ -1,9 +1,10 @@
 """Bounded verification of the real disjoint write kernels.
 
-Kani receives the original method and function bodies in a disposable
-Rust crate. Model the completion order of entire disjoint jobs, not a
-scheduler, instruction interleavings or the Rust memory model. The append
-fixture directly checks the parallel branch below its real threshold.
+Kani receives excerpts of the original methods and functions in a
+disposable Rust crate. Model completion orders of entire disjoint jobs.
+Scheduler behavior, instruction interleavings and the Rust memory model
+are outside this check. The append fixture checks the parallel branch
+below its real threshold, specializing on each possible filtered length.
 """
 import argparse
 from hashlib import sha256
@@ -19,11 +20,12 @@ from kani_coverage import INCOMPLETE, check_report
 from prefetch import SOURCE
 
 ASSETS = Path(__file__).resolve().parent / "write_proofs"
+APPEND_COUNTS = range(4)
 HARNESS = {
     "disjoint_ranges": 2,
     "spare_to_live": 2,
     "split_and_move": 3,
-    "append_pieces": 3,
+    "append_pieces": 1,  # one witness per filtered length
     "mark_and_scatter": 3,
 }
 FAULTS = {
@@ -40,7 +42,9 @@ def fragment(source, first, end):
     return source[start:source.index(end, start)]
 
 
-def proof_input():
+def proof_input(jobs=APPEND_COUNTS[-1]):
+    if jobs not in APPEND_COUNTS:
+        raise ValueError("invalid append job count")
     original = SOURCE.read_text()
     if sha256(original.encode()).hexdigest() != "26e6fe7eae04a9adf7496a74f5b197774ad232c3117e81efe2e2e84514321d7c":
         raise ValueError("review the source excerpts against the new worker")
@@ -54,12 +58,20 @@ def proof_input():
         fragment(original, "fn mark_ordinals<", "/// Merge per-shard"),
     ]
     append = original[original.index("pub fn append_runs<"):]
-    # Keep the filtering, reserve, partition, per-worker loop and set_len
-    # from the parallel arm, including the original start and total.
+    # A symbolic pieces allocation makes CBMC run out of memory. Run a
+    # separate proof for each possible filtered length. The guard makes
+    # the allocation request identical and the harness checks the guard
+    # against an independent count, including on the early return.
+    partition = fragment(append, "    let start = out.len();", "    let write =")
+    capacity = "Vec::with_capacity(runs.len())"
+    if partition.count(capacity) != 1:
+        raise ValueError("changed pieces allocation")
     text += [
-        "fn append_branch<'r>(out:&mut Vec<u8>, runs:impl Iterator<Item=&'r [u8]>) {",
+        f"const APPEND_JOBS: usize = {jobs};",
+        "fn append_branch<'r>(out: &mut Vec<u8>, runs: impl Iterator<Item=&'r [u8]>) -> bool {",
         fragment(append, "    let runs: Vec", "    if total < PARALLEL_APPEND").replace("Vec<&[T]>", "Vec<&[u8]>"),
-        fragment(append, "    let start = out.len();", "    let write ="),
+        "    if runs.len() != APPEND_JOBS { return false; }",
+        partition.replace(capacity, "Vec::with_capacity(APPEND_JOBS)"),
         # swap_remove gives each possible next job one choice. Each is
         # taken only once, as required of the actual Rayon iterator.
         """    while !pieces.is_empty() {
@@ -67,7 +79,8 @@ def proof_input():
             let (piece,run) = pieces.swap_remove(pick);""",
         fragment(append, "            for (slot, &value)", "        });"),
         "    }",
-        fragment(append, "    // SAFETY: the pieces partition", "#[cfg(test)]"),
+        fragment(append, "    // SAFETY: the pieces partition", "\n}"),
+        "    true\n}",
     ]
     for file in ("storage.rs", "moves.rs", "ranks.rs"):
         text.append((ASSETS / file).read_text())
@@ -77,8 +90,8 @@ def proof_input():
     return merged
 
 
-def test_source(name, negative):
-    text = proof_input()
+def test_source(name, negative, jobs=APPEND_COUNTS[-1]):
+    text = proof_input(jobs)
     if negative:
         old, new, _ = FAULTS[name]
         if text.count(old) != 1:
@@ -87,16 +100,18 @@ def test_source(name, negative):
     return text
 
 
-def verify(name, negative):
+def verify_case(name, negative, jobs):
     with tempfile.TemporaryDirectory() as tmp:
-        source = test_source(name, negative)
+        source = test_source(name, negative, jobs)
+        if name == "append_pieces":
+            print(f"Checking append with {jobs} nonempty runs", flush=True)
         file = Path(tmp) / "write.rs"
         file.write_text(source)
         cmd = ["kani", str(file), "--harness", name, "--exact", "--output-format", "terse"]
         run = subprocess.run(cmd, cwd=tmp, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = run.stdout
         print(log, flush=True)
-        if file.read_text() != source or test_source(name, negative) != source:
+        if file.read_text() != source or test_source(name, negative, jobs) != source:
             raise ValueError("proof changed")
         if negative:
             if (not run.returncode or INCOMPLETE.search(log) or "VERIFICATION:- FAILED" not in log
@@ -109,6 +124,14 @@ def verify(name, negative):
         print(name, "detected fault" if negative else "verified", sha256(source.encode()).hexdigest(), flush=True)
 
 
+def verify(name, faults):
+    counts = APPEND_COUNTS if name == "append_pieces" else (APPEND_COUNTS[-1],)
+    for jobs in counts:
+        verify_case(name, False, jobs)
+        if faults:
+            verify_case(name, True, jobs)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--faults", action="store_true")
@@ -117,6 +140,4 @@ if __name__ == "__main__":
     if "0.68.0" not in subprocess.check_output(["kani", "--version"], text=True):
         raise ValueError("use the repository's Kani 0.68.0")
     for current in options.harness or HARNESS:
-        verify(current, False)
-        if options.faults:
-            verify(current, True)
+        verify(current, options.faults)

@@ -50,7 +50,8 @@ pub(crate) fn rust_graph_client(
     let deps = crate::graph::closure(graph, &[package.to_owned()])?;
     for unit in crate::graph::order(graph).iter().filter(|key| deps.contains(*key)) {
         let key = crate::graph::ident(unit);
-        let mut build = super::reference_library(path, &search, &key, &graph[unit], r)?;
+        let mut build =
+            super::reference_library(std::process::Command::new("rustc"), path, &search, &key, &graph[unit], r)?;
         crate::script::archive::reference_link(&graph[unit], path, &mut build)?;
         let status = build.status()?;
         ensure!(status.success(), "building original {unit} failed");

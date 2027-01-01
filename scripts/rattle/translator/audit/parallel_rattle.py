@@ -5,6 +5,7 @@ translator admits this slower foreign operation. Every executed Rattle
 image must be UNPROVED and retain the real native instructions.
 """
 import json
+import os
 from pathlib import Path
 import re
 import resource
@@ -102,10 +103,14 @@ def check_store(label, probe, version):
 
 def inspect(image, name):
     sections, symbols = (subprocess.check_output(["objdump", flag, image], text=True) for flag in ("-h", "-t"))
-    if name == "parallel_write":
+    if name in ("parallel_write", "nested_writes"):
         volatile_pool.check_linked(image.read_bytes(), sections, symbols)
         volatile_object.check_bindings(image.read_bytes(), sections, symbols, "rt_byte_store",
                                        {page_touches.SYMBOL: page_touches.STORE}, adapters=True)
+    if name == "nested_writes":
+        if SYMBOL in symbols:
+            raise ValueError("unexpected outlined hint in the automatic worker")
+        return
     if name == "parallel_write" or clients.CASES[name][2]:
         volatile_object.check_bindings(image.read_bytes(), sections, symbols, WORKER, {SYMBOL: ENTRY}, adapters=True)
         asm = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", image], text=True)
@@ -115,12 +120,46 @@ def inspect(image, name):
         print(name, len(calls), "static calls to the foreign prefetch adapter", flush=True)
 
 
-def compare(name, package, expected, labels):
+def check_layouts(folder, name, expected, layouts):
+    # Check every target unit, including the driver. A downstream library
+    # can instantiate a different owner without the driver ever naming it.
+    units = {*expected, name}
+    if (not (folder / "observe-cells").is_file() or name in expected
+            or any({p.stem for p in folder.glob("*." + ext)} != units for ext in ("reach", "cells"))):
+        raise ValueError("incomplete client layout capture")
+    required = units & {"parallel_write", "nested_writes", "merge_once", "bald_layout_merge_types"}
+    for unit in sorted(units):
+        with (folder / (unit + ".reach")).open("rb") as trace:
+            if not trace.readline().startswith(f"U\t{unit}\t".encode()):
+                raise ValueError(f"wrong compiler unit for {unit}")
+        for line in (folder / (unit + ".cells")).read_text().splitlines():
+            owner, row = line.split("\t", 1)
+            if owner not in expected or row not in layouts.get(owner, ()):
+                raise ValueError(f"different union layout for {owner} in {unit}")
+            if owner == WORKER:
+                required.discard(unit)
+    if required:
+        raise ValueError(f"missing publication layout in {sorted(required)}")
+
+
+def observed_reference(root, name, src, expected, observer, layouts):
+    folder = root / "observation"
+    folder.mkdir()
+    (folder / "observe-cells").touch()
+    env = dict(os.environ, REACH_DIR=str(folder), RUSTC_WRAPPER=str(observer), CARGO_INCREMENTAL="0")
+    reference, _ = exact_reference(root, name, src, expected, build_env=env)
+    check_layouts(folder, name, expected, layouts)
+    if (root / "src/main.rs").read_bytes() != src:
+        raise ValueError("changed reference client")
+    return reference
+
+
+def compare(name, package, expected, labels, observer, layouts):
     driver = clients.DRIVERS / (name + ".rs")
     src = driver.read_bytes()
     with (tempfile.TemporaryDirectory() as root,
           tempfile.TemporaryDirectory(dir=verified.WORKSPACE, prefix="write_trial_") as folder):
-        reference, _ = exact_reference(Path(root), name, src, expected)
+        reference = observed_reference(Path(root), name, src, expected, observer, layouts)
         if name == "parallel_write":
             clients.exercise(reference)
         else:
@@ -137,6 +176,15 @@ def compare(name, package, expected, labels):
                     raise RuntimeError(output)
         if before != digest(image) or src != driver.read_bytes():
             raise ValueError("image or client changed")
+
+
+def published_layouts(report, labels):
+    layouts = {k.replace("-", "_"): rows for k, rows in report["cell_layouts"].items()}
+    for key in labels.keys() & layouts.keys():
+        manifest_path = verified.package(labels[key], key) / "cell-union.json"
+        if json.loads(manifest_path.read_bytes())["observations"] != layouts[key]:
+            raise ValueError(f"changed publication layout for {key}")
+    return layouts
 
 
 def run(capture, out):
@@ -157,6 +205,7 @@ def run(capture, out):
         raise ValueError("expected validated Rust evidence and a refused intrinsic")
     for key, label in labels.items():
         verified.package(label, key)
+    layouts = published_layouts(report, labels)
     store = check_store(labels[WORKER], current("byte-store-probe.json"), manifest["tools"]["rustc"])
     _, helper, _ = volatile_pool.check_dependencies(
         lambda name: current(name) if name == "volatile-probe.json" else read(name), entries, manifest["tools"]["rustc"])
@@ -178,7 +227,7 @@ def run(capture, out):
             if any(value != report["expected_units"][key][field] for field, value in record.items()):
                 raise ValueError(f"changed selected unit {key}")
         try:
-            compare(name, package, inputs[name], labels)
+            compare(name, package, inputs[name], labels, out / "observe", layouts)
         except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(name, "failed", error, file=sys.stderr, flush=True)
             failures.append(name)

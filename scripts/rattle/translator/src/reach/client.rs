@@ -23,6 +23,17 @@ struct Capture {
     manifest: Value,
 }
 
+// Older observers could miss size/align queries in generic callees.
+// Replaying only the recorded rows cannot identify a missing instance.
+fn check_cell_observer(manifest: &Value, report: &Value) -> Result<()> {
+    ensure!(
+        report["cell_layouts"].is_null()
+            || manifest["tools"]["reach_adapter_sha256"] == reports::digest_bytes(resolve::CAPTURE),
+        "recapture union layouts with the current reach adapter"
+    );
+    Ok(())
+}
+
 fn check(run: &Path) -> Result<Capture> {
     let manifest = json_file(run, "invocation.json")?;
     let failed = manifest["status"] == "failed";
@@ -39,6 +50,7 @@ fn check(run: &Path) -> Result<Capture> {
     };
     let report = read("report.json")?;
     ensure!(report["validated"] == true && report["target"] == graph::TARGET, "missing application validation");
+    check_cell_observer(&manifest, &report)?;
     let probes = read("probes.json")?;
     let summary = read("summary.json")?;
     let survey = if failed {
@@ -161,7 +173,13 @@ fn replay_cuts(name: &str, p: &graph::Package, record: &Value) -> Result<Vec<Cut
         return Ok(vec![]);
     }
     let candidates = record["candidates"].as_array().context("missing captured removals")?;
-    let reason = if candidates.iter().any(|c| c["reason"] == MUTATE_ENV) {
+    let reason = if candidates.iter().any(|c| c["reason"] == prefetch::REASON) {
+        ensure!(
+            !p.external && candidates.iter().all(|c| c["reason"] == prefetch::REASON && c["source"] == "lib.rs"),
+            "invalid prefetch projection"
+        );
+        prefetch::REASON
+    } else if candidates.iter().any(|c| c["reason"] == MUTATE_ENV) {
         ensure!(!p.external && candidates.iter().all(|c| c["reason"] == MUTATE_ENV), "invalid environment projection");
         MUTATE_ENV
     } else if !candidates.is_empty() && candidates.iter().all(|c| c["reason"] == DEBUG) {
@@ -177,6 +195,7 @@ fn replay_cuts(name: &str, p: &graph::Package, record: &Value) -> Result<Vec<Cut
     let mut cuts = vec![];
     let mut seen = BTreeSet::new();
     let mut parsed = BTreeMap::<PathBuf, Candidates>::new();
+    let mut hints = vec![];
     let mut hashes = BTreeSet::new();
     let id = ident(name);
     for candidate in candidates {
@@ -191,7 +210,13 @@ fn replay_cuts(name: &str, p: &graph::Package, record: &Value) -> Result<Vec<Cut
             let text = fs::read_to_string(&path)?;
             ensure!(!text.starts_with('\u{feff}'), "unexpected byte order mark");
             let mut items = Candidates::default();
-            items.visit_file(&syn::parse_file(&text)?);
+            let file = syn::parse_file(&text)?;
+            if reason == prefetch::REASON {
+                hints = prefetch::sites(&file);
+                items.0.extend(hints.iter().map(|(range, _)| (range.clone(), reason)));
+            } else {
+                items.visit_file(&file);
+            }
             parsed.insert(path.clone(), items);
         }
         ensure!(
@@ -199,13 +224,24 @@ fn replay_cuts(name: &str, p: &graph::Package, record: &Value) -> Result<Vec<Cut
             "invalid captured {reason} span for {name}"
         );
         let owners: Vec<String> = serde_json::from_value(candidate["owners"].clone())?;
-        let [owner] = owners.as_slice() else { bail!("expected a single {reason} owner") };
-        ensure!(
-            owner.split_once(':').is_some_and(|(krate, _)| krate == id)
-                && hashes.insert(definition(owner)?.to_owned())
-                && (reason != DEBUG || debug_owner(&owners)),
-            "invalid {reason} owner for {name}"
-        );
+        if reason == prefetch::REASON {
+            ensure!(
+                hints.iter().any(|(span, item)| span == &range && prefetch::valid_owners(item, &owners)),
+                "invalid prefetch owners"
+            );
+        } else {
+            ensure!(
+                owners.len() == 1 && (reason != DEBUG || debug_owner(&owners)),
+                "invalid {reason} owner for {name}"
+            );
+        }
+        for owner in &owners {
+            ensure!(
+                owner.split_once(':').is_some_and(|(krate, _)| krate == id)
+                    && hashes.insert(definition(owner)?.to_owned()),
+                "invalid {reason} owner for {name}"
+            );
+        }
         cuts.push(Cut { path, range, owners, reason });
     }
     Ok(cuts)
@@ -220,6 +256,7 @@ pub(super) fn replay_libraries(
     resolver: &resolve::Resolver<'_>,
 ) -> Result<()> {
     let copies = tempfile::tempdir()?;
+    let mut hints = Graph::new();
     for name in order {
         let cuts = replay_cuts(name, &graph[name], &report["libraries"][name])?;
         let projected;
@@ -227,16 +264,49 @@ pub(super) fn replay_libraries(
             &graph[name]
         } else {
             (projected, _) = local_check(graph, resolver, name, &cuts, copies.path())?;
+            if cuts[0].reason == prefetch::REASON {
+                hints.insert(name.clone(), projected.clone());
+            }
             &projected
         };
         crate::boolean::replay(root, name, input, &labels[name], labels, resolver)?;
     }
-    Ok(())
+    prefetch::check_together(graph, resolver, &hints)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prefetch_replay_requires_the_original_inline_item_and_constant() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let src = tmp.path().join("src");
+        fs::create_dir(&src)?;
+        let input =
+            "#[inline(always)] fn prefetch_t0(p: *const i8) { unsafe { core::arch::x86_64::_mm_prefetch(p, 3) }; }";
+        fs::write(src.join("lib.rs"), input)?;
+        let p = graph::Package { src, edition: "2024".into(), ..Default::default() };
+        let function = "worker:DefPathHash(1):prefetch_t0";
+        let hint = "worker:DefPathHash(2):prefetch_t0::{constant#0}";
+        let cut = json!({"source":"lib.rs","start":0,"end":input.len(),"reason":prefetch::REASON,
+                         "owners":[function,hint]});
+        let valid = json!({"decision":"application subset","original_sha256":emit::hash(&p.src)?,"candidates":[cut]});
+        let actual = replay_cuts("worker", &p, &valid)?;
+        assert_eq!(actual[0].owners, [function, hint]);
+        for (field, value) in [
+            ("start", json!(1)),
+            ("source", json!("../src/lib.rs")),
+            ("owners", json!([hint, function])),
+            ("owners", json!([function, "worker:DefPathHash(2):other::{constant#0}"])),
+            ("owners", json!([function, "elsewhere:DefPathHash(2):prefetch_t0::{constant#0}"])),
+        ] {
+            let mut changed = valid.clone();
+            changed["candidates"][0][field] = value;
+            assert!(replay_cuts("worker", &p, &changed).is_err(), "{field}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn replay_uses_only_recorded_functions_inside_the_original_source() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -364,6 +434,18 @@ mod tests {
             manifest["sha256"][name] = json!(reports::digest(&run.join(name))?);
         }
         crate::save_json(&run.join("invocation.json"), &manifest)?;
+        check(run)?;
+        let report = json!({"target":graph::TARGET,"validated":true,"cell_layouts":{"slots":["layout"]}});
+        crate::save_json(&run.join("report.json"), &report)?;
+        manifest["sha256"]["report.json"] = json!(reports::digest(&run.join("report.json"))?);
+        let update = |manifest: &Value| crate::save_json(&run.join("invocation.json"), manifest);
+        update(&manifest)?;
+        assert!(check(run).is_err());
+        manifest["tools"]["reach_adapter_sha256"] = json!("earlier observer");
+        update(&manifest)?;
+        assert!(check(run).is_err());
+        manifest["tools"]["reach_adapter_sha256"] = json!(reports::digest_bytes(resolve::CAPTURE));
+        update(&manifest)?;
         check(run)?;
         fs::write(run.join("probes.json"), "null")?;
         assert!(check(run).is_err());

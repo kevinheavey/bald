@@ -579,8 +579,15 @@ impl Callbacks for Inspect {
                 println!("os_helper\t{:?}", tcx.def_path_hash(id));
                 continue;
             }
-            if matches!(self.0, Mode::Functions) && tcx.def_kind(id) == DefKind::Fn {
-                println!("mir\t{:?}\tfunction\t{}", tcx.def_path_hash(id), tcx.def_path_str(id));
+            if matches!(self.0, Mode::Functions) {
+                let tag = match tcx.def_kind(id) {
+                    DefKind::Fn | DefKind::AssocFn => Some("function"),
+                    DefKind::AnonConst => Some("anonymous constant"),
+                    _ => None,
+                };
+                if let Some(tag) = tag {
+                    println!("mir\t{:?}\t{tag}\t{}", tcx.def_path_hash(id), tcx.def_path_str(id));
+                }
             }
             if tcx.is_const_fn(owner) {
                 if !matches!(tcx.constness(owner), hir::Constness::Const { always: true }) {

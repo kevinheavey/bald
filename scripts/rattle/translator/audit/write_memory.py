@@ -63,17 +63,25 @@ def invoke(path, inputs, projected, helper_sources, tool):
         env["RUSTC_BOOTSTRAP"] = "1"
         for name in ("bald_par", "rayon"):
             deps += _requirement(name, inputs[name])
-    for name in HELPERS:
+    # Only the Miri driver calls the helper traits directly. In the
+    # sanitizer build they are dependencies of the projected worker.
+    helpers = HELPERS if miri or projected else ()
+    for name in helpers:
         helper = path / name
         (helper / "src").mkdir(parents=True)
         (helper / "Cargo.toml").write_text(manifest(name))
         (helper / "src/lib.rs").write_bytes(helper_sources[name])
-        deps += f'{name} = {{path="{name}"}}\n'
+        if miri:
+            deps += f'{name} = {{path="{name}"}}\n'
     selected = dict(inputs)
     if projected:
         folder = path / "projected"
         shutil.copytree(projected, folder / "src")
-        worker_manifest = manifest("bald-parallel-write") + "[dependencies]\n"
+        # Keep the worker's workspace check-cfg settings in this private crate.
+        worker_manifest = manifest("bald-parallel-write") + """[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }
+[dependencies]
+"""
         for name in HELPERS:
             worker_manifest += f'{name} = {{path="../{name}"}}\n'
         for name in ["bald_par", "rayon"]:
@@ -90,8 +98,11 @@ def invoke(path, inputs, projected, helper_sources, tool):
                        "-Z", "unstable-options", "--unit-graph", *options], env=env))
     targets = [u for u in graph["units"] if u["platform"] == TARGET and u["target"]["kind"] == ["lib"]]
     units = {u["target"]["name"]: u for u in targets}
-    if len(units) != len(targets) or units.keys() != set(inputs) | set(HELPERS):
+    if len(units) != len(targets) or units.keys() != set(inputs) | set(helpers):
         raise ValueError("unexpected interpreter dependencies")
+    for name in helpers:
+        if Path(units[name]["target"]["src_path"]).read_bytes() != helper_sources[name]:
+            raise ValueError(f"changed memory helper {name}")
     for name, spec in selected.items():
         unit = units[name]
         if (unit["pkg_id"] != spec["package_id"] or unit["features"] != spec["features"]
@@ -109,7 +120,7 @@ def invoke(path, inputs, projected, helper_sources, tool):
     mode = "projected" if projected else "original"
     for model in ["", " -Zmiri-tree-borrows"]:
         env["MIRIFLAGS"] = "-Zmiri-strict-provenance -Zmiri-seed=17" + model
-        for case in ([], ["--", "unwritten"], ["--", "overlap"]):
+        for case in ([], ["--", "unwritten"], ["--", "overlap"], ["--", "whole"]):
             run = subprocess.run([*command, *case], env=env, text=True, capture_output=True, timeout=1200)
             if not case:
                 if run.returncode or "error:" in run.stderr or run.stdout != "memory checks passed\n":
@@ -118,10 +129,18 @@ def invoke(path, inputs, projected, helper_sources, tool):
                 if (not run.returncode or "Undefined Behavior" not in run.stderr or "data race" not in run.stderr.lower()
                         or "write_memory" not in run.stderr or "SharedMut" not in run.stderr or run.stdout):
                     raise RuntimeError("unexpected race control\n" + run.stderr[-3500:])
+            elif case[-1] == "whole":
+                rules = "Tree Borrows" if model else "Stacked Borrows"
+                if (not run.returncode or run.stdout or "Undefined Behavior" not in run.stderr
+                        or "writer_borrows::first" not in run.stderr or "protected" not in run.stderr
+                        or rules not in run.stderr):
+                    raise RuntimeError("unexpected whole-slice control\n" + run.stderr[-3500:])
             elif (not run.returncode or "Undefined Behavior" not in run.stderr or "uninitialized" not in run.stderr
                   or "assume_init_prefix(&room, 3)" not in run.stderr or run.stdout):
                 raise RuntimeError("unexpected negative control\n" + run.stderr[-3500:])
-        print(mode, env["MIRIFLAGS"], "passed and detected a race and an unwritten slot", flush=True)
+        print(mode, env["MIRIFLAGS"], "passed and detected a race, an unwritten slot and aliasing", flush=True)
+    if digest(fixture) != digest(path / "src/main.rs"):
+        raise ValueError("changed Miri driver")
 
 
 def check(projected=None, helper_sources=None, tool="miri"):

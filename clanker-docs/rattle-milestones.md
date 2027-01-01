@@ -75,6 +75,7 @@ The [System bridge](rattle-integration.md#the-system-allocator-boundary) passed 
 
 - [ ] Preserve the customized scheduler, worker-local state, scopes, work stealing, iterators, wakeup and shutdown.
 - [x] Check [shared callback storage](rattle-integration.md#shared-callbacks-in-the-thread-reservoir) and exercise the reservoir's serial, concurrent and worker handoff paths.
+- [x] Exercise [parallel writes and publication](rattle-integration.md#parallel-writes-and-publication) in the original and projected Rust worker, including concrete union layouts across crates.
 - [ ] Preserve same-process panic propagation. The stock Rattle runtime terminates the process inside `catch_unwind`.
 - [ ] Exercise nested workloads and scaling across worker counts with and without instrumentation.
 
@@ -84,6 +85,7 @@ The [automatic iterator passes](rattle-integration.md#parallel-iterators) genera
 
 ## 7. Optimized code
 
+- [x] Check guarded inline prefetches in the [native PDB batch](rattle-integration.md#a-native-pdb-batch) and verify first indices with 1, 2 and 4 workers.
 - [ ] Account for intrinsic use, target features, runtime dispatch, vector widths and instruction selection.
 - [ ] Preserve optimized byte search, NUL scans, CRC, hashing and memory operations. Record observed costs of standard library translations. Investigate changes to deliberately optimized paths separately.
 

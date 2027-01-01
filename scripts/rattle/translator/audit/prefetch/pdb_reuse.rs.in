@@ -1,0 +1,23 @@
+// Direct Rust control for the batched caller. inputs, verify and
+// workload come from the same file as the Rust and Rattle ABI clients.
+use bald_par::Par;
+use bald_pdb_index::index::first_occurrences;
+
+fn main() {
+    let (workers, rounds) = workload().unwrap();
+    let (hashes, ends, data) = inputs(131111);
+    let data = &data[1..];
+    let mut start = 0;
+    let mut candidates = Vec::with_capacity(hashes.len());
+    for (&hash, &end) in hashes.iter().zip(&ends) {
+        candidates.push((hash, &data[start..end]));
+        start = end;
+    }
+    assert_eq!(start, data.len());
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+    for _ in 0..rounds {
+        let first = Par::install(&pool, |par| first_occurrences(par, &candidates));
+        verify(&first, hashes.len());
+    }
+    println!("PDB timing workload checked");
+}

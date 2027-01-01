@@ -11,6 +11,7 @@ mod manifest;
 mod markers;
 mod owned;
 mod platform;
+mod prefetch;
 mod streams;
 mod trait_layout;
 mod unwind;
@@ -607,15 +608,16 @@ fn expected(repo: &Path, app: &str, flags: &[String]) -> Result<BTreeMap<String,
     Ok(expected)
 }
 
-fn validate_units(dir: &Path, expected: &BTreeMap<String, Value>) -> Result<()> {
+pub(crate) fn validate_units<'a>(dir: &Path, names: impl IntoIterator<Item = &'a str>) -> Result<()> {
     let actual = records(dir)?;
-    let required = expected.keys().map(|name| PathBuf::from(format!("{name}.reach"))).collect::<BTreeSet<_>>();
+    let names = names.into_iter().collect::<Vec<_>>();
+    let required = names.iter().map(|name| PathBuf::from(format!("{name}.reach"))).collect::<BTreeSet<_>>();
     ensure!(
         required == actual,
         "missing or unexpected compiler units: {:?}",
         required.symmetric_difference(&actual).collect::<Vec<_>>()
     );
-    for name in expected.keys() {
+    for name in names {
         let file = streams::reader(&dir.join(format!("{name}.reach")))?;
         let header = file.lines().next().context("empty compiler trace")??;
         ensure!(header.starts_with(&format!("U\t{name}\t")), "wrong trace identity for {name}");
@@ -681,7 +683,7 @@ fn trace_for(repo: &Path, wrapper: &Path, dir: &Path, app: &str, flags: &[String
         }
         bail!("application check failed, rejecting reduction")
     }
-    validate_units(dir, &units)?;
+    validate_units(dir, units.keys().map(String::as_str))?;
     // Collect these before the recheck's disposable target directory is
     // released. Both comparison passes require identical unit manifests.
     let mut inputs = graph::reach(repo, &[app.to_owned()], flags)?.0;
@@ -817,18 +819,21 @@ fn check_removed_functions(before: &str, after: &str, cuts: &[Cut]) -> Result<()
     let current = crate::projection::fingerprints(after)?;
     let mut removed = BTreeSet::new();
     for cut in cuts {
-        let [owner] = cut.owners.as_slice() else { bail!("expected one free function") };
-        let name = owner.splitn(3, ':').nth(2).context("missing local function name")?;
-        let mut matches =
-            expected.iter().filter_map(|(&(key, kind), &value)| (kind == "function" && value == name).then_some(key));
-        let key = matches.next().with_context(|| format!("missing function {name}"))?;
-        ensure!(
-            matches.next().is_none() && removed.insert(key) && expected.contains_key(&(key, "body")),
-            "ambiguous function {name}"
-        );
+        ensure!(cut.owners.len() == 1 || cut.reason == prefetch::REASON, "expected one free function");
+        for (i, owner) in cut.owners.iter().enumerate() {
+            let name = owner.splitn(3, ':').nth(2).context("missing local function name")?;
+            let tag = if i == 0 { "function" } else { "anonymous constant" };
+            let mut matches =
+                expected.iter().filter_map(|(&(key, kind), &value)| (kind == tag && value == name).then_some(key));
+            let key = matches.next().with_context(|| format!("missing {tag} {name}"))?;
+            ensure!(
+                matches.next().is_none() && removed.insert(key) && (i != 0 || expected.contains_key(&(key, "body"))),
+                "ambiguous {tag} {name}"
+            );
+        }
     }
     expected.retain(|(key, _), _| !removed.contains(key));
-    ensure!(expected == current, "removing an environment mutation changed retained typed MIR");
+    ensure!(expected == current, "removing an unused function changed retained typed MIR");
     Ok(())
 }
 
@@ -854,11 +859,16 @@ fn local_check(
     let copy = &projected.src;
     let id = ident(name);
     let mut bodies = Vec::new();
-    if cuts.iter().any(|c| c.reason == MUTATE_ENV) {
-        ensure!(cuts.iter().all(|c| c.reason == MUTATE_ENV), "mixed environment mutation projection");
-        for test in [false, true] {
-            bodies.push((test, resolver.function_fingerprints(&id, p, copy, test)?));
-        }
+    if cuts.iter().any(|c| matches!(c.reason, MUTATE_ENV | prefetch::REASON)) {
+        ensure!(cuts.iter().all(|c| c.reason == cuts[0].reason), "mixed function projection");
+        bodies.push((false, resolver.function_fingerprints(&id, p, copy, false)?));
+        // The application graph need not include a workspace crate's
+        // dev dependencies. Resolve them from the locked test graph
+        // before comparing both sides, or refuse the removal.
+        let (tests, _) = crate::test_scope::TestScope::inspect(&id, p, resolver, || {
+            resolver.function_fingerprints(&id, p, copy, true)
+        })?;
+        bodies.push((true, tests.context("missing test inputs for checking unused functions")?));
     }
     apply_cuts(p, copy, cuts)?;
     // A candidate also has to preserve the input crate's lint contract.
@@ -877,7 +887,7 @@ fn local_check(
         }
         let after = resolver.function_fingerprints(&id, p, copy, test)?;
         check_removed_functions(&before, &after, cuts)
-            .with_context(|| format!("checking environment wrapper removal (test={test})"))?;
+            .with_context(|| format!("checking {} removal (test={test})", cuts[0].reason))?;
     }
     if adapted.is_none() && cuts.iter().any(|c| matches!(c.reason, DEBUG | markers::views::IMPL)) {
         // unwrap() in a test, for example, can require Debug without
@@ -940,7 +950,8 @@ struct Selection {
 }
 
 // An application or workspace-library request keeps all of its callers.
-// Only external dependencies are candidates for closed-world API reduction.
+// Only external dependencies participate in general API reduction. The
+// two workspace rules have narrower, independent eligibility checks.
 fn selection(graph: &Graph, app: &str, request: &[String]) -> Result<Selection> {
     ensure!(request.iter().collect::<BTreeSet<_>>().len() == request.len(), "duplicate dependency");
     let roots = if request.is_empty() { vec![app.to_owned()] } else { request.to_vec() };
@@ -1006,7 +1017,8 @@ fn check_target(
     let original = scratch.join("original");
     let reduced = scratch.join("reduced");
     let graph = graph::reach(repo, &[app.to_owned()], flags)?.0;
-    let Selection { watch: watched, downstream, .. } = selection(&graph, app, targets)?;
+    let Selection { watch: watched, downstream, selected, .. } = selection(&graph, app, targets)?;
+    let hints = if downstream { prefetch::watch(&graph, &selected)? } else { vec![] };
     if downstream {
         fs::create_dir_all(&original)?;
         fs::write(original.join("observe-widths"), "")?;
@@ -1016,6 +1028,9 @@ fn check_target(
         if downstream && !dir.join("bindings-only").exists() {
             fs::create_dir_all(dir)?;
             fs::write(dir.join("observe-cells"), "")?;
+            for n in &hints {
+                fs::write(dir.join(format!("{}.watch", ident(n))), "")?;
+            }
         }
         trace_for(repo, &wrapper, dir, app, flags, &watched)
     };
@@ -1116,9 +1131,20 @@ fn evaluate(
             }
         }
     }
-    let targets = available.as_slice();
+    let watched = order
+        .iter()
+        .filter(|n| {
+            !graph[*n].external && !environment.contains(*n) && original.join(format!("{}.watch", ident(n))).is_file()
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut inspect = available.clone();
+    inspect.extend_from_slice(&watched);
     let mut unwind = unwind::Uses::default();
-    let mut data = read_observed(original, targets, records(original)?, &mut unwind)?;
+    let mut data = read_observed(original, &inspect, records(original)?, &mut unwind)?;
+    let hints = prefetch::plan(&graph, &watched, &data)?;
+    available.extend(hints.keys().cloned());
+    let targets = available.as_slice();
     // Per-unit emission is only needed by the separate inventory command.
     // Whole-program equality is checked on the original trace files below.
     for ev in data.values_mut() {
@@ -1133,10 +1159,14 @@ fn evaluate(
         let ev = data.get_mut(&ident(target)).context("missing compiler evidence")?;
         let src = &graph[target].src;
         let mut view_refusal = None;
-        let mut cuts = plan(src, ev).with_context(|| format!("checking removable items in {target}"))?;
+        let mut cuts = if let Some(family) = hints.get(target) {
+            family.clone()
+        } else {
+            plan(src, ev).with_context(|| format!("checking removable items in {target}"))?
+        };
         if environment.contains(target) {
             cuts.retain(|cut| cut.reason == MUTATE_ENV);
-        } else {
+        } else if !hints.contains_key(target) {
             cuts.extend(
                 markers::plan(original, &ident(target), src)
                     .with_context(|| format!("checking marker impls in {target}"))?,
@@ -1225,6 +1255,30 @@ fn evaluate(
             }
         }
         results.insert(target, result);
+    }
+    // These workspace units participate only in the prefetch check.
+    // One failed local check keeps the family intact in every unit.
+    for n in &watched {
+        data.remove(&ident(n));
+    }
+    let failed = hints.keys().filter(|n| results[*n]["decision"] == "rejected").cloned().collect::<Vec<_>>();
+    let joint = if failed.is_empty() {
+        let edits = hints.keys().map(|n| (n.clone(), replacements[n].clone())).collect();
+        prefetch::check_together(&graph, &local, &edits)
+    } else {
+        Err(anyhow::anyhow!("retained with prefetch family in {}", failed.join(", ")))
+    };
+    if let Err(error) = joint {
+        let diagnostic = format!("{error:#}").lines().take(6).map(str::to_owned).collect::<Vec<_>>();
+        accepted.retain(|c| c.reason != prefetch::REASON);
+        for n in hints.keys() {
+            replacements.remove(n);
+            let result = results.get_mut(n).unwrap();
+            if result["decision"] != "rejected" {
+                result["decision"] = json!("rejected");
+                result["diagnostic"] = json!(diagnostic);
+            }
+        }
     }
     drop(local);
     fs::create_dir_all(output)?;
@@ -1660,10 +1714,10 @@ mod bindings {
         for dir in [&a, &b] {
             fs::write(dir.path().join("units.json"), "{}")?;
         }
-        let expected = BTreeMap::from([("unit".to_string(), json!({})), ("missing".to_string(), json!({}))]);
         for dir in [&a, &b] {
             fs::write(dir.path().join("unit.reach"), "U\tunit\t01\n")?;
-            assert!(validate_units(dir.path(), &expected).is_err());
+            assert!(validate_units(dir.path(), ["unit", "missing"]).is_err());
+            validate_units(dir.path(), ["unit"])?;
         }
         let name = "unit.reach";
         let cut = Cut { path: "file".into(), range: 0..5, owners: vec!["f".into()], reason: "test" };

@@ -255,3 +255,105 @@ fn reject_indirect_pointers_and_changed_declarations() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn capture_generic_layout_queries_across_crates() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let compiler = crate::compare::reference_compiler(root, true)?;
+    let lib = root.join("libslots.rlib");
+    let source = root.join("lib.rs");
+    // Only the provider names Lazy. The client instantiates width with
+    // a concrete seed, and never creates an owner or calls its methods.
+    fs::write(
+        &source,
+        format!(
+            r#"{SOURCE}
+        #[inline(never)]
+        pub fn width<S: Copy>() -> usize {{
+            std::mem::size_of::<Lazy<S, u32>>()
+        }}
+    "#
+        ),
+    )?;
+    let flags = ["--edition=2024", "--target", crate::graph::TARGET, "-O", "-Dwarnings"];
+    let result = compiler()
+        .args(flags)
+        .args(["--crate-type=rlib", "--crate-name", "slots"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&lib)
+        .output()?;
+    ensure!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let expected = BTreeSet::from(["Payload\tLazy\t4\t4\tcold\t0\t1\t1\thot\t0\t4\t4".to_owned()]);
+    let measured = BTreeMap::from([("slots", &expected)]);
+    for emit in ["metadata", "link"] {
+        for (seed, width, accepted) in [("u8", 8, true), ("u64", 16, false)] {
+            let dir = root.join(format!("{emit}-{seed}"));
+            fs::create_dir(&dir)?;
+            fs::write(dir.join("observe-cells"), "")?;
+            let main = dir.join("main.rs");
+            fs::write(&main, format!("fn main() {{ assert_eq!(slots::width::<{seed}>(), {width}); }}"))?;
+            let binary = dir.join("driver");
+            let result = compiler()
+                .env("REACH_DIR", &dir)
+                .args(flags)
+                .args(["--crate-name", "driver", "--extern"])
+                .arg(format!("slots={}", lib.display()))
+                .arg(format!("--emit={emit}"))
+                .arg(main)
+                .arg("-o")
+                .arg(&binary)
+                .output()?;
+            ensure!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            if emit == "link" {
+                ensure!(Command::new(&binary).status()?.success(), "wrong reference layout");
+            }
+            let rows = observations(&dir)?;
+            if accepted {
+                assert_eq!(rows["slots"], expected);
+                check_client(&dir, &measured)?;
+            } else {
+                assert_eq!(rows["slots"], BTreeSet::from(["Payload\tLazy\t8\t8\tcold\t0\t8\t8\thot\t0\t4\t4".into()]));
+                assert!(check_client(&dir, &measured).unwrap_err().to_string().contains("different union layout"));
+            }
+        }
+    }
+    // A different dependency may own the only concrete instantiation.
+    // The driver calls a non-generic function and cannot supply this row.
+    let middle = root.join("middle.rs");
+    fs::write(&middle, "#[inline(never)] pub fn width() -> usize { slots::width::<u64>() }")?;
+    let linked = root.join("libmiddle.rlib");
+    let result = compiler()
+        .args(flags)
+        .args(["--crate-type=rlib", "--crate-name", "middle", "--extern"])
+        .arg(format!("slots={}", lib.display()))
+        .arg(middle)
+        .arg("-o")
+        .arg(&linked)
+        .output()?;
+    ensure!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let main = root.join("driver.rs");
+    fs::write(&main, "fn main() { assert_eq!(middle::width(), 16); }")?;
+    let result = compiler()
+        .args(flags)
+        .args(["--crate-name", "driver_compare", "--extern"])
+        .arg(format!("middle={}", linked.display()))
+        .arg("-L")
+        .arg(format!("dependency={}", root.display()))
+        .arg(main)
+        .arg("-o")
+        .arg(root.join("caller"))
+        .output()?;
+    ensure!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(Command::new(root.join("caller")).status()?.success());
+    let units = ["slots", "middle", "driver_compare"];
+    crate::reach::validate_units(root, units)?;
+    assert!(crate::reach::validate_units(root, ["slots", "driver_compare"]).is_err());
+    assert_eq!(fs::read(root.join("driver_compare.cells"))?, b"");
+    assert!(fs::read_to_string(root.join("middle.cells"))?.contains("slots\tPayload\tLazy\t8\t8"));
+    assert!(check_client(root, &measured).unwrap_err().to_string().contains("different union layout"));
+    fs::copy(root.join("driver_compare.reach"), root.join("middle.reach"))?;
+    assert!(crate::reach::validate_units(root, units).unwrap_err().to_string().contains("wrong trace identity"));
+    Ok(())
+}

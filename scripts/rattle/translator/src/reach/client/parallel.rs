@@ -23,6 +23,7 @@ fn read_capture(run: &Path) -> Result<(Value, Value, Value)> {
         Ok(serde_json::from_slice(&bytes)?)
     };
     let report = read("report.json")?;
+    check_cell_observer(&manifest, &report)?;
     let plan = read("plan.json")?;
     let mut requested = ROOTS.to_vec();
     if plan["roots"] != json!(requested) {
@@ -182,6 +183,7 @@ fn experiment(execute: bool) -> Result<()> {
             ensure!(probes[name]["stage"] == "passed MIR", "missing MIR for {name}");
         }
         crate::save_json(&out.join("labels.json"), &json!(labels))?;
+        crate::reach::build_wrapper(&out.join("observe"))?;
         let status = Command::new("python3").args(["-B", "audit/parallel_rattle.py"]).arg(&run).arg(out).status()?;
         ensure!(status.success(), "stock Rattle trials failed");
     }

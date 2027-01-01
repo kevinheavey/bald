@@ -1,4 +1,4 @@
-"""Arithmetic behind three real users of the disjoint-write interface.
+"""Arithmetic behind four real users of the disjoint-write interface.
 
 Run via write_invariants.py. These obligations concern successful inputs
 and the stated 64-bit target. They model neither Rust memory nor the
@@ -8,10 +8,12 @@ sources, and keep the buffers alive through the join.
 from hashlib import sha256
 from pathlib import Path
 
-from z3 import And, BitVec, If, Ints, Not, Or, URem
+from z3 import And, BitVec, If, Ints, LShR, Not, Or, ULT, URem
 
 ROOT = Path(__file__).resolve().parents[4] / "crates"
 SOURCES = {
+    "bald-pdb-index/src/index.rs": "596baf812c868d8cf807f8900610303cc1510044c3ae40d547339da50d8c106d",
+    "bald-hash-slots/src/bytes.rs": "9fb7935a28c30f11e7e84a73fabd16a3caeaab55375b1276e073b52ed0938f5c",
     "bald-output-digest/src/lib.rs": "2a7e0e4ffaab18359e35a92a4d4f1771d6bc8196fb7a78aa2c8d69d84b227af2",
     "bald-veneer-bins/src/lib.rs": "454fe8333b1131d7018520338a3393f7876aa3a8d51d9b5c7d5fc8cf013f573c",
     "bald-pdb-msf-write/src/write.rs": "69a0062a8c1027d15084d35cb0bbaea959911d071101c5ca43259285c1253c78",
@@ -113,6 +115,67 @@ def strings(check, maximum):
     check("missing terminator", assumptions, copied == And(cursor <= byte, byte < to), counterexample=True)
 
 
+def pdb(check, maximum):
+    # The original function requires a bound that its API does not check.
+    # The native batch and the separate check-count patch enforce it.
+    # Assume Rayon enumerates disjoint chunks in order, each collected once.
+    boundary = Path(__file__).with_name("prefetch") / "pdb.rs.in"
+    if sha256(boundary.read_bytes()).hexdigest() != "82f30be09d3cabb67e4b37c4f2e873212bb15618ad770f6a32492b29283ed690":
+        raise ValueError("review PDB candidate bound and slot width")
+    empty = (1 << 32) - 1
+    total, base, length, i, j, later = Ints("total base length i j later")
+    chunk = [0 <= base, 0 <= i, i < length, base + length <= total]
+    domain = [*chunk, total <= empty]
+    pos = base + i
+    check("PDB position fits u32 and excludes EMPTY", domain,
+          And(pos < empty, pos % (1 << 32) == pos, pos < total))
+    check("PDB oversized batch can reach EMPTY", [*chunk, total == empty + 1],
+          pos != empty, counterexample=True)
+    distinct = [*chunk, pos < later, later < total]
+    separate_writes = pos % (1 << 32) != later % (1 << 32)
+    check("PDB narrowing preserves disjoint output positions", [*distinct, total <= empty], separate_writes)
+    check("PDB index wrap can alias different positions", [*distinct, total == empty + 2],
+          separate_writes, counterexample=True)
+    # Appending to a shard bucket preserves order within each chunk.
+    # shard_order concatenates the buckets in increasing chunk order.
+    check("PDB same chunk keeps order", [*domain, i < j, j < length], pos < base + j)
+    check("PDB following chunk keeps order", [*domain, base + length <= later, 0 <= j, later + j < total],
+          pos < later + j)
+    h = BitVec("hash", 64)
+    shard = URem(LShR(h, 40), 64)
+    check("PDB one bucket per candidate", [], And(ULT(shard, 64), shard == (LShR(h, 40) & 63)))
+
+    # For a nonempty shard, the rounded table size is at least the
+    # requested size and at least 16. An empty slot survives every insert.
+    count, placed, k = Ints("count placed k")
+    request = count + count / 2
+    sizes = [1 << power for power in range(4, 34)]
+    table = sizes[-1]
+    for size in reversed(sizes[:-1]):
+        table = If(request <= size, size, table)
+    walk = [0 <= placed, placed < count, count <= total, total <= empty, 0 <= k, k < count]
+    check("PDB slot headroom and lookahead arithmetic", walk,
+          And(request <= table, placed + 1 < table, table * 32 <= maximum // 2, k + 16 <= maximum))
+    # For every admitted table width, the high bits select a valid home.
+    product = BitVec("product", 64)
+    check("PDB home and wrapping probe stay in the table", [], And(*[
+        And(ULT(LShR(product, 64 - power), 1 << power),
+            ((product + 1) & ((1 << power) - 1)) == URem(product + 1, 1 << power))
+        for power in range(4, 34)
+    ]))
+    # For a power of two the mask implements the modulo above. A linear
+    # probe visits every slot before repeating, even when it wraps.
+    home, size, a, b = Ints("home size a b")
+    steps = [16 <= size, size <= sizes[-1], 0 <= home, home < size, 0 <= a, a < b, b < size]
+
+    def wrap(index):
+        return If(index < size, index, index - size)
+
+    check("PDB distinct probes before wraparound", steps, wrap(home + a) != wrap(home + b))
+    check("PDB skipping a slot can miss an empty owner", [*steps, size == 16, home == 0],
+          wrap(home + 2 * a) != wrap(home + 2 * b), counterexample=True)
+
+
 def verify(check, maximum):
     for file, digest in SOURCES.items():
         if sha256((ROOT / file).read_bytes()).hexdigest() != digest:
@@ -120,3 +183,4 @@ def verify(check, maximum):
     histogram(check, maximum)
     msf(check, maximum)
     strings(check, maximum)
+    pdb(check, maximum)

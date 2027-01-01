@@ -921,7 +921,7 @@ python3 -B audit/records.py "$(realpath target/reach/bald)"
 ./run reach bald --release
 ```
 
-The first argument names a Cargo package and its same-named binary. Subsequent names select components in that binary's ordinary graph. Selecting an internal library includes the workspace part of its dependency closure. Removal of unused declarations is confined to external dependencies. The closed application can also narrow eligible checked const parameters in workspace libraries. Omitting subsequent names selects the whole binary. Use a successful run's specific report directory for comparisons, as each new invocation updates the discovery symlink. A completed reduction and a successful Rattle build are separate results. Keep the generated subset private to the captured application, target and features.
+The first argument names a Cargo package and its same-named binary. Subsequent names select components in that binary's ordinary graph. Selecting an internal library includes the workspace part of its dependency closure. General API reduction is confined to external dependencies. Workspace libraries have separate rules for unused environment wrappers, [unused inline prefetch functions](#linkers-that-never-call-the-prefetch-helpers) and eligible checked const parameters. Omitting subsequent names selects the whole binary. Use a successful run's specific report directory for comparisons, as each new invocation updates the discovery symlink. A completed reduction and a successful Rattle build are separate results. Keep the generated subset private to the captured application, target and features.
 
 The [private comparison builds](src/reach/manifest.rs) pass the same `SOURCE_DATE_EPOCH` to Cargo, including the layout recheck. They retain the caller's timestamp when set and otherwise use the Unix epoch. Look for `source_date_epoch` in the reachability report. This makes C `__DATE__` and `__TIME__` values reproducible in tools that honor the standard. It can change the build date displayed by a native dependency relative to a wall-clock build. The comparison still requires identical bytes, including every imported build output. A changed manifest reports the first differing field. The translator leaves the parent environment and ordinary Cargo builds alone.
 
@@ -1295,9 +1295,92 @@ cargo test --locked -- initialized::write:: --include-ignored --test-threads=1
 
 The [allocator test](audit/slice_owner.py) uses a small release application with the locked allocator and hash table. It checks the separate `rt_system` probe and the four foreign proof failures before running the unproved comparison. See [the recorded results](../../../clanker-docs/rattle-integration.md#allocator-backed-slice-ownership) for coverage and limits.
 
+## Parallel writes and publication
+
+The [release worker test](src/cell_union/clients.rs) measures the private union inside `SeededOnce` in the original Rust client. It applies the [aligned storage pass](src/cell_union.rs), the [vector transfer](src/initialized/parts.rs) and the initialized prefix accessor to a private copy. Both Rust builds use the same Rayon fork and the original prefetch intrinsic. The [client](fixtures/reach/parallel_write.rs) checks disjoint writes, page starts, ordered moves and destruction, allocation reuse, publication and invalid inputs with 1, 2 and 4 workers. Separate compile failures check borrowing, unsafe calls and thread bounds.
+
+Run these from this directory on x86-64 GNU/Linux with the pinned compiler and `rustc-dev`. The downstream clients check nine original release consumers, including the PDB shard walk and the lazy merge maps. Use `--client pdb_first` with `--consumers` to run one.
+
+```sh
+cargo test --locked cell_union::
+cargo test --locked cell_union::clients::release_worker -- --ignored --nocapture
+python3 -B audit/parallel_write.py --consumers
+python3 -B -m unittest discover -s audit
+```
+
+The [compiler adapter](compiler/reach.rs) collects both source types and concrete layout queries, including queries in generic code instantiated by another crate. A client can observe size or alignment without constructing the owner. A closed application can supply one measured storage geometry. A different layout in any client unit blocks reuse. Recapture reports containing union measurements after a change to the adapter. The storage has no active-member tag. Safe publication, initialization, access and destruction remain obligations of the original code.
+
+For the [memory checks](audit/write_memory.py), install Miri and Rust sources for `nightly-2026-08-15` and the sanitizer runtimes and `rust-src` for the repository toolchain. The loop runs the original worker. The test repeats the checks on the projection. Miri runs a smaller memory client under both borrow models. Only Miri executes the deliberate race, uninitialized read and overlapping borrow. The last control writes separate bytes while one writer holds a mutable borrow of the whole buffer. The sanitizers run the pool client. ThreadSanitizer needs a host that permits its address space layout. The builds use Cargo offline, including the standard library dependencies.
+
+```sh
+for tool in miri address thread; do
+  python3 -B audit/write_memory.py --tool "$tool"
+done
+BALD_WRITE_MIRI=1 BALD_WRITE_SANITIZERS=address,thread \
+  cargo test --locked cell_union::clients::release_worker -- --ignored --nocapture
+```
+
+[Kani](audit/kani_write.py) 0.68.0 checks bounded Rust excerpts. The append harness exercises the parallel branch directly on three runs of zero to three bytes each with room in the existing allocation. It runs four checks to limit solver memory. Each keeps the original filter and checks the resulting job count against the input lengths. Only after that count matches does it use the corresponding constant for the pieces allocation. Together the checks cover all 64 length triples and every completion order of the disjoint pieces. Each run needs a coverage witness and the mutation must fail at the expected assertion.
+
+The [arithmetic checks](audit/write_invariants.py) use `z3-solver==4.15.4.0` and assume valid buffers, disjoint work and successful joins. The [two-thread model](audit/once_publish.py) uses Loom 0.7.3 and the stock Rattle `Once` transitions. A waiter yields instead of entering the kernel. These checks do not prove the scheduler, panic paths or the complete worker.
+
+```sh
+python3 -B audit/kani_write.py --faults
+uv run --script audit/write_invariants.py
+python3 -B audit/once_publish.py
+```
+
+With stock Rattle and Bazel set up as above, run `python3 -B audit/write_strict.py` for three separate native proof fixtures and their six mutations. Run `cargo test --locked cell_union::clients::memory_components_in_rattle -- --ignored --nocapture` for a Rust and unproved Rattle comparison of isolated components.
+
+### Linkers that never call the prefetch helpers
+
+An inline function can be absent from the emitted instances even when the linker calls it. The [prefetch check](src/reach/prefetch.rs) starts from a rustc-resolved x86-64 T0 intrinsic and follows incoming references throughout the application. Candidates are inline unit-returning free functions or inherent methods in the root of a selected workspace library. A prefetch name only nominates a candidate. Any emitted instance or reference from outside the removable functions keeps the family intact. An unselected caller counts, even if it has no emitted code.
+
+The check compares retained typed MIR in each affected library and its tests. It can load missing test dependencies from a locked Cargo graph. It also rechecks the affected callers with the reductions applied together. This catches a test that silently starts calling another function through a wildcard import after a dependency loses a helper. A failed check keeps the whole family. The reduced application still has to reproduce every retained compiler record, expanded hook, concrete layout and build input. The [regression test](src/reach/prefetch.rs) exercises both test-only failures, a different hint, an unselected caller and a live call from the binary.
+
+```sh
+cargo test --locked prefetch
+./run reach bald-macho --release
+python3 -B audit/automatic_writes.py "$(realpath target/reach/bald_macho)"
+```
+
+The [nested client](fixtures/reach/nested_writes.rs) requires a complete Mach-O survey, including successful MIR checks on its eight libraries. The survey can fail elsewhere. The ordinary client comparison must stop for review of the native volatile queue operations. The [separate runtime check](audit/automatic_writes.py) checks the page store and queue operations in an unproved image. It uses the generated worker directly, without a native prefetch helper. The Rust reference records the slot layout in every target unit. Both runs check nested disjoint writes, guard slots, publication and the resulting vector with 1, 2 and 4 workers. Add `--bench` for paired whole-process timings with and without per-worker accounting.
+
+### Private release clients
+
+The full `bald` linker uses the hint. Its worker still fails ordinary translation at `_mm_prefetch`. To inspect the rest of this path, first capture the selected closure of the release linker. Keep the package order and use the directory printed by that invocation. The two vendored Rayon packages each have their own lockfile for tests. Populate those caches before running the offline checks.
+
+```sh
+for crate in rayon rayon-core; do
+  cargo fetch --locked --target x86_64-unknown-linux-gnu \
+    --manifest-path "../../../third-party/$crate/Cargo.toml"
+done
+./run reach bald bald-parallel-write bald-hash-slots bald-output-symbols64 \
+  bald-output-strtab bald-layout-merge-types bald-pdb-msf-write \
+  bald-output-reloc-order bald-pdb-index bald-output-gdb-symbols bald-veneer-bins --release
+```
+
+Expect a nonzero exit. The [private experiment](src/reach/client/parallel.rs) requires validated application evidence and the explicit intrinsic refusal in the plan. It replaces the hint body in a disposable copy only. The generation check needs no execution. The second check needs the stock compiler and prebuilt standard library.
+
+```sh
+export BALD_WRITE_CAPTURE="$(realpath target/reach/bald)"  # immediately after that invocation
+cargo test --locked reach::client::parallel::generate_clients -- --ignored --nocapture
+cargo test --locked reach::client::parallel::run_clients -- --ignored --nocapture
+```
+
+The [runtime audit](audit/parallel_rattle.py) captures the original Cargo client and its target dependencies with the layout observer. It checks the required publication witnesses, the linked foreign operations and the unproved marker on each executed Rattle image. A successful private comparison gives no permission to translate the original worker or omit the hint.
+
 ## Checking an x86-64 prefetch
 
 Run `python3 -B audit/prefetch.py` with the staged Rattle workspace, x86-64-v3 host and GNU objdump. The [audit](audit/prefetch.py) checks the digest of the actual linker functions and measures the same strided walk in three builds. The Rust control moves just the intrinsic into a non-inlined function. The compatibility client keeps the linker's index calculation and calls a [native Rattle assembly function](audit/prefetch/helper/src/lib.rt). The audit requires a verdict and inspects the optimized executable, including the loop, trampoline and address operand. It also checks a strict control with the hint removed and inspects unproved standalone and libc-linked images. The controls are untimed. A native call on every iteration would defeat the explicit inlining in the source. Automatic translation still refuses `_mm_prefetch`.
+
+Run `python3 -B audit/prefetch_surface.py` to check which spellings the stock compiler actually exposes. Use `--sources-only` to inspect the pinned sources without building. The [grouped hints](audit/prefetch_four.py), [whole walk](audit/prefetch_batch.py) and [single shard](audit/prefetch_hash.py) experiments compare different amounts of work per call. Each accepts `--native-only` for the Rust controls.
+
+Run `python3 -B audit/prefetch_pdb.py --native-only` to check a complete native [PDB index operation](audit/prefetch/pdb.rs.in). Omit the flag to link the [same caller](fixtures/reach/pdb_batch.rs) with stock Rattle as well. The caller lends initialized hashes, exclusive record ends, a flat byte buffer and nonoverlapping output for one synchronous call. Equal records need equal hashes. Rust builds a pool, computes all 64 shards, joins and copies the first indices back. The audit checks a direct ThinLTO reference and the optimized native archive. It inspects the four guarded inline hints in each final image and compares their instructions between the two archive callers. The mixed image is unproved. This checks a possible ABI boundary and makes no throughput claim.
+
+Add `--bench` for one and eight operations on 131,111 records, each with 1, 2 and 4 workers. The [direct control](audit/prefetch/pdb_reuse.rs.in) can reuse its pool and prepared candidate views. The two ABI clients submit flat buffers on every call. All programs use the same input generator and verify every result. Paired CPU and wall measurements include startup, setup, checks and teardown.
+
+The original `first_occurrences` narrows candidate positions to `u32` and reserves `u32::MAX` for empty slots. The adapter rejects counts above `u32::MAX` before borrowing any data. Run `python3 -B audit/prefetch_count.py` to exercise a separate [linker fix](audit/prefetch/check-count.patch) in a temporary copy. It checks both source versions, runs the tests of all three affected crates, and verifies the optimized shard loop. Neither the batch timings nor the release surveys apply that patch.
 
 ## Crossbeam and SIMD experiments
 

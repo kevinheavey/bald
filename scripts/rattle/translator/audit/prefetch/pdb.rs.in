@@ -1,0 +1,64 @@
+// Research-only native boundary. No Rust tuple, allocation, worker handle
+// or borrowed view crosses the ABI. The result is copied after the join.
+use bald_par::Par;
+use bald_pdb_index::index::first_occurrences;
+use std::slice;
+
+// EMPTY is reserved. A batch of EMPTY records has last index EMPTY - 1.
+const fn valid_count(count: usize) -> bool {
+    count <= u32::MAX as usize
+}
+
+const _: () = {
+    assert!(valid_count(u32::MAX as usize));
+    assert!(!valid_count(u32::MAX as usize + 1));
+    assert!(size_of::<(u64, u32, &[u8])>() == 32);
+};
+
+/// Deduplicate by (hash, bytes). Equal byte strings must have the same
+/// supplied hash for the result to give their first occurrence by bytes.
+/// All end offsets are exclusive and relative to data.
+///
+/// # Safety
+/// The input pointers must be valid for shared slices of count hashes,
+/// count end offsets and bytes initialized bytes. The output must be
+/// exclusive and writable for capacity u32s, disjoint from all inputs.
+/// Each pointer is non-null and aligned even at length zero. The caller
+/// must keep all these borrows valid until the operation returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bald_pdb_first(
+    workers: usize,
+    hashes: *const u64,
+    ends: *const usize,
+    count: usize,
+    data: *const u8,
+    bytes: usize,
+    output: *mut u32,
+    capacity: usize,
+) -> u32 {
+    if !matches!(workers, 1 | 2 | 4) || !valid_count(count) || capacity < count || bytes > isize::MAX as usize {
+        return 1;
+    }
+    // SAFETY: live, aligned input slices as promised above. Never read a
+    // record until both bounds have been checked in the backing allocation.
+    let (hashes, ends, data) = unsafe {
+        (slice::from_raw_parts(hashes, count), slice::from_raw_parts(ends, count), slice::from_raw_parts(data, bytes))
+    };
+    let mut candidates = Vec::with_capacity(count);
+    let mut start = 0;
+    for (&hash, &end) in hashes.iter().zip(ends) {
+        let Some(record) = data.get(start..end) else { return 2 };
+        candidates.push((hash, record));
+        start = end;
+    }
+    if start != bytes {
+        return 2;
+    }
+    let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(workers).build() else { return 3 };
+    let first = Par::install(&pool, |par| first_occurrences(par, &candidates));
+    assert_eq!(first.len(), count);
+    // SAFETY: the private Vec is distinct from the caller's exclusive
+    // output, capacity was checked, and no worker retains either buffer.
+    unsafe { std::ptr::copy_nonoverlapping(first.as_ptr(), output, count) };
+    0
+}

@@ -132,9 +132,9 @@ def _configuration(units, library, edge, run, entry, unit, build):
         raise ValueError("unreviewed build-script effects")
 
 
-def survey(run, graph):
+def survey(run, graph, *, application="bald"):
     """The returned dictionary covers precisely the given dependencies."""
-    return _checked(run, graph, "bald", [])
+    return _checked(run, graph, application, [])
 
 
 def check_deps(path, labels):

@@ -28,8 +28,8 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def compare(reach):
-    result = subprocess.run([ROOT / "run", "compare", reach, CLIENT], cwd=ROOT, text=True,
+def compare(reach, client=CLIENT):
+    result = subprocess.run([ROOT / "run", "compare", reach, client], cwd=ROOT, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print(result.stdout, flush=True)
     if (result.returncode == 0 or

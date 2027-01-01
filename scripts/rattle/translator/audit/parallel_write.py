@@ -137,6 +137,22 @@ CASES = {
 }
 
 
+def hash_schedule(symbol, code, hints):
+    # Four accesses in three stages. The source order is candidate,
+    # slot + incoming bytes, resident bytes. Indices are u32.
+    a, b, c, d = hints
+    starts = []
+    for lead, low, high in [(16, max(a - 12, 0), a), (8, a, b), (4, c, d)]:
+        loads = [i for i in range(low, high) if re.fullmatch(
+            rf"mov {4 * lead:#x}\(%\w+,%\w+,4\),%\w+", code[i])]
+        if len(loads) != 1:
+            raise ValueError(f"unexpected index for lead {lead} in {symbol}")
+        starts.append(loads[0])
+    if c != b + 1 or any(op.startswith("call") for op in code[a:d]):
+        raise ValueError("unexpected call between hash prefetches")
+    return starts
+
+
 def check_consumer(name, image):
     expected, symbol, count = CASES[name]
     before = digest(image)
@@ -153,16 +169,7 @@ def check_consumer(name, image):
     if len(hints) != count or any("prefetch" in op and i not in hints for i, op in enumerate(code)):
         raise ValueError(f"missing or out-of-line hints in {symbol}")
     if name in ("hash_slots", "pdb_first"):
-        # Four accesses in three stages. The source order is candidate,
-        # slot + incoming bytes, resident bytes. Indices are u32.
-        a, b, c, d = hints
-        for lead, low, high in [(16, max(a - 12, 0), a), (8, a, b), (4, c, d)]:
-            loads = [op for op in code[low:high] if re.fullmatch(
-                rf"mov {4 * lead:#x}\(%\w+,%\w+,4\),%\w+", op)]
-            if len(loads) != 1:
-                raise ValueError(f"unexpected index for lead {lead} in {symbol}")
-        if c != b + 1 or any(op.startswith("call") for op in code[a:d]):
-            raise ValueError("unexpected call between hash prefetches")
+        hash_schedule(symbol, code, hints)
     if name == "gdb_order":
         index, = hints
         # GroupedEntry is 32 bytes. Both bounds checks precede the

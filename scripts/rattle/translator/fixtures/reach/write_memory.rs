@@ -145,11 +145,32 @@ fn overlap() {
     });
 }
 
+// Two writers touch different bytes. The first writer still cannot
+// lend the complete allocation to a function while the second writes
+// through a copy. Use a nested call to isolate aliasing from races.
+#[cfg(miri)]
+fn writer_borrows(whole: bool) {
+    fn first(left: &mut [u8], view: SharedMut<'_, u8>) {
+        // SAFETY: only valid when the first writer borrowed byte 0 alone.
+        let right = unsafe { view.range(1..2) };
+        right[0] = 2;
+        left[0] = 1;
+    }
+    let mut bytes = [0u8; 2];
+    let view = SharedMut::new(&mut bytes);
+    // Deliberately violate the whole-slice contract only under Miri.
+    let left = if whole { unsafe { view.as_mut_slice() } } else { unsafe { view.range(0..1) } };
+    first(left, view);
+    assert_eq!(bytes, [1, 2]);
+}
+
 fn main() {
     #[cfg(miri)]
     if std::env::args().nth(1).as_deref() == Some("overlap") {
         overlap();
     }
+    #[cfg(miri)]
+    writer_borrows(std::env::args().nth(1).as_deref() == Some("whole"));
     prefix();
     for n in [1, 2, 4] {
         scatter(n);

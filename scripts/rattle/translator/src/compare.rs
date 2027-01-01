@@ -251,14 +251,35 @@ fn sources(root: &Path, units: &[Unit<'_>]) -> Result<(Value, BTreeSet<String>)>
     Ok((map, foreign))
 }
 
+// A dependency may be the only unit that instantiates a measured owner.
+// Use one adapter for the complete reference graph, including the driver.
+pub(crate) fn reference_compiler(temp: &Path, observe: bool) -> Result<impl Fn() -> Command + '_> {
+    let adapter = if observe {
+        let wrapper = temp.join("observe");
+        crate::reach::build_wrapper(&wrapper)?;
+        let output = Command::new("rustc").args(["--print", "sysroot"]).output()?;
+        ensure!(output.status.success(), "missing Rust sysroot");
+        fs::write(temp.join("observe-cells"), "")?;
+        Some((wrapper, String::from_utf8(output.stdout)?))
+    } else {
+        None
+    };
+    Ok(move || {
+        let Some((wrapper, sysroot)) = &adapter else { return Command::new("rustc") };
+        let mut cmd = Command::new(wrapper);
+        cmd.env("REACH_DIR", temp).args(["rustc", "--sysroot", sysroot.trim()]);
+        cmd
+    })
+}
+
 fn reference_library(
+    mut reference: Command,
     temp: &Path,
     search: &str,
     name: &str,
     unit: &Package,
     resolver: &crate::resolve::Resolver<'_>,
 ) -> Result<Command> {
-    let mut reference = Command::new("rustc");
     crate::resolve::configure_cargo(&mut reference, unit);
     if unit.registry_dependency() {
         reference.arg("--cap-lints=warn");
@@ -355,26 +376,17 @@ pub fn run_units(
     // Rebuild original sources in dependency order. The generated tree
     // is only an input to the Rattle build, including for indirect deps.
     let search = format!("dependency={}", temp.path().display());
-    for (name, unit, _) in units {
-        build(&mut reference_library(temp.path(), &search, name, unit, resolver)?, &mut report, &path)?;
-    }
     let layouts = units
         .iter()
         .filter(|(_, p, _)| !p.cell_layouts.is_empty())
         .map(|(id, p, _)| (id.as_str(), &p.cell_layouts))
         .collect::<std::collections::BTreeMap<_, _>>();
-    let mut reference = if layouts.is_empty() {
-        Command::new("rustc")
-    } else {
-        let wrapper = temp.path().join("observe");
-        crate::reach::build_wrapper(&wrapper)?;
-        let output = Command::new("rustc").args(["--print", "sysroot"]).output()?;
-        ensure!(output.status.success(), "missing Rust sysroot");
-        fs::write(temp.path().join("observe-cells"), "")?;
-        let mut cmd = Command::new(wrapper);
-        cmd.env("REACH_DIR", temp.path()).args(["rustc", "--sysroot", String::from_utf8(output.stdout)?.trim()]);
-        cmd
-    };
+    let compiler = reference_compiler(temp.path(), !layouts.is_empty())?;
+    for (name, unit, _) in units {
+        let mut library = reference_library(compiler(), temp.path(), &search, name, unit, resolver)?;
+        build(&mut library, &mut report, &path)?;
+    }
+    let mut reference = compiler();
     reference.args([
         "--target",
         crate::graph::TARGET,
@@ -400,6 +412,8 @@ pub fn run_units(
     }
     build(reference.arg(driver).arg("-o").arg(&bin), &mut report, &path)?;
     if !layouts.is_empty() {
+        let names = units.iter().map(|(name, _, _)| name.as_str()).chain(["driver_compare"]);
+        crate::reach::validate_units(temp.path(), names)?;
         report["cell_layouts"] = crate::cell_union::check_client(temp.path(), &layouts)?;
         save_json(&path, &report)?;
     }
