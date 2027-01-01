@@ -3,6 +3,11 @@ from Rattle.ruzstd.specs use actual_code, code_bits, ll_width, ml_width, after_s
 from native.List use get_elem?-eq-get_or
 from std.List use [], ◌∷◌, ◌++◌
 from Rattle.ruzstd.specs use AtBit, SeqWindow, SeqBits, SeqData, PureCodes
+from Rattle.ruzstd.specs use SeqRejected, no_modes, stop_ll, stop_of, stop_ml, ChooseLL, ChooseOF
+from Rattle.ruzstd.specs use SeqTableError, ColumnError
+use Rattle.ruzstd.types as update_types
+from Rattle.ruzstd.specs use SeqColumn, SeqChoice, ll_dist, of_dist, ml_dist, SeqSelection
+from Rattle.ruzstd.specs use Built, StreamCodes, SeqReady
 
 field_range : (xs : List ℕ) (p n : ℕ) → decode_bits xs p n < 2 ^ n
 field_range xs p n =
@@ -197,3 +202,444 @@ decoding-sequence_section_decoder-decode_sequences_with_rle-returns-then-bits_re
     let done : WrittenSeq t k.args.br.old n k.args.target.new k.args.br.new =
         (l2, m2, o2, grind (default_tactic)) in
     grind (default_tactic) steps 6800000
+
+-- Low rows have a rank, reserved rows a negative count. In either
+-- case the symbol is an index in the original distribution.
+table_codes : (t : SeqFSE) (cap : ℕ) → length t.symbol_probabilities ≤ cap + 1 →
+    Normalized t.accuracy_log t.symbol_probabilities →
+    Built t.accuracy_log t.symbol_probabilities t.decode t.symbol_counter → StreamCodes t cap
+table_codes t cap fits normal built init =
+    let bound : (j : ℕ) (d : Row) → j < length t.decode → (get_or t.decode j d).symbol ≤ cap =
+        λ j d lt.
+            let a = get_elem?-eq-get_or t.decode d {n = j} lt in
+            let b = get_elem?-eq-get_or t.decode (record { base_line = 0; num_bits = 0; symbol = 0; }) {n = j} lt in
+            grind (built.5 j, built.6 j) in
+    grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-allowed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-allowed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-allowed k bad fit ready =
+    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ k.from-in-Predefined.ensures.value in
+    let norm : Normalized 6 k.deref.result.now =
+        grind only (copied, k.checked_subslice.ensures, k.deref.ensures, default_tactic) steps 8000000 in
+    grind only (norm, bad)
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-ends {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-ends-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-ends k pre =
+    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ k.from-in-Predefined-3.ensures.value in
+    let norm : Normalized 6 k.deref-in-Predefined-2.result.now =
+        grind only (copied, k.checked_subslice-in-Predefined-2.ensures, k.deref-in-Predefined-2.ensures, default_tactic) steps 8000000 in
+    grind only (norm)
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-allowed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-allowed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-build_from_probabilities-in-Predefined-2-allowed k bad fit ready =
+    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ k.from-in-Predefined-3.ensures.value in
+    let norm : Normalized 6 k.deref-in-Predefined-2.result.now =
+        grind only (copied, k.checked_subslice-in-Predefined-2.ensures, k.deref-in-Predefined-2.ensures, default_tactic) steps 8000000 in
+    grind only (norm, bad)
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-clause-bounds {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-clause-bounds-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-clause-bounds k fit ready n success =
+    let xs = k.args.source.now in let old = k.args.scratch.old in
+    let ll = k.match-ll_mode in
+    let ll_ok : ll.bytes_read ≤ length xs
+            × SeqColumn ll.scratch-literal_lengths ll.scratch-ll_rle 35
+            × SeqChoice k.ll_mode.result 9 6 ll_dist k.args.source.now 0 ll.bytes_read
+                old.literal_lengths old.ll_rle ll.scratch-literal_lengths ll.scratch-ll_rle =
+        elim ll.branch [
+          | inl load ↦
+            let t = load.borrow-build_decoder.new in
+            let used = load.in_ok-bytes.field-0 in
+            let built = load.build_decoder-bytes.ensures.ready grind (grind (default_tactic))
+                used load.in_ok-bytes.is in
+            let header = load.build_decoder-bytes.ensures.header (grind (default_tactic)) (grind (default_tactic)) in
+            let valid = table_codes t 35 (grind (default_tactic)) grind (grind (default_tactic)) in
+            grind (default_tactic)
+          | inr rest ↦ elim rest [
+              | inl run ↦
+                let first = get_elem?-eq-get_or k.args.source.now 0 {n = 0} (grind (default_tactic)) in
+                grind (default_tactic)
+              | inr rest2 ↦ elim rest2 [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let t = fixed.borrow-build_from_probabilities.new in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let valid = table_codes t 35 (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+                    grind (default_tactic)
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let of = k.match-of_mode in
+    let of_ok : of.bytes_read ≤ length xs
+            × SeqColumn of.scratch-offsets of.scratch-of_rle 31
+            × SeqChoice k.of_mode.result 8 5 of_dist k.checked_subslice-of_source.result.now ll.bytes_read of.bytes_read
+                old.offsets old.of_rle of.scratch-offsets of.scratch-of_rle =
+        elim of.branch [
+          | inl load ↦
+            let t = load.borrow-build_decoder-in-FSECompressed.new in
+            let used = load.in_ok-bytes-2.field-0 in
+            let built = load.build_decoder-bytes-in-FSECompressed.ensures.ready grind (grind (default_tactic))
+                used load.in_ok-bytes-2.is in
+            let header = load.build_decoder-bytes-in-FSECompressed.ensures.header (grind (default_tactic)) (grind (default_tactic)) in
+            let valid = table_codes t 31 (grind (default_tactic)) grind (grind (default_tactic)) in
+            grind (default_tactic)
+          | inr rest ↦ elim rest [
+              | inl run ↦
+                let first = get_elem?-eq-get_or k.checked_subslice-of_source.result.now 0 {n = 0} (grind (default_tactic)) in
+                grind (default_tactic)
+              | inr rest2 ↦ elim rest2 [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined-2.ensures.value in
+                    let norm : Normalized 5 fixed.deref-in-Predefined.result.now =
+                        grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) steps 8000000 in
+                    let t = fixed.borrow-build_from_probabilities-in-Predefined.new in
+                    let built = fixed.build_from_probabilities-in-Predefined.ensures.table (grind (default_tactic)) norm in
+                    let valid = table_codes t 31 (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+                    grind (default_tactic)
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let ml = k.match-ml_mode in
+    let ml_ok : ml.bytes_read ≤ length xs
+            × SeqColumn ml.scratch-match_lengths ml.scratch-ml_rle 52
+            × SeqChoice k.ml_mode.result 9 6 ml_dist k.checked_subslice-ml_source.result.now of.bytes_read ml.bytes_read
+                old.match_lengths old.ml_rle ml.scratch-match_lengths ml.scratch-ml_rle =
+        elim ml.branch [
+          | inl load ↦
+            let t = load.borrow-build_decoder-in-FSECompressed-2.new in
+            let used = load.in_ok-bytes-3.field-0 in
+            let built = load.build_decoder-bytes-in-FSECompressed-2.ensures.ready grind (grind (default_tactic))
+                used load.in_ok-bytes-3.is in
+            let header = load.build_decoder-bytes-in-FSECompressed-2.ensures.header (grind (default_tactic)) (grind (default_tactic)) in
+            let valid = table_codes t 52 (grind (default_tactic)) grind (grind (default_tactic)) in
+            grind (default_tactic)
+          | inr rest ↦ elim rest [
+              | inl run ↦
+                let first = get_elem?-eq-get_or k.checked_subslice-ml_source.result.now 0 {n = 0} (grind (default_tactic)) in
+                grind (default_tactic)
+              | inr rest2 ↦ elim rest2 [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined-3.ensures.value in
+                    let norm : Normalized 6 fixed.deref-in-Predefined-2.result.now =
+                        grind only (copied, fixed.checked_subslice-in-Predefined-2.ensures, fixed.deref-in-Predefined-2.ensures, default_tactic) steps 8000000 in
+                    let t = fixed.borrow-build_from_probabilities-in-Predefined-2.new in
+                    let built = fixed.build_from_probabilities-in-Predefined-2.ensures.table (grind (default_tactic)) norm in
+                    let valid = table_codes t 52 (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+                    grind (default_tactic)
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let exact : SeqSelection k.args.section.now xs old k.args.scratch.new n =
+        (k.in_ok-modes.field-0, ll.bytes_read, of.bytes_read,
+         grind (default_tactic),
+         grind only (ll_ok, k.ll_mode.ensures, k.end-scratch),
+         grind only (of_ok, k.of_mode.ensures, k.end-scratch, k.checked_subslice-of_source.ensures, default_tactic),
+         grind only (ml_ok, k.ml_mode.ensures, k.end-scratch, k.checked_subslice-ml_source.ensures, success, default_tactic)) in
+    grind only (ll_ok, of_ok, ml_ok, k.end-scratch, exact, success)
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-modes-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-modes-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-modes-clause-failed k fit ready e error =
+    let problem : SeqRejected k.args.section.now k.args.source.now k.args.scratch.old k.args.scratch.new
+            update_types.decoding-errors-DecodeSequenceError.MissingCompressionMode =
+        no_modes (grind (default_tactic)) grind in
+    grind (default_tactic)
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let cause = k.in_err-bytes.field-0 in
+    let why : SeqTableError xs t.literal_lengths 9 cause = grind (default_tactic) in
+    let bad : ColumnError k.ll_mode.result 9 xs
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
+        (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
+         inr (grind, (cause, why, grind (default_tactic)))) in
+    stop_ll m e (grind (default_tactic)) (grind only (bad, k.ll_mode.ensures)) grind grind grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let bad : ColumnError k.ll_mode.result 9 xs
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
+        grind (default_tactic) in
+    stop_ll m e (grind (default_tactic)) (grind only (bad, k.ll_mode.ensures)) grind grind grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-source-gt35-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-source-gt35-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-source-gt35-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let read = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
+    let bad : ColumnError k.ll_mode.result 9 xs
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
+        grind (default_tactic) in
+    stop_ll m e (grind (default_tactic)) (grind only (bad, k.ll_mode.ensures)) grind grind grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-2-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-2-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-2-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let cause = k.in_err-bytes-2.field-0 in
+    let why : SeqTableError (drop a xs) t.offsets 8 cause = grind (default_tactic) in
+    let bad : ColumnError k.of_mode.result 8 (drop a xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            old.offsets old.of_rle t.offsets t.of_rle e =
+        (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
+         inr (grind, (cause, why, grind (default_tactic)))) in
+    stop_of m e a (grind (default_tactic)) first (grind only (bad, k.of_mode.ensures)) grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-2-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-2-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-2-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let bad : ColumnError k.of_mode.result 8 (drop a xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            old.offsets old.of_rle t.offsets t.of_rle e =
+        grind (default_tactic) in
+    stop_of m e a (grind (default_tactic)) first (grind only (bad, k.of_mode.ensures)) grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-of_source-gt31-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-of_source-gt31-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-of_source-gt31-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let read = get_elem?-eq-get_or k.checked_subslice-of_source.result.now 0 {n = 0} (grind (default_tactic)) in
+    let bad : ColumnError k.of_mode.result 8 (drop a xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            old.offsets old.of_rle t.offsets t.of_rle e =
+        grind (default_tactic) in
+    stop_of m e a (grind (default_tactic)) first (grind only (bad, k.of_mode.ensures)) grind grind
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-3-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-3-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-3-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let b = k.match-of_mode.bytes_read in
+    let next : ChooseOF m xs old t a b =
+        elim k.match-of_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined-2.ensures.value in
+                    let norm : Normalized 5 fixed.deref-in-Predefined.result.now =
+                        grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities-in-Predefined.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref-in-Predefined.result.now ≡ of_dist = grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let cause = k.in_err-bytes-3.field-0 in
+    let why : SeqTableError (drop b xs) t.match_lengths 9 cause = grind (default_tactic) in
+    let bad : ColumnError k.ml_mode.result 9 (drop b xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
+        (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
+         inr (grind, (cause, why, grind (default_tactic)))) in
+    stop_ml m e a b (grind (default_tactic)) first next (grind only (bad, k.ml_mode.ensures))
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-3-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-3-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-3-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let b = k.match-of_mode.bytes_read in
+    let next : ChooseOF m xs old t a b =
+        elim k.match-of_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined-2.ensures.value in
+                    let norm : Normalized 5 fixed.deref-in-Predefined.result.now =
+                        grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities-in-Predefined.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref-in-Predefined.result.now ≡ of_dist = grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let bad : ColumnError k.ml_mode.result 9 (drop b xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
+        grind (default_tactic) in
+    stop_ml m e a b (grind (default_tactic)) first next (grind only (bad, k.ml_mode.ensures))
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-ml_source-gt52-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-ml_source-gt52-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-ml_source-gt52-clause-failed k fit ready e error =
+    let xs = k.args.source.now in
+    let m = k.in_ok-modes.field-0 in
+    let old = k.args.scratch.old in let t = k.args.scratch.new in
+    let a = k.match-ll_mode.bytes_read in
+    let first : ChooseLL m xs old t a =
+        elim k.match-ll_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined.ensures.value in
+                    let norm : Normalized 6 fixed.deref.result.now =
+                        grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref.result.now ≡ ll_dist = grind only (copied, fixed.checked_subslice.ensures, fixed.deref.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let b = k.match-of_mode.bytes_read in
+    let next : ChooseOF m xs old t a b =
+        elim k.match-of_mode.branch [
+          | inl load ↦ grind (default_tactic)
+          | inr other ↦ elim other [
+              | inl run ↦ grind (default_tactic, get_elem?-eq-get_or)
+              | inr rest ↦ elim rest [
+                  | inl fixed ↦
+                    let copied = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ fixed.from-in-Predefined-2.ensures.value in
+                    let norm : Normalized 5 fixed.deref-in-Predefined.result.now =
+                        grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) steps 8000000 in
+                    let built = fixed.build_from_probabilities-in-Predefined.ensures.table (grind (default_tactic)) norm in
+                    let tied : fixed.deref-in-Predefined.result.now ≡ of_dist = grind only (copied, fixed.checked_subslice-in-Predefined.ensures, fixed.deref-in-Predefined.ensures, default_tactic) in
+                    grind (default_tactic) steps 8500000
+                  | inr repeat ↦ grind (default_tactic)
+                ]
+            ]
+        ] in
+    let read = get_elem?-eq-get_or k.checked_subslice-ml_source.result.now 0 {n = 0} (grind (default_tactic)) in
+    let bad : ColumnError k.ml_mode.result 9 (drop b xs)
+            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
+        grind (default_tactic) in
+    stop_ml m e a b (grind (default_tactic)) first next (grind only (bad, k.ml_mode.ensures))
+
+pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-build_from_probabilities-3-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-build_from_probabilities-3-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-build_from_probabilities-3-clause-failed k fit ready e error =
+    let copy = all_equal {A = ℤ} {R = Equal} (λ x y h. h) _ _ k.from-in-Predefined-3.ensures.value in
+    let norm : Normalized 6 k.deref-in-Predefined-2.result.now =
+        grind only (copy, k.checked_subslice-in-Predefined-2.ensures, k.deref-in-Predefined-2.ensures, default_tactic) steps 8000000 in
+    let built = k.build_from_probabilities-in-Predefined-2.ensures.table (grind (default_tactic)) norm in
+    grind only (built, k.in_err-build_from_probabilities-3.is)

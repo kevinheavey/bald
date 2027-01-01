@@ -51,3 +51,20 @@
         (e : _) → result ≡ Err e →
         specs.SeqFailure scratch.now br.old section.now.num_sequences target.old target.new br.new e
     }
+
+// maybe_update_fse_tables
+    total_if {
+        8 * length source.now < 2 ^ usize_bits × specs.SeqReady scratch.old
+    }
+    panics_only_if {
+        8 * length source.now < 2 ^ usize_bits → specs.SeqReady scratch.old → ⊥
+    }
+    ensures bounds {
+        8 * length source.now < 2 ^ usize_bits → specs.SeqReady scratch.old →
+        (n : ℕ) → result ≡ Ok n → n ≤ length source.now × specs.SeqReady scratch.new
+        × specs.SeqSelection section.now source.now scratch.old scratch.new n
+    }
+    ensures failed {
+        8 * length source.now < 2 ^ usize_bits → specs.SeqReady scratch.old →
+        (e : _) → result ≡ Err e → specs.SeqRejected section.now source.now scratch.old scratch.new e
+    }

@@ -161,3 +161,141 @@ SeqFailure t initial n old out b e =
             × e ≡ row_types.decoding-errors-DecodeSequenceError.NotEnoughBytesForNumSequences)
         ⊎ (i < end × length out ≡ n
             × e ≡ row_types.decoding-errors-DecodeSequenceError.ExtraBits (int_of_nat (end - i))))))
+
+abbrev pub SeqLimits : SeqTables → Type 0
+SeqLimits t =
+    t.literal_lengths.max_symbol ≡ 35 × t.offsets.max_symbol ≡ 31 × t.match_lengths.max_symbol ≡ 52
+
+abbrev pub SeqReady : SeqTables → Type 0
+SeqReady t = SeqLimits t × MixedCodes t
+
+abbrev pub SeqColumn : SeqFSE → Option ℕ → ℕ → Type 0
+SeqColumn t rle cap =
+    t.max_symbol ≡ cap × (rle ≡ None → StreamCodes t cap)
+    × ((k : ℕ) → rle ≡ Some k → k ≤ cap)
+
+-- Predefined distributions from the Zstandard format.
+
+abbrev pub ll_dist : List ℤ
+ll_dist =
+    int_of_nat 4 ∷ int_of_nat 3 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷
+    int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷
+    int_of_nat 2 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷
+    int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷
+    int_of_nat 2 ∷ int_of_nat 3 ∷ int_of_nat 2 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷
+    []
+
+abbrev pub of_dist : List ℤ
+of_dist =
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ []
+
+abbrev pub ml_dist : List ℤ
+ml_dist =
+    int_of_nat 1 ∷ int_of_nat 4 ∷ int_of_nat 3 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷
+    int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 2 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷
+    int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ int_of_nat 1 ∷ negsuc 0 ∷ negsuc 0 ∷
+    negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ negsuc 0 ∷ []
+
+abbrev pub SeqModes : Type 0
+SeqModes = row_types.blocks-sequence_section-CompressionModes
+
+abbrev pub SeqMode : Type 0
+SeqMode = row_types.blocks-sequence_section-ModeType
+
+-- Exact consumption of a variable-length FSE description.
+abbrev pub SeqDescription : List ℕ → SeqFSE → ℕ → ℕ → Type 0
+SeqDescription xs t cap n =
+    let l = t.accuracy_log in let ps = t.symbol_probabilities in
+    0 < n × n ≤ length xs × l ≤ cap × Normalized l ps × Built l ps t.decode t.symbol_counter
+    × l ≡ 5 + forward_bits xs 0 4 × length ps ≤ t.max_symbol + 1
+    × ((i : ℕ) × Prefix xs (2 ^ l) 0 i ps × n ≡ (i + 7) / 8)
+
+-- A single mode updates one table. The byte positions are absolute.
+abbrev pub SeqChoice : SeqMode → ℕ → ℕ → List ℤ → List ℕ → ℕ → ℕ →
+    SeqFSE → Option ℕ → SeqFSE → Option ℕ → Type 0
+SeqChoice mode cap log ps xs p q old prior t r =
+    p ≤ q × q ≤ p + length xs
+    × (mode ≡ row_types.blocks-sequence_section-ModeType.Repeat → p ≡ q × t ≡ old × r ≡ prior)
+    × (mode ≡ row_types.blocks-sequence_section-ModeType.RLE →
+        q ≡ p + 1 × t ≡ old × r ≡ Some (get_or xs 0 0))
+    × (mode ≡ row_types.blocks-sequence_section-ModeType.Predefined →
+        p ≡ q × r ≡ None × t.accuracy_log ≡ log × t.symbol_probabilities ≡ ps
+        × Normalized log ps × Built log ps t.decode t.symbol_counter)
+    × (mode ≡ row_types.blocks-sequence_section-ModeType.FSECompressed →
+        r ≡ None × SeqDescription xs t cap (q - p))
+
+abbrev pub SeqSelection : SeqHeader → List ℕ → SeqTables → SeqTables → ℕ → Type 0
+SeqSelection h xs old t n =
+    (m : SeqModes) × (a : ℕ) × (b : ℕ) × h.modes ≡ Some m
+    × SeqChoice (seq_mode (m.field-0 / 64 % 4)) 9 6 ll_dist xs 0 a
+        old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle
+    × SeqChoice (seq_mode (m.field-0 / 16 % 4)) 8 5 of_dist (drop a xs) a b
+        old.offsets old.of_rle t.offsets t.of_rle
+    × SeqChoice (seq_mode (m.field-0 / 4 % 4)) 9 6 ml_dist (drop b xs) b n
+        old.match_lengths old.ml_rle t.match_lengths t.ml_rle
+
+-- If the first four bits are missing, the attempt leaves the log
+-- at zero. With a header the attempted log and any decoded counts
+-- survive. Neither case installs new rows.
+abbrev pub SeqTableError : List ℕ → SeqFSE → ℕ → row_types.decoding-errors-FSETableError → Type 0
+SeqTableError xs t cap e =
+    let l = t.accuracy_log in let ps = t.symbol_probabilities in
+    (length xs ≡ 0 → l ≡ 0 × length ps ≡ 0 × e ≡ row_types.decoding-errors-FSETableError.GetBitsError
+        (row_types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits 4 0))
+    × (0 < length xs → l ≡ 5 + forward_bits xs 0 4
+        × (cap < l → length ps ≡ 0 × e ≡ row_types.decoding-errors-FSETableError.AccLogTooBig l cap)
+        × (l ≤ cap → Rejected xs l t.max_symbol ps e))
+
+-- All three out-of-range RLE bytes use the match-length diagnostic.
+abbrev pub ColumnError : SeqMode → ℕ → List ℕ → SeqError → SeqFSE → Option ℕ →
+    SeqFSE → Option ℕ → SeqError → Type 0
+ColumnError mode cap xs empty old prior t r e =
+    r ≡ prior × t.max_symbol ≡ old.max_symbol × t.decode ≡ old.decode × t.symbol_counter ≡ old.symbol_counter ×
+    ((mode ≡ row_types.blocks-sequence_section-ModeType.RLE × t ≡ old
+        × ((length xs ≡ 0 × e ≡ empty) ⊎ (0 < length xs × old.max_symbol < get_or xs 0 0
+            × e ≡ row_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable)))
+    ⊎ (mode ≡ row_types.blocks-sequence_section-ModeType.FSECompressed
+        × ((cause : row_types.decoding-errors-FSETableError) × SeqTableError xs t cap cause
+            × e ≡ row_types.decoding-errors-DecodeSequenceError.FSETableError cause)))
+
+abbrev pub ChooseLL : SeqModes → List ℕ → SeqTables → SeqTables → ℕ → Type 0
+ChooseLL m xs old t a =
+    SeqChoice (seq_mode (m.field-0 / 64 % 4)) 9 6 ll_dist xs 0 a
+        old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle
+
+abbrev pub ChooseOF : SeqModes → List ℕ → SeqTables → SeqTables → ℕ → ℕ → Type 0
+ChooseOF m xs old t a b =
+    SeqChoice (seq_mode (m.field-0 / 16 % 4)) 8 5 of_dist (drop a xs) a b
+        old.offsets old.of_rle t.offsets t.of_rle
+
+-- A failed attempt preserves the earlier successful choices. Subsequent
+-- tables and RLE flags have not been touched.
+pub data SeqRejected (h : SeqHeader) (xs : List ℕ) (old t : SeqTables) : SeqError → Type 0 where
+  no_modes : h.modes ≡ None → t ≡ old →
+    SeqRejected h xs old t row_types.decoding-errors-DecodeSequenceError.MissingCompressionMode
+  stop_ll : (m : SeqModes) (e : SeqError) → h.modes ≡ Some m →
+    ColumnError (seq_mode (m.field-0 / 64 % 4)) 9 xs row_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+        old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e →
+    t.offsets ≡ old.offsets → t.of_rle ≡ old.of_rle →
+    t.match_lengths ≡ old.match_lengths → t.ml_rle ≡ old.ml_rle →
+    SeqRejected h xs old t e
+  stop_of : (m : SeqModes) (e : SeqError) (a : ℕ) → h.modes ≡ Some m → ChooseLL m xs old t a →
+    ColumnError (seq_mode (m.field-0 / 16 % 4)) 8 (drop a xs) row_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+        old.offsets old.of_rle t.offsets t.of_rle e →
+    t.match_lengths ≡ old.match_lengths → t.ml_rle ≡ old.ml_rle →
+    SeqRejected h xs old t e
+  stop_ml : (m : SeqModes) (e : SeqError) (a b : ℕ) → h.modes ≡ Some m → ChooseLL m xs old t a →
+    ChooseOF m xs old t a b →
+    ColumnError (seq_mode (m.field-0 / 4 % 4)) 9 (drop b xs) row_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+        old.match_lengths old.ml_rle t.match_lengths t.ml_rle e →
+    SeqRejected h xs old t e

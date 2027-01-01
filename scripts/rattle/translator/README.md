@@ -844,6 +844,8 @@ The [trace relation](audit/ruzstd_sequence_rows/ruzstd/specs/Lib.antt) covers bo
 
 Twelve additional [negative tests](audit/ruzstd_sequences_mutations.py) change one optimized loop at a time. Each must break the expected proof obligations in both the executable's library and the test build.
 
+The same client verifies `maybe_update_fse_tables` under the indicated input and table bounds. It checks byte counts, all three predefined distributions, custom FSE descriptions, RLE and repeat. An error keeps updates to earlier columns. In particular, an oversized LL or OF byte produces the ML diagnostic.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.
