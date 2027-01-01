@@ -142,8 +142,7 @@ def stage_library(root, src, label):
     return adler / "src/packed.rt"
 
 
-def stage(root, src, label):
-    packed_path = stage_library(root, src, label)
+def driver(root):
     app = root / "vectorcheck"
     (app / "src").mkdir(parents=True)
     shutil.copyfile(CASE / "client.rs", app / "src/main.rs")
@@ -151,6 +150,11 @@ def stage(root, src, label):
         'load("//bazel:rules.bzl", "rattle_binary")\n'
         'rattle_binary(name="vectorcheck", crate_edition="2024", const_eval=True, debug_assertions=False, '
         f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/adler"])\n')
+
+
+def stage(root, src, label):
+    packed_path = stage_library(root, src, label)
+    driver(root)
     return packed_path
 
 

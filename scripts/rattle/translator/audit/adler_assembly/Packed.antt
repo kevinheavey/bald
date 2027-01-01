@@ -1,0 +1,166 @@
+from RattleAssembly.Proofs.Filling use tabulated, get_or-tabulated
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from Rattle.core.specs.Numbers.Bits use little_endian
+from std.List use List
+from native.List use length, lengths, drop, ext_get_or, get_or, get_or-drop, get_or-take
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleAssembly.State use lane, joined, size8, size16, size32, size64
+from RattleAssembly.Proofs.Lanes use lane-joined, lane-lt, lane-lane
+from RattleAssembly.Vector use on_integers, byte_distances, signed_products, byte_products
+from RattleAssembly.Operands use sign_extended
+from Rattle.adler.specs use four_bytes, weighted, weights, dots
+from Rattle.adler.specs.Code use taps
+from native.Nat use mul-le-mul
+from std.Path use refl, ◌≡◌
+
+abbrev pub sad : ℕ → ℕ
+sad x = joined size64 4 λ k. on_integers byte_distances size64 (lane size64 k x) (lane size64 k 0)
+
+abbrev pub shorts : ℕ → ℕ → ℕ
+shorts x t = joined size16 16 λ k.
+    on_integers byte_products size16 (lane size16 k x) (lane size16 k t)
+
+abbrev pub madd : ℕ → ℕ → ℕ
+madd x ones = joined size32 8 λ k.
+    on_integers signed_products size32 (lane size32 k x) (lane size32 k ones)
+
+distances : (x : ℕ) → x < 2 ^ 64 →
+    let v = on_integers byte_distances size64 x 0 in
+    (v ≡ four_bytes (x % 2 ^ 32) + four_bytes (x / 2 ^ 32)) × (v ≤ 2040)
+unfolding lane
+distances x small = omega
+
+zero : (i : ℕ) → i < 4 → lane size64 i 0 ≡ 0
+unfolding lane
+zero i bound = omega
+
+halves : (x i : ℕ) →
+    (lane size32 (2 * i) x ≡ lane size64 i x % 2 ^ 32) ×
+    (lane size32 (2 * i + 1) x ≡ lane size64 i x / 2 ^ 32)
+unfolding lane
+halves x i =
+    grind only (lane-lane size32 size64 2 0 i x refl omega, lane-lane size32 size64 2 1 i x refl omega,
+                lane-lt size64 i x)
+
+pub sad_at : (x i : ℕ) → i < 4 →
+    (lane size32 (2 * i) (sad x) ≡ four_bytes (lane size32 (2 * i) x)
+        + four_bytes (lane size32 (2 * i + 1) x)) ×
+    (lane size32 (2 * i + 1) (sad x) ≡ 0)
+sad_at x i valid =
+    let parts : ℕ → ℕ = λ k. on_integers byte_distances size64 (lane size64 k x) (lane size64 k 0) in
+    let one = lane-joined size64 i 4 parts valid in
+    grind only (one, halves (sad x) i, halves x i, zero i valid,
+        distances (lane size64 i x) (lane-lt size64 i x))
+
+-- The byte coefficients are positive even as signed values. The two
+-- products are bounded by 255 * 32 and 255 * 31 before the saturation.
+pair : (x y : ℕ) → x < 65536 → y % 256 ≤ 32 → y / 256 ≤ 31 →
+    let v = on_integers byte_products size16 x y in
+    (v ≡ dots x y) × (v ≤ 16065)
+unfolding lane
+pair x y small lo hi =
+    let a : x % 256 ≤ 255 = omega in
+    let b : x / 256 ≤ 255 = omega in
+    let low : lane size8 0 y ≡ y % 256 = omega in
+    let high : lane size8 1 y ≡ y / 256 = omega in
+    let u : sign_extended size8 size32 (lane size8 0 y) ≡ y % 256 = grind in
+    let v : sign_extended size8 size32 (lane size8 1 y) ≡ y / 256 = grind in
+    grind (mul-le-mul a lo, mul-le-mul b hi)
+
+combine : (x : ℕ) → x < 4294967296 → x % 65536 < 32768 → x / 65536 < 32768 →
+    on_integers signed_products size32 x 65537 ≡ x % 65536 + x / 65536
+unfolding lane
+combine x small low high = grind
+
+words : (x i : ℕ) →
+    (lane size16 (2 * i) x ≡ lane size32 i x % 65536) ×
+    (lane size16 (2 * i + 1) x ≡ lane size32 i x / 65536)
+unfolding lane
+words x i =
+    grind only (lane-lane size16 size32 2 0 i x refl omega, lane-lane size16 size32 2 1 i x refl omega,
+                lane-lt size32 i x)
+
+products_at : (x t i : ℕ) → i < 16 → lane size16 i t % 256 ≤ 32 → lane size16 i t / 256 ≤ 31 →
+    (lane size16 i (shorts x t) ≡ dots (lane size16 i x) (lane size16 i t)) ×
+    (lane size16 i (shorts x t) ≤ 16065)
+products_at x t i valid lo hi =
+    let f : ℕ → ℕ = λ k. on_integers byte_products size16 (lane size16 k x) (lane size16 k t) in
+    omega only (lane-joined size16 i 16 f valid, pair (lane size16 i x) (lane size16 i t) (lane-lt size16 i x) lo hi)
+
+abbrev pub Taps : ℕ → Type 0
+Taps t = (i : ℕ) → i < 8 → lane size32 i t ≡ weights i
+
+abbrev pub Ones : ℕ → Type 0
+Ones w = (i : ℕ) → i < 8 → lane size32 i w ≡ 65537
+
+pub madd_at : (x t w i : ℕ) → i < 8 → Taps t → Ones w →
+    lane size32 i (madd (shorts x t) w) ≡ weighted (lane size32 i x) i
+madd_at x t w i valid pattern ones =
+    let ts = words t i in
+    let taps = pattern i valid in
+    let low = products_at x t (2 * i) omega omega omega in
+    let high = products_at x t (2 * i + 1) omega omega omega in
+    let q = shorts x t in
+    let bound = words q i in
+    let mid = combine (lane size32 i q) (lane-lt size32 i q) omega omega in
+    let f : ℕ → ℕ = λ k. on_integers signed_products size32 (lane size32 k q) (lane size32 k w) in
+    grind only (mid, words x i, ts, taps, low, high, bound,
+                ones i valid, lane-joined size32 i 8 f valid)
+
+abbrev table : ℕ
+table = joined size8 32 λ i. get_or taps (0 + i) 0
+
+pub setup : Taps table
+unfolding lane joined
+setup i ok =
+    let w0 : lane size32 0 table ≡ weights 0 = refl in
+    let w1 : lane size32 1 table ≡ weights 1 = refl in
+    let w2 : lane size32 2 table ≡ weights 2 = refl in
+    let w3 : lane size32 3 table ≡ weights 3 = refl in
+    let w4 : lane size32 4 table ≡ weights 4 = refl in
+    let w5 : lane size32 5 table ≡ weights 5 = refl in
+    let w6 : lane size32 6 table ≡ weights 6 = refl in
+    let w7 : lane size32 7 table ≡ weights 7 = refl in
+    grind
+
+pub spread : Ones (joined size32 8 λ _. lane size32 0 65537)
+unfolding lane
+spread i ok =
+    let at = lane-joined size32 i 8 (λ _. lane size32 0 65537) ok in
+    let first : lane size32 0 65537 ≡ 65537 = refl in
+    omega
+
+-- Each unaligned byte load is interpreted as eight little-endian dwords.
+abbrev pub vector : List ℕ → ℕ
+vector bs = joined size8 32 λ i. get_or bs i 0
+
+abbrev pub view : ℕ → List ℕ
+view x = tabulated 8 λ i. lane size32 i x
+
+pub view_at : (x i : ℕ) → i < 8 → get_or (view x) i 0 ≡ lane size32 i x
+view_at x i ok = get_or-tabulated 8 _ i ok
+
+pub view_bound : (x i : ℕ) → i < 8 → get_or (view x) i 0 < 2 ^ 32
+view_bound x i ok = omega (view_at x i ok, lane-lt size32 i x)
+
+one_byte : (x i : ℕ) → i < 4 → get_or (little_endian 4 x) i 0 ≡ lane size8 i x
+unfolding lane
+one_byte x i ok =
+    let b : get_or (little_endian 4 x) 0 0 ≡ lane size8 0 x = grind in
+    let c : get_or (little_endian 4 x) 1 0 ≡ lane size8 1 x = grind in
+    let d : get_or (little_endian 4 x) 2 0 ≡ lane size8 2 x = grind in
+    let e : get_or (little_endian 4 x) 3 0 ≡ lane size8 3 x = grind in
+    grind
+
+pub encoded : (bs : List ℕ) → length bs ≡ 32 → ((j : ℕ) → j < 32 → get_or bs j 0 < 256) →
+    HasBytes 4 8 (view (vector bs)) bs
+encoded bs count fit i ok =
+    let x = vector bs in
+    let looked = view_at x i ok in
+    ext_get_or 0 _ _ (grind lengths) λ j range.
+        let small : j < 4 = grind lengths in
+        let k = 4 * i + j in
+        let read = lane-joined size8 k 32 (λ p. get_or bs p 0) omega in
+        grind only (fit k omega, looked, read, one_byte (lane size32 i x) j small,
+            lane-lane size8 size32 4 j i x refl small,
+            get_or-take 4 (drop (4 * i) bs) j 0 small, get_or-drop (4 * i) bs j 0)

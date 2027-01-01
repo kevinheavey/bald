@@ -658,6 +658,19 @@ The [byte sums](audit/adler_vector/ByteSums.antt.in) and [signed products](audit
 
 The runner requires a strict executable verdict with 256-bit multiply, shift and saturating-add instructions. Seven proof failures are required after changing the byte weights, shift, order of accumulation, low sum, permutation mask, final reduction and chunk bound separately. Restoring the source must reproduce the verdict and binary. Compare Cargo Rust, the split Rust control, the automatic unproved translation and the strict kernel twice against independent Adler values. [Samples](audit/adler_vector_cases.py) cover every prefix and tail length around the 173-vector step, bytes at individual positions, all-255 inputs, noncanonical halves, repeated updates and shard-size boundaries. The optional benchmark checks every process result after a warmup and two rotations on one CPU. The strict result concerns the focused kernel. Dynamic detection and the rest of zlib-rs remain outside this verdict.
 
+### Checked AVX2 instructions
+
+```sh
+python3 -B audit/test_adler_assembly.py
+python3 -B audit/adler_assembly.py "$codec" --gdb gdb --bench
+```
+
+The [assembly audit](audit/adler_assembly.py) uses the stock `asm fn` mechanism on x86-64-v3. The [reference](audit/adler_assembly/Helper.rt.in) calls the same extracted `helper_32_bytes` as the preceding proof, adapting its pair of residues to one scalar return register. The full kernel keeps the original alignment prefix, loop over at most 173 stripes at a time, intermediate reductions and tail. The separately built automatic release translation continues to use its ordinary SIMD operations. Rattle runs the reference in unproved builds.
+
+The [instruction sequence](audit/adler_assembly/Code.antt) uses `vpsadbw`, `vpmaddubsw` and `vpmaddwd` on each 32-byte load. Its [proof](audit/adler_assembly/Machine.antt) checks the calling convention, memory addresses, the mathematical checksum recurrence with deferred sums, [lane order and horizontal reductions](audit/adler_assembly/Lanes.antt), [saturation](audit/adler_assembly/Packed.antt) and the exact quotient from multiplication by 2147975281 followed by a 47-bit shift. The machine code and reference have a unique answer under their shared contract.
+
+Both the vector driver and the ordered shard decision require strict executable verdicts and the specified instruction sequence in the assembly symbol. Nine independent instruction changes must break proofs, including a shifted weight-table address, a wrong cursor increment and an off-by-one reciprocal. GDB checks the number of stripes passed to the actual machine code at each invocation. Timings exclude debugger runs and compare the two Rust controls, automatic translation, proved SIMD and proved assembly on one CPU. The proof covers the named code under Rattle's assembly model. It makes no timing or signal-handler guarantee.
+
 ### From independent pieces to the zlib trailer
 
 Run `python3 -B audit/adler_shards.py "$codec"` under the same conditions as the packed comparison. This [strict client](audit/adler_shards_source.py) uses the preceding proofs together. It extracts Bald's shard width and the entire decision after the parallel collect in `sharded_zlib`, including `?`, `zip`, the fold and the big-endian trailer check. The only change in the decision is the path to the proved zlib-rs combine function.

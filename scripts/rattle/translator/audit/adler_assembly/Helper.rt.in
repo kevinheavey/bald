@@ -1,0 +1,25 @@
+
+#[total]
+fn accelerated(adler0: u32, adler1: u32, src: &[[u8; 32]]) -> (u32, u32)
+CONTRACT
+{
+    let answer = machine_block(adler0, adler1, src, &DOT2V);
+    (answer % 65536, answer / 65536)
+}
+
+// A scalar answer fits the assembly calling convention. The reference
+// still calls the extracted zlib-rs helper with its original tuple result.
+#[total]
+asm fn machine_block(adler0: u32, adler1: u32, src: &[[u8; 32]], taps: &[u8; 32]) -> u32
+    requires {
+        adler0 < 65536 × adler1 < 65536 × length src.now ≤ 173 × taps.now ≡ specs.coefficients
+    }
+    ensures {
+        let xs = basics.nested.flattened src.now in
+        result ≡ specs.first adler0 xs % 65521 + (specs.second adler0 adler1 xs % 65521) * 65536
+    }
+    for "x86-64-v3" { specs.in_avx2 }
+{
+    let (lo, hi) = unsafe { helper_32_bytes(adler0, adler1, src) };
+    lo + hi * 65536
+}

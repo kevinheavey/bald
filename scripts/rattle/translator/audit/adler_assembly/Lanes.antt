@@ -1,0 +1,73 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleAssembly.State use lane, joined, size32
+from RattleAssembly.Proofs.Lanes use lane-joined, lane-lt
+from RattleAssembly.Vector use picked
+from std.Path use ◌≡◌
+
+abbrev pub total : ℕ → ℕ
+total v =
+    let w = lane size32 in
+    w 0 v + w 1 v + w 2 v + w 3 v + w 4 v + w 5 v + w 6 v + w 7 v
+
+abbrev pub plus : ℕ → ℕ → ℕ
+plus a b = joined size32 8 λ k. lane size32 k a + lane size32 k b
+
+abbrev pub shift : ℕ → ℕ
+shift a = joined size32 8 λ k. (lane size32 k a * 32) % 2 ^ 32
+
+pub plus_sum : (a b : ℕ) → total a + total b < 4294967296 →
+    total (plus a b) ≡ total a + total b
+plus_sum a b fit =
+    let parts : ℕ → ℕ = λ k. lane size32 k a + lane size32 k b in
+    let at = λ (i : ℕ) (ok : i < 8). lane-joined size32 i 8 parts ok in
+    omega only (fit, at 0 omega, at 1 omega, at 2 omega, at 3 omega,
+                     at 4 omega, at 5 omega, at 6 omega, at 7 omega)
+
+pub shift_sum : (a : ℕ) → 32 * total a < 4294967296 → total (shift a) ≡ 32 * total a
+shift_sum a fit =
+    let parts : ℕ → ℕ = λ k. lane size32 k a * 32 % 4294967296 in
+    let at = λ (i : ℕ) (ok : i < 8). lane-joined size32 i 8 parts ok in
+    omega only (fit, at 0 omega, at 1 omega, at 2 omega, at 3 omega,
+                     at 4 omega, at 5 omega, at 6 omega, at 7 omega)
+
+pub seed : (x : ℕ) → x < 4294967296 → total x ≡ x
+unfolding lane
+seed x small = omega
+
+abbrev add4 : ℕ → ℕ → ℕ
+add4 a b = joined size32 4 λ k. lane size32 k a + lane size32 k b
+
+abbrev exchange : ℕ → ℕ → ℕ
+exchange a order = joined size32 4 λ k. lane size32 (picked order k) a
+
+abbrev pub horizontal : ℕ → ℕ
+horizontal a =
+    let q = add4 a (a / 2 ^ 128 % 2 ^ 128) in
+    let p = add4 q (exchange q 78) in
+    lane size32 0 (add4 p (exchange p 177))
+
+upper : (a : ℕ) →
+    (lane size32 0 (a / 2 ^ 128 % 2 ^ 128) ≡ lane size32 4 a) ×
+    (lane size32 1 (a / 2 ^ 128 % 2 ^ 128) ≡ lane size32 5 a) ×
+    (lane size32 2 (a / 2 ^ 128 % 2 ^ 128) ≡ lane size32 6 a) ×
+    (lane size32 3 (a / 2 ^ 128 % 2 ^ 128) ≡ lane size32 7 a)
+unfolding lane
+upper a = omega
+
+add_one : (a b i : ℕ) → i < 4 →
+    lane size32 i (add4 a b) ≡ (lane size32 i a + lane size32 i b) % 4294967296
+add_one a b i ok = lane-joined size32 i 4 _ ok
+
+swap : (a order i : ℕ) → i < 4 →
+    lane size32 i (exchange a order) ≡ lane size32 (picked order i) a
+swap a order i ok = omega (lane-joined size32 i 4 (λ j. lane size32 (picked order j) a) ok,
+                           lane-lt size32 (picked order i) a)
+
+pub horizontal_sum : (a : ℕ) → total a < 4294967296 → horizontal a ≡ total a
+horizontal_sum a fits =
+    let top = a / 2 ^ 128 % 2 ^ 128 in
+    let q = add4 a top in
+    let p = add4 q (exchange q 78) in
+    omega only (fits, upper a, add_one a top 0 omega, add_one a top 1 omega, add_one a top 2 omega,
+        add_one a top 3 omega, add_one q (exchange q 78) 0 omega, add_one q (exchange q 78) 1 omega,
+        swap q 78 0 omega, swap q 78 1 omega, add_one p (exchange p 177) 0 omega, swap p 177 0 omega)

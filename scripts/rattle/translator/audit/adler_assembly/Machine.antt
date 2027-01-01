@@ -1,0 +1,192 @@
+from RattleAssembly.Body use
+    Argument, Implements, AreValid, unsigned as uint, shared_slice, array, by_value, shared, passed
+from RattleAssembly.Calls use Entry, Passed, registers_at, saved, word as register
+from RattleAssembly.Proofs.Running use Contents, From, Job, begin, job, run, within as access
+from RattleAssembly.Proofs.Lanes use joined-cong
+from RattleAssembly.State use Registers, joined, rax, rcx, rdx, rdi, rsi, size8, size32
+from Rattle.adler.specs.Code use code, body, loop, reduce, finish, taps
+from std.Path use refl
+use Rattle.adler.crate.assembly as assembly
+mod Lanes
+mod Packed
+from Packed use vector, view, sad, madd, shorts, Taps, Ones
+from Lanes use total, plus, plus_sum, shift, shift_sum, horizontal_sum
+
+-- For any 32-bit nonnegative sum, mul by ceil(2^47 / 65521)
+-- and a logical shift give the exact quotient.
+quotient : (x : ℕ) → x < 4294967296 →
+    x * 2147975281 / 2 ^ 47 ≡ x / 65521
+quotient x lt = omega
+
+abbrev residues : ℕ → ℕ → ℕ
+residues a b = a % 65521 + b % 65521 * 65536
+
+mod _ (a b : ℕ) (src : List (List ℕ)) (weights : List ℕ) where
+  abbrev args : List Argument
+  args = [ by_value (uint size32) a, by_value (uint size32) b,
+           shared_slice (array (uint size8) 32) src, shared (array (uint size8) 32) weights ]
+
+  abbrev call : List Passed
+  call = passed args tt
+
+  abbrev answer : ℕ
+  answer = residues (first a (flattened src)) (second a b (flattened src))
+
+  mod _ (entry : Entry) where
+    abbrev this : Job
+    this = job code call (some (register size32 answer)) entry
+
+    reduced : (s : Registers) (c : Contents) → saved s ≡ saved (registers_at entry) →
+        s.general rax < 2 ^ 32 → s.general rdx < 2 ^ 32 →
+        residues (s.general rax) (s.general rdx) ≡ answer →
+        From this reduce s c
+    reduced s c kept low high correct =
+        run (kept, omega (quotient (s.general rax) low, quotient (s.general rdx) high), tt)
+
+    horizontal : (s : Registers) (c : Contents) → saved s ≡ saved (registers_at entry) →
+        let x = total (s.vector 1) in
+        let y = total (s.vector 2) + 32 * total (s.vector 3) in
+        x < 2 ^ 32 → y < 2 ^ 32 → residues x y ≡ answer → From this finish s c
+    horizontal s c kept low high correct =
+        let raised = shift_sum (s.vector 3) omega in
+        let paired = plus_sum (s.vector 2) (shift (s.vector 3)) omega in
+        let lo = horizontal_sum (s.vector 1) low in
+        let hi = horizontal_sum (plus (s.vector 2) (shift (s.vector 3))) omega in
+        run (reduced _ c kept omega omega omega)
+
+-- Link each lane of the machine to the same 32-byte stripe used by
+-- the SIMD proof of the reference.
+quantities : (bs : List ℕ) (t w : ℕ) → Taps t → Ones w → length bs ≡ 32 →
+    ((j : ℕ) → j < 32 → get_or bs j 0 < 256) →
+    let x = vector bs in
+    (first 0 bs ≡ total (sad x)) × (second 0 0 bs ≡ total (madd (shorts x t) w))
+    × (total (sad x) ≤ 8160) × (total (madd (shorts x t) w) ≤ 134640)
+quantities bs t w pattern ones count fit =
+    let x = vector bs in
+    let v = view x in
+    let ok = stripe v bs (Packed.encoded bs count fit) count (Packed.view_bound x) in
+    let q = Packed.sad_at x in
+    let m = λ (i : ℕ) (lt : i < 8). Packed.madd_at x t w i lt pattern ones in
+    let at = Packed.view_at x in
+    let plain : total (sad x) ≡ added v =
+        grind only (q 0 omega, q 1 omega, q 2 omega, q 3 omega, at 0 omega, at 1 omega,
+                    at 2 omega, at 3 omega, at 4 omega, at 5 omega, at 6 omega, at 7 omega) in
+    let dot : total (madd (shorts x t) w) ≡ subtotal v =
+        grind only (m 0 omega, m 1 omega, m 2 omega, m 3 omega, m 4 omega, m 5 omega, m 6 omega, m 7 omega,
+                    at 0 omega, at 1 omega, at 2 omega, at 3 omega, at 4 omega, at 5 omega, at 6 omega, at 7 omega) in
+    grind only (plain, dot, ok)
+
+-- Total vs1 is the running byte sum. The previous vs1 values live in
+-- vs3, so the high accumulator is total vs2 + 32 times total vs3.
+abbrev State : (original : List (List ℕ)) (a b i low dot past : ℕ) (rest : List (List ℕ)) → Type 0
+State src a b i low dot past rest =
+    let s = total low in
+    let t = total dot + 32 * total past in
+    let n = 32 * i in
+    (s ≤ 65535 + 255 * n) × (2 * t ≤ bound n) × (t ≤ 4271103375)
+    × (first s (flattened rest) ≡ first a (flattened src))
+    × (second s t (flattened rest) ≡ second a b (flattened src))
+
+advanced : (src : List (List ℕ)) (a b i low dot past : ℕ) (bs : List ℕ)
+    (rest : List (List ℕ)) (taps ones : ℕ) →
+    i < 173 → length bs ≡ 32 → ((j : ℕ) → j < 32 → get_or bs j 0 < 256) →
+    Taps taps → Ones ones → State src a b i low dot past (bs ∷ rest) →
+    let x = vector bs in
+    State src a b (i + 1) (plus low (sad x)) (plus dot (madd (shorts x taps) ones)) (plus past low) rest
+advanced src a b i low dot past bs rest t w space count fit pattern ones prev =
+    let x = vector bs in
+    let p = total low in
+    let q = total dot + 32 * total past in
+    let n = 32 * i in
+    let m = 32 * (i + 1) in
+    let chunk = quantities bs t w pattern ones count fit in
+    let next_low = plus_sum low (sad x) omega in
+    let next_dot = plus_sum dot (madd (shorts x t) w) omega in
+    let next_past = plus_sum past low omega in
+    let low2 = total (plus low (sad x)) in
+    let high2 = total (plus dot (madd (shorts x t) w)) + 32 * total (plus past low) in
+    let same : (low2 ≡ first p bs) × (high2 ≡ second p q bs) =
+        grind only (initial bs p q, chunk, count, next_low, next_dot, next_past) in
+    let bounded : 2 * high2 ≤ bound m = omega only (prev, raised32 n m omega, space, chunk, next_dot, next_past) in
+    grind only (prev, space, bounded, ceiling m omega, chunk, next_low, next_dot, next_past,
+                same, append_sums bs (flattened rest) p q)
+
+mod _ (a b : ℕ) (src : List (List ℕ)) (weights : List ℕ) where
+  record Progress (entry : Entry) (rows : List (List ℕ)) (i : ℕ)
+      (s : Registers) (c : Contents) : Type 0 where
+    kept : saved s ≡ saved (registers_at entry)
+    counters :
+        (s.general rdx ≡ entry.general rdx)
+        × (s.general rcx ≡ 32 * length src)
+        × (s.general rax ≡ 32 * i)
+        × (i + length rows ≡ length src)
+    source : (j : ℕ) → c 0 j ≡ get_or (get_or src (j / 32) []) (j % 32) 0
+    remaining : drop i src ≡ rows
+    nil : s.vector 0 ≡ 0
+    pattern : Taps (s.vector 4)
+    ones : Ones (s.vector 5)
+    sums : State src a b i (s.vector 1) (s.vector 2) (s.vector 3) rows
+
+  mod _ (entry : Entry) (bounds : entry.general rdx + 32 * length src < 2 ^ 64)
+      (number : length src ≤ 173) (valid : AreValid (args a b src weights)) where
+    stripes : (rows : List (List ℕ)) (i : ℕ) (s : Registers) (c : Contents) →
+        Progress entry rows i s c → From (this a b src weights entry) loop s c
+    stripes [] i s c now =
+        let regs = now.counters in
+        let sums = now.sums in
+        run (λ done. horizontal a b src weights entry _ _ now.kept omega omega omega,
+             λ more. absurd grind)
+    stripes (bs ∷ rows) i s c now =
+        let regs = now.counters in
+        let inside : i < length src = grind lengths in
+        let next : drop (i + 1) src ≡ rows = grind (drop-drop 1 i src, now.remaining) in
+        let value : get_or src i [] ≡ bs = grind (get_or-drop i src 0 [], now.remaining) in
+        let row = valid.1.1.0.1 i inside in
+        let same : joined size8 32 (λ k. c 0 (32 * i + k)) ≡ vector bs =
+            joined-cong size8 32 _ _ λ k ok. grind only (now.source (32 * i + k), value, ok) in
+        let moved = advanced src a b i (s.vector 1) (s.vector 2) (s.vector 3) bs rows
+            (s.vector 4) (s.vector 5) omega grind (λ j lt. grind (row.1 j lt)) now.pattern now.ones now.sums in
+        run (λ done. absurd grind,
+             λ more. access 0 (32 * i) omega (
+                stripes rows (i + 1) _ _ (record {
+                    kept = now.kept;
+                    counters = grind lengths;
+                    source = now.source;
+                    remaining = next;
+                    nil = now.nil;
+                    pattern = now.pattern;
+                    ones = now.ones;
+                    sums = rw (same, now.nil) moved;
+                })))
+
+  implements_block : AreValid (args a b src weights) →
+      (a < 65536) × (b < 65536) × (length src ≤ 173) × (weights ≡ taps) →
+      Implements body (args a b src weights) (some (uint size32))
+        λ result _. result ≡ answer a b src weights
+  implements_block valid required = record {
+      result = answer a b src weights;
+      left = tt;
+      is_valid = (omega, tt);
+      is_allowed = refl;
+      is_only = λ other rest correct same. (same, refl);
+      computes = begin omega λ entry known.
+          let passes = known.passes in
+          let x = Lanes.seed (entry.general rdi % 4294967296) omega in
+          let y = Lanes.seed (entry.general rsi % 4294967296) omega in
+          let z = Lanes.seed 0 omega in
+          access 1 0 omega (
+              stripes entry omega required.2 valid src 0 _ _ (record {
+                  kept = refl;
+                  counters = omega;
+                  source = λ j. refl;
+                  remaining = refl;
+                  nil = refl;
+                  pattern = rw required.3 Packed.setup;
+                  ones = Packed.spread;
+                  sums = grind;
+              }));
+  }
+
+pub packed-machine_block-asm-by_hand {𝓁} : assembly.packed-machine_block {𝓁}
+packed-machine_block-asm-by_hand _ a b src weights valid required =
+    implements_block a b src.now weights.now valid required
