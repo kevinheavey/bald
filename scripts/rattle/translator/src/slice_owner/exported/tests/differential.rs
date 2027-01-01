@@ -19,7 +19,9 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_index_calls", &["bstr"], 256),
     ("byte_references", &["bstr"], 257),
     ("byte_cow", &["bstr"], 1048),
+    ("byte_roundtrips", &["bstr"], 1287),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
+    ("symbol_lists", &["bald_symbol_pattern", "bald_llvm_glob"], 532),
     ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
     (
         "script_selectors",
