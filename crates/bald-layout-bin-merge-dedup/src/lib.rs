@@ -3,6 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
+use bald_layout_bin_merge_core::sketch::sampled_capacity;
 use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard, result_starts, shard_part};
 use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
@@ -788,7 +789,7 @@ fn dedup_named<'link, const SHARDS: usize, const OFFSETS: usize>(
                         let estimate = scan_estimates
                             .iter()
                             .find(|(known, _)| same_name(known, name))
-                            .map_or(0, |(_, shards)| shards[sh].capacity());
+                            .map_or(0, |(_, shards)| sampled_capacity(&shards[sh], representative_frags));
                         LongTable::with_capacity(estimate)
                     })
                     .collect()

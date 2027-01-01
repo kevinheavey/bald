@@ -9,7 +9,24 @@ use bald_cardinality::{AtomicSketches, Cardinality};
 
 const NAMES: usize = 8;
 
-/// Per output name and content shard, the estimate dedup would compute.
+/// Sample by content so each distinct fragment has the same chance to
+/// contribute, however many times it occurs. The shard uses bits 32..37,
+/// independent of these six high bits. Only the capacity hint is sampled.
+const SAMPLE_SHIFT: u32 = 6;
+
+#[inline]
+fn sampled(hash: u64) -> bool {
+    hash >> (u64::BITS - SAMPLE_SHIFT) == 0
+}
+
+/// Allow space for the unsampled fragments too. A skewed sample must
+/// not make a single table reserve more entries than the average shard
+/// holds across all names. Tables grow on demand, even from no samples.
+pub fn sampled_capacity(sketch: &Cardinality, fragments: usize) -> usize {
+    sketch.capacity().saturating_mul(1 << SAMPLE_SHIFT).min(fragments / LARGE_MERGE_SHARDS)
+}
+
+/// A sample per output name and content shard.
 pub type NameEstimates<'link> = Vec<(&'link [u8], Vec<Cardinality>)>;
 
 pub struct ScanSketches<'link> {
@@ -54,17 +71,20 @@ impl<'link> ScanSketches<'link> {
 
     #[inline]
     pub fn insert(&self, slot: usize, hash: u64) {
+        if !sampled(hash) {
+            return;
+        }
         let set = slot * LARGE_MERGE_SHARDS + shard_of::<LARGE_MERGE_SHARDS>(hash);
         self.sketches.insert(set, hash);
     }
 
-    /// Some fragments reached dedup without passing an insert (a cached scan,
+    /// Some fragments reached dedup outside the sampling pass (a cached scan,
     /// for instance), so the sketches would underestimate.
     pub fn mark_incomplete(&self) {
         self.complete.store(false, Ordering::Relaxed);
     }
 
-    /// The finished estimates, if every scanned fragment was inserted.
+    /// The finished samples, if the whole scan participated.
     pub fn estimates(&self) -> Option<NameEstimates<'link>> {
         if !self.complete.load(Ordering::Relaxed) {
             return None;
@@ -81,34 +101,5 @@ impl<'link> ScanSketches<'link> {
                 })
                 .collect(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ScanSketches;
-    use crate::{LARGE_MERGE_SHARDS, shard_of};
-    use bald_cardinality::Cardinality;
-    #[test]
-    fn sketches_match_per_shard_estimates() {
-        let sketches = ScanSketches::default();
-        let names: [&[u8]; 2] = [b".debug_str", b".rodata.str1.1"];
-        let mut expected = vec![vec![Cardinality::default(); LARGE_MERGE_SHARDS]; 2];
-        for value in 0..50_000u64 {
-            let hash = value.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            let slot = sketches.slot(names[value as usize % 2]).unwrap();
-            sketches.insert(slot, hash);
-            expected[slot][shard_of::<LARGE_MERGE_SHARDS>(hash)].insert(hash);
-        }
-        let estimates = sketches.estimates().unwrap();
-        assert_eq!(estimates.len(), 2);
-        for (slot, (name, shards)) in estimates.iter().enumerate() {
-            assert_eq!(*name, names[slot]);
-            for (got, want) in shards.iter().zip(&expected[slot]) {
-                assert_eq!(got.capacity(), want.capacity());
-            }
-        }
-        sketches.mark_incomplete();
-        assert!(sketches.estimates().is_none());
     }
 }

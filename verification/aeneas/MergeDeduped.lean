@@ -320,7 +320,7 @@ theorem named_sound {SHARDS OFFSETS : Std.Usize} (par : bald_par.Par) (storage :
         ∀ (v : Nat) (top a : Std.U64), d.sizes.val[v]? = some top → d.aligns.val[v]? = some a → 0 < top.val → top.val + max a.val 1 ≤ budget sh.val := by
       obtain ⟨cost,ready,cheap,near,close⟩ := each sh lt
       obtain ⟨d,here,ran⟩ := all sh lt
-      obtain ⟨a,b,c,e⟩ := shard_sound _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ sh cost ready cheap near d ran
+      obtain ⟨a,b,c,e⟩ := shard_sound _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ sh cost ready cheap near d ran
       have size : (alloc.vec.Vec.len names.names).val = names.names.val.length := by simp
       refine ⟨d,cost,here,a.trans size,b.trans size,c,e,fun v top al h1 h2 some_ => ?_⟩
       have same_ : i.tables.val.length = owners.val.length := by simp only [i,inputsOf,read_vec]

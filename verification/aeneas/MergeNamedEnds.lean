@@ -417,7 +417,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
         rw [total]
         exact List.single_le_sum (by simp) _ (List.mem_map_of_mem mem))
     rw [read_vec] at caps_len
-    have ready (sh : Std.Usize) (lt : sh.val < SHARDS.val) (estimate : Bool) := shard_starts (SHARDS := SHARDS) caps scans.estimates estimate names.names owners scans.sections names.sec_ni
+    have ready (sh : Std.Usize) (lt : sh.val < SHARDS.val) (estimate : Bool) := shard_starts (SHARDS := SHARDS) caps scans.estimates estimate names.names fragments owners scans.sections names.sec_ni
       (alloc.vec.Vec.len names.names) (decide (fragments ≥ 65536#usize)) starts names.sec_align names.merge_data scans.hashed2 sh bounded (fun c mem => .inl (caps_small c mem))
       (caps_len.trans (counts.trans nn.symm)) nn.symm (fun es is e mem => lt.trans_le (estimated es is e mem)) (sketches sh lt)
     have fit_len : (alloc.vec.Vec.len names.names).val ≤ Std.Usize.max := by scalar_tac
@@ -443,7 +443,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
       have each (k : Nat) : ∃ m : HashedMerge, ∀ sh : Std.Usize, sh.val = k → k < SHARDS.val → m.tables.val.length = (alloc.vec.Vec.len names.names).val ∧ (∀ t ∈ m.tables.val, Open t fragments.val) ∧ (∀ v, m.writes = some v → v.val.length = (alloc.vec.Vec.len names.names).val) ∧
           ∀ words exact, Returns (merge_shard HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i E A { m with data := names.merge_data.deref, results := words.deref, hashed2 := scans.hashed2 }) →
             Returns (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup.call SHARDS OFFSETS
-              (caps,true,scans.estimates,estimate,names.names,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,words,scans.hashed2,exact) sh) := by
+              (caps,true,scans.estimates,estimate,names.names,fragments,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,words,scans.hashed2,exact) sh) := by
         by_cases lt : k < SHARDS.val
         · obtain ⟨sh,is⟩ : ∃ sh : Std.Usize, sh.val = k := ⟨Usize.ofNatCore k (by have := SHARDS.hBounds; scalar_tac),by simp⟩
           obtain ⟨ends,als,ends_,als_,⟨m,h1,h2,h3,h4⟩,_⟩ := ready sh (by omega) estimate
@@ -467,7 +467,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
       obtain ⟨⟨n32,n32_⟩,n64,n64_⟩ := no_words par
       have v_len : v.val.length = slots.sum := by rw [← read_vec v,v_is,cells_val,List.length_map,w_len,all_]
       obtain ⟨shards,shards_⟩ := range_collects (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup SHARDS OFFSETS)
-        (caps,true,scans.estimates,estimate,names.names,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,v,scans.hashed2,n64)
+        (caps,true,scans.estimates,estimate,names.names,fragments,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,v,scans.hashed2,n64)
         par SHARDS (fun sh lt => by
           obtain ⟨_,_,_,go⟩ := each sh.val sh rfl lt
           exact go _ _ (by rw [v_is]; exact run sh lt))
@@ -524,7 +524,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
       have each (k : Nat) : ∃ m : ExactMerge, ∀ sh : Std.Usize, sh.val = k → k < SHARDS.val → m.tables.val.length = (alloc.vec.Vec.len names.names).val ∧ (∀ v, m.writes = some v → v.val.length = (alloc.vec.Vec.len names.names).val) ∧
           ∀ words exact, Returns (merge_shard ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh i E A { m with data := names.merge_data.deref, results := exact.deref }) →
             Returns (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup.call SHARDS OFFSETS
-              (caps,false,scans.estimates,false,names.names,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,words,scans.hashed2,exact) sh) := by
+              (caps,false,scans.estimates,false,names.names,fragments,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,words,scans.hashed2,exact) sh) := by
         by_cases lt : k < SHARDS.val
         · obtain ⟨sh,is⟩ : ∃ sh : Std.Usize, sh.val = k := ⟨Usize.ofNatCore k (by have := SHARDS.hBounds; scalar_tac),by simp⟩
           obtain ⟨ends,als,ends_,als_,_,⟨m,h1,h3,h4⟩⟩ := ready sh (by omega) false
@@ -548,7 +548,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
       obtain ⟨⟨n32,n32_⟩,n64,n64_⟩ := no_words par
       have v_len : v.val.length = slots.sum := by rw [← read_vec v,v_is,cells_val,List.length_map,w_len,all_]
       obtain ⟨shards,shards_⟩ := range_collects (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup SHARDS OFFSETS)
-        (caps,false,scans.estimates,false,names.names,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,n32,scans.hashed2,v)
+        (caps,false,scans.estimates,false,names.names,fragments,owners,scans.sections,names.sec_ni,alloc.vec.Vec.len names.names,decide (fragments ≥ 65536#usize),starts,names.sec_align,names.merge_data,n32,scans.hashed2,v)
         par SHARDS (fun sh lt => by
           obtain ⟨_,_,go⟩ := each sh.val sh rfl lt
           exact go _ _ (by rw [v_is]; exact run sh lt))

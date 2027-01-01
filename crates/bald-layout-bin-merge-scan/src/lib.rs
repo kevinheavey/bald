@@ -955,7 +955,7 @@ mod tests {
                 assert!(pipeline.estimates().is_none());
             } else {
                 let (sketches, slot) = sketch.unwrap();
-                sketches.insert(slot, 0x123456789abcdef0);
+                sketches.insert(slot, 0x003456789abcdef0);
                 let estimates = pipeline.estimates().unwrap();
                 assert_eq!(estimates.len(), 1);
                 assert_eq!(estimates[0].0, b".debug_str");

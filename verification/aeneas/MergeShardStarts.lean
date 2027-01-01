@@ -113,8 +113,35 @@ theorem writable {T : Type} (v : alloc.vec.Vec T) : alloc.vec.Vec.deref_mut v = 
   rw [read_vec]
   rfl
 
+/-- The capacity model starts from zero. Sampling preserves this hint, including
+the saturation and the upper bound on the initial reservation. -/
+theorem sampled_hint (c : bald_cardinality.Cardinality) (total : Std.Usize) :
+    sketch.sampled_capacity c total = ok 0#usize := by
+  obtain ⟨limit,div,_⟩ := Straight.result (Std.Usize.div_spec total (y := 32#usize) (by decide))
+  simp only [sketch.sampled_capacity, bald_cardinality.Cardinality.capacity,
+    LARGE_MERGE_SHARDS, lift, bind_ok, div]
+  have shift : 1#usize <<< sketch.SAMPLE_SHIFT = ok (⟨(1#usize : Std.Usize).bv.shiftLeft 6⟩ : Std.Usize) := by
+    have wide : 6 < UScalarTy.numBits .Usize := by have := System.Platform.numBits_eq; simp; omega
+    unfold sketch.SAMPLE_SHIFT
+    change UScalar.shiftLeft 1#usize 6 = _
+    rw [UScalar.shiftLeft,ite_eq_left wide]
+  have zero (n : Std.Usize) : Usize.saturating_mul 0#usize n = 0#usize := by
+    apply UScalar.eq_of_val_eq
+    show (UScalar.saturating_mul 0#usize n).val = 0
+    rw [UScalar.saturating_mul_val_eq]
+    simp
+  first | rw [shift, bind_ok, zero] | rw [zero]
+  refine congrArg ok (UScalar.eq_of_val_eq ?_)
+  have lower : (0#usize).val = 0 := rfl
+  unfold core.cmp.impls.OrdUsize.min
+  split
+  · rename_i h
+    rw [UScalar.lt_equiv] at h
+    omega
+  · rfl
+
 /-- Everything before the merge returns, whatever the result words are, so the merge can be run on the words that it needs. -/
-theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize) (scanned) (estimate : Bool) (names tables)
+theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize) (scanned) (estimate : Bool) (names) (total : Std.Usize) (tables)
     (scans : alloc.vec.Vec (ScanSec OFFSETS)) (ids) (nnames : Std.Usize) (many : Bool) (starts aligns data) (hashed2 : Bool) (sh : Std.Usize)
     {fragments bytes most : Nat} (all : Bounded fragments bytes most) (small : ∀ c ∈ caps.val, 2 * c.val ≤ fragments ∨ c.val < 2^28)
     (one : caps.val.length = nnames.val) (two : names.val.length = nnames.val) (known : ∀ es, scanned = some es → ∀ e ∈ es.val, sh.val < e.2.val.length)
@@ -124,20 +151,20 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
         ∀ words exact, Returns (merge_shard HashedMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh ⟨tables.deref,starts.deref,scans.deref,ids.deref,aligns.deref⟩ ends als
             { m with data := data.deref, results := words.deref, hashed2 := hashed2 }) →
           Returns (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup.call SHARDS OFFSETS
-            (caps,true,scanned,estimate,names,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh)) ∧
+            (caps,true,scanned,estimate,names,total,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh)) ∧
       (∃ m : ExactMerge, m.tables.val.length = nnames.val ∧ (∀ v, m.writes = some v → v.val.length = nnames.val) ∧
         ∀ words exact, Returns (merge_shard ExactMerge.Insts.Bald_layout_bin_merge_shardSectionMerge sh ⟨tables.deref,starts.deref,scans.deref,ids.deref,aligns.deref⟩ ends als
             { m with data := data.deref, results := exact.deref }) →
           Returns (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup.call SHARDS OFFSETS
-            (caps,false,scanned,false,names,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh)) := by
+            (caps,false,scanned,false,names,total,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh)) := by
   obtain ⟨sizes,sizes_,sizes_is,_⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 nnames rfl)
   obtain ⟨ones,ones_,ones_is,_⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneU64 1#u64 nnames rfl)
   -- One table for each name.
-  have blank (long : Bool) := slice_collects caps.deref (dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared22UsizeHashTableDedupEntryGlobal SHARDS OFFSETS) long
+  have blank (long : Bool) := slice_collects caps.deref (dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared23UsizeHashTableDedupEntryGlobal SHARDS OFFSETS) long
     (P := fun _ => True) (fun x _ => by
       refine ⟨[],?_,trivial⟩
-      show dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared22UsizeHashTableDedupEntryGlobal.call_mut SHARDS OFFSETS long x = _
-      unfold dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared22UsizeHashTableDedupEntryGlobal.call_mut
+      show dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared23UsizeHashTableDedupEntryGlobal.call_mut SHARDS OFFSETS long x = _
+      unfold dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared23UsizeHashTableDedupEntryGlobal.call_mut
       cases long <;> simp [hashbrown_1.table.HashTableTGlobal.with_capacity])
   -- The lists of writes, if Bald keeps them.
   have lists : Ends (core.bool.Bool.then (dedup_named.closure_1.closure_5.Insts.CoreOpsFunctionFnOnceTupleVecVecMergeWrite SHARDS OFFSETS) many caps)
@@ -145,7 +172,7 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
     cases many with
     | false => exact Ends.ret (by simp)
     | true =>
-      obtain ⟨v,run,size,_⟩ := slice_collects caps.deref (dedup_named.closure_1.closure_5.closure.Insts.CoreOpsFunctionFnMutTupleShared24UsizeVecMergeWrite SHARDS OFFSETS) ()
+      obtain ⟨v,run,size,_⟩ := slice_collects caps.deref (dedup_named.closure_1.closure_5.closure.Insts.CoreOpsFunctionFnMutTupleShared25UsizeVecMergeWrite SHARDS OFFSETS) ()
         (P := fun _ => True) (fun x _ => ⟨_,rfl,trivial⟩)
       refine ⟨some v,?_,fun w eq => by cases eq; rw [size,read_vec]; exact one⟩
       unfold core.bool.Bool.then
@@ -161,14 +188,14 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
   obtain ⟨lists_,lists_ran,lists_long⟩ := lists
   -- Estimates of the scan are used in some cases only.
   have filtered (b : Bool) (o : Option (alloc.vec.Vec (Slice Std.U8 × alloc.vec.Vec bald_cardinality.Cardinality))) :
-      core.option.Option.filter (dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared25Shared22VecPairShared23SliceU8VecCardinalityBool SHARDS OFFSETS) o b =
+      core.option.Option.filter (dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared26Shared23VecPairShared24SliceU8VecCardinalityBool SHARDS OFFSETS) o b =
         ok (if b = true ∧ SHARDS = LARGE_MERGE_SHARDS then o else none) := by
     cases o with
     | none => simp [core.option.Option.filter]
     | some es =>
       simp only [core.option.Option.filter]
-      show (dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared25Shared22VecPairShared23SliceU8VecCardinalityBool.call_once SHARDS OFFSETS b es >>= _) = _
-      unfold dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared25Shared22VecPairShared23SliceU8VecCardinalityBool.call_once
+      show (dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared26Shared23VecPairShared24SliceU8VecCardinalityBool.call_once SHARDS OFFSETS b es >>= _) = _
+      unfold dedup_named.closure_1.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared26Shared23VecPairShared24SliceU8VecCardinalityBool.call_once
       cases b <;> by_cases large : SHARDS = LARGE_MERGE_SHARDS <;> simp [large]
   have skips (o) := (filtered false o).trans (by rw [ite_eq_right (by simp)])
   refine ⟨sizes.deref,ones.deref,by rw [read_vec]; exact sizes_is,by rw [read_vec]; exact ones_is,?_,?_⟩
@@ -176,12 +203,12 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
     have empty : Slice Cell := Slice.from [] (by simp)
     cases estimate with
     | false =>
-      obtain ⟨t,t_,size,opens_⟩ := slice_collects caps.deref (dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared22UsizeTable SHARDS OFFSETS) ()
+      obtain ⟨t,t_,size,opens_⟩ := slice_collects caps.deref (dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared23UsizeTable SHARDS OFFSETS) ()
         (P := fun t => Open t fragments) (fun c mem => by
           obtain ⟨t,run,open_⟩ := opens c (small c (by rw [read_vec] at mem; exact mem))
           refine ⟨t,?_,open_⟩
-          show dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared22UsizeTable.call_mut SHARDS OFFSETS () c = _
-          unfold dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared22UsizeTable.call_mut
+          show dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared23UsizeTable.call_mut SHARDS OFFSETS () c = _
+          unfold dedup_named.closure_1.closure_4.Insts.CoreOpsFunctionFnMutTupleShared23UsizeTable.call_mut
           rw [run]; simp)
       refine ⟨⟨t,data.deref,empty,lists_,hashed2⟩,by rw [size,read_vec]; exact one,opens_,lists_long,fun words exact ⟨r,ran⟩ => ?_⟩
       suffices Ends _ fun _ => True from Returns.of this
@@ -198,11 +225,11 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
       obtain ⟨t0,t0_,open0⟩ := opens 0#usize zero
       by_cases use : (if (true : Bool) = true ∧ SHARDS = LARGE_MERGE_SHARDS then scanned else none) = none
       · obtain ⟨sk,sk_,sk_size⟩ := sketches
-        obtain ⟨t,t_,size,opens_⟩ := slice_collects sk.deref (dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared22CardinalityTable SHARDS OFFSETS) ()
+        obtain ⟨t,t_,size,opens_⟩ := slice_collects sk.deref (dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared23CardinalityTable SHARDS OFFSETS) ()
           (P := fun t => Open t fragments) (fun c mem => by
             refine ⟨t0,?_,open0⟩
-            show dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared22CardinalityTable.call_mut SHARDS OFFSETS () c = _
-            unfold dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared22CardinalityTable.call_mut
+            show dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared23CardinalityTable.call_mut SHARDS OFFSETS () c = _
+            unfold dedup_named.closure_1.closure_3.Insts.CoreOpsFunctionFnMutTupleShared23CardinalityTable.call_mut
             simp only [bald_cardinality.Cardinality.capacity,bind_ok,t0_])
         refine ⟨⟨t,data.deref,empty,lists_,hashed2⟩,by rw [size,read_vec]; exact sk_size,opens_,lists_long,fun words exact ⟨r,ran⟩ => ?_⟩
         suffices Ends _ fun _ => True from Returns.of this
@@ -220,29 +247,30 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
           split at is
           · exact is
           · cases is
-        obtain ⟨t,t_,size,opens_⟩ := slice_collects names.deref (dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared22Shared23SliceU8Table SHARDS OFFSETS) (es,sh)
+        obtain ⟨t,t_,size,opens_⟩ := slice_collects names.deref (dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared23Shared24SliceU8Table SHARDS OFFSETS) (es,sh,total)
           (P := fun t => Open t fragments) (fun c mem => by
             refine ⟨t0,?_,open0⟩
-            show dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared22Shared23SliceU8Table.call_mut SHARDS OFFSETS (es,sh) c = _
-            unfold dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared22Shared23SliceU8Table.call_mut
+            show dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared23Shared24SliceU8Table.call_mut SHARDS OFFSETS (es,sh,total) c = _
+            unfold dedup_named.closure_1.closure_2.Insts.CoreOpsFunctionFnMutTupleShared23Shared24SliceU8Table.call_mut
             simp only [core.slice.Slice.iter,bind_ok]
-            obtain ⟨⟨o,j⟩,found,mine⟩ := slice_finds es.deref (dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared30Shared27PairShared28SliceU8VecCardinalityBool SHARDS OFFSETS) c
+            obtain ⟨⟨o,j⟩,found,mine⟩ := slice_finds es.deref (dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared32Shared29PairShared30SliceU8VecCardinalityBool SHARDS OFFSETS) c
               (fun x _ => ⟨decide (x.1.val = c.val),by
                 obtain ⟨a,b⟩ := x
-                show dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared30Shared27PairShared28SliceU8VecCardinalityBool.call_mut SHARDS OFFSETS c (a,b) = _
-                unfold dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared30Shared27PairShared28SliceU8VecCardinalityBool.call_mut
+                show dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared32Shared29PairShared30SliceU8VecCardinalityBool.call_mut SHARDS OFFSETS c (a,b) = _
+                unfold dedup_named.closure_1.closure_2.closure.Insts.CoreOpsFunctionFnMutTupleShared32Shared29PairShared30SliceU8VecCardinalityBool.call_mut
                 simp [same_name]⟩)
             refine (Straight.pass found _).trans ?_
-            have : core.option.Option.map_or (dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared27PairShared28SliceU8VecCardinalityUsize SHARDS OFFSETS) o 0#usize sh = ok 0#usize := by
+            have : core.option.Option.map_or (dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared29PairShared30SliceU8VecCardinalityUsize SHARDS OFFSETS) o 0#usize (sh,total) = ok 0#usize := by
               cases o with
               | none => rfl
               | some e =>
                 have mem := mine e rfl
                 rw [read_vec] at mem
-                show dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared27PairShared28SliceU8VecCardinalityUsize.call_once SHARDS OFFSETS sh e = _
-                unfold dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared27PairShared28SliceU8VecCardinalityUsize.call_once
+                show dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared29PairShared30SliceU8VecCardinalityUsize.call_once SHARDS OFFSETS (sh,total) e = _
+                unfold dedup_named.closure_1.closure_2.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared29PairShared30SliceU8VecCardinalityUsize.call_once
                 obtain ⟨known_,shards⟩ := e
-                exact (Straight.pass (vec_index (List.getElem?_eq_getElem (known es from_ _ mem))) _).trans rfl
+                refine (Straight.pass (vec_index (List.getElem?_eq_getElem (known es from_ _ mem))) _).trans ?_
+                exact sampled_hint _ _
             exact (Straight.pass this _).trans ((Straight.pass t0_ _).trans rfl))
         refine ⟨⟨t,data.deref,empty,lists_,hashed2⟩,by rw [size,read_vec]; exact two,opens_,lists_long,fun words exact ⟨r,ran⟩ => ?_⟩
         suffices Ends _ fun _ => True from Returns.of this
@@ -265,6 +293,7 @@ theorem shard_starts {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usiz
     exact Ends.take ran (Ends.ret trivial)
 
 #print axioms sketches_end
+#print axioms sampled_hint
 #print axioms shard_starts
 #print axioms maps_yield
 #print axioms slice_collects

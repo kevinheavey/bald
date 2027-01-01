@@ -92,12 +92,12 @@ theorem sound_of_whole {data : Nat → Slice Std.U8} {x : Share} {cost : Nat} (h
 theorem read_vec {α : Type} (v : alloc.vec.Vec α) : v.deref.val = v.val := by simp [alloc.vec.Vec.deref]
 
 /-- One shard: which merge ran, and what it leaves. The words are those that it wrote. -/
-theorem shard_sound {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize) (long : Bool) (scanned) (estimate : Bool) (names tables)
+theorem shard_sound {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize) (long : Bool) (scanned) (estimate : Bool) (names) (total : Std.Usize) (tables)
     (scans : alloc.vec.Vec (ScanSec OFFSETS)) (ids) (nnames : Std.Usize) (many : Bool) (starts aligns data words) (hashed2 : Bool) (exact) (sh : Std.Usize) (cost : Nat → Nat)
     (ready : ∀ j x, Takes ⟨tables.deref,starts.deref,scans.deref,ids.deref,aligns.deref⟩ sh j x → Sound x (cost j)) (room : ((List.range tables.val.length).map cost).sum < 2^63)
     (near : ∀ j x, Takes ⟨tables.deref,starts.deref,scans.deref,ids.deref,aligns.deref⟩ sh j x → x.start ≤ Std.Usize.max) :
     Gives (dedup_named.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShardDedup.call SHARDS OFFSETS
-      (caps,long,scanned,estimate,names,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh) fun d =>
+      (caps,long,scanned,estimate,names,total,tables,scans,ids,nnames,many,starts,aligns,data,words,hashed2,exact) sh) fun d =>
         d.sizes.val.length = nnames.val ∧ d.aligns.val.length = nnames.val ∧
         (long = true → ∃ m, Upto ⟨tables.deref,starts.deref,scans.deref,ids.deref,aligns.deref⟩ sh (words.val.map fun w => w.1.val) (2^31+1) cost
           (fun x => Placed hashed2 (bytesIn data.deref x.section.val) x.long x.align.val) (HashedHolds data.deref words.deref hashed2) tables.val.length
@@ -111,8 +111,8 @@ theorem shard_sound {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize
   refine Gives.step fun etables etables_ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun ltables ltables_ =>
     Gives.step fun sizes0 sizes_ => Gives.step fun aligns0 aligns_ => Gives.step fun writes writes_ => ?_
   have blank := collected_all (Aeneas.Std.core.iter.traits.iterator.Iterator.Yields.ofSlice _ 0) (fun t => t = []) (fun x => by
-    show Gives (dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared22UsizeHashTableDedupEntryGlobal.call_mut SHARDS OFFSETS long x) _
-    unfold dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared22UsizeHashTableDedupEntryGlobal.call_mut
+    show Gives (dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared23UsizeHashTableDedupEntryGlobal.call_mut SHARDS OFFSETS long x) _
+    unfold dedup_named.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared23UsizeHashTableDedupEntryGlobal.call_mut
     refine Gives.step fun _ _ => Gives.step fun t made => Gives.ret ⟨?_,rfl⟩
     simpa [hashbrown_1.table.HashTableTGlobal.with_capacity] using made.symm) etables etables_
   have blank' : ∀ t ∈ ltables.val, Among (Known []) t.slots := by
