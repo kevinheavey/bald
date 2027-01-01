@@ -23,3 +23,22 @@ pub data Prefix (xs : List ℕ) (total : ℕ) : ℕ → ℕ → List ℤ → Typ
   skip : (ps : List ℤ) (i : ℕ) →
     Prefix xs total 1 i ps → i + 2 ≤ 8 * length xs →
     Prefix xs total (forward_bits xs i 2 / 3) (i + 2) (ps ++ replicate (forward_bits xs i 2) (int_of_nat 0))
+
+-- The parser and the public builder expose identical diagnostics
+-- once the header has passed the log check.
+abbrev pub Rejected : List ℕ → ℕ → ℕ → List ℤ → row_types.decoding-errors-FSETableError → Type 0
+Rejected xs l limit ps e =
+    let total = 2 ^ l in
+    let got = length ps in
+    Counts ps ×
+    ((points ps ≡ total × limit + 1 < got
+       × e ≡ row_types.decoding-errors-FSETableError.TooManySymbols got
+       × ((i : ℕ) × Prefix xs total 0 i ps))
+    ⊎ (points ps < total
+       × ((i : ℕ) × (requested : ℕ) ×
+          let remaining = 8 * length xs - i in
+          ((Prefix xs total 0 i ps × requested ≡ high (total - points ps + 1))
+          ⊎ (Prefix xs total 1 i ps × requested ≡ 2))
+          × i ≤ 8 * length xs × remaining < requested
+          × e ≡ row_types.decoding-errors-FSETableError.GetBitsError
+            (row_types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits requested remaining))))

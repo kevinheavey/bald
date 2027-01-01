@@ -58,6 +58,7 @@
             × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
             × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
             × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+            × (specs.SafeRows t.decode → specs.SafeRow (length t.decode) self.new.state)
         }
 
 // update_state
@@ -86,6 +87,7 @@
             × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
             × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
             × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+            × (specs.SafeRows t.decode → specs.SafeRow (length t.decode) self.new.state)
         }
 
 // new:table
@@ -101,6 +103,8 @@
         }
 
 // new:max_symbol
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
         ensures {
             result.max_symbol ≡ max_symbol × result.accuracy_log ≡ 0
             × length result.decode ≡ 0 × length result.symbol_counter ≡ 0 × length result.symbol_probabilities ≡ 0
@@ -115,6 +119,8 @@
         }
 
 // reinit_from
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
         ensures {
             self.new.max_symbol ≡ self.old.max_symbol × self.new.accuracy_log ≡ other.now.accuracy_log
             × self.new.decode ≡ other.now.decode × self.new.symbol_counter ≡ other.now.symbol_counter
@@ -164,19 +170,103 @@
         ensures rejected {
             max_log ≤ 9 → 8 * length source.now < 2 ^ usize_bits → 0 < length source.now →
             self.new.accuracy_log ≤ max_log → (e : _) → result ≡ Err e →
-            let ps = self.new.symbol_probabilities in
-            let total = 2 ^ self.new.accuracy_log in
-            let got = length ps in
-            specs.Counts ps ×
-            ((specs.points ps ≡ total × self.old.max_symbol + 1 < got
-               × e ≡ types.decoding-errors-FSETableError.TooManySymbols got
-               × ((i : ℕ) × specs.Prefix source.now total 0 i ps))
-            ⊎ (specs.points ps < total
-               × ((i : ℕ) × (requested : ℕ) ×
-                  let remaining = 8 * length source.now - i in
-                  ((specs.Prefix source.now total 0 i ps × requested ≡ specs.high (total - specs.points ps + 1))
-                  ⊎ (specs.Prefix source.now total 1 i ps × requested ≡ 2))
-                  × i ≤ 8 * length source.now × remaining < requested
-                  × e ≡ types.decoding-errors-FSETableError.GetBitsError
-                    (types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits requested remaining))))
+            specs.Rejected source.now self.new.accuracy_log self.old.max_symbol self.new.symbol_probabilities e
+        }
+
+// build_decoding_table
+        total_if {
+            length self.old.symbol_probabilities ≤ self.old.max_symbol + 1 →
+            specs.Normalized self.old.accuracy_log self.old.symbol_probabilities
+        }
+        panics_only_if {
+            (length self.old.symbol_probabilities ≤ self.old.max_symbol + 1 →
+             specs.Normalized self.old.accuracy_log self.old.symbol_probabilities) → ⊥
+        }
+        ensures failed { (e : _) → result ≡ Err e → self.new ≡ self.old }
+        ensures fixed {
+            self.new.accuracy_log ≡ self.old.accuracy_log × self.new.max_symbol ≡ self.old.max_symbol
+            × self.new.symbol_probabilities ≡ self.old.symbol_probabilities
+        }
+        ensures excess {
+            let got = length self.old.symbol_probabilities in
+            self.old.max_symbol + 1 < got →
+            self.new ≡ self.old × result ≡ Err (types.decoding-errors-FSETableError.TooManySymbols got)
+        }
+        ensures size {
+            length self.old.symbol_probabilities ≤ self.old.max_symbol + 1 →
+            specs.Normalized self.old.accuracy_log self.old.symbol_probabilities →
+            result ≡ Ok tt × length self.new.decode ≡ 2 ^ self.old.accuracy_log
+            × length self.new.symbol_counter ≡ length self.old.symbol_probabilities
+        }
+        ensures table {
+            length self.old.symbol_probabilities ≤ self.old.max_symbol + 1 →
+            specs.Normalized self.old.accuracy_log self.old.symbol_probabilities →
+            specs.Built self.old.accuracy_log self.old.symbol_probabilities self.new.decode self.new.symbol_counter
+        }
+
+// build_from_probabilities
+        total_if {
+            acc_log ≡ 0 ⊎ specs.Normalized acc_log probs.now ⊎ self.old.max_symbol + 1 < length probs.now
+        }
+        panics_only_if {
+            (acc_log ≡ 0 ⊎ specs.Normalized acc_log probs.now ⊎ self.old.max_symbol + 1 < length probs.now) → ⊥
+        }
+        ensures zero {
+            acc_log ≡ 0 →
+            self.new ≡ self.old × result ≡ Err types.decoding-errors-FSETableError.AccLogIsZero
+        }
+        ensures loaded {
+            0 < acc_log →
+            self.new.max_symbol ≡ self.old.max_symbol × self.new.accuracy_log ≡ acc_log
+            × self.new.symbol_probabilities ≡ probs.now
+        }
+        ensures excess {
+            0 < acc_log → self.old.max_symbol + 1 < length probs.now →
+            self.new.decode ≡ self.old.decode × self.new.symbol_counter ≡ self.old.symbol_counter
+            × result ≡ Err (types.decoding-errors-FSETableError.TooManySymbols (length probs.now))
+        }
+        ensures table {
+            length probs.now ≤ self.old.max_symbol + 1 → specs.Normalized acc_log probs.now →
+            result ≡ Ok tt × specs.Built acc_log probs.now self.new.decode self.new.symbol_counter
+        }
+
+// build_decoder
+        total_if { 8 * length source.now < 2 ^ usize_bits × max_log ≤ 9 }
+        panics_only_if { 8 * length source.now < 2 ^ usize_bits → max_log ≤ 9 → ⊥ }
+        ensures fixed { self.new.max_symbol ≡ self.old.max_symbol }
+        ensures ready {
+            max_log ≤ 9 → 8 * length source.now < 2 ^ usize_bits →
+            (used : ℕ) → result ≡ Ok used →
+            let l = self.new.accuracy_log in let ps = self.new.symbol_probabilities in
+            l ≤ max_log × 0 < used × used ≤ length source.now
+            × length ps ≤ self.old.max_symbol + 1 × specs.Normalized l ps
+            × specs.Built l ps self.new.decode self.new.symbol_counter
+            × ((i : ℕ) × specs.Prefix source.now (2 ^ l) 0 i ps × used ≡ (i + 7) / 8)
+        }
+        ensures retained {
+            (e : _) → result ≡ Err e →
+            self.new.decode ≡ self.old.decode × self.new.symbol_counter ≡ self.old.symbol_counter
+        }
+        ensures empty {
+            length source.now ≡ 0 →
+            let requested : ℕ = 4 in let remaining : ℕ = 0 in
+            self.new.accuracy_log ≡ 0 × length self.new.symbol_probabilities ≡ 0
+            × result ≡ Err (types.decoding-errors-FSETableError.GetBitsError
+                (types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits requested remaining))
+        }
+        ensures header {
+            0 < length source.now → 8 * length source.now < 2 ^ usize_bits →
+            self.new.accuracy_log ≡ 5 + specs.forward_bits source.now 0 4
+        }
+        ensures large {
+            0 < length source.now → 8 * length source.now < 2 ^ usize_bits →
+            let log = 5 + specs.forward_bits source.now 0 4 in
+            max_log < log → length self.new.symbol_probabilities ≡ 0
+            × (let got = log in let max = max_log in
+              result ≡ Err (types.decoding-errors-FSETableError.AccLogTooBig got max))
+        }
+        ensures rejected {
+            max_log ≤ 9 → 8 * length source.now < 2 ^ usize_bits → 0 < length source.now →
+            self.new.accuracy_log ≤ max_log → (e : _) → result ≡ Err e →
+            specs.Rejected source.now self.new.accuracy_log self.old.max_symbol self.new.symbol_probabilities e
         }

@@ -1,5 +1,11 @@
+use Rattle.ruzstd.types as row_types
+from Prim.Native.Nat use suc, zero
+from native.List use get_or, drop
+from native.Bool use leb, eqb
+from std.Bool use cond
 from Prim.Native.Nat use log2, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌, ◌<◌
 from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
 from native.List use length, replicate
 from std.List use List, [], ◌∷◌, ◌++◌
 from RattleIntegers.Integer use ℤ, magnitude, ◌≤ℤ◌, negsuc, pos as int_of_nat, ◌-ℤ◌
@@ -26,3 +32,127 @@ points (p ∷ ps) = magnitude p + points ps
 abbrev pub Counts : List ℤ → Type 0
 Counts [] = Unit
 Counts (p ∷ ps) = (negsuc 0 ≤ℤ p) × Counts ps
+
+abbrev pub Normalized : ℕ → List ℤ → Type 0
+Normalized l ps = (5 ≤ l) × (l ≤ 9) × (points ps ≡ 2 ^ l) × Counts ps
+
+abbrev pub ordinary : List ℤ → ℕ
+ordinary [] = 0
+ordinary (int_of_nat k ∷ xs) = k + ordinary xs
+ordinary (negsuc k ∷ xs) = ordinary xs
+
+abbrev pub rare : List ℤ → ℕ
+rare [] = 0
+rare (int_of_nat k ∷ xs) = rare xs
+rare (negsuc k ∷ xs) = 1 + rare xs
+
+
+-- The step is odd. These are its multiplicative inverses for the
+-- supported sizes, so order starts at zero and advances by one.
+abbrev pub inverse_step : ℕ → ℕ
+inverse_step n = cond (leb n 32) 7 (cond (leb n 64) 3
+    (cond (leb n 128) 91 (cond (leb n 256) 11 363)))
+
+abbrev pub order : ℕ → ℕ → ℕ
+order n p = (p * inverse_step n) % n
+
+abbrev pub countdown : ℕ → ℕ → ℕ
+countdown n p = n - 1 - (p * inverse_step n + n - 1) % n
+
+abbrev pub Row : Type 0
+Row = row_types.fse-fse_decoder-Entry
+
+abbrev pub entry_at : List Row → ℕ → Row
+entry_at ds j = get_or ds j (record { symbol = 0; num_bits = 0; base_line = 0; })
+
+abbrev pub positive : ℤ → ℕ
+positive (int_of_nat n) = n
+positive (negsuc k) = 0
+
+abbrev pub frequency : List ℤ → ℕ → ℕ
+frequency ps i = positive (get_or ps i (int_of_nat 0))
+
+-- The histogram is equality of weighted sums for any symbol weights.
+-- Taking all weights equal to one counts slots. Taking an indicator
+-- counts occurrences of that particular symbol.
+abbrev pub one : ℕ → ℕ
+one _ = 1
+
+abbrev pub indicator : ℕ → ℕ → ℕ
+indicator s j = cond (eqb s j) 1 0
+
+abbrev pub owed : List ℤ → (ℕ → ℕ) → ℕ → ℕ
+owed ps h zero = 0
+owed ps h (suc i) = owed ps h i + frequency ps i * h i
+
+abbrev pub tally : ℕ → ℕ → List Row → (ℕ → ℕ) → ℕ → ℕ
+tally n r ds h zero = 0
+tally n r ds h (suc j) =
+    tally n r ds h j + cond (leb (order n j + 1) r) (h (entry_at ds j).symbol) 0
+
+-- Returning to zero after the first write denotes one full cycle.
+abbrev pub frontier : ℕ → ℕ → ℕ → ℕ
+frontier n p used = cond (leb used 0) 0 (cond (leb p 0) n (order n p))
+
+-- Rank each ordinary slot by counting all earlier low positions in
+-- spread order. The interval for a symbol starts after all its
+-- predecessors' positive counts. The count ignores row contents.
+abbrev pub Ordered : ℕ → ℕ → ℕ → List Row → List ℤ → Type 0
+Ordered n b r ds ps = (j : ℕ) → j < b → order n j < r →
+    let s = (entry_at ds j).symbol in let slot = tally n (order n j) [] one b in
+    s < length ps × owed ps one s ≤ slot × slot < owed ps one s + frequency ps s
+
+abbrev pub Spread : ℕ → ℕ → ℕ → List Row → List ℤ → ℕ → ℕ → Type 0
+Spread n b p ds ps i c =
+    let used = owed ps one i + c in
+    (used ≡ 0 → p ≡ 0) × (used ≤ b) ×
+    ((h : ℕ → ℕ) → tally n (frontier n p used) ds h b ≡ owed ps h i + c * h i)
+    × Ordered n b (frontier n p used) ds ps
+
+-- The final pass enumerates the low part in physical order. Its
+-- counters are exactly the frequencies seen before the current row.
+abbrev pub Account : ℕ → ℕ → ℕ → List Row → List ℤ → List ℕ → Type 0
+Account n b j ds ps cs = (s : ℕ) →
+    tally n n ds (indicator s) b ≡ frequency ps s
+    × tally n n ds (indicator s) j ≡ get_or cs s 0
+
+abbrev pub Legal : ℕ → ℕ → ℕ → List Row → List ℤ → List ℕ → Type 0
+Legal n b j ds ps cs =
+    let s = (entry_at ds j).symbol in
+    j < b → s < length ps × get_or ps s (int_of_nat 0) ≡ int_of_nat (frequency ps s)
+    × Distribution n (frequency ps s) (get_or cs s 0)
+
+-- Minus-one probabilities appear above the ordinary part in descending
+-- physical positions. Their following rank counts later rare symbols.
+abbrev pub Reserved : ℕ → ℕ → ℕ → List Row → List ℤ → Type 0
+Reserved n l b ds ps = (j : ℕ) → b ≤ j → j < n →
+    let v = entry_at ds j in let s = v.symbol in
+    s < length ps × get_or ps s (int_of_nat 0) ≡ negsuc 0
+    × j ≡ ordinary ps + rare (drop (suc s) ps)
+    × v.num_bits ≡ l × v.base_line ≡ 0
+
+-- The width and baseline use the number of earlier rows with this
+-- symbol in physical order, independently of the spread order.
+abbrev pub Finished : ℕ → ℕ → List Row → List ℤ → Type 0
+Finished n upto ds ps = (j : ℕ) → j < upto →
+    let v = entry_at ds j in let s = v.symbol in
+    let rank = tally n n ds (indicator s) j in let count = frequency ps s in
+    s < length ps × Distribution n count rank
+    × v.num_bits ≡ width n (count + rank)
+    × v.base_line + n ≡ (count + rank) * 2 ^ v.num_bits
+    × v.num_bits ≤ 9 × v.base_line + 2 ^ v.num_bits ≤ n
+
+-- This consequence of construction is the precondition on every
+-- subsequent transition, independent of where the reader is stopped.
+abbrev pub SafeRow : ℕ → Row → Type 0
+SafeRow n v = v.num_bits ≤ 9 × v.base_line + 2 ^ v.num_bits ≤ n
+
+abbrev pub SafeRows : List Row → Type 0
+SafeRows ds = (j : ℕ) (d : Row) → j < length ds → SafeRow (length ds) (get_or ds j d)
+
+abbrev pub Built : ℕ → List ℤ → List Row → List ℕ → Type 0
+Built l ps ds cs =
+    let n = 2 ^ l in let b = ordinary ps in
+    length ds ≡ n × length cs ≡ length ps × b ≤ n × TableSize n
+    × Ordered n b n ds ps × Reserved n l b ds ps × Finished n b ds ps × Account n b b ds ps cs
+    × SafeRows ds

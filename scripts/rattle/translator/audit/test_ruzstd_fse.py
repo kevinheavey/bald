@@ -9,6 +9,7 @@ import unittest
 import ruzstd_fse_cases as fse
 import ruzstd_fse_frames as frames
 import ruzstd_fse_source as source
+from ruzstd_fse_mutations import MUTATIONS
 
 
 class FSE(unittest.TestCase):
@@ -135,15 +136,42 @@ class FSE(unittest.TestCase):
                     source.propagation(path)
                 self.assertEqual(path.read_text(), invalid)
 
+    def test_spread_order_and_countdown(self):
+        for n, inverse in zip((32, 64, 128, 256, 512), (7, 3, 91, 11, 363), strict=True):
+            step = n // 2 + n // 8 + 3
+            positions = [i * step % n for i in range(n)]
+            self.assertEqual([p * inverse % n for p in positions], list(range(n)))
+            measure = [n - 1 - (p * inverse + n - 1) % n for p in positions]
+            self.assertEqual(measure, [0, *range(n - 1, 0, -1)])
+            for b in (0, 1, n // 2 - 1, n - 1, n):
+                # b ordinary slots, one symbol per reserved slot up to u8::MAX.
+                if n - b > 255:
+                    continue
+                probs = ([b] if b else []) + [-1] * (n - b)
+                rows = list(fse.spread(n.bit_length() - 1, probs))
+                self.assertEqual([s for s, _, _ in rows[b:]], list(range(len(probs) - 1, int(bool(b)) - 1, -1)))
+                self.assertTrue(all(width == n.bit_length() - 1 and base == 0 for _, width, base in rows[b:]))
+        self.assertEqual(len(MUTATIONS), 71)
+        self.assertEqual(len({(a, b) for a, b, _ in MUTATIONS}), len(MUTATIONS))
+
     def test_signatures_and_contracts(self):
         code = ""
         for section in (source.MODULE / "Contracts.rt.in").read_text().strip().split("\n\n"):
             name, _, param = section.splitlines()[0][3:].partition(":")
             code += f"    pub fn {name}({param}) {{\n        work();\n    }}\n"
+        direct = "    pub fn build_from_probabilities() {"
+        multiline = ("    pub fn build_from_probabilities(\n        &mut self,\n"
+                     "        acc_log: u8,\n        probs: &[i32],\n    ) -> Result<(), FSETableError> {")
+        self.assertIn(direct, code)
+        code = code.replace(direct, multiline)
         annotated = source.annotate(code)
+        self.assertEqual(annotated.count("total_if {"), 14)
+        self.assertIn(multiline[:-2] + "\n        total_if", annotated)
         self.assertEqual(annotated.count("work();"), code.count("work();"))
         self.assertEqual(annotated.count("fn new("), 2)
-        for bad in (code.replace("new(table", "new(aside"), code + code):
+        missing = code.replace("new(table", "new(aside")
+        duplicate = code.replace(multiline, multiline + "\n" + direct)
+        for bad in (missing, code + code, duplicate):
             with self.assertRaises(ValueError):
                 source.annotate(bad)
 

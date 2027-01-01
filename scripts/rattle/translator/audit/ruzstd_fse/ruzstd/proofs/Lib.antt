@@ -2,20 +2,26 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.ruzstd.crate.needs as needs
-from Rattle.ruzstd.specs use TableSize, Distribution, high, width
+from Rattle.ruzstd.specs use TableSize, Distribution, high, width, Counts, points, Prefix, Field,
+    begin as begin_table, count as add_count, skip as add_run, Normalized, rare, ordinary, order, countdown,
+    Row, entry_at, frequency, one, indicator, owed, tally, frontier, Spread, Account, Legal,
+    Reserved, Finished, Ordered, SafeRows
+from RattleLanguage.Target use address_space
+from RattleGenerated.Prelude use Some
 from Prim.Native.Nat use log2, ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
 from std.Path use ◌≡◌, refl
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use cond
+from native.Bool use leb
 from native.Bits use log2_self-le, lt-log2_self, bit_and-two-pow-sub-one
 from native.Bits use two-pow-pos, two-pow-le-two-pow, two-pow-lt-two-pow
 from native.Nat use mul-lt-mul_of_pos_right, add-mul, pow-add, add-mul-div_right, mod-lt, mul-le-mul_right
-from native.List use get_elem?-eq-get_or
-from Rattle.ruzstd.specs use Counts, points, Prefix, Field, forward_bits,
-    begin as begin_table, count as add_count, skip as add_run
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same,
+    get_or-replicate, get_or-eq_default, set, take_of_length-le, take, drop, drop_of_length-le,
+    replicate, length, lengths
 from RattleIntegers.Integer use ℤ, magnitude, pos as int_of_nat, negsuc, ◌≤ℤ◌
-from native.List use get_or, take_of_length-le, take, replicate, length
 from std.List use List, [], ◌∷◌, ◌++◌
 from Rattle.core.specs.Traits.Clone use all_equal, Appends, Equal, or_itself
-from std.Logic use inl, inr
 
 -- FSE state bounds
 width_bound : (n : ℕ) → 0 < n → n ≤ 1023 → log2 n ≤ 9
@@ -354,3 +360,522 @@ fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-preser
             grind (fill_zero ys skip.borrow-resize.new skip.skip_amount.result) in
         grind (fill_zero ys skip.borrow-resize.new skip.skip_amount.result)
     ]
+
+-- Place all counts of minus one in descending order at the top.
+masses : (ps : List ℤ) → Counts ps → points ps ≡ ordinary ps + rare ps
+masses [] normal = refl
+masses (int_of_nat x ∷ xs) normal = grind (masses xs normal.1)
+masses (negsuc k ∷ xs) normal = grind (masses xs normal.1)
+
+rare_step : (ps : List ℤ) → (i : ℕ) → (p : ℤ) → Counts ps → get_elem? ps i ≡ Some p →
+    (p ≡ negsuc 0 × rare (drop i ps) ≡ rare (drop (suc i) ps) + 1)
+    ⊎ ((p ≡ negsuc 0 → ⊥) × rare (drop i ps) ≡ rare (drop (suc i) ps))
+rare_step [] i p c found = grind
+rare_step (int_of_nat n ∷ xs) zero p c found = inr grind
+rare_step (negsuc n ∷ xs) zero p c found = inl grind
+rare_step (x ∷ xs) (suc i) p c found = rare_step xs i p c.1 found
+
+ordinary_bound : (ps : List ℤ) → (i : ℕ) → (p : ℤ) → get_elem? ps i ≡ Some p →
+    int_of_nat 0 ≤ℤ p → magnitude p ≤ ordinary ps
+ordinary_bound [] i p found nn = grind
+ordinary_bound (int_of_nat n ∷ xs) zero p found nn = grind
+ordinary_bound (negsuc n ∷ xs) zero p found nn = grind
+ordinary_bound (int_of_nat n ∷ xs) (suc i) p found nn = grind (ordinary_bound xs i p found nn)
+ordinary_bound (negsuc n ∷ xs) (suc i) p found nn = ordinary_bound xs i p found nn
+
+size_bound : (l n : ℕ) → 5 ≤ l → l ≤ 9 → n ≡ 2 ^ l → TableSize n
+size_bound l n lo hi is = grind (power_width n l is, two-pow-le-two-pow 5 l, two-pow-le-two-pow l 9)
+reserve_one : (n l b j : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) →
+    Reserved n l (suc b) ds ps → length ds ≡ n → b < n → v.symbol ≡ j →
+    j < length ps → get_or ps j (int_of_nat 0) ≡ negsuc 0 →
+    b ≡ ordinary ps + rare (drop (suc j) ps) → v.num_bits ≡ l → v.base_line ≡ 0 →
+    Reserved n l b (set ds b v) ps
+reserve_one n l b j ds ps v prev len inside sym good neg loc bits base idx ge lt =
+    grind (prev idx, get_or-set-ne, get_or-set_same)
+
+preserve_high : (n l b j : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) →
+    Reserved n l b ds ps → j < b → Reserved n l b (set ds j v) ps
+preserve_high n l b j ds ps v prev lt idx ge inside = grind (get_or-set-ne, prev idx ge inside)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-init k ok =
+    let t = k.args.self.old in
+    let n = k.table_size.result in
+    let correct : Normalized t.accuracy_log t.symbol_probabilities → n ≡ 2 ^ t.accuracy_log =
+        λ normal. grind (two-pow-le-two-pow t.accuracy_log 9) in
+    grind (size_bound t.accuracy_log n, masses t.symbol_probabilities, default_tactic)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-sub-negative_idx-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-sub-negative_idx-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-sub-negative_idx-allowed k bad ok =
+    let ps = k.args.self.old.symbol_probabilities in
+    let i = k.loop-symbol.symbol in
+    let p = k.element-value.value in
+    let split = rare_step ps i p grind grind in
+    grind (default_tactic)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-symbol-preserved k ok =
+    let ps = k.args.self.old.symbol_probabilities in
+    let i = k.loop-symbol.symbol in
+    let p = k.element-value.value in
+    let split = rare_step ps i p grind grind in
+    let index : (i + 1) % address_space k.target ≡ suc i = grind in
+    elim k.if-deref-eq.branch [
+      | inl equal ↦
+        let n = k.table_size.result in let b = equal.negative_idx.result in
+        let found = get_elem?-eq-get_or ps (int_of_nat 0) {n = i} grind in
+        let backward : suc b ≡ k.loop-symbol.negative_idx = grind in
+        let symbol_ok : equal.borrow-entry.new.symbol ≡ i = grind in
+        let width_ok : equal.borrow-entry.new.num_bits ≡ k.args.self.old.accuracy_log = grind in
+        let update = reserve_one n k.args.self.old.accuracy_log b i k.loop-symbol.self-decode ps equal.borrow-entry.new
+            grind grind grind symbol_ok grind grind grind width_ok grind in
+        grind (default_tactic)
+      | inr other ↦ grind (default_tactic)
+    ]
+
+-- Spread ordinary symbols using the permutation for this table size.
+abbrev Sizes : ℕ → Type 0
+Sizes n = (n ≡ 32 ⊎ n ≡ 64 ⊎ n ≡ 128 ⊎ n ≡ 256 ⊎ n ≡ 512)
+
+sizes : (l n : ℕ) → 5 ≤ l → l ≤ 9 → n ≡ 2 ^ l → Sizes n
+sizes l n low high eq = grind (two-pow-le-two-pow l 5, two-pow-le-two-pow 5 l,
+    two-pow-le-two-pow l 6, two-pow-le-two-pow 6 l, two-pow-le-two-pow l 7, two-pow-le-two-pow 7 l,
+    two-pow-le-two-pow l 8, two-pow-le-two-pow 8 l, two-pow-le-two-pow l 9, two-pow-le-two-pow 9 l)
+
+advance : (n p q : ℕ) → Sizes n → p < n → q ≡ (p + n / 2 + n / 8 + 3) % n →
+    (0 < p → countdown n q < countdown n p) ×
+    ((q ≡ 0 × order n p + 1 ≡ n) ⊎ (0 < q × order n q ≡ order n p + 1))
+advance n p q (inl z) small step = grind
+advance n p q (inr (inl z)) small step = grind
+advance n p q (inr (inr (inl z))) small step = grind
+advance n p q (inr (inr (inr (inl z)))) small step = grind
+advance n p q (inr (inr (inr (inr z)))) small step = grind
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-smaller {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-smaller-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-smaller k ok =
+    let n = k.table_size.result in
+    let p = k.loop-position.position in
+    let q = k.next_position-position-2.result in
+    let ps = k.args.self.old.symbol_probabilities in
+    let step = advance n p q (sizes k.args.self.old.accuracy_log n grind grind grind) grind grind in
+    let lower = ordinary_bound ps k.loop-idx.idx k.element-value-2.value grind grind in
+    grind
+
+order_zero : (n : ℕ) → Sizes n → order n 0 ≡ 0
+order_zero n z = grind
+
+order_bound : (n j : ℕ) → Sizes n → order n j < n
+order_bound n j (inl a) = grind
+order_bound n j (inr (inl a)) = grind
+order_bound n j (inr (inr (inl a))) = grind
+order_bound n j (inr (inr (inr (inl a)))) = grind
+order_bound n j (inr (inr (inr (inr a)))) = grind
+
+unique_order : (n p j : ℕ) → Sizes n → j < n → p < n → order n j ≡ order n p → j ≡ p
+unique_order n p j (inl a) lo hi eq = grind
+unique_order n p j (inr (inl a)) lo hi eq = grind
+unique_order n p j (inr (inr (inl a))) lo hi eq = grind
+unique_order n p j (inr (inr (inr (inl a)))) lo hi eq = grind
+unique_order n p j (inr (inr (inr (inr a)))) lo hi eq = grind
+
+no_writes : (n b : ℕ) (ds : List Row) (h : ℕ → ℕ) → tally n 0 ds h b ≡ 0
+no_writes n zero ds h = grind
+no_writes n (suc j) ds h = grind (no_writes n j ds h)
+
+full_count : (n b : ℕ) (ds : List Row) → Sizes n → b ≤ n → tally n n ds one b ≡ b
+full_count n zero ds size small = grind
+full_count n (suc j) ds size small = grind (full_count n j ds size grind, order_bound n j size)
+
+ordinary_step : (ps : List ℤ) (j : ℕ) → j < length ps →
+    ordinary (drop j ps) ≡ frequency ps j + ordinary (drop (suc j) ps)
+ordinary_step [] j lt = grind
+ordinary_step (int_of_nat x ∷ xs) zero lt = grind
+ordinary_step (negsuc x ∷ xs) zero lt = grind
+ordinary_step (x ∷ xs) (suc j) lt = ordinary_step xs j grind
+
+total_charge : (ps : List ℤ) (j : ℕ) → j ≤ length ps →
+    owed ps one j + ordinary (drop j ps) ≡ ordinary ps
+total_charge ps zero le = grind
+total_charge ps (suc j) le = grind (total_charge ps j grind, ordinary_step ps j le)
+
+partial_count : (n b r : ℕ) (ds : List Row) → tally n r ds one b ≤ b
+partial_count n zero r ds = grind
+partial_count n (suc j) r ds = grind (partial_count n j r ds)
+
+missing_count : (n b p : ℕ) (ds : List Row) → p < b → tally n (order n p) ds one b < b
+missing_count n zero p ds lt = grind
+missing_count n (suc j) p ds lt =
+    grind (missing_count n j p ds, partial_count n j (order n p) ds)
+
+-- Each step adds just one row to the weighted histogram. A step
+-- past the high-end negative probabilities leaves it unchanged.
+write_point : (n b p : ℕ) (ds : List Row) (v : Row) (h : ℕ → ℕ) →
+    Sizes n → b ≤ n → p < n → length ds ≡ n →
+    tally n (order n p + 1) (set ds p v) h b ≡
+        tally n (order n p) ds h b + cond (leb (p + 1) b) (h v.symbol) 0
+write_point n zero p ds v h size le lt len = grind
+write_point n (suc j) p ds v h size le lt len =
+    let before = write_point n j p ds v h size grind lt len in
+    let inject = unique_order n p j size grind lt in
+    grind (get_or-set-ne, get_or-set_same)
+
+skip_point : (n b p : ℕ) (ds : List Row) (h : ℕ → ℕ) → Sizes n → b ≤ p → p < n →
+    tally n (order n p + 1) ds h b ≡ tally n (order n p) ds h b
+skip_point n zero p ds h size le lt = grind
+skip_point n (suc j) p ds h size le lt =
+    let before = skip_point n j p ds h size grind lt in
+    let inject = unique_order n p j size grind lt in
+    grind
+
+-- Reaching a full cycle consumes all ordinary slots.
+before_wrap : (n b p : ℕ) (ds : List Row) (ps : List ℤ) (i c : ℕ) →
+    Sizes n → b ≤ n → Spread n b p ds ps i c → owed ps one i + c < b →
+    frontier n p (owed ps one i + c) ≡ order n p
+before_wrap n b p ds ps i c size le spread lt =
+    grind (spread.2 one, full_count n b ds size le, order_zero n size)
+
+after_wrap : (n b p : ℕ) (ds : List Row) (ps : List ℤ) (i c : ℕ) →
+    Sizes n → b ≤ n → Spread n b p ds ps i c → p < b → owed ps one i + c ≡ b →
+    frontier n p (owed ps one i + c) ≡ n
+after_wrap n b p ds ps i c size le spread lt eq =
+    grind (spread.2 one, missing_count n b p ds lt)
+
+next_rank : (n p q used : ℕ) → Sizes n → p < n → q ≡ (p + n / 2 + n / 8 + 3) % n →
+    0 < used → frontier n q used ≡ order n p + 1
+next_rank n p q used size lt step some_used = grind (advance n p q size lt step)
+
+unweighted : (n r b : ℕ) (ds : List Row) → tally n r ds one b ≡ tally n r [] one b
+unweighted n r zero ds = grind
+unweighted n r (suc k) ds = grind (unweighted n r k ds)
+
+order_write : (n b p q : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) (i c : ℕ) →
+    Sizes n → b ≤ n → p < b → length ds ≡ n → v.symbol ≡ i →
+    Spread n b p ds ps i c → frontier n p (owed ps one i + c) ≡ order n p →
+    frontier n q (owed ps one i + suc c) ≡ order n p + 1 →
+    i < length ps → c < frequency ps i →
+    Ordered n b (frontier n q (owed ps one i + suc c)) (set ds p v) ps
+order_write n b p q ds ps v i c size le lt len symbol spread old new mem inside j low before =
+    let inject = unique_order n p j size grind grind in
+    let count = unweighted n (order n p) b ds in
+    grind (spread.2 one, spread.3 j low, get_or-set-ne, get_or-set_same)
+
+order_skip : (n b p q : ℕ) (ds : List Row) (ps : List ℤ) (i c : ℕ) →
+    Sizes n → 0 < b → b ≤ p → p < n → Spread n b p ds ps i c →
+    frontier n q (owed ps one i + c) ≡ order n p + 1 →
+    Ordered n b (frontier n q (owed ps one i + c)) ds ps
+order_skip n b p q ds ps i c size nonempty skip lt spread next j low before =
+    let inject = unique_order n p j size grind lt in
+    grind (spread.3 j low)
+
+order_all : (n b p : ℕ) (ds : List Row) (ps : List ℤ) →
+    Sizes n → b ≤ n → b ≡ ordinary ps → (0 < b → p < b) →
+    Spread n b p ds ps (length ps) 0 → Ordered n b n ds ps
+order_all n b p ds ps size le limit lt spread j low earlier =
+    let used = total_charge ps (length ps) grind in
+    let charged : owed ps one (length ps) + 0 ≡ b = grind (drop_of_length-le) in
+    let full = after_wrap n b p ds ps (length ps) 0 size le spread (lt grind) charged in
+    grind (spread.3 j low)
+
+order_same : (n b j : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) →
+    j < n → n ≡ length ds → v.symbol ≡ (entry_at ds j).symbol →
+    Ordered n b n ds ps → Ordered n b n (set ds j v) ps
+order_same n b j ds ps v inside len same order_before k low before =
+    grind (order_before k low before, get_or-set-ne, get_or-set_same)
+
+fill_one : (n b p q : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) (i c : ℕ) →
+    Sizes n → b ≤ n → p < b → length ds ≡ n → v.symbol ≡ i →
+    q ≡ (p + n / 2 + n / 8 + 3) % n → Spread n b p ds ps i c → owed ps one i + c < b →
+    i < length ps → c < frequency ps i → Spread n b q (set ds p v) ps i (suc c)
+fill_one n b p q ds ps v i c size le lt len symbol step spread more mem inside =
+    let old = before_wrap n b p ds ps i c size le spread more in
+    let new = next_rank n p q (owed ps one i + suc c) size grind step grind in
+    (λ empty. grind, grind, λ h.
+        let write = write_point n b p ds v h size le grind len in
+        grind (spread.2 h, add-mul c 1 (h i)),
+     order_write n b p q ds ps v i c size le lt len symbol spread old new mem inside)
+
+skip_rare : (n b p q : ℕ) (ds : List Row) (ps : List ℤ) (i c : ℕ) →
+    Sizes n → 0 < b → b ≤ p → p < n →
+    q ≡ (p + n / 2 + n / 8 + 3) % n → Spread n b p ds ps i c →
+    Spread n b q ds ps i c
+skip_rare n b p q ds ps i c size nonempty skip lt step spread =
+    let next = next_rank n p q (owed ps one i + c) size lt step grind in
+    (λ empty. grind, grind, λ h. grind (spread.2 h, skip_point n b p ds h size skip lt),
+     order_skip n b p q ds ps i c size nonempty skip lt spread next)
+
+next_symbol : (n b p : ℕ) (ds : List Row) (ps : List ℤ) (i c : ℕ) →
+    Spread n b p ds ps i c → frequency ps i ≡ c → Spread n b p ds ps (suc i) 0
+next_symbol n b p ds ps i c spread done =
+    (λ empty. grind, grind, λ h. grind (spread.2 h),
+     λ j low before. grind (spread.3 j low))
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-init k ok =
+    let t = k.args.self.old in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let ds = k.loop-symbol.self-decode in
+    let empty : Spread n b 0 ds t.symbol_probabilities 0 0 =
+        (λ z. grind, grind, λ h. grind (no_writes n b ds h), λ j low before. grind) in
+    grind (drop_of_length-le)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved k ok =
+    let t = k.args.self.old in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let i = k.loop-idx.idx in
+    let ps = t.symbol_probabilities in
+    let p = k.loop-idx.position in
+    let unused = get_elem?-eq-get_or ps (int_of_nat 0) {n = i} grind in
+    let at : (i + 1) % address_space k.target ≡ suc i = grind in
+    let keep = next_symbol n b p k.loop-idx.self-decode ps i 0 grind grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-self-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-self-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-self-init k ok =
+    let ps = k.args.self.old.symbol_probabilities in
+    let lower = ordinary_bound ps k.loop-idx.idx k.element-value-2.value grind grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-init k ok =
+    let t = k.args.self.old in
+    let ps = t.symbol_probabilities in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let i = k.loop-idx.idx in
+    let p = k.loop-self.position in
+    let c = magnitude k.loop-self.for-counter in
+    let size = sizes t.accuracy_log n grind grind grind in
+    let charged = total_charge ps i grind in
+    let more = ordinary_step ps i grind in
+    let each = get_elem?-eq-get_or ps (int_of_nat 0) {n = i} grind in
+    let keep = preserve_high n t.accuracy_log b p k.loop-self.self-decode ps k.borrow-entry-2.new grind grind in
+    let written : k.borrow-entry-2.new.symbol ≡ i = grind in
+    let destination : k.next_position-position.result ≡ (p + n / 2 + n / 8 + 3) % n = grind in
+    let step = fill_one n b p k.next_position-position.result k.loop-self.self-decode ps k.borrow-entry-2.new i c
+        size grind grind grind written destination grind grind grind grind in
+    grind (default_tactic)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-position-preserved k ok =
+    let t = k.args.self.old in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let p = k.loop-position.position in
+    let size = sizes t.accuracy_log n grind grind grind in
+    let move : k.next_position-position-2.result ≡ (p + n / 2 + n / 8 + 3) % n = grind in
+    let step = skip_rare n b p k.next_position-position-2.result k.borrow-deref_mut-2.new
+        t.symbol_probabilities k.loop-idx.idx (suc (magnitude k.loop-self.for-counter))
+        size grind grind grind move (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved-2 {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved-2-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-preserved-2 k ok =
+    let ps = k.args.self.old.symbol_probabilities in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let i = k.loop-idx.idx in
+    let each = get_elem?-eq-get_or ps (int_of_nat 0) {n = i} grind in
+    let at : (i + 1) % address_space k.target ≡ suc i = grind in
+    let finish = next_symbol n b k.loop-self.position k.loop-self.self-decode ps i
+        (magnitude k.loop-self.for-counter) grind grind in
+    grind
+
+-- Each row in the last loop has a positive frequency. The count
+-- already visited is strictly less than that frequency.
+owed_at : (ps : List ℤ) (s i : ℕ) →
+    owed ps (indicator s) i ≡ cond (leb (s + 1) i) (frequency ps s) 0
+owed_at ps s zero = grind
+owed_at ps s (suc i) = grind (owed_at ps s i)
+
+full_owed : (ps : List ℤ) (s : ℕ) → owed ps (indicator s) (length ps) ≡ frequency ps s
+full_owed ps s = grind (owed_at ps s (length ps), get_or-eq_default ps (int_of_nat 0) {n = s})
+
+zero_store : (old cs : List ℕ) (n : ℕ) → old ≡ [] →
+    Appends (or_itself Equal) (take n old) (replicate (n - length old) 0) cs →
+    (s : ℕ) → get_or cs s 0 ≡ 0
+zero_store old cs n cleared (clones, copy, is) s =
+    let e = all_equal {A = ℕ} {R = or_itself Equal} (λ x y h. grind) _ clones copy in
+    grind (get_or-replicate {A = ℕ} 0 0 {i = s} n, get_or-eq_default cs 0 {n = s}, lengths)
+
+start_account : (n b p : ℕ) (ds : List Row) (ps : List ℤ) (cs : List ℕ) →
+    Sizes n → b ≤ n → b ≡ ordinary ps → (0 < b → p < b) →
+    Spread n b p ds ps (length ps) 0 → ((s : ℕ) → get_or cs s 0 ≡ 0) →
+    Account n b 0 ds ps cs
+start_account n b p ds ps cs size le limit lt spread empty s =
+    let used = total_charge ps (length ps) grind in
+    let charged : owed ps one (length ps) + 0 ≡ b = grind (drop_of_length-le) in
+    let full : 0 < b → frontier n p (owed ps one (length ps) + 0) ≡ n =
+        λ nonzero. after_wrap n b p ds ps (length ps) 0 size le spread (lt nonzero) charged in
+    grind (full_owed ps s, spread.2 (indicator s), empty s)
+
+tally_le : (n b j : ℕ) (ds : List Row) (h : ℕ → ℕ) → j ≤ b →
+    tally n n ds h j ≤ tally n n ds h b
+tally_le n zero j ds h le = grind
+tally_le n (suc b) j ds h le = grind (tally_le n b j ds h)
+
+tally_bound : (n b s : ℕ) (ds : List Row) → tally n n ds (indicator s) b ≤ b
+tally_bound n zero s ds = grind
+tally_bound n (suc j) s ds = grind (tally_bound n j s ds)
+
+ranked : (n b j s : ℕ) (ds : List Row) (ps : List ℤ) (cs : List ℕ) →
+    TableSize n → Sizes n → b ≤ n → j < b → Account n b j ds ps cs →
+    (entry_at ds j).symbol ≡ s →
+    s < length ps × get_or ps s (int_of_nat 0) ≡ int_of_nat (frequency ps s)
+    × Distribution n (frequency ps s) (get_or cs s 0)
+ranked n b j s ds ps cs table size le lt counted is =
+    let visible = order_bound n j size in
+    let through = tally_le n b (suc j) ds (indicator s) lt in
+    let more : get_or cs s 0 < frequency ps s = grind (counted s) in
+    let small : s < length ps = grind (get_or-eq_default ps (int_of_nat 0) {n = s}) in
+    let bound = tally_bound n b s ds in
+    grind (counted s)
+
+same_symbols : (n b j : ℕ) (ds : List Row) (v : Row) (h : ℕ → ℕ) →
+    j < length ds → v.symbol ≡ (entry_at ds j).symbol →
+    tally n n (set ds j v) h b ≡ tally n n ds h b
+same_symbols n zero j ds v h lt same = grind
+same_symbols n (suc k) j ds v h lt same =
+    grind (same_symbols n k j ds v h lt same, get_or-set-ne, get_or-set_same)
+
+advance_account : (n b j : ℕ) (ds : List Row) (ps : List ℤ) (cs : List ℕ) (v : Row) →
+    Sizes n → length ds ≡ n → j < n → v.symbol ≡ (entry_at ds j).symbol →
+    v.symbol < length cs → Account n b j ds ps cs →
+    Account n b (suc j) (set ds j v) ps (set cs v.symbol (get_or cs v.symbol 0 + 1))
+advance_account n b j ds ps cs v size len lt same inside counted s =
+    let before = counted s in
+    let total = same_symbols n b j ds v (indicator s) grind same in
+    let lower = same_symbols n (suc j) j ds v (indicator s) grind same in
+    grind (order_bound n j size, get_or-set-ne, get_or-set_same)
+
+legal : (n b j : ℕ) (ds : List Row) (ps : List ℤ) (cs : List ℕ) →
+    TableSize n → Sizes n → b ≤ n → Account n b j ds ps cs → Legal n b j ds ps cs
+legal n b j ds ps cs table size le account lt =
+    ranked n b j (entry_at ds j).symbol ds ps cs table size le lt account refl
+finish_row : (n j : ℕ) (ds : List Row) (ps : List ℤ) (v : Row) →
+    j < length ds → v.symbol ≡ (entry_at ds j).symbol →
+    let count = frequency ps v.symbol in let rank = tally n n ds (indicator v.symbol) j in
+    v.symbol < length ps → Distribution n count rank →
+    v.num_bits ≡ width n (count + rank) →
+    v.base_line + n ≡ (count + rank) * 2 ^ v.num_bits →
+    v.num_bits ≤ 9 → v.base_line + 2 ^ v.num_bits ≤ n →
+    Finished n j ds ps → Finished n (suc j) (set ds j v) ps
+finish_row n j ds ps v lt same inside dist bit_count base bits end_at prev k through =
+    let symbol = (entry_at ds k).symbol in
+    let total = same_symbols n k j ds v (indicator symbol) lt same in
+    grind (get_or-set-ne, get_or-set_same, prev k)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-init k ok =
+    let t = k.args.self.old in
+    let n = k.table_size.result in
+    let b = k.loop-symbol.negative_idx in
+    let cs = k.borrow-resize-2.new in
+    let size = sizes t.accuracy_log n grind grind grind in
+    let new = zero_store k.borrow-clear-2.new cs k.len-5.result k.clear-2.ensures.empties k.resize-2.ensures.value in
+    let orders = order_all n b k.loop-idx.position k.loop-idx.self-decode t.symbol_probabilities
+        size grind grind grind grind in
+    let begin = start_account n b k.loop-idx.position k.loop-idx.self-decode t.symbol_probabilities cs
+        size grind grind grind grind new in
+    let step = legal n b 0 k.loop-idx.self-decode t.symbol_probabilities cs grind size grind begin in
+    grind (default_tactic)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-check_bound-6-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-check_bound-6-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-check_bound-6-allowed k bad ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-ends {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-ends-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-ends k ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-calc_baseline_and_numbits-bl-allowed k bad ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-ends {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-ends-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-ends k ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or, power_width k.table_size.result k.args.self.old.accuracy_log)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-assert!assertion_failed-else-nb-accuracy_log-allowed k bad ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or, power_width k.table_size.result k.args.self.old.accuracy_log)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-add-deref_mut-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-add-deref_mut-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-add-deref_mut-allowed k bad ok =
+    let row = k.loop-idx-2.invariant grind in
+    grind (default_tactic, get_elem?-eq-get_or)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-loop-idx-2-preserved k ok =
+    let j = k.loop-idx-2.idx in
+    let ds = k.loop-idx-2.self-decode in
+    let cs = k.loop-idx-2.self-symbol_counter in
+    let ps = k.args.self.old.symbol_probabilities in
+    let s = k.element-value.value.symbol in
+    let row = get_elem?-eq-get_or ds (record { base_line = 0; num_bits = 0; symbol = 0; }) {n = j} grind in
+    let local = k.loop-idx-2.invariant grind in
+    let prob = get_elem?-eq-get_or ps (int_of_nat 0) {n = s} grind in
+    let state = get_elem?-eq-get_or cs 0 {n = s} grind in
+    let n = k.table_size.result in let b = k.loop-symbol.negative_idx in
+    let size = sizes k.args.self.old.accuracy_log n grind grind grind in
+    let v = k.borrow-entry-3.new in
+    let step = advance_account n b j ds ps cs v size grind grind grind grind grind in
+    let accounted = legal n b (suc j) (set ds j v) ps (set cs s (get_or cs s 0 + 1))
+        grind size grind (grind) in
+    let keep = preserve_high n k.args.self.old.accuracy_log b j ds ps v grind grind in
+    let ordered = order_same n b j ds ps v grind grind grind grind in
+    let prior = local.4 s in
+    let code = frequency ps v.symbol + tally n n ds (indicator v.symbol) j in
+    let bit_count : v.num_bits ≡ width n code = grind (default_tactic) in
+    let location : v.base_line + n ≡ code * 2 ^ v.num_bits = grind (default_tactic) in
+    let finished = finish_row n j ds ps v grind grind grind grind bit_count
+        location (grind (default_tactic)) (grind (default_tactic)) grind in
+    let row_change : k.borrow-deref_mut-3.new ≡ set ds j v = grind in
+    let key : v.symbol ≡ s = grind in
+    let counter : k.borrow-deref_mut-4.new ≡ set cs s (get_or cs s 0 + 1) = grind (default_tactic) in
+    let moved : (j + 1) % address_space k.target ≡ suc j = grind in
+    grind only (moved, counter, row_change, key, step, accounted, local, lengths, keep, finished, ordered)
+
+-- Both kinds of row are valid inputs to the transition function.
+safe_rows : (n l b : ℕ) (ds : List Row) (ps : List ℤ) →
+    length ds ≡ n → n ≡ 2 ^ l → l ≤ 9 →
+    Reserved n l b ds ps → Finished n b ds ps → SafeRows ds
+safe_rows n l b ds ps len total small high_part low_part j d lt =
+    let at = get_elem?-eq-get_or ds d {n = j} lt in
+    let selected = get_elem?-eq-get_or ds (record { base_line = 0; num_bits = 0; symbol = 0; }) {n = j} lt in
+    grind (high_part j, low_part j)
+
+pub fse-fse_decoder-impl-FSETable-build_decoding_table-returns-clause-table {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-build_decoding_table-returns-clause-table-goal {𝓁}
+fse-fse_decoder-impl-FSETable-build_decoding_table-returns-clause-table k fits ok =
+    let t = k.args.self.old in
+    let ds = k.loop-idx-2.self-decode in
+    let complete : Finished k.table_size.result k.loop-symbol.negative_idx ds t.symbol_probabilities = grind in
+    let safe = safe_rows k.table_size.result t.accuracy_log k.loop-symbol.negative_idx ds t.symbol_probabilities
+        grind grind grind grind complete in
+    grind

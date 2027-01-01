@@ -2,10 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.ruzstd.crate.given as given
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
-from native.List use length
+from RattleIntegers.Integer use magnitude
+from native.List use length, drop
 from std.Path use ◌≡◌
 from RattleLanguage.Target use address_space
-from Rattle.ruzstd.specs use Counts, points, Prefix
+from Rattle.ruzstd.specs use Counts, points, Prefix, Normalized, TableSize, ordinary, rare, countdown, Spread, Account, Legal, Reserved, Finished, Ordered
 
 abbrev pub fse-fse_decoder-impl-FSETable-read_probabilities {𝓁} :
     given.fse-fse_decoder-impl-FSETable-read_probabilities-given {𝓁, _}
@@ -26,4 +27,47 @@ fse-fse_decoder-impl-FSETable-read_probabilities = record {
            × Counts k.self.old.symbol_probabilities × k.probability_counter < k.probability_sum
            × Prefix xs k.probability_sum 1 k.br.idx k.self.old.symbol_probabilities);
     loop-skip_amount-measure = λ k. 8 * length k.args.source - k.br.idx;
+}
+
+abbrev pub fse-fse_decoder-impl-FSETable-build_decoding_table {𝓁} :
+    given.fse-fse_decoder-impl-FSETable-build_decoding_table-given {𝓁, _}
+fse-fse_decoder-impl-FSETable-build_decoding_table = record {
+    loop-symbol = λ k.
+        let t = k.args.self.old in
+        Normalized t.accuracy_log t.symbol_probabilities →
+        Reserved k.table_size t.accuracy_log k.negative_idx k.self.old.decode t.symbol_probabilities ×
+        TableSize k.table_size × k.table_size ≡ 2 ^ t.accuracy_log
+        × k.negative_idx ≤ k.table_size × length k.self.old.decode ≡ k.table_size
+        × k.negative_idx ≡ ordinary t.symbol_probabilities + rare (drop k.symbol t.symbol_probabilities);
+    loop-idx = λ k.
+        let t = k.args.self.old in
+        Normalized t.accuracy_log t.symbol_probabilities →
+        Reserved k.table_size t.accuracy_log k.negative_idx k.self.old.decode t.symbol_probabilities ×
+        k.position < k.table_size × length k.self.old.decode ≡ k.table_size
+        × k.negative_idx ≡ ordinary t.symbol_probabilities
+        × (0 < k.negative_idx → k.position < k.negative_idx)
+        × Spread k.table_size k.negative_idx k.position k.self.old.decode t.symbol_probabilities k.idx 0;
+    loop-self = λ k.
+        let t = k.args.self.old in
+        Normalized t.accuracy_log t.symbol_probabilities →
+        Reserved k.table_size t.accuracy_log k.negative_idx k.self.old.decode t.symbol_probabilities ×
+        k.position < k.table_size × length k.self.old.decode ≡ k.table_size × k.position < k.negative_idx
+        × Spread k.table_size k.negative_idx k.position k.self.old.decode t.symbol_probabilities k.idx (magnitude k.for-counter);
+    loop-position = λ k.
+        let t = k.args.self.old in
+        Normalized t.accuracy_log t.symbol_probabilities →
+        Reserved k.table_size t.accuracy_log k.negative_idx k.self.old.decode t.symbol_probabilities ×
+        k.position < k.table_size
+        × Spread k.table_size k.negative_idx k.position k.self.old.decode t.symbol_probabilities k.idx (magnitude k.for-counter);
+    loop-position-measure = λ k. countdown k.table_size k.position;
+    loop-idx-2 = λ k.
+        let t = k.args.self.old in
+        Normalized t.accuracy_log t.symbol_probabilities →
+        Reserved k.table_size t.accuracy_log k.negative_idx k.self.old.decode t.symbol_probabilities ×
+        Finished k.table_size k.idx k.self.old.decode t.symbol_probabilities
+        × length k.self.old.decode ≡ k.table_size
+        × length k.self.old.symbol_counter ≡ length t.symbol_probabilities
+        × Account k.table_size k.negative_idx k.idx k.self.old.decode t.symbol_probabilities k.self.old.symbol_counter
+        × Legal k.table_size k.negative_idx k.idx k.self.old.decode t.symbol_probabilities k.self.old.symbol_counter
+        × Ordered k.table_size k.negative_idx k.table_size k.self.old.decode t.symbol_probabilities;
 }
