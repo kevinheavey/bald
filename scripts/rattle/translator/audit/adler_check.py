@@ -4,10 +4,8 @@ import re
 import subprocess
 import tempfile
 
-from measure import digest
-from research import bazel, failures
+import codec_check
 from section_source import once
-from verified import WORKSPACE, tree_hash
 
 
 def rust(work, flags, name, code):
@@ -20,18 +18,7 @@ def rust(work, flags, name, code):
 
 
 def verify(root, target, name, library, mutations):
-    label = f"//{root.name}/{name}"
-    app = WORKSPACE / "bazel-bin" / root.name / name / name
-    stamp = tree_hash(root)
-
-    def strict():
-        run = bazel(label, check=False)
-        if (run.returncode or tree_hash(root) != stamp or not app.with_suffix(".verdict").is_file()
-                or app.with_suffix(".unproved").exists() or digest(app.with_suffix(".verdict")) != digest(app)):
-            raise RuntimeError(run.stderr)
-        return digest(app)
-
-    good = strict()
+    app = codec_check.verify(root, target, name, library, mutations)
     # Depending on its caller the 32-byte loop is either in the
     # optimized kernel or outlined as its own helper.
     body = "".join(subprocess.check_output(
@@ -40,22 +27,6 @@ def verify(root, target, name, library, mutations):
     for op in ("vpaddd", "vpaddsw", "vpmullw", "vpmulld", "vpsrlq", "vpsrad", "vpslld"):
         if not re.search(r"\b" + op + r"\s+[^\n]*%ymm", body):
             raise ValueError(("missing packed instruction in strict kernel", op))
-    print("strict packed Adler executable and verdict", good, flush=True)
-
-    original = target.read_text()
-    for old, bad, symptom in mutations:
-        try:
-            target.write_text(once(original, old, bad))
-            wrong = bazel(label, check=False)
-        finally:
-            target.write_text(original)
-        errors = failures(wrong.stderr) if wrong.returncode else {}
-        if (set(errors) != {f"//{root.name}/{library}:{library}"} or symptom not in wrong.stderr
-                or "compiler bug:" in wrong.stderr or "nothing named" in wrong.stderr):
-            raise RuntimeError(("expected a proof failure", old, wrong.stderr[:2400]))
-        print("proof rejected", bad, flush=True)
-    if strict() != good:
-        raise ValueError("strict packed client changed after restoration")
     return app
 
 

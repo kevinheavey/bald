@@ -419,6 +419,20 @@ python3 -B audit/ruzstd_bench.py "$probe"
 
 The [comparison](audit/ruzstd_release.py) uses Bald's two selected release units, including `twox-hash` 2.1.4. The [separate test run](audit/ruzstd_cargo.py) uses the upstream test lock with `twox-hash` 2.1.2. It checks the full list of outcomes, including an upstream release-mode panic expectation. The [timing run](audit/ruzstd_bench.py) reads standard library DWARF from the pinned compiler. See the [results and proof failures](../../../clanker-docs/rattle-integration.md#zstd-frames-and-test-inputs) for the scope of each control.
 
+### Preallocated Zstd history
+
+Use the same release probe and Cargo registry as above.
+
+```sh
+python3 -B audit/ruzstd_history.py "$probe"
+```
+
+The [history experiment](audit/ruzstd_history.py) compares the original `ruzstd` and its generated Rust and Rattle versions with a [byte model](audit/ruzstd_history_cases.py). The three raw clients keep the selected layout, pointer operations and cycle of calls between `repeat` and `repeat_from_dict`. Their private copies add only [accessors](audit/ruzstd_history/raw.rs) to initialize and read every byte of a fixed allocation and a [driver](audit/ruzstd_history/exercise.rs) inside the decoder. The full raw Rattle dependency still has open proof obligations.
+
+A fourth client uses a [projection](audit/ruzstd_history_source.py) of the same generated source. It expresses pointer offsets as indices into one initialized vector and keeps the selected SSE2 target's 16-byte copies, including writes past the requested length when there is space in both spans. [Twelve total functions](audit/ruzstd_history/Contracts.rt.in) cover the no-growth path with a spare sentinel, positive match distance and a counter that can accommodate the match. The [specification](audit/ruzstd_history/specs/Lib.antt) states exactly when a match succeeds, the dictionary and live byte recurrence including overlap, unchanged state and exact fields on errors, and the original counter update. A match wholly inside the dictionary leaves that counter alone. The [proof](audit/ruzstd_history/proofs/Lib.antt) covers disjoint physical transfers and the logical bytes after each match. Allocation, uninitialized space, pointer validity, growth and the rest of the decoder remain outside this theorem.
+
+The runner requires nine wrong changes to fail verification and restores identical executable and verdict bytes. It compares all four clients twice on short, wrapped, overlapping and 256 KiB matches, including chains across the dictionary window. It checks spare bytes, both error fields and their displayed messages as well as live output and counters.
+
 ## Non-null slice pointers
 
 The [compiler pass](compiler/slice_ptr.rs) resolves uses of `NonNull<[T]>`, including renamed imports. It checks supported constructors, projections and element types before and after [rewriting](src/slice_ptr.rs). Direct data projections require an immediate cast to a thin pointer. Indirect function values, exposed wide pointers, detected transmutations and foreign signatures involving the representation stop the rewrite. This is a restricted translation. Unsafe code inspecting bytes through arbitrary aliases still needs review.

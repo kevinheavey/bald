@@ -1,0 +1,82 @@
+from Prim.Native.Nat use ℕ, min, max, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.List use length, get_or
+from std.Path use ◌≡◌
+from std.List use List
+from std.Logic use ◌⊎◌
+from native.Bool use leb
+from std.Bool use cond
+
+abbrev pub Permitted : (cap src read dst write n : ℕ) → Type 0
+Permitted cap src read dst write n =
+    (src + read ≤ cap) × (dst + write ≤ cap) × (n ≤ read) × (n ≤ write)
+    × ((src + read ≤ dst) ⊎ (dst + write ≤ src))
+
+-- A full 16-byte write is permitted even for a zero-byte request.
+-- Longer copies round up if both physical spans are large enough.
+abbrev pub extent : (read write n : ℕ) → ℕ
+extent read write n =
+    let rounded = max 16 (((n + 15) / 16) * 16) in
+    cond (leb rounded (min read write)) rounded n
+
+abbrev pub Copied : (old new : List ℕ) (src dst n : ℕ) → Type 0
+Copied old new src dst n =
+    (length new ≡ length old)
+    × ((i : ℕ) → i < n → get_or new (dst + i) 0 ≡ get_or old (src + i) 0)
+    × ((i : ℕ) → i < dst → get_or new i 0 ≡ get_or old i 0)
+    × ((i : ℕ) → dst + n ≤ i → i < length old → get_or new i 0 ≡ get_or old i 0)
+
+abbrev pub live : ℕ → ℕ → ℕ → ℕ
+live cap head tail = cond (leb head tail) (tail - head) (cap - head + tail)
+
+abbrev pub index : ℕ → ℕ → ℕ → ℕ
+index cap head pos = cond (leb cap (head + pos)) (head + pos - cap) (head + pos)
+
+abbrev pub read : List ℕ → ℕ → ℕ → ℕ → ℕ
+read bytes cap head pos = get_or bytes (index cap head pos) 0
+
+abbrev pub Valid : List ℕ → ℕ → ℕ → ℕ → Type 0
+Valid bytes cap head tail = (length bytes ≡ cap) × (head < cap) × (tail < cap)
+
+abbrev pub CanExtend : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+CanExtend bytes cap head tail start n = Valid bytes cap head tail
+    × (start + n ≤ live cap head tail) × (live cap head tail + n < cap)
+
+abbrev pub Extended : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Extended old new cap head tail after start n =
+    let used = live cap head tail in
+    Valid new cap head after × (live cap head after ≡ used + n)
+    × (after ≡ index cap tail n)
+    × ((i : ℕ) → i < used → read new cap head i ≡ read old cap head i)
+    × ((i : ℕ) → i < n → read new cap head (used + i) ≡ read old cap head (start + i))
+
+abbrev pub Repeatable : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Repeatable bytes cap head tail distance n start =
+    Valid bytes cap head tail × (0 < distance) × (start + distance ≡ live cap head tail)
+    × (live cap head tail + n < cap)
+
+abbrev pub Repeated : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Repeated old new cap head tail after distance n =
+    let used = live cap head tail in
+    Valid new cap head after × (live cap head after ≡ used + n)
+    × ((i : ℕ) → i < used → read new cap head i ≡ read old cap head i)
+    × ((i : ℕ) → i < n → read new cap head (used + i) ≡ read new cap head (used + i - distance))
+
+abbrev pub Added : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+Added old new cap head tail after slice =
+    let used = live cap head tail in
+    Valid new cap head after × (live cap head after ≡ used + length slice)
+    × ((i : ℕ) → i < used → read new cap head i ≡ read old cap head i)
+    × ((i : ℕ) → i < length slice → read new cap head (used + i) ≡ get_or slice i 0)
+
+-- A conceptual dictionary followed by the live history. Each match
+-- byte comes from distance bytes behind its position, so a forward
+-- copy can itself be the source of later bytes in the same match.
+abbrev pub Match : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Match old new dict cap head tail after distance n =
+    let used = live cap head tail in
+    Valid new cap head after × (live cap head after ≡ used + n)
+    × ((i : ℕ) → i < used → read new cap head i ≡ read old cap head i)
+    × ((i : ℕ) → i < n → used + i < distance →
+        read new cap head (used + i) ≡ get_or dict (length dict - (distance - (used + i))) 0)
+    × ((i : ℕ) → i < n → distance ≤ used + i →
+        read new cap head (used + i) ≡ read new cap head (used + i - distance))

@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.history.crate.given as given
+from Rattle.history.crate.given use copy_bytes_overshooting-given, impl-DecodeBuffer-repeat_in_chunks-given
+from Rattle.history.specs use Copied, Repeated, Valid
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub copy_bytes_overshooting {𝓁} : copy_bytes_overshooting-given {𝓁, _}
+copy_bytes_overshooting = record {
+    loop-src_ptr = λ now.
+        let done = now.src_ptr - now.src.0 in
+        (now.src.0 ≤ now.src_ptr) × (now.src_ptr ≤ now.src_ptr_end)
+        × (now.dst_ptr ≡ now.dst.0 + done) × (done % 16 ≡ 0)
+        × Copied now.args.data.old now.data.old now.src.0 now.dst.0 done;
+    loop-src_ptr-measure = λ now. now.src_ptr_end - now.src_ptr;
+}
+
+abbrev pub impl-DecodeBuffer-repeat_in_chunks {𝓁} : impl-DecodeBuffer-repeat_in_chunks-given {𝓁, _}
+impl-DecodeBuffer-repeat_in_chunks = record {
+    loop-copied_counter_left = λ now.
+        let b = now.args.self.old.buffer in
+        let buf = now.self.old.buffer in
+        let done = now.match_length - now.copied_counter_left in
+        (now.copied_counter_left ≤ now.match_length)
+        × (now.start_idx ≡ now.args.start_idx + done)
+        × (buf.cap ≡ b.cap) × (buf.head ≡ b.head)
+        × Repeated b.buf buf.buf b.cap b.head b.tail buf.tail now.offset done;
+    loop-copied_counter_left-measure = λ now. now.copied_counter_left;
+}
+
+-- The dictionary path can return to repeat only after copying at
+-- least one dictionary byte. Charge one extra step on entry.
+abbrev pub impl-DecodeBuffer-repeat-size {𝓁} : given.impl-DecodeBuffer-repeat-size-type {𝓁}
+impl-DecodeBuffer-repeat-size self offset n = 2 * n + 1
+
+abbrev pub impl-DecodeBuffer-repeat_from_dict-size {𝓁} : given.impl-DecodeBuffer-repeat_from_dict-size-type {𝓁}
+impl-DecodeBuffer-repeat_from_dict-size self offset n = 2 * n
+
+abbrev pub exercise {𝓁} : given.exercise-given {𝓁, _}
+exercise = record {
+    loop-op = λ now.
+        let b = now.history.buffer in
+        (b.cap ≡ now.capacity) × Valid b.buf b.cap b.head b.tail;
+}

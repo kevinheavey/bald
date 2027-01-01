@@ -1,0 +1,93 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use length, lengths, elements, ext_get_or
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌, ◌∙◌
+from Rattle.history.specs use index, live
+from native.Nat use mod-eq_of_lt, mod-eq-sub-mod
+from std.Logic use inl, inr
+use Rattle.history.crate.needs as needs
+
+pub copy_bytes_overshooting-loop-src_ptr-preserved {𝓁} : needs.copy_bytes_overshooting-loop-src_ptr-preserved-goal {𝓁}
+copy_bytes_overshooting-loop-src_ptr-preserved k = grind (lengths, elements)
+
+pub copy_bytes_overshooting-returns-clause-wrote {𝓁} : needs.copy_bytes_overshooting-returns-clause-wrote-goal {𝓁}
+copy_bytes_overshooting-returns-clause-wrote k = grind (lengths, elements)
+
+pub copy_bytes_overshooting-returns-clause-same {𝓁} : needs.copy_bytes_overshooting-returns-clause-same-goal {𝓁}
+copy_bytes_overshooting-returns-clause-same k =
+    ext_get_or 0 _ _ (grind lengths) λ i ok. grind (lengths, elements)
+
+-- A logical index can cross the allocation boundary at most once.
+once : (cap pos n : ℕ) → pos < cap → n < cap → (pos + n) % cap ≡ index cap pos n
+once cap pos n p q =
+    let left : pos + n < cap → (pos + n) % cap ≡ pos + n = λ h. mod-eq_of_lt h in
+    let right : cap ≤ pos + n → (pos + n) % cap ≡ pos + n - cap =
+        λ h. mod-eq-sub-mod h ∙ mod-eq_of_lt omega in
+    grind (left, right)
+
+-- Disjoint readable and writable ranges rule out wrapping at both
+-- ends in the same operation. For a split, the second source starts
+-- at the number of bytes transferred in the first call.
+pub impl-RingBuffer-extend_from_within_unchecked-returns-clause-copy {𝓁} : needs.impl-RingBuffer-extend_from_within_unchecked-returns-clause-copy-goal {𝓁}
+impl-RingBuffer-extend_from_within_unchecked-returns-clause-copy k =
+    let old = k.args.self.old in
+    let moved = once old.cap old.tail k.args.len grind grind in
+    let start = once old.cap old.head k.args.start grind grind in
+    (grind, grind, grind, λ i ok. grind, λ i ok.
+        elim k.if-head-tail.branch [
+          | inl front ↦ elim front.if-after_tail-len.branch [
+              | inl wrap ↦
+                  let first = front.copy_bytes_overshooting.ensures.wrote in
+                  let second = wrap.copy_bytes_overshooting-then-after_tail-len.ensures.wrote in
+                  let j = i - front.min-after_tail.result in
+                  grind (first.1 i, second.1 j)
+              | inr fits ↦ grind (front.copy_bytes_overshooting.ensures.wrote.1 i)
+            ]
+          | inr back ↦ elim back.if-add-cap.branch [
+              | inl low ↦ grind (low.copy_bytes_overshooting-then-add-cap.ensures.wrote.1 i)
+              | inr high ↦ elim high.if-after_start-len.branch [
+                  | inl wrap ↦
+                      let first = high.copy_bytes_overshooting-else-add-cap.ensures.wrote in
+                      let second = wrap.copy_bytes_overshooting-then-after_start-len.ensures.wrote in
+                      let j = i - high.min-after_start.result in
+                      grind (first.1 i, second.1 j)
+                  | inr fits ↦ grind (high.copy_bytes_overshooting-else-add-cap.ensures.wrote.1 i)
+                ]
+            ]
+        ])
+
+-- Each new chunk reads from the live prefix, including prior chunks
+-- in the same match. The copy proof preserves those earlier bytes.
+pub impl-DecodeBuffer-repeat_in_chunks-loop-copied_counter_left-preserved {𝓁} :
+    needs.impl-DecodeBuffer-repeat_in_chunks-loop-copied_counter_left-preserved-goal {𝓁}
+impl-DecodeBuffer-repeat_in_chunks-loop-copied_counter_left-preserved k =
+    let step = k.loop-copied_counter_left in
+    let done = k.args.match_length - step.copied_counter_left in
+    let old = k.args.self.old.buffer in
+    let used = live old.cap old.head old.tail in
+    let addition = k.extend_from_within_unchecked.ensures.copy in
+    (grind, grind, grind, grind, (grind, grind, λ i ok. grind, λ i ok.
+        let j = i - done in
+        grind (addition.4 j, addition.3 (used + i), addition.3 (used + i - k.args.offset))))
+
+pub impl-RingBuffer-extend-returns-clause-added {𝓁} : needs.impl-RingBuffer-extend-returns-clause-added-goal {𝓁}
+impl-RingBuffer-extend-returns-clause-added k =
+    let old = k.args.self.old in
+    let moved = once old.cap old.tail (length k.args.data.now) grind grind in
+    (grind, grind, λ i ok. grind (lengths, elements), λ i ok. grind (lengths, elements))
+
+-- The dictionary prefix joins a suffix whose entire source is now
+-- in the ring. Translate the suffix witness back to the match index.
+pub impl-DecodeBuffer-repeat_from_dict-returns-then-bytes_from_dict-match_length-clause-bytes {𝓁} :
+    needs.impl-DecodeBuffer-repeat_from_dict-returns-then-bytes_from_dict-match_length-clause-bytes-goal {𝓁}
+impl-DecodeBuffer-repeat_from_dict-returns-then-bytes_from_dict-match_length-clause-bytes k ok =
+    let suffix = k.repeat.ensures.bytes ok in
+    (grind lengths, grind lengths, λ i p. grind lengths, λ i p q. grind (lengths, elements),
+        λ i p q. grind (lengths, suffix.4 (i - k.bytes_from_dict.result)))
+
+pub impl-DecodeBuffer-repeat_from_dict-returns-clause-bytes {𝓁} :
+    needs.impl-DecodeBuffer-repeat_from_dict-returns-clause-bytes-goal {𝓁}
+impl-DecodeBuffer-repeat_from_dict-returns-clause-bytes k ok =
+    (grind lengths, grind lengths, λ i p. grind lengths, λ i p q. grind (lengths, elements), λ i p q. grind lengths)

@@ -1,0 +1,131 @@
+// copy_bytes_overshooting
+    requires { specs.Permitted (length data.old) src.0 src.1 dst.0 dst.1 copy_at_least }
+    ensures same {
+        take copy_at_least (drop src.0 data.new) ≡ take copy_at_least (drop dst.0 data.new)
+    }
+    ensures wrote { specs.Copied data.old data.new src.0 dst.0 (specs.extent src.1 dst.1 copy_at_least) }
+
+// len
+        requires { specs.Valid self.now.buf self.now.cap self.now.head self.now.tail }
+        ensures { result ≡ specs.live self.now.cap self.now.head self.now.tail }
+
+// free
+        requires { specs.Valid self.now.buf self.now.cap self.now.head self.now.tail }
+        ensures { result + specs.live self.now.cap self.now.head self.now.tail + 1 ≡ self.now.cap }
+
+// data_slice_lengths
+        requires { specs.Valid self.now.buf self.now.cap self.now.head self.now.tail }
+        ensures { result.0 + result.1 ≡ specs.live self.now.cap self.now.head self.now.tail }
+
+// free_slice_lengths
+        requires { specs.Valid self.now.buf self.now.cap self.now.head self.now.tail }
+        ensures total { result.0 + result.1 + specs.live self.now.cap self.now.head self.now.tail ≡ self.now.cap }
+        ensures parts {
+            let b = self.now in
+            result.1 ≡ cond (ltb b.tail b.head) (b.head - b.tail) (b.cap - b.tail)
+            × result.0 ≡ cond (ltb b.tail b.head) 0 b.head
+        }
+
+// extend_from_within_unchecked
+        requires { specs.CanExtend self.old.buf self.old.cap self.old.head self.old.tail start len }
+        ensures fixed { self.new.head ≡ self.old.head × self.new.cap ≡ self.old.cap }
+        ensures copy {
+            specs.Extended self.old.buf self.new.buf self.old.cap self.old.head self.old.tail self.new.tail start len
+        }
+
+// repeat_in_chunks
+        requires {
+            let b = self.old.buffer in
+            specs.Repeatable b.buf b.cap b.head b.tail offset match_length start_idx
+        }
+        ensures fixed {
+            self.new.buffer.head ≡ self.old.buffer.head × self.new.buffer.cap ≡ self.old.buffer.cap
+            × self.new.dict_content ≡ self.old.dict_content × self.new.window_size ≡ self.old.window_size
+            × self.new.total_output_counter ≡ self.old.total_output_counter
+        }
+        ensures repeated {
+            let b = self.old.buffer in
+            specs.Repeated b.buf self.new.buffer.buf b.cap b.head b.tail self.new.buffer.tail offset match_length
+        }
+
+// reserve
+        requires {
+            specs.Valid self.old.buf self.old.cap self.old.head self.old.tail
+                × specs.live self.old.cap self.old.head self.old.tail + amount < self.old.cap
+        }
+        ensures { self.new ≡ self.old }
+
+// free_slice_parts
+        requires { specs.Valid self.now.buf self.now.cap self.now.head self.now.tail }
+        ensures {
+            let b = self.now in
+            result.0.0 ≡ b.tail × result.1.0 ≡ 0
+            × result.0.1 ≡ cond (ltb b.tail b.head) (b.head - b.tail) (b.cap - b.tail)
+            × result.1.1 ≡ cond (ltb b.tail b.head) 0 b.head
+        }
+
+// extend
+        requires {
+            specs.Valid self.old.buf self.old.cap self.old.head self.old.tail
+                × specs.live self.old.cap self.old.head self.old.tail + length data.now < self.old.cap
+        }
+        ensures fixed { self.new.head ≡ self.old.head × self.new.cap ≡ self.old.cap }
+        ensures added {
+            let b = self.old in
+            specs.Added b.buf self.new.buf b.cap b.head b.tail self.new.tail data.now
+        }
+
+// repeat
+        requires {
+            let b = self.old.buffer in
+            specs.Valid b.buf b.cap b.head b.tail × (0 < offset)
+            × (specs.live b.cap b.head b.tail + match_length < b.cap)
+            × (self.old.total_output_counter + match_length < 18446744073709551616)
+        }
+        ensures fixed {
+            self.new.buffer.head ≡ self.old.buffer.head × self.new.buffer.cap ≡ self.old.buffer.cap
+            × self.new.dict_content ≡ self.old.dict_content × self.new.window_size ≡ self.old.window_size
+        }
+        ensures status {
+            let b = self.old.buffer in
+            let used = specs.live b.cap b.head b.tail in
+            (result ≡ Ok tt) ↔
+                (offset ≤ used ⊎ (self.old.total_output_counter ≤ self.old.window_size
+                                   × offset ≤ used + length self.old.dict_content))
+        }
+        ensures distant {
+            let b = self.old.buffer in
+            let buf_len = specs.live b.cap b.head b.tail in
+            buf_len < offset → self.old.window_size < self.old.total_output_counter →
+            result ≡ Err (types.DecodeBufferError.OffsetTooBig offset buf_len)
+        }
+        ensures short {
+            let b = self.old.buffer in
+            let used = specs.live b.cap b.head b.tail in
+            let got = length self.old.dict_content in
+            let need = offset - used in
+            self.old.total_output_counter ≤ self.old.window_size → used + got < offset →
+            result ≡ Err (types.DecodeBufferError.NotEnoughBytesInDictionary got need)
+        }
+        ensures rejected { (e : _) → result ≡ Err e → self.new ≡ self.old }
+        ensures bytes {
+            let b = self.old.buffer in
+            result ≡ Ok tt → specs.Match b.buf self.new.buffer.buf self.old.dict_content
+                b.cap b.head b.tail self.new.buffer.tail offset match_length
+        }
+        ensures count {
+            let b = self.old.buffer in
+            let used = specs.live b.cap b.head b.tail in
+            result ≡ Ok tt → self.new.total_output_counter ≡ self.old.total_output_counter
+                + cond (ltb used offset) (cond (leb match_length (offset - used)) 0 match_length) match_length
+        }
+
+// repeat_from_dict
+        requires {
+            let b = self.old.buffer in
+            specs.Valid b.buf b.cap b.head b.tail × (0 < offset)
+            × (specs.live b.cap b.head b.tail + match_length < b.cap)
+            × (self.old.total_output_counter + match_length < 18446744073709551616)
+            × (specs.live b.cap b.head b.tail < offset)
+        }
+        // Same guarantees as repeat.
