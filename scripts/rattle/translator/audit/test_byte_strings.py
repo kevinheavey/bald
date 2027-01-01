@@ -55,6 +55,35 @@ class ByteAudit(unittest.TestCase):
         program.write_text(program.read_text() + "exit 1\n")
         self.assertRaises(subprocess.CalledProcessError, audit.execute, program, streams, "example")
 
+    def test_library_and_hosted_runtime_are_separate(self):
+        def runtime(folder, label, source, logged, *, dependencies):
+            self.assertEqual((label, logged, dependencies), ("//wire", False, ["//other"]))
+            (folder / "src").mkdir()
+            (folder / "src/main.rs").write_bytes(source)
+            return self.folder
+
+        exe = self.folder / "queries"
+        exe.write_bytes(b"hosted")
+        source = b"fn main() {}"
+        marker = exe.with_suffix(".unproved")
+        marker.write_bytes(exe.read_bytes())
+        dep = ["//wire", "//other"]
+        error = "ERROR: Checking the theorem of //wire:wire failed: (Exit 1): executing RattleTheorem command\nfound 1 error"
+        with (patch.object(audit.research, "bazel") as build, patch.object(audit.cpu, "translated", side_effect=runtime),
+              patch("builtins.print")):
+            def client(name, code, message):
+                build.return_value = subprocess.CompletedProcess([], code, stderr=message)
+                return audit.checked_client(self.folder / name, "main", source, dep)
+            self.assertEqual(client("accepted", 0, ""), exe)
+            self.assertEqual(client("rejected", 1, error), exe)
+            self.assertRaises(RuntimeError, client, "incomplete", 1, "lost dependency")
+            self.assertRaises(RuntimeError, client, "infra", 1, "error: out of memory")
+            exe.with_suffix(".verdict").touch()
+            self.assertRaisesRegex(RuntimeError, "runtime marker", client, "stale", 0, "")
+            exe.with_suffix(".verdict").unlink()
+            marker.write_bytes(b"other")
+            self.assertRaisesRegex(RuntimeError, "runtime marker", client, "tampered", 1, error)
+
     def test_closed_derives(self):
         src = self.folder / "src"
         src.mkdir()

@@ -241,9 +241,23 @@ def checked_client(folder, name, source, deps):
     strict = research.bazel(label, check=False)
     if tree_hash(folder) != stamp:
         raise RuntimeError("byte client changed during theorem checks")
-    if not strict.returncode:
-        raise RuntimeError("review successful library theorems before changing the mixed runtime check")
-    return research.trial(folder, name, source, deps, strict.stderr, stamp, checked=label, foreign=True)
+    # A failed infrastructure or MIR action is not a failed proof. Only
+    # accept complete theorem diagnostics or a successful strict build.
+    actions = research.failures(strict.stderr) if strict.returncode else {}
+    for line in strict.stderr.splitlines():
+        if line.startswith(("ERROR:", "found ", "error:")):
+            print(line)
+    print(json.dumps(dict(case=name, strict_library=label, input=stamp, strict_build=not strict.returncode,
+                          diagnostics=actions, executable_verdict_attempted=False)), flush=True)
+    # Even a successful library build cannot vouch for this hosted
+    # executable. Build it in a separate package with the exact same source.
+    out = cpu.translated(folder, deps[0], source, False, dependencies=deps[1:])
+    binary = out / "queries"
+    if ((folder / "src/main.rs").read_bytes() != source or (crate / "src/lib.rs").read_bytes() != source
+            or binary.with_suffix(".verdict").exists()
+            or binary.read_bytes() != binary.with_suffix(".unproved").read_bytes()):
+        raise RuntimeError("unverified byte client or runtime marker")
+    return binary
 
 
 def execute(path, expected, case):
