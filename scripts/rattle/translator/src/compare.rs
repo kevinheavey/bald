@@ -251,7 +251,7 @@ fn sources(root: &Path, units: &[Unit<'_>]) -> Result<(Value, BTreeSet<String>)>
     Ok((map, foreign))
 }
 
-fn reference_library(
+pub(crate) fn reference_library(
     temp: &Path,
     search: &str,
     name: &str,
@@ -397,7 +397,7 @@ pub fn run_units(
         save_json(&path, &report)?;
     }
     let labels = linked.iter().map(|(key, _, label)| (key.as_str(), *label)).collect::<Vec<_>>();
-    let crate::forward::ClientReports { dispatch, selection, packed, slice_output, records } =
+    let crate::forward::ClientReports { dispatch, selection, packed, slice_output, records, byte_strings } =
         crate::forward::client(root, &labels, &externs, &search, &src, resolver)?;
     if let Some(notes) = packed {
         report["packed"] = notes;
@@ -405,6 +405,10 @@ pub fn run_units(
     }
     if let Some(notes) = slice_output {
         report["slice_output"] = notes;
+        save_json(&path, &report)?;
+    }
+    if let Some(notes) = byte_strings {
+        report["byte_strings"] = notes;
         save_json(&path, &report)?;
     }
     if let Some(notes) = records {

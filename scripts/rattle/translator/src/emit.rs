@@ -799,6 +799,17 @@ fn generate_once(
         }
         changes.push(edit);
     }
+    if let Some(edit) = crate::slice_owner::exported::overlay::apply(
+        (root, labels),
+        &src,
+        &id,
+        p,
+        resolver,
+        (forwarded.as_ref(), pending_accessors.as_ref().map(|(_, v)| v)),
+        &changes,
+    )? {
+        changes.push(edit);
+    }
     // Element accessors are complete Rust rewrites. Capture the range
     // module's final positions only after their caller edits have landed.
     let selectors = if range_index {

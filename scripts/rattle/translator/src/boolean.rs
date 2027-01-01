@@ -314,6 +314,7 @@ pub fn replay(
         || manifest.with_file_name("packed.json").try_exists()?
         || manifest.with_file_name("slice_output.json").try_exists()?
         || manifest.with_file_name("records.json").try_exists()?
+        || manifest.with_file_name("byte_strings.json").try_exists()?
     {
         // A normal generation also checks locations, concrete calls, test
         // modes and shared support. Do not use an approximate reconstruction

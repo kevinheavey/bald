@@ -687,6 +687,7 @@ pub(crate) struct ClientReports {
     pub packed: Option<Value>,
     pub slice_output: Option<Value>,
     pub records: Option<Value>,
+    pub byte_strings: Option<Value>,
 }
 
 pub(crate) fn client(
@@ -763,10 +764,29 @@ pub(crate) fn client(
     } else {
         None
     };
+    let byte_strings = crate::slice_owner::exported::overlay::driver(root, libraries, externs, search, src, r)?;
+    if byte_strings.is_some() {
+        let concrete = r.concrete_client(Layer::ByteStrings, externs, search, &main)?;
+        if let Some((after, _)) = &dispatch {
+            let calls = if let Some((_, verified)) = &slice_output {
+                plan.concrete(&verified.observations(&[concrete])?[0], false)?
+            } else {
+                plan.concrete(&concrete, false)?
+            };
+            ensure!(*after == calls, "byte string translation changed concrete client dispatch");
+        }
+    }
     let dispatch = if let Some((after, changes)) = dispatch {
         Some(json!({"concrete":after,"files":changes,"deferred":plan.deferred,"sha256":crate::reports::digest(&main)?}))
     } else {
         None
     };
-    Ok(ClientReports { dispatch, selection, packed, records, slice_output: slice_output.map(|(report, _)| report) })
+    Ok(ClientReports {
+        dispatch,
+        selection,
+        packed,
+        records,
+        byte_strings,
+        slice_output: slice_output.map(|(report, _)| report),
+    })
 }
