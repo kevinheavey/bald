@@ -18,7 +18,19 @@ pub fn branch_reach(limit: i64, legacy_thumb: bool) -> BranchReach {
     BranchReach::for_target(limit, legacy_thumb)
 }
 const REAL_THUNK_MARGIN: u64 = 1024 * 1024;
-const NEAR_SLACK_SHIFT: u32 = 3;
+/// ARM and PowerPC have several branch ranges. AArch64 B and BL
+/// reach 128 MiB. Keeping the last eighth of that range would carry
+/// millions of direct branches through large links. Allow for four
+/// full-size thunk groups and check the actual movement at routing.
+fn near_limit(range: u64, plain_aarch64: bool) -> u64 {
+    let slack = range / 8;
+    range - if plain_aarch64 { slack.min(4 * REAL_THUNK_MARGIN) } else { slack }
+}
+/// Branches exactly at the limit were retained. Only the distances
+/// strictly below it must still be in reach after the second layout.
+fn still_near(limit: u64, range: u64, moved: u64) -> bool {
+    range.checked_sub(limit).is_some_and(|slack| moved <= slack)
+}
 /// How much of the range a [`Planning::Roomy`] plan leaves free: a quarter.
 const ROOM_SHIFT: u32 = 2;
 /// How cautiously to plan. Each attempt follows the previous one's failure.
@@ -68,9 +80,8 @@ pub struct Plan {
     far: Option<Vec<Vec<Call>>>,
     /// The planning layout's output section addresses and sizes.
     addresses: Vec<(u64, u64)>,
-    /// Branches that could not leave the range without a script were left
-    /// unplanned.
-    skipped_near: bool,
+    /// Maximum distance (exclusive) of the ordinary branches we skipped.
+    near_limit: u64,
     groups: Vec<IslandRef>,
     /// One plus the index in `groups` of each call's group, or zero.
     routes: Vec<u32>,
@@ -110,7 +121,15 @@ fn plan_spaced(
         return Err(bald_error::internal("aarch64 branch range must be positive"));
     }
     let skip_near = planning == Planning::SkipNear;
-    let near_limit = if skip_near { (range as u64) - ((range as u64) >> NEAR_SLACK_SHIFT) } else { 0 };
+    let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
+    // Keep the larger allowance for scripts, which can move individual
+    // inputs independently of the surrounding output sections.
+    let near_limit = if skip_near {
+        let plain_aarch64 = aarch64 && layout.outsecs.iter().all(|section| section.script_index().is_none());
+        near_limit(range as u64, plain_aarch64)
+    } else {
+        0
+    };
     let targets = CallTargets::new(layout);
     let walked = par
         .into_iter(0..files.len())
@@ -169,7 +188,6 @@ fn plan_spaced(
     };
     let is_folded = |file, section| folded.contains(&(file, section));
     // A far target without a landing pad gets one up front.
-    let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
     let pads = if layout.bti && aarch64 {
         let targets = by_file.iter().flatten().map(|call| call.target).collect();
         Pads::plan(par, files, layout, targets, stub_ends, is_folded)?
@@ -447,7 +465,7 @@ fn plan_spaced(
         bases,
         far: exact.then_some(by_file),
         addresses: layout.outsecs.iter().map(|section| (section.addr, section.size)).collect(),
-        skipped_near: skip_near,
+        near_limit,
         groups,
         routes: planned_routes.into_iter().map(AtomicU32::into_inner).collect(),
     }))
@@ -513,7 +531,7 @@ fn walk_parts(
 /// sections), so that bound also bounds any change in a branch's distance.
 fn far_bases(plan: &Plan, layout: VeneerLayout<'_, '_>, islands: &Islands, range: i64) -> Option<Vec<usize>> {
     let far = plan.far.as_ref()?;
-    if plan.skipped_near {
+    if plan.near_limit != 0 {
         if plan.addresses.len() != layout.outsecs.len() {
             return None;
         }
@@ -536,7 +554,10 @@ fn far_bases(plan: &Plan, layout: VeneerLayout<'_, '_>, islands: &Islands, range
             let end = (now.addr + now.size) - (addr + size);
             moved = moved.max((now.addr - addr + grown).max(end) + now.align.max(1));
         }
-        if moved > (range as u64) >> NEAR_SLACK_SHIFT {
+        // The extra distance must fit even for the longest omitted
+        // branch. Otherwise walk every relocation again. An unplanned
+        // out-of-range branch then triggers a full plan.
+        if !still_near(plan.near_limit, range as u64, moved) {
             return None;
         }
     }
@@ -678,4 +699,29 @@ pub fn route(
     }
     let pads = islands.pads.retain(|output, target| used.contains(&(output, target)));
     Ok(Some(Route { ppc64: layout.ppc64_thunks, counts, groups, pads }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{near_limit, still_near};
+
+    #[test]
+    fn omitted_branches_must_fit_the_final_range() {
+        let range = 128 << 20;
+        let limit = near_limit(range, true);
+        assert_eq!(limit, 124 << 20);
+        assert!(still_near(limit, range, 4 << 20));
+        assert!(!still_near(limit, range, (4 << 20) + 1));
+        assert!(!still_near(limit, range - 4, 4 << 20));
+        assert!(!still_near(limit, limit - 4, 0));
+    }
+
+    #[test]
+    fn small_ranges_and_other_layouts_keep_the_fractional_margin() {
+        assert_eq!(near_limit(128 << 20, false), 112 << 20);
+        for plain_aarch64 in [true, false] {
+            assert_eq!(near_limit(128, plain_aarch64), 112);
+            assert_eq!(near_limit(32 << 20, plain_aarch64), 28 << 20);
+        }
+    }
 }
