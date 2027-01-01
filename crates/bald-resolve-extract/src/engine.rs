@@ -28,8 +28,7 @@ use bald_resolve_group_libraries::Libraries;
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
 use std::sync::atomic::AtomicBool;
-/// The selection, and the --as-needed libraries it does not need though the
-/// archives answered references of theirs.
+/// The selection and the unused --as-needed libraries whose references drew in archive members.
 pub(super) fn select<'link, T: ExtractionInput<'link>>(
     par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
@@ -309,7 +308,10 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     let known = Known {
         lld: ld_lld,
         groups: !group_libraries.passes.is_empty(),
-        loads: load_order || !link.wrap.is_empty(),
+        // An entry point can load an archive member after the last input.
+        loads: load_order
+            || !link.wrap.is_empty()
+            || ld_lld && undefined.iter().any(|name| lazy.entry_by_name(name_hash_keys, name.as_bytes()).is_some()),
         forced: !forced.is_empty(),
         partitioned: lazy.is_partitioned(),
     };
@@ -359,8 +361,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     };
     let script = || {
         !reads.tracked.is_empty()
-            // The first archive member that defines a name an expression reads
-            // is wanted even if another name loads a later one.
+            // An expression still needs the first provider if another name loads a later one.
             || reads.ordinary.iter().any(|read| lazy.entry_by_name(name_hash_keys, read.name.as_bytes()).is_some())
             || !expressions.is_none_or(|p| p.externs.is_empty())
             || conditional_providers
@@ -385,8 +386,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     if restarts::replays_gnu(&chosen, ld_lld, || selected.order.is_sorted()) {
         selected = again(attempt, &link, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
     }
-    // References that only a dropped library's definition held back drew
-    // their members in after all others: draw them in where they belong.
+    // Restore the original positions of members held back by a definition in a dropped library.
     if !ld_lld
         && (restarts::out_of_order(&chosen, || selected.order.is_sorted())
             || held::requires_replay(

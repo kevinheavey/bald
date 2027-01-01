@@ -270,7 +270,7 @@ where
             return Ok(selection);
         }
         let selection = select_live(par, storage, units, roots, pre.as_ref(), on_parsed, why.take(), globs)?;
-        bald_resolve_extract_onepass::check_plan(&selection.live);
+        bald_resolve_extract_onepass::check_plan(&selection);
         Ok(selection)
     };
     // Eager objects are already parsed. Their edge scan shares the extraction

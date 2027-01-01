@@ -35,7 +35,7 @@ impl Plan {
         }
         let session = Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfArchives)?;
         let mut key = Key::default();
-        key.bytes(b"elf-archive-closure");
+        key.bytes(b"elf-archive-closure-v2");
         key.word(args_identity(cache)?.args_hash());
         key.bytes(policy);
         // Root expressions, option files and shared libraries are inputs too.
@@ -172,9 +172,13 @@ fn unit_key<'link>(par: &bald_par::Par, unit: &impl ExtractionInput<'link>) -> O
             // its iteration order is a function of the library alone; a
             // different order can only miss. Sorting the thousands of
             // libc definitions cost more than the extraction it skips.
+            // Definitions and references occupy separate lists. An earlier
+            // reference can pull in a member before the library defines
+            // a name that member uses, so preserve the interleaving too.
             key.word(dso.defs.len() as u64);
             for (name, symbol) in dso.defs.iter(par) {
                 key.compact_bytes(name);
+                key.word(u64::from(dso.definition_index(symbol)));
                 key.word(u64::from(symbol.weak));
                 key.word(symbol.sym_type as u64);
                 key.word(u64::from(symbol.protected));
@@ -183,6 +187,7 @@ fn unit_key<'link>(par: &bald_par::Par, unit: &impl ExtractionInput<'link>) -> O
             key.word(dso.refs.len() as u64);
             for reference in &dso.refs {
                 key.bytes(reference.name);
+                key.word(u64::from(reference.symbol_index));
                 key.word(reference.kind as u64);
                 key.word(reference.sym_type as u64);
                 key.word(u64::from(reference.versioned));

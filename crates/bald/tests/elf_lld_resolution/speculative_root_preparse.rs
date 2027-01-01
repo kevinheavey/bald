@@ -225,7 +225,7 @@ fn shared_references_to_an_earlier_archive_preserve_member_order() {
             (&weak, None, true, false),
             // The first member also references a definition read at the
             // very same time. Its position in .dynsym can decide the load.
-            (&strong, Some(&second), true, false),
+            (&strong, Some(&second), true, true),
         ] {
             uncached(&linker)
                 .args(["--no-fork", "-shared", style])
@@ -265,6 +265,79 @@ fn shared_references_to_an_earlier_archive_preserve_member_order() {
                 );
                 assert!(bytes == std::fs::read(&output).unwrap(), "{reference:?} {inputs:?} {flags:?}");
             }
+        }
+    }
+}
+
+/// Swapping a library's only reference and only definition preserves
+/// both lists in isolation. The member pulled in for the reference sees
+/// the library's definition only if it was read first.
+#[test]
+fn cached_selection_preserves_the_interleaving_in_dynsym() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".globl _start\n_start: ret\n");
+    let caller =
+        t.object("caller.s", ".globl caller\ncaller: call callee@PLT\nret\n.section .members,\"a\"\n.byte 1\n");
+    let callee = t.object("callee.s", ".globl callee\ncallee: ret\n.section .members,\"a\"\n.byte 2\n");
+    let library = t.archive("providers.a", &[&caller, &callee], "crs");
+    let reference = t.object("ref.s", ".data\n.quad caller\n");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let shared = t.path("lib.so");
+    let output = t.path("image");
+    let cache = t.path("cache");
+    for (objects, expected) in
+        [([&reference, &callee], &[1u8, 2][..]), ([&callee, &reference], &[1]), ([&reference, &callee], &[1, 2])]
+    {
+        uncached(&linker)
+            .args(["--no-fork", "-shared", "--hash-style=sysv"])
+            .args(objects)
+            .arg("-o")
+            .arg(&shared)
+            .checked_output();
+        for cached in [true, false] {
+            let mut command = uncached(&linker);
+            if cached {
+                command.env("BALD_CACHE", &cache);
+            }
+            command
+                .args(["--no-fork", "--no-incremental"])
+                .args([&entry, &library, &shared])
+                .arg("-o")
+                .arg(&output)
+                .checked_output();
+            let image = Image::read(&output);
+            assert_eq!(image.contents(image.expect(".members")), expected, "{objects:?}, cache {cached}");
+        }
+    }
+}
+
+/// A member needed only for -e joins after the last input. A forced
+/// symbol is already pending when its archive is reached.
+#[test]
+fn entry_and_forced_symbol_load_the_same_member_at_different_positions() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("late.s", ".globl late\nlate: ret\n.section .members,\"a\"\n.byte 5\n");
+    let archive = t.archive("late.a", &[&entry], "crs");
+    let other = t.object("other.s", ".section .members,\"a\"\n.byte 3\n");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let output = t.path("output");
+    for (flags, expected) in [(&["-e", "late"][..], [3, 5]), (&["-e", "late", "-u", "late"], [5, 3])] {
+        for verify in [false, true] {
+            let result = uncached(&linker)
+                .args(["--no-fork", "--no-incremental"])
+                .env("BALD_INTERNAL_VERIFY_ONEPASS", if verify { "1" } else { "0" })
+                .args(flags)
+                .args([&archive, &other])
+                .arg("-o")
+                .arg(&output)
+                .checked_output();
+            if verify {
+                assert!(String::from_utf8_lossy(&result.stderr).contains("verified one-pass extraction"));
+            }
+            let image = Image::read(&output);
+            assert_eq!(image.contents(image.expect(".members")), expected, "{flags:?}, verify {verify}");
         }
     }
 }

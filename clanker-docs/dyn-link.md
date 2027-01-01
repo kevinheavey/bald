@@ -17,11 +17,12 @@ to determine membership. Two ordering decisions matter.
 * An undefined reference from a section that will later be swept can
   trigger extraction. The ordered LLD path visits newly available
   definitions recursively, including references discovered in this way.
-* LLD's one-pass path sorts by availability time and then physical
-  ordinal. Asking for extraction causes switches to the ordered path.
-  This can change data addresses even when both paths select the same
-  set of members. The checker requires both schedules to agree with the
-  modeled extraction on membership and multiplicity.
+* LLD's one-pass selector follows member references depth first.
+  It visits shared-library references and definitions in dynamic symbol
+  table order. Asking for an extraction report uses the general engine.
+  The two paths must agree on membership, member order and the position
+  of each backward load. A change to any of these can move data addresses.
+  The archive cache includes the positions of shared-library symbols.
 
 `contribution` relates the routed claims in the data bucket to reachable
 input sections. The checker runs [GC](dyn-gc.md), [packing](dyn-merge.md)

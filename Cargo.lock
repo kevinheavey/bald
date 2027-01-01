@@ -25707,7 +25707,6 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-resolve-scan-order",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
