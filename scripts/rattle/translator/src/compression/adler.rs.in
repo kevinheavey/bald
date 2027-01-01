@@ -1,0 +1,96 @@
+// Private register operations of the packed checksum loop. No vector
+// crosses a module interface. The register is just 32 bytes aligned to 32.
+use ::core::simd::{ToBytes, i16x16, i32x8, num::{SimdInt, SimdUint}, u16x16, u32x4, u32x8, u64x4};
+type __m256i = u32x8;
+
+#[inline(always)]
+fn _mm_add_epi32(a: u32x4, b: u32x4) -> u32x4 {
+    a + b
+}
+
+#[inline(always)]
+fn _mm256_add_epi32(a: u32x8, b: u32x8) -> u32x8 {
+    a + b
+}
+
+#[inline(always)]
+fn _mm_cvtsi128_si32(a: u32x4) -> i32 {
+    i32::from_le_bytes(a.to_array()[0].to_le_bytes())
+}
+
+#[inline(always)]
+fn _mm_cvtsi32_si128(a: i32) -> u32x4 {
+    u32x4::from_array([u32::from_le_bytes(a.to_le_bytes()), 0, 0, 0])
+}
+
+#[inline(always)]
+fn _mm_unpackhi_epi64(a: u32x4, b: u32x4) -> u32x4 {
+    a.shuffle(b, [2, 3, 6, 7])
+}
+
+#[inline(always)]
+fn _mm_shuffle_epi32(a: u32x4, control: i32) -> u32x4 {
+    let c = control as usize;
+    a.swizzle([c & 3, (c >> 2) & 3, (c >> 4) & 3, (c >> 6) & 3])
+}
+
+#[inline(always)]
+fn _mm256_castsi256_si128(a: u32x8) -> u32x4 {
+    a.swizzle([0, 1, 2, 3])
+}
+
+#[inline(always)]
+fn _mm256_zextsi128_si256(a: u32x4) -> u32x8 {
+    a.resize::<8>(0)
+}
+
+#[inline(always)]
+fn _mm256_extracti128_si256(a: u32x8, control: i32) -> u32x4 {
+    if control == 0 { a.swizzle([0, 1, 2, 3]) } else { a.swizzle([4, 5, 6, 7]) }
+}
+
+#[inline(always)]
+fn _mm256_slli_epi32(a: u32x8, control: i32) -> u32x8 {
+    if control >= 32 { u32x8::splat(0) } else { a << (control as u32) }
+}
+
+#[inline(always)]
+fn _mm256_permutevar8x32_epi32(a: u32x8, control: u32x8) -> u32x8 {
+    let c = (control & u32x8::splat(7)).to_array();
+    a.swizzle([
+        c[0] as usize, c[1] as usize, c[2] as usize, c[3] as usize,
+        c[4] as usize, c[5] as usize, c[6] as usize, c[7] as usize,
+    ])
+}
+
+#[inline(always)]
+fn _mm256_sad_epu8(a: u32x8, b: u32x8) -> u32x8 {
+    // Sum eight absolute byte differences independently in each qword.
+    let x = u16x16::from_le_bytes(a.to_le_bytes().abs_diff(b.to_le_bytes()));
+    let pairs = (x & u16x16::splat(255)) + (x >> 8u16);
+    let y = u32x8::from_le_bytes(pairs.to_le_bytes());
+    let quads = (y & u32x8::splat(65535)) + (y >> 16u32);
+    let z = u64x4::from_le_bytes(quads.to_le_bytes());
+    u32x8::from_le_bytes(((z & u64x4::splat(4294967295)) + (z >> 32u64)).to_le_bytes())
+}
+
+#[inline(always)]
+fn _mm256_maddubs_epi16(a: u32x8, b: u32x8) -> u32x8 {
+    // Unsigned data times signed weights. Each product fits i16.
+    // Saturation is on adjacent sums, never on individual products.
+    let x = u16x16::from_le_bytes(a.to_le_bytes());
+    let y = i16x16::from_le_bytes(b.to_le_bytes());
+    let lo = (x & u16x16::splat(255)).cast_signed() * ((y << 8i16) >> 8i16);
+    let hi = (x >> 8u16).cast_signed() * (y >> 8i16);
+    u32x8::from_le_bytes(lo.saturating_add(hi).to_le_bytes())
+}
+
+#[inline(always)]
+fn _mm256_madd_epi16(a: u32x8, b: u32x8) -> u32x8 {
+    // Sign-extend both halfwords. The packed dword sum wraps.
+    let x = i32x8::from_le_bytes(a.to_le_bytes());
+    let y = i32x8::from_le_bytes(b.to_le_bytes());
+    let lo = ((x << 16i32) >> 16i32) * ((y << 16i32) >> 16i32);
+    let hi = (x >> 16i32) * (y >> 16i32);
+    (lo + hi).cast_unsigned()
+}

@@ -83,6 +83,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("cyclic", include_bytes!("../compiler/cyclic.rs")),
     ("slice_forward", include_bytes!("../compiler/slice_forward.rs")),
     ("command", include_bytes!("../compiler/command.rs")),
+    ("compression", include_bytes!("../compiler/compression.rs")),
     ("command_status", include_bytes!("../compiler/command_status.rs")),
     ("command_text", include_bytes!("../compiler/command_text.rs")),
     ("command_retry", include_bytes!("../compiler/command_retry.rs")),
@@ -1479,6 +1480,11 @@ impl<'a> Resolver<'a> {
 
     pub fn discover_mode(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
         self.staged_inspect(id, p, src, test, "--bald-discover")
+    }
+
+    pub fn codec(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
+        let output = self.staged_inspect(id, p, src, test, "--bald-codec")?;
+        Ok(output.strip_suffix("codec-complete\n").context("incomplete codec evidence")?.to_owned())
     }
 
     pub fn optimized_collection(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {

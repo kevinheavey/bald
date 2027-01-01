@@ -1,0 +1,27 @@
+type __m128i = u128;
+
+#[rust_path = "@host@"]
+unsafe extern "Rust" {
+    fn checksum_fold(words: &mut [u128], src: &[u8], start: u32);
+    fn checksum_copy(words: &mut [u128], dst: &mut [u8], src: &[u8]);
+    fn checksum_finish(words: &[u128]) -> u32;
+}
+
+@register@
+@state@
+
+impl Accumulator {
+    @constructor@
+
+    pub unsafe fn fold(&mut self, src: &[u8], start: u32) {
+        unsafe { checksum_fold(&mut self.fold, src, start) }
+    }
+
+    pub unsafe fn fold_copy(&mut self, dst: &mut [u8], src: &[u8]) {
+        unsafe { checksum_copy(&mut self.fold, dst, src) }
+    }
+
+    pub unsafe fn finish(self) -> u32 {
+        unsafe { checksum_finish(&self.fold) }
+    }
+}

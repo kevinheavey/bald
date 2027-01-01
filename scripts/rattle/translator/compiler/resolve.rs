@@ -42,6 +42,7 @@ mod byte_view;
 mod closure_fields;
 mod closure_index;
 mod command;
+mod compression;
 mod cow_owner;
 mod cpu;
 mod cyclic;
@@ -2585,7 +2586,10 @@ impl<'tcx> Visitor<'tcx> for SliceBounds<'tcx> {
 
 fn main() {
     let mut args = std::env::args().collect::<Vec<_>>();
-    if args.get(1).is_some_and(|s| s == "--bald-once-eq") {
+    if args.get(1).is_some_and(|s| s == "--bald-codec") {
+        args.remove(1);
+        rustc_driver::run_compiler(&args, &mut compression::Check);
+    } else if args.get(1).is_some_and(|s| s == "--bald-once-eq") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut once_eq::Check);
     } else if let Some(mode) = args.get(1).and_then(|s| match s.as_str() {

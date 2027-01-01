@@ -22,6 +22,7 @@ mod coerce;
 mod command;
 mod compare;
 mod compat_returns;
+mod compression;
 mod contracts;
 mod coverage;
 mod cow_owner;

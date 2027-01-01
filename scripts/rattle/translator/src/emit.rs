@@ -931,12 +931,21 @@ fn generate_once(
         deps.extend(dep);
         changes.push(change);
     }
-    if cpu {
+    let checksum = if cpu && vectors && crate::compression::candidate(&records) {
+        ensure!(
+            kernel.is_none() && !system && !linux && !process && !command && p.volatile.is_none(),
+            "packed checksum overlaps another target adaptation"
+        );
+        Some(crate::compression::apply(&src, &id, p, resolver)?)
+    } else {
+        None
+    };
+    if cpu && checksum.is_none() {
         let (dep, change) = crate::cpu::apply(root, &src, &id, p, resolver)?;
         deps.extend(dep);
         changes.push(change);
     }
-    if vectors {
+    if vectors && checksum.is_none() {
         let (dep, change) = crate::vectors::apply(root, &src, &id, p, resolver)?;
         deps.push(dep);
         changes.push(change);
@@ -1057,7 +1066,10 @@ fn generate_once(
         ensure!(calls.is_none() && contracts.is_none(), "alias overlaps a checked call manifest or contract");
         changes.push(crate::aliases::apply(&src, &id, p, resolver)?);
     }
-    let (rust_load, rust_rules, rust_deps) = if let Some(kernel) = kernel {
+    let (rust_load, rust_rules, rust_deps) = if let Some((rules, host_deps, change)) = checksum {
+        changes.push(change);
+        ("load(\"@rules_rust//rust:defs.bzl\", \"rust_library\")\n", rules, host_deps)
+    } else if let Some(kernel) = kernel {
         let (rules, host_deps, change) = kernel.publish(&src, &id, p, resolver)?;
         if let Some(key) = change["host"]["dependency"]["package"].as_str() {
             let label = labels.get(key).context("missing native-only dependency label")?;

@@ -456,6 +456,21 @@ python3 -B audit/box_slice.py
 
 The [compression comparison](audit/compression.py) checks the locked Cargo release build, the generated sources under rustc and the same generated sources under Rattle. It also exercises the raw block loop in Bald up to the checksum call. The [test cases](audit/deflate_cases.py) include exact three-byte matches, invalid history references, output limits and corrupt streams. The ownership audit inspects the optimized length check and cell view in a separate generated library. Both commands report unresolved proof obligations before running any unproved binaries.
 
+### Private packed checksums
+
+On x86-64 GNU/Linux, use the release graph, with the test graph in the Cargo cache. The commands below leave registry and workspace sources intact. The first command assumes Cargo has already fetched the workspace lockfile.
+
+```sh
+cargo fetch --locked --manifest-path "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/zlib-rs-0.6.9/Cargo.toml --target x86_64-unknown-linux-gnu
+./run reach bald zlib_rs --release
+./run probe zlib-rs@0.6.9 --release
+cargo test --locked compression::
+```
+
+The [codec pass](src/compression.rs) requires resolved packed byte products and carryless multiplication in the same standalone release library. The [rustc inspector](compiler/compression.rs) records const parameters, direct slice reborrows and foreign function pointers. Before publishing, the [array pass](src/compression/arrays.rs) reads private CRC tables computed by rustc from relocation-free object data and checks the generated tables against the same bytes. Rust rechecks the library and its tests, tracked references and allocator signatures. The generated `checksum_control` directory retains this Rust-compilable stage.
+
+The [target pass](src/compression/packed.rs) retains the dispatch, cache, guards, Adler vector loop, comparison loop, inflate and deflate code. Two private sets of register operations use stock Rattle SIMD. The AVX2 and BMI annotations are redundant on the x86-64-v3 executable target. Cargo's selected baseline and features still govern the library. The separate `checksum_host` Rust dependency evaluates the eight standard-library feature queries and runs the original carryless CRC leaf. Four 128-bit words carry its state across the boundary. No checksum or decoder is stubbed. This is an experimental mixed-language library. Passing MIR does not certify its unsafe operations, native imports or optimized code.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) requires totality for every pair of 32-bit inputs and every 64-bit length. When all four halves are below 65521 it specifies the two modular sums and their packing. The [proof](audit/adler_combine/Lib.antt) checks the reductions, carries and bit operations. The audit requires a strict executable verdict, rejects a one-bit change to the final shift and requires byte-identical code on restoration. It also compares the checked executable twice against locked release Rust, including noncanonical inputs and split streams. The proof does not cover forming a checksum from the bytes or the rest of the decoder.

@@ -1,0 +1,27 @@
+// The ISA-specific Rust leaf only sees scalar and slice arguments. Copy
+// the four registers by value and preserve every bit, including high lanes.
+fn load(words: &[u128]) -> fold::Accumulator {
+    let state: [u128; 4] = words.try_into().unwrap();
+    fold::Accumulator { fold: unsafe { core::mem::transmute(state) } }
+}
+
+fn save(words: &mut [u128], value: fold::Accumulator) {
+    let state: [u128; 4] = unsafe { core::mem::transmute(value.fold) };
+    words.copy_from_slice(&state);
+}
+
+pub unsafe fn checksum_fold(words: &mut [u128], src: &[u8], start: u32) {
+    let mut f = load(words);
+    unsafe { f.fold(src, start) }
+    save(words, f);
+}
+
+pub unsafe fn checksum_copy(words: &mut [u128], dst: &mut [u8], src: &[u8]) {
+    let mut f = load(words);
+    unsafe { f.fold_copy(dst, src) }
+    save(words, f);
+}
+
+pub unsafe fn checksum_finish(words: &[u128]) -> u32 {
+    unsafe { load(words).finish() }
+}

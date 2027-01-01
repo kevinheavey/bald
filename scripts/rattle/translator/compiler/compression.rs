@@ -1,0 +1,158 @@
+//! Typed evidence for the private const arrays, output views and allocator
+//! comparisons in a packed checksumming codec. No matching by package ID.
+use super::{DefKind, ExprKind, Res, TyCtxt, TypeckResults, box_slice, hir, location, ty};
+use ty::consts::ConstExt;
+
+pub(super) fn inspect<'t>(tcx: TyCtxt<'t>, ck: &TypeckResults<'t>, e: &'t hir::Expr<'t>) -> Option<()> {
+    let loc = |expr: &hir::Expr<'t>| location(tcx, expr.span);
+    let end = |expr: &hir::Expr<'t>| location(tcx, expr.span.shrink_to_hi());
+    match e.kind {
+        ExprKind::AddrOf(rustc_ast::BorrowKind::Ref, m, deref) => {
+            let ExprKind::Unary(hir::UnOp::Deref, outer) = deref.kind else { return None };
+            let ExprKind::Cast(inner, _) = outer.kind else { return None };
+            let ExprKind::Cast(arg, _) = inner.kind else { return None };
+            let ty::Ref(_, source, from) = *ck.expr_ty(arg).kind() else { return None };
+            let ty::Ref(_, dest, to) = *ck.expr_ty(e).kind() else { return None };
+            let ty::Slice(byte) = *source.kind() else { return None };
+            let ty::Slice(slot) = *dest.kind() else { return None };
+            if byte != tcx.types.u8
+                || slot != ty::Ty::new_maybe_uninit(tcx, byte)
+                || from != m
+                || to != m
+                || !matches!(*ck.expr_ty(inner).kind(),ty::RawPtr(t,k) if t==source && k==m)
+                || !matches!(*ck.expr_ty(outer).kind(),ty::RawPtr(t,k) if t==dest && k==m)
+                || [e, deref, inner, outer, arg].iter().any(|x| x.span.from_expansion())
+                || !ck.expr_adjustments(inner).is_empty()
+                || !ck.expr_adjustments(outer).is_empty()
+            {
+                return None;
+            }
+            let binding = box_slice::binding(ck, arg)?;
+            println!(
+                "codec_bytes\t{}\t{}\t{}\t{}\t{}\t{}",
+                loc(e),
+                end(e),
+                loc(arg),
+                end(arg),
+                location(tcx, tcx.hir_span(binding)),
+                m.is_mut()
+            );
+        }
+        ExprKind::Binary(op, left, right) if op.node == hir::BinOpKind::Eq => {
+            let lhs = ck.expr_ty(left);
+            if !matches!(lhs.kind(), ty::FnPtr(..))
+                || ck.expr_ty(right) != lhs
+                || lhs.fn_sig(tcx).skip_binder().abi() != (rustc_abi::ExternAbi::C { unwind: false })
+                || ck.type_dependent_def_id(e.hir_id).is_some_and(|id| id.is_local())
+                || e.span.from_expansion()
+            {
+                return None;
+            }
+            let ExprKind::Field(receiver, field) = left.kind else { return None };
+            let ExprKind::Field(value, other) = right.kind else { return None };
+            let ExprKind::Path(ref path) = value.kind else { return None };
+            let Res::Def(DefKind::Static { mutability: hir::Mutability::Not, .. }, id) =
+                ck.qpath_res(path, value.hir_id)
+            else {
+                return None;
+            };
+            if !id.is_local()
+                || field.name != other.name
+                || [left, right, receiver, value].iter().any(|x| x.span.from_expansion())
+                || ck.expr_ty(receiver).peel_refs() != ck.expr_ty(value)
+            {
+                return None;
+            }
+            box_slice::binding(ck, receiver)?;
+            println!(
+                "codec_equal\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                loc(e),
+                end(e),
+                loc(left),
+                end(left),
+                loc(right),
+                end(right),
+                lhs
+            );
+        }
+        ExprKind::Path(ref path) => {
+            let Res::Def(kind, id) = ck.qpath_res(path, e.hir_id) else { return None };
+            if !id.is_local() || !matches!(kind, DefKind::AssocConst { .. } | DefKind::Fn) {
+                return None;
+            }
+            if kind == DefKind::Fn && tcx.is_foreign_item(id) {
+                let owner = tcx.def_path(e.hir_id.owner.to_def_id()).to_string_no_crate_verbose();
+                let signature = ck.expr_ty(e).fn_sig(tcx);
+                println!("codec_foreign\t{owner}\t{}\t{signature}", tcx.item_name(id));
+                return Some(());
+            }
+            let args = ck.node_args(e.hir_id);
+            if args.len() != 1 {
+                return None;
+            }
+            let n = args[0].as_const()?;
+            if !tcx
+                .type_of(tcx.generics_of(id).param_at(0, tcx).def_id)
+                .instantiate_identity()
+                .skip_norm_wip()
+                .is_usize()
+            {
+                return None;
+            }
+            let key = match (kind, ck.expr_ty(e).kind()) {
+                (DefKind::Fn, ty::FnDef(..)) => {
+                    let sig = ck.expr_ty(e).fn_sig(tcx).skip_binder();
+                    let [start, data] = sig.inputs() else { return None };
+                    if *start != tcx.types.u32
+                        || sig.output() != tcx.types.u32
+                        || !matches!(*data.kind(),ty::Ref(_,s,hir::Mutability::Not) if matches!(s.kind(),ty::Slice(b) if *b==tcx.types.u8))
+                    {
+                        return None;
+                    }
+                    "codec_width"
+                }
+                (DefKind::AssocConst { .. }, ty::Adt(_, _)) => "codec_init",
+                (DefKind::AssocConst { .. }, ty::Array(t, _)) if matches!(t.kind(),ty::Array(x,_) if *x==tcx.types.u32) => {
+                    "codec_table"
+                }
+                _ => return None,
+            };
+            let env = ty::TypingEnv::post_analysis(tcx, e.hir_id.owner.def_id);
+            let n = tcx
+                .try_normalize_erasing_regions(env, ty::Unnormalized::new_wip(n))
+                .ok()
+                .and_then(|v| v.try_to_target_usize(tcx))
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "?".to_owned());
+            println!("{key}\t{}\t{}\t{}\t{}\t{n}", location(tcx, tcx.def_span(id)), tcx.item_name(id), loc(e), end(e));
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+// The extra const normalizations belong only to codec candidates. Keep
+// them out of ordinary discovery, in particular for open user generics.
+struct Walk<'t> {
+    tcx: TyCtxt<'t>,
+    ck: &'t TypeckResults<'t>,
+}
+
+impl<'t> super::Visitor<'t> for Walk<'t> {
+    fn visit_expr(&mut self, e: &'t hir::Expr<'t>) {
+        inspect(self.tcx, self.ck, e);
+        super::intravisit::walk_expr(self, e);
+    }
+}
+
+pub(super) struct Check;
+impl super::Callbacks for Check {
+    fn after_analysis<'t>(&mut self, _: &super::Compiler, tcx: TyCtxt<'t>) -> super::Compilation {
+        use super::Visitor;
+        for owner in tcx.hir_body_owners() {
+            Walk { tcx, ck: tcx.typeck(owner) }.visit_expr(tcx.hir_body_owned_by(owner).value);
+        }
+        println!("codec-complete");
+        super::Compilation::Stop
+    }
+}

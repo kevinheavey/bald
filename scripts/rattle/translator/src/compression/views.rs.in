@@ -1,0 +1,13 @@
+
+#[inline(always)]
+unsafe fn __codec_bytes(bytes: &[u8]) -> &[::core::mem::MaybeUninit<u8>] {
+    // The element layout and the number of elements are unchanged.
+    unsafe { ::core::slice::from_raw_parts(bytes.as_ptr().cast(), bytes.len()) }
+}
+
+#[inline(always)]
+unsafe fn __codec_output(bytes: &mut [u8]) -> &mut [::core::mem::MaybeUninit<u8>] {
+    // As at the original raw cast, the caller must leave the bytes
+    // initialized before using the original reference again.
+    unsafe { ::core::slice::from_raw_parts_mut(bytes.as_mut_ptr().cast(), bytes.len()) }
+}
