@@ -5,6 +5,7 @@ use std::process::Command;
 use syn::{Item, spanned::Spanned};
 mod conversions;
 mod packets;
+mod recovery;
 mod validation_cases;
 
 fn synthetic() -> String {

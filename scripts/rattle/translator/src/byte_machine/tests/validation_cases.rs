@@ -2,7 +2,7 @@ use super::*;
 
 // Select complete source items from Cargo. The scanner stays the one
 // for the host architecture, including all of its optimized intrinsics.
-fn validation(tmp: &Path) -> Result<Package> {
+pub(super) fn validation(tmp: &Path) -> Result<Package> {
     let p = locked(tmp)?;
     let package = locked_package()?;
     let mut module = fs::read_to_string(p.src.join("utf8.rs"))?;
