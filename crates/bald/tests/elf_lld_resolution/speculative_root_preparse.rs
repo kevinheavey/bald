@@ -267,3 +267,53 @@ fn shared_references_to_an_earlier_archive_preserve_member_order() {
         }
     }
 }
+
+#[test]
+fn archive_roots_keep_their_order_across_blocks_and_files() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut entry = ".globl _start\n_start: ret\n.data\n".to_string();
+    let mut first = ".data\n.quad third, second\n".to_string();
+    for i in 0..1024 {
+        writeln!(entry, ".quad fill{i}").unwrap();
+        writeln!(first, ".globl fill{i}\n.set fill{i},first").unwrap();
+    }
+    // Only the second block refers to fourth. The first member also
+    // brings in third before second, which share a weak definition.
+    entry.push_str(".quad fourth, second, third\n");
+    let entry = t.object("entry.s", &entry);
+    let later = t.object("later.s", ".data\n.quad fifth\n");
+    let mut member = |name: &str, id: u8, body: &str| {
+        t.object(&format!("{name}.s"), &format!(
+            ".text\n.globl {name}\n{name}: ret\n.section .members,\"a\"\n.byte {id}\n.weak preference\n.set preference,{id}\n{body}"
+        ))
+    };
+    let first = member("first", 1, &first);
+    let second = member("second", 2, "");
+    let third = member("third", 3, "");
+    let fourth = member("fourth", 4, "");
+    let fifth = member("fifth", 5, "");
+    let sixth = member("sixth", 6, "");
+    let archive = t.archive("providers.a", &[&third, &second, &sixth, &first, &fifth, &fourth], "crs");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let output = t.path("image");
+    for (objects, order) in [([&entry, &later], [6, 1, 3, 2, 4, 5]), ([&later, &entry], [6, 5, 1, 3, 2, 4])] {
+        let link = || {
+            let mut command = uncached(&linker);
+            command
+                .args(["--no-fork", "--no-incremental", "--threads=4", "-u", "sixth"])
+                .arg(&archive)
+                .args(objects)
+                .arg("-o")
+                .arg(&output);
+            command
+        };
+        link().checked_output();
+        let image = Image::read(&output);
+        assert_eq!(image.contents(image.expect(".members")), order);
+        let bytes = std::fs::read(&output).unwrap();
+        let checked = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").checked_output();
+        assert!(String::from_utf8_lossy(&checked.stderr).contains("verified one-pass extraction"));
+        assert!(bytes == std::fs::read(&output).unwrap());
+    }
+}

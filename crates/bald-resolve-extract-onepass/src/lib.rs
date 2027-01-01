@@ -525,14 +525,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
         return None;
     }
     let library_roots = library_roots.into_inner();
-    // Keep the first nonempty buffer. It can already hold all the roots.
-    let mut batches = input_roots.into_iter().filter(|batch| !batch.is_empty());
-    let mut roots_list = batches.next().unwrap_or_default();
-    for batch in batches {
-        roots_list.extend(batch);
-    }
     // Command-line roots (-u, the entry): forced ones at the start, the rest
     // after the last input.
+    let mut extra = Vec::new();
     let forced: rustc_hash::FxHashSet<&[u8]> = roots.forced.iter().map(|name| name.as_bytes()).collect();
     for name in roots.undefined {
         let bytes = name.as_bytes();
@@ -543,8 +538,14 @@ fn decide<'link, T: ExtractionInput<'link>>(
         };
         let early = forced.contains(bytes);
         let referrer = if early { 0 } else { end as u32 };
-        roots_list.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
+        extra.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
     }
+
+    // Retain the per-input buffers. A large link can have half a million
+    // references, and collecting them into one Vec copies every one on
+    // the selecting thread. The blocks retain input order for ties and
+    // leave the work in a single large object splittable.
+    let roots_list: Vec<_> = input_roots.iter().chain([&extra]).flat_map(|batch| batch.chunks(1024)).collect();
 
     // Even a weak hidden reference can require the engine below. Preserve
     // the eager map built by walking a library without an exact key list.
@@ -648,7 +649,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
             (sooner && time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
         };
         let planned = par.scope(|par, scope| {
-            let mut frontier: Vec<usize> = par.iter(&roots_list).filter_map(|&r| propose(r)).collect();
+            let mut frontier: Vec<usize> =
+                par.iter(&roots_list).flat_map_iter(|batch| batch.iter().filter_map(|&r| propose(r))).collect();
             while !frontier.is_empty() {
                 frontier.sort_unstable();
                 frontier.dedup();
@@ -722,7 +724,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                     None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
                 };
-                par.iter(&roots_list).for_each(|&r| check(r, None));
+                par.iter(&roots_list).for_each(|batch| batch.iter().for_each(|&r| check(r, None)));
                 let loaded: Vec<usize> =
                     par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
                 par.iter(&loaded).for_each(|&index| {
@@ -828,7 +830,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
 fn load_in_read_order<'m>(
     map: &'m Map,
     time: &[AtomicU32],
-    roots: &[Reference<'m>],
+    roots: &[&[Reference<'m>]],
     refs_of: &dyn Fn(usize) -> &'m [Ref],
 ) {
     time.iter().for_each(|time| time.store(NONE, Relaxed));
@@ -838,7 +840,7 @@ fn load_in_read_order<'m>(
     }
     // What only `-u` or the entry asks for is taken up after the last input.
     let mut waiting: Vec<Vec<Reference<'m>>> = vec![Vec::new(); time.len() + 1];
-    for &root in roots {
+    for &root in roots.iter().copied().flatten() {
         waiting[root.at as usize].push(root);
     }
     let unread = |name: Name<'_>| time[name.entry.first as usize].load(Relaxed) == NONE;
@@ -901,7 +903,7 @@ fn order_ties<'m>(
     map: &'m Map,
     time: &[AtomicU32],
     by_time: &mut [(u32, usize)],
-    roots: &[Reference<'_>],
+    roots: &[&[Reference<'_>]],
     refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
     library_roots: bool,
 ) -> bool {
@@ -921,7 +923,7 @@ fn order_ties<'m>(
     for (slot, group) in groups.iter().enumerate() {
         slots[group[0].0 as usize] = slot;
     }
-    for &root in roots {
+    for &root in roots.iter().copied().flatten() {
         if let Some(start) = starts.get_mut(slots[root.at as usize]) {
             start.push(root);
         }
