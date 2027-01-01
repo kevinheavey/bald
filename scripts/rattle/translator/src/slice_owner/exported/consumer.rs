@@ -1,0 +1,233 @@
+//! Recover the nominal view at use sites. All decisions to treat a type,
+//! receiver, or index as a byte view come from the original rustc session.
+use super::{Changes, coords, part, tokens};
+use crate::{reports::digest_bytes, storage::at};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+use syn::{Expr, Type, visit::Visit};
+
+type Span = (usize, usize);
+
+#[derive(Default)]
+pub(super) struct Plan {
+    files: BTreeMap<PathBuf, File>,
+}
+
+#[derive(Default)]
+struct File {
+    types: BTreeSet<Span>,
+    bindings: BTreeSet<Span>,
+    borrows: BTreeMap<Span, (String, bool)>,
+    bytes: BTreeMap<Span, (String, bool)>,
+    arguments: BTreeMap<Span, String>,
+    indexing: BTreeMap<Span, String>,
+    cow: BTreeSet<Span>,
+}
+
+fn record<T: Eq>(sites: &mut BTreeMap<Span, T>, pos: Span, v: T) -> Result<()> {
+    if let Some(old) = sites.get(&pos) {
+        ensure!(*old == v, "byte view resolution differs across configurations");
+    } else {
+        sites.insert(pos, v);
+    }
+    Ok(())
+}
+
+impl Plan {
+    pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str) -> Result<()> {
+        let mut complete = false;
+        for row in rows.lines() {
+            ensure!(!complete, "ambiguous byte consumer records");
+            if row == "complete" {
+                complete = true;
+                continue;
+            }
+            let fields = row.split('\t').collect::<Vec<_>>();
+            let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *path != provider {
+                continue;
+            }
+            let (file, start) = at(src, lo)?;
+            let (other, end) = at(src, hi)?;
+            ensure!(file == other && start < end, "invalid byte consumer extent");
+            let f = self.files.entry(file).or_default();
+            let span = (start, end);
+            match (*kind, extra) {
+                ("nominal", []) => {
+                    f.types.insert(span);
+                }
+                ("mutable", []) => {
+                    f.bindings.insert(span);
+                }
+                ("cow_from", []) => {
+                    f.cow.insert(span);
+                }
+                ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
+                ("bytes", [name, method]) => record(&mut f.bytes, span, (name.to_string(), method.parse()?))?,
+                ("borrow", [callee, reference]) => {
+                    record(&mut f.borrows, span, (callee.to_string(), reference.parse()?))?
+                }
+                ("argument", [callee, _]) => record(&mut f.arguments, span, callee.to_string())?,
+                _ => bail!("unknown byte consumer operation"),
+            }
+        }
+        ensure!(complete, "incomplete byte consumer");
+        Ok(())
+    }
+
+    pub(super) fn rewrite(self, src: &Path, provider: &str, alias: Option<&str>) -> Result<Vec<Value>> {
+        let name = provider.rsplit("::").next().context("missing slice name")?;
+        let mut edits = Vec::new();
+        for (file, sites) in self.files {
+            let text = fs::read_to_string(&file)?;
+            let suffix = alias.map(|dep| format!("::{dep}::__Bald"));
+            let mut visitor = Consumer {
+                file: sites,
+                text: &text,
+                prefix: suffix.as_deref().unwrap_or(""),
+                name,
+                changes: Changes::default(),
+            };
+            visitor.visit_file(&syn::parse_file(&text)?);
+            let new = visitor.finish()?;
+            if text == new {
+                continue;
+            }
+            syn::parse_file(&new)?;
+            fs::write(&file, &new)?;
+            edits.push(json!({"file":file.strip_prefix(src)?,"before":digest_bytes(text.as_bytes()),"after":digest_bytes(new.as_bytes())}));
+        }
+        Ok(edits)
+    }
+}
+
+struct Consumer<'a> {
+    file: File,
+    text: &'a str,
+    prefix: &'a str,
+    name: &'a str,
+    changes: Changes,
+}
+
+impl Consumer<'_> {
+    fn carrier(&self, mode: &str) -> String {
+        format!("{}{mode}{}", self.prefix, self.name)
+    }
+
+    fn finish(mut self) -> Result<String> {
+        ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
+        ensure!(self.file.bindings.is_empty(), "unsupported mutable byte binding");
+        ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
+        for (&(lo, hi), (name, method)) in &self.file.bytes {
+            ensure!(matches!(name.as_str(), "as_ref" | "borrow"), "unsupported byte conversion");
+            let prefix = if *method {
+                ensure!(&self.text[lo..hi] == name, "indirect byte method");
+                String::new()
+            } else {
+                format!("{}::", self.carrier("Shared"))
+            };
+            self.changes.0.push((lo..hi, format!("{prefix}__bald_{name}")));
+        }
+        for (&(lo, hi), (callee, reference)) in &self.file.borrows {
+            let Some((trait_name, method)) = callee.rsplit_once("::") else { bail!("invalid view borrow") };
+            let role = trait_name.rsplit("::").next().unwrap();
+            ensure!(matches!(role, "AsRef" | "AsMut" | "Borrow" | "BorrowMut"), "unsupported borrow trait");
+            let source = self.text.get(lo..hi).context("invalid borrow extents")?;
+            let argument = match syn::parse_str::<Expr>(source)? {
+                Expr::MethodCall(m) if m.method == method && m.turbofish.is_none() && m.args.is_empty() => {
+                    let borrow = if *reference {
+                        ""
+                    } else if role.ends_with("Mut") {
+                        "&mut "
+                    } else {
+                        "&"
+                    };
+                    format!("{borrow}({})", part(source, &*m.receiver))
+                }
+                Expr::Call(c) if c.args.len() == 1 => part(source, &c.args[0]).to_owned(),
+                _ => bail!("unsupported byte borrow call"),
+            };
+            self.changes.0.push((lo..hi, format!("{}::{method}({argument})", self.carrier(role))));
+        }
+        for &(lo, hi) in &self.file.cow {
+            ensure!(tokens(&self.text[lo..hi])? == tokens("Cow::from")?, "indirect cow constructor");
+            self.changes.0.push((lo..hi, format!("{}::from", self.carrier("Cow"))));
+        }
+        ensure!(self.changes.0.is_empty() || !self.prefix.is_empty(), "byte view provider must be a direct dependency");
+        for (&(lo, hi), target) in &self.file.arguments {
+            if matches!(
+                target.as_str(),
+                "core::fmt::Display::fmt" | "core::fmt::Debug::fmt" | "std::collections::hash::set::HashSet::contains"
+            ) {
+                self.changes.0.push((lo..lo, "&(".to_owned()));
+                self.changes.0.push((hi..hi, ")".to_owned()));
+            }
+        }
+        self.changes.render(self.text, 0..self.text.len())
+    }
+}
+
+impl<'ast> Visit<'ast> for Consumer<'_> {
+    fn visit_type(&mut self, t: &'ast Type) {
+        match t {
+            Type::Reference(r) if self.file.types.remove(&coords(&*r.elem)) => {
+                let lifetime = r.lifetime.as_ref().map_or("'_", |l| part(self.text, l));
+                let mode = if r.mutability.is_some() { "Unique" } else { "Shared" };
+                self.changes.set(t, format!("{}<{lifetime}>", self.carrier(mode)));
+            }
+            Type::Path(p)
+                if let Some(seg) = p.path.segments.last()
+                    && let syn::PathArguments::AngleBracketed(a) = &seg.arguments
+                    && let Some(syn::GenericArgument::Type(target)) = a.args.last()
+                    && self.file.types.contains(&coords(target)) =>
+            {
+                if seg.ident == "Box" && a.args.len() == 1 {
+                    self.file.types.remove(&coords(target));
+                    self.changes.set(t, self.carrier("Owned"));
+                } else if seg.ident == "Cow"
+                    && a.args.len() == 2
+                    && let Some(syn::GenericArgument::Lifetime(l)) = a.args.first()
+                {
+                    self.file.types.remove(&coords(target));
+                    self.changes.set(t, format!("{}<{}>", self.carrier("Cow"), part(self.text, l)));
+                }
+            }
+            _ => syn::visit::visit_type(self, t),
+        }
+    }
+
+    fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
+        if self.file.bindings.remove(&coords(&p.ident)) && p.mutability.is_none() && p.by_ref.is_none() {
+            self.changes.set(&p.ident, format!("mut {}", p.ident));
+        }
+        syn::visit::visit_pat_ident(self, p)
+    }
+
+    fn visit_expr_reference(&mut self, expr: &'ast syn::ExprReference) {
+        if let Expr::Index(i) = &*expr.expr
+            && let Some(tr) = self.file.indexing.get(&coords(i))
+        {
+            let (mode, method, borrow) =
+                if expr.mutability.is_some() { ("IndexMut", "index_mut", "&mut ") } else { ("Index", "index", "&") };
+            if tr == &format!("core::ops::index::{mode}::{method}") {
+                self.file.indexing.remove(&coords(i));
+                self.changes.set(
+                    expr,
+                    format!(
+                        "{}::{method}({borrow}({}),{})",
+                        self.carrier(mode),
+                        part(self.text, &*i.expr),
+                        part(self.text, &*i.index)
+                    ),
+                );
+                return;
+            }
+        }
+        syn::visit::visit_expr_reference(self, expr)
+    }
+}

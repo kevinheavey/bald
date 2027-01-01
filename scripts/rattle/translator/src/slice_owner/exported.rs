@@ -10,6 +10,8 @@ use std::ops::Range;
 use syn::{spanned::Spanned, visit::Visit};
 
 mod comparisons;
+mod consumer;
+pub(crate) mod overlay;
 mod traits;
 mod vector;
 
