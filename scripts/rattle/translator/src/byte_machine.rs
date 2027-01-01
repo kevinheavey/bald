@@ -116,3 +116,15 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     crate::script::check_staged_locations(src, id, p, resolver)?;
     Ok(Some(plan))
 }
+
+#[cfg(test)]
+pub(crate) fn project_validation(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<()> {
+    let rows = r.discover(id, p, src)?;
+    let plan = check(src, id, p, r, &rows)?.context("missing selected decoder")?;
+    ensure!(
+        plan.language.is_some() && plan.casts.as_ref().is_some_and(|c| c.summary().len() == 7),
+        "missing validation or conversion projections"
+    );
+    plan.project(src, src, id)?;
+    Ok(())
+}

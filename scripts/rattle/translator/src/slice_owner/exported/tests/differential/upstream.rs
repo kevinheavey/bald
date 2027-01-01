@@ -147,7 +147,7 @@ fn selected_unit_tests() -> Result<()> {
     let root = temp.path();
     let stage = crate::resources::snapshot(p, &root.join("stage"))?;
     let r = Resolver::new(&graph)?;
-    provider_edits(&stage.src, &id, p, &r)?;
+    initial_edits(&stage.src, &id, p, &r)?;
     let evidence = r.test_evidence(p)?.context("missing selected test metadata")?;
     let args = dev_edges(root, p, &evidence)?;
     checked(&mut crate::compare::reference_library(root, &search(root), "memchr", &graph["memchr"], &r)?)?;
@@ -155,15 +155,16 @@ fn selected_unit_tests() -> Result<()> {
     ensure!(run(root, p, &stage.src, &args)? == original, "different projected tests");
     let docs = examples(root, p, p, &r)?;
     ensure!(examples(root, p, &stage, &r)? == docs, "different projected doctests");
-    // Check the next pass too. This is the last Rust stage before the
-    // Rattle vector imports. The SIMD implementations remain in place.
-    let rows = r.discover(&id, p, &stage.src)?;
-    let defaults = crate::defaults::apply(&stage.src, &id, p, &r, &rows)?;
-    ensure!(defaults["files"][0]["methods"].as_array().is_some_and(|m| m.len() == 59), "review slice defaults");
+    slice_defaults(&stage.src, &id, p, &r)?;
     ensure!(run(root, p, &stage.src, &args)? == original, "different slice-default tests");
     ensure!(examples(root, p, &stage, &r)? == docs, "different slice-default doctests");
+    // Exercise the final byte algorithms, including sealed view reuse,
+    // against the original Rust scanner without the Rattle vector facade.
+    crate::byte_machine::project_validation(&stage.src, &id, p, &r)?;
+    ensure!(run(root, p, &stage.src, &args)? == original, "different validator tests");
+    ensure!(examples(root, p, &stage, &r)? == docs, "different validator doctests");
     ensure!(r.test_evidence(p)? == Some(evidence), "changed byte test inputs");
     crate::resources::verify(&stage)?;
-    eprintln!("{} unit tests and 158 doctests passed in all three optimized Rust builds", original.len());
+    eprintln!("{} unit tests and 158 doctests passed in all four optimized Rust builds", original.len());
     Ok(())
 }

@@ -237,14 +237,8 @@ impl Reader {
         let tmp = tempfile::tempdir()?;
         let copy = tmp.path().join("src");
         crate::emit::copy(src, &copy)?;
-        let module = copy.join(plan.module.replace("::", "/"));
-        fs::create_dir_all(&module)?;
-        let file = module.join(format!("{MODULE}.rs"));
-        ensure!(!file.try_exists()?, "reader module collision");
-        let code = plan.module(id, false)?;
+        let (file, code) = plan.project(src, &copy, id)?;
         let start = code.find(&self.primary.rust).context("missing width reader")?;
-        fs::write(&file, &code)?;
-        plan.edits(src)?.write(&copy)?;
         for test in [false, true] {
             let rows = r.discover_mode(id, p, &copy, test)?;
             let observed = super::sites(&copy, &rows)?.context("lost projected byte decoder")?;
@@ -275,5 +269,22 @@ impl Reader {
             }
         }
         Ok(())
+    }
+}
+
+impl Plan {
+    // The compiler recheck and optimized differential tests must see
+    // exactly the same projection. The dialect and clauses have no
+    // runtime implementation of their own.
+    pub(super) fn project(&self, src: &Path, copy: &Path, id: &str) -> Result<(std::path::PathBuf, String)> {
+        let module = copy.join(self.module.replace("::", "/"));
+        fs::create_dir_all(&module)?;
+        let file = module.join(format!("{MODULE}.rs"));
+        ensure!(!file.try_exists()?, "reader module collision");
+        let code = self.module(id, false)?;
+        let edits = self.edits(src)?;
+        fs::write(&file, &code)?;
+        edits.write(copy)?;
+        Ok((file, code))
     }
 }

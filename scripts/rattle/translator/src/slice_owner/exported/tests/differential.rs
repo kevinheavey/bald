@@ -199,7 +199,7 @@ fn units(graph: &Graph) -> Result<Value> {
     Ok(units)
 }
 
-fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Vec<Value>> {
+fn initial_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Vec<Value>> {
     r.supply_tests(id, p)?;
     let rows = r.discover(id, p, src)?;
     let change = super::super::super::apply(src, id, p, r, &rows)?.context("missing byte provider")?;
@@ -208,6 +208,20 @@ fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
         .context("missing borrowed inputs")?;
     ensure!(inputs["parameters"] == 13, "missing selected generic byte inputs: {inputs}");
     Ok(vec![change, inputs])
+}
+
+fn slice_defaults(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<()> {
+    let rows = r.discover(id, p, src)?;
+    let defaults = crate::defaults::apply(src, id, p, r, &rows)?;
+    ensure!(defaults["files"][0]["methods"].as_array().is_some_and(|m| m.len() == 59), "review slice defaults");
+    Ok(())
+}
+
+fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Vec<Value>> {
+    let changes = initial_edits(src, id, p, r)?;
+    slice_defaults(src, id, p, r)?;
+    crate::byte_machine::project_validation(src, id, p, r)?;
+    Ok(changes)
 }
 
 fn labels_with_views(
