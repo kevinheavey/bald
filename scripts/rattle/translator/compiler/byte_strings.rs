@@ -198,6 +198,22 @@ impl<'tcx> Calls<'_, 'tcx> {
         false
     }
 
+    fn returned_range(&self, e: &hir::Expr<'_>) -> bool {
+        let hir::Node::Expr(parent) = self.uses.tcx.parent_hir_node(e.hir_id) else { return false };
+        matches!(parent.kind, ExprKind::AddrOf(hir::BorrowKind::Ref, _, _)) && self.returned(parent)
+    }
+
+    fn transferred(&self, e: &'tcx hir::Expr<'tcx>) -> bool {
+        // No fresh mutable binding is needed to move the unique carrier.
+        if self.returned(e) {
+            return true;
+        }
+        let hir::Node::Expr(parent) = self.uses.tcx.parent_hir_node(e.hir_id) else { return false };
+        matches!(parent.kind, ExprKind::Index(receiver, ..) if receiver.hir_id == e.hir_id)
+            && self.uses.view(self.ck.expr_ty(parent)).is_some()
+            && self.returned_range(parent)
+    }
+
     fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
@@ -274,6 +290,23 @@ impl<'tcx> Calls<'_, 'tcx> {
                 emit(id, e, "copy_bytes");
             }
         }
+        // A returned exclusive view can transfer its lifetime to a slice
+        // or an immutable view. Borrowing a field of the local carrier
+        // here would tie the result to the stack frame.
+        if let ty::Ref(_, t, hir::Mutability::Mut) = *ck.expr_ty(e).kind()
+            && let Some(id) = self.uses.view(t)
+            && let ty::Ref(_, u, access) = *ck.expr_ty_adjusted(e).kind()
+            && (matches!(e.kind, ExprKind::Path(_))
+                || matches!(e.kind,ExprKind::AddrOf(hir::BorrowKind::Ref,_,place)
+                    if matches!(place.kind, ExprKind::Index(..))))
+            && self.returned(e)
+        {
+            if t == u && access == hir::Mutability::Not {
+                emit(id, e, "into_shared");
+            } else if u == ty::Ty::new_slice(tcx, tcx.types.u8) {
+                emit(id, e, if access == hir::Mutability::Mut { "into_unique_bytes" } else { "into_shared_bytes" });
+            }
+        }
         // A mutable reference passed as an argument can be reborrowed
         // implicitly. Its carrier is linear and needs an explicit reborrow.
         if let ExprKind::Path(_) = e.kind
@@ -340,6 +373,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 && let Res::Local(binding) = p.res
                 && let hir::Node::Pat(pat) = tcx.hir_node(binding)
                 && let hir::PatKind::Binding(_, _, name, _) = pat.kind
+                && !self.transferred(e)
                 && (ck
                     .expr_adjustments(e)
                     .iter()
@@ -398,8 +432,16 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             && self.uses.selected(d.did())
         {
             let mut target = ck.type_dependent_def_id(e.hir_id).map(|d| path(tcx, d)).unwrap_or_default();
-            if self.uses.local.is_none() && self.uses.shared(ck.expr_ty(receiver)) == Some(d.did()) {
-                target.push_str(if as_bytes { "/slice" } else { "/shared" });
+            if self.uses.local.is_none() {
+                if self.uses.shared(ck.expr_ty(receiver)) == Some(d.did()) {
+                    target.push_str(if as_bytes { "/slice" } else { "/shared" });
+                } else if let ty::Ref(_, t, hir::Mutability::Mut) = *ck.expr_ty(receiver).kind()
+                    && t == ck.expr_ty(e)
+                    && matches!(receiver.kind, ExprKind::Path(_))
+                    && self.returned_range(e)
+                {
+                    target.push_str("/returned");
+                }
             }
             println!(
                 "index\t{}\t{}\t{}\t{}",

@@ -239,6 +239,16 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
     )?;
     reject(
         API,
+        &format!(
+            "{BUFFER}
+            impl std::ops::Deref for Packet {{ type Target=[u8]; fn deref(&self)->&[u8]{{ &self.data }} }}
+            impl std::ops::DerefMut for Packet {{ fn deref_mut(&mut self)->&mut [u8]{{ &mut self.data[1..] }} }}"
+        ),
+        COMPARE,
+        "nontrivial byte DerefMut",
+    )?;
+    reject(
+        API,
         &format!("{BUFFER}\nimpl AsRef<[u8]> for Packet {{ fn as_ref(&self)->&[u8]{{ &self.data[..1] }} }}"),
         COMPARE,
         "non-forwarding slice accessor",

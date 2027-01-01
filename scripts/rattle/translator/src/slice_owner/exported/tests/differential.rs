@@ -11,8 +11,14 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_owners", &["bstr"], 1048),
     ("byte_transfers", &["bstr"], 783),
     ("byte_comparisons", &["bstr"], 520),
+    ("byte_ranges", &["bstr"], 256),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
+    (
+        "version_spans",
+        &["bald_script_bytes", "bald_symbol_pattern", "bald_version_script", "bald_version_script_lex", "memmap2"],
+        20,
+    ),
     (
         "version_words",
         &[

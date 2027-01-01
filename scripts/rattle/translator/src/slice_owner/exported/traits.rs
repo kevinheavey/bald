@@ -139,6 +139,18 @@ pub(super) fn convert(
         }
         "core::ops::deref::DerefMut" => {
             ensure!(self_view, "unexpected byte DerefMut");
+            let [ImplItem::Fn(m)] = item.items.as_slice() else { bail!("unexpected DerefMut members") };
+            let field = &f.field;
+            ensure!(
+                tokens(part(text, &m.block))? == tokens(&format!("{{&mut self.{field}}}"))?,
+                "nontrivial byte DerefMut"
+            );
+            let ty = f.view(true, "'a");
+            projection = format!(
+                "\nimpl<'a> {ty} {{
+                    #[doc(hidden)] #[inline] pub fn __bald_into_bytes(self) -> &'a mut [u8] {{ self.{field} }}
+                }}\n"
+            );
             subject = unique.clone();
             copies.push(&owned);
         }
@@ -166,32 +178,37 @@ pub(super) fn convert(
                 let mode = if mutable { "IndexMut" } else { "Index" };
                 rules.insert(mode.into());
                 types.edits.set(path, format!("{}<{}>", f.carrier(mode), part(text, arg)));
-                if !mutable {
-                    let Some(ImplItem::Type(t)) = item.items.first() else { bail!("missing slice output") };
-                    ensure!(t.ident == "Output" && types.nominal(&t.ty), "unexpected index output");
-                    associated = Some(t.span().byte_range());
-                    let [_, ImplItem::Fn(method)] = item.items.as_slice() else { bail!("unexpected range methods") };
-                    ensure!(
-                        method.sig.ident == "index"
-                            && method.sig.inputs.len() == 2
-                            && tokens(part(text, &method.sig.inputs[0]))? == tokens("&self")?,
-                        "unexpected Index receiver"
-                    );
-                    // A shared input can be copied into its range method.
-                    // Use exactly the original range body. In particular an
-                    // inclusive range may inspect *both* original endpoints.
-                    rules.insert("Slice".into());
-                    let by_value = f.carrier("Slice");
-                    let receiver = f.view(false, "'__bald");
-                    let index = part(text, arg);
-                    let parameter = part(text, &method.sig.inputs[1]);
-                    let body = part(text, &method.block);
-                    projection = format!(
-                        "\nimpl<'__bald> {by_value}<'__bald, {index}> for {receiver} {{
-                            #[inline] fn index(self, {parameter}) -> {receiver} {body}
-                        }}\n"
-                    );
-                }
+                let method = match (mutable, item.items.as_slice()) {
+                    (false, [ImplItem::Type(t), ImplItem::Fn(m)]) => {
+                        ensure!(t.ident == "Output" && types.nominal(&t.ty), "unexpected index output");
+                        associated = Some(t.span().byte_range());
+                        m
+                    }
+                    (true, [ImplItem::Fn(m)]) => m,
+                    _ => bail!("unexpected range methods"),
+                };
+                let (slice, name, loan) =
+                    if mutable { ("SliceMut", "index_mut", "&mut self") } else { ("Slice", "index", "&self") };
+                ensure!(
+                    method.sig.ident == name
+                        && method.sig.inputs.len() == 2
+                        && tokens(part(text, &method.sig.inputs[0]))? == tokens(loan)?,
+                    "unexpected Index receiver"
+                );
+                // A shared input can be copied, an exclusive one moved.
+                // Keep the original range body, including both endpoints
+                // of an inclusive range and the identity on a full range.
+                rules.insert(slice.into());
+                let by_value = f.carrier(slice);
+                let receiver = f.view(mutable, "'__bald");
+                let index = part(text, arg);
+                let parameter = part(text, &method.sig.inputs[1]);
+                let body = part(text, &method.block);
+                projection = format!(
+                    "\nimpl<'__bald> {by_value}<'__bald, {index}> for {receiver} {{
+                        #[inline] fn {name}(self, {parameter}) -> {receiver} {body}
+                    }}\n"
+                );
             }
         }
         "core::convert::AsRef" | "core::borrow::Borrow" | "core::convert::AsMut" | "core::borrow::BorrowMut" => {
@@ -328,6 +345,7 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
         let (generics, signature) = match rule.as_str() {
             "Index" => ("<I>", format!("fn index(&self, index:I)->{shared}")),
             "Slice" => ("<'a,I>", format!("fn index(self, index:I)->{}", f.view(false, "'a"))),
+            "SliceMut" => ("<'a,I>", format!("fn index_mut(self, index:I)->{}", f.view(true, "'a"))),
             "IndexMut" => ("<I>", format!("fn index_mut(&mut self, index:I)->{unique}")),
             "AsRef" => ("", format!("fn as_ref(&self)->{shared}")),
             "AsMut" => ("", format!("fn as_mut(&mut self)->{unique}")),

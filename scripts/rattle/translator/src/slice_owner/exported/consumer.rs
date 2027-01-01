@@ -148,10 +148,40 @@ struct Consumer<'a> {
     changes: Changes,
 }
 
+enum RangeCall {
+    Shared,
+    Bytes,
+    Freeze,
+    Transfer,
+    Reborrow,
+    ReborrowMut,
+}
+
 impl Consumer<'_> {
     fn carrier(&self, mode: &str) -> String {
         self.named.set(true);
         format!("{}{mode}{}", self.prefix, self.name)
+    }
+
+    // Keep the two operand subtrees in place. An index expression can
+    // itself contain a translated length query or another projection.
+    fn range(&mut self, start: usize, i: &syn::ExprIndex, call: RangeCall) {
+        self.file.indexing.remove(&coords(i));
+        let (mode, loan, middle, after) = match call {
+            RangeCall::Shared => ("Slice", "", ", ", ")"),
+            RangeCall::Bytes => ("Slice", "", ", ", ").__bald_as_ref()"),
+            RangeCall::Freeze => ("Slice", "(", ").__bald_freeze(), ", ")"),
+            RangeCall::Transfer => ("SliceMut", "", ", ", ")"),
+            RangeCall::Reborrow => ("Index", "&(", "), ", ")"),
+            RangeCall::ReborrowMut => ("IndexMut", "&mut (", "), ", ")"),
+        };
+        let method = if mode.ends_with("Mut") { "index_mut" } else { "index" };
+        let before = format!("{}::{method}({loan}", self.carrier(mode));
+        self.changes.0.push((start..coords(&*i.expr).0, before));
+        self.changes.0.push((i.bracket_token.span.open().byte_range(), middle.into()));
+        self.changes.0.push((i.bracket_token.span.close().byte_range(), after.into()));
+        self.visit_expr(&i.expr);
+        self.visit_expr(&i.index);
     }
 
     fn finish(mut self) -> Result<String> {
@@ -161,6 +191,16 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "into_shared" | "into_shared_bytes" | "into_unique_bytes" => {
+                    let suffix = match kind.as_str() {
+                        "into_shared" => ").__bald_freeze()",
+                        "into_shared_bytes" => ").__bald_freeze().__bald_as_ref()",
+                        _ => ").__bald_into_bytes()",
+                    };
+                    self.changes.0.push((lo..lo, "(".into()));
+                    self.changes.0.push((hi..hi, suffix.into()));
+                    continue;
+                }
                 "copy_inner" | "copy_bytes" => {
                     let suffix = if kind == "copy_bytes" { ")).__bald_as_ref()" } else { "))" };
                     self.changes.0.push((lo..lo, "(*(".into()));
@@ -354,50 +394,24 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
         if let Expr::Index(i) = &*expr.expr
             && let Some(tr) = self.file.indexing.get(&coords(i))
         {
-            let (mode, method, borrow) =
-                if expr.mutability.is_some() { ("IndexMut", "index_mut", "&mut ") } else { ("Index", "index", "&") };
-            if expr.mutability.is_none() && tr == "core::ops::index::Index::index/shared" {
-                self.file.indexing.remove(&coords(i));
-                self.changes.set(
-                    expr,
-                    format!(
-                        "{}::index({}, {})",
-                        self.carrier("Slice"),
-                        part(self.text, &*i.expr),
-                        part(self.text, &*i.index)
-                    ),
-                );
-                return;
-            }
-            if tr == &format!("core::ops::index::{mode}::{method}") {
-                self.file.indexing.remove(&coords(i));
-                self.changes.set(
-                    expr,
-                    format!(
-                        "{}::{method}({borrow}({}),{})",
-                        self.carrier(mode),
-                        part(self.text, &*i.expr),
-                        part(self.text, &*i.index)
-                    ),
-                );
-                return;
-            }
+            let start = coords(expr).0;
+            let call = match (expr.mutability.is_some(), tr.as_str()) {
+                (false, "core::ops::index::Index::index/shared") => RangeCall::Shared,
+                (false, "core::ops::index::Index::index/returned") => RangeCall::Freeze,
+                (true, "core::ops::index::IndexMut::index_mut/returned") => RangeCall::Transfer,
+                (false, "core::ops::index::Index::index") => RangeCall::Reborrow,
+                (true, "core::ops::index::IndexMut::index_mut") => RangeCall::ReborrowMut,
+                _ => return,
+            };
+            self.range(start, i, call);
+            return;
         }
         syn::visit::visit_expr_reference(self, expr)
     }
 
     fn visit_expr_index(&mut self, expr: &'ast syn::ExprIndex) {
         if self.file.indexing.get(&coords(expr)).is_some_and(|v| v == "core::ops::index::Index::index/slice") {
-            self.file.indexing.remove(&coords(expr));
-            self.changes.set(
-                expr,
-                format!(
-                    "{}::index({}, {}).__bald_as_ref()",
-                    self.carrier("Slice"),
-                    part(self.text, &*expr.expr),
-                    part(self.text, &*expr.index)
-                ),
-            );
+            self.range(coords(expr).0, expr, RangeCall::Bytes);
             return;
         }
         syn::visit::visit_expr_index(self, expr)
