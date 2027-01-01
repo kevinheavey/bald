@@ -17,12 +17,26 @@ fn locked_exported_views() -> Result<()> {
     let r = Resolver::new(&graph)?;
     r.supply_tests(&id, p)?;
     let rows = r.discover(&id, p, &src)?;
+    // Alter only the compiler observations. A changed dispatch must
+    // disable exactly the affected kind of key, with no source changes.
+    let observed = r.byte_strings(&id, p, &src, false, "::bstr::BStr")?;
+    for (bad, hash, order) in [
+        ("core::cmp::PartialOrd::partial_cmp<[u8]>", true, false),
+        ("core::option::Option::unwrap,core::cmp::PartialOrd::partial_cmp", true, false),
+        ("core::hash::Hash::hash", false, true),
+    ] {
+        let (evidence, inv) = inventory(&src, &observed.replace(bad, "other::dispatch"))?;
+        let keys = inv.vector.queries(&evidence.sites.methods["access"].0, &inv)?;
+        assert_eq!((keys.query_key.is_some(), keys.ordered_key.is_some()), (hash, order));
+    }
     let edit = super::super::apply(&src, &id, p, &r, &rows)?.context("no public slice transformation")?;
     ensure!(edit["rule"] == "public byte slice carriers", "missing transformation");
     let details = &edit["details"];
     assert_eq!(details["comparisons"], 43);
     assert_eq!(details["direct_traits"], 59);
     assert_eq!(details["query_key"], "bstr::bstring::BString");
+    assert_eq!(details["ordered_key"], details["query_key"]);
+    assert_eq!(details["boxed_bytes"], true);
     assert_eq!(details["cow"], true);
     for kind in ["Shared", "Unique", "Owned"] {
         assert_eq!(details["layouts"][kind], json!([16, 8]));
@@ -170,7 +184,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     "#,
     )?;
     let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
-    let err = consumer::Plan::default().add(&fake, &rows, "wire::bytes::Packet", None).unwrap_err();
+    let err =
+        consumer::Plan::default().add(&fake, &rows, "wire::bytes::Packet", &vector::Queries::default()).unwrap_err();
     ensure!(err.to_string().contains("unsupported byte wrapper"), "incorrect rejection {err:#}");
     Ok(())
 }
@@ -260,7 +275,7 @@ fn refuse_incompatible_cow_match() -> Result<()> {
             prefix.len() + expr.len()
         );
         let mut plan = consumer::Plan::default();
-        plan.add(tmp.path(), &rows, "wire::Packet", None)?;
+        plan.add(tmp.path(), &rows, "wire::Packet", &vector::Queries::default())?;
         let error = plan.rewrite(tmp.path(), "wire::Packet", Some("wire")).unwrap_err();
         ensure!(
             error.to_string().contains(&format!("unsupported byte projection {projection}")),
@@ -404,14 +419,31 @@ fn reject_unverified_lookup_key_or_operation() -> Result<()> {
     let file = src.join("lib.rs");
     fs::write(&file, "x")?;
     let path = file.display();
-    let row = |method: &str| {
-        format!(
-            "lookup\twire::Packet\t{path}:0\t{path}:1\tstd::collections::hash::map::HashMap::{method}\twire::Buffer\ncomplete\n"
-        )
+    let row = |collection: &str, method: &str, key: &str| {
+        format!("lookup\twire::Packet\t{path}:0\t{path}:1\t{collection}::{method}\t{key}\ncomplete\n")
     };
-    for (method, key) in [("get", None), ("get", Some("wire::Spare")), ("insert", Some("wire::Buffer"))] {
-        let err = consumer::Plan::default().add(src, &row(method), "wire::Packet", key).unwrap_err();
-        ensure!(err.to_string().contains("unverified byte hash lookup"), "unexpected error {err:#}");
+    let hash = "std::collections::hash::map::HashMap";
+    let tree = "alloc::collections::btree::map::BTreeMap";
+    let name = "wire::Buffer";
+    let keys = vector::Queries { query_key: Some(name.into()), ..Default::default() };
+    for (container, method, key) in [
+        (hash, "get", "wire::Spare"),
+        (hash, "insert", name),
+        (hash, "get", "alloc::boxed::Box"),
+        (hash, "split_off", name),
+        (tree, "get", name),
+        (tree, "index", "alloc::boxed::Box"),
+    ] {
+        let err = consumer::Plan::default().add(src, &row(container, method, key), "wire::Packet", &keys).unwrap_err();
+        ensure!(err.to_string().contains("unverified byte collection lookup"), "unexpected error {err:#}");
     }
+    let mut plan = consumer::Plan::default();
+    plan.add(src, &row(hash, "get", name), "wire::Packet", &keys)?;
+    let err = plan.add(src, &row(hash, "get", "shared"), "wire::Packet", &keys).unwrap_err();
+    ensure!(err.to_string().contains("differs across configurations"), "unexpected error {err:#}");
+    let sorted = vector::Queries { ordered_key: Some(name.into()), ..Default::default() };
+    let mut plan = consumer::Plan::default();
+    plan.add(src, &row(tree, "split_off", name), "wire::Packet", &sorted)?;
+    ensure!(plan.add(src, &row(hash, "get", name), "wire::Packet", &sorted).is_err());
     Ok(())
 }

@@ -742,32 +742,38 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 // The same expression can be the key itself for insert,
                 // or the borrowed query for get, indexing and removal.
                 let query = match parent.kind {
-                    ExprKind::MethodCall(_, receiver, [first, ..], _)
-                        if first.hir_id == e.hir_id
-                            && matches!(
-                                tcx.item_name(d).as_str(),
-                                "get"
-                                    | "get_key_value"
-                                    | "contains"
-                                    | "contains_key"
-                                    | "get_mut"
-                                    | "remove"
-                                    | "remove_entry"
-                                    | "take"
-                            ) =>
-                    {
-                        Some(receiver)
-                    }
+                    ExprKind::MethodCall(_, receiver, [first, ..], _) if first.hir_id == e.hir_id => Some(receiver),
+                    ExprKind::Call(_, [receiver, first, ..]) if first.hir_id == e.hir_id => Some(receiver),
                     ExprKind::Index(receiver, _, _) => Some(receiver),
                     _ => None,
                 };
                 if self.uses.local.is_none()
+                    && tcx.def_kind(d) == DefKind::AssocFn
+                    && matches!(
+                        tcx.item_name(d).as_str(),
+                        "get"
+                            | "get_key_value"
+                            | "contains"
+                            | "contains_key"
+                            | "get_mut"
+                            | "remove"
+                            | "remove_entry"
+                            | "take"
+                            | "split_off"
+                            | "index"
+                    )
                     && let Some(receiver) = query
                     && let ty::Adt(container, parameters) = *ck.expr_ty(receiver).peel_refs().kind()
+                    && let collection = path(tcx, container.did())
                     && matches!(
-                        path(tcx, container.did()).as_str(),
-                        "std::collections::hash::map::HashMap" | "std::collections::hash::set::HashSet"
+                        collection.as_str(),
+                        "std::collections::hash::map::HashMap"
+                            | "std::collections::hash::set::HashSet"
+                            | "alloc::collections::btree::map::BTreeMap"
+                            | "alloc::collections::btree::set::BTreeSet"
                     )
+                    && (callee == format!("{collection}::{}", tcx.item_name(d))
+                        || callee == "core::ops::index::Index::index")
                     && let Some(key) = parameters.types().next()
                     && let ty::Ref(_, view, _) = *ck.expr_ty(e).kind()
                     && let Some(form) = (match *key.kind() {
@@ -779,11 +785,12 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                     })
                 {
                     println!(
-                        "lookup\t{}\t{}\t{}\t{}\t{}",
+                        "lookup\t{}\t{}\t{}\t{}::{}\t{}",
                         path(tcx, id),
                         location(tcx, e.span),
                         location(tcx, e.span.shrink_to_hi()),
-                        callee,
+                        collection,
+                        tcx.item_name(d),
                         form
                     );
                 }

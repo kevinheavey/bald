@@ -20,6 +20,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_references", &["bstr"], 257),
     ("byte_cow", &["bstr"], 1048),
     ("byte_roundtrips", &["bstr"], 1287),
+    ("byte_queries", &["bstr"], 769),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("symbol_lists", &["bald_symbol_pattern", "bald_llvm_glob"], 532),
     ("macho_patterns", &["bald_args_macho", "bald_symbol_pattern"], 527),
@@ -284,7 +285,7 @@ fn application_metadata() -> Result<()> {
     ensure!(graph.values().filter(|p| p.deps.contains(&provider)).count() == 47, "review direct byte clients");
     let mut checked = graph.clone();
     let mut changed = BTreeSet::new();
-    let mut details = Value::Null;
+    let mut provider_info: Option<(String, vector::Queries)> = None;
     let mut inputs = BTreeMap::new();
     // Resolve against one unmodified release graph, then build all the
     // new metadata in a fresh graph. This test covers only the library
@@ -295,16 +296,17 @@ fn application_metadata() -> Result<()> {
         let stage = crate::resources::snapshot(p, &tmp.path().join(&id))?;
         if *name == provider {
             let edits = provider_edits(&stage.src, &id, p, &r)?;
-            details = edits[0]["details"].clone();
+            let details = &edits[0]["details"];
+            let family = details["family"].as_str().context("missing byte provider")?;
+            provider_info = Some((family.to_owned(), serde_json::from_value(details.clone())?));
             inputs = serde_json::from_value(edits[1]["shared_inputs"].clone())?;
         } else {
             let mut plan = consumer::Plan::with_inputs(inputs.clone());
-            let family = details["family"].as_str().context("missing byte provider")?;
+            let (family, keys) = provider_info.as_ref().context("missing byte provider")?;
             let rows = r
                 .byte_strings(&id, p, &stage.src, false, "client")
                 .with_context(|| format!("checking original {name}"))?;
-            plan.add(&stage.src, &rows, family, details["query_key"].as_str())
-                .with_context(|| format!("inspecting {name}"))?;
+            plan.add(&stage.src, &rows, family, keys).with_context(|| format!("inspecting {name}"))?;
             let alias = p.deps.contains(&provider).then(|| p.extern_name(&provider));
             let files =
                 plan.rewrite(&stage.src, family, alias.as_deref()).with_context(|| format!("projecting {name}"))?;

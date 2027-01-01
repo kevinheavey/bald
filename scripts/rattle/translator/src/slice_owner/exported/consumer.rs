@@ -1,6 +1,6 @@
 //! Recover the nominal view at use sites. All decisions to treat a type,
 //! receiver, or index as a byte view come from the original rustc session.
-use super::{Changes, coords, part, tokens};
+use super::{Changes, coords, part, tokens, vector::Queries};
 use crate::{reports::digest_bytes, storage::at};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ struct File {
     wrappers: BTreeMap<Span, String>,
     bindings: BTreeSet<Span>,
     dereferences: BTreeSet<Span>,
-    shared_keys: BTreeSet<Span>,
+    queries: BTreeMap<Span, bool>,
     borrows: BTreeMap<Span, (String, bool)>,
     accesses: BTreeMap<Span, (String, String)>,
     arguments: BTreeMap<Span, String>,
@@ -50,7 +50,7 @@ impl Plan {
     pub(super) fn with_inputs(shared_inputs: BTreeMap<String, usize>) -> Self {
         Self { shared_inputs, ..Self::default() }
     }
-    pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str, query_key: Option<&str>) -> Result<()> {
+    pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str, keys: &Queries) -> Result<()> {
         let mut complete = false;
         for row in rows.lines() {
             ensure!(!complete, "ambiguous byte consumer records");
@@ -91,23 +91,32 @@ impl Plan {
                     f.dereferences.insert(span);
                 }
                 ("lookup", [target, key]) => {
-                    let method = target.rsplit_once("::").context("invalid byte query")?;
+                    let (container, method) = target.rsplit_once("::").context("invalid byte query")?;
+                    let (ordered, map) = match container {
+                        "std::collections::hash::map::HashMap" => (false, true),
+                        "std::collections::hash::set::HashSet" => (false, false),
+                        "alloc::collections::btree::map::BTreeMap" => (true, true),
+                        "alloc::collections::btree::set::BTreeSet" => (true, false),
+                        _ => bail!("unsupported byte query collection"),
+                    };
+                    let owner = if ordered { &keys.ordered_key } else { &keys.query_key };
+                    let operation = match method {
+                        "get" | "remove" => true,
+                        "contains_key" | "get_mut" | "get_key_value" | "remove_entry" | "index" => map,
+                        "contains" | "take" => !map,
+                        "split_off" => ordered,
+                        _ => false,
+                    };
+                    // A shared key can be borrowed directly. Other keys
+                    // need proof that a byte slice gives the same query.
+                    let shared = *key == "shared";
+                    let boxed = keys.boxed_bytes && *key == "alloc::boxed::Box";
                     ensure!(
-                        (*key == "shared"
-                            || (query_key.is_some() && (Some(*key) == query_key || *key == "alloc::boxed::Box")))
-                            && matches!(
-                                method,
-                                (
-                                    "std::collections::hash::map::HashMap",
-                                    "get" | "contains_key" | "get_mut" | "get_key_value" | "remove" | "remove_entry"
-                                ) | ("std::collections::hash::set::HashSet", "contains" | "get" | "remove" | "take")
-                                    | ("core::ops::index::Index", "index")
-                            ),
-                        "unverified byte hash lookup"
+                        operation && (shared || owner.as_ref().is_some_and(|k| *key == k || boxed)),
+                        "unverified byte collection lookup"
                     );
-                    if *key == "shared" {
-                        f.shared_keys.insert(span);
-                    } else {
+                    record(&mut f.queries, span, shared)?;
+                    if !shared {
                         f.dereferences.insert(span);
                     }
                 }
@@ -411,7 +420,7 @@ impl Consumer<'_> {
             if self.file.dereferences.contains(&(lo, hi)) {
                 continue;
             }
-            if self.file.shared_keys.contains(&(lo, hi))
+            if self.file.queries.get(&(lo, hi)) == Some(&true)
                 || matches!(target.as_str(), "core::fmt::Display::fmt" | "core::fmt::Debug::fmt")
             {
                 self.changes.0.push((lo..lo, "&(".to_owned()));

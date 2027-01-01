@@ -6,6 +6,16 @@ use anyhow::{Context, Result, bail, ensure};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 use syn::{FnArg, ImplItem, Item, Pat};
 
+// The evidence for looking up a borrowed key in a hash table does
+// not establish the order used for a search in a tree, or vice versa.
+#[derive(Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub(super) struct Queries {
+    pub(super) query_key: Option<String>,
+    pub(super) ordered_key: Option<String>,
+    #[serde(default)]
+    pub(super) boxed_bytes: bool,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Storage {
     pub(super) name: String,
@@ -90,18 +100,19 @@ impl Storage {
         Ok(())
     }
 
-    // A hash table can use its existing Borrow<[u8]> only when both
-    // Borrow impls expose the complete vector, and the original unsized
-    // key delegates both Hash and equality to those bytes.
-    pub(super) fn query_key(&self, f: &Family<'_>, inv: &super::Inventory) -> Result<Option<String>> {
-        let Some(((file, start), target)) = self.conversions.get("key") else { return Ok(None) };
-        let Some((bytes, (path, offset))) = self.ops.get("bytes") else { return Ok(None) };
+    // A collection can use its existing Borrow<[u8]> only when both
+    // Borrow impls expose the complete vector and the original unsized
+    // key delegates the relevant operations to those bytes.
+    pub(super) fn queries(&self, access: &str, inv: &super::Inventory) -> Result<Queries> {
+        let mut keys = Queries::default();
+        let Some(((file, start), target)) = self.conversions.get("key") else { return Ok(keys) };
+        let Some((bytes, (path, offset))) = self.ops.get("bytes") else { return Ok(keys) };
         if !self.cow {
-            return Ok(None);
+            return Ok(keys);
         }
-        let Some(key) = target.strip_suffix(&format!("::{bytes}")) else { return Ok(None) };
+        let Some(key) = target.strip_suffix(&format!("::{bytes}")) else { return Ok(keys) };
         if !key.ends_with(&format!("::{}", self.name)) {
-            return Ok(None);
+            return Ok(keys);
         }
         let text = fs::read_to_string(path)?;
         let parsed = syn::parse_file(&text)?;
@@ -117,12 +128,14 @@ impl Storage {
             })
             .context("missing byte vector accessor")?;
         if tokens(part(&text, &method.block))? != tokens(&format!("{{ &self.{} }}", self.field))? {
-            return Ok(None);
+            return Ok(keys);
         }
         let mut borrow = false;
         let mut hash = false;
         let mut equal = false;
-        let accessor = format!("{}::{}", inv.path, f.access);
+        let mut partial = false;
+        let mut total = false;
+        let accessor = format!("{}::{}", inv.path, access);
         for (path, sites) in &inv.files {
             let text = fs::read_to_string(path)?;
             let parsed = syn::parse_file(&text)?;
@@ -138,19 +151,44 @@ impl Storage {
                     continue;
                 }
                 let Some(targets) = sites.targets.get(&pos) else { continue };
+                let Some((_, trait_path, _)) = &item.trait_ else { continue };
+                let args = &trait_path.segments.last().unwrap().arguments;
+                let same_type = args.is_none()
+                    || matches!(args, syn::PathArguments::AngleBracketed(a) if a.args.len() == 1
+                        && matches!(&a.args[0], syn::GenericArgument::Type(t) if sites.paths.contains(&super::coords(t))));
                 match sites.impls[&pos].as_str() {
+                    // Box<View> borrows the original view directly. The
+                    // projected box gets its Borrow<[u8]> from the view,
+                    // independently of the vector-backed owner.
+                    "core::borrow::Borrow" if !args.is_none() && tokens(part(&text, args))? == tokens("<[u8]>")? => {
+                        keys.boxed_bytes = *targets == accessor && body == tokens(&format!("{{self.{}()}}", access))?;
+                    }
                     "core::hash::Hash" => {
                         hash = targets == &format!("core::hash::Hash::hash,{accessor}")
-                            && body == tokens(&format!("{{self.{}().hash(state);}}", f.access))?;
+                            && body == tokens(&format!("{{self.{}().hash(state);}}", access))?;
                     }
-                    "core::cmp::PartialEq" if targets == &format!("{accessor},{accessor}") => {
-                        equal = body == tokens(&format!("{{self.{0}()==other.{0}()}}", f.access))?;
+                    "core::cmp::PartialEq" if same_type && targets == &format!("{accessor},{accessor}") => {
+                        equal = body == tokens(&format!("{{self.{0}()==other.{0}()}}", access))?;
+                    }
+                    "core::cmp::PartialOrd"
+                        if same_type
+                            && targets
+                                == &format!("core::cmp::PartialOrd::partial_cmp<[u8]>,{accessor},{accessor}") =>
+                    {
+                        partial =
+                            body == tokens(&format!("{{PartialOrd::partial_cmp(self.{0}(),other.{0}())}}", access))?;
+                    }
+                    "core::cmp::Ord" => {
+                        total = targets == "core::option::Option::unwrap,core::cmp::PartialOrd::partial_cmp"
+                            && body == tokens("{self.partial_cmp(other).unwrap()}")?;
                     }
                     _ => {}
                 }
             }
         }
-        Ok((borrow && hash && equal).then(|| key.to_owned()))
+        keys.query_key = (borrow && hash && equal).then(|| key.to_owned());
+        keys.ordered_key = (borrow && partial && total).then(|| key.to_owned());
+        Ok(keys)
     }
 
     pub(super) fn check_cow(&self, f: &Family<'_>, new: &str) -> Result<()> {

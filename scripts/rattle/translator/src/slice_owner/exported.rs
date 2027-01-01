@@ -267,7 +267,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         let new = &ev.sites.methods.get("borrow").context("missing generic byte constructor")?.0;
         family.vector.check_cow(&family, new)?;
     }
-    let query_key = family.vector.query_key(&family, inv)?;
+    let keys = family.vector.queries(family.access, inv)?;
     let mut files = Vec::new();
     let mut comparisons = 0;
     for (file, sites) in &inv.files {
@@ -327,7 +327,8 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let input = rules.contains("core::convert::AsRef<[u8]>").then(|| family.carrier("Shared"));
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
         "shared_input":input,
-        "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts, "query_key":query_key,
+        "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
+        "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }
 

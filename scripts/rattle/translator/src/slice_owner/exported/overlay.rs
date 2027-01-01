@@ -17,7 +17,8 @@ const MANIFEST: &str = "byte_strings.json";
 #[derive(Deserialize, PartialEq, Eq)]
 struct Provider {
     family: String,
-    query_key: Option<String>,
+    #[serde(flatten)]
+    keys: super::vector::Queries,
     #[serde(default)]
     shared_inputs: BTreeMap<String, usize>,
 }
@@ -62,11 +63,11 @@ pub(crate) fn apply(
         let alias = p.deps.iter().find(|dep| ident(dep) == provider).map(|dep| p.extern_name(dep));
         let observe = |test| r.byte_strings(id, p, src, test, "client");
         let mut plan = Plan::with_inputs(family.shared_inputs.clone());
-        plan.add(src, &observe(p.test)?, &family.family, family.query_key.as_deref())?;
+        plan.add(src, &observe(p.test)?, &family.family, &family.keys)?;
         let (other, seen) = TestScope::inspect(id, p, r, || observe(!p.test))?;
         scope = seen;
         if let Some(rows) = other {
-            plan.add(src, &rows, &family.family, family.query_key.as_deref())?;
+            plan.add(src, &rows, &family.family, &family.keys)?;
         }
         files = plan.rewrite(src, &family.family, alias.as_deref())?;
         family
@@ -76,7 +77,7 @@ pub(crate) fn apply(
     let name = family.family.split_once("::").context("invalid byte provider")?.0;
     let test_helpers = r.byte_test_helpers(id, p, src, |path, imports, rows| {
         let mut plan = Plan::with_inputs(family.shared_inputs.clone());
-        plan.add(path, rows, &family.family, family.query_key.as_deref())?;
+        plan.add(path, rows, &family.family, &family.keys)?;
         let alias = imports.iter().find_map(|(k, v)| (v == name).then_some(k.as_str()));
         plan.rewrite(path, &family.family, alias)
     })?;
@@ -84,7 +85,8 @@ pub(crate) fn apply(
     if let (Some(before), slices) = previous {
         before.recheck_slices(p, src, &dispatch, slices)?;
     }
-    let report = json!({"family":family.family,"query_key":family.query_key,"shared_inputs":family.shared_inputs,
+    let report = json!({"family":family.family,"query_key":family.keys.query_key,
+        "ordered_key":family.keys.ordered_key,"boxed_bytes":family.keys.boxed_bytes,"shared_inputs":family.shared_inputs,
         "local":local.is_some(),"files":files,"test_helpers":test_helpers,"missing_test_dependencies":scope.missing});
     crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
     if files.is_empty() && test_helpers.is_empty() {
@@ -107,7 +109,7 @@ pub(crate) fn driver(
     let alias = libraries.iter().find_map(|(id, _)| (*id == name).then_some(*id));
     let main = src.join("main.rs");
     let mut plan = Plan::with_inputs(family.shared_inputs);
-    plan.add(src, &r.byte_string_client(externs, search, &main)?, &family.family, family.query_key.as_deref())?;
+    plan.add(src, &r.byte_string_client(externs, search, &main)?, &family.family, &family.keys)?;
     let files = plan.rewrite(src, &family.family, alias)?;
     if !files.is_empty() {
         crate::script::check_locations(src)?;

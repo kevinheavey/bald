@@ -17,7 +17,7 @@ from verified import ROOT, TARGET, WORKSPACE, completed, package, tree_hash
 REQUEST = "bstr@1.13.1"
 DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_ranges",
           "byte_records", "byte_inputs", "byte_arguments", "byte_index_calls", "byte_references", "byte_cow",
-          "byte_roundtrips")
+          "byte_roundtrips", "byte_queries")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 
 
@@ -59,6 +59,8 @@ def validate_provider(entry):
             or details["family"] != "bstr::bstr::BStr" or not marker["local"]
             or details["family"] != marker["family"] or marker["query_key"] != details["query_key"]
             or details["query_key"] != "bstr::bstring::BString" or not details["cow"]
+            or details["ordered_key"] != marker["ordered_key"] or marker["ordered_key"] != marker["query_key"]
+            or not marker["boxed_bytes"] or not details["boxed_bytes"]
             or details["comparisons"] != 43 or details["direct_traits"] != 59
             or details["layouts"] != {k: [16, 8] for k in ["Shared", "Unique", "Owned"]}
             or edits["borrowed byte inputs"]["parameters"] != 13
@@ -207,6 +209,7 @@ def inputs(path, reference, cases):
             changes = [e["details"] for e in entry["transformations"] if e.get("rule") == "borrowed byte string consumers"]
             if (marker["local"] or marker["family"] != "bstr::bstr::BStr"
                     or marker["query_key"] != "bstr::bstring::BString"
+                    or marker["ordered_key"] != marker["query_key"] or not marker["boxed_bytes"]
                     or any(not m["files"] or m["original"] == m["after"] for m in helpers.values())
                     or changes != ([marker] if marker["files"] or helpers else [])):
                 raise ValueError(f"inconsistent byte client metadata for {name}")
