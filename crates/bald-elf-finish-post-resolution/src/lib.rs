@@ -194,7 +194,8 @@ fn compute_icf(
         keep_text_prefix: options.keep_text_prefix,
         prescan: options.prescan,
     };
-    let mut folds = bald_icf::compute(par, files, discarded, resolution, mode, arch, &policy)?;
+    let bald_icf::Folding { mut folds, dependents } =
+        bald_icf::compute_with_dependents(par, files, discarded, resolution, mode, arch, &policy)?;
     if arch.is_ppc64() && !options.binding.lld {
         bald_ppc64_tocs::folds::keep_apart(par, files, discarded, &mut folds);
     }
@@ -204,7 +205,7 @@ fn compute_icf(
             .and_then(|()| stdout.flush())
             .context("cannot write --print-icf-sections report")?;
     }
-    discard_folded(par, files, &folds, discarded, arch);
+    discard_folded(par, files, &folds, discarded, &dependents, arch);
     Ok(folds)
 }
 
@@ -215,45 +216,55 @@ fn discard_folded(
     files: &[FileRef<'_>],
     folds: &[SectionFold],
     discarded: &mut [Option<Vec<bool>>],
+    dependents: &[Vec<bald_input_types::SectionId>],
     arch: bald_elf_types::Arch,
 ) {
-    const SHT_ARM_EXIDX: u32 = 0x7000_0001;
     use rayon::prelude::*;
-    let mut removed: Vec<InputSectionId> = par.iter(folds).map(|fold| fold.removed()).collect();
-    par.sort_unstable(&mut removed);
-    // Each input's folded sections; inputs are independent, so walk them in parallel.
-    let mut by_file: Vec<&[InputSectionId]> = vec![&[]; files.len()];
-    for chunk in removed.chunk_by(|a, b| a.file() == b.file()) {
-        by_file[chunk[0].file().index()] = chunk;
+    if folds.is_empty() {
+        return;
     }
-    (par.iter_mut(discarded).zip(files).zip(by_file)).for_each(|((gone, file), chunk)| {
-        if chunk.is_empty() {
-            return;
-        }
-        let gone = gone.get_or_insert_with(|| vec![false; file.sections.len()]);
-        let mut folded = vec![false; file.sections.len()];
-        for id in chunk {
-            folded[id.section().index()] = true;
-            gone[id.section().index()] = true;
-        }
-        // Skip without reading the header: sections already gone, and linker
-        // metadata (relocations, symbol and string tables, groups), whose
-        // sh_link names a table ICF never folds.
-        let classes = (file.sec_class.len() == file.sections.len()).then_some(file.sec_class);
-        for (index, shdr) in file.sections.iter().enumerate() {
-            if gone[index] || classes.is_some_and(|classes| !classes[index].named()) {
-                continue;
+    debug_assert_eq!(files.len(), dependents.len());
+    // ICF emits folds in input order today. Keep report order intact if a
+    // target-specific pass ever changes that order.
+    let mut sorted;
+    let folds = if folds.is_sorted_by_key(|fold| fold.removed()) {
+        folds
+    } else {
+        sorted = folds.to_vec();
+        par.sort_unstable_by_key(&mut sorted, |fold| fold.removed());
+        &sorted
+    };
+    let mut by_file: Vec<&[SectionFold]> = vec![&[]; files.len()];
+    for group in folds.chunk_by(|a, b| a.removed().file() == b.removed().file()) {
+        by_file[group[0].removed().file().index()] = group;
+    }
+    (par.iter_mut(discarded).zip(files).zip(by_file).zip(dependents)).for_each(
+        |(((gone, file), chunk), dependents)| {
+            if chunk.is_empty() {
+                return;
             }
-            if arch == bald_elf_types::Arch::Ppc64V1 && file.section_name(shdr).starts_with(b".opd") {
-                continue;
+            let gone = gone.get_or_insert_with(|| vec![false; file.sections.len()]);
+            for fold in chunk {
+                gone[fold.removed().section().index()] = true;
             }
-            if (shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0 || shdr.sh_type == SHT_ARM_EXIDX)
-                && folded.get(shdr.sh_link as usize) == Some(&true)
-            {
-                gone[index] = true;
+            // Only newly folded sections pull their dependents with them. A
+            // section already dead on entry may have died for another reason.
+            for &section in dependents {
+                let index = section.index();
+                if gone[index] {
+                    continue;
+                }
+                let shdr = &file.sections[index];
+                if arch == bald_elf_types::Arch::Ppc64V1 && file.section_name(shdr).starts_with(b".opd") {
+                    continue;
+                }
+                let link = shdr.sh_link;
+                if chunk.binary_search_by_key(&link, |fold| fold.removed().section().get()).is_ok() {
+                    gone[index] = true;
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 /// Known export sections: GC export roots for -shared/--export-dynamic, otherwise

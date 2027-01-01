@@ -260,6 +260,36 @@ const COUNT_META: &str = ".text\n.globl _start\n_start: lea __start_meta(%rip),%
     3: add $8,%rsi\n jmp 1b\n2: mov $60,%eax\n syscall\n";
 
 #[test]
+fn icf_keeps_only_metadata_for_the_surviving_sections_in_each_file() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Two sets of duplicates surround distinct functions at
+    // the same section index across files. The middle section must survive.
+    let mut entry = String::from(COUNT_META);
+    let mut members = Vec::new();
+    for file in 1..=3 {
+        let mut source = String::new();
+        for (index, value) in [10, file, 20].into_iter().enumerate() {
+            let f = format!("f{file}_{index}");
+            entry.push_str(&format!(" call {f}\n"));
+            source.push_str(&format!(
+                ".section .text.{f},\"ax\",@progbits\n.globl {f}\n{f}: mov ${value},%eax\n ret\n\
+                 .section meta,\"awo\",@progbits,.text.{f},unique,{index}\n.quad {f}\n"
+            ));
+        }
+        members.push(t.object(&format!("file{file}.s"), &source));
+    }
+    let main = t.object("entry.s", &entry);
+    for flavor in ["ld", "ld.lld"] {
+        for order in [[0, 1, 2], [2, 0, 1]] {
+            let [a, b, c] = order.map(|i| members[i].as_path());
+            let objects = [main.as_path(), a, b, c];
+            assert_eq!(meta_records(&t, flavor, &["--icf=none"], &objects), Some(9));
+            assert_eq!(meta_records(&t, flavor, &["--icf=all"], &objects), Some(5));
+        }
+    }
+}
+
+#[test]
 fn discarding_a_section_drops_its_link_order_metadata() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let mut source = format!("{COUNT_META} call keep1\n");

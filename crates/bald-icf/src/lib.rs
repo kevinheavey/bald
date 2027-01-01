@@ -54,6 +54,14 @@ pub struct AddressPolicy<'a> {
     pub prescan: Option<&'a bald_layout_bin_classify::PreClass<'a>>,
 }
 
+/// Candidate folds and the sections whose sh_link may follow one.
+/// Finish any architecture-specific exclusions before discarding either.
+pub struct Folding {
+    pub folds: Folds,
+    /// Potential dependents in input file order.
+    pub dependents: Vec<Vec<bald_input_types::SectionId>>,
+}
+
 pub fn compute(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -63,6 +71,19 @@ pub fn compute(
     arch: Arch,
     policy: &AddressPolicy<'_>,
 ) -> Result<Folds> {
+    Ok(compute_with_dependents(par, files, discarded, resolution, mode, arch, policy)?.folds)
+}
+
+/// Find folds and the potential dependents to check once the folds are final.
+pub fn compute_with_dependents(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    discarded: &[Option<Vec<bool>>],
+    resolution: &Resolution,
+    mode: IcfMode,
+    arch: Arch,
+    policy: &AddressPolicy<'_>,
+) -> Result<Folding> {
     let candidate_bound = files.iter().try_fold(0usize, |total, file| total.checked_add(file.sections.len()));
     let candidate_bound = candidate_bound.context("ICF candidate bound overflows usize")?;
     validate_candidate_capacity(candidate_bound)?;
@@ -82,7 +103,7 @@ pub fn compute(
         }
     }
     if locations.order().len() < 2 {
-        return Ok(Vec::new());
+        return Ok(Folding { folds: Vec::new(), dependents: locations.into_dependents() });
     }
     let fde_indexes: Vec<_> = par
         .iter(files)
@@ -152,12 +173,13 @@ pub fn compute(
     // LLD retains the first member's identity, including ARM unwind ownership.
     // The finish phase raises that member's alignment to the class maximum.
     if policy.binding.lld {
-        return Ok(par
+        let folds = par
             .iter(&classes)
             .enumerate()
             .filter(|&(i, &class)| i != class as usize)
             .map(|(i, &class)| SectionFold::new(locations.order()[i], locations.order()[class as usize]))
-            .collect());
+            .collect();
+        return Ok(Folding { folds, dependents: locations.into_dependents() });
     }
     // The representative must satisfy every member's alignment. Selecting
     // the most aligned input preserves that without changing input headers.
@@ -175,12 +197,13 @@ pub fn compute(
         }
     }
     let leader = |class: u32| leaders.get(&class).copied().unwrap_or(class as usize);
-    Ok(par
+    let folds = par
         .iter(&classes)
         .enumerate()
         .filter(|&(i, &representative)| i != leader(representative))
         .map(|(i, &representative)| SectionFold::new(locations.order()[i], locations.order()[leader(representative)]))
-        .collect())
+        .collect();
+    Ok(Folding { folds, dependents: locations.into_dependents() })
 }
 
 /// The output section LLD gives an input without a script: the built-in

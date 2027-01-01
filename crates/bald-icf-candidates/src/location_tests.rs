@@ -11,6 +11,7 @@ fn retained_ordinals_keep_their_sections_and_optional_fingerprints() {
             fingerprints: vec![],
             lsda_indexes: vec![Default::default(); 3],
             eh_frames: vec![vec![]; 3],
+            dependents: vec![vec![]; 3],
         };
         assert_eq!(locations.retained(par).len(), 0);
         locations.ids.ids = vec![u32::MAX, 0, 1, u32::MAX, u32::MAX, 2];

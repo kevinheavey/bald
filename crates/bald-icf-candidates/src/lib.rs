@@ -127,6 +127,7 @@ pub struct CandidateLocations<'link> {
     fingerprints: Vec<u64>,
     lsda_indexes: Vec<LsdaIndex<'link>>,
     eh_frames: Vec<Vec<SectionId>>,
+    dependents: Vec<Vec<SectionId>>,
 }
 
 /// One retained section and its corresponding prefilter result.
@@ -160,6 +161,11 @@ impl<'link> CandidateLocations<'link> {
         &self.eh_frames
     }
 
+    /// The sections to check after folding, grouped by input file.
+    pub fn into_dependents(self) -> Vec<Vec<SectionId>> {
+        self.dependents
+    }
+
     /// The prefilter leaves the fingerprint column empty for small populations.
     #[inline]
     pub fn retained(&self, par: &bald_par::Par) -> impl IndexedParallelIterator<Item = CandidateLocation> + '_ {
@@ -180,6 +186,7 @@ struct FileScan<'link> {
     candidates: Vec<SectionId>,
     lsda: LsdaIndex<'link>,
     eh_frames: Vec<SectionId>,
+    dependents: Vec<SectionId>,
 }
 
 /// `significant` is None when no address matters (`--icf=all
@@ -235,11 +242,19 @@ fn scan<'link>(
                 if s.sh_type == SHT_LLVM_ADDRSIG && scan.addrsig.is_none() {
                     scan.addrsig = Some(si);
                 }
-                // Symbol, string, relocation, group and addrsig tables are
-                // none of the three; their names (relocation sections mirror
-                // their targets' long names, unmeasured at parse) are never
-                // read.
-                if !obj.sec_class.get(si).is_none_or(|class| class.named()) {
+                // A dependent may have no fold candidate of its own. Keep
+                // the same metadata exclusions as the discard pass, and
+                // fall back to the header when the class table is incomplete.
+                // Some ARM unwind tables omit SHF_LINK_ORDER.
+                let named = obj.sec_class.get(si).is_none_or(|class| class.named());
+                if (named || obj.sec_class.len() != obj.sections.len())
+                    && (s.sh_flags & SHF_LINK_ORDER != 0 || s.sh_type == SHT_ARM_EXIDX)
+                {
+                    scan.dependents.push(SectionId::from_usize_unchecked(si));
+                }
+                // Skip metadata before looking up names. Relocation sections
+                // often mirror their targets' long names.
+                if !named {
                     continue;
                 }
                 if s.sh_type == SHT_ARM_EXIDX && arch.is_arm() {
@@ -347,14 +362,8 @@ fn number<'link>(
         }
         scan.lsda.exidx.sort_unstable();
     });
-    let mut per_file = Vec::with_capacity(files.len());
-    let mut lsda_indexes = Vec::with_capacity(files.len());
-    let mut eh_frames = Vec::with_capacity(files.len());
-    for scan in scans {
-        per_file.push(scan.candidates);
-        lsda_indexes.push(scan.lsda);
-        eh_frames.push(scan.eh_frames);
-    }
+    let (mut per_file, lsda_indexes, eh_frames, dependents): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) =
+        scans.into_iter().map(|scan| (scan.candidates, scan.lsda, scan.eh_frames, scan.dependents)).collect();
     let fingerprints = bald_icf_prefilter::retain(par, files, &mut per_file, arch);
     // Number candidates in file order; fill each file's dense slots in parallel.
     let mut starts = Vec::with_capacity(files.len());
@@ -395,7 +404,7 @@ fn number<'link>(
     debug_assert_eq!(order.len(), candidates);
     debug_assert!(fingerprints.is_empty() || fingerprints.len() == candidates);
     let ids = CandidateIds { starts, ids };
-    CandidateLocations { ids, order, counts, fingerprints, lsda_indexes, eh_frames }
+    CandidateLocations { ids, order, counts, fingerprints, lsda_indexes, eh_frames, dependents }
 }
 
 /// `.gcc_except_table.<suffix>` sections map back to their matching
