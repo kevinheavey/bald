@@ -1,0 +1,106 @@
+"""Keep the byte audit sensitive to diagnostics, source drift and partial providers."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import byte_strings as audit
+import byte_family
+
+
+class ByteAudit(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_family(self):
+        deps = {"bstr": [], "other": [], "lib": ["bstr"], "downstream": ["lib"], "user": ["bstr"],
+                "mixed": ["other", "lib"], "app": ["downstream", "mixed", "user"]}
+        affected, selected, roots = byte_family.cohort(deps, {"other"})
+        self.assertEqual(affected, set(deps) - {"other"})
+        self.assertEqual(selected, {"bstr", "lib", "downstream", "user"})
+        self.assertEqual(roots, {"downstream", "user"})
+        self.assertRaises(ValueError, byte_family.cohort, deps, {"missing"})
+        self.assertRaises(ValueError, byte_family.cohort, dict(deps, orphan=["missing"]), {"other"})
+
+    def test_reference(self):
+        (self.folder / "fixtures").mkdir()
+        contents = {"source": b"fn main(){}", "client": b"fn main() { }", "stdout": b"x\xff\n", "stderr": b"!\n"}
+        fields = {k: sha256(v).hexdigest() for k, v in contents.items()}
+        files = {"source": "fixtures/bytes.rs", "client": "bytes.rs", "stdout": "bytes.out", "stderr": "bytes.err"}
+        for field, path in files.items():
+            (self.folder / path).write_bytes(contents[field])
+        with patch.object(audit, "ROOT", self.folder):
+            def read(rows=1):
+                return audit.client(self.folder, "bytes", dict(fields, rows=rows, warnings=1))
+            self.assertEqual(read(), contents)
+            self.assertRaisesRegex(ValueError, "coverage", read, 2)
+            for field, path in files.items():
+                (self.folder / path).write_bytes(contents[field] + b" ")
+                self.assertRaisesRegex(ValueError, "changed bytes " + field, read)
+                (self.folder / path).write_bytes(contents[field])
+
+    def test_execution(self):
+        program = self.folder / "program"
+        program.write_text("#!/bin/sh\nprintf 'out\\n'\nprintf 'err\\n' >&2\n")
+        program.chmod(0o700)
+        streams = {"stdout": b"out\n", "stderr": b"err\n"}
+        audit.execute(program, streams, "example")
+        for stream in streams:
+            self.assertRaisesRegex(ValueError, stream, audit.execute, program, {**streams, stream: b""}, "example")
+        program.write_text(program.read_text() + "exit 1\n")
+        self.assertRaises(subprocess.CalledProcessError, audit.execute, program, streams, "example")
+
+    def test_closed_derives(self):
+        src = self.folder / "src"
+        src.mkdir()
+        original = b"#[derive(Debug)]\n" * 3
+        file = src / "lib.rs"
+        file.write_bytes(original.replace(b"#[derive(Debug)]", b" " * 16))
+        reduced = audit.tree_hash(src)
+        file.write_bytes(original)
+        digest = audit.tree_hash(src)
+        candidates = [dict(source="lib.rs", start=i, end=i + 16, reason="standalone Debug derive",
+                           owners=["bstr:<T as core::fmt::Debug>::fmt"]) for i in [0, 17, 34]]
+        rec = dict(package_id="one", features=["std"], original_sha256=digest, decision="application subset",
+                   candidates=candidates)
+        app = dict(libraries={"bstr": rec})
+        change = dict(rule="closed application", application="bald", source_sha256=digest, reduced_sha256=reduced)
+        entry = dict(package_id="one", features=["std"], transformations=[change])
+        self.assertEqual(len(audit.checked_subset("bstr", entry, src, app)), 3)
+        self.assertRaises(ValueError, audit.checked_subset, "bstr", entry, src, None)
+        self.assertRaises(ValueError, audit.checked_subset, "bstr", dict(entry, transformations=[]), src, app)
+        for mutation in [dict(start=1), dict(end=17), dict(reason="method"), dict(source="../other.rs"),
+                         dict(owners=[]), dict(owners=["bstr:copy"])]:
+            changed = dict(rec, candidates=[dict(candidates[0], **mutation), *candidates[1:]])
+            self.assertRaises(ValueError, audit.checked_subset, "bstr", entry, src, dict(libraries={"bstr": changed}))
+        change["reduced_sha256"] = digest
+        self.assertRaises(ValueError, audit.checked_subset, "bstr", entry, src, app)
+        self.assertEqual(file.read_bytes(), original)
+
+    def test_bindings(self):
+        manifest = dict(original_sha256="source", features=["x"], package_id="one", target=audit.TARGET,
+                        crate="wire", declarations={"read": {}})
+        (self.folder / "foreign-bindings.json").write_text(json.dumps(manifest))
+        label = "//wire"
+        kind = "native declarations"
+        entry = dict(label=label, classification=kind, package_id="one", transformations=[dict(bindings=manifest)])
+        stage = dict(mir=True, label=label, stage=kind)
+        native = {}
+        with patch.object(audit, "package", return_value=self.folder):
+            audit.checked_mir(entry, "wire", stage, manifest, native)
+            self.assertEqual(native["bindings"]["wire"], dict(kind=kind, declarations=1))
+            for changed in (dict(stage="passed MIR"), dict(stage, mir=False), dict(stage, label="//other")):
+                self.assertRaises(ValueError, audit.checked_mir, entry, "wire", changed, manifest, {})
+            direct = dict(entry, classification="experimental")
+            self.assertRaises(ValueError, audit.checked_mir, direct, "wire", stage, manifest, {})
+            self.assertRaises(ValueError, audit.checked_mir, direct, "wire", dict(stage="interface"), manifest, {})
+            self.assertRaises(ValueError, audit.checked_mir, entry, "wire", stage, dict(manifest, features=[]), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
