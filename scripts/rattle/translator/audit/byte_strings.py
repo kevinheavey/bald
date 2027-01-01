@@ -15,7 +15,7 @@ import research
 from verified import ROOT, TARGET, WORKSPACE, completed, package, tree_hash
 
 REQUEST = "bstr@1.13.1"
-DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_ranges",
+DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_assertions", "byte_ranges",
           "byte_records", "byte_inputs", "byte_arguments", "byte_index_calls", "byte_references", "byte_cow",
           "byte_roundtrips", "byte_queries")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
@@ -54,6 +54,8 @@ def validate_provider(entry):
     owner = edits["public byte slice carriers"]
     details = owner["details"]
     marker = json.loads((folder / "byte_strings.json").read_bytes())
+    comparisons = [f"bstr::bstring::BString|core::cmp::{tr}|{target}" for tr in ("PartialEq", "PartialOrd")
+                   for target in ("[u8]", "str")]
     if (entry["features"] != ["alloc", "std"] or not entry["package_id"].endswith("#" + REQUEST)
             or entry["dependencies"] != ["memchr"] or len(owner["checks"]) != 2
             or details["family"] != "bstr::bstr::BStr" or not marker["local"]
@@ -61,6 +63,7 @@ def validate_provider(entry):
             or details["query_key"] != "bstr::bstring::BString" or not details["cow"]
             or details["ordered_key"] != marker["ordered_key"] or marker["ordered_key"] != marker["query_key"]
             or not marker["boxed_bytes"] or not details["boxed_bytes"]
+            or details["owner_comparisons"] != comparisons or marker["owner_comparisons"] != comparisons
             or details["comparisons"] != 43 or details["direct_traits"] != 59
             or details["layouts"] != {k: [16, 8] for k in ["Shared", "Unique", "Owned"]}
             or edits["borrowed byte inputs"]["parameters"] != 13

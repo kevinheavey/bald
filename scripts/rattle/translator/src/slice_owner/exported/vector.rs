@@ -14,6 +14,8 @@ pub(super) struct Queries {
     pub(super) ordered_key: Option<String>,
     #[serde(default)]
     pub(super) boxed_bytes: bool,
+    #[serde(default)]
+    pub(super) owner_comparisons: std::collections::BTreeSet<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

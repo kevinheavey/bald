@@ -12,6 +12,7 @@ use syn::{spanned::Spanned, visit::Visit};
 mod companions;
 mod comparisons;
 mod consumer;
+mod macros;
 pub(crate) mod overlay;
 #[cfg(test)]
 mod tests;
@@ -270,6 +271,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let keys = family.vector.queries(family.access, inv)?;
     let mut files = Vec::new();
     let mut comparisons = 0;
+    let mut owner_comparisons = BTreeSet::new();
     for (file, sites) in &inv.files {
         if file == decl {
             continue;
@@ -288,7 +290,9 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
             changes.set(*i, new);
             covered.push(range);
         }
-        comparisons += comparisons::apply(&family, &text, file, &items, sites, &mut changes, &mut covered)?;
+        let (count, owners) = comparisons::apply(&family, &text, file, &items, sites, &mut changes, &mut covered)?;
+        comparisons += count;
+        owner_comparisons.extend(owners);
         paths.retain(|(lo, _)| !covered.iter().any(|r| r.contains(lo)));
         for t in items.references {
             if paths.remove(&coords(&*t.elem)) {
@@ -326,7 +330,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     let traits = inv.files.values().map(|file| file.impls.len()).sum::<usize>();
     let input = rules.contains("core::convert::AsRef<[u8]>").then(|| family.carrier("Shared"));
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
-        "shared_input":input,
+        "shared_input":input,"owner_comparisons":owner_comparisons,
         "vector_owner":inv.vector.name, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))

@@ -33,6 +33,11 @@ fn locked_exported_views() -> Result<()> {
     ensure!(edit["rule"] == "public byte slice carriers", "missing transformation");
     let details = &edit["details"];
     assert_eq!(details["comparisons"], 43);
+    let comparisons = ["PartialEq", "PartialOrd"]
+        .into_iter()
+        .flat_map(|tr| ["[u8]", "str"].map(|other| format!("bstr::bstring::BString|core::cmp::{tr}|{other}")))
+        .collect::<Vec<_>>();
+    assert_eq!(details["owner_comparisons"], json!(comparisons));
     assert_eq!(details["direct_traits"], 59);
     assert_eq!(details["query_key"], "bstr::bstring::BString");
     assert_eq!(details["ordered_key"], details["query_key"]);
@@ -119,7 +124,9 @@ fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package
 #[test]
 fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let p = package(tmp.path(), API, &format!("{BUFFER}{INPUT}"), COMPARE)?;
+    let owner = "impl Buffer {pub fn raw(&self)->&[u8]{&self.data}}";
+    let pairs = "compare!(Buffer, [u8]); compare!(Buffer, &'a [u8]);";
+    let p = package(tmp.path(), API, &format!("{BUFFER}{INPUT}{owner}"), &format!("{COMPARE}{pairs}"))?;
     let dir = tmp.path().join("client");
     fs::create_dir(&dir)?;
     let input = r#"
@@ -127,6 +134,9 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
+        pub fn direct(value:&Buffer, bytes:&[u8]) -> bool {
+            *value == *bytes && bytes.eq(value) && PartialEq::eq(value,bytes)
+        }
         pub fn read_field<'a>(field:&&'a Packet)->&'a Packet { field }
         pub fn storage(input:&[u8])->&[u8] { renamed::search(Packet::read(input)) }
         pub fn explicit(input:&[u8])->&[u8] { renamed::search::<Packet>(Packet::read(input)) }
@@ -157,7 +167,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let r = Resolver::new(&g)?;
     let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
     let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
-    assert_eq!(report["details"]["comparisons"], 2);
+    assert_eq!(report["details"]["comparisons"], 4);
+    assert_eq!(report["details"]["owner_comparisons"], json!(["wire::Buffer|core::cmp::PartialEq|[u8]"]));
     let inputs = edits.iter().find(|e| e["rule"] == "borrowed byte inputs").context("missing byte inputs")?;
     assert_eq!(inputs["shared_carrier"], "crate::__BaldSharedPacket");
     let labels = BTreeMap::from([("wire".into(), label)]);
@@ -169,6 +180,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
+    assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));
     assert!(result.contains("renamed::search::<::renamed::__BaldSharedPacket<'_>>"));
     assert!(result.contains("renamed::search::<&[u8]>"));
     assert_eq!(result.matches("(&*(input))").count(), 2);
@@ -187,6 +199,21 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let err =
         consumer::Plan::default().add(&fake, &rows, "wire::bytes::Packet", &vector::Queries::default()).unwrap_err();
     ensure!(err.to_string().contains("unsupported byte wrapper"), "incorrect rejection {err:#}");
+    let opaque = r#"
+        use renamed::Buffer;
+        macro_rules! assert_eq {
+            ($a:expr,$b:expr) => { ($a == $b, stringify!($b)) };
+        }
+        pub fn check(a:&Buffer, b:&[u8]) -> (bool, &'static str) { assert_eq!(*a,*b) }
+    "#;
+    fs::write(fake.join("lib.rs"), opaque)?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    let keys = serde_json::from_value(report["details"].clone())?;
+    let mut plan = consumer::Plan::default();
+    plan.add(&fake, &rows, "wire::bytes::Packet", &keys)?;
+    let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
+    ensure!(err.to_string().contains("opaque macro"), "incorrect rejection {err:#}");
+    assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, opaque);
     Ok(())
 }
 
@@ -409,6 +436,42 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
         ),
         "unsupported byte comparison types",
     )?;
+    Ok(())
+}
+
+#[test]
+fn owner_comparisons_require_the_same_type_trait_and_operand() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let src = tmp.path();
+    let file = src.join("lib.rs");
+    let original = "fn equal(a:Buffer, b:&[u8])->bool {a == *b}";
+    fs::write(&file, original)?;
+    let start = original.find("*b").unwrap();
+    let mark = |identity: &str, role: &str| {
+        format!(
+            "vector_cmp\t{identity}\t{}:{start}\t{}:{}\t{role}\ncomplete\n",
+            file.display(),
+            file.display(),
+            start + 2
+        )
+    };
+    let supported = "wire::Buffer|core::cmp::PartialEq|[u8]";
+    let keys = vector::Queries { owner_comparisons: BTreeSet::from([supported.to_owned()]), ..Default::default() };
+    for unrelated in [
+        "other::Buffer|core::cmp::PartialEq|[u8]",
+        "wire::Buffer|core::cmp::PartialOrd|[u8]",
+        "wire::Buffer|core::cmp::PartialEq|str",
+    ] {
+        let mut plan = consumer::Plan::default();
+        plan.add(src, &mark(unrelated, "compared_borrow"), "wire::Packet", &keys)?;
+        assert!(plan.rewrite(src, "wire::Packet", None)?.is_empty());
+    }
+    let mut plan = consumer::Plan::default();
+    assert!(plan.add(src, &mark(supported, "into_unique_bytes"), "wire::Packet", &keys).is_err());
+    plan.add(src, &mark(supported, "compared_borrow"), "wire::Packet", &keys)?;
+    assert!(plan.add(src, &mark(supported, "compared_place"), "wire::Packet", &keys).is_err());
+    assert_eq!(plan.rewrite(src, "wire::Packet", None)?.len(), 1);
+    assert_eq!(fs::read_to_string(&file)?, original.replace("*b", "&(*b)"));
     Ok(())
 }
 

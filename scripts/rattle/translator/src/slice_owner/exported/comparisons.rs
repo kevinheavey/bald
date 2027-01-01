@@ -3,7 +3,11 @@
 //! helper calls, extra items or independent arms are outside this rule.
 use super::{Changes, Family, File, Items, part, tokens};
 use anyhow::{Context, Result, bail, ensure};
-use std::{collections::BTreeMap, ops::Range, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+    path::Path,
+};
 use syn::{Token, Type, parse::Parser, punctuated::Punctuated, spanned::Spanned};
 
 fn delegation(def: &syn::ItemMacro, order: bool, array: bool, cow: bool, access: &str) -> Result<()> {
@@ -103,8 +107,9 @@ pub(super) fn apply(
     sites: &File,
     edits: &mut Changes,
     covered: &mut Vec<Range<usize>>,
-) -> Result<usize> {
+) -> Result<(usize, BTreeSet<String>)> {
     let mut seen = BTreeMap::new();
+    let mut owners = BTreeMap::new();
     let mut count = 0;
     for (start, rows) in &sites.macros {
         let Some(item) = items.macros.get(start) else {
@@ -151,6 +156,28 @@ pub(super) fn apply(
         let array = matches!(&args[1], Type::Array(_))
             || matches!(&args[1],Type::Reference(r) if matches!(&*r.elem,Type::Array(_)));
         delegation(def, tr == "core::cmp::PartialOrd", array, cow, f.access)?;
+        // Vector owners keep their nominal type. A direct call
+        // with a bare RHS can use a borrowed RHS only if the same macro
+        // provided both impls in both directions for this owner.
+        if left == f.owner {
+            let (base, borrowed) = match &args[1] {
+                Type::Reference(r) => (&*r.elem, true),
+                t => (t, false),
+            };
+            let target = tokens(part(text, base))?;
+            if matches!(target.as_str(), "str" | "[u8]") {
+                let owner = first
+                    .targets
+                    .strip_prefix(&prefix)
+                    .and_then(|s| s.strip_suffix(&format!("::{}", f.access)))
+                    .context("missing byte comparison owner")?;
+                let key = format!("{owner}|{tr}|{target}");
+                let (definition, present) = owners.entry(key).or_insert_with(|| (site.clone(), [false; 2]));
+                ensure!(*definition == site, "different owner comparison macros");
+                ensure!(!present[borrowed as usize], "duplicate owner comparison");
+                present[borrowed as usize] = true;
+            }
+        }
         // Repeat the checked macro call with the same cfg and attributes.
         // The comparison bodies stay in the macro.
         let mut rendered = Vec::new();
@@ -173,5 +200,6 @@ pub(super) fn apply(
         covered.push(item.span().byte_range());
         count += 1;
     }
-    Ok(count)
+    let supported = owners.into_iter().filter_map(|(key, (_, pair))| (pair == [true; 2]).then_some(key)).collect();
+    Ok((count, supported))
 }

@@ -1,6 +1,6 @@
 //! Recover the nominal view at use sites. All decisions to treat a type,
 //! receiver, or index as a byte view come from the original rustc session.
-use super::{Changes, coords, part, tokens, vector::Queries};
+use super::{Changes, coords, macros, part, tokens, vector::Queries};
 use crate::{reports::digest_bytes, storage::at};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ type Span = (usize, usize);
 #[derive(Default)]
 pub(super) struct Plan {
     files: BTreeMap<PathBuf, File>,
+    macros: BTreeMap<PathBuf, macros::Sites>,
     shared_inputs: BTreeMap<String, usize>,
 }
 
@@ -60,7 +61,14 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
-            if matches!(*kind, "input_type" | "input_loan") {
+            if matches!(*kind, "macro_kind" | "macro_text") {
+                macros::observe(&mut self.macros, kind, path, lo, hi, extra)?;
+                continue;
+            } else if *kind == "vector_cmp" {
+                if !keys.owner_comparisons.contains(*path) {
+                    continue;
+                }
+            } else if matches!(*kind, "input_type" | "input_loan") {
                 let Some(&index) = self.shared_inputs.get(*path) else { continue };
                 if *kind == "input_loan" {
                     let [position] = extra else { bail!("missing byte input position") };
@@ -126,6 +134,9 @@ impl Plan {
                 ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
                 ("index_call", [mode, scalar]) => record(&mut f.explicit, span, (mode.to_string(), scalar.parse()?))?,
                 ("project", [kind]) => record(&mut f.projections, span, kind.to_string())?,
+                ("vector_cmp", [role @ ("compared_borrow" | "compared_receiver" | "compared_place")]) => {
+                    record(&mut f.projections, span, role.to_string())?
+                }
                 ("wrapper", ["owned" | "cow"]) => record(&mut f.wrappers, span, extra[0].to_string())?,
                 ("wrapper", _) => bail!("unsupported byte wrapper"),
                 ("access", [mode, op]) => record(&mut f.accesses, span, (mode.to_string(), op.to_string()))?,
@@ -154,8 +165,9 @@ impl Plan {
                 name,
                 changes: Changes::default(),
             };
-            visitor.visit_file(&syn::parse_file(&text)?);
-            let new = visitor.finish()?;
+            let tree = syn::parse_file(&text)?;
+            visitor.visit_file(&tree);
+            let new = visitor.finish(&tree, self.macros.get(&file))?;
             if text == new {
                 continue;
             }
@@ -306,7 +318,7 @@ impl Consumer<'_> {
         self.visit_expr(&i.index);
     }
 
-    fn finish(mut self) -> Result<String> {
+    fn finish(mut self, tree: &syn::File, sites: Option<&macros::Sites>) -> Result<String> {
         ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
@@ -427,6 +439,7 @@ impl Consumer<'_> {
                 self.changes.0.push((hi..hi, ")".to_owned()));
             }
         }
+        macros::check(tree, &mut self.changes, sites)?;
         self.changes.render(self.text, 0..self.text.len())
     }
 }
@@ -447,12 +460,7 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
-        // Argument tokens of assertions and formatting macros can be
-        // ordinary expressions. As elsewhere, only rustc-confirmed spans
-        // in the caller's source can authorize a change.
-        use syn::parse::Parser;
-        let parse = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated;
-        if let Ok(args) = parse.parse2(m.tokens.clone()) {
+        if let Ok(args) = macros::arguments(m) {
             for arg in &args {
                 self.visit_expr(arg);
             }
@@ -602,6 +610,20 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_expr_index(&mut self, expr: &'ast syn::ExprIndex) {
+        let pos = coords(expr);
+        if self.file.projections.get(&pos).is_some_and(|v| v == "compared_index") {
+            // The comparison takes a shared borrow even when the
+            // receiver is exclusive. Preserve the original subscript
+            // instead of comparing the entire underlying allocation.
+            let mode = match self.file.indexing.get(&pos).map(String::as_str) {
+                Some("core::ops::index::Index::index/shared") => RangeCall::Shared,
+                Some("core::ops::index::Index::index") => RangeCall::Reborrow,
+                _ => return,
+            };
+            self.file.projections.remove(&pos);
+            self.range(pos.0, expr, mode);
+            return;
+        }
         if self.file.indexing.get(&coords(expr)).is_some_and(|v| v == "core::ops::index::Index::index/slice") {
             self.range(coords(expr).0, expr, RangeCall::Bytes);
             return;

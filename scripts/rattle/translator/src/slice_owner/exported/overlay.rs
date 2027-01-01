@@ -87,6 +87,7 @@ pub(crate) fn apply(
     }
     let report = json!({"family":family.family,"query_key":family.keys.query_key,
         "ordered_key":family.keys.ordered_key,"boxed_bytes":family.keys.boxed_bytes,"shared_inputs":family.shared_inputs,
+        "owner_comparisons":family.keys.owner_comparisons,
         "local":local.is_some(),"files":files,"test_helpers":test_helpers,"missing_test_dependencies":scope.missing});
     crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
     if files.is_empty() && test_helpers.is_empty() {

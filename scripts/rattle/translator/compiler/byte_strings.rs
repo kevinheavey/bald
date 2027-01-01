@@ -44,8 +44,9 @@ impl<'tcx> Uses<'tcx> {
     }
     fn calls(&self) {
         let tcx = self.tcx;
+        let mut seen = std::collections::BTreeSet::new();
         for owner in tcx.hir_body_owners() {
-            let mut calls = Calls { uses: self, ck: tcx.typeck(owner) };
+            let mut calls = Calls { uses: self, ck: tcx.typeck(owner), seen: &mut seen };
             intravisit::Visitor::visit_body(&mut calls, tcx.hir_body_owned_by(owner));
         }
     }
@@ -98,6 +99,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Uses<'tcx> {
 struct Calls<'a, 'tcx> {
     uses: &'a Uses<'tcx>,
     ck: &'tcx ty::TypeckResults<'tcx>,
+    seen: &'a mut std::collections::BTreeSet<(u32, u32)>,
 }
 
 struct IndexUse {
@@ -159,6 +161,99 @@ impl<'tcx> Calls<'_, 'tcx> {
         tested
     }
 
+    // Caller expressions interpolated into a macro still have ordinary
+    // source spans. Rewriting them is only sound for known expansions.
+    // In particular, assert! stringifies its condition on failure.
+    fn macro_site(&mut self, e: &hir::Expr<'_>) {
+        let tcx = self.uses.tcx;
+        let x = e.span.ctxt().outer_expn_data();
+        let Some(id) = x.macro_def_id else { return };
+        let s = x.call_site;
+        if s.from_expansion() {
+            return;
+        }
+        let assertion = tcx.is_diagnostic_item(rustc_span::sym::assert_macro, id);
+        if self.seen.insert((s.lo().0, s.hi().0)) {
+            let core = Some(id.krate) == tcx.lang_items().index_trait().map(|d| d.krate);
+            let alloc = Some(id.krate) == tcx.lang_items().owned_box().map(|d| d.krate);
+            let kind = if assertion {
+                "assert"
+            } else if core
+                && matches!(
+                    tcx.item_name(id).as_str(),
+                    "assert_eq" | "assert_ne" | "matches" | "write" | "writeln" | "format_args" | "panic"
+                )
+                || alloc && matches!(tcx.item_name(id).as_str(), "format" | "vec")
+                || tcx.get_diagnostic_name(id).is_some_and(|name| {
+                    matches!(name.as_str(), "println_macro" | "print_macro" | "eprintln_macro" | "eprint_macro")
+                })
+            {
+                "standard"
+            } else {
+                "opaque"
+            };
+            println!("macro_kind\t{kind}\t{}\t{}", location(tcx, s), location(tcx, s.shrink_to_hi()));
+        }
+        if assertion
+            && let ExprKind::Call(_, [arg]) = e.kind
+            && let ExprKind::Lit(literal) = arg.kind
+            && let rustc_ast::LitKind::Str(text, _) = literal.node
+            && text.as_str().starts_with("assertion failed: ")
+        {
+            println!(
+                "macro_text\tassert\t{}\t{}\t{:?}",
+                location(tcx, s),
+                location(tcx, s.shrink_to_hi()),
+                text.as_str()
+            );
+        }
+    }
+
+    fn assertion(&self, e: &hir::Expr<'_>) -> bool {
+        let tcx = self.uses.tcx;
+        if !e.span.from_expansion() {
+            return false;
+        }
+        let data = e.span.ctxt().outer_expn_data();
+        let Some(mac) = data.macro_def_id else { return false };
+        !data.call_site.from_expansion()
+            && (tcx.is_diagnostic_item(rustc_span::sym::assert_eq_macro, mac)
+                || tcx.is_diagnostic_item(rustc_span::sym::assert_ne_macro, mac))
+    }
+
+    // Standard equality assertions borrow the two operands once and
+    // compare *left_val and *right_val. Follow those exact bindings
+    // back to source. The diagnostic's extra borrows are macro internals.
+    fn assertion_values(
+        &self,
+        e: &'tcx hir::Expr<'tcx>,
+        a: &'tcx hir::Expr<'tcx>,
+        b: &'tcx hir::Expr<'tcx>,
+    ) -> Option<(&'tcx hir::Expr<'tcx>, &'tcx hir::Expr<'tcx>)> {
+        let locate = |arg: &hir::Expr<'_>, pat: &hir::Pat<'_>, loan: &'tcx hir::Expr<'tcx>| {
+            let ExprKind::Unary(hir::UnOp::Deref, base) = arg.kind else { return None };
+            let ExprKind::Path(hir::QPath::Resolved(_, p)) = base.kind else { return None };
+            let hir::PatKind::Binding(_, binding, _, None) = pat.kind else { return None };
+            let ExprKind::AddrOf(hir::BorrowKind::Ref, hir::Mutability::Not, value) = loan.kind else {
+                return None;
+            };
+            (p.res == Res::Local(binding)
+                && !value.span.from_expansion()
+                && self.ck.expr_ty(value) == self.ck.expr_ty(arg))
+            .then_some(value)
+        };
+        self.uses.tcx.hir_parent_iter(e.hir_id).find_map(|(_, node)| {
+            let hir::Node::Expr(m) = node else { return None };
+            let ExprKind::Match(pair, [arm], _) = m.kind else { return None };
+            if m.span.ctxt() != e.span.ctxt() || arm.guard.is_some() {
+                return None;
+            }
+            let ExprKind::Tup([x, y]) = pair.kind else { return None };
+            let hir::PatKind::Tuple([l, r], _) = arm.pat.kind else { return None };
+            Some((locate(a, l, x)?, locate(b, r, y)?))
+        })
+    }
+
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
     // Preserve the original view comparison instead of falling through
@@ -176,6 +271,13 @@ impl<'tcx> Calls<'_, 'tcx> {
             _ => return,
         };
         let Some(method) = method else { return };
+        let (a, b) = if binary && self.assertion(e) {
+            // Leave an unrecognized shape marked as expanded. If it
+            // needs a byte edit, the consumer rejects its source span.
+            self.assertion_values(e, a, b).unwrap_or((a, b))
+        } else {
+            (a, b)
+        };
         let operand = |x: &hir::Expr<'tcx>| {
             if binary {
                 return Some(ck.expr_ty(x));
@@ -183,7 +285,11 @@ impl<'tcx> Calls<'_, 'tcx> {
             if let ty::Ref(_, t, hir::Mutability::Not) = *ck.expr_ty_adjusted(x).kind() { Some(t) } else { None }
         };
         let (Some(left), Some(right)) = (operand(a), operand(b)) else { return };
-        let Some(id) = self.uses.view(left).or_else(|| self.uses.view(right)) else { return };
+        let id = self.uses.view(left).or_else(|| self.uses.view(right));
+        let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+        if id.is_none() && !left.is_str() && !right.is_str() && left != bytes && right != bytes {
+            return;
+        }
         let method = path(tcx, method);
         if !matches!(
             method.rsplit_once("::"),
@@ -195,9 +301,12 @@ impl<'tcx> Calls<'_, 'tcx> {
         ) {
             return;
         }
+        // An owner's comparison with bare str or [u8] need not mention
+        // the view at all. Report the exact owner and trait. The consumer
+        // requires both checked macro instantiations in the provider.
         for (site, ty) in [(a, left), (b, right)] {
-            let view = self.uses.view(ty) == Some(id);
-            if !view && !ty.is_str() && ty != ty::Ty::new_slice(tcx, tcx.types.u8) {
+            let view = id.is_some() && self.uses.view(ty) == id;
+            if !view && !ty.is_str() && ty != bytes {
                 continue;
             }
             let kind = if receiver && site.hir_id == a.hir_id {
@@ -207,12 +316,13 @@ impl<'tcx> Calls<'_, 'tcx> {
                 if ck.expr_ty(site).is_ref() { "compared_receiver" } else { "compared_place" }
             } else if binary && view {
                 match site.kind {
-                    ExprKind::Unary(hir::UnOp::Deref, base) if self.uses.shared(ck.expr_ty(base)) == Some(id) => {
+                    ExprKind::Index(..) => "compared_index",
+                    ExprKind::Unary(hir::UnOp::Deref, base) if self.uses.shared(ck.expr_ty(base)) == id => {
                         "compared_view"
                     }
                     ExprKind::Unary(hir::UnOp::Deref, base)
                         if ck.expr_ty(base) == ty::Ty::new_box(tcx, ty)
-                            || self.uses.cow(ck.expr_ty(base)) == Some(id)
+                            || self.uses.cow(ck.expr_ty(base)) == id
                             || matches!(*ck.expr_ty(base).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==ty) =>
                     {
                         "compared_owner"
@@ -222,9 +332,21 @@ impl<'tcx> Calls<'_, 'tcx> {
             } else {
                 "compared_borrow"
             };
+            let (record, subject) = if let Some(id) = id {
+                ("project", path(tcx, id))
+            } else {
+                let other = if site.hir_id == a.hir_id { right } else { left };
+                let ty::Adt(d, args) = *other.kind() else { continue };
+                if d.did().is_local() || !d.repr().transparent() || !args.is_empty() {
+                    continue;
+                }
+                let owner = path(tcx, d.did());
+                let trait_name = method.rsplit_once("::").unwrap().0;
+                let target = if ty.is_str() { "str" } else { "[u8]" };
+                ("vector_cmp", format!("{owner}|{trait_name}|{target}"))
+            };
             println!(
-                "project\t{}\t{}\t{}\t{kind}",
-                path(tcx, id),
+                "{record}\t{subject}\t{}\t{}\t{kind}",
                 location(tcx, site.span),
                 location(tcx, site.span.shrink_to_hi())
             );
@@ -585,6 +707,18 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
+        if self.uses.local.is_none() && e.span.from_expansion() {
+            self.macro_site(e);
+        }
+        if self.uses.local.is_none() && self.assertion(e) {
+            if matches!(e.kind, ExprKind::Binary(..)) {
+                self.comparisons(e);
+            }
+            // Still inspect every caller expression in both operands
+            // and in optional arguments to the failure message.
+            intravisit::walk_expr(self, e);
+            return;
+        }
         let as_bytes = matches!(*ck.expr_ty_adjusted(e).kind(),
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {

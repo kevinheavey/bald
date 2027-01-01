@@ -13,6 +13,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_owners", &["bstr"], 1048),
     ("byte_transfers", &["bstr"], 783),
     ("byte_comparisons", &["bstr"], 520),
+    ("byte_assertions", &["bstr"], 514),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
@@ -109,28 +110,23 @@ fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, reso
 // The location changes after projection and the panic header includes
 // a process-specific thread id. Compare the diagnostics after the header
 // (including the offending index) and require the panic exit code.
-fn bounds_failures(dir: &Path) -> Result<Vec<String>> {
-    (0..10)
+fn failure_messages(dir: &Path, count: usize, prefixes: &[&str]) -> Result<Vec<String>> {
+    (0..count)
         .map(|i| {
             let run = || -> Result<String> {
                 let out = Command::new(dir.join("fixture")).arg(i.to_string()).env("RUST_BACKTRACE", "0").output()?;
-                ensure!(out.status.code() == Some(101) && out.stdout.is_empty(), "bounds case {i}: {out:?}");
+                ensure!(out.status.code() == Some(101) && out.stdout.is_empty(), "panic case {i}: {out:?}");
                 let message = String::from_utf8(out.stderr)?;
                 let (header, payload) = message.trim_start().split_once('\n').context("missing bounds failure")?;
                 ensure!(
                     header.starts_with("thread 'main' ") && header.contains("panicked at "),
                     "not a panic: {message}"
                 );
-                ensure!(
-                    ["index out of bounds", "range end", "range start", "slice index"]
-                        .iter()
-                        .any(|s| payload.starts_with(s)),
-                    "unexpected panic {message}"
-                );
+                ensure!(prefixes.iter().any(|s| payload.starts_with(s)), "unexpected panic {message}");
                 Ok(payload.to_owned())
             };
             let out = run()?;
-            ensure!(out == run()?, "unstable bounds diagnostics in case {i}");
+            ensure!(out == run()?, "unstable diagnostics in case {i}");
             Ok(out)
         })
         .collect()
@@ -371,7 +367,19 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
         let after = check_case(&projected, libs, &client, &graph, &r)?;
         if fixture == "byte_index_calls" {
-            assert_eq!(bounds_failures(&original)?, bounds_failures(&projected)?);
+            let prefixes = ["index out of bounds", "range end", "range start", "slice index"];
+            assert_eq!(failure_messages(&original, 10, &prefixes)?, failure_messages(&projected, 10, &prefixes)?);
+        } else if fixture == "byte_assertions" {
+            let prefixes = [
+                "assertion `left == right` failed",
+                "assertion `left != right` failed",
+                "assertion failed: ",
+                "compared ",
+            ];
+            let errors = failure_messages(&original, 8, &prefixes)?;
+            ensure!(errors[..6].iter().all(|s| s.contains(r#""\xffx\0""#)), "expected escaped invalid bytes");
+            ensure!(errors[6].starts_with("assertion failed: value == *word"), "missing original expression");
+            assert_eq!(errors, failure_messages(&projected, 8, &prefixes)?);
         }
         ensure!(
             before == after,
