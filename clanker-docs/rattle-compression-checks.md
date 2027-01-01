@@ -207,7 +207,8 @@ then restore them and re-run verification.
   2,492 allocation estimates at the selected root widths. The harness
   rejects nine mutations. The Python test indexes every slot in both
   tight tables by trying all 32,768 input words per table.
-* The expanded `audit/inflate_tables.py` also proves the selected
+* The expanded `audit/inflate_tables.py` in `ed1238de1b` also proves
+  the selected
   `inflate_table` function with the [builder contracts](../scripts/rattle/translator/audit/inflate_builder/inflate_tables/Contracts.rt.in).
   Stock Rattle exposes the concrete numeric contracts when the two
   `Ord` calls spell the receiver type `usize`. This change is confined
@@ -245,6 +246,13 @@ then restore them and re-run verification.
   passed twice and the checked client also matched all 2,492 estimates.
   The strict client digest was
   `4b9c8a4c05d024e302f02318f352dd9002242548852a88b92a5280e47937a78c`.
+  Sixteen builder mutations target the empty and singleton cases,
+  histogram failures, scratch permutation, literal and end codes,
+  replica stride, reversed counter, both capacity failures, child
+  link offset and width, and final usage. Each failed at the intended
+  obligations in direct theorem checks, without a tactic limit. The
+  driver repeats them on the library and its upstream test target,
+  in addition to the nine estimator mutations.
 * `audit/inflate_headers.py`, `3f2ba9edf1`. This extracts the
   Table, LenLens and CodeLens phases from the selected zlib-rs.
   The indexed proof covers taking exactly the required bytes, shape

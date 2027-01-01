@@ -25,6 +25,12 @@ import zlib_release as release
 ESTIMATE = "inflate_budget/src/lib.rt"
 LARGE = "grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)"
 COUNT = "k.loop-i.invariant.1.1 j pos le, frequency xs j i"
+TREES = "inflate_tables/src/inflate/inftrees.rt"
+BUILT = "grind only (done, k.end-work, k.end-table)"
+SINGLETON = "grind only (k.if-huff-ne0.branch, leftover, final, extra)"
+LINK = "grind only (mask, mask_law, small_base, old.0, test.0, scale, q.4, range.2,"
+REMAINDER = "λ remaining. grind only (k.not-then-left-gt0.branch, unused, remaining)"
+STRIDE = "grind only (k.incr.is, size, power, one-mul, k.wide_words.address_space)"
 MUTATIONS = [
     (ESTIMATE, "(a + 1) / 2 * 2", "a / 2 * 2", "goal returns-clause-exact"),
     (ESTIMATE, "(e + 31) / 32 * 32", "(e + 31) / 32 * 16", "goal returns-clause-exact"),
@@ -37,6 +43,41 @@ MUTATIONS = [
     (ESTIMATE, "count[len as usize] += 1;", "count[len as usize] += 2;",
      (COUNT, "grind (lengths, elements, k.loop-i.invariant.3 j le)")),
     (ESTIMATE, "if len > 0 {", "if len > 1 {", COUNT),
+    (TREES, "        table[1] = code;", "        table[0] = code;", BUILT),
+    (TREES, "None => return InflateTable::InvalidCode,", "None => return InflateTable::EnoughIsNotEnough,",
+     BUILT),
+    (TREES, "if left > 0 && (matches!(codetype, CodeType::Codes)",
+     "if left > 0 && (matches!(codetype, CodeType::Lens)",
+     (REMAINDER,) * 3 + ("inl (grind only (codes, k.matches!match-codetype.branch))",)),
+    (TREES, "work[offset as usize] = sym as u16;", "work[offset as usize] = 0;",
+     "grind only (placed.work-is, index, cell, hit.2, small, get_or-set_same buf"),
+    (TREES, "op: 0b01100000,", "op: 0b00100000,",
+     "grind only (chosen, end, lower lens, k.if-work-match_.branch)"),
+    (TREES, "                val: work[sym],", "                val: 0,",
+     ("grind only (chosen, small, index, k.if-work-match_.branch)",
+      "grind only (chosen, raw, lower lens, k.if-work-match_.branch)")),
+    (TREES, "let incr = 1 << (len - drop_);", "let incr = 2 << (len - drop_);",
+     ("grind only (k.incr.is, k.fill.is, k.wide_words.address_space, size, step, one-mul)",) * 2
+     + (STRIDE,) * 4),
+    (TREES, "0x80000000u32 >>", "0x40000000u32 >>",
+     ("grind only (k.wrapping_add-reversed_huff.ensures)",) * 7),
+    (TREES, " && used > ENOUGH_LENS {\n        return InflateTable::EnoughIsNotEnough;",
+     " && used > ENOUGH_LENS {\n        return InflateTable::InvalidCode;",
+     BUILT),
+    (TREES, " && used > ENOUGH_DISTS {\n                return InflateTable::EnoughIsNotEnough;",
+     " && used > ENOUGH_DISTS {\n                return InflateTable::InvalidCode;",
+     BUILT),
+    (TREES, "                val: next as u16,", "                val: 0,", LINK),
+    (TREES, "                bits: root as u8,", "                bits: curr as u8,", LINK),
+    (TREES, "    InflateTable::Success { root, used }\n}", "    InflateTable::Success { root, used: 0 }\n}",
+     BUILT),
+    (TREES, "            bits: (len - drop_) as u8,\n            val: 0,\n        };",
+     "            bits: 0,\n            val: 0,\n        };",
+     SINGLETON),
+    (TREES, "// incomplete set\n        return InflateTable::InvalidCode;",
+     "// incomplete set\n        return InflateTable::EnoughIsNotEnough;",
+     BUILT),
+    (TREES, "table[next..][huff] = here;", "table[next..][0] = here;", SINGLETON),
 ]
 
 
