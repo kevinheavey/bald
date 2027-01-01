@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.progress.crate.given as given
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from native.List use length, drop
+from Rattle.progress.specs use walk
+from std.Path use ◌≡◌
+
+abbrev pub replay {𝓁} : given.replay-given {𝓁, _}
+replay = record {
+    loop-i = λ now.
+        let n = length now.wire.now in let i = now.i in let rows = now.rows.now in
+        (now.pos ≤ n) × (now.written ≤ now.size + 1) × (i ≤ length rows) × (i ≤ now.pos)
+        × (walk now.size now.wire.now rows 0 0 0
+            ≡ walk now.size now.wire.now (drop i rows) now.pos now.written i);
+    loop-i-measure = λ now. length now.wire - now.pos;
+}

@@ -19,6 +19,7 @@ import shard_encoding
 import shard_release as release
 import shard_trace
 from verified import WORKSPACE, tree_hash
+import zstd_reader
 
 
 def compare(work, programs, samples, category, *, callbacks=True, observed=None):
@@ -152,7 +153,7 @@ def sources(reports, required, elf32):
     if elf32 is not None:
         labels.update(elf32_source.inputs(elf32, required))
         original, focused = elf32_source.extend(original, focused, release.REPO)
-    return labels, original, focused
+    return labels, original, zstd_reader.project(focused)
 
 
 def exercise(work, programs, encoder, benchmark, gdb, elf32, validator, *, callbacks=True):

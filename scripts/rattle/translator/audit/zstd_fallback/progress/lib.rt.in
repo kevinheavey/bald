@@ -1,0 +1,110 @@
+#![targets("x86_64-linux")]
+
+#[total]
+fn field(header: &[u8], offset: usize) -> u32
+    requires { offset + 4 ≤ length header.now }
+    ensures { result ≡ specs.word header.now offset }
+{
+    u32::from_le_bytes([header[offset], header[offset + 1], header[offset + 2], header[offset + 3]])
+}
+
+// 0 end, 1 wrong size, 2 truncated skip, 5 skip, 6 read a frame.
+// The second field is either bytes to skip or the actual Read::take limit.
+pub type Action = (u8, usize);
+
+#[total]
+pub fn next(size: u64, written: usize, rest: &[u8]) -> Action
+    requires { size ≤ 4294967296 }
+    ensures policy { result ≡ specs.plan size written rest.now }
+    ensures actions {
+        result.0 ≤ 2 ⊎ result.0 ≡ 5 ⊎ result.0 ≡ 6
+    }
+    ensures end { result.0 ≡ 0 ↔ (written ≡ size × length rest.now ≡ 0) }
+    ensures length { result.0 ≡ 1 → written ≡ size → ⊥ }
+    ensures short { result.0 ≡ 1 → written < size → length rest.now ≡ 0 }
+    ensures skip { result.0 ≡ 5 → 8 ≤ result.1 × result.1 ≤ length rest.now × written ≤ size }
+    ensures take { result.0 ≡ 6 → 0 < length rest.now × 0 < result.1 × result.1 + written ≡ size + 1 }
+{
+    if rest.is_empty() || written as u64 > size {
+        return (if written as u64 == size { 0 } else { 1 }, 0);
+    }
+    @HEADER@
+        return if length <= rest.len() - 8 { (5, 8 + length) } else { (2, 0) };
+    }
+    (6, (@LIMIT@) as usize)
+}
+
+// Stage (3 init error, 4 read error, 5 skip, 6 frame success),
+// absolute input and output positions after this step, expected budget.
+pub type Row = (u8, usize, usize, usize);
+
+#[total]
+pub fn confirm(n: usize, pos: usize, written: usize, plan: Action, row: Row) -> u8
+    requires { pos ≤ n }
+    ensures policy { result ≡ specs.confirm n pos written plan row }
+    ensures error { result ≡ 9 ⊎ 3 ≤ result × result ≤ 6 }
+    ensures bounds {
+        result < 9 → result ≡ row.0 × row.3 ≡ plan.1
+        × pos ≤ row.1 × row.1 ≤ n × written ≤ row.2 × (5 ≤ result → pos < row.1)
+    }
+    ensures skip { result ≡ 5 → plan.0 ≡ 5 × row.1 ≡ pos + plan.1 × row.2 ≡ written }
+    ensures read {
+        result < 9 → (result ≡ 5 → ⊥) → plan.0 ≡ 6 × row.2 ≤ written + plan.1
+        × (result ≡ 3 → row.2 ≡ written)
+    }
+{
+    let (code, end, made, count) = row;
+    if count != plan.1 || end < pos || end > n || made < written {
+        return 9;
+    }
+    if plan.0 == 5 {
+        return if code == 5 && end > pos && end - pos == count && made == written { 5 } else { 9 };
+    }
+    if plan.0 != 6 || made - written > count {
+        return 9;
+    }
+    match code {
+        3 if made == written => 3,
+        4 => 4,
+        6 if end > pos => 6,
+        _ => 9,
+    }
+}
+
+pub type Decision = (u8, usize, usize, usize);
+
+// Consume every observed step. 9 means a mismatched or missing trace.
+// A successful frame has consumed at least its header even if empty.
+#[total]
+pub fn replay(size: u64, wire: &[u8], rows: &[Row]) -> Decision
+    requires { size ≤ 4294967296 }
+    ensures policy { result ≡ specs.walk size wire.now rows.now 0 0 0 }
+    ensures limits {
+        result.1 ≤ length wire.now × result.2 ≤ size + 1 × result.3 ≤ length rows.now
+        × result.3 ≤ result.1 + 1
+    }
+    ensures complete { result.0 < 9 → result.3 ≡ length rows.now }
+    ensures accepted { result.0 ≡ 0 → result.1 ≡ length wire.now × result.2 ≡ size }
+    ensures mismatch { result.0 ≡ 1 → (result.2 ≡ size → ⊥) × (result.2 < size → result.1 ≡ length wire.now) }
+{
+    let mut i = 0;
+    let mut pos = 0;
+    let mut written = 0;
+    loop {
+        let action = next(size, written, &wire[pos..]);
+        if i == rows.len() {
+            return (if action.0 <= 2 { action.0 } else { 9 }, pos, written, i);
+        }
+        let row = rows[i];
+        let code = confirm(wire.len(), pos, written, action, row);
+        if code == 9 {
+            return (9, pos, written, i);
+        }
+        i += 1;
+        pos = row.1;
+        written = row.2;
+        if code <= 4 {
+            return (if i == rows.len() { code } else { 9 }, pos, written, i);
+        }
+    }
+}

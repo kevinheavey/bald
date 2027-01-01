@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.progress.crate.needs as needs
+from native.List use get_elem?-eq-get_or
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from native.List use length, drop
+from std.List use List, ◌∷◌
+from Rattle.progress.specs use walk, Row, confirm, plan
+from std.Path use ◌≡◌, ◌∙◌, ap
+from native.List use drop_of_length-le, lengths
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+
+pub field-returns {𝓁} : needs.field-returns-goal {𝓁}
+field-returns k =
+    let a = k.args.header.now in
+    let i = k.args.offset in
+    grind (get_elem?-eq-get_or a 0 {n = i}, get_elem?-eq-get_or a 0 {n = i + 1},
+           get_elem?-eq-get_or a 0 {n = i + 2}, get_elem?-eq-get_or a 0 {n = i + 3})
+
+pub replay-returns-then-i-len-clause-policy {𝓁} : needs.replay-returns-then-i-len-clause-policy-goal {𝓁}
+replay-returns-then-i-len-clause-policy k = grind (drop_of_length-le k.args.rows.now {i = k.loop-i.i} grind)
+
+pub replay-returns-then-code-eq9-clause-policy {𝓁} : needs.replay-returns-then-code-eq9-clause-policy-goal {𝓁}
+replay-returns-then-code-eq9-clause-policy k = grind (drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
+
+pub replay-returns-then-code-le4-clause-policy {𝓁} : needs.replay-returns-then-code-le4-clause-policy-goal {𝓁}
+replay-returns-then-code-le4-clause-policy k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
+
+advance : (size : ℕ) (bs : List ℕ) (row : Row) (rest : List Row) (p q i : ℕ) →
+    let code = confirm (length bs) p q (plan size q (drop p bs)) row in
+    4 < code → code < 9 →
+    walk size bs (row ∷ rest) p q i ≡ walk size bs rest row.1 row.2 (i + 1)
+advance size bs row rest p q i more valid = grind
+
+pub replay-loop-i-preserved {𝓁} : needs.replay-loop-i-preserved-goal {𝓁}
+replay-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let r = k.args.rows.now in
+    let p = k.loop-i.pos in
+    let q = k.loop-i.written in
+    let step = advance k.args.size k.args.wire.now k.element-rows.value (drop (suc i) r) p q i grind grind in
+    let whole = k.loop-i.invariant.4
+        ∙ ap (λ rs. walk k.args.size k.args.wire.now rs p q i) (drop_at r i k.element-rows.is)
+        ∙ step in
+    grind only (k.i.is, k.loop-i.invariant, whole, k.len-2.ensures.value,
+        k.confirm-code.ensures.error, k.confirm-code.ensures.bounds, k.confirm-code.ensures.skip,
+        k.confirm-code.ensures.read, k.next-action.ensures.take, k.next-action.ensures.skip,
+        k.if-code-le4.is, k.if-code-eq9.is, k.if-i-len.is, k.len.ensures.value)

@@ -15,6 +15,7 @@ import shard_pool_source as source
 import shard_release as release
 import shards
 from verified import WORKSPACE, tree_hash
+import zstd_reader
 
 
 def check_library(report, be64=False):
@@ -25,7 +26,7 @@ def check_library(report, be64=False):
     _, labels, _ = pool.inputs(report)
     with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="pool_theorem_") as dst:
         root = Path(dst)
-        pool.stage(root, projection.sources()[2], labels)
+        pool.stage(root, zstd_reader.project(projection.sources()[2]), labels)
         result = subprocess.run(["bazel", "build", "--keep_going", "--jobs=1", f"//{root.name}:checked_pool"],
                                 cwd=WORKSPACE)
         return result.returncode
@@ -44,7 +45,10 @@ def clients(report, be64=False, *, augment=None):
 
     def sources():
         programs = projection.sources()
-        return tuple(augment(p) for p in programs) if augment else programs
+        if augment:
+            programs = tuple(augment(p) for p in programs)
+        cargo, direct, guest = programs
+        return cargo, zstd_reader.project(direct), zstd_reader.project(guest)
 
     original, direct, guest = sources()
     with (tempfile.TemporaryDirectory() as tmp,

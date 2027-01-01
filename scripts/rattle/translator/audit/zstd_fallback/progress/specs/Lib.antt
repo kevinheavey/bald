@@ -1,0 +1,62 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, min
+from native.List use get_or, length, drop
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, false, true
+from native.Bool use eqb, ltb
+from Prim.Native.Nat use bit_and
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word bytes i =
+    get_or bytes i 0 + 256 * (get_or bytes (i + 1) 0
+        + 256 * (get_or bytes (i + 2) 0 + 256 * get_or bytes (i + 3) 0))
+
+abbrev pub Action : Type 0
+Action = ℕ × ℕ
+
+abbrev pub plan : ℕ → ℕ → List ℕ → Action
+plan size written bytes =
+    let n = length bytes in
+    let done : Action = cond (eqb written size) (0, 0) (1, 0) in
+    let read : Action = (6, size + 1 - written) in
+    let count = 8 + word bytes 4 in
+    cond (ltb size written) done
+        (cond (eqb n 0) done
+            (cond (ltb n 8) read
+                (cond (eqb (bit_and (word bytes 0) 4294967280) 0x184d2a50)
+                    (cond (ltb n count) (2, 0) (5, count)) read)))
+
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub confirm : ℕ → ℕ → ℕ → Action → Row → ℕ
+confirm n pos written action row =
+    let tag = row.0 in let x = row.1 in let y = row.2 in let amount = row.3 in
+    let same = eqb y written in
+    let skip = cond (eqb tag 5)
+        (cond (ltb pos x) (cond (eqb x (pos + amount)) (cond same 5 9) 9) 9) 9 in
+    let decode = cond (eqb tag 3) (cond same 3 9)
+        (cond (eqb tag 4) 4 (cond (eqb tag 6) (cond (ltb pos x) 6 9) 9)) in
+    let valid = cond (eqb action.0 5) skip
+        (cond (eqb action.0 6) (cond (ltb (written + amount) y) 9 decode) 9) in
+    cond (eqb action.1 amount)
+        (cond (ltb x pos) 9 (cond (ltb n x) 9 (cond (ltb y written) 9 valid))) 9
+
+abbrev pub Decision : Type 0
+Decision = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub walk : ℕ → List ℕ → List Row → ℕ → ℕ → ℕ → Decision
+walk size stream [] pos written i =
+    let kind = (plan size written (drop pos stream)).0 in
+    (cond (ltb kind 3) kind 9, pos, written, i)
+walk size stream (row ∷ rest) pos written i =
+    let code = confirm (length stream) pos written (plan size written (drop pos stream)) row in
+    cond (eqb code 9) (9, pos, written, i)
+        (cond (ltb code 5) (cond (eqb (length rest) 0) code 9, row.1, row.2, i + 1)
+            (walk size stream rest row.1 row.2 (i + 1)))
+
+
+abbrev pub buffer : ℕ → ℕ → ℕ → ℕ
+buffer spare kept ceiling = cond (ltb 32 kept) kept (min spare ceiling)
+
+abbrev pub grow : ℕ → ℕ → ℕ
+grow maximum got = cond (eqb maximum got) (min (maximum * 2) 18446744073709551615) maximum
