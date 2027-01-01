@@ -669,6 +669,19 @@ A private copy keeps the 32 initialized buffer bytes at their original alignment
 
 `--frames` changes one dependency edge on a private copy of the generated ruzstd package. It checks the resulting validator against the same Rust programs and adds every single-bit trailer change in each of two frames. `--gdb` implies this option and counts actual XXH64 updates. The separate [validator execution](audit/content_frames.py) still has unproved dependencies, including the decoder ring buffer. Omit both options for just the strict checksum run.
 
+### Strict ruzstd frame consumer and test suite
+
+Use the validation probe, the isolated upstream data from [the Zstd setup](#reproducing-the-zstd-checks), the system Zstd CLI, libzstd and libxxhash. The [frame audit](audit/ruzstd_frames.py) checks complete and suspended decodes, including the actual validator and the divergent checksum policy of `decode_all`. The single-CPU timing option uses the DWARF corpus and tools from [the earlier comparison](audit/ruzstd_bench.py).
+
+```sh
+python3 -B audit/test_ruzstd_frames.py
+python3 -B audit/ruzstd_frames.py VALIDATOR_PROBE_DIR --upstream --gdb gdb --bench
+```
+
+The validator's XXH64-only feature selection supports a strict executable and upstream harness without foreign codec calls. The [ring projection](audit/ruzstd_ring.py) preserves the original growth formula, copy width and spare sentinel using checked byte offsets. The twelve [history contracts](audit/ruzstd_claims.py) prove conditional termination, panic freedom and results for their stated domains inside the full decoder. The proof does not establish every caller's preconditions or complete Zstd correctness. The client checks that the verdict matches each executable, mutates two obligations in both library and test builds, restores the code and repeats the verdict. Original Cargo, staged Rust, projected Rust, the ordinary unproved translation and the checked client run twice. Compare all progress and state fields even when a retry advertises four consumed checksum bytes but advances the counter by zero.
+
+`--upstream` additionally runs the actual 62 release tests. The [dev dependency](audit/ruzstd_frames/test_dependency.rs) passes the five tests' requests over a local socket pair to the exact locked Rust zstd implementation. The harness compares every encode and decode request and response with Rust. This test-only interoperation, the independent libzstd and libxxhash oracles and the correspondence to the original raw pointers are outside the proof. The original expected-panic test for dirty upper bits fails to panic in release. The checker requires the same failure, with no other differences in outcomes.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) gives two results. For valid checksums (all four halves below 65,521) it proves the modular sum formula. For every pair of 32-bit inputs and every 64-bit length it proves the exact bounded reductions and final bitwise packing. The low half gets at most two subtractions, the high half at most three. Either can still exceed 65,535 for arbitrary inputs. Combining `0x0000ffff` with itself and length zero returns `0x0001000c`. Its low sum sets bit 16.

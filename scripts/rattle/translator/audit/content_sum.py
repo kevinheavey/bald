@@ -74,9 +74,7 @@ def stage(root, label):
     return library
 
 
-def controls(work, library, needed):
-    flags, _, objects = native_release.build([release.ROOT_CRATE], ["twox_hash"], expected=needed)
-    stamp = {p: digest(p) for p in objects}
+def rust_projection(work, library, compiler):
     source = work / "src"
     shutil.copytree(library / "src", source)
     helper = source / "stripe.rt"
@@ -86,9 +84,16 @@ def controls(work, library, needed):
     helper.with_suffix(".rs").write_text(signature.rstrip() + " " + code[code.index("\n{\n") + 1:])
     helper.unlink()
     trial = work / "libtwox_hash.rlib"
-    subprocess.run([flags[0], "--edition=2021", "--target", TARGET, "--crate-name=twox_hash",
+    subprocess.run([compiler, "--edition=2021", "--target", TARGET, "--crate-name=twox_hash",
                     '--cfg=feature="xxhash64"', "--crate-type=rlib", "-O", "-Cembed-bitcode=yes",
                     source / "lib.rs", "-o", trial], check=True)
+    return trial
+
+
+def controls(work, library, needed):
+    flags, _, objects = native_release.build([release.ROOT_CRATE], ["twox_hash"], expected=needed)
+    stamp = {p: digest(p) for p in objects}
+    trial = rust_projection(work, library, flags[0])
     projected = flags.copy()
     slot = projected.index("--extern") + 1
     if not projected[slot].startswith("twox_hash=") or projected.count("--extern") != 1:
