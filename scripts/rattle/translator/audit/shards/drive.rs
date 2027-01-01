@@ -12,6 +12,10 @@ struct Case<'a> {
 }
 
 impl Case<'_> {
+    fn expected_length(&self) -> u64 {
+        if self.op == 16 { self.span } else { self.size }
+    }
+
     fn header(&self) -> Shdr {
         Shdr {
             sh_name: 0,
@@ -116,6 +120,15 @@ fn drive(c: &Case, par: &bald_par::Par) -> Reply {
         },
         14 => optional(native_zstd(size, wire)),
         15 => optional(streaming_zstd(size as usize, wire)),
+        16 => {
+            assert_eq!(size, wire.len() as u64);
+            let encoded = match c.codec {
+                ELFCOMPRESS_ZLIB => output::zlib(par, wire, u8::try_from(c.align).unwrap()),
+                ELFCOMPRESS_ZSTD => output::zstd(par, wire),
+                _ => panic!("unknown encoding"),
+            };
+            ok(encoded, 0, 0)
+        }
         _ => panic!("unknown operation"),
     }
 }

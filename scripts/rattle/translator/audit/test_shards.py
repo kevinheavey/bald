@@ -5,6 +5,7 @@ import unittest
 import zlib
 
 import shard_cases as cases
+import shard_encoding as encoding
 import shard_release
 
 
@@ -67,6 +68,60 @@ class Comparisons(unittest.TestCase):
         second = joined[2:-4].split(cases.MARKER, 1)[1]
         with self.assertRaises(zlib.error):
             zlib.decompressobj(-15).decompress(second)
+
+    def test_level_zero_exact_boundary(self):
+        raw = cases.sample(encoding.BLOCK)
+        full = struct.pack("<BHH", 0, len(raw), 65535 - len(raw)) + raw
+        empty = b"\x01" + cases.MARKER
+        final = full + empty
+        encoding.stored_blocks(final, True, raw)
+        encoding.stored_blocks(full + b"\x00" + cases.MARKER, False, raw)
+        trailer = zlib.adler32(raw).to_bytes(4, "big")
+        wire = b"\x78\x01" + final + trailer
+        encoding.member(wire, raw, 0)
+        for wrong in (cases.flip(final, 0), cases.flip(final, 1), cases.flip(final, 4),
+                      cases.flip(final, 9), cases.flip(final, -5), final + empty, full):
+            with self.assertRaises((ValueError, struct.error)):
+                encoding.stored_blocks(wrong, True, raw)
+        for wrong in (cases.flip(wire), cases.flip(wire, 1), wire + wire):
+            with self.assertRaises((ValueError, zlib.error)):
+                encoding.member(wrong, raw, 0)
+
+    def test_independent_debug_encoder_boundaries(self):
+        # A literal marker at the end of a stored shard, immediately
+        # before the empty sync-flush block.
+        block = encoding.BLOCK
+        text = cases.sample(cases.SHARD - 4) + cases.MARKER
+        chunks = [text[i:i+block] for i in range(0, len(text), block)] + [b"", b"tail"]
+        body = b"".join(struct.pack("<BHH", i + 1 == len(chunks), len(x), 65535 - len(x)) + x
+                        for i, x in enumerate(chunks))
+        raw = text + b"tail"
+        wire = b"\x78\x01" + body + zlib.adler32(raw).to_bytes(4, "big")
+        encoding.member(wire, raw, 0)
+        raw = cases.MARKER * 21 + cases.sample(cases.SHARD + 731)
+        parts = []
+        for i in range(0, len(raw), cases.SHARD):
+            encoder = zlib.compressobj(1, wbits=-15)
+            flush = zlib.Z_FINISH if i + cases.SHARD >= len(raw) else zlib.Z_SYNC_FLUSH
+            parts.append(encoder.compress(raw[i:i+cases.SHARD]) + encoder.flush(flush))
+        wire = b"\x78\x01" + b"".join(parts) + zlib.adler32(raw).to_bytes(4, "big")
+        encoding.member(wire, raw, 1)
+        self.assertEqual(zlib.decompress(wire), raw)
+        for level in (2, 6, 9):
+            with self.assertRaisesRegex(ValueError, "level"):
+                encoding.member(wire, raw, level)
+        joined, linked = cases.linked(cases.sample(2 * cases.SHARD + 1))
+        self.assertEqual(zlib.decompress(joined), linked)
+        with self.assertRaises(zlib.error):
+            encoding.member(joined, linked, 1)
+
+    def test_empty_zstd_frame(self):
+        frames = cases.Frames()
+        frame = bytes.fromhex("28 b5 2f fd 04 38 01 00 00 99 e9 d8 51")
+        self.assertEqual(frames.split(frame, b""), [frame])
+        for wrong in (b"", frame[:-1], cases.flip(frame), frame + frame):
+            with self.assertRaises(ValueError):
+                frames.split(wrong, b"")
 
     def test_endian_words_and_flags(self):
         case = cases.Case("big", 9, 2, 0x12345, struct.pack(">III", 2, 0x12345, 8), flags=cases.BIG)

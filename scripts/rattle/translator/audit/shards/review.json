@@ -1,17 +1,18 @@
 {
-  "abi_and_contracts": "d12b877a2325742977cb6bb851c57a0c1d479c39d1deab5a92f4b94490c83b10",
+  "abi_and_contracts": "70f8dd21be5e86e739271dd7a6ecee0ce62dfc7e132ea3471745573c32b33b81",
   "build_sha256": "ce658cfc5d147f9d8fe8eb1f4172fed75d49d903341184ec0767dda7dace39a9",
   "cargo_lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
   "cargo_sources": "25b0c5b1c42e3a0cd618263ff4b94b2ae4583458734d3647b1f069131d83177f",
-  "client_sha256": "edeb0baa3749b73b21159c5d8b1be9446fda7849820dead80efd60063f3ed20c",
-  "host_sha256": "7cc6d347566a9c3dc3f1ca9e72d1f91dcca1831179a4ea657d55ebc15e989cd3",
+  "client_sha256": "df451848eaac71306dc32d4b4703abe583a3d4664a8c0e5c6ab913424fd3c394",
+  "host_sha256": "d89595f64be8d6d0f3a870c7eed8f3a7752e43ae58c5271f0231eef3a789327f",
   "imports": [
     "close_pool",
+    "encode_shards",
     "execute_shards",
     "open_pool",
     "pool_width",
     "read_trace"
   ],
-  "shim_sha256": "194707afdeeac91da5eab562866c4dd43a39c6c31dfbddfb263c2e69e1c484d4",
+  "shim_sha256": "be5c0d4cdaa7b3715b74780981b8fe8ae2e4812d491dff2446bc9b28833b8e3b",
   "target": "x86_64-unknown-linux-gnu"
 }

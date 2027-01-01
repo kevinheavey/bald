@@ -9,6 +9,12 @@ fn main() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     Par::install(&pool, |par| {
         assert_eq!(rayon::current_num_threads(), threads);
+        if std::env::args().nth(2).as_deref() == Some("levels") {
+            for level in 2..=9 {
+                fs::write(format!("level-{level}.bin"), zlib(par, &data, level)).unwrap();
+            }
+            return;
+        }
         fs::write("zlib.bin", zlib(par, &data, ZLIB_LEVEL)).unwrap();
         fs::write("stored.bin", zlib(par, &data, 0)).unwrap();
         fs::write("zstd.bin", zstd(par, &data)).unwrap();

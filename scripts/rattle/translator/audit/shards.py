@@ -12,6 +12,7 @@ import zlib
 
 import measure
 import shard_cases as cases
+import shard_encoding
 import shard_release as release
 import shard_trace
 from verified import WORKSPACE, tree_hash
@@ -61,7 +62,7 @@ def compare(work, programs, samples, category):
                     elif (reply, output) != reference:
                         raise ValueError((case.name, name, "changed result", reply[:300], reference[0][:300],
                                           sha256(output).hexdigest(), sha256(reference[1]).hexdigest()))
-    if category == "parallel":
+    if category in ("parallel", "encoding"):
         for name in ("rattle_unproved", "rust_abi"):
             for codec in (1, 2):
                 if peaks.get(f"{name}/codec-{codec}/4", 0) < 2:
@@ -112,9 +113,11 @@ def time_case(work, monitor, programs, case, iterations, repeats):
                                 cpu_ms=round(median(r["cpu_ns"] for r in rows) / 1e6, 3),
                                 median_peak_kib=median(r["peak_kib"] for r in rows),
                                 max_peak_kib=max(r["peak_kib"] for r in rows))
-    print(json.dumps(dict(workload=case.name, cpus=cpus, decoded=total, repetitions=iterations,
-                          compressed=len(case.wire), request_sha256=sha256(request).hexdigest(),
-                          median=estimates, trials=records), sort_keys=True), flush=True)
+    sizes = (dict(encoded=total, compressed=len(case.plain)) if case.op == 16
+             else dict(decoded=total, compressed=len(case.wire)))
+    print(json.dumps(dict(workload=case.name, cpus=cpus, repetitions=iterations, **sizes,
+                          request_sha256=sha256(request).hexdigest(), median=estimates, trials=records),
+                     sort_keys=True), flush=True)
 
 
 def bench(work, encoder, programs, frames):
@@ -133,6 +136,9 @@ def bench(work, encoder, programs, frames):
             # Entire process, including creation and join, one read, eight
             # real decodes and one output write. The parent checks bytes.
             time_case(work, monitor, programs, sample, iterations=8, repeats=6)
+            writer = shard_encoding.encoding(f"encode-{label}-{workers}", codec, plain, stream,
+                                             int(codec == 1), workers)
+            time_case(work, monitor, programs, writer, iterations=4, repeats=6)
 
 
 def run(reports, benchmark=False, gdb=None):
@@ -153,6 +159,7 @@ def run(reports, benchmark=False, gdb=None):
         host = tree_hash(root)
         print("binaries", json.dumps(hashes, sort_keys=True), flush=True)
         frames = cases.Frames()
+        compare(work, programs, shard_encoding.cases(encoder, work, frames), "encoding")
         compare(work, programs, cases.parallel(encoder, work, frames), "parallel")
         compare(work, programs, cases.streams(frames), "streams")
         compare(work, programs, cases.sections(frames), "sections")

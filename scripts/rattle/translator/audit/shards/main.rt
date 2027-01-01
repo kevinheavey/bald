@@ -1,4 +1,4 @@
-// Rust-dialect adapter for just the two indexed slice consumers. Rayon
+// Rust-dialect adapter for the indexed slice consumers. Rayon
 // still owns splitting, work stealing, short-circuiting and ordered collect.
 // No fake ready values or sequential implementation of an iterator.
 mod bald_par {
@@ -132,8 +132,7 @@ impl<'a, 'b> ParallelIterator<'a, 'b> for Joined<'a, 'b> {
     {
         let c = self.chunks;
         let work = Work { environment: &job as *const F as usize, apply: check_frame::<F> };
-        execute_shards(c.input, c.out, c.width, &self.bounds, &mut [], false,
-                       &work as *const Work as usize, callback)
+        execute_shards(c.input, c.out, c.width, &self.bounds, &mut [], false, &work as *const Work as usize, callback)
     }
 }
 
@@ -145,9 +144,131 @@ where
         let c = self.joined.chunks;
         let mut sums = vec![0; self.joined.bounds.len() / 2];
         let work = Work { environment: &self.job as *const F as usize, apply: check_piece::<F> };
-        let valid = execute_shards(c.input, c.out, c.width, &self.joined.bounds, &mut sums, true,
-                                   &work as *const Work as usize, callback);
+        let valid = execute_shards(
+            c.input,
+            c.out,
+            c.width,
+            &self.joined.bounds,
+            &mut sums,
+            true,
+            &work as *const Work as usize,
+            callback,
+        );
         valid.then_some(sums)
+    }
+}
+
+// Parallel encoder projection. Keep the worker closures, compressed bytes
+// and checksums on the guest side. Runtime arguments are borrowed until
+// the actual indexed parallel iterator joins, including on a single CPU.
+struct Inputs<'a> {
+    data: &'a [u8],
+    width: usize,
+}
+
+struct Numbered<'a>(Inputs<'a>);
+
+struct Encoded<'a, J> {
+    input: Inputs<'a>,
+    job: J,
+}
+
+struct ZlibJob<F>(F);
+struct ZstdJob<F>(F);
+
+trait Encode: Sync {
+    type Item: Send;
+    fn run(&self, index: usize, bytes: &[u8]) -> Self::Item;
+}
+
+impl<F> Encode for ZlibJob<F>
+where
+    F: Fn((usize, &[u8])) -> (Vec<u8>, u32) + Sync,
+{
+    type Item = (Vec<u8>, u32);
+
+    fn run(&self, index: usize, bytes: &[u8]) -> Self::Item {
+        (self.0)((index, bytes))
+    }
+}
+
+impl<F> Encode for ZstdJob<F>
+where
+    F: Fn(&[u8]) -> Vec<u8> + Sync,
+{
+    type Item = Vec<u8>;
+
+    fn run(&self, _: usize, bytes: &[u8]) -> Self::Item {
+        (self.0)(bytes)
+    }
+}
+
+impl bald_par::Par<'_> {
+    fn chunks<'d>(&self, data: &'d [u8], width: usize) -> Inputs<'d> {
+        Inputs { data, width }
+    }
+}
+
+impl<'a> Inputs<'a> {
+    fn enumerate(self) -> Numbered<'a> {
+        Numbered(self)
+    }
+
+    fn map<F>(self, f: F) -> Encoded<'a, ZstdJob<F>>
+    where
+        F: Fn(&[u8]) -> Vec<u8> + Sync,
+    {
+        Encoded { input: self, job: ZstdJob(f) }
+    }
+}
+
+impl<'a> Numbered<'a> {
+    fn map<F>(self, f: F) -> Encoded<'a, ZlibJob<F>>
+    where
+        F: Fn((usize, &[u8])) -> (Vec<u8>, u32) + Sync,
+    {
+        Encoded { input: self.0, job: ZlibJob(f) }
+    }
+}
+
+struct Encoder {
+    environment: usize,
+    apply: fn(usize, usize, usize, usize) -> u64,
+}
+
+extern "C" fn encode_callback(ctx: usize, i: usize, src: usize, n: usize) -> u64 {
+    let work = unsafe { &*(ctx as *const Encoder) };
+    (work.apply)(work.environment, i, src, n)
+}
+
+struct Batch<J: Encode> {
+    job: J,
+    slots: *mut Option<J::Item>,
+    count: usize,
+}
+
+fn encode_chunk<J: Encode>(ctx: usize, i: usize, src: usize, n: usize) -> u64 {
+    // The host gives each index to exactly one worker. Slot addresses
+    // come from one fixed-size guest allocation and are never retained.
+    unsafe {
+        let batch = &*(ctx as *const Batch<J>);
+        assert!(i < batch.count);
+        let slot = &mut *batch.slots.add(i);
+        assert!(slot.is_none());
+        let input = core::slice::from_raw_parts(src as *const u8, n);
+        *slot = Some(batch.job.run(i, input));
+    }
+    1
+}
+
+impl<J: Encode> Encoded<'_, J> {
+    fn collect(self) -> Vec<J::Item> {
+        let count = self.input.data.len().div_ceil(self.input.width);
+        let mut slots: Vec<_> = (0..count).map(|_| None).collect();
+        let batch = Batch { job: self.job, slots: slots.as_mut_ptr(), count };
+        let work = Encoder { environment: &batch as *const Batch<J> as usize, apply: encode_chunk::<J> };
+        encode_shards(self.input.data, self.input.width, &work as *const Encoder as usize, encode_callback);
+        slots.into_iter().map(|s| s.unwrap()).collect()
     }
 }
 
@@ -161,7 +282,7 @@ fn execute(c: &Case, n: usize, iterations: u8) -> Reply {
     let answer = with_pool(c.wire, |par| {
         for _ in 1..iterations {
             let r = drive(c, par);
-            assert!(r.code == 0 && r.bytes.len() as u64 == c.size);
+            assert!(r.code == 0 && r.bytes.len() as u64 == c.expected_length());
         }
         drive(c, par)
     });

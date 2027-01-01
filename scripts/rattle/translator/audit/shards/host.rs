@@ -104,29 +104,16 @@ pub unsafe extern "C" fn shards_execute(
         let session = p.as_ref().unwrap();
         Par::install(&session.pool, |par| {
             let call = |i, bytes: &mut [u8], piece: &[u8]| {
-                if let Some(trace) = &session.trace {
-                    let worker = rayon::current_thread_index().unwrap();
-                    assert!(worker < session.width);
-                    trace.workers.fetch_or(1 << worker, SeqCst);
-                    trace.jobs.fetch_add(1, SeqCst);
-                    trace.bytes.fetch_add(bytes.len(), SeqCst);
-                    trace.peak.fetch_max(1 + trace.active.fetch_add(1, SeqCst), SeqCst);
-                }
-                let result = job(
-                    context,
-                    i,
-                    bytes.as_mut_ptr().expose_provenance(),
-                    bytes.len(),
-                    piece.as_ptr().expose_provenance(),
-                    piece.len(),
-                );
-                if let Some(trace) = &session.trace {
-                    trace.active.fetch_sub(1, SeqCst);
-                    if result != 0 {
-                        trace.success.fetch_add(1, SeqCst);
-                    }
-                }
-                result
+                session.record(bytes.len(), || {
+                    job(
+                        context,
+                        i,
+                        bytes.as_mut_ptr().expose_provenance(),
+                        bytes.len(),
+                        piece.as_ptr().expose_provenance(),
+                        piece.len(),
+                    )
+                })
             };
             // Preserve Rayon's indexed order, cancellation, and the
             // distinction between None and Some(0) on the wire.
@@ -155,4 +142,52 @@ pub unsafe extern "C" fn shards_execute(
         }
         true
     })
+}
+
+impl Session {
+    fn record(&self, len: usize, op: impl FnOnce() -> u64) -> u64 {
+        if let Some(trace) = &self.trace {
+            let worker = rayon::current_thread_index().unwrap();
+            assert!(worker < self.width);
+            trace.workers.fetch_or(1 << worker, SeqCst);
+            trace.jobs.fetch_add(1, SeqCst);
+            trace.bytes.fetch_add(len, SeqCst);
+            trace.peak.fetch_max(1 + trace.active.fetch_add(1, SeqCst), SeqCst);
+        }
+        let result = op();
+        if let Some(trace) = &self.trace {
+            trace.active.fetch_sub(1, SeqCst);
+            if result != 0 {
+                trace.success.fetch_add(1, SeqCst);
+            }
+        }
+        result
+    }
+}
+
+// Each job receives only its index and a shared, bounded chunk. The
+// worker writes one result into guest memory. No Vec or reference to
+// the result crosses the boundary. Join before releasing the borrow.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shards_encode(
+    src: *const u8,
+    len: usize,
+    width: usize,
+    context: usize,
+    job: extern "C" fn(usize, usize, usize, usize) -> u64,
+) {
+    let input = unsafe { std::slice::from_raw_parts(src, len) };
+    POOL.with_borrow(|p| {
+        let session = p.as_ref().unwrap();
+        Par::install(&session.pool, |par| {
+            par.chunks(input, width)
+                .enumerate()
+                .map(|(i, piece)| {
+                    let result = session
+                        .record(piece.len(), || job(context, i, piece.as_ptr().expose_provenance(), piece.len()));
+                    assert_eq!(result, 1);
+                })
+                .collect::<Vec<_>>()
+        });
+    });
 }

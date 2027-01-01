@@ -4,6 +4,13 @@ unsafe extern "C" {
     fn shards_width() -> usize;
     fn shards_close();
     fn shards_trace(out: *mut usize);
+    fn shards_encode(
+        src: *const u8,
+        len: usize,
+        width: usize,
+        context: usize,
+        job: extern "C" fn(usize, usize, usize, usize) -> u64,
+    );
     fn shards_execute(
         src: *const u8,
         len: usize,
@@ -67,4 +74,14 @@ pub fn execute_shards(
             job,
         )
     }
+}
+
+pub fn encode_shards(
+    input: &[u8],
+    width: usize,
+    context: usize,
+    job: extern "C" fn(usize, usize, usize, usize) -> u64,
+) {
+    assert!(width > 0);
+    unsafe { shards_encode(input.as_ptr(), input.len(), width, context, job) }
 }

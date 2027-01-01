@@ -6,7 +6,7 @@ use bald_elf_abi::Shdr;
 use bald_elf_types::{ELFCOMPRESS_ZLIB, ELFCOMPRESS_ZSTD, SHF_COMPRESSED, SHT_NOBITS};
 use bald_error::implementation::{literal, message as msg};
 use bald_input_storage::LinkStorage;
-use bald_par::Par;
+use bald_par::{self, Par};
 use std::sync::Mutex;
 
 fn diagnostic(e: anyhow::Error) -> Reply {
@@ -51,6 +51,14 @@ fn public(c: &Case, par: &Par) -> Reply {
             bald_input_decompress::section_data(c.wire, &[c.header()], c.size as usize, "archive.o")
                 .map(|data| data.to_vec()),
         ),
+        16 => {
+            let encoded = match c.codec {
+                ELFCOMPRESS_ZLIB => bald_debug_compress::zlib(par, c.wire, c.align as u8),
+                ELFCOMPRESS_ZSTD => bald_debug_compress::zstd(par, c.wire),
+                _ => panic!("unknown encoding"),
+            };
+            ok(encoded, 0, 0)
+        }
         _ => return drive(c, par),
     }
 }
@@ -70,17 +78,17 @@ fn execute(c: &Case, n: usize, iterations: u8) -> Reply {
         assert_eq!(rayon::current_num_threads(), n);
         if iterations == 0 {
             let result = drive(c, par);
-            if matches!(c.op, 0 | 2 | 8 | 10) {
+            if matches!(c.op, 0 | 2 | 8 | 10 | 16) {
                 assert_eq!(public(c, par), result);
             }
             return result;
         }
         // Use public Cargo entry points for the eager and serial lld
         // timings. The private BFD loop is extracted from that source.
-        assert!(matches!(c.op, 0 | 2 | 3));
+        assert!(matches!(c.op, 0 | 2 | 3 | 16));
         for _ in 1..iterations {
             let r = public(c, par);
-            assert!(r.code == 0 && r.bytes.len() as u64 == c.size);
+            assert!(r.code == 0 && r.bytes.len() as u64 == c.expected_length());
         }
         public(c, par)
     });

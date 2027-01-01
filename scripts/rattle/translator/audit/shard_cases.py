@@ -129,11 +129,11 @@ class Frames:
                 raise ValueError("unexpected Bald frame boundary or header")
             offset = len(pieces) * SHARD
             frame = wire[i:i+n]
-            if offset >= len(plain) or not self.matches(frame, plain[offset:offset+SHARD]):
+            if (offset and offset >= len(plain)) or not self.matches(frame, plain[offset:offset+SHARD]):
                 raise ValueError("unexpected Bald frame bytes")
             pieces.append(frame)
             i += n
-        if len(pieces) * SHARD < len(plain):
+        if not pieces or len(pieces) * SHARD < len(plain):
             raise ValueError("missing Bald frames")
         return pieces
 
@@ -165,7 +165,7 @@ def encoded(encoder, work, plain, frames):
                 or int.from_bytes(member[-4:], "big") != zlib.adler32(plain)):
             raise ValueError("incorrect Bald zlib stream or trailer")
     pieces = frames.split(zstd, plain)
-    if len(pieces) != (len(plain) + SHARD - 1) // SHARD:
+    if len(pieces) != max(1, (len(plain) + SHARD - 1) // SHARD):
         raise ValueError("unexpected number of checksummed frames")
     return z, stored, pieces
 

@@ -26,7 +26,8 @@ ROOTS = ["bald-input-decompress", "bald-input-elf32", "bald-debug-compress"]
 # target artifact, including dependencies outside the focused source.
 EXTRA = ["bytemuck", "twox-hash", "linux-raw-sys", "nix", "rustix", "bald-par", "rayon"]
 CRATES = [
-    "bald_input_decompress", "bald_input_elf32", "bald_input_storage", "bald_error",
+    "bald_input_decompress", "bald_input_elf32", "bald_input_storage", "bald_error", "bald_debug_compress",
+    "adler2",
     "bald_elf_abi", "bald_elf_types", "bald_binary_read", "bald_par", "rayon",
     "memchr", "zlib_rs", "zstd_safe", "ruzstd", "libdeflater", "miniz_oxide", "anyhow",
 ]
@@ -38,6 +39,7 @@ FILES = {
     "binary-read": "424fb4137cf0dbd68fd504eced4a8e1bd85ece969fce0d72231cd85d7f30ccb9",
     "debug-compress": "14ade6fa14924f2c3eca2a75d9445d1fd930a1cf2538492fc303eb1f51448090",
 }
+STORED = "d32ef0c3593863f73729e0b2de6b99813f12816290ece4dd66698f714903bb3a"
 ENDIAN = "8c67b8b09063049fbce3d6afc0bbec94b194da35fae01b2447ca974432b481f8"
 
 
@@ -92,7 +94,7 @@ def dependencies(reports, required):
     mz, expected, _ = compression.inputs(miniz)
     marker, cpu, marker_unit, _, _ = memchr_release.inputs(memchr)
     frames, _, _, frame_units, detector, _, _ = ruzstd_release.inputs(ruzstd)
-    labels = dict(zlib_rs=zlib_release.inputs(codec)[0], miniz_oxide=mz["miniz_oxide"],
+    labels = dict(zlib_rs=zlib_release.inputs(codec)[0], miniz_oxide=mz["miniz_oxide"], adler2=mz["adler2"],
                   memchr=marker, ruzstd=frames)
     for name, unit in (expected | frame_units | zlib_release.EXPECTED | {"memchr": marker_unit}).items():
         if {k: required[name][k] for k in unit} != unit:
@@ -141,10 +143,18 @@ def sources(endian):
     elf = files["input-elf32"]
     elf32 = (section(elf, "fn u32_at<", "/// Convert whole")
              + "pub " + section(elf, "fn inflate<", "/// Widen a 32-bit"))
+    stored = (REPO / "crates/bald-debug-compress/src/stored.rs").read_bytes()
+    if sha256(stored).hexdigest() != STORED:
+        raise ValueError("review the level-zero block writer")
+    encoder = "\n".join([
+        "mod output { use crate::bald_par;",
+        "mod stored {", stored.decode().split("#[cfg(test)]")[0], "}",
+        section(files["debug-compress"], "use miniz_oxide::deflate::core::{", "#[cfg(test)]"), "}",
+    ])
     driver = load("drive.rs")
     # In the control, the ELF32 helper calls the real Cargo library.
     original = "\n".join([load("original.rs"), "mod elf32 { use super::{Context, Result};",
-                           elf32, "}", body, driver])
+                           elf32, "}", body, encoder, driver])
     # .rt accepts only cfg(test). Evaluate each positive feature guard
     # after checking the captured feature set. Retain every guarded body.
     for feature, count in (("native-zlib", 3), ("native-zstd", 4)):
@@ -152,6 +162,11 @@ def sources(endian):
         if body.count(cfg) != count:
             raise ValueError(("unexpected codec gate count", feature))
         body = body.replace(cfg, " " * len(cfg))
+    native = '#[cfg(feature = "native-zstd")]'
+    if encoder.count(native) != 1 or encoder.count("use rayon::prelude::*;") != 1:
+        raise ValueError("unexpected encoder feature or iterator imports")
+    # The focused Par exposes inherent methods for these two map shapes.
+    encoder = encoder.replace(native, " " * len(native)).replace("use rayon::prelude::*;", "")
     call = "zstd_safe::decompress(&mut *bytes, frame)"
     if body.count(call) != 1 or body.count('cfg!(feature = "native-zstd")') != 1:
         raise ValueError("review the slice instantiation or native feature query")
@@ -175,7 +190,7 @@ def sources(endian):
     focused = "\n".join([
         load("main.rt"), load("writer.rs"), load("diagnostic.rs"), *constants, fields, records,
         "mod elf32 { use super::{bald_binary_read, Context, Result}; use crate as bald_input_decompress;",
-        elf32, "}", body, driver,
+        elf32, "}", body, encoder, driver,
     ])
     return original, focused
 
@@ -298,15 +313,15 @@ def client(root, required, labels, focused):
                 [("libdeflater", 15), ("zstd_safe", 57), ("zlib_rs", 14), ("ruzstd", 16)]}
     focus = f"//{root.name}:shards_checked"
     if (any(diagnostic.get(key) != count for key, count in expected.items())
-            or diagnostic.get(focus) != 5 or actions[focus]["unresolved_names"]):
+            or diagnostic.get(focus) != 8 or actions[focus]["unresolved_names"]):
         raise ValueError(("review theorem failures", diagnostic))
     start = check.stderr.index("Checking the theorem of " + focus + " failed:")
-    messages = check.stderr[start:].split("found 5 errors", 1)[0]
+    messages = check.stderr[start:].split("found 8 errors", 1)[0]
     direct = Counter(line for line in messages.splitlines() if line.startswith("error:"))
     if direct != Counter({
-        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 3,
+        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 5,
         "error: no proof can be generated yet for a pointer to a function that needs `T` or its bounds to last; "
-        "add a bound like `T: 'static`": 2,
+        "add a bound like `T: 'static`": 3,
     }):
         raise ValueError(("review callback diagnostics", direct))
     print("theorems refused", json.dumps(diagnostic, sort_keys=True), flush=True)

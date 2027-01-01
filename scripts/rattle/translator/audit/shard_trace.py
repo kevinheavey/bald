@@ -8,6 +8,7 @@ import tempfile
 import zlib
 
 from shard_cases import Case, MINIMUM, SHARD, encoded, flip, sample
+from shard_encoding import encoding
 
 
 def observe(work, gdb, name, program, case, counts):
@@ -39,7 +40,7 @@ def trace(work, gdb, programs, encoder, frames):
     size = MINIMUM + 9389
     count = (size + SHARD - 1) // SHARD
     plain = sample(size)
-    z, _, parts = encoded(encoder, work, plain, frames)
+    z, stored, parts = encoded(encoder, work, plain, frames)
     fast = Case("fast-member", 5, 1, size, z, plain, first=len(z), second=size, threads=1)
     packed = "zlib_rs::adler32::avx2::adler32_avx2"
     inflate = "zlib_rs::inflate::inflate_fast_help_avx2"
@@ -63,6 +64,21 @@ def trace(work, gdb, programs, encoder, frames):
         "zlib_rs::adler32::adler32_combine": count,
     })
     zstd = b"".join(parts)
+    for level, stream in ((0, stored), (1, z)):
+        case = encoding(f"encode-zlib-{level}", 1, plain, stream, level, 4)
+        observe(work, gdb, "rattle_unproved", guest, case, {
+            "shards::output::raw_deflate_into": count,
+            "adler2::algo::impl-Adler32::compute": count,
+            "miniz_oxide::deflate::core::compress_inner": count if level else 0,
+        })
+    # The suffix on this monomorphization can change with the client.
+    table = subprocess.check_output(["nm", "--defined-only", guest], text=True)
+    pure, = [s.split()[-1] for s in table.splitlines() if " T ruzstd::encoding::compress#" in s]
+    case = encoding("encode-zstd", 2, plain, zstd, 0, 4)
+    observe(work, gdb, "rattle_unproved", guest, case, {
+        "shards::output::compress_frame": count,
+        "zstd_sys::ZSTD_compress2::adapter": count - 1, pure: 1,
+    })
     for tag, stream, fallbacks in (("ordinary", zstd, 0), ("checksum-flipped", flip(zstd), 1)):
         observe(work, gdb, "rattle_unproved", guest, Case(f"parallel-zstd-{tag}", 0, 2, size, stream, plain), {
             "shards::sharded_zstd": 1, "zstd_sys::ZSTD_decompress::adapter": count,
