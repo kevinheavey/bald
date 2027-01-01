@@ -27,8 +27,8 @@ fn only_an_advised_link_keeps_the_window_open_after_resolution() {
     assert_eq!(get_thp_disable(), Ok(true));
     assert_eq!(arena_huge_min(Some(48)), 16 << 20);
 
-    // A large link's window closes after layout, however little of its
-    // metadata fits, if anything is free.
+    // A large link can keep its window through layout when there are
+    // enough free blocks for advice and the pressure watch allows it.
     for inputs in [u64::MAX, LARGE_METADATA_INPUTS] {
         configure(inputs);
         metadata_pages(true);

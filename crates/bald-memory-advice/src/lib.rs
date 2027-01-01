@@ -9,7 +9,7 @@ pub mod pressure;
 pub mod process_heap;
 #[cfg(unix)]
 pub mod reservation;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 static HEAP: AtomicUsize = AtomicUsize::new(usize::MAX);
 static ARENA: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -24,8 +24,25 @@ static THP_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// The inputs' bytes from which an ELF link on x86-64 fills huge pages: smaller
 /// metadata sets waste partly used ones (w6-nogc: 6% slower at 4 threads).
 pub const LARGE_METADATA_INPUTS: u64 = 256 << 20;
-/// Set by `advise_metadata`.
-static METADATA_ADVICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// A small or unpriced link lets the allocator use huge pages until resolution.
+// A large link can also advise the heap and arenas through layout, unless
+// the kernel is short of free huge pages. The allocator's own advice on its
+// initial arena predates the link and is outside all three budgets.
+const ALLOCATOR_ONLY: u8 = 0;
+const ADVISED: u8 = 1;
+#[cfg(target_os = "linux")]
+const SCARCE: u8 = 2;
+static METADATA: AtomicU8 = AtomicU8::new(ALLOCATOR_ONLY);
+
+fn metadata_advice() -> bool {
+    METADATA.load(Ordering::Relaxed) == ADVISED
+}
+
+#[cfg(target_os = "linux")]
+fn large_metadata_policy(free: usize) -> u8 {
+    if free < 8 * HUGE { SCARCE } else { ADVISED }
+}
 
 /// The process entry turned transparent huge pages off for the link
 /// (`PR_SET_THP_DISABLE`): advice below is skipped, and an inherited flag
@@ -44,41 +61,47 @@ pub fn turn_thp_off() {
 }
 
 /// Pass `true` while ELF reads and resolves inputs to let the allocator
-/// use huge pages for dense metadata. Bald's own advice stays off unless
-/// [`configure`] let it through.
+/// use huge pages for dense metadata, subject to the free pages observed
+/// by [`configure`]. Only a large link with enough free also advises its
+/// heap and arenas.
 /// Pass `false` to restore the restriction from [`keep_thp_off`].
 /// See `clanker-docs/performance-notes.md` for the policy measurements.
 pub fn metadata_pages(on: bool) {
     #[cfg(target_os = "linux")]
     if THP_OFF.load(Ordering::Relaxed) {
-        let _ = nix::sys::prctl::set_thp_disable(!on);
+        if on && METADATA.load(Ordering::Relaxed) != SCARCE {
+            let _ = nix::sys::prctl::set_thp_disable(false);
+            // Pressure can revoke the allowance while we lift the flag.
+            if METADATA.load(Ordering::Relaxed) != SCARCE {
+                return;
+            }
+        }
+        if !on {
+            // A later withdrawal must leave output_folios_if alone.
+            METADATA.store(ALLOCATOR_ONLY, Ordering::Relaxed);
+        }
+        let _ = nix::sys::prctl::set_thp_disable(true);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = on;
 }
 
-/// Let Bald's own advice through although the entry point turned huge pages
-/// off, for a large ELF link. Where the system gives huge pages only to advised memory
-/// (`madvise`), [`metadata_pages`] does nothing for the heap without it. The
-/// process flag still decides when a fault may take one; such a link keeps
-/// its window open through layout ([`metadata_resolved`]).
-///
-/// Metadata that fits well within the free huge pages has all of them.
-/// Otherwise the advice stops at three quarters of what is free: later
-/// faults would compact memory.
+/// A large ELF link with enough free blocks advises the heap and arenas
+/// through layout. Cap the advice at three quarters of the free blocks
+/// unless the estimated metadata fits in a quarter of them.
 #[cfg(target_os = "linux")]
 fn advise_metadata(input_bytes: u64) {
     if let Ok(buddy) = std::fs::read_to_string("/proc/buddyinfo") {
-        let bytes = free_huge_bytes(&buddy, pages::page_size());
-        if bytes < 8 * HUGE {
-            return;
-        }
-        // This snapshot goes stale as the link runs.
-        pressure::watch(bytes);
-        if !fits_free_huge_pages(input_bytes, bytes) {
+        let bytes = bald_available_memory::free_block_bytes(&buddy, pages::page_size(), HUGE);
+        let policy = large_metadata_policy(bytes);
+        if policy == ADVISED && !fits_free_huge_pages(input_bytes, bytes) {
             set_budgets(bytes / 4, bytes / 2);
         }
-        METADATA_ADVICE.store(true, Ordering::Relaxed);
+        // A worker can withdraw the allowance as soon as the watch starts.
+        METADATA.store(policy, Ordering::Relaxed);
+        if policy == ADVISED {
+            pressure::watch(bytes);
+        }
     }
 }
 
@@ -92,13 +115,13 @@ fn fits_free_huge_pages(input_bytes: u64, free: usize) -> bool {
 /// Whether advice would change nothing in this process.
 #[cfg(target_os = "linux")]
 fn advice_is_moot() -> bool {
-    THP_OFF.load(Ordering::Relaxed) && !METADATA_ADVICE.load(Ordering::Relaxed)
+    THP_OFF.load(Ordering::Relaxed) && !metadata_advice()
 }
 
 /// Symbols are resolved: end the window of [`metadata_pages`], unless
 /// [`configure`] keeps it open until layout is done.
 pub fn metadata_resolved() {
-    if !METADATA_ADVICE.load(Ordering::Relaxed) {
+    if !metadata_advice() {
         metadata_pages(false);
     }
 }
@@ -202,7 +225,7 @@ pub fn configure(input_bytes: u64) {
         // The allocator's huge-page alignment policy is 2 MiB on this route.
         let page = pages::page_size();
         if page > 0 {
-            let bytes = free_huge_bytes(&buddy, page);
+            let bytes = bald_available_memory::free_block_bytes(&buddy, page, HUGE);
             // This snapshot goes stale as the link runs.
             pressure::watch(bytes);
             // Large debug links can require roughly half their input size in
@@ -255,7 +278,7 @@ fn early_arena_huge_pages(workers: usize) -> bool {
 /// A bounded substantial input in a narrow pool uses those early blocks, as
 /// does a large ELF link in any pool.
 pub fn arena_huge_min(workers: Option<usize>) -> usize {
-    if METADATA_ADVICE.load(Ordering::Relaxed) {
+    if metadata_advice() {
         return HUGE;
     }
     if workers.is_some_and(|workers| workers >= 4 && !early_arena_huge_pages(workers)) { 16 << 20 } else { HUGE }
@@ -274,32 +297,6 @@ fn small_link_budget(input: u64, available: u64) -> usize {
         return 0;
     }
     usize::try_from(metadata).unwrap_or(0) / HUGE * HUGE
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn free_huge_bytes(buddy: &str, page: usize) -> usize {
-    let mut total = 0usize;
-    for line in buddy.lines() {
-        let mut fields = line.split_whitespace();
-        if fields.next() != Some("Node") {
-            continue;
-        }
-        let _node = fields.next();
-        if fields.next() != Some("zone") || fields.next() != Some("Normal") {
-            continue;
-        }
-        for (order, count) in fields.enumerate() {
-            let Some(block) = page.checked_shl(order as u32) else {
-                continue;
-            };
-            if block >= HUGE
-                && let Ok(count) = count.parse::<usize>()
-            {
-                total = total.saturating_add(block.saturating_mul(count));
-            }
-        }
-    }
-    total
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -363,7 +360,7 @@ pub unsafe fn large_heap_within(address: *mut u8, bytes: usize, granule: usize) 
 /// Partly used worker arenas on x86-64 waste work zeroing 2 MiB per fault. A
 /// large ELF link fills them: Chrome's workers read 20 MiB of objects each.
 fn arena_huge_pages() -> bool {
-    !cfg!(target_arch = "x86_64") || METADATA_ADVICE.load(Ordering::Relaxed)
+    !cfg!(target_arch = "x86_64") || metadata_advice()
 }
 
 /// # Safety
@@ -374,9 +371,20 @@ pub unsafe fn arena(address: *mut libc::c_void, bytes: usize) {
     unsafe { huge::Pages::from_raw(address, bytes) }.advise_arena();
 }
 
+#[cfg(target_os = "linux")]
+fn withdraw_metadata(policy: &AtomicU8) -> bool {
+    policy.compare_exchange(ADVISED, SCARCE, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+}
+
 /// Grant no more huge-page advice from any budget.
 #[cfg(target_os = "linux")]
 fn withdraw_budgets() {
+    // Faults in already advised memory can still compact synchronously.
+    // Close only a large ELF link's window. Other formats and explicit
+    // allocator settings never entered this state.
+    if withdraw_metadata(&METADATA) {
+        let _ = nix::sys::prctl::set_thp_disable(true);
+    }
     for budget in [&HEAP, &ARENA, &LARGE] {
         budget.store(0, Ordering::Relaxed);
     }
@@ -418,11 +426,18 @@ mod tests {
             assert_eq!(mode, 3);
         }
     }
+    #[cfg(target_os = "linux")]
     #[test]
-    fn counts_only_free_normal_blocks_large_enough_for_huge_pages() {
-        let data = "Node 0, zone Normal 1 2 3 4 5 6 7 8 9 10 11\nNode 0, zone DMA32 0 0 0 0 0 0 0 0 0 99 99";
-        assert_eq!(free_huge_bytes(data, 4096), (10 + 22) * HUGE);
+    fn scarcity_also_blocks_the_allocators_own_advice() {
+        assert_eq!(large_metadata_policy(0), SCARCE);
+        assert_eq!(large_metadata_policy(8 * HUGE - 1), SCARCE);
+        let policy = AtomicU8::new(large_metadata_policy(8 * HUGE));
+        assert!(withdraw_metadata(&policy));
+        assert_eq!(policy.load(Ordering::Relaxed), SCARCE);
+        assert!(!withdraw_metadata(&policy));
+        assert!(!withdraw_metadata(&AtomicU8::new(ALLOCATOR_ONLY)));
     }
+
     #[test]
     fn metadata_advice_leaves_most_free_huge_pages_alone() {
         assert!(fits_free_huge_pages(1 << 30, 2 << 30));

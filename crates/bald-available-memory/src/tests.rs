@@ -26,3 +26,13 @@ fn ancestor_limits_and_unreclaimable_file_bytes_bound_headroom() {
     assert_eq!(limited(&root, &child, 2000), None);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn counts_only_free_normal_blocks_large_enough_for_huge_pages() {
+    const HUGE: usize = 2 << 20;
+    let data = "Node 0, zone Normal 1 2 3 4 5 6 7 8 9 10 11\nNode 0, zone DMA32 0 0 0 0 0 0 0 0 0 99 99";
+    assert_eq!(free_block_bytes(data, 4096, HUGE), (10 + 22) * HUGE);
+    assert_eq!(free_block_bytes(data, 65536, HUGE), (6 + 14 + 32 + 72 + 160 + 352) * HUGE);
+    assert_eq!(free_block_bytes(data, 0, HUGE), 0);
+    assert_eq!(free_block_bytes("Node 0, zone Normal 0 0 1", 4096, HUGE), 0);
+}

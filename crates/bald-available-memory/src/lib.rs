@@ -60,5 +60,33 @@ fn limited(root: &Path, current: &Path, mut available: u64) -> Option<u64> {
     Some(available)
 }
 
+/// Bytes in free blocks at least `minimum` bytes large in the Normal zones
+/// of /proc/buddyinfo. Each column doubles the block size, starting at
+/// `page`. Parsing a fresh sample in the allocator must not allocate.
+pub fn free_block_bytes(buddy: &str, page: usize, minimum: usize) -> usize {
+    let mut total = 0usize;
+    for line in buddy.lines() {
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some("Node") {
+            continue;
+        }
+        let _node = fields.next();
+        if fields.next() != Some("zone") || fields.next() != Some("Normal") {
+            continue;
+        }
+        for (order, count) in fields.enumerate() {
+            let Some(block) = page.checked_shl(order as u32) else {
+                continue;
+            };
+            if block >= minimum
+                && let Ok(count) = count.parse::<usize>()
+            {
+                total = total.saturating_add(block.saturating_mul(count));
+            }
+        }
+    }
+    total
+}
+
 #[cfg(test)]
 mod tests;

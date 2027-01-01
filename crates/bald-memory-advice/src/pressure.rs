@@ -29,7 +29,7 @@ static LOW: AtomicUsize = AtomicUsize::new(LOW_WATER);
 /// it that its budget allows: the mark is then a quarter of what was free.
 pub(super) fn watch(free_huge_bytes: usize) {
     LOW.store(LOW_WATER.min(free_huge_bytes / 4), Ordering::Relaxed);
-    WATCHING.store(true, Ordering::Relaxed);
+    WATCHING.store(true, Ordering::Release);
 }
 
 /// Register how the global allocator withdraws advice from the part of its
@@ -43,7 +43,7 @@ pub fn on_exhausted(revoke: fn()) {
 /// the global allocator may call it.
 #[inline]
 pub fn poll() {
-    if !WATCHING.load(Ordering::Relaxed) {
+    if !WATCHING.load(Ordering::Acquire) {
         return;
     }
     let now = coarse_milliseconds();
@@ -89,7 +89,7 @@ fn sample() {
         return;
     };
     // A truncated last line only undercounts, which stops advice early.
-    if page > 0 && below_low_water(super::free_huge_bytes(text, page)) {
+    if page > 0 && below_low_water(bald_available_memory::free_block_bytes(text, page, super::HUGE)) {
         exhausted();
     }
 }

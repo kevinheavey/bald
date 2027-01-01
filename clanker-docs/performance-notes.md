@@ -6849,6 +6849,29 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+The allocator can also advise its own mappings before the link has
+priced any input. In particular, mimalloc's first arena retained its
+advice even with zero free 2 MiB blocks. Lifting the process restriction
+during symbol resolution let faults there compact memory synchronously.
+A large ELF link now keeps the restriction when fewer than eight blocks
+are free, the existing cutoff for Bald's heap advice. The pressure
+watch also closes the metadata window when it withdraws the budgets.
+An explicit allocator policy and the output mapping have separate controls.
+
+On a Ryzen 7950X3D with Linux 6.8 and no free 2 MiB blocks in Normal,
+the four measured Chromium release links went from 115 kernel
+`mm_compaction_begin` events in the linker to zero (2027-01-01).
+These are two reversed pairs per target at eight physical cores, with
+the inputs and binaries locked in memory, a fresh tmpfs output,
+`--no-fork --stats --build-id=none` and perf stat. Wall time includes
+the counter wrapper. The output digests matched. Treat these times as
+a test of fragmented memory only.
+
+| Target | Resolution before (ms) | Resolution after (ms) | Total before (ms) | Total after (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| x86-64 | 340 / 260 | 137 / 134 | 1308 / 1245 | 1085 / 1093 |
+| Arm64 | 231 / 249 | 140 / 139 | 1458 / 1460 | 1345 / 1353 |
+
 ## Measurements behind the transparent huge-page policy
 
 These results come from the original policy changes in
