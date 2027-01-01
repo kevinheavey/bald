@@ -37,6 +37,14 @@ pub(super) fn cow(f: &Family<'_>, root: &mut String) {
     let parts = f.carrier("CowParts");
     let decl = parts.strip_prefix("crate::").unwrap();
     let cow = f.carrier("Cow");
+    // Rattle's final Clone::clone_from and Rust's default are both
+    // *dst = src.clone(). Cow overrides this only for two owners.
+    // There it borrows src and calls clone_into on the view. The
+    // inherited ToOwned default assigns exactly that borrow's to_owned
+    // result. Replacing the one Vec payload drops the same old owner
+    // after the same copy. Storage::check_cow rules out custom
+    // conversions. traits::convert rejects a clone_into override.
+    let loan = f.carrier("Borrow");
     let shared = f.view(false, "'a");
     let owner = &f.owner;
     let wrap = f.vector.op("wrap");
@@ -64,6 +72,15 @@ impl ::core::default::Default for {cow}<'_> {{
         "
 #[doc(hidden)]
 pub enum {decl}<'a, O> {{ Borrowed({shared}), Owned(O) }}
+impl ::core::clone::Clone for {cow}<'_> {{
+    #[inline]
+    fn clone(&self) -> Self {{
+        match self.__bald_ref_parts() {{
+            {parts}::Borrowed(v) => Self::__bald_borrowed(v),
+            {parts}::Owned(v) => Self::__bald_owned(<{owner} as {loan}>::borrow(v).to_owned()),
+        }}
+    }}
+}}
 impl<'a> {cow}<'a> {{
     #[doc(hidden)] #[inline]
     pub fn __bald_cow_ref(&self) -> &::alloc::borrow::Cow<'a,[u8]> {{ &self.0 }}

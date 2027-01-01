@@ -173,6 +173,14 @@ fn main() {
     assert!(matches!(saved, Cow::Borrowed(_)));
     assert!(matches!(value, Cow::Owned(_)));
     assert_eq!(value.to_mut().capacity(), 29);
+    // The view inherits ToOwned::clone_into. Its replacement drops the
+    // destination's spare capacity. Delegating to the Vec would keep it.
+    let mut spare = init();
+    spare.clone_from(&value);
+    assert_eq!(spare.to_mut().capacity(), 1);
+    assert_eq!(spare.into_owned().take(), [77]);
+    assert_eq!(value.clone().into_owned().capacity(), 1);
+    assert_eq!(value.to_mut().capacity(), 29);
     let data = value.into_owned().take();
     assert_eq!(data, [77]);
     assert!(data.capacity() >= 29);

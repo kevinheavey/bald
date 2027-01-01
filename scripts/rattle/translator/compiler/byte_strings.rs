@@ -1807,14 +1807,17 @@ fn cow_materialization<'tcx>(tcx: TyCtxt<'tcx>, name: &str) -> Option<&'static s
 
 // A Copy view would select the blanket ToOwned impl and clone the
 // reference. Recover the *actual* default of the original implementation
-// before lifting clone_into. Check both the return and cleanup assignment.
+// before lifting clone_into. Check the matching Clone default in the
+// opposite argument order. Both require the same assignment on the
+// return and cleanup edges.
 fn default_assignment(tcx: TyCtxt<'_>, tr: DefId) -> Option<()> {
     use rustc_middle::mir::{self, Operand, Rvalue, StatementKind as S, TerminatorKind as K, UnwindAction as U};
-    let id = tcx
-        .associated_items(tr)
-        .in_definition_order()
-        .map(|a| a.def_id)
-        .find(|&m| path(tcx, m) == "alloc::borrow::ToOwned::clone_into")?;
+    let (assignment, copy, source, target_arg) = match path(tcx, tr).as_str() {
+        "alloc::borrow::ToOwned" => ("alloc::borrow::ToOwned::clone_into", "alloc::borrow::ToOwned::to_owned", 1, 2),
+        "core::clone::Clone" => ("core::clone::Clone::clone_from", "core::clone::Clone::clone", 2, 1),
+        _ => return None,
+    };
+    let id = tcx.associated_items(tr).in_definition_order().map(|a| a.def_id).find(|&m| path(tcx, m) == assignment)?;
     if id.is_local() || !tcx.is_mir_available(id) || !tcx.promoted_mir(id).is_empty() {
         return None;
     }
@@ -1832,9 +1835,9 @@ fn default_assignment(tcx: TyCtxt<'_>, tr: DefId) -> Option<()> {
     };
     let [arg] = args.as_ref() else { return None };
     let (method, types) = func.const_fn_def()?;
-    if path(tcx, method) != "alloc::borrow::ToOwned::to_owned"
+    if path(tcx, method) != copy
         || types != ty::GenericArgs::identity_for_item(tcx, method)
-        || !matches!(arg.node,Operand::Move(p) if p.as_local()?.as_usize()==1)
+        || !matches!(arg.node,Operand::Move(p) if p.as_local()?.as_usize()==source)
         || temp.as_usize() != 3
         || destination.as_local() != Some(temp)
         || next.as_usize() != 1
@@ -1844,7 +1847,7 @@ fn default_assignment(tcx: TyCtxt<'_>, tr: DefId) -> Option<()> {
     let drop = &blocks[*next];
     let K::Drop { place, target, unwind: U::Cleanup(cleanup), .. } = drop.terminator().kind else { return None };
     if !drop.statements.is_empty()
-        || place.local.as_usize() != 2
+        || place.local.as_usize() != target_arg
         || !matches!(place.projection[..], [mir::ProjectionElem::Deref])
         || target.as_usize() != 2
         || cleanup.as_usize() != 3
@@ -1973,6 +1976,14 @@ impl Callbacks for Inspect {
                 }
             }
             if uses_cow {
+                if super::byte_clone::inspect(tcx).is_some()
+                    && tcx.lang_items().clone_trait().and_then(|tr| default_assignment(tcx, tr)).is_some()
+                {
+                    println!("cow_materialization\tclone\tBorrowed:copy,Owned:borrow.to_owned");
+                    println!(
+                        "cow_materialization\tclone_from\tOwned+Owned:borrow.clone_into,other:replace(clone),default:replace(clone)"
+                    );
+                }
                 for name in ["to_mut", "into_owned"] {
                     if let Some(arms) = cow_materialization(tcx, name) {
                         println!("cow_materialization\t{name}\t{arms}");

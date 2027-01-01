@@ -122,7 +122,11 @@ impl Storage {
         let field = &self.field;
         if self.cow {
             ensure!(
-                self.materializations.len() == 2
+                self.materializations.len() == 4
+                    && self.materializations.get("clone").map(String::as_str)
+                        == Some("Borrowed:copy,Owned:borrow.to_owned")
+                    && self.materializations.get("clone_from").map(String::as_str)
+                        == Some("Owned+Owned:borrow.clone_into,other:replace(clone),default:replace(clone)")
                     && self.materializations.get("to_mut").map(String::as_str)
                         == Some("Borrowed:replace(to_owned),Owned:mut")
                     && self.materializations.get("into_owned").map(String::as_str)

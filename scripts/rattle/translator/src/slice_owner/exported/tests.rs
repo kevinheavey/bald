@@ -24,7 +24,14 @@ fn locked_exported_views() -> Result<()> {
     let mismatched = observed.replacen("debug_scalar\t", "debug_scalar\t0.", 1);
     let Err(error) = inventory(&src, &mismatched) else { bail!("accepted different Rust Unicode version") };
     assert_eq!(error.to_string(), "different Rust Unicode version");
-    for (arm, changed) in [("Borrowed:replace(to_owned)", "Borrowed:replace(clone)"), ("Owned:move", "Owned:clone")] {
+    for (arm, changed) in [
+        ("Borrowed:replace(to_owned)", "Borrowed:replace(clone)"),
+        ("Owned:move", "Owned:clone"),
+        ("Owned:borrow.to_owned", "Owned:clone"),
+        ("Owned+Owned:borrow.clone_into", "Owned+Owned:clone_from"),
+        ("other:replace(clone)", "other:clone_into"),
+        ("default:replace(clone)", "default:clone_into"),
+    ] {
         let altered = observed.replacen(arm, changed, 1);
         let Err(error) = inventory(&src, &altered) else { bail!("accepted changed Cow dispatch") };
         assert_eq!(error.to_string(), "unverified Cow materialization");
@@ -46,7 +53,7 @@ fn locked_exported_views() -> Result<()> {
     assert_eq!(details["exact_slice_copies"], 3);
     assert_eq!(details["debug_scalars"]["sites"], 2);
     assert_eq!(details["debug_scalars"]["unicode"], escapes::version());
-    assert_eq!(details["cow_materialization"].as_object().unwrap().len(), 2);
+    assert_eq!(details["cow_materialization"].as_object().unwrap().len(), 4);
     let copies = fs::read_to_string(src.join("impls.rs"))?;
     for input in ["s", "s.as_bytes()", "s.bytes"] {
         assert!(copies.contains(&format!("::from({input}).into_vec()")));

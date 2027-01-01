@@ -443,6 +443,7 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
             "Borrow" => ("", format!("fn borrow(&self)->{shared}")),
             "BorrowMut" => ("", format!("fn borrow_mut(&mut self)->{unique}")),
             "Cow" => {
+                ensure!(rules.contains("Borrow"), "missing shared Cow borrow");
                 let owner = &f.owner;
                 let project = f.vector.op("mutable");
                 let view = f.name;
@@ -455,7 +456,6 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
                 root.push_str(&format!(
                     "
 #[doc(hidden)]
-#[derive(Clone)]
 #[repr(transparent)]
 pub struct {name}<'a>(pub(crate) ::alloc::borrow::Cow<'a, [u8]>);
 impl ::core::ops::Deref for {name}<'_> {{
