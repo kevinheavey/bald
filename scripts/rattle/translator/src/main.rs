@@ -10,6 +10,7 @@ mod box_slice;
 mod bridge;
 mod buffers;
 mod bulk;
+mod byte_machine;
 mod byte_steps;
 mod byte_store;
 mod byte_view;

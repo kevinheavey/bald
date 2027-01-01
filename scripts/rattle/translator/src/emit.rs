@@ -817,6 +817,7 @@ fn generate_once(
     }
     let slice_output = crate::slice_output::candidate(root, p, labels, &records)?;
     let range_index = crate::range_index::candidate(&records);
+    let machine = crate::byte_machine::check(&src, &id, p, resolver, &records)?;
     let mut pending_accessors = None;
     if slice_output {
         ensure!(
@@ -1152,6 +1153,9 @@ fn generate_once(
     changes.extend(result_adapters.finish(&src)?);
     if let Some((index, verified)) = descriptors {
         changes[index]["projected_constants"] = json!(verified.recheck(&src, &id, p, resolver)?);
+    }
+    if let Some(plan) = machine {
+        changes.push(plan.publish(&src, &id, &env)?);
     }
     crate::contracts::index(stage.path(), &id)?;
     let check = if p.test || !test_deps.is_empty() || stage.path().join("dispatch.json").is_file() {
