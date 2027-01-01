@@ -1,6 +1,7 @@
 //! Exercise both receiver families together through their checked
 //! borrow. Keep the independent sized and unsized controls for comparison.
 mod arrays;
+mod insertion;
 use super::*;
 use crate::{byte_machine, emit, graph};
 use std::collections::BTreeMap;
@@ -28,11 +29,10 @@ fn selected(tmp: &Path) -> Result<Checked> {
 // Copy the actual method bodies, declarations, private seals and impls.
 // Only the slice method is made required. Its concrete implementation was
 // already emitted by the default-method pass for the unsized implementor.
-fn subset(module: &Module, tr: &str, names: &[&str], receiver: &str) -> Result<String> {
+fn subset(source: &str, tr: &str, names: &[&str], receiver: &str) -> Result<String> {
     let mut text = if receiver != "Vec<u8>" { "use core::str;\n".to_owned() } else { String::new() };
     let mut seen = (0, 0);
     let needed = |name: &syn::Ident| names.iter().any(|s| name == s);
-    let source = &module.projected;
     let literal = |span: proc_macro2::Span| &source[span.byte_range()];
     for item in syn::parse_file(source)?.items {
         match item {
@@ -165,9 +165,19 @@ fn clients() -> Result<String> {
     Ok(format!("#![dialect(Rust)]\n{}", CLIENTS.replace(signature, &clause)))
 }
 
-fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> Result<(Package, String)> {
+fn isolate(
+    root: &Path,
+    tmp: &Path,
+    resolver: &Resolver<'_>,
+    together: bool,
+    insert: bool,
+) -> Result<(Package, String)> {
     let checked = selected(tmp)?;
     let mut local = checked.route;
+    ensure!(local.insertion.is_some(), "missing checked vector insertion");
+    if !insert {
+        local.insertion = None;
+    }
     ensure!(local.retained.take().is_some(), "missing checked error recovery");
     ensure!(local.mapped.take().is_some(), "missing checked view");
     ensure!(local.queries.take().is_some(), "missing slice queries");
@@ -180,7 +190,7 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> 
     let (slice, annotated, array) = if together {
         let shape = r.borrowed.as_ref().context("missing sealed conversion")?;
         let group = shape.split(&view.projected, r)?;
-        let base = subset(view, &r.slice_trait, &[&r.project, &e.slice], "[u8]")?;
+        let base = subset(&view.projected, &r.slice_trait, &[&r.project, &e.slice], "[u8]")?;
         let mut annotated = r.view_clauses(&base, 1, &Default::default(), "octets")?;
         annotated.insert_str(
             annotated.find('\n').unwrap() + 1,
@@ -196,12 +206,24 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> 
         lifted = Some(shape);
         (base + &group.extension, annotated + &group.dialect, None)
     } else {
-        let slice = subset(view, &r.slice_trait, &[&r.project, &e.slice, &r.unchecked], "[u8]")?;
-        let array = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
+        let slice = subset(&view.projected, &r.slice_trait, &[&r.project, &e.slice, &r.unchecked], "[u8]")?;
+        let array = subset(&view.projected, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
         let annotated = r.view_clauses(&slice, 2, &Default::default(), "octets")?;
         (slice, annotated, Some(array))
     };
-    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &e.vector, &r.take, &r.cast, &e.push, &e.pop], "Vec<u8>")?;
+    let mut methods: Vec<&str> = vec![&r.borrow, &e.vector, &r.take, &r.cast, &e.push, &e.pop];
+    if let Some(gap) = &r.insertion {
+        methods.push(&gap.method);
+    }
+    let mut vector = subset(&owner.projected, &r.vec_trait, &methods, "Vec<u8>")?;
+    // Use the pre-projection method, including both pointer operations
+    // and set_len, for the Rust side of the strict comparison.
+    let reference = if insert {
+        vector.push_str("\nuse core::ptr;\nmod rattle_byte_gap;\n");
+        subset(&owner.before, &r.vec_trait, &methods, "Vec<u8>")? + "\nuse core::ptr;\n"
+    } else {
+        vector.clone()
+    };
     let p = Package { src: tmp.join("src"), edition: "2021".to_owned(), ..Default::default() };
     fs::create_dir(&p.src)?;
     fs::write(p.src.join("lib.rs"), native)?;
@@ -209,13 +231,23 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> 
     if let Some(array) = &array {
         fs::write(p.src.join("fixed_view.rs"), array)?;
     }
-    fs::write(p.src.join(&owner.file), &vector)?;
+    fs::write(p.src.join(&owner.file), &reference)?;
     let (label, _) = emit::generate(root, "octets", &p, &BTreeMap::new(), resolver)?;
     let base = root.join(label.trim_start_matches("//"));
     let stage = tempfile::tempdir_in(root)?;
     fs::copy(base.join("BUILD.bazel"), stage.path().join("BUILD.bazel"))?;
     let src = stage.path().join("src");
     fs::create_dir(&src)?;
+    if let Some(gap) = &r.insertion {
+        let lib = byte_machine::operations::publish(root, stage.path())?;
+        let file = stage.path().join("BUILD.bazel");
+        let rules = fs::read_to_string(&file)?;
+        ensure!(rules.matches("deps = [\"//library/std\"").count() == 1, "missing test support location");
+        fs::write(file, rules.replacen("deps = [", &format!("deps = [\"{lib}\","), 1))?;
+        fs::write(src.join(&owner.file), &reference)?;
+        gap.stage(&src, r, true)?;
+        fs::remove_file(src.join(&owner.file))?;
+    }
     fs::write(src.join("lib.rt"), verified)?;
     if let Some(array) = &array {
         fs::write(src.join("fixed_view.rt"), arrays::clauses(r, array)?)?;
@@ -226,6 +258,9 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> 
     fs::create_dir(&proofs)?;
     fs::create_dir(stage.path().join("specs"))?;
     fs::write(proofs.join("ByteText.antt"), proof(r, lifted)?)?;
+    if let Some(gap) = &r.insertion {
+        gap.publish(&proofs, r, "octets")?;
+    }
     if !together {
         fs::write(proofs.join("Arrays.antt"), include_str!("Arrays.antt"))?;
     }
@@ -250,7 +285,7 @@ fn compare(together: bool) -> Result<()> {
     let (root, _) = crate::staging::workspace()?;
     let g = Graph::new();
     let resolver = Resolver::new(&g)?;
-    let (p, label) = isolate(&root, tmp.path(), &resolver, together)?;
+    let (p, label) = isolate(&root, tmp.path(), &resolver, together, false)?;
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/byte_valid_text.rs");
     eprintln!("strict transfer library {label}");
     crate::compare::run_units(
@@ -284,7 +319,7 @@ fn reject_partial_validation() -> Result<()> {
     let (root, _) = crate::staging::workspace()?;
     let g = Graph::new();
     let resolver = Resolver::new(&g)?;
-    let (_, label) = isolate(&root, tmp.path(), &resolver, true)?;
+    let (_, label) = isolate(&root, tmp.path(), &resolver, true, false)?;
     let clients = include_str!("Clients.antt");
     for (guard, short, obligation) in [
         ("from_utf8(bytes)", "from_utf8(&bytes[..0])", "read-to_str_unchecked-requires"),

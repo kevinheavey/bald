@@ -170,6 +170,7 @@ pub(super) fn inspect<'tcx>(
     conversion(tcx, owner, ck, e);
     transfer(tcx, owner, ck, e);
     unique(tcx, owner, ck, e);
+    gap::inspect(tcx, owner, ck, e);
     retained(tcx, owner, ck, e);
     validator(tcx, owner, ck, e);
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
@@ -617,6 +618,139 @@ fn one_vector(tcx: TyCtxt<'_>, tr: DefId) -> Option<DefId> {
     }
     let receiver = tcx.impl_trait_ref(imp).skip_binder().self_ty();
     (super::join::vector(tcx, receiver) == Some(tcx.types.u8)).then_some(imp)
+}
+
+// The source pass checks the order of the two copies and every operand.
+// Establish independently that all of the methods used to derive those
+// operands really are the standard ones or the sealed trait's own views.
+mod gap {
+    use super::super::join::vector;
+    use super::{
+        DefId, DefKind, ExprKind, LocalDefId, TyCtxt, TypeckResults, Visitor, hir, intravisit, location, sym, ty,
+    };
+
+    struct Operations<'a, 'tcx> {
+        tcx: TyCtxt<'tcx>,
+        ck: &'a TypeckResults<'tcx>,
+        tr: DefId,
+        access: [Option<DefId>; 2],
+        copies: [Option<rustc_span::Span>; 2],
+        valid: bool,
+    }
+
+    impl<'tcx> Operations<'_, 'tcx> {
+        fn record(&mut self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+            let Self { tcx, ck, tr, access, copies, .. } = self;
+            let bytes = ty::Ty::new_slice(*tcx, tcx.types.u8);
+            let raw = |expr| matches!(*ck.expr_ty(expr).kind(), ty::RawPtr(t, _) if t == tcx.types.u8);
+            match e.kind {
+                ExprKind::Call(f, [source, dest, count]) if !f.span.from_expansion() => {
+                    let ty::FnDef(d, args) = *ck.expr_ty(f).kind() else { return None };
+                    let which = [sym::ptr_copy, sym::ptr_copy_nonoverlapping]
+                        .iter()
+                        .position(|key| tcx.is_diagnostic_item(*key, d))?;
+                    (args.skip_binder().type_at(0) == tcx.types.u8
+                        && raw(source)
+                        && raw(dest)
+                        && ck.expr_ty(count) == tcx.types.usize
+                        && copies[which].replace(f.span).is_none())
+                    .then_some(())
+                }
+                ExprKind::Call(..) => None,
+                ExprKind::MethodCall(seg, recv, _, _) => {
+                    let d = ck.type_dependent_def_id(e.hir_id)?;
+                    if seg.ident.span.from_expansion() || seg.ident.name != tcx.item_name(d) {
+                        return None;
+                    }
+                    if let Some(parent) = tcx.trait_of_assoc(d) {
+                        let ty::Ref(_, output, access_kind) = *ck.expr_ty(e).kind() else { return None };
+                        if tcx.is_diagnostic_item(sym::AsRef, parent) {
+                            return (access_kind == hir::Mutability::Not && output == bytes).then_some(());
+                        }
+                        let slot = &mut access[usize::from(access_kind.is_mut())];
+                        return (parent == *tr
+                            && vector(*tcx, output) == Some(tcx.types.u8)
+                            && slot.replace(d).is_none_or(|id| id == d))
+                        .then_some(());
+                    }
+                    let imp = tcx.inherent_impl_of_assoc(d)?;
+                    let inner = ck.expr_ty(recv).peel_refs();
+                    let name = seg.ident.name.as_str();
+                    if let ty::Adt(adt, _) = *inner.kind()
+                        && vector(*tcx, inner) == Some(tcx.types.u8)
+                    {
+                        return (tcx.inherent_impls(adt.did()).contains(&imp)
+                            && matches!(name, "len" | "reserve" | "as_ptr" | "as_mut_ptr" | "set_len"))
+                        .then_some(());
+                    }
+                    (d.krate == tcx.get_diagnostic_item(sym::From)?.krate
+                        && ((inner == bytes && matches!(name, "len" | "as_ptr")) || (raw(recv) && name == "add")))
+                        .then_some(())
+                }
+                _ => Some(()),
+            }
+        }
+    }
+
+    impl<'tcx> Visitor<'tcx> for Operations<'_, 'tcx> {
+        fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+            if !e.span.from_expansion() {
+                if self.record(e).is_none() {
+                    self.valid = false;
+                }
+                intravisit::walk_expr(self, e);
+            }
+        }
+    }
+
+    pub(super) fn inspect<'tcx>(
+        tcx: TyCtxt<'tcx>,
+        owner: LocalDefId,
+        ck: &TypeckResults<'tcx>,
+        e: &'tcx hir::Expr<'tcx>,
+    ) -> Option<()> {
+        let ExprKind::Call(f, [_, _, _]) = e.kind else { return None };
+        if e.span.from_expansion() || tcx.def_kind(owner) != DefKind::AssocFn {
+            return None;
+        }
+        let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+        if !tcx.is_diagnostic_item(sym::ptr_copy_nonoverlapping, d) {
+            return None;
+        }
+        let member = owner.to_def_id();
+        let (tr, DefKind::Trait) = tcx.assoc_parent(member)? else { return None };
+        let body = tcx.hir_maybe_body_owned_by(owner)?;
+        let [_, at, _] = body.params else { return None };
+        let ExprKind::Block(b, None) = body.value.kind else { return None };
+        let [_, _, guard, _] = b.stmts else { return None };
+        let hir::StmtKind::Semi(check) = guard.kind else { return None };
+        let origin = check.span.ctxt().outer_expn_data();
+        if ck.node_type(at.pat.hir_id) != tcx.types.usize
+            || !tcx.is_diagnostic_item(sym::assert_macro, origin.macro_def_id?)
+            || origin.call_site.from_expansion()
+            || body.value.span.from_expansion()
+            || b.expr.is_none()
+        {
+            return None;
+        }
+        let mut ops = Operations { tcx, ck, tr, access: [None; 2], copies: [None; 2], valid: true };
+        ops.visit_body(body);
+        if !ops.valid {
+            return None;
+        }
+        let loc = |id: DefId| Some(location(tcx, tcx.def_ident_span(id)?));
+        println!(
+            "byte_gap\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            loc(tr)?,
+            loc(member)?,
+            loc(ops.access[0]?)?,
+            loc(ops.access[1]?)?,
+            location(tcx, origin.call_site),
+            location(tcx, ops.copies[0]?),
+            location(tcx, ops.copies[1]?)
+        );
+        Some(())
+    }
 }
 
 // Identify an actual mutable self projection and calls through it.

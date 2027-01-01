@@ -1,5 +1,6 @@
 //! Match a by-value vector conversion only with its own projection,
 //! accepted branch, and call through the corresponding slice method.
+mod gap;
 mod retained;
 mod unique;
 use anyhow::Result;
@@ -22,6 +23,7 @@ pub(super) struct Route {
     pub mapped: Option<String>,
     pub queries: Option<super::queries::Queries>,
     pub edits: Option<unique::Edits>,
+    pub insertion: Option<gap::Gap>,
     pub cast: String,
     pub borrow: String,
     pub take: String,
@@ -360,6 +362,7 @@ fn route(
         mapped: sl.mapped,
         queries: None,
         edits: None,
+        insertion: None,
         cast: unchecked,
         borrow: project,
         take,
@@ -382,6 +385,7 @@ pub(super) fn select(
         return Ok(None);
     };
     matched.edits = unique::Edits::select([bytes, vector], (&matched.slice_trait, &matched.vec_trait), records);
+    matched.insertion = gap::select(vector, &matched, records)?;
     Ok(Some(matched))
 }
 

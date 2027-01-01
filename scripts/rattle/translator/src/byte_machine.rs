@@ -156,5 +156,6 @@ pub(crate) fn project_validation(src: &Path, id: &str, p: &Package, r: &Resolver
     );
     let projection = plan.stage_borrowed(src, id, p, r)?.context("missing sealed conversion receiver")?;
     plan.project(src, src, id)?;
+    ensure!(plan.valid_text.as_ref().is_some_and(|t| t.uses_operations()), "missing two-copy insertion");
     Ok(projection)
 }

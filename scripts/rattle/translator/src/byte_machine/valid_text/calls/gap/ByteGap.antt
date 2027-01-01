@@ -1,0 +1,223 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Adapted from Rattle library/alloc/proofs/Vec/Shifting.antt and
+-- library/std/proofs/System/Io/Filling.antt. The vector is consumed
+-- once. Keep the allocation while shifting the suffix, prove the
+-- borrowed bytes fill exactly the hole and return that allocation.
+from RattleGenerated.Prelude use ThisTarget
+mod ByteGap {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.contracts {𝓁} use @grow@-contract
+use Rattle.@crate@.crate.goals {𝓁} as goals
+use Rattle.@crate@.crate.src
+from Rattle.@crate@.crate.proofs.GapParts {𝓁} use to_into_parts, to_from_parts, to_raw, to_move, to_fill
+from Rattle.core.specs.Lemmas.Steps.Allocating {𝓁} use unlimited_allocates
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use rewriting_latest, naming_size, nth_number
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use calling_at
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain, may_run_out
+from RattleAssertions.Assertion {𝓁} use Resources
+from RattleOwnership.Model use left_of, unlisted
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use first_value
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Symbolic use directly
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleTypes.Observing use observed_possible
+from native.List use length
+from Rattle.alloc.specs.Lemmas.Buffers {𝓁} use buffered_bounds, addressable, buffered_in
+from RattleOwnership.Slice {𝓁} use U8
+from RattleOwnership.References use numbers_of
+from RattleOwnership.Model use number_of, right_of
+from RattleSep.Statements.Steps {𝓁} use assigning, branching, computing, giving_up
+from RattleSep.Statements.Scalars use usize_difference, usize_result, as_raw
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from native.List use length-map
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from RattleSep.Statements.Copies {𝓁} use converting, past_copies
+from Rattle.core.specs.Unsafe.Memory use element, size_of
+from RattleOwnership.Values use a_usize
+from RattleTypes.Slice.Buffers {𝓁} use byte_size
+from Rattle.core.specs.Lemmas.Unsafe.Memory {𝓁} use element_zero, values
+from Rattle.core.specs.Unsafe.Memory use Margins
+from Rattle.@crate@.crate.proofs.GapRuns {𝓁} use among_is, cut_rooms, cut_values, join_values, element_plus
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, along, ◌⨾◌
+from native.List use length-drop, length-take_of_le, length-append, take, drop
+from std.Path use sym
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts
+from RattleSep.Places.Typing use declared_variants
+from RattleLanguage.Syntax use Ty, u8
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Slice {𝓁} use RefSlice
+from RattleLanguage.Types use instance_of, to_args
+from RattleLanguage.Value use ptr
+from RattleOwnership.Values use other_values, pointer_of, slice_length, slice_start, slice_value
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleSep.Statements.Steps {𝓁} use returning, rewriting, typing
+from RattleTypes.Lifetime use meet_left
+from Rattle.core.specs.Lemmas.Threads.PlainSharing {𝓁} use scalars_copy, scalar_is_copy
+from RattleTyping.Givens {𝓁} use use_among
+use Rattle.core.types {𝓁} as core_types
+from RattleOwnership.Model use listed
+from RattleTypes.Model use unlisted_listed
+from RattleTypes.Observing use observed_always
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleSpecs.Proofs.SepAssertion {𝓁} use alone
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from native.List use map-take, map-drop
+from std.List use map, map-append, ◌++◌
+from Rattle.core.specs.Lemmas.Unsafe.Memory {𝓁} use rooms
+from RattleOwnership.Model use Model
+from std.List use List
+
+decoding : (xs ys : List Model) (at : ℕ)
+    → map number_of (take at xs ++ (ys ++ drop at xs))
+      ≡ take at (map number_of xs) ++ (map number_of ys ++ drop at (map number_of xs))
+decoding xs ys at = grind only (map-append number_of, map-take number_of, map-drop number_of)
+
+from RattleContracts.Threads.Statics {𝓁} use finding_static
+from RattleDescriptions.Use {𝓁} use a_static
+from Rattle.alloc.specs.Lemmas.Allocators {𝓁} use parts_in
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub @grow@-by_hand : goals.@grow@
+  @grow@-by_hand G B g uses met _ =
+      let used = goals.@grow@-uses in
+      let instance builtins = G.runtime.builtins in
+      let instance globals = G.runtime.globals in
+      implementing_plain src.@grow@ [] @grow@-contract none B g
+        (known_by G B.callees used uses) refl refl
+        λ free (a, _) τ t lasts suits. do
+          let instance unlimited = free
+          let instance calm = entered B t suits
+          let m = left_of a.models
+          let ms = unlisted m
+          let len = length ms
+          let at = nth_number a.models 1
+          let n = nth_number a.models 3
+          have [ "pre" ] [ "args", "requires" ] itself
+          have [ "args" ] [ "buf", "rest" ] itself
+          _ ← naming_size _ _ G 1 "rest" refl
+          have [ "rest" ] [ "bytes", "rest" ] itself
+          _ ← naming_size _ _ G 3 "rest" refl
+          required ← learn [ "requires" ] (observed_possible _)
+          -- The Rust-dialect crate records a source location on entry.
+          let sid = (parts_in src.@grow@.body).static
+          _ ← finding_static t (record { listed = (use_among G B.callees used uses (a_static sid _ _) refl).found }) "_" refl
+          _ ← calling_at directly (to_into_parts G B τ t suits used uses (required.1).1 refl m (first_value a.values))
+                [ "buf" ] "parts" refl itself
+          old ← obtain "parts" itself
+          rewriting_latest refl old.3
+          let buffer = old.0
+          let capacity = old.1
+          have [ "parts" ] [ "contents", "block" ] itself
+          bounds ← learn [ "contents" ] (buffered_bounds U8 buffer capacity ms)
+          assigning refl
+          assigning refl
+          assigning refl
+          computing refl (usize_difference capacity len bounds.0 (omega only bounds.1))
+          assigning refl
+          enough ← branching refl λ _. giving_up ⦃allowed = may_run_out B.wanted⦄
+          let available : len + n ≤ capacity = grind only (enough, bounds.0)
+          let inside : at ≤ len = omega only (required.1.0.lower.unnamed-1, length-map ms number_of)
+          let borrowed = left_of (right_of (right_of a.models))
+          let count : n ≡ length (unlisted borrowed) = omega only (required.1.0.lower.unnamed-2, length-map (unlisted borrowed) number_of)
+          fits ← obtain "contents" itself
+          have [ "contents" ] [ "values", "rooms" ] itself
+          _ ← calling_at directly (to_raw G B τ t suits used uses (required.1).1 refl buffer) [] "raw" refl itself
+          points ← obtain "raw" itself
+          rewriting_latest refl points
+          past_copies refl
+          assigning refl
+          past_copies refl
+          let begin = element U8 buffer at
+          let shifted = element U8 buffer (at + n)
+          let before = addressable U8 buffer capacity at fits.1 omega
+          let beyond = addressable U8 buffer capacity (at + n) fits.1 omega
+          let sizes : (at * size_of U8 ≡ at * 1) × ((at + n) * size_of U8 ≡ (at + n) * 1) =
+                (ap (λ k. at * k) byte_size, ap (λ k. (at + n) * k) byte_size)
+          let first : buffer.address + at ≡ begin.address = omega only sizes.0
+          let second : buffer.address + (at + n) ≡ shifted.address = omega only sizes.1
+          computing {v = a_usize begin.address} refl (
+              usize_result (buffer.address + at) (omega only (before, first)) ∙ λ i. some (a_usize (first i)))
+          assigning refl
+          past_copies refl
+          computing refl (usize_result (at + n) (omega only (inside, available, bounds.1)))
+          computing {v = a_usize shifted.address} refl (
+              usize_result (buffer.address + (at + n)) (omega only (beyond, second)) ∙ λ i. some (a_usize (second i)))
+          assigning refl
+          past_copies refl
+          computing refl (usize_difference len at inside (omega only (bounds.0, bounds.1)))
+          let front = take at ms
+          let suffix = drop at ms
+          let front_len = length-take_of_le at ms inside
+          let back_len = length-drop at ms
+          let extra = capacity - (len + n)
+          -- The source and destination are two views of the same run.
+          let before_move : Margins = record { before = 0; after = n }
+          let after_move : Margins = record { before = n; after = 0 }
+          have [ "values" ] [ "front", "suffix" ] (cut_values U8 buffer ms at inside)
+          have [ "rooms" ] [ "needed", "spare" ]
+              (cut_rooms U8 buffer len (len + n) (capacity - len) n extra refl (omega only available))
+          _ ← calling_at directly
+              (to_move G B τ t suits used uses (required.1).1 refl begin shifted (len - at)
+                (record { start = begin; from = before_move; to = after_move; same_run = omega })
+                suffix (element_zero U8 begin) (sym (element_plus U8 buffer at n _ refl)) back_len)
+              [ "suffix", "needed" ] "moved" refl
+              (add_emp ⨾ along (λ a. a) (sym (among_is U8 buffer at at len before_move suffix omega
+                  (omega only (back_len, inside)))))
+          have [ "moved" ] [ "gap", "shifted", "_" ] (along (λ a. a)
+              (among_is U8 buffer at (at + n) (len + n) after_move suffix refl (omega only (back_len, inside))))
+          -- The shared slice survives the shift. Its ownership and
+          -- the open gap discharge the disjoint copy.
+          let κ = a.ghost.0 0
+          let v = first_value (other_values (other_values a.values))
+          let id = core_types.slice-RefSlice-head.id
+          let c = instance_of id (to_args [ concrete_of U8 ])
+          let slice = slice_value c (ptr (pointer_of (slice_start v))) (a_usize (slice_length v))
+          let K = known_by G B.callees used uses
+          typed ← typing 2 refl
+          let parts = slice_parts (declared_variants (K.has_types id _ refl) (to_args [ concrete_of U8 ]) refl) typed
+          rewriting 2 refl parts.0
+          have [ "bytes" ] [ "bytes" ] (along (own (RefSlice c κ U8) borrowed) parts.0)
+          assigning refl
+          assigning refl
+          assigning refl
+          have [ "gap" ] [ "gap" ] (along (rooms U8 begin) count)
+          let is_copy = scalar_is_copy G B (Ty.int u8) (use_among G B.callees used uses scalars_copy refl)
+          _ ← calling_at directly
+              (to_fill G B τ t suits used uses (required.1).1 refl is_copy κ
+                (⊑_trans lasts (meet_left κ _)) borrowed slice begin)
+              [ "bytes", "gap" ] "copied" refl itself
+          -- Rejoin prefix, inserted bytes, suffix and spare capacity.
+          let current = unlisted borrowed
+          let rest = current ++ suffix
+          let now = front ++ rest
+          let is_length : len + n ≡ length now =
+              omega only (length-append front rest, length-append current suffix, front_len, back_len, inside, count)
+          have [ "copied", "shifted" ] [ "rest" ] (
+              mono itself (along (λ q. values U8 q suffix) (sym (element_plus U8 buffer at n (at + n) refl)))
+                ⨾ join_values U8 begin current suffix n count)
+          have [ "front", "rest" ] [ "values" ] (join_values U8 buffer front rest at (sym front_len))
+          have [ "values", "spare" ] [ "contents" ] (
+              buffered_in {capacity = capacity} U8 buffer now (len + n) extra is_length
+                  (omega only available) fits.1)
+          past_copies refl
+          computing refl (usize_result (len + n) (omega only (available, bounds.1)))
+          _ ← calling_at directly
+              (to_from_parts G B τ t suits used uses (required.1).1 refl buffer (len + n) capacity now is_length)
+              [ "contents", "block" ] "new" refl itself
+          let exact : numbers_of (listed now)
+              ≡ take at (numbers_of m) ++ (numbers_of borrowed ++ drop at (numbers_of m)) =
+              ap (map number_of) (unlisted_listed now) ∙
+                decoding ms current at
+          returning refl
+          leaving [ "new" ] refl (choosing _ (listed now) (
+              alone ⨾ mono itself (observed_always λ _. record { lower = exact })))

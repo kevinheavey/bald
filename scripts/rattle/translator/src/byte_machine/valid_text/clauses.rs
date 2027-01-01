@@ -82,6 +82,7 @@ impl Route {
 
     pub fn owner_clauses(&self, text: &str, names: &Names) -> Result<String> {
         let mut edits = vec![];
+        let insertion = self.insertion.as_ref().map(|g| g.clause());
         ensure!(!text.contains("rattle_bytes"), "collision with byte model");
         let push = self
             .edits
@@ -114,6 +115,8 @@ impl Route {
                             "ensures { result.old ≡ rattle_bytes self.old × result.new ≡ rattle_bytes self.new }"
                         } else if self.edits.as_ref().is_some_and(|e| name == &e.push) {
                             push.as_deref().context("missing append clause")?
+                        } else if self.insertion.as_ref().is_some_and(|e| name == &e.method) {
+                            insertion.as_deref().context("missing insertion clause")?
                         } else if self.edits.as_ref().is_some_and(|e| name == &e.pop) {
                             "ensures last { result ≡ get_elem? (rattle_bytes self.old) (length (rattle_bytes self.old) - 1) } \
                              ensures rest { rattle_bytes self.new ≡ take (length (rattle_bytes self.old) - 1) (rattle_bytes self.old) }"
@@ -174,6 +177,10 @@ impl Route {
         }
         let mut count = if retained.is_some() { 9 } else { 5 };
         let mut imports = "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n".to_owned();
+        if self.insertion.is_some() {
+            count += 1;
+            imports.push_str("ghost { from native.List use drop };\n");
+        }
         if self.edits.is_some() {
             count += 3;
             imports.push_str(

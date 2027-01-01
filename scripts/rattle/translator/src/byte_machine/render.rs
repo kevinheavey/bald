@@ -123,7 +123,7 @@ impl Plan {
 
     pub fn publish(
         self,
-        _workspace: &Path,
+        workspace: &Path,
         src: &Path,
         id: &str,
         env: &BTreeMap<String, String>,
@@ -177,6 +177,7 @@ impl Plan {
         }
         if let Some(contracts) = &self.valid_text {
             write(&proofs.join("ByteText.antt"), &self.fill(&contracts.proof()?, id)?)?;
+            contracts.publish_insertion(&proofs, id)?;
         }
         write(&specs.join("ByteMachine.antt"), &self.fill(&spec, id)?)?;
         let index = specs.join("Lib.antt");
@@ -223,6 +224,11 @@ impl Plan {
         write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
         write(&proofs.join("ByteMachine.antt"), &self.fill(&proof, id)?)?;
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
+        let operations = if self.valid_text.as_ref().is_some_and(|text| text.uses_operations()) {
+            Some(super::operations::publish(workspace, stage)?)
+        } else {
+            None
+        };
         let report = json!({
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
@@ -237,6 +243,6 @@ impl Plan {
             "evidence":"Both rustc modes resolve the local step, constants, From<u8> for u32 and core scalar constructor. The certificate checks all 256 byte values against the compiled tables.",
             "limit":"The scalar invariant is conditional on a live input state. The step remains safe to call on arbitrary states with Rust indexing behavior. Check the proof verdict separately."
         });
-        Ok((report, None))
+        Ok((report, operations))
     }
 }

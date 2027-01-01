@@ -113,6 +113,17 @@ pub(super) fn prepare(
         );
         route.queries = matched;
     }
+    let y = if let Some(gap) = &route.insertion {
+        let result = gap.caller(&y)?;
+        gap.stage(copy, &route, false)?;
+        fs::write(&vector, &result)?;
+        for test in [false, true] {
+            r.check_lints(id, p, copy, test)?;
+        }
+        result
+    } else {
+        y
+    };
     let modules = [
         Module {
             file: route.slice.clone(),
@@ -132,6 +143,10 @@ pub(super) fn prepare(
 }
 
 impl Checked {
+    pub fn uses_operations(&self) -> bool {
+        self.route.insertion.is_some()
+    }
+
     // Stage the same API for rustc consumers and the final Rust-dialect
     // module. Seal and call evidence came from the two original modes,
     // and once again from the two active projections.
@@ -190,6 +205,7 @@ impl Checked {
 
     pub fn project(&self, src: &Path, contracts: bool) -> Result<Value> {
         let mut files = vec![];
+        let insertion = self.route.insertion.as_ref().map(|gap| gap.stage(src, &self.route, contracts)).transpose()?;
         for change in &self.modules {
             let path = src.join(&change.file);
             let rt = path.with_extension("rt");
@@ -217,6 +233,7 @@ impl Checked {
         "checked_borrow":self.route.mapped,
         "queries":self.route.queries.as_ref().map(|q| [&q.ascii, &q.first, &q.utf8]),
         "mutable_views":self.route.edits.as_ref().map(|e| json!({"slice":e.slice,"vector":e.vector,"push":e.push,"pop":e.pop})),
+        "insertion":insertion,
         "retained_error":self.route.retained.as_ref().map(|e| json!({"type":e.error,
             "owned":e.bytes,"diagnostic":e.detail,"accessors":[e.getter,e.take,e.reason]})),
         "borrowed_receiver":self.lifted.as_ref().map(|s|&s.module),
@@ -229,5 +246,12 @@ impl Checked {
 
     pub fn proof(&self) -> Result<String> {
         self.route.proof(self.lifted.as_ref())
+    }
+
+    pub fn publish_insertion(&self, proofs: &Path, id: &str) -> Result<()> {
+        if let Some(gap) = &self.route.insertion {
+            gap.publish(proofs, &self.route, id)?;
+        }
+        Ok(())
     }
 }

@@ -32,6 +32,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_ascii", &["bstr"], 5600),
     ("byte_word_search", &["bstr"], 2048),
     ("byte_text_cast", &["bstr"], 65_544),
+    ("byte_insertions", &["bstr"], 8312),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
@@ -179,6 +180,12 @@ fn check_profile(
 }
 
 pub(super) const BOUNDS_PREFIXES: [&str; 4] = ["index out of bounds", "range end", "range start", "slice index"];
+pub(super) const INSERTION_FAILURES: [&str; 4] = [
+    "expected 1 to be <= 0\n",
+    "expected 4 to be <= 3\n",
+    "expected 18446744073709551615 to be <= 3\n",
+    "rejected before bounds check\n",
+];
 pub(super) const ASSERTION_PREFIXES: [&str; 4] =
     ["assertion `left == right` failed", "assertion `left != right` failed", "assertion failed: ", "compared "];
 
@@ -743,6 +750,11 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         if fixture == "byte_index_calls" {
             let prefixes = BOUNDS_PREFIXES;
             assert_eq!(failure_messages(&original, 10, &prefixes)?, failure_messages(&projected, 10, &prefixes)?);
+        } else if fixture == "byte_insertions" {
+            let errors = failure_messages(&original, 4, &INSERTION_FAILURES)?;
+            assert_eq!(errors, failure_messages(&projected, 4, &INSERTION_FAILURES)?);
+            assertions = errors.iter().map(|s| assertion_payload(s).to_owned()).collect();
+            assert_eq!(assertions, INSERTION_FAILURES);
         } else if fixture == "byte_assertions" {
             let prefixes = ASSERTION_PREFIXES;
             let errors = failure_messages(&original, 8, &prefixes)?;
@@ -788,7 +800,7 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
     }
-    ensure!(direct == 24, "review direct byte coverage");
+    ensure!(direct == 25, "review direct byte coverage");
     ensure!(units(&graph)? == records["units"], "original Rust graph changed");
     if let Some(dir) = output {
         crate::save_json(&dir.join("reference.json"), &records)?;

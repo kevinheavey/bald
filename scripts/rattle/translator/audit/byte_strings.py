@@ -19,7 +19,8 @@ REQUEST = "bstr@1.13.1"
 DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_assertions", "byte_ranges",
           "byte_records", "byte_inputs", "byte_arguments", "byte_index_calls", "byte_references", "byte_cow",
           "byte_roundtrips", "byte_queries", "byte_traits", "byte_forwarding", "byte_copies", "byte_identity",
-          "byte_formatting", "byte_unicode", "byte_result_text", "byte_ascii", "byte_word_search", "byte_text_cast")
+          "byte_formatting", "byte_unicode", "byte_result_text", "byte_ascii", "byte_word_search", "byte_text_cast",
+          "byte_insertions")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 DIRECT_TEST = "slice_owner::exported::tests::differential::selected_byte_drivers"
 CLIENT_TEST = "slice_owner::exported::tests::differential::requested_byte_clients"
@@ -351,9 +352,9 @@ def execute(path, expected, case, assertions=()):
             if actual != want:
                 offset = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
                 raise ValueError(f"{case} {stream} differs at byte {offset} ({len(actual)} vs {len(want)})")
-    if len(assertions) != (8 if case == "byte_assertions" else 0):
+    if len(assertions) != {"byte_assertions": 8, "byte_insertions": 4}.get(case, 0):
         raise ValueError(f"incorrect assertion coverage for {case}")
-    if assertions:
+    if case == "byte_assertions":
         for index in range(8, 11):
             with tempfile.TemporaryDirectory() as work:
                 r = subprocess.run([path, str(index)], cwd=work, capture_output=True, timeout=30)
