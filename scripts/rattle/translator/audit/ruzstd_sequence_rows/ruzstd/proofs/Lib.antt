@@ -7,7 +7,7 @@ from std.List use [], ◌∷◌, ◌++◌
 from Rattle.ruzstd.specs use AtBit, SeqWindow, SeqBits, SeqData, PureCodes
 from Rattle.ruzstd.specs use SeqRejected, no_modes, stop_ll, stop_of, stop_ml, ChooseLL, ChooseOF
 from Rattle.ruzstd.specs use SeqTableError, ColumnError
-use Rattle.ruzstd.types as update_types
+use Rattle.ruzstd.types as weight_types
 from Rattle.ruzstd.specs use SeqColumn, SeqChoice, ll_dist, of_dist, ml_dist, SeqSelection
 from Rattle.ruzstd.specs use Built, StreamCodes, SeqReady
 
@@ -351,7 +351,7 @@ pub decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-mod
     needs.decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-modes-clause-failed-goal {𝓁}
 decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-modes-clause-failed k fit ready e error =
     let problem : SeqRejected k.args.section.now k.args.source.now k.args.scratch.old k.args.scratch.new
-            update_types.decoding-errors-DecodeSequenceError.MissingCompressionMode =
+            weight_types.decoding-errors-DecodeSequenceError.MissingCompressionMode =
         no_modes (grind (default_tactic)) grind in
     grind (default_tactic)
 
@@ -364,7 +364,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-c
     let cause = k.in_err-bytes.field-0 in
     let why : SeqTableError xs t.literal_lengths 9 cause = grind (default_tactic) in
     let bad : ColumnError k.ll_mode.result 9 xs
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
             old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
         (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
          inr (grind, (cause, why, grind (default_tactic)))) in
@@ -377,7 +377,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-
     let m = k.in_ok-modes.field-0 in
     let old = k.args.scratch.old in let t = k.args.scratch.new in
     let bad : ColumnError k.ll_mode.result 9 xs
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
             old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
         grind (default_tactic) in
     stop_ll m e (grind (default_tactic)) (grind only (bad, k.ll_mode.ensures)) grind grind grind grind
@@ -390,7 +390,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-source-gt
     let old = k.args.scratch.old in let t = k.args.scratch.new in
     let read = get_elem?-eq-get_or xs 0 {n = 0} (grind (default_tactic)) in
     let bad : ColumnError k.ll_mode.result 9 xs
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleLlTable
             old.literal_lengths old.ll_rle t.literal_lengths t.ll_rle e =
         grind (default_tactic) in
     stop_ll m e (grind (default_tactic)) (grind only (bad, k.ll_mode.ensures)) grind grind grind grind
@@ -422,7 +422,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-2
     let cause = k.in_err-bytes-2.field-0 in
     let why : SeqTableError (drop a xs) t.offsets 8 cause = grind (default_tactic) in
     let bad : ColumnError k.of_mode.result 8 (drop a xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
             old.offsets old.of_rle t.offsets t.of_rle e =
         (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
          inr (grind, (cause, why, grind (default_tactic)))) in
@@ -453,7 +453,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-
             ]
         ] in
     let bad : ColumnError k.of_mode.result 8 (drop a xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
             old.offsets old.of_rle t.offsets t.of_rle e =
         grind (default_tactic) in
     stop_of m e a (grind (default_tactic)) first (grind only (bad, k.of_mode.ensures)) grind grind
@@ -484,7 +484,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-of_source
         ] in
     let read = get_elem?-eq-get_or k.checked_subslice-of_source.result.now 0 {n = 0} (grind (default_tactic)) in
     let bad : ColumnError k.of_mode.result 8 (drop a xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleOfTable
             old.offsets old.of_rle t.offsets t.of_rle e =
         grind (default_tactic) in
     stop_of m e a (grind (default_tactic)) first (grind only (bad, k.of_mode.ensures)) grind grind
@@ -534,7 +534,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-bytes-3
     let cause = k.in_err-bytes-3.field-0 in
     let why : SeqTableError (drop b xs) t.match_lengths 9 cause = grind (default_tactic) in
     let bad : ColumnError k.ml_mode.result 9 (drop b xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
             old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
         (grind, grind (default_tactic), grind (default_tactic), grind (default_tactic),
          inr (grind, (cause, why, grind (default_tactic)))) in
@@ -583,7 +583,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-is_empty-
             ]
         ] in
     let bad : ColumnError k.ml_mode.result 9 (drop b xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
             old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
         grind (default_tactic) in
     stop_ml m e a b (grind (default_tactic)) first next (grind only (bad, k.ml_mode.ensures))
@@ -632,7 +632,7 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-then-ml_source
         ] in
     let read = get_elem?-eq-get_or k.checked_subslice-ml_source.result.now 0 {n = 0} (grind (default_tactic)) in
     let bad : ColumnError k.ml_mode.result 9 (drop b xs)
-            update_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
+            weight_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
             old.match_lengths old.ml_rle t.match_lengths t.ml_rle e =
         grind (default_tactic) in
     stop_ml m e a b (grind (default_tactic)) first next (grind only (bad, k.ml_mode.ensures))

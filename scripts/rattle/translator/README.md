@@ -848,6 +848,8 @@ The same client verifies `maybe_update_fse_tables` under the indicated input and
 
 The public sequence decoder uses those contracts together. Given a valid positive count and ready scratch tables, the proof follows the exact table prefix, the first one in the final byte and the selected loop. Empty input or a missing stop bit returns nine skipped bits after the table changes. The prior record vector survives that failure.
 
+The sequence client also changes each predefined table, RLE state, error selection, the table byte count, marker reads and the branch between the two optimized loops. Each of the 47 changes must fail with its expected proof diagnostics in both builds.
+
 ### Checked Zstd sequence execution
 
 ```sh

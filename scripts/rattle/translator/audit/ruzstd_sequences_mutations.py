@@ -43,6 +43,82 @@ ROWS = [
 ]
 
 
+# Each table can commit or fail separately before the bit reader starts.
+TABLES = [
+    ("    4, 3, 2, 2, 2,",
+     "    3, 4, 2, 2, 2,",
+     ("|                     grind (default_tactic)\n",) +
+      ("let tied : fixed.deref.result.now ≡ ll_dist",) * 6),
+    ("    1, 1, 1, 1, 1, 1, 2, 2, 2, 1,",
+     "    1, 1, 1, 1, 1, 2, 1, 2, 2, 1,",
+     ("|                     grind (default_tactic)\n",) +
+      ("let tied : fixed.deref-in-Predefined.result.now ≡ of_dist",) * 3),
+    ("    1, 4, 3, 2, 2, 2, 2,",
+     "    1, 3, 4, 2, 2, 2, 2,",
+     "|                     grind (default_tactic)\n"),
+    ("const LL_DEFAULT_ACC_LOG: u8 = 6;",
+     "const LL_DEFAULT_ACC_LOG: u8 = 5;",
+     ("grind only (norm, bad)",) +
+      ("let built = fixed.build_from_probabilities.ensures.table (grind (default_tactic)) norm in",) * 7 +
+      ("goal build_from_probabilities-ends,",)),
+    ("if of_source[0] > MAX_OFFSET_CODE {\n                return Err(DecodeSequenceError::MissingByteForRleMlTable);",
+     "if of_source[0] > MAX_OFFSET_CODE {\n                return Err(DecodeSequenceError::MissingByteForRleOfTable);",
+     "|         grind (default_tactic) in\n"),
+    ("scratch.ml_rle = Some(ml_source[0]);",
+     "scratch.ml_rle = Some(0);",
+     "|                 grind (default_tactic)\n"),
+    ('vprintln!("Repeat of table");',
+     'vprintln!("Repeat of table"); scratch.of_rle = None;',
+     ("| inr repeat ↦ grind (default_tactic)",) * 4),
+    ("let ml_source = &source[bytes_read..];",
+     "let ml_source = &source[0..];",
+     ("|             grind (default_tactic)\n",
+      "grind only (ml_ok, k.ml_mode.ensures, k.end-scratch, k.checked_subslice-ml_source.ensures, success, default_tactic)) in",
+      "let why : SeqTableError (drop b xs) t.match_lengths 9 cause = grind (default_tactic) in",
+      "|         grind (default_tactic) in\n")),
+    ("scratch.offsets.build_decoder(of_source, OF_MAX_LOG)?",
+     "scratch.offsets.build_decoder(of_source, LL_MAX_LOG)?",
+     ("|             grind (default_tactic)\n",) +
+      ("let why : SeqTableError (drop a xs) t.offsets 8 cause = grind (default_tactic) in",) +
+      ("| inl load ↦ grind (default_tactic)",) * 3),
+    ("scratch.ll_rle = Some(source[0]);",
+     "scratch.ll_rle = Some(0);",
+     ("|                 grind (default_tactic)\n",) +
+      ("| inl run ↦ grind (default_tactic, get_elem?-eq-get_or)",) * 6),
+    ("Ok(bytes_read)",
+     "Ok(bytes_read & 1)",
+     "grind only (ml_ok, k.ml_mode.ensures, k.end-scratch, k.checked_subslice-ml_source.ensures, success, default_tactic)) in"),
+]
+
+# Verify both the marker itself and the decision to use mixed tables.
+MARKER = [
+    ("let bit_stream = &source[bytes_read..];",
+     "let bit_stream = &source[0..];",
+     ("let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in",) * 2 +
+      ("goal returns-then-skipped_bits-gt8-clause-failed,",)),
+    ("let val = br.get_bits(1);",
+     "let val = br.get_bits(2);",
+     ("let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in",) * 2 +
+      ("goal loop-val-preserved,",)),
+    ("if val == 1 || skipped_bits > 8 {",
+     "if val == 0 || skipped_bits > 8 {",
+     ("let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in",) * 2 +
+      ("goal loop-val-preserved,",)),
+    ("if val == 1 || skipped_bits > 8 {",
+     "if val == 1 || skipped_bits > 7 {",
+     ("let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in",) * 2 +
+      ("goal decode_sequences_with_rle-ends,",)),
+    ("if skipped_bits > 8 {", "if skipped_bits > 7 {", "goal returns-then-skipped_bits-gt7-clause-failed,"),
+    ("ExtraPadding { skipped_bits }",
+     "ExtraPadding { skipped_bits: 8 }",
+     "goal returns-then-skipped_bits-gt8-clause-failed,"),
+    ("if scratch.ll_rle.is_some() ||",
+     "if scratch.of_rle.is_some() ||",
+     ("let unchanged : all_tables t ≡ t = grind (default_tactic) in",) * 2 +
+      ("goal decode_sequences_without_rle-ends,",)),
+]
+
+
 MIXED = "decode_sequences_with_rle"
 PURE = "decode_sequences_without_rle"
 
