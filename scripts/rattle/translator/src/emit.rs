@@ -548,6 +548,10 @@ fn generate_once(
         changes.push(change);
         records = resolver.discover(&id, p, &src)?;
     }
+    if !p.cell_layouts.is_empty() {
+        changes.push(crate::cell_union::apply(&src, &id, p, resolver)?);
+        records = resolver.discover(&id, p, &src)?;
+    }
     if crate::initialized::methods::parts::candidate(&records) {
         let (dep, report) = crate::initialized::methods::parts::apply(root, &src, &id, p, resolver)?;
         deps.push(dep);

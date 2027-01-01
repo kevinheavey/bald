@@ -112,6 +112,7 @@ pub(crate) fn compare(run: &Path, driver: &Path, mut options: compare::Options, 
         ensure!(digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()), "invalid package digest");
         let dir = root.join(label.trim_start_matches("//"));
         ensure!(emit::hash(&dir)? == digest && !dir.is_symlink(), "modified generated dependency {name}");
+        graph.get_mut(name).unwrap().cell_layouts = crate::cell_union::replay(&dir, &report["cell_layouts"][name])?;
     }
     graph.retain(|name, _| selected.contains(name) || test_labels.contains_key(name));
     script::collect(repo, &mut graph, &roots, false, &flags)?;

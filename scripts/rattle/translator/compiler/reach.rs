@@ -467,6 +467,7 @@ fn owned_types(tcx: TyCtxt<'_>, dir: &Path) -> io::Result<()> {
 }
 
 struct Refs<'t> {
+    cells: Option<CellLayouts<'t>>,
     tcx: TyCtxt<'t>,
     ck: &'t TypeckResults<'t>,
     edges: Vec<String>,
@@ -576,7 +577,15 @@ impl<'t> Visitor<'t> for Refs<'t> {
         if let Some(rows) = &mut self.platform {
             platform(self.tcx, e, id, rows);
         }
+        if let Some(cells) = &mut self.cells
+            && let Some(subject) = self.ck.node_type_opt(e.hir_id)
+        {
+            cells.observe(self.tcx, subject);
+        }
         if let Some(id) = id {
+            if let Some(cells) = &mut self.cells {
+                cells.call(self.tcx, id, self.ck.node_args(e.hir_id));
+            }
             let args = self.ck.node_args(e.hir_id).iter().map(|a| a.to_string()).collect::<Vec<_>>().join(",");
             let target = name(self.tcx, id);
             if (target.ends_with(":std::env::remove_var") || target.ends_with(":std::env::set_var"))
@@ -692,6 +701,105 @@ fn obligations(tcx: TyCtxt<'_>, path: &Path) -> io::Result<()> {
     out.flush()
 }
 
+// Measure the real instantiated union, including layout-only
+// references which need not construct an instance or call a method.
+#[derive(Default)]
+struct CellLayouts<'t> {
+    checked: std::collections::HashSet<rustc_middle::ty::Ty<'t>>,
+    rows: BTreeSet<String>,
+}
+
+impl<'t> CellLayouts<'t> {
+    fn observe(&mut self, tcx: TyCtxt<'t>, subject: rustc_middle::ty::Ty<'t>) {
+        // A layout-only use may be nested, e.g. size_of::<Option<[Owner; 2]>>().
+        // Visit type arguments, without recursively expanding arbitrary
+        // field definitions or asking rustc for a layout with parameters.
+        if self.checked.contains(&subject) {
+            return;
+        }
+        for part in subject.walk() {
+            if let Some(ty) = part.as_type()
+                && self.checked.insert(ty)
+            {
+                cell_layout(tcx, ty, &mut self.rows);
+            }
+        }
+    }
+
+    fn call(&mut self, tcx: TyCtxt<'t>, method: DefId, parameters: rustc_middle::ty::GenericArgsRef<'t>) {
+        use hir::def::DefKind;
+        for ty in parameters.types() {
+            self.observe(tcx, ty);
+        }
+        // An inherent method may carry only the two type arguments,
+        // even when it returns something other than the owner.
+        if parameters.len() >= 2
+            && matches!(tcx.def_kind(method), DefKind::AssocFn)
+            && let Some((owner, DefKind::Impl { of_trait: false })) = tcx.assoc_parent(method)
+            && tcx.generics_of(owner).own_params.len() == 2
+            && tcx.generics_of(owner).parent.is_none()
+            && parameters.len() == tcx.generics_of(method).count()
+        {
+            self.observe(tcx, tcx.type_of(owner).instantiate(tcx, parameters).skip_norm_wip());
+        }
+    }
+}
+
+fn cell_layout<'t>(tcx: TyCtxt<'t>, subject: rustc_middle::ty::Ty<'t>, seen: &mut BTreeSet<String>) -> Option<()> {
+    use rustc_middle::ty::{self, TypeVisitableExt};
+
+    let ty::Adt(record, args) = *subject.kind() else { return None };
+    if !record.is_struct()
+        || !tcx.parent(record.did()).is_crate_root()
+        || args.len() != 2
+        || args.types().count() != 2
+        || args.has_non_region_param()
+        || args.has_escaping_bound_vars()
+        || args.has_aliases()
+    {
+        return None;
+    }
+    for field in &record.non_enum_variant().fields {
+        let ty::Adt(cell, contents) = *field.ty(tcx, args).skip_norm_wip().kind() else { continue };
+        if Some(cell.did()) != tcx.lang_items().unsafe_cell_type() {
+            continue;
+        }
+        let slot = contents.type_at(0);
+        let ty::Adt(def, params) = *slot.kind() else { continue };
+        if !def.is_union()
+            || def.did().krate != record.did().krate
+            || params != args
+            || !tcx.parent(def.did()).is_crate_root()
+            || def.non_enum_variant().fields.len() != 2
+        {
+            continue;
+        }
+        let env = ty::TypingEnv::fully_monomorphized();
+        let layout = tcx.layout_of(env.as_query_input(slot)).ok()?;
+        let mut row = format!(
+            "{}\t{}\t{}\t{}\t{}",
+            tcx.crate_name(record.did().krate),
+            tcx.item_name(def.did()),
+            tcx.item_name(record.did()),
+            layout.size.bytes(),
+            layout.align.abi.bytes()
+        );
+        for (i, f) in def.non_enum_variant().fields.iter().enumerate() {
+            let member = f.ty(tcx, params).skip_norm_wip();
+            let l = tcx.layout_of(env.as_query_input(member)).ok()?;
+            row.push_str(&format!(
+                "\t{}\t{}\t{}\t{}",
+                f.name,
+                layout.fields.offset(i).bytes(),
+                l.size.bytes(),
+                l.align.abi.bytes()
+            ));
+        }
+        seen.insert(row);
+    }
+    Some(())
+}
+
 struct Inspect(PathBuf);
 impl Callbacks for Inspect {
     fn config(&mut self, c: &mut Config) {
@@ -714,10 +822,16 @@ impl Callbacks for Inspect {
         writeln!(data, "U\t{krate}\t{:?}", tcx.stable_crate_id(LOCAL_CRATE)).unwrap();
         // The additional specialization check compares bindings. The two
         // full captures above it always collect every concrete item.
+        let mut cells = self.0.join("observe-cells").is_file().then(CellLayouts::default);
         if !self.0.join("bindings-only").exists() {
             let mut mono = BTreeSet::new();
             for unit in tcx.collect_and_partition_mono_items(()).codegen_units {
                 for item in unit.items().keys() {
+                    if let Some(rows) = &mut cells
+                        && let rustc_middle::mono::MonoItem::Fn(instance) = item
+                    {
+                        rows.call(tcx, instance.def_id(), instance.args);
+                    }
                     let id = item.def_id();
                     mono.insert(format!("M\t{}\t{}\t{}", name(tcx, id), pos(tcx, tcx.def_span(id)), item));
                 }
@@ -746,6 +860,7 @@ impl Callbacks for Inspect {
         for owner in tcx.hir_body_owners() {
             let id = owner.to_def_id();
             let mut v = Refs {
+                cells: cells.take(),
                 tcx,
                 ck: tcx.typeck(owner),
                 edges: vec![],
@@ -754,6 +869,7 @@ impl Callbacks for Inspect {
                 platform: extra.as_ref().map(|_| BTreeSet::new()),
             };
             v.visit_expr(tcx.hir_body_owned_by(owner).value);
+            cells = v.cells;
             environment |= v.environment;
             unwind.extend(v.unwind);
             let key = format!("{}\t{}", pos(tcx, tcx.def_span(id)), name(tcx, id));
@@ -769,6 +885,12 @@ impl Callbacks for Inspect {
             writeln!(data, "D\t{key}").unwrap();
             for edge in v.edges {
                 writeln!(data, "R\t{key}\t{edge}").unwrap()
+            }
+        }
+        if let Some(CellLayouts { rows, .. }) = cells {
+            let mut out = fs::File::create_new(self.0.join(format!("{krate}.cells"))).unwrap();
+            for row in rows {
+                writeln!(out, "{row}").unwrap();
             }
         }
         // Also inventory compile-time effects for workspace packages

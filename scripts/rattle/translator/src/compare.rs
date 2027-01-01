@@ -358,7 +358,23 @@ pub fn run_units(
     for (name, unit, _) in units {
         build(&mut reference_library(temp.path(), &search, name, unit, resolver)?, &mut report, &path)?;
     }
-    let mut reference = Command::new("rustc");
+    let layouts = units
+        .iter()
+        .filter(|(_, p, _)| !p.cell_layouts.is_empty())
+        .map(|(id, p, _)| (id.as_str(), &p.cell_layouts))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut reference = if layouts.is_empty() {
+        Command::new("rustc")
+    } else {
+        let wrapper = temp.path().join("observe");
+        crate::reach::build_wrapper(&wrapper)?;
+        let output = Command::new("rustc").args(["--print", "sysroot"]).output()?;
+        ensure!(output.status.success(), "missing Rust sysroot");
+        fs::write(temp.path().join("observe-cells"), "")?;
+        let mut cmd = Command::new(wrapper);
+        cmd.env("REACH_DIR", temp.path()).args(["rustc", "--sysroot", String::from_utf8(output.stdout)?.trim()]);
+        cmd
+    };
     reference.args([
         "--target",
         crate::graph::TARGET,
@@ -383,6 +399,10 @@ pub fn run_units(
         reference.arg("--extern").arg(arg);
     }
     build(reference.arg(driver).arg("-o").arg(&bin), &mut report, &path)?;
+    if !layouts.is_empty() {
+        report["cell_layouts"] = crate::cell_union::check_client(temp.path(), &layouts)?;
+        save_json(&path, &report)?;
+    }
     let stage = tempfile::tempdir_in(root)?;
     fs::create_dir(stage.path().join("src"))?;
     fs::copy(driver, stage.path().join("src/main.rs"))?;

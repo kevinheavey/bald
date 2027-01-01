@@ -40,6 +40,8 @@ pub struct Package {
     pub blockers: BTreeSet<String>,
     /// Only a checked application projection can populate this field.
     pub(crate) volatile: Option<crate::volatile::Projection>,
+    /// Concrete private union layouts measured in this application only.
+    pub(crate) cell_layouts: BTreeSet<String>,
 }
 
 impl Package {

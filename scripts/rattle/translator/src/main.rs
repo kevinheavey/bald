@@ -16,6 +16,7 @@ mod callback_debug;
 mod callbacks;
 #[cfg(test)]
 mod cargo_tests;
+mod cell_union;
 mod closure_fields;
 mod closure_index;
 mod coerce;

@@ -114,6 +114,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("widths", WIDTHS),
     ("vec_mut", include_bytes!("../compiler/vec_mut.rs")),
     ("vec_pointer", include_bytes!("../compiler/vec_pointer.rs")),
+    ("cell_union", include_bytes!("../compiler/cell_union.rs")),
 ];
 
 /// cargo run supplies the translator's own package environment. Never

@@ -39,6 +39,7 @@ mod buffers;
 mod bulk;
 mod byte_steps;
 mod byte_view;
+mod cell_union;
 mod closure_fields;
 mod closure_index;
 mod command;
@@ -1420,6 +1421,12 @@ impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
         }
         intravisit::walk_local(self, local)
     }
+    fn visit_pat(&mut self, pat: &'tcx hir::Pat<'tcx>) {
+        if self.discover {
+            cell_union::binding(self.tcx, self.results, pat);
+        }
+        intravisit::walk_pat(self, pat);
+    }
     // Patterns resolve separately from expressions. Removing an inherent
     // constant could leave a same-named trait constant as a silent fallback.
     fn visit_pat_expr(&mut self, e: &'tcx hir::PatExpr<'tcx>) {
@@ -1486,6 +1493,7 @@ impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
             slice_layout(self.tcx, self.results, e);
             box_slice::inspect(self.tcx, self.results, e);
             vec_pointer::inspect(self.tcx, self.owner, self.results, e);
+            cell_union::inspect(self.tcx, self.results, e);
             slice_calls::discover(self.tcx, self.owner, self.results, e);
             initialized::inspect(self.tcx, self.owner, self.results, e);
             initialized::write_copy(self.tcx, self.owner, self.results, e);

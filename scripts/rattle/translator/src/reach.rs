@@ -786,7 +786,7 @@ fn compare(before: &Path, after: &Path, cuts: &[Cut]) -> Result<Value> {
             "retained_bodies":counts[0],"retained_references":counts[1],"mono_records":counts[2],"removed_records":gone}))
 }
 
-fn build_wrapper(dest: &Path) -> Result<()> {
+pub(crate) fn build_wrapper(dest: &Path) -> Result<()> {
     let out = Command::new("rustc").args(["--print", "sysroot"]).output()?;
     ensure!(out.status.success(), "missing Rust sysroot");
     let lib = Path::new(String::from_utf8(out.stdout)?.trim()).join("lib");
@@ -1012,7 +1012,13 @@ fn check_target(
         fs::write(original.join("observe-widths"), "")?;
     }
     drop(graph);
-    let capture = |dir: &Path| trace_for(repo, &wrapper, dir, app, flags, &watched);
+    let capture = |dir: &Path| {
+        if downstream && !dir.join("bindings-only").exists() {
+            fs::create_dir_all(dir)?;
+            fs::write(dir.join("observe-cells"), "")?;
+        }
+        trace_for(repo, &wrapper, dir, app, flags, &watched)
+    };
     eprintln!("Capturing the original Rust build for {app}");
     capture(&original)?;
     release_check_metadata(&original)?;
@@ -1384,6 +1390,18 @@ fn evaluate(
             "Rattle aborts on panic. The application retains {} references to panic handling in Rust units built with unwinding. See panic_handling in report.json.",
             panic["unwinding_references"]
         );
+    }
+    if downstream {
+        let layouts = crate::cell_union::observations(original)?;
+        if !accepted.is_empty() {
+            ensure!(layouts == crate::cell_union::observations(reduced)?, "union layouts changed after reduction");
+        }
+        for n in &selected {
+            if let Some(rows) = layouts.get(&ident(n)) {
+                graph.get_mut(n).unwrap().cell_layouts.clone_from(rows);
+                report["cell_layouts"][n] = json!(rows);
+            }
+        }
     }
     report["panic_handling"] = panic;
     report["validated"] = json!(true);
