@@ -72,6 +72,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("coff_suffixes", &["bald_coff_tail_merge", "bald_par"], 12),
     ("pe_tables", &["bald_pe_export", "bald_pe_import"], 139),
     ("coff_import_names", &["bald_coff_archive"], 2115),
+    ("pe_export_requests", &["bald_pe_export_request"], 792),
     ("pe_import_renames", &["bald_pe_implib", "bald_pe_write_types"], 140),
     ("pe_definitions", &["bald_pe_definition", "bald_pe_implib", "bald_pe_implib_names", "bald_pe_dll_import"], 642),
 ];
