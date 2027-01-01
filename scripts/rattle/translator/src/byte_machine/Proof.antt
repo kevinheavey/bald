@@ -1,0 +1,145 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteMachine ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.crate.needs use @prefix@rattle_byte_machine-@step@-returns-goal
+use Rattle.@crate@.crate.contracts as private
+from Rattle.@crate@.specs.ByteMachine use Windows, pending, Step, Live, inside
+from Rattle.core.specs.Text.Utf8 use IsScalar
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb, of_all_below, all_below
+from native.Bits use bit_and-le_right, bit_or_comm, mul-two-pow-bit_or
+from native.Nat use mod-eq_of_lt
+from native.List use get_or, get_elem?
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+from Rattle.@crate@.crate.needs use
+    @prefix@@caller@-loop-@index@-init-goal, @prefix@@caller@-loop-@index@-preserved-goal,
+    @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal
+
+abbrev Checked : ℕ → ℕ → ℕ → Bool
+Checked s lo hi = cond (eqb s @accept@)
+    (ltb hi 0xd800 || (leb 0xe000 lo && ltb hi 0x11_0000))
+    (eqb s @reject@ || inside pending s lo hi)
+
+abbrev Post : ℕ → ℕ → Type 0
+Post t d = (t ≡ @accept@ → IsScalar d) × (t ≢ @reject@ → Live t d)
+
+smaller : (w : Windows) (s lo hi x : ℕ) → lo ≤ x → x ≤ hi
+    → inside w s lo hi ≡ true → inside w s x x ≡ true
+smaller [] s lo hi x l r e = e
+smaller (z ∷ w) s lo hi x l r e = grind_qf (smaller w s lo hi x l r)
+
+post : {s lo hi x : ℕ} → lo ≤ x → x ≤ hi → Checked s lo hi ≡ true → Post s x
+post {s} {lo} {hi} {x} l r e = (
+    λ is. grind_qf,
+    λ nonzero. grind_qf (smaller pending s lo hi x l r))
+
+selected : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ some v → get_or xs i 0 ≡ v
+selected [] i v h = grind_qf
+selected (n ∷ tail) zero v h = some-injective n v h
+selected (n ∷ tail) (suc i) v h = selected tail i v h
+
+join : (x b : ℕ) → x < 2 ^ 26 →
+    bit_or (bit_and b 63) ((x * 64) % (2 ^ 32)) ≡ x * 64 + bit_and b 63
+join x b small =
+    let y = bit_and b 63 in
+    let no_wrap : x * 64 < 2 ^ 32 = omega in
+    bit_or_comm y _
+      ∙ ap (λ z. bit_or z y) (mod-eq_of_lt no_wrap)
+      ∙ mul-two-pow-bit_or 6 x y (omega only (bit_and-le_right b 63))
+
+abbrev tail_checks : Windows → List ℕ → ℕ → ℕ → Bool
+tail_checks [] table b k = true
+tail_checks (z ∷ rest) table b k =
+    let y = bit_and b 63 in
+    ltb z.2 (2 ^ 26)
+      && Checked (get_or table (z.0 + k) 0) (z.1 * 64 + y) (z.2 * 64 + y)
+      && tail_checks rest table b k
+
+abbrev lead : ℕ → ℕ → ℕ
+lead k b = bit_and (255 / (2 ^ k)) b
+
+abbrev passes : List ℕ → List ℕ → ℕ → Bool
+passes classes table b =
+    let k = get_or classes b 0 in
+    let x = lead k b in
+    Checked (get_or table (@accept@ + k) 0) x x && tail_checks pending table b k
+
+abbrev extend : ℕ → ℕ → ℕ
+extend x b = bit_or (bit_and b 63) ((x * 64) % (2 ^ 32))
+
+continued : (w : Windows) (table : List ℕ) (b k s x : ℕ)
+    → tail_checks w table b k ≡ true → inside w s x x ≡ true
+    → Post (get_or table (s + k) 0) (extend x b)
+continued [] table b k s x h e = absurd (grind_qf only e)
+continued (z ∷ rest) table b k s x h e =
+    let y = bit_and b 63 in
+    let next = get_or table (z.0 + k) 0 in
+    let local : Checked next (z.1 * 64 + y) (z.2 * 64 + y) ≡ true = grind_qf only h in
+    let small : z.2 < 2 ^ 26 = grind_qf only h in
+    let more : tail_checks rest table b k ≡ true = grind_qf only h in
+    let choice : (s ≡ z.0) × (z.1 ≤ x) × (x ≤ z.2) ⊎ (inside rest s x x ≡ true) =
+        grind_qf only e in
+    elim choice [
+      | inl a ↦
+        let equal = join x b (omega only (small, a.2)) in
+        let left : z.1 * 64 + y ≤ x * 64 + y = omega only a.1 in
+        let right : x * 64 + y ≤ z.2 * 64 + y = omega only a.2 in
+        subst (λ v. Post v (extend x b)) (λ i. get_or table (sym a.0 i + k) 0)
+          (subst (Post next) (sym equal) (post left right local))
+      | inr r ↦ continued rest table b k s x more r
+    ]
+
+step : (classes table : List ℕ) → all_below 256 (passes classes table) ≡ true
+    → (s c b k t d : ℕ) → b < 256
+    → get_elem? classes b ≡ some k
+    → get_elem? table (s + k) ≡ some t
+    → (((s ≡ @accept@) × (d ≡ lead k b)) ⊎ (s ≢ @accept@ × (d ≡ extend c b)))
+    → Step s c t d
+step classes table good s c b k t d bound class target branch live =
+    let checked : Checked (get_or table (@accept@ + k) 0) (lead k b) (lead k b) && tail_checks pending table b k ≡ true =
+      subst (λ j. (Checked (get_or table (@accept@ + j) 0) (lead j b) (lead j b) && tail_checks pending table b j) ≡ true)
+        (selected classes b k class) (of_all_below 256 (passes classes table) good b bound) in
+    let at = selected table (s + k) t target in
+    elim branch [
+      | inl h ↦
+        let first : Checked (get_or table (@accept@ + k) 0) (lead k b) (lead k b) ≡ true = grind_qf only checked in
+        let same : get_or table (@accept@ + k) 0 ≡ t = (λ i. get_or table (sym h.0 i + k) 0) ∙ at in
+        subst (λ v. Post v d) same (post (omega only h.1) (omega only h.1) first)
+      | inr h ↦
+        let more : tail_checks pending table b k ≡ true = grind_qf only checked in
+        let tail : inside pending s c c ≡ true = elim live [ inl a ↦ absurd (h.0 a) | inr a ↦ a ] in
+        subst (λ v. Post v d) at
+          (subst (Post (get_or table (s + k) 0)) (sym h.1) (continued pending table b k s c more tail))
+    ]
+
+pub @prefix@rattle_byte_machine-@step@-returns {𝓁} : @prefix@rattle_byte_machine-@step@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@step@-returns k =
+    let classes = private.@prefix@@classes@-value {𝓁} in
+    let table = (private.@prefix@@table@-value {𝓁}).now in
+    let a = k.args in
+    let s = a.@state@.old in
+    let c = a.@point@.old in
+    let b = a.b in
+    let j = k.element-value.value in
+    let t = k.element-value-2.value in
+    let d = k.if-@state@-eq@accept@.@point@ in
+    let branch : ((s ≡ @accept@) × (d ≡ lead j b)) ⊎ (s ≢ @accept@ × (d ≡ extend c b)) =
+        grind_qf only (k.if-@state@-eq@accept@.branch, k.from-@byte@.ensures.value) in
+    subst (λ v. Step s c v a.@point@.new) (sym k.end-@state@)
+      (subst (Step s c t) (sym k.end-@point@)
+        (step classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch))
+
+pub @prefix@@caller@-loop-@index@-init {𝓁} : @prefix@@caller@-loop-@index@-init-goal {𝓁}
+@prefix@@caller@-loop-@index@-init _ _ = inl refl
+
+pub @prefix@@caller@-loop-@index@-preserved {𝓁} : @prefix@@caller@-loop-@index@-preserved-goal {𝓁}
+@prefix@@caller@-loop-@index@-preserved _ k =
+    (k.@step@.ensures.value k.loop-@index@.invariant).1 k.if-@s@-eq@reject@.is
+
+pub @prefix@@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
+@prefix@@caller@-from_u32_unchecked-@ch@-requires _ k =
+    (k.@step@.ensures.value k.loop-@index@.invariant).0 k.if-@s@-eq@accept@.is

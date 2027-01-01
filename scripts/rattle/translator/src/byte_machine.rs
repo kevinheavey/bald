@@ -1,0 +1,90 @@
+//! Certify scalar construction in a byte-class DFA. Match the Rust
+//! transition and its caller before any proof edits. The transition moves
+//! unchanged into a Rust-dialect module so it can carry a postcondition.
+//! No precondition is imposed on the safe entry point.
+mod automaton;
+mod render;
+mod syntax;
+#[cfg(test)]
+mod tests;
+
+use crate::{graph::Package, resolve::Resolver, storage::at, test_scope::TestScope};
+use anyhow::{Context, Result, ensure};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+struct Sites {
+    file: PathBuf,
+    module: String,
+    caller: usize,
+    step: usize,
+    call: usize,
+    scalar: usize,
+    widen: usize,
+    constants: BTreeMap<usize, usize>,
+}
+
+fn sites(src: &Path, records: &str) -> Result<Option<Sites>> {
+    let mut candidates = records.lines().filter_map(|l| l.strip_prefix("byte_machine\t"));
+    let Some(record) = candidates.next() else { return Ok(None) };
+    // One invariant module per crate. Don't select an arbitrary machine.
+    if candidates.next().is_some() {
+        return Ok(None);
+    }
+    let fields = record.split('\t').collect::<Vec<_>>();
+    let [module, caller, step, call, scalar, widen, pairs @ ..] = fields.as_slice() else {
+        anyhow::bail!("truncated transition evidence");
+    };
+    let (file, caller) = at(src, caller)?;
+    let local = |s: &str| -> Result<usize> {
+        let (path, n) = at(src, s)?;
+        ensure!(path == file, "transition crosses files");
+        Ok(n)
+    };
+    let mut constants = BTreeMap::new();
+    for pair in pairs.chunks(2) {
+        let [site, def] = pair else { anyhow::bail!("missing table definition") };
+        ensure!(constants.insert(local(site)?, local(def)?).is_none(), "duplicate table reference");
+    }
+    Ok(Some(Sites {
+        step: local(step)?,
+        call: local(call)?,
+        scalar: local(scalar)?,
+        widen: local(widen)?,
+        constants,
+        module: (*module).into(),
+        caller,
+        file,
+    }))
+}
+
+pub struct Plan {
+    file: PathBuf,
+    module: String,
+    names: BTreeMap<&'static str, String>,
+    original: Vec<String>,
+    functions: [String; 2],
+    transition: String,
+    body: usize,
+    windows: Vec<automaton::Window>,
+}
+
+pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records: &str) -> Result<Option<Plan>> {
+    if !records.lines().any(|line| line.starts_with("byte_machine\t")) {
+        return Ok(None);
+    }
+    // Previous passes can move code since the discovery scan. Pair the
+    // two current rustc observations, never a mixture of source offsets.
+    let Some(s) = sites(src, &resolver.discover_mode(id, p, src, p.test)?)? else { return Ok(None) };
+    let text = fs::read_to_string(&s.file)?;
+    let Some(plan) = syntax::recognize(&text, &s)? else { return Ok(None) };
+    let (other, _) = TestScope::inspect(id, p, resolver, || resolver.discover_mode(id, p, src, !p.test))?;
+    let test = other.context("byte decoder needs both library and test evidence")?;
+    ensure!(sites(src, &test)?.as_ref() == Some(&s), "byte decoder differs by configuration");
+    crate::script::check_staged_locations(src, id, p, resolver)?;
+    Ok(Some(plan))
+}

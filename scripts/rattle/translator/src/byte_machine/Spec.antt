@@ -1,0 +1,26 @@
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Text.Utf8 use IsScalar
+from native.Bool use eqb, leb
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Path use ◌≡◌
+
+abbrev pub Windows : Type 0
+Windows = List (ℕ × ℕ × ℕ)
+
+abbrev pub pending : Windows
+pending = [
+@windows@
+]
+
+abbrev pub inside : Windows → ℕ → ℕ → ℕ → Bool
+inside [] _ _ _ = false
+inside (z ∷ tail) s lo hi =
+    (eqb s z.0 && leb z.1 lo && leb hi z.2) || inside tail s lo hi
+
+abbrev pub Live : ℕ → ℕ → Type 0
+Live s cp = (s ≡ @accept@) ⊎ (inside pending s cp cp ≡ true)
+
+abbrev pub Step : ℕ → ℕ → ℕ → ℕ → Type 0
+Step s cp t d = Live s cp → (t ≡ @accept@ → IsScalar d) × (t ≢ @reject@ → Live t d)

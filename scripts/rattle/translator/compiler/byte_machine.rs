@@ -1,0 +1,142 @@
+//! Join an actual core scalar construction to a transition in its caller.
+//! A spelling of char, From, a table or a local function alone is insufficient.
+use super::{
+    DefKind, ExprKind, LocalDefId, Res, TyCtxt, TypeckResults, Visitor, bindings, hir, intravisit, location, ty,
+};
+use rustc_span::sym;
+
+#[derive(Default)]
+struct Sites {
+    steps: Vec<(LocalDefId, String)>,
+    widen: Vec<String>,
+    constants: Vec<(String, String)>,
+}
+
+struct Scan<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    ck: &'tcx TypeckResults<'tcx>,
+    owner: LocalDefId,
+    sites: Sites,
+}
+
+impl<'tcx> Scan<'tcx> {
+    fn in_body(tcx: TyCtxt<'tcx>, owner: LocalDefId) -> Sites {
+        let mut v = Self { tcx, owner, ck: tcx.typeck(owner), sites: Sites::default() };
+        v.visit_body(tcx.hir_body_owned_by(owner));
+        v.sites
+    }
+
+    fn site(&mut self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+        let Self { tcx, ck, owner, sites } = self;
+        if e.span.from_expansion() {
+            return None;
+        }
+        if let ExprKind::Path(q) = &e.kind
+            && let Res::Def(DefKind::Const, d) = ck.qpath_res(q, e.hir_id)
+            && d.is_local()
+            && tcx.parent(d) == tcx.parent(owner.to_def_id())
+        {
+            sites.constants.push((location(*tcx, e.span), location(*tcx, tcx.def_ident_span(d)?)));
+        }
+        let ExprKind::Call(f, args) = e.kind else { return None };
+        let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+        if !matches!(f.kind, ExprKind::Path(_)) || f.span.from_expansion() {
+            return None;
+        }
+        if let [byte] = args
+            && tcx.def_kind(d) == DefKind::AssocFn
+            && tcx.trait_of_assoc(d)? == tcx.get_diagnostic_item(sym::From)?
+            && tcx.item_name(d).as_str() == "from"
+            && ck.expr_ty(byte) == tcx.types.u8
+            && ck.expr_ty(e) == tcx.types.u32
+            && ck.expr_adjustments(byte).is_empty()
+            && ck.expr_adjustments(e).is_empty()
+        {
+            sites.widen.push(location(*tcx, f.span));
+        }
+        if args.len() != 3
+            || !d.is_local()
+            || tcx.def_kind(d) != DefKind::Fn
+            || tcx.parent(d) != tcx.parent(owner.to_def_id())
+            || tcx.generics_of(d).count() != 0
+            || tcx.is_foreign_item(d)
+        {
+            return None;
+        }
+        let sig = tcx.fn_sig(d).instantiate_identity().skip_norm_wip().skip_binder();
+        let [s, x, b] = sig.inputs() else { return None };
+        if matches!(s.kind(), ty::Ref(_, a, hir::Mutability::Mut) if *a == tcx.types.usize)
+            && matches!(x.kind(), ty::Ref(_, a, hir::Mutability::Mut) if *a == tcx.types.u32)
+            && *b == tcx.types.u8
+            && sig.output().is_unit()
+            && sig.safety().is_safe()
+            && sig.abi() == rustc_abi::ExternAbi::Rust
+        {
+            sites.steps.push((d.as_local()?, location(*tcx, f.span)));
+        }
+        Some(())
+    }
+}
+
+impl<'tcx> Visitor<'tcx> for Scan<'tcx> {
+    fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        self.site(e);
+        intravisit::walk_expr(self, e);
+    }
+}
+
+pub(super) fn inspect<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    let ExprKind::Call(f, [arg]) = e.kind else { return None };
+    if ck.expr_ty(e) != tcx.types.char
+        || ck.expr_ty(arg) != tcx.types.u32
+        || e.span.from_expansion()
+        || f.span.from_expansion()
+        || tcx.def_kind(owner) != DefKind::Fn
+    {
+        return None;
+    }
+    let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+    // A char import can resolve to the core module's free function,
+    // or to the primitive's inherent method.
+    if d.krate != tcx.get_diagnostic_item(sym::From)?.krate
+        || match tcx.def_kind(d) {
+            DefKind::Fn => {
+                let parent = tcx.parent(d);
+                tcx.item_name(d).as_str() != "from_u32_unchecked"
+                    || parent.is_crate_root()
+                    || !tcx.parent(parent).is_crate_root()
+                    || tcx.def_kind(parent) != DefKind::Mod
+                    || tcx.item_name(parent).as_str() != "char"
+            }
+            DefKind::AssocFn => {
+                tcx.item_name(d).as_str() != "from_u32_unchecked"
+                    || tcx.type_of(tcx.inherent_impl_of_assoc(d)?).instantiate_identity().skip_norm_wip()
+                        != tcx.types.char
+            }
+            _ => true,
+        }
+    {
+        return None;
+    }
+    let path = bindings::modules(tcx, owner.to_def_id())?;
+    let caller = Scan::in_body(tcx, owner);
+    let [(step, call)] = caller.steps.as_slice() else { return None };
+    let body = Scan::in_body(tcx, *step);
+    let [widen] = body.widen.as_slice() else { return None };
+    let mut line = format!(
+        "byte_machine\t{path}\t{}\t{}\t{call}\t{}\t{widen}",
+        location(tcx, tcx.def_ident_span(owner)?),
+        location(tcx, tcx.def_ident_span(*step)?),
+        location(tcx, f.span)
+    );
+    for (site, def) in caller.constants.iter().chain(&body.constants) {
+        line.push_str(&format!("\t{site}\t{def}"));
+    }
+    println!("{line}");
+    Some(())
+}
