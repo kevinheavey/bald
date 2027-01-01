@@ -16,6 +16,7 @@ mod escapes;
 mod imports;
 mod macros;
 pub(crate) mod overlay;
+mod result_text;
 #[cfg(test)]
 mod tests;
 mod traits;

@@ -269,3 +269,59 @@ pub(super) fn empty_literal<'tcx>(
     }
     Some(role)
 }
+
+// Follow format_args!'s tuple of borrowed arguments. Resolve both the
+// formatter constructor and the selected conversion on a real &[u8].
+// An identical-looking method on another type is only a veto.
+pub(super) fn text_result<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<(&'tcx hir::Expr<'tcx>, Option<hir::def_id::DefId>)> {
+    use hir::{ExprKind, Mutability::Not, QPath};
+    use rustc_span::sym;
+    let ExprKind::Call(f, [arg]) = e.kind else { return None };
+    let ty::FnDef(constructor, _) = *ck.expr_ty(f).kind() else { return None };
+    if !e.span.from_expansion()
+        || tcx.def_kind(constructor) != super::DefKind::AssocFn
+        || tcx.item_name(constructor).as_str() != "new_debug"
+    {
+        return None;
+    }
+    let imp = tcx.inherent_impl_of_assoc(constructor)?;
+    let ty::Adt(runtime, _) = *tcx.type_of(imp).instantiate_identity().skip_norm_wip().kind() else { return None };
+    if tcx.lang_items().format_argument()? != runtime.did() {
+        return None;
+    }
+    let ExprKind::Field(args, index) = arg.kind else { return None };
+    let ExprKind::Path(QPath::Resolved(None, path)) = args.kind else { return None };
+    let super::Res::Local(binding) = path.res else { return None };
+    let hir::Node::LetStmt(init) = tcx.parent_hir_node(binding) else { return None };
+    let ExprKind::Tup(fields) = init.init?.kind else { return None };
+    let reference = fields.get(index.name.as_str().parse::<usize>().ok()?)?;
+    let ExprKind::AddrOf(hir::BorrowKind::Ref, Not, value) = reference.kind else { return None };
+    let ExprKind::MethodCall(_, receiver, [], _) = value.kind else { return None };
+    if value.span.from_expansion()
+        || !reference.span.from_expansion()
+        || reference.span != arg.span
+        || reference.span.lo() != value.span.lo()
+        || reference.span.hi() != value.span.hi()
+        || ck.expr_ty(arg) != ck.expr_ty(reference)
+    {
+        return None;
+    }
+    let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+    let text = || {
+        let method = ck.type_dependent_def_id(value.hir_id)?;
+        let ty::Adt(d, types) = *ck.expr_ty(value).kind() else { return None };
+        (tcx.is_diagnostic_item(sym::Result, d.did())
+            && matches!(*types.type_at(0).kind(), ty::Ref(_, t, Not) if t.is_str())
+            && ck.expr_ty(value) == ck.expr_ty_adjusted(value)
+            && matches!(*ck.expr_ty(receiver).kind(), ty::Ref(_, t, Not) if t == bytes)
+            && ck.expr_ty(receiver) == ck.expr_ty_adjusted(receiver)
+            && tcx.trait_of_assoc(method).is_some()
+            && ck.node_args(value.hir_id).types().next() == Some(bytes))
+        .then_some(method)
+    };
+    Some((value, text()))
+}

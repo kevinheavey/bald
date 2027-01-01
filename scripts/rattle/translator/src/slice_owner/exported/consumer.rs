@@ -24,6 +24,7 @@ pub(super) struct Plan {
     observing: BTreeMap<(String, String), bool>,
     input_receivers: BTreeMap<(String, String), bool>,
     empty_slices: BTreeMap<(String, String), String>,
+    debug_results: BTreeMap<(String, String), String>,
 }
 
 #[derive(Default)]
@@ -70,6 +71,16 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *kind == "debug_result" {
+                let [unicode] = extra else { bail!("missing debug result version") };
+                record(&mut self.debug_results, ((*lo).into(), (*hi).into()), path.to_string())?;
+                // Only the selected provider's byte-slice trait may
+                // authorize a formatter at this argument.
+                if *path == "-" || path.split("::").next() != provider.split("::").next() {
+                    continue;
+                }
+                ensure!(*unicode == super::escapes::version(), "different debug result Unicode version");
+            }
             if *kind == "empty_slice" {
                 ensure!(
                     extra.is_empty()
@@ -126,7 +137,7 @@ impl Plan {
                         continue;
                     }
                 }
-            } else if !matches!(*kind, "text_cmp" | "byte_call") && *path != provider {
+            } else if !matches!(*kind, "text_cmp" | "byte_call" | "debug_result") && *path != provider {
                 continue;
             }
             let (file, start) = at(src, lo)?;
@@ -135,6 +146,7 @@ impl Plan {
             let f = self.files.entry(file).or_default();
             let span = (start, end);
             match (*kind, extra) {
+                ("debug_result", [_]) => record(&mut f.projections, span, "debug_result".into())?,
                 ("text_cmp", []) => record(&mut f.projections, span, "text_loan".into())?,
                 ("byte_call", []) => {
                     ensure!(
@@ -563,6 +575,14 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "debug_result" => {
+                    ensure!(
+                        self.macros.is_some_and(|sites| sites.contains_argument((lo, hi))),
+                        "unverified byte result formatter"
+                    );
+                    super::result_text::project(self.text, lo, hi, &mut self.changes)?;
+                    continue;
+                }
                 "byte_literal" | "array_literal" | "byte_literal_slice" | "array_literal_slice" => {
                     byte_calls::empty(self.text.get(lo..hi).context("invalid literal span")?, kind)?
                 }

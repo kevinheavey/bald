@@ -14,6 +14,12 @@ pub(super) struct Sites {
 }
 
 impl Sites {
+    pub(super) fn contains_argument(&self, (lo, hi): Span) -> bool {
+        self.kinds
+            .iter()
+            .any(|(&(start, end), role)| matches!(role.as_str(), "standard" | "assert") && start < lo && hi < end)
+    }
+
     pub(super) fn editable(&self, m: &Macro) -> bool {
         self.kinds.get(&coords(m)).is_some_and(|kind| kind != "opaque")
     }

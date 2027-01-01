@@ -940,6 +940,15 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         let ck = self.ck;
         if self.uses.local.is_none() && e.span.from_expansion() {
             self.macro_site(e);
+            if let Some((value, selection)) = super::byte_calls::text_result(tcx, ck, e) {
+                let method = selection.map(|d| path(tcx, d)).unwrap_or_else(|| "-".into());
+                let (major, minor, patch) = char::UNICODE_VERSION;
+                println!(
+                    "debug_result\t{method}\t{}\t{}\t{major}.{minor}.{patch}",
+                    location(tcx, value.span),
+                    location(tcx, value.span.shrink_to_hi())
+                );
+            }
         }
         if self.uses.local.is_none() && self.assertion(e) {
             if matches!(e.kind, ExprKind::Binary(..)) {
