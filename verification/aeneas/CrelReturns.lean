@@ -157,8 +157,8 @@ open core.mem.maybe_uninit in
 /-- One round of the loop returns if there is a slot for its record. -/
 theorem record_yields {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Rela (core.result.Result T Malformed)} {P W} (talks : Talks conv P W)
     {into_back} {s : Slice Std.U8} {addends flags scale} {h : Nat} (form : Form h addends flags scale)
-    {l : Slice (MaybeUninit T)} {k : Nat} {back pos c off sy ki ad mx} (lt : k < l.val.length) (pc : P c) :
-    Yields (decode_records_loop.body conv into_back s addends flags scale ⟨l,k⟩ back pos c off sy ki ad mx) fun y => match y with
+    {l : Slice (MaybeUninit T)} {k : Nat} {back pos c off sy ki ad mx high} (lt : k < l.val.length) (pc : P c) :
+    Yields (decode_records_loop.body conv into_back s addends flags scale ⟨l,k⟩ back pos c off sy ki ad mx high) fun y => match y with
       | .cont (_,_,pos',_) => pos'.val ≤ s.val.length
       | .done (r,_) => ∃ e, r = .Err e ∧ (W e ∨ Fails (LinkCrel.read (bytes s.val) h ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩)) := by
   have most := s.property
@@ -234,6 +234,7 @@ theorem record_yields {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_
     exact fails_bind (e4.2 e rfl)
   | Ok v4 =>
   known
+  refine Yields.step ParseReturns.value fun _ _ => Yields.step ParseReturns.value fun _ _ => ?_
   refine Yields.step ParseReturns.value fun _ _ => Yields.step ParseReturns.value fun w3 _ => ?_
   refine Yields.step (by first | exact ParseReturns.value | exact ⟨_,Straight.shl w3 32#i32 (by decide)⟩) fun _ _ => ?_
   refine Yields.step ParseReturns.value fun _ _ => Yields.step ParseReturns.value fun _ _ => Yields.step ParseReturns.value fun _ _ => ?_
@@ -285,13 +286,13 @@ open core.mem.maybe_uninit in
 /-- The loop returns if the buffer has a slot for each record. If it refuses the rows, the conversion refused one, or the reference does not end where the table does. -/
 theorem rows_yields {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Rela (core.result.Result T Malformed)} {P W} (talks : Talks conv P W)
     {Y} (keeps : Keeps conv P Y) {s : Slice Std.U8} {addends flags scale} {h : Nat} (form : Form h addends flags scale) {l : Slice (MaybeUninit T)} :
-    ∀ (n k : Nat) back pos c off sy ki ad mx, l.val.length = k + n → P c → Fills l.val.length k back →
-    Yields (decode_records_loop conv (fun it => it.slice) ⟨l,k⟩ back s pos c addends flags scale off sy ki ad mx) fun r => ∀ e, r.1 = .Err e →
+    ∀ (n k : Nat) back pos c off sy ki ad mx high, l.val.length = k + n → P c → Fills l.val.length k back →
+    Yields (decode_records_loop conv (fun it => it.slice) ⟨l,k⟩ back s pos c addends flags scale off sy ki ad mx high) fun r => ∀ e, r.1 = .Err e →
       W e ∨ ∀ acc xs, LinkCrel.many (bytes s.val) h n ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩ acc ≠ .ok (xs,s.val.length) := by
   intro n
   induction n with
   | zero =>
-    intro k back pos c off sy ki ad mx len pc seen
+    intro k back pos c off sy ki ad mx high len pc seen
     unfold decode_records_loop
     rw [loop]
     unfold decode_records_loop.body core.slice.iter.IteratorIterMut.next
@@ -306,13 +307,13 @@ theorem rows_yields {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_ab
     obtain ⟨r,rfl,ends⟩ := is
     exact Yields.value fun e is => .inr fun acc xs run => ends e is (congrArg Prod.snd (Except.ok.inj run))
   | succ n ih =>
-    intro k back pos c off sy ki ad mx len pc seen
+    intro k back pos c off sy ki ad mx high len pc seen
     have lt : k < l.val.length := by omega
     unfold decode_records_loop
     rw [loop]
     refine Yields.next (record_yields talks form lt pc) fun y step is => ?_
-    obtain ⟨back',pos',c',off',sy',ki',ad',mx',rfl,-,-,-,-,-,rec_,x,t,read,-,-,call,rfl⟩ | ⟨res,o,rfl,_⟩ := record_ok form step
-    · obtain ⟨r,run,tells⟩ := ih (k+1) _ pos' c' off' sy' ki' ad' mx' (by omega) (keeps _ _ _ _ pc call).1 (seen.next lt)
+    obtain ⟨back',pos',c',off',sy',ki',ad',mx',high',rfl,-,-,-,-,-,rec_,x,t,read,-,-,call,rfl⟩ | ⟨res,o,rfl,_⟩ := record_ok form step
+    · obtain ⟨r,run,tells⟩ := ih (k+1) _ pos' c' off' sy' ki' ad' mx' high' (by omega) (keeps _ _ _ _ pc call).1 (seen.next lt)
       refine ⟨r,run,fun e is => (tells e is).imp id fun no acc xs all => no (rec_ :: acc) xs ?_⟩
       rw [LinkCrel.many,read] at all
       exact all
@@ -411,7 +412,7 @@ theorem records_yields {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf
   refine Yields.step ParseReturns.value fun i3 three => Yields.step ParseReturns.value fun scale cast => ?_
   have form := header_form four pick three cast
   known
-  obtain ⟨r,run,tells⟩ := rows_yields talks keeps form (l := buffer) buffer.val.length 0 (fun im => im) pos c 0#u64 0#u32 0#u32 0#u64 0#u32 (by simp) pc
+  obtain ⟨r,run,tells⟩ := rows_yields talks keeps form (l := buffer) buffer.val.length 0 (fun im => im) pos c 0#u64 0#u32 0#u32 0#u64 0#u32 0#u64 (by simp) pc
     fun im len => ⟨len,fun j => ⟨by omega,fun _ => rfl⟩⟩
   refine ⟨r,run,fun e is => (tells e is).imp id fun no => decode_long head ?_⟩
   rw [← count,bytes_size]

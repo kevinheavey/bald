@@ -45,7 +45,7 @@ omit [Calls σ] in
 /-- The parser keeps the rows that the reference decodes, and their largest symbol. -/
 theorem retained_ok {b : Slice Std.U8} {c : CrelTable} {storage rows m} (parsed : CrelTable.parse b = ok (.Ok c))
     (h : decoded.retained (σ := σ) storage c = ok (.Ok (rows,m))) :
-    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows m.val ∧
+    ∃ t, LinkCrel.decode (bytes b.val) = .ok t ∧ t.hasAddends = LinkCrel.explicit c.header.val ∧ Highest t.rows m.1.val ∧
       ∃ l, (match rows with | .Full s => l = s.val | .Compact s => List.Forall₂ (fun c x => CompactRela.decode c = ok x) s.val l) ∧ List.Forall₂ Same l t.rows := by
   have head := head_of parsed
   unfold decoded.retained at h

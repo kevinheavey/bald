@@ -105,10 +105,17 @@ theorem crel_table_gives {lld} {q : Inputs (σ := σ)} {t : bald_input_relocatio
     replace made := (tested made).resolve_right fun ⟨no,_⟩ => by simp at no
     obtain ⟨_,made⟩ := made
     peel made with r4 raw
-    unfold core.result.Result.and_then at made
-    cases r4 with
+    peel made with out decoded
+    cases out with
     | Err e => cases same made
-    | Ok xs => exact ⟨bytes,crel,there,parsed,.inr ⟨form,_,xs,_,raw,made⟩⟩
+    | Ok pair =>
+      obtain ⟨rs,m⟩ := pair
+      simp only [core.result.Result.map,crel_table.closure_4.Insts.CoreOpsFunctionFnOnceTuplePairRelocationsU32TupleRelocationsU32OptionU64.call_once,uncurry_apply_pair,bind_tc_ok] at made
+      cases same made
+      unfold core.result.Result.and_then at decoded
+      cases r4 with
+      | Err e => cases same decoded
+      | Ok xs => exact ⟨bytes,crel,there,parsed,.inr ⟨form,_,xs,_,raw,decoded⟩⟩
   | some x =>
     replace h := (tested h).resolve_right fun ⟨no,_⟩ => by simp at no
     obtain ⟨_,h⟩ := h
@@ -119,12 +126,28 @@ theorem crel_table_gives {lld} {q : Inputs (σ := σ)} {t : bald_input_relocatio
       replace made := (tested made).resolve_left fun ⟨no,_⟩ => by cases no
       obtain ⟨_,made⟩ := made
       replace made := (tested made).resolve_left fun ⟨no,_⟩ => by simp at no
-      exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,made.2⟩⟩
+      obtain ⟨_,made⟩ := made
+      peel made with out decoded
+      cases out with
+      | Err e => cases same made
+      | Ok pair =>
+        obtain ⟨rs,m,high⟩ := pair
+        simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,uncurry_apply_pair,bind_tc_ok] at made
+        cases same made
+        exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,decoded⟩⟩
     · decoded_ h with made
       replace made := (tested made).resolve_left fun ⟨no,_⟩ => by cases no
       obtain ⟨_,made⟩ := made
       replace made := (tested made).resolve_left fun ⟨no,_⟩ => by simp at no
-      exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,made.2⟩⟩
+      obtain ⟨_,made⟩ := made
+      peel made with out decoded
+      cases out with
+      | Err e => cases same made
+      | Ok pair =>
+        obtain ⟨rs,m,high⟩ := pair
+        simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,uncurry_apply_pair,bind_tc_ok] at made
+        cases same made
+        exact ⟨bytes,crel,there,parsed,.inl ⟨x,_,form,decoded⟩⟩
 
 open Relr.Elf (number)
 open Relr.Elf.Objects (Section FileInfo crelKind)

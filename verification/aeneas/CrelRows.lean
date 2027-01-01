@@ -196,9 +196,9 @@ open core.mem.maybe_uninit in
 /-- One round of Bald's loop reads the record that the reference reads. -/
 theorem record_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Rela (core.result.Result T Malformed)}
     {into_back} {s : Slice Std.U8} {addends flags scale} {h : Nat} (form : Form h addends flags scale)
-    {l : Slice (MaybeUninit T)} {k : Nat} {back pos c off sy ki ad mx y}
-    (run : decode_records_loop.body conv into_back s addends flags scale ⟨l,k⟩ back pos c off sy ki ad mx = ok y) :
-    (∃ back' pos' c' off' sy' ki' ad' mx', y = .cont (⟨l,k+1⟩,back',pos',c',off',sy',ki',ad',mx') ∧ k < l.val.length ∧
+    {l : Slice (MaybeUninit T)} {k : Nat} {back pos c off sy ki ad mx high y}
+    (run : decode_records_loop.body conv into_back s addends flags scale ⟨l,k⟩ back pos c off sy ki ad mx high = ok y) :
+    (∃ back' pos' c' off' sy' ki' ad' mx' high', y = .cont (⟨l,k+1⟩,back',pos',c',off',sy',ki',ad',mx',high') ∧ k < l.val.length ∧
       pos.val < pos'.val ∧ (sy.val ≤ mx.val → sy'.val ≤ mx'.val) ∧ mx.val ≤ mx'.val ∧ (mx' = mx ∨ mx' = sy') ∧
       ∃ r x t, LinkCrel.read (bytes s.val) h ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩ =
           .ok (r,⟨pos'.val,off'.val,sy'.val,ki'.val,ad'.val⟩) ∧ Same x r ∧ r.symbol = sy'.val ∧
@@ -243,6 +243,8 @@ theorem record_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.
       peel run with r a4
       obtain ⟨r,p5⟩ := r
       strand run with v4
+      peel run with _scaled _scale
+      peel run with high' _maximum
       peel run with o1 scaled_
       peel run with w3 wide3
       peel run with hi raise
@@ -281,7 +283,7 @@ theorem record_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.
       obtain ⟨b_,rfl⟩ := pack_
       rw [b2_,w2_,← ki_] at read3
       rw [b_,Nat.mod_eq_of_lt (show v4.val < 2^64 from v4.hBounds)] at read4
-      refine .inl ⟨_,p5,c',off',sy',ki',v4,mx',rfl,lt,by omega,most_.2.1,most_.1,most_.2.2,
+      refine .inl ⟨_,p5,c',off',sy',ki',v4,mx',high',rfl,lt,by omega,most_.2.1,most_.1,most_.2.2,
         ⟨(off'.val <<< (h%4)) % 2^64,sy'.val,ki'.val,v4.val⟩,_,t,?_,⟨?_,?_,?_⟩,rfl,call,rfl⟩
       · unfold LinkCrel.read
         rw [byte_there,there]
@@ -337,8 +339,8 @@ open core.mem.maybe_uninit in
 theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Rela (core.result.Result T Malformed)}
     {P Y} (keeps : Keeps conv P Y) {into_back} {s : Slice Std.U8} {addends flags scale} {h : Nat}
     (form : Form h addends flags scale) {l : Slice (MaybeUninit T)} {ir out} :
-    ∀ (n k : Nat) back pos c off sy ki ad mx, l.val.length = k + n → P c → sy.val ≤ mx.val →
-    decode_records_loop conv into_back ⟨l,k⟩ back s pos c addends flags scale off sy ki ad mx = ok (.Ok ir,out) →
+    ∀ (n k : Nat) back pos c off sy ki ad mx high, l.val.length = k + n → P c → sy.val ≤ mx.val →
+    decode_records_loop conv into_back ⟨l,k⟩ back s pos c addends flags scale off sy ki ad mx high = ok (.Ok ir,out) →
     ∃ (rs : List Record) (ts : List T) (l1 : Slice (MaybeUninit T)) (j : Nat), rs.length = n ∧ pos.val + n ≤ s.val.length ∧
       (∀ acc, LinkCrel.many (bytes s.val) h n ⟨pos.val,off.val,sy.val,ki.val,ad.val⟩ acc =
         .ok (acc.reverse ++ rs,s.val.length)) ∧
@@ -350,11 +352,11 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
   intro n
   induction n with
   | zero =>
-    intro k back pos c off sy ki ad mx len pc below run
+    intro k back pos c off sy ki ad mx high len pc below run
     unfold decode_records_loop at run
     rw [loop] at run
     peel run with y step
-    obtain ⟨_,_,_,_,_,_,_,_,_,lt,_⟩ | ⟨res,o,rfl,ends⟩ := record_ok form step
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,lt,_⟩ | ⟨res,o,rfl,ends⟩ := record_ok form step
     · omega
     cases same run
     obtain ⟨_,stop,out_,init,most⟩ := ends ir rfl
@@ -363,16 +365,16 @@ theorem rows_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi.Re
       rw [LinkCrel.many,← stop,List.append_nil]; rfl
     · rw [List.take_of_length_le (by omega)]; simp
   | succ n ih =>
-    intro k back pos c off sy ki ad mx len pc below run
+    intro k back pos c off sy ki ad mx high len pc below run
     unfold decode_records_loop at run
     rw [loop] at run
     peel run with y step
-    obtain ⟨back',pos',c',off',sy',ki',ad',mx',rfl,lt,grows,top,more,either_,r,x,t,read,same_,sym,call,back_⟩ |
+    obtain ⟨back',pos',c',off',sy',ki',ad',mx',high',rfl,lt,grows,top,more,either_,r,x,t,read,same_,sym,call,back_⟩ |
       ⟨res,o,rfl,ends⟩ := record_ok form step
     case inr => cases same run; have := (ends ir rfl).1; omega
     obtain ⟨pc',yt⟩ := keeps _ _ _ _ pc call
     obtain ⟨rs,ts,l1,j,count,room,all,bound,most,hit,made,out_,slots,init⟩ :=
-      ih (k+1) back' pos' c' off' sy' ki' ad' mx' (by omega) pc' (top below) run
+      ih (k+1) back' pos' c' off' sy' ki' ad' mx' high' (by omega) pc' (top below) run
     have at_ : k < (l1.val).length := by rw [slots]; simp; omega
     refine ⟨r::rs,t::ts,l1.setAtNat k (some t),j,by simp [count],by omega,?_,?_,by omega,?_,
       .cons ⟨x,yt,same_⟩ made,?_,?_,init⟩
@@ -467,7 +469,7 @@ theorem records_ok {T T1 : Type} {conv : core.ops.function.FnMut T1 bald_elf_abi
   cases same start
   have form := header_form four pick three cast
   obtain ⟨rs,ts,l1,j,len,room,all,bound,_,hit,made,out_,slots,init⟩ :=
-    rows_ok keeps form (into_back := fun it => it.slice) buffer.val.length 0 _ _ _ _ _ _ _ _ (by simp) pc (le_refl _) run
+    rows_ok keeps form (into_back := fun it => it.slice) buffer.val.length 0 _ _ _ _ _ _ _ _ _ (by simp) pc (le_refl _) run
   have top : Highest rs ir.maximum.val := by
     refine ⟨bound,fun some_ => hit.elim (fun zero => ?_) id⟩
     obtain ⟨r,mem⟩ := List.exists_mem_of_ne_nil rs some_

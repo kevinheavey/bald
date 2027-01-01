@@ -254,14 +254,14 @@ theorem rela_table_yields {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.Bytem
     checked ((small v rfl).trans ((short s rfl).trans few))
 
 theorem find_symbol_returns {b i p} : Returns (core.iter.traits.iterator.Iterator.find.default
-    iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela (crel_table.closure_3.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool b) i p) := by
+    iter.Iter.Insts.CoreIterTraitsIteratorIteratorRela (crel_table.closure_7.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool b) i p) := by
   refine rows_find_returns fun p x => ?_
-  show Returns (crel_table.closure_3.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool.call_mut b p x)
-  unfold crel_table.closure_3.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool.call_mut
+  show Returns (crel_table.closure_7.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool.call_mut b p x)
+  unfold crel_table.closure_7.Insts.CoreOpsFunctionFnMutTupleShared4RelaBool.call_mut
   through
 
 theorem symbol_or_returns {b o m} : Returns (core.option.Option.map_or
-    (crel_table.closure_4.Insts.CoreOpsFunctionFnOnceTupleRelaU32 b) o m ()) := by
+    (crel_table.closure_8.Insts.CoreOpsFunctionFnOnceTupleRelaU32 b) o m ()) := by
   cases o with
   | none => exact ⟨_,rfl⟩
   | some x => exact sym_returns (r := x)
@@ -269,32 +269,58 @@ theorem symbol_or_returns {b o m} : Returns (core.option.Option.map_or
 attribute [returns ↓] find_symbol_returns symbol_or_returns
 
 /-- What the decoders have in common. -/
-def Few (n : Nat) (r : core.result.Result (Relocations × Std.U32) anyhow.Error) : Prop := ∀ v, r = .Ok v → size v.1 ≤ n
+def Few (n : Nat) (r : core.result.Result (Relocations × Std.U32 × Option Std.U64) anyhow.Error) : Prop := ∀ v, r = .Ok v → size v.1 ≤ n
 
 omit [QuietTables σ] in
 theorem implicit_yields [Quiet σ] {lld n b c d m st} {h : Shdr} (x86 : m = 62#u16) (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (few : b.val.length ≤ n) :
     Yields (do
       let r4 ← bald_elf_crel.CrelTable.decode c
-      core.result.Result.and_then (crel_table.closure_2.Insts.CoreOpsFunctionFnOnceTupleVecRelaResultPairRelocationsU32Error (σ := σ) lld)
-        r4 (st,d,h,m)) (Few n) := by
+      let r5 ← core.result.Result.and_then (crel_table.closure_3.Insts.CoreOpsFunctionFnOnceTupleVecRelaResultPairRelocationsU32Error (σ := σ) lld)
+        r4 (st,d,h,m)
+      core.result.Result.map (crel_table.closure_4.Insts.CoreOpsFunctionFnOnceTuplePairRelocationsU32TupleRelocationsU32OptionU64 lld) r5 ()) (Few n) := by
   refine Yields.next (decode_short_ parsed) fun r _ short => ?_
   cases r with
-  | Err e => exact Yields.value nofun
+  | Err e => known; exact Yields.value nofun
   | Ok v =>
     subst x86
-    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := h) (xs := v)
-      (fun _ => owner_returns) Quiet.stream
-    refine ⟨r,run,fun w e => ?_⟩
-    subst e
-    obtain ⟨l,rows,moved,_⟩ := is
-    rw [show w.1 = _ from rows]
-    show l.val.length ≤ n
-    rw [← moved.length_eq]
-    exact (short v rfl).trans few
+    refine Yields.next (addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := h) (xs := v)
+      (fun _ => owner_returns) Quiet.stream) fun r _ is => ?_
+    cases r with
+    | Err => exact Yields.value nofun
+    | Ok p =>
+      obtain ⟨rows,m⟩ := p
+      simp only [core.result.Result.map,crel_table.closure_4.Insts.CoreOpsFunctionFnOnceTuplePairRelocationsU32TupleRelocationsU32OptionU64.call_once,
+        uncurry_apply_pair,bind_tc_ok]
+      refine Yields.value fun w e => ?_
+      cases e
+      obtain ⟨l,rows_,moved,_⟩ := is
+      change rows = _ at rows_
+      subst rows
+      show l.val.length ≤ n
+      rw [← moved.length_eq]
+      exact (short v rfl).trans few
 
 omit [Foreign σ] [Calls σ] [QuietTables σ] in
 theorem byte_test_returns {a : Option Std.U8} {b} : Returns (core.option.PartialEqOption.eq (core.cmp.PartialEqShared core.cmp.PartialEqU8) a (some b)) := by
   cases a <;> exact ⟨_,rfl⟩
+
+omit [Foreign σ] [Calls σ] [QuietTables σ] in
+@[returns ↓] theorem offset_checked {b o h} : Returns (core.option.Option.is_some_and
+    (crel_table.closure_6.Insts.CoreOpsFunctionFnOnceTupleU64Bool b) o h) := by
+  cases o <;> exact ⟨_,rfl⟩
+
+omit [Foreign σ] [Calls σ] [QuietTables σ] in
+theorem scaled_count {g : Bool} {i : Std.Usize} :
+    Yields (core.convert.num.FromUsizeBool.from g * i) (fun k => k.val ≤ i.val) ∧
+    Yields (lift (Std.Usize.wrapping_mul (core.convert.num.FromUsizeBool.from g) i)) (fun k => k.val ≤ i.val) := by
+  have bound : (core.convert.num.FromUsizeBool.from g).val * i.val ≤ i.val := by
+    cases g <;> simp [core.convert.num.FromUsizeBool.from]
+  obtain ⟨k,run,wrap,prod⟩ := Straight.timesSize _ _ (bound.trans (by scalar_tac))
+  rw [← prod] at bound
+  exact ⟨⟨k,run,bound⟩,⟨k,by rw [wrap];rfl,bound⟩⟩
+
+
+macro "scale_row_count" : tactic => `(tactic| first | exact scaled_count.1 | exact scaled_count.2)
 
 set_option maxHeartbeats 2000000 in
 theorem crel_table_yields [Quiet σ] {lld} {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) (wide : Wide q.data) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
@@ -315,9 +341,17 @@ theorem crel_table_yields [Quiet σ] {lld} {q : Inputs (σ := σ)} (x86 : q.mach
   refine Yields.step (by called) fun count _ => Yields.step ⟨_,rfl⟩ fun mark there => Yields.step byte_test_returns fun elf32 test => ?_
   cases not_wide wide there test
   simp only [Bool.false_eq_true,ite_false]
-  have new_ {st} : Yields (decoded.retained (σ := σ) st c) (Few n) := by
-    obtain ⟨r,run,is⟩ := retained_short (σ := σ) (s := st) parsed
-    exact ⟨r,run,fun v e => (is v e).trans short⟩
+  have new_ {st} : Yields (do
+      let r ← decoded.retained (σ := σ) st c
+      core.result.Result.map (crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64 lld) r ()) (Few n) := by
+    refine Yields.next (retained_short (σ := σ) (s := st) parsed) fun r _ is => ?_
+    cases r with
+    | Err => exact Yields.value nofun
+    | Ok p =>
+      obtain ⟨rows,m,high⟩ := p
+      simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,
+        uncurry_apply_pair,bind_tc_ok]
+      exact Yields.value fun v e => by cases e; exact (is _ rfl).trans short
   have other {st} : Yields _ (Few n) := implicit_yields (lld := lld) (d := q.data) (m := q.machine) (h := t.target_header) (st := st) x86 parsed short
   yields
   all_goals first
@@ -336,7 +370,15 @@ theorem crel_table_yields [Quiet σ] {lld} {q : Inputs (σ := σ)} (x86 : q.mach
            | (refine Yields.next (check_table_yields room small) fun r _ grown => ?_
               obtain ⟨_,_,_⟩ := r
               yields
-              all_goals exact grown))
+              all_goals exact grown)
+           | (refine Yields.next len_yields fun i len_ is => ?_
+              rename_i factor cast
+              have same_ : core.convert.num.FromUsizeBool.from t.graph_source = factor := ParseRun.same cast
+              subst factor
+              refine Yields.next (Q := fun k => k.val ≤ i.val) (by scale_row_count) fun k _ le => ?_
+              have fits : f.alloc_rela_count.val + k.val ≤ Std.Usize.max := by have := room.rows; omega
+              refine Yields.next (Q := fun c => c.val = f.alloc_rela_count.val + k.val) (by sums fits) fun c _ counted => Yields.value ?_
+              exact ⟨by dsimp only; omega,Nat.le_succ _,Nat.le_succ _,room.other⟩))
 
 /-- Only the translation with overflow checks has the assertion that the slot is empty. -/
 macro "empty_slot " vacant:ident inside:ident : tactic =>

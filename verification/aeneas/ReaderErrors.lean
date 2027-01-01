@@ -59,7 +59,7 @@ theorem refused_never {α : Type} {m : Result (core.result.Result α anyhow.Erro
 
 omit [Calls σ] in
 theorem retained_kept {b : Slice Std.U8} {c st n rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
-    (run : decoded.retained (σ := σ) st c = ok (.Ok (rows,m))) : Expanded b n rows m := by
+    (run : decoded.retained (σ := σ) st c = ok (.Ok (rows,m))) : Expanded b n rows m.1 := by
   obtain ⟨t,is,_,top,l,listed,same_⟩ := retained_ok parsed run
   refine ⟨t,is,fun some_ => top.2 (some_row parsed count is some_),l,?_,rows_placed same_ fun r mem => (bare is r mem).2⟩
   cases rows <;> exact listed
@@ -264,9 +264,9 @@ theorem rela_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} (blames : Blam
 
 /-- What a decoder returned. -/
 structure Drawn (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (b : Slice Std.U8) (n : Std.Usize)
-    (r : core.result.Result (Relocations × Std.U32) anyhow.Error) : Prop where
+    (r : core.result.Result (Relocations × Std.U32 × Option Std.U64) anyhow.Error) : Prop where
   err : ∀ e, r = .Err e → Fault q t
-  rows : ∀ rows m, r = .Ok (rows,m) → Expanded b n rows m
+  rows : ∀ rows m, r = .Ok (rows,m) → Expanded b n rows m.1
 
 /-- Go over the rest of `crel_table` after a decoder. -/
 macro "after_decoder " drawn:term : tactic => `(tactic|
@@ -278,13 +278,14 @@ macro "after_decoder " drawn:term : tactic => `(tactic|
        seen; seen; paths
        exact .bad ‹_› (made.err e rfl)
      | Ok v =>
-       obtain ⟨rows,m⟩ := v
+       obtain ⟨rows,m,high⟩ := v
        seen; seen
-       obtain ⟨x,decoded_,top,ls,listed,places⟩ := made.rows rows m rfl
+       obtain ⟨x,decoded_,top,ls,listed,places⟩ := made.rows rows (m,high) rfl
        paths
        all_goals first
          | (obtain ⟨r,mem,is⟩ := top (by simpa using ‹_ > 0#usize›)
             exact .bad ‹_› (.symbol ‹Coded _ _ _› decoded_ (loaded_yes ‹_› ‹_› ‹_›) mem (by rw [is]; simpa using ‹_ ≥ _›)))
+         | exact ⟨nofun,fun _ h => .inl h,by dsimp only; assumption⟩
          | exact (check_table_tells ‹_› _ ‹check_table _ _ _ _ _ _ = ok _›).map (by intro e is; first | (cases is; done) | exact breaks ‹_›)
              (fun why => .place ‹Coded _ _ _› decoded_ why.1 listed places why.2)
              fun z is => by obtain ⟨e,loaded⟩ := is; subst e; exact ⟨loaded,rfl,fun why => .place ‹Coded _ _ _› decoded_ loaded listed places why⟩))
@@ -314,9 +315,17 @@ theorem crel_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} {t} {f : Found
   cases not_wide wide mark marked
   refine Every.either (fun no => by cases no) fun _ => ?_
   refine Every.step fun form shape => ?_
-  have explicit_ {st r} (run : decoded.retained (σ := σ) st c = ok r) : Drawn q t b n r :=
-    ⟨fun e is => .encoding cut (refused_never (retained_yields parsed) (is ▸ run)),fun rows m is =>
-      retained_kept parsed count (is ▸ run)⟩
+  have explicit_ {st} : Every (do
+      let r ← decoded.retained (σ := σ) st c
+      core.result.Result.map (crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64 lld) r ()) (Drawn q t b n) := by
+    refine Every.step fun r run => ?_
+    cases r with
+    | Err e => exact .value ⟨fun _ is => by cases is; exact .encoding cut (refused_never (retained_yields parsed) run),nofun⟩
+    | Ok p =>
+      obtain ⟨rows,m,high⟩ := p
+      simp only [core.result.Result.map,crel_table.closure_5.Insts.CoreOpsFunctionFnOnceTupleTupleRelocationsU32U64TupleRelocationsU32OptionU64.call_once,
+        uncurry_apply_pair,bind_tc_ok]
+      exact .value ⟨nofun,fun r h is => by cases is; exact retained_kept parsed count run⟩
   cases form with
   | none =>
     refine Every.either (fun no => by simp at no) fun _ => ?_
@@ -324,23 +333,31 @@ theorem crel_table_tells [Quiet σ] {lld} {q : Inputs (σ := σ)} {t} {f : Found
     refine Every.either (fun no => by cases no) fun _ => ?_
     refine Every.either (fun _ => ?_) fun no => by simp at no
     refine Every.step fun r raw => ?_
+    refine Every.step fun a run => ?_
     cases r with
-    | Err e => exact .value ⟨fun _ _ => .encoding cut (refused_never (bald_elf_crel.decode_yields parsed) raw),nofun⟩
+    | Err e =>
+      cases same run
+      exact .value ⟨fun _ _ => .encoding cut (refused_never (bald_elf_crel.decode_yields parsed) raw),nofun⟩
     | Ok xs =>
-      intro r run
-      have run : decoded.addends (σ := σ) q.storage q.data t.target_header q.machine lld xs = ok r := run
-      exact ⟨fun e is => .addends cut parsed shape raw (is ▸ run),fun rows m is =>
-        addends_kept (st := q.storage) (h := t.target_header) parsed count raw (by rw [← machine,← is]; exact run)⟩
+      have run : decoded.addends (σ := σ) q.storage q.data t.target_header q.machine lld xs = ok a := run
+      cases a with
+      | Err e => exact .value ⟨fun _ is => by cases is; exact .addends cut parsed shape raw run,nofun⟩
+      | Ok pair =>
+        obtain ⟨rows,m⟩ := pair
+        simp only [core.result.Result.map,crel_table.closure_4.Insts.CoreOpsFunctionFnOnceTuplePairRelocationsU32TupleRelocationsU32OptionU64.call_once,
+          uncurry_apply_pair,bind_tc_ok]
+        rw [machine] at run
+        exact .value ⟨nofun,fun r h is => by cases is; exact addends_kept parsed count raw run⟩
   | some x =>
     refine Every.either (fun _ => ?_) fun no => by simp at no
     refine Every.either (fun _ => ?_) fun _ => ?_
     · refine Every.either (fun _ => ?_) fun _ => ?_
       · after_decoder (Drawn q t b n)
-        exact Every.either (fun no => by cases no) fun _ => Every.either (fun no => by simp at no) fun _ => fun r run => explicit_ run
+        exact Every.either (fun no => by cases no) fun _ => Every.either (fun no => by simp at no) fun _ => explicit_
       · paths
         exact .fine other
     · after_decoder (Drawn q t b n)
-      exact Every.either (fun no => by cases no) fun _ => Every.either (fun no => by simp at no) fun _ => fun r run => explicit_ run
+      exact Every.either (fun no => by cases no) fun _ => Every.either (fun no => by simp at no) fun _ => explicit_
 
 /-- Why a header is refused. -/
 inductive Dropped (q : Inputs (σ := σ)) (row : Slice Std.U32) (x : Shdr) : Prop
