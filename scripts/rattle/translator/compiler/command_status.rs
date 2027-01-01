@@ -361,8 +361,8 @@ impl<'tcx> Commands<'tcx> {
 
 // A trait method may accept Result<ExitStatus, _> and return the same
 // type while replacing the status. Inspect the selected implementation
-// in its defining crate, where its typed body is available. Limit this
-// form to Result<T, E>::map_err(|e| f(context, e)). No part of the
+// in its defining crate, where its typed body is available. Accept a
+// direct map_err or a two-arm Result match. No part of the
 // success value may enter the conversion.
 pub(super) fn mappers(tcx: TyCtxt<'_>) {
     for local in tcx.hir_free_items() {
@@ -385,7 +385,9 @@ pub(super) fn mappers(tcx: TyCtxt<'_>) {
                 && let Some(owner) = associated.def_id.as_local()
                 && passthrough(tcx, owner, ty, success).is_some()
             {
-                println!("status_passthrough\t{}", tcx.def_path(associated.def_id).to_string_no_crate_verbose());
+                let name = tcx.def_path(associated.def_id).to_string_no_crate_verbose();
+                println!("status_passthrough\t{name}");
+                println!("status_origin\t{name}\t{}", location(tcx, tcx.def_span(owner)));
             }
         }
     }
@@ -412,6 +414,9 @@ fn passthrough<'tcx>(
     let [recv, param] = body.params else { return None };
     let ExprKind::Block(block, None) = body.value.kind else { return None };
     let call = block.expr?;
+    if block.stmts.is_empty() && matches!(call.kind, ExprKind::Match(..)) {
+        return matched(tcx, tcx.typeck(owner), call, literal_binding(recv.pat)?, literal_binding(param.pat)?, ok);
+    }
     let ExprKind::MethodCall(_, from, [argument], _) = call.kind else { return None };
     if !block.stmts.is_empty() || call.span.from_expansion() || argument.span.from_expansion() {
         return None;
@@ -440,6 +445,69 @@ fn passthrough<'tcx>(
         || box_slice::binding(ck, right)? != literal_binding(error.pat)?
     {
         return None;
+    }
+    Some(())
+}
+
+// A direct Result match may hand only its error to another method. Both
+// arms must return the genuine Result constructors, and the success arm
+// must move its exact binding without any adjustments or extra statements.
+fn matched<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    ck: &TypeckResults<'tcx>,
+    value: &'tcx hir::Expr<'tcx>,
+    recv: HirId,
+    context: HirId,
+    success: ty::Ty<'tcx>,
+) -> Option<()> {
+    let ExprKind::Match(input, arms, hir::MatchSource::Normal) = value.kind else { return None };
+    let plain = |e: &'tcx hir::Expr<'tcx>| !e.span.from_expansion() && ck.expr_adjustments(e).is_empty();
+    if arms.len() != 2 || !plain(value) || !plain(input) || box_slice::binding(ck, input)? != recv {
+        return None;
+    }
+    let ok = tcx.lang_items().result_ok_variant()?;
+    let err = tcx.lang_items().result_err_variant()?;
+    let mut seen = HashSet::new();
+    for arm in arms {
+        if arm.guard.is_some() || arm.span.from_expansion() || arm.pat.span.from_expansion() || !plain(arm.body) {
+            return None;
+        }
+        let hir::PatKind::TupleStruct(ref path, [pat], _) = arm.pat.kind else { return None };
+        let Res::Def(DefKind::Ctor(..), ctor) = ck.qpath_res(path, arm.pat.hir_id) else { return None };
+        let variant = tcx.opt_parent(ctor)?;
+        let binding = literal_binding(pat)?;
+        let ExprKind::Call(callee, [arg]) = arm.body.kind else { return None };
+        let ExprKind::Path(ref q) = callee.kind else { return None };
+        if !plain(callee)
+            || !plain(arg)
+            || !seen.insert(variant)
+            || !matches!(ck.qpath_res(q,callee.hir_id),Res::Def(DefKind::Ctor(..),id) if id==ctor)
+        {
+            return None;
+        }
+        if variant == ok {
+            if ck.expr_ty(arg) != success || box_slice::binding(ck, arg)? != binding {
+                return None;
+            }
+        } else if variant == err {
+            let ExprKind::MethodCall(segment, from, [label], _) = arg.kind else { return None };
+            let method = ck.type_dependent_def_id(arg.hir_id)?;
+            if tcx.def_kind(method) != DefKind::AssocFn
+                || segment.args.is_some()
+                || !plain(from)
+                || !plain(label)
+                || box_slice::binding(ck, from)? != binding
+                || box_slice::binding(ck, label)? != context
+                || ck
+                    .node_args(arg.hir_id)
+                    .iter()
+                    .any(|a| a.as_type().is_some_and(|ty| ty.walk().any(|x| x.as_type() == Some(success))))
+            {
+                return None;
+            }
+        } else {
+            return None;
+        }
     }
     Some(())
 }

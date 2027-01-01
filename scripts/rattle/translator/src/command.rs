@@ -18,6 +18,7 @@ use std::{
 };
 
 pub const NAME: &str = "rt_command";
+pub(crate) mod provider;
 pub const MANIFEST: &str = "command-dependency.json";
 pub const REFERENCE: &str = concat!(
     "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::{CommandExt,ExitStatusExt};\npub use ::std::string::String as Text;\n",
@@ -350,29 +351,28 @@ fn check_adapters(
     p: &Package,
     labels: &BTreeMap<String, String>,
     r: &Resolver<'_>,
-    facts: &str,
-    sites: &modules::Sites<Site>,
+    inspections: [(&str, &modules::Sites<Site>); 2],
 ) -> Result<()> {
-    let mut providers = BTreeMap::<&str, [String; 2]>::new();
-    for site in sites.values().flat_map(|f| f.values()) {
-        let Site::Mapper { function, unit, .. } = site else {
-            continue;
-        };
-        let witness = format!("status_passthrough\t{function}");
-        let checked = |rows: &str| rows.lines().filter(|line| *line == witness).count() == 1;
-        if unit == id {
-            ensure!(checked(facts), "unchecked local exit status adapter {function}");
-            continue;
+    let mut providers = BTreeMap::<&str, BTreeSet<String>>::new();
+    for (facts, sites) in inspections {
+        for site in sites.values().flat_map(|f| f.values()) {
+            let Site::Mapper { function, unit, .. } = site else {
+                continue;
+            };
+            let witness = format!("status_passthrough\t{function}");
+            let checked = |rows: &str| rows.lines().filter(|line| *line == witness).count() == 1;
+            if unit == id {
+                ensure!(checked(facts), "unchecked local exit status adapter {function}");
+                continue;
+            }
+            if !providers.contains_key(unit.as_str()) {
+                let mut candidates = p.deps.iter().filter(|name| ident(name) == *unit);
+                let dep = candidates.next().context("exit status adapter must be a direct dependency")?;
+                ensure!(candidates.next().is_none(), "ambiguous exit status adapter provider");
+                providers.insert(unit, provider::validate(root, dep, labels, r)?);
+            }
+            ensure!(providers[unit.as_str()].contains(function), "unchecked exit status adapter {unit}{function}");
         }
-        if !providers.contains_key(unit.as_str()) {
-            let mut candidates = p.deps.iter().filter(|name| ident(name) == *unit);
-            let dep = candidates.next().context("exit status adapter must be a direct dependency")?;
-            ensure!(candidates.next().is_none(), "ambiguous exit status adapter provider");
-            let label = labels.get(dep).context("untranslated exit status adapter provider")?;
-            let src = support::checked_package(root, label, unit)?.join("src");
-            providers.insert(unit, r.command_adapters(dep, &src)?);
-        }
-        ensure!(providers[unit.as_str()].iter().all(|s| checked(s)), "unchecked exit status adapter {unit}{function}");
     }
     Ok(())
 }
@@ -549,11 +549,11 @@ pub fn apply(
     let inspect = |test| -> Result<_> {
         let facts = r.discover_mode(id, p, src, test)?;
         let sites = read(src, id, &facts)?;
-        check_adapters(root, id, p, labels, r, &facts, &sites)?;
-        Ok(sites)
+        Ok((facts, sites))
     };
-    let library = inspect(false)?;
-    let tests = inspect(true)?;
+    let (regular, library) = inspect(false)?;
+    let (testing, tests) = inspect(true)?;
+    check_adapters(root, id, p, labels, r, [(&regular, &library), (&testing, &tests)])?;
     let label = support::publish_rust_adapter(root, NAME, SOURCE, HOST, PROOFS)?;
     let parameters = check_borrows(root, id, p, labels, &label, &library)?;
     check_borrows(root, id, p, labels, &label, &tests)?;

@@ -162,6 +162,128 @@ fn main() {
     crate::compare::fixture::native_c_client(&root, &label, client, &expected)
 }
 
+const MATCH: &str = r#"
+pub trait Context<X>{
+    fn context(self, tag:u32)->Result<X,String>;
+}
+trait Annotate {
+    fn tagged(self,tag:u32)->String;
+}
+impl<E:std::fmt::Display> Annotate for E {
+    fn tagged(self,tag:u32)->String {format!("{tag}: {self}")}
+}
+impl<X,E:std::fmt::Display> Context<X> for Result<X,E> {
+    fn context(self, tag:u32)->Result<X,String>{
+        match self {
+            Ok(value) => Ok(value),
+            Err(reason) => Err(reason.tagged(tag)),
+        }
+    }
+}
+"#;
+
+#[test]
+fn verify_both_branches_of_a_result_adapter() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = inputs(tmp.path(), MATCH, CALLER)?;
+    generate(tmp.path(), &g, &Resolver::new(&g)?)?;
+    for edit in [
+        MATCH.replace("Ok(value),", "Ok(std::convert::identity(value)),"),
+        MATCH.replace("Ok(value),", "Err(String::new()),"),
+        MATCH.replace("Err(reason.tagged(tag)),", "Err(reason.tagged(tag+1)),"),
+        MATCH.replace("match self {", "match self.map(|v|v) {"),
+        MATCH.replace("Ok(value) =>", "Ok(value) if tag>0 => Ok(value), Ok(value) =>"),
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let g = inputs(tmp.path(), &edit, CALLER)?;
+        let error = generate(tmp.path(), &g, &Resolver::new(&g)?).unwrap_err();
+        ensure!(format!("{error:#}").contains("unchecked exit status adapter"), "{error:#}");
+    }
+    Ok(())
+}
+
+#[test]
+fn reproduce_native_provider_and_bind_the_checked_method_to_its_file() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let package = "demo_context";
+    let full = [
+        include_str!("../../fixtures/reach/raw_views/lib.rs"),
+        include_str!("../../fixtures/reach/callbacks.rs"),
+        include_str!("../../fixtures/reach/dyn_deref.rs"),
+        "mod adapter; pub use adapter::Context;",
+    ]
+    .join("\n");
+    let g = inputs(root, &full, CALLER)?;
+    let src = &g[package].src;
+    fs::write(src.join("handles.rs"), include_str!("../../fixtures/reach/raw_views/handles.rs"))?;
+    fs::write(src.join("adapter.rs"), MATCH)?;
+    let r = Resolver::new(&g)?;
+    let (label, changes) = emit::generate(root, package, &g[package], &BTreeMap::new(), &r)?;
+    let dir = root.join(label.trim_start_matches("//"));
+    ensure!(changes.iter().any(|e| e["rule"] == "checked Result adapters"));
+    ensure!(dir.join("src/__rattle_callback.rt").is_file());
+    let mut labels = BTreeMap::from([(package.into(), label)]);
+    let n = provider::validate(root, package, &labels, &Resolver::new(&g)?)?;
+    ensure!(n.len() == 1);
+    emit::generate(root, "caller", &g["caller"], &labels, &r)?;
+    // A self-consistently re-hashed package must still reproduce the
+    // compiler-checked original. Even an unrelated changed module fails.
+    for relative in ["src/adapter.rs", "src/__rattle_callback.rt", "command-results.json"] {
+        let copy = tempfile::tempdir_in(root)?;
+        let changed = copy.path().join("unit");
+        fs::create_dir(&changed)?;
+        for item in fs::read_dir(&dir)? {
+            let item = item?;
+            let dst = changed.join(item.file_name());
+            if item.file_type()?.is_dir() {
+                emit::copy(&item.path(), &dst)?;
+            } else {
+                fs::copy(item.path(), &dst)?;
+            }
+        }
+        let file = changed.join(relative);
+        if relative.ends_with(".json") {
+            fs::remove_file(file)?;
+        } else {
+            let mut text = fs::read_to_string(&file)?;
+            if relative.ends_with(".rs") {
+                text = text.replace("Ok(value),", "Err(String::new()),");
+            } else {
+                text.push_str("\n// changed\n");
+            }
+            fs::write(&file, text)?;
+        }
+        let new = format!("//bald_translated/{}/{package}", emit::hash(&changed)?);
+        let dst = root.join(new.trim_start_matches("//"));
+        fs::create_dir_all(dst.parent().unwrap())?;
+        fs::rename(changed, &dst)?;
+        labels.insert(package.into(), new);
+        let e = provider::validate(root, package, &labels, &Resolver::new(&g)?).unwrap_err();
+        ensure!(format!("{e:#}").contains("adapter replay changed"), "{e:#}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "compares successful and failed process creation through a matched adapter on Linux"]
+fn compare_matched_success_and_failure() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let graph = inputs(tmp.path(), MATCH, CALLER)?;
+    let r = Resolver::new(&graph)?;
+    let (root, _) = crate::staging::workspace()?;
+    let label = generate(&root, &graph, &r)?;
+    let client = CLIENT.replace(
+        "fn main() {",
+        r#"fn main() {
+        let error = caller::interpret(Path::new("/dev/null/no-command"), &[]).unwrap_err();
+        assert!(error.starts_with("42: "), "wrong annotation");
+    "#,
+    );
+    crate::compare::fixture::rust_graph_client(&graph, &r, "caller", &client, EXPECTED)?;
+    crate::compare::fixture::native_c_client(&root, &label, &client, EXPECTED)
+}
+
 #[test]
 fn track_status_results_and_local_handoffs() -> Result<()> {
     let temp = tempfile::tempdir()?;

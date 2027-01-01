@@ -842,6 +842,11 @@ fn generate_once(
     let owner = crate::cow_owner::candidate(&records);
     let deref = crate::dyn_views::candidate(&records);
     let pointer_overlay = raw.is_some() || callbacks.is_some();
+    let result_adapters = if pointer_overlay {
+        crate::command::provider::Checked::capture(&src, &id, p, resolver, &records)?
+    } else {
+        Default::default()
+    };
     if owner || deref {
         ensure!(
             (!pointer_overlay || (deref && !p.deps.iter().any(|dep| bindings.contains_key(dep))))
@@ -1081,6 +1086,7 @@ fn generate_once(
         ("", String::new(), String::new())
     };
     crate::identity::finalize(&src, &id, p, &changes)?;
+    changes.extend(result_adapters.finish(&src)?);
     if let Some((index, verified)) = descriptors {
         changes[index]["projected_constants"] = json!(verified.recheck(&src, &id, p, resolver)?);
     }
