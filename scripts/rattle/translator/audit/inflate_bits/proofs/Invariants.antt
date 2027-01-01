@@ -1,0 +1,62 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_bits.crate.given as given
+from Rattle.inflate_bits.specs use needed, loaded, Sync, Eligible, Window, Answers, consumed, stream, stored
+from native.List use length, get_or
+from Prim.Native.Nat use ◌%◌, ◌/◌, ◌^◌, ℕ, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-BitReader-a-need_bits {𝓁} : given.impl-BitReader-a-need_bits-given {𝓁, _}
+impl-BitReader-a-need_bits = record {
+    loop-self = λ now.
+        let r = now.args.self.old in
+        let s = now.self.old in
+        let used = s.ptr - r.ptr in
+        (r.ptr ≤ s.ptr) × (s.ptr ≤ s.end) × (s.end ≡ r.end) × (s.bytes ≡ r.bytes)
+        × (used ≤ needed r.bits_used now.n)
+        × (s.bits_used ≡ r.bits_used + 8 * used)
+        × s.bit_buffer ≡ loaded r.bytes.now r.ptr r.bits_used r.bit_buffer used;
+    loop-self-measure = λ now. now.self.end - now.self.ptr;
+}
+
+abbrev pub impl-BitReader-a-start_sync_search {𝓁} : given.impl-BitReader-a-start_sync_search-given {𝓁, _}
+impl-BitReader-a-start_sync_search = record {
+    loop-self = λ now.
+        let r = now.args.self.old in
+        let s = now.self.old in
+        (s.ptr ≡ r.ptr) × (s.end ≡ r.end) × (s.bytes ≡ r.bytes)
+        × (s.bits_used + 8 * now.len + r.bits_used % 8 ≡ r.bits_used)
+        × (s.bits_used % 8 ≡ 0)
+        × (s.bit_buffer ≡ r.bit_buffer / 2 ^ (r.bits_used % 8 + 8 * now.len))
+        × Sync now.buf r.bit_buffer r.bits_used now.len;
+    loop-self-measure = λ now. now.self.bits_used;
+}
+
+abbrev pub impl-BitReader-a-2-codes {𝓁} : given.impl-BitReader-a-2-codes-given {𝓁, _}
+impl-BitReader-a-2-codes = record {
+    loop-i = λ now.
+        let r = now.args.self.old in
+        let s = now.self.old in
+        let widths = now.widths.now in
+        let n = consumed widths now.i in
+        let x = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+        (now.i ≤ length widths) × (r.ptr ≤ s.ptr) × (s.ptr ≤ r.end)
+        × (s.end ≡ r.end) × (s.bytes ≡ r.bytes)
+        × (8 * s.ptr + r.bits_used ≡ 8 * r.ptr + n + s.bits_used)
+        × Window r.bytes.now (x / 2 ^ n) s.ptr s.bits_used s.bit_buffer (stored widths now.i)
+        × Answers x widths now.args.output.old now.output.old now.i
+        × Eligible widths r.ptr r.bits_used r.end now.i;
+    loop-i-measure = λ now. length now.widths - now.i;
+}
+
+abbrev pub exercise {𝓁} : given.exercise-given {𝓁, _}
+exercise = record {
+    loop-v = λ now. (now.r.ptr ≤ now.r.end) × (now.r.end ≡ length now.r.bytes.now)
+        × now.r.end ≡ length now.visible.now;
+    loop-checked = λ now.
+        (now.checked ≤ length now.widths.now)
+        × ((i : ℕ) → i < now.checked → get_or now.widths.now i 0 ≤ 56);
+    loop-op = λ now.
+        (now.r.ptr ≤ now.r.end) × (now.r.end ≡ length now.r.bytes.now)
+        × now.r.end ≡ length now.visible.now;
+}

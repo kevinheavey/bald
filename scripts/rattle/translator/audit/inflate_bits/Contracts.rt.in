@@ -1,0 +1,229 @@
+// new
+        ensures state {
+            result.ptr ≡ 0 × result.end ≡ length slice.now × result.bytes ≡ slice
+            × result.bit_buffer ≡ 0 × result.bits_used ≡ 0
+        }
+
+// update_slice
+        ensures reset {
+            self.new.ptr ≡ 0 × self.new.end ≡ length slice.now × self.new.bytes ≡ slice
+            × self.new.bit_buffer ≡ self.old.bit_buffer × self.new.bits_used ≡ self.old.bits_used
+        }
+
+// advance
+        requires { self.old.ptr ≤ self.old.end × self.old.end ≡ length self.old.bytes.now }
+        requires { self.old.ptr + bytes < 18446744073709551616 }
+        ensures {
+            self.new.ptr ≡ min (self.old.ptr + bytes) self.old.end
+            × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.bit_buffer ≡ self.old.bit_buffer × self.new.bits_used ≡ self.old.bits_used
+        }
+
+// as_slice
+        requires { self.now.ptr ≤ self.now.end × self.now.end ≡ length self.now.bytes.now }
+        ensures { result.now ≡ drop self.now.ptr self.now.bytes.now }
+
+// bytes_remaining
+        requires { self.now.ptr ≤ self.now.end }
+        ensures { result + self.now.ptr ≡ self.now.end }
+
+// bits_in_buffer
+        ensures { result ≡ self.now.bits_used }
+
+// hold
+        ensures { result ≡ self.now.bit_buffer }
+
+// bytes_remaining_including_buffer
+        requires { self.now.ptr ≤ self.now.end × self.now.end ≡ length self.now.bytes.now }
+        requires { self.now.end - self.now.ptr + self.now.bits_used / 8 < 18446744073709551616 }
+        ensures { result + self.now.ptr ≡ self.now.end + self.now.bits_used / 8 }
+
+// init_bits
+        ensures {
+            self.new.ptr ≡ self.old.ptr × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.bit_buffer ≡ 0 × self.new.bits_used ≡ 0
+        }
+
+// refill
+        requires { self.old.ptr + 8 ≤ self.old.end × self.old.end ≡ length self.old.bytes.now }
+        requires { self.old.bits_used < 64 }
+        ensures cursor {
+            self.new.bytes ≡ self.old.bytes × self.new.end ≡ self.old.end
+            × self.new.ptr ≡ self.old.ptr + (63 - self.old.bits_used) / 8
+            × self.new.bits_used ≡ 56 + self.old.bits_used % 8
+            × self.new.ptr * 8 + self.old.bits_used ≡ self.old.ptr * 8 + self.new.bits_used
+        }
+        ensures word {
+            let read = specs.word self.old.bytes.now self.old.ptr in
+            self.new.bit_buffer ≡ bit_or self.old.bit_buffer ((read * 2 ^ self.old.bits_used) % 2 ^ 64)
+        }
+
+// bits
+        requires { n < 64 }
+        ensures fixed { self.new ≡ self.old }
+        ensures low { result ≡ self.old.bit_buffer % 2 ^ n }
+
+// drop_bits
+        requires { n < 64 × n ≤ self.old.bits_used }
+        ensures {
+            self.new.ptr ≡ self.old.ptr × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.bits_used + n ≡ self.old.bits_used
+            × self.new.bit_buffer ≡ self.old.bit_buffer / 2 ^ n
+        }
+
+// next_byte_boundary
+        ensures aligned {
+            self.new.ptr ≡ self.old.ptr × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.bits_used ≡ self.old.bits_used / 8 * 8
+            × self.new.bit_buffer ≡ self.old.bit_buffer / 2 ^ (self.old.bits_used % 8)
+        }
+
+// return_unused_bytes
+        requires { self.old.bits_used / 8 ≤ self.old.ptr }
+        ensures cursor {
+            self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.ptr + self.old.bits_used / 8 ≡ self.old.ptr
+            × self.new.bits_used ≡ self.old.bits_used % 8
+            × self.new.ptr * 8 + self.old.bits_used ≡ self.old.ptr * 8 + self.new.bits_used
+        }
+        ensures residue { self.new.bit_buffer ≡ self.old.bit_buffer % 2 ^ (self.old.bits_used % 8) }
+
+// prime
+        requires {
+            bits < 64 × self.old.bits_used < 64 × bits + self.old.bits_used ≤ 64
+            × self.old.bit_buffer < 2 ^ self.old.bits_used
+        }
+        ensures {
+            self.new.ptr ≡ self.old.ptr × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
+            × self.new.bits_used ≡ self.old.bits_used + bits
+            × self.new.bit_buffer ≡ self.old.bit_buffer + value % 2 ^ bits * 2 ^ self.old.bits_used
+            × self.new.bit_buffer < 2 ^ self.new.bits_used
+        }
+
+// pull_byte
+        requires {
+            self.old.ptr ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × self.old.bits_used < 64
+        }
+        ensures empty {
+            self.old.ptr ≡ self.old.end → result ≡ Err types.ReturnCode.Ok × self.new ≡ self.old
+        }
+        ensures got {
+            let r = self.old in
+            let byte = get_or r.bytes.now r.ptr 0 in
+            r.ptr < r.end → result ≡ Ok byte
+                × self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+                × self.new.ptr ≡ r.ptr + 1 × self.new.bits_used ≡ r.bits_used + 8
+                × self.new.bit_buffer ≡ specs.append_byte r.bit_buffer r.bits_used byte
+        }
+
+// need_bits
+        requires {
+            self.old.ptr ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × n ≤ 64
+        }
+        ensures read {
+            let r = self.old in
+            let read = min (r.end - r.ptr) (specs.needed r.bits_used n) in
+            self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+            × self.new.ptr ≡ r.ptr + read × self.new.bits_used ≡ r.bits_used + 8 * read
+            × self.new.bit_buffer ≡ specs.loaded r.bytes.now r.ptr r.bits_used r.bit_buffer read
+        }
+        ensures status {
+            let r = self.old in
+            let want = specs.needed r.bits_used n in
+            (r.ptr + want ≤ r.end → result ≡ Ok tt)
+            × (r.end < r.ptr + want → result ≡ Err types.ReturnCode.Ok)
+        }
+
+// fast
+        requires {
+            self.old.ptr + 8 ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × self.old.bits_used < 8 × self.old.bit_buffer < 2 ^ self.old.bits_used × n ≤ 56
+        }
+        ensures cursor {
+            let r = self.old in
+            let need = specs.needed r.bits_used n in
+            self.new.ptr ≡ r.ptr + need × self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+            × self.new.bits_used + n ≡ r.bits_used + 8 * need × self.new.bits_used < 8
+        }
+        ensures values {
+            let r = self.old in
+            let need = specs.needed r.bits_used n in
+            let exact = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer need in
+            result ≡ exact % 2 ^ n × self.new.bit_buffer ≡ exact / 2 ^ n
+            × self.new.bit_buffer < 2 ^ self.new.bits_used
+        }
+
+// slow
+        requires {
+            self.old.ptr ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × self.old.bits_used < 8 × self.old.bit_buffer < 2 ^ self.old.bits_used × n ≤ 56
+        }
+        ensures cursor {
+            let r = self.old in
+            let need = specs.needed r.bits_used n in
+            let got = min (r.end - r.ptr) need in
+            self.new.ptr ≡ r.ptr + got × self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+            × (r.ptr + need ≤ r.end → self.new.bits_used + n ≡ r.bits_used + 8 * need × self.new.bits_used < 8)
+            × (r.end < r.ptr + need → self.new.bits_used ≡ r.bits_used + 8 * got)
+        }
+        ensures values {
+            let r = self.old in
+            let need = specs.needed r.bits_used n in
+            let got = min (r.end - r.ptr) need in
+            let exact = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer got in
+            (r.ptr + need ≤ r.end → result ≡ Ok (exact % 2 ^ n) × self.new.bit_buffer ≡ exact / 2 ^ n)
+            × (r.end < r.ptr + need → result ≡ Err types.ReturnCode.Ok × self.new.bit_buffer ≡ exact)
+            × self.new.bit_buffer < 2 ^ self.new.bits_used
+        }
+
+// start_sync_search
+        requires { self.old.bits_used < 40 }
+        ensures {
+            let r = self.old in
+            self.new.ptr ≡ r.ptr × self.new.end ≡ r.end × self.new.bytes ≡ r.bytes
+            × self.new.bits_used ≡ 0 × self.new.bit_buffer ≡ r.bit_buffer / 2 ^ r.bits_used
+            × result.1 ≡ r.bits_used / 8
+            × specs.Sync result.0 r.bit_buffer r.bits_used result.1
+        }
+
+// read
+        requires {
+            self.old.ptr ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × self.old.bits_used ≡ 0
+        }
+        ensures {
+            let r = self.old in
+            let n = min (length buf.old) (r.end - r.ptr) in
+            result ≡ Ok n × self.new.ptr ≡ r.ptr + n
+            × self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+            × self.new.bits_used ≡ 0 × self.new.bit_buffer ≡ r.bit_buffer
+            × buf.new ≡ take n (drop r.ptr r.bytes.now) ++ drop n buf.old
+        }
+
+// codes
+        requires {
+            self.old.ptr + 15 ≤ self.old.end × self.old.end ≡ length self.old.bytes.now
+            × self.old.bits_used < 8 × self.old.bit_buffer < 2 ^ self.old.bits_used
+            × length widths.now ≡ length output.old
+            × ((i : ℕ) → i < length widths.now → get_or widths.now i 0 ≤ 56)
+        }
+        ensures cursor {
+            let r = self.old in
+            let n = specs.consumed widths.now result in
+            let need = specs.needed r.bits_used n in
+            self.new.ptr ≡ r.ptr + need × self.new.bytes ≡ r.bytes × self.new.end ≡ r.end
+            × self.new.bits_used + n ≡ r.bits_used + 8 * need × self.new.bits_used < 8
+            × result ≤ length widths.now × self.new.ptr ≤ r.end
+            × (result < length widths.now → r.end < self.new.ptr + 15)
+            × specs.Eligible widths.now r.ptr r.bits_used r.end result
+        }
+        ensures values {
+            let r = self.old in
+            let x = specs.stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+            let n = specs.consumed widths.now result in
+            specs.Answers x widths.now output.old output.new result
+            × self.new.bit_buffer ≡ x / 2 ^ n % 2 ^ self.new.bits_used
+            × self.new.bit_buffer < 2 ^ self.new.bits_used
+        }

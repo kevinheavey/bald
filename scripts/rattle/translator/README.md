@@ -503,6 +503,21 @@ The stock Rattle harness uses the original QuickCheck macro and property bodies.
 
 The audit checks names and expected panics against all 86 upstream release tests. Each stock harness test runs twice in its own process. The private test dependencies remove the unresolved test macros. Both the library and test configuration still have 14 foreign calls at strict checking, so these comparisons are unproved.
 
+### Exact DEFLATE bit consumption and lookahead
+
+Using the selected zlib-rs release report above, run
+
+```sh
+python3 -B audit/test_inflate_bits.py
+python3 -B audit/inflate_bits.py "$codec"
+```
+
+The [reader audit](audit/inflate_bits.py) first checks the full library proof diagnostics. It takes the same digest-checked `inflate/bitreader.rs` from the original Rust, Rust control and generated Rattle packages and appends fixture accessors only to private copies. A separate [indexed projection](audit/inflate_bits_source.py) carries the source slice along with two offsets, reads eight bytes through `u64::from_le_bytes` and copies to an exclusive slice in the body of `Read`. It omits the raw pointer getters. Neither pointer provenance nor equivalence of address arithmetic follows from the indexed proof.
+
+The [contracts](audit/inflate_bits/Contracts.rt.in) cover 19 reader operations and three [compositions](audit/inflate_bits/compare.rs). The [proofs](audit/inflate_bits/proofs/Lib.antt) account for speculative bits above the reported count and prove that OR-ing the repeated bytes into the register is sound. With a clean sub-byte buffer, requests through 56 bits have the same value, position and residual bits on the slow and fast paths when the latter has eight available bytes. Short reads retain all bytes pulled and distinguish `Err(ReturnCode::Ok)` from success. The individual `need_bits` contract extends to 64-bit requests and specifies the actual truncated shifts. Sync search covers initial counts below 40, which is the limit imposed by its four-byte output.
+
+A [stream specification](audit/inflate_bits/specs/Lib.antt) indexes a single unbounded little-endian integer by the sum of the requested widths. The loop starts with the fast inflater’s 15-byte guard and uses the pre-refill word when it holds enough bits. The result covers every output code, the exact maximal prefix processed under that guard, untouched output, unused whole bytes returned and the remaining low bits. The widths are inputs. This theorem does not verify Huffman lookup, match decoding or the full inflate state machine. Inspecting the strict x86-64-v3 executable checks the full-word BMI2 shift. The [Python model](audit/inflate_bits_cases.py) compares every step in both Rust builds, the unproved raw translation and the strict executable twice. The audit rejects eleven private mutations and requires the original verdict and bytes after restoration.
+
 ### Parallel compression, decompression and compressed sections
 
 The [focused client](audit/shards.py) needs GNU/Linux x86-64, four available CPUs, system `libzstd.so.1` for an independent oracle, the release Cargo caches and the ruzstd corpus described below. Resolve each report before the next run changes a selection link.

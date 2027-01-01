@@ -1,0 +1,56 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌%◌, ◌/◌, suc, zero, bit_or, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+from std.List use List, ◌∷◌
+from native.List use length, take, drop, get_or
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word bytes pos = of_little_endian (drop pos (take (pos + 8) bytes))
+
+abbrev pub needed : ℕ → ℕ → ℕ
+needed b n = (n - b + 7) / 8
+
+abbrev pub append_byte : ℕ → ℕ → ℕ → ℕ
+append_byte h b byte = bit_or h ((byte * 2 ^ b) % 2 ^ 64)
+
+abbrev pub loaded : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+loaded bytes p b h zero = h
+loaded bytes p b h (suc i) =
+    append_byte (loaded bytes p b h i) (b + 8 * i) (get_or bytes (p + i) 0)
+
+abbrev pub prefix : List ℕ → ℕ → ℕ → ℕ
+prefix xs p i = of_little_endian (take i (drop p xs))
+
+abbrev pub packed : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+packed xs p b h i = h + prefix xs p i * 2 ^ b
+
+abbrev pub Sync : List ℕ → ℕ → ℕ → ℕ → Type 0
+Sync buf h b n =
+    ((i : ℕ) → i < n → get_or buf i 0 ≡ h / 2 ^ (b % 8 + 8 * i) % 256)
+    × ((i : ℕ) → n ≤ i → i < 4 → get_or buf i 0 ≡ 0)
+
+-- Mathematical remaining stream (low bits first) with no lookahead limit.
+abbrev pub stream : List ℕ → ℕ → ℕ → ℕ → ℕ
+stream xs p b h = h + of_little_endian (drop p xs) * 2 ^ b
+
+abbrev pub consumed : List ℕ → ℕ → ℕ
+consumed widths zero = 0
+consumed widths (suc i) = consumed widths i + get_or widths i 0
+
+abbrev pub Answers : ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+Answers x widths initial out n =
+    ((i : ℕ) → i < n →
+        get_or out i 0 ≡ x / 2 ^ consumed widths i % 2 ^ get_or widths i 0)
+    × ((i : ℕ) → n ≤ i → i < length initial → get_or out i 0 ≡ get_or initial i 0)
+
+-- t includes any speculative high bits not counted in b.
+abbrev pub Window : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Window xs x p b h t =
+    (b ≤ t) × (t ≤ 64) × (b < 64) × (h ≡ x % 2 ^ t)
+    × x / 2 ^ b ≡ of_little_endian (drop p xs)
+
+abbrev pub stored : List ℕ → ℕ → ℕ
+stored widths i = 64 - get_or (0 ∷ widths) i 0
+
+abbrev pub Eligible : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Eligible ws p b end i = (j : ℕ) → j < i → p + needed b (consumed ws j) + 15 ≤ end

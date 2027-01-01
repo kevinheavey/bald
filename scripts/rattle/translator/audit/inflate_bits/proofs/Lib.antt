@@ -1,0 +1,424 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.inflate_bits.crate.needs as needs
+from Rattle.inflate_bits.specs use prefix, packed, loaded, append_byte, word, needed, Sync,
+    Window, stream, consumed, stored, Answers
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from RattleGenerated.Prelude use bit_xor, bit_or
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
+from native.List use take_of_length-le, drop, lengths, get_elem?-eq-get_or, take-append-drop,
+    drop-drop, elements, get_or-replicate, set, drop-take, length, take, take-suc, length-take_of_le,
+    get_or-drop, get_elem?, get_or, take-add
+from native.Bits use bit_xor_comm, bit_xor-two-pow-sub-one, bit_not_of_lt, bit_and-bit_not-two-pow-sub-one,
+    bit_or-add-bit_and, bit_or-bit_and_self, bit_or_assoc, bit_and-two-pow-sub-one, bit_or_comm,
+    mul-two-pow-bit_or, bit_or-mod-two-pow
+from native.Nat use div-lt_iff_lt-mul, one-le-pow, pow-le-pow_right, pow-add, mod-lt, mul-le-mul_right,
+    add-mul, dvd-mul_left, mod-mod_of_dvd, div-div-eq-div-mul, add-mul-div_right, div-add-mod',
+    add-mul-mod_self_right
+from std.Path use ◌≡◌, refl
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+
+pub impl-BitReader-a-as_slice-returns {𝓁} : needs.impl-BitReader-a-as_slice-returns-goal {𝓁}
+impl-BitReader-a-as_slice-returns k =
+    let x = k.args.self.now in
+    grind (lengths, take_of_length-le x.bytes.now {i = x.ptr + k.bytes_remaining-len.result} (grind lengths))
+
+advance : (b : ℕ) → b < 64 → bit_xor 63 b ≡ 63 - b
+advance b h = grind (bit_xor_comm 63 b, bit_xor-two-pow-sub-one 6 b, bit_not_of_lt 6 b h)
+
+count : (b : ℕ) → b < 64 → bit_or b 56 ≡ 56 + b % 8
+count b h = grind (bit_and-bit_not-two-pow-sub-one 6 3 b h, bit_or-add-bit_and b 56)
+
+pub impl-BitReader-a-refill-returns-clause-cursor {𝓁} : needs.impl-BitReader-a-refill-returns-clause-cursor-goal {𝓁}
+impl-BitReader-a-refill-returns-clause-cursor k =
+    let b = k.args.self.old.bits_used in
+    grind (advance b grind, count b grind)
+
+pub impl-BitReader-a-refill-returns-clause-word {𝓁} : needs.impl-BitReader-a-refill-returns-clause-word-goal {𝓁}
+impl-BitReader-a-refill-returns-clause-word k = grind (lengths, k.from_le_bytes-read.ensures.value.0)
+
+positive : (n : ℕ) → 0 < 2 ^ n
+positive n = one-le-pow n 2 omega
+
+limit : (n bound : ℕ) → n ≤ bound → 2 ^ n ≤ 2 ^ bound
+limit n bound h = pow-le-pow_right {n = 2} omega h
+
+shift : (n : ℕ) → n < 64 → (1 * 2 ^ n) % 2 ^ 64 ≡ 2 ^ n
+shift n h = grind (limit n 63 omega)
+
+pub impl-BitReader-a-next_byte_boundary-returns-clause-aligned {𝓁} : needs.impl-BitReader-a-next_byte_boundary-returns-clause-aligned-goal {𝓁}
+impl-BitReader-a-next_byte_boundary-returns-clause-aligned k =
+    grind (bit_and-two-pow-sub-one 3 k.args.self.old.bits_used)
+
+pub impl-BitReader-a-bits-sub-lowest_n_bits-allowed {𝓁} : needs.impl-BitReader-a-bits-sub-lowest_n_bits-allowed-goal {𝓁}
+impl-BitReader-a-bits-sub-lowest_n_bits-allowed k h = grind (shift k.args.n grind, positive k.args.n)
+
+pub impl-BitReader-a-bits-returns-clause-low {𝓁} : needs.impl-BitReader-a-bits-returns-clause-low-goal {𝓁}
+impl-BitReader-a-bits-returns-clause-low k =
+    grind (shift k.args.n grind, bit_and-two-pow-sub-one k.args.n k.args.self.old.bit_buffer)
+
+pub impl-BitReader-a-return_unused_bytes-returns-clause-residue {𝓁} : needs.impl-BitReader-a-return_unused_bytes-returns-clause-residue-goal {𝓁}
+impl-BitReader-a-return_unused_bytes-returns-clause-residue k =
+    let n = k.args.self.old.bits_used % 8 in
+    grind (shift n grind, bit_and-two-pow-sub-one n k.args.self.old.bit_buffer)
+
+fit : (old b v n : ℕ) → old < 2 ^ b → old + v % 2 ^ n * 2 ^ b < 2 ^ (b + n)
+fit old b v n h =
+    let value = v % 2 ^ n in
+    let smaller : value + 1 ≤ 2 ^ n = omega (mod-lt v (positive n)) in
+    grind (mul-le-mul_right (2 ^ b) smaller, add-mul value 1 (2 ^ b), pow-add 2 n b)
+
+pub impl-BitReader-a-prime-sub-allowed {𝓁} : needs.impl-BitReader-a-prime-sub-allowed-goal {𝓁}
+impl-BitReader-a-prime-sub-allowed k h = grind (shift k.args.bits grind, positive k.args.bits)
+
+pub impl-BitReader-a-prime-add-bit_buffer-allowed {𝓁} : needs.impl-BitReader-a-prime-add-bit_buffer-allowed-goal {𝓁}
+impl-BitReader-a-prime-add-bit_buffer-allowed k h =
+    let n = k.args.bits in
+    let v = k.args.value in
+    let b = k.args.self.old.bits_used in
+    grind (shift n grind, bit_and-two-pow-sub-one n v, fit k.args.self.old.bit_buffer b v n grind, limit (b + n) 64 grind)
+
+pub impl-BitReader-a-prime-returns {𝓁} : needs.impl-BitReader-a-prime-returns-goal {𝓁}
+impl-BitReader-a-prime-returns k =
+    let n = k.args.bits in
+    let v = k.args.value in
+    let b = k.args.self.old.bits_used in
+    grind (shift n grind, bit_and-two-pow-sub-one n v, fit k.args.self.old.bit_buffer b v n grind, limit (b + n) 64 grind)
+
+pub impl-BitReader-a-pull_byte-returns-clause-got {𝓁} : needs.impl-BitReader-a-pull_byte-returns-clause-got-goal {𝓁}
+impl-BitReader-a-pull_byte-returns-clause-got k ok =
+    let r = k.args.self.old in
+    grind (get_elem?-eq-get_or r.bytes.now 0 {n = r.ptr} grind)
+
+empty : (xs : List ℕ) (p b h : ℕ) → loaded xs p b h 0 ≡ h
+empty xs p b h = refl
+
+more : (xs : List ℕ) (p b h i : ℕ) → loaded xs p b h (suc i) ≡
+    append_byte (loaded xs p b h i) (b + 8 * i) (get_or xs (p + i) 0)
+more xs p b h i = refl
+
+pub impl-BitReader-a-need_bits-loop-self-init {𝓁} : needs.impl-BitReader-a-need_bits-loop-self-init-goal {𝓁}
+impl-BitReader-a-need_bits-loop-self-init k =
+    let r = k.args.self.old in
+    grind (empty r.bytes.now r.ptr r.bits_used r.bit_buffer)
+
+pub impl-BitReader-a-need_bits-loop-self-preserved {𝓁} : needs.impl-BitReader-a-need_bits-loop-self-preserved-goal {𝓁}
+impl-BitReader-a-need_bits-loop-self-preserved k =
+    let r = k.args.self.old in
+    let step = k.loop-self.self.ptr - r.ptr in
+    grind (more r.bytes.now r.ptr r.bits_used r.bit_buffer step)
+
+-- Little-endian words preserve the earlier bytes at the low end.
+join_bytes : (xs ys : List ℕ) → of_little_endian (xs ++ ys) ≡
+    of_little_endian xs + of_little_endian ys * 2 ^ (8 * length xs)
+join_bytes [] ys = grind
+join_bytes (x ∷ xs) ys =
+    let n = 8 * length xs in
+    grind (join_bytes xs ys, pow-add 2 n 8)
+
+add_byte : (xs : List ℕ) (p b h i : ℕ) → p + i < length xs →
+    packed xs p b h (suc i) ≡ packed xs p b h i + get_or xs (p + i) 0 * 2 ^ (b + 8 * i)
+add_byte xs p b h i enough =
+    let ys = drop p xs in
+    let low = take i ys in
+    let v = get_or ys i 0 in
+    grind (lengths, take-suc ys i 0 (grind lengths), get_or-drop p xs i 0,
+           join_bytes low [ v ], pow-add 2 b (8 * i))
+
+abbrev Bytes : List ℕ → Type 0
+Bytes xs = (i x : ℕ) → get_elem? xs i ≡ some x → x < 256
+
+prefix_bound : (xs : List ℕ) (p b h i : ℕ) → Bytes xs → h < 2 ^ b → p + i ≤ length xs →
+    packed xs p b h i < 2 ^ (b + 8 * i)
+prefix_bound xs p b h zero valid small enough = grind
+prefix_bound xs p b h (suc i) valid small enough =
+    let prev = prefix_bound xs p b h i valid small omega in
+    let n = b + 8 * i in
+    let y = get_or xs (p + i) 0 in
+    let size = valid (p + i) y (get_elem?-eq-get_or xs 0 omega) in
+    grind (add_byte xs p b h i omega, fit (packed xs p b h i) n y 8 prev)
+
+append_exact : (h b v : ℕ) → h < 2 ^ b → b + 8 ≤ 64 → v < 256 →
+    append_byte h b v ≡ h + v * 2 ^ b
+append_exact h b v clean bound byte =
+    grind (fit h b v 8 clean, limit (b + 8) 64 bound, bit_or_comm h (v * 2 ^ b),
+           mul-two-pow-bit_or b v h clean)
+
+loaded_exact : (xs : List ℕ) (p b h i : ℕ) → Bytes xs → h < 2 ^ b →
+    p + i ≤ length xs → b + 8 * i ≤ 64 → loaded xs p b h i ≡ packed xs p b h i
+loaded_exact xs p b h zero valid clean enough bound = grind (empty xs p b h)
+loaded_exact xs p b h (suc i) valid clean enough bound =
+    let y = get_or xs (p + i) 0 in
+    let size = valid (p + i) y (get_elem?-eq-get_or xs 0 omega) in
+    let small = prefix_bound xs p b h i valid clean omega in
+    grind (more xs p b h i, add_byte xs p b h i omega,
+           loaded_exact xs p b h i valid clean omega omega,
+           append_exact (packed xs p b h i) (b + 8 * i) y small omega size)
+
+low : (x m n : ℕ) → n ≤ m → x % 2 ^ m % 2 ^ n ≡ x % 2 ^ n
+low x m n le =
+    grind (pow-add 2 (m - n) n, mod-mod_of_dvd (2 ^ n) x (dvd-mul_left (2 ^ n) (2 ^ (m - n))))
+
+residue : (x m n : ℕ) → n ≤ m → (x / 2 ^ n) % 2 ^ (m - n) ≡ x % 2 ^ m / 2 ^ n
+residue x m n le =
+    let a = 2 ^ n in
+    let b = 2 ^ (m - n) in
+    let d = 2 ^ m in
+    let q = x / d in
+    let r = x % d in
+    grind (pow-add 2 n (m - n), div-div-eq-div-mul x a b,
+           div-add-mod' x d, div-add-mod' (x / a) b, add-mul-div_right r (q * b) (positive n))
+
+shorter : (xs : List ℕ) (p b h i : ℕ) → Bytes xs → h < 2 ^ b → p + 8 ≤ length xs → i ≤ 8 →
+    packed xs p b h 8 % 2 ^ (b + 8 * i) ≡ packed xs p b h i
+shorter xs p b h i valid clean enough le =
+    let rest = drop p xs in
+    let ys = take (8 - i) (drop i rest) in
+    let p1 = packed xs p b h i in
+    let len : length (take i rest) ≡ i = length-take_of_le i rest (grind lengths) in
+    let parts : take 8 rest ≡ take i rest ++ ys = grind (take-add i (8 - i) rest) in
+    let eq : prefix xs p 8 ≡ prefix xs p i + of_little_endian ys * 2 ^ (8 * i) =
+        grind (join_bytes (take i rest) ys) in
+    let repr : packed xs p b h 8 ≡ p1 + of_little_endian ys * 2 ^ (b + 8 * i) =
+        grind (pow-add 2 b (8 * i)) in
+    grind (prefix_bound xs p b h i valid clean omega,
+           add-mul-mod_self_right p1 (of_little_endian ys) (2 ^ (b + 8 * i)))
+
+peek : (xs : List ℕ) (p b h : ℕ) → h < 2 ^ b → b < 8 →
+    bit_or h ((word xs p * 2 ^ b) % 2 ^ 64) ≡ packed xs p b h 8 % 2 ^ 64
+peek xs p b h clean small =
+    let w = word xs p in
+    grind (drop-take p (p + 8) xs, limit b 64 omega, bit_or-mod-two-pow 64 h (w * 2 ^ b),
+           bit_or_comm h (w * 2 ^ b), mul-two-pow-bit_or b w h clean)
+
+residue_bound : (x m n : ℕ) → n ≤ m → x < 2 ^ m → x / 2 ^ n < 2 ^ (m - n)
+residue_bound x m n le small =
+    let bound : 2 ^ (m - n) * 2 ^ n ≡ 2 ^ m = grind (pow-add 2 (m - n) n) in
+    grind (div-lt_iff_lt-mul {x = x} {y = 2 ^ (m - n)} (positive n))
+
+pub impl-BitReader-a-2-fast-returns-clause-values {𝓁} : needs.impl-BitReader-a-2-fast-returns-clause-values-goal {𝓁}
+impl-BitReader-a-2-fast-returns-clause-values k =
+    let r = k.args.self.old in
+    let xs = r.bytes.now in
+    let p = r.ptr in
+    let h = r.bit_buffer in
+    let b = r.bits_used in
+    let n = k.args.n in
+    let i = needed b n in
+    let m = b + 8 * i in
+    let v = packed xs p b h i in
+    let w = k.borrow-refill.new.bit_buffer in
+    let valid = k.ranges.self-bytes-items in
+    let bound : v < 2 ^ m = prefix_bound xs p b h i valid grind grind in
+    let eq : w % 2 ^ m ≡ v =
+        grind (peek xs p b h grind grind, low (packed xs p b h 8) 64 m grind,
+               shorter xs p b h i valid grind grind grind) in
+    grind (residue w m n grind, low w m n grind, residue_bound v m n grind bound)
+
+pub impl-BitReader-a-2-slow-returns-in_err-need_bits-clause-values {𝓁} :
+    needs.impl-BitReader-a-2-slow-returns-in_err-need_bits-clause-values-goal {𝓁}
+impl-BitReader-a-2-slow-returns-in_err-need_bits-clause-values k =
+    let r = k.args.self.old in
+    let i = r.end - r.ptr in
+    let valid = k.ranges.self-bytes-items in
+    grind (loaded_exact r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind grind,
+           prefix_bound r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind)
+
+pub impl-BitReader-a-2-slow-returns-clause-values {𝓁} : needs.impl-BitReader-a-2-slow-returns-clause-values-goal {𝓁}
+impl-BitReader-a-2-slow-returns-clause-values k =
+    let r = k.args.self.old in
+    let n = k.args.n in
+    let i = needed r.bits_used n in
+    let valid = k.ranges.self-bytes-items in
+    let bound = prefix_bound r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind in
+    grind (loaded_exact r.bytes.now r.ptr r.bits_used r.bit_buffer i valid grind grind grind,
+           residue_bound _ (r.bits_used + 8 * i) n grind bound)
+
+pub impl-BitReader-a-start_sync_search-loop-self-init {𝓁} :
+    needs.impl-BitReader-a-start_sync_search-loop-self-init-goal {𝓁}
+impl-BitReader-a-start_sync_search-loop-self-init k =
+    let clear = bit_and-two-pow-sub-one 3 k.args.self.old.bits_used in
+    (grind, grind, grind, grind, grind, grind, (λ i lt. grind, λ i p q. get_or-replicate 0 0 4 q))
+
+next_sync : (buf : List ℕ) (h b n : ℕ) → length buf ≡ 4 → Sync buf h b n → n < 4 →
+    Sync (set buf n (h / 2 ^ (b % 8 + 8 * n) % 256)) h b (n + 1)
+next_sync buf h b n size prev small =
+    (λ i lt. grind (elements, prev.0 i), λ i p q. grind (elements, prev.1 i))
+
+pub impl-BitReader-a-start_sync_search-loop-self-preserved {𝓁} :
+    needs.impl-BitReader-a-start_sync_search-loop-self-preserved-goal {𝓁}
+impl-BitReader-a-start_sync_search-loop-self-preserved k =
+    let b = k.args.self.old.bits_used in
+    let h = k.args.self.old.bit_buffer in
+    let n = k.loop-self.len in
+    let m = b % 8 + 8 * n in
+    grind (div-div-eq-div-mul h (2 ^ m) 256, pow-add 2 m 8,
+           next_sync k.loop-self.buf h b n grind k.loop-self.invariant.6 grind)
+
+pub impl-BitReader-a-read-returns {𝓁} : needs.impl-BitReader-a-read-returns-goal {𝓁}
+impl-BitReader-a-read-returns k =
+    let r = k.args.self.old in
+    grind (lengths, drop-take r.ptr (r.ptr + k.min-number_of_bytes.result) r.bytes.now)
+
+-- Reading the unaligned word and shifting it has the same low 64 bits as
+-- shifting the entire unconsumed suffix, whatever bytes follow that word.
+split_at : (xs : List ℕ) (p i : ℕ) → p + i ≤ length xs →
+    of_little_endian (drop p xs) ≡ prefix xs p i + of_little_endian (drop (p + i) xs) * 2 ^ (8 * i)
+split_at xs p i ok =
+    let ys = drop p xs in
+    grind (take-append-drop i ys, join_bytes (take i ys) (drop i ys), drop-drop i p xs,
+           length-take_of_le i ys (grind lengths))
+
+shifted : (xs : List ℕ) (p b : ℕ) → p + 8 ≤ length xs →
+    (word xs p * 2 ^ b) % 2 ^ 64 ≡ (of_little_endian (drop p xs) * 2 ^ b) % 2 ^ 64
+shifted xs p b ok =
+    let tail = of_little_endian (drop (p + 8) xs) in
+    grind (split_at xs p 8 ok, drop-take p (p + 8) xs,
+           add-mul-mod_self_right (word xs p * 2 ^ b) (tail * 2 ^ b) (2 ^ 64))
+
+absorbs : (x t : ℕ) → bit_or (x % 2 ^ t) x ≡ x
+absorbs x t =
+    grind (bit_or_comm (x % 2 ^ t) x, bit_and-two-pow-sub-one t x, bit_or-bit_and_self x (2 ^ t - 1))
+
+-- Re-reading the same high bits by OR is idempotent. The preceding load
+-- may have left bits in the register above the advertised bit count b.
+lookahead : (x b t : ℕ) → b ≤ t → t ≤ 64 →
+    bit_or (x % 2 ^ t) ((x / 2 ^ b * 2 ^ b) % 2 ^ 64) ≡ x % 2 ^ 64
+lookahead x b t le ok =
+    let y = x / 2 ^ b * 2 ^ b in
+    let z = x % 2 ^ b in
+    let split : bit_or z y ≡ x =
+        grind (bit_or_comm z y, mul-two-pow-bit_or b (x / 2 ^ b) z (mod-lt x (positive b)),
+               div-add-mod' x (2 ^ b)) in
+    let part : (k : ℕ) → b ≤ k → bit_or z (y % 2 ^ k) ≡ x % 2 ^ k = λ k bound.
+        grind (bit_or-mod-two-pow k z y, low x k b bound, limit b k bound, mod-lt x (positive b)) in
+    let reuse : bit_or (y % 2 ^ t) (y % 2 ^ 64) ≡ y % 2 ^ 64 =
+        grind (absorbs (y % 2 ^ 64) t, low y 64 t ok) in
+    grind (bit_or_assoc z (y % 2 ^ t) (y % 2 ^ 64), part t le, part 64 omega)
+
+skip : (xs : List ℕ) (p i : ℕ) → Bytes xs → p + i ≤ length xs →
+    of_little_endian (drop p xs) / 2 ^ (8 * i) ≡ of_little_endian (drop (p + i) xs)
+skip xs p i valid enough =
+    let w = prefix xs p i in
+    let tail = of_little_endian (drop (p + i) xs) in
+    let size : w < 2 ^ (8 * i) = grind (prefix_bound xs p 0 0 i valid grind enough) in
+    grind (split_at xs p i enough, add-mul-div_right w tail (positive (8 * i)),
+           div-lt_iff_lt-mul {x = w} {y = 1} (positive (8 * i)))
+
+stream_ready : (xs : List ℕ) (p b h : ℕ) → b < 8 → h < 2 ^ b →
+    Window xs (stream xs p b h) p b h b
+stream_ready xs p b h ok clean =
+    let tail = of_little_endian (drop p xs) in
+    grind (add-mul-mod_self_right h tail (2 ^ b), add-mul-div_right h tail (positive b),
+           div-lt_iff_lt-mul {x = h} {y = 1} (positive b))
+
+refilled : (xs : List ℕ) (x p b h t : ℕ) → Bytes xs → Window xs x p b h t → p + 8 ≤ length xs →
+    Window xs x (p + (63 - b) / 8) (56 + b % 8)
+        (bit_or h ((word xs p * 2 ^ b) % 2 ^ 64)) 64
+refilled xs x p b h t valid win enough =
+    let i = (63 - b) / 8 in
+    let value : bit_or h ((word xs p * 2 ^ b) % 2 ^ 64) ≡ x % 2 ^ 64 =
+        grind (shifted xs p b enough, lookahead x b t win.0 win.1) in
+    grind (skip xs p i valid grind, div-div-eq-div-mul x (2 ^ b) (2 ^ (8 * i)),
+           pow-add 2 b (8 * i))
+
+dropped : (xs : List ℕ) (x p b h n : ℕ) → Window xs x p b h 64 → n ≤ b →
+    Window xs (x / 2 ^ n) p (b - n) (h / 2 ^ n) (64 - n)
+dropped xs x p b h n win enough =
+    grind (residue x 64 n grind, pow-add 2 n (b - n), div-div-eq-div-mul x (2 ^ n) (2 ^ (b - n)))
+
+first_code : (ws : List ℕ) → consumed ws 0 ≡ 0
+first_code ws = refl
+
+next_code : (ws : List ℕ) (i : ℕ) → consumed ws (suc i) ≡ consumed ws i + get_or ws i 0
+next_code ws i = refl
+
+next_stored : (ws : List ℕ) (i : ℕ) → stored ws (suc i) ≡ 64 - get_or ws i 0
+next_stored ws i = refl
+
+written : (x : ℕ) (ws initial out : List ℕ) (i : ℕ) →
+    Answers x ws initial out i → i < length out →
+    Answers x ws initial (set out i (x / 2 ^ consumed ws i % 2 ^ get_or ws i 0)) (suc i)
+written x ws initial out i before room =
+    (λ j in_range. grind (elements, before.0 j), λ j p q. grind (elements, before.1 j))
+
+pub impl-BitReader-a-2-codes-loop-i-init {𝓁} : needs.impl-BitReader-a-2-codes-loop-i-init-goal {𝓁}
+impl-BitReader-a-2-codes-loop-i-init k =
+    let r = k.args.self.old in
+    let xs = r.bytes.now in
+    let b = r.bits_used in
+    let h = r.bit_buffer in
+    let zero_bits = first_code k.args.widths.now in
+    let win = stream_ready xs r.ptr b h grind grind in
+    let loaded = refilled xs (stream xs r.ptr b h) r.ptr b h b k.ranges.self-bytes-items win grind in
+    (grind, grind, grind, grind, grind, grind, grind, (λ i ok. grind, λ i p q. refl), λ i lt. grind)
+
+pub impl-BitReader-a-2-codes-sub-allowed {𝓁} : needs.impl-BitReader-a-2-codes-sub-allowed-goal {𝓁}
+impl-BitReader-a-2-codes-sub-allowed k h =
+    let n = k.element-widths.value in
+    grind (shift n grind, positive n)
+
+width : (ws : List ℕ) (i n : ℕ) → ((j : ℕ) → j < length ws → get_or ws j 0 ≤ 56) →
+    i < length ws → get_elem? ws i ≡ some n → (n ≡ get_or ws i 0) × (n ≤ 56)
+width ws i n small ok eq = grind (small i ok, get_elem?-eq-get_or ws 0 ok)
+
+pub impl-BitReader-a-2-codes-bits-output-requires {𝓁} :
+    needs.impl-BitReader-a-2-codes-bits-output-requires-goal {𝓁}
+impl-BitReader-a-2-codes-bits-output-requires k =
+    grind (width k.args.widths.now k.loop-i.i k.element-widths.value k.requires.5 grind k.element-widths.is)
+
+pub impl-BitReader-a-2-codes-drop_bits-requires {𝓁} :
+    needs.impl-BitReader-a-2-codes-drop_bits-requires-goal {𝓁}
+impl-BitReader-a-2-codes-drop_bits-requires k =
+    grind (width k.args.widths.now k.loop-i.i k.element-widths.value k.requires.5 grind k.element-widths.is)
+
+pub impl-BitReader-a-2-codes-returns-clause-values {𝓁} :
+    needs.impl-BitReader-a-2-codes-returns-clause-values-goal {𝓁}
+impl-BitReader-a-2-codes-returns-clause-values k =
+    let r = k.args.self.old in
+    let x = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+    let ws = k.args.widths.now in
+    let i = k.loop-i.i in
+    let y = x / 2 ^ consumed ws i in
+    let b = k.loop-i.self.bits_used % 8 in
+    (grind, grind (low y (stored ws i) b grind), grind (mod-lt k.loop-i.self.bit_buffer (positive b)))
+
+-- Either the prior hold or the refilled word gives the same next code.
+pub impl-BitReader-a-2-codes-loop-i-preserved {𝓁} :
+    needs.impl-BitReader-a-2-codes-loop-i-preserved-goal {𝓁}
+impl-BitReader-a-2-codes-loop-i-preserved k =
+    let r = k.args.self.old in
+    let xs = r.bytes.now in
+    let x = stream xs r.ptr r.bits_used r.bit_buffer in
+    let ws = k.args.widths.now in
+    let i = k.loop-i.i in
+    let s = k.loop-i.self in
+    let z = consumed ws i in
+    let y = x / 2 ^ z in
+    let n = k.element-widths.value in
+    let t = stored ws i in
+    let prior = k.loop-i.invariant.6 in
+    let step = width ws i n k.requires.5 grind k.element-widths.is in
+    let w = k.borrow-refill-2.new in
+    let win : Window xs y w.ptr w.bits_used w.bit_buffer 64 =
+        grind (refilled xs y s.ptr s.bits_used s.bit_buffer t k.ranges.self-bytes-items prior grind) in
+    let state : k.if-bits-n.self ≡ w = grind in
+    let before : n ≤ s.bits_used → s.bit_buffer % 2 ^ n ≡ y % 2 ^ n = λ le. grind (low y t n grind) in
+    let selected : k.if-bits-n.value ≡ y % 2 ^ n =
+        grind (bit_and-two-pow-sub-one n s.bit_buffer, shift n grind, low y 64 n grind,
+               before) in
+    let bytes = k.loop-i.output in
+    let updated = written x ws k.args.output.old bytes i k.loop-i.invariant.7 grind in
+    let nbits = next_code ws i in
+    let cut = dropped xs y w.ptr w.bits_used w.bit_buffer n win grind in
+    let newbits : x / 2 ^ consumed ws (suc i) ≡ y / 2 ^ n =
+        grind (div-div-eq-div-mul x (2 ^ z) (2 ^ n), pow-add 2 z n) in
+    (grind, grind, grind, grind, grind, grind, grind (next_stored ws i), grind,
+        λ j ok. grind (k.loop-i.invariant.8 j))
+
+pub exercise-loop-checked-preserved {𝓁} : needs.exercise-loop-checked-preserved-goal {𝓁}
+exercise-loop-checked-preserved k =
+    let next = get_elem?-eq-get_or k.args.widths.now 0 {n = k.loop-checked.checked} grind in
+    (grind, λ i lt. grind (k.loop-checked.invariant.1 i))
