@@ -485,13 +485,23 @@ On x86-64 GNU/Linux, use the release graph, with the test graph in the Cargo cac
 ```sh
 cargo fetch --locked --manifest-path "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/zlib-rs-0.6.9/Cargo.toml --target x86_64-unknown-linux-gnu
 ./run reach bald zlib_rs --release
+codec=$(readlink -f target/reach/bald)
 ./run probe zlib-rs@0.6.9 --release
 cargo test --locked compression::
+python3 -B audit/zlib_tests.py "$codec"
 ```
 
 The [codec pass](src/compression.rs) requires resolved packed byte products and carryless multiplication in the same standalone release library. The [rustc inspector](compiler/compression.rs) records const parameters, direct slice reborrows and foreign function pointers. Before publishing, the [array pass](src/compression/arrays.rs) reads private CRC tables computed by rustc from relocation-free object data and checks the generated tables against the same bytes. Rust rechecks the library and its tests, tracked references and allocator signatures. The generated `checksum_control` directory retains this Rust-compilable stage.
 
-The [target pass](src/compression/packed.rs) retains the dispatch, cache, guards, Adler vector loop, comparison loop, inflate and deflate code. Two private sets of register operations use stock Rattle SIMD. The AVX2 and BMI annotations are redundant on the x86-64-v3 executable target. Cargo's selected baseline and features still govern the library. The separate `checksum_host` Rust dependency evaluates the eight standard-library feature queries and runs the original carryless CRC leaf. Four 128-bit words carry its state across the boundary. No checksum or decoder is stubbed. This is an experimental mixed-language library. Passing MIR does not certify its unsafe operations, native imports or optimized code.
+The [target pass](src/compression/packed.rs) retains the dispatch, cache, guards, Adler vector loop, comparison loop, inflate and deflate code. Two private sets of register operations use stock Rattle SIMD. The AVX2 and BMI annotations are redundant on the x86-64-v3 executable target. Cargo's selected baseline and features still govern the library. The separate `checksum_host` Rust dependency evaluates the eight standard-library feature queries and runs the original carryless CRC leaf. Four 128-bit words carry its state across the boundary. The pass verifies the caller arguments and the exact prefix of the native fold method. It carries both minimum-length assertions and the copy-length assertion into the translated caller. This preserves Rattle panic diagnostics before the native call, where a Rust panic cannot unwind through the shim. No checksum or decoder is stubbed. This is an experimental mixed-language library. Passing MIR does not certify its unsafe operations, native imports or optimized code.
+
+### Replaying the upstream zlib-rs tests
+
+The [test audit](audit/zlib_tests.py) needs a processor supporting PCLMULQDQ and SSE4.1. It runs both the original crate and `checksum_control` twice under Cargo's upstream test lock, using the same release features as Bald. A [private recording build](audit/zlib_test_source.py) captures the actual QuickCheck 1.0.3 arguments and crc32fast 1.4.2 results for each test separately. These test-only packages do not enter the application graph. The recordings vary between runs.
+
+The stock Rattle harness uses the original QuickCheck macro and property bodies. Its [test adapter](audit/zlib_tests/replay_checks.rs) replays the recorded arguments, and a [CRC transcript reader](audit/zlib_tests/replay_crc.rs) checks the exact seed, bytes, call order and final cursor. The [runner](audit/zlib_replay.py) independently checks every reference result with Python zlib. Rattle's `core::mem::offset_of!` evaluates the five cache-line assertions. The audit also compares 100 generated configurations, valid and invalid [fold calls](audit/zlib_tests/boundaries.rs), the exact short-input and wrong-length panics, and the `incorrect data check` debug output. The debug macro in Rust includes its source location.
+
+The audit checks names and expected panics against all 86 upstream release tests. Each stock harness test runs twice in its own process. The private test dependencies remove the unresolved test macros. Both the library and test configuration still have 14 foreign calls at strict checking, so these comparisons are unproved.
 
 ### Parallel compression, decompression and compressed sections
 

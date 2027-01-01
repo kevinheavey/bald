@@ -13,11 +13,21 @@ unsafe extern "Rust" {
 impl Accumulator {
     @constructor@
 
+    // Keep the selected leaf's invalid inputs on the Rattle side. A
+    // panic inside the native fold cannot unwind through the shim.
+    #[inline(always)]
+    fn check<const COPY: bool>(dst: &[u8], src: &[u8], init_crc: u32) {
+        use crate::CRC32_INITIAL_VALUE;
+        @checks@
+    }
+
     pub unsafe fn fold(&mut self, src: &[u8], start: u32) {
+        Self::check::<false>(&[], src, start);
         unsafe { checksum_fold(&mut self.fold, src, start) }
     }
 
     pub unsafe fn fold_copy(&mut self, dst: &mut [u8], src: &[u8]) {
+        Self::check::<true>(dst, src, 0);
         unsafe { checksum_copy(&mut self.fold, dst, src) }
     }
 

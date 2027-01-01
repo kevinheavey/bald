@@ -120,9 +120,53 @@ fn original_fold(staged: &str, original: &str) -> Result<()> {
     Ok(())
 }
 
+// Only the register and scratch-buffer initializations may precede
+// the guards. In particular, reject any new side effect before a trap.
+// The Rust leaf is kept intact and still checks these conditions.
+fn fold_checks<'a>(source: &'a str, implementation: &syn::ItemImpl) -> Result<&'a str> {
+    let method = |name: &str| -> Result<&[syn::Stmt]> {
+        let mut matches = implementation.items.iter().filter_map(|item| match item {
+            syn::ImplItem::Fn(f) if f.sig.ident == name => Some(f.block.stmts.as_slice()),
+            _ => None,
+        });
+        let stmts = matches.next().context("missing fold method")?;
+        ensure!(matches.next().is_none(), "ambiguous fold method");
+        Ok(stmts)
+    };
+    let span = |stmts: &[syn::Stmt]| -> Result<Range<usize>> {
+        let start = stmts.first().context("empty fold body")?.span().byte_range().start;
+        let end = stmts.last().context("empty fold body")?.span().byte_range().end;
+        Ok(start..end)
+    };
+    for (name, expected) in [
+        ("fold", "unsafe { self.fold_help::<false>(&mut [], src, start) }"),
+        ("fold_copy", "unsafe { self.fold_help::<true>(dst, src, 0) }"),
+    ] {
+        ensure!(&source[span(method(name)?)?] == expected, "different fold arguments");
+    }
+    let body = method("fold_help")?;
+    for (i, expected) in [
+        "let mut xmm_crc_part = reg([0; 4]);",
+        "let mut partial_buf = Align16([0u8; 16]);",
+        "let first = init_crc != CRC32_INITIAL_VALUE;",
+        "assert!(src.len() >= 31 || !first);",
+        "assert!(src.len() >= 64 || !first);",
+        r#"if COPY {
+            assert_eq!(dst.len(), src.len(), "dst and src must be the same length")
+        }"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let stmt = body.get(i).context("missing fold check")?;
+        ensure!(&source[stmt.span().byte_range()] == *expected, "different fold check {i}");
+    }
+    Ok(&source[span(&body[2..6])?])
+}
+
 fn declaration(original: &str, host: &str) -> Result<String> {
     let tree = syn::parse_file(original)?;
-    let (mut reg, mut state, mut new) = (None, None, None);
+    let (mut reg, mut state, mut new, mut checks) = (None, None, None, None);
     for item in &tree.items {
         match item {
             syn::Item::Use(_) => {}
@@ -146,6 +190,7 @@ fn declaration(original: &str, host: &str) -> Result<String> {
             syn::Item::Impl(i)
                 if i.trait_.is_none() && matches!(&*i.self_ty,syn::Type::Path(t) if t.path.is_ident("Accumulator")) =>
             {
+                ensure!(checks.replace(fold_checks(original, i)?).is_none(), "multiple CRC implementations");
                 let mut methods = BTreeSet::new();
                 for member in &i.items {
                     if let syn::ImplItem::Fn(f) = member
@@ -169,6 +214,7 @@ fn declaration(original: &str, host: &str) -> Result<String> {
     }
     Ok(IMPORT
         .replace("@host@", host)
+        .replace("@checks@", checks.context("missing CRC fold checks")?)
         .replace("@register@", &original[reg.context("missing register constructor")?])
         .replace("@state@", &original[state.context("missing CRC state")?])
         .replace("@constructor@", &original[new.context("missing CRC constructor")?]))
@@ -340,7 +386,7 @@ pub(super) fn stage(
         .output()?;
     ensure!(output.status.success(), "checking CRC leaf: {}", String::from_utf8_lossy(&output.stderr));
     let report = json!({"crate":name,"features":p.features,"detectors":queries,"target_features":enabled,
-        "fold":path.strip_prefix(src)?,"fold_sha256":digest_bytes(fold.as_bytes()),"source_sha256":emit::hash(&dir)?});
+        "guarded":["fold", "fold_copy"],"fold":path.strip_prefix(src)?,"fold_sha256":digest_bytes(fold.as_bytes()),"source_sha256":emit::hash(&dir)?});
     let rules = format!(
         r#"rust_library(
     name = "{name}",
@@ -361,6 +407,46 @@ pub(super) fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_checks_are_an_exact_prefix_and_match_both_callers() -> Result<()> {
+        let input = r#"impl Accumulator {
+    unsafe fn fold(&mut self, src: &[u8], start: u32) {
+        unsafe { self.fold_help::<false>(&mut [], src, start) }
+    }
+    unsafe fn fold_copy(&mut self, dst: &mut [u8], src: &[u8]) {
+        unsafe { self.fold_help::<true>(dst, src, 0) }
+    }
+    unsafe fn fold_help<const COPY: bool>(&mut self, dst: &mut [u8], src: &[u8], init_crc: u32) {
+        let mut xmm_crc_part = reg([0; 4]);
+        let mut partial_buf = Align16([0u8; 16]);
+        let first = init_crc != CRC32_INITIAL_VALUE;
+        assert!(src.len() >= 31 || !first);
+        // Keep the second guard, even at exactly 31 bytes.
+        assert!(src.len() >= 64 || !first);
+        if COPY {
+            assert_eq!(dst.len(), src.len(), "dst and src must be the same length")
+        }
+        run();
+    }
+}"#;
+        let parsed = syn::parse_str(input)?;
+        let checks = fold_checks(input, &parsed)?;
+        assert!(checks.starts_with("let first =") && checks.ends_with('}'));
+        assert_eq!(checks.matches("assert!").count(), 2);
+        assert!(checks.contains("assert_eq!") && !checks.contains("run();"));
+        for bad in [
+            input.replace("src, 0", "src, 1"),
+            input.replace("src, start", "src, 0"),
+            input.replace("let first", "write(); let first"),
+            input.replace(">= 64", "> 64"),
+            input.replace("if COPY", "if !COPY"),
+            input.replace("dst.len()", "src.len()"),
+        ] {
+            assert!(fold_checks(&bad, &syn::parse_str(&bad)?).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_a_blanked_private_debug_derive_may_differ_from_the_fold_leaf() -> Result<()> {

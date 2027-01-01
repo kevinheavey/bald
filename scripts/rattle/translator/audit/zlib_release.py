@@ -3,6 +3,7 @@ from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import subprocess
 
 from adler_combine import EXPECTED, FEATURES, REQUEST
@@ -86,7 +87,7 @@ def check_inputs(label, original, item):
     return label, control
 
 
-def check_diagnostics(label, diagnostic):
+def check_diagnostics(label, diagnostic, *, replay=False):
     """Do not turn any compiler failure into permission to skip a proof."""
     actions = failures(diagnostic)
     imported = ([f"__codec_detect_{i}" for i in range(8)]
@@ -95,11 +96,21 @@ def check_diagnostics(label, diagnostic):
     symbols = Counter(f"error: a proved function uses `zlib_rs::{f}`, which is foreign and unsafe" for f in imported)
     missing = Counter({"error: no macro named `quickcheck` is in scope": 3,
                        "error: no macro named `offset_of` is in scope": 5})
-    if (actions != {label + ":zlib_rs": dict(test_configuration=False, unresolved_names=[], errors=len(imported)),
-                    label + ":zlib_rs.tests": dict(test_configuration=True, unresolved_names=[], errors=8)}
-            or Counter(line for line in diagnostic.splitlines() if line.startswith("error:")) != symbols + missing):
-        raise ValueError("review changed checksum diagnostics", diagnostic[:1500])
-    return dict(imports=imported, test_macros=dict(missing))
+    # Both configurations use the same native boundary once the
+    # development calls have been resolved in the private test build.
+    config = {label + ":zlib_rs": symbols, label + ":zlib_rs.tests": symbols if replay else missing}
+    if set(actions) != set(config):
+        raise ValueError(("unexpected checksum theorem", actions))
+    for block in re.split(r"(?m)(?=^ERROR:)", diagnostic):
+        errors = Counter(line for line in block.splitlines() if line.startswith("error:"))
+        if not errors:
+            continue
+        header = re.search(r"^ERROR: .*Checking the theorem of (\S+) failed:", block)
+        if not header or errors != config.pop(header[1], None) or sum(errors.values()) != actions[header[1]]["errors"]:
+            raise ValueError("review changed checksum diagnostics", block[:1500])
+    if config:
+        raise ValueError(("missing checksum diagnostics", sorted(config)))
+    return dict(imports=imported, test_macros={} if replay else dict(missing))
 
 
 def runtime(root, name, source, deps, check):
