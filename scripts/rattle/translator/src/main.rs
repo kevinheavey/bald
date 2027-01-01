@@ -88,6 +88,7 @@ mod resources;
 mod scalar_values;
 mod scale;
 mod script;
+mod shared_array;
 mod shared_callback;
 mod slice_calls;
 mod slice_forward;

@@ -92,6 +92,7 @@ mod ref_flow;
 mod scalar_clients;
 mod scalar_values;
 mod scale;
+mod shared_array;
 mod shared_callback;
 mod slice_calls;
 mod slice_forward;
@@ -1480,6 +1481,7 @@ impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
             range_index::access(self.tcx, self.results, e);
             owned_item(self.tcx, self.results, e);
             cyclic::discover(self.tcx, self.results, e);
+            shared_array::inspect(self.tcx, self.owner, self.results, e);
             unix_string(self.tcx, self.results, e);
             erased_callback::inspect(self.tcx, self.results, e);
             fn_storage::inspect(self.tcx, self.results, e);

@@ -385,6 +385,10 @@ fn generate_once(
         changes.push(crate::slice_forward::apply(&src, &id, p, resolver, &records)?);
         records = resolver.discover(&id, p, &src)?;
     }
+    if crate::shared_array::candidate(&records) {
+        changes.push(crate::shared_array::apply(&src, &id, p, resolver, &records)?);
+        records = resolver.discover(&id, p, &src)?;
+    }
     if crate::shared_callback::candidate(&records) {
         changes.push(crate::shared_callback::apply(&src, &id, p, resolver, &records)?);
         records = resolver.discover(&id, p, &src)?;

@@ -111,6 +111,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("range_index", include_bytes!("../compiler/range_index.rs")),
     ("scale", include_bytes!("../compiler/scale.rs")),
     ("slice_output", include_bytes!("../compiler/slice_output.rs")),
+    ("shared_array", include_bytes!("../compiler/shared_array.rs")),
     ("shared_callback", include_bytes!("../compiler/shared_callback.rs")),
     ("slice_calls", include_bytes!("../compiler/slice_calls.rs")),
     ("slice_params", include_bytes!("../compiler/slice_params.rs")),
