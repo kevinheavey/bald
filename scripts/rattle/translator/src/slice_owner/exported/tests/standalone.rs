@@ -99,3 +99,52 @@ fn coff_suffix_order() -> Result<()> {
     fs::write(p.src.join("lib.rs"), out)?;
     compare(tmp.path(), "coff_core", &p, &fixture("coff_order")?, 255)
 }
+
+// Isolate byte classifiers without compiling a different path through the
+// parallel scanner. Expose the original private constants and functions.
+fn expose(file: &Path, names: &[&str]) -> Result<String> {
+    use syn::{Item, spanned::Spanned};
+    let mut remaining = names.iter().copied().collect::<BTreeSet<_>>();
+    let source = fs::read_to_string(file)?;
+    let mut out = String::new();
+    for item in syn::parse_file(&source)?.items {
+        let (name, token) = match &item {
+            Item::Fn(f) => (&f.sig.ident, f.sig.fn_token.span),
+            Item::Const(c) => (&c.ident, c.const_token.span),
+            _ => continue,
+        };
+        if remaining.remove(name.to_string().as_str()) {
+            let span = item.span().byte_range();
+            out.push_str(&source[span.start..token.byte_range().start]);
+            out.push_str("pub ");
+            out.push_str(&source[token.byte_range().start..span.end]);
+            out.push('\n');
+        }
+    }
+    ensure!(remaining.is_empty(), "missing selected lexer items {remaining:?}");
+    Ok(out)
+}
+
+#[test]
+#[ignore = "strict stock Rattle verdict for the version script run and export-list scanners"]
+fn version_byte_runs() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (p, src) = selected("bald-version-script-lex", tmp.path())?;
+    let bytes = expose(
+        &src.join("lib.rs"),
+        &[
+            "SPECIAL",
+            "GNU_PATTERN_SPECIAL",
+            "IMPLICIT_SPECIAL",
+            "LLD_PATTERN_SPECIAL",
+            "TAG_SPECIAL",
+            "plain_run_end",
+            "gnu_colons",
+        ],
+    )?;
+    let exports = expose(&src.join("export_list.rs"), &["space", "name_byte", "skip", "expect"])?;
+    fs::copy(src.join("implicit.rs"), p.src.join("implicit.rs"))?;
+    fs::write(p.src.join("export_list.rs"), exports)?;
+    fs::write(p.src.join("lib.rs"), format!("pub mod implicit;\npub mod export_list;\n{bytes}"))?;
+    compare(tmp.path(), "lex_bytes", &p, &fixture("version_bytes")?, 271)
+}
