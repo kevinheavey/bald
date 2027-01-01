@@ -617,6 +617,17 @@ The [release checks](audit/shard_pool_release.py) follow the target dependencies
 
 The [optional execution trace](audit/shard_activity.py) matches function entry and return on each GDB thread against the translated worker loop. Require 17 balanced jobs with actual overlap on four workers for both encoders and decoders, and zero decoder jobs in the one-worker control. Traces are separate from the checked, interleaved process measurements. The volatile pair transfers, native Zstd and libdeflate, CPU queries, CRC leaf and allocator dependencies remain outside the verification result. The runner requires the specific zlib-rs and volatile theorem refusals before using the unproved build. The experiment leaves the whole-program verdict and race freedom open. To attempt the entire client library theorem separately, run `python3 -B audit/shard_pool.py FULL_REACH_DIR --check-library`. This forwards Bazel’s exit status and all diagnostics. The Rayon contracts action can exhaust a 16 GiB machine.
 
+### Big-endian compressed ELF64
+
+```sh
+python3 -B audit/test_be64.py
+python3 -B audit/shard_pool.py FULL_REACH_DIR --be64 --gdb gdb
+```
+
+This option adds [big-endian ELF64 inputs](audit/be64_cases.py) and can run together with `--validator` and `--bench`. Use Clang and llvm-objcopy with SystemZ, SPARC V9, AArch64, zlib and Zstd support. Compare complete images against [an independent field reader and writer](audit/be64_files.py) and the original Cargo `transcode`, `summary` and `InPlace::apply_for`. Rejected in-place requests must leave every byte alone. The [focused translation](audit/be64_source.py) checks the sources of the planner, slice prefix, splice threshold and partial image policy. It retains the converted header table, alias checks, amplification retry and all section swaps. Owned output vectors stand in for the arena. Full relocatable copies require small files or a program header to exclude page splicing. The client excludes PPC64 relocatable files that can require `.opd` growth.
+
+Feed the resulting sections through the same eager and deferred reads as ELF32. Check SysV and GNU tables flagged compressed, short compression headers, reserved words, legacy sections, extended numbering, library property notes and selection of retained payloads. GDB separately counts a single conversion of aliased bytes on both the copy and in-place paths. It checks worker overlap across the 1 MiB section table threshold and on 17 independent decoder jobs, and the ruzstd fallback after native rejection of a corrupt Zstd checksum. The same proof limits as the worker client apply.
+
 ### Independent compressed DWARF validation
 
 [This checker](audit/dwarf.py) uses the validator’s own release graph. Its `miniz_oxide` lacks the linker’s `block-boundary` feature, `adler2` has no features, and `twox_hash` has only `xxhash64`. The full probe currently reports unrelated dependency failures. Use its completed output directory. The [release check](audit/dwarf_release.py) needs a fresh identical Cargo unit graph, successful MIR for each codec and a matching feature and source hash for every target rlib. Retain the upstream ruzstd data and install the `zstd` CLI for independent checksummed inputs.

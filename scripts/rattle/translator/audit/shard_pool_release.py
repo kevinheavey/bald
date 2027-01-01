@@ -137,7 +137,7 @@ def controls(work, args, objects, original, direct):
     return programs
 
 
-def check_worker_program(path):
+def check_worker_program(path, be64=False):
     sections, symbols = (subprocess.check_output(["objdump", flag, path], text=True) for flag in ["-h", "-t"])
     pool.check_linked(path.read_bytes(), sections, symbols)
     names = {row.split()[-1] for row in symbols.splitlines() if ".rattle.text" in row}
@@ -148,6 +148,12 @@ def check_worker_program(path):
                      "bald_elf_arm::encode::read"]:
         if function not in names:
             raise ValueError(("missing translated function", function))
+    if be64:
+        for function in ("plan", "keeps", "swap_image", "swap_section", "transcode"):
+            if f"parcodec::be64::{function}" not in names:
+                raise ValueError(("missing BE64 translation", function))
+        if sum(n.startswith("parcodec::be64::partial#") and "." not in n for n in names) != 2:
+            raise ValueError("missing BE64 deduplicating retry")
     if any(word in symbols for word in ("shards_execute", "libhost.so")):
         raise ValueError("unexpected native worker bridge")
 
@@ -166,7 +172,7 @@ def stage(root, src, labels):
         'proved=False, o3=True, fallback=False)\n')
 
 
-def client(root, src, labels, helper):
+def client(root, src, labels, helper, be64=False):
     # Establish precise dependency refusals first. The whole Rayon
     # contracts action alone can exceed the available proof memory.
     # Neither an OOM nor an analysis failure is a proof result.
@@ -188,6 +194,6 @@ def client(root, src, labels, helper):
     if (tree_hash(root) != stamp or not exe.with_suffix(".unproved").is_file()
             or exe.with_suffix(".verdict").exists()):
         raise ValueError("wrong proof mode or client")
-    check_worker_program(exe)
+    check_worker_program(exe, be64)
     print("unproved translated pool client", stamp, "executable", digest(exe), flush=True)
     return exe
