@@ -299,7 +299,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 ),
                 contents_comdats: bald_pe_incr_refs::policy::contents_comdats_digest(par, object, &p.comdats[oi]),
                 has_directives: bald_pe_incr_refs::policy::directs(object, automatic),
-                section_flags: bald_pe_incr_refs::policy::section_flags(
+                section_flags: bald_pe_incr_section_flags::section_flags(
                     (object.sections.iter().zip(&p.placements[oi]).enumerate())
                         .filter(|&(si, (_, place))| !place.dropped() && !object.is_kept_dwarf(si))
                         .map(|(_, (s, place))| (place.out.index() as u32, s.characteristics)),

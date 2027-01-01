@@ -4656,6 +4656,7 @@ dependencies = [
  "bald-elf-replace-image-dynamic",
  "bald-elf-replace-kept",
  "bald-elf-replace-notes",
+ "bald-elf-replace-section-index",
  "bald-elf-types",
  "bald-par",
  "bald-rayon",
@@ -5471,6 +5472,7 @@ dependencies = [
  "bald-elf-replace-plan",
  "bald-elf-replace-reloc",
  "bald-elf-replace-relr",
+ "bald-elf-replace-section-index",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-reserved-symbols",
@@ -5578,6 +5580,16 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-section-index"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
+ "memchr",
  "rustc-hash",
 ]
 
@@ -21695,6 +21707,7 @@ dependencies = [
  "bald-par",
  "bald-pe-comdat",
  "bald-pe-incr-refs",
+ "bald-pe-incr-section-flags",
  "bald-pe-write-types",
  "bald-rayon",
  "bald-test-support-alloc",
@@ -21877,7 +21890,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-ordered",
  "bald-pe-incr-place",
- "bald-pe-incr-refs",
+ "bald-pe-incr-section-flags",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
 ]
@@ -22078,6 +22091,7 @@ dependencies = [
  "bald-pe-incr-referenced",
  "bald-pe-incr-refs",
  "bald-pe-incr-root-record",
+ "bald-pe-incr-section-flags",
  "bald-pe-incr-selection-order",
  "bald-pe-incr-state",
  "bald-pe-incr-suffix-order",
@@ -22225,6 +22239,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-incr-section-flags"
+version = "1.0.0"
+dependencies = [
+ "bald-cache-codec",
+ "bald-coff-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-incr-sections"
 version = "2.0.0"
 dependencies = [
@@ -22236,6 +22259,7 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
  "bald-relink-reason",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -22350,6 +22374,7 @@ dependencies = [
  "bald-pe-incr-pseudo-state",
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
+ "bald-pe-incr-section-flags",
  "bald-pe-incr-state-codec",
  "bald-pe-incr-suffix-order",
  "bald-pe-incr-symbol-policy",
@@ -22365,7 +22390,7 @@ version = "9.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-pe-incr-model",
- "bald-pe-incr-refs",
+ "bald-pe-incr-section-flags",
  "bald-pe-write-plan",
 ]
 

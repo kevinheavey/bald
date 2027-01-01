@@ -19,6 +19,7 @@ bald-elf-replace-folds.workspace = true
 bald-elf-replace-kept.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-arch.workspace = true
+bald-elf-replace-section-index.workspace = true
 rustc-hash.workspace = true
 bald-size-readers.workspace = true
 

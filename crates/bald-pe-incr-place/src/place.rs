@@ -446,6 +446,7 @@ pub fn place(
             projected_rows.entry(row.key.as_slice()).or_insert(row);
         }
     }
+    let destinations = bald_pe_incr_model::Destinations::new(&state.outputs, &state.merges);
     // The old slots of names another object gave up, by address and output.
     // (The first of several counts, so it is inserted last.)
     let vacated = std::cell::LazyCell::new(|| {
@@ -467,9 +468,8 @@ pub fn place(
         // /GUARD:CF aligns code to 16 bytes, as a full link does.
         let align = header.contribution_alignment(guard);
         let bss = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
-        // Its old self, unless that lies in another output section than the
-        // one its name goes to: a slot there cannot hold it.
-        let named = bald_pe_incr_model::output_for(&state.outputs, &state.merges, name, header.characteristics);
+        // Its old self, unless its name goes to another output section.
+        let named = destinations.output_for(name, header.characteristics);
         if named.is_none() && bald_pe_incr_refs::policy::unanchored_empty(object, si) {
             continue;
         }

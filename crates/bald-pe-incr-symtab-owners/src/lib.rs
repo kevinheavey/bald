@@ -4,7 +4,7 @@
 
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
-use bald_pe_incr_model::Resolved;
+use bald_pe_incr_model::{OutputState, Resolved};
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -156,24 +156,50 @@ pub fn referred(state: &State, undefined: &FxHashSet<&[u8]>, name: &[u8]) -> boo
         || undefined.contains(name)
 }
 
-/// The place of `rva` in the image's sections: its offset and section number.
-pub fn locate(headers: &Headers, state: &State, rva: u64) -> Option<(u32, i16)> {
-    headers.sections.iter().enumerate().find_map(|(i, s)| {
-        let size =
-            state.outputs.iter().find(|o| o.rva == u64::from(s.rva)).map_or(u64::from(s.virtual_size), |o| o.size);
-        if u64::from(s.rva) <= rva && rva < u64::from(s.rva) + size.max(1) {
-            Some((u32::try_from(rva - u64::from(s.rva)).ok()?, i16::try_from(i + 1).ok()?))
-        } else {
-            None
-        }
-    })
+/// The image's sections by address, for the many symbols of a table: an image
+/// can have thousands of sections, and to go through them all for each symbol
+/// took minutes.
+pub struct Places<'a> {
+    outputs: &'a [OutputState],
+    /// Each section's (address, size, number from one).
+    sections: Vec<(u64, u64, i16)>,
+    /// The addresses of the debug sections.
+    debug: FxHashSet<u64>,
 }
 
-/// [`locate`] for a definition in the output section `out`.
-pub fn locate_definition(headers: &Headers, state: &State, rva: u64, out: u32) -> Option<(u32, i16)> {
-    let output = state.outputs.get(out as usize)?;
-    let (number, _) = headers.section_at(output.rva)?;
-    Some((u32::try_from(rva.checked_sub(output.rva)?).ok()?, i16::try_from(number + 1).ok()?))
+impl<'a> Places<'a> {
+    pub fn new(headers: &Headers, outputs: &'a [OutputState]) -> Self {
+        // The first output of an address counts.
+        let sizes: FxHashMap<_, _> = outputs.iter().rev().map(|o| (o.rva, o.size)).collect();
+        let sections = (1..=i16::MAX).zip(&headers.sections).map(|(number, s)| {
+            let rva = u64::from(s.rva);
+            (rva, sizes.get(&rva).copied().unwrap_or(u64::from(s.virtual_size)), number)
+        });
+        let mut sections: Vec<_> = sections.collect();
+        sections.sort_by_key(|section| section.0);
+        let debug = outputs.iter().filter(|o| bald_coff_types::section_family::is_dwarf(&o.name));
+        Self { outputs, sections, debug: debug.map(|o| o.rva).collect() }
+    }
+
+    /// The place of `rva` in the image's sections: its offset and section number.
+    pub fn locate(&self, rva: u64) -> Option<(u32, i16)> {
+        let last = self.sections.partition_point(|section| section.0 <= rva).checked_sub(1)?;
+        let (start, size, number) = self.sections[last];
+        (rva - start < size.max(1)).then_some((u32::try_from(rva - start).ok()?, number))
+    }
+
+    /// [`Places::locate`] for a definition in the output section `out`.
+    pub fn definition(&self, rva: u64, out: u32) -> Option<(u32, i16)> {
+        let start = self.outputs.get(out as usize)?.rva;
+        let at = self.sections.binary_search_by_key(&start, |section| section.0).ok()?;
+        Some((u32::try_from(rva.checked_sub(start)?).ok()?, self.sections[at].2))
+    }
+
+    /// Whether `rva` is in a debug section.
+    pub fn in_debug(&self, rva: u64) -> bool {
+        let last = self.sections.partition_point(|section| section.0 <= rva).checked_sub(1);
+        last.is_some_and(|last| self.debug.contains(&self.sections[last].0))
+    }
 }
 
 /// Prove each symbol-bearing section of an edited object kept its old
@@ -223,4 +249,49 @@ pub fn geometry_fixed(
                 _ => false,
             }
         })
+}
+
+#[test]
+fn an_address_is_in_the_section_that_holds_it() {
+    let output = |name: &[u8], rva, size| OutputState {
+        name: name.to_vec(),
+        chars: 0,
+        rva,
+        file_off: 0,
+        size,
+        raw: size,
+        reserve: (0, 0),
+        cursor: 0,
+    };
+    let outputs = [
+        output(b".text", 0x1000, 0x1800),
+        output(b"unused", 0, 0),
+        output(b".debug_info", 0x4000, 0x10),
+        output(b".data", 0x3000, 0),
+    ];
+    let section = |rva, virtual_size| bald_pe_incr_tables::headers::SectionHeader {
+        at: 0,
+        name: [0; 8],
+        virtual_size,
+        rva,
+        raw_size: 0,
+        raw_offset: 0,
+    };
+    let headers = Headers {
+        machine: 0,
+        pe32: false,
+        optional: 0,
+        section_alignment: 0x1000,
+        file_alignment: 0x200,
+        dll_characteristics: 0,
+        // A patch adds a section's header last; no output has the last one's address.
+        sections: vec![section(0x1000, 1), section(0x4000, 1), section(0x3000, 1), section(0x5000, 8)],
+    };
+    let places = Places::new(&headers, &outputs);
+    let located = [0xfff, 0x1000, 0x27ff, 0x2800, 0x3000, 0x3001, 0x400f, 0x5007, 0x5008].map(|rva| places.locate(rva));
+    let expected = [None, Some((0, 1)), Some((0x17ff, 1)), None, Some((0, 3)), None, Some((15, 2)), Some((7, 4)), None];
+    assert_eq!(located, expected);
+    assert_eq!(places.definition(0x3004, 3), Some((4, 3)));
+    assert_eq!((places.definition(0x10, 1), places.definition(0xfff, 0), places.definition(0, 9)), (None, None, None));
+    assert_eq!([0x10, 0x1000, 0x4004].map(|rva| places.in_debug(rva)), [false, false, true]);
 }

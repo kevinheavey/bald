@@ -2124,6 +2124,7 @@ dependencies = [
  "bald-elf-replace-image-dynamic",
  "bald-elf-replace-kept",
  "bald-elf-replace-notes",
+ "bald-elf-replace-section-index",
  "bald-elf-types",
  "bald-par",
  "bald-rayon",
@@ -2360,6 +2361,16 @@ dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",
  "bald-input-cache-io",
+]
+
+[[package]]
+name = "bald-elf-replace-section-index"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
+ "memchr",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-section-index.workspace = true
 bald-par.workspace = true
 bald-input-name.workspace = true
 bald-elf-reserved-symbols.workspace = true

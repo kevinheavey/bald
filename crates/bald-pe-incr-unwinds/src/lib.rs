@@ -18,12 +18,18 @@ impl<'i, 'a> Records<'i, 'a> {
             image,
             arm64: state.arm64(),
             table: state.pdata.map(|(out, used)| (state.outputs[out as usize].file_off as usize, used as usize)),
-            outputs: state.outputs.iter().map(|o| (o.rva, o.file_off, o.raw)).collect(),
+            outputs: {
+                let stored = state.outputs.iter().filter(|o| o.raw != 0);
+                let mut outputs: Vec<_> = stored.map(|o| (o.rva, o.file_off, o.raw)).collect();
+                outputs.sort_unstable();
+                outputs
+            },
         }
     }
 
     fn word(&self, rva: u64) -> Option<u32> {
-        let &(base, file, _) = self.outputs.iter().find(|&&(base, _, raw)| (base..base + raw).contains(&rva))?;
+        let last = self.outputs.partition_point(|&(base, ..)| base <= rva).checked_sub(1)?;
+        let (base, file, _) = Some(self.outputs[last]).filter(|&(base, _, raw)| rva < base + raw)?;
         self.image.read_u32(usize::try_from(file + (rva - base)).ok()?)
     }
 

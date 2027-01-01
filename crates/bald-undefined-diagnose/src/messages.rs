@@ -6,7 +6,8 @@ use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Global, LostCopy};
 use bald_undefined_references::Locations;
 use bald_undefined_references::lines::LineCache;
-use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
+use std::cell::OnceCell;
 
 /// A file, a section and an offset.
 type Site = (usize, usize, u64);
@@ -17,6 +18,8 @@ pub(crate) struct Context<'a, 'link> {
     pub globals: &'a [Global<'link>],
     pub lines: LineCache,
     pub ld_lld: bool,
+    /// See [`Context::defined_in_excluded`].
+    pub excluded: OnceCell<FxHashSet<&'link [u8]>>,
 }
 impl Context<'_, '_> {
     /// The places that LLD lists under a message.
@@ -27,6 +30,7 @@ impl Context<'_, '_> {
 }
 
 /// A name that the link reports.
+#[derive(Clone, Copy)]
 pub(crate) struct Undefined<'a, 'link> {
     pub index: GlobalId,
     pub global: &'a Global<'link>,
@@ -37,14 +41,20 @@ pub(crate) struct Undefined<'a, 'link> {
     pub action: UndefAction,
 }
 
+/// A name that fails the link under LLD's rules. Its text waits until the shown
+/// errors are known: spelling every name of a library left out takes far longer.
+struct Failure<'a, 'link> {
+    undefined: Undefined<'a, 'link>,
+    /// What to call a visibility other than the default.
+    visibility: Option<&'static str>,
+}
+
 #[derive(Default)]
-pub(crate) struct Messages {
+pub(crate) struct Messages<'a, 'link> {
     warnings: Vec<String>,
     reports: Vec<String>,
-    /// LLD reports each symbol where it is first referenced. The references of
-    /// the name in the last field are added once the shown errors are known: a
-    /// source line needs its whole file's line table.
-    failures: Vec<(Option<Site>, ResolveError, Option<GlobalId>)>,
+    /// LLD reports each symbol where it is first referenced.
+    failures: Vec<(Option<Site>, Failure<'a, 'link>)>,
     /// GNU ld's references: the place, its number for this name, the name, and
     /// whether it is an error (0), a warning (1) or a report (2).
     pending: Vec<(Site, usize, GlobalId, u8)>,
@@ -76,30 +86,33 @@ pub(crate) fn unrooted(context: &Context<'_, '_>, global: &Global<'_>, file: usi
 
 /// A hidden or protected name. lld: "undefined hidden symbol: p" and who
 /// refers to it; GNU ld: "hidden symbol `p' isn't defined".
-pub(crate) fn hidden(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>, kind: &str, messages: &mut Messages) {
-    let name = context.diagnostics.symbol(undefined.global.name());
+pub(crate) fn hidden<'a, 'link>(
+    context: &Context<'_, 'link>,
+    undefined: Undefined<'a, 'link>,
+    kind: &'static str,
+    messages: &mut Messages<'a, 'link>,
+) {
     if !context.ld_lld {
         // GNU ld says nothing of a name defined in a section it leaves out, if nothing uses it.
-        if !undefined.live && defined_in_excluded(context.files, undefined.global.name()) {
+        if !undefined.live && context.defined_in_excluded(undefined.global.name()) {
             return;
         }
+        let name = context.diagnostics.symbol(undefined.global.name());
         // After the references, as GNU ld has it.
         pend(&mut messages.pending, undefined.sites, undefined.index, 0);
         messages.hidden.push(format!("{kind} symbol `{name}' isn't defined"));
         return;
     }
-    let mut text = format!("undefined {kind} symbol: {name}");
-    let fails = undefined.action == UndefAction::Fail;
-    let listed = undefined.sites.is_some();
-    if !listed || !fails {
-        text.push_str(&hidden_by(context, undefined));
-    }
-    if fails {
-        let error = ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text);
-        messages.failures.push((place(undefined.sites), error, listed.then_some(undefined.index)));
+    if undefined.action == UndefAction::Fail {
+        messages.failures.push((place(undefined.sites), Failure { undefined, visibility: Some(kind) }));
     } else {
-        messages.warnings.push(text);
+        let places = hidden_by(context, &undefined);
+        messages.warnings.push(hidden_text(context, &undefined, kind) + &places);
     }
+}
+
+fn hidden_text(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>, kind: &str) -> String {
+    format!("undefined {kind} symbol: {}", context.diagnostics.symbol(undefined.global.name()))
 }
 
 /// Where a hidden name is needed: its places, or else a file.
@@ -112,27 +125,59 @@ fn hidden_by(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>) -> String
 }
 
 /// A name with default visibility.
-pub(crate) fn ordinary(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>, messages: &mut Messages) {
+pub(crate) fn ordinary<'a, 'link>(
+    context: &Context<'_, 'link>,
+    undefined: Undefined<'a, 'link>,
+    messages: &mut Messages<'a, 'link>,
+) {
     let action = undefined.action;
-    let listed = undefined.sites.is_some() && matches!(undefined.origin, DiagnosticOrigin::File(_));
-    if listed && !context.ld_lld {
+    if undefined.listed() && !context.ld_lld {
         pend(&mut messages.pending, undefined.sites, undefined.index, bucket(action));
         return;
     }
+    let bucket = match action {
+        UndefAction::Fail => {
+            messages.failures.push((place(undefined.sites), Failure { undefined, visibility: None }));
+            return;
+        }
+        UndefAction::Warn => &mut messages.warnings,
+        UndefAction::ReportOnly => &mut messages.reports,
+    };
+    bucket.push(ordinary_text(context, &undefined) + &needed_by(context, &undefined));
+}
+
+fn ordinary_text(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>) -> String {
     let mut text = format!("undefined symbol: {}", context.diagnostics.symbol(undefined.global.name()));
     if let Some(definition) = dropped(context, undefined.global) {
         text.push_str(&format!("\n>>> {definition}"));
     }
-    if !listed || action != UndefAction::Fail {
-        text.push_str(&needed_by(context, undefined));
+    text
+}
+
+impl Undefined<'_, '_> {
+    /// Whether the places of a name with default visibility are known.
+    fn listed(&self) -> bool {
+        self.sites.is_some() && matches!(self.origin, DiagnosticOrigin::File(_))
     }
-    match action {
-        UndefAction::Fail => {
-            let listed = listed.then_some(undefined.index);
-            messages.failures.push((place(undefined.sites), ResolveError::other(text), listed));
+}
+
+impl<'a> Failure<'a, '_> {
+    /// The error, and the places to list under it if it is shown.
+    fn error(&self, context: &Context<'_, '_>) -> (ResolveError, Option<&'a Locations>) {
+        let undefined = &self.undefined;
+        if let Some(kind) = self.visibility {
+            let mut text = hidden_text(context, undefined, kind);
+            if undefined.sites.is_none() {
+                text.push_str(&hidden_by(context, undefined));
+            }
+            return (ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text), undefined.sites);
         }
-        UndefAction::Warn => messages.warnings.push(text),
-        UndefAction::ReportOnly => messages.reports.push(text),
+        let mut text = ordinary_text(context, undefined);
+        let sites = undefined.sites.filter(|_| undefined.listed());
+        if sites.is_none() {
+            text.push_str(&needed_by(context, undefined));
+        }
+        (ResolveError::other(text), sites)
     }
 }
 
@@ -168,33 +213,36 @@ fn dropped(context: &Context<'_, '_>, global: &Global<'_>) -> Option<String> {
     Some(format!("defined in discarded section `{section}' of {}", object.name))
 }
 
-/// Whether an object defines `name` in a section that no output gets.
-#[cold]
-fn defined_in_excluded(files: &[FileRef<'_>], name: &[u8]) -> bool {
-    files.iter().filter(|object| object.section_features.has_excluded(false)).any(|object| {
-        (object.first_global..object.symbols.len()).any(|index| {
-            object.sym_real_section(index).is_some_and(|section| {
-                object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-                    && object.sym_name(&object.symbols[index]) == name
-            })
-        })
-    })
+impl Context<'_, '_> {
+    /// Whether an object defines `name` in a section that no output gets.
+    #[cold]
+    fn defined_in_excluded(&self, name: &[u8]) -> bool {
+        let names = || {
+            let files = self.files.iter().filter(|object| object.section_features.has_excluded(false));
+            files
+                .flat_map(|object| {
+                    let excluded = |section: bald_input_types::SectionId| {
+                        object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
+                    };
+                    (object.first_global..object.symbols.len())
+                        .filter(move |&index| object.sym_real_section(index).is_some_and(excluded))
+                        .map(|index| object.sym_name(&object.symbols[index]))
+                })
+                .collect()
+        };
+        self.excluded.get_or_init(names).contains(name)
+    }
 }
 
 /// Order the messages, and hand over all but the errors.
-pub(crate) fn conclude(
-    context: &Context<'_, '_>,
-    locations: &FxHashMap<GlobalId, Locations>,
-    mut messages: Messages,
-    errors: &mut Vec<ResolveError>,
-) {
+pub(crate) fn conclude(context: &Context<'_, '_>, mut messages: Messages<'_, '_>, errors: &mut Vec<ResolveError>) {
     messages.warnings.sort();
     messages.reports.sort();
     if context.ld_lld {
-        messages.failures.sort_by(|(a, left, _), (b, right, _)| (a.is_none(), a, left).cmp(&(b.is_none(), b, right)));
+        messages.failures.sort_by_key(|&(site, _)| (site.is_none(), site));
     }
     let limit = context.diagnostics.error_limit();
-    failures((context, locations), messages.failures, limit, errors);
+    failures(context, &messages.failures, limit, errors);
     // GNU ld reports in reference order, with an `in function` line only
     // when the function changes from the last reference it reported.
     messages.pending.sort_unstable_by_key(|&(site, number, ..)| (site, number));
@@ -211,20 +259,29 @@ pub(crate) fn conclude(
     }
 }
 
-/// LLD's errors, with their places as long as they are shown.
+/// LLD's errors. Those at one place are in the order of their texts, and those
+/// past the limit are only counted.
 fn failures(
-    (context, locations): (&Context<'_, '_>, &FxHashMap<GlobalId, Locations>),
-    failures: Vec<(Option<Site>, ResolveError, Option<GlobalId>)>,
+    context: &Context<'_, '_>,
+    failures: &[(Option<Site>, Failure<'_, '_>)],
     limit: usize,
     errors: &mut Vec<ResolveError>,
 ) {
-    for (_, mut error, listed) in failures {
-        if let Some(sites) = listed.and_then(|index| locations.get(&index))
-            && (limit == 0 || errors.len() < limit)
-        {
-            error.message.push_str(&context.references(sites));
+    let shown = |errors: &Vec<ResolveError>| limit == 0 || errors.len() < limit;
+    for group in failures.chunk_by(|(a, _), (b, _)| a == b) {
+        if !shown(errors) {
+            errors.extend(group.iter().map(|_| ResolveError::other(String::new())));
+            continue;
         }
-        errors.push(error);
+        let mut group: Vec<_> = group.iter().map(|(_, failure)| failure.error(context)).collect();
+        group.sort_by(|(a, _), (b, _)| a.cmp(b));
+        for (mut error, sites) in group {
+            // A source line needs its whole file's line table.
+            if let Some(sites) = sites.filter(|_| shown(errors)) {
+                error.message.push_str(&context.references(sites));
+            }
+            errors.push(error);
+        }
     }
 }
 

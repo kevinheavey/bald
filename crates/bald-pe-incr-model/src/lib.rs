@@ -1,5 +1,6 @@
 pub mod keys;
 pub mod slots;
+use rustc_hash::{FxHashMap, FxHashSet};
 /// Set in a recorded run's output index when the run holds only sections
 /// whose place in their output section is their meaning (`fixed_position`).
 pub const FIXED_RUN: u32 = 1 << 31;
@@ -41,16 +42,26 @@ pub fn permission_routing_changed(outputs: &[OutputState], before: &[u64], after
     let permissions = bald_coff_types::IMAGE_SCN_MEM_READ
         | bald_coff_types::IMAGE_SCN_MEM_WRITE
         | bald_coff_types::IMAGE_SCN_MEM_EXECUTE;
-    before.iter().filter(|old| !after.contains(old)).any(|old| {
-        let Some(source) = outputs.get((old >> 32) as usize) else {
-            return true;
-        };
-        after.iter().any(|new| {
-            outputs
-                .get((new >> 32) as usize)
-                .is_some_and(|target| source.name == target.name && (*old as u32 ^ *new as u32) & permissions != 0)
+    // There can be thousands of outputs: what all the flags of a name have, and what any has, by name.
+    let changed = std::cell::LazyCell::new(|| {
+        let mut names: FxHashMap<&[u8], (u32, u32)> = FxHashMap::default();
+        for &word in after {
+            if let Some(target) = outputs.get((word >> 32) as usize) {
+                let (all, any) = names.entry(&target.name).or_insert((u32::MAX, 0));
+                *all &= word as u32;
+                *any |= word as u32;
+            }
+        }
+        (names, after.iter().copied().collect::<FxHashSet<u64>>())
+    });
+    before != after
+        && before.iter().filter(|old| !changed.1.contains(old)).any(|&old| {
+            let Some(source) = outputs.get((old >> 32) as usize) else {
+                return true;
+            };
+            let differ = |flags: u32| (old as u32 ^ flags) & permissions != 0;
+            changed.0.get(source.name.as_slice()).is_some_and(|&(all, any)| differ(all) || differ(any))
         })
-    })
 }
 
 /// One placed input section of a hot object.
@@ -129,7 +140,7 @@ pub struct ObjectState {
     pub private_weak: bool,
     /// A bitcode input's directives, which lld-link's PDB has no module for.
     pub no_pdb_module: bool,
-    pub section_flags: bald_pe_incr_refs::policy::SectionFlags,
+    pub section_flags: bald_pe_incr_section_flags::SectionFlags,
     /// Only for hot objects: a patch may lay these out again.
     pub detail: Option<ObjectDetail>,
     /// For other objects: where their contributions lie, as runs of
@@ -216,17 +227,58 @@ pub fn output_for(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8
         .or_else(|| (first.1.chars & mask == chars & mask).then(|| u32::try_from(first.0).ok()).flatten())
 }
 
-/// Whether a section `name` may stay in output section `out`, where a definition of it was.
-/// One whose name the full link did not send there may not: its new name can bring other
-/// permissions, or a place between the bounds of another table. If [`output_for`] cannot tell
-/// (a merged name, or no same-named output with these flags), `out` must be known to take the name.
-pub fn may_stay(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8], chars: u32, out: u32) -> bool {
-    if let Some(named) = output_for(outputs, merges, name, chars) {
-        return named == out;
+type ByName<'a, T> = FxHashMap<&'a [u8], T>;
+
+/// [`output_for`] for the many sections of an object. A link can have thousands of
+/// output sections, and to go through them all for each took longer than to link again.
+pub struct Destinations<'a> {
+    outputs: &'a [OutputState],
+    merges: &'a [(Vec<u8>, u32)],
+    /// The output sections of each name, in order, and the first merge of each,
+    /// unless there are few.
+    index: Option<(ByName<'a, Vec<u32>>, ByName<'a, u32>)>,
+}
+
+impl<'a> Destinations<'a> {
+    pub fn new(outputs: &'a [OutputState], merges: &'a [(Vec<u8>, u32)]) -> Self {
+        let index = (outputs.len() > 64).then(|| {
+            let mut named: FxHashMap<&[u8], Vec<u32>> = FxHashMap::default();
+            for (index, output) in (0..).zip(outputs) {
+                named.entry(&output.name).or_default().push(index);
+            }
+            (named, merges.iter().rev().map(|(name, out)| (name.as_slice(), *out)).collect())
+        });
+        Self { outputs, merges, index }
     }
-    let base = bald_coff_types::subsection::Namespace::of(name).bytes();
-    outputs.get(out as usize).is_some_and(|output| output.name == base)
-        || merges.iter().any(|m| m.0 == base && m.1 == out)
+
+    pub fn output_for(&self, name: &[u8], chars: u32) -> Option<u32> {
+        let Some((outputs, merges)) = &self.index else {
+            return output_for(self.outputs, self.merges, name, chars);
+        };
+        let base = bald_coff_types::subsection::Namespace::of(name).bytes();
+        let named = outputs.get(base)?;
+        let merged = merges.get(base).copied();
+        if let [only] = named[..] {
+            return merged.or(Some(only));
+        }
+        let output = |out: &u32| &self.outputs[*out as usize];
+        let alike = |out: &&u32| (output(out).chars ^ chars) & bald_coff_types::OUTPUT_CHARACTERISTICS_MASK == 0;
+        let used = named.iter().find(|out| output(out).rva != 0 && alike(out)).copied();
+        used.or(merged).or_else(|| named.first().filter(alike).copied())
+    }
+
+    /// Whether a section `name` may stay in output section `out`, where a definition of it was.
+    /// One whose name the full link did not send there may not: its new name can bring other
+    /// permissions, or a place between the bounds of another table. If `output_for` cannot tell
+    /// (a merged name, or no same-named output with these flags), `out` must be known to take the name.
+    pub fn may_stay(&self, name: &[u8], chars: u32, out: u32) -> bool {
+        if let Some(named) = self.output_for(name, chars) {
+            return named == out;
+        }
+        let base = bald_coff_types::subsection::Namespace::of(name).bytes();
+        self.outputs.get(out as usize).is_some_and(|output| output.name == base)
+            || self.merges.iter().any(|m| m.0 == base && m.1 == out)
+    }
 }
 
 /// Local-import references use two otherwise unavailable owner words.
@@ -274,11 +326,37 @@ fn a_section_stays_only_where_its_name_goes() {
     const READ_ONLY: u32 = 0x4000_0040;
     let outputs = [output(b".data", DATA), output(b".mine", DATA), output(b".mine", READ_ONLY)];
     let merges = [(b".merged".to_vec(), 0)];
-    let stays = |name: &[u8], chars, out| may_stay(&outputs, &merges, name, chars, out);
+    let stays = |name: &[u8], chars, out| Destinations::new(&outputs, &merges).may_stay(name, chars, out);
     assert!(stays(b".data$a", DATA, 0) && !stays(b".data", DATA, 1));
     assert!(!stays(b".other", DATA, 0), "the image has no such section");
     assert!(stays(b".merged", DATA, 0) && !stays(b".merged", DATA, 1));
     assert!(stays(b".mine", READ_ONLY, 2) && !stays(b".mine", READ_ONLY, 1));
+}
+
+#[test]
+fn an_index_sends_sections_where_a_scan_does() {
+    let mut outputs: Vec<_> = (0..90)
+        .map(|index| OutputState {
+            name: format!("s{}", index % 40).into(),
+            chars: [0xC000_0040, 0x4000_0040, 0x6000_0020][index / 7 % 3],
+            rva: if index % 11 == 0 { 0 } else { 0x1000 * (index as u64 + 1) },
+            file_off: 0,
+            size: 16,
+            raw: 512,
+            reserve: (0, 0),
+            cursor: 0,
+        })
+        .collect();
+    outputs[3].name = b"alone".to_vec();
+    let merges = [("s4", 7), ("alone", 8), ("s4", 9), ("other", 2)].map(|(name, out)| (name.into(), out));
+    let index = Destinations::new(&outputs, &merges);
+    assert!(index.index.is_some());
+    for name in (0..42).map(|n| format!("s{n}")).chain(["alone", "alone$x", "other"].map(String::from)) {
+        for chars in [0xC000_0040, 0x4000_0040, 0x6000_0020] {
+            let name = name.as_bytes();
+            assert_eq!(index.output_for(name, chars), output_for(&outputs, &merges, name, chars));
+        }
+    }
 }
 
 #[test]

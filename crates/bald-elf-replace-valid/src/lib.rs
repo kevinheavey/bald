@@ -20,14 +20,21 @@ pub fn valid<'a>(
         if !lld && object.name_flags.gnu_warnings() {
             return Err(format!("{key} may warn of a symbol's use"));
         }
-        merged_references(object).and_then(|()| sections(image, object, lld)).map_err(|error| format!("{key}: {error}"))
+        merged_references(object)
+            .and_then(|()| sections(par, image, object, lld))
+            .map_err(|error| format!("{key}: {error}"))
     })
 }
 
 /// What a full link checks of each section across its inputs, as far as the
 /// image tells it: merge sections whole, known types, and a type each
 /// output section of the same name can take.
-fn sections(image: &Image<'_>, object: &bald_input_types::ObjectFile<'_>, lld: bool) -> Result<(), String> {
+fn sections(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    object: &bald_input_types::ObjectFile<'_>,
+    lld: bool,
+) -> Result<(), String> {
     use bald_elf_types::{SHF_MERGE, SHF_STRINGS, SHT_NOBITS};
     for (index, section) in object.sections.iter().enumerate() {
         if object.unknown_alloc_type && bald_section_class::unknown_input_type(section.sh_type, section.sh_flags, lld) {
@@ -40,9 +47,12 @@ fn sections(image: &Image<'_>, object: &bald_input_types::ObjectFile<'_>, lld: b
         // the marker is not, cannot tell.
         let marker = matches!(name, b".note.GNU-stack" | b".note.GNU-split-stack" | b".note.GNU-no-split-stack");
         if marker && !bald_elf_section_contracts::types_compatible(bald_elf_types::SHT_PROGBITS, section.sh_type)
-            || image.elf.find(name).filter(|_| !name.is_empty()).is_some_and(|output| {
-                !bald_elf_section_contracts::types_compatible(image.elf.sections[output].kind, section.sh_type)
-            })
+            || Some(name)
+                .filter(|name| !name.is_empty())
+                .and_then(|name| image.places(par).names.get(name).copied())
+                .is_some_and(|output| {
+                    !bald_elf_section_contracts::types_compatible(image.elf.sections[output].kind, section.sh_type)
+                })
         {
             return Err(format!("section type mismatch for {}", String::from_utf8_lossy(name)));
         }

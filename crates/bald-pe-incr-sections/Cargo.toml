@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-binary-read.workspace = true
 bald-pe-incr-model.workspace = true
 bald-relink-reason.workspace = true

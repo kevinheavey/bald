@@ -1,6 +1,7 @@
 use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::{DYN_SIZE, Dyn, Elf, Rela, STV_DEFAULT, Symbol, string, u64_at};
 use bald_elf_replace_notes::Refusal as MetadataRefusal;
+use bald_elf_replace_section_index::Places;
 use bald_elf_types::{
     DT_NULL, DT_RELA, DT_RELACOUNT, DT_RELASZ, ET_DYN, PT_DYNAMIC, PT_GNU_EH_FRAME, PT_NULL, SHN_UNDEF, SHT_DYNSYM,
     SHT_RELA, SHT_SYMTAB, STB_LOCAL,
@@ -64,6 +65,7 @@ pub struct Image<'a> {
     tags: RaceOnce<Vec<u16>>,
     relocations: RaceOnce<Vec<Rela>>,
     indirect: Once<Vec<(u64, u64)>>,
+    places: RaceOnce<Places<'a>>,
     /// Each procedure linkage entry, by the slot it jumps through.
     entries: RaceOnce<FxHashMap<u64, u64>>,
     copied: RaceOnce<Result<Vec<bald_elf_replace_image_dynamic::Definition<'a>>, String>>,
@@ -217,6 +219,7 @@ impl<'a> Image<'a> {
             tags: RaceOnce::new(),
             relocations: RaceOnce::new(),
             indirect: Once::new(),
+            places: RaceOnce::new(),
             entries: RaceOnce::new(),
             copied: RaceOnce::new(),
             localized: None,
@@ -230,6 +233,10 @@ impl<'a> Image<'a> {
             asked: bald_par::Mutex::new(FxHashMap::default()),
             looked: bald_par::Mutex::default(),
         })
+    }
+    /// The image's sections by name and place, for a caller that asks of many.
+    pub fn places(&self, par: &Par) -> &Places<'a> {
+        self.places.get_or_init(par, |_| Places::new(&self.elf))
     }
     /// The output table is decoded outside the cell, on every available
     /// core. Two callers may both decode it, and one result is kept.
@@ -305,7 +312,7 @@ impl<'a> Image<'a> {
             found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));
         });
         self.add_copied_globals(par, names, &mut found);
-        self.add_folded(names, &mut found);
+        self.add_folded(par, names, &mut found);
         self.add_localized(par, names, &mut found);
         for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
             if let (Some(symbol), Some(&(address, _))) = (symbol.as_mut(), self.pinned.get(name)) {
@@ -321,18 +328,13 @@ impl<'a> Image<'a> {
     }
     /// The globals of sections the link folded, which its `.symtab` leaves
     /// out: each is where the section its own was folded into is.
-    fn add_folded(&self, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
+    fn add_folded(&self, par: &Par, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
         let Some(folds) = self.folds.as_deref().filter(|folds| !folds.names.is_empty()) else {
             return;
         };
         for name in names.iter().filter(|name| !found.contains_key(**name)).copied().collect::<Vec<_>>() {
             if let Some(named) = folds.named(name) {
-                let within = |section: &&bald_elf_replace_elf::Section| {
-                    section.flags & bald_elf_types::SHF_ALLOC != 0
-                        && section.addr <= named.address
-                        && named.address - section.addr < section.size.max(1)
-                };
-                let shndx = self.elf.sections.iter().position(|section| within(&section));
+                let shndx = self.places(par).addresses.holding(named.address);
                 let shndx = shndx.map_or(u32::from(bald_elf_types::SHN_ABS), |index| index as u32);
                 let symbol = Symbol {
                     name: 0,

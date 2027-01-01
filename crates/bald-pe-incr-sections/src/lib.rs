@@ -9,6 +9,7 @@ use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::OutputState;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{Headers, SectionHeader};
+use rustc_hash::FxHashMap;
 
 fn narrow(value: u64) -> Result<u32, String> {
     u32::try_from(value).map_err(|_| "new section exceeds PE's 32-bit image limits".into())
@@ -22,6 +23,8 @@ pub fn prepare(
     headers: &Headers,
 ) -> Result<Option<Headers>, bald_relink_reason::Decline> {
     let mut changed = None;
+    // The output each name goes to. An object can have a `.pdata` for each of its functions.
+    let mut found: FxHashMap<&[u8], usize> = FxHashMap::default();
     for (_, object) in objects {
         for (si, section) in object.sections.iter().enumerate() {
             if section.size_of_raw_data.max(section.virtual_size) == 0
@@ -34,12 +37,16 @@ pub fn prepare(
             if ![b".data".as_slice(), b".rdata", b".xdata", b".pdata", b".bss", b".tls", b".CRT"].contains(&name) {
                 continue;
             }
-            let output = state
-                .merges
-                .iter()
-                .find(|(from, _)| from == name)
-                .map(|(_, out)| *out as usize)
-                .or_else(|| state.outputs.iter().position(|out| out.name == name));
+            let output = found.get(name).copied().or_else(|| {
+                let merged = state
+                    .merges
+                    .iter()
+                    .find(|(from, _)| from == name)
+                    .map(|(_, out)| *out as usize)
+                    .or_else(|| state.outputs.iter().position(|out| out.name == name));
+                found.extend(merged.map(|out| (name, out)));
+                merged
+            });
             if let Some(index) = output.filter(|&i| state.outputs[i].rva != 0) {
                 if state.outputs[index].file_off != 0
                     || section.characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0

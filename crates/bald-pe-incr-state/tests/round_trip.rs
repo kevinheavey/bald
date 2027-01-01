@@ -60,7 +60,7 @@ fn fixture() -> State<'static> {
                 has_directives: true,
                 private_weak: false,
                 no_pdb_module: true,
-                section_flags: bald_pe_incr_refs::policy::section_flags(
+                section_flags: bald_pe_incr_section_flags::section_flags(
                     [(0, 0x6000_0020), (1, 0xc000_0040)].into_iter(),
                 ),
                 detail: Some(ObjectDetail {

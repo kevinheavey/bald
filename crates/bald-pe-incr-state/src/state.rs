@@ -832,7 +832,7 @@ impl<'proof> State<'proof> {
             let origin = bald_pe_incr_model::ObjectOrigin::decode((flags >> 2) & 3, &name).filter(|_| flags < 32)?;
             let has_directives = flags & 1 != 0;
             let private_weak = flags & 2 != 0;
-            let section_flags = bald_pe_incr_refs::policy::read_flags(&mut c)?;
+            let section_flags = bald_pe_incr_section_flags::read_flags(&mut c)?;
             let detail = if c.flag()? {
                 let n = c.count::<40>()?;
                 let mut sections = Vec::with_capacity(n);

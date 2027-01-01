@@ -15079,3 +15079,17 @@ fewer than 1,024 symbols are now read on one thread: an edit that loads a chain 
 
 In GNU mode, a group of as-needed libraries where each next one is only needed by a member that the last one draws in still selects all
 inputs again for each library: 1,200 of them take 1.7 s, and 2,400 take 13 s (GNU ld takes 33 s for 1,200).
+
+A tenth audit swept programs compiled for each architecture, edits of compiled objects, error storms and images of thousands of output
+sections. An image of many sections made patches slower than full links, as each part of an edited object was looked up among all sections:
+
+- PE: an edit of an object with 16,000 output sections went from 1.7 to 0.11 s. `Destinations` finds the output of a name, `Places` the
+  section of a symbol, and `Headers::section_at` searches by address.
+- ELF: an attempted patch with 24,000 output sections went from 1.40 to 0.33 s. `Image::places` indexes the image's sections; use it, not
+  `Elf::find`, to look up as many names as an input has.
+- `--section-start` for 40,000 sections went from 3.4 to 1.8 s (GNU mode: 6.1 to 3.3 s). It is still quadratic: each option is compared
+  with those before it in `store_section_start`, whose state the proof of `bald-args-state` builds.
+
+Errors past `--error-limit` are only counted, so their text is not made, nor their names demangled: 200,000 undefined C++ names in LLD mode
+went from 1.07 to 0.16 s, 100,000 undefined Wasm names from 0.52 to 0.12 s, and 100,000 Wasm duplicates from 0.57 to 0.09 s and from 613 to
+116 MB. `--ignore-unresolved-symbol` for 8,000 names with 40,000 undefined ones went from 0.33 to 0.03 s.

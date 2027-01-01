@@ -393,6 +393,7 @@ bald-elf-replace-state-words = { path = "crates/bald-elf-replace-state-words", v
 bald-elf-replace-still-loaded = { path = "crates/bald-elf-replace-still-loaded", version = "1.0.0" }
 bald-elf-replace-template = { path = "crates/bald-elf-replace-template", version = "1.0.0" }
 bald-elf-replace-arrays = { path = "crates/bald-elf-replace-arrays", version = "6.0.0" }
+bald-elf-replace-section-index = { path = "crates/bald-elf-replace-section-index", version = "1.0.0" }
 bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "14.0.0" }
 bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", version = "2.0.0" }
 bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.2" }
@@ -1335,6 +1336,7 @@ bald-pe-incr-reserve = { path = "crates/bald-pe-incr-reserve", version = "3.0.0"
 bald-pe-incr-root-patch = { path = "crates/bald-pe-incr-root-patch", version = "1.0.0" }
 bald-pe-incr-root-record = { path = "crates/bald-pe-incr-root-record", version = "1.0.0" }
 bald-pe-incr-roots = { path = "crates/bald-pe-incr-roots", version = "7.0.0" }
+bald-pe-incr-section-flags = { path = "crates/bald-pe-incr-section-flags", version = "1.0.0" }
 bald-pe-incr-sections = { path = "crates/bald-pe-incr-sections", version = "2.0.0" }
 bald-pe-incr-select = { path = "crates/bald-pe-incr-select", version = "1.0.0" }
 bald-pe-incr-selection = { path = "crates/bald-pe-incr-selection", version = "2.0.0" }

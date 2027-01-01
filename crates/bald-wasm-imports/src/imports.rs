@@ -275,24 +275,21 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // A missing --wrap wrapper is undefined in the object that wrapping adds
     // for it, so name the objects that call it instead.
     let undefined = |r: (usize, usize)| {
-        let name = display_name(
-            bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name),
-            opts.diagnostics.demangle,
-        );
         let mut referrers = BTreeSet::from([r.0]);
         if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0])
             && let Some(callers) = wrapper_callers.get(&r)
         {
             referrers.clone_from(callers);
         }
-        (referrers.into_iter())
-            .map(|oi| {
-                let file = objects[oi].origin(objects[r.0].symbols[r.1].name);
-                let note = bald_wasm_import_names::lto_note(file);
-                let message = format!("{}: undefined symbol: {name}{note}", member(file));
-                ((oi, r.1), message) // In reference order, as wasm-ld reports them.
-            })
-            .collect::<Vec<_>>()
+        // In reference order, as wasm-ld reports them.
+        referrers.into_iter().map(move |oi| ((oi, r.1), r.0))
+    };
+    let describe = |((oi, symbol), owner): ((usize, usize), usize)| {
+        let raw = objects[owner].symbols[symbol].name;
+        let name = display_name(bald_wasm_wrap::wrap::output_name(opts, raw), opts.diagnostics.demangle);
+        let file = objects[oi].origin(raw);
+        let note = bald_wasm_import_names::lto_note(file);
+        format!("{}: undefined symbol: {name}{note}", member(file))
     };
     let mut check_dynamic = |symbol: &Symbol<'a>, r, allowed: bool| {
         if report_dynamic && !allowed && !weak(symbol) {
@@ -303,7 +300,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let mut warned = BTreeSet::new();
     let mut warn = |symbol: &Symbol, r| {
         if warn_unresolved && !weak(symbol) {
-            for (_, message) in undefined(r) {
+            for message in undefined(r).map(describe) {
                 if warned.insert(message.clone()) {
                     diagnostics.warn(format_args!("{message}"));
                 }
@@ -589,17 +586,32 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         symbols.retain(|r| !address_only.contains(r));
     }
     let dynamic_errors = !opts.warns_unresolved() && !dynamic_unresolved.is_empty();
-    for (at, message) in dynamic_unresolved {
+    for reference in dynamic_unresolved {
         if !opts.warns_unresolved() {
-            unresolved_errors.insert((at, message));
-        } else if warned.insert(message.clone()) {
+            unresolved_errors.insert(reference);
+            continue;
+        }
+        let message = describe(reference);
+        if warned.insert(message.clone()) {
             diagnostics.warn(format_args!("{message}"));
         }
     }
     if !(unresolved_errors.is_empty()) {
+        // Those of one reference are in the order of their texts. Errors past
+        // the limit are only counted.
+        let limit = diagnostics.error_limit();
+        let mut messages = Vec::new();
+        let references: Vec<_> = unresolved_errors.into_iter().collect();
+        for same in references.chunk_by(|(a, _), (b, _)| a == b) {
+            if limit == 0 || messages.len() < limit {
+                messages.extend(same.iter().copied().map(describe).collect::<BTreeSet<_>>());
+            } else {
+                messages.extend(same.iter().map(|_| String::new()));
+            }
+        }
         return Err(bald_error::resolution(format!(
             "{}{}",
-            diagnostics.apply_error_limit(unresolved_errors.into_iter().map(|(_, m)| m).collect()).join("\n\n"),
+            diagnostics.apply_error_limit(messages).join("\n\n"),
             if dynamic_errors {
                 "\nnote: --shared and --pie links import undefined symbols only with \
              --unresolved-symbols=import-dynamic"

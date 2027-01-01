@@ -126,9 +126,10 @@ pub fn detail(
         }
         known_index.or_else(|| state.names.search(key).ok()).and_then(|at| state.names.owner(at)).map(|o| o as usize)
     };
+    let destinations = bald_pe_incr_model::Destinations::new(&state.outputs, &state.merges);
     let may_stay = |si: usize, out| {
         let (name, chars) = (object.section_name_at(si), object.sections[si].characteristics);
-        bald_pe_incr_model::may_stay(&state.outputs, &state.merges, name, chars, out)
+        destinations.may_stay(name, chars, out)
     };
     for (si, key) in keys.iter().enumerate() {
         if let Some(&(base, out)) = private_starts.get(&bald_pe_incr_state::state::name_key(key))
@@ -189,12 +190,8 @@ pub fn detail(
                     && let Some(output) = state.outputs.get(out as usize)
                     && let Some(off) = rva.checked_sub(u64::from(symbol.value)).and_then(|r| r.checked_sub(output.rva))
                     && off <= output.size
-                    && bald_pe_incr_model::output_for(
-                        &state.outputs,
-                        &state.merges,
-                        object.section_name_at(si),
-                        object.sections[si].characteristics,
-                    ) == Some(out)
+                    && destinations.output_for(object.section_name_at(si), object.sections[si].characteristics)
+                        == Some(out)
                 {
                     Claim::Boundary((out, off))
                 } else {
@@ -430,13 +427,9 @@ pub fn detail(
         let o = &state.outputs[out as usize];
         let mut at = start;
         while let Some(&&(_, si)) = next.peek() {
-            if bald_pe_incr_model::output_for(
-                &state.outputs,
-                &state.merges,
-                object.section_name_at(si),
-                object.sections[si].characteristics,
-            )
-            .is_some_and(|named| named != out)
+            if destinations
+                .output_for(object.section_name_at(si), object.sections[si].characteristics)
+                .is_some_and(|named| named != out)
             {
                 break;
             }

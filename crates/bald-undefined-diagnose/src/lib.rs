@@ -77,7 +77,9 @@ fn diagnose_undefined<'link>(
         globals,
         lines: bald_undefined_references::lines::LineCache::new(inputs.ld_lld),
         ld_lld: inputs.ld_lld,
+        excluded: std::cell::OnceCell::new(),
     };
+    let ignored: rustc_hash::FxHashSet<&[u8]> = inputs.ignore_unresolved.iter().map(|name| name.as_bytes()).collect();
     let policy = Policy {
         ld_lld: inputs.ld_lld,
         gc_sections: inputs.gc_sections,
@@ -96,7 +98,7 @@ fn diagnose_undefined<'link>(
         let name = Name {
             visibility,
             versioned: bald_byte_search::find(b'@', global.name()).is_some(),
-            ignored: is_ignored(inputs.ignore_unresolved, global.name()),
+            ignored: ignored.contains(global.name()),
         };
         let uses = Uses { live, discarded: discarded_references.contains(&index) };
         match judge(&policy, &name, &uses, reference) {
@@ -111,19 +113,14 @@ fn diagnose_undefined<'link>(
                 let sites = locations.get(&index);
                 let undefined = Undefined { index, global, sites, live: live.is_some(), origin, action };
                 if visibility != 0 {
-                    hidden(&context, &undefined, visibility_name(visibility), &mut messages);
+                    hidden(&context, undefined, visibility_name(visibility), &mut messages);
                 } else {
-                    ordinary(&context, &undefined, &mut messages);
+                    ordinary(&context, undefined, &mut messages);
                 }
             }
         }
     }
-    conclude(&context, &locations, messages, errors);
-}
-
-/// Whether `--ignore-unresolved-symbol` names it.
-fn is_ignored(ignored: &[String], name: &[u8]) -> bool {
-    ignored.iter().any(|ignored| ignored.as_bytes() == name)
+    conclude(&context, messages, errors);
 }
 
 /// Diagnose references only after COMDAT selection and section garbage collection.

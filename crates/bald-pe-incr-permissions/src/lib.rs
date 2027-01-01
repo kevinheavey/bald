@@ -4,7 +4,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::subsection::Namespace;
 use bald_pe_incr_model::{OutputState, permission_routing_changed};
 use bald_pe_incr_place::place::{Layout, pdata_output};
-use bald_pe_incr_refs::policy::{combined_flags, flags_preserved, section_flags};
+use bald_pe_incr_section_flags::{combined_flags, flags_preserved, section_flags};
 use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
 
@@ -34,7 +34,8 @@ fn rerouted(output: &OutputState, name: &[u8], chars: u32, before: Option<u32>) 
 
 /// The flags of the inputs of output `out` in a sorted summary.
 fn flags_of(summary: &[u64], out: u32) -> Option<u32> {
-    summary.iter().find(|&&word| (word >> 32) as u32 == out).map(|&word| word as u32)
+    let word = *summary.get(summary.partition_point(|&word| word >> 32 < u64::from(out)))?;
+    ((word >> 32) as u32 == out).then_some(word as u32)
 }
 
 #[inline(always)]
@@ -46,12 +47,10 @@ pub fn check(
     image: &mut bald_pe_incr_image::image::Image<'_>,
 ) -> Result<(), String> {
     let mut changed = BTreeMap::new();
+    let pdata_out = pdata_output(state);
     for ((index, object), layout) in paired(objects, layouts)? {
         let sections = layout.placed.iter().map(|p| (p.out, object.sections[p.section].characteristics));
-        let pdata = layout.pdata.iter().filter_map(|&si| {
-            let out = pdata_output(state)?;
-            Some((out, object.sections[si].characteristics))
-        });
+        let pdata = layout.pdata.iter().filter_map(|&si| Some((pdata_out?, object.sections[si].characteristics)));
         let now = section_flags(sections.chain(pdata));
         let old = &state.objects[*index].section_flags;
         for placed in &layout.placed {
@@ -109,4 +108,11 @@ fn permission_checks_cannot_skip_a_final_object() {
     assert!(paired(&objects, &[false]).is_err());
     assert!(paired(&objects[..1], &[false, true]).is_err());
     assert_eq!(paired(&objects, &[false, true]).unwrap().last(), Some((&2, &true)));
+}
+
+#[test]
+fn flags_are_those_of_the_output_asked_for() {
+    let summary = [(1 << 32) | 5, (4 << 32) | 6, (9 << 32) | 7];
+    let flags = [0, 1, 3, 4, 9, 10].map(|out| flags_of(&summary, out));
+    assert_eq!(flags, [None, Some(5), None, Some(6), Some(7), None]);
 }

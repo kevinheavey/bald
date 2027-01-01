@@ -3,6 +3,7 @@
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan};
+use bald_elf_replace_section_index::Spans;
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 use std::cell::OnceCell;
 
@@ -34,21 +35,16 @@ pub(super) fn escaped_code(image: &Image<'_>, objects: &[(&Object<'_>, &Old)], p
         return true;
     }
     let code = SHF_ALLOC | SHF_EXECINSTR;
+    let old = image.elf.sections.iter().enumerate();
+    let old = old.filter(|&(k, old)| Some(k) != patched && old.flags & code == code);
+    let old = Spans::new(old.map(|(k, old)| (old.addr, old.addr.saturating_add(old.size), k)));
     objects.iter().zip(&plan.objects).any(|((object, _), laid)| {
         object.elf.sections.iter().enumerate().any(|(i, section)| {
             laid.live[i]
                 && section.size != 0
                 && section.flags & code == code
-                && laid.address[i].is_some_and(|address| {
-                    !image.elf.sections.iter().enumerate().any(|(k, old)| {
-                        Some(k) != patched
-                            && old.flags & code == code
-                            && old.addr <= address
-                            && address
-                                .checked_add(section.size)
-                                .is_some_and(|end| end <= old.addr.saturating_add(old.size))
-                    })
-                })
+                && laid.address[i]
+                    .is_some_and(|address| !address.checked_add(section.size).is_some_and(|end| old.hold(address, end)))
         })
     })
 }
@@ -63,6 +59,12 @@ pub(super) fn escaped(image: &Image<'_>, objects: &[(&Object<'_>, &Old)], plan: 
     if image.elf.find(b".bald.data").is_some_and(|i| image.elf.sections[i].size != 0) {
         return true;
     }
+    let data = SHF_ALLOC | SHF_WRITE;
+    let [stored, zeroed] = [false, true].map(|zeroed| {
+        let old = image.elf.sections.iter().enumerate();
+        let old = old.filter(|(_, old)| old.flags & (data | SHF_TLS) == data && (old.kind == SHT_NOBITS) == zeroed);
+        Spans::new(old.map(|(k, old)| (old.addr, old.addr.saturating_add(old.size), k)))
+    });
     objects.iter().zip(&plan.objects).any(|((object, _), laid)| {
         object.elf.sections.iter().enumerate().any(|(i, section)| {
             if !laid.live[i]
@@ -72,13 +74,9 @@ pub(super) fn escaped(image: &Image<'_>, objects: &[(&Object<'_>, &Old)], plan: 
                 return false;
             }
             let Some(address) = laid.address[i] else { return false };
-            let zeroed = section.kind == SHT_NOBITS || object.section_name(i).starts_with(b".bss");
-            !image.elf.sections.iter().any(|old| {
-                old.flags & (SHF_ALLOC | SHF_WRITE | SHF_TLS) == SHF_ALLOC | SHF_WRITE
-                    && (old.kind == SHT_NOBITS) == zeroed
-                    && old.addr <= address
-                    && address.checked_add(section.size).is_some_and(|end| end <= old.addr.saturating_add(old.size))
-            })
+            let zero = section.kind == SHT_NOBITS || object.section_name(i).starts_with(b".bss");
+            let old = if zero { &zeroed } else { &stored };
+            !address.checked_add(section.size).is_some_and(|end| old.hold(address, end))
         })
     })
 }

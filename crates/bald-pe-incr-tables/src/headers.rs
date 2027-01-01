@@ -30,7 +30,12 @@ impl Headers {
     /// The first physical section starting exactly at this output RVA.
     #[inline]
     pub fn section_at(&self, rva: u64) -> Option<(usize, &SectionHeader)> {
-        self.sections.iter().enumerate().find(|(_, header)| u64::from(header.rva) == rva)
+        // An image can have thousands, in order but for what a patch added.
+        let at = self.sections.partition_point(|header| u64::from(header.rva) < rva);
+        let found = self.sections.get(at).filter(|header| u64::from(header.rva) == rva);
+        found
+            .map(|header| (at, header))
+            .or_else(|| self.sections.iter().enumerate().find(|(_, header)| u64::from(header.rva) == rva))
     }
 
     /// Bound the aligned extent at the next higher RVA, regardless of header order.

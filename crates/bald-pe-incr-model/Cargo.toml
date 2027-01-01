@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-section-flags.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 itoa.workspace = true

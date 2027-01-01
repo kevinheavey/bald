@@ -13,6 +13,7 @@ use bald_layout_insert_contract::{DATA_START_ORDER, Orders, default_order, outpu
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_user_placement as user_placement;
+use rustc_hash::FxHashSet;
 use starts::Starts;
 #[cold]
 pub fn empty_starts(
@@ -767,17 +768,16 @@ pub fn headers_apart(
     let name = |seg: &Segment| &outsecs[order[seg.first].index()].name;
     let inherited =
         if scriptless && !control.ld_lld { empty_starts(section_start, outsecs, order) } else { Vec::new() };
+    let starts = Starts::new(section_start);
     let placed: Vec<Option<u64>> = (segments.iter().enumerate())
         .map(|(i, seg)| {
-            (section_start.iter())
-                .find_map(|(n, addr)| (n.as_bytes() == name(seg).as_ref()).then_some(*addr))
+            (starts.address(name(seg)))
                 .or_else(|| inherited.iter().find_map(|&(position, addr)| (position == seg.first).then_some(addr)))
                 .or_else(|| requested.iter().find_map(|&(index, addr, _)| (index == i).then_some(addr)))
         })
         .collect();
-    let detached: Vec<bool> = (segments.iter().enumerate())
-        .map(|(i, seg)| placed[i].is_some() && orphan_placement(name(seg), section_start))
-        .collect();
+    let detached: Vec<bool> =
+        (segments.iter().enumerate()).map(|(i, seg)| placed[i].is_some() && starts.orphan(name(seg))).collect();
     if !control.ld_lld
         && segments
             .iter()
@@ -797,18 +797,11 @@ pub fn headers_apart(
     else {
         return segments.first().is_some_and(|segment| segment.flags & PF_X != 0);
     };
-    let mapped = |n: &str| {
-        (segments.iter())
-            .flat_map(|seg| &order[seg.first..=seg.last])
-            .any(|o| outsecs[*o].name.as_ref() == n.as_bytes())
-    };
+    let mapped: FxHashSet<&[u8]> =
+        (segments.iter()).flat_map(|seg| &order[seg.first..=seg.last]).map(|o| outsecs[*o].name.as_ref()).collect();
     segments[index].flags & PF_X != 0
         && addr & !(page - 1) >= page
-        && (section_start.iter()).all(|(n, other)| *other >= addr || !mapped(n))
-}
-#[inline]
-pub fn orphan_placement(name: &[u8], section_start: &[(String, u64)]) -> bool {
-    section_start.iter().any(|(n, _)| n.as_bytes() == name) && !bald_script_decls::default_script_section(name)
+        && (section_start.iter()).all(|(n, other)| *other >= addr || !mapped.contains(n.as_bytes()))
 }
 pub fn in_ld_relro(section: &OutputSection, now: bool) -> bool {
     (!matches!(section.name.as_ref(), b".toc" | b".got2") || section.rank == 34)

@@ -9,7 +9,7 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Pinned};
 use bald_elf_replace_state::State;
 use bald_elf_replace_zeroed::ranges::Ranges;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHT_NOBITS, STT_FUNC, STT_SECTION, STT_TLS};
+use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHT_NOBITS, STT_FUNC, STT_SECTION, STT_TLS};
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_patch::PatchCandidate;
@@ -244,13 +244,15 @@ pub fn from_cache(
         // A patch may have moved the entries of the initializer arrays.
         let arrays = state.iter().flat_map(|state| &state.arrays);
         let entry_now = arrays.filter_map(|array| Some((array.area.vaddr(), array.now(offset)?))).next();
-        let holds = |s: &&bald_elf_replace_elf::Section| match entry_now {
-            Some((start, _)) => s.addr == start && s.kind != SHT_NOBITS && s.kind != bald_elf_types::SHT_PROGBITS,
-            None => {
-                s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS && s.offset <= offset && offset < s.offset + s.size
-            }
+        let section = match entry_now {
+            Some((start, _)) => image
+                .elf
+                .sections
+                .iter()
+                .position(|s| s.addr == start && s.kind != SHT_NOBITS && s.kind != bald_elf_types::SHT_PROGBITS),
+            None => image.places(par).offsets.holding(offset),
         };
-        let Some(section) = image.elf.sections.iter().find(holds) else {
+        let Some(section) = section.map(|index| image.elf.sections[index]) else {
             continue;
         };
         let address = match entry_now {

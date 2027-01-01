@@ -90,3 +90,29 @@ fn lld_148805_conflicting_profile_summaries_name_the_profile_mismatch() {
     assert!(text.contains("a.o") && text.contains("b.o"), "{text}");
     assert!(text.to_lowercase().contains("profile data"), "the diagnostic does not say the profiles differ:\n{text}");
 }
+
+/// Only the errors within `--error-limit` are written out, in the order of
+/// their first references; the rest are counted.
+#[test]
+fn undefined_symbols_past_the_error_limit_are_only_counted() {
+    let Some(t) = host_has(&["clang"]).then(TestDir::new) else { return };
+    write(
+        &t,
+        "u.s",
+        ".globl _start\n_start:\n.section .text.one,\"ax\"\ncall _Z3foov\ncall zz\ncall hid\n\
+         .section .text.two,\"ax\"\ncall _Z3barv\ncall _Z3foov\n.hidden hid\n",
+    );
+    tool(&t, "clang", &["--target=x86_64-linux-gnu", "-c", "u.s", "-o", "u.o"]);
+    let expected =
+        ["undefined symbol: foo()", "undefined symbol: zz", "undefined hidden symbol: hid", "undefined symbol: bar()"];
+    for limit in 0..=4 {
+        let out = link(&t, &[&format!("--error-limit={limit}"), "u.o", "-o", "undefined.out"]);
+        assert_diagnosed(&out, &[]);
+        let text = stderr(&out);
+        let listed: Vec<_> = text.lines().filter_map(|line| Some(&line[line.find("undefined ")?..])).collect();
+        assert_eq!(listed, expected[..if limit == 0 { 4 } else { limit }], "{text}");
+        let more = (1..4).contains(&limit).then(|| format!("to see all {} more)", 4 - limit));
+        assert_eq!(more.is_some(), text.contains("too many errors"), "{text}");
+        assert!(more.is_none_or(|more| text.contains(&more)), "{text}");
+    }
+}

@@ -10,7 +10,7 @@ use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_symtab_owners::{
-    Labels, holds_common, locate, locate_definition, old_owner, old_owners, referred, starting_locals, starts,
+    Labels, Places, holds_common, old_owner, old_owners, referred, starting_locals, starts,
 };
 use bald_pe_incr_tables::headers::Headers;
 use rayon::prelude::*;
@@ -510,6 +510,7 @@ fn rewrite(
     }
     let pinned = changed.values().flat_map(|layout| &layout.detail.pinned);
     let jumps: FxHashSet<u64> = pinned.map(|pin| pin.rva).collect();
+    let places = Places::new(headers, &state.outputs);
     let keep = |row: &mut Row, key, replaced| {
         // The object that now defines a replaced or moved name lists it anew.
         let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
@@ -544,7 +545,7 @@ fn rewrite(
                 true
             }
             Some(Resolved::Defined { rva, out }) => {
-                if let Some((value, section)) = locate_definition(headers, state, rva, out) {
+                if let Some((value, section)) = places.definition(rva, out) {
                     row.value = value;
                     row.section = section;
                     true
@@ -553,7 +554,7 @@ fn rewrite(
                 }
             }
             Some(Resolved::Address(rva)) => {
-                if let Some((value, section)) = locate(headers, state, rva) {
+                if let Some((value, section)) = places.locate(rva) {
                     row.value = value;
                     row.section = section;
                     true
@@ -629,14 +630,11 @@ fn rewrite(
             // `NO_RVA` is in no output. A name at the end of the last contribution
             // lies beyond its output.
             let rva = layout.actual[index];
-            let end = || layout.outs[si].and_then(|out| locate_definition(headers, state, rva, out));
-            let Some((value, section)) = locate(headers, state, rva).or_else(end) else {
+            let end = || layout.outs[si].and_then(|out| places.definition(rva, out));
+            let Some((value, section)) = places.locate(rva).or_else(end) else {
                 continue;
             };
-            if state.outputs.iter().any(|o| {
-                bald_coff_types::section_family::is_dwarf(&o.name)
-                    && o.rva == u64::from(headers.sections[section as usize - 1].rva)
-            }) {
+            if places.in_debug(rva) {
                 continue;
             }
             let row = Row::linker(name, value, section, s.sym_type);
@@ -656,7 +654,7 @@ fn rewrite(
         })
         .collect();
     for (i, name, rva) in &jumps {
-        let Some((value, section)) = locate(headers, state, *rva) else { continue };
+        let Some((value, section)) = places.locate(*rva) else { continue };
         let (class, owner) = (IMAGE_SYM_CLASS_STATIC, Some(*i));
         overlay.rows.push(Row { class, owner, source: true, ..Row::linker(name, value, section, 0x20) });
     }
@@ -682,11 +680,11 @@ fn rewrite(
                     continue;
                 }
                 let (value, section) = match resolved {
-                    Resolved::Defined { rva, out } => match locate_definition(headers, state, rva, out) {
+                    Resolved::Defined { rva, out } => match places.definition(rva, out) {
                         Some(x) => x,
                         None => continue,
                     },
-                    Resolved::Address(rva) => match locate(headers, state, rva) {
+                    Resolved::Address(rva) => match places.locate(rva) {
                         Some(x) => x,
                         None => continue,
                     },
@@ -713,7 +711,7 @@ fn rewrite(
         {
             continue;
         }
-        if let Some((value, section)) = locate(headers, state, *rva) {
+        if let Some((value, section)) = places.locate(*rva) {
             let thunk = (state.importable.names.binary_search_by_key(&name_key(name), |entry| entry.0))
                 .is_ok_and(|at| state.importable.entry(at).is_thunk())
                 && matches!(state.resolve(name), Some(Resolved::Address(_)));
@@ -728,7 +726,7 @@ fn rewrite(
                     continue;
                 }
                 if let Some(Resolved::Defined { rva, out }) = state.resolve(name)
-                    && let Some((value, section)) = locate_definition(headers, state, rva, out)
+                    && let Some((value, section)) = places.definition(rva, out)
                 {
                     overlay.rows.push(Row::linker(name, value, section, 0));
                     listed.insert(name);

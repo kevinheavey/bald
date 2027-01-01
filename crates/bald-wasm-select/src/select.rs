@@ -251,6 +251,12 @@ fn select_definitions<'a, Retry: Copy>(
             }
             let duplicate = !prev.weak() && !s.weak() && !prev.common() && !s.common();
             if duplicate && !opts.allow_multiple_definition {
+                let limit = opts.diagnostics.error_limit;
+                // Errors past the limit are only counted.
+                if limit != 0 && duplicates.len() >= limit && !opts.no_inhibit_exec {
+                    duplicates.push(String::new());
+                    continue;
+                }
                 // Like wasm-ld, name the symbol demangled unless --no-demangle.
                 let message = format!(
                     "duplicate symbol {} in {} and {}",

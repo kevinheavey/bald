@@ -151,7 +151,7 @@ pub fn put_object(out: &mut Vec<u8>, object: &ObjectState) {
             | ((object.origin as usize) << 2)
             | (usize::from(object.no_pdb_module) << 4),
     );
-    bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
+    bald_pe_incr_section_flags::write_flags(out, &object.section_flags);
     let Some(detail) = &object.detail else {
         put(out, 0);
         put(out, object.ranges.len());
