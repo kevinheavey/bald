@@ -617,6 +617,49 @@ impl<'tcx> Calls<'_, 'tcx> {
         }
     }
 
+    // These standard operations inspect the *referent*. A transparent
+    // dynamically sized struct and its sole byte slice have the same
+    // data address, metadata, size and alignment. A reference to the
+    // carrier, by contrast, points at a new, sized object.
+    fn observation(&self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let ExprKind::Call(f, args) = e.kind else { return None };
+        let ExprKind::Path(ref q) = f.kind else { return None };
+        let Res::Def(DefKind::Fn, target) = ck.qpath_res(q, f.hir_id) else { return None };
+        if target.krate != tcx.get_diagnostic_item(rustc_span::sym::From)?.krate || e.span.from_expansion() {
+            return None;
+        }
+        let ty::FnDef(d, parameters) = *ck.expr_ty(f).kind() else { return None };
+        let parameters = parameters.skip_binder();
+        let ty = parameters.types().next()?;
+        let view = self.uses.view(ty)?;
+        let callee = path(tcx, target);
+        let (arity, types) = match callee.as_str() {
+            "core::mem::size_of_val" | "core::mem::align_of_val" => (1, 1),
+            "core::ptr::eq" => (2, 1),
+            "core::ptr::addr_eq" => (2, 2),
+            _ => return None,
+        };
+        // In particular, a raw pointer need not even be dereferenceable.
+        // Only introduce a slice projection on original references.
+        if d != target
+            || args.len() != arity
+            || parameters.types().count() != types
+            || !parameters.types().all(|t| t == ty)
+            || !args.iter().all(|a| matches!(*ck.expr_ty(a).kind(),ty::Ref(_, t, _) if t == ty))
+        {
+            return None;
+        }
+        println!(
+            "observe\t{}\t{}\t{}\t{callee}",
+            path(tcx, view),
+            location(tcx, e.span),
+            location(tcx, e.span.shrink_to_hi())
+        );
+        Some(())
+    }
+
     fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
@@ -819,6 +862,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
             self.input_sites(e);
+            self.observation(e);
             self.projections(e);
             self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {

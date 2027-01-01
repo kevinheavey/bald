@@ -249,6 +249,33 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert_eq!(fs::read_to_string(dir.join("lib.rs"))?, input);
     let fake = tmp.path().join("fake");
     fs::create_dir(&fake)?;
+    // Only an actual reference to this transparent slice can be
+    // observed through the carrier. Raw pointers need not be valid.
+    fs::write(
+        fake.join("lib.rs"),
+        r#"
+        use renamed::Packet;
+        use core::ptr::eq as same;
+        fn align_of_val(_: &Packet) -> usize { 99 }
+        pub fn inspect(a:&Packet, b:&mut Packet) -> (bool, bool, usize, usize, usize) {
+            (same(a,b), core::ptr::addr_eq(a,b), core::mem::size_of_val(a),
+             core::mem::align_of_val(b), align_of_val(a))
+        }
+        pub fn sized(a:&&Packet) -> usize { core::mem::size_of_val(a) }
+        pub fn raw(a:*const Packet,b:*const Packet)->bool { same(a,b) }
+        pub fn pointer(a:&Packet,b:*const Packet)->bool { core::ptr::addr_eq(a,b) }
+    "#,
+    )?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    let selected = rows.lines().filter(|s| s.starts_with("observe\t")).collect::<Vec<_>>();
+    assert_eq!(selected.len(), 4, "{rows}");
+    for callee in ["core::mem::size_of_val", "core::mem::align_of_val", "core::ptr::eq", "core::ptr::addr_eq"] {
+        assert_eq!(selected.iter().filter(|s| s.ends_with(callee)).count(), 1, "{rows}");
+    }
+    let mut pointer = consumer::Plan::default();
+    pointer.add(&fake, &rows, "wire::bytes::Packet", &vector::Queries::default())?;
+    let err = pointer.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
+    assert!(err.to_string().contains("unsupported explicit unsized byte type"), "{err}");
     fs::write(
         fake.join("lib.rs"),
         r#"

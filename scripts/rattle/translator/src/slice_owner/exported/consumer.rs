@@ -38,6 +38,7 @@ struct File {
     indexing: BTreeMap<Span, String>,
     explicit: BTreeMap<Span, (String, bool)>,
     projections: BTreeMap<Span, String>,
+    observations: BTreeMap<Span, String>,
     cow: BTreeSet<Span>,
 }
 
@@ -140,6 +141,7 @@ impl Plan {
                 ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
                 ("index_call", [mode, scalar]) => record(&mut f.explicit, span, (mode.to_string(), scalar.parse()?))?,
                 ("project", [kind]) => record(&mut f.projections, span, kind.to_string())?,
+                ("observe", [target]) => record(&mut f.observations, span, target.to_string())?,
                 ("vector_cmp", [role @ ("compared_borrow" | "compared_receiver" | "compared_place")]) => {
                     record(&mut f.projections, span, role.to_string())?
                 }
@@ -303,6 +305,55 @@ impl Consumer<'_> {
         Some(())
     }
 
+    // Deref on each carrier projects the exact field. It was checked
+    // against the original transparent wrapper in the provider pass.
+    fn observe(&mut self, e: &Expr, target: &str) -> Option<()> {
+        let Expr::Call(c) = e else { return None };
+        let Expr::Path(p) = &*c.func else { return None };
+        if p.qself.is_some() || !p.attrs.is_empty() || !c.attrs.is_empty() {
+            return None;
+        }
+        let (open, between, close) = match target {
+            "core::mem::size_of_val" => ("(&*(", None, ")).len()"),
+            // A one-byte alignment is independent of the length. Keep
+            // evaluating the argument, including all its side effects.
+            "core::mem::align_of_val" => ("(&*(", None, "), ::core::mem::align_of::<u8>()).1"),
+            "core::ptr::addr_eq" => ("::core::ptr::addr_eq((&*(", Some(")).as_ptr(), (&*("), ")).as_ptr())"),
+            // A wide pointer compares its length too. Evaluate each
+            // operand once and retain only its pointer and metadata
+            // while evaluating the next one. The match scrutinees keep
+            // the temporaries of the enclosing statement alive.
+            "core::ptr::eq" if !self.text.contains("__bald_bytes") => (
+                "::core::cmp::PartialEq::eq(&match &*(",
+                Some(") { __bald_bytes => (__bald_bytes.as_ptr(), __bald_bytes.len()) }, &match &*("),
+                ") { __bald_bytes => (__bald_bytes.as_ptr(), __bald_bytes.len()) })",
+            ),
+            _ => return None,
+        };
+        if c.args.len() != 1 + usize::from(between.is_some()) {
+            return None;
+        }
+        if let syn::PathArguments::AngleBracketed(args) = &p.path.segments.last()?.arguments {
+            for arg in &args.args {
+                let syn::GenericArgument::Type(t) = arg else { return None };
+                if !matches!(t, Type::Infer(_)) && !self.file.types.remove(&coords(t)) {
+                    return None;
+                }
+            }
+        }
+        let pos = coords(e);
+        self.changes.0.push((pos.0..coords(&c.args[0]).0, open.into()));
+        if let Some(separator) = between {
+            self.changes.0.push((coords(&c.args[0]).1..coords(&c.args[1]).0, separator.into()));
+        }
+        self.changes.0.push((coords(c.args.last()?).1..pos.1, close.into()));
+        self.file.observations.remove(&pos);
+        for arg in &c.args {
+            self.visit_expr(arg);
+        }
+        Some(())
+    }
+
     // Only replace the callee and delimiters. Evaluate the receiver and
     // index expressions once, in their original order, including nested
     // edits. UFCS and method syntax have the same resolved standard trait.
@@ -385,6 +436,7 @@ impl Consumer<'_> {
 
     fn finish(mut self, tree: &syn::File) -> Result<String> {
         ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
+        ensure!(self.file.observations.is_empty(), "unsupported byte view observation");
         ensure!(self.file.borrow_traits.is_empty(), "unsupported byte borrow trait use");
         ensure!(self.file.borrow_items.is_empty(), "unsupported byte borrow function item");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
@@ -533,6 +585,11 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_expr(&mut self, e: &'ast Expr) {
+        if let Some(target) = self.file.observations.get(&coords(e)).cloned()
+            && self.observe(e, &target).is_some()
+        {
+            return;
+        }
         if let Some((mode, op)) = self.file.accesses.get(&coords(e)).cloned()
             && self.access(e, &mode, &op).is_some()
         {
