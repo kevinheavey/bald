@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_window.crate.given as given
+from Rattle.inflate_window.specs use State
+
+abbrev pub exercise {𝓁} : given.exercise-given {𝓁, _}
+exercise = record {
+    loop-op = λ k. State k.window.buf k.window.size k.window.have k.window.next;
+}

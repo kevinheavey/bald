@@ -16,8 +16,9 @@ from verified import WORKSPACE, package, tree_hash
 import zlib_release as release
 
 
-def stage(root, src, source):
+def stage(root, src, source, *, check="check", libraries=()):
     name = source.CASE.name
+    deps = json.dumps(["//library/std", *(f"//{root.name}/{lib}" for lib in libraries)])
     crate = root / name
     (crate / "src").mkdir(parents=True)
     target = crate / "src/lib.rt"
@@ -27,13 +28,13 @@ def stage(root, src, source):
     (crate / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_library")\n'
         f'rattle_library(name="{name}", crate_edition="2021", const_eval=True, debug_assertions=False, '
-        'deps=["//library/std"], visibility=["//visibility:public"])\n')
-    app = root / "check"
+        f'deps={deps}, visibility=["//visibility:public"])\n')
+    app = root / check
     (app / "src").mkdir(parents=True)
     shutil.copyfile(source.CASE / "client.rs", app / "src/main.rs")
     (app / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_binary")\n'
-        'rattle_binary(name="check", crate_edition="2024", const_eval=True, debug_assertions=False, '
+        f'rattle_binary(name="{check}", crate_edition="2024", const_eval=True, debug_assertions=False, '
         f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/{name}"])\n')
     return target
 
@@ -69,8 +70,8 @@ def controls(work, original, control, flags, source):
     return programs
 
 
-def exercise(programs, cases):
-    records, expected, stats = cases.data(cases.samples())
+def exercise(programs, cases, **kwargs):
+    records, expected, stats = cases.data(cases.samples(**kwargs))
     print(json.dumps(stats, sort_keys=True), flush=True)
     for name, path in programs.items():
         for _ in range(2):

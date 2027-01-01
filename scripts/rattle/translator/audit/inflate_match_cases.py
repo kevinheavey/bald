@@ -220,6 +220,13 @@ def validate(cases, response):
                 step(cap, 1, consumed(c, wire), full + room, b"", first + (match or b"")[:room])
                 first = b""
                 cap = 260
+                if match is not None and c.distance > c.size:
+                    # A valid distance may reach into the same output
+                    # beyond the window. A suspended match has to find
+                    # that distance in the saved window on the next call.
+                    step(cap, 3, consumed(c, wire), full + room, TOO_FAR, b"")
+                    counts["lost_history"] += 1
+                    continue
                 if match is not None:
                     first = match[room:]
             elif match is not None:

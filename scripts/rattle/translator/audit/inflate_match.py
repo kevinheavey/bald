@@ -63,9 +63,9 @@ run
             print(name, "room", room, "AVX2 entries", hits, flush=True)
 
 
-def compare(programs):
-    samples = list(cases.samples())
-    indexed, expected, streams, stats = cases.data(samples)
+def compare(programs, fixtures=cases):
+    samples = list(fixtures.samples())
+    indexed, expected, streams, stats = fixtures.data(samples)
     print(json.dumps(stats, sort_keys=True), flush=True)
     reference = None
     for name, program in programs.items():

@@ -543,6 +543,18 @@ The [match audit](audit/inflate_match.py) extracts the fast copy branch in `infl
 
 The [stream client](audit/inflate_match/stream.rs) drives the ordinary release API with stored history, a single fixed-code match, a zlib trailer and extra input. [Cases](audit/inflate_match_cases.py) cover every length, both ends of all distance ranges, wraparound, transitions into overlapping output, retries and wrong checksums. It checks each step against the oracle and compares both Rust traces and the unproved translation, including canaries, spare bytes and exact cursor positions. GDB additionally checks entry to the actual AVX2 routine above and below the output threshold. The strict executable covers the indexed branches and their composition. Raw pointer operations, the full stream state machine, checksum dispatch and the source projection still require separate evidence.
 
+### Inflate history and suspended matches
+
+Run the [window and retry audit](audit/inflate_window.py) with the release report used above.
+
+```shell
+python3 -B audit/inflate_window.py "$codec"
+```
+
+The indexed window keeps a circular history, spare bytes and the original reverse distances. Stock Rattle proves the physical contents, cursor, length and checksum after each extension. The proof uses the checked AVX2 Adler implementation and includes bytes that a long write discards from history. A second client reuses the slow and fast match proofs. Starting at a valid decoded match, it compares uninterrupted output with a paused copy, a window update and a retry in a fresh destination. A distance beyond the retained window can work on the original destination and fail on retry. The contract includes this failure and the checksum of the prefix. The proofs assume enough room on retry and exclude the surrounding Inflate state machine.
+
+The audit checks 16 rejected mutations, then compares the restored executables with original Rust, the Rust intermediate and the translated release code. It checks repeated wraps, full replacements, clears, spare bytes and the digest after every step. The gzip comparison also requires the native CRC helpers. The [resumption cases](audit/inflate_resume_cases.py) exercise actual DEFLATE streams with all remaining lengths from 1 through 258 and corrupt trailers.
+
 ### Parallel compression, decompression and compressed sections
 
 The [focused client](audit/shards.py) needs GNU/Linux x86-64, four available CPUs, system `libzstd.so.1` for an independent oracle, the release Cargo caches and the ruzstd corpus described below. Resolve each report before the next run changes a selection link.

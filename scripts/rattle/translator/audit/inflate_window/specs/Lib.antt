@@ -1,0 +1,38 @@
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌%◌, ◌*◌, ◌/◌
+from native.List use length, get_or
+from std.Path use ◌≡◌
+from std.List use List, ◌++◌
+from std.Bool use cond
+from native.Bool use leb, ltb
+pub from Rattle.adler.specs use first, second
+
+abbrev pub State : List ℕ → ℕ → ℕ → ℕ → Type 0
+State xs size have next =
+    (size + 64 ≤ length xs) × (have ≤ size) × (next ≤ have)
+    × (0 < size → next < size) × (have < size → next ≡ have)
+
+abbrev pub Move : (size have next len total head : ℕ) → Type 0
+Move size have next len total head =
+    (total ≡ cond (ltb (have + len) size) (have + len) size)
+    × (head ≡ cond (leb size len) 0 (cond (ltb (next + len) size) (next + len) (next + len - size)))
+
+abbrev pub at : (size next back : ℕ) → ℕ
+at size next back = cond (leb back next) (next - back) (size - (back - next))
+
+abbrev pub History : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+History old new xs size before after have =
+    (back : ℕ) → 0 < back → back ≤ have →
+    (back ≤ length xs → get_or new (at size after back) 0 ≡ get_or xs (length xs - back) 0) ×
+    (length xs < back → get_or new (at size after back) 0 ≡ get_or old (at size before (back - length xs)) 0)
+
+abbrev pub digest : ℕ → List ℕ → ℕ
+digest a xs = cond (ltb 0 (length xs))
+    (second (a % 65536) (a / 65536) xs % 65521 * 65536 + first (a % 65536) xs % 65521) a
+
+abbrev pub Spare : List ℕ → List ℕ → ℕ → Type 0
+Spare xs ys n = (length ys ≡ length xs) ×
+    ((i : ℕ) → n ≤ i → i < length ys → get_or ys i 0 ≡ get_or xs i 0)
+
+abbrev pub Completion : ℕ → List ℕ → ℕ → Type 0
+Completion check tail result = (seed : ℕ) → (prefix : List ℕ) →
+    check ≡ digest seed prefix → result ≡ digest seed (prefix ++ tail)

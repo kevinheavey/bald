@@ -1,0 +1,74 @@
+from Rattle.inflate_window.specs use History
+from native.List use take-length
+from std.List use ◌++◌
+
+-- The decoder resumes in a fresh output. Up to one distance back, the
+-- reference is in the newly saved prefix or in the previous history.
+-- Further bytes refer to a strictly earlier byte of this same match.
+resume : (oa a b oc c xs ys : List ℕ) (s h t dst d len have : ℕ) →
+    let cut = length b in
+    0 < d → d ≤ have → dst ≤ cut → cut < dst + len →
+    Expansion oa a xs s h dst d len → Expansion oc c ys s t 0 d (dst + len - cut) →
+    History xs ys b s h t have → take cut a ≡ b →
+    (steps i : ℕ) → i < steps → i < dst + len - cut → get_or a (cut + i) 0 ≡ get_or c i 0
+resume oa a b oc c xs ys s h t dst d len have pos ok placed inside full last hist pre zero i fuel left = grind
+resume oa a b oc c xs ys s h t dst d len have pos ok placed inside full last hist pre (suc steps) i fuel left =
+    let cut = length b in
+    let first : i < d → get_or a (cut + i) 0 ≡ get_or c i 0 = λ before.
+        let back = d - i in
+        let past = hist back omega omega in
+        let used : get_or (take cut a) (cut - back) 0 ≡ get_or b (cut - back) 0 = grind in
+        grind (elements, lengths, full.3 (cut + i), full.4 (cut + i), last.3 i, past) in
+    let more : d ≤ i → get_or a (cut + (i - d)) 0 ≡ get_or c (i - d) 0 = λ after.
+        resume oa a b oc c xs ys s h t dst d len have pos ok placed inside full last hist pre
+            steps (i - d) omega omega in
+    grind (full.4 (cut + i), last.4 i)
+
+restore : (oa a b oc c xs ys : List ℕ) (s h t dst d len have : ℕ) →
+    let cut = length b in
+    0 < d → d ≤ have → dst ≤ cut → cut < dst + len →
+    Expansion oa a xs s h dst d len → Expansion oc c ys s t 0 d (dst + len - cut) →
+    History xs ys b s h t have → take cut a ≡ b →
+    take (dst + len) a ≡ b ++ take (dst + len - cut) c
+restore oa a b oc c xs ys s h t dst d len have pos ok placed inside full last hist pre =
+    let cut = length b in
+    ext_get_or 0 _ _ (grind lengths) λ i bound.
+        let earlier : get_or (take cut a) i 0 ≡ get_or b i 0 = grind in
+        let saved = resume oa a b oc c xs ys s h t dst d len have pos ok placed inside full last hist pre in
+        let later : cut ≤ i → get_or a (cut + (i - cut)) 0 ≡ get_or c (i - cut) 0 = λ after.
+            saved (dst + len) (i - cut) (grind lengths) (grind lengths) in
+        grind (lengths, elements)
+
+pub interrupted-returns-clause-prefix {𝓁} : needs.interrupted-returns-clause-prefix-goal {𝓁}
+interrupted-returns-clause-prefix k =
+    let r = k.args in
+    let dst = r.a.old.filled in
+    let n = length r.b.old.buf - dst in
+    let left = k.fast-quick.ensures.output grind in
+    let right = k.slow-limited.ensures.output grind in
+    let same = prefix r.a.old.buf r.a.new.buf r.b.old.buf r.b.new.buf r.window.old.buf
+        r.window.old.size r.window.old.next dst r.distance r.len n grind grind grind (grind) (grind) in
+    grind (same, take-length r.b.new.buf)
+
+pub interrupted-returns-clause-bytes {𝓁} : needs.interrupted-returns-clause-bytes-goal {𝓁}
+interrupted-returns-clause-bytes k = λ fits.
+    let r = k.args in
+    let w = r.window.old in
+    let v = r.window.new in
+    let pre = interrupted-returns-clause-prefix k in
+    let left = k.fast-quick.ensures.output grind in
+    let right = k.slow-limited.ensures.output grind in
+    let last = k.slow-last.ensures.output (grind lengths) in
+    let restored = restore r.a.old.buf r.a.new.buf r.b.new.buf r.c.old.buf r.c.new.buf
+        w.buf v.buf w.size w.next v.next r.a.old.filled r.distance r.len v.have
+        grind (grind lengths) grind grind grind grind (grind (take-length r.b.new.buf)) grind in
+    grind (lengths, restored)
+
+pub interrupted-returns-clause-check {𝓁} : needs.interrupted-returns-clause-check-goal {𝓁}
+interrupted-returns-clause-check k =
+    let r = k.args in
+    let pre = interrupted-returns-clause-prefix k in
+    let right = k.slow-limited.ensures.output grind in
+    let bound = take-length r.b.new.buf in
+    let check = k.complete-value.ensures.checked r.seed r.b.new.buf grind in
+    (λ fits. grind (interrupted-returns-clause-bytes k fits), λ loses. grind lengths)

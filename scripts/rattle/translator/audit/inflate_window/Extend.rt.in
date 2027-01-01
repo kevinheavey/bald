@@ -1,0 +1,17 @@
+        requires { specs.State self.old.buf self.old.size self.old.have self.old.next }
+        ensures state {
+            let s = self.new in
+            (s.size ≡ self.old.size) × specs.State s.buf s.size s.have s.next
+            × specs.Move s.size self.old.have self.old.next (length slice.now) s.have s.next
+        }
+        ensures spare {
+            let o = self.old in let n = self.new in
+            specs.Spare o.buf n.buf n.have
+        }
+        ensures history {
+            let o = self.old in let n = self.new in
+            specs.History o.buf n.buf slice.now o.size o.next n.next n.have
+        }
+        ensures checked {
+            checksum.new ≡ cond update_checksum (specs.digest checksum.old slice.now) checksum.old
+        }

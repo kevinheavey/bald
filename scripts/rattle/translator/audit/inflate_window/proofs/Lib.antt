@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.inflate_window.crate.needs as needs
+from Rattle.inflate_window.specs use State, Move, History, at, digest, first, second
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌%◌, ◌*◌, ◌/◌
+from native.List use length, lengths, get_or, elements, take-append-drop, take, drop
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Bool use cond
+from native.Bool use leb, ltb
+from std.Logic use inl, inr
+from native.Nat use add-mul, mul-add, mul-mod
+from native.List use length-eq-zero_iff
+from std.List use append-nil
+
+append_sums : (front rest : List ℕ) (a b : ℕ) →
+    (first a (front ++ rest) ≡ first (first a front) rest) ×
+    (second a b (front ++ rest) ≡ second (first a front) (second a b front) rest)
+append_sums [] rest a b = grind
+append_sums (x ∷ xs) rest a b = append_sums xs rest (a + x) (b + (a + x))
+
+agree : (xs : List ℕ) (a b c d : ℕ) →
+    a % 65521 ≡ c % 65521 → b % 65521 ≡ d % 65521 →
+    (first a xs % 65521 ≡ first c xs % 65521)
+    × (second a b xs % 65521 ≡ second c d xs % 65521)
+agree [] a b c d ha hb = (ha, hb)
+agree (x ∷ xs) a b c d ha hb =
+    agree xs (a + x) (b + (a + x)) (c + x) (d + (c + x)) omega omega
+
+joined : (xs ys : List ℕ) (seed : ℕ) → digest (digest seed xs) ys ≡ digest seed (xs ++ ys)
+joined xs ys seed =
+    let a = seed % 65536 in
+    let b = seed / 65536 in
+    let c = first a xs in
+    let d = second a b xs in
+    let mid = (d % 65521) * 65536 + (c % 65521) in
+    grind (lengths, append-nil xs, length-eq-zero_iff xs, length-eq-zero_iff ys,
+        append_sums xs ys a b, agree ys (mid % 65536) (mid / 65536) c d omega omega)
+
+pub impl-Window-extend-returns-clause-checked {𝓁} : needs.impl-Window-extend-returns-clause-checked-goal {𝓁}
+impl-Window-extend-returns-clause-checked k =
+    let xs = k.args.slice.now in
+    let seed = k.args.checksum.old in
+    elim k.if-len-wsize.branch [
+        | inl large ↦
+            let pos = large.saturating_sub-pos.result in
+            grind (lengths, take-append-drop pos xs, joined (take pos xs) (drop pos xs) seed)
+        | inr small ↦
+            let pos = small.min-dist.result in
+            grind (lengths, take-append-drop pos xs, joined (take pos xs) (drop pos xs) seed)
+    ]
+
+pub impl-Window-extend-returns-clause-spare {𝓁} : needs.impl-Window-extend-returns-clause-spare-goal {𝓁}
+impl-Window-extend-returns-clause-spare k = (grind lengths, λ i p q. grind (lengths, elements))
+
+pub impl-Window-extend-returns-clause-history {𝓁} : needs.impl-Window-extend-returns-clause-history-goal {𝓁}
+impl-Window-extend-returns-clause-history k = λ back pos kept.
+    (λ added. grind (lengths, elements), λ old. grind (lengths, elements))
+
+pub complete-returns-clause-checked {𝓁} : needs.complete-returns-clause-checked-goal {𝓁}
+complete-returns-clause-checked k = λ seed front eq.
+    grind (joined front k.args.tail.now seed)

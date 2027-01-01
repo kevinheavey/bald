@@ -1,0 +1,7 @@
+#[total]
+pub fn complete(checksum: u32, tail: &[u8]) -> u32
+    ensures empty { length tail.now ≡ 0 → result ≡ checksum }
+    ensures checked { specs.Completion checksum tail.now result }
+{
+    adler32(checksum, tail)
+}

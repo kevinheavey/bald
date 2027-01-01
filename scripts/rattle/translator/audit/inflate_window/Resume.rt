@@ -1,0 +1,54 @@
+
+use inflate_window::Window;
+
+#[total]
+pub fn interrupted(
+    window: &mut Window,
+    a: &mut Writer,
+    b: &mut Writer,
+    c: &mut Writer,
+    distance: u16,
+    len: u16,
+    seed: u32,
+) -> (Exit, Exit, Exit, u32)
+    requires {
+        let w = window.old in
+        specs.State w.buf w.size w.have w.next
+        × a.old.filled ≡ b.old.filled
+        × a.old.filled + 260 ≤ length a.old.buf × b.old.filled ≤ length b.old.buf
+        × length b.old.buf < b.old.filled + len
+        × c.old.filled ≡ 0 × 258 ≤ length c.old.buf
+        × take a.old.filled a.old.buf ≡ take b.old.filled b.old.buf
+        × 3 ≤ len × len ≤ 258 × 0 < distance × distance ≤ 32768
+        × distance ≤ a.old.filled + w.have
+    }
+    ensures status {
+        let end = a.old.filled + len in
+        let cut = length b.old.buf in
+        result.0 ≡ types.Exit.Done × result.1 ≡ types.Exit.Short (end - cut)
+        × a.new.filled ≡ end × b.new.filled ≡ cut
+        × (distance ≤ window.old.size → result.2 ≡ types.Exit.Done × c.new.filled ≡ end - cut)
+        × (window.old.size < distance → result.2 ≡ types.Exit.TooFar × c.new ≡ c.old)
+    }
+    ensures prefix { take b.new.filled a.new.buf ≡ b.new.buf }
+    ensures bytes {
+        distance ≤ window.old.size →
+        take a.new.filled a.new.buf ≡ b.new.buf ++ take c.new.filled c.new.buf
+    }
+    ensures check {
+        (distance ≤ window.old.size → result.3 ≡ specs.digest seed (take a.new.filled a.new.buf))
+        × (window.old.size < distance → result.3 ≡ specs.digest seed b.new.buf)
+    }
+{
+    let quick = fast::<32>(a, &window.buf, window.size, window.next, window.have, distance, len);
+    let limited = slow::<32>(b, &window.buf, window.size, window.next, window.have, distance as usize, len as usize);
+    let left = match limited {
+        Exit::Short(missing) => missing,
+        _ => unreachable!(),
+    };
+    let mut check = seed;
+    window.extend(b.filled(), true, &mut check);
+    let last = slow::<32>(c, &window.buf, window.size, window.next, window.have, distance as usize, left);
+    let value = inflate_window::complete(check, c.filled());
+    (quick, limited, last, value)
+}

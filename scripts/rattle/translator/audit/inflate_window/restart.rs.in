@@ -1,0 +1,18 @@
+        // The identical logical prefix has different output capacities in the
+        // fast and interrupted writers. The last writer starts in fresh storage.
+        let mut window = inflate_window::Window {
+            buf: window.to_vec(),
+            size,
+            have,
+            next: head,
+        };
+        assert!(head < size && room < len && distance <= filled + have);
+        let mut c = Writer {
+            buf: vec![0x6c; 258],
+            filled: 0,
+        };
+        let (fast, slow, last, sum) = interrupted(&mut window, &mut a, &mut b, &mut c, distance as u16, len as u16, seed);
+        record(&mut answers, a, fast);
+        record(&mut answers, b, slow);
+        record(&mut answers, c, last);
+        answers.extend_from_slice(&sum.to_le_bytes());
