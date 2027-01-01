@@ -116,3 +116,38 @@ fn undefined_symbols_past_the_error_limit_are_only_counted() {
         assert!(more.is_none_or(|more| text.contains(&more)), "{text}");
     }
 }
+
+/// One site has four errors and an unresolved weak symbol. Sort that
+/// group before applying the limit, then continue with the next site.
+#[test]
+fn tied_undefined_symbols_are_sorted_before_limiting_source_reports() {
+    let Some(t) = host_has(&["clang"]).then(TestDir::new) else { return };
+    write(
+        &t,
+        "report.c",
+        r#"__attribute__((naked))
+void _start(void) {
+  __asm__ (".globl zulu, alpha, beta, hide, foo\n.weak soft\n.hidden hide\n"
+      ".reloc ., R_X86_64_64, zulu\n.reloc ., R_X86_64_64, hide\n"
+      ".reloc ., R_X86_64_64, beta\n.reloc ., R_X86_64_64, alpha\n"
+      ".reloc ., R_X86_64_64, soft\n.quad 0\n.quad foo\n");
+}
+"#,
+    );
+    tool(&t, "clang", &["--target=x86_64-linux-gnu", "-g", "-c", "report.c", "-o", "u.o"]);
+    let expected = ["hide", "alpha", "beta", "zulu", "foo"];
+    for limit in 0..=5 {
+        let out = link(&t, &[&format!("--error-limit={limit}"), "u.o", "-o", "undefined.out"]);
+        assert_diagnosed(&out, &[]);
+        let text = stderr(&out);
+        let listed: Vec<_> =
+            text.lines().filter_map(|line| line.split_once("symbol: ").map(|(_, name)| name)).collect();
+        let shown = if limit == 0 { 5 } else { limit };
+        assert_eq!(listed, expected[..shown], "{text}");
+        assert_eq!(text.matches(">>> referenced by report.c:").count(), shown, "{text}");
+        assert_eq!(text.contains("too many errors"), shown < 5, "{text}");
+        if shown < 5 {
+            assert!(text.contains(&format!("to see all {} more)", 5 - shown)), "{text}");
+        }
+    }
+}

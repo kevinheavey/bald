@@ -13,9 +13,9 @@ private def pc : Rela := ⟨4#u64,0x100000002#u64,(-4)#i64⟩
 private def records := Slice.from [pc] (by scalar_tac)
 
 local instance : Calls Unit := { (inferInstance : Calls Unit) with
-  function27 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
-  function40 := fun _ _ => ok textName
-  function43 := fun _ _ => ok (.Ok (.Full records)) }
+  function29 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
+  function42 := fun _ _ => ok textName
+  function45 := fun _ _ => ok (.Ok (.Full records)) }
 
 private def sym (weak : Bool) : Sym :=
   ⟨0#u32,if weak then 0x20#u8 else 0x10#u8,0#u8,0#u16,0#u64,0#u64⟩

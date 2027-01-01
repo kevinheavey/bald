@@ -2089,7 +2089,7 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverPcSerial.produce](../verification/aeneas/DriverPcSerial.lean) follows the two-mask GNU PC32 dispatch from classified feeds to the marked return at `bb607`. It passes the actual borrowed rows through merge, COMMON and metadata, under the stage assumptions.
 
-[DriverRefusalReturns.reported](../verification/aeneas/DriverRefusalReturns.lean) derives the GNU missing-pair diagnostic error from finite candidate walks and reads. It discharges `Job.Returns` for the specified single-global path under the existing pair and access contracts.
+[DriverRefusalReturns.reported](../verification/aeneas/DriverRefusalReturns.lean) derives the GNU missing-pair diagnostic error from finite candidate walks and reads. It discharges `Job.Returns` for the specified single-global path under the pair and access contracts. The diagnostic primitives require successful creation of the line cache and the lazy cache of excluded names. With an empty ignore list the Rust code skips the set lookup, so the proof needs no contract for that lookup.
 
 [DriverBoundPair](../verification/aeneas/DriverBoundPair.lean) The two live PC32 definitions use the same joined GNU reads. [DriverDiagnosedBinder](../verification/aeneas/DriverDiagnosedBinder.lean) The reached binder hands its resolution to live diagnosis and the slot stage. [DriverIndexedClash](../verification/aeneas/DriverIndexedClash.lean) The indexed duplicate proof keeps one driver invocation through the reporter.
 

@@ -218,17 +218,20 @@ impl Context<'_, '_> {
     #[cold]
     fn defined_in_excluded(&self, name: &[u8]) -> bool {
         let names = || {
-            let files = self.files.iter().filter(|object| object.section_features.has_excluded(false));
-            files
-                .flat_map(|object| {
-                    let excluded = |section: bald_input_types::SectionId| {
-                        object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-                    };
-                    (object.first_global..object.symbols.len())
-                        .filter(move |&index| object.sym_real_section(index).is_some_and(excluded))
-                        .map(|index| object.sym_name(&object.symbols[index]))
-                })
-                .collect()
+            let mut names = FxHashSet::default();
+            for object in self.files {
+                if !object.section_features.has_excluded(false) {
+                    continue;
+                }
+                for index in object.first_global..object.symbols.len() {
+                    if let Some(section) = object.sym_real_section(index)
+                        && object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
+                    {
+                        names.insert(object.sym_name(&object.symbols[index]));
+                    }
+                }
+            }
+            names
         };
         self.excluded.get_or_init(names).contains(name)
     }
@@ -267,22 +270,44 @@ fn failures(
     limit: usize,
     errors: &mut Vec<ResolveError>,
 ) {
-    let shown = |errors: &Vec<ResolveError>| limit == 0 || errors.len() < limit;
-    for group in failures.chunk_by(|(a, _), (b, _)| a == b) {
-        if !shown(errors) {
-            errors.extend(group.iter().map(|_| ResolveError::other(String::new())));
-            continue;
-        }
-        let mut group: Vec<_> = group.iter().map(|(_, failure)| failure.error(context)).collect();
-        group.sort_by(|(a, _), (b, _)| a.cmp(b));
-        for (mut error, sites) in group {
-            // A source line needs its whole file's line table.
-            if let Some(sites) = sites.filter(|_| shown(errors)) {
-                error.message.push_str(&context.references(sites));
-            }
-            errors.push(error);
-        }
+    let mut group = Vec::new().into_iter();
+    for (i, _) in failures.iter().enumerate() {
+        let remaining = if limit == 0 { usize::MAX } else { limit.saturating_sub(errors.len()) };
+        let error = next_failure(context, &failures[i..], &mut group, remaining);
+        errors.push(error);
     }
+}
+
+// Each iteration emits one error. When sites tie, the first iteration
+// sorts the whole group, even if the limit falls in the middle. Later
+// iterations drain those errors in order.
+fn next_failure(
+    context: &Context<'_, '_>,
+    rest: &[(Option<Site>, Failure<'_, '_>)],
+    group: &mut std::vec::IntoIter<ResolveError>,
+    remaining: usize,
+) -> ResolveError {
+    if let Some(error) = group.next() {
+        return error;
+    }
+    if remaining == 0 {
+        return ResolveError::other(String::new());
+    }
+    let show = |(mut error, sites): (ResolveError, Option<&Locations>), shown: bool| {
+        // A source line needs its whole file's line table.
+        if shown && let Some(sites) = sites {
+            error.message.push_str(&context.references(sites));
+        }
+        error
+    };
+    if rest.len() == 1 || rest[1].0 != rest[0].0 {
+        return show(rest[0].1.error(context), true);
+    }
+    let tied = rest.iter().take_while(|(site, _)| *site == rest[0].0);
+    let mut batch: Vec<_> = tied.map(|(_, failure)| failure.error(context)).collect();
+    batch.sort_by(|(a, _), (b, _)| a.cmp(b));
+    *group = batch.into_iter().enumerate().map(|(i, item)| show(item, i < remaining)).collect::<Vec<_>>().into_iter();
+    group.next().unwrap()
 }
 
 /// GNU ld's references.

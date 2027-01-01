@@ -24,14 +24,6 @@ private theorem fetch {V : Type} (m : HashMap GlobalId V) (k : GlobalId) :
     HashMap.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq m k = ok (look m k) :=
   HashMap.get.spec (core.borrow.Borrow.Blanket _) _ m k id (fun _ _ => rfl) (fun _ => rfl)
 
-private theorem unignored (text : Slice Std.U8) :
-    is_ignored (Slice.new _) text = ok false := by
-  unfold is_ignored
-  simp only [core.slice.Slice.iter,bind_ok,core.slice.iter.IteratorSliceIter.any,
-    core.iter.traits.iterator.Iterator.any.default,core.iter.traits.iterator.Iterator.find.default]
-  rw [loop.eq_1]
-  simp [LoopRounds.noItem (Slice.new String) 0 rfl]
-
 private abbrev Item := GlobalId × Option StrongReference × Std.U8
 
 private def stop : alloc.vec.into_iter.IntoIter Item := alloc.vec.Vec.new _
@@ -53,21 +45,22 @@ private theorem finishVerdict (p : Strict inputs) (cs : alloc.vec.Vec Item)
     (spelling : bald_global_name.ShortBytes.get (σ := σ) g.name = ok text)
     (find : bald_byte_search.find (σ := σ) 64#u8 text = ok opt)
     (live : look referenced k = some file) (placed : look locations k = some l)
-    (diagnostics strong errors) (discarded : HashSet GlobalId) (lc) {m out}
-    (call : messages.ordinary (σ := σ) ⟨diagnostics,inputs.files,globals,lc,false⟩
+    (diagnostics strong errors) (discarded : HashSet GlobalId) (lc oc) {m out}
+    (call : messages.ordinary (σ := σ) ⟨diagnostics,inputs.files,globals,lc,false,oc⟩
       ⟨k,g,some l,true,.File f,.Fail⟩ m = ok out) :
-    diagnose_undefined_loop1 cs diagnostics globals inputs.files inputs.ignore_unresolved strong errors
-      referenced discarded locations lc inputs.ld_lld inputs.ld_lld inputs.gc_sections inputs.shared
-      inputs.unresolved inputs.undef_action m = ok (strong,errors,out) := by
+    diagnose_undefined_loop1 cs diagnostics globals inputs.files strong errors
+      referenced discarded locations lc inputs.ld_lld oc none inputs.ld_lld inputs.gc_sections inputs.shared
+      inputs.unresolved inputs.undef_action m.warnings m.reports m.failures m.pending m.hidden =
+        ok (strong,errors,out.warnings,out.reports,out.failures,out.pending,out.hidden) := by
   have read : Slice.index_usize globals (UScalar.cast .Usize k) = ok g := indexed (by simpa using here)
   have contains := HashSet.contains.spec (core.borrow.Borrow.Blanket GlobalId)
     GlobalId.Insts.CoreCmpEq discarded k id (fun _ _ => rfl) (fun _ => rfl)
-  rw [p.ignored,p.gnu,p.unresolved,p.action]
+  rw [p.gnu,p.unresolved,p.action]
   unfold diagnose_undefined_loop1
-  erw [LoopRounds.more (y := (stop,strong,errors,out)) (by
+  erw [LoopRounds.more (y := (stop,strong,errors,out.warnings,out.reports,out.failures,out.pending,out.hidden)) (by
     simp only [diagnose_undefined_loop1.body,singleStep cs singleton,bind_ok,uncurry,GlobalId.index,read,
       bald_resolve_types.RANK_UNDEF,rank,bne_self_eq_false,Bool.false_eq_true,ite_false,
-      fetch,live,core.option.Option.copied,Global.impl.name,spelling,find,unignored,contains,
+      fetch,live,core.option.Option.copied,Global.impl.name,spelling,find,ignores,contains,
       fileVerdict,placed,core.option.Option.is_some,Option.isSome_some,call])]
   exact LoopRounds.last (by simp only [diagnose_undefined_loop1.body,stopped,uncurry,bind_ok])
 
@@ -77,17 +70,18 @@ theorem verdictReturn {site : Site} (p : Strict inputs) (cs : alloc.vec.Vec Item
     (spelling : bald_global_name.ShortBytes.get (σ := σ) g.name = ok text)
     (find : bald_byte_search.find (σ := σ) 64#u8 text = ok opt)
     (live : look referenced k = some file) (placed : look locations k = some l)
-    (one : l.sites.val = [site]) (diagnostics strong errors) (discarded : HashSet GlobalId) (lc) :
-    ∃ m out, messages.Messages.Insts.CoreDefaultDefault.default = ok m ∧
-      diagnose_undefined_loop1 cs diagnostics globals inputs.files inputs.ignore_unresolved strong errors
-        referenced discarded locations lc inputs.ld_lld inputs.ld_lld inputs.gc_sections inputs.shared
-        inputs.unresolved inputs.undef_action m = ok (strong,errors,out) ∧ OnePending out site k := by
-  let m : messages.Messages := ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,
+    (one : l.sites.val = [site]) (diagnostics strong errors) (discarded : HashSet GlobalId) (lc oc) :
+    ∃ m out : messages.Messages (σ := σ), messages.Messages.Insts.CoreDefaultDefault.default = ok m ∧
+      diagnose_undefined_loop1 cs diagnostics globals inputs.files strong errors
+        referenced discarded locations lc inputs.ld_lld oc none inputs.ld_lld inputs.gc_sections inputs.shared
+        inputs.unresolved inputs.undef_action m.warnings m.reports m.failures m.pending m.hidden =
+        ok (strong,errors,out.warnings,out.reports,out.failures,out.pending,out.hidden) ∧ OnePending out site k := by
+  let m : messages.Messages (σ := σ) := ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,
     alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩
-  obtain ⟨out,call,queue⟩ := ordinaryReturn (σ := σ) (c := ⟨diagnostics,inputs.files,globals,lc,false⟩)
+  obtain ⟨out,call,queue⟩ := ordinaryReturn (σ := σ) (c := ⟨diagnostics,inputs.files,globals,lc,false,oc⟩)
     (u := ⟨k,g,some l,true,.File f,.Fail⟩) (m := m) rfl rfl rfl rfl one ⟨rfl,rfl,rfl,rfl,rfl⟩
   refine ⟨m,out,?_,finishVerdict p cs singleton here rank spelling find live placed diagnostics strong
-    errors discarded lc call,queue⟩
+    errors discarded lc oc call,queue⟩
   simp [messages.Messages.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default,m]
 
 #print axioms verdictReturn

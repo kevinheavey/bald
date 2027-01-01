@@ -8,7 +8,7 @@ open bald_input_types (ObjectFile GlobalId)
 open bald_elf_abi (Rela Sym Shdr)
 open bald_undefined_collect DriverDiagnosticRoom
 
-local instance : Foreign Unit := by constructor <;> exact Unit
+local instance : Foreign Unit := by constructor; exact fun _ => Unit; all_goals exact Unit
 
 -- nop followed by lea x(%rip), %rax. The displacement occupies bytes 4–7.
 private def code : Slice Std.U8 :=
@@ -21,65 +21,67 @@ private def recordsAt (s : Std.Usize) : Slice Rela :=
 -- The calls in this translation include the input validation mode and
 -- section classifier. Supply the ELF64 accessors and the full-table iterator.
 local instance : Calls Unit where
-  function0 _ _ _ := ok .eq
-  function1 _ _ _ := ok none
-  function2 _ _ _ := ok none
-  function3 _ _ := ok ()
-  function4 _ _ := ok false
-  function5 c _ := ok (false,c)
-  function6 _ _ _ := ok .eq
-  function7 _ s := ok s
-  function8 _ _ := ok none
-  function9 _ := ok ()
-  function10 _ _ := ok .eq
-  function11 := ok ""
-  function12 s _ := ok s
-  function13 _ := ok ""
-  function14 _ _ := ok ()
-  function15 _ _ := ok ()
-  function16 _ _ := ok (.Borrowed (toStr ""))
-  function17 _ := ok 0#usize
-  function18 _ _ _ := ok ""
-  function19 _ := ok ()
-  function20 _ _ := ok none
-  function21 _ _ _ _ _ _ := ok (.Ok ())
-  function22 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function23 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function24 _ _ := ok false
-  function25 _ _ _ _ _ := ok none
-  function26 _ _ _ _ _ _ _ _ := ok false
-  function27 r := ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
-  function28 r := ok (UScalar.cast .U32 r.r_info)
-  function29 := ok 40#u16
-  function30 := ok 2#u64
-  function31 := ok 0x80000000#u64
-  function32 := ok 0#u16
-  function33 := ok 0xff00#u16
-  function34 := ok 0xffff#u16
-  function35 _ _ := ok ()
-  function36 _ := ok (Slice.from [120#u8] (by scalar_tac))
-  function37 _ _ := ok (Slice.from [120#u8] (by scalar_tac))
-  function38 _ _ := ok ()
-  function39 _ := ok false
-  function40 _ h := ok (if h.sh_name = 1#u32 then textName else Slice.new _)
-  function41 _ _ := ok false
-  function42 _ s := ok (.Ok (if s = 1#usize then code else Slice.new _))
-  function43 _ s := ok (.Ok (.Full (recordsAt s)))
-  function44 _ _ _ _ := ok .Dropped
-  function45 _ := ok false
-  function46 _ := ok false
-  function47 _ _ _ _ := ok false
-  function48
+  function0 _ := ok ()
+  function1 inst _ f := inst.call_once f ()
+  function2 _ _ _ := ok .eq
+  function3 _ _ _ := ok none
+  function4 _ _ := ok ()
+  function5 _ _ := ok false
+  function6 c _ := ok (false,c)
+  function7 _ _ _ := ok .eq
+  function8 _ _ _ _ _ _ := ok ⟨[]⟩
+  function9 _ s := ok s
+  function10 _ _ := ok none
+  function11 _ := ok ()
+  function12 _ _ := ok .eq
+  function13 := ok ""
+  function14 s _ := ok s
+  function15 s _ := ok s
+  function16 _ := ok ""
+  function17 _ _ := ok ()
+  function18 _ _ := ok ()
+  function19 _ _ := ok (.Borrowed (toStr ""))
+  function20 _ := ok 0#usize
+  function21 _ _ _ := ok ""
+  function22 _ _ := ok none
+  function23 _ _ _ _ _ _ := ok (.Ok ())
+  function24 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function25 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function26 _ _ := ok false
+  function27 _ _ _ _ _ := ok none
+  function28 _ _ _ _ _ _ _ _ := ok false
+  function29 r := ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
+  function30 r := ok (UScalar.cast .U32 r.r_info)
+  function31 := ok 40#u16
+  function32 := ok 2#u64
+  function33 := ok 0x80000000#u64
+  function34 := ok 0#u16
+  function35 := ok 0xff00#u16
+  function36 := ok 0xffff#u16
+  function37 _ _ := ok ()
+  function38 _ := ok (Slice.from [120#u8] (by scalar_tac))
+  function39 _ _ := ok (Slice.from [120#u8] (by scalar_tac))
+  function40 _ _ := ok ()
+  function41 _ := ok false
+  function42 _ h := ok (if h.sh_name = 1#u32 then textName else Slice.new _)
+  function43 _ _ := ok false
+  function44 _ s := ok (.Ok (if s = 1#usize then code else Slice.new _))
+  function45 _ s := ok (.Ok (.Full (recordsAt s)))
+  function46 _ _ _ _ := ok .Dropped
+  function47 _ := ok false
+  function48 _ := ok false
+  function49 _ _ _ _ := ok false
+  function50
     | .Full it => do let (r,it) ← core.slice.iter.IteratorSliceIter.next it; ok (r,.Full it)
     | it => ok (none,it)
-  function49
+  function51
     | .Full s => ok (.Full ⟨s,0⟩)
     | .Compact s => ok (.Compact ⟨s,0⟩)
-  function50 _ _ := ok false
-  function51 _ _ _ _ := ok ""
-  function52 _ _ _ _ _ last := ok ("",last)
-  function53 _ := ok ()
-  function54 _ _ _ _ _ _ := ok none
+  function52 _ _ := ok false
+  function53 _ _ _ _ := ok ""
+  function54 _ _ _ _ _ last := ok ("",last)
+  function55 _ := ok ()
+  function56 _ _ _ _ _ _ := ok none
 
 private def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩

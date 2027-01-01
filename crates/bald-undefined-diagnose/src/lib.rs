@@ -35,6 +35,18 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
     pub debug: bald_layout_bin_names::DebugOutput,
 }
 
+// The common case has no exceptions. Skip its hash lookup entirely.
+fn ignored_names(names: &[String]) -> Option<rustc_hash::FxHashSet<&[u8]>> {
+    if names.is_empty() { None } else { Some(names.iter().map(|name| name.as_bytes()).collect()) }
+}
+
+fn ignores(names: &Option<rustc_hash::FxHashSet<&[u8]>>, name: &[u8]) -> bool {
+    match names {
+        Some(set) => set.contains(name),
+        None => false,
+    }
+}
+
 /// Confirm unresolved candidates are actually relocation-referenced, then
 /// apply the requested ignore/warn/report/fail policy.
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -79,7 +91,7 @@ fn diagnose_undefined<'link>(
         ld_lld: inputs.ld_lld,
         excluded: std::cell::OnceCell::new(),
     };
-    let ignored: rustc_hash::FxHashSet<&[u8]> = inputs.ignore_unresolved.iter().map(|name| name.as_bytes()).collect();
+    let ignored = ignored_names(inputs.ignore_unresolved);
     let policy = Policy {
         ld_lld: inputs.ld_lld,
         gc_sections: inputs.gc_sections,
@@ -98,7 +110,7 @@ fn diagnose_undefined<'link>(
         let name = Name {
             visibility,
             versioned: bald_byte_search::find(b'@', global.name()).is_some(),
-            ignored: ignored.contains(global.name()),
+            ignored: ignores(&ignored, global.name()),
         };
         let uses = Uses { live, discarded: discarded_references.contains(&index) };
         match judge(&policy, &name, &uses, reference) {

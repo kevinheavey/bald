@@ -21,9 +21,9 @@ private def pc : bald_elf_abi.Rela := ⟨4#u64,0x100000002#u64,(-4)#i64⟩
 private def records := list [pc]
 
 local instance : Calls Unit := { (inferInstance : Calls Unit) with
-  function27 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
-  function40 := fun _ _ => ok DriverDiagLive.textName
-  function43 := fun o s => ok (.Ok (.Full
+  function29 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
+  function42 := fun _ _ => ok DriverDiagLive.textName
+  function45 := fun o s => ok (.Ok (.Full
     (if o.alloc_rela_count.val = 1 ∧ s.val = 1 then records else Slice.new _))) }
 
 private def file (caller defined_ weak : Bool) :=

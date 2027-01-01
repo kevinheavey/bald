@@ -47,9 +47,9 @@ private def objectAt (caller_ weak : Bool) :=
       else Slice.from [nullSymbol,defined] (by scalar_tac) }
 
 local instance : Calls Unit := { (inferInstance : Calls Unit) with
-  function27 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
-  function40 := fun _ _ => ok textName
-  function43 := fun obj sec =>
+  function29 := fun r => ok ⟨BitVec.ofNat 32 (r.r_info.val / 2^32)⟩
+  function42 := fun _ _ => ok textName
+  function45 := fun obj sec =>
     if obj.symbols.val.length = 3 ∧ sec.val = 1 then
       ok (.Ok (.Full (Slice.from [DriverProductionRefusal.relocation pc] (by scalar_tac))))
     else ok (.Ok (.Full (Slice.new _))) }

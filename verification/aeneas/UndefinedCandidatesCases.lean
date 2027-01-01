@@ -4,73 +4,75 @@ import UndefinedDiagnose
 open Aeneas Aeneas.Std Result bald_undefined_diagnose bald_undefined_collect.candidates bald_undefined_collect
 namespace UndefinedCandidatesCases
 
-instance : Foreign Unit := by constructor <;> exact Unit
+instance : Foreign Unit := by constructor; exact fun _ => Unit; all_goals exact Unit
 
 private def frame : List Std.U8 :=
   [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8] -- .eh_frame
 
 /-- A file whose only section has these relocations, and nothing that is discarded. -/
 instance : Calls Unit where
-  function0 _ _ _ := ok .eq
-  function1 _ _ _ := ok none
-  function2 _ _ _ := ok none
-  function3 _ _ := ok ()
-  function4 _ _ := ok false
-  function5 c _ := ok (false,c)
-  function6 _ _ _ := ok .eq
-  function7 _ s := ok s
-  function8 _ _ := ok none
-  function9 _ := ok ()
-  function10 _ _ := ok .eq
-  function11 := ok ""
-  function12 s _ := ok s
-  function13 _ := ok ""
-  function14 _ _ := ok ()
-  function15 _ _ := ok ()
-  function16 _ _ := ok (.Borrowed (toStr ""))
-  function17 _ := ok 0#usize
-  function18 _ _ _ := ok ""
-  function19 _ := ok ()
-  function20 _ _ := ok none
-  function21 _ _ _ _ _ _ := ok (.Ok ())
-  function22 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function23 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function24 _ _ := ok false
-  function25 _ _ _ _ _ := ok none
-  function26 _ _ _ _ _ _ _ _ := ok false
-  function27 r := ok (UScalar.cast .U32 r.r_info)
-  function28 _ := ok 1#u32
-  function29 := ok 40#u16
-  function30 := ok 2#u64
-  function31 := ok 0x80000000#u64
-  function32 := ok 0#u16
-  function33 := ok 0xff00#u16
-  function34 := ok 0xffff#u16
-  function35 _ _ := ok ()
-  function36 _ := ok (Slice.new Std.U8)
-  function37 _ _ := ok (Slice.new Std.U8)
-  function38 _ _ := ok ()
-  function39 _ := ok false -- LinkStorage.lld_input_validation, GNU input
-  function40 _ _ := ok (Slice.new Std.U8) -- ObjectFile.section_name
-  function41 bytes lld := -- bald_section_class.is_eh_frame
+  function0 _ := ok ()
+  function1 inst _ f := inst.call_once f ()
+  function2 _ _ _ := ok .eq
+  function3 _ _ _ := ok none
+  function4 _ _ := ok ()
+  function5 _ _ := ok false
+  function6 c _ := ok (false,c)
+  function7 _ _ _ := ok .eq
+  function8 _ _ _ _ _ _ := ok ⟨[]⟩
+  function9 _ s := ok s
+  function10 _ _ := ok none
+  function11 _ := ok ()
+  function12 _ _ := ok .eq
+  function13 := ok ""
+  function14 s _ := ok s
+  function15 s _ := ok s
+  function16 _ := ok ""
+  function17 _ _ := ok ()
+  function18 _ _ := ok ()
+  function19 _ _ := ok (.Borrowed (toStr ""))
+  function20 _ := ok 0#usize
+  function21 _ _ _ := ok ""
+  function22 _ _ := ok none
+  function23 _ _ _ _ _ _ := ok (.Ok ())
+  function24 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function25 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function26 _ _ := ok false
+  function27 _ _ _ _ _ := ok none
+  function28 _ _ _ _ _ _ _ _ := ok false
+  function29 r := ok (UScalar.cast .U32 r.r_info)
+  function30 _ := ok 1#u32
+  function31 := ok 40#u16
+  function32 := ok 2#u64
+  function33 := ok 0x80000000#u64
+  function34 := ok 0#u16
+  function35 := ok 0xff00#u16
+  function36 := ok 0xffff#u16
+  function37 _ _ := ok ()
+  function38 _ := ok (Slice.new Std.U8)
+  function39 _ _ := ok (Slice.new Std.U8)
+  function40 _ _ := ok ()
+  function41 _ := ok false -- LinkStorage.lld_input_validation, GNU input
+  function42 _ _ := ok (Slice.new Std.U8) -- ObjectFile.section_name
+  function43 bytes lld := -- bald_section_class.is_eh_frame
     ok (bytes.val == frame || (!lld && (frame ++ [46#u8]).isPrefixOf bytes.val))
-  function42 _ _ := ok (.Ok (Slice.new Std.U8))
-  function43 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
-  function44 _ _ _ _ := ok .Dropped
-  function45 _ := ok false
-  function46 _ := ok false
-  function47 _ _ _ _ := ok false
-  function48
+  function44 _ _ := ok (.Ok (Slice.new Std.U8))
+  function45 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
+  function46 _ _ _ _ := ok .Dropped
+  function47 _ := ok false
+  function48 _ := ok false
+  function49 _ _ _ _ := ok false
+  function50
     | .Full it => do let (r,it) ← core.slice.iter.IteratorSliceIter.next it; ok (r,.Full it)
     | it => ok (none,it)
-  function49
+  function51
     | .Full s => ok (.Full ⟨s,0⟩)
     | .Compact s => ok (.Compact ⟨s,0⟩)
-  function50 _ _ := ok false
-  function51 _ _ _ _ := ok ""
-  function52 _ _ _ _ _ last := ok ("",last)
-  function53 _ := ok ()
-  function54 _ _ _ _ _ _ := ok none
+  function52 _ _ := ok false
+  function53 _ _ _ _ := ok ""
+  function54 _ _ _ _ _ last := ok ("",last)
+  function55 _ := ok ()
+  function56 _ _ _ _ _ _ := ok none
 
 def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩

@@ -26,11 +26,7 @@ theorem policy (p : Strict inputs) (g : Global (σ := σ)) :
   refine .inr ⟨p.action,by rw [p.unresolved]; nofun,by rw [p.unresolved]; nofun,?_⟩
   intro text _
   rw [p.ignored]
-  unfold is_ignored
-  simp only [core.slice.Slice.iter,bind_ok,core.slice.iter.IteratorSliceIter.any,
-    core.iter.traits.iterator.Iterator.any.default,core.iter.traits.iterator.Iterator.find.default]
-  rw [loop.eq_1]
-  simp [LoopRounds.noItem (Slice.new String) 0 rfl]
+  exact none_ignored text
 
 def textName : Slice Std.U8 := Slice.from [46#u8,116#u8,101#u8,120#u8,116#u8] (by scalar_tac)
 

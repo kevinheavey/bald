@@ -39,7 +39,7 @@ private def before (a b : Pending) : Bool :=
     ((key a).2.2.1 < (key b).2.2.1 ∨ (key a).2.2.1 = (key b).2.2.1 ∧ (key a).2.2.2 < (key b).2.2.2)))
 
 private theorem sorts : core.slice.Slice.KeyOrder
-    messages.conclude.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5TupleTupleUsizeUsizeU64UsizeGlobalIdU8PairTupleUsizeUsizeU64Usize
+    messages.conclude.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6TupleTupleUsizeUsizeU64UsizeGlobalIdU8PairTupleUsizeUsizeU64Usize
     (Pair.Insts.CoreCmpOrd (TupleVUT.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize core.cmp.OrdU64) core.cmp.OrdUsize) () before := by
   refine ⟨⟨fun r => (r.1,r.2.1),fun _ => rfl,fun a b => ?_⟩,?_,?_⟩
   · obtain ⟨⟨a1,a2,a3⟩,a4,a5,a6⟩ := a
@@ -134,7 +134,6 @@ private theorem waits {m : Messages} {v} {sites : Option Locations} {index b} (h
 private theorem ordinary_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ)} {m m' : Messages} (gnu : c.ld_lld = false) (ran : messages.ordinary c u m = ok m') :
     Keeps m m' (u.action = .Fail ∧ ∃ l, u.sites = some l ∧ l.sites.val ≠ []) := by
   unfold messages.ordinary at ran
-  dsimp only at ran
   peel ran with listed is
   cases listed with
   | true =>
@@ -147,31 +146,19 @@ private theorem ordinary_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ
     exact (same bucket).symm
   | false =>
     simp only [Bool.false_eq_true,ite_false] at ran
-    peel ran with s e1
-    peel ran with args e2
-    peel ran with a e3
-    peel ran with a1 e4
-    peel ran with s1 e5
-    peel ran with text e6
-    peel ran with text1 e7
-    peel ran with text2 e7'
-    peel ran with text3 e7''
     cases act : u.action with
     | Fail =>
       simp only [act] at ran
-      peel ran with l e8
-      peel ran with o e9
-      peel ran with re e10
+      peel ran with o place
       peel ran with v push
       cases same ran
       exact fails push _
-    | Warn =>
+    | Warn | ReportOnly =>
       simp only [act] at ran
-      peel ran with v push
-      cases same ran
-      exact ⟨id,fun h => absurd h.1 (by simp)⟩
-    | ReportOnly =>
-      simp only [act] at ran
+      peel ran with s text
+      peel ran with s1 needed
+      peel ran with s2 deref
+      peel ran with s3 add
       peel ran with v push
       cases same ran
       exact ⟨id,fun h => absurd h.1 (by simp)⟩
@@ -180,13 +167,12 @@ private theorem ordinary_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ
 private theorem hidden_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ)} {kind} {m m' : Messages} (gnu : c.ld_lld = false) (ran : messages.hidden c u kind m = ok m') :
     Keeps m m' (u.live = true) := by
   unfold messages.hidden at ran
-  dsimp only at ran
-  peel ran with s e1
-  peel ran with n e2
   simp only [gnu,Bool.false_eq_true,ite_false] at ran
   cases live : u.live with
   | true =>
     simp only [live,ite_true] at ran
+    peel ran with s named
+    peel ran with sym displayed
     peel ran with v pend
     peel ran with a e3
     peel ran with a1 e4
@@ -199,11 +185,13 @@ private theorem hidden_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ)}
     exact ⟨fun _ => this,fun _ => this⟩
   | false =>
     simp only [live,Bool.false_eq_true,ite_false] at ran
+    peel ran with s named
     peel ran with b e8
     cases b with
     | true => cases same ran; exact ⟨id,fun h => by simp at h⟩
     | false =>
       simp only [Bool.false_eq_true,ite_false] at ran
+      peel ran with sym displayed
       peel ran with v pend
       peel ran with a e3
       peel ran with a1 e4
@@ -217,46 +205,34 @@ private theorem hidden_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ)}
 
 abbrev Errors := alloc.vec.Vec bald_args_diagnostics.ResolveError
 
-private theorem failures_run {c : Context (σ := σ)} {limit lc b locations} {it xs} (h : (core.iter.traits.iterator.IteratorVecIntoIter _).Yields it xs) :
-    ∀ {errors out : Errors}, messages.failures_loop c it limit errors lc b locations = ok out → errors.val.length + xs.length ≤ out.val.length := by
-  induction h with
-  | nil stop =>
-    intro errors out ran
-    have stop : alloc.vec.into_iter.IteratorIntoIter.next _ = _ := stop
+private theorem failures_run (s : Slice (Option (Std.Usize × Std.Usize × Std.U64) × messages.Failure (σ := σ)))
+    {c : Context (σ := σ)} {limit lc b oc} : ∀ (xs : List _) (i : Nat) (n : Std.Usize) {errors out : Errors} {group},
+    s.val.drop i = xs → messages.failures_loop c ⟨⟨s,i⟩,n⟩ lc b oc s limit errors group = ok out →
+    errors.val.length + xs.length ≤ out.val.length
+  | [],i,n,errors,out,group,rest,ran => by
+    have next := LoopRounds.noItem s i rest
     unfold messages.failures_loop at ran
     rw [loop.eq_1] at ran
-    simp only [messages.failures_loop.body,stop,uncurry,bind_ok,bind_tc_ok] at ran
+    simp only [messages.failures_loop.body,core.iter.adapters.enumerate.IteratorEnumerate.next,next,uncurry,bind_ok,bind_tc_ok] at ran
     cases same ran; simp
-  | @cons s rest x xs next _ ih =>
-    intro errors out ran
-    have next : alloc.vec.into_iter.IteratorIntoIter.next s = _ := next
+  | x :: xs,i,n,errors,out,group,rest,ran => by
+    obtain ⟨next,rest,_⟩ := LoopRounds.item s i x xs rest
     unfold messages.failures_loop at ran
     rw [loop.eq_1] at ran
+    simp only [messages.failures_loop.body,core.iter.adapters.enumerate.IteratorEnumerate.next,next,uncurry,bind_ok,bind_tc_ok] at ran
     peel ran with r round
-    unfold messages.failures_loop.body at round
-    dsimp only at round
-    rw [next] at round
-    simp only [uncurry,bind_ok,bind_tc_ok] at round
-    peel round with o e1
-    peel round with p e2
+    peel round with e number
+    peel number with m plus
+    cases same number
+    peel round with remaining room
+    peel round with tail indexed
+    peel round with pair got
     peel round with v push
     cases same round
-    have here : p.1 = rest := by
-      cases o with
-      | none => cases same e2; rfl
-      | some sites =>
-        dsimp only at e2
-        split at e2
-        · peel e2 with s1 a
-          peel e2 with s2 b
-          peel e2 with s3 c
-          cases same e2; rfl
-        · peel e2 with s1 a
-          cases same e2; rfl
-    rw [here] at ran
-    have := ih ran
-    rw [pushed push] at this
-    simp at this ⊢; omega
+    have step := failures_run s xs (i+1) m rest ran
+    rw [pushed push, List.length_append] at step
+    simp only [List.length_cons, List.length_nil] at step ⊢
+    omega
 
 private theorem hidden_run {it xs} (h : (core.iter.traits.iterator.IteratorVecIntoIter String).Yields it xs) :
     ∀ {errors out : Errors}, messages.conclude_loop0 it errors = ok out → errors.val.length + xs.length ≤ out.val.length := by
@@ -285,8 +261,8 @@ private theorem hidden_run {it xs} (h : (core.iter.traits.iterator.IteratorVecIn
     rw [pushed push] at this
     simp at this ⊢; omega
 
-private theorem references_run {c : Context (σ := σ)} {limit lc b all} {it} {xs : List Pending} (h : (core.iter.traits.iterator.IteratorVecIntoIter Pending).Yields it xs) :
-    ∀ {errors out : Errors} {w r last w' r'}, messages.references_loop c it lc b limit errors w r last all = ok (out,w',r') →
+private theorem references_run {c : Context (σ := σ)} {limit lc b oc all} {it} {xs : List Pending} (h : (core.iter.traits.iterator.IteratorVecIntoIter Pending).Yields it xs) :
+    ∀ {errors out : Errors} {w r last w' r'}, messages.references_loop c it lc b oc limit errors w r last all = ok (out,w',r') →
       errors.val.length ≤ out.val.length ∧ ((∃ p ∈ xs, p.2.2.2 = 0#u8) → out.val ≠ []) := by
   induction h with
   | nil stop =>
@@ -381,7 +357,7 @@ private theorem references_run {c : Context (σ := σ)} {limit lc b all} {it} {x
     · exact rest_ ⟨p,mem,z⟩
 
 /-- In GNU mode, `conclude` hands over an error for every message that is one, and keeps those that were there. -/
-theorem conclude_keeps {c : Context (σ := σ)} {locations} {m : Messages} {errors out : Errors} (gnu : c.ld_lld = false) (ran : messages.conclude c locations m errors = ok out)
+theorem conclude_keeps {c : Context (σ := σ)} {m : Messages} {errors out : Errors} (gnu : c.ld_lld = false) (ran : messages.conclude c m errors = ok out)
     (bad : errors.val ≠ [] ∨ Bad m) : out.val ≠ [] := by
   unfold messages.conclude at ran
   simp only [lift,uncurry,bind_ok,bind_tc_ok,gnu,Bool.false_eq_true,ite_false] at ran
@@ -402,9 +378,13 @@ theorem conclude_keeps {c : Context (σ := σ)} {locations} {m : Messages} {erro
   cases same ran
   have one : errors.val.length + m.failures.val.length ≤ e1.val.length := by
     unfold messages.failures at fails
-    peel fails with it start
+    peel fails with group made
+    peel fails with i start
     cases same start
-    exact failures_run (core.iter.traits.iterator.Iterator.Yields.ofVec _) fails
+    peel fails with iter enum
+    cases same enum
+    have added := failures_run m.failures.deref _ 0 _ rfl fails
+    simpa [alloc.vec.Vec.deref] using added
   have two : e1.val.length ≤ e2.val.length ∧ ((∃ p ∈ m.pending.val, p.2.2.2 = 0#u8) → e2.val ≠ []) := by
     have spec := core.slice.Slice.sort_unstable_by_key.spec _ _ (alloc.vec.Vec.deref_mut m.pending).1 () _ sorts
     rw [sorted] at spec
@@ -426,6 +406,15 @@ theorem conclude_keeps {c : Context (σ := σ)} {locations} {m : Messages} {erro
   · have := pos bad; omega
   · have := pos (two.2 bad); omega
 
+/-- Use the same ignored names for every candidate in one diagnosis. -/
+def is_ignored (names : Slice String) (text : Slice Std.U8) : Result Bool := do
+  let set ← ignored_names names
+  ignores set text
+
+theorem none_ignored (text : Slice Std.U8) : is_ignored (Slice.new _) text = ok false := by
+  have empty : (Slice.new String).val = [] := rfl
+  simp [is_ignored,ignored_names,core.slice.Slice.is_empty,empty,ignores]
+
 /-- This link refuses an undefined name of this visibility that something uses: the name is hidden, or no option waives it. -/
 def Refuses (action : bald_args_elf.UndefAction) (unresolved : bald_args_elf.Unresolved) (ignored : Slice String) (g : bald_resolve_types.Global (σ := σ)) (visibility : Std.U8) : Prop :=
   visibility ≠ 0#u8 ∨ action = .Fail ∧ unresolved ≠ .IgnoreAll ∧ unresolved ≠ .IgnoreInObjectFiles ∧
@@ -445,10 +434,12 @@ private theorem got {V : Type} (m : std.collections.hash.map.HashMap bald_input_
     std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.GlobalId) bald_input_types.GlobalId.Insts.CoreCmpEq m k = ok (look m k) :=
   std.collections.hash.map.HashMap.get.spec (core.borrow.Borrow.Blanket _) _ m k id (fun _ _ => rfl) (fun _ => rfl)
 
-private theorem candidates_run {diagnostics globals files ignored referenced discarded locations lc gc shared unresolved action} {it} {cs : List Candidate}
+private theorem candidates_run {diagnostics globals files ignored referenced discarded locations lc oc gc shared unresolved action} {it} {cs : List Candidate}
+    {set} (built : ignored_names ignored = ok set)
     (h : (core.iter.traits.iterator.IteratorVecIntoIter Candidate).Yields it cs) :
-    ∀ {strong strong' : alloc.vec.Vec bald_input_types.GlobalId} {errors out : Errors} {m m' : Messages},
-      diagnose_undefined_loop1 (σ := σ) it diagnostics globals files ignored strong errors referenced discarded locations lc false false gc shared unresolved action m = ok (strong',out,m') →
+    ∀ {strong strong' : alloc.vec.Vec bald_input_types.GlobalId} {errors out : Errors} {m m' : Messages (σ := σ)},
+      diagnose_undefined_loop1 (σ := σ) it diagnostics globals files strong errors referenced discarded locations lc false oc set false gc shared unresolved action
+        m.warnings m.reports m.failures m.pending m.hidden = ok (strong',out,m'.warnings,m'.reports,m'.failures,m'.pending,m'.hidden) →
       ((errors.val ≠ [] ∨ Bad m) ∨ ∃ c ∈ cs, Doomed globals action unresolved ignored referenced locations c) → out.val ≠ [] ∨ Bad m' := by
   induction h with
   | nil stop =>
@@ -457,6 +448,7 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
     unfold diagnose_undefined_loop1 at ran
     rw [loop.eq_1] at ran
     simp only [diagnose_undefined_loop1.body,stop,uncurry,bind_ok,bind_tc_ok] at ran
+    cases m; cases m'
     cases same ran
     rcases bad with bad | ⟨_,mem,_⟩
     · exact bad
@@ -468,7 +460,7 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
     rw [loop.eq_1] at ran
     peel ran with y round
     obtain ⟨index,reference,visibility⟩ := x
-    have step : ∃ s1 e1 m1, y = cont (rest,s1,e1,m1) ∧ (errors.val ≠ [] ∨ Bad m → e1.val ≠ [] ∨ Bad m1) ∧
+    have step : ∃ s1 e1, ∃ m1 : Messages (σ := σ), y = cont (rest,s1,e1,m1.warnings,m1.reports,m1.failures,m1.pending,m1.hidden) ∧ (errors.val ≠ [] ∨ Bad m → e1.val ≠ [] ∨ Bad m1) ∧
         (Doomed globals action unresolved ignored referenced locations (index,reference,visibility) → e1.val ≠ [] ∨ Bad m1) := by
       unfold diagnose_undefined_loop1.body at round
       dsimp only at round
@@ -482,7 +474,7 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
       split at round
       · rename_i rank
         cases same round
-        refine ⟨_,_,_,rfl,id,fun ⟨_,⟨g',is,zero,_⟩,_,_⟩ => ?_⟩
+        refine ⟨_,_,m,rfl,id,fun ⟨_,⟨g',is,zero,_⟩,_,_⟩ => ?_⟩
         rw [← global is,zero] at rank
         simp [bald_resolve_types.RANK_UNDEF] at rank
       rename_i rank
@@ -505,14 +497,16 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
         rcases refuses with hidden | ⟨act,a,b,spell⟩
         · obtain ⟨o,is⟩ := UndefinedVerdict.hidden_refused (r := r) (policy := ⟨false,gc,shared,unresolved,action⟩) (n := ⟨visibility,_,_⟩) (uses := ⟨look referenced index,_⟩) rfl hidden few live
           exact ⟨o,same (decided.symm.trans is)⟩
-        · have := same (ign.symm.trans (spell _ spelt))
+        · have waived := spell _ spelt
+          simp only [is_ignored,built,bind_ok,bind_tc_ok] at waived
+          have := same (ign.symm.trans waived)
           subst this
           obtain ⟨o,is⟩ := UndefinedVerdict.live_refused (r := r) (policy := ⟨false,gc,shared,unresolved,action⟩) (n := ⟨visibility,_,false⟩) (uses := ⟨look referenced index,_⟩) ⟨act,⟨a,b⟩,rfl⟩ few live
           exact ⟨o,same (decided.symm.trans is)⟩
       cases v with
       | Accepted =>
         cases same round
-        refine ⟨_,_,_,rfl,id,fun d => ?_⟩
+        refine ⟨_,_,m,rfl,id,fun d => ?_⟩
         obtain ⟨⟨_,no⟩,_⟩ := verdict_ d; cases no
       | Dropped =>
         dsimp only at round
@@ -520,17 +514,17 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
         split at round
         · peel round with s1 push
           cases same round
-          refine ⟨_,_,_,rfl,id,fun d => ?_⟩
+          refine ⟨_,_,m,rfl,id,fun d => ?_⟩
           obtain ⟨⟨_,no⟩,_⟩ := verdict_ d; cases no
         · cases same round
-          refine ⟨_,_,_,rfl,id,fun d => ?_⟩
+          refine ⟨_,_,m,rfl,id,fun d => ?_⟩
           obtain ⟨⟨_,no⟩,_⟩ := verdict_ d; cases no
       | Unrooted file =>
         dsimp only at round
         peel round with re made
         peel round with e1 push
         cases same round
-        exact ⟨_,_,_,rfl,fun _ => .inl (by simp [pushed push]),fun _ => .inl (by simp [pushed push])⟩
+        exact ⟨_,_,m,rfl,fun _ => .inl (by simp [pushed push]),fun _ => .inl (by simp [pushed push])⟩
       | Undefined origin act =>
         dsimp only at round
         peel round with sites get2
@@ -540,17 +534,17 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
           peel round with m1 told
           cases same round
           have keeps := hidden_keeps rfl told
-          refine ⟨_,_,_,rfl,Or.imp_right keeps.1,fun d => .inr (keeps.2 ?_)⟩
+          refine ⟨_,_,m1,rfl,Or.imp_right keeps.1,fun d => .inr (keeps.2 ?_)⟩
           exact (verdict_ d).2.1
         · peel round with m1 told
           cases same round
           have keeps := ordinary_keeps rfl told
-          refine ⟨_,_,_,rfl,Or.imp_right keeps.1,fun d => .inr (keeps.2 ?_)⟩
+          refine ⟨_,_,m1,rfl,Or.imp_right keeps.1,fun d => .inr (keeps.2 ?_)⟩
           obtain ⟨⟨o,is⟩,_,placed⟩ := verdict_ d
           cases is
           exact ⟨rfl,placed⟩
     obtain ⟨s1,e1,m1,rfl,keep,make⟩ := step
-    refine ih ran ?_
+    refine ih (m := m1) (m' := m') ran ?_
     rcases bad with bad | ⟨c,mem,doomed⟩
     · exact .inl (keep bad)
     · rcases List.mem_cons.mp mem with rfl | mem
@@ -655,11 +649,14 @@ private theorem listed_refused {par diagnostics candidates globals file_globals}
   peel ran with t collected
   obtain ⟨referenced,discarded,locations⟩ := t
   peel ran with lc lines
+  peel ran with oc made
+  peel ran with set built
   peel ran with m0 start
   peel ran with it1 into
   cases same into
   peel ran with t looped
-  obtain ⟨strong1,errors1,m⟩ := t
+  obtain ⟨strong1,errors1,w,r,f,p,h⟩ := t
+  let m : Messages (σ := σ) := ⟨w,r,f,p,h⟩
   peel ran with errors2 concluded
   obtain ⟨_,rfl⟩ : strong1 = strong' ∧ errors2 = out := by simpa using same ran
   have mark := (marks_run _ 0 rfl marked).2 c (by simpa [alloc.vec.Vec.deref] using mem)
@@ -668,7 +665,7 @@ private theorem listed_refused {par diagnostics candidates globals file_globals}
     (fun files ⟨has,noload,read⟩ => room _ _ has noload files read) is_file readable inside (placed _ _) reads r_mem names (by simpa [seen,alloc.vec.Vec.deref] using mark)
   have small : file.val < inputs.files.val.length := small
   rw [gnu] at looped
-  have := candidates_run (core.iter.traits.iterator.Iterator.Yields.ofVec _) looped (.inr ⟨c,mem,some_,⟨g,is,rank,refuses⟩,⟨file,first,by omega⟩,⟨l,all,places⟩⟩)
+  have := candidates_run (m := m0) (m' := m) built (core.iter.traits.iterator.Iterator.Yields.ofVec _) looped (.inr ⟨c,mem,some_,⟨g,is,rank,refuses⟩,⟨file,first,by omega⟩,⟨l,all,places⟩⟩)
   exact conclude_keeps gnu concluded this
 
 /-- **A link that uses an undefined name fails.** In GNU mode, a name that nothing defines and that an object needs ends the link with an error if a relocation that the output keeps

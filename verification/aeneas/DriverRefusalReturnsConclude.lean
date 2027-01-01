@@ -55,7 +55,7 @@ theorem ordinaryReturn {c : Context (σ := σ)} {u : Undefined (σ := σ)} {m : 
   obtain ⟨w,r,fails,p,h⟩ := empty
   have start : m.pending = alloc.vec.Vec.new Pending := alloc.vec.Vec.ext _ _ p
   refine ⟨{m with pending := single (site,0#usize,u.index,0#u8)},?_,w,r,fails,rfl,h⟩
-  simp [messages.ordinary,sites,origin,gnu,action,messages.bucket,start,pendOne site u.index one]
+  simp [messages.ordinary,messages.Undefined.listed,sites,origin,gnu,action,messages.bucket,start,pendOne site u.index one]
 
 #print axioms ordinaryReturn
 
@@ -77,7 +77,7 @@ structure PrintCalls (c : Context (σ := σ)) (site : Site) (glob : Global (σ :
     bald_undefined_references.gnu_reference CoreOpsFunctionFnTupleShared7SliceU8String
       (c.files,c.lines) (site,0#usize) (symbol,false) c.diagnostics none = ok (text,last)
 
-private abbrev keyFn := messages.conclude.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5TupleTupleUsizeUsizeU64UsizeGlobalIdU8PairTupleUsizeUsizeU64Usize
+private abbrev keyFn := messages.conclude.closure_1.Insts.CoreOpsFunctionFnMutTupleShared6TupleTupleUsizeUsizeU64UsizeGlobalIdU8PairTupleUsizeUsizeU64Usize
 private abbrev keyOrd := Pair.Insts.CoreCmpOrd
   (TupleVUT.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize core.cmp.OrdU64) core.cmp.OrdUsize
 
@@ -127,7 +127,7 @@ private theorem refs {c : Context (σ := σ)} {site : Site} {g : GlobalId}
   have first : alloc.vec.into_iter.IteratorIntoIter.next (single p) =
       ok (some p,nilV Pending) := rfl
   have start (all : Bool) (shown : all = true → ¬ (nilV ResolveError).len ≥ limit) :
-      messages.references_loop.body c c.lines c.ld_lld limit all (single p)
+      messages.references_loop.body c c.lines c.ld_lld c.excluded limit all (single p)
         (nilV ResolveError) emptyStr emptyStr none =
       ok (cont (nilV Pending,single err,emptyStr,emptyStr,last)) := by
     have rc : ResolveError.other text = ok err := rfl
@@ -138,7 +138,7 @@ private theorem refs {c : Context (σ := σ)} {site : Site} {g : GlobalId}
     · have nonzero : limit.val ≠ 0 := by simpa using shown rfl
       rw [ite_eq_right nonzero]; rfl
   have run (all : Bool) (shown : all = true → ¬ (nilV ResolveError).len ≥ limit) :
-      messages.references_loop c (single p) c.lines c.ld_lld limit
+      messages.references_loop c (single p) c.lines c.ld_lld c.excluded limit
         (nilV ResolveError) emptyStr emptyStr none all = ok (single err,emptyStr,emptyStr) := by
     unfold messages.references_loop
     rw [LoopRounds.more (y := (nilV Pending,single err,emptyStr,emptyStr,last)) (by exact start all shown)]
@@ -163,21 +163,23 @@ private theorem refs {c : Context (σ := σ)} {site : Site} {g : GlobalId}
 private theorem stop {α : Type} :
     alloc.vec.into_iter.IteratorIntoIter.next (nilV α) = ok (none,nilV α) := rfl
 
-private theorem noFailures (c : Context (σ := σ))
-    (locations : std.collections.hash.map.HashMap GlobalId Locations) (limit : Std.Usize) :
-    messages.failures (c,locations) (nilV _) limit (nilV ResolveError) = ok (nilV ResolveError) := by
-  simp only [messages.failures,alloc.vec.IntoIteratorVec.into_iter,bind_ok,messages.failures_loop]
-  exact LoopRounds.last (by simp [messages.failures_loop.body,stop])
+private theorem noFailures (c : Context (σ := σ)) (limit : Std.Usize) :
+    messages.failures c (nilV _).deref limit (nilV ResolveError) = ok (nilV ResolveError) := by
+  simp only [messages.failures,alloc.vec.IntoIteratorVec.into_iter,core.slice.Slice.iter,
+    core.iter.traits.iterator.Iterator.enumerate.trait_default,core.iter.traits.iterator.Iterator.enumerate.default,bind_ok,messages.failures_loop]
+  apply LoopRounds.last
+  simp only [messages.failures_loop.body,core.iter.adapters.enumerate.IteratorEnumerate.next,
+      LoopRounds.noItem (nilV (Option Site × messages.Failure (σ := σ))).deref 0 (by simp [alloc.vec.Vec.deref,nilV,alloc.vec.Vec.new]),uncurry,bind_ok]
 
 private theorem asEmpty {α : Type} {v : alloc.vec.Vec α} (h : v.val = []) :
     v = nilV α := alloc.vec.Vec.ext _ _ h
 
 theorem concludeReturn {c : Context (σ := σ)} {m : Messages} {site : Site} {g : GlobalId}
-    {glob : Global (σ := σ)} (locations : std.collections.hash.map.HashMap GlobalId Locations)
+    {glob : Global (σ := σ)}
     (calls : PrintCalls c site glob) (gnu : c.ld_lld = false)
     (atGlobal : c.globals.val[g.val]? = some glob) (clean : glob.lost_copy = .None)
     (shape : OnePending m site g) {errors : Errors} (empty : errors.val = []) :
-    ∃ out, messages.conclude c locations m errors = ok out ∧ out.val.length = 1 := by
+    ∃ out, messages.conclude c m errors = ok out ∧ out.val.length = 1 := by
   obtain ⟨warnings,reports,failures,pending,hidden⟩ := shape
   obtain ⟨n,limit⟩ := calls.limit
   obtain ⟨e,run⟩ := refs calls atGlobal clean n
