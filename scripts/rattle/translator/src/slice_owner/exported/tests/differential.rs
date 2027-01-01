@@ -109,6 +109,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("coff_tail_merge", &["bald_coff_tail_merge", "bald_par"], 11),
     ("coff_suffixes", &["bald_coff_tail_merge", "bald_par"], 12),
     ("pe_tables", &["bald_pe_export", "bald_pe_import"], 139),
+    ("cache_keys", &["bald_input_cache_index", "bstr"], 512),
     ("policy_records", &["bald_pe_export_request", "bald_pe_write_types"], 1024),
     (
         "policy_names",
@@ -290,7 +291,10 @@ fn labels_with_views(
         let mut build = crate::compare::reference_library(original, &search(original), &id, p, r)?;
         crate::script::archive::reference_link(p, original, &mut build)?;
         checked(&mut build)?;
-        if name != &provider && p.deps.is_disjoint(&affected) {
+        // Exercise the independent generic byte-key provider with the
+        // same feature resolution as the application and its PE clients.
+        let keys = name == "bald-input-cache-index";
+        if name != &provider && !keys && p.deps.is_disjoint(&affected) {
             let lib = format!("lib{id}.rlib");
             fs::hard_link(original.join(&lib), projected.join(&lib))?;
             labels.insert(name.clone(), format!("//reference/{id}"));
@@ -303,6 +307,17 @@ fn labels_with_views(
         let label = format!("//{}", src.parent().unwrap().strip_prefix(root)?.display());
         let edits = if name == &provider {
             provider_edits(&src, &id, p, r)?
+        } else if keys {
+            let rows = r.discover(&id, p, &src)?;
+            let input = crate::borrow_input::apply(&src, &id, p, r, &rows, &[])?.context("missing byte keys")?;
+            ensure!(
+                input["parameters"] == 3
+                    && input["forwarded"] == 2
+                    && input["indices"] == 1
+                    && input["key_parameters"] == 3,
+                "changed input cache key signatures {input}"
+            );
+            vec![input]
         } else {
             let rows = r.discover(&id, p, &src)?;
             if crate::shared_array::candidate(&rows) {
@@ -553,7 +568,9 @@ fn release_family(extra: &[&str]) -> Result<Graph> {
     // Cargo would for example omit the application's bytemuck derives.
     let mut graph = release_graph()?;
     let mut roots = downstream::cohort(&graph)?;
-    roots.extend(["bald-coff-archive", "bald-pe-definition", "bald-pe-dll-import"].map(String::from));
+    roots.extend(
+        ["bald-coff-archive", "bald-pe-definition", "bald-pe-dll-import", "bald-input-cache-index"].map(String::from),
+    );
     for name in extra {
         roots.push(graph::root_key(&graph, name)?);
     }
@@ -692,6 +709,12 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         let linked = libs.iter().map(|&id| (id, labels[id].as_str())).collect::<Vec<_>>();
         let args = externs(&original, libs);
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
+        if fixture == "cache_keys" {
+            let calls = fs::read_to_string(&client)?;
+            assert!(calls.contains("index.get::<&[u8]>"));
+            assert!(calls.contains("index.contains_key::<&str>"));
+            assert_eq!(calls.matches("index.get(&*(unique))").count(), 2);
+        }
         if fixture == "byte_ascii" {
             let calls = fs::read_to_string(&client)?;
             assert!(calls.contains("<[u8] as ByteSlice>::is_ascii(bytes)"));

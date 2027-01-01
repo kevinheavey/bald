@@ -205,7 +205,7 @@ fn integration_targets() -> Result<()> {
         }
     }
     clients.retain(|k| !graph[k].external && graph[k].src.parent().is_some_and(|p| p.join("tests").is_dir()));
-    ensure!(clients.len() == 35 && graph.len() == 194, "review integration test coverage");
+    ensure!(clients.len() == 35 && graph.len() == 195, "review integration test coverage");
     let all = selected(repo, &clients)?;
     let (helpers, _) = graph::reach(repo, &HELPERS.map(String::from), &["--release".into()])?;
     let mut packages: BTreeMap<_, _> = graph.iter().map(|(name, p)| (ident(name), p)).collect();

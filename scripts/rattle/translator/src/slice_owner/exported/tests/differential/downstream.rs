@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) const CLIENTS: &[(&str, usize)] = &[
+    ("bald-input-cache-index", 5),
     ("bald-symbol-pattern", 4),
     ("bald-coff-tail-merge", 1),
     ("bald-version-script", 1),
