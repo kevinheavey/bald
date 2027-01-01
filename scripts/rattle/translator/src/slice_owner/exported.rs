@@ -12,6 +12,8 @@ use syn::{spanned::Spanned, visit::Visit};
 mod comparisons;
 mod consumer;
 pub(crate) mod overlay;
+#[cfg(test)]
+mod tests;
 mod traits;
 mod vector;
 

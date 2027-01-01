@@ -12,6 +12,11 @@ fn observe(input: &[u8]) {
     assert_eq!(owned, view);
     assert_eq!(owned, input);
     assert_eq!(input, owned);
+    assert_eq!(&owned, input);
+    assert_eq!(input, &owned);
+    assert_eq!(&owned, view);
+    assert_eq!(view, &owned);
+    assert_eq!(PartialOrd::partial_cmp(&&owned, &input), Some(std::cmp::Ordering::Equal));
     assert_eq!(view, input);
     assert_eq!(input, view);
     println!("bytes {:?} {:?} {:*>7} {:^6} {:<8}", input, view, view, owned, view);
@@ -26,6 +31,10 @@ fn observe(input: &[u8]) {
     if let Ok(s) = as_text {
         assert_eq!(s.as_ptr(), input.as_ptr());
         assert_eq!(s, owned);
+        assert_eq!(&owned, s);
+        assert_eq!(s, &owned);
+        assert_eq!(s < &owned, s.as_bytes() < input);
+        assert_eq!(&owned < s, input < s.as_bytes());
         assert_eq!(view, s);
     }
     let ptr = owned.as_ptr();

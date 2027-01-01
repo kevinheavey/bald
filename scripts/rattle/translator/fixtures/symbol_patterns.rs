@@ -90,8 +90,41 @@ fn packed() {
     }
 }
 
+fn dialects() {
+    // Pin real distinctions so two implementations that both flatten
+    // the dialect or discard an error cannot pass by agreeing.
+    let gnu_digits = Pattern::parse_bytes(b"[[:digit:]]", false).unwrap();
+    let llvm_digits = Pattern::parse_bytes(b"[[:digit:]]", true).unwrap();
+    let gnu_empty = Pattern::parse_bytes(b"[!]", false).unwrap();
+    let llvm_empty = Pattern::parse_bytes(b"[!]", true).unwrap();
+    let bytes = Pattern::parse_bytes(b"[\x80-\xff]", false).unwrap();
+    for b in 0..=255u8 {
+        assert_eq!(gnu_digits.matches(&[b]), b.is_ascii_digit());
+        assert!(!llvm_digits.matches(&[b]));
+        assert!(!gnu_empty.matches(&[b]));
+        assert!(llvm_empty.matches(&[b]));
+        assert_eq!(bytes.matches(&[b]), b >= 128);
+    }
+    for lld in [false, true] {
+        let symbol = Pattern::parse_bytes(b"fo\\o", lld).unwrap();
+        let section = Pattern::parse_section_bytes(b"fo\\o", lld).unwrap();
+        assert_eq!(symbol.matches(b"foo"), !lld);
+        assert_eq!(section.matches(b"foo"), lld);
+        assert_eq!(symbol.matches(b"fo\\o"), lld);
+        assert_eq!(section.matches(b"fo\\o"), !lld);
+        assert!(Pattern::parse_bytes(b"\xff*", lld).unwrap().matches(b"\xff\xfe"));
+        assert!(!Pattern::parse_bytes(b"\xff", lld).unwrap().matches(b"\xef\xbf\xbd"));
+        assert_eq!(Pattern::parse_bytes(b"[a-", lld).is_err(), lld);
+        assert_eq!(Pattern::parse_section_bytes(b"\\", lld).is_err(), lld);
+        assert!(Pattern::parse_bytes(b"\\", lld).is_ok());
+    }
+    assert_eq!(Pattern::parse_lld("[z-a]").err(), Some("invalid glob pattern: reversed character range"));
+}
+
 fn main() {
+    dialects();
     let names = names();
+    assert_eq!(names.len(), 401);
     let fixed: &[&[u8]] = &[
         b"",
         b"*",

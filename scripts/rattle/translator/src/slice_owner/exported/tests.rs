@@ -1,0 +1,226 @@
+mod differential;
+use super::*;
+use crate::graph;
+
+#[test]
+#[ignore = "requires locked byte string dependency and its test metadata"]
+fn locked_exported_views() -> Result<()> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let key = "bstr@1.13.1";
+    let graph = graph::load(repo, &[key.into()], false, &["--release".into()])?;
+    let id = graph::root_key(&graph, key)?;
+    let p = &graph[&id];
+    let tmp = tempfile::tempdir()?;
+    let src = tmp.path().join("src");
+    crate::emit::copy(&p.src, &src)?;
+    let r = Resolver::new(&graph)?;
+    r.supply_tests(&id, p)?;
+    let rows = r.discover(&id, p, &src)?;
+    let edit = super::super::apply(&src, &id, p, &r, &rows)?.context("no public slice transformation")?;
+    ensure!(edit["rule"] == "public byte slice carriers", "missing transformation");
+    let details = &edit["details"];
+    assert_eq!(details["comparisons"], 43);
+    assert_eq!(details["direct_traits"], 59);
+    assert_eq!(details["query_key"], "bstr::bstring::BString");
+    assert_eq!(details["cow"], true);
+    for kind in ["Shared", "Unique", "Owned"] {
+        assert_eq!(details["layouts"][kind], json!([16, 8]));
+    }
+    Ok(())
+}
+
+const API: &str = r#"
+#[repr(transparent)]
+pub struct Packet { pub(crate) data: [u8] }
+impl Packet {
+    pub fn read(input: &[u8])->&Self { unsafe { &*(input as *const [u8] as *const Self) } }
+    pub fn edit(input: &mut [u8])->&mut Self { unsafe { &mut *(input as *mut [u8] as *mut Self) } }
+    pub fn wrap(bytes:Box<[u8]>)->Box<Self>{unsafe{Box::from_raw(Box::into_raw(bytes) as *mut Self)}}
+    pub fn unpack(packet:Box<Self>)->Box<[u8]>{unsafe{Box::from_raw(Box::into_raw(packet) as *mut [u8])}}
+    pub fn raw(&self)->&[u8]{&self.data}
+}
+"#;
+const BUFFER: &str = r#"
+#[repr(transparent)]
+pub struct Buffer { data: Vec<u8> }
+impl Buffer {
+    pub fn make(data:Vec<u8>)->Buffer { Buffer {data} }
+    pub fn take(self)->Vec<u8> { self.data }
+    pub fn project(v:&mut Vec<u8>)->&mut Buffer { unsafe { &mut *(v as *mut Vec<u8> as *mut Buffer) } }
+}
+impl std::borrow::Borrow<Packet> for Buffer {
+    fn borrow(&self)->&Packet { Packet::read(&self.data) }
+}
+impl ToOwned for Packet {
+    type Owned=Buffer;
+    fn to_owned(&self)->Buffer { Buffer::from(self) }
+}
+impl From<&Packet> for Buffer {
+    fn from(v:&Packet)->Self{ Buffer::make(v.raw().to_vec()) }
+}
+"#;
+const COMPARE: &str = r#"
+macro_rules! compare {
+    ($lhs:ty, $rhs:ty) => {
+        impl<'a> PartialEq<$rhs> for $lhs {
+            #[inline]
+            fn eq(&self, other: &$rhs) -> bool {
+                let other: &[u8] = other.as_ref();
+                PartialEq::eq(self.raw(), other)
+            }
+        }
+        impl<'a> PartialEq<$lhs> for $rhs {
+            #[inline]
+            fn eq(&self, other: &$lhs) -> bool {
+                let this: &[u8] = self.as_ref();
+                PartialEq::eq(this, other.raw())
+            }
+        }
+    };
+}
+compare!(Packet, [u8]);
+compare!(Packet, &'a [u8]);
+"#;
+
+fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package> {
+    let src = root.join("source");
+    fs::create_dir_all(&src)?;
+    fs::write(src.join("lib.rs"), format!("mod bytes; pub use bytes::Packet;\n{owner}\n{compare}"))?;
+    fs::write(src.join("bytes.rs"), api)?;
+    Ok(Package {
+        src,
+        edition: "2021".into(),
+        profile: json!({"debug_assertions":false,"overflow_checks":false}),
+        ..Package::default()
+    })
+}
+
+#[test]
+fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = package(tmp.path(), API, BUFFER, COMPARE)?;
+    let dir = tmp.path().join("client");
+    fs::create_dir(&dir)?;
+    let input = r#"
+        use renamed::{Packet,Buffer};
+        pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
+        pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
+        pub fn transfer(input:Box<[u8]>)->Box<[u8]> {
+            let parcel:Box<Packet>=Packet::wrap(input);
+            Packet::unpack(parcel)
+        }
+"#;
+    fs::write(dir.join("lib.rs"), input)?;
+    let q = Package {
+        src: dir.clone(),
+        edition: p.edition.clone(),
+        profile: p.profile.clone(),
+        deps: BTreeSet::from(["wire".into()]),
+        aliases: BTreeMap::from([("wire".into(), "renamed".into())]),
+        ..Package::default()
+    };
+    let g = graph::Graph::from([("wire".into(), p), ("reader".into(), q)]);
+    let r = Resolver::new(&g)?;
+    let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
+    let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
+    assert_eq!(report["details"]["comparisons"], 2);
+    let labels = BTreeMap::from([("wire".into(), label)]);
+    let (client, changes) = crate::emit::generate(tmp.path(), "reader", &g["reader"], &labels, &r)?;
+    ensure!(changes.iter().any(|e| e["rule"] == "borrowed byte string consumers"), "missing view consumer");
+    let file = tmp.path().join(client.trim_start_matches("//")).join("src/lib.rs");
+    let result = fs::read_to_string(file)?;
+    assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
+    assert!(result.contains("::renamed::__BaldOwnedPacket"));
+    assert_eq!(fs::read_to_string(dir.join("lib.rs"))?, input);
+    Ok(())
+}
+
+#[test]
+fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let reject = |api: &str, owner: &str, compare: &str, want: &str| -> Result<()> {
+        let p = package(tmp.path(), api, owner, compare)?;
+        let src = tmp.path().join("stage");
+        if src.exists() {
+            fs::remove_dir_all(&src)?;
+        }
+        crate::emit::copy(&p.src, &src)?;
+        let rows = r.discover("wire", &p, &src)?;
+        let e = super::super::apply(&src, "wire", &p, &r, &rows).unwrap_err();
+        ensure!(format!("{e:#}").contains(want), "expected {want}, received {e:#}");
+        Ok(())
+    };
+    reject(
+        API,
+        BUFFER,
+        &COMPARE.replace("PartialEq::eq(this, other.raw())", "!PartialEq::eq(this, other.raw())"),
+        "unsupported comparison delegation",
+    )?;
+    reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
+    reject(
+        API,
+        &format!("{BUFFER}\nimpl Drop for Buffer {{fn drop(&mut self){{}}}}")
+            .replace("{ self.data }", "{ self.data.clone() }"),
+        COMPARE,
+        "unsupported byte vector owner",
+    )?;
+    reject(
+        API,
+        &format!(
+            "{BUFFER}\n#[cfg(test)] impl std::fmt::Display for Packet {{fn fmt(&self,_:&mut std::fmt::Formatter<'_>)->std::fmt::Result {{ Ok(()) }} }}"
+        ),
+        COMPARE,
+        "vary under cfg(test)",
+    )?;
+    reject(API, &format!("{BUFFER}\npub extern \"C\" fn observe(_: &Packet) {{}}"), COMPARE, "foreign interface")?;
+    reject(
+        API,
+        &format!("{BUFFER}\nimpl Buffer {{ fn from(v:&Packet)->Buffer {{ Buffer::make(vec![0]) }} }}"),
+        COMPARE,
+        "non-forwarding owned conversion",
+    )?;
+    reject(
+        API,
+        &format!(
+            "{BUFFER}\nimpl std::ops::Deref for Packet {{ type Target=[u8]; fn deref(&self)->&[u8]{{ &self.data[1..] }} }}"
+        ),
+        COMPARE,
+        "nontrivial byte Deref",
+    )?;
+    reject(
+        API,
+        &format!("{BUFFER}\nimpl AsRef<[u8]> for Packet {{ fn as_ref(&self)->&[u8]{{ &self.data[..1] }} }}"),
+        COMPARE,
+        "non-forwarding slice accessor",
+    )?;
+    reject(
+        API,
+        BUFFER,
+        &format!(
+            "{COMPARE}\nstruct Other; impl AsRef<[u8]> for Other {{fn as_ref(&self)->&[u8]{{ &[] }} }} compare!(Packet,Other);"
+        ),
+        "unsupported byte comparison types",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn reject_unverified_lookup_key_or_operation() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let src = tmp.path();
+    let file = src.join("lib.rs");
+    fs::write(&file, "x")?;
+    let path = file.display();
+    let row = |method: &str| {
+        format!(
+            "lookup\twire::Packet\t{path}:0\t{path}:1\tstd::collections::hash::map::HashMap::{method}\twire::Buffer\ncomplete\n"
+        )
+    };
+    for (method, key) in [("get", None), ("get", Some("wire::Spare")), ("insert", Some("wire::Buffer"))] {
+        let err = consumer::Plan::default().add(src, &row(method), "wire::Packet", key).unwrap_err();
+        ensure!(err.to_string().contains("unverified byte hash lookup"), "unexpected error {err:#}");
+    }
+    Ok(())
+}

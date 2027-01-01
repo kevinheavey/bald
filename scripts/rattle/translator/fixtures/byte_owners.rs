@@ -2,6 +2,7 @@
 //! A byte comparison alone misses a clone where a box should move.
 use bstr::{BStr, BString, ByteSlice};
 use std::borrow::{Borrow, BorrowMut, Cow};
+use std::collections::{HashMap, HashSet};
 
 fn boxed(bytes: Box<[u8]>) -> Box<BStr> {
     bytes.into()
@@ -15,12 +16,45 @@ fn view<'a>(input: &'a [u8]) -> &'a BStr {
     input.into()
 }
 
+fn returned_bytes(input: &[u8]) -> &[u8] {
+    let bytes = view(input);
+    let returned: &[u8] = AsRef::as_ref(bytes);
+    let through_method: &[u8] = bytes.borrow();
+    assert_eq!(returned.as_ptr(), through_method.as_ptr());
+    Some(bytes).map(|v| v.as_ref()).unwrap()
+}
+
+fn part_after_first(input: &[u8]) -> &BStr {
+    let named = view(input);
+    &named[input.len().min(1)..]
+}
+
+fn before_nul(input: &[u8]) -> &[u8] {
+    let named = view(input);
+    let part = named[..].as_bstr();
+    part.split(|b| *b == 0).next().unwrap()
+}
+
 fn check(input: &[u8]) {
     let borrowed = view(input);
+    assert_eq!(returned_bytes(input).as_ptr(), input.as_ptr());
+    assert_eq!(part_after_first(input), &input[input.len().min(1)..]);
+    assert_eq!(before_nul(input), input.split(|b| *b == 0).next().unwrap());
     let plain: &[u8] = borrowed.into();
     assert_eq!(plain.as_ptr(), input.as_ptr());
     assert_eq!(plain, input);
     let owned: BString = borrowed.to_owned();
+    let mut map = HashMap::new();
+    map.insert(owned.clone(), 1);
+    assert!(map.contains_key(borrowed));
+    *map.get_mut(borrowed).unwrap() += 1;
+    assert_eq!(map.get_key_value(borrowed).unwrap().0, &owned);
+    assert_eq!(map.remove_entry(borrowed).unwrap(), (owned.clone(), 2));
+    assert!(map.get(borrowed).is_none());
+    let mut set = HashSet::new();
+    set.insert(owned.clone());
+    assert!(set.contains(borrowed));
+    assert_eq!(set.take(borrowed), Some(owned.clone()));
     let again: &BStr = owned.borrow();
     assert_eq!(again.as_ptr(), owned.as_ptr());
     let another: &BStr = owned.as_ref();
