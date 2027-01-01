@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 
+import byte_mir
 import cpu
 import memchr_release
 import research
@@ -256,10 +257,7 @@ def strict_library(folder, label, name, role):
                           executable_verdict_attempted=False)), flush=True)
 
 
-def checked_client(folder, name, source, deps):
-    # The release graph imports a native CPU detector. A strict executable
-    # would require foreign axioms. Ask for the library theorems with no
-    # such assumptions, then use a distinct runtime target.
+def driver_library(folder, name, source, deps):
     crate = folder / name
     (crate / "src").mkdir(parents=True)
     (crate / "src/lib.rs").write_bytes(source)
@@ -268,6 +266,14 @@ def checked_client(folder, name, source, deps):
         'load("//bazel:rules.bzl", "rattle_library")\n'
         f'rattle_library(name="{name}", crate_edition="2024", const_eval=True, '
         f'debug_assertions=False, deps={libraries})\n')
+    return crate
+
+
+def checked_client(folder, name, source, deps):
+    # The release graph imports a native CPU detector. A strict executable
+    # would require foreign axioms. Ask for the library theorems with no
+    # such assumptions, then use a distinct runtime target.
+    crate = driver_library(folder, name, source, deps)
     strict_library(folder, f"//{folder.name}/{name}", name, "driver")
     # Even a successful library build cannot vouch for this hosted
     # executable. Build it in a separate package with the exact same source.
@@ -333,12 +339,22 @@ def execute(path, expected, case, assertions=()):
         print(json.dumps(dict(case=case, expected_aborts=len(failures), repetitions=2)), flush=True)
 
 
-def comparison(path, folder, reference, name, attempted):
+def comparison(path, folder, reference, name, attempted, *, mir_only=False):
     # A failed sibling shouldn't hide an accepted dependency closure.
     selected = inputs(path, reference, [name])
     print(json.dumps(dict(case=name, mir=selected, rust_repetitions=2)), flush=True)
     entry = reference["cases"][name]
     source = client(folder, name, entry)
+    libraries = [selected["labels"][dep] for dep in entry["libraries"]]
+    if mir_only:
+        with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
+            crate = driver_library(Path(build), name, source["client"], libraries)
+            result = byte_mir.check(crate, path, selected)
+            if (client(folder, name, entry) != source or inputs(path, reference, [name]) != selected
+                    or (crate / "src/lib.rs").read_bytes() != source["client"]):
+                raise ValueError("byte driver inputs changed")
+            print(json.dumps(dict(case=name, driver=result, **entry)), flush=True)
+        return
     # Ask about the actual provider and selected consumer before compiling
     # a driver. Otherwise a client syntax error can obscure both results.
     for dep in ["bstr", *entry["libraries"]]:
@@ -346,7 +362,6 @@ def comparison(path, folder, reference, name, attempted):
         if label not in attempted and (dep == "bstr" or dep in selected["clients"]):
             strict_library(package(label, dep), label, dep, "provider" if dep == "bstr" else "consumer")
             attempted.add(label)
-    libraries = [selected["labels"][dep] for dep in entry["libraries"]]
     with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
         binary = checked_client(Path(build), name, source["client"], libraries)
         stamp = tree_hash(Path(build))
@@ -360,7 +375,7 @@ def comparison(path, folder, reference, name, attempted):
                               build=stamp, **entry)), flush=True)
 
 
-def compare(path, requested, *, keep_going=False):
+def compare(path, requested, *, keep_going=False, mir_only=False):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "clients"
         cases = requested or DIRECT
@@ -371,7 +386,7 @@ def compare(path, requested, *, keep_going=False):
         failed = []
         for name in cases:
             try:
-                comparison(path, folder, reference, name, attempted)
+                comparison(path, folder, reference, name, attempted, mir_only=mir_only)
             except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
                 if not keep_going:
                     raise
@@ -385,7 +400,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep-going", action="store_true",
                         help="run independent cases after an error and still exit nonzero")
+    parser.add_argument("--mir-only", action="store_true",
+                        help="check each driver interface and its full MIR closure without proof or execution")
     parser.add_argument("run", type=Path)
     parser.add_argument("cases", nargs="*")
     options = parser.parse_args()
-    compare(options.run.resolve(strict=True), options.cases, keep_going=options.keep_going)
+    compare(options.run.resolve(strict=True), options.cases, keep_going=options.keep_going, mir_only=options.mir_only)
