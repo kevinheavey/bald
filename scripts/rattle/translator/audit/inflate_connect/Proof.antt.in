@@ -1,0 +1,36 @@
+-- A successful build has already established the full reader contract.
+read_built : (kind : Kind) (xs : List ℕ) (bits : ℕ) (before : List ℕ) (initial : List Word)
+    (work : List ℕ) (t : List Word) (r used : ℕ) (d : Bool) →
+    Built kind xs bits before initial work t (types.inflate-inftrees-InflateTable.Success r used) →
+    Mode kind d → length initial ≡ cond d 592 1332 →
+    length t ≡ length initial → Usable d (table_of t) (length t) (r % 256)
+read_built kind xs bits before initial _ _ _ _ d (no_symbols h sums bounds readable) mode size length_ok =
+    readable d mode (length (set (set initial 0 skipped) 1 skipped)) grind grind
+read_built kind xs bits before initial _ _ _ _ d
+        (installed order h lo hi root start shift width low x n table output ready trace covered
+            readable count fits cap more reversed complete extra) mode size length_ok =
+    let small : root % 256 ≡ root = grind (ready.0.4, ready.0.2.2) in
+    grind only (readable d mode (length output) (grind) (grind), small)
+
+pub make_table-returns-clause-output {𝓁} : needs.make_table-returns-clause-output-goal {𝓁}
+make_table-returns-clause-output k =
+    let xs = k.args.lens.now in let d = k.args.dist in let kind = k.if-dist-2.ty in
+    let n = length k.deref_mut.result.old in
+    let ok = k.check_widths.ensures.value in
+    let size : n ≡ cond d 592 1332 =
+        grind only (k.deref_mut.ensures.before, k.vec!from_elem-codes.ensures.len, k.vec!if-dist.branch) in
+    let mode : Mode kind d = grind only (k.if-dist-2.branch) in
+    let valid : BuildInput kind xs (length (replicate {A = ℕ} 288 0)) n =
+        grind only (ok, size, k.if-dist-2.branch, lengths) in
+    let tables = k.deref_mut.result in let w = k.borrow-inflate_table.new in
+    let a = k.in-Success in let bits = k.if-dist-3.value in
+    let built : Built kind xs bits (replicate 288 0) tables.old w tables.new
+        (types.inflate-inftrees-InflateTable.Success a.root a.used) =
+        grind only (a.is, k.inflate_table-root.ensures.built valid) in
+    let usable = read_built kind xs bits (replicate 288 0) tables.old w tables.new
+        a.root a.used d built mode size k.deref_mut.range-last_length in
+    grind only (usable, k.deref_mut.ensures.after)
+
+pub check_widths-loop-i-preserved {𝓁} : needs.check_widths-loop-i-preserved-goal {𝓁}
+check_widths-loop-i-preserved k j lt =
+    grind (k.loop-i.invariant j, get_elem?-eq-get_or k.args.lens.now 0 {n = k.loop-i.i} grind)

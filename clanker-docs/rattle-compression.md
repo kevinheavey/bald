@@ -125,6 +125,7 @@ python3 -B audit/zlib_roundtrip.py "$codec" --gdb gdb
 python3 -B audit/zlib_tests.py "$codec"
 python3 -B audit/adler_assembly.py "$codec" --gdb gdb --bench
 python3 -B audit/inflate_continue.py "$codec" --gdb gdb
+python3 -B audit/inflate_resume.py "$codec" --gdb gdb
 python3 -B audit/inflate_rates.py "$codec" --gdb gdb
 ./run probe ruzstd@0.8.3 --release
 ruz=$(readlink -f target/selection)

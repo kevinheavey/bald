@@ -1,0 +1,206 @@
+#[total]
+fn resume_extra(r: &mut BitReader, mut t: Status, distance: bool) -> Status
+    requires {
+        let a = r.old in
+        specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer × specs.Field distance a t
+    }
+    ensures advance { specs.Advances r.old r.new }
+    ensures next {
+        (result.mode ≡ t.mode → result ≡ t)
+        × (distance ≡ false → result.mode ≡ 4 ⊎ (result.mode ≡ 5 × r.new.bits_used < 8
+            × result.rc ≡ 1 × result.error ≡ 0 × 3 ≤ result.length × result.length ≤ 258
+            × result.was ≡ result.length × result.back ≤ 20))
+        × (distance ≡ true → specs.WritesNow r.new result)
+    }
+    ensures field { specs.Extension distance r.old t r.new result }
+{
+    let base = if distance { t.offset } else { t.length };
+    let Some(value) = add_bits(r, t.extra, base) else {
+        return t;
+    };
+    t.back += t.extra;
+    if distance {
+        t.offset = value;
+        t.mode = 7;
+    } else {
+        t.length = value;
+        t.was = value;
+        t.mode = 5;
+    }
+    t
+}
+
+#[total]
+fn resume_distance(r: &mut BitReader, dist: &[Code], dw: u8, mut t: Status) -> Status
+    requires {
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable true d (length dist.now) dw
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × specs.FromDistance d dw a t
+    }
+    ensures advance { specs.Advances r.old r.new }
+    ensures next { specs.WritesNow r.new result }
+    ensures read {
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.DistanceRead d dw r.old t r.new result
+    }
+{
+    let Some(code) = symbol(r, dist, dw, true) else {
+        return t;
+    };
+    t.back += code.back;
+    match code.kind {
+        Action::Bad => {
+            t.mode = 2;
+            t.rc = 2;
+            t.error = 2;
+        }
+        Action::Extra => {
+            t.offset = code.value;
+            t.extra = code.extra;
+            t.mode = if code.pending { 6 } else { 7 };
+        }
+        _ => unreachable!(),
+    }
+    t
+}
+
+#[total]
+fn resume_read(r: &mut BitReader, dist: &[Code], dw: u8, mut t: Status) -> Status
+    requires {
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable true d (length dist.now) dw
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × specs.Deferred d dw a t
+    }
+    ensures advance { specs.Advances r.old r.new }
+    ensures next { specs.WritesNow r.new result }
+    ensures read {
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.ContinueRead d dw r.old t r.new result
+    }
+{
+    if t.mode == 4 {
+        t = resume_extra(r, t, false);
+        if t.mode == 4 {
+            return t;
+        }
+        return resume_distance(r, dist, dw, t);
+    }
+    if t.mode == 5 {
+        return resume_distance(r, dist, dw, t);
+    }
+    if t.mode == 6 {
+        return resume_extra(r, t, true);
+    }
+    t
+}
+
+#[total]
+fn boundary(mut t: Status) -> Status
+    ensures { specs.Boundary t result }
+{
+    t.rc = if t.mode == 2 { 2 } else { 1 };
+    t
+}
+
+#[total]
+fn resume(
+    r: &mut BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8,
+    w: &mut Writer, window: &[u8], size: usize, next: usize, have: usize, seed: Status,
+) -> Status
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × specs.History window.now size next have × w.old.filled ≤ length w.old.buf
+        × ((seed.mode ≡ 0 × specs.FromLen l lw a) ⊎ specs.Deferred d dw a seed)
+    }
+    ensures bounds {
+        specs.Advances r.old r.new
+        × length w.new.buf ≡ length w.old.buf × w.old.filled ≤ w.new.filled
+        × w.new.filled ≤ length w.new.buf
+    }
+    ensures effect {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Resumed l lw d dw window.now size next have r.old w.old seed r.new w.new result
+    }
+{
+    if seed.mode == 0 {
+        return boundary(dispatch(r, len, lw, dist, dw, w, window, size, next, have, seed));
+    }
+    let t = resume_read(r, dist, dw, seed);
+    let (prior, again) = issue(w, t, window, size, next, have);
+    if !again {
+        return prior;
+    }
+    boundary(dispatch(r, len, lw, dist, dw, w, window, size, next, have, prior))
+}
+
+// Check the private harness input without advancing the real reader.
+// A wide prefix cannot identify a whole code at a genuine input stall.
+fn check_prefix(mut r: BitReader, table: &[Code], width: u8, dist: bool)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Usable dist t (length table.now) width
+        × specs.Clean r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+    }
+    ensures {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let x = specs.stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+        r.bits_used < specs.width_of t width x × r.bits_used < specs.First t width x
+    }
+{
+    let bits = r.bits_in_buffer();
+    if let Some((_, n)) = slow(&mut r, table, width, dist) {
+        assert!((bits as usize) < n);
+    }
+}
+
+fn check_resume(r: BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8, t: &Status)
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × specs.Clean r.bytes.now r.ptr r.end r.bits_used r.bit_buffer × r.bits_used < 15
+    }
+    ensures {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (t.now.mode ≡ 0 × specs.FromLen l lw r) ⊎ specs.Deferred d dw r t.now
+    }
+{
+    let bits = r.bits_in_buffer() as usize;
+    if t.mode == 0 {
+        if bits >= 8 {
+            check_prefix(r, len, lw, false);
+        }
+        return;
+    }
+    assert!(t.mode >= 3 && t.mode <= 7 && t.rc == 1 && t.error == 0);
+    if t.mode == 3 {
+        assert!(t.length <= 255 && bits < 8);
+    } else if t.mode == 4 {
+        assert!(t.back <= 15 && bits < t.extra && t.extra <= 5);
+        assert!(t.length >= 3 && t.length <= 259 - (1 << t.extra));
+    } else if t.mode == 7 {
+        assert!(t.length > 0 && t.length <= 258 && bits < 8);
+        assert!(t.offset > 0 && t.offset <= 32768);
+    } else {
+        assert!(t.was == t.length && t.length >= 3 && t.length <= 258);
+        if t.mode == 5 {
+            assert!(t.back <= 20);
+            if bits >= 8 {
+                check_prefix(r, dist, dw, true);
+            }
+        } else {
+            assert!(t.back <= 35 && bits < t.extra && t.extra <= 13);
+            assert!(t.offset > 0 && t.offset <= 32769 - (1 << t.extra));
+        }
+    }
+}

@@ -46,8 +46,8 @@ class Case:
             raise ValueError("unsafe payload probe")
         return self.for_dispatch()
 
-    def for_dispatch(self):
-        if self.initial not in range(8):
+    def for_dispatch(self, *, resumed=False):
+        if self.initial not in range(15 if resumed else 8):
             raise ValueError("invalid prime")
         head, have, area = self.window()
         fields = pack("<8I", self.room, self.initial, self.hold, len(self.prefix), len(self.data), self.size, head, have)

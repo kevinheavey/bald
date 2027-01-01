@@ -1,0 +1,53 @@
+from native.Nat use one-mul
+from Rattle.inflate_bits.specs use ContinueRead, no_bits, need_length, to_distance, need_distance, need_offset, read_len, stay, after_write
+
+pub resume_read-returns-then-mode-eq4-clause-read {𝓁} : needs.resume_read-returns-then-mode-eq4-clause-read-goal {𝓁}
+resume_read-returns-then-mode-eq4-clause-read k =
+    need_length k.args.r.new k.resume_extra-t.result k.if-mode-eq4.is
+        (grind (default_tactic)) k.if-mode-eq4-then-mode-eq4.is
+
+pub resume_read-returns-then-mode-eq4-2-clause-read {𝓁} : needs.resume_read-returns-then-mode-eq4-2-clause-read-goal {𝓁}
+resume_read-returns-then-mode-eq4-2-clause-read k =
+    let fill = k.resume_extra-t.ensures in
+    to_distance k.borrow-resume_extra.new k.args.r.new k.resume_extra-t.result k.resume_distance.result
+        k.if-mode-eq4.is fill.advance fill.field (grind (default_tactic))
+        k.resume_distance.ensures.advance k.resume_distance.ensures.read
+
+pub resume_read-returns-then-mode-eq5-clause-read {𝓁} : needs.resume_read-returns-then-mode-eq5-clause-read-goal {𝓁}
+resume_read-returns-then-mode-eq5-clause-read k =
+    need_distance k.args.r.new k.resume_distance-then-mode-eq5.result k.if-mode-eq5.is
+        k.resume_distance-then-mode-eq5.ensures.read
+
+pub resume_read-returns-then-mode-eq6-clause-read {𝓁} : needs.resume_read-returns-then-mode-eq6-clause-read-goal {𝓁}
+resume_read-returns-then-mode-eq6-clause-read k =
+    need_offset k.args.r.new k.resume_extra.result k.if-mode-eq6.is k.resume_extra.ensures.field
+
+pub resume_read-returns-clause-read {𝓁} : needs.resume_read-returns-clause-read-goal {𝓁}
+resume_read-returns-clause-read k =
+    let d : Table = λ j. let c = get_or k.args.dist.now j (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+    let t = k.args.t in let a = k.args.r.old in
+    let ready : ContinueRead d k.args.dw a t a t = no_bits (grind (default_tactic)) in
+    grind only (ready, k.end-r)
+
+pub resume-returns-then-mode-eq0-clause-effect {𝓁} : needs.resume-returns-then-mode-eq0-clause-effect-goal {𝓁}
+resume-returns-then-mode-eq0-clause-effect k =
+    read_len k.args.r.new k.args.w.new k.dispatch.result k.boundary.result k.if-mode-eq0.is
+        k.dispatch.ensures.effect k.boundary.ensures.value
+
+pub resume-returns-then-not-again-clause-effect {𝓁} : needs.resume-returns-then-not-again-clause-effect-goal {𝓁}
+resume-returns-then-not-again-clause-effect k =
+    stay k.args.r.new k.args.w.new k.resume_read-t.result k.issue-prior.result.0
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+
+pub resume-returns-clause-effect {𝓁} : needs.resume-returns-clause-effect-goal {𝓁}
+resume-returns-clause-effect k =
+    after_write k.borrow-resume_read.new k.args.r.new k.borrow-issue.new k.args.w.new
+        k.resume_read-t.result k.issue-prior.result.0 k.dispatch-2.result k.boundary-2.result
+        (grind (default_tactic)) k.resume_read-t.ensures.advance k.resume_read-t.ensures.read
+        (grind (default_tactic)) k.dispatch-2.ensures.effect k.boundary-2.ensures.value
+
+pub check_resume-returns {𝓁} : needs.check_resume-returns-goal {𝓁}
+check_resume-returns k =
+    let n = k.args.t.now.extra in
+    let small : n ≤ 13 → 2 ^ n ≤ 2 ^ 13 = limit n 13 in
+    grind (default_tactic, small, one-mul)

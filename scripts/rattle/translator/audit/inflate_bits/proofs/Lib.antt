@@ -307,7 +307,7 @@ skip xs p i valid enough =
     grind (split_at xs p i enough, add-mul-div_right w tail (positive (8 * i)),
            div-lt_iff_lt-mul {x = w} {y = 1} (positive (8 * i)))
 
-stream_ready : (xs : List ℕ) (p b h : ℕ) → b < 8 → h < 2 ^ b →
+stream_ready : (xs : List ℕ) (p b h : ℕ) → b < 64 → h < 2 ^ b →
     Window xs (stream xs p b h) p b h b
 stream_ready xs p b h ok clean =
     let tail = of_little_endian (drop p xs) in

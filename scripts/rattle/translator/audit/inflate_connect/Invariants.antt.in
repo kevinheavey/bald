@@ -1,0 +1,4 @@
+abbrev pub check_widths {𝓁} : given.check_widths-given {𝓁, _}
+check_widths = record {
+    loop-i = λ k. (j : ℕ) → j < k.i → get_or k.lens.now j 0 ≤ 15;
+}

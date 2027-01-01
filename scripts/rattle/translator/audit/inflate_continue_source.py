@@ -45,12 +45,13 @@ def prepare(library):
     code = once(code, "use inflate_match::{Exit, fast};", "use inflate_match::{Exit, fast, slow as copy_slow};")
     first = code.index("        let t = if job.room == 0")
     stop = code.index("        record_job(", first)
-    actual = """        let size = job.size;
+    actual = """        let seed = Status { mode: 0, rc: 0, error: 0, length: 0, offset: 0, was: 0, extra: 0, back: 0 };
+        let size = job.size;
         let next = job.next;
         let have = job.have;
         assert!(size <= 32768 && size + 64 <= job.window.len());
         assert!(next <= have && have <= size && (have == size || next == have));
-        let t = dispatch(&mut r, len, lw, dist, dw, &mut w, job.window, size, next, have);
+        let t = dispatch(&mut r, len, lw, dist, dw, &mut w, job.window, size, next, have, seed);
 """
     code = code[:first] + actual + code[stop:]
     path.write_text(code + "\n" + (ASSETS / "Continue.rt").read_text())

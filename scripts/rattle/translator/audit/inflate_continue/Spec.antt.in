@@ -13,12 +13,15 @@ Reader = payload_types.BitReader
 abbrev pub Destination : Type 0
 Destination = writer_types.Writer
 
-abbrev pub Pending : Info → Type 0
-Pending t =
+abbrev pub CanIssue : Info → Type 0
+CanIssue t =
     t.mode ≤ 7
     × (t.mode ≡ 3 → t.length ≤ 255 × t.rc ≡ 1 × t.error ≡ 0)
-    × (t.mode ≡ 7 → 3 ≤ t.length × t.length ≤ 258 × 1 ≤ t.offset × t.offset ≤ 32768
+    × (t.mode ≡ 7 → 1 ≤ t.length × t.length ≤ 258 × 1 ≤ t.offset × t.offset ≤ 32768
         × t.rc ≡ 1 × t.error ≡ 0)
+
+abbrev pub Pending : Info → Type 0
+Pending t = CanIssue t × (t.mode ≡ 7 → 3 ≤ t.length)
 
 -- Len always resets back. A missing code leaves the old length in
 -- place. A completed length replaces was even if the distance is bad.
@@ -78,23 +81,20 @@ abbrev pub SlowToken : Table → ℕ → Table → ℕ → List ℕ → ℕ → 
 SlowToken l lw d dw win size next have a old prior b w u again =
     (t : Info) × (v : Info) × SlowRead l lw d dw a b t × Carry prior t v × Produce win size next have old v w u again
 
-abbrev pub empty_info : Info
-empty_info = record { mode = 0; rc = 0; error = 0; length = 0; offset = 0; was = 0; extra = 0; back = 0; }
-
 -- Each prior token issued at least one byte. The final visit can
 -- consume input even if the preceding write filled the last slot.
 pub data SlowPath (l : Table) (lw : ℕ) (d : Table) (dw : ℕ) (win : List ℕ) (size next have : ℕ)
-        (a : Reader) (old : Destination) : Reader → Destination → Info → Type 0 where
-  start_slow : SlowPath l lw d dw win size next have a old a old empty_info
+        (a : Reader) (old : Destination) (seed : Info) : Reader → Destination → Info → Type 0 where
+  start_slow : SlowPath l lw d dw win size next have a old seed a old seed
   emit_slow : (b c : Reader) (w z : Destination) (t u : Info) →
-    SlowPath l lw d dw win size next have a old b w t →
+    SlowPath l lw d dw win size next have a old seed b w t →
     SlowToken l lw d dw win size next have b w t c z u true →
-    SlowPath l lw d dw win size next have a old c z u
+    SlowPath l lw d dw win size next have a old seed c z u
 
 abbrev pub SlowExit : Table → ℕ → Table → ℕ → List ℕ → ℕ → ℕ → ℕ →
-    Reader → Destination → Reader → Destination → Info → Type 0
-SlowExit l lw d dw win size next have a old c z u =
-    (b : Reader) × (w : Destination) × (t : Info) × SlowPath l lw d dw win size next have a old b w t
+    Reader → Destination → Info → Reader → Destination → Info → Type 0
+SlowExit l lw d dw win size next have a old seed c z u =
+    (b : Reader) × (w : Destination) × (t : Info) × SlowPath l lw d dw win size next have a old seed b w t
     × SlowToken l lw d dw win size next have b w t c z u false
 
 abbrev pub FastReady : Reader → Destination → Type 0
@@ -117,14 +117,16 @@ FastExit l lw d dw win size next have a v b w t =
 -- On entry to Len, only the first call can have enough input
 -- AND output for a sweep. Both remaining capacities are monotone.
 pub data Payload (l : Table) (lw : ℕ) (d : Table) (dw : ℕ) (win : List ℕ) (size next have : ℕ)
-        (a : Reader) (old : Destination) : Reader → Destination → Info → Type 0 where
+        (a : Reader) (old : Destination) (seed : Info) : Reader → Destination → Info → Type 0 where
   just_slow : (c : Reader) (z : Destination) (u : Info) → (FastReady a old → ⊥) →
-    SlowExit l lw d dw win size next have a old c z u →
-    Payload l lw d dw win size next have a old c z u
-  just_fast : (b : Reader) (w : Destination) (t : Info) →
+    SlowExit l lw d dw win size next have a old seed c z u →
+    Payload l lw d dw win size next have a old seed c z u
+  just_fast : (b : Reader) (w : Destination) (t u : Info) →
     FastExit l lw d dw win size next have a old b w t → 0 < t.mode →
-    Payload l lw d dw win size next have a old b w t
+    u.mode ≡ t.mode → u.error ≡ t.error → u.rc ≡ t.rc → u.length ≡ seed.length →
+    u.offset ≡ seed.offset → u.was ≡ seed.was → u.extra ≡ seed.extra → u.back ≡ seed.back →
+    Payload l lw d dw win size next have a old seed b w u
   finish_slow : (b c : Reader) (w z : Destination) (t u : Info) →
     FastExit l lw d dw win size next have a old b w t → t.mode ≡ 0 →
-    SlowExit l lw d dw win size next have b w c z u →
-    Payload l lw d dw win size next have a old c z u
+    SlowExit l lw d dw win size next have b w seed c z u →
+    Payload l lw d dw win size next have a old seed c z u

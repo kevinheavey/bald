@@ -2,7 +2,7 @@ from std.Bool use Bool, true, false, cond
 from native.Bool use ltb, eqb
 from RattleGenerated.Prelude use inl, inr, bit_and
 from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Leaf, Cell, Usable, Next, Row, Clean,
-    slot, at, via, child, selected, depth, width_of, more_bits, used, value, ahead, leading, doubles, two, kept_bits, amount, spent, Series, Emit
+    slot, at, via, child, selected, depth, width_of, more_bits, used, value, ahead, leading, doubles, two, kept_bits, amount, spent, Series, Emit, First
 
 pub leaf-add-allowed {𝓁} : needs.leaf-add-allowed-goal {𝓁}
 leaf-add-allowed k = grind (limit (k.args.c.op - 16) 13 grind)
@@ -397,6 +397,9 @@ stalled-returns-clause-cursor k =
         ]
     ]
 
+pub turn-returns-clause-lead {𝓁} : needs.turn-returns-clause-lead-goal {𝓁}
+turn-returns-clause-lead k x m win = grind (k.step-batch.ensures.literal x m win)
+
 pub turn-returns-clause-output {𝓁} : needs.turn-returns-clause-output-goal {𝓁}
 turn-returns-clause-output k x m win =
     let first = k.step-batch.ensures.literal x m win in
@@ -426,9 +429,10 @@ sweep-loop-len-init k =
     let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
     let fresh = stream_ready xs a.ptr a.bits_used a.bit_buffer grind grind in
     let w = k.if-bits_in_buffer-lt10.r in
-    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer 64 =
+    let t = cond (ltb a.bits_used 10) 64 a.bits_used in
+    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer t =
         grind (refilled xs x a.ptr a.bits_used a.bit_buffer a.bits_used k.ranges.r-bytes-items fresh grind) in
-    (grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, (64, grind), grind)
+    (grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, (t, grind), grind, inl grind)
 
 pub sweep-loop-len-preserved {𝓁} : needs.sweep-loop-len-preserved-goal {𝓁}
 sweep-loop-len-preserved k =
@@ -449,7 +453,8 @@ sweep-loop-len-preserved k =
         s.0.mode s.0.error inv.12 grind grind grind (grind (turn.ensures.output y inv.11.0 inv.11.1)) in
     (grind, grind, grind, grind, grind, grind, grind, grind, grind, grind, grind,
      (t, grind only (tail, inv.5, turn.ensures.room.3)),
-     grind only (result, inv.5, turn.ensures.room, k.rounds.is, k.if-mode-eq0.is))
+     grind only (result, inv.5, turn.ensures.room, k.rounds.is, k.if-mode-eq0.is),
+     inr (grind (turn.ensures.lead y inv.11.0 inv.11.1)))
 
 pub sweep-returns-clause-cursor {𝓁} : needs.sweep-returns-clause-cursor-goal {𝓁}
 sweep-returns-clause-cursor k =

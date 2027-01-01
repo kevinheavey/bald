@@ -1,0 +1,2 @@
+abbrev pub limit_count : Bool → ℕ
+limit_count d = cond d 32 288

@@ -1,3 +1,4 @@
+from RattleGenerated.Prelude use ◌⊎◌
 from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Row, Clean, slot, at, selected, depth, width_of, Leaf, Next, child, Cell, spent, Series
 
 abbrev pub replicas {𝓁} : given.replicas-given {𝓁, _}
@@ -69,6 +70,7 @@ sweep = record {
         × (w.filled + 260 ≤ length w.buf)
         × ((t : ℕ) × Window b.bytes.now (x / 2 ^ n) b.ptr b.bits_used b.bit_buffer t)
         × Series l now.lw d now.dw now.window.now now.size now.next now.have x (a.end - a.ptr)
-            a.bits_used v.buf v.filled now.rounds n w.buf w.filled 0 0;
+            a.bits_used v.buf v.filled now.rounds n w.buf w.filled 0 0
+        × (n ≡ 0 ⊎ a.bits_used < 8 + n);
     loop-len-measure = λ now. length now.w.buf - now.w.filled;
 }

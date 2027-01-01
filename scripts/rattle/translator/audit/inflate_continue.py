@@ -33,8 +33,8 @@ MUTATIONS = [
     ("prior = state;",
      "prior = Status { mode: 0, rc: 0, error: 0, length: 0, offset: 0, was: 0, extra: 0, back: 0 };",
      "emit_slow prev.r k.borrow-slow_token.new prev.w k.borrow-slow_token-2.new prev.prior"),
-    ("w.remaining() >= 260 {\n        let (status, _) = sweep",
-     "w.remaining() >= 261 {\n        let (status, _) = sweep",
+    ("w.remaining() >= 260 {\n        let (mut status, _) = sweep",
+     "w.remaining() >= 261 {\n        let (mut status, _) = sweep",
      "| inr short ↦ just_slow c z u (grind (default_tactic)) (grind (default_tactic))"),
     ("r.bytes_remaining() >= 15 && w.remaining() >= 260 {",
      "r.bytes_remaining() >= 15 && w.remaining() >= 260 && r.bytes_remaining() >= 16 {",
@@ -87,10 +87,10 @@ def paths(gdb, work, programs, l, d, sample, outcomes):
     print("AVX2 entries per raw build", counts["fast"], "checked calls", Counter(order), flush=True)
 
 
-def exercise(programs):
+def exercise(programs, corpus=cases, count="cases"):
     stats = Counter()
-    for name, l, d, jobs in cases.groups():
-        request, expected, counts = cases.group(l, d, jobs)
+    for name, l, d, jobs in corpus.groups():
+        request, expected, counts = corpus.group(l, d, jobs)
         stats.update(counts)
 
         def check(answer):
@@ -100,7 +100,7 @@ def exercise(programs):
                 raise ValueError((name, "response byte", i, answer[i:i + 32], expected[i:i + 32]))
             return counts
 
-        codec_verdict.compare(programs, name, request, check, counts["cases"])
+        codec_verdict.compare(programs, name, request, check, counts[count])
     print(json.dumps(stats, sort_keys=True), flush=True)
 
 

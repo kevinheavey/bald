@@ -20,7 +20,8 @@ walk_slow-returns-then-not-again-clause-effect k =
 pub dispatch-returns-then-mode-ne0-clause-effect {𝓁} :
     needs.dispatch-returns-then-mode-ne0-clause-effect-goal {𝓁}
 dispatch-returns-then-mode-ne0-clause-effect k =
-    just_fast k.args.r.new k.args.w.new k.sweep-status.result.0 (grind (default_tactic)) (grind (default_tactic))
+    just_fast k.args.r.new k.args.w.new k.sweep-status.result.0 _ (grind (default_tactic)) (grind (default_tactic))
+        grind grind grind grind grind grind grind grind
 
 pub dispatch-returns-clause-effect {𝓁} : needs.dispatch-returns-clause-effect-goal {𝓁}
 dispatch-returns-clause-effect k =

@@ -366,6 +366,52 @@ then restore them and re-run verification.
   The corresponding raw unproved query had digest
   `d0748887f638ba1123fc13d20c7ce2bc936ee5df341b9b1f583dc263332c5907`.
 
+* `audit/inflate_resume.py` extends the previous experiment across
+  interruptions. In the Rust controls and the unproved translation it
+  enters the original `State::dispatch` with `InflateFlush::Block`.
+  A call can start in Len, Lit, LenExt, Dist, DistExt or Match. It
+  stops at Type before the next block. Replies distinguish a return
+  from the dispatcher from the outer stream API's adjustment to BufError
+  on no progress.
+
+  The [proof](../scripts/rattle/translator/audit/inflate_resume/Resume.rt)
+  covers one resumed step, including a pending operation and its
+  transition back into the optimized loop. A partially copied match
+  can have just one or two bytes left. An interrupted Huffman code
+  can retain eight through fourteen bits, in which case the prefix
+  must still be incomplete. The proof checks the condition for
+  skipping the first refill and the exact change in the cursor.
+  Registers that survive the preceding operation matter. A fast
+  end can retain the old back counter where a slow end sets it to
+  `0xffffffff`.
+
+  The checked client now installs the proven `inflate_table` in the
+  same unit as the reader. For a successful dynamic build it derives
+  the reader's lookup precondition from the builder postcondition.
+  The client checks the input width bounds and validates the two
+  constant fixed tables separately. It checks resume preconditions
+  at each step. The caller reconstructs the reader and history for
+  each invocation and carries the actual pending status between
+  calls. This experiment does not establish an induction over
+  arbitrarily many calls or a proof of the outer stream API.
+
+  Both Rust controls, raw translated code and the strict guest
+  matched twice over 4,415 sessions and 12,766 calls. There were 520
+  Bad returns, 1,613 partial matches, 739 fast entries after a resumed
+  write and 133 fast entries with a wide prefix. One block emits
+  528,384 bytes. Splits at 256 KiB leave 242 and then 226 bytes of a
+  258-byte match at distance 32,768. The tests also split one byte
+  either side of 32 KiB and 256 KiB. On seven wide prefixes GDB saw
+  seven fast entries with only two initial loads. On 64 additional
+  probes it saw the same 64 initial loads, 96 rounds and 32 distance
+  refills in order. In this build the strict executable and test
+  harness had digests
+  `daa6fc7c0760beb310b53a8c9942180b6823c359f5301028c818e92a7c04d660`
+  and `96fd0495dd0da4a2eb2242e5b140e4ac05efcd26e036e2593c32cfa761e269d0`.
+  All three upstream table tests passed twice. Eighteen edits test
+  width and root handling, partial operands, retained registers,
+  transitions and error reporting.
+
 ## Independent pieces, concatenated members and output policy
 
 * `audit/miniz_strict.py`, `c175e0904f`. Both the selected miniz_oxide

@@ -1,0 +1,18 @@
+fn check_widths(lens: &[u16], dist: bool)
+    ensures {
+        length lens.now ≤ specs.limit_count dist × specs.Widths lens.now 15
+    }
+{
+    assert!(lens.len() <= if dist { 32 } else { 288 });
+    let mut i = 0;
+    while i < lens.len() {
+        assert!(lens[i] <= 15);
+        i += 1;
+    }
+}
+
+fn make_table(lens: &[u16], dist: bool) -> (Vec<Code>, u8)
+    ensures output {
+        specs.Usable dist (specs.table_of result.0) (length result.0) result.1
+    }
+{
