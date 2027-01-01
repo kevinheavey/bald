@@ -10,9 +10,10 @@ use crate::graph::{Graph, TARGET, ident};
 use std::process::{Command, Output};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Scope {
+enum Scope<'a> {
     Direct,
     Release,
+    Clients(&'a [String]),
 }
 
 const CASES: &[(&str, &[&str], usize)] = &[
@@ -36,6 +37,8 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_roundtrips", &["bstr"], 1287),
     ("byte_queries", &["bstr"], 769),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
+    ("raw_symbols", &["bald_symbol_pattern"], 36),
+    ("symbol_storage", &["bald_symbol_pattern", "bstr"], 15),
     ("symbol_lists", &["bald_symbol_pattern", "bald_llvm_glob"], 532),
     ("macho_patterns", &["bald_args_macho", "bald_symbol_pattern"], 527),
     ("filename_bytes", &["bald_posix_glob", "bald_symbol_pattern"], 291),
@@ -199,7 +202,7 @@ fn labels_with_views(
     r: &Resolver<'_>,
     original: &Path,
     projected: &Path,
-    scope: Scope,
+    scope: Scope<'_>,
 ) -> Result<BTreeMap<String, String>> {
     let provider = graph::root_key(graph, "bstr@1.13.1")?;
     ensure!(graph[&provider].features == ["alloc", "std"], "unexpected bstr features");
@@ -243,8 +246,11 @@ fn labels_with_views(
             eprintln!("{} libraries checked through {name}", affected.len());
         }
     }
-    if scope == Scope::Direct {
-        ensure!(affected == BTreeSet::from([provider]), "expected only the selected byte provider");
+    if scope != Scope::Release {
+        ensure!(
+            affected.contains(&provider) && (affected.len() == 1) == (scope == Scope::Direct),
+            "unexpected byte client closure"
+        );
         return Ok(labels.into_iter().map(|(key, label)| (ident(&key), label)).collect());
     }
     for name in [
@@ -461,10 +467,56 @@ fn selected_byte_drivers() -> Result<()> {
     drivers(Scope::Direct)
 }
 
-fn drivers(scope: Scope) -> Result<()> {
+fn client_imports(names: &[String]) -> Result<BTreeSet<&'static str>> {
+    let mut selected = BTreeSet::new();
+    let mut libraries = BTreeSet::new();
+    ensure!(!names.is_empty(), "missing byte client name");
+    for name in names {
+        ensure!(selected.insert(name), "duplicate byte client {name}");
+        let &(_, imports, _) =
+            CASES.iter().find(|(id, _, _)| name == id).with_context(|| format!("unknown byte client {name}"))?;
+        ensure!(imports != ["bstr"], "use the standalone probe for {name}");
+        libraries.extend(imports.iter().copied());
+    }
+    Ok(libraries)
+}
+
+#[test]
+fn only_known_application_clients_can_request_a_smaller_closure() {
+    for list in [vec![], vec!["missing"], vec!["byte_ranges"], vec!["symbol_patterns", "symbol_patterns"]] {
+        assert!(client_imports(&list.into_iter().map(String::from).collect::<Vec<_>>()).is_err());
+    }
+    let libs = client_imports(&["symbol_patterns".into(), "version_tokens".into()]).unwrap();
+    assert!(libs.contains("bald_symbol_pattern") && libs.contains("bald_version_script_lex") && libs.contains("bstr"));
+}
+
+#[test]
+#[ignore = "compares selected application drivers with the actual Cargo release features"]
+fn requested_byte_clients() -> Result<()> {
+    let names = match std::env::var("BALD_BYTE_CASES") {
+        Ok(value) => serde_json::from_str::<Vec<String>>(&value)?,
+        Err(std::env::VarError::NotPresent) => vec!["raw_symbols".into(), "symbol_storage".into()],
+        Err(error) => return Err(error.into()),
+    };
+    drivers(Scope::Clients(&names))
+}
+
+fn drivers(scope: Scope<'_>) -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
     let (graph, export) = match scope {
         Scope::Release => (release_family(&[])?, "BALD_BYTE_DRIVERS"),
+        Scope::Clients(names) => {
+            // Resolve all features in the application first. A client can
+            // need features selected through an unrelated release root.
+            let imports = client_imports(names)?;
+            let mut graph = release_graph()?;
+            let roots: Vec<_> = graph.keys().filter(|k| imports.contains(ident(k).as_str())).cloned().collect();
+            ensure!(roots.len() == imports.len(), "unresolved byte client imports");
+            let needed = graph::closure(&graph, &roots)?;
+            graph.retain(|k, _| needed.contains(k));
+            ensure!(graph::order(&graph).len() == graph.len(), "incomplete byte client closure");
+            (graph, "BALD_BYTE_CLIENTS")
+        }
         Scope::Direct => {
             let repo = translator.ancestors().nth(3).unwrap();
             let mut graph = graph::load(repo, &["bstr@1.13.1".into()], false, &["--release".into()])?;
@@ -502,6 +554,11 @@ fn drivers(scope: Scope) -> Result<()> {
         if libs == ["bstr"] {
             direct += 1;
         } else if scope == Scope::Direct {
+            continue;
+        }
+        if let Scope::Clients(names) = scope
+            && !names.iter().any(|name| name == fixture)
+        {
             continue;
         }
         let source = translator.join("fixtures").join(format!("{fixture}.rs"));

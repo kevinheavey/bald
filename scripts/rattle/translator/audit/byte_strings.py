@@ -22,14 +22,21 @@ DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "
           "byte_formatting")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 DIRECT_TEST = "slice_owner::exported::tests::differential::selected_byte_drivers"
+CLIENT_TEST = "slice_owner::exported::tests::differential::requested_byte_clients"
 
 
-def checked_reference(folder, *, direct=False):
+def checked_reference(folder, *, direct=False, clients=()):
     """Build the original graph and let the real translator project the clients."""
     test, key = (DIRECT_TEST, "BALD_BYTE_DIRECT") if direct else (RUST_TEST, "BALD_BYTE_DRIVERS")
+    env = dict(os.environ)
+    if clients:
+        if direct or len(set(clients)) != len(clients) or set(clients).intersection(DIRECT):
+            raise ValueError("expected distinct application byte drivers")
+        test, key = CLIENT_TEST, "BALD_BYTE_CLIENTS"
+        env["BALD_BYTE_CASES"] = json.dumps(clients)
     subprocess.run(
         ["cargo", "test", "--locked", test, "--", "--exact", "--ignored", "--nocapture"],
-        cwd=ROOT, env={**os.environ, key: str(folder)}, check=True,
+        cwd=ROOT, env={**env, key: str(folder)}, check=True,
     )
     data = json.loads((folder / "reference.json").read_bytes())
     if data["target"] != TARGET or not data["cases"]:
@@ -37,6 +44,10 @@ def checked_reference(folder, *, direct=False):
     if direct and (set(data["cases"]) != set(DIRECT) or set(data["units"]) != {"bstr", "memchr"}
                    or any(e["libraries"] != ["bstr"] for e in data["cases"].values())):
         raise ValueError("expected all direct drivers and the selected byte dependency")
+    if clients and (set(data["cases"]) != set(clients) or not {"bstr", "memchr"} <= data["units"].keys()
+                    or any(not set(e["libraries"]) - {"bstr"} or set(e["libraries"]) - data["units"].keys()
+                           for e in data["cases"].values())):
+        raise ValueError("expected requested application drivers and all their imports")
     return data
 
 
@@ -380,7 +391,8 @@ def compare(path, requested, *, keep_going=False, mir_only=False, interpret=None
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "clients"
         cases = requested or DIRECT
-        reference = checked_reference(folder, direct=all(name in DIRECT for name in cases))
+        direct = all(name in DIRECT for name in cases)
+        reference = checked_reference(folder, direct=direct, clients=() if direct else cases)
         if any(name not in reference["cases"] for name in cases):
             raise ValueError("unknown byte fixture")
         attempted = set()

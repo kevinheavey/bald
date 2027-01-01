@@ -13,6 +13,29 @@ import byte_family
 
 
 class ByteAudit(unittest.TestCase):
+    def test_focused_control_checks_the_requested_clients_and_imports(self):
+        record = dict(target=audit.TARGET, cases={"symbols": dict(libraries=["pattern", "bstr"])},
+                      units=dict(bstr={}, memchr={}, pattern={}))
+        output = self.folder / "reference.json"
+        with patch.object(audit.subprocess, "run") as run:
+            output.write_text(json.dumps(record))
+            self.assertEqual(audit.checked_reference(self.folder, clients=["symbols"]), record)
+            self.assertIn(audit.CLIENT_TEST, run.call_args.args[0])
+            env = run.call_args.kwargs["env"]
+            self.assertEqual(env["BALD_BYTE_CLIENTS"], str(self.folder))
+            self.assertEqual(json.loads(env["BALD_BYTE_CASES"]), ["symbols"])
+            for bad in (["symbols", "symbols"], ["symbols", audit.DIRECT[0]]):
+                self.assertRaisesRegex(ValueError, "distinct application", audit.checked_reference, self.folder,
+                                       clients=bad)
+            self.assertEqual(run.call_count, 1)
+            for bad in (dict(record, cases={"other": dict(libraries=["pattern"])}),
+                        dict(record, units=dict(bstr={}, memchr={})),
+                        dict(record, units=dict(bstr={}, pattern={})),
+                        dict(record, cases={"symbols": dict(libraries=["bstr"])})):
+                output.write_text(json.dumps(bad))
+                with self.assertRaisesRegex(ValueError, "requested application"):
+                    audit.checked_reference(self.folder, clients=["symbols"])
+
     def test_direct_reference_has_no_reduced_or_unrelated_inputs(self):
         cases = {name: dict(libraries=["bstr"]) for name in audit.DIRECT}
         record = dict(target=audit.TARGET, cases=cases, units=dict(bstr={}, memchr={}))
