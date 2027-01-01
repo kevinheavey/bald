@@ -58,6 +58,43 @@ fn operand(f: &Family<'_>, text: &str, t: &Type) -> Result<String> {
     }
 }
 
+// A source impl for A and B also supplies comparisons of their
+// references via core::cmp. Both traits accept two shared or two
+// exclusive references. Only equality accepts mixed references. Keep
+// the reference lifetimes independent, particularly for &mut &'a T.
+fn pairs(f: &Family<'_>, text: &str, lhs: &Type, rhs: &Type, equality: bool) -> Result<Vec<(String, String)>> {
+    let left = part(text, lhs);
+    let a = operand(f, text, lhs)?;
+    let b = operand(f, text, rhs)?;
+    let bare_view = matches!(rhs, Type::Path(p) if p.path.is_ident(f.name));
+    let bare = bare_view || matches!(rhs, Type::Slice(_)) || matches!(rhs, Type::Path(p) if p.path.is_ident("str"));
+    if left != f.name && !(left == f.owner && bare) {
+        return Ok(vec![(a, b)]);
+    }
+    let (shared, unique) =
+        if left == f.owner { (format!("&{left}"), format!("&mut {left}")) } else { (a.clone(), f.view(true, "'_")) };
+    let mut pairs = vec![];
+    let (read, write) = if bare {
+        let write = if bare_view { f.view(true, "'_") } else { format!("&mut {}", part(text, rhs)) };
+        (b, write)
+    } else {
+        // The by-value pair still handles an explicit dereference in
+        // the original comparison, such as *packet == array.
+        pairs.push((a, b.clone()));
+        // Use the macro lifetime for a borrowed array, so the pair
+        // coalesces with an explicit &'a [u8; N] instantiation.
+        let read = if matches!(rhs, Type::Reference(_)) { format!("&{b}") } else { format!("&'a {b}") };
+        (read, format!("&mut {b}"))
+    };
+    pairs.push((shared.clone(), read.clone()));
+    pairs.push((unique.clone(), write.clone()));
+    if equality {
+        pairs.push((unique, read));
+        pairs.push((shared, write));
+    }
+    Ok(pairs)
+}
+
 pub(super) fn apply(
     f: &Family<'_>,
     text: &str,
@@ -114,30 +151,10 @@ pub(super) fn apply(
         let array = matches!(&args[1], Type::Array(_))
             || matches!(&args[1],Type::Reference(r) if matches!(&*r.elem,Type::Array(_)));
         delegation(def, tr == "core::cmp::PartialOrd", array, cow, f.access)?;
-        // A bare unsized RHS supports comparisons of *two* references
-        // through core's blanket impl for &A and &B. Once the RHS is a
-        // value, keep that route by instantiating the same delegation
-        // for the borrowed vector owner. The explicitly borrowed RHS
-        // continues to compare the owner itself.
-        let borrowed_owner = left == f.owner
-            && (matches!(&args[1],Type::Path(p) if p.path.is_ident("str") || p.path.is_ident(f.name))
-                || matches!(&args[1], Type::Slice(_)));
-        let a = if borrowed_owner { format!("&'a {left}") } else { operand(f, text, &args[0])? };
-        let b = operand(f, text, &args[1])?;
-        // &View also got PartialEq<&R> / PartialOrd<&R> from core's
-        // blanket impls for references. Keep them when R is sized, even
-        // if R is itself a reference. Repeat the checked macro call with
-        // the same cfg and attributes. Unsized RHS operands already
-        // project to a borrow. The comparison bodies stay in the macro.
-        let mut rhs = vec![b];
-        if left == f.name
-            && !matches!(&args[1], Type::Slice(_))
-            && !matches!(&args[1],Type::Path(p) if p.path.is_ident("str") || p.path.is_ident(f.name))
-        {
-            rhs.push(format!("&'a {}", rhs[0]));
-        }
+        // Repeat the checked macro call with the same cfg and attributes.
+        // The comparison bodies stay in the macro.
         let mut rendered = Vec::new();
-        for b in rhs {
+        for (a, b) in pairs(f, text, &args[0], &args[1], tr == "core::cmp::PartialEq")? {
             let key = (tr, tokens(&a)?, tokens(&b)?);
             if let Some(previous) = seen.insert(key, name) {
                 ensure!(previous == name, "different comparison implementations project to the same pair");
@@ -145,7 +162,7 @@ pub(super) fn apply(
             }
             let mut one = Changes::default();
             if left != a {
-                one.set(&args[0], a.clone());
+                one.set(&args[0], a);
             }
             if right != b {
                 one.set(&args[1], b);

@@ -74,6 +74,61 @@ fn run(root: &Path, p: &Package, src: &Path, args: &[String]) -> Result<BTreeSet
     Ok(cases)
 }
 
+// Extract examples only from the untouched crate. Some projected items
+// move and some Rust documentation is attached to the old type. Change
+// the library imported by the examples without editing any example.
+fn examples(root: &Path, p: &Package, library: &Package, r: &Resolver<'_>) -> Result<BTreeSet<String>> {
+    checked(&mut crate::compare::reference_library(root, &search(root), "bstr", library, r)?)?;
+    let mut rustdoc = Command::new("rustdoc");
+    crate::resolve::configure_cargo(&mut rustdoc, p);
+    let out = rustdoc
+        .current_dir(p.src.parent().context("missing dependency manifest")?)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .args(["--test", "-Zunstable-options", "--merge-doctests=yes", "--test-args=--test-threads=1"])
+        .args(["--test-run-directory", root.to_str().context("invalid directory")?, "--color=never"])
+        .args(["--target", TARGET, "--edition", &p.edition, "-Copt-level=3", "--crate-name=bstr"])
+        .args(["-L", &search(root)])
+        .arg(format!("--extern=bstr={}", root.join("libbstr.rlib").display()))
+        .arg(format!("--extern=memchr={}", root.join("libmemchr.rlib").display()))
+        .arg("src/lib.rs")
+        .output()?;
+    let stdout = std::str::from_utf8(&out.stdout)?;
+    let tests = stdout.lines().filter(|s| s.starts_with("test src/")).map(String::from).collect::<BTreeSet<_>>();
+    ensure!(
+        out.status.success()
+            && tests.iter().filter(|s| s.ends_with(" ... ok")).count() == 158
+            && tests.iter().filter(|s| s.ends_with(" ... ignored")).count() == 6
+            && stdout.contains("158 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out"),
+        "unexpected upstream doctests: {stdout} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // A mixed reference pair has equality but no blanket ordering. A
+    // needlessly broad macro expansion could make invalid code compile.
+    let negative = root.join("mixed.rs");
+    fs::write(
+        &negative,
+        r#"use bstr::{ByteSlice, ByteVec};
+pub fn order(mut v: Vec<u8>, needle: &str) -> bool { v.as_bstring_mut() < needle }
+pub fn other(v: &[u8], needle: &mut str) -> bool { v.as_bstr() < needle }
+"#,
+    )?;
+    let out = Command::new("rustc")
+        .current_dir(root)
+        .args(["--edition", &p.edition, "--crate-type=lib", "--emit=metadata", "--error-format=short"])
+        .args(["--target", TARGET, "-L", &search(root), "--extern=bstr=libbstr.rlib", "mixed.rs"])
+        .output()?;
+    let errors = std::str::from_utf8(&out.stderr)?;
+    for line in [2, 3] {
+        ensure!(
+            !out.status.success()
+                && errors.lines().any(|s| s.starts_with(&format!("mixed.rs:{line}:"))
+                    && (s.contains("error[E0308]") || s.contains("error[E0277]"))),
+            "expected rejection of mixed ordering at line {line}: {errors}"
+        );
+    }
+    Ok(tests)
+}
+
 #[test]
 #[ignore = "builds locked bstr test dependencies and requires rustc-dev"]
 fn selected_unit_tests() -> Result<()> {
@@ -98,8 +153,17 @@ fn selected_unit_tests() -> Result<()> {
     checked(&mut crate::compare::reference_library(root, &search(root), "memchr", &graph["memchr"], &r)?)?;
     let original = run(root, p, &p.src, &args)?;
     ensure!(run(root, p, &stage.src, &args)? == original, "different projected tests");
+    let docs = examples(root, p, p, &r)?;
+    ensure!(examples(root, p, &stage, &r)? == docs, "different projected doctests");
+    // Check the next pass too. This is the last Rust stage before the
+    // Rattle vector imports. The SIMD implementations remain in place.
+    let rows = r.discover(&id, p, &stage.src)?;
+    let defaults = crate::defaults::apply(&stage.src, &id, p, &r, &rows)?;
+    ensure!(defaults["files"][0]["methods"].as_array().is_some_and(|m| m.len() == 59), "review slice defaults");
+    ensure!(run(root, p, &stage.src, &args)? == original, "different slice-default tests");
+    ensure!(examples(root, p, &stage, &r)? == docs, "different slice-default doctests");
     ensure!(r.test_evidence(p)? == Some(evidence), "changed byte test inputs");
     crate::resources::verify(&stage)?;
-    eprintln!("{} upstream unit tests passed in both optimized Rust builds", original.len());
+    eprintln!("{} unit tests and 158 doctests passed in all three optimized Rust builds", original.len());
     Ok(())
 }

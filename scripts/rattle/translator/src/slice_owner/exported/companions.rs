@@ -113,6 +113,24 @@ impl {unique} {{
 }}
 "
     ));
+    if rules.contains("core::cmp::PartialEq") {
+        // Core forwards equality between &T and &mut T in both
+        // directions. Borrow the exclusive carrier only for this call.
+        root.push_str(&format!(
+            "
+impl ::core::cmp::PartialEq<{unique}> for {shared} {{
+    #[inline] fn eq(&self, other: &{unique}) -> bool {{
+        ::core::cmp::PartialEq::eq(self, &other.__bald_shared())
+    }}
+}}
+impl ::core::cmp::PartialEq<{shared}> for {unique} {{
+    #[inline] fn eq(&self, other: &{shared}) -> bool {{
+        ::core::cmp::PartialEq::eq(&self.__bald_shared(), other)
+    }}
+}}
+"
+        ));
+    }
     let targets =
         [("Unique", unique.clone()), ("Owned", f.carrier("Owned")), ("Cow", format!("{}<'_>", f.carrier("Cow")))];
     for (mode, ty) in targets {

@@ -1,6 +1,6 @@
 //! Check both orders of every selected comparison family, including the
 //! reference combinations Rust supplies via blanket implementations.
-use bstr::{BStr, BString};
+use bstr::{BStr, BString, ByteSlice, ByteVec};
 use std::borrow::Cow;
 
 fn compare(input: &[u8]) {
@@ -49,6 +49,55 @@ fn compare(input: &[u8]) {
     pair!(view, &text);
     pair!(view, text);
     pair!(view, other);
+    // The standard library only supplies mixed-mutability equality.
+    // In particular, the mutable reference from ByteVec still needs
+    // to compare with a string literal without losing its write access.
+    macro_rules! equality {
+        ($l:expr,$r:expr) => {{
+            assert_eq!($l == $r, equal);
+            assert_eq!($r == $l, equal);
+            assert_eq!($l != $r, !equal);
+            assert_eq!($r != $l, !equal);
+        }};
+    }
+    let mut vector = input.to_vec();
+    let edit = vector.as_bstring_mut();
+    let mut target = bytes.to_vec();
+    let unique = target.as_bstr_mut();
+    let mut text_copy = text.clone();
+    let mut array_copy = array;
+    let mut vector_copy = vec.clone();
+    let mut slice_copy: &'static [u8] = b"word";
+    equality!(edit, "word");
+    equality!(edit, bytes);
+    equality!(edit, other);
+    equality!(&owner, unique);
+    equality!(&owner, text_copy.as_mut_str());
+    equality!(&owner, array_copy.as_mut_slice());
+    pair!(edit, unique);
+    pair!(edit, text_copy.as_mut_str());
+    pair!(edit, array_copy.as_mut_slice());
+    edit.push(b'!');
+    assert_eq!(vector.pop(), Some(b'!'));
+    let exclusive = vector.as_bstr_mut();
+    equality!(exclusive, other);
+    equality!(view, unique);
+    equality!(exclusive, bytes);
+    equality!(exclusive, rhs);
+    equality!(exclusive, &array);
+    equality!(exclusive, &vec);
+    equality!(view, &mut slice_copy);
+    equality!(view, &mut vector_copy);
+    pair!(exclusive, unique);
+    pair!(exclusive, array_copy.as_mut_slice());
+    pair!(exclusive, text_copy.as_mut_str());
+    pair!(exclusive, &mut array_copy);
+    pair!(exclusive, &mut slice_copy);
+    pair!(exclusive, &mut vector_copy);
+    exclusive.reverse();
+    unique.reverse();
+    assert_eq!(vector.iter().rev().copied().collect::<Vec<_>>(), input);
+    assert_eq!(target, b"drow");
     assert_eq!(*view == *other, equal);
     assert_eq!(*view < *bytes, less);
     assert_eq!(*view > *rhs, more);
