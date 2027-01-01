@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-weak.workspace = true
 bald-failure.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true

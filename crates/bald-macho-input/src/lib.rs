@@ -258,6 +258,8 @@ pub struct MachoObject<'link> {
     pub lto_mtime: u32,
     /// Native weak copies preempted by earlier IR; retain their atoms for local references.
     pub lto_weak_losers: Option<Box<Vec<usize>>>,
+    /// Those are weak copies that better ones outrank instead: nothing keeps their atoms.
+    pub outranked: bool,
     pub sections: Vec<MachoSection>,
     pub symbols: Vec<Nlist64>,
     /// What the relocations refer to, as parsed.
@@ -303,8 +305,9 @@ impl<'link> MachoObject<'link> {
     /// A source-local label preceding a preempted weak name owns the same atom independently.
     pub fn lto_weak_anchors(&self) -> impl Fn(usize) -> bool + '_ {
         let row = |index: usize| (self.sym_sect[index].index(), self.symbols[index].n_value, index);
-        let mut losers: Vec<_> =
-            self.lto_weak_losers.iter().flat_map(|rows| rows.iter()).map(|&loser| row(loser)).collect();
+        let mut losers: Vec<_> = (self.lto_weak_losers.iter().filter(|_| !self.outranked).flat_map(|rows| rows.iter()))
+            .map(|&loser| row(loser))
+            .collect();
         losers.sort_unstable();
         move |index| {
             let label = row(index);
@@ -651,6 +654,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
         lto_generated: false,
         lto_mtime: 0,
         lto_weak_losers: None,
+        outranked: false,
         sym_name_lens: names.lens.into(),
         sym_name_starts: names.starts.into(),
         sym_name_hashes: names.hashes.into(),

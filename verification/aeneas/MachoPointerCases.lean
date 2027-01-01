@@ -42,7 +42,7 @@ def object : bald_macho_input.MachoObject :=
   { copy_hashes := none, «name» := .ofList [], cputype := 0x100000c#i32, cpusubtype := 0#i32
     data := slice ([5#u8]++List.replicate 63 0#u8)
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
-    lto_mtime := 0#u32, lto_weak_losers := none
+    lto_mtime := 0#u32, lto_weak_losers := none, outranked := false
     sections := vec [⟨toStr "__DATA",toStr "__data",0x100#u64,0x40#u64,0#u32,3#u32,0#u64,0#u32,0#u32,
       vec [field 0#i32 0,field 8#i32 1,field 16#i32 2,field 24#i32 3,field 32#i32 4,⟨40#i32,0x06000001#u32⟩],none⟩]
     symbols := vec [⟨0#u32,1#u8,0#u8,0#u16,0#u64⟩,⟨1#u32,0xf#u8,1#u8,0x80#u16,0x100#u64⟩,⟨2#u32,0xe#u8,1#u8,0#u16,0x108#u64⟩,

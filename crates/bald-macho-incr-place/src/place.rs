@@ -35,6 +35,8 @@ pub struct Split {
     /// The full link moved constant `__DATA` sections to `__DATA_CONST`
     /// and renamed nothing else: changed atoms go where the full link put them.
     pub data_const: bool,
+    /// The first of several weak copies wins, however good the others are.
+    pub first_weak: bool,
 }
 /// The changed objects, ready to relocate.
 pub struct Mini {
@@ -207,7 +209,7 @@ pub fn prepare(
     // refer to it, the changed ones' old selves among them.
     let changed_users = bald_macho_incr_gone::ref_counts(state, old.recorded().chain(removed), false);
     // An unchanged object's losing weak copy refers to the winner too.
-    let copies = bald_macho_incr_live::weak::Copies::new(state, old.recorded().chain(removed).copied());
+    let copies = bald_macho_incr_weak::Copies::new(state, old.recorded().chain(removed).copied());
     let used = |global: usize| {
         state.users(global) > changed_users.get(&global).copied().unwrap_or(0)
             || copies.outside(state, global).copies != 0
@@ -301,7 +303,7 @@ pub fn prepare(
             names.find(name).is_some_and(|name| weak_copies.contains_key(&name))
         })
         .map_err(Refusal::from)?;
-    let weak = bald_macho_incr_live::weak::choose_weak(
+    let weak = bald_macho_incr_weak::choose_weak(
         &objects,
         weak_copies,
         &globals,
@@ -310,6 +312,7 @@ pub fn prepare(
         &old_set,
         &global_of,
         &|name| global_index(name).map_or_else(Default::default, |global| copies.outside(state, global)),
+        split.first_weak,
     )
     .map_err(Refusal::from)?;
     globals.extend(weak.globals.iter().copied());

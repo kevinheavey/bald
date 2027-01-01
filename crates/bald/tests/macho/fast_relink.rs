@@ -2082,8 +2082,7 @@ fn incremental_strong_definitions_turning_weak_link_in_full() {
          __attribute__((weak)) int g(int x) { return x; }\n\
          int main(int argc, char **argv) { printf(\"%d\\n\", g(f(argc))); return 0; }\n",
     );
-    let early = p
-        .object("early.c", "__attribute__((weak, visibility(\"hidden\"), noinline)) int f(int x) { return x + 71; }\n");
+    let early = p.object("early.c", "__attribute__((weak, noinline)) int f(int x) { return x + 71; }\n");
     let late = |weak: &str| {
         p.object("late.c", &format!("{weak} __attribute__((noinline)) int f(int x) {{ return x + 46; }}\n"))
     };
@@ -2104,12 +2103,12 @@ fn symbol_types(image: &Path) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// A weak name stays visible while any copy of it is, winning or not: a
-/// losing copy that turns hidden, or visible, makes the name local, or
-/// external and exported, as in a full link, though the winning copy's
-/// object did not change.
+/// A weak name is visible while any copy of it is, and the visible copy wins,
+/// as with Apple's linkers: a later copy that turns hidden, or visible, loses
+/// or wins, and makes the name local, or external and exported, as in a full
+/// link, though the earlier copy's object did not change.
 #[test]
-fn incremental_weak_names_follow_their_losing_copies_visibility() {
+fn incremental_weak_names_follow_their_copies_visibility() {
     let main = "int printf(const char *, ...);\nint shared(void);\nint b_fn(void);\n\
                 int main(void) { printf(\"%d %d\\n\", shared(), b_fn()); return 0; }\n";
     let hidden = "__attribute__((weak, visibility(\"hidden\"), noinline))";
@@ -2137,7 +2136,7 @@ fn incremental_weak_names_follow_their_losing_copies_visibility() {
         assert_eq!(kind.as_deref(), Some(if after == hidden { "t" } else { "T" }));
         let exported = exports(&out).iter().any(|(name, _)| name == "_shared");
         assert_eq!(exported, after == visible, "{stats}");
-        check_stdout(&out, "1 11\n");
+        check_stdout(&out, if after == visible { "2 12\n" } else { "1 11\n" });
     }
 }
 

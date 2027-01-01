@@ -561,7 +561,7 @@ fn references_to_mixed_mode_weak_copies_take_the_winners_mode() {
         &["clang", "-target", "armv7-apple-ios9"],
         "thumb.s",
         ".syntax unified\n.text\n.thumb\n.globl _main\n.thumb_func _main\n_main:\n  bl _wk\n  bx lr\n\
-         .globl _wk\n.weak_definition _wk\n.private_extern _wk\n.thumb_func _wk\n_wk:\n  movs r0, #1\n  bx lr\n\
+         .globl _wk\n.weak_definition _wk\n.private_extern _wk\n.p2align 2\n.thumb_func _wk\n_wk:\n  movs r0, #1\n  bx lr\n\
          .data\n.p2align 2\n.globl _tp\n_tp: .long _wk\n.subsections_via_symbols\n",
         &[],
     );

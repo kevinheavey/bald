@@ -49,7 +49,7 @@ like Rust's, and a weak one that a library has as well. -/
 def object : bald_macho_input.MachoObject :=
   { copy_hashes := none, «name» := .ofList [], data := text "", cputype := 0x100000c#i32, cpusubtype := 0#i32
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
-    lto_mtime := 0#u32, lto_weak_losers := none
+    lto_mtime := 0#u32, lto_weak_losers := none, outranked := false
     sections := vec [⟨toStr "__TEXT",toStr "__text",0x100#u64,0x40#u64,0#u32,0#u32,0#u64,0#u32,0#u32,vec [],none⟩]
     symbols := vec [symbol 0 0x0f#u8 0#u16 0x104#u64,symbol 1 0x0f#u8 0x80#u16 0x108#u64,symbol 2 0x1f#u8 0#u16 0x10c#u64,
       symbol 3 0x0f#u8 0#u16 0x110#u64,symbol 4 0x0f#u8 0x80#u16 0x114#u64,symbol 5 0x03#u8 0#u16 0x9000#u64,

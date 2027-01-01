@@ -70,7 +70,14 @@ fn rows(state: &StateView<'_>, mini: &Mini, changed: &[Changed]) -> Option<Rows>
     // Check both directions: the same indices must be defined exactly
     // once, and placement_fields also checks each definition's owner.
     let mut defs = Vec::new();
-    super::append_definitions(state, mini, changed, &mut defs);
+    let ranks = super::weak_ranks(mini);
+    super::append_definitions(state, mini, changed, &ranks, &mut defs);
+    // A copy that lost may be another kind of copy now.
+    for &name in ranks.keys() {
+        let global = state.global_at(state.global_index_bytes(mini.names.get(name))?);
+        let global = GlobalState { name: global.name.into(), addr: 0, definer: global.definer, flags: global.flags };
+        (!super::becomes_unlike(state, mini, &ranks, &global)).then_some(())?;
+    }
     let mut globals = Vec::with_capacity(defs.len());
     for def in defs {
         let index = state.global_index(&def.name)?;

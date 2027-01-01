@@ -16,7 +16,7 @@ def vec {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : alloc.ve
 def code : bald_macho_input.MachoSection := ⟨toStr "__TEXT",toStr "__text",0#u64,8#u64,0#u32,2#u32,0#u64,0x80000400#u32,0#u32,vec [],none⟩
 def object : bald_macho_input.MachoObject := {
   copy_hashes := none, «name» := "a.o", data := few [], cputype := 0#i32, cpusubtype := 0#i32, flags := 0#u32, layout_order := 0#u32, platform := 0#u8, minimum_os := 0#u32
-  has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, sections := vec [code,code], symbols := vec [], references := ()
+  has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, outranked := false, sections := vec [code,code], symbols := vec [], references := ()
   has_indirect_symbols := false, sym_name_lens := few [], sym_name_starts := few [], sym_name_hashes := few [], linker_options := vec [], optimization_hints := vec []
   data_in_code := (0#u32,0#u32), sym_sect := vec [], strtab_off := 0#usize, strtab_len := 0#usize }
 def header : bald_macho_core.HeaderOptions := ⟨false,false,false,none,false,none,false,false,0#u64,none,false,false,false,none,0#u64,0#u64,false,false,false,false,false,false,false,vec [],few [],

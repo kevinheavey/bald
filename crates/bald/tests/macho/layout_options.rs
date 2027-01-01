@@ -814,8 +814,8 @@ fn dead_strip_keeps_only_the_chosen_weak_copy() {
     assert!(!text.contains("#0x5678"), "the unchosen weak copy survived dead stripping:\n{text}");
 }
 
-/// A public weak copy makes the chosen definition an export root, even when
-/// the chosen copy started hidden. Losing copies must not become roots.
+/// A public weak copy wins over a hidden one, whichever comes first, and is an
+/// export root. Losing copies must not become roots.
 #[test]
 fn dead_strip_dylib_roots_follow_weak_resolution() {
     bald_test_support_host_tools::skip_unless!(have_tools());
@@ -852,11 +852,9 @@ fn dead_strip_dylib_roots_follow_weak_resolution() {
                 ".text\n.globl _answer\n.weak_definition _answer\n_answer:\n{second_body}\n.subsections_via_symbols\n"
             ));
             for reverse in [false, true] {
-                let (objects, expected) = if reverse {
-                    ([second.as_path(), first.as_path()], &second_bytes)
-                } else {
-                    ([first.as_path(), second.as_path()], &first_bytes)
-                };
+                let objects =
+                    if reverse { [second.as_path(), first.as_path()] } else { [first.as_path(), second.as_path()] };
+                let expected = if reverse || kind != "public" { &second_bytes } else { &first_bytes };
                 let flags = ["-arch", arch, "-dylib", "-dead_strip", "-platform_version", "macos", "11.0", "11.0"];
                 let image = t.link_to_ok("weak-roots.dylib", &objects, &flags);
                 let exports = exports_text(&image);
@@ -872,6 +870,8 @@ fn dead_strip_dylib_roots_follow_weak_resolution() {
                 Command::new(ld64()).args(flags).args(objects).arg("-o").arg(&reference).checked_output();
                 assert!(exports_text(&reference).contains("_answer [weak_def]"));
                 let reference_data = std::fs::read(&reference).unwrap();
+                // LLD takes the first one.
+                let expected = if reverse { &second_bytes } else { &first_bytes };
                 assert_eq!(
                     read_at_vmaddr(&reference_data, sym_addr(&reference, "_answer"), expected.len()).as_ref(),
                     Some(expected)

@@ -1,0 +1,26 @@
+[package]
+name = "bald-macho-incr-weak"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-id.workspace = true
+bald-macho-core.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-incr-live.workspace = true
+bald-macho-incr-slots-state.workspace = true
+bald-macho-incr-state.workspace = true
+bald-macho-input.workspace = true
+bald-macho-live-roots.workspace = true
+bald-macho-name-map.workspace = true
+bald-macho-names.workspace = true
+bald-macho-weak-rank.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

@@ -267,7 +267,7 @@ fn keeps_binds(request: &Request<'_>, name: &[u8]) -> bool {
         || state.global_index_bytes(name).is_some_and(|global| {
             let changed = bald_macho_incr_gone::ref_counts(state, mini.old.recorded().chain(&mini.removed), false);
             state.users(global) > changed.get(&global).copied().unwrap_or(0)
-                || bald_macho_incr_live::weak::Copies::new(state, mini.old.recorded().chain(&mini.removed).copied())
+                || bald_macho_incr_weak::Copies::new(state, mini.old.recorded().chain(&mini.removed).copied())
                     .outside(state, global)
                     .copies
                     != 0

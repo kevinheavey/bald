@@ -34,7 +34,7 @@ def symbol (type sect : Std.U8) (value : Std.U64) : Nlist64 := ⟨0#u32,type,sec
 def object (called : String) (data : List Std.U8) (sections : List MachoSection) (symbols : List Nlist64) (home : List Std.U32) (hd : data.length ≤ 1000 := by decide +kernel)
     (hs : sections.length ≤ 1000 := by decide +kernel) (hy : symbols.length ≤ 1000 := by decide +kernel) (hh : home.length ≤ 1000 := by decide +kernel) : MachoObject :=
   { copy_hashes := none, «name» := called, data := slice data hd, cputype := 16777223#i32, cpusubtype := 3#i32, flags := 0x2000#u32, layout_order := 0#u32, platform := 1#u8,
-    minimum_os := 0xd0000#u32, has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, sections := vec sections hs, symbols := vec symbols hy,
+    minimum_os := 0xd0000#u32, has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, outranked := false, sections := vec sections hs, symbols := vec symbols hy,
     references := (), has_indirect_symbols := false, sym_name_lens := slice [], sym_name_starts := slice [], sym_name_hashes := slice [], linker_options := vec [],
     optimization_hints := vec [], data_in_code := (0#u32,0#u32), sym_sect := vec home hh, strtab_off := 0#usize, strtab_len := 0#usize }
 

@@ -22,7 +22,7 @@ def part (title : Str) (flags : Std.U32) (size : Std.U64) : bald_macho_input.Mac
 /-- Code under two names, constants, C strings under the same name, and code that is folded into the first. -/
 def object : bald_macho_input.MachoObject := {
   copy_hashes := none, «name» := "a.o", data := few [], cputype := 0#i32, cpusubtype := 0#i32, flags := 0#u32, layout_order := 0#u32, platform := 0#u8, minimum_os := 0#u32
-  has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none
+  has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, outranked := false
   sections := vec [part (toStr "__text") 0#u32 8#u64,part (toStr "__StaticInit") 0#u32 4#u64,part (toStr "__const") 0#u32 3#u64,part (toStr "__StaticInit") 0#u32 4#u64,
     part (toStr "__const") 2#u32 5#u64,part (toStr "__text") 0#u32 4#u64]
   symbols := vec [], references := (), has_indirect_symbols := false, sym_name_lens := few [], sym_name_starts := few [], sym_name_hashes := few [], linker_options := vec []

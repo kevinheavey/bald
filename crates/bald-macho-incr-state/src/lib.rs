@@ -63,32 +63,32 @@ pub struct GlobalState {
     pub addr: u64,
     /// None (stored as `u32::MAX`) for a linker-made definition.
     pub definer: Option<NonMaxU32>,
-    pub flags: u16,
+    pub flags: u32,
 }
 
 impl GlobalState {
     /// Some object other than the definer refers to it.
-    pub const SEEN_OUTSIDE: u16 = 1;
-    pub const WEAK: u16 = 2;
+    pub const SEEN_OUTSIDE: u32 = 1;
+    pub const WEAK: u32 = 2;
     /// Its address holds a thunk a later patch may point elsewhere.
-    pub const THUNK: u16 = 4;
+    pub const THUNK: u32 = 4;
     /// An `N_ABS` symbol: `addr` is its value, which no slide moves.
-    pub const ABSOLUTE: u16 = 8;
+    pub const ABSOLUTE: u32 = 8;
     /// A retained relocation uses a nonzero displacement from this address.
     /// Its code must remain here: an entry thunk cannot preserve that offset.
-    pub const INTERIOR: u16 = 16;
+    pub const INTERIOR: u32 = 16;
     /// Storage allocated for tentative input definitions.
-    pub const COMMON: u16 = 32;
+    pub const COMMON: u32 = 32;
     /// An original IR definition, including names optimized out of codegen.
-    pub const LTO: u16 = 64;
+    pub const LTO: u32 = 64;
     /// Its definition is private extern, which no export keeps alive.
-    pub const PRIVATE: u16 = 128;
+    pub const PRIVATE: u32 = 128;
     /// An archive member defines it, and so does a library the link read, or
     /// an object declares it tentatively. A reference to it may have needed
     /// no member, whatever the order they were read in.
-    pub const SUPPLIED: u16 = 256;
+    pub const SUPPLIED: u32 = 256;
     /// Some object declares it tentatively, which the encoder derives.
-    pub const TENTATIVE: u16 = 512;
+    pub const TENTATIVE: u32 = 512;
 }
 
 /// A name bound to a dylib, with the image's slots for it, 0 for none.
@@ -307,7 +307,7 @@ impl IncrState {
             globals.extend_from_slice(&global.addr.to_le_bytes());
             globals.extend_from_slice(&NonMaxU32::encode(global.definer).to_le_bytes());
             let declared = if tentative.contains(&(index as u32)) { GlobalState::TENTATIVE } else { 0 };
-            globals.extend_from_slice(&u32::from(global.flags & !GlobalState::TENTATIVE | declared).to_le_bytes());
+            globals.extend_from_slice(&(global.flags & !GlobalState::TENTATIVE | declared).to_le_bytes());
             globals.extend_from_slice(&users[index].to_le_bytes());
             globals.extend_from_slice(&copies[index].0.to_le_bytes());
             globals.extend_from_slice(&copies[index].1.to_le_bytes());
@@ -499,7 +499,7 @@ pub struct Global<'a> {
     pub name: &'a str,
     pub addr: u64,
     pub definer: Option<NonMaxU32>,
-    pub flags: u16,
+    pub flags: u32,
 }
 
 impl<'a> StateView<'a> {
@@ -609,7 +609,7 @@ impl<'a> StateView<'a> {
                 .then_some(())?;
             let at = offset(self.record::<1>(index));
             put(at + 8, &new.addr.to_le_bytes());
-            put(at + 20, &u32::from(new.flags).to_le_bytes());
+            put(at + 20, &new.flags.to_le_bytes());
         }
         let mut run = Vec::new();
         for &(index, ref atoms) in objects {
@@ -738,7 +738,7 @@ impl<'a> StateView<'a> {
             name: self.name(record),
             addr: u64_at(record, 8),
             definer: NonMaxU32::new(u32_at(record, 16)),
-            flags: u32_at(record, 20) as u16,
+            flags: u32_at(record, 20),
         }
     }
 

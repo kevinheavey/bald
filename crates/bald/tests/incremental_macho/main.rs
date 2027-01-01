@@ -42,6 +42,8 @@ mod unloaded_input_selection;
 mod unplaced_input_safety;
 mod unseen_functions;
 mod unwind_info_patches;
+#[cfg(unix)]
+mod weak_copy_ranks;
 mod windows_release;
 
 fn dylib_command(arm: bool, install: &str) -> std::process::Command {

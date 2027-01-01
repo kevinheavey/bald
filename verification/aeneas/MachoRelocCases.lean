@@ -43,7 +43,7 @@ def piece (called : Str) (flags : Std.U32) : bald_macho_input.MachoSection :=
 def file (called : String) (s : bald_macho_input.MachoSection) : bald_macho_input.MachoObject :=
   { copy_hashes := none, «name» := called, data := Array.to_slice (Array.make 1#usize [0#u8]), cputype := 0x100000c#i32, cpusubtype := 0#i32
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
-    lto_mtime := 0#u32, lto_weak_losers := none, sections := vec 1#usize (Array.make 1#usize [s])
+    lto_mtime := 0#u32, lto_weak_losers := none, outranked := false, sections := vec 1#usize (Array.make 1#usize [s])
     symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩])
     has_indirect_symbols := false, sym_name_lens := .from [] (by simp), sym_name_starts := .from [] (by simp), sym_name_hashes := .from [] (by simp)
     linker_options := none_, optimization_hints := none_

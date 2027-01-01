@@ -1713,7 +1713,7 @@ prefix and takes three bytes when replaced by a NOP.
     position on the command line and in the archive. ld64.lld places them
     in the order it finishes loading them, as Bald does otherwise. Their constructors
     can then run in another order. In both cases the first weak copy read
-    stays, as with ld64 and ld64.lld. LTO merges bitcode members by their place in the
+    stays among those alike, as with ld64 and ld64.lld ([others](macho-link-claim.md#which-definition-a-name-has)). LTO merges bitcode members by their place in the
     archive and keeps the first copy in that order, as ld64 does. ld64.lld keeps the
     first one read there too.
 - To place functions used at startup together, pass

@@ -334,6 +334,7 @@ fn link_inner<'scope, 'link: 'scope>(
                                             binds_to_weak: false,
                                             separate_literals: macho_args.separate_cstring_literals,
                                             data_const: false,
+                                            first_weak: macho_args.lld,
                                         },
                                         symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
                                             header_symbol: kind.header_symbol(),
@@ -560,6 +561,7 @@ fn link_inner<'scope, 'link: 'scope>(
             macho_args.exported_symbols.as_deref(),
             macho_args.unexported_symbols.as_deref(),
         )?;
+        bald_macho_weak_rank::outrank_unnumbered(par, macho_args.lld, &mut objects);
         let counts = objects.iter().flat_map(|object| object.sections.iter().map(|section| section.relocs.len()));
         let store = bald_relink_reuse::ReuseStore::MachoPartial;
         let few = bald_relink_reuse::few_records(counts);

@@ -3,7 +3,9 @@ pub mod refresh;
 use bald_id::NonMaxU32;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
+use bald_macho_incr_slots_state::weak_rank;
 use bald_macho_incr_state::{AtomState, GlobalState, IncrState, ObjectState, SectionState, StateView};
+use bald_macho_name_map::NameMap;
 use bald_macho_patch_snapshot::{MemberKind, ObjectRecord, Snapshot};
 
 /// The state after the patch: the changed objects' atoms and names, their
@@ -110,7 +112,13 @@ pub fn next_state(
             flags: global.flags,
         })
         .collect();
-    append_definitions(state, mini, changed, &mut globals);
+    let ranks = weak_ranks(mini);
+    append_definitions(state, mini, changed, &ranks, &mut globals);
+    for global in &mut globals {
+        if becomes_unlike(state, mini, &ranks, global) {
+            global.flags |= weak_rank::UNLIKE;
+        }
+    }
     if !mini.interior.is_empty() {
         for global in &mut globals {
             if mini.names.find(global.name.as_bytes()).is_some_and(|name| mini.interior.contains(&name)) {
@@ -193,10 +201,38 @@ fn placed_object(
     }
 }
 
+/// How good the best weak copy of each name is that the changed objects hold,
+/// and whether they hold others.
+fn weak_ranks(mini: &Mini) -> NameMap<(u8, bool)> {
+    let mut ranks = NameMap::<(u8, bool)>::default();
+    for (oi, object) in mini.objects.iter().enumerate() {
+        for si in 0..object.symbols.len() {
+            let Some(rank) = bald_macho_weak_rank::rank(object, si) else { continue };
+            let name = mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
+            let (best, unlike) = ranks.entry(name).or_insert((rank, false));
+            *unlike |= *best != rank;
+            *best = rank.min(*best);
+        }
+    }
+    ranks
+}
+
+/// Whether the changed objects bring the first weak copy of `global` that is
+/// unlike the others.
+fn becomes_unlike(state: &StateView<'_>, mini: &Mini, ranks: &NameMap<(u8, bool)>, global: &GlobalState) -> bool {
+    let copies = mini.names.find(global.name.as_bytes()).and_then(|name| ranks.get(&name));
+    let Some(&(best, unlike)) = copies.filter(|_| global.flags & weak_rank::UNLIKE == 0) else { return false };
+    let recorded = state.global_index(&global.name).filter(|&index| state.weak_copy_counts(index).0 > 1);
+    unlike
+        || weak_rank::get(global.flags) != Some(best)
+        || recorded.is_some_and(|index| weak_rank::get(state.global_at(index).flags) != Some(best))
+}
+
 fn append_definitions(
     state: &StateView<'_>,
     mini: &Mini,
     changed: &[bald_macho_incr_changed::Changed],
+    ranks: &NameMap<(u8, bool)>,
     globals: &mut Vec<GlobalState>,
 ) {
     // The absolute names the changed objects define, which the globals
@@ -244,6 +280,7 @@ fn append_definitions(
             state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE | GlobalState::SUPPLIED, |global| global.flags);
         // Definition kinds are current facts, not persistent address proofs.
         flags &= !(GlobalState::WEAK | GlobalState::ABSOLUTE | GlobalState::COMMON | GlobalState::PRIVATE);
+        flags = weak_rank::with(flags, ranks.get(&name).map_or(bald_macho_weak_rank::NONE, |&(best, _)| best));
         if private.contains(&(obj.index(), name)) {
             flags |= GlobalState::PRIVATE;
         }

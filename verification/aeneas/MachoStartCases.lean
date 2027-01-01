@@ -39,7 +39,7 @@ def object (data : List Std.U8) (sections : List bald_macho_input.MachoSection) 
   { copy_hashes := none, «name» := .ofList [], cputype := 0x100000c#i32, cpusubtype := 0#i32
     data := slice data
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := false, lto_generated := false
-    lto_mtime := 0#u32, lto_weak_losers := none
+    lto_mtime := 0#u32, lto_weak_losers := none, outranked := false
     sections := vec sections
     symbols := vec [⟨0#u32,0xe#u8,1#u8,0#u16,0#u64⟩,⟨1#u32,0xe#u8,1#u8,0#u16,4#u64⟩,⟨2#u32,0xe#u8,1#u8,0#u16,8#u64⟩,⟨3#u32,0xe#u8,1#u8,0#u16,8#u64⟩]
     has_indirect_symbols := false, sym_name_lens := slice [], sym_name_starts := slice [], sym_name_hashes := slice []

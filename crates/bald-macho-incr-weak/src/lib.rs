@@ -1,5 +1,11 @@
+//! Weak definitions in a patch, resolved as the full link resolved them:
+//! the first strong copy, else the first weak one, in link order, or with
+//! Apple's rule the first of the best ones. A copy
+//! that loses is not placed, and references reach the winner. A weak name
+//! stays visible unless every copy, winning or not, is hidden.
 use bald_id::NonMaxU32;
 use bald_macho_core::Def;
+use bald_macho_incr_slots_state::weak_rank;
 use bald_macho_incr_state::{Global, GlobalState, StateView};
 use bald_macho_input::MachoObject;
 use bald_macho_name_map::{NameMap, NameSet};
@@ -93,17 +99,19 @@ impl Copies {
 /// symbol); `strong` the names they define strongly; `old` each object's
 /// recorded index, its place in link order; `replaced` the recorded
 /// objects the patch replaces, changed or gone; `global_of` the image's
-/// definition of a name; `outside` the copies of it the rest hold.
+/// definition of a name; `outside` the copies of it the rest hold;
+/// `first_weak` whether the first copy wins, however good the others are.
 #[expect(clippy::too_many_arguments)]
 pub fn choose_weak<'state>(
     objects: &[MachoObject<'static>],
     copies: NameMap<Vec<(usize, usize)>>,
     strong: &NameMap<Def>,
-    old: &crate::ObjectMap,
+    old: &bald_macho_incr_live::ObjectMap,
     state: &StateView<'_>,
     replaced: &FxHashSet<u32>,
     global_of: &dyn Fn(NameId) -> Option<Global<'state>>,
     outside: &dyn Fn(NameId) -> Outside,
+    first_weak: bool,
 ) -> Result<WeakChoice, String> {
     let mut choice = WeakChoice::default();
     let mut losing: FxHashSet<(usize, usize)> = FxHashSet::default();
@@ -119,7 +127,10 @@ pub fn choose_weak<'state>(
                 .contains(name)
     };
     for (name, mut copies) in copies {
-        copies.sort_by_key(|&(object, symbol)| (old.owner(object), symbol));
+        let rank = |&(object, symbol): &(usize, usize)| {
+            if first_weak { None } else { bald_macho_weak_rank::rank(&objects[object], symbol) }
+        };
+        copies.sort_by_cached_key(|copy| (rank(copy), old.owner(copy.0), copy.1));
         // An added object's state index is past every recorded one, not its
         // place in link order, which decides between copies.
         if copies.len() > 1 && copies.iter().any(|&(object, _)| old.recorded_owner(object).is_none()) {
@@ -173,6 +184,7 @@ pub fn choose_weak<'state>(
                 rest,
                 visible,
                 &copies,
+                &rank,
                 |d| replaced.contains(&d),
                 |oi| old.owner(oi),
                 |object, name| {
@@ -214,11 +226,25 @@ fn elect(
     rest: Outside,
     visible: bool,
     copies: &[(usize, usize)],
+    rank: &dyn Fn(&(usize, usize)) -> Option<u8>,
     replaced: impl Fn(u32) -> bool,
     owner: impl Fn(usize) -> usize,
     mut uncertain: impl FnMut(usize, &str) -> bool,
     retain: impl FnOnce(Def),
 ) -> Result<Option<(usize, usize)>, String> {
+    // The best of `copies` comes first. How does it compare with the copy
+    // that won, which no unchanged object has a better one than?
+    let won = global.as_ref().filter(|global| global.flags & GlobalState::WEAK != 0);
+    let best = copies.first().and_then(rank);
+    let mut than_won = std::cmp::Ordering::Equal;
+    if let (Some(best), Some(global)) = (best, won)
+        && (rest.copies != 0 || !global.definer.is_some_and(|definer| replaced(definer.get())))
+    {
+        let Some(won) = weak_rank::get(global.flags) else {
+            return Err(format!("how good the copies of weak {} are is not known", global.name));
+        };
+        than_won = best.cmp(&won);
+    }
     Ok(match global {
         // A copy no changed object holds won, and is in the image.
         Some(global)
@@ -232,7 +258,10 @@ fn elect(
             // objects have appended state indices, not link-order ranks.
             // A previously added archive member can acquire a copy later.
             if global.flags & GlobalState::WEAK != 0
-                && copies.iter().any(|&(object, _)| owner(object) < definer.index() || uncertain(object, global.name))
+                && (than_won.is_lt()
+                    || than_won.is_eq()
+                        && (copies.iter().filter(|copy| rank(copy) == best))
+                            .any(|&(object, _)| owner(object) < definer.index() || uncertain(object, global.name)))
             {
                 return Err(format!("another copy of weak {} may win", global.name));
             }
@@ -255,9 +284,9 @@ fn elect(
         Some(global)
             if global.addr != 0
                 && rest.copies != 0
-                && copies
-                    .first()
-                    .is_some_and(|&(object, _)| NonMaxU32::new(owner(object) as u32) != global.definer) =>
+                && (than_won.is_gt()
+                    || (copies.first())
+                        .is_some_and(|&(object, _)| NonMaxU32::new(owner(object) as u32) != global.definer)) =>
         {
             return Err(format!("another copy of weak {} would win", global.name));
         }

@@ -13336,6 +13336,7 @@ dependencies = [
  "bald-macho-rel",
  "bald-macho-relink-probe",
  "bald-macho-types",
+ "bald-macho-weak-rank",
  "bald-macho-write-signed",
  "bald-output-claim",
  "bald-output-io",
@@ -14119,6 +14120,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-incr-weak",
  "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-trie-node",
@@ -14254,7 +14256,6 @@ dependencies = [
 name = "bald-macho-incr-live"
 version = "7.0.0"
 dependencies = [
- "bald-id",
  "bald-incremental-slots",
  "bald-macho-core",
  "bald-macho-ids",
@@ -14263,7 +14264,6 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-literal-fold",
  "bald-macho-live",
- "bald-macho-live-roots",
  "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
@@ -14303,8 +14303,10 @@ dependencies = [
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-live-roots",
+ "bald-macho-name-map",
  "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
+ "bald-macho-weak-rank",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -14348,6 +14350,7 @@ dependencies = [
  "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-incr-symtab-stale",
+ "bald-macho-incr-weak",
  "bald-macho-input",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -14428,6 +14431,7 @@ dependencies = [
  "bald-macho-section-name",
  "bald-macho-section-renames",
  "bald-macho-types",
+ "bald-macho-weak-rank",
  "rustc-hash",
 ]
 
@@ -14442,6 +14446,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-archive-scan",
+ "bald-macho-incr-slots-state",
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
@@ -14599,6 +14604,24 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-thunks",
  "bald-macho-types",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-weak"
+version = "1.0.0"
+dependencies = [
+ "bald-id",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-incr-live",
+ "bald-macho-incr-slots-state",
+ "bald-macho-incr-state",
+ "bald-macho-input",
+ "bald-macho-live-roots",
+ "bald-macho-name-map",
+ "bald-macho-names",
+ "bald-macho-weak-rank",
  "rustc-hash",
 ]
 
@@ -15345,6 +15368,7 @@ dependencies = [
  "bald-macho-symbol-errors",
  "bald-macho-symbol-plan",
  "bald-macho-types",
+ "bald-macho-weak-rank",
  "bald-macho-why-live",
  "bald-par",
  "bald-rayon",
@@ -15944,6 +15968,21 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-unwind",
  "bald-macho-unwind-table",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-weak-rank"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-section-name",
+ "bald-macho-types",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",

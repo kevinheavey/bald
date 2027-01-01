@@ -12,6 +12,7 @@ mod weak_tests;
 use bald_id::NonMaxU32;
 use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
+use bald_macho_incr_slots_state::weak_rank;
 use bald_macho_incr_state::GlobalState;
 use bald_macho_input::MachoObject;
 use bald_macho_name_map::{NameMap, NameSet};
@@ -188,6 +189,34 @@ fn global_constraints(
     (outside, weak)
 }
 
+/// The flags that say, of each name with a weak copy, how good the best one
+/// is, and whether there are others. That is not known if atoms were folded
+/// into a copy, which then may have their alignment.
+fn weak_ranks(source: &PatchSource<'_>, names: &ObjectNames) -> NameMap<u32> {
+    let folded: FxHashSet<AtomId> = source.folds.iter().map(|(_, kept)| kept).collect();
+    let mut ranks: NameMap<(Option<u8>, bool)> = NameMap::default();
+    for (oi, object) in source.objects.iter().enumerate() {
+        for si in 0..if object.has_weak_definitions { object.symbols.len() } else { 0 } {
+            let Some(rank) = bald_macho_weak_rank::rank(object, si) else { continue };
+            let name = names.get(InputSymbolId::from_indices_unchecked(oi, si));
+            let (best, unlike) = ranks.entry(name).or_insert((Some(bald_macho_weak_rank::NONE), false));
+            if object.is_lto_weak_loser(si) {
+                *unlike = true;
+            } else if folded.contains(&AtomId::from_indices_unchecked(oi, object.sym_sect[si].index())) {
+                *best = None;
+            } else {
+                *best = best.map(|best| best.min(rank));
+            }
+        }
+    }
+    (ranks.into_iter())
+        .map(|(name, (best, unlike))| {
+            let flags = if unlike { weak_rank::UNLIKE } else { 0 };
+            (name, weak_rank::with(flags, best.unwrap_or(bald_macho_weak_rank::NONE)))
+        })
+        .collect()
+}
+
 /// Record each global and the constraints its retained references require.
 pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<GlobalState> {
     // The object defining each absolute name, which its definition does
@@ -213,6 +242,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
     };
     let (seen_outside, weak_definitions) =
         global_constraints(&source.objects, &link.object_names, &link.globals, definer);
+    let ranks = weak_ranks(source, &link.object_names);
     let tentative: NameSet = source
         .objects
         .iter()
@@ -249,7 +279,8 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
                 name: bald_macho_names::lossy_string(link.names.get(name)),
                 addr: bald_macho_reloc_target::final_addr(&link.sections, &source.placements, &source.objects, def),
                 definer,
-                flags: if seen_outside.contains(&name) { GlobalState::SEEN_OUTSIDE } else { 0 }
+                flags: ranks.get(&name).copied().unwrap_or(weak_rank::UNRANKED)
+                    | if seen_outside.contains(&name) { GlobalState::SEEN_OUTSIDE } else { 0 }
                     | if weak { GlobalState::WEAK } else { 0 }
                     | if interior.contains(&name) { GlobalState::INTERIOR } else { 0 }
                     | if matches!(def, Def::Common { .. }) && tentative.contains(&name) {

@@ -1,7 +1,7 @@
 //! Layout of the flat Mach-O placement state.
 use crate::{local_slots, selector_refs};
 
-pub const MAGIC: &[u8; 8] = b"BMOINCSA";
+pub const MAGIC: &[u8; 8] = b"BMOINCSB";
 /// The state ends in the hash of its 4 MiB chunk hashes.
 pub const CHECKSUM: usize = 16;
 pub const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);

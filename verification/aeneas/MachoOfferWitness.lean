@@ -42,7 +42,7 @@ def rows : List bald_macho_types.Nlist64 := [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x10
 def object : bald_macho_input.MachoObject :=
   { copy_hashes := none, «name» := .ofList [], data := called 0#u8, cputype := 0x100000c#i32, cpusubtype := 0#i32
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
-    lto_mtime := 0#u32, lto_weak_losers := none
+    lto_mtime := 0#u32, lto_weak_losers := none, outranked := false
     sections := .from [⟨toStr "__TEXT",toStr "__text",0x100#u64,0x40#u64,0#u32,0#u32,0#u64,0#u32,0#u32,none_,none⟩] (by scalar_tac)
     symbols := .from rows (by simp [rows]; scalar_tac)
     has_indirect_symbols := false, sym_name_lens := .from [] (by simp), sym_name_starts := .from [] (by simp), sym_name_hashes := .from [] (by simp)

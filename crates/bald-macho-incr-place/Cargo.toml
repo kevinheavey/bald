@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-weak.workspace = true
 bald-macho-name-map.workspace = true
 bald-elf-types.workspace = true
 bald-elf64-view.workspace = true

@@ -41,7 +41,7 @@ def b_ : Entry := ⟨10#u32,0xe#u8,2#u8,0#u16,10#u64⟩
 def go_ : Entry := ⟨14#u32,1#u8,0#u8,0#u16,0#u64⟩
 def object : Object := {
   copy_hashes := none, «name» := "a.o", data := slice contents (by simp [contents]; scalar_tac), cputype := 0x100000c#i32, cpusubtype := 0#i32, flags := 0x2000#u32, layout_order := 0#u32, platform := 1#u8
-  minimum_os := 0#u32, has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, sections := vec [text,string1,string2,data]
+  minimum_os := 0#u32, has_weak_definitions := false, lto_generated := false, lto_mtime := 0#u32, lto_weak_losers := none, outranked := false, sections := vec [text,string1,string2,data]
   symbols := vec [main_,f_,b_,go_], references := (), has_indirect_symbols := false, sym_name_lens := slice [], sym_name_starts := slice [], sym_name_hashes := slice []
   linker_options := vec [], optimization_hints := vec [], data_in_code := (0#u32,0#u32), sym_sect := vec [0#u32,0#u32,2#u32,0#u32], strtab_off := 0#usize, strtab_len := 0#usize }
 

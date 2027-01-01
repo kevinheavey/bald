@@ -199,6 +199,89 @@ fn object_indirect_aliases_resolve_and_export_the_target() {
     assert!(!exports.contains("_hidden"));
 }
 
+/// Which of two weak copies Apple's linkers (ld-1230.1 and its ld_classic) and
+/// ld64.lld (23.1) keep: for Apple's the more visible one, then the one at the
+/// more aligned place, then the first, and for LLD always the first.
+#[cfg(unix)]
+#[test]
+fn weak_copies_compete_as_in_the_linker_that_the_program_is_called() {
+    use std::os::unix::process::CommandExt;
+    let Some(t) = Md::with_tools() else { return };
+    let (visible, hidden, automatic) =
+        (".weak_definition _f\n", ".weak_definition _f\n.private_extern _f\n", ".weak_def_can_be_hidden _f\n");
+    // What makes the copy weak, the alignment of its section, and its offset there, from the best to the worst.
+    let copies = [
+        (visible, 4, 0),
+        (visible, 4, 8),
+        (visible, 2, 0),
+        (visible, 4, 4),
+        (hidden, 4, 16),
+        (hidden, 2, 0),
+        (automatic, 4, 0),
+        (automatic, 3, 4),
+    ];
+    // Those alike are as good.
+    let rank = |index: usize| if index == 3 { 2 } else { index };
+    for arch in ["arm64", "x86_64"] {
+        let objects: Vec<_> = (copies.iter().enumerate())
+            .map(|(index, (weak, align, offset))| {
+                let before = if *offset == 0 { String::new() } else { format!("_g{index}: .space {offset}\n") };
+                t.cc_for(
+                    &format!("{arch}-apple-macos11"),
+                    &format!("copy{index}.s"),
+                    &format!(
+                        ".section __TEXT,__const\n.p2align {align}\n{before}.globl _f\n{weak}_f: .long {index}\n\
+                         .subsections_via_symbols\n"
+                    ),
+                )
+            })
+            .collect();
+        let user = t.cc_for(
+            &format!("{arch}-apple-macos11"),
+            "user.s",
+            ".data\n.globl _p\n.p2align 3\n_p: .quad _f\n.subsections_via_symbols\n",
+        );
+        for (first, second) in (0..copies.len()).flat_map(|a| (0..copies.len()).map(move |b| (a, b))) {
+            if first == second {
+                continue;
+            }
+            for program in ["ld64", "bald", "ld64.lld"] {
+                let lld = program == "ld64.lld";
+                let expected = if lld || rank(first) <= rank(second) { first } else { second };
+                for mode in [&[][..], &["-dead_strip"], &["-r", "-keep_private_externs"]] {
+                    let image = t.path("competing");
+                    let link = |program: &str, options: &[&str], inputs: &[&Path], output: &Path| {
+                        let result = Command::new(env!("CARGO_BIN_EXE_bald-macho"))
+                            .arg0(program)
+                            .args(["--no-fork", "-arch", arch, "-platform_version", "macos", "11", "11"])
+                            .args(options)
+                            .args(inputs)
+                            .arg("-o")
+                            .arg(output)
+                            .output()
+                            .unwrap();
+                        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+                    };
+                    let inputs = [&*user, &*objects[first], &*objects[second]];
+                    if mode.contains(&"-r") {
+                        let merged = t.path("merged.o");
+                        link(program, mode, &inputs, &merged);
+                        link(program, &["-dylib"], &[&*merged], &image);
+                    } else {
+                        link(program, &[&["-dylib"], mode].concat(), &inputs, &image);
+                    }
+                    let bytes = std::fs::read(&image).unwrap();
+                    let kept = read_at_vmaddr(&bytes, sym_addr(&image, "_f"), 4).unwrap();
+                    assert_eq!(kept, (expected as u32).to_le_bytes(), "{program} {arch} {mode:?} {first} {second}");
+                    let public =
+                        objdump(&["--macho", "--exports-trie"], &image).lines().any(|line| line.contains(" _f "));
+                    assert_eq!(public, first.min(second) < 4, "{program} {arch} {mode:?} {first} {second}");
+                }
+            }
+        }
+    }
+}
+
 /// Who gives `_a` its meaning if an alias of `_t` in an object competes with
 /// another definition, for Apple's linkers (ld-1167.5 and its ld_classic) and
 /// for ld64.lld (18 and 23.1.7), in every order of the files.

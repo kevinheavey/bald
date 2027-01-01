@@ -526,10 +526,15 @@ through the table for Bald under both names, the Lean linker and LLD. Where the 
 LLD 18 also leaves out the code of its weak target (23.1.5 keeps it), so that the target's name leads to other code. Before, Bald let the first of a weak definition and an alias with a weak target win, whatever it was called, took two aliases of
 a weak target, and refused an alias together with tentative storage. The Lean linker had Apple's rule only.
 
-**Weak copies that are not alike.** Measured on 2027-01-02 with ld-1230.1, its `-ld_classic` and LLD 23.1.0, for two weak definitions of a name in either order: LLD and Bald, under both of its
-names, take the first. Apple's linkers take a visible one before a private extern one, and that before an auto-hidden one (`.weak_def_can_be_hidden`); among equals the one with the larger
-alignment, and only then the first. All agree on whether the name is exported. The copies are interchangeable if the program keeps C++'s one-definition rule. If it does not, a program can run other code than with Apple's linkers:
-debug builds of `rnp` mix copies of a libc++ function compiled for C++17 and C++20.
+**Weak copies that are not alike.** Measured on 2027-01-02 with ld-1230.1, its `-ld_classic` and LLD 23.1.0, for two weak definitions of a name in either order, in code and data for arm64 and x86-64, with `-dead_strip` and with `-r`.
+LLD takes the first. Apple's linkers take a visible one before a private extern one, and that before an auto-hidden one (`.weak_def_can_be_hidden`); among equals the more aligned one, and only then the first. A copy is as aligned as its place
+in the object makes it: one 4 bytes into a section aligned to 16 counts as aligned to 4. All agree on whether the name is exported. The copies are interchangeable if the program keeps C++'s one-definition rule. If it does not, a program can run other
+code: debug builds of `rnp` mix copies of a libc++ function compiled for C++17 and C++20.
+
+Bald follows LLD if it is called `ld64.lld`, and otherwise Apple's linkers. For those, [`outrank`](../crates/bald-macho-weak-rank/src/lib.rs) marks the copies that a better one outranks before anything chooses between definitions, which then
+takes the first of the rest, so the proofs about the choice hold for both. `outrank` itself has tests and no proof, and the Lean linker has LLD's rule only. An incremental image records the rank of the copy that won, and a patch that could
+change the winner falls back to a full link. Bald does not copy two habits of Apple's new linker that `-ld_classic` lacks: in objects without `.subsections_via_symbols` it mostly takes the first copy, and a copy that shares its address with
+another global name comes after one that doesn't. Nor does Bald rank names that start with `l` or `L`.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
 [MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order. A program given by

@@ -184,6 +184,9 @@ pub fn prepare<'link>(
         )
     };
 
+    if !args.lld {
+        bald_macho_weak_rank::outrank(par, &mut objects, &object_names, names.len());
+    }
     let mut plan = atoms::plan(
         par,
         atom_options,

@@ -4,8 +4,10 @@
 //! What loaded a member is the first copy the link read, not the winner:
 //! until it read the winner, a reference to the name asked the archives for
 //! it. So such a name can load a member that lost, and a copy that lost can
-//! keep a member out. A weak winner is the first copy, and shows this alone.
+//! keep a member out. A weak winner is the first copy, and shows this alone,
+//! unless Apple's linkers find another copy better.
 use bald_input_fingerprint::probe_hash;
+use bald_macho_incr_slots_state::weak_rank;
 use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_patch_snapshot::Snapshot;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -15,6 +17,7 @@ pub fn contested(state: &StateView<'_>, global: usize) -> bool {
     let flags = state.global_at(global).flags;
     flags & GlobalState::COMMON == 0
         && (flags & GlobalState::TENTATIVE != 0
+            || flags & weak_rank::UNLIKE != 0
             || flags & GlobalState::WEAK == 0 && state.weak_copy_counts(global).0 != 0)
 }
 

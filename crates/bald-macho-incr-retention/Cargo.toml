@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-slots-state.workspace = true
 bald-ar.workspace = true
 bald-failure.workspace = true
 bald-fast-relink-plan.workspace = true
