@@ -339,17 +339,18 @@ def execute(path, expected, case, assertions=()):
         print(json.dumps(dict(case=case, expected_aborts=len(failures), repetitions=2)), flush=True)
 
 
-def comparison(path, folder, reference, name, attempted, *, mir_only=False):
+def comparison(path, folder, reference, name, attempted, *, mir_only=False, interpret=None):
     # A failed sibling shouldn't hide an accepted dependency closure.
     selected = inputs(path, reference, [name])
     print(json.dumps(dict(case=name, mir=selected, rust_repetitions=2)), flush=True)
     entry = reference["cases"][name]
     source = client(folder, name, entry)
     libraries = [selected["labels"][dep] for dep in entry["libraries"]]
-    if mir_only:
+    if mir_only or interpret is not None:
         with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
             crate = driver_library(Path(build), name, source["client"], libraries)
-            result = byte_mir.check(crate, path, selected)
+            execution = None if interpret is None else (source, interpret)
+            result = byte_mir.check(crate, path, selected, execution=execution)
             if (client(folder, name, entry) != source or inputs(path, reference, [name]) != selected
                     or (crate / "src/lib.rs").read_bytes() != source["client"]):
                 raise ValueError("byte driver inputs changed")
@@ -375,7 +376,7 @@ def comparison(path, folder, reference, name, attempted, *, mir_only=False):
                               build=stamp, **entry)), flush=True)
 
 
-def compare(path, requested, *, keep_going=False, mir_only=False):
+def compare(path, requested, *, keep_going=False, mir_only=False, interpret=None):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "clients"
         cases = requested or DIRECT
@@ -386,7 +387,7 @@ def compare(path, requested, *, keep_going=False, mir_only=False):
         failed = []
         for name in cases:
             try:
-                comparison(path, folder, reference, name, attempted, mir_only=mir_only)
+                comparison(path, folder, reference, name, attempted, mir_only=mir_only, interpret=interpret)
             except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
                 if not keep_going:
                     raise
@@ -400,9 +401,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep-going", action="store_true",
                         help="run independent cases after an error and still exit nonzero")
-    parser.add_argument("--mir-only", action="store_true",
+    stages = parser.add_mutually_exclusive_group()
+    stages.add_argument("--mir-only", action="store_true",
                         help="check each driver interface and its full MIR closure without proof or execution")
+    stages.add_argument("--interpret", metavar="SEED", type=int,
+                        help="compare unproved MIR main with Rust using this seed, without any native calls")
     parser.add_argument("run", type=Path)
     parser.add_argument("cases", nargs="*")
     options = parser.parse_args()
-    compare(options.run.resolve(strict=True), options.cases, keep_going=options.keep_going, mir_only=options.mir_only)
+    if options.interpret is not None and not 0 <= options.interpret < 2 ** 64:
+        parser.error("SEED must fit in a u64")
+    compare(options.run.resolve(strict=True), options.cases, keep_going=options.keep_going, mir_only=options.mir_only,
+            interpret=options.interpret)

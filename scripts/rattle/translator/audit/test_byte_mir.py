@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -95,9 +96,10 @@ class DriverMIR(unittest.TestCase):
         selection = dict(labels={"wire": "//wire"})
         client = dict(client=b"fn main() {}")
 
-        def inspect(crate, run, selected):
+        def inspect(crate, run, selected, *, execution):
             self.assertEqual(run, self.root)
             self.assertEqual(selected, selection)
+            self.assertIsNone(execution)
             self.assertEqual((crate / "src/lib.rs").read_bytes(), client["client"])
             label = byte_mir.stage(crate)
             self.assertEqual(label, f"//{crate.relative_to(self.root)}:frontend")
@@ -120,3 +122,65 @@ class DriverMIR(unittest.TestCase):
                 byte_strings.comparison(self.root, self.root, reference, "reader", set(), mir_only=True)
             proof.assert_not_called()
             runtime.assert_not_called()
+
+    def test_zero_seed_runs_the_projected_client_without_linking(self):
+        entry = dict(libraries=["wire"])
+        reference = {"cases": {"reader": entry}}
+        selection = dict(labels={"wire": "//wire"})
+        client = dict(client=b"fn main() {}", stdout=b"one\n", stderr=b"two\n")
+        with (patch.object(byte_strings, "client", return_value=client),
+              patch.object(byte_strings, "inputs", return_value=selection),
+              patch.object(byte_mir, "check", return_value=dict(executed=True, proved=False)) as run,
+              patch.object(byte_strings, "strict_library") as proof,
+              patch.object(byte_strings, "checked_client") as runtime, patch("builtins.print") as report):
+            byte_strings.comparison(self.root, self.root, reference, "reader", set(), interpret=0)
+            self.assertEqual(run.call_args.kwargs, dict(execution=(client, 0)))
+            self.assertEqual(json.loads(report.call_args.args[0])["driver"], dict(executed=True, proved=False))
+            proof.assert_not_called()
+            runtime.assert_not_called()
+
+    def test_interpreter_requires_a_normal_return_and_both_exact_streams(self):
+        crate = self.root / "driver"
+        artifacts = {n: self.root / n for n in ["wire.rtm", "driver.rtc", "driver.rti", "driver.rtm"]}
+        wanted = dict(stdout=b"a\xff\n", stderr=b"warning\n")
+        seed = 2 ** 64 - 1
+
+        def run(args, cwd, capture_output, check, timeout):
+            self.assertTrue(capture_output and check and timeout > 0)
+            outcome = Path(cwd) / "outcome"
+            self.assertEqual(args, ["stock", "interpret", "--crate-name", "driver", "--seed", str(seed),
+                                    "--output", outcome, artifacts["wire.rtm"], artifacts["driver.rtm"]])
+            if change != "missing":
+                outcome.write_bytes(b"returned 0\n" if change not in ("fault", "status") else
+                                    (b"faulted: Overflow\n" if change == "fault" else b"returned 1\n"))
+            if change == "extra":
+                outcome.with_suffix(".txt").write_bytes(b"extra")
+            stdout = b"a\xfe\n" if change == "stdout" else wanted["stdout"]
+            stderr = b"" if change == "stderr" else wanted["stderr"]
+            return subprocess.CompletedProcess(args, 0, stdout, stderr)
+
+        with (patch.object(byte_mir, "outputs", return_value=artifacts),
+              patch.object(byte_mir.subprocess, "run", side_effect=run) as invoked):
+            for bad in [-1, 2 ** 64]:
+                self.assertRaisesRegex(ValueError, "seed", byte_mir.interpret, crate, {}, "stock", wanted, bad)
+            invoked.assert_not_called()
+            change = "none"
+            self.assertEqual(byte_mir.interpret(crate, {}, "stock", wanted, seed),
+                             dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False))
+            for change, diagnostic in [("fault", "faulted"), ("status", "returned 1"), ("extra", "files"),
+                                       ("missing", "files"), ("stdout", "byte 1"), ("stderr", "byte 0")]:
+                with self.subTest(change=change):
+                    self.assertRaisesRegex(ValueError, diagnostic, byte_mir.interpret, crate, {}, "stock", wanted, seed)
+
+    def test_mir_cannot_change_while_the_interpreter_runs(self):
+        compiler = self.root / "build/rattle"
+        compiler.parent.mkdir()
+        compiler.write_bytes(b"stock")
+        crate = byte_strings.driver_library(self.root, "driver", b"fn main() {}", ["//wire"])
+        selection = dict(command=["probe", "wire"], labels={"wire": "//wire"})
+        plan = {"source_forms": {"support": {}}}
+        with (patch.object(byte_mir, "completed", return_value=(None, lambda _: plan)),
+              patch.object(byte_mir, "files", side_effect=[{"driver.rtm": "before"}, {"driver.rtm": "after"}]),
+              patch.object(byte_mir.subprocess, "run"), patch.object(byte_mir, "interpret", return_value={})):
+            with self.assertRaisesRegex(ValueError, "changed during interpretation"):
+                byte_mir.check(crate, self.root, selection, execution=({}, 0))

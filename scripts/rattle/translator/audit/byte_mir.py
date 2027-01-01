@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 from verified import WORKSPACE, completed, package, tree_hash
 
@@ -24,7 +25,7 @@ def support(plan, labels):
     return selected
 
 
-def files(folder, labels):
+def outputs(folder, labels):
     """Every planned crate, including compiler support, must contribute exactly one MIR."""
     name = folder.name
     relative = folder.relative_to(WORKSPACE)
@@ -41,8 +42,39 @@ def files(folder, labels):
         file = out / item
         if file.is_symlink() or not file.is_file() or not file.stat().st_size or file.name in result:
             raise ValueError(f"invalid or ambiguous compiler output {item}")
-        result[file.name] = sha256(file.read_bytes()).hexdigest()
+        result[file.name] = file
     return result
+
+
+def files(folder, labels):
+    return {name: sha256(path.read_bytes()).hexdigest() for name, path in outputs(folder, labels).items()}
+
+
+def interpret(crate, labels, compiler, expected, seed):
+    """Exercise main without a linker, native implementations or a proof verdict."""
+    if not 0 <= seed < 2 ** 64:
+        raise ValueError("expected a u64 interpreter seed")
+    inputs = [path for path in outputs(crate, labels).values() if path.suffix == ".rtm"]
+    with tempfile.TemporaryDirectory() as tmp:
+        outcome = Path(tmp) / "outcome"
+        result = subprocess.run(
+            [compiler, "interpret", "--crate-name", crate.name, "--seed", str(seed), "--output", outcome, *inputs],
+            cwd=tmp, capture_output=True, check=True, timeout=3600,
+        )
+        # A zero process status only says the interpreter ran. Even a fault
+        # after producing all of the expected output is a failed comparison.
+        if (outcome.is_symlink() or not outcome.is_file() or list(Path(tmp).iterdir()) != [outcome]):
+            raise ValueError(f"unexpected interpreter files for {crate.name}")
+        value = outcome.read_bytes()
+        if value != b"returned 0\n":
+            raise ValueError(f"{crate.name} interpreter outcome {value[:1024]!r}")
+        for stream in ("stdout", "stderr"):
+            actual = getattr(result, stream)
+            want = expected[stream]
+            if actual != want:
+                pos = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
+                raise ValueError(f"{crate.name} interpreter {stream} differs at byte {pos}")
+    return dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False)
 
 
 def stage(crate):
@@ -53,7 +85,7 @@ def stage(crate):
     return f"//{crate.relative_to(WORKSPACE)}:frontend"
 
 
-def check(crate, run, selection):
+def check(crate, run, selection, *, execution=None):
     _, read = completed(run, selection["command"])
     plan = read("plan.json")
     labels = selection["labels"]
@@ -64,9 +96,16 @@ def check(crate, run, selection):
     digest = sha256(compiler.read_bytes()).hexdigest()
     subprocess.run(["bazel", "build", "--jobs=2", "--//bazel:rattle=//:bootstrapped", label],
                    cwd=WORKSPACE, check=True)
-    artifacts = files(crate, {**labels, **helpers})
+    closure = {**labels, **helpers}
+    artifacts = files(crate, closure)
+    report = dict(stage="passed MIR", compiler=digest, inputs=before, outputs=artifacts,
+                  proved=False, executed=False)
+    if execution is not None:
+        expected, seed = execution
+        report.update(interpret(crate, closure, compiler, expected, seed))
+        if files(crate, closure) != artifacts:
+            raise ValueError("MIR changed during interpretation")
     if (tree_hash(crate) != before or sha256(compiler.read_bytes()).hexdigest() != digest
             or support(plan, labels) != helpers):
         raise ValueError("driver or toolchain changed during MIR checking")
-    return dict(stage="passed MIR", compiler=digest, inputs=before, outputs=artifacts,
-                proved=False, executed=False)
+    return report
