@@ -15209,3 +15209,18 @@ on each name, and now look them up with `Rules`, which finds exact names and pre
 
 Left as they are: 10,000 `*middle*` input patterns in a linker script (5 s; LLD 1.6, GNU ld 7.3; other kinds are indexed), and as many
 `--shuffle-sections=` rules (0.8 to 1.6 s; LLD 1.1 to 5.1), each of which moves what the ones before it have placed.
+
+A fifteenth audit linked 16,000 files in each format, nested about 90 kinds of input 100,000 deep, compared the CPU time of 320 shapes and options at N
+and 4N, and tried layouts that settle late, graphs of shared libraries, 40,000 cached links, 48 links at once and low limits. Nearly all were
+linear. These were not:
+
+- Each Mach-O input stub searched the disk again for every library that it re-exports through others. The memo of such searches served
+  only direct ones, though the answer for an absolute name is the same at any depth. Each walk also looked for the public libraries it had met in a list.
+  With 1,000 stubs that each re-export the next two, the link went from 6.3 to 1.4 s. It is still quadratic, as each walk lists all that
+  its input reaches (LLD loads each library once).
+- That memo also kept every stub it found open. An umbrella with more direct re-exports than the process may have files open (256 by default on
+  macOS) failed to link. `Memo::keep_open` keeps 64.
+- In GNU mode, `AS_NEEDED(AS_NEEDED(...))` nested 100,000 deep overflowed the stack. The list is now read without recursion.
+
+Chains in which each section's size follows from the next one's still take a round of the layout for each (2,400: 7 s; GNU ld and LLD stop before
+their values are right). `bald_layout_script_replay::rounds` bounds them.

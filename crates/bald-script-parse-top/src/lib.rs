@@ -48,7 +48,7 @@ pub trait TopParser {
         acc: &mut Acc,
     ) -> Result<()>;
     fn braced_text(&mut self) -> Result<Vec<u8>>;
-    fn file_group(&mut self, out: &mut Vec<ScriptInput>, as_needed: bool) -> Result<()>;
+    fn file_group(&mut self, out: &mut Vec<ScriptInput>) -> Result<()>;
     fn sections_body_until_eof(&mut self, out: &mut Vec<Command>) -> Result<()>;
     fn sections_body(&mut self, out: &mut Vec<Command>) -> Result<()>;
     fn overlay_command(&mut self, out: &mut Vec<Command>) -> Result<()>;
@@ -135,14 +135,14 @@ impl<'a> TopParser for Parser<'a> {
                     entry_command(self)?;
                 }
                 "INPUT" => {
-                    self.file_group(&mut acc.script.inputs, false)?;
+                    self.file_group(&mut acc.script.inputs)?;
                     acc.script.input_command_ends.resize(acc.script.inputs.len(), acc.commands.len());
                 }
                 "GROUP" => {
                     let inputs = &mut acc.script.inputs;
                     let (start, last) = (inputs.len(), inputs.iter().map(|input| input.group).max());
                     let group = last.unwrap_or(0).checked_add(1).ok_or("too many groups in a linker script")?;
-                    self.file_group(inputs, false)?;
+                    self.file_group(inputs)?;
                     inputs[start..].iter_mut().for_each(|input| input.group = group);
                     acc.script.input_command_ends.resize(acc.script.inputs.len(), acc.commands.len());
                 }
@@ -315,16 +315,20 @@ impl<'a> TopParser for Parser<'a> {
         }
         Ok(self.on_its_lines(start..self.pos - 1))
     }
-    fn file_group(&mut self, out: &mut Vec<ScriptInput>, as_needed: bool) -> Result<()> {
+    fn file_group(&mut self, out: &mut Vec<ScriptInput>) -> Result<()> {
         self.expect("(")?;
-        let first = out.len();
+        // Where the lists around this one begin: AS_NEEDED can nest to any depth.
+        let (mut first, mut outer) = (out.len(), Vec::new());
         loop {
+            let as_needed = !outer.is_empty();
             self.skip_ws();
             if self.eat(")") {
                 if !self.st.lld && out.len() == first {
                     return Err("INPUT, GROUP and AS_NEEDED require an input filename".into());
                 }
-                return Ok(());
+                let Some(around) = outer.pop() else { return Ok(()) };
+                first = around;
+                continue;
             }
             if !self.st.lld && self.eat(",") {
                 if out.len() == first || matches!(self.peek(), Some(b',' | b')')) {
@@ -337,25 +341,21 @@ impl<'a> TopParser for Parser<'a> {
             // A file name may hold a colon: `-l:libfoo.a` names the archive
             // exactly, as on the command line.
             let quoted = self.peek() == Some(b'"');
-            let mut w = self.script_filename()?;
-            if rooted {
-                let mut name = std::ffi::OsString::from("=");
-                name.push(w);
-                w = name.into();
-            }
-            if !quoted && !rooted && (!self.st.lld || !as_needed) && w.as_os_str() == std::ffi::OsStr::new("AS_NEEDED")
-            {
-                self.file_group(out, true)?;
+            let mut w = std::ffi::OsString::from(if rooted { "=" } else { "" });
+            w.push(self.script_filename()?);
+            if !quoted && !rooted && (!self.st.lld || !as_needed) && w == "AS_NEEDED" {
+                self.expect("(")?;
+                outer.push(std::mem::replace(&mut first, out.len()));
                 continue;
             }
-            if self.peek() == Some(b'(') && w.as_os_str() != std::ffi::OsStr::new("-l") {
+            if self.peek() == Some(b'(') && w != "-l" {
                 // A nested group spelled without AS_NEEDED: not a filename.
                 self.pos = save;
                 return Err(format!("unexpected `(` in a file list {}", self.here()).into());
             }
             self.st.unsupported_target_used |= self.st.input_target == InputTarget::Unsupported;
             out.push(ScriptInput {
-                path: w,
+                path: w.into(),
                 quoted,
                 include: None,
                 as_needed,

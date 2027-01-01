@@ -94,6 +94,22 @@ fn nested_as_needed_cardinality_and_dispatch_match_frontend() {
     assert!(parse("INPUT(AS_NEEDED())", true).is_ok());
     assert!(parse("INPUT(AS_NEEDED(AS_NEEDED(extra.o)))", false).is_ok());
     assert!(parse("INPUT(AS_NEEDED(AS_NEEDED(extra.o)))", true).is_err());
+
+    let listed = |text: &str| {
+        let inputs = parse(text, false).unwrap().inputs;
+        inputs.iter().map(|input| (input.path.to_str().unwrap().to_owned(), input.as_needed)).collect::<Vec<_>>()
+    };
+    let expected = [("a", false), ("b", true), ("c", true), ("d", true), ("e", false)];
+    assert_eq!(
+        listed("INPUT(a AS_NEEDED(b AS_NEEDED(c) d) e)"),
+        expected.map(|(name, needed)| (name.to_owned(), needed))
+    );
+    assert!(parse("INPUT(a AS_NEEDED(b AS_NEEDED()))", false).is_err());
+    assert!(parse("INPUT(AS_NEEDED(AS_NEEDED(a), b))", false).is_ok());
+    assert!(parse("INPUT(AS_NEEDED(, a))", false).is_err());
+    assert!(parse("INPUT(AS_NEEDED(a)", false).is_err());
+    let deep = 100_000;
+    assert_eq!(listed(&format!("INPUT({}a{})", "AS_NEEDED(".repeat(deep), ")".repeat(deep))), [("a".to_owned(), true)]);
 }
 
 #[test]

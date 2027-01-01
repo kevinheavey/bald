@@ -377,6 +377,7 @@ fn parse_inner<const EARLY: bool>(
                 };
                 let parsed = (bytes.filter(|bytes| bald_macho_dylib::is_tbd(bytes)))
                     .and_then(|bytes| Some((parse_implicit(&stub, &bytes).ok()?, bytes)));
+                let file = reexports.keep_open(file);
                 Some(bald_macho_reexport_memo::Located { misses, stub, identity, parsed, file })
             })
         };
@@ -439,13 +440,9 @@ fn parse_inner<const EARLY: bool>(
         // its missed probes, and takes the parse only for the same bytes.
         // Each is opened here once too, since opens dominate the walk, and
         // every walk (libSystem's aliases among them) maps that file.
-        let prefetched: FxHashMap<_, _> = (par.iter(&dylib.reexported))
+        (par.iter(&dylib.reexported))
             .filter(|name| !name.starts_with('@') && !overrides.iter().any(|(install, _)| install == *name))
-            .filter_map(|name| {
-                let located = located(name)?;
-                Some((name.clone(), located))
-            })
-            .collect();
+            .for_each(|name| _ = located(name));
         let mut dependency_paths = Vec::new();
         let mut implicit: Vec<(MachoDylib, bool)> = libraries.into_iter().map(|library| (library, true)).collect();
         // Each re-exported install name, the index in `implicit` of
@@ -468,6 +465,8 @@ fn parse_inner<const EARLY: bool>(
         // Public libraries whose next visit adds nothing, as each owns what it
         // re-exports, and whether their missing re-exports were errors.
         let mut settled: FxHashMap<PathBuf, bool> = Default::default();
+        // The first of each name in `implicit`, as far as `named`.
+        let (mut first_named, mut named) = (FxHashMap::<String, usize>::default(), 0);
         let mut shared = Shared::new();
         while let Some((install_name, owner, from)) = queue.pop() {
             // ld64 re-exports such a dependency only if it is found and
@@ -501,7 +500,10 @@ fn parse_inner<const EARLY: bool>(
                 false
             });
             let explicit = replacement.is_some();
-            let direct = (from == 0 && !explicit).then(|| prefetched.get(&install_name)).flatten().map(Arc::as_ref);
+            // (A library deeper down is found alike from every input: only `@` names depend on what re-exports them.)
+            let plain = !explicit && !install_name.starts_with('@');
+            let found = plain.then(|| located(&install_name)).flatten();
+            let direct = found.as_deref();
             if let Some(direct) = direct {
                 replay(&direct.misses);
             }
@@ -603,7 +605,11 @@ fn parse_inner<const EARLY: bool>(
                     *settled.entry(identity).or_default() |= froms[from].2 || is_tbd;
                 }
                 nested.own_exports = nested.exports.len();
-                if let Some(index) = implicit.iter().position(|(lib, _)| lib.install_name == nested.install_name) {
+                for (index, (library, _)) in implicit.iter().enumerate().skip(named) {
+                    first_named.entry(library.install_name.clone()).or_insert(index);
+                }
+                named = implicit.len();
+                if let Some(&index) = first_named.get(&nested.install_name) {
                     bald_macho_dylib_merge::merge(&mut implicit[index].0, nested);
                     Some(index)
                 } else {

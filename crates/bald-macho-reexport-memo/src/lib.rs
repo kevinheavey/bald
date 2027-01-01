@@ -15,9 +15,11 @@ use bald_macho_dylib::MachoDylib;
 use bald_macho_dylib_search::ExternalStub;
 use bald_par::Mutex;
 use rustc_hash::FxHashMap;
+use std::fs::File;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // The cells' initializers are the public methods' callers' closures, which
 // must be `Send`: none can start parallel work while others wait on the cell.
@@ -44,8 +46,8 @@ pub struct Located {
     pub stub: PathBuf,
     pub identity: PathBuf,
     pub parsed: Option<(Arc<MachoDylib>, Vec<u8>)>,
-    /// The stub opened for mapping, when the input loader opens early.
-    pub file: Option<std::fs::File>,
+    /// The stub opened for mapping, when the input loader opens early and few are.
+    pub file: Option<File>,
 }
 
 /// Where a search outside the stub finds a library it inlines, if it does.
@@ -85,7 +87,11 @@ pub struct Memo {
     inputs: Mutex<FxHashMap<Input, MachoDylib>>,
     stubs: Mutex<FxHashMap<Stub, Slot<MachoDylib>>>,
     walks: Mutex<FxHashMap<Input, Box<dyn std::any::Any + Send>>>,
+    opened: AtomicUsize,
 }
+
+/// How many stubs stay open, as a process may have as few as 256 files open.
+const MOST_OPEN: usize = 64;
 
 impl Memo {
     /// The stub `install_name` resolves to, located once per context. `None`
@@ -97,6 +103,11 @@ impl Memo {
         locate: impl FnOnce() -> Option<Located> + Send,
     ) -> Option<Arc<Located>> {
         once(&self.located, context, install_name, locate)
+    }
+
+    /// The file of a stub to locate, unless as many as may be are open already.
+    pub fn keep_open(&self, file: Option<File>) -> Option<File> {
+        file.filter(|_| self.opened.fetch_add(1, Ordering::Relaxed) < MOST_OPEN)
     }
 
     /// An input stub's parse. The early pass keeps a copy, which the main
@@ -212,6 +223,15 @@ mod tests {
             arch: Some("arm64-macos".to_owned()),
             metadata_only: false,
         }
+    }
+
+    #[test]
+    fn only_so_many_files_stay_open() {
+        let memo = Memo::default();
+        let file = || File::open(env!("CARGO_MANIFEST_DIR")).ok();
+        let kept: Vec<_> = (0..MOST_OPEN + 10).filter_map(|_| memo.keep_open(file())).collect();
+        assert_eq!(kept.len(), MOST_OPEN);
+        assert!(memo.keep_open(None).is_none());
     }
 
     #[test]

@@ -500,7 +500,9 @@ impl Patches {
                 } else if !self.arm {
                     let distance = stub as i64 - address as i64;
                     if distance.unsigned_abs() >= bald_aarch64_errata::BRANCH_RANGE as u64 {
-                        return Err(bald_error::internal(format!(
+                        // Stubs go between input sections, so one larger than the range can have sites
+                        // that none reaches.
+                        return Err(bald_error::unsupported(format!(
                             "Cortex-A53 erratum stub at {stub:#x} is out of range of {address:#x}"
                         )));
                     }
