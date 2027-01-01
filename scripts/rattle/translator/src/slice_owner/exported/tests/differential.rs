@@ -126,7 +126,13 @@ fn externs(dir: &Path, libs: &[&str]) -> Vec<String> {
     libs.iter().map(|id| format!("{id}={}", dir.join(format!("lib{id}.rlib")).display())).collect()
 }
 
-fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, resolver: &Resolver<'_>) -> Result<Output> {
+pub(super) fn check_case(
+    dir: &Path,
+    libraries: &[&str],
+    source: &Path,
+    graph: &Graph,
+    resolver: &Resolver<'_>,
+) -> Result<Output> {
     check_profile(dir, libraries, source, graph, resolver, false)
 }
 
@@ -163,10 +169,21 @@ fn check_profile(
     Ok(out)
 }
 
+pub(super) const BOUNDS_PREFIXES: [&str; 4] = ["index out of bounds", "range end", "range start", "slice index"];
+pub(super) const ASSERTION_PREFIXES: [&str; 4] =
+    ["assertion `left == right` failed", "assertion `left != right` failed", "assertion failed: ", "compared "];
+
+// The backtrace hint belongs to Rust's panic hook. Keep the complete
+// assertion text, operands, terminating newline and user message.
+pub(super) fn assertion_payload(payload: &str) -> &str {
+    let hint = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+    payload.strip_suffix(hint).unwrap_or(payload)
+}
+
 // The location changes after projection and the panic header includes
 // a process-specific thread id. Compare the diagnostics after the header
 // (including the offending index) and require the panic exit code.
-fn failure_messages(dir: &Path, count: usize, prefixes: &[&str]) -> Result<Vec<String>> {
+pub(super) fn failure_messages(dir: &Path, count: usize, prefixes: &[&str]) -> Result<Vec<String>> {
     (0..count)
         .map(|i| {
             let run = || -> Result<String> {
@@ -566,6 +583,32 @@ fn requested_byte_clients() -> Result<()> {
     drivers(Scope::Clients(&names))
 }
 
+pub(super) fn direct_graph(translator: &Path) -> Result<Graph> {
+    let repo = translator.ancestors().nth(3).unwrap();
+    let mut graph = graph::load(repo, &["bstr@1.13.1".into()], false, &["--release".into()])?;
+    // Cargo metadata also describes unselected workspace members.
+    let provider = graph::root_key(&graph, "bstr@1.13.1")?;
+    let needed = graph::closure(&graph, &[provider])?;
+    graph.retain(|k, _| needed.contains(k));
+    let dep = graph::root_key(&graph, "memchr")?;
+    ensure!(
+        graph.len() == 2 && graph[&dep].features == ["alloc", "default", "std"],
+        "review selected byte graph {needed:?} and memchr features {:?}",
+        graph[&dep].features
+    );
+    Ok(graph)
+}
+
+pub(super) fn original_libraries(dir: &Path, graph: &Graph, r: &Resolver<'_>) -> Result<()> {
+    for key in graph::order(graph) {
+        let p = &graph[&key];
+        let mut build = crate::compare::reference_library(dir, &search(dir), &ident(&key), p, r)?;
+        crate::script::archive::reference_link(p, dir, &mut build)?;
+        checked(&mut build)?;
+    }
+    Ok(())
+}
+
 fn drivers(scope: Scope<'_>) -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
     let (graph, export) = match scope {
@@ -583,18 +626,7 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
             (graph, "BALD_BYTE_CLIENTS")
         }
         Scope::Direct => {
-            let repo = translator.ancestors().nth(3).unwrap();
-            let mut graph = graph::load(repo, &["bstr@1.13.1".into()], false, &["--release".into()])?;
-            // Cargo metadata also describes unselected workspace members.
-            let provider = graph::root_key(&graph, "bstr@1.13.1")?;
-            let needed = graph::closure(&graph, &[provider])?;
-            graph.retain(|k, _| needed.contains(k));
-            let dep = graph::root_key(&graph, "memchr")?;
-            ensure!(
-                graph.len() == 2 && graph[&dep].features == ["alloc", "default", "std"],
-                "review selected byte graph {needed:?} and memchr features {:?}",
-                graph[&dep].features
-            );
+            let graph = direct_graph(translator)?;
             (graph, "BALD_BYTE_DIRECT")
         }
     };
@@ -645,23 +677,15 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         let after = check_case(&projected, libs, &client, &graph, &r)?;
         let mut assertions = Vec::new();
         if fixture == "byte_index_calls" {
-            let prefixes = ["index out of bounds", "range end", "range start", "slice index"];
+            let prefixes = BOUNDS_PREFIXES;
             assert_eq!(failure_messages(&original, 10, &prefixes)?, failure_messages(&projected, 10, &prefixes)?);
         } else if fixture == "byte_assertions" {
-            let prefixes = [
-                "assertion `left == right` failed",
-                "assertion `left != right` failed",
-                "assertion failed: ",
-                "compared ",
-            ];
+            let prefixes = ASSERTION_PREFIXES;
             let errors = failure_messages(&original, 8, &prefixes)?;
             ensure!(errors[..6].iter().all(|s| s.contains(r#""\xffx\0""#)), "expected escaped invalid bytes");
             ensure!(errors[6].starts_with("assertion failed: value == *word"), "missing original expression");
             assert_eq!(errors, failure_messages(&projected, 8, &prefixes)?);
-            // The backtrace hint belongs to Rust's panic hook. The
-            // original assertion text must survive the hosted run.
-            let hint = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
-            assertions = errors.iter().map(|s| s.strip_suffix(hint).unwrap_or(s).to_owned()).collect();
+            assertions = errors.iter().map(|s| assertion_payload(s).to_owned()).collect();
             for (dir, input) in [(&original, &source), (&projected, &client)] {
                 for i in 8..11 {
                     let out = Command::new(dir.join("fixture")).arg(i.to_string()).output()?;

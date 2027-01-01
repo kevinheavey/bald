@@ -12,7 +12,18 @@ pub(super) fn compare(tmp: &Path, id: &str, p: &Package, source: &str, rows: u64
     eprintln!("strict {id} library {label} changes {changes:?}");
     let driver = tmp.join("driver.rs");
     fs::write(&driver, source)?;
-    crate::compare::run_units(&root, &[(id.into(), p, &label)], &driver, Default::default(), tmp, &r)?;
+    compare_driver((&root, &r), (id, p, &label), tmp, &driver, rows)?;
+    Ok(())
+}
+
+pub(super) fn compare_driver(
+    (root, r): (&Path, &Resolver<'_>),
+    (id, p, label): (&str, &Package, &str),
+    tmp: &Path,
+    driver: &Path,
+    rows: u64,
+) -> Result<Value> {
+    crate::compare::run_units(root, &[(id.into(), p, label)], driver, Default::default(), tmp, r)?;
     let report: Value = serde_json::from_slice(&fs::read(tmp.join("comparison.json"))?)?;
     let client = report["client_label"].as_str().context("missing client label")?;
     let outputs = root.join("bazel-bin");
@@ -27,7 +38,7 @@ pub(super) fn compare(tmp: &Path, id: &str, p: &Package, source: &str, rows: u64
         "missing strict {id} verdict"
     );
     eprintln!("strict {id} verdict {client} output {}", report["runs"]["rattle"][0]["stdout"]);
-    Ok(())
+    Ok(report)
 }
 
 fn selected(key: &str, tmp: &Path) -> Result<(Package, PathBuf)> {
