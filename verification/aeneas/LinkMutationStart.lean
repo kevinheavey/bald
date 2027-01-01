@@ -21,8 +21,8 @@ def start (c : Code) : Option Unit := do
   initial.check (("_18",.empty) :: parts)
   let empty ← machine.path c initial 4 5 (branch "_20" 6 9)
   empty.check [("_20",.noId)]
-  let skip ← machine.path c empty 6 8 (.jump 182)
-  let done ← machine.path c skip 182 188 .ret
+  let skip ← machine.path c empty 6 8 (.jump 184)
+  let done ← machine.path c skip 184 190 .ret
   done.check [("_0",.clean)]
   let work ← machine.path c initial 10 11 (present "_5" 12 14)
   work.check parts
@@ -30,9 +30,9 @@ def start (c : Code) : Option Unit := do
 def stage (c : Code) : Option Unit := do
   let released ← machine.path c {env := parts} 12 13 (.jump 14)
   released.check parts [.release]
-  let staged ← machine.path c {env := parts} 14 16 (checked "_27" 17 178)
+  let staged ← machine.path c {env := parts} 14 16 (checked "_27" 17 180)
   staged.check (("_27",.staged) :: parts) [.stage]
-  let stopped ← machine.path c staged 178 188 .ret
+  let stopped ← machine.path c staged 180 190 .ret
   stopped.check [("_0",.failStage)] [.stage]
 
 def registers : Env V :=
@@ -43,8 +43,8 @@ def submit (c : Code) : Option Unit := do
   let init : State V := {env := ("_27",.staged) :: parts}
   let asked ← machine.path c init 17 20 (branch "_37" 21 33)
   asked.check (("_37",.changed) :: parts) [.proven]
-  let refused ← machine.path c asked 21 28 (.jump 182)
-  let stopped ← machine.path c refused 182 188 .ret
+  let refused ← machine.path c asked 21 28 (.jump 184)
+  let stopped ← machine.path c refused 184 190 .ret
   stopped.check [("_0",.refused)] [.proven]
   let loop ← machine.path c asked 33 44 (.jump 45)
   loop.check registers [.proven,.populate,.handled,.dirty,.iter]

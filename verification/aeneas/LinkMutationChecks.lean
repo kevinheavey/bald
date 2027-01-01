@@ -24,14 +24,14 @@ def Code.redirect (c : Code) (pc : Nat) (exit : Exit) : Code :=
 #guard (submit (commit.edit 42 "_90" (.binary (.mul .panic) (.copy "_88" .usize)
   (.int .usize 3)))).isNone
 -- Repeat a completed write, skip the fallback, or leave an operation out of the list.
-#guard (choose (commit.redirect 168 (branch "_113" 170 169))).isNone
-#guard (choose (commit.edit 168 "_113" (.use (.bool true)))).isNone
-#guard (parallel (commit.redirect 169 (.jump 170))).isNone
-#guard (parallel (commit.redirect 169 (.jump 45))).isNone
-#guard (sequential (commit.redirect 170 (.jump 174))).isNone
-#guard (sequential (commit.edit 172 "_119" (.other "&_14"))).isNone
-#guard (sequential (commit.edit 174 "_125" (.other "&_14"))).isNone
-#guard (sequential (commit.redirect 175 (.jump 47))).isNone
+#guard (choose (commit.redirect 170 (branch "_114" 172 171))).isNone
+#guard (choose (commit.edit 170 "_114" (.use (.bool true)))).isNone
+#guard (parallel (commit.redirect 171 (.jump 172))).isNone
+#guard (parallel (commit.redirect 171 (.jump 45))).isNone
+#guard (sequential (commit.redirect 172 (.jump 176))).isNone
+#guard (sequential (commit.edit 174 "_120" (.other "&_14"))).isNone
+#guard (sequential (commit.edit 176 "_126" (.other "&_14"))).isNone
+#guard (sequential (commit.redirect 177 (.jump 47))).isNone
 -- Copy to the wrong range, fill the wrong one, or omit a dirty interval.
 #guard (copyWindow (writer.edit 5 "_13" (.other "&(*_3)"))).isNone
 #guard (copyWindow (writer.edit 10 "_14" (.call "bald_output_patch_windows::{bald_output_patch_windows::Slack<'_0>}::refill"
@@ -57,8 +57,8 @@ def Code.redirect (c : Code) (pc : Nat) (exit : Exit) : Code :=
 #guard (target (interval.edit 0 "_3" (.use (.move "_2.1" .other)))).isNone
 #guard (equalSlot (fill.edit 0 "_5" (.binary .lt (.move "_6" .usize) (.move "_7" .usize)))).isNone
 -- Rewrite a window in pass two or commit a failed timestamp update.
-#guard (rewrites (commit.redirect 145 (.jump 122))).isNone
-#guard (finish (commit.redirect 95 (checked "_222" 96 96))).isNone
-#guard (finish (commit.edit 89 "_225" (.other "&_7"))).isNone
+#guard (rewrites (commit.redirect 146 (.jump 122))).isNone
+#guard (finish (commit.redirect 95 (checked "_224" 96 96))).isNone
+#guard (finish (commit.edit 89 "_227" (.other "&_7"))).isNone
 
 end LinkPatch.Mutation

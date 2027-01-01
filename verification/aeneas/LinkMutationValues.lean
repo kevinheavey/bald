@@ -40,11 +40,11 @@ def place (e : Env V) : String → Option V
     takeAs (e.lookup "_27") .staged .stageFailed
   | "(_95 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_95") .next .op
   | "(_28 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_28") .item .segment
-  | "(_129 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_129") .next .op
-  | "(_222 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_222") .stamped .stampOk
-  | "(_222 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_222") .stamped .stampFailed
+  | "(_130 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_130") .next .op
+  | "(_224 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_224") .stamped .stampOk
+  | "(_224 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_224") .stamped .stampFailed
   | "_2.0" => takeAs (e.lookup "_2") .copyArgs .segment
   | s => e.lookup s
 

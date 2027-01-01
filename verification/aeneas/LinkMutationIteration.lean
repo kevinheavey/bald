@@ -27,21 +27,21 @@ def kinds (place : String) (rewrites window gaps field resize : Nat) : Exit :=
 def current : Env V := ("_98",.op) :: registers
 
 def choose (c : Code) : Option Unit := do
-  let s ← machine.path c {env := registers} 45 46 (casesOf "_95" 47 146)
+  let s ← machine.path c {env := registers} 45 46 (casesOf "_95" 47 147)
   s.check (("_95",.next) :: registers) [.next]
-  let t ← machine.path c s 146 146 (kinds "(*_98)" 147 168 171 171 171)
+  let t ← machine.path c s 147 147 (kinds "(*_98)" 148 170 173 173 173)
   t.check current [.next]
-  let u ← machine.path c t 168 168 (branch "_113" 169 170)
-  u.check (("_113",.handled) :: current) [.next]
+  let u ← machine.path c t 170 170 (branch "_114" 171 172)
+  u.check (("_114",.handled) :: current) [.next]
 
 def parallel (c : Code) : Option Unit := do
-  let s ← machine.path c {env := current} 169 169 (.jump 174)
-  let t ← machine.path c s 174 175 (.jump 45)
+  let s ← machine.path c {env := current} 171 171 (.jump 176)
+  let t ← machine.path c s 176 177 (.jump 45)
   t.check registers [.recorded]
 
 def sequential (c : Code) : Option Unit := do
-  let s ← machine.path c {env := current} 170 173 (.jump 174)
-  let t ← machine.path c s 174 175 (.jump 45)
+  let s ← machine.path c {env := current} 172 175 (.jump 176)
+  let t ← machine.path c s 176 177 (.jump 45)
   t.check registers [.wrote,.recorded]
 
 def writing : Env V := [("_1",.mutable),("_2",.op),("_3",.slack)]
@@ -72,14 +72,14 @@ def terminal : Env V :=
 
 def rewrites (c : Code) : Option Unit := do
   let s ← machine.path c {env := registers} 47 48 (.jump 49)
-  let invariant := ("_128",V.iter) :: terminal
+  let invariant := ("_129",V.iter) :: terminal
   s.check invariant [.iter]
-  let t ← machine.path c s 49 50 (casesOf "_129" 51 121)
-  t.check (("_129",.next) :: invariant) [.iter,.next]
-  let u ← machine.path c t 121 121 (.switch (.variant "(*_132)")
-    [("bald_output_patch_validate::ValidatedPatchOperation::CodeRewrites",122)] (some 145))
-  let v ← machine.path c u 145 145 (.jump 49)
-  v.check (("_132",.op) :: invariant) [.iter,.next]
+  let t ← machine.path c s 49 50 (casesOf "_130" 51 121)
+  t.check (("_130",.next) :: invariant) [.iter,.next]
+  let u ← machine.path c t 121 121 (.switch (.variant "(*_133)")
+    [("bald_output_patch_validate::ValidatedPatchOperation::CodeRewrites",122)] (some 146))
+  let v ← machine.path c u 146 146 (.jump 49)
+  v.check (("_133",.op) :: invariant) [.iter,.next]
   let w ← machine.path c t 51 51 (present "_15" 52 88)
   w.check terminal [.iter,.next]
 
