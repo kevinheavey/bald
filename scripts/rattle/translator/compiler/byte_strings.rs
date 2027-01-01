@@ -107,6 +107,13 @@ struct IndexUse {
     scalar: bool,
 }
 
+struct Access {
+    family: DefId,
+    receiver: hir::HirId,
+    mode: &'static str,
+    op: &'static str,
+}
+
 impl<'tcx> Calls<'_, 'tcx> {
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
@@ -210,6 +217,53 @@ impl<'tcx> Calls<'_, 'tcx> {
         matches!(parent.kind, ExprKind::AddrOf(hir::BorrowKind::Ref, _, _)) && self.returned(parent)
     }
 
+    fn projection_mode(&self, e: &hir::Expr<'_>, from: hir::Mutability, to: hir::Mutability) -> Option<&'static str> {
+        Some(match (from.is_mut(), to.is_mut(), self.returned(e)) {
+            (false, false, _) => "shared",
+            (true, false, true) => "freeze",
+            (true, true, true) => "transfer",
+            (true, true, false) => "unique_loan",
+            (true, false, false) => "shared_loan",
+            _ => return None,
+        })
+    }
+
+    // Follow only the standard trait's projection from the unsized
+    // nominal type itself. An impl on another pointer can differ.
+    fn access(&self, e: &'tcx hir::Expr<'tcx>) -> Option<Access> {
+        let ck = self.ck;
+        let tcx = self.uses.tcx;
+        let ty::Ref(_, result, access) = *ck.expr_ty(e).kind() else { return None };
+        let (id, receiver, self_ty) = match e.kind {
+            ExprKind::Call(f, [receiver]) if let ty::FnDef(d, args) = *ck.expr_ty(f).kind() => {
+                (d, receiver, args.skip_binder().types().next()?)
+            }
+            ExprKind::MethodCall(_, receiver, [], _) => {
+                (ck.type_dependent_def_id(e.hir_id)?, receiver, ck.node_args(e.hir_id).types().next()?)
+            }
+            _ => return None,
+        };
+        let family = self.uses.view(self_ty)?;
+        let ty::Ref(_, view, borrow) = *ck.expr_ty(receiver).kind() else { return None };
+        if view != self_ty || (result != self_ty && result != ty::Ty::new_slice(tcx, tcx.types.u8)) {
+            return None;
+        }
+        let op = match (path(tcx, id).as_str(), result == self_ty) {
+            (
+                "core::convert::AsRef::as_ref" | "core::borrow::Borrow::borrow" | "core::borrow::BorrowMut::borrow_mut",
+                true,
+            ) => "identity",
+            ("core::convert::AsRef::as_ref", false) => "as_ref",
+            ("core::convert::AsMut::as_mut", false) => "as_mut",
+            ("core::borrow::Borrow::borrow", false) => "borrow",
+            ("core::borrow::BorrowMut::borrow_mut", false) => "borrow_mut",
+            ("core::ops::deref::Deref::deref", false) => "deref",
+            ("core::ops::deref::DerefMut::deref_mut", false) => "into_bytes",
+            _ => return None,
+        };
+        Some(Access { family, receiver: receiver.hir_id, mode: self.projection_mode(e, borrow, access)?, op })
+    }
+
     // A range returns another view, whereas a scalar subscript returns
     // a reference to the byte itself. Both can outlive the binding that
     // holds the carrier. Require the original standard trait and Self.
@@ -244,14 +298,7 @@ impl<'tcx> Calls<'_, 'tcx> {
         if path(tcx, id) != expected {
             return None;
         }
-        let mode = match (borrow.is_mut(), mutable, self.returned(e)) {
-            (false, false, _) => "shared",
-            (true, false, true) => "freeze",
-            (true, true, true) => "transfer",
-            (true, true, false) => "unique_loan",
-            (true, false, false) => "shared_loan",
-            _ => return None,
-        };
+        let mode = self.projection_mode(e, borrow, access)?;
         Some(IndexUse { family, receiver: receiver.hir_id, mode, scalar })
     }
 
@@ -261,12 +308,17 @@ impl<'tcx> Calls<'_, 'tcx> {
             return true;
         }
         let hir::Node::Expr(parent) = self.uses.tcx.parent_hir_node(e.hir_id) else { return false };
-        if self.index_use(parent).is_some_and(|u| u.receiver == e.hir_id && self.returned(parent)) {
+        if self.projected_argument(parent, e) && self.returned(parent) {
             return true;
         }
         matches!(parent.kind, ExprKind::Index(receiver, ..) if receiver.hir_id == e.hir_id)
             && (self.uses.view(self.ck.expr_ty(parent)).is_some() || self.ck.expr_ty(parent) == self.uses.tcx.types.u8)
             && self.returned_range(parent)
+    }
+
+    fn projected_argument(&self, parent: &'tcx hir::Expr<'tcx>, e: &hir::Expr<'_>) -> bool {
+        self.index_use(parent).is_some_and(|u| u.receiver == e.hir_id)
+            || self.access(parent).is_some_and(|u| u.receiver == e.hir_id)
     }
 
     // A provider may move a single ?Sized type parameter from behind
@@ -365,12 +417,16 @@ impl<'tcx> Calls<'_, 'tcx> {
             // A function item can be passed to map, stored or called via
             // UFCS. Check Self on the actual item, including when the
             // spelled path only names the trait.
-            ExprKind::Path(_)
+            ExprKind::Path(ref q)
                 if let ty::FnDef(target, args) = *ck.expr_ty(e).kind()
+                    && matches!(ck.qpath_res(q,e.hir_id), Res::Def(DefKind::AssocFn, d) if d==target)
                     && let Some(id) = args.skip_binder().types().next().and_then(|t| self.uses.view(t))
-                    && path(tcx, target) == "alloc::borrow::ToOwned::to_owned" =>
+                    && matches!(
+                        path(tcx, target).as_str(),
+                        "alloc::borrow::ToOwned::to_owned" | "alloc::borrow::ToOwned::clone_into"
+                    ) =>
             {
-                emit(id, e, "to_owned");
+                emit(id, e, tcx.item_name(target).as_str());
             }
             ExprKind::Call(f, [_]) if let ty::FnDef(target, _) = *ck.expr_ty(f).kind() => {
                 let callee = path(tcx, target);
@@ -454,7 +510,7 @@ impl<'tcx> Calls<'_, 'tcx> {
             && let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id)
             && let ExprKind::Call(_, args) | ExprKind::MethodCall(_, _, args, _) = parent.kind
             && args.iter().any(|arg| arg.hir_id == e.hir_id)
-            && !self.index_use(parent).is_some_and(|u| u.receiver == e.hir_id)
+            && !self.projected_argument(parent, e)
         {
             emit(id, e, if mutability == hir::Mutability::Mut { "unique" } else { "shared" });
         }
@@ -478,30 +534,15 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                     location(tcx, e.span.shrink_to_hi())
                 );
             }
-            // A slice projected from &T may outlive the binding that holds
-            // the reference. Keep the input lifetime on the value carrier.
-            let projection = match e.kind {
-                ExprKind::MethodCall(segment, receiver, [], _) => {
-                    ck.type_dependent_def_id(e.hir_id).map(|d| (d, segment.ident.span, receiver, true))
-                }
-                ExprKind::Call(callee, [receiver]) => match *ck.expr_ty(callee).kind() {
-                    ty::FnDef(d, _) => Some((d, callee.span, receiver, false)),
-                    _ => None,
-                },
-                _ => None,
-            };
-            if let Some((d, span, receiver, method)) = projection
-                && let Some(id) = self.uses.shared(ck.expr_ty(receiver))
-                && let ty::Ref(_, slice, hir::Mutability::Not) = *ck.expr_ty(e).kind()
-                && matches!(*slice.kind(), ty::Slice(t) if t == tcx.types.u8)
-                && matches!(path(tcx, d).as_str(), "core::convert::AsRef::as_ref" | "core::borrow::Borrow::borrow")
-            {
+            let access = self.access(e);
+            if let Some(a) = &access {
                 println!(
-                    "bytes\t{}\t{}\t{}\t{}\t{method}",
-                    path(tcx, id),
-                    location(tcx, span),
-                    location(tcx, span.shrink_to_hi()),
-                    tcx.item_name(d)
+                    "access\t{}\t{}\t{}\t{}\t{}",
+                    path(tcx, a.family),
+                    location(tcx, e.span),
+                    location(tcx, e.span.shrink_to_hi()),
+                    a.mode,
+                    a.op
                 );
             }
             if let ty::Ref(_, inner, hir::Mutability::Mut) = *ck.expr_ty(e).kind()
@@ -525,7 +566,8 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                     location(tcx, name.span.shrink_to_hi())
                 );
             }
-            if let ty::Ref(_, inner, _) = *ck.expr_ty(e).kind()
+            if access.is_none()
+                && let ty::Ref(_, inner, _) = *ck.expr_ty(e).kind()
                 && let ty::Adt(view, _) = *inner.kind()
                 && self.uses.selected(view.did())
             {
@@ -860,10 +902,80 @@ impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
             {
                 name = format!("{}::{}", path(tcx, adt.did()), tcx.item_name(d));
             }
+            if let ExprKind::MethodCall(_, receiver, [], _) = e.kind
+                && let ty::Ref(_, t, hir::Mutability::Mut) = *self.ck.expr_ty_adjusted(receiver).kind()
+                && t == ty::Ty::new_slice(tcx, tcx.types.u8)
+                && self.ck.expr_ty(e) == self.ck.expr_ty_adjusted(receiver)
+            {
+                name.push_str("<&mut [u8]>");
+            }
             self.targets.push(name);
         }
         intravisit::walk_expr(self, e);
     }
+}
+
+// A Copy view would select the blanket ToOwned impl and clone the
+// reference. Recover the *actual* default of the original implementation
+// before lifting clone_into. Check both the return and cleanup assignment.
+fn default_assignment(tcx: TyCtxt<'_>, tr: DefId) -> Option<()> {
+    use rustc_middle::mir::{self, Operand, Rvalue, StatementKind as S, TerminatorKind as K, UnwindAction as U};
+    let id = tcx
+        .associated_items(tr)
+        .in_definition_order()
+        .map(|a| a.def_id)
+        .find(|&m| path(tcx, m) == "alloc::borrow::ToOwned::clone_into")?;
+    if id.is_local() || !tcx.is_mir_available(id) || !tcx.promoted_mir(id).is_empty() {
+        return None;
+    }
+    let mir = tcx.optimized_mir(id);
+    let blocks = &mir.basic_blocks;
+    if mir.arg_count != 2 || mir.local_decls.len() != 4 || blocks.len() != 4 {
+        return None;
+    }
+    let start = &blocks[mir::START_BLOCK];
+    let [live] = start.statements.as_slice() else { return None };
+    let S::StorageLive(temp) = live.kind else { return None };
+    let K::Call { func, args, destination, target: Some(next), unwind: U::Continue, .. } = &start.terminator().kind
+    else {
+        return None;
+    };
+    let [arg] = args.as_ref() else { return None };
+    let (method, types) = func.const_fn_def()?;
+    if path(tcx, method) != "alloc::borrow::ToOwned::to_owned"
+        || types != ty::GenericArgs::identity_for_item(tcx, method)
+        || !matches!(arg.node,Operand::Move(p) if p.as_local()?.as_usize()==1)
+        || temp.as_usize() != 3
+        || destination.as_local() != Some(temp)
+        || next.as_usize() != 1
+    {
+        return None;
+    }
+    let drop = &blocks[*next];
+    let K::Drop { place, target, unwind: U::Cleanup(cleanup), .. } = drop.terminator().kind else { return None };
+    if !drop.statements.is_empty()
+        || place.local.as_usize() != 2
+        || !matches!(place.projection[..], [mir::ProjectionElem::Deref])
+        || target.as_usize() != 2
+        || cleanup.as_usize() != 3
+    {
+        return None;
+    }
+    let ret = &blocks[target];
+    let exit = &blocks[cleanup];
+    let [store, dead] = ret.statements.as_slice() else { return None };
+    let [unwind] = exit.statements.as_slice() else { return None };
+    for statement in [store, unwind] {
+        let S::Assign(pair) = &statement.kind else { return None };
+        if pair.0 != place || !matches!(pair.1,Rvalue::Use(Operand::Move(p),_) if p.as_local()==Some(temp)) {
+            return None;
+        }
+    }
+    (matches!(dead.kind,S::StorageDead(v) if v==temp)
+        && matches!(ret.terminator().kind, K::Return)
+        && exit.is_cleanup
+        && matches!(exit.terminator().kind, K::UnwindResume))
+    .then_some(())
 }
 
 fn delegation(tcx: TyCtxt<'_>, imp: DefId) -> String {
@@ -875,6 +987,10 @@ fn delegation(tcx: TyCtxt<'_>, imp: DefId) -> String {
             intravisit::Visitor::visit_body(&mut calls, tcx.hir_body_owned_by(owner));
             members.push(calls.targets.join(","));
         }
+    }
+    let tr = tcx.impl_trait_ref(imp).skip_binder().def_id;
+    if path(tcx, tr) == "alloc::borrow::ToOwned" && default_assignment(tcx, tr).is_some() {
+        members.push("*target=self.to_owned()".into());
     }
     members.join("|")
 }

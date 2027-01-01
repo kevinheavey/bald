@@ -29,7 +29,7 @@ struct File {
     dereferences: BTreeSet<Span>,
     shared_keys: BTreeSet<Span>,
     borrows: BTreeMap<Span, (String, bool)>,
-    bytes: BTreeMap<Span, (String, bool)>,
+    accesses: BTreeMap<Span, (String, String)>,
     arguments: BTreeMap<Span, String>,
     indexing: BTreeMap<Span, String>,
     explicit: BTreeMap<Span, (String, bool)>,
@@ -119,7 +119,7 @@ impl Plan {
                 ("project", [kind]) => record(&mut f.projections, span, kind.to_string())?,
                 ("wrapper", ["owned" | "cow"]) => record(&mut f.wrappers, span, extra[0].to_string())?,
                 ("wrapper", _) => bail!("unsupported byte wrapper"),
-                ("bytes", [name, method]) => record(&mut f.bytes, span, (name.to_string(), method.parse()?))?,
+                ("access", [mode, op]) => record(&mut f.accesses, span, (mode.to_string(), op.to_string()))?,
                 ("borrow", [callee, reference]) => {
                     record(&mut f.borrows, span, (callee.to_string(), reference.parse()?))?
                 }
@@ -180,6 +180,44 @@ impl Consumer<'_> {
     fn carrier(&self, mode: &str) -> String {
         self.named.set(true);
         format!("{}{mode}{}", self.prefix, self.name)
+    }
+
+    // Delete the resolved trait call, retaining its input and any edits
+    // inside it. For a transfer, the projection must take the carrier
+    // by value to inherit its lifetime. A local loan must not move it.
+    fn access(&mut self, e: &Expr, mode: &str, op: &str) -> Option<()> {
+        let pos = coords(e);
+        let loan = match mode {
+            "shared" | "transfer" => "",
+            "freeze" => ".__bald_freeze()",
+            "unique_loan" => ".__bald_unique()",
+            "shared_loan" => ".__bald_shared()",
+            _ => return None,
+        };
+        let target = match op {
+            "identity" => String::new(),
+            "as_ref" | "borrow" | "deref" | "as_mut" | "borrow_mut" | "into_bytes" => format!(".__bald_{op}()"),
+            _ => return None,
+        };
+        let arg = match e {
+            Expr::Call(c) if c.args.len() == 1 => {
+                let Expr::Path(p) = &*c.func else { return None };
+                if let Some(q) = &p.qself {
+                    self.file.types.remove(&coords(&*q.ty));
+                }
+                &c.args[0]
+            }
+            Expr::MethodCall(m) if m.args.is_empty() && m.turbofish.is_none() => &*m.receiver,
+            _ => return None,
+        };
+        let plain = matches!(arg, Expr::Path(_));
+        let (left, right) = if plain { ("", "") } else { ("(", ")") };
+        let (start, end) = coords(arg);
+        self.changes.0.push((pos.0..start, left.into()));
+        self.changes.0.push((end..pos.1, format!("{right}{loan}{target}")));
+        self.file.accesses.remove(&pos);
+        self.visit_expr(arg);
+        Some(())
     }
 
     // Only replace the callee and delimiters. Evaluate the receiver and
@@ -260,6 +298,7 @@ impl Consumer<'_> {
     }
 
     fn finish(mut self) -> Result<String> {
+        ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
@@ -331,7 +370,7 @@ impl Consumer<'_> {
                         format!("({operand}).__bald_{method}()")
                     }
                 }
-                "to_owned" => format!("{}::to_owned", self.carrier("Shared")),
+                "to_owned" | "clone_into" => format!("{}::{kind}", self.carrier("Shared")),
                 "cow_borrowed" | "cow_owned" => format!("{}::__bald_{}", self.carrier("Cow"), &kind[4..]),
                 _ => bail!("unsupported byte projection {kind}"),
             };
@@ -340,16 +379,6 @@ impl Consumer<'_> {
         for &(lo, hi) in &self.file.dereferences {
             self.changes.0.push((lo..lo, "(".into()));
             self.changes.0.push((hi..hi, ").__bald_as_ref()".into()));
-        }
-        for (&(lo, hi), (name, method)) in &self.file.bytes {
-            ensure!(matches!(name.as_str(), "as_ref" | "borrow"), "unsupported byte conversion");
-            let prefix = if *method {
-                ensure!(&self.text[lo..hi] == name, "indirect byte method");
-                String::new()
-            } else {
-                format!("{}::", self.carrier("Shared"))
-            };
-            self.changes.0.push((lo..hi, format!("{prefix}__bald_{name}")));
         }
         for (&(lo, hi), (callee, reference)) in &self.file.borrows {
             let Some((trait_name, method)) = callee.rsplit_once("::") else { bail!("invalid view borrow") };
@@ -394,6 +423,11 @@ impl Consumer<'_> {
 
 impl<'ast> Visit<'ast> for Consumer<'_> {
     fn visit_expr(&mut self, e: &'ast Expr) {
+        if let Some((mode, op)) = self.file.accesses.get(&coords(e)).cloned()
+            && self.access(e, &mode, &op).is_some()
+        {
+            return;
+        }
         if let Some((mode, scalar)) = self.file.explicit.get(&coords(e)).cloned()
             && self.explicit_index(e, &mode, scalar).is_some()
         {
@@ -416,7 +450,7 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
-        if self.file.projections.get(&coords(path)).is_some_and(|op| op == "to_owned")
+        if self.file.projections.get(&coords(path)).is_some_and(|op| matches!(op.as_str(), "to_owned" | "clone_into"))
             && let Some(q) = &path.qself
         {
             self.file.types.remove(&coords(&*q.ty));

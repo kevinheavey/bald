@@ -229,6 +229,18 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
     reject(
         API,
+        &BUFFER.replace("type Owned=Buffer;", "type Owned=Buffer;fn clone_into(&self,t:&mut Buffer){t.data.clear()}"),
+        COMPARE,
+        "unexpected ToOwned members",
+    )?;
+    reject(
+        API,
+        &format!("{BUFFER}\nimpl AsMut<[u8]> for Packet {{fn as_mut(&mut self)->&mut [u8]{{&mut self.data[1..]}}}}"),
+        COMPARE,
+        "non-forwarding mutable slice accessor",
+    )?;
+    reject(
+        API,
         &format!(
             "{BUFFER}\nimpl std::ops::Index<usize> for Packet {{
             type Output=u8;

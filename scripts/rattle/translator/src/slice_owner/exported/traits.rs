@@ -109,12 +109,16 @@ pub(super) fn convert(
                 bail!("unexpected ToOwned body")
             };
             let name = &f.owner;
+            let assignment = sites
+                .targets
+                .get(&item.impl_token.span.byte_range().start)
+                .and_then(|s| s.strip_prefix("core::convert::From::from|"))
+                .filter(|body| *body == "*target=self.to_owned()")
+                .context("non-forwarding owned conversion or different ToOwned default")?;
             ensure!(
                 method.sig.ident == "to_owned"
                     && matches!(method.sig.inputs.first(), Some(syn::FnArg::Receiver(r))
                         if r.reference.is_some() && r.mutability.is_none() && r.colon_token.is_none())
-                    && sites.targets.get(&item.impl_token.span.byte_range().start).map(String::as_str)
-                        == Some("core::convert::From::from")
                     && tokens(part(text, &method.block))? == tokens(&format!("{{{name}::from(self)}}"))?,
                 "non-forwarding owned conversion"
             );
@@ -126,7 +130,13 @@ pub(super) fn convert(
             // Preserve the function item's parameter for higher-order
             // callers. The carrier itself already represents &Self.
             change.set(&method.sig.inputs[0], "self");
-            return Ok(format!("impl {shared} {{ {} }}", change.render(text, method.span().byte_range())?));
+            let original = change.render(text, method.span().byte_range())?;
+            return Ok(format!(
+                "impl {shared} {{
+                {original}
+                #[inline] pub fn clone_into(self,target:&mut {name}) {{ {assignment}; }}
+            }}"
+            ));
         }
         "core::ops::deref::Deref" => {
             ensure!(self_view, "unexpected byte Deref");
@@ -134,6 +144,13 @@ pub(super) fn convert(
             ensure!(
                 tokens(part(text, &m.block))? == tokens(&format!("{{&self.{}}}", f.field))?,
                 "nontrivial byte Deref"
+            );
+            let ty = f.view(false, "'a");
+            let field = &f.field;
+            projection = format!(
+                "\nimpl<'a> {ty} {{
+                    #[doc(hidden)] #[inline] pub fn __bald_deref(self) -> &'a [u8] {{ self.{field} }}
+                }}\n"
             );
             copies.extend([&unique, &owned]);
         }
@@ -255,6 +272,33 @@ impl<'__bald> {receiver} {{
                 if mutable {
                     subject = unique.clone();
                     copies.push(&owned);
+                    // As with shared slices, the reference can outlive
+                    // the local value that holds it. Keep any delegation
+                    // on the original receiver type, including its effects.
+                    let [ImplItem::Fn(m)] = item.items.as_slice() else { bail!("indirect mutable slice accessor") };
+                    let field = &f.field;
+                    let body = part(text, &m.block);
+                    let name = &m.sig.ident;
+                    let body = if tokens(body)? == tokens(&format!("{{ &mut self.{field} }}"))? {
+                        format!("{{ self.{field} }}")
+                    } else {
+                        let [syn::Stmt::Expr(syn::Expr::MethodCall(c), None)] = m.block.stmts.as_slice() else {
+                            bail!("non-forwarding mutable slice accessor")
+                        };
+                        let target = &sites.targets[&item.impl_token.span.byte_range().start];
+                        ensure!(
+                            target.ends_with(&format!("::{}<&mut [u8]>", c.method))
+                                && tokens(body)? == tokens(&format!("{{ self.{}() }}", c.method))?,
+                            "unresolved mutable slice delegation"
+                        );
+                        let mut edits = Changes::default();
+                        edits.set(&*c.receiver, format!("(*self.{field})"));
+                        edits.render(text, m.block.span().byte_range())?
+                    };
+                    let ty = f.view(true, "'a");
+                    projection = format!(
+                        "\nimpl<'a> {ty} {{ #[doc(hidden)] #[inline] pub fn __bald_{name}(self) -> &'a mut [u8] {body} }}\n"
+                    );
                 } else {
                     copies.extend([&unique, &owned]);
                     let [ImplItem::Fn(m)] = item.items.as_slice() else { bail!("indirect slice accessor") };

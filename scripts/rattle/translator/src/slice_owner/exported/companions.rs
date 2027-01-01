@@ -91,6 +91,7 @@ impl<'a> {exclusive} {{
         "
 impl {unique} {{
     #[inline] pub fn to_owned(&self) -> {owner} {{ self.__bald_shared().to_owned() }}
+    #[inline] pub fn clone_into(&self,target:&mut {owner}) {{ self.__bald_shared().clone_into(target) }}
 }}
 "
     ));
