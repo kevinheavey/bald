@@ -159,7 +159,10 @@ fn validate_exact_view() -> Result<()> {
         CONSUMER.replace("validate(self.octets())", "core::str::from_utf8(self.octets()).map_err(|_| unreachable!())"),
     ] {
         let p = select(&negative)?;
-        ensure!(p.casts.is_none() && p.language.is_some(), "unexpected conversion match on {negative}");
+        ensure!(
+            p.casts.as_ref().is_none_or(|c| c.summary().is_empty()) && p.language.is_some(),
+            "unexpected conversion match on {negative}"
+        );
     }
     let extra = format!("{CONSUMER}\n#[cfg(test)] impl sealed::Input for Vec<u8> {{}}");
     let err = select(&extra).err().context("accepted an open seal in test mode")?;

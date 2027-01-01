@@ -85,7 +85,9 @@ impl Casts {
         for (file, source) in sources {
             method::discover(file.strip_prefix(src)?, &fs::read_to_string(&file)?, &source, &plan.names, &mut clients)?;
         }
-        if clients.is_empty() {
+        // The pair of error projections is useful on its own. A caller
+        // need not convert the validated prefix to a string.
+        if clients.is_empty() && length.is_none() {
             return Ok(None);
         }
         let second = observe::observations(src, test, &validator, &access)?;

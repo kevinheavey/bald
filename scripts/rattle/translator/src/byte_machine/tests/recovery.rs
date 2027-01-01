@@ -77,7 +77,10 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let p = validation_cases::validation(tmp)?;
     let rows = resolver.discover_mode("octets", &p, &p.src, false)?;
     let plan = super::super::check(&p.src, "octets", &p, resolver, &rows)?.context("missing byte automaton")?;
-    ensure!(plan.language.is_some() && plan.casts.is_none(), "unexpected validation fixture");
+    ensure!(
+        plan.language.is_some() && plan.casts.as_ref().is_some_and(|c| c.summary().is_empty()),
+        "expected validation and error accessors without conversion clients"
+    );
     let lookup = plan.validator.context("missing lookup")?;
     let (label, _) = emit::generate(root, "octets", &p, &BTreeMap::new(), resolver)?;
     let stage = tempfile::tempdir_in(root)?;
@@ -98,7 +101,9 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let text = fs::read_to_string(&rt)?;
     let (decoder, _) = text.split_once("pub fn validate(").context("missing validator")?;
     let routines = parts(&plan.language.context("missing validation")?.rust, Some(&text))?;
-    fs::write(rt, format!("{}{routines}", decoder.replace("use super::ascii;\n", "")))?;
+    let accessors = &text[text.rfind("impl Utf8Error {").context("missing validation error projections")?..];
+    ensure!(accessors.matches("ensures { result ≡ self.now.").count() == 2, "missing accessor contract");
+    fs::write(rt, format!("{}{routines}{accessors}", decoder.replace("use super::ascii;\n", "")))?;
     scope_proofs(stage.path())?;
     let scope = "mod utf8;\npub use utf8::{slow,find_valid_up_to,Utf8Error,decode,decode_step,decode_lossy};\n";
     for dir in [&src, &p.src] {
@@ -184,6 +189,17 @@ fn reject_incorrect_offsets() -> Result<()> {
             });
         ensure!(in_goal, "wrong failure for {goal}: {log}");
     }
+    let log = reject_edit(
+        &root,
+        &label,
+        "src/utf8/rattle_byte_machine.rt",
+        "\n        self.error_len\n",
+        "\n        None\n",
+    )?;
+    ensure!(
+        log.contains("/proofs/ByteCasts.antt:") && log.contains("impl-Utf8Error-error_len-returns k = refl"),
+        "unchecked error accessor: {log}"
+    );
     // Reject ordinary ASCII. No bogus scalar can escape this transition,
     // so a check limited to the successful path would miss the defect.
     let log = reject_edit(&root, &label, "src/utf8.rs", "12, 0, 24, 36, 60, 96, 84,", "0, 0, 24, 36, 60, 96, 84,")?;
