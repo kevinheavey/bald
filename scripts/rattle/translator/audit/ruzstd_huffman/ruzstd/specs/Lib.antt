@@ -1,3 +1,6 @@
+from native.Bool use leb, eqb
+from std.Bool use cond
+from std.List use [], ◌∷◌, ◌++◌
 from native.List use take
 use Rattle.ruzstd.types as row_types
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌≤◌, ◌<◌
@@ -103,3 +106,133 @@ WeightsWire src h t ws =
 
 abbrev pub ResizeWeights : List ℕ → ℕ → List ℕ
 ResizeWeights ws n = take n ws ++ replicate (n - length ws) 0
+
+abbrev pub weight_size : ℕ → ℕ
+weight_size w = cond (leb w 0) 0 (2 ^ (w - 1))
+
+abbrev pub depth : ℕ → ℕ → ℕ
+depth m w = cond (leb w 0) 0 (m + 1 - w)
+
+abbrev pub block_size : ℕ → ℕ → ℕ
+block_size m d = cond (leb d 0) 0 (2 ^ (m - d))
+
+abbrev pub measure_of : (ℕ → ℕ) → List ℕ → ℕ
+measure_of price [] = 0
+measure_of price (v ∷ xs) = price v + measure_of price xs
+
+abbrev pub weight_sum : List ℕ → ℕ
+weight_sum ws = measure_of weight_size ws
+
+abbrev pub InRange : List ℕ → ℕ → Type 0
+InRange xs m = (j : ℕ) → j < length xs → get_or xs j 0 ≤ m
+
+abbrev pub Weighing : List ℕ → List ℕ → ℕ → Type 0
+Weighing ws rest n = (prefix : List ℕ) × ws ≡ prefix ++ rest
+    × InRange prefix 11 × weight_sum prefix ≡ n
+
+abbrev pub WidthOf : List ℕ → ℕ → ℕ
+WidthOf ws m = high (2 ^ m - weight_sum ws)
+
+abbrev pub BitCount : List ℕ → ℕ → Type 0
+BitCount ws m = (0 < weight_sum ws) × (m ≡ high (weight_sum ws)) × InRange ws 11
+
+abbrev pub Completes : List ℕ → ℕ → Type 0
+Completes ws m = BitCount ws m × (weight_sum ws + weight_size (WidthOf ws m) ≡ 2 ^ m)
+
+abbrev pub Depths : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Depths ws m bs n = (j : ℕ) → j < n → get_or bs j 0 ≡ depth m (get_or ws j 0)
+
+abbrev pub HuffWeights : List ℕ → ℕ → List ℕ
+HuffWeights ws m = ws ++ (WidthOf ws m ∷ [])
+
+abbrev pub CodeSizes : List ℕ → ℕ → List ℕ → Type 0
+CodeSizes ws m bs =
+    Completes ws m × 0 < m × m ≤ 19
+    × length bs ≡ length ws + 1 × Depths (HuffWeights ws m) m bs (length bs)
+    × InRange bs m × measure_of (block_size m) bs ≡ 2 ^ m
+
+abbrev pub literal_count : ℕ → List ℕ → ℕ
+literal_count d bs = measure_of (λ x. cond (eqb d x) 1 0) bs
+
+abbrev pub Counting : List ℕ → List ℕ → List ℕ → Type 0
+Counting bs rest rs = (d : ℕ) →
+    literal_count d bs ≡ get_or rs d 0 + literal_count d rest
+
+abbrev pub CodeBook : List ℕ → ℕ → List ℕ → List ℕ → Type 0
+CodeBook ws m bs rs =
+    CodeSizes ws m bs × m ≤ 11 × length rs ≡ m + 1 × Counting bs [] rs × InRange rs 258
+
+-- Contents of the entry vector are independent of all prior entries.
+-- Rank d starts immediately after all slots for longer codes.
+abbrev pub rank_start : ℕ → List ℕ → ℕ → ℕ
+rank_start m bs d = measure_of (λ x. cond (leb x d) 0 (block_size m x)) bs
+
+abbrev pub Starts : ℕ → List ℕ → List ℕ → ℕ → Type 0
+Starts m bs is r = (d : ℕ) → r ≤ d → d ≤ m → get_or is d 0 ≡ rank_start m bs d
+
+abbrev pub offset_at : ℕ → List ℕ → ℕ → ℕ → ℕ
+offset_at m bs d j = rank_start m bs d + literal_count d (take j bs) * block_size m d
+
+abbrev pub Offsets : ℕ → List ℕ → List ℕ → ℕ → Type 0
+Offsets m bs is j = (d : ℕ) → d ≤ m → get_or is d 0 ≡ offset_at m bs d j
+
+-- Every lower-priority suffix matches the same symbol. Model the u8 cast
+-- explicitly for a weight stream that ended just above the nominal limit.
+abbrev pub Interval : List HuffRow → ℕ → ℕ → ℕ → ℕ → Type 0
+Interval ds base n j d = (x : ℕ) → base ≤ x → x < base + n →
+    let decoded = literal ds x in decoded.symbol ≡ j % 256 × decoded.num_bits ≡ d
+
+abbrev pub Assigned : ℕ → List ℕ → List HuffRow → ℕ → Type 0
+Assigned m bs ds n = (j : ℕ) → j < n →
+    let d = get_or bs j 0 in Interval ds (offset_at m bs d j) (block_size m d) j d
+
+abbrev pub Canonical : ℕ → List ℕ → List HuffRow → Type 0
+Canonical m bs ds = length ds ≡ 2 ^ m × Assigned m bs ds (length bs)
+    × ((x : ℕ) → x < length ds → 0 < (literal ds x).num_bits × (literal ds x).num_bits ≤ m)
+
+-- The first three errors see all-zero bits and the old max_num_bits.
+-- The depth check is later, after computing all code lengths.
+abbrev pub ClearedBits : List ℕ → List ℕ → Type 0
+ClearedBits ws bs = length bs ≡ length ws + 1 × ((i : ℕ) → get_or bs i 0 ≡ 0)
+
+pub data RejectedSizes (ws : List ℕ) (old : ℕ) (bs : List ℕ) :
+    ℕ → row_types.decoding-errors-HuffmanTableError → Type 0 where
+  invalid_weight : (rest : List ℕ) (w n : ℕ) → Weighing ws (w ∷ rest) n →
+    11 < w → ClearedBits ws bs →
+    RejectedSizes ws old bs old (row_types.decoding-errors-HuffmanTableError.WeightBiggerThanMaxNumBits w)
+  absent_weights : InRange ws 11 → weight_sum ws ≡ 0 → ClearedBits ws bs →
+    RejectedSizes ws old bs old row_types.decoding-errors-HuffmanTableError.MissingWeights
+  incomplete_tree : (m left : ℕ) → BitCount ws m →
+    left ≡ 2 ^ m - weight_sum ws → ((r : ℕ) → left ≡ 2 ^ r → ⊥) → ClearedBits ws bs →
+    RejectedSizes ws old bs old (row_types.decoding-errors-HuffmanTableError.LeftoverIsNotAPowerOf2 left)
+  too_many_bits : (m : ℕ) → CodeSizes ws m bs → 11 < m →
+    RejectedSizes ws old bs m (row_types.decoding-errors-HuffmanTableError.MaxBitsTooHigh m)
+
+abbrev pub HuffTable : Type 0
+HuffTable = row_types.huff0-huff0_decoder-HuffmanTable
+
+abbrev pub WeightsRead : List ℕ → WTable → HuffTable → ℕ → Type 0
+WeightsRead src old t n =
+    let h = get_or src 0 0 in let ws = t.weights in
+    0 < n × n ≤ length src × 0 < length ws × length ws ≤ 257
+    × (128 ≤ h → t.fse_table ≡ old × length ws ≡ h - 127 × n ≡ 1 + (h - 127 + 1) / 2
+        × PackedWeights (drop 1 src) ws (h - 127))
+    × (h ≤ 127 → n ≡ h + 1 × 2 ≤ length ws × WeightsWire (drop 1 src) h t.fse_table ws)
+
+abbrev pub WeightsRejected : List ℕ → HuffTable → HuffTable → WError → Type 0
+WeightsRejected src old t e =
+    let h = get_or src 0 0 in let n = h - 127 in let need = (n + 1) / 2 in let got = length src - 1 in
+    let unchanged = t.weights ≡ old.weights × t.fse_table ≡ old.fse_table in
+    t.bits ≡ old.bits × t.max_num_bits ≡ old.max_num_bits
+    × (length src ≡ 0 → unchanged × e ≡ row_types.decoding-errors-HuffmanTableError.SourceIsEmpty)
+    × (0 < length src → 128 ≤ h → got < need × t.weights ≡ ResizeWeights old.weights n
+        × t.fse_table ≡ old.fse_table × e ≡ row_types.decoding-errors-HuffmanTableError.NotEnoughBytesInSource got need)
+    × (0 < length src → h ≤ 127 → got < h → unchanged
+        × e ≡ row_types.decoding-errors-HuffmanTableError.NotEnoughBytesForWeights got h)
+    × (h ≤ 127 → h < length src → WeightError (drop 1 src) h old.fse_table old.weights t.fse_table t.weights e)
+
+abbrev pub HuffBuilt : HuffTable → Type 0
+HuffBuilt t =
+    let m = t.max_num_bits in
+    CodeBook t.weights m t.bits t.bit_ranks × length t.rank_indexes ≡ m + 1
+    × Offsets m t.bits t.rank_indexes (length t.bits) × Canonical m t.bits t.decode

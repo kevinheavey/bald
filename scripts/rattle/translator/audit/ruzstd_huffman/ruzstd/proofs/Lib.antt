@@ -1,3 +1,10 @@
+from Rattle.ruzstd.specs use ClearedBits, RejectedSizes, invalid_weight, absent_weights, incomplete_tree, too_many_bits
+from Rattle.ruzstd.specs use HuffRow, literal, Assigned, Interval, Canonical
+from native.Bool use eqb
+from Rattle.ruzstd.specs use HuffWeights, block_size, CodeSizes, literal_count, Counting, CodeBook, rank_start, Starts, offset_at, Offsets
+from Rattle.ruzstd.specs use weight_size, weight_sum, measure_of, depth, WidthOf, InRange, BitCount, Weighing, Completes, Depths
+from std.List use append_assoc, append-nil
+from native.List use get_or-append, get_or-append_right
 use Rattle.ruzstd.types as weight_types
 from Rattle.ruzstd.specs use WeightError, TableFailure, TableDescription, failed_table, too_long, no_marker, limit_hit
 from Rattle.ruzstd.specs use WeightEnd, first_done, second_done
@@ -227,3 +234,648 @@ huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-len-gt255-clause
             (weight_types.decoding-errors-HuffmanTableError.TooManyWeights 256) =
         limit_hit bytes out x y (i + a.num_bits + b.num_bits) ready grind (grind (default_tactic)) (grind (default_tactic)) in
     grind (default_tactic)
+
+-- Upper bounds and exact weights for the first pass.
+price_sum : (g : ℕ → ℕ) (xs ys : List ℕ) →
+    measure_of g (xs ++ ys) ≡ measure_of g xs + measure_of g ys
+price_sum g [] ys = grind
+price_sum g (x ∷ xs) ys = grind (price_sum g xs ys)
+
+snoc_range : (xs : List ℕ) (n x : ℕ) → InRange xs n → x ≤ n → InRange (xs ++ (x ∷ [])) n
+snoc_range xs n x before last j lt =
+    grind (get_or-append xs (x ∷ []) 0 j, get_or-append_right xs (x ∷ []) 0 j, lengths, before j)
+
+single_price : (w price : ℕ) → w ≤ 11 →
+    (0 < w → price ≡ (1 * 2 ^ (w - 1)) % 2 ^ 32) → (w ≡ 0 → price ≡ 0) →
+    price ≡ weight_size w × price ≤ 1024
+single_price w price valid set_bit zero_cost =
+    grind (two-pow-le-two-pow (w - 1) 10)
+
+weigh_more : (ws rest : List ℕ) (n w : ℕ) →
+    Weighing ws (w ∷ rest) n → w ≤ 11 → Weighing ws rest (n + weight_size w)
+weigh_more ws rest n w (prefix, all, before, sum) low =
+    (prefix ++ (w ∷ []), grind (append_assoc), snoc_range prefix 11 w before low,
+        grind (price_sum weight_size prefix (w ∷ [])))
+
+final_sum : (ws : List ℕ) (n : ℕ) →
+    Weighing ws [] n → weight_sum ws ≡ n × InRange ws 11
+final_sum ws n (prefix, all, before, sum) = grind (append-nil)
+
+symbol_price : (ws : List ℕ) (i : ℕ) →
+    i < length ws → weight_size (get_or ws i 0) ≤ weight_sum ws
+symbol_price [] i lt = grind
+symbol_price (x ∷ xs) zero lt = grind
+symbol_price (x ∷ xs) (suc i) lt = grind (symbol_price xs i grind)
+
+bit_range : (n m : ℕ) → 0 < n → n ≤ 257 * 1024 → m ≡ high n →
+    m ≤ 19 × n < 2 ^ m × (1 * 2 ^ m) % 2 ^ 32 ≡ 2 ^ m
+bit_range n m pos bounded bits =
+    grind (log2_self-le n pos, lt-log2_self n, two-pow-le-two-pow 19 (log2 n), two-pow-le-two-pow m 19)
+
+last_price : (n m r : ℕ) → 0 < n → n < 2 ^ m → (2 ^ m - n) ≡ 2 ^ r →
+    high (2 ^ m - n) ≤ m × n + weight_size (high (2 ^ m - n)) ≡ 2 ^ m
+last_price n m r pos room eq =
+    grind (power_width (2 ^ m - n) r eq, two-pow-le-two-pow m r)
+
+bounded_symbol : (ws : List ℕ) (i m : ℕ) → i < length ws → weight_sum ws < 2 ^ m →
+    get_or ws i 0 ≤ m
+bounded_symbol ws i m lt room =
+    grind (symbol_price ws i lt, two-pow-le-two-pow m (get_or ws i 0 - 1))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-weight_sum-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-weight_sum-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-weight_sum-allowed k bad ok =
+    let price = single_price k.in-Some.field-0.now k.if-w-gt0.value grind grind grind in
+    grind (default_tactic, lengths)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-w-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-w-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-w-preserved k =
+    let price = single_price k.in-Some.field-0.now k.if-w-gt0.value grind grind grind in
+    let more = weigh_more k.args.self.old.weights k.borrow-next.new k.loop-w.weight_sum k.in-Some.field-0.now
+        (grind (default_tactic)) grind in
+    grind (default_tactic, lengths)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-shl-2-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-shl-2-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-shl-2-allowed k bad ok =
+    let size = bit_range k.loop-w.weight_sum k.max_bits.result grind grind grind in
+    grind
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-left_over-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-left_over-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-left_over-allowed k bad ok =
+    let size = bit_range k.loop-w.weight_sum k.max_bits.result grind grind grind in
+    grind
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-init k =
+    let ws = k.args.self.old.weights in
+    let n = k.loop-w.weight_sum in let m = k.max_bits.result in
+    let sum = final_sum ws n (grind (default_tactic)) in
+    let is : (r : ℕ) × k.left_over.result ≡ 2 ^ r = grind (default_tactic) in
+    (grind (default_tactic), λ valid.
+        let size = bit_range n m grind grind grind in
+        let final = last_price n m is.0 grind grind grind in
+        grind (default_tactic))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-bits-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-bits-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-sub-bits-allowed k bad ok =
+    let ws = k.args.self.old.weights in let i = k.loop-symbol.symbol in
+    let m = k.max_bits.result in
+    let bound = bounded_symbol ws i m grind (grind (lt-log2_self (weight_sum ws))) in
+    grind (get_elem?-eq-get_or ws 0 {n = i} grind, default_tactic)
+
+depth_more : (ws bs : List ℕ) (i m d : ℕ) → Depths ws m bs i → i < length bs →
+    d ≡ depth m (get_or ws i 0) → Depths ws m (set bs i d) (suc i)
+depth_more ws bs i m d prior inside code j lt =
+    grind (get_or-set-ne, get_or-set_same, prior j)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-preserved k =
+    let ws = k.args.self.old.weights in let i = k.loop-symbol.symbol in
+    let m = k.max_bits.result in
+    let bits = k.loop-symbol.self-bits in
+    let src = get_elem?-eq-get_or ws 0 {n = i} grind in
+    (grind (default_tactic), λ valid.
+        let step = depth_more ws bits i m k.if-deref-gt0.bits grind grind (grind (default_tactic)) in
+        grind (default_tactic))
+
+-- Appending the implicit symbol accounts for every slot exactly once.
+weight_to_bits : (m w : ℕ) → w ≤ m →
+    depth m w ≤ m × block_size m (depth m w) ≡ weight_size w
+weight_to_bits m w fit = grind
+
+tail_range : (xs : List ℕ) (v m : ℕ) → InRange (v ∷ xs) m → InRange xs m
+tail_range xs v m ok j through = ok (suc j) (grind)
+
+cons_range : (xs : List ℕ) (v m : ℕ) → v ≤ m → InRange xs m → InRange (v ∷ xs) m
+cons_range xs v m hd tail zero lt = hd
+cons_range xs v m hd tail (suc j) lt = tail j grind
+
+prices : (ws bs : List ℕ) (m : ℕ) →
+    InRange ws m → length ws ≡ length bs → Depths ws m bs (length bs) →
+    InRange bs m × measure_of (block_size m) bs ≡ weight_sum ws
+prices [] [] m bound len ds = (λ j lt. grind, refl)
+prices [] (d ∷ bs) m bound len ds = grind
+prices (w ∷ ws) [] m bound len ds = grind
+prices (w ∷ ws) (d ∷ bs) m bound len ds =
+    let hd = ds 0 grind in
+    let first = weight_to_bits m w (grind (bound 0)) in
+    let next = prices ws bs m (tail_range ws w m bound) grind (λ j lt. ds (suc j) grind) in
+    (cons_range bs d m grind next.0, grind)
+
+complete_sizes : (ws bs : List ℕ) (m last : ℕ) →
+    Completes ws m → last ≡ WidthOf ws m → last ≤ m → m ≤ 19 →
+    length bs ≡ length ws + 1 → Depths ws m bs (length ws) →
+    CodeSizes ws m (set bs (length ws) (m + 1 - last))
+complete_sizes ws bs m last whole eq le high len codes =
+    let n = length ws in let k = m + 1 - last in
+    let ds = set bs n k in let padded = HuffWeights ws m in
+    let in_tree : InRange ws m = λ i lt. bounded_symbol ws i m lt (grind (lt-log2_self (weight_sum ws))) in
+    let fits : InRange padded m = snoc_range ws m (WidthOf ws m) in_tree grind in
+    let pos : 0 < last = grind in
+    let same : Depths padded m ds (length ds) = λ j lt.
+        grind (codes j, lengths, get_or-append ws (last ∷ []) 0 j, get_or-append_right ws (last ∷ []) 0 j,
+               get_or-set_same, get_or-set-ne) in
+    let counted = prices padded ds m fits (grind lengths) same in
+    grind (lengths, price_sum weight_size ws (last ∷ []))
+
+count_one : (bs rest rs : List ℕ) (d m : ℕ) →
+    InRange (d ∷ rest) m → Counting bs (d ∷ rest) rs → d < length rs →
+    length (d ∷ rest) ≤ 258 → InRange rs (258 - length (d ∷ rest)) →
+    let after = set rs d (get_or rs d 0 + 1) in
+    Counting bs rest after × InRange rest m × InRange after (258 - length rest)
+count_one bs rest rs d m bound before inside room old =
+    ((λ j. grind (before j, get_or-set_same, get_or-set-ne)), tail_range rest d m bound,
+     (λ j lt. grind (lengths, old j, get_or-set_same, get_or-set-ne)))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-init k =
+    let ws = k.args.self.old.weights in
+    let m = k.max_bits.result in
+    let bs = k.loop-symbol.self-bits in
+    let rs = k.borrow-resize-2.new in
+    let start = zero_store k.borrow-clear-2.new rs (m + 1) k.clear-2.ensures.empties k.resize-2.ensures.value in
+    (grind (default_tactic), λ fit.
+        let complete = complete_sizes ws bs m k.last_weight.result grind grind grind grind grind grind in
+        let zero : Counting k.borrow-deref_mut-2.new k.into_iter-2.result rs =
+            λ d. grind (start d, default_tactic) in
+        let bounded : InRange rs (258 - length k.into_iter-2.result) = λ d through. grind (start d) in
+        grind (default_tactic))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-allowed k bad ok =
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let d = k.in-Some-next.field-0.now in
+    let current = k.loop-num_bits.invariant.1 ok in
+    grind (current.4 d, get_elem?-eq-get_or rs 0 {n = d}, default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-num_bits-preserved k =
+    let bs = k.borrow-deref_mut-2.new in
+    let rest = k.borrow-next-2.new in
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let d = k.in-Some-next.field-0.now in
+    let m = k.max_bits.result in
+    (grind (default_tactic), λ fit.
+        let current = k.loop-num_bits.invariant.1 fit in
+        let step = count_one bs rest rs d m (grind (default_tactic)) (grind (default_tactic))
+            (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+        grind (get_elem?-eq-get_or rs 0 {n = d}, default_tactic))
+
+-- The reverse pass sums the slots strictly below this depth in index order.
+rank_first : (bs : List ℕ) (m : ℕ) → InRange bs m → rank_start m bs m ≡ 0
+rank_first [] m ok = refl
+rank_first (d ∷ bs) m ok = grind (ok 0, rank_first bs m (tail_range bs d m ok))
+
+rank_last : (bs : List ℕ) (m : ℕ) → rank_start m bs 0 ≡ measure_of (block_size m) bs
+rank_last [] m = refl
+rank_last (d ∷ bs) m = grind (rank_last bs m)
+
+rank_monotone : (bs : List ℕ) (m d e : ℕ) → d ≤ e → rank_start m bs e ≤ rank_start m bs d
+rank_monotone [] m d e le = grind
+rank_monotone (v ∷ bs) m d e le = grind (rank_monotone bs m d e le)
+
+rank_next : (bs : List ℕ) (m d : ℕ) → 0 < d →
+    rank_start m bs (d - 1) ≡ rank_start m bs d + literal_count d bs * block_size m d
+rank_next [] m d pos = grind
+rank_next (v ∷ bs) m d pos =
+    grind (rank_next bs m d pos, add-mul 1 (literal_count d bs) (block_size m d))
+
+place_next : (bs is : List ℕ) (m d p : ℕ) → 0 < d → d ≤ m →
+    length is ≡ m + 1 → Starts m bs is d → p ≡ rank_start m bs (d - 1) →
+    Starts m bs (set is (d - 1) p) (d - 1)
+place_next bs is m d p pos depth size prior eq j lo hi =
+    grind (prior j, get_or-set-ne, get_or-set_same)
+
+rank_position : (bs rs is : List ℕ) (m d x y : ℕ) →
+    Counting bs [] rs → Starts m bs is d → 0 < d → d ≤ m →
+    x ≡ get_or is d 0 → y ≡ get_or rs d 0 →
+    x + y * block_size m d ≡ rank_start m bs (d - 1) ×
+    x + y * block_size m d ≤ measure_of (block_size m) bs
+rank_position bs rs is m d x y counts starts pos le ix rank =
+    grind (counts d, starts d, rank_next bs m d pos, rank_monotone bs m 0 (d - 1), rank_last bs m)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-init k =
+    let bs = k.borrow-deref_mut-2.new in
+    let m = k.max_bits.result in
+    (grind (default_tactic), grind (default_tactic), grind (default_tactic), grind (default_tactic), λ valid.
+        let current = k.loop-num_bits.invariant.1 valid in
+        let first = rank_first bs m grind in
+        λ d ge le. grind (get_or-set_same, default_tactic))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-mul-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-mul-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-mul-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let is = k.loop-bits.self-rank_indexes in
+    let d = k.in-Some-next-2.field-0 in
+    let m = k.max_bits.result in
+    let current = k.loop-num_bits.invariant.1 ok in
+    let prior = k.loop-bits.invariant.4 ok in
+    let left = get_elem?-eq-get_or is 0 {n = d} (grind (default_tactic)) in
+    let right = get_elem?-eq-get_or rs 0 {n = d} (grind (default_tactic)) in
+    let valid = rank_position bs rs is m d k.element-value-3.value k.element-value-4.value
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    grind (two-pow-le-two-pow m 11, two-pow-le-two-pow (m - d) 11, default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-2-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-2-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-2-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let is = k.loop-bits.self-rank_indexes in
+    let d = k.in-Some-next-2.field-0 in
+    let m = k.max_bits.result in
+    let current = k.loop-num_bits.invariant.1 ok in
+    let prior = k.loop-bits.invariant.4 ok in
+    let left = get_elem?-eq-get_or is 0 {n = d} (grind (default_tactic)) in
+    let right = get_elem?-eq-get_or rs 0 {n = d} (grind (default_tactic)) in
+    let valid = rank_position bs rs is m d k.element-value-3.value k.element-value-4.value
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    grind (two-pow-le-two-pow m 11, two-pow-le-two-pow (m - d) 11, default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-bits-preserved k =
+    (grind (default_tactic), grind (default_tactic), grind (default_tactic), grind (default_tactic), λ ok.
+    let bs = k.borrow-deref_mut-2.new in
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let is = k.loop-bits.self-rank_indexes in
+    let d = k.in-Some-next-2.field-0 in
+    let m = k.max_bits.result in
+    let current = k.loop-num_bits.invariant.1 ok in
+    let prior = k.loop-bits.invariant.4 ok in
+    let left = get_elem?-eq-get_or is 0 {n = d} (grind (default_tactic)) in
+    let right = get_elem?-eq-get_or rs 0 {n = d} (grind (default_tactic)) in
+    let valid = rank_position bs rs is m d k.element-value-3.value k.element-value-4.value
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    let step = place_next bs is m d (rank_start m bs (d - 1))
+        (grind (default_tactic)) (grind (default_tactic)) grind (grind (default_tactic)) refl in
+    grind (two-pow-le-two-pow (m - d) 11, default_tactic))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-ends {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-ends-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-ends k ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-bits.self-rank_indexes in
+    let m = k.max_bits.result in
+    let current = k.loop-num_bits.invariant.1 ok in
+    let total = k.loop-bits.invariant.4 ok 0 (grind (default_tactic)) grind in
+    grind (get_elem?-eq-get_or is 0 {n = 0}, rank_last bs m, lengths, two-pow-le-two-pow m 11, default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-assert!panic-else-deref-len-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-bits.self-rank_indexes in
+    let m = k.max_bits.result in
+    let current = k.loop-num_bits.invariant.1 ok in
+    let total = k.loop-bits.invariant.4 ok 0 (grind (default_tactic)) grind in
+    grind (get_elem?-eq-get_or is 0 {n = 0}, rank_last bs m, lengths, two-pow-le-two-pow m 11, default_tactic)
+
+initial_positions : (bs is : List ℕ) (m : ℕ) → Starts m bs is 0 → Offsets m bs is 0
+initial_positions bs is m initial j le = grind (initial j)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-init k =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-bits.self-rank_indexes in
+    let m = k.max_bits.result in
+    (grind (default_tactic), grind (two-pow-le-two-pow m 11, lengths, default_tactic),
+     λ ok. initial_positions bs is m (grind (k.loop-bits.invariant.4 ok, default_tactic)), λ valid j lt. grind)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let j = k.loop-symbol-2.symbol in
+    let codes = k.loop-num_bits.invariant.1 ok in
+    grind (codes.0.5 j, get_elem?-eq-get_or bs 0 {n = j}, default_tactic)
+
+-- The symbolic prefix determines the exact next free slot at every depth.
+counts_prefix : (bs : List ℕ) (d i j : ℕ) → i ≤ j →
+    literal_count d (take i bs) ≤ literal_count d (take j bs)
+counts_prefix [] d i j le = grind
+counts_prefix (v ∷ bs) d zero j le = grind
+counts_prefix (v ∷ bs) d (suc i) zero le = grind
+counts_prefix (v ∷ bs) d (suc i) (suc j) le = grind (counts_prefix bs d i j grind)
+
+counts_next : (bs : List ℕ) (d j : ℕ) → j < length bs →
+    literal_count d (take (suc j) bs) ≡ literal_count d (take j bs) + cond (eqb d (get_or bs j 0)) 1 0
+counts_next [] d j lt = grind
+counts_next (v ∷ bs) d zero lt = grind
+counts_next (v ∷ bs) d (suc j) lt = grind (counts_next bs d j grind)
+
+offset_next : (bs : List ℕ) (m d j : ℕ) → j < length bs →
+    offset_at m bs d (suc j) ≡ offset_at m bs d j + cond (eqb d (get_or bs j 0)) (block_size m d) 0
+offset_next bs m d j lt =
+    grind (counts_next bs d j lt, add-mul (literal_count d (take j bs)) 1 (block_size m d))
+
+offset_mono : (bs : List ℕ) (m d i j : ℕ) → i ≤ j → offset_at m bs d i ≤ offset_at m bs d j
+offset_mono bs m d i j le =
+    grind (mul-le-mul_right (block_size m d) (counts_prefix bs d i j le))
+
+offset_cap : (bs : List ℕ) (m d j : ℕ) → 0 < d → j ≤ length bs →
+    offset_at m bs d j ≤ rank_start m bs (d - 1)
+offset_cap bs m d j pos le =
+    grind (offset_mono bs m d j (length bs) le, rank_next bs m d pos, take_of_length-le)
+
+slot_limit : (bs : List ℕ) (m d j : ℕ) →
+    get_or bs j 0 ≡ d → 0 < d → j < length bs →
+    offset_at m bs d j + block_size m d ≤ measure_of (block_size m) bs
+slot_limit bs m d j same pos lt =
+    grind (offset_next bs m d j lt, offset_cap bs m d (suc j) pos grind,
+           rank_monotone bs m 0 (d - 1), rank_last bs m)
+
+offsets_more : (bs is : List ℕ) (m d j : ℕ) → j < length bs → get_or bs j 0 ≡ d →
+    d ≤ m → length is ≡ m + 1 → Offsets m bs is j →
+    Offsets m bs (set is d (get_or is d 0 + block_size m d)) (suc j)
+offsets_more bs is m d j lt same le len before e low =
+    grind (before e, get_or-set_same, get_or-set-ne, offset_next bs m e j lt)
+
+offsets_skip : (bs is : List ℕ) (m j : ℕ) → j < length bs → get_or bs j 0 ≡ 0 →
+    Offsets m bs is j → Offsets m bs is (suc j)
+offsets_skip bs is m j lt same before e low = grind (before e, offset_next bs m e j lt)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-then-bits_for_symbol-ne0-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-then-bits_for_symbol-ne0-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-add-deref_mut-then-bits_for_symbol-ne0-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-symbol-2.self-rank_indexes in
+    let m = k.max_bits.result in
+    let j = k.loop-symbol-2.symbol in
+    let d = k.element-value-4.value in
+    let cur = get_elem?-eq-get_or bs 0 {n = j} (grind (default_tactic)) in
+    let codes = k.loop-num_bits.invariant.1 ok in
+    let pre = k.loop-symbol-2.invariant.2 ok in
+    let size = slot_limit bs m d j (grind (default_tactic)) grind (grind (default_tactic)) in
+    grind (pre d, codes.0.5 j, two-pow-le-two-pow (m - d) 11, two-pow-le-two-pow m 11,
+           get_elem?-eq-get_or is 0 {n = d}, default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-3-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-3-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-check_bound-then-bits_for_symbol-ne0-3-allowed k bad ok =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-symbol-2.self-rank_indexes in
+    let m = k.max_bits.result in
+    let j = k.loop-symbol-2.symbol in
+    let d = k.element-value-4.value in
+    let cur = get_elem?-eq-get_or bs 0 {n = j} (grind (default_tactic)) in
+    let codes = k.loop-num_bits.invariant.1 ok in
+    let pre = k.loop-symbol-2.invariant.2 ok in
+    let size = slot_limit bs m d j (grind (default_tactic)) grind (grind (default_tactic)) in
+    grind (pre d, codes.0.5 j, two-pow-le-two-pow (m - d) 11, two-pow-le-two-pow m 11,
+           get_elem?-eq-get_or is 0 {n = d}, default_tactic)
+
+
+-- The ranges of two different symbols cannot overlap. Equal lengths use
+-- increasing prefixes, different lengths belong to disjoint ranks.
+separate_slots : (bs : List ℕ) (m i j e d x y : ℕ) →
+    i < j → j < length bs → get_or bs i 0 ≡ e → get_or bs j 0 ≡ d →
+    offset_at m bs e i ≤ x → x < offset_at m bs e i + block_size m e →
+    offset_at m bs d j ≤ y → y < offset_at m bs d j + block_size m d → x ≡ y → ⊥
+separate_slots bs m i j e d x y early lt wi wj lo hi next end eq =
+    let fst = offset_next bs m e i grind in
+    let snd = offset_next bs m d j lt in
+    let high_e = offset_cap bs m e (suc i) grind grind in
+    let high_d = offset_cap bs m d (suc j) grind grind in
+    grind (offset_mono bs m d (suc i) j early, rank_monotone bs m e (d - 1),
+        rank_monotone bs m d (e - 1))
+
+new_slot : (ds es : List HuffRow) (y j d : ℕ) (u v : HuffRow) →
+    let one = set ds y (record { symbol = j % 256; num_bits = u.num_bits; }) in
+    y < length ds → get_elem? one y ≡ Some v →
+    es ≡ set one y (record { symbol = v.symbol; num_bits = d; }) →
+    ((x : ℕ) → (x ≡ y → ⊥) → literal es x ≡ literal ds x)
+    × (literal es y).symbol ≡ j % 256 × (literal es y).num_bits ≡ d
+new_slot ds es y j d u v lt middle after =
+    let one = set ds y (record { symbol = j % 256; num_bits = u.num_bits; }) in
+    let by_index = get_elem?-eq-get_or one u {n = y} (grind (lengths)) in
+    ((λ x other. grind (get_or-set-ne)), grind (lengths, get_or-set_same), grind (lengths, get_or-set_same))
+
+fill_slot : (bs : List ℕ) (ds es : List HuffRow) (m j d base n : ℕ) →
+    Assigned m bs ds j → Interval ds base n j d →
+    j < length bs → get_or bs j 0 ≡ d → offset_at m bs d j ≡ base → n < block_size m d →
+    let y = base + n in
+    ((x : ℕ) → (x ≡ y → ⊥) → literal es x ≡ literal ds x) →
+    (literal es y).symbol ≡ j % 256 → (literal es y).num_bits ≡ d →
+    Assigned m bs es j × Interval es base (suc n) j d
+fill_slot bs ds es m j d base n done part lt eq pos bound other symbol bits =
+    ((λ i before x lo hi.
+        let e = get_or bs i 0 in
+        let neq = separate_slots bs m i j e d x (base + n) before lt refl eq lo hi grind grind in
+        grind (done i before x lo hi, other x neq)),
+     λ x lo hi. grind (part x, other x))
+
+finish_symbol : (bs : List ℕ) (ds : List HuffRow) (m j d : ℕ) →
+    Assigned m bs ds j → get_or bs j 0 ≡ d →
+    Interval ds (offset_at m bs d j) (block_size m d) j d →
+    Assigned m bs ds (suc j)
+finish_symbol bs ds m j d before eq complete i lt x lo hi =
+    grind (before i, complete x)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-init k =
+    (grind, λ ok. (k.loop-symbol-2.invariant.3 ok, λ x ge lt. grind))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-idx-preserved k =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-symbol-2.self-rank_indexes in
+    let m = k.max_bits.result in
+    let j = k.loop-symbol-2.symbol in
+    let d = k.element-value-4.value in
+    let base = k.element-value-5.value in
+    let n = k.loop-idx.idx in
+    let ds = k.loop-idx.self-decode in
+    let es = k.borrow-deref_mut-then-bits_for_symbol-ne0-3.new in
+    let y = base + n in
+    let changed = new_slot ds es y j d k.element-value-7.value k.element-value-8.value
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    (grind (lengths, default_tactic), λ ok.
+        let codes = k.loop-num_bits.invariant.1 ok in
+        let pre = k.loop-symbol-2.invariant.2 ok in
+        let widths = get_elem?-eq-get_or bs 0 {n = j} (grind (default_tactic)) in
+        let cur : get_or bs j 0 ≡ d = grind (default_tactic) in
+        let start : offset_at m bs d j ≡ base = grind (pre d, codes.0.5 j,
+            get_elem?-eq-get_or is 0 {n = d}, default_tactic) in
+        let fits : n < block_size m d = grind (two-pow-le-two-pow (m - d) 11, default_tactic) in
+        let partial = k.loop-idx.invariant.1 ok in
+        let step = fill_slot bs ds es m j d base n partial.0 partial.1 (grind (default_tactic)) cur start fits
+            changed.0 changed.1 changed.2 in
+        let next : (n + 1) % address_space k.target ≡ suc n = grind (default_tactic) in
+        grind only (step, next))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-loop-symbol-2-preserved k =
+    let bs = k.borrow-deref_mut-2.new in
+    let is = k.loop-symbol-2.self-rank_indexes in
+    let m = k.max_bits.result in
+    let j = k.loop-symbol-2.symbol in
+    let d = k.element-value-4.value in
+    let cur = get_elem?-eq-get_or bs 0 {n = j} (grind (default_tactic)) in
+    elim k.if-bits_for_symbol-ne0.branch [
+      | inl present ↦
+        (grind (lengths, default_tactic), grind (default_tactic), λ ok.
+            let codes = k.loop-num_bits.invariant.1 ok in
+            let pre = k.loop-symbol-2.invariant.2 ok in
+            let step = offsets_more bs is m d j (grind (default_tactic)) (grind (default_tactic))
+                (grind (codes.0.5 j, default_tactic)) grind pre in
+            let eq : k.if-bits_for_symbol-ne0.self-rank_indexes ≡
+                set is d (get_or is d 0 + block_size m d) =
+                    grind (two-pow-le-two-pow (m - d) 11, get_elem?-eq-get_or is 0 {n = d}, default_tactic) in
+            let next : (j + 1) % address_space k.target ≡ suc j = grind (default_tactic) in
+            (λ e le. grind only (step e le, eq, next)), λ ok.
+            let ds = present.loop-idx.self-decode in
+            let partial = present.loop-idx.invariant.1 ok in
+            let codes = k.loop-num_bits.invariant.1 ok in
+            let pre = k.loop-symbol-2.invariant.2 ok in
+            let start : offset_at m bs d j ≡ present.element-value-5.value =
+                grind (pre d, codes.0.5 j, get_elem?-eq-get_or is 0 {n = d}, default_tactic) in
+            let full : present.loop-idx.idx ≡ block_size m d =
+                grind (two-pow-le-two-pow (m - d) 11, default_tactic) in
+            let finish = finish_symbol bs ds m j d partial.0 (grind (default_tactic))
+                (grind only (start, full, partial.1)) in
+            let next : (j + 1) % address_space k.target ≡ suc j = grind (default_tactic) in
+            grind only (finish, present.self-decode-is, next))
+      | inr absent ↦
+        (grind, grind, λ ok.
+            let pre = k.loop-symbol-2.invariant.2 ok in
+            let step = offsets_skip bs is m j (grind (default_tactic)) (grind (default_tactic)) pre in
+            let next : (j + 1) % address_space k.target ≡ suc j = grind (default_tactic) in
+            (λ e le. grind only (step e le, absent.self-rank_indexes-is, next)), λ ok.
+            let ds = k.loop-symbol-2.self-decode in
+            let finish = finish_symbol bs ds m j 0 (k.loop-symbol-2.invariant.3 ok)
+                (grind (default_tactic)) (λ x lo hi. grind) in
+            let next : (j + 1) % address_space k.target ≡ suc j = grind (default_tactic) in
+            grind only (finish, absent.self-decode-is, next))
+    ]
+
+-- No dummy or stale entry survives a successful rebuild, even when
+-- resize reused all the storage. First cover one rank, then every rank.
+filled_rank : (bs : List ℕ) (ds : List HuffRow) (m d x j : ℕ) →
+    Assigned m bs ds (length bs) → j ≤ length bs →
+    rank_start m bs d ≤ x → x < offset_at m bs d j → (literal ds x).num_bits ≡ d
+filled_rank bs ds m d x zero done le lo hi = grind
+filled_rank bs ds m d x (suc j) done le lo hi =
+    let earlier = filled_rank bs ds m d x j done grind lo in
+    let here = done j le x in
+    grind (offset_next bs m d j le, here, earlier)
+
+all_ranks : (bs : List ℕ) (ds : List HuffRow) (m d x : ℕ) →
+    Assigned m bs ds (length bs) → d ≤ m →
+    rank_start m bs d ≤ x → x < rank_start m bs 0 →
+    0 < (literal ds x).num_bits × (literal ds x).num_bits ≤ m
+all_ranks bs ds m zero x done le lo hi = grind
+all_ranks bs ds m (suc d) x done le lo hi =
+    let next = filled_rank bs ds m (suc d) x (length bs) done grind lo in
+    let lower = all_ranks bs ds m d x done grind in
+    grind (next, lower, rank_next bs m (suc d), take_of_length-le)
+
+complete_book : (ws bs rs is : List ℕ) (ds : List HuffRow) (m : ℕ) →
+    CodeBook ws m bs rs → Offsets m bs is (length bs) →
+    length ds ≡ 2 ^ m → Assigned m bs ds (length bs) →
+    Canonical m bs ds
+complete_book ws bs rs is ds m book final len done =
+    (len, done, λ x lt. all_ranks bs ds m m x done grind
+        (grind (rank_first bs m book.0.5)) (grind (rank_last bs m)))
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-clause-entries {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-clause-entries-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-clause-entries k valid ok =
+    let ws = k.args.self.old.weights in
+    let m = k.max_bits.result in
+    let bs = k.borrow-deref_mut-2.new in
+    let rs = k.loop-num_bits.self-bit_ranks in
+    let is = k.loop-symbol-2.self-rank_indexes in
+    let ds = k.loop-symbol-2.self-decode in
+    let counts = k.loop-num_bits.invariant.1 valid in
+    let book : CodeBook ws m bs rs = grind (default_tactic) in
+    let eq : k.loop-symbol-2.symbol ≡ length bs = grind in
+    let offsets : Offsets m bs is (length bs) = grind only (eq, k.loop-symbol-2.invariant.2 valid) in
+    let done : Assigned m bs ds (length bs) = λ j lt. k.loop-symbol-2.invariant.3 valid j (grind only (eq, lt)) in
+    let all = complete_book ws bs rs is ds m book offsets grind done in
+    grind only (book, offsets, all, k.end-self)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-w-gt11-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-w-gt11-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-w-gt11-clause-failure k valid e same =
+    let ws = k.args.self.old.weights in
+    let m = k.args.self.old.max_num_bits in
+    let bs = k.borrow-resize.new in
+    let cleared : ClearedBits ws bs = (grind (default_tactic, lengths),
+        zero_store k.borrow-clear.new bs (k.len.result + 1) k.clear.ensures.empties k.resize.ensures.value) in
+    let problem : RejectedSizes ws m bs m
+        (weight_types.decoding-errors-HuffmanTableError.WeightBiggerThanMaxNumBits k.in-Some.field-0.now) =
+        invalid_weight
+        k.borrow-next.new k.in-Some.field-0.now k.loop-w.weight_sum (grind (default_tactic)) grind cleared in
+    grind only (problem, k.end-self, same)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-weight_sum-eq0-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-weight_sum-eq0-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-weight_sum-eq0-clause-failure k valid e same =
+    let ws = k.args.self.old.weights in
+    let m = k.args.self.old.max_num_bits in
+    let bs = k.borrow-resize.new in
+    let cleared : ClearedBits ws bs = (grind (default_tactic, lengths),
+        zero_store k.borrow-clear.new bs (k.len.result + 1) k.clear.ensures.empties k.resize.ensures.value) in
+    let n = k.loop-w.weight_sum in
+    let sum = final_sum ws n (grind (default_tactic)) in
+    let problem : RejectedSizes ws m bs m
+        weight_types.decoding-errors-HuffmanTableError.MissingWeights =
+        absent_weights sum.1 grind cleared in
+    grind only (problem, k.end-self, same)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-not-is_power_of_two-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-not-is_power_of_two-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-not-is_power_of_two-clause-failure k valid e same =
+    let ws = k.args.self.old.weights in
+    let m = k.args.self.old.max_num_bits in
+    let bs = k.borrow-resize.new in
+    let cleared : ClearedBits ws bs = (grind (default_tactic, lengths),
+        zero_store k.borrow-clear.new bs (k.len.result + 1) k.clear.ensures.empties k.resize.ensures.value) in
+    let n = k.loop-w.weight_sum in
+    let sum = final_sum ws n (grind (default_tactic)) in
+    let range = bit_range n k.max_bits.result grind grind grind in
+    let problem : RejectedSizes ws m bs m
+        (weight_types.decoding-errors-HuffmanTableError.LeftoverIsNotAPowerOf2 k.left_over.result) =
+        incomplete_tree
+        k.max_bits.result k.left_over.result grind grind
+        (λ r eq. grind (default_tactic)) cleared in
+    grind only (problem, k.end-self, same)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-max_bits-gt11-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-max_bits-gt11-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-returns-then-max_bits-gt11-clause-failure k valid e same =
+    let ws = k.args.self.old.weights in
+    let m = k.max_bits.result in
+    let bs = k.loop-symbol.self-bits in
+    let complete = complete_sizes ws bs m k.last_weight.result grind grind grind grind grind grind in
+    let problem : RejectedSizes ws k.args.self.old.max_num_bits k.borrow-deref_mut-2.new m
+        (weight_types.decoding-errors-HuffmanTableError.MaxBitsTooHigh m) =
+        too_many_bits m (grind (default_tactic)) grind in
+    grind only (problem, k.end-self, same)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-build_decoder-returns-in_err-build_table_from_weights-clause-rejected {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-build_decoder-returns-in_err-build_table_from_weights-clause-rejected-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-build_decoder-returns-in_err-build_table_from_weights-clause-rejected k fit e err =
+    (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+     inr (k.in_ok-bytes_used.field-0, grind (default_tactic), grind (default_tactic)))

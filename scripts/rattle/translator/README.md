@@ -812,6 +812,8 @@ python3 -B audit/ruzstd_huffman.py "$probe" --gdb gdb
 
 This client checks the [upstream readers and state updates](audit/ruzstd_huffman/ruzstd/Contracts.rt.in), including both interleaved endings, zero-bit state transitions, truncated nibbles, warm starts and the effects of errors on the next call. The [model](audit/ruzstd_huffman_cases.py) sorts code lengths and symbols, rebuilds the lookup table and predicts the state after each reverse read. In the temporary Rattle source, a named borrow lets the termination measure count weights independently of the FSE table borrow. A second build retains the original field expressions with aligned line numbers. The audit requires identical optimized executables and test harnesses. It also installs these contracts through the full frame comparison.
 
+The [canonical table proof](audit/ruzstd_huffman/ruzstd/specs/Lib.antt) covers weight validation, calculation of the last weight, the rank counters and the complete canonical intervals. Each reachable lookup entry has a positive width bounded by the table depth. Symbol indices are narrowed modulo 256 exactly as in the upstream decoder. The construction and public builder have separate error and scratch-state postconditions.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

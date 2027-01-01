@@ -1,3 +1,5 @@
+from Rattle.ruzstd.specs use Assigned, Interval, Counting, CodeSizes, CodeBook, Starts, Offsets
+from Rattle.ruzstd.specs use Weighing, weight_sum, weight_size, Completes, Depths, InRange, WidthOf
 from native.List use length
 from Prim.Native.Nat use ◌%◌
 from RattleIntegers.Integer use pos as int_of_nat
@@ -29,4 +31,42 @@ huff0-huff0_decoder-impl-HuffmanTable-read_weights = record {
     loop-idx = λ k.
         length k.self.old.weights ≡ k.num_weights × k.bits_read ≡ 8 + 4 * k.idx
         × PackedWeights k.weights_raw.now k.self.old.weights k.idx;
+}
+
+abbrev pub huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights {𝓁} :
+    given.huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights-given {𝓁, _}
+huff0-huff0_decoder-impl-HuffmanTable-build_table_from_weights = record {
+    loop-w = λ k.
+        let ws = k.args.self.old.weights in
+        Weighing ws k.w-iterator k.weight_sum
+        × k.weight_sum + 1024 * length k.w-iterator ≤ 1024 * length ws;
+    loop-symbol = λ k.
+        let ws = k.args.self.old.weights in let bs = k.self.old.bits in let m = k.max_bits in
+        length bs ≡ length ws + 1 ×
+        (length ws ≤ 257 → Completes ws m × m ≤ 19 × k.last_weight ≡ WidthOf ws m
+         × k.last_weight ≤ m × Depths ws m bs k.symbol);
+    loop-num_bits = λ k.
+        let m = k.max_bits in
+        length k.self.old.bit_ranks ≡ m + 1 ×
+        (length k.args.self.old.weights ≤ 257 →
+         CodeSizes k.args.self.old.weights m k.self.old.bits
+         × Counting k.self.old.bits k.num_bits-iterator k.self.old.bit_ranks
+         × InRange k.num_bits-iterator m × length k.num_bits-iterator ≤ 258
+         × InRange k.self.old.bit_ranks (258 - length k.num_bits-iterator));
+    loop-bits = λ k.
+        k.bits-iterator.start ≡ 1 × 1 ≤ k.bits-iterator.end × k.bits-iterator.end ≤ k.max_bits + 1
+        × length k.self.old.rank_indexes ≡ k.max_bits + 1
+        × (length k.args.self.old.weights ≤ 257 →
+            Starts k.max_bits k.self.old.bits k.self.old.rank_indexes (k.bits-iterator.end - 1));
+    loop-symbol-2 = λ k.
+        let t = k.self.old in let m = k.max_bits in
+        length t.rank_indexes ≡ m + 1 × length t.decode ≡ 2 ^ m ×
+        (length k.args.self.old.weights ≤ 257 → Offsets m t.bits t.rank_indexes k.symbol)
+        × (length k.args.self.old.weights ≤ 257 → Assigned m t.bits t.decode k.symbol);
+    loop-idx = λ k.
+        let t = k.self.old in
+        length t.decode ≡ 2 ^ k.max_bits
+        × (length k.args.self.old.weights ≤ 257 →
+            Assigned k.max_bits t.bits t.decode k.symbol
+            × Interval t.decode k.base_idx k.idx k.symbol k.bits_for_symbol);
 }

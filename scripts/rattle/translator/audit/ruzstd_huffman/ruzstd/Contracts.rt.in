@@ -146,3 +146,47 @@
             specs.WeightError (drop 1 source.now) h self.old.fse_table self.old.weights
                 self.new.fse_table self.new.weights e
         }
+
+// build_table_from_weights
+        total_if { length self.old.weights ≤ 257 }
+        panics_only_if { length self.old.weights ≤ 257 → ⊥ }
+        ensures fixed { self.new.weights ≡ self.old.weights × self.new.fse_table ≡ self.old.fse_table }
+        ensures shape {
+            length self.old.weights ≤ 257 → result ≡ Ok tt →
+            let t = self.new in let m = t.max_num_bits in
+            0 < m × m ≤ 11 × length t.decode ≡ 2 ^ m × length t.bits ≡ length t.weights + 1
+            × length t.bit_ranks ≡ m + 1 × length t.rank_indexes ≡ m + 1
+        }
+        ensures early {
+            length self.old.weights ≤ 257 → (e : _) → result ≡ Err e →
+            self.new.decode ≡ self.old.decode × self.new.bit_ranks ≡ self.old.bit_ranks
+            × self.new.rank_indexes ≡ self.old.rank_indexes
+        }
+        ensures entries {
+            length self.old.weights ≤ 257 → result ≡ Ok tt →
+            let t = self.new in let m = t.max_num_bits in
+            specs.CodeBook t.weights m t.bits t.bit_ranks
+            × specs.Offsets m t.bits t.rank_indexes (length t.bits)
+            × specs.Canonical m t.bits t.decode
+        }
+        ensures failure {
+            length self.old.weights ≤ 257 → (e : _) → result ≡ Err e →
+            specs.RejectedSizes self.old.weights self.old.max_num_bits self.new.bits self.new.max_num_bits e
+        }
+
+// build_decoder
+        total_if { 8 * length source.now < 2 ^ usize_bits }
+        panics_only_if { 8 * length source.now < 2 ^ usize_bits → ⊥ }
+        ensures alphabet { self.new.fse_table.max_symbol ≡ self.old.fse_table.max_symbol }
+        ensures decoded {
+            8 * length source.now < 2 ^ usize_bits → (n : ℕ) → result ≡ Ok n →
+            specs.WeightsRead source.now self.old.fse_table self.new n × specs.HuffBuilt self.new
+        }
+        ensures rejected {
+            8 * length source.now < 2 ^ usize_bits → (e : _) → result ≡ Err e →
+            let t = self.new in let old = self.old in
+            length t.decode ≡ 0 × t.rank_indexes ≡ old.rank_indexes × t.bit_ranks ≡ old.bit_ranks
+            × (specs.WeightsRejected source.now old t e ⊎
+                ((n : ℕ) × specs.WeightsRead source.now old.fse_table t n
+                    × specs.RejectedSizes t.weights old.max_num_bits t.bits t.max_num_bits e))
+        }
