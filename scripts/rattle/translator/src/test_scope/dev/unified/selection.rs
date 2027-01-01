@@ -92,11 +92,14 @@ impl Selection {
     pub(super) fn verify(&self, expected: &Value, got: &Value) -> Result<()> {
         if let Self::Helper { index, .. } = self {
             ensure!(
-                *got == additional_test(expected, *index)?,
+                scripts::equivalent(&additional_test(expected, *index)?, got)?,
                 "shared test helper changed another unit, edge, root or feature"
             );
         } else {
-            ensure!(got == expected, "shared test dependency has different inputs after direct feature selection");
+            ensure!(
+                scripts::equivalent(expected, got)?,
+                "shared test dependency has different inputs after direct feature selection"
+            );
         }
         Ok(())
     }

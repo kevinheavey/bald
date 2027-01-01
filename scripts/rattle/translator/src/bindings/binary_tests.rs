@@ -134,6 +134,8 @@ fn check_selected_binaries_and_refuse_unreviewed_test_uses() -> Result<()> {
     assert!(checks.get("shared_records").is_none());
     assert!(!projected.allowed.contains("unselected"));
     assert!(projected.refused["reject_direct"].contains("arbitrary"));
+    assert_eq!(projected.report["direct_refusals"], json!(projected.refused));
+    assert!(projected.report["bindings"]["consumers"].get("reject_direct").is_none());
     assert!(projected.report["forwarded_refusals"]["reject_indirect"].is_string());
     assert_eq!(projected.report["bindings"]["forwarded_consumers"]["indirect"]["uses"], json!(["getppid", "getuid"]));
     let mut labels = BTreeMap::from([(API.into(), projected.label.clone())]);

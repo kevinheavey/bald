@@ -1,5 +1,67 @@
 use super::*;
 use std::fs;
+
+#[test]
+fn script_order_preserves_all_edges_and_host_inputs() -> Result<()> {
+    let build = |feature: &str| json!({"mode":"build","platform":null,"target":{"kind":["custom-build"]},"pkg_id":"both","features":[feature],"dependencies":[]});
+    let run = |platform: Value, index: usize| json!({"mode":"run-custom-build","platform":platform,"pkg_id":"both","dependencies":[{"index":index,"name":"script","public":false}]});
+    let graph = |a, b| json!({"units":[a,b,run(json!(TARGET),0),run(Value::Null,1)],"roots":[2,3]});
+    let first = graph(build("wide"), build("host"));
+    let mut next = graph(build("host"), build("wide"));
+    assert!(!scripts::equivalent(&first, &next)?);
+    next["units"][2]["dependencies"][0]["index"] = json!(1);
+    next["units"][3]["dependencies"][0]["index"] = json!(0);
+    assert!(scripts::equivalent(&first, &next)?);
+    for (pointer, value) in [
+        ("/units/2/dependencies/0/public", json!(true)),
+        ("/units/3/dependencies/0/index", json!(1)),
+        ("/units/1/features", json!(["other"])),
+        ("/units/0/pkg_id", json!("unrelated")),
+        ("/units/0/target/kind", json!(["lib"])),
+        ("/roots/0", json!(0)),
+    ] {
+        let mut different = next.clone();
+        *different.pointer_mut(pointer).unwrap() = value;
+        assert!(!scripts::equivalent(&first, &different)?, "{pointer}");
+    }
+    Ok(())
+}
+
+#[test]
+fn match_every_host_and_target_script_in_the_private_check() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    // Even the parent path can contain a target triple.
+    let dir = tmp.path().join(TARGET).join("private");
+    let id = "path+file:///dependency#1.0.0";
+    let lib = json!({"pkg_id":id,"features":["extra"]});
+    let unit = |p: Value| json!({"pkg_id":id,"mode":"run-custom-build","target":{"kind":["custom-build"]},"platform":p,"features":["extra"]});
+    let graph = json!({"units":[unit(Value::Null),unit(json!(TARGET))]});
+    let event = |base: &Path, tag: &str| -> Result<Value> {
+        let path = base.join("release/build/dependency").join(tag).join("out");
+        fs::create_dir_all(&path)?;
+        Ok(json!({"reason":"build-script-executed","package_id":id,"out_dir":path}))
+    };
+    let host = event(&dir, "host")?;
+    let target = event(&dir.join(TARGET), "target")?;
+    let read = |g: &Value, events: &[&Value]| {
+        let bytes = events.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+        scripts::select(g, &lib, &dir, bytes.as_bytes())
+    };
+    assert_eq!(read(&graph, &[&host, &target])?, (target.clone(), 1));
+    assert_eq!(read(&graph, &[&target, &host])?, (target.clone(), 1));
+    let single = json!({"units":[unit(json!(TARGET))]});
+    assert_eq!(read(&single, &[&target])?, (target.clone(), 0));
+    assert!(read(&single, &[&target, &host]).is_err());
+    assert!(read(&graph, &[&target]).is_err());
+    assert!(read(&graph, &[&host]).is_err());
+    assert!(read(&graph, &[&target, &target]).is_err());
+    assert!(read(&graph, &[&target, &event(&dir.join(TARGET), "duplicate")?]).is_err());
+    assert!(read(&graph, &[&target, &event(&dir.join("other-triple"), "wrong")?]).is_err());
+    assert!(read(&graph, &[&target, &event(tmp.path(), "foreign")?]).is_err());
+    assert!(read(&json!({"units":[unit(json!(TARGET)),unit(json!(TARGET))]}), &[&target]).is_err());
+    Ok(())
+}
+
 #[test]
 fn workspace_must_reproduce_only_the_required_feature_changes() -> Result<()> {
     use crate::resolve::Resolver;
@@ -7,12 +69,12 @@ fn workspace_must_reproduce_only_the_required_feature_changes() -> Result<()> {
     let root = temp.path();
     fs::write(
         root.join("Cargo.toml"),
-        "[workspace]\nresolver='3'\nmembers=['app','common','fixture','user','support']\n",
+        "[workspace]\nresolver='3'\nmembers=['app','common','fixture','user','support','via']\n",
     )?;
     for (name, manifest, lib) in [
         (
             "app",
-            "[dependencies]\ncommon={path='../common'}\n[dev-dependencies]\nfixture={path='../fixture'}",
+            "[dependencies]\ncommon={path='../common'}\nvia={path='../via'}\n[dev-dependencies]\nfixture={path='../fixture'}",
             "pub fn value(v:common::Value)->u32{v.0} #[test] fn verify(){assert_eq!(value(fixture::give()),2)}",
         ),
         (
@@ -26,6 +88,7 @@ fn workspace_must_reproduce_only_the_required_feature_changes() -> Result<()> {
             "pub fn give()->common::Value{common::Value(common::CHOICE+support::ZERO)}",
         ),
         ("support", "[features]\nother=[]", "pub const ZERO:u32=0;"),
+        ("via", "", ""),
         ("user", "[dependencies]\napp={path='../app'}\ncommon={path='../common',features=['wide']}", "pub fn run(){}"),
     ] {
         let dir = root.join(name);
@@ -109,6 +172,55 @@ fn workspace_must_reproduce_only_the_required_feature_changes() -> Result<()> {
     let captured = &evidence["workspace_unification"]["shared"]["common"]["build_script"];
     assert_eq!(captured["cfgs"], json!(["wider"]));
     assert_eq!(captured, &crate::script::build_inputs(&scripts["common"])?["build_script"]);
+    assert_eq!(evidence["workspace_unification"]["shared"]["common"]["host_script_outputs"], 0);
+    let as_host = |package: &str| -> Result<Graph> {
+        let manifest = root.join(package).join("Cargo.toml");
+        let original = fs::read_to_string(&manifest)?;
+        fs::write(
+            &manifest,
+            format!("{original}\n[build-dependencies]\ncommon={{path='../common',features=['more']}}\n"),
+        )?;
+        fs::write(root.join(package).join("build.rs"), "fn main(){assert_eq!(common::CHOICE,1);}")?;
+        lock()?;
+        let mut selected = load("user")?;
+        let build = crate::script::collect(
+            root,
+            &mut selected,
+            &["user".into()],
+            false,
+            &[
+                "--release".into(),
+                "--target-dir".into(),
+                root.join(format!("dual-{package}")).to_str().unwrap().to_owned(),
+            ],
+        )?;
+        assert_eq!(build["successful"], true);
+        Ok(selected)
+    };
+    let reset = |package: &str| -> Result<()> {
+        let manifest = root.join(package).join("Cargo.toml");
+        let updated = fs::read_to_string(&manifest)?;
+        fs::write(&manifest, updated.split_once("\n[build-dependencies]").unwrap().0)?;
+        fs::remove_file(root.join(package).join("build.rs"))?;
+        lock()
+    };
+    // A direct common/wide request on a package with both dependency
+    // kinds would also widen the host. The check must still refuse it.
+    let direct = as_host("app")?;
+    let err = Resolver::new(&direct)?.supply_tests("app", &direct["app"]).unwrap_err();
+    ensure!(format!("{err:#}").contains("different inputs after direct feature selection"), "{err:#}");
+    reset("app")?;
+    // With an indirect host edge, Cargo leaves the host alone and
+    // permutes the two build-script compiler units.
+    let selected = as_host("via")?;
+    let dual = Resolver::new(&selected)?;
+    assert!(dual.supply_tests("app", &selected["app"])?);
+    dual.check_lints("app", &selected["app"], &selected["app"].src, true)?;
+    let both = dual.test_evidence(&selected["app"])?.unwrap();
+    let matched = &both["workspace_unification"]["shared"]["common"];
+    assert_eq!(matched["host_script_outputs"], 1);
+    assert_eq!(matched["build_script"], *captured);
+    reset("via")?;
     let mut stale = scripts.clone();
     stale.get_mut("common").unwrap().script.as_mut().unwrap().cfgs.clear();
     let err = Resolver::new(&stale)?.supply_tests("app", &stale["app"]).unwrap_err();

@@ -444,7 +444,7 @@ fn capture_graph(
     let (checked, unification) = if let Some(alignment) = &alignment {
         let first = validate(&build.join("isolated"), &[])?;
         let next = validate(&build.join("unified"), &alignment.flags())?;
-        let evidence = alignment.evidence(&first, &next, selected)?;
+        let evidence = alignment.evidence(&first, &next, selected, build)?;
         (next, Some(evidence))
     } else {
         (validate(build, &[])?, None)
