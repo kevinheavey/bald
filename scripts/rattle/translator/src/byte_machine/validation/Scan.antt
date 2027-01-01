@@ -12,18 +12,19 @@ finished {xs} {s} (front, rest, cp, valid, concat, live, state) end =
   let same : xs ≡ front = concat ∙ ap (λ ys. front ++ ys) nil ∙ append-nil front in
   subst IsUtf8 (sym same) valid
 
-pub clean : {xs : List ℕ} {s : ℕ} → IsUtf8 xs → s ≡ @accept@ → Seen xs s
+abbrev pub clean : {xs : List ℕ} {s : ℕ} → IsUtf8 xs → s ≡ @accept@ → Seen xs s
 clean {xs} {s} valid end = (xs, [], 0, valid, sym (append-nil xs), inl end, inl (end, refl))
 
-pub begin : Seen [] @accept@
+abbrev pub begin : Seen [] @accept@
 begin = clean utf8_empty refl
 
-pub scan_byte {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+pub track {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
     → b < 256
     → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
     → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
-    → Seen xs s → t ≢ @reject@ → Seen (xs ++ [ b ]) t
-scan_byte {xs} {s} b k t bound class target (front, partial, cp, valid, concat, live, state) not_bad =
+    → (prev : Seen xs s) → t ≢ @reject@ → (next : Seen (xs ++ [ b ]) t)
+    × ((t ≢ @accept@) → (next.0 ≡ prev.0) × (next.1 ≡ prev.1 ++ [ b ]))
+track {xs} {s} b k t bound class target (front, partial, cp, valid, concat, live, state) not_bad =
     let classes = private.@prefix@@classes@-value {𝓁} in
     let table = (private.@prefix@@table@-value {𝓁}).now in
     let d = cond (eqb s @accept@) (lead k b) (extend cp b) in
@@ -37,10 +38,18 @@ scan_byte {xs} {s} b k t bound class target (front, partial, cp, valid, concat, 
         | inl end ↦
             let text = later.0 end in
             let suffix = subst IsUtf8 (sym text.1) (utf8_encode d text.0) in
-            clean (subst IsUtf8 (sym joined) (utf8_append valid suffix)) end
+            (clean (subst IsUtf8 (sym joined) (utf8_append valid suffix)) end, λ h. absurd (h end))
         | inr open_state ↦
-            (front, partial ++ [ b ], d, valid, joined, law.1 not_bad, inr (later.1 open_state not_bad))
+            ((front, partial ++ [ b ], d, valid, joined, law.1 not_bad, inr (later.1 open_state not_bad)), λ _. (refl, refl))
     ]
+
+pub scan_byte {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → Seen xs s → t ≢ @reject@ → Seen (xs ++ [ b ]) t
+scan_byte {xs} {s} b k t bound class target input good =
+    (track {𝓁} b k t bound class target input good).0
 
 pub boundary {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
     → b < 256

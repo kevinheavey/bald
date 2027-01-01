@@ -1,0 +1,294 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Prefix cancellation and the byte spelling lemma are adapted from
+-- Rattle library/core/proofs/Values/Text/Utf8Error.antt. The witness,
+-- transition checks and error placement below concern the input DFA.
+
+from RattleGenerated.Prelude use ThisTarget
+mod ByteFault ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Text.Utf8 use
+    HasBytes, first_once, first_out, spelled_out, utf8_after
+from Rattle.core.specs.Text.Str use highest_after, lowest_after
+from Rattle.core.specs.Text.Utf8Error use BeginsCharacter, IsErrorLen, IsError, IsLongestValid
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsScalar, HasNo, IsFirst, IsUtf8, byte_at, encode, encode_all
+from native.Bool use eqb, ltb, leb
+from native.List use drop, length, lengths, take, take-add, take-append-drop, take-take, take_left,
+    take-append_of_le, take_of_length-le, length-append, length-take_of_le, drop_left
+from std.Bool use cond, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.@crate@.specs.ByteMachine use Low, High, Grows, Read, Open, Seen, ValidTo
+from Rattle.@crate@.specs.ByteMachine use Band, Mid, More
+from Rattle.@crate@.crate.proofs.ByteMachine use track, selected
+use Rattle.@crate@.crate.contracts as private
+from native.List use get_elem?, get_or
+from native.Bool use all_below, of_all_below
+from std.Bool use Bool, ◌&&◌, ◌||◌
+
+-- A legal prefix must have the leading and continuation bytes of a
+-- genuine scalar. Use the standard library's spelling relation.
+begins_out : (bytes : List ℕ) (it : BeginsCharacter bytes)
+    → let whole = bytes ++ it.1 in
+      HasBytes it.0 (byte_at whole 0) (byte_at whole 1) (byte_at whole 2) (byte_at whole 3)
+begins_out bytes it =
+    spelled_out (first_out it.0 [] (it.2, sym it.3 ∙ sym (append-nil (encode it.0))))
+
+first_byte : (a : ℕ) → BeginsCharacter [ a ] → (a < 128) ⊎ (194 ≤ a × a ≤ 244)
+first_byte a h = grind only (h.2, begins_out [ a ] h)
+
+second_byte : (a b : ℕ) → BeginsCharacter [ a, b ] → lowest_after a ≤ b × b ≤ highest_after a
+second_byte a b h = grind only (h.2, ap length h.3, begins_out [ a, b ] h)
+
+continuation : (xs : List ℕ) (b : ℕ) → 0 < length xs → BeginsCharacter (xs ++ [ b ]) → 128 ≤ b × b < 192
+continuation [] _ nz _ = absurd (omega only nz)
+continuation [ a ] b _ h = grind_qf only (second_byte a b h)
+continuation [ a, b ] c _ h = grind only (h.2, ap length h.3, begins_out [ a, b, c ] h)
+continuation [ a, b, c ] d _ h = grind only (h.2, ap length h.3, begins_out [ a, b, c, d ] h)
+continuation (a ∷ b ∷ c ∷ d ∷ rest) e _ h =
+    absurd (grind only (ap length h.3, lengths))
+
+-- Every unfinished state has a *nonempty* valid completion.  Thus
+-- a whole character cannot already be contained in its partial bytes.
+abbrev Proper : List ℕ → Type 0
+Proper xs = (c : ℕ) × (extra : List ℕ) × IsScalar c × (encode c ≡ xs ++ extra) × 0 < length extra
+
+extendible : {xs : List ℕ} {s c : ℕ} → Read xs s c → Proper xs
+extendible {xs} {s} {c} status =
+  elim status [
+    | inl ready ↦ (0, [ 0 ], inl (omega), ap (λ ys. ys ++ [ 0 ]) (sym ready.1), omega)
+    | inr active ↦ elim active [
+        | inl z ↦
+            let ok = z.1 128 (omega) (omega) in
+            (Grows c 128, [ 128 ], ok.0, sym ok.1, omega)
+        | inr more ↦ elim more [
+            | inl p ↦
+                let b = Low s in
+                let ok = p.1 b (omega) (grind_qf only p.0) 128 (omega) (omega) in
+                (Grows (Grows c b) 128, [ b, 128 ], ok.0,
+                  sym ok.1 ∙ append_assoc xs [ b ] [ 128 ], omega)
+            | inr p ↦
+                let b = Low s in
+                let ok = p.1 b (omega) (grind_qf only p.0) 128 (omega) (omega) 128 (omega) (omega) in
+                (Grows (Grows (Grows c b) 128) 128, [ b, 128, 128 ], ok.0,
+                  sym ok.1 ∙ append_assoc (xs ++ [ b ]) [ 128 ] [ 128 ] ∙ append_assoc xs [ b ] [ 128, 128 ], omega)
+        ]
+    ]
+  ]
+
+unfinished : (xs : List ℕ) → Proper xs → HasNo IsFirst xs
+unfinished xs (other, extra, h, out, plus) c rest first =
+    let same = first_once {text = xs ++ extra} c other (rest ++ extra) []
+        (first.0, ap (λ ys. ys ++ extra) first.1 ∙ append_assoc (encode c) rest extra)
+        (h, sym out ∙ sym (append-nil (encode other))) in
+    absurd (omega only (ap length same.1, length-append rest extra, plus))
+
+-- Either a complete first character would have fit before b,
+-- or it would have provided a legal continuation including b.
+blocked : (xs : List ℕ) (b : ℕ) (later : List ℕ)
+    → Proper xs → ¬ (BeginsCharacter (xs ++ [ b ]))
+    → HasNo IsFirst (xs ++ (b ∷ later))
+blocked xs b later proper bad c rest first =
+    let n = length (encode c) in
+    let prefix = xs ++ [ b ] in
+    let k = length prefix in
+    let ways : n ≤ length xs ⊎ k ≤ n = omega only (length-append xs [ b ]) in
+    elim ways [
+      | inl fits ↦
+        let front : take n xs ≡ encode c =
+          sym (take-append_of_le n xs (b ∷ later) fits) ∙ ap (take n) first.1 ∙ take_left (encode c) rest in
+        unfinished xs proper c (drop n xs)
+          (first.0, sym (take-append-drop n xs) ∙ ap (λ bs. bs ++ drop n xs) front)
+      | inr inside ↦
+        let same : take k (encode c) ≡ prefix =
+          sym (take-append_of_le k (encode c) rest inside) ∙ ap (take k) (sym first.1)
+            ∙ ap (take k) (sym (append_assoc xs [ b ] later)) ∙ take_left prefix later in
+        bad (c, drop k (encode c), first.0,
+          sym (take-append-drop k (encode c)) ∙ ap (λ ys. ys ++ drop k (encode c)) same)
+    ]
+
+shorten : (n : ℕ) {xs : List ℕ} → BeginsCharacter xs → BeginsCharacter (take n xs)
+shorten n {xs} (c, extra, ok, h) =
+    (c, drop n xs ++ extra, ok,
+       h ∙ ap (λ ys. ys ++ extra) (sym (take-append-drop n xs)) ∙ append_assoc (take n xs) (drop n xs) extra)
+
+stopped : (xs : List ℕ) (b : ℕ) (later : List ℕ) (n : ℕ)
+    → Proper xs → ¬ (BeginsCharacter (xs ++ [ b ]))
+    → 1 ≤ n → length xs ≤ n → ((n ≡ 1) ⊎ (n ≡ length xs))
+    → IsErrorLen (xs ++ (b ∷ later)) (some n)
+stopped xs b later n proper bad pos low size =
+    let rest = xs ++ (b ∷ later) in
+    let fits : n ≤ length rest = grind_qf only (size, length-append xs (b ∷ later)) in
+    let prefix = xs ++ [ b ] in
+    let k = length prefix in
+    let parts : take k (take (n + 1) rest) ≡ prefix =
+        take-take k (n + 1) rest
+        ∙ ap (λ j. take j rest) (grind only (length-append xs [ b ], low))
+        ∙ ap (take k) (sym (append_assoc xs [ b ] later))
+        ∙ take_left prefix later in
+    (pos, fits, elim size [
+      | inl one ↦ inl one
+      | inr same ↦ inr (subst BeginsCharacter (sym (ap (λ j. take j rest) same ∙ take_left xs (b ∷ later)))
+                        (proper.0, proper.1, proper.2, proper.3))
+    ], λ h. bad (subst BeginsCharacter parts (shorten k h)))
+
+-- A valid prefix can be cancelled before considering the next scalar.
+cancel : (cs rest : List ℕ) → AreScalars cs → IsUtf8 (encode_all cs ++ rest) → IsUtf8 rest
+cancel [] _ _ whole = whole
+cancel (c ∷ cs) rest h whole =
+    cancel cs rest h.1 (utf8_after c (encode_all cs ++ rest)
+      (h.0, append_assoc (encode c) (encode_all cs) rest) whole)
+
+starts : (front rest : List ℕ) → IsUtf8 front → 0 < length front
+    → (c : ℕ) × (suffix : List ℕ) × IsFirst (front ++ rest) c suffix
+starts _ _ ([], _, empty) pos = absurd (grind only (ap length empty, pos))
+starts _ rest (c ∷ cs, h, eq) _ = (c, encode_all cs ++ rest,
+    (h.0, ap (λ bytes. bytes ++ rest) eq ∙ append_assoc (encode c) (encode_all cs) rest))
+
+longest : (xs : List ℕ) (n : ℕ) → ValidTo xs n → HasNo IsFirst (drop n xs) → IsLongestValid xs n
+longest xs n (fits, valid) stopped_here =
+    (fits, valid, λ m more inside ok.
+      let rest = drop n xs in
+      let piece = take (m - n) rest in
+      let sum : m ≡ n + (m - n) = omega only more in
+      let joined : take m xs ≡ encode_all valid.0 ++ piece =
+        ap (λ k. take k xs) sum ∙ take-add n (m - n) xs ∙ ap (λ a. a ++ piece) valid.2 in
+      let tail = cancel valid.0 piece valid.1 (subst IsUtf8 joined ok) in
+      let first = starts piece (drop (m - n) rest) tail (grind only (lengths, more, inside)) in
+      stopped_here first.0 first.1
+          (first.2.0, sym (take-append-drop (m - n) rest) ∙ first.2.1))
+
+-- In addition to recognizing good encodings, check that a live row
+-- never rejects a legal next byte. Only the byte immediately after a
+-- leader can have limits narrower than the full continuation range.
+abbrev gate : ℕ → ℕ → ℕ → Bool
+gate s b t =
+  cond (eqb t @reject@)
+    (cond (eqb s @accept@)
+      ((leb 128 b && ltb b 194) || ltb 244 b)
+      (ltb b (Low s) || leb (High s) b))
+    (cond (eqb s @accept@)
+      (eqb (Low t) (lowest_after b) && eqb (High t) (highest_after b + 1))
+      (eqb (Low t) 128 && eqb (High t) 192))
+
+abbrev coverage : (ℕ → Bool) → Bool
+coverage f = f @accept@ && f @last@ && f @pair@ && f @e0@ && f @ed@ && f @f0@ && f @triple@ && f @f4@
+
+active_row : (f : ℕ → Bool) → coverage f ≡ true
+    → {xs : List ℕ} {s c : ℕ} → Read xs s c → f s ≡ true
+active_row f all {xs} {s} {c} r =
+    let active : (s ≡ @accept@) ⊎ (s ≡ @last@) ⊎ Mid s ⊎ More s = elim r [
+      | inl ok ↦ inl ok.0
+      | inr w ↦ inr (elim w [
+          | inl a ↦ inl a.0
+          | inr rest ↦ inr (elim rest [ inl a ↦ inl a.0 | inr a ↦ inr a.0 ])
+      ])
+    ] in
+    grind_qf only (all, active)
+
+gated {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → Seen xs s → gate s b t ≡ true
+gated {xs} {s} b k t bound class target seen =
+    let classes = private.@prefix@@classes@-value {𝓁} in
+    let table = (private.@prefix@@table@-value {𝓁}).now in
+    let check = λ (a j i : ℕ). gate i a (get_or table (i + j) 0) in
+    let verify = λ (a : ℕ). coverage (check a (get_or classes a 0)) in
+    let all = subst (λ j. coverage (check b j) ≡ true)
+        (selected classes b k class) (of_all_below 256 verify refl b bound) in
+    subst (λ u. gate s b u ≡ true) (selected table (s + k) t target)
+        (active_row (check b k) all seen.6)
+
+pub ready_band : {s : ℕ} → s ≡ @accept@ → Band s []
+ready_band ready not_ready = absurd (not_ready ready)
+
+not_finished : {xs : List ℕ} {s c : ℕ} → Open xs s c → s ≢ @accept@
+not_finished o = elim o [
+  | inl h ↦ grind_qf only h.0
+  | inr w ↦ elim w [ inl h ↦ grind_qf only h.0 | inr h ↦ grind_qf only h.0 ]
+]
+
+move_band : {s b t : ℕ} {xs : List ℕ} {c : ℕ}
+    → Read xs s c → gate s b t ≡ true → t ≢ @reject@ → Band t (xs ++ [ b ])
+move_band {s} {b} {t} {xs} {c} prior rule allowed _ =
+    let size : 0 < length (xs ++ [ b ]) = omega only (length-append xs [ b ]) in
+    (size, λ x h. elim prior [
+        | inl initial ↦
+          let short : BeginsCharacter [ b, x ] =
+             subst BeginsCharacter (ap (λ w. (w ++ [ b ]) ++ [ x ]) initial.1) h in
+          grind_qf only (second_byte b x short, initial.0, rule, allowed)
+        | inr p ↦ grind_qf only (continuation (xs ++ [ b ]) x size h, not_finished p, rule, allowed)
+    ])
+
+pub follow {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → (prev : Seen xs s) → t ≢ @reject@ → t ≢ @accept@ → (next : Seen (xs ++ [ b ]) t)
+    × (length next.0 ≡ length prev.0) × Band t next.1
+follow {xs} {s} b k t small class target seen valid waiting =
+    let rule = gated {𝓁} b k t small class target seen in
+    let next = track {𝓁} b k t small class target seen valid in
+    let pieces = next.1 waiting in
+    (next.0, ap length pieces.0,
+       subst (Band t) (sym pieces.1) (move_band {b = b} seen.6 rule valid))
+
+rejects {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → (prev : Seen xs s) → Band s prev.1 → t ≡ @reject@ → ¬ (BeginsCharacter (prev.1 ++ [ b ]))
+rejects {xs} {s} b k t small class target prev band bad begins =
+    let rule = gated {𝓁} b k t small class target prev in
+    elim prev.6 [
+      | inl ready ↦
+        let first = subst BeginsCharacter (ap (λ xs. xs ++ [ b ]) ready.1) begins in
+        absurd (grind_qf only (first_byte b first, ready.0, rule, bad))
+      | inr open_now ↦
+        let pending = not_finished open_now in
+        let ok = (band pending).1 b begins in
+        absurd (grind_qf only (ok, rule, pending, bad))
+    ]
+
+-- Recover the exact unconsumed suffix of the original input.  The
+-- iterator count is independent of the last accepting transition.
+suffix : {s : ℕ} {front xs : List ℕ} (n : ℕ) (rest : List ℕ) (seen : Seen front s)
+    → length seen.0 ≡ n → xs ≡ front ++ rest → drop n xs ≡ seen.1 ++ rest
+suffix {s} {front} {xs} n rest seen at parts =
+    let split = parts ∙ ap (λ bs. bs ++ rest) seen.4 ∙ append_assoc seen.0 seen.1 rest in
+    (λ i. drop (sym at i) (split i)) ∙ drop_left seen.0 (seen.1 ++ rest)
+
+pub truncated : {s n : ℕ} {front xs : List ℕ} → ValidTo xs n → (seen : Seen front s)
+    → length seen.0 ≡ n → Band s seen.1 → xs ≡ front → s ≢ @accept@
+    → IsError xs n none
+truncated {s} {n} {front} {xs} valid seen at band done part =
+    let witness = extendible seen.6 in
+    let tail : drop n xs ≡ seen.1 =
+      suffix n [] seen at (done ∙ sym (append-nil front)) ∙ append-nil seen.1 in
+    let bound : n < length xs = omega only (at, ap length (done ∙ seen.4),
+         length-append seen.0 seen.1, (band part).0) in
+    (bound, longest xs n valid (subst (HasNo IsFirst) (sym tail) (unfinished seen.1 witness)),
+     subst BeginsCharacter (sym tail) (witness.0, witness.1, witness.2, witness.3))
+
+pub mismatch {𝓁} : {s n : ℕ} {front xs : List ℕ} (b k t : ℕ) (later : List ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → ValidTo xs n → (seen : Seen front s) → length seen.0 ≡ n → Band s seen.1
+    → xs ≡ front ++ (b ∷ later) → t ≡ @reject@
+    → (len : ℕ) → 1 ≤ len → length seen.1 ≤ len → ((len ≡ 1) ⊎ (len ≡ length seen.1))
+    → IsError xs n (some len)
+mismatch {s} {n} {front} {xs} b k t later small tag edge valid seen at band parts failed len pos low size =
+    let proper = extendible seen.6 in
+    let bad = rejects {𝓁} b k t small tag edge seen band failed in
+    let tail = suffix n (b ∷ later) seen at parts in
+    let no_first = subst (HasNo IsFirst) (sym tail) (blocked seen.1 b later proper bad) in
+    let before : n < length xs = omega only (at, ap length parts, ap length seen.4,
+        length-append seen.0 seen.1, length-append front (b ∷ later)) in
+    (before, longest xs n valid no_first, subst (λ rest. IsErrorLen rest (some len)) (sym tail)
+        (stopped seen.1 b later len proper bad pos low size))

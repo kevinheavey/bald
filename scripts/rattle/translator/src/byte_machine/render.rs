@@ -156,6 +156,7 @@ impl Plan {
         if self.language.is_some() {
             extend(&mut spec, include_str!("validation/Seen.antt"), None)?;
             extend(&mut proof, include_str!("validation/Scan.antt"), None)?;
+            write(&proofs.join("ByteFault.antt"), &self.fill(include_str!("validation/Fault.antt"), id)?)?;
         }
         if let Some(casts) = &self.casts {
             write(&proofs.join("ByteCasts.antt"), &self.fill(&casts.proof()?, id)?)?;

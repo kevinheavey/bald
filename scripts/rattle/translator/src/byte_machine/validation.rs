@@ -19,7 +19,7 @@ use syn::{Item, Stmt, spanned::Spanned};
 
 pub(super) struct Validation {
     original: String,
-    rust: String,
+    pub(super) rust: String,
     leading: String,
     scanner: sites::Scanner,
 }
@@ -51,7 +51,7 @@ pub(super) fn recognize(
         .verify(names)?;
     Ok(Some(Validation {
         original: closed.original[offset..].into(),
-        rust: closed.edited[offset..].into(),
+        rust: sites::project(closed.edited[offset..].into())?,
         leading: leading.into(),
         scanner,
     }))
@@ -99,6 +99,7 @@ impl Validation {
     pub fn emit(&self, out: &mut String, id: &str, n: &Names, contracts: bool) -> Result<()> {
         if contracts {
             out.push_str("ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };\n");
+            out.push_str("ghost { from Rattle.core.specs.Text.Utf8Error use IsError };\n");
             out.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use Cuts, ValidTo }};\n"));
             out.push_str("ghost { from std.Logic use ◌⊎◌ };\n");
         }
@@ -120,12 +121,22 @@ impl Validation {
             let check =
                 format!("ensures {{ elim result [ Ok _ ↦ IsUtf8 {xs}.now | Err e ↦ ValidTo {xs}.now e.{valid} ] }} ");
             let recover = format!("ensures {{ Cuts {xs}.now {pos} → ValidTo {xs}.now result.{valid} }} ");
+            let invalid = &n["invalid"];
+            let accurate = format!(
+                "{check}ensures accurate {{ elim result [ Ok _ ↦ ⊤ | Err e ↦ IsError {xs}.now e.{valid} e.{invalid} ] }} "
+            );
             let inner = outer.block.stmts.iter().rev().filter_map(|s| match s {
                 Stmt::Item(Item::Fn(f)) => Some(f),
                 _ => None,
             });
             for f in inner.chain(std::iter::once(&outer)) {
-                let clause = if f.sig.ident == n["recover"] { &recover } else { &check };
+                let clause = if f.sig.ident == n["recover"] {
+                    &recover
+                } else if f.sig.ident == n["slow"] {
+                    &accurate
+                } else {
+                    &check
+                };
                 rust.insert_str(f.block.brace_token.span.open().byte_range().start, clause);
             }
         }

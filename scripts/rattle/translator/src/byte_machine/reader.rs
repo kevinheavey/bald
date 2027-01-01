@@ -172,8 +172,7 @@ pub(super) fn recognize(
     let start = f.span().byte_range().end - primary.original.len();
     let from = observation.maximum - start;
     let to = other.span().byte_range().start - start;
-    ensure!(!primary.rust[from..to].contains('/'), "comment in unsigned maximum");
-    primary.rust.replace_range(from..to, "1usize.max(");
+    width_method(&mut primary.rust, from, to)?;
     let replacement = super::replacement::recognize(text, tree, names, sites.caller)?;
     let stream = if let Some(fallback) = &replacement {
         super::stream::recognize(text, tree, &sites.file, rows, fallback, names)?
@@ -188,6 +187,14 @@ pub(super) fn recognize(
         view: observation.view - start,
         maximum: from + "1usize.".len(),
     }))
+}
+
+// Only after checking the exact call shape and the primitive operation
+// chosen by rustc. The second argument and closing delimiter stay in place.
+pub(super) fn width_method(text: &mut String, from: usize, to: usize) -> Result<()> {
+    ensure!(!text[from..to].contains('/'), "comment in unsigned maximum");
+    text.replace_range(from..to, "1usize.max(");
+    Ok(())
 }
 
 impl Reader {

@@ -1,6 +1,11 @@
-from RattleGenerated.Prelude use ThisTarget, usize_bits, Ok, Err
+from RattleGenerated.Prelude use ThisTarget, usize_bits, Ok, Err, ⊤
 mod ByteBounds ⦃this_target : ThisTarget⦄ where
-from Rattle.@crate@.crate.proofs.ByteMachine use scan_byte, finished, begin
+from Rattle.@crate@.crate.proofs.ByteMachine use scan_byte, clean, finished, begin
+from Rattle.@crate@.crate.proofs.ByteFault use follow, ready_band, mismatch, truncated
+from Rattle.core.specs.Text.Utf8Error use IsError
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-clause-accurate-goal,
+    @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-clause-accurate-goal
 from Rattle.@crate@.specs.ByteMachine use Seen, Scanned, ValidTo
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_empty
@@ -58,7 +63,7 @@ lookup n (x ∷ xs) h (suc i) v e = lookup n xs (grind_qf only h) i v e
 pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init-goal {𝓁}
 @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-init k =
     let counted = k.enumerate.ensures.value in
-    (omega, (omega, utf8_empty), [], ap (λ z. z.count) (sym counted), sym k.iter.ensures.value ∙ ap (λ z. z.source) (sym counted), begin)
+    (omega, (omega, utf8_empty), [], ap (λ z. z.count) (sym counted), sym k.iter.ensures.value ∙ ap (λ z. z.source) (sym counted), begin, refl, ready_band refl)
 
 pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@ {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-goal {𝓁}
 @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@ k = k.loop-@slow_i@.invariant.1
@@ -76,6 +81,41 @@ pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns {𝓁} : @pre
         | inr way ↦ subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) (sym way.value-is)
             (subst IsUtf8 (sym all) (finished inv.5 way.if-@row@-ne@accept@.is))
     ]
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-clause-accurate {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-clause-accurate-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-then-@row@-eq@reject@-clause-accurate k =
+    let prev = k.loop-@slow_i@ in
+    let inv = prev.invariant in
+    let b = k.in-Some.field-0.1.now in
+    let later = k.borrow-next.new in
+    let yielded = subst (λ item. Enumerates (Lifted YieldsFirstRef) prev.@slow_i@-iterator item later)
+          k.in-Some.is k.next.ensures.value in
+    let pieces : k.args.@bytes@.now ≡ inv.2 ++ (b ∷ later.source) =
+        inv.4 ∙ ap (λ xs. inv.2 ++ xs) yielded.0.lower in
+    let gap : length inv.5.1 ≡ k.in-Some.field-0.0 - prev.@valid@ =
+        omega only (inv.3, inv.6, yielded.1, ap length inv.5.4, length-append inv.5.0 inv.5.1) in
+    mismatch {𝓁} b k.element-value.value k.get_unchecked.result.now later.source
+        k.ranges-@arg@.@arg@ k.element-value.is k.get_unchecked.ensures.value
+        inv.1 inv.5 inv.6 inv.7 pieces k.if-@row@-eq@reject@.is k.max.result
+        (grind_qf only k.max.ensures.value)
+        (grind_qf only (gap, k.max.ensures.value))
+        (grind_qf only (gap, k.max.ensures.value))
+
+pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-clause-accurate {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-clause-accurate-goal {𝓁}
+@prefix@rattle_byte_machine-@validator@-block-1-@slow@-returns-clause-accurate k =
+    let xs = k.args.@bytes@.now in
+    let prev = k.loop-@slow_i@ in
+    let inv = prev.invariant in
+    let none = subst (λ item. Enumerates (Lifted YieldsFirstRef) prev.@slow_i@-iterator item k.borrow-next.new)
+          k.in-None.is k.next.ensures.value in
+    let all : xs ≡ inv.2 = inv.4 ∙ ap (λ ys. inv.2 ++ ys) none.0.lower.0 ∙ append-nil inv.2 in
+    elim k.if-@row@-ne@accept@.branch [
+        | inl way ↦ subst (λ it. elim it [ Ok _ ↦ ⊤ | Err e ↦ IsError xs e.@valid@ e.@invalid@ ])
+            (sym way.value-is) (truncated inv.1 inv.5 inv.6 inv.7 all way.if-@row@-ne@accept@.is)
+        | inr way ↦ subst (λ it. elim it [ Ok _ ↦ ⊤ | Err e ↦ IsError xs e.@valid@ e.@invalid@ ])
+            (sym way.value-is) (grind_qf)
+    ]
+
 pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires {𝓁} : @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires-goal {𝓁}
 @prefix@rattle_byte_machine-@validator@-block-1-@slow@-get_unchecked-requires k =
     let prior : k.loop-@slow_i@.@row@ ≤ @max@ = k.loop-@slow_i@.invariant.0 in
@@ -114,10 +154,13 @@ pub @prefix@rattle_byte_machine-@validator@-block-1-@slow@-loop-@slow_i@-preserv
         let same : take k.if-@row@-eq@accept@.@valid@ xs ≡ prefix =
             (λ i. take (eq i) (pieces i)) ∙ take_left prefix next.source in
         let ok = finished seen way.if-@row@-eq@accept@.is in
-        (prior, (omega only (eq, used), subst IsUtf8 (sym same) ok), prefix, count, pieces, seen)
+        (prior, (omega only (eq, used), subst IsUtf8 (sym same) ok), prefix, count, pieces,
+           clean ok way.if-@row@-eq@accept@.is, sym eq, ready_band way.if-@row@-eq@accept@.is)
       | inr way ↦
         let ok = subst (λ n. ValidTo xs n) (sym way.@valid@-is) inv.1 in
-        (prior, ok, prefix, count, pieces, gain way.if-@row@-eq@reject@.is)
+        let next = follow {𝓁} b tag t k.ranges-@arg@.@arg@ k.element-value.is k.get_unchecked.ensures.value
+            inv.5 way.if-@row@-eq@reject@.is way.if-@row@-eq@accept@.is in
+        (prior, ok, prefix, count, pieces, next.0, next.1 ∙ inv.6 ∙ sym way.@valid@-is, next.2)
     ]
 
 pub @prefix@rattle_byte_machine-@boundary@-returns {𝓁} : @prefix@rattle_byte_machine-@boundary@-returns-goal {𝓁}

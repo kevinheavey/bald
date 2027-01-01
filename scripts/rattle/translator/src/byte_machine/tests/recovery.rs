@@ -97,7 +97,7 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let rt = src.join("utf8/rattle_byte_machine.rt");
     let text = fs::read_to_string(&rt)?;
     let (decoder, _) = text.split_once("pub fn validate(").context("missing validator")?;
-    let routines = parts(&lookup.edited, Some(&text))?;
+    let routines = parts(&plan.language.context("missing validation")?.rust, Some(&text))?;
     fs::write(rt, format!("{}{routines}", decoder.replace("use super::ascii;\n", "")))?;
     scope_proofs(stage.path())?;
     let scope = "mod utf8;\npub use utf8::{slow,find_valid_up_to,Utf8Error,decode,decode_step,decode_lossy};\n";
@@ -153,7 +153,7 @@ fn strict_prefixes() -> Result<()> {
 }
 
 #[test]
-#[ignore = "stock proof must reject incorrect offsets and classifier masks"]
+#[ignore = "stock proof must reject incorrect offsets, error lengths, classifier masks and false rejections"]
 fn reject_incorrect_offsets() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let (root, _) = crate::staging::workspace()?;
@@ -164,6 +164,7 @@ fn reject_incorrect_offsets() -> Result<()> {
     for (from, to, goal) in [
         ("err.valid_up_to += backup;", "err.valid_up_to += backup + 1;", "find_valid_up_to-returns"),
         ("valid_up_to = i + 1;", "valid_up_to = i + 2;", "slow-loop-i-preserved"),
+        ("1usize.max(i - valid_up_to)", "2usize.max(i - valid_up_to)", "slow-returns-then-state-eq0-clause-accurate"),
         ("0b1100_0000) !=", "0b0100_0000) !=", "is_leading_or_invalid_utf8_byte-returns"),
     ] {
         let log = reject_edit(&root, &label, "src/utf8/rattle_byte_machine.rt", from, to)?;
@@ -181,5 +182,12 @@ fn reject_incorrect_offsets() -> Result<()> {
             });
         ensure!(in_goal, "wrong failure for {goal}: {log}");
     }
+    // Reject ordinary ASCII. No bogus scalar can escape this transition,
+    // so a check limited to the successful path would miss the defect.
+    let log = reject_edit(&root, &label, "src/utf8.rs", "12, 0, 24, 36, 60, 96, 84,", "0, 0, 24, 36, 60, 96, 84,")?;
+    ensure!(
+        log.contains("/proofs/ByteFault.antt:") && log.contains("of_all_below 256 verify refl"),
+        "missing rejection check: {log}"
+    );
     Ok(())
 }

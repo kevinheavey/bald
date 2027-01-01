@@ -33,7 +33,7 @@ post {s} {lo} {hi} {x} l r e = (
     λ is. grind_qf,
     λ nonzero. grind_qf (smaller pending s lo hi x l r))
 
-selected : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ some v → get_or xs i 0 ≡ v
+pub selected : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ some v → get_or xs i 0 ≡ v
 selected [] i v h = grind_qf
 selected (n ∷ tail) zero v h = some-injective n v h
 selected (n ∷ tail) (suc i) v h = selected tail i v h

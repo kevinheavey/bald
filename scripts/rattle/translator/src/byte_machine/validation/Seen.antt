@@ -1,5 +1,6 @@
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from native.List use get_elem?
+from Rattle.core.specs.Text.Utf8Error use BeginsCharacter
 
 abbrev pub Seen : List ℕ → ℕ → Type 0
 Seen xs s = (front : List ℕ) × (rest : List ℕ) × (cp : ℕ) ×
@@ -8,10 +9,17 @@ Seen xs s = (front : List ℕ) × (rest : List ℕ) × (cp : ℕ) ×
 abbrev pub ValidTo : List ℕ → ℕ → Type 0
 ValidTo xs n = (n ≤ length xs) × IsUtf8 (take n xs)
 
+-- At a pending scalar, any next byte still admitting a completion
+-- must be in the continuation range of the current state.
+abbrev pub Band : ℕ → List ℕ → Type 0
+Band s xs = (s ≢ @accept@) → (0 < length xs)
+    × ((b : ℕ) → BeginsCharacter (xs ++ [ b ]) → Low s ≤ b × b < High s)
+
 abbrev pub Scanned : List ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
 Scanned xs s upto count rest =
   (s ≤ @max@) × ValidTo xs upto × (front : List ℕ) ×
-  (length front ≡ count) × (xs ≡ front ++ rest) × Seen front s
+  (length front ≡ count) × (xs ≡ front ++ rest) × (seen : Seen front s)
+  × (length seen.0 ≡ upto) × Band s seen.1
 
 abbrev pub Cuts : List ℕ → ℕ → Type 0
 Cuts xs n = (i b : ℕ) → i < n → get_elem? xs i ≡ some b → (b < 128) ⊎ (192 ≤ b) → IsUtf8 (take i xs)

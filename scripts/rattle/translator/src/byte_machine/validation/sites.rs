@@ -26,6 +26,7 @@ pub(super) fn find<'a>(file: &'a syn::File, name: &str) -> Option<&'a ItemFn> {
 struct Calls {
     functions: Vec<(usize, String)>,
     constants: Vec<(usize, String)>,
+    maxima: Vec<(usize, usize)>,
 }
 
 impl<'a> Visit<'a> for Calls {
@@ -34,8 +35,18 @@ impl<'a> Visit<'a> for Calls {
             && let Some(part) = p.path.segments.last()
         {
             self.functions.push((p.span().byte_range().start, part.ident.to_string()));
+            if part.ident == "max" && e.args.len() == 2 {
+                self.maxima.push((p.span().byte_range().start, e.args[1].span().byte_range().start));
+            }
         }
         syn::visit::visit_expr_call(self, e);
+    }
+
+    fn visit_expr_method_call(&mut self, e: &'a syn::ExprMethodCall) {
+        if e.method == "max" {
+            self.functions.push((e.method.span().byte_range().start, "max".to_owned()));
+        }
+        syn::visit::visit_expr_method_call(self, e);
     }
 
     fn visit_expr_path(&mut self, e: &'a ExprPath) {
@@ -44,6 +55,14 @@ impl<'a> Visit<'a> for Calls {
         }
         syn::visit::visit_expr_path(self, e);
     }
+}
+
+pub(super) fn project(mut rust: String) -> Result<String> {
+    let mut sites = Calls::default();
+    sites.visit_item_fn(&syn::parse_str(&rust)?);
+    let [at] = sites.maxima.as_slice() else { anyhow::bail!("ambiguous error length") };
+    super::super::reader::width_method(&mut rust, at.0, at.1)?;
+    Ok(rust)
 }
 
 #[derive(PartialEq, Eq)]
@@ -111,6 +130,8 @@ impl Stage<'_> {
             let member = at(self.file, &f.sig.ident);
             let mut sites = Calls::default();
             sites.visit_block(&f.block);
+            let widths = sites.functions.iter().filter(|(_, f)| f == "max").count();
+            ensure!(widths == usize::from(key == "slow"), "unexpected validator width calculation");
             for (pos, name) in sites.functions {
                 if matches!(name.as_str(), "Ok" | "Err" | "Some") {
                     continue;
@@ -125,6 +146,8 @@ impl Stage<'_> {
                 }
                 let (target, path) = if name == names["boundary"] {
                     (at(self.file, &boundary.sig.ident), format!("{scope}{name}"))
+                } else if name == "max" && projected {
+                    ("-".to_owned(), "core::cmp::Ord::max::<usize>".to_owned())
                 } else if matches!(name.as_str(), "min" | "max") {
                     ("-".to_owned(), format!("core::cmp::{name}::<usize>"))
                 } else {
