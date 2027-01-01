@@ -77,11 +77,14 @@ mod predicate;
 mod process;
 mod projection;
 mod promoted;
+mod public_path;
 mod query_ref;
 mod range_index;
 mod raw_fd;
 mod ref_delegates;
 mod ref_flow;
+mod scalar_clients;
+mod scalar_values;
 mod scale;
 mod shared_callback;
 mod slice_calls;
@@ -2112,6 +2115,7 @@ impl Callbacks for Inspect {
         let mut borrow_input = borrow_input::Capture::default();
         let mut scale = scale::Capture::default();
         if self.discover {
+            scalar_values::inspect(tcx);
             shared_callback::inspect(tcx);
             layout_queries::inspect(tcx);
             for owner in tcx.hir_body_owners() {
@@ -2715,6 +2719,10 @@ fn main() {
         args.remove(1);
         let target = args.remove(1);
         rustc_driver::run_compiler(&args, &mut slice_owner::Inspect(target));
+    } else if args.get(1).is_some_and(|s| s == "--bald-scalar-clients") {
+        args.remove(1);
+        let targets = args.remove(1);
+        rustc_driver::run_compiler(&args, &mut scalar_clients::Inspect(targets));
     } else if args.get(1).is_some_and(|s| s == "--bald-integer-defaults") {
         args.remove(1);
         let targets = args.remove(1);

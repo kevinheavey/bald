@@ -474,6 +474,35 @@ cargo test --locked slice_output::
 ./run compare bald-ragged-table fixtures/ragged.rs --release
 ```
 
+## Integer trait constants on recursive types
+
+Run `cargo test --locked -- scalar_values:: --include-ignored --test-threads=1` with
+the staged Rattle workspace and Bazel. The linked check uses a provider, a
+finite subtrait, a transitive consumer and a separate comparison program.
+`generate hybrid-array@0.4.15 --release` exercises the same rule on registry
+inputs. Generation checks Rust metadata. Use `probe` to check Rattle separately.
+
+The [provider pass](src/scalar_values/provider.rs) follows resolved integer
+constants whose implementations read the same constant on a direct type
+argument. It checks every selected implementation and tracks other constants
+that forward from that family. The generated trait uses hidden static functions
+for these calculations. Only direct function results and test expressions may
+call them outside the formulas. Unsupported operations, incompatible test
+builds and cyclic references through `Self` stop generation.
+
+The [consumer pass](src/scalar_values/consumer.rs) keeps compile-time reads
+constant. For a local subtrait with a finite set of concrete implementations,
+rustc evaluates the original values on each type. A generated supertrait
+holds those typed constants. Rust then checks every emitted value and the
+resolved caller, type arguments, result type and location of each use,
+including repeated macro expansions. The library and test configurations
+must agree on the table. The check covers the selected target and features.
+
+This changes the provider's public API. Every caller must be translated
+against the corresponding `scalar-values.json` and rechecked. An open
+implementation set or an inaccessible type can leave a read without a
+checked domain. The translator reports that read as unsupported.
+
 ## Boolean trait constants
 
 `python3 -B audit/boolean.py` stages a three-library graph. It checks a re-export, alias, explicit override, inherited default and generic static calls. It compares both orders and inspects the two optimized functions. The command first requests the normal Rattle verdict. Any separately executed unproved case is labeled as such.

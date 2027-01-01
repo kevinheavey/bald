@@ -759,6 +759,20 @@ fn generate_once(
     } else {
         None
     };
+    if crate::scalar_values::candidate(&records)
+        || p.deps
+            .iter()
+            .any(|dep| root.join(labels[dep].trim_start_matches("//")).join(crate::scalar_values::MANIFEST).is_file())
+    {
+        ensure!(
+            raw.is_none()
+                && callbacks.is_none()
+                && contracts.is_none()
+                && forwarded.as_ref().is_none_or(|f| f.report["native"].is_null()),
+            "calculated integers overlap a native overlay"
+        );
+        changes.push(crate::scalar_values::apply(root, &src, &id, p, labels, resolver, forwarded.as_ref())?);
+    }
     // A partial provider can contain packed records requested only by
     // a different consumer. Consult this consumer's verified inventory.
     let packed_deps =

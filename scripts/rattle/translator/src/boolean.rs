@@ -311,6 +311,7 @@ pub fn replay(
 ) -> Result<()> {
     let manifest = root.join(label.trim_start_matches("//")).join("boolean.json");
     if manifest.with_file_name("dispatch.json").try_exists()?
+        || manifest.with_file_name(crate::scalar_values::MANIFEST).try_exists()?
         || manifest.with_file_name("packed.json").try_exists()?
         || manifest.with_file_name("slice_output.json").try_exists()?
         || manifest.with_file_name("records.json").try_exists()?

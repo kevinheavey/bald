@@ -54,6 +54,9 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("element_index", include_bytes!("../compiler/element_index.rs")),
     ("defaults", include_bytes!("../compiler/defaults.rs")),
     ("integer_defaults", include_bytes!("../compiler/integer_defaults.rs")),
+    ("scalar_values", include_bytes!("../compiler/scalar_values.rs")),
+    ("scalar_clients", include_bytes!("../compiler/scalar_clients.rs")),
+    ("public_path", include_bytes!("../compiler/public_path.rs")),
     ("derive", include_bytes!("../compiler/derive.rs")),
     ("drop_slices", include_bytes!("../compiler/drop_slices.rs")),
     ("erased_callback", include_bytes!("../compiler/erased_callback.rs")),
@@ -147,6 +150,7 @@ pub enum Layer {
     Original,
     Forwarded,
     Combined,
+    Scalars,
     Packed,
     SliceOutput,
     Records,
@@ -357,24 +361,31 @@ impl<'a> Resolver<'a> {
         self.configure_mode(&mut c, id, p, src, test)?;
         self.unused_spans(c)
     }
-    fn unused_spans(&self, mut c: Command) -> Result<Vec<serde_json::Value>> {
+    fn unused_diagnostics(&self, mut c: Command) -> Result<Vec<serde_json::Value>> {
         let output = c
             .args(["--emit=metadata", "--force-warn=unused-imports", "--error-format=json", "-o"])
             .arg(self.dir.path().join("unused.rmeta"))
             .output()?;
         ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        let mut spans = vec![];
+        let mut diagnostics = vec![];
         for line in String::from_utf8(output.stderr)?.lines() {
             let diagnostic: serde_json::Value = serde_json::from_str(line)?;
             if diagnostic["code"]["code"] == "unused_imports" {
-                for note in diagnostic["children"].as_array().context("missing lint details")? {
-                    if let Some([s]) = note["spans"].as_array().map(Vec::as_slice)
-                        && s["suggestion_applicability"] == "MachineApplicable"
-                        && s["suggested_replacement"] == ""
-                        && s["expansion"].is_null()
-                    {
-                        spans.push(s.clone());
-                    }
+                diagnostics.push(diagnostic);
+            }
+        }
+        Ok(diagnostics)
+    }
+    fn unused_spans(&self, c: Command) -> Result<Vec<serde_json::Value>> {
+        let mut spans = vec![];
+        for diagnostic in self.unused_diagnostics(c)? {
+            for note in diagnostic["children"].as_array().context("missing lint details")? {
+                if let Some([s]) = note["spans"].as_array().map(Vec::as_slice)
+                    && s["suggestion_applicability"] == "MachineApplicable"
+                    && s["suggested_replacement"] == ""
+                    && s["expansion"].is_null()
+                {
+                    spans.push(s.clone());
                 }
             }
         }
@@ -549,7 +560,7 @@ impl<'a> Resolver<'a> {
     fn layers(&self, stage: &Path) -> Vec<PathBuf> {
         let tmp = self.dir.path();
         let mut paths = vec![tmp.to_owned()];
-        for name in ["forward", "boolean", "packed", "slice_output", "records"] {
+        for name in ["forward", "boolean", "scalars", "packed", "slice_output", "records"] {
             if paths.last().is_some_and(|dir| dir == stage) {
                 break;
             }
@@ -656,6 +667,7 @@ impl<'a> Resolver<'a> {
         self.original_metadata(id, p)?;
         let label = match layer {
             Layer::Combined => "boolean",
+            Layer::Scalars => "scalars",
             Layer::Packed => "packed",
             Layer::SliceOutput => "slice_output",
             Layer::Records => "records",
@@ -1125,6 +1137,7 @@ impl<'a> Resolver<'a> {
             Layer::Original => tmp.to_owned(),
             Layer::Forwarded => tmp.join("forward"),
             Layer::Combined => tmp.join("boolean"),
+            Layer::Scalars => tmp.join("scalars"),
             Layer::Packed => tmp.join("packed"),
             Layer::SliceOutput => tmp.join("slice_output"),
             Layer::Records => tmp.join("records"),
@@ -1141,6 +1154,7 @@ impl<'a> Resolver<'a> {
         for (file, layer, label) in [
             ("dispatch.json", "forward", "concrete dispatch"),
             ("boolean.json", "boolean", "boolean"),
+            (crate::scalar_values::MANIFEST, "scalars", "recursive integer constants"),
             ("packed.json", "packed", "packed"),
             ("slice_output.json", "slice_output", "slice output"),
             ("records.json", "records", "associated record"),
@@ -1367,6 +1381,62 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
+    pub fn scalar_reader(
+        &self,
+        externs: &[String],
+        search: &str,
+        path: &Path,
+        targets: &str,
+        translated: bool,
+    ) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-scalar-clients", targets, "--sysroot"]).arg(&self.sysroot);
+        let stage = self.dir.path().join(if translated { "scalars" } else { "boolean" });
+        let mut c = self.client_overlay(probe, &stage, externs, search)?;
+        checked(c.arg("--cap-lints=allow").arg(path))
+    }
+    pub fn scalar_reader_unused(
+        &self,
+        externs: &[String],
+        search: &str,
+        path: &Path,
+    ) -> Result<Vec<serde_json::Value>> {
+        let mut c = self.client_overlay(Command::new("rustc"), &self.dir.path().join("scalars"), externs, search)?;
+        c.arg(path);
+        self.unused_diagnostics(c)
+    }
+    pub fn scalar_unused(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<Vec<serde_json::Value>> {
+        let stage = self.dir.path().join("scalars");
+        let mut c = self.overlay(&stage, id, p, src, None)(Command::new("rustc"), test)?;
+        c.env("RUSTC_BOOTSTRAP", "1");
+        if src.parent().context("missing integer stage")?.join(crate::forward::MANIFEST).try_exists()? {
+            self.support(&mut c);
+        }
+        self.unused_diagnostics(c)
+    }
+
+    pub fn scalar_clients(
+        &self,
+        id: &str,
+        p: &Package,
+        src: &Path,
+        test: bool,
+        targets: &str,
+        translated: bool,
+    ) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.env("RUSTC_BOOTSTRAP", "1").args(["--bald-scalar-clients", targets, "--sysroot"]).arg(&self.sysroot);
+        if !translated {
+            return checked(&mut self.staged_command(id, p, src, test, probe)?);
+        }
+        let stage = self.dir.path().join("scalars");
+        let mut probe = self.overlay(&stage, id, p, src, None)(probe, test)?;
+        if src.parent().context("missing integer stage")?.join(crate::forward::MANIFEST).try_exists()? {
+            self.support(&mut probe);
+        }
+        checked(&mut probe)
+    }
+
     pub fn integer_defaults(&self, id: &str, p: &Package, src: &Path, test: bool, targets: &str) -> Result<String> {
         let mut probe = self.driver()?;
         probe.args(["--bald-integer-defaults", targets, "--sysroot"]).arg(&self.sysroot);
@@ -1438,6 +1508,7 @@ impl<'a> Resolver<'a> {
                 ("records.json", "records"),
                 ("slice_output.json", "slice_output"),
                 ("packed.json", "packed"),
+                (crate::scalar_values::MANIFEST, "scalars"),
                 ("boolean.json", "boolean"),
                 ("dispatch.json", "forward"),
             ] {

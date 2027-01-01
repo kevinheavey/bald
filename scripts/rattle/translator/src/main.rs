@@ -79,6 +79,7 @@ mod rename;
 mod reports;
 mod resolve;
 mod resources;
+mod scalar_values;
 mod scale;
 mod script;
 mod shared_callback;

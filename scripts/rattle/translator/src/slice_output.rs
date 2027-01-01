@@ -352,6 +352,7 @@ pub fn apply(
     let imports = if incoming.is_empty()
         && forwarded.is_none()
         && !stage.join("boolean.json").try_exists()?
+        && !stage.join(crate::scalar_values::MANIFEST).try_exists()?
         && !stage.join("packed.json").try_exists()?
     {
         let mut files = Vec::new();
