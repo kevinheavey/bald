@@ -1,0 +1,50 @@
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌<◌
+from native.List use get_or, take, drop
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌/◌, ◌-◌, ◌≤◌
+
+abbrev pub lane : List ℕ → ℕ → ℕ
+lane xs i = get_or xs i 0
+
+abbrev pub even_sum : List ℕ → ℕ
+even_sum xs = lane xs 0 + lane xs 2 + lane xs 4 + lane xs 6
+
+abbrev pub total_sum : List ℕ → ℕ
+total_sum xs = even_sum xs + lane xs 1 + lane xs 3 + lane xs 5 + lane xs 7
+
+abbrev pub add32 : ℕ → ℕ → ℕ
+add32 x y = (x + y) % 4294967296
+
+abbrev pub read32 : List ℕ → ℕ → ℕ
+read32 bytes i = of_little_endian (take 4 (drop (4 * i) bytes))
+
+abbrev pub zeroes : List ℕ → Type 0
+zeroes xs = (i : ℕ) → i < 8 → lane xs i ≡ 0
+
+abbrev pub pair_bytes : ℕ → ℕ
+pair_bytes x = x % 256 + x / 256
+
+abbrev pub four_bytes : ℕ → ℕ
+four_bytes x = pair_bytes (x % 65536) + pair_bytes (x / 65536)
+
+abbrev pub dots : ℕ → ℕ → ℕ
+dots x y = x % 256 * (y % 256) + (x / 256) * (y / 256)
+
+abbrev pub weights : ℕ → ℕ
+weights i = 32 - 4 * i + 256 * (31 - 4 * i) + 65536 * (30 - 4 * i + 256 * (29 - 4 * i))
+
+abbrev pub weighted : ℕ → ℕ → ℕ
+weighted x i = dots (x % 65536) (weights i % 65536) + dots (x / 65536) (weights i / 65536)
+
+abbrev pub added : List ℕ → ℕ
+added xs = four_bytes (lane xs 0) + four_bytes (lane xs 1)
+    + four_bytes (lane xs 2) + four_bytes (lane xs 3)
+    + four_bytes (lane xs 4) + four_bytes (lane xs 5)
+    + four_bytes (lane xs 6) + four_bytes (lane xs 7)
+
+abbrev pub subtotal : List ℕ → ℕ
+subtotal xs = weighted (lane xs 0) 0 + weighted (lane xs 1) 1
+    + weighted (lane xs 2) 2 + weighted (lane xs 3) 3
+    + weighted (lane xs 4) 4 + weighted (lane xs 5) 5
+    + weighted (lane xs 6) 6 + weighted (lane xs 7) 7

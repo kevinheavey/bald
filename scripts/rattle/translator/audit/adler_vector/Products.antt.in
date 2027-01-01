@@ -1,0 +1,108 @@
+from native.List use take-take, drop-take, drop-drop
+from std.Path use ap, sym, ◌∙◌
+from Rattle.adler.crate.needs use packed-_mm256_maddubs_epi16-returns-goal
+from Rattle.core.specs.Numbers.Simd use u16 as half
+
+-- Two lanes read the same four bytes as one u32.
+halves : (small big bytes : List ℕ) →
+    HasBytes 2 16 small bytes → HasBytes 4 8 big bytes →
+    (i : ℕ) → i < 8 →
+    lane small (2 * i) < 65536 → lane small (2 * i + 1) < 65536 →
+    lane big i < 4294967296 →
+    (lane small (2 * i) ≡ lane big i % 65536) ×
+    (lane small (2 * i + 1) ≡ lane big i / 65536)
+halves small big bytes h1 h2 i ok low high big_ok =
+    let rest = drop (4 * i) bytes in
+    let front : take 2 (take 4 rest) ≡ take 2 (drop (2 * (2 * i)) bytes) = grind (take-take 2 4 rest) in
+    let back : drop 2 (take 4 rest) ≡ take 2 (drop (2 * (2 * i + 1)) bytes) =
+        grind (drop-take 2 4 rest, drop-drop 2 (4 * i) bytes) in
+    let lo = sym (ap (take 2) (h2 i ok)) ∙ front ∙ h1 (2 * i) omega in
+    let hi = sym (ap (drop 2) (h2 i ok)) ∙ back ∙ h1 (2 * i + 1) omega in
+    grind (lo, hi)
+
+-- The largest unsigned byte times any positive Adler weight.
+product_bound : (x y : ℕ) → x < 256 → y ≤ 32 → x * y ≤ 8160
+product_bound x y hx hy = let h : x ≤ 255 = omega only hx in mul-le-mul h hy
+
+product : (x y : ℕ) → x < 256 → y ≤ 32 →
+    short.mul (positive x) (positive y) ≡ positive (x * y)
+product x y hx hy = grind (integers, product_bound x y hx hy)
+
+pair_sum : (x y : ℕ) → x ≤ 8160 → y ≤ 8160 →
+    unsigned 16 (short.saturating_add (positive x) (positive y)) ≡ x + y
+pair_sum x y hx hy = grind integers
+
+dot_bound : (x y : ℕ) → x < 65536 → y % 256 ≤ 32 → y / 256 ≤ 31 → dots x y ≤ 16065
+dot_bound x y hx lo hi =
+    let h : x / 256 ≤ 255 = omega in
+    omega (product_bound (x % 256) (y % 256) omega lo, mul-le-mul h hi)
+
+dot16 : (x : ℕ) (y : ℤ) → x < 65536 → Fits 16 y →
+    unsigned 16 y % 256 ≤ 32 → unsigned 16 y / 256 ≤ 32 →
+    unsigned 16 (short.saturating_add
+        (short.mul (signed 16 (bit_and x 255)) (short.shr (short.shl y (positive 8)) (positive 8)))
+        (short.mul (signed 16 (x / 256)) (short.shr y (positive 8)))) ≡ dots x (unsigned 16 y)
+dot16 x y hx hy lo hi =
+    let n = unsigned 16 y in
+    let a = (x % 256) * (n % 256) in
+    let b = (x / 256) * (n / 256) in
+    grind (integers, bit_and-two-pow-sub-one 8 x,
+        extend16 y hy omega, high16 y hy omega,
+        product (x % 256) (n % 256) omega lo, product (x / 256) (n / 256) omega hi,
+        pair_sum a b (product_bound (x % 256) (n % 256) omega lo)
+                     (product_bound (x / 256) (n / 256) omega hi))
+
+unsigned_at : (v : List ℤ) (j : ℕ) → j < length v →
+    lane (map (unsigned 16) v) j ≡ unsigned 16 (signed_lane v j)
+unsigned_at v j ok = get_or-map_of_lt v (positive 0) 0 j (unsigned 16) ok
+
+upper : (v : List ℤ) (j : ℕ) → j < length v →
+    lane (map (unsigned 16) v) j < 65536
+upper v j ok = grind (integers, unsigned_at v j ok)
+
+-- This follows one product pair, before viewing its bytes as dwords.
+pub packed-_mm256_maddubs_epi16-returns {𝓁} : packed-_mm256_maddubs_epi16-returns-goal {𝓁}
+packed-_mm256_maddubs_epi16-returns k i ok pattern =
+    let x = k.from_le_bytes-x.result in
+    let y = k.from_le_bytes-y.result in
+    let sums = k.saturating_add.result in
+    let bits = map (unsigned 16) sums in
+    let w = map (unsigned 16) y in
+    let result = k.from_le_bytes.result in
+    let one : (j : ℕ) → j < 16 → lane w j % 256 ≤ 32 → lane w j / 256 ≤ 32 →
+            lane bits j ≡ dots (lane x j) (lane w j) =
+        λ j valid lo hi.
+            let l : signed_lane k.cast_signed.result j ≡ signed 16 (bit_and (lane x j) 255) =
+                grind only (get_or-zip_with bit_and x k.splat.result j 0 0 0 omega omega,
+                    k.splat.ensures.value, k.bitand.ensures.value, k.cast_signed.ensures.lanes,
+                    get_or-replicate {A = ℕ} 255 0 16 valid,
+                    get_or-map_of_lt k.bitand.result 0 (positive 0) j (signed 16) omega) in
+            let h : signed_lane k.cast_signed-2.result j ≡ signed 16 (lane x j / 256) =
+                grind only (get_or-zip_with half.shr x (replicate 16 8) j 0 0 0 omega (grind lengths),
+                    k.shr-2.ensures.value, k.cast_signed-2.ensures.lanes,
+                    get_or-replicate {A = ℕ} 8 0 16 valid,
+                    get_or-map_of_lt k.shr-2.result 0 (positive 0) j (signed 16) omega) in
+            let a = shifting short.shl y k.shl.result 16 j 8 omega valid k.shl.ensures.value in
+            let b = shifting short.shr k.shl.result k.shr.result 16 j 8 omega valid k.shr.ensures.value in
+            let c = shifting short.shr y k.shr-3.result 16 j 8 omega valid k.shr-3.ensures.value in
+            let d = unsigned_at y j omega in
+            let exact = dot16 (lane x j) (signed_lane y j) (k.from_le_bytes-x.range-lanes j valid)
+                (k.from_le_bytes-y.range-lanes j valid) (grind only (lo, d)) (grind only (hi, d)) in
+            grind only (exact, a, b, c, d, l, h, unsigned_at sums j omega,
+                applying short.mul k.cast_signed.result k.shr.result k.mul-lo.result j omega omega k.mul-lo.ensures.value,
+                applying short.mul k.cast_signed-2.result k.shr-3.result k.mul-hi.result j omega omega k.mul-hi.ensures.value,
+                applying short.saturating_add k.mul-lo.result k.mul-hi.result sums j omega omega k.saturating_add.ensures.value) in
+    let xf = k.from_le_bytes-x.range-lanes in
+    let xs = halves x k.args.a k.to_le_bytes.result k.from_le_bytes-x.ensures.value k.to_le_bytes.ensures.value
+        i ok (xf (2 * i) omega) (xf (2 * i + 1) omega) (k.ranges.a-lanes i ok) in
+    let ys = halves w k.args.b k.to_le_bytes-2.result k.from_le_bytes-y.ensures.value k.to_le_bytes-2.ensures.value
+        i ok (upper y (2 * i) omega) (upper y (2 * i + 1) omega) (k.ranges.b-lanes i ok) in
+    let parts = halves bits result k.to_le_bytes-3.result k.to_le_bytes-3.ensures.value k.from_le_bytes.ensures.value
+        i ok (upper sums (2 * i) omega) (upper sums (2 * i + 1) omega) (k.from_le_bytes.range-lanes i ok) in
+    let low = one (2 * i) omega (grind only (ys, ok, pattern)) (grind only (ys, ok, pattern)) in
+    let high = one (2 * i + 1) omega (grind only (ys, ok, pattern)) (grind only (ys, ok, pattern)) in
+    grind only (parts, low, high, xs, ys, pattern,
+        dot_bound (lane x (2 * i)) (lane w (2 * i)) (xf _ omega)
+            (grind only (ys, ok, pattern)) (grind only (ys, ok, pattern)),
+        dot_bound (lane x (2 * i + 1)) (lane w (2 * i + 1)) (xf _ omega)
+            (grind only (ys, ok, pattern)) (grind only (ys, ok, pattern)))

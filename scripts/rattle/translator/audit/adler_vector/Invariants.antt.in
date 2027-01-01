@@ -1,6 +1,37 @@
-from Rattle.adler.crate.given use packed-adler32_avx2_help-given
+from Rattle.adler.crate.given use packed-helper_32_bytes-given, packed-adler32_avx2_help-given
+from Rattle.adler.specs use total_sum, even_sum
+from Rattle.core.specs.Sequences.Slice.Nested use flattened
+
+-- A counts bytes so far. B includes 32 times the sum of the previous
+-- values of A, even though that shift is deferred until the loop ends.
+abbrev pub packed-helper_32_bytes {𝓁} : packed-helper_32_bytes-given {𝓁, _}
+packed-helper_32_bytes = record {
+  loop-bytes = λ now.
+    let xs = now.bytes-iterator in
+    let left = flattened xs in
+    let original = now.args.src.now in
+    let n = 32 * (length original - length xs) in
+    let a = total_sum now.vs1 in
+    let b = total_sum now.vs2 + total_sum now.vs3 * 32 in
+    (length xs ≤ length original)
+    × (now.vs1_0 ≡ now.vs1)
+    × (even_sum now.vs1 ≡ a)
+    × (a ≤ 65535 + 255 * n)
+    × (2 * b ≤ 131070 + n * (131325 + 255 * n))
+    × (b ≤ 4271103375)
+    × (first a left ≡ first now.args.adler0 (flattened original))
+    × (second a b left ≡ second now.args.adler0 now.args.adler1 (flattened original));
+}
 
 abbrev pub packed-adler32_avx2_help {𝓁} : packed-adler32_avx2_help-given {𝓁, _}
 packed-adler32_avx2_help = record {
-  loop-chunk = λ now. (now.adler0 < 65536) × (now.adler1 < 65536);
+  loop-chunk = λ now.
+    let it = now.chunk-iterator in
+    let left = flattened it.rest ++ now.after.now in
+    (it.size ≡ 173)
+    × (now.adler0 < 65521)
+    × (now.adler1 < 65521)
+    × (first now.adler0 left % 65521 ≡ first (now.args.adler % 65536) now.args.src.now % 65521)
+    × (second now.adler0 now.adler1 left % 65521 ≡
+       second (now.args.adler % 65536) (now.args.adler / 65536) now.args.src.now % 65521);
 }

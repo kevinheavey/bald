@@ -1,0 +1,89 @@
+from Rattle.core.specs.Numbers.Simd use HasBytes, i32 as word, i16 as short
+from Rattle.core.specs.Numbers.Int use unsigned, signed, Fits
+from RattleIntegers.Integer use ℤ, pos as positive
+from std.List use map
+from native.List use get_or-map_of_lt, get_or-drop, get_or-take
+from Rattle.adler.specs use dots, weighted, four_bytes, pair_bytes, weights
+from Rattle.adler.crate.needs use packed-_mm256_madd_epi16-returns-goal
+
+abbrev signed_lane : List ℤ → ℕ → ℤ
+signed_lane v i = get_or v i (positive 0)
+
+-- Sign extension of an already nonnegative halfword.
+extend32 : (x : ℤ) → Fits 32 x →
+    unsigned 32 x % 65536 < 32768 →
+    word.shr (word.shl x (positive 16)) (positive 16) ≡ positive (unsigned 32 x % 65536)
+extend32 x fits small = grind integers
+
+high32 : (x : ℤ) → Fits 32 x →
+    unsigned 32 x / 65536 < 32768 →
+    word.shr x (positive 16) ≡ positive (unsigned 32 x / 65536)
+high32 x fits small = grind integers
+
+extend16 : (x : ℤ) → Fits 16 x →
+    unsigned 16 x % 256 < 128 →
+    short.shr (short.shl x (positive 8)) (positive 8) ≡ positive (unsigned 16 x % 256)
+extend16 x fits small = grind integers
+
+high16 : (x : ℤ) → Fits 16 x →
+    unsigned 16 x / 256 < 128 →
+    short.shr x (positive 8) ≡ positive (unsigned 16 x / 256)
+high16 x fits small = grind integers
+
+sum_pair : (a b : ℕ) → a < 32768 → b < 32768 →
+    unsigned 32 (word.add (word.mul (positive a) (positive 1)) (word.mul (positive b) (positive 1))) ≡ a + b
+sum_pair a b ha hb = grind integers
+
+as_word : (a : List ℕ) (b : List ℤ) (bytes : List ℕ) →
+    HasBytes 4 8 a bytes → HasBytes 4 8 (map (unsigned 32) b) bytes →
+    (i : ℕ) → i < 8 → length b ≡ 8 → lane a i < 4294967296 →
+    unsigned 32 (signed_lane b i) ≡ lane a i
+as_word a b bytes h1 h2 i ok len bounded =
+    grind (integers, h1 i ok, h2 i ok, get_or-map_of_lt b (positive 0) 0 i (unsigned 32) omega)
+
+applying : (f : ℤ → ℤ → ℤ) (a b c : List ℤ) (i : ℕ) →
+    i < length a → i < length b → c ≡ zip_with f a b →
+    signed_lane c i ≡ f (signed_lane a i) (signed_lane b i)
+applying f a b c i ha hb eq =
+    grind only (eq, get_or-zip_with f a b i (positive 0) (positive 0) (positive 0) ha hb)
+
+shifting : (f : ℤ → ℤ → ℤ) (a c : List ℤ) (n i by : ℕ) →
+    i < length a → i < n → c ≡ zip_with f a (replicate n (positive by)) →
+    signed_lane c i ≡ f (signed_lane a i) (positive by)
+shifting f a c n i by ha hb eq =
+    grind only (applying f a (replicate n (positive by)) c i ha (grind lengths) eq,
+        get_or-replicate (positive by) (positive 0) n hb)
+
+pub packed-_mm256_madd_epi16-returns {𝓁} : packed-_mm256_madd_epi16-returns-goal {𝓁}
+packed-_mm256_madd_epi16-returns k i ok ones lo hi =
+    let x = k.from_le_bytes-x.result in
+    let y = k.from_le_bytes-y.result in
+    let a = lane k.args.a i in
+    let xeq = as_word k.args.a x k.to_le_bytes.result k.to_le_bytes.ensures.value
+        k.from_le_bytes-x.ensures.value i ok k.from_le_bytes-x.range-length (k.ranges.a-lanes i ok) in
+    let yeq = as_word k.args.b y k.to_le_bytes-2.result k.to_le_bytes-2.ensures.value
+        k.from_le_bytes-y.ensures.value i ok k.from_le_bytes-y.range-length (k.ranges.b-lanes i ok) in
+    let left = λ (v w : List ℤ) (len : length v ≡ 8).
+        shifting word.shl v w 8 i 16 (omega only (len, ok)) ok in
+    let right = λ (v w : List ℤ) (len : length v ≡ 8).
+        shifting word.shr v w 8 i 16 (omega only (len, ok)) ok in
+    let xlo : signed_lane k.shr.result i ≡ positive (a % 65536) =
+        grind only (left x k.shl.result k.from_le_bytes-x.range-length k.shl.ensures.value,
+                    right k.shl.result k.shr.result k.shl.range-length k.shr.ensures.value,
+                    extend32 (signed_lane x i) (k.from_le_bytes-x.range-lanes i ok) omega, xeq) in
+    let xhi : signed_lane k.shr-3.result i ≡ positive (a / 65536) =
+        grind only (right x k.shr-3.result k.from_le_bytes-x.range-length k.shr-3.ensures.value,
+                    high32 (signed_lane x i) (k.from_le_bytes-x.range-lanes i ok) omega, xeq) in
+    let ylo : signed_lane k.shr-2.result i ≡ positive 1 =
+        grind only (left y k.shl-2.result k.from_le_bytes-y.range-length k.shl-2.ensures.value,
+                    right k.shl-2.result k.shr-2.result k.shl-2.range-length k.shr-2.ensures.value,
+                    extend32 (signed_lane y i) (k.from_le_bytes-y.range-lanes i ok) omega, yeq, ones) in
+    let yhi : signed_lane k.shr-4.result i ≡ positive 1 =
+        grind only (right y k.shr-4.result k.from_le_bytes-y.range-length k.shr-4.ensures.value,
+                    high32 (signed_lane y i) (k.from_le_bytes-y.range-lanes i ok) omega, yeq, ones) in
+    grind only (xlo, ylo, xhi, yhi,
+        applying word.mul k.shr.result k.shr-2.result k.mul-lo.result i omega omega k.mul-lo.ensures.value,
+        applying word.mul k.shr-3.result k.shr-4.result k.mul-hi.result i omega omega k.mul-hi.ensures.value,
+        applying word.add k.mul-lo.result k.mul-hi.result k.add.result i omega omega k.add.ensures.value,
+        k.cast_unsigned.ensures.value,
+        get_or-map_of_lt k.add.result (positive 0) 0 i (unsigned 32) omega, sum_pair _ _ lo hi)

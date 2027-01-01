@@ -62,8 +62,13 @@ def verify(root, packed):
 
     original = packed.read_text()
     for old, bad, symptom in [
+        ("32, 31, 30, 29", "31, 32, 30, 29", "weights 0"),
+        ("_mm256_slli_epi32(vs3, 5)", "_mm256_slli_epi32(vs3, 4)", "returns-clause-sums"),
+        ("_mm256_add_epi32(vs3, vs1_0)", "_mm256_add_epi32(vs3, vs1)", "prev_next"),
+        ("vs1 = _mm256_add_epi32(vs1, vs1_sad)", "vs1 = _mm256_add_epi32(vs1, vs1)", "same_a"),
         ("u32x8::splat(7)", "u32x8::splat(15)", "in_bounds"),
-        ("hsum256(vs2) % BASE", "hsum256(vs2) & 65535", "helper_32_bytes"),
+        ("hsum256(vs2) % BASE", "hsum256(vs2) & 65535", "returns-clause-bounded"),
+        ("chunks(NMAX as usize / 32)", "chunks(NMAX as usize / 32 + 1)", "low, high, join"),
     ]:
         try:
             packed.write_text(once(original, old, bad))

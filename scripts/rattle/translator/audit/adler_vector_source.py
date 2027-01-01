@@ -8,10 +8,17 @@ from section_source import once
 from verified import ROOT, package
 
 CASE = Path(__file__).with_name("adler_vector")
-CONTRACTS = {
-    "helper_32_bytes": """    requires { adler0 < 65536 × adler1 < 65536 }
-    ensures { result.0 < 65521 × result.1 < 65521 }""",
-}
+
+
+def contracts():
+    result = {}
+    for item in (CASE / "Contracts.rt.in").read_text().strip().split("\n\n"):
+        name, clauses = item.split("\n", 1)
+        name = name.removeprefix("// ")
+        if not name.isidentifier() or name in result or "ensures" not in clauses:
+            raise ValueError(("invalid packed contract", name))
+        result[name] = clauses
+    return result
 
 
 def kernel(text):
@@ -83,19 +90,21 @@ def packed(text):
         raise ValueError("unexpected horizontal reductions")
     text = text.replace(old, "_mm_cvtsi128_si32(sum3).cast_unsigned()")
     functions = set()
+    specs = contracts()
 
     def annotate(match):
         name = match[2]
         if name in functions:
             raise ValueError(("ambiguous vector helper", name))
         functions.add(name)
-        contract = "\n" + CONTRACTS[name] + "\n" if name in CONTRACTS else " "
-        return "#[total]\n" + match[1] + contract + "{"
+        if name not in specs:
+            raise ValueError(("missing packed contract", name))
+        return "#[total]\n" + match[1] + "\n" + specs[name] + "\n{"
 
     text = re.sub(r"^((?:pub )?(?:unsafe )?fn (\w+)\(.*) \{$", annotate, text, flags=re.M)
-    if len(functions) != 19 or not functions.issuperset(CONTRACTS):
+    if len(functions) != 19 or functions != set(specs):
         raise ValueError(("changed packed functions", functions))
-    return text
+    return once(text, "use ::core::simd::{", "ghost { use Rattle.core.specs as basics };\nuse ::core::simd::{")
 
 
 def merge(base, *parts):
@@ -117,8 +126,8 @@ def stage(root, src, label):
                                       + scalar.annotate(original))
     (adler / "src/packed.rt").write_text(packed(module.read_text()))
     for path, parts in [
-        ("specs/Lib.antt", []),
-        ("proofs/Lib.antt", ["Selectors"]),
+        ("specs/Lib.antt", ["Specification"]),
+        ("proofs/Lib.antt", ["Selectors", "Arithmetic", "Signed", "Products", "ByteSums", "Stripe", "Loop"]),
         ("proofs/Invariants.antt", ["Invariants"]),
     ]:
         file = adler / path

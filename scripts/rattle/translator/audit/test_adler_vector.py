@@ -34,6 +34,17 @@ class VectorAdlerChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cases.data(rows)
 
+    def test_same_statement_as_scalar_checksum(self):
+        specs = source.contracts()
+        self.assertEqual(len(specs), 19)
+        self.assertEqual(specs["adler32_avx2_help"], source.scalar.CONTRACTS["adler32_rust"].replace("buf.", "src."))
+        self.assertIn("length src.now ≤ 173", specs["helper_32_bytes"])
+        self.assertIn("basics.nested.flattened src.now", specs["helper_32_bytes"])
+        template = (source.ROOT / "src/compression/adler.rs.in").read_text()
+        for name in specs:
+            if name.startswith("_mm"):
+                self.assertEqual(template.count(f"fn {name}("), 1)
+
     def test_constant_views(self):
         declarations = ("const fn __m256i_literal() {}\n"
                         "const DOT2V: __m256i = __m256i_literal([7; 32]);\n"

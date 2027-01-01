@@ -1,0 +1,45 @@
+from Rattle.adler.specs use lane, even_sum, total_sum, add32
+from Rattle.adler.crate.needs use
+    packed-_mm256_add_epi32-returns-goal, packed-_mm256_slli_epi32-returns-goal
+from Prim.Native.Nat use ◌^◌
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.adler.crate.needs use
+    packed-_mm_add_epi32-returns-goal, packed-_mm256_permutevar8x32_epi32-returns-goal
+
+pub packed-_mm256_add_epi32-returns {𝓁} : packed-_mm256_add_epi32-returns-goal {𝓁}
+packed-_mm256_add_epi32-returns k ok =
+    let plus = λ (i : ℕ) (small : i < 8).
+        get_or-zip_with add32 k.args.a k.args.b i 0 0 0 omega omega in
+    grind (plus 0 omega, plus 1 omega, plus 2 omega, plus 3 omega,
+           plus 4 omega, plus 5 omega, plus 6 omega, plus 7 omega)
+
+abbrev left32 : ℕ → ℕ → ℕ
+left32 x y = x * 2 ^ (y % 32) % 4294967296
+
+pub packed-_mm256_slli_epi32-returns {𝓁} : packed-_mm256_slli_epi32-returns-goal {𝓁}
+packed-_mm256_slli_epi32-returns k by_five ok =
+    let a = k.args.a in
+    let z = k.if-control-ge32.value in
+    let movement : z ≡ zip_with left32 a (replicate 8 5) = grind integers in
+    let one : (i : ℕ) → i < 8 → lane z i ≡ lane a i * 32 % 4294967296 =
+        λ i small.
+            grind (movement, get_or-zip_with left32 a (replicate 8 5) i 0 0 0 omega (grind lengths),
+                get_or-replicate {A = ℕ} 5 0 8 small) in
+    grind (one 0 omega, one 1 omega, one 2 omega, one 3 omega,
+           one 4 omega, one 5 omega, one 6 omega, one 7 omega)
+
+pub packed-_mm_add_epi32-returns {𝓁} : packed-_mm_add_epi32-returns-goal {𝓁}
+packed-_mm_add_epi32-returns k i ok =
+    grind (get_or-zip_with add32 k.args.a k.args.b i 0 0 0 omega omega)
+
+pub packed-_mm256_permutevar8x32_epi32-returns {𝓁} :
+    packed-_mm256_permutevar8x32_epi32-returns-goal {𝓁}
+packed-_mm256_permutevar8x32_epi32-returns k h0 h1 h2 h3 =
+    let masked = masked_lane k.args.control k.ranges.control-length in
+    let c0 : k.element-c.value ≡ 0 = grind (masked 0 omega k.element-c.value (grind k.element-c.is)) in
+    let c1 : k.element-c-2.value ≡ 2 = grind (masked 1 omega k.element-c-2.value (grind k.element-c-2.is)) in
+    let c2 : k.element-c-3.value ≡ 4 = grind (masked 2 omega k.element-c-3.value (grind k.element-c-3.is)) in
+    let c3 : k.element-c-4.value ≡ 6 = grind (masked 3 omega k.element-c-4.value (grind k.element-c-4.is)) in
+    let picked = k.swizzle.ensures.value in
+    grind (get_elem?-eq-get_or k.swizzle.result 0, get_elem?-eq-get_or k.args.a 0,
+           picked 0 omega, picked 1 omega, picked 2 omega, picked 3 omega)

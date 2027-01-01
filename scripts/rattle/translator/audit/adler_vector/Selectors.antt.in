@@ -4,13 +4,18 @@ from std.List use zip_with
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
 from Rattle.adler.crate.needs use packed-_mm256_permutevar8x32_epi32-swizzle-allowed-goal
 
+masked_lane : (control : List ℕ) → length control ≡ 8 → (i : ℕ) → i < 8 →
+    (x : ℕ) → get_elem? (zip_with bit_and control (replicate 8 7)) i ≡ some x →
+    x ≡ lane control i % 8
+masked_lane control count i ok x at =
+    grind (lengths, get_elem?-eq-get_or (zip_with bit_and control (replicate 8 7)) 0 {n = i},
+        get_or-zip_with bit_and control (replicate 8 7) i 0 0 0 omega (grind lengths),
+        get_or-replicate {A = ℕ} 7 0 8 ok, bit_and-two-pow-sub-one 3 (lane control i))
+
 selector : (a : List ℕ) → length a ≡ 8 → (i : ℕ) → i < 8 →
     (x : ℕ) → get_elem? (zip_with bit_and a (replicate 8 7)) i ≡ some x → x < 8
 selector a count i ok x at =
-    let idx = get_or a i 0 in
-    grind (lengths, get_elem?-eq-get_or (zip_with bit_and a (replicate 8 7)) 0 {n = i},
-        get_or-zip_with bit_and a (replicate 8 7) i 0 0 0 omega (grind lengths),
-        get_or-replicate {A = ℕ} 7 0 8 ok, bit_and-two-pow-sub-one 3 idx)
+    omega only (masked_lane a count i ok x at)
 
 pub packed-_mm256_permutevar8x32_epi32-swizzle-allowed {𝓁} :
     packed-_mm256_permutevar8x32_epi32-swizzle-allowed-goal {𝓁}

@@ -1,0 +1,95 @@
+// _mm_add_epi32
+    ensures { (i : ℕ) → i < 4 → specs.lane result i ≡ specs.add32 (specs.lane a i) (specs.lane b i) }
+
+// _mm256_add_epi32
+    ensures {
+        specs.total_sum a + specs.total_sum b < 4294967296 →
+        (specs.total_sum result ≡ specs.total_sum a + specs.total_sum b) ×
+        (specs.even_sum result ≡ specs.even_sum a + specs.even_sum b)
+    }
+
+// _mm256_slli_epi32
+    ensures {
+        control ≡ pos 5 → specs.total_sum a * 32 < 4294967296 →
+        specs.total_sum result ≡ specs.total_sum a * 32
+    }
+
+// __m256i_literal
+    ensures bytes_of { basics.simd.HasBytes 4 8 result bytes }
+    ensures words { (i : ℕ) → i < 8 → specs.lane result i ≡ specs.read32 bytes i }
+
+// _mm_cvtsi128_si32
+    ensures { basics.int.unsigned 32 result ≡ specs.lane a 0 }
+
+// _mm_cvtsi32_si128
+    ensures { result ≡ (basics.int.unsigned 32 a ∷ 0 ∷ 0 ∷ 0 ∷ []) }
+
+// _mm_unpackhi_epi64
+    ensures { (specs.lane result 0 ≡ specs.lane a 2) × (specs.lane result 1 ≡ specs.lane a 3) }
+
+// _mm_shuffle_epi32
+    ensures { control ≡ pos 1 → specs.lane result 0 ≡ specs.lane a 1 }
+
+// _mm256_castsi256_si128
+    ensures { (i : ℕ) → i < 4 → specs.lane result i ≡ specs.lane a i }
+
+// _mm256_zextsi128_si256
+    ensures {
+        (n : ℕ) → a ≡ (n ∷ 0 ∷ 0 ∷ 0 ∷ []) →
+        (specs.total_sum result ≡ n) × (specs.even_sum result ≡ n)
+    }
+
+// _mm256_extracti128_si256
+    ensures { control ≡ pos 1 → (i : ℕ) → i < 4 → specs.lane result i ≡ specs.lane a (i + 4) }
+
+// _mm256_permutevar8x32_epi32
+    ensures {
+        specs.lane control 0 ≡ 0 → specs.lane control 1 ≡ 2 →
+        specs.lane control 2 ≡ 4 → specs.lane control 3 ≡ 6 →
+        (specs.lane result 0 ≡ specs.lane a 0) × (specs.lane result 1 ≡ specs.lane a 2) ×
+        (specs.lane result 2 ≡ specs.lane a 4) × (specs.lane result 3 ≡ specs.lane a 6)
+    }
+
+// hsum256
+    ensures { result ≡ specs.total_sum x % 4294967296 }
+
+// partial_hsum256
+    ensures { result ≡ specs.even_sum x % 4294967296 }
+
+// _mm256_sad_epu8
+    ensures {
+        specs.zeroes b → (i : ℕ) → i < 4 →
+        (specs.lane result (2 * i) ≡ specs.four_bytes (specs.lane a (2 * i))
+            + specs.four_bytes (specs.lane a (2 * i + 1))) ×
+        (specs.lane result (2 * i + 1) ≡ 0)
+    }
+
+// _mm256_maddubs_epi16
+    ensures {
+        (i : ℕ) → i < 8 → specs.lane b i ≡ specs.weights i →
+        (specs.lane result i % 65536 ≤ 16065) × (specs.lane result i / 65536 ≤ 16065) ×
+        (specs.lane result i % 65536 + specs.lane result i / 65536 ≡ specs.weighted (specs.lane a i) i)
+    }
+
+// _mm256_madd_epi16
+    ensures {
+        (i : ℕ) → i < 8 → specs.lane b i ≡ 65537 →
+        specs.lane a i % 65536 < 32768 → specs.lane a i / 65536 < 32768 →
+        specs.lane result i ≡ specs.lane a i % 65536 + specs.lane a i / 65536
+    }
+
+// helper_32_bytes
+    requires { adler0 < 65536 × adler1 < 65536 × length src.now ≤ 173 }
+    ensures bounded { result.0 < 65521 × result.1 < 65521 }
+    ensures sums {
+        (result.0 ≡ specs.first adler0 (basics.nested.flattened src.now) % 65521) ×
+        (result.1 ≡ specs.second adler0 adler1 (basics.nested.flattened src.now) % 65521)
+    }
+
+// adler32_avx2_help
+    ensures empty { length src.now ≡ 0 → result ≡ adler }
+    ensures sums {
+        0 < length src.now →
+        result ≡ (specs.second (adler % 65536) (adler / 65536) src.now % 65521) * 65536
+            + specs.first (adler % 65536) src.now % 65521
+    }

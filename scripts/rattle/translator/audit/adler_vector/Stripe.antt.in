@@ -1,0 +1,63 @@
+from Rattle.adler.specs use added, subtotal
+from Rattle.core.specs.Sequences.Slice.Nested use flattened
+from native.List use drop_of_length-le
+from Rattle.core.specs.Numbers.Bits use little_endian
+
+append_sums : (front rest : List ℕ) (a b : ℕ) →
+    (first a (front ++ rest) ≡ first (first a front) rest) ×
+    (second a b (front ++ rest) ≡ second (first a front) (second a b front) rest)
+append_sums [] rest a b = grind
+append_sums (x ∷ xs) rest a b = append_sums xs rest (a + x) (b + (a + x))
+
+-- Substituting nonzero initial accumulators adds a linear trend.
+initial : (xs : List ℕ) (a b : ℕ) →
+    (first a xs ≡ a + first 0 xs) ×
+    (second a b xs ≡ b + length xs * a + second 0 0 xs)
+initial [] a b = grind
+initial (x ∷ xs) a b =
+    grind (initial xs (a + x) (b + (a + x)), initial xs x x, mul-add (length xs) a x,
+           add-mul 1 (length xs) a, add-mul (length xs) 1 a)
+
+one_word : (w : ℕ) → w < 4294967296 →
+    (first 0 (little_endian 4 w) ≡ four_bytes w) ×
+    (second 0 0 (little_endian 4 w) ≡ weighted w 7)
+one_word w small = grind
+
+word_step : (w : ℕ) (bytes : List ℕ) (i : ℕ) → i < 8 → length bytes ≡ 32 → w < 4294967296 →
+    take 4 (drop (4 * i) bytes) ≡ little_endian 4 w →
+    let left = drop (4 * i) bytes in
+    let rest = drop (4 * (i + 1)) bytes in
+    (first 0 left ≡ four_bytes w + first 0 rest) ×
+    (second 0 0 left ≡ weighted w 7 + (28 - 4 * i) * four_bytes w + second 0 0 rest)
+word_step w bytes i ok size small matches =
+    let left = drop (4 * i) bytes in
+    let rest = drop (4 * (i + 1)) bytes in
+    let shape : left ≡ little_endian 4 w ++ rest = grind (drop-drop 4 (4 * i) bytes, take-append-drop 4 left) in
+    grind (shape, lengths, append_sums (little_endian 4 w) rest 0 0, one_word w small,
+        initial rest (four_bytes w) (weighted w 7))
+
+-- Sum the eight dwords in original byte order. Each already accumulated
+-- byte contributes to the second sum once per following byte.
+stripe : (v bs : List ℕ) →
+    HasBytes 4 8 v bs → length bs ≡ 32 →
+    ((i : ℕ) → i < 8 → lane v i < 4294967296) →
+    (first 0 bs ≡ added v) × (second 0 0 bs ≡ subtotal v) ×
+    (added v ≤ 8160) × (subtotal v ≤ 134640)
+stripe v bs bytes size within =
+    let step = λ (i : ℕ) (ok : i < 8). word_step (lane v i) bs i ok size (within i ok) (bytes i ok) in
+    let finish : drop 32 bs ≡ [] = drop_of_length-le bs {i = 32} omega in
+    let counted : first 0 bs ≡ added v =
+        grind only (finish, step 0 omega, step 1 omega, step 2 omega, step 3 omega,
+            step 4 omega, step 5 omega, step 6 omega, step 7 omega) in
+    let weighted_sum : second 0 0 bs ≡ subtotal v =
+        grind only (finish, step 0 omega, step 1 omega, step 2 omega, step 3 omega,
+            step 4 omega, step 5 omega, step 6 omega, step 7 omega,
+            within 0 omega, within 1 omega, within 2 omega, within 3 omega,
+            within 4 omega, within 5 omega, within 6 omega, within 7 omega) in
+    (counted, weighted_sum, omega only (within 0 omega, within 1 omega, within 2 omega, within 3 omega,
+        within 4 omega, within 5 omega, within 6 omega, within 7 omega),
+        omega only (within 0 omega, within 1 omega, within 2 omega, within 3 omega,
+        within 4 omega, within 5 omega, within 6 omega, within 7 omega))
+
+raised32 : (n m : ℕ) → m ≡ n + 32 → bound m ≡ bound n + 16320 * n + 4463520
+raised32 n m eq = grind (add-mul n 32 (131325 + 255 * m), mul-add n (131325 + 255 * n) 8160)
