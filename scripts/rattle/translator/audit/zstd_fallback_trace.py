@@ -15,6 +15,8 @@ TRACE = {
     "window-104-524289", "window-105-524289", "gate-4194304--1", "gate-4194304-0",
     "direct-native", "direct-checksum", "direct-second", "direct-small", "direct-large",
     "direct-unfinished", "direct-broken-skip", "direct-junk",
+    "weights-4096-255", "weights-4096-256", "weights-131072-257", "weights-131072-258",
+    "weights-4194304-256", "weights-4194304-257-checksum", "weights-4194304-258",
 }
 DEC = "ruzstd::decoding::frame_decoder::impl-FrameDecoder::"
 

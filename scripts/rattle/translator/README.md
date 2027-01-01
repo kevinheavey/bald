@@ -795,6 +795,12 @@ An [integer model](audit/ruzstd_fse_cases.py) independently spreads every suppor
 
 The [full comparison](audit/ruzstd_frames.py) installs the same contracts inside the codec. It also [locates four real tables](audit/ruzstd_fse_frames.py) in the entropy samples, checks their input slices with GDB and truncates each description inside a correctly sized outer block. Every disallowed four-bit accuracy code is exercised. Check the exact nested error, nine-byte cursor, unchanged output, empty checksum and validator decision separately.
 
+### Huffman weight limits in full frames
+
+The [wire fixtures](audit/ruzstd_weights.py) generate 252 through 259 explicit weights with interleaved finite-state entropy (FSE) codes. The two final exits in ruzstd can produce 256 and 257 weights. The implicit symbol then narrows to a byte. Both counts fail in libzstd. Keep the independent decoder result separate from the expected Bald reader and validator results.
+
+Run `python3 -B audit/test_ruzstd_weights.py` for the wire checks. The [full comparison](audit/ruzstd_frames.py) sends the frames to all five builds, including valid and corrupt checksums. The [native reader](audit/zstd_native.py) and [fallback](audit/zstd_fallback.py) audits also exercise the affected tables with 4 KiB, 128 KiB and 4 MiB destinations.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

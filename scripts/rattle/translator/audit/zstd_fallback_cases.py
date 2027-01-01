@@ -8,6 +8,7 @@ from zstd_native_cases import skip
 from zstd_replay import MAX, MAX_SIZE, INIT, READ, SHORT, WRONG, OK
 from zstd_sinks import Independent
 import ruzstd_cases
+import ruzstd_weights
 
 
 @dataclass(frozen=True)
@@ -16,8 +17,14 @@ class Sample(Case):
     prefix: bytes | None = None
     validator: tuple[bool, bytes] | None = None
     available: bytes | None = None
+    route: int | None = None
 
     def retained(self, result):
+        if self.route is not None:
+            if result.route != self.route or not result.calls:
+                raise ValueError((self.name, "wrong native fallback", result.route))
+            if self.route == 3 and not self.code and result.terminal is not None:
+                raise ValueError((self.name, "direct fallback did not finish"))
         if self.terminal is not None and (not result.terminal or result.terminal[0] != self.terminal):
             raise ValueError((self.name, "unexpected terminal", self.terminal, result.terminal))
         if result.terminal is not None:
@@ -51,9 +58,9 @@ def samples():
     z = Independent()
     rng = Random(4123)
 
-    def valid(name, raw, wire, *, damaged=False, terminal=None, validator=None):
+    def valid(name, raw, wire, *, native_rejects=False, terminal=None, validator=None):
         expected = z.decode(wire, len(raw))
-        if expected != (None if damaged else raw):
+        if expected != (None if native_rejects else raw):
             raise ValueError((name, "independent Zstd result"))
         return Sample(name, 2, 2, len(raw), wire, raw, terminal=terminal, prefix=raw, validator=validator)
 
@@ -72,6 +79,24 @@ def samples():
                 raise ValueError((name, "independent decoder accepted malformed frame"))
         return Sample(name, 2, 2, size, wire, code=code, message=message,
                       terminal=terminal, prefix=prefix, available=available)
+
+    # These frames use one literal stream with a pair of FSE weight
+    # decoders. The two final exits can each accept more than 255
+    # weights. The next pair reaches TooManyWeights before the exit.
+    for table in ruzstd_weights.reader_inputs():
+        size, raw, wire = table.size, table.plain, table.wire
+        name = f"weights-{size}-{table.total}"
+        route = 3 if size == 4 << 20 else 4
+        if raw is None:
+            yield replace(error(name, size, wire, READ), route=route)
+            continue
+        if table.accepted_native:
+            yield replace(valid(name, raw, wire, validator=(True, raw)), route=2)
+            continue
+        for suffix, data, damaged in (("", wire, False), ("-checksum", flip(wire), True)):
+            case = valid(name + suffix, raw, data, native_rejects=True, terminal=OK if route == 4 else None,
+                         validator=(not damaged, raw))
+            yield replace(case, route=route)
 
     for length in (0, 1, MAX_SIZE, MAX_SIZE + 1, MAX):
         yield error(f"no-frame-{length}", length, b"")
@@ -113,9 +138,9 @@ def samples():
     for bit in range(32):
         broken = bytearray(single)
         broken[-4 + bit // 8] ^= 1 << (bit % 8)
-        yield valid(f"single-{bit}", raw, bytes(broken), damaged=True, terminal=OK, validator=(False, raw))
+        yield valid(f"single-{bit}", raw, bytes(broken), native_rejects=True, terminal=OK, validator=(False, raw))
         wire = x + skip(bit, bit % 16) + bytes(broken) + y
-        yield valid(f"sum-{bit}", b"x" + raw + b"y", wire, damaged=True, terminal=OK)
+        yield valid(f"sum-{bit}", b"x" + raw + b"y", wire, native_rejects=True, terminal=OK)
     for cut in range(1, len(single)):
         yield error(f"cut-{cut}", len(raw) + 1, x + single[:cut], prefix=b"x")
     yield error("dictionary", 4, bytes.fromhex("28b52ffd21230421000061626364"), INIT)
@@ -136,7 +161,7 @@ def samples():
         start = b"p" * n
         leading = z.frame(start)
         good = start + raw
-        yield valid(f"grow-{n}", good, leading + flip(single), damaged=True,
+        yield valid(f"grow-{n}", good, leading + flip(single), native_rejects=True,
                     terminal=OK, validator=(False, good))
         yield error(f"partial-{n}", n + len(stored), leading + wire[:-1], READ,
                     available=start + stored, prefix=start)
@@ -150,13 +175,13 @@ def samples():
         for delta in (-1, 0, 1):
             space = (n + 7) // 8 + delta - len(first) - 8
             wire = flip(first) + skip(space)
-            yield valid(f"gate-{n}-{delta}", plain, wire, damaged=True)
+            yield valid(f"gate-{n}-{delta}", plain, wire, native_rejects=True)
     n = 4 << 20
     plain = rng.randbytes(n)
     body = z.frame(plain)
     yield valid("direct-native", plain, body, validator=(True, plain))
-    yield valid("direct-checksum", plain, flip(body), damaged=True, validator=(False, plain))
-    yield valid("direct-second", plain + b"x", body + skip(44) + flip(x), damaged=True)
+    yield valid("direct-checksum", plain, flip(body), native_rejects=True, validator=(False, plain))
+    yield valid("direct-second", plain + b"x", body + skip(44) + flip(x), native_rejects=True)
     yield error("direct-small", n, body + y, WRONG, plain + b"y")
     yield error("direct-large", n + 1, body, WRONG, plain)
     yield error("direct-unfinished", n, body[:-1], READ, plain[:1 << 20])

@@ -26,6 +26,7 @@ import ruzstd_release as frames
 import ruzstd_strict as strict
 import ruzstd_steps as steps
 import ruzstd_upstream as upstream
+import ruzstd_weights as weights
 from section_source import once
 from verified import WORKSPACE, package, tree_hash
 
@@ -136,6 +137,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         exercise(programs)
         entropy.exercise(work, programs, gdb)
         fse_frames.exercise(work, programs, gdb)
+        weights.exercise(programs)
         if gdb:
             timing.trace(work, gdb, programs["strict"])
         if tests:
