@@ -563,9 +563,22 @@ Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the
 
 ### Checked checksum and framing functions
 
-Run `python3 -B audit/codec_proof.py` in the same environment. This [separate verification](audit/codec_proof.py) requires a proved executable, including the unmodified scalar `adler32_rust` and its three helpers. The [specification](audit/codec_proof/adler/specs/Lib.antt) computes both sums over the byte list as natural numbers. The [invariants](audit/codec_proof/adler/proofs/Invariants.antt) and [proof](audit/codec_proof/adler/proofs/Lib.antt) relate those sums to the actual 16-byte unrolling, unchecked reads, reduction every 5,552 bytes, tail, packing and empty input. The Rust reference compares the extracted code with the Cargo public entry point. This is a proof of scalar code and the helpers shared with the vector path. The packed middle still needs its own proof.
+Run `python3 -B audit/codec_proof.py` in the same environment. This [separate verification](audit/codec_proof.py) requires a proved executable, including the unmodified scalar `adler32_rust` and its three helpers. The [specification](audit/codec_proof/adler/specs/Lib.antt) computes both sums over the byte list as natural numbers. The [invariants](audit/codec_proof/adler/proofs/Invariants.antt) and [proof](audit/codec_proof/adler/proofs/Lib.antt) relate those sums to the actual 16-byte unrolling, unchecked reads, reduction every 5,552 bytes, tail, packing and empty input. The Rust reference compares the extracted code with the Cargo public entry point. This is a proof of scalar code and the helpers shared with the vector path. The next experiment checks the packed implementation separately.
 
 The same executable checks Bald’s encoder header for every byte level and the encoder’s separate combine implementation on canonical halves. It checks that a successful `zstd_frame_len` consumes at least 13 bytes, lies inside its input and has the six-byte Bald header. The length scanner does no content decoding or checksum validation. The gate proof models `rayon::current_num_threads()` by a worker-count argument and covers the entire 64-bit size and ratio domain. [Runtime checks](audit/codec_samples.py) also cover noncanonical checksums, malformed blocks and threshold boundaries. Five deliberate mutations must fail verification. The original verdict and executable must then be reproduced byte for byte.
+
+### Totality of the optimized Adler loop
+
+Run the [packed comparison](audit/adler_vector.py) with the zlib-rs reach or standalone release report from above. It requires AVX2, BMI1 and BMI2, the pinned x86-64-v3 toolchain and GNU objdump.
+
+```sh
+python3 -B audit/test_adler_vector.py
+python3 -B audit/adler_vector.py --bench "$codec"
+```
+
+The automatic translation retains dynamic dispatch and `align_to`. The [strict client](audit/adler_vector_source.py) enters immediately below the feature checks. Stock Rattle's `align_to` is unproved. The client uses the next aligned byte address, `split_at`, `as_chunks::<32>` and typed vector loads at the same boundaries. A Rust control keeps the original x86 intrinsics and applies the same split. Rattle uses the generated private packed operations with explicit bit casts and the same byte constants in place of opaque vector constants. All 19 packed functions require totality. The [selector proof](audit/adler_vector/Selectors.antt.in) bounds each permuted lane. The scalar proofs above supply the original prefix and suffix functions.
+
+The runner requires a strict executable verdict with 256-bit multiply, shift and saturating-add instructions. Mutations of the permutation mask and final reduction must fail verification. Compare Cargo Rust, the split Rust control, the automatic unproved translation and the strict kernel twice against independent Adler values. [Samples](audit/adler_vector_cases.py) cover every prefix and tail length around the 173-vector step, bytes at individual positions, all-255 inputs, noncanonical halves, repeated updates and shard-size boundaries. The optional benchmark checks every process result after a warmup and two rotations on one CPU. The strict result concerns the focused kernel. Dynamic detection and the rest of zlib-rs remain outside this verdict.
 
 ## Slice-valued indexing
 

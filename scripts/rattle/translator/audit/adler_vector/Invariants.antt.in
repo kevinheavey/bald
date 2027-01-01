@@ -1,0 +1,6 @@
+from Rattle.adler.crate.given use packed-adler32_avx2_help-given
+
+abbrev pub packed-adler32_avx2_help {𝓁} : packed-adler32_avx2_help-given {𝓁, _}
+packed-adler32_avx2_help = record {
+  loop-chunk = λ now. (now.adler0 < 65536) × (now.adler1 < 65536);
+}

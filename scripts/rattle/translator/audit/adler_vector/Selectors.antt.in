@@ -1,0 +1,26 @@
+from native.List use get_elem?, get_or, get_elem?-eq-get_or, get_or-replicate, replicate
+from std.Option use some
+from std.List use zip_with
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.adler.crate.needs use packed-_mm256_permutevar8x32_epi32-swizzle-allowed-goal
+
+selector : (a : List ℕ) → length a ≡ 8 → (i : ℕ) → i < 8 →
+    (x : ℕ) → get_elem? (zip_with bit_and a (replicate 8 7)) i ≡ some x → x < 8
+selector a count i ok x at =
+    let idx = get_or a i 0 in
+    grind (lengths, get_elem?-eq-get_or (zip_with bit_and a (replicate 8 7)) 0 {n = i},
+        get_or-zip_with bit_and a (replicate 8 7) i 0 0 0 omega (grind lengths),
+        get_or-replicate {A = ℕ} 7 0 8 ok, bit_and-two-pow-sub-one 3 idx)
+
+pub packed-_mm256_permutevar8x32_epi32-swizzle-allowed {𝓁} :
+    packed-_mm256_permutevar8x32_epi32-swizzle-allowed-goal {𝓁}
+packed-_mm256_permutevar8x32_epi32-swizzle-allowed k =
+    let in_bounds = selector k.args.control k.ranges.control-length in
+    grind (in_bounds 0 omega k.element-c.value (grind k.element-c.is),
+           in_bounds 1 omega k.element-c-2.value (grind k.element-c-2.is),
+           in_bounds 2 omega k.element-c-3.value (grind k.element-c-3.is),
+           in_bounds 3 omega k.element-c-4.value (grind k.element-c-4.is),
+           in_bounds 4 omega k.element-c-5.value (grind k.element-c-5.is),
+           in_bounds 5 omega k.element-c-6.value (grind k.element-c-6.is),
+           in_bounds 6 omega k.element-c-7.value (grind k.element-c-7.is),
+           in_bounds 7 omega k.element-c-8.value (grind k.element-c-8.is))
