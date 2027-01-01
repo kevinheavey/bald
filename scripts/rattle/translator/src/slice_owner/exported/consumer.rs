@@ -210,6 +210,8 @@ struct Consumer<'a> {
 enum RangeCall {
     Shared,
     Bytes,
+    Cow,
+    CowBytes,
     Freeze,
     Transfer,
     Reborrow,
@@ -354,6 +356,8 @@ impl Consumer<'_> {
         let (mode, loan, middle, after) = match call {
             RangeCall::Shared => ("Slice", "", ", ", ")"),
             RangeCall::Bytes => ("Slice", "", ", ", ").__bald_as_ref()"),
+            RangeCall::Cow => ("Slice", "(", ").__bald_shared(), ", ")"),
+            RangeCall::CowBytes => ("Slice", "(", ").__bald_shared(), ", ").__bald_as_ref()"),
             RangeCall::Freeze => ("Slice", "(", ").__bald_freeze(), ", ")"),
             RangeCall::Transfer => ("SliceMut", "", ", ", ")"),
             RangeCall::Reborrow => ("Index", "&(", "), ", ")"),
@@ -411,17 +415,22 @@ impl Consumer<'_> {
                     self.changes.0.push((hi..hi, close.into()));
                     continue;
                 }
-                "compared_view" | "compared_owner" => {
-                    let Expr::Unary(d) = syn::parse_str::<Expr>(&self.text[lo..hi])? else {
-                        bail!("indirect byte comparison")
-                    };
-                    ensure!(matches!(d.op, syn::UnOp::Deref(_)), "invalid comparison operand");
-                    let operand = part(&self.text[lo..hi], &d.expr);
-                    if kind == "compared_owner" {
-                        format!("({operand}).__bald_shared()")
-                    } else {
-                        format!("({operand})")
+                "view_place" | "loan_place" => {
+                    let parsed = syn::parse_str::<Expr>(&self.text[lo..hi])?;
+                    let mut expr = &parsed;
+                    while let Expr::Paren(p) = expr {
+                        expr = &p.expr;
                     }
+                    let Expr::Unary(d) = expr else { bail!("indirect byte view place") };
+                    ensure!(matches!(d.op, syn::UnOp::Deref(_)), "invalid byte view place");
+                    // Only replace the dereference. Nested projections
+                    // must still operate on the original operand once.
+                    let (start, end) = coords(&d.op);
+                    let suffix = if kind == "loan_place" { ").__bald_shared()" } else { ")" };
+                    let at = lo + coords(&*d.expr).1;
+                    self.changes.0.push((lo + start..lo + end, "(".into()));
+                    self.changes.0.push((at..at, suffix.into()));
+                    continue;
                 }
                 "unique" | "shared" | "cow_test" => {
                     let kind = if kind == "cow_test" { "cow_ref" } else { kind };
@@ -686,6 +695,7 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
             let start = coords(expr).0;
             let call = match (expr.mutability.is_some(), tr.as_str()) {
                 (false, "core::ops::index::Index::index/shared") => RangeCall::Shared,
+                (false, "core::ops::index::Index::index/cow") => RangeCall::Cow,
                 (false, "core::ops::index::Index::index/returned") => RangeCall::Freeze,
                 (true, "core::ops::index::IndexMut::index_mut/returned") => RangeCall::Transfer,
                 (false, "core::ops::index::Index::index") => RangeCall::Reborrow,
@@ -700,12 +710,12 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
 
     fn visit_expr_index(&mut self, expr: &'ast syn::ExprIndex) {
         let pos = coords(expr);
-        if self.file.projections.get(&pos).is_some_and(|v| v == "compared_index") {
-            // The comparison takes a shared borrow even when the
-            // receiver is exclusive. Preserve the original subscript
-            // instead of comparing the entire underlying allocation.
+        if self.file.projections.get(&pos).is_some_and(|v| v == "indexed_place") {
+            // Comparisons and ToOwned borrow the subscript's result
+            // even when the receiver is exclusive.
             let mode = match self.file.indexing.get(&pos).map(String::as_str) {
                 Some("core::ops::index::Index::index/shared") => RangeCall::Shared,
+                Some("core::ops::index::Index::index/cow") => RangeCall::Cow,
                 Some("core::ops::index::Index::index") => RangeCall::Reborrow,
                 _ => return,
             };
@@ -713,8 +723,12 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
             self.range(pos.0, expr, mode);
             return;
         }
-        if self.file.indexing.get(&coords(expr)).is_some_and(|v| v == "core::ops::index::Index::index/slice") {
-            self.range(coords(expr).0, expr, RangeCall::Bytes);
+        if let Some(call) = match self.file.indexing.get(&pos).map(String::as_str) {
+            Some("core::ops::index::Index::index/slice") => Some(RangeCall::Bytes),
+            Some("core::ops::index::Index::index/cow_slice") => Some(RangeCall::CowBytes),
+            _ => None,
+        } {
+            self.range(pos.0, expr, call);
             return;
         }
         syn::visit::visit_expr_index(self, expr)

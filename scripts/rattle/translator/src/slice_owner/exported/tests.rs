@@ -148,6 +148,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
+        pub fn copy_place(input:&Packet)->Buffer { (*input).to_owned() }
         pub fn lend<T: std::borrow::Borrow<Packet>>(value:&T)->&Packet {
             <T as std::borrow::Borrow<Packet>>::borrow(value)
         }
@@ -213,6 +214,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert!(result.contains("map(::renamed::__bald_borrows::__BaldBorrowPacket::borrow)"));
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
+    assert!(result.contains("((input)).to_owned()"));
     assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));
     assert!(result.contains("condition!(!input.is_empty() && !input.contains(&0))"));
     assert!(result.contains("renamed::search::<::renamed::__BaldSharedPacket<'_>>"));
@@ -248,6 +250,24 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
     ensure!(err.to_string().contains("opaque macro"), "incorrect rejection {err:#}");
     assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, opaque);
+    // Even a custom Deref with the same target may have side effects.
+    // Never replace it with the box or Cow reborrow.
+    let external = r#"
+        use renamed::{Packet,Buffer};
+        pub struct Handle(Vec<u8>);
+        impl core::ops::Deref for Handle {
+            type Target = Packet;
+            fn deref(&self) -> &Packet { Packet::read(&self.0) }
+        }
+        pub fn copy(input: Handle) -> Buffer { (*input).to_owned() }
+    "#;
+    fs::write(fake.join("lib.rs"), external)?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    ensure!(rows.contains("\tunsupported_view_place\n"), "unchecked custom dereference");
+    let mut plan = consumer::Plan::default();
+    plan.add(&fake, &rows, "wire::bytes::Packet", &keys)?;
+    ensure!(plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).is_err(), "accepted custom dereference");
+    assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, external);
     // A single capture can be used as both a method receiver and a
     // function argument. The latter still requires a conversion.
     let mixed = r#"

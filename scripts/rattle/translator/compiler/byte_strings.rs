@@ -303,6 +303,26 @@ impl<'tcx> Calls<'_, 'tcx> {
         })
     }
 
+    // Recover the original place when a method or operator implicitly
+    // borrowed a bare view. After translation an explicit dereference
+    // would otherwise dispatch on [u8], e.g. copying to Vec<u8>.
+    fn shared_place(&self, site: &'tcx hir::Expr<'tcx>, id: DefId) -> &'static str {
+        let ck = self.ck;
+        let ty = ck.expr_ty(site);
+        match site.kind {
+            ExprKind::Index(..) => "indexed_place",
+            ExprKind::Unary(hir::UnOp::Deref, base) if self.uses.shared(ck.expr_ty(base)) == Some(id) => "view_place",
+            ExprKind::Unary(hir::UnOp::Deref, base)
+                if ck.expr_ty(base) == ty::Ty::new_box(self.uses.tcx, ty)
+                    || self.uses.cow(ck.expr_ty(base)) == Some(id)
+                    || matches!(*ck.expr_ty(base).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==ty) =>
+            {
+                "loan_place"
+            }
+            _ => "unsupported_view_place",
+        }
+    }
+
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
     // Preserve the original view comparison instead of falling through
@@ -363,21 +383,11 @@ impl<'tcx> Calls<'_, 'tcx> {
                     continue;
                 }
                 if ck.expr_ty(site).is_ref() { "compared_receiver" } else { "compared_place" }
-            } else if binary && view {
-                match site.kind {
-                    ExprKind::Index(..) => "compared_index",
-                    ExprKind::Unary(hir::UnOp::Deref, base) if self.uses.shared(ck.expr_ty(base)) == id => {
-                        "compared_view"
-                    }
-                    ExprKind::Unary(hir::UnOp::Deref, base)
-                        if ck.expr_ty(base) == ty::Ty::new_box(tcx, ty)
-                            || self.uses.cow(ck.expr_ty(base)) == id
-                            || matches!(*ck.expr_ty(base).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==ty) =>
-                    {
-                        "compared_owner"
-                    }
-                    _ => "unsupported_comparison",
-                }
+            } else if binary
+                && let Some(id) = id
+                && view
+            {
+                self.shared_place(site, id)
             } else {
                 "compared_borrow"
             };
@@ -629,6 +639,19 @@ impl<'tcx> Calls<'_, 'tcx> {
             );
         };
         match e.kind {
+            // A direct box or Cow call clones the owner. Only a call on
+            // its unsized target selects the view's copying implementation.
+            ExprKind::MethodCall(_, receiver, _, _)
+                if let Some(id) = self.uses.view(ck.expr_ty(receiver))
+                    && let Some(target) = ck.type_dependent_def_id(e.hir_id)
+                    && ck.node_args(e.hir_id).types().next() == Some(ck.expr_ty(receiver))
+                    && matches!(
+                        path(tcx, target).as_str(),
+                        "alloc::borrow::ToOwned::to_owned" | "alloc::borrow::ToOwned::clone_into"
+                    ) =>
+            {
+                emit(id, receiver, self.shared_place(receiver, id));
+            }
             // A borrow used as a callback has no call expression to
             // identify its target. Read both Self and the borrowed type
             // from the actual substitutions on the function item.
@@ -891,6 +914,12 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             if self.uses.local.is_none() {
                 if self.uses.shared(ck.expr_ty(receiver)) == Some(d.did()) {
                     target.push_str(if as_bytes { "/slice" } else { "/shared" });
+                } else if self.uses.cow(ck.expr_ty(receiver).peel_refs()) == Some(d.did())
+                    && ck.node_args(e.hir_id).types().next() == Some(ck.expr_ty(e))
+                {
+                    // Cow dereferences to this view. Always borrow the
+                    // selected bytes, including when the vector is owned.
+                    target.push_str(if as_bytes { "/cow_slice" } else { "/cow" });
                 } else if let ty::Ref(_, t, hir::Mutability::Mut) = *ck.expr_ty(receiver).kind()
                     && t == ck.expr_ty(e)
                     && matches!(receiver.kind, ExprKind::Path(_))

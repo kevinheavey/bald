@@ -17,6 +17,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_assertions", &["bstr"], 514),
     ("byte_traits", &["bstr"], 520),
     ("byte_forwarding", &["bstr"], 256),
+    ("byte_copies", &["bstr"], 260),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),

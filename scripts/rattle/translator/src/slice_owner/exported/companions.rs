@@ -97,9 +97,7 @@ fn references(f: &Family<'_>, rules: &BTreeSet<String>, root: &mut String) {
     if rules.contains("Borrow") {
         // In Rust &T implements Borrow<T>. The shared carrier is &T.
         let tr = f.carrier("Borrow");
-        root.push_str(&format!(
-            "\nimpl {tr} for {shared} {{ #[inline] fn borrow(&self) -> {shared} {{ *self }} }}\n"
-        ));
+        root.push_str(&format!("\nimpl {tr} for {shared} {{ #[inline] fn borrow(&self) -> {shared} {{ *self }} }}\n"));
     }
     for rule in ["AsRef", "AsMut"] {
         if !rules.contains(rule) {
