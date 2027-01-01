@@ -95,7 +95,7 @@ fn generate_for(root: &Path, app: &str) -> Result<(String, Vec<Value>)> {
     let r = Resolver::new(&g)?;
     let (storage, _) = emit::generate(root, "storage", &g["storage"], &BTreeMap::new(), &r)?;
     let labels = BTreeMap::from([("storage".into(), storage)]);
-    generate(root, "runner", &g["runner"], &labels, &r)?.context("missing fixture dependency")
+    generate(root, "runner", &g, &labels, &r, &BTreeMap::new())?.context("missing fixture dependency")
 }
 
 #[test]
@@ -104,10 +104,10 @@ fn missing_suppliers_propagate_without_hiding_target_errors() -> Result<()> {
     let root = d.path();
     let g = tree(root, APP)?;
     let r = Resolver::new(&g)?;
-    let mut p = g["runner"].clone();
-    assert!(generate(root, "runner", &p, &BTreeMap::new(), &r)?.is_none());
-    p.cargo_env.insert("CARGO_BIN_NAME".into(), "another".into());
-    assert!(generate(root, "runner", &p, &BTreeMap::new(), &r).is_err());
+    assert!(generate(root, "runner", &g, &BTreeMap::new(), &r, &BTreeMap::new())?.is_none());
+    let mut changed = g.clone();
+    changed.get_mut("runner").unwrap().cargo_env.insert("CARGO_BIN_NAME".into(), "another".into());
+    assert!(generate(root, "runner", &changed, &BTreeMap::new(), &Resolver::new(&changed)?, &BTreeMap::new()).is_err());
     Ok(())
 }
 

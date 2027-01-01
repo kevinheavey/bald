@@ -1153,13 +1153,26 @@ load("//bazel:rules.bzl", "rattle_library", "rattle_test")
         json!(test_deps)
     );
     fs::write(stage.path().join("BUILD.bazel"), build)?;
-    if let Some(index) = calls {
-        ensure!(changes[index]["output_sha256"] == hash(&src)?, "source changed after checking C calls");
-    }
     if cyclic {
         crate::cyclic::check_helper(&src, &changes)?;
     }
-    let label = publish(root, &id, stage)?;
+    publish_consumer(root, &id, stage, changes, calls)
+}
+
+pub(crate) fn publish_consumer(
+    root: &Path,
+    id: &str,
+    stage: tempfile::TempDir,
+    mut changes: Vec<serde_json::Value>,
+    calls: Option<usize>,
+) -> Result<(String, Vec<serde_json::Value>)> {
+    if let Some(index) = calls {
+        ensure!(
+            changes[index]["output_sha256"] == hash(&stage.path().join("src"))?,
+            "source changed after checking C calls"
+        );
+    }
+    let label = publish(root, id, stage)?;
     if let Some(index) = calls {
         // The package digest includes its call record. Keep the final
         // label in the translation plan to avoid a circular digest.

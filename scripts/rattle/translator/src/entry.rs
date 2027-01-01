@@ -18,13 +18,33 @@ pub(super) fn candidate(p: &Package) -> bool {
     !p.binaries.is_empty() && p.blockers.len() == 1 && p.blockers.contains(graph::BINARY_HOST)
 }
 
+// A binary is not a library metadata supplier. Include it last when
+// collecting and checking consumers of a projected C interface, without
+// changing the topological order used to generate the libraries.
+pub(crate) fn binding_order(
+    graph: &graph::Graph,
+    libraries: &[String],
+    selected: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let ready = libraries.iter().collect::<std::collections::BTreeSet<_>>();
+    let mut result = libraries.to_vec();
+    for (name, p) in graph {
+        if candidate(p) && selected(name) && p.deps.iter().all(|d| ready.contains(d)) {
+            result.push(name.clone());
+        }
+    }
+    result
+}
+
 pub(super) fn generate(
     root: &Path,
     name: &str,
-    p: &Package,
+    inputs: &graph::Graph,
     labels: &BTreeMap<String, String>,
     r: &Resolver<'_>,
+    bindings: &BTreeMap<String, crate::bindings::Projection>,
 ) -> Result<Option<(String, Vec<Value>)>> {
+    let p = &inputs[name];
     let id = ident(name);
     ensure!(
         candidate(p)
@@ -66,7 +86,10 @@ pub(super) fn generate(
     for key in &p.deps {
         let label = &labels[key];
         let dir = support::checked_package(root, label, &ident(key))?;
-        ensure!(!dir.join(crate::bindings::MANIFEST).try_exists()?, "binary needs a reviewed native binding for {key}");
+        ensure!(
+            dir.join(crate::bindings::MANIFEST).try_exists()? == bindings.contains_key(key),
+            "binary binding inventory mismatch for {key}"
+        );
         deps.push(label.clone());
     }
     let resolve = |test| r.entry(&id, p, &src, test);
@@ -76,6 +99,37 @@ pub(super) fn generate(
         "allocator differs between ordinary and test executables"
     );
     let mut native = "";
+    let mut providers = BTreeMap::new();
+    let mut calls = None;
+    for key in graph::closure(inputs, &[name.to_owned()])? {
+        let Some(binding) = bindings.get(&key) else { continue };
+        ensure!(labels.get(&key) == Some(&binding.label), "changed native binding for {key}");
+        let direct = p.deps.contains(&key);
+        if direct {
+            ensure!(
+                binding.allowed.contains(name),
+                "unapproved executable binding for {key}: {}",
+                binding.refused.get(name).map_or("no binding checks", String::as_str)
+            );
+            ensure!(!binding.packed.contains(name), "executable needs a packed field adapter for {key}");
+            let check = crate::resolve::CallCheck { resolver: r, name, package: p, provider: &key, source: &src };
+            if let Some(change) = binding.specialize_client(&check, None, Some((root, labels)))? {
+                ensure!(
+                    calls.is_none() && selection.is_none(),
+                    "executable variadic calls overlap a process allocator or another adaptation"
+                );
+                calls = Some(changes.len());
+                crate::save_json(&stage.path().join(crate::bindings::CALLS), &change)?;
+                changes.push(change);
+            }
+        }
+        providers.insert(key, json!({"label":binding.label,"direct":direct,"stage":binding.stage}));
+    }
+    if !providers.is_empty() {
+        changes.push(json!({"rule":"executable C bindings","classification":"foreign","providers":providers,
+            "limit":"Uses the checked declarations of these providers. The C runtime and linked executable remain unproved."}));
+        native = "    cc_deps = [],\n    proved = False,\n";
+    }
     if let Some(selection) = selection {
         let (library, change) = selection.install(root, &src, p, labels)?;
         deps.push(library);
@@ -114,5 +168,5 @@ load("//bazel:rules.bzl", "rattle_binary")
     );
     fs::write(stage.path().join("BUILD.bazel"), build)?;
     crate::resources::verify(p)?;
-    Ok(Some((emit::publish(root, &id, stage)?, changes)))
+    emit::publish_consumer(root, &id, stage, changes, calls).map(Some)
 }

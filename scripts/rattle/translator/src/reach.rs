@@ -1472,6 +1472,8 @@ mod allocator_exports_tests;
 mod allocator_tests;
 #[cfg(test)]
 mod crossbeam_tests;
+#[cfg(test)]
+mod executable_bindings_tests;
 
 #[cfg(test)]
 mod tests {

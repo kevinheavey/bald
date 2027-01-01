@@ -216,7 +216,7 @@ impl Projection {
             ensure!(earlier.report["native"].is_null(), "variadic specialization overlaps native method forwarding");
         }
         let pair = if let Some(path) = self.shared.get(check.name) {
-            let (root, labels) = published.context("shared C record needs its generated dependencies")?;
+            let (root, labels) = published.context("shared C interface needs its generated dependencies")?;
             Some(path.published(check, &model.metadata, root, labels)?)
         } else {
             None
@@ -225,7 +225,7 @@ impl Projection {
         let fixed_check = CallCheck { resolver: pair.as_ref().map_or(check.resolver, |c| &c.fixed), ..*check };
         let mut change = specialize_projected(&reference, fixed_check.resolver, &model.metadata, client)?;
         if let Some(pair) = &pair {
-            change["shared_records"] = pair.report.clone();
+            change[self.shared[check.name].key()] = pair.report.clone();
         }
         if let Some(earlier) = forwarded {
             let fixed = model.metadata.fixed.as_deref().context("missing fixed C imports")?;

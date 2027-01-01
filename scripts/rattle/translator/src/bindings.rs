@@ -22,6 +22,8 @@ mod alias;
 #[cfg(test)]
 mod array_tests;
 #[cfg(test)]
+mod binary_tests;
+#[cfg(test)]
 mod callbacks;
 #[cfg(test)]
 mod coexist;
