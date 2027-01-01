@@ -164,26 +164,94 @@ fn selected_transition() -> Result<()> {
     let (label, edits) = emit::generate(tmp.path(), "octets", &p, &BTreeMap::new(), &r)?;
     let details = edits.iter().find(|e| e["rule"] == "byte_machine").context("missing byte machine")?;
     assert_eq!(details["checked_width"], true);
+    assert_eq!(details["utf8_spelling"], true);
     assert_eq!(details["lossy_width"], true);
     assert_eq!(details["iterator_progress"], false);
     let w = details["windows"].as_array().context("missing certificate")?;
     assert_eq!(w.len(), 9);
     assert!(w.contains(&json!([24, 896, 17407])));
     let module = tmp.path().join(label.trim_start_matches("//")).join("src/utf8/rattle_byte_machine.rt");
-    assert!(fs::read_to_string(module)?.contains("ensures { Step state.old cp.old state.new cp.new }"));
+    let contents = fs::read_to_string(module)?;
+    assert!(contents.contains("ensures { Edge state.old cp.old b state.new cp.new }"));
+    assert!(contents.contains("Written bytes result.0 result.1"));
     Ok(())
+}
+
+// Relabel every row (including the endpoints) and swap the continuation
+// classes used on opposite sides of the U+0800 and surrogate boundaries.
+fn permute(p: &Package) -> Result<()> {
+    let file = p.src.join("utf8.rs");
+    let text = fs::read_to_string(&file)?;
+    let mut edits = Vec::new();
+    for item in syn::parse_file(&text)?.items {
+        let Item::Const(c) = item else { continue };
+        let value = match c.ident.to_string().as_str() {
+            "ACCEPT" => "24".to_owned(),
+            "REJECT" => "12".to_owned(),
+            "CLASSES" => {
+                let mut tags = syntax::array(&c.expr).context("bad tags")?;
+                for class in &mut tags {
+                    *class = match *class {
+                        1 => 7,
+                        7 => 1,
+                        n => n,
+                    };
+                }
+                format!("{tags:?}")
+            }
+            "STATES_FORWARD" => {
+                let syn::Expr::Reference(r) = &*c.expr else { anyhow::bail!("expected slice") };
+                let mut entries = syntax::array(&r.expr).context("bad rows")?;
+                ensure!(entries.len() == 108, "unexpected table length");
+                for row in entries.as_chunks_mut::<12>().0 {
+                    row.swap(1, 7);
+                    for target in row {
+                        *target = (*target + 12) % 108;
+                    }
+                }
+                entries.rotate_right(12);
+                format!("&{entries:?}")
+            }
+            _ => continue,
+        };
+        edits.push((c.expr.span().byte_range(), value));
+    }
+    assert_eq!(edits.len(), 4);
+    let mut edited = text;
+    for (span, value) in edits.into_iter().rev() {
+        edited.replace_range(span, &value);
+    }
+    fs::write(file, edited)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "stock theorem for independently reordered UTF-8 states and classes"]
+fn relabeled_decoder() -> Result<()> {
+    check_decoder(true)
 }
 
 #[test]
 #[ignore = "strict stock Rattle proof, all scalars, all zero-to-two-byte inputs and malformed prefixes"]
 fn strict_decoder() -> Result<()> {
+    check_decoder(false)
+}
+
+fn check_decoder(permuted: bool) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let (root, _) = crate::staging::workspace()?;
     let g = graph::Graph::new();
     let r = Resolver::new(&g)?;
     let p = locked(tmp.path())?;
+    if permuted {
+        permute(&p)?;
+    }
     let (label, edits) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
-    ensure!(edits.iter().any(|e| e["rule"] == "byte_machine"), "missing scalar contract");
+    let details = edits.iter().find(|e| e["rule"] == "byte_machine").context("missing decoder")?;
+    assert_eq!(details["utf8_spelling"], true);
+    let rows = &details["bindings"];
+    assert_eq!(rows["accept"], if permuted { "24" } else { "12" });
+    assert_eq!(rows["f4"], if permuted { "0" } else { "96" });
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/byte_decoder.rs");
     eprintln!("strict byte decoder library {label}");
     crate::compare::run_units(&root, &[("octets".into(), &p, &label)], &driver, Default::default(), tmp.path(), &r)?;
@@ -221,7 +289,7 @@ fn reject_edit(root: &Path, label: &str, file: &str, from: &str, to: &str) -> Re
 }
 
 #[test]
-#[ignore = "stock checker must reject tables admitting surrogates and values above U+10FFFF"]
+#[ignore = "stock checker must reject surrogates, values above U+10FFFF and incorrect spellings"]
 fn invalid_transition_proofs() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let (root, _) = crate::staging::workspace()?;
@@ -238,11 +306,22 @@ fn invalid_transition_proofs() -> Result<()> {
             log.contains("/proofs/ByteMachine.antt:")
                 && log.contains("expected type `false ≡ true`")
                 && log.contains("step classes table refl")
-                && log.lines().filter(|s| s.starts_with("error:")).count() == 1
-                && log.lines().any(|s| s == "found 1 error"),
+                && log.lines().filter(|s| s.starts_with("error:")).count()
+                    == 1 + usize::from(log.contains("spelling classes table refl")),
             "wrong decoder proof failure: {log}"
         );
     }
+    // Reading C0 as a single byte yields a scalar, U+00C0. Its UTF-8
+    // spelling is C3 80. The width and scalar checks alone miss this.
+    let log = reject_edit(&root, &label, "src/utf8.rs", "8,8,2,2,2,", "0,8,2,2,2,")?;
+    ensure!(
+        log.contains("/proofs/ByteMachine.antt:")
+            && log.contains("false ≡ true")
+            && log.contains("spelling classes table refl")
+            && !log.contains("step classes table refl")
+            && log.lines().any(|s| s == "found 1 error"),
+        "wrong spelling proof failure: {log}"
+    );
     Ok(())
 }
 

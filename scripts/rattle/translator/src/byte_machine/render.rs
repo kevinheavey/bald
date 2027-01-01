@@ -12,6 +12,22 @@ fn write(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+// Keep the ordinary scalar DFA independent of Unicode spelling. The
+// stronger proof shares its load, mask and bitwise arithmetic lemmas.
+fn extend(text: &mut String, source: &str, before: Option<&str>) -> Result<()> {
+    let (imports, body) = source.split_once("\n\n").context("missing proof bindings")?;
+    let at = text.find("abbrev").context("missing proof definitions")?;
+    text.insert_str(at, &format!("{imports}\n\n"));
+    match before {
+        Some(anchor) => {
+            let at = text.find(anchor).context("missing proof insertion point")?;
+            text.insert_str(at, &format!("{body}\n"));
+        }
+        None => text.push_str(&format!("\n{body}")),
+    }
+    Ok(())
+}
+
 impl Plan {
     fn fill(&self, template: &str, id: &str) -> Result<String> {
         let prefix = if self.module.is_empty() { String::new() } else { self.module.replace("::", "-") + "-" };
@@ -37,17 +53,25 @@ impl Plan {
     pub(super) fn module(&self, id: &str, contracts: bool) -> Result<String> {
         let mut text = String::new();
         if contracts {
-            text.push_str(&format!("#![dialect(Rust)]\nghost {{ from Rattle.{id}.specs.ByteMachine use Step }};\n"));
+            let relation = if self.spelling { "Edge" } else { "Step" };
+            text.push_str(&format!(
+                "#![dialect(Rust)]\nghost {{ from Rattle.{id}.specs.ByteMachine use {relation} }};\n"
+            ));
         }
         text.push_str(&self.fill("use super::{@classes@, @table@, @lead@};\n", id)?);
         text.push_str(&self.transition[..self.body]);
         if contracts {
-            text.push_str(&self.fill("ensures { Step @state@.old @point@.old @state@.new @point@.new } ", id)?);
+            let claim = if self.spelling {
+                "ensures { Edge @state@.old @point@.old @byte@ @state@.new @point@.new } "
+            } else {
+                "ensures { Step @state@.old @point@.old @state@.new @point@.new } "
+            };
+            text.push_str(&self.fill(claim, id)?);
         }
         text.push_str(&self.transition[self.body..]);
         text.push('\n');
         if let Some(reader) = &self.reader {
-            reader.emit(&mut text, id, &self.names, contracts);
+            reader.emit(&mut text, id, &self.names, contracts, self.spelling);
         }
         Ok(text)
     }
@@ -108,21 +132,28 @@ impl Plan {
         let proofs = stage.join("proofs");
         fs::create_dir_all(&specs)?;
         fs::create_dir_all(&proofs)?;
-        write(&specs.join("ByteMachine.antt"), &self.fill(include_str!("Spec.antt"), id)?)?;
+        let mut spec = include_str!("Spec.antt").to_owned();
+        let mut proof = include_str!("Proof.antt").to_owned();
+        if self.spelling {
+            extend(&mut spec, include_str!("Spelling.antt"), None)?;
+            extend(&mut proof, include_str!("Language.antt"), Some("pub @prefix@"))?;
+            proof.push_str(include_str!("Exact.antt"));
+        } else {
+            proof.push_str(include_str!("Bounded.antt"));
+        }
+        write(&specs.join("ByteMachine.antt"), &self.fill(&spec, id)?)?;
         let index = specs.join("Lib.antt");
         let current = if index.try_exists()? { fs::read_to_string(&index)? } else { String::new() };
         ensure!(!current.contains("ByteMachine"), "conflicting byte decoder specification");
         fs::write(index, format!("pub mod ByteMachine\n{current}"))?;
-        let mut proof = include_str!("Proof.antt").to_owned();
-        let mut invariants = if self.reader.is_some() {
+        let mut invariants = if self.spelling {
+            write(&proofs.join("ByteWidth.antt"), &self.fill(include_str!("Decoded.antt"), id)?)?;
+            include_str!("Prefix.antt")
+        } else if self.reader.is_some() {
             write(&proofs.join("ByteWidth.antt"), &self.fill(include_str!("Width.antt"), id)?)?;
             include_str!("Cursor.antt")
         } else {
-            let (imports, scalar) =
-                include_str!("Scalar.antt").split_once("\n\n").context("missing scalar bindings")?;
-            let at = proof.find("abbrev").context("missing decoder proof")?;
-            proof.insert_str(at, &format!("{imports}\n"));
-            proof.push_str(scalar);
+            extend(&mut proof, include_str!("Scalar.antt"), None)?;
             include_str!("Invariants.antt")
         }
         .to_owned();
@@ -138,10 +169,7 @@ impl Plan {
             if !matched {
                 continue;
             }
-            let (imports, loops) = extra.split_once("\n\n").context("missing loop bindings")?;
-            let at = invariants.find("abbrev").context("missing decoder invariant")?;
-            invariants.insert_str(at, &format!("{imports}\n"));
-            invariants.push_str(loops);
+            extend(&mut invariants, extra, None)?;
             write(&proofs.join(name), &self.fill(body, id)?)?;
         }
         write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
@@ -149,6 +177,7 @@ impl Plan {
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
         Ok(json!({
             "rule":"byte_machine","checked_width":self.reader.is_some(),
+            "utf8_spelling":self.spelling,
             "lossy_width":lossy,"iterator_progress":stream,
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),

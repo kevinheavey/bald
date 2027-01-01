@@ -1,0 +1,57 @@
+from Prim.Native.Nat use ◌+◌, ◌%◌, ◌*◌
+from native.List use take
+from Rattle.core.specs.Text.Utf8 use encode
+from std.Bool use cond
+from std.List use ◌++◌
+
+-- A partial code point carries a proof for every permitted completion.
+-- One, Two, Three describe how many continuation bytes are outstanding.
+-- The first continuation has narrower limits after some leading bytes.
+abbrev pub Spelling : List ℕ → ℕ → Type 0
+Spelling xs c = IsScalar c × (xs ≡ encode c)
+
+abbrev pub Grows : ℕ → ℕ → ℕ
+Grows x b = x * 64 + b % 64
+
+abbrev pub One : List ℕ → ℕ → Type 0
+One xs c = (b : ℕ) → 128 ≤ b → b < 192 → Spelling (xs ++ [ b ]) (Grows c b)
+
+abbrev pub Two : List ℕ → ℕ → ℕ → ℕ → Type 0
+Two xs c lo hi = (b : ℕ) → lo ≤ b → b < hi → One (xs ++ [ b ]) (Grows c b)
+
+abbrev pub Three : List ℕ → ℕ → ℕ → ℕ → Type 0
+Three xs c lo hi = (b : ℕ) → lo ≤ b → b < hi → Two (xs ++ [ b ]) (Grows c b) 128 192
+
+
+abbrev pub Low : ℕ → ℕ
+Low s = cond (eqb s @e0@) 160 (cond (eqb s @f0@) 144 128)
+abbrev pub High : ℕ → ℕ
+High s = cond (eqb s @ed@) 160 (cond (eqb s @f4@) 144 192)
+
+abbrev pub Mid : ℕ → Type 0
+Mid s = (s ≡ @pair@) ⊎ (s ≡ @e0@) ⊎ (s ≡ @ed@)
+abbrev pub More : ℕ → Type 0
+More s = (s ≡ @triple@) ⊎ (s ≡ @f0@) ⊎ (s ≡ @f4@)
+
+abbrev pub Open : List ℕ → ℕ → ℕ → Type 0
+Open xs s c =
+  ((s ≡ @last@) × One xs c)
+  ⊎ (Mid s × Two xs c (Low s) (High s))
+  ⊎ (More s × Three xs c (Low s) (High s))
+
+abbrev pub Read : List ℕ → ℕ → ℕ → Type 0
+Read xs s c = ((s ≡ @accept@) × (xs ≡ [])) ⊎ Open xs s c
+
+abbrev pub After : List ℕ → ℕ → ℕ → Type 0
+After xs t d = (t ≡ @accept@ → Spelling xs d) × (t ≢ @accept@ → t ≢ @reject@ → Open xs t d)
+
+-- This strengthens only successful returns. Width remains unconditional.
+abbrev pub Written : List ℕ → Option ℕ → ℕ → Type 0
+Written _ none _ = Unit {0}
+Written xs (some c) n = Spelling (take n xs) c
+
+abbrev pub Accurate : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Accurate s c b t d = (xs : List ℕ) → Live s c → Read xs s c → After (xs ++ [ b ]) t d
+
+abbrev pub Edge : ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Edge s c b t d = Step s c t d × Accurate s c b t d

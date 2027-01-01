@@ -125,6 +125,3 @@ pub @prefix@rattle_byte_machine-@step@-returns {𝓁} : @prefix@rattle_byte_mach
     let d = k.if-@state@-eq@accept@.@point@ in
     let branch : ((s ≡ @accept@) × (d ≡ lead j b)) ⊎ (s ≢ @accept@ × (d ≡ extend c b)) =
         grind_qf only (k.if-@state@-eq@accept@.branch, k.from-@byte@.ensures.value) in
-    subst (λ v. Step s c v a.@point@.new) (sym k.end-@state@)
-      (subst (Step s c t) (sym k.end-@point@)
-        (step classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch))

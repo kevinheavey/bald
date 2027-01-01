@@ -14,7 +14,7 @@ fn number(expr: &Expr) -> Option<u8> {
     k.base10_parse().ok()
 }
 
-fn array(expr: &Expr) -> Option<Vec<u8>> {
+pub(super) fn array(expr: &Expr) -> Option<Vec<u8>> {
     let Expr::Array(a) = expr else { return None };
     a.elems.iter().map(number).collect()
 }
@@ -274,6 +274,12 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
     let ids = [classes.ident.span().byte_range().start, table.ident.span().byte_range().start];
     let validator = super::lookup::recognize(text, &file, &sites.file, rows, ids, &tables, &mut names)?;
     let reader = super::reader::recognize(text, &file, f, sites, rows, &mut names)?;
+    let spelling = if let Some(roles) = tables.alphabet().filter(|_| reader.is_some()) {
+        names.extend(roles);
+        true
+    } else {
+        false
+    };
     ensure!(
         names
             .values()
@@ -291,6 +297,7 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
         names,
         original,
         windows,
+        spelling,
         validator,
         reader,
         generic: !f.sig.generics.params.is_empty(),

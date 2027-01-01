@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.crate.given use @prefix@rattle_byte_machine-@caller@-given
+from Rattle.@crate@.specs.ByteMachine use Live, Read
+from Prim.Native.Nat use ◌≤◌
+from native.List use length, take
+abbrev pub @prefix@rattle_byte_machine-@caller@ {𝓁} : @generic_type@@prefix@rattle_byte_machine-@caller@-given {𝓁, _}@generic_name@
+@prefix@rattle_byte_machine-@caller@@generic_name@ = record { loop-@index@ = λ x. Live x.@s@ x.@c@ × (x.@index@ ≤ length x.@buffer@.now) × Read (take x.@index@ x.@buffer@.now) x.@s@ x.@c@; }

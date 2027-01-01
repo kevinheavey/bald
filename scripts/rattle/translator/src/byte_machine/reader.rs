@@ -87,13 +87,14 @@ impl Routine {
         Ok(Some(Self { rust: original.clone(), original, ident, body: body - begin, name, generic, arg }))
     }
 
-    pub fn emit(&self, out: &mut String, contracts: bool) {
+    pub fn emit(&self, out: &mut String, contracts: bool, spelling: bool) {
         let (decl, body) = self.rust.split_at(self.body);
         out.push_str(decl);
         if contracts {
             let Self { generic, arg, .. } = self;
+            let exact = if spelling { " × Written bytes result.0 result.1" } else { "" };
             out.push_str(&format!(
-                "ensures {{ (bytes : List ℕ) × {generic}-AsSlice.as_ref_gives {arg} bytes × Width bytes result.1 }} "
+                "ensures {{ (bytes : List ℕ) × {generic}-AsSlice.as_ref_gives {arg} bytes × Width bytes result.1{exact} }} "
             ));
         }
         out.push_str(body);
@@ -190,17 +191,18 @@ pub(super) fn recognize(
 }
 
 impl Reader {
-    pub fn emit(&self, out: &mut String, id: &str, names: &Names, contracts: bool) {
+    pub fn emit(&self, out: &mut String, id: &str, names: &Names, contracts: bool, spelling: bool) {
         if contracts {
-            out.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use Width }};\n"));
+            let claim = if spelling { "Width, Written" } else { "Width" };
+            out.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use {claim} }};\n"));
         }
         out.push_str(&format!("use super::{};\n", names["fail"]));
         if self.imported_char {
             out.push_str("use super::char;\n");
         }
-        self.primary.emit(out, contracts);
+        self.primary.emit(out, contracts, spelling);
         if let Some(fallback) = &self.replacement {
-            fallback.routine.emit(out, contracts);
+            fallback.routine.emit(out, contracts, false);
         }
         if let Some(stream) = &self.stream {
             stream.emit(out, id, names, contracts);

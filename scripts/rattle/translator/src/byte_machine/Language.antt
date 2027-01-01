@@ -1,0 +1,158 @@
+from Rattle.@crate@.specs.ByteMachine use
+    Spelling, Grows, One, Two, Three, Low, High, Mid, More, Open, Read, After, Accurate, Edge
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii
+from std.List use ◌++◌
+
+-- At the leading byte, prove the exact encoding for every completion.
+pair : (a x : ℕ) → 2 ≤ x → x < 32 → a ≡ 192 + x → One [ a ] x
+pair a x l h d b p q = (inl (omega), grind)
+
+triple : (a x lo hi : ℕ) → a ≡ 224 + x → 128 ≤ lo → hi ≤ 192 → x < 16
+    → (x ≡ 0 → 160 ≤ lo) → (x ≡ 13 → hi ≤ 160) → Two [ a ] x lo hi
+triple a x lo hi h start stop small over surrogate b l r d p q =
+    let c = Grows (Grows x b) d in
+    let scalar : IsScalar c = grind_qf in
+    (scalar, grind)
+
+quad : (a x lo hi : ℕ) → a ≡ 240 + x → 128 ≤ lo → hi ≤ 192 → x < 5
+    → (x ≡ 0 → 144 ≤ lo) → (x ≡ 4 → hi ≤ 144) → Three [ a ] x lo hi
+quad a x lo hi h start stop small over large b l r d p q e i j =
+    let c = Grows (Grows (Grows x b) d) e in
+    let scalar : IsScalar c = grind_qf in
+    (scalar, grind)
+
+abbrev Arrive : ℕ → ℕ → ℕ → Bool
+Arrive b t d = eqb t @reject@ ||
+    (eqb t @accept@ && ltb b 128 && eqb b d) ||
+    (eqb t @last@ && leb 2 d && ltb d 32 && eqb b (192 + d)) ||
+    ((eqb t @pair@ || eqb t @e0@ || eqb t @ed@) && ltb d 16 && eqb b (224 + d)
+      && (ltb 0 d || eqb t @e0@) && (ltb d 13 || ltb 13 d || eqb t @ed@)) ||
+    ((eqb t @triple@ || eqb t @f0@ || eqb t @f4@) && ltb d 5 && eqb b (240 + d)
+      && (ltb 0 d || eqb t @f0@) && (ltb d 4 || eqb t @f4@))
+
+first : {b t d : ℕ} → Arrive b t d ≡ true → After [ b ] t d
+first {b} {t} {d} h =
+  (λ accepted. (inl (grind_qf), ap (λ x. [ x ]) {y = d} (grind_qf) ∙ sym (encode_ascii {c = d} (grind_qf))),
+   λ na nr.
+    let groups : (t ≡ @last@) ⊎ Mid t ⊎ More t = grind_qf in
+    elim groups [
+      | inl small ↦ inl (small, pair b d (grind_qf) (grind_qf) (grind_qf))
+      | inr outer ↦ elim outer [
+        | inl mid ↦ inr (inl (mid, triple b d (Low t) (High t)
+            (grind_qf) (grind_qf) (grind_qf) (grind_qf) (λ eq. grind_qf) (λ eq. grind_qf)))
+        | inr big ↦ inr (inr (big, quad b d (Low t) (High t)
+            (grind_qf) (grind_qf) (grind_qf) (grind_qf) (λ eq. grind_qf) (λ eq. grind_qf)))
+      ]
+    ])
+
+abbrev Out : ℕ → ℕ → ℕ → Bool
+Out s b t =
+    eqb t @reject@ ||
+    (leb (Low s) b && ltb b (High s)
+      && ((eqb s @last@ && eqb t @accept@)
+        || ((eqb s @pair@ || eqb s @e0@ || eqb s @ed@) && eqb t @last@)
+        || ((eqb s @triple@ || eqb s @f0@ || eqb s @f4@) && eqb t @pair@)))
+
+rest : {xs : List ℕ} {s c b t : ℕ} → Open xs s c → Out s b t ≡ true →
+    After (xs ++ [ b ]) t (Grows c b)
+rest {xs} {s} {c} {b} {t} o h =
+  elim o [
+    | inl final ↦
+        let r = final.0 in
+        ((λ ok. final.1 b (grind_qf only (h, r, ok)) (grind_qf only (h, r, ok))),
+         (λ na nr. absurd (grind_qf only (h, r, na, nr))))
+    | inr pending ↦ elim pending [
+        | inl m ↦
+          let r = m.0 in
+          ((λ ok. absurd (grind_qf only (h, r, ok))),
+           (λ na nr. inl (grind_qf only (h, r, nr),
+             m.1 b (grind_qf only (h, nr)) (grind_qf only (h, nr)))))
+        | inr l ↦
+          let r = l.0 in
+          ((λ ok. absurd (grind_qf only (h, r, ok))),
+           (λ na nr.
+             let eq : t ≡ @pair@ = grind_qf only (h, r, nr) in
+             inr (inl (inl eq,
+               subst (λ u. Two (xs ++ [ b ]) (Grows c b) (Low u) (High u)) (sym eq)
+                 (l.1 b (grind_qf only (h, nr)) (grind_qf only (h, nr)))))))
+    ]
+  ]
+
+-- Reflect all byte choices on all live rows of the two actual tables.
+
+abbrev row_checks : List ℕ → ℕ → ℕ → Bool
+row_checks table b k =
+    Arrive b (get_or table (@accept@ + k) 0) (lead k b)
+    && eqb (bit_and b 63) (b % 64)
+    && Out @last@ b (get_or table (@last@ + k) 0)
+    && Out @pair@ b (get_or table (@pair@ + k) 0)
+    && Out @e0@ b (get_or table (@e0@ + k) 0)
+    && Out @ed@ b (get_or table (@ed@ + k) 0)
+    && Out @triple@ b (get_or table (@triple@ + k) 0)
+    && Out @f0@ b (get_or table (@f0@ + k) 0)
+    && Out @f4@ b (get_or table (@f4@ + k) 0)
+
+abbrev exact : List ℕ → List ℕ → ℕ → Bool
+exact classes table b = row_checks table b (get_or classes b 0)
+
+expand : {table : List ℕ} {s b k : ℕ} → row_checks table b k ≡ true
+    → (s ≡ @last@) ⊎ Mid s ⊎ More s → Out s b (get_or table (s + k) 0) ≡ true
+expand {table} {s} {b} {k} checked options =
+    let Works = λ (i : ℕ). Out i b (get_or table (i + k) 0) ≡ true in
+    elim options [
+      | inl a ↦ subst Works (sym a) (grind_qf only checked)
+      | inr m ↦ elim m [
+        | inl short ↦ elim short [
+          | inl a ↦ subst Works (sym a) (grind_qf only checked)
+          | inr limits ↦ elim limits [
+            | inl a ↦ subst Works (sym a) (grind_qf only checked)
+            | inr a ↦ subst Works (sym a) (grind_qf only checked)
+          ]
+        ]
+        | inr long ↦ elim long [
+          | inl a ↦ subst Works (sym a) (grind_qf only checked)
+          | inr limits ↦ elim limits [
+            | inl a ↦ subst Works (sym a) (grind_qf only checked)
+            | inr a ↦ subst Works (sym a) (grind_qf only checked)
+          ]
+        ]
+      ]
+    ]
+
+choice : {xs : List ℕ} {s c : ℕ} → Open xs s c → (s ≡ @last@) ⊎ Mid s ⊎ More s
+choice ready = elim ready [
+  inl r ↦ inl r.0
+  | inr x ↦ elim x [ inl m ↦ inr (inl m.0) | inr l ↦ inr (inr l.0) ]
+]
+
+spelling : (classes table : List ℕ) → all_below 256 (exact classes table) ≡ true
+    → (s c b k t d : ℕ) → b < 256
+    → get_elem? classes b ≡ some k
+    → get_elem? table (s + k) ≡ some t
+    → (((s ≡ @accept@) × (d ≡ lead k b)) ⊎ (s ≢ @accept@ × (d ≡ extend c b)))
+    → Accurate s c b t d
+spelling classes table all s c b k t d bound class target branch xs valid r =
+    let checked : row_checks table b k ≡ true =
+        subst (λ j. row_checks table b j ≡ true)
+           (selected classes b k class) (of_all_below 256 (exact classes table) all b bound) in
+    let at = selected table (s + k) t target in
+    elim branch [
+      | inl h ↦
+        let same : get_or table (@accept@ + k) 0 ≡ t = (λ i. get_or table (sym h.0 i + k) 0) ∙ at in
+        let empty : xs ≡ [] = elim r [
+          inl start ↦ start.1
+          | inr pending ↦ absurd (grind_qf only (h.0, choice pending))
+        ] in
+        let good : Arrive b (get_or table (@accept@ + k) 0) (lead k b) ≡ true = grind_qf only checked in
+        subst (λ ys. After (ys ++ [ b ]) t d) (sym empty)
+          (subst (λ v. After [ b ] v d) same
+            (subst (After [ b ] (get_or table (@accept@ + k) 0)) (sym h.1) (first good)))
+      | inr h ↦
+        let pending : Open xs s c = elim r [ inl start ↦ absurd (h.0 start.0) | inr a ↦ a ] in
+        let out = expand checked (choice pending) in
+        let small : c < 2 ^ 26 = grind_qf only (valid, h.0) in
+        let mask : bit_and b 63 ≡ b % 64 = grind_qf only checked in
+        let value : d ≡ Grows c b = h.1 ∙ join c b small ∙ ap (λ x. c * 64 + x) mask in
+        subst (λ v. After (xs ++ [ b ]) v d) at
+          (subst (After (xs ++ [ b ]) (get_or table (s + k) 0)) (sym value) (rest pending out))
+    ]

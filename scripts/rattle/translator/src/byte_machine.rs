@@ -2,6 +2,7 @@
 //! transition and its caller before any proof edits. The transition moves
 //! unchanged into a Rust-dialect module so it can carry a postcondition.
 //! No precondition is imposed on the safe entry point.
+mod alphabet;
 mod automaton;
 mod lookup;
 mod reader;
@@ -77,6 +78,7 @@ pub struct Plan {
     transition: String,
     body: usize,
     windows: Vec<automaton::Window>,
+    spelling: bool,
     validator: Option<lookup::Validation>,
     reader: Option<reader::Reader>,
     generic: bool,

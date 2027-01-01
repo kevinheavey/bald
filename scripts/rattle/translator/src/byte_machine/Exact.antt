@@ -1,0 +1,4 @@
+    subst (λ v. Edge s c b v a.@point@.new) (sym k.end-@state@)
+      (subst (Edge s c b t) (sym k.end-@point@)
+        (step classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch,
+         spelling classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch))

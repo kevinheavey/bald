@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteWidth ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+from native.List use length
+from std.Logic use inl
+from std.Path use refl, subst
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
+from Rattle.core.specs.Lemmas.Traits.Skipping use no_items
+from Prim.Native.Nat use zero, suc, ℕ
+from native.List use take
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inr
+from std.Option use some-injective
+from std.Path use ap, sym, ◌≡◌, ◌∙◌
+from Rattle.@crate@.specs.ByteMachine use After, Accurate, Live, Read, Spelling
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@caller@-loop-@index@-init-goal, @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved-goal,
+    @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-in-None-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-first-le127-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-goal
+
+take_more : (xs : List ℕ) (i b : ℕ) → HasAt xs i b → take i xs ++ [ b ] ≡ take (suc i) xs
+take_more [] i b e = absurd (grind_qf only e)
+take_more (x ∷ xs) zero b e = ap (λ a. [ a ]) (sym (some-injective x b e))
+take_more (x ∷ xs) (suc i) b e = ap (λ ys. x ∷ ys) (take_more xs i b e)
+
+pass : (xs : List ℕ) (i b : ℕ) {s c t d : ℕ} → HasAt xs i b → Live s c → Read (take i xs) s c →
+    Accurate s c b t d → After (take (suc i) xs) t d
+pass xs i b {s} {c} {t} {d} has live start edge =
+    subst (λ ys. After ys t d) (take_more xs i b has) (edge (take i xs) live start)
+
+pub @prefix@rattle_byte_machine-@caller@-loop-@index@-init {𝓁} : @prefix@rattle_byte_machine-@caller@-loop-@index@-init-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-loop-@index@-init _ _ = (inl refl, omega, inl (refl, refl))
+
+pub @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved {𝓁} : @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-loop-@index@-preserved _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let curr = k.loop-@index@ in
+    let moved = pass xs curr.@index@ k.element-@buffer@.value k.element-@buffer@.is
+        curr.invariant.0 curr.invariant.2 k.@step@.ensures.value.1 in
+    let next : suc curr.@index@ ≡ k.@index@.result = omega only k.@index@.is in
+    let after = subst (λ n. After (take n xs) k.borrow-@step@.new k.borrow-@step@-2.new) next moved in
+    ((k.@step@.ensures.value.0 k.loop-@index@.invariant.0).1 k.if-@s@-eq@reject@.is,
+     omega only (k.check_bound.ensures.value, k.@index@.is), inr (after.1 k.if-@s@-eq@accept@.is k.if-@s@-eq@reject@.is))
+
+pub @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires _ k =
+    let scalar = (k.@step@.ensures.value.0 k.loop-@index@.invariant.0).0 k.if-@s@-eq@accept@.is in
+    grind_qf only scalar
+
+pub @prefix@rattle_byte_machine-@caller@-returns-in-None {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-in-None-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-in-None _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let h = subst (Gets (0 < length xs) (λ it. HasAt xs 0 it.now)) k.in-None.is k.first.ensures.value in
+    (xs, k.as_ref-@buffer@.ensures.value, (omega, λ _. no_items xs (omega only h)), tt)
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-first-le127 {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-first-le127-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-first-le127 _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let h = subst (Gets (0 < length xs) (λ it. HasAt xs 0 it.now)) k.in-Some.is k.first.ensures.value in
+    let b = k.in-Some.field-0.now in
+    let small : b < 128 = omega only k.if-first-le127.is in
+    (xs, k.as_ref-@buffer@.ensures.value, (h.0, λ e. absurd (omega only e)),
+     (inl (omega only small), sym (take_more xs 0 b h.1) ∙ sym (encode_ascii small)))
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@ {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@ _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let curr = k.loop-@index@ in
+    let moved = pass xs curr.@index@ k.element-@buffer@.value k.element-@buffer@.is
+        curr.invariant.0 curr.invariant.2 k.@step@.ensures.value.1 in
+    let next : suc curr.@index@ ≡ k.@index@.result = omega only k.@index@.is in
+    let after = subst (λ n. After (take n xs) k.borrow-@step@.new k.borrow-@step@-2.new) next moved in
+    (xs, k.as_ref-@buffer@.ensures.value, (omega only (k.check_bound.ensures.value, k.@index@.is), λ e. absurd (omega only (e, k.@index@.is))),
+     subst (Spelling (take k.@index@.result xs)) (sym k.from_u32_unchecked-@ch@.ensures.value) (after.0 k.if-@s@-eq@accept@.is))
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@ {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@ _ k =
+    (k.as_ref-@buffer@.result.now, k.as_ref-@buffer@.ensures.value, (grind_qf only (k.check_bound.ensures.value, k.@index@.is, k.max.ensures.value, k.saturating_sub.ensures.value),
+     λ e. absurd (grind_qf only (k.max.ensures.value, e))), tt)
+
+pub @prefix@rattle_byte_machine-@caller@-returns {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns _ k =
+    (k.as_ref-@buffer@.result.now, k.as_ref-@buffer@.ensures.value, (k.loop-@index@.invariant.1,
+      λ e. no_items k.as_ref-@buffer@.result.now (omega only (k.len.ensures.value, k.loop-@index@-test.is, e))), tt)
