@@ -1,4 +1,4 @@
-//! Both sides of this test are optimized Rust. Isolate the byte rules
+//! Both sides of this test are optimized Rust. Isolate the byte and shared slice rules
 //! from such later, Rattle-only changes as the vector import facade.
 mod allocations;
 mod downstream;
@@ -52,6 +52,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     ("version_quoted", &["bald_symbol_pattern", "bald_version_script_quoted"], 1064),
+    ("version_index", &["bald_symbol_pattern", "bald_version_script_exact"], 12),
     (
         "version_tokens",
         &["bald_version_script_lex", "bald_version_script_exact", "bald_version_script_parse", "bstr"],
@@ -211,6 +212,7 @@ fn labels_with_views(
     let mut labels = BTreeMap::new();
     let mut changed = BTreeSet::new();
     let mut checked_clients = BTreeMap::new();
+    let mut shared_arrays = BTreeSet::new();
     for name in order {
         let p = &graph[name];
         let id = ident(name);
@@ -228,7 +230,19 @@ fn labels_with_views(
         let stage = crate::resources::snapshot(p, &root.join("byte_views").join(&id))?;
         let src = stage.src.clone();
         let label = format!("//{}", src.parent().unwrap().strip_prefix(root)?.display());
-        let edits = if name == &provider { provider_edits(&src, &id, p, r)? } else { vec![] };
+        let edits = if name == &provider {
+            provider_edits(&src, &id, p, r)?
+        } else {
+            let rows = r.discover(&id, p, &src)?;
+            if crate::shared_array::candidate(&rows) {
+                let edit = crate::shared_array::apply(&src, &id, p, r, &rows)?;
+                eprintln!("shared array conversions in {name}: {}", edit["sites"]);
+                shared_arrays.insert(name.clone());
+                vec![edit]
+            } else {
+                vec![]
+            }
+        };
         if overlay::apply((root, &labels), &src, &id, p, r, (None, None), &edits)
             .with_context(|| format!("byte metadata for {name}"))?
             .is_some()
@@ -247,6 +261,10 @@ fn labels_with_views(
             eprintln!("{} libraries checked through {name}", affected.len());
         }
     }
+    ensure!(
+        !affected.contains("bald-version-script-exact") || shared_arrays.contains("bald-version-script-exact"),
+        "the release index did not exercise the shared slice rule"
+    );
     if scope != Scope::Release {
         ensure!(
             affected.contains(&provider) && (affected.len() == 1) == (scope == Scope::Direct),
