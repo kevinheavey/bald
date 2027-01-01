@@ -12,6 +12,7 @@ use std::{
 };
 
 pub(crate) mod archive;
+pub(crate) mod binary_link;
 pub(crate) mod preload;
 pub(crate) mod select;
 mod templates;
@@ -85,6 +86,10 @@ pub(crate) fn test_script_inputs(msg: &Value, selected: &Output) -> Result<Value
 /// Bind a captured package to the actual inputs outside its source tree.
 /// Keep ephemeral Cargo paths and environment values out of reports.
 pub fn build_inputs(p: &Package) -> Result<Value> {
+    if let Some(plan) = &p.binary_link {
+        ensure!(p.script.is_none() && p.procedures.is_empty() && p.binaries.len() == 1, "mixed binary build inputs");
+        return Ok(json!({"binary_link":plan.checked_report()?}));
+    }
     if p.script.is_none() && p.procedures.is_empty() {
         return Ok(Value::Null);
     }
@@ -223,7 +228,6 @@ pub fn import(graph: &mut Graph, messages: fs::File) -> Result<Value> {
             let Some([msg]) = outputs.get(&p.package_id).map(Vec::as_slice) else {
                 bail!("missing or ambiguous target build-script output")
             };
-            let output = Output::read(msg)?;
             // cargo check --tests may emit both a normal and a test library.
             // Only the requested unit is evidence that its build succeeded.
             let mut matches = artifacts.get(&p.package_id).into_iter().flatten().filter(|a| {
@@ -245,10 +249,18 @@ pub fn import(graph: &mut Graph, messages: fs::File) -> Result<Value> {
                     "mismatched target profile: {key}"
                 );
             }
-            Ok(output)
+            if p.binaries.len() == 1
+                && let Some(plan) = binary_link::capture(p, msg, artifact).context("checking rustc-link-arg-bin")?
+            {
+                return Ok((None, Some(plan)));
+            }
+            Ok((Some(Output::read(msg)?), None))
         })();
         match result {
-            Ok(output) => p.script = Some(output),
+            Ok((output, link)) => {
+                p.script = output;
+                p.binary_link = link;
+            }
             Err(e) => {
                 p.blockers.insert(format!("build script: {e:#}"));
             }

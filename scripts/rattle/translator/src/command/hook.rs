@@ -61,7 +61,7 @@ impl Operation {
     fn source(&self) -> Result<String> {
         let Self { unit, record, function, initializer } = self;
         let name = syn::parse_str::<syn::Ident>(unit)?;
-        ensure!(name.to_string() == *unit, "unexpected crate name");
+        ensure!(name == unit.as_str(), "unexpected crate name");
         path(record)?;
         path(function)?;
         let argument = if initializer == "-" {

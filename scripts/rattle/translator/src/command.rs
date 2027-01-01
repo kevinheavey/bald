@@ -394,7 +394,7 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                     let new = hook.replacement(&code, start)?;
                     events.push(json!({"path":path,"byte":start,"method":"pre_exec","replacement":new,
                         "resized":new.len()!=hook.body-start,"capture":hook.captured,"operation":hook.operation,
-                        "hook_sha256":digest_bytes(code[hook.body..hook.end].as_bytes())}));
+                        "hook_sha256":digest_bytes(&code.as_bytes()[hook.body..hook.end])}));
                     deferred.push((start..hook.body, new));
                     last = hook.end;
                     changed = true;

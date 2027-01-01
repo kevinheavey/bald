@@ -502,7 +502,7 @@ fn translate(
                         if action == "build" && changes.iter().any(|c| c["classification"] == "foreign") {
                             failures.push((
                                 n.clone(),
-                                "the generated executable uses a foreign allocator and has no proof verdict".to_owned(),
+                                "the generated executable has foreign dependencies and no proof verdict".to_owned(),
                             ));
                             continue;
                         }
@@ -568,7 +568,7 @@ fn translate(
                 "test": p.test,"test_dependencies":p.test_deps,"cargo_profile":p.profile,
                 "edition": p.edition,
                 "features": p.features, "target_features":p.target_features, "target_env":p.target_env,
-                "build_script": p.script.as_ref().map(script::Output::report),
+                "build_script": p.script.as_ref().map(script::Output::report).or_else(|| p.binary_link.as_ref().map(|v|json!({"binary_link":v.report()}))),
                 "host_macros": p.procedures,
                 "classification":class,"transformations":edits.get(n),"notes":notes.get(n)
             }),

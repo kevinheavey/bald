@@ -37,6 +37,7 @@ pub struct Package {
     /// Originals and staged copies of external inputs for a source overlay.
     pub resource_digests: BTreeMap<PathBuf, String>,
     pub script: Option<crate::script::Output>,
+    pub binary_link: Option<crate::script::binary_link::Plan>,
     pub procedures: BTreeMap<String, crate::procedures::Host>,
     pub blockers: BTreeSet<String>,
     /// Only a checked application projection can populate this field.
