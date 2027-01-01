@@ -652,6 +652,76 @@ cargo test --locked slice_output::
 ./run compare bald-ragged-table fixtures/ragged.rs --release
 ```
 
+The pass also accepts a resolved `[T]: Index<I>` or `IndexMut<I>` bound.
+The Rust control keeps the original predicate and output projection, and
+requires the standard slice selector at each use. A custom selector that
+provides only `Index` fails this check. A direct method on `self` may return
+the selected slice. The generated code calls that method exactly once.
+This matters when the slice starts at an offset or the method has effects.
+The [shifted view test](src/slice_output/tests/generic.rs) checks the
+receiver, index and view in order, including a write through a subrange.
+
+An importing crate can have a separate `#[track_caller]` function.
+When all index accessors come from dependencies, the translator can
+compare [resolved locations](src/script/locations.rs) on the original
+and staged Rust source. It checks both build configurations. Tracked
+declarations must stay intact and at the same position. A moved call
+through an alias also fails, even if only tests contain the call.
+
+## Equalities for fixed array storage
+
+The [compiler adapter](compiler/array_projection.rs) finds bounds such as
+`C: Capacity<Buffer<E> = [E; N]>` and uses of the corresponding field.
+The [translation](src/array_projection.rs) keeps the projected field.
+An identity implementation exposes the same buffer as an associated
+type on a trait parameterized by `E`. Inline methods move the value or
+borrow it in place. The generated code uses no pointer casts or auxiliary
+allocation. The length parameter remains a const generic.
+
+For a range bound the compiler must resolve every implementation in the
+captured family to an array of the same element parameter. Sealed views
+retain checked range indexing on that array. Library and test observations
+must agree. This changes the available bounds, so the translator carries
+`array-projections.json` through the graph and checks downstream Rust
+metadata. The checks cover the captured consumers only.
+
+The [linked test](src/array_projection/tests.rs) exercises zero-length
+storage, non-copyable elements, pointer identity, mutable access and
+single-element references. Run
+`cargo test --locked -- array_projection:: --include-ignored --test-threads=1`
+with the staged workspace. The linked test is explicitly unproved.
+Rattle's theorem checker cannot yet handle these generic associated type
+bounds.
+
+## Integer trait constants on recursive types
+
+Run `cargo test --locked -- scalar_values:: --include-ignored --test-threads=1` with
+the staged Rattle workspace and Bazel. The linked check uses a provider, a
+finite subtrait, a transitive consumer and a separate comparison program.
+`generate hybrid-array@0.4.15 --release` exercises the same rule on registry
+inputs. Generation checks Rust metadata. Use `probe` to check Rattle separately.
+
+The [provider pass](src/scalar_values/provider.rs) follows resolved integer
+constants whose implementations read the same constant on a direct type
+argument. It checks every selected implementation and tracks other constants
+that forward from that family. The generated trait uses hidden static functions
+for these calculations. Only direct function results and test expressions may
+call them outside the formulas. Unsupported operations, incompatible test
+builds and cyclic references through `Self` stop generation.
+
+The [consumer pass](src/scalar_values/consumer.rs) keeps compile-time reads
+constant. For a local subtrait with a finite set of concrete implementations,
+rustc evaluates the original values on each type. A generated supertrait
+holds those typed constants. Rust then checks every emitted value and the
+resolved caller, type arguments, result type and location of each use,
+including repeated macro expansions. The library and test configurations
+must agree on the table. The check covers the selected target and features.
+
+This changes the provider's public API. Every caller must be translated
+against the corresponding `scalar-values.json` and rechecked. An open
+implementation set or an inaccessible type can leave a read without a
+checked domain. The translator reports that read as unsupported.
+
 ## Boolean trait constants
 
 `python3 -B audit/boolean.py` stages a three-library graph. It checks a re-export, alias, explicit override, inherited default and generic static calls. It compares both orders and inspects the two optimized functions. The command first requests the normal Rattle verdict. Any separately executed unproved case is labeled as such.
@@ -753,6 +823,10 @@ Run `python3 -B audit/linux_random.py` to compare four calls to `getrandom` with
 
 Run `python3 -B audit/linux_socketpair.py` on x86-64 Linux to compare the [LTO worker's channel](../../../crates/bald-lto-process/src/lib.rs) with a [Rust-dialect caller](audit/linux_socketpair.rs) of `std::os::linux::socketpair`. The check requires a Rattle verdict and rejection of two invalid calls. With `strace` and `prlimit` it compares close-on-exec, two-way I/O through `File`, descriptor ownership, EOF, descriptor exhaustion and four injected errors. The check stops before spawning a worker.
 
+Run `./run reach bald bald-lto-process --release` and pass the resulting run directory to `python3 -B audit/lto_worker.py` to exercise the [worker](audit/lto_worker.py) itself. The audit also accepts a full release survey with the same successful dependency closure. It checks the shared child handle, the affinity hook comparison and the native binding evidence before and after execution. It builds the [same client](fixtures/reach/lto_worker.rs) against the captured Cargo dependencies and the generated Rattle libraries with fallback disabled. The Rattle executable is unproved.
+
+The single-threaded client narrows the parent's CPU mask after recording the original one. Both the prestarted child and the child launched through `exec` must report the original mask over the socket. Only the prestarted child inherits a marker environment variable. The check covers normal replies, nonzero exit, kill, drop, cancellation before use and a second session after consuming the prestarted worker. It requires EOF and checks for unreaped children. Each program runs twice under the available CPU mask, one CPU and the first and last CPUs together, skipping duplicate masks. This exercises worker management without running an LTO plugin.
+
 For the jobserver's descriptor checks run `python3 -B audit/linux_fd.py` on x86-64 Linux. This compares [direct Rust-dialect calls](audit/linux_fd.rs) to `std::os::linux::fcntl_getfl` and `fstat` against [glibc](audit/linux_fd.c), the parent process and the recorded syscalls. The C build checks the size and three field offsets of `struct stat`. The Rattle call requires a 144-byte initialized slice. The audit covers a file, both ends of pipes and FIFOs in blocking and nonblocking mode, and invalid descriptors. The executable must match the stock compiler's verdict with fallback disabled. Rattle's default tactic checks the caller's obligations. A 143-byte buffer and passing `F_GETFD` to `fcntl_getfl` must each fail their own proof goal. The contract records the request and response. The observed record values and error conventions are empirical. The translator retains the C calls and their `errno` effects.
 
 ```sh
@@ -766,7 +840,15 @@ The [syscall pass](src/linux.rs) recognizes one direct `core::arch::asm` import 
 
 The generated `rt_linux` Rust-dialect macro evaluates its pointer arguments once, in order. It calls a separate [native archive](src/linux/native.rs) using the C ABI. Each routine executes the original assembly, including the `readonly` or nonreturning form where applicable. The return register carries the kernel result, including negative error values. The generator checks the emitted instructions, symbols and relocations. This preserves the direct syscall while adding a function call. The imported function has no verified contract. Other assembly forms are outside this rule.
 
-The [process helper](src/process_handle/lib.rt) uses native Rattle's Rust interop to borrow the real `std::process::Child` and call its `id` method. The [observer](compiler/process.rs) allows shared references with that one use. No handle layout is assumed. The helper exposes no spawn, wait or ownership operations. A successful check of the wrapper still depends on Rust's implementation of `id`.
+The [process helper](src/command/lib.rt) gives `Command::spawn` and the libraries that borrow a `std::process::Child` a single opaque child type. The [observer](compiler/process.rs) accepts a shared parameter only when the callee uses it for direct calls to the inherent `id` method. The translator checks the method, parameter index and helper digest again at the caller. The Rust implementation and the operating system remain foreign dependencies.
+
+The [owner check](compiler/command_child.rs) follows a child created by `spawn` into an untyped local via `?`, a checked error conversion followed by `?`, or `unwrap()`. It accepts direct `id`, `kill` and checked `wait` calls, and a shared borrow passed to a checked ID reader. Host Rust still owns the process object and caches the result of `wait`. Accessing the child’s fields, capturing it in a closure or reading its layout stops the rule.
+
+The [storage check](compiler/command_store.rs) accepts a move into a private tuple variant with a single `Child` field. It identifies the constructor and the variant patterns by their resolved definitions, then checks each method on the borrowed child. It follows fields through enclosing records and rejects explicit representation contracts, public fields containing the variant, foreign signatures and observed layout queries in the translating crate. The generated owner has no guaranteed public layout. The [linked test](src/command/store_tests.rs) runs two children and checks that each owner reads and reaps the right one.
+
+A [checked owner method](compiler/command_reap.rs) can return `io::Result<ExitStatus>` from a match. Each success must come from a tracked child’s `wait` or from mapping an integer through the Unix `ExitStatusExt::from_raw`. An error conversion may follow the map. The owner can inspect success or the error before returning the result. The [comparison](src/command/reap_tests.rs) checks the distinction between a missing child and an interrupt, plus signal and exit code handling. These checks do not establish an ABI for the enclosing type or verify arbitrary consumers in other libraries.
+
+The [two-library check](src/command/child_tests.rs) runs the original Rust and translated clients. It checks normal and nonzero exits, a failed exec, two simultaneous child handles, PID handoff, killing and repeated reaping. The executable uses foreign calls and runs without a verdict.
 
 The [opaque pointer pass](src/opaque.rs) requires a private, pointer-only, transparent wrapper over `c_void` with the observed layout. A `MaybeUninit` field preserves the marker layout without adding a destructor. The [conversion pass](src/opaque/conversions.rs) checks the concrete, pointer-only `From` implementation before adapting an immediate `into` call. The [dispatch pass](src/fn_storage.rs) requires a matching function pointer type before storing a function item behind an opaque pointer. No pointer is converted through an integer.
 
@@ -1163,7 +1245,7 @@ The [client selection](src/reach/client/subset.rs) checks that the failed survey
 
 `compare` keeps the linker failure in `application_subset` alongside the chosen roots, packages and driver digest. It still requires a proof for the client. The separate ELF audit also records executable comparisons when strict checking fails in a known dependency. Such a run is unproved. It does not make the libraries reusable outside the recorded application.
 
-The [release client test](src/reach/client/release_tests.rs) captures the locked application once for three clients. It checks the actual chained pointer constants, command status and callback sites, validates the Rust reductions and checks all generated providers before running the clients in Rust and unproved Rattle. It needs the pinned toolchain, Bazel, the Rattle workspace and room for the Cargo captures. Run it separately with the following command.
+The [release client test](src/reach/client/release_tests.rs) captures the locked application once for four clients. It checks the actual chained pointer constants, command status, callback sites and allocator selection. It validates the Rust reductions and checks all generated providers before running the clients in Rust and unproved Rattle. The [allocator client](fixtures/reach/storage_client.rs) uses Bald's release dependency graph. A separate Cargo package can resolve different versions, features and concrete calls. It needs the pinned toolchain, Bazel, the Rattle workspace and room for the Cargo captures. Run the suite separately with the following command.
 
 ```sh
 cargo test --locked reach::client::release_tests:: -- --ignored --nocapture
@@ -1182,6 +1264,12 @@ The [focused reducer](src/reach/focus.rs) tries whole file-backed modules and di
 The final summary and `coverage.json` count all selected Cargo packages. The `progress` object separates unchanged, automatically rewritten and manual libraries that passed MIR. It also separates generated libraries from binding packages, direct failures from packages blocked by dependencies, and workspace passes from external passes. Generated helpers have their own probe records. Add `progress.passed_mir`, `progress.direct_failures`, `progress.dependency_blocked`, `native_declarations` and `partial_bindings` to recover `selected`. A larger selected set can expose new direct failures after a dependency is fixed. Counts shown while generating are provisional until provider review and the compiler checks finish.
 
 To compare two completed surveys of the same release graph, run `python3 -B audit/release_delta.py "$before" "$after"`. The [comparison](audit/release_delta.py) verifies the captured inputs and generated package hashes, reconstructs dependency failures and lists individual packages gained and lost. It fails if a previous pass disappears or starts requiring a manual translation, even if the total increases. It reports new foreign edits and changes to build-script output separately. Its pass count excludes partial interfaces and counts only libraries that reached Rattle MIR. Use the execution and proof checks for stronger claims.
+
+For a single package inside the full survey, run `python3 -B audit/release_scope.py "$run" bald-input-types`. Supply the package key from `plan.json`. The [closure check](audit/release_scope.py) verifies the whole capture and follows Cargo's selected library edges from that package. It lists each package once. For each direct failure it shows a shortest dependency path, how many blocked packages depend on that failure, and how many have it as their only known blocker. Counts for different failures can overlap. A sole blocker can hide a second failure that the translator has yet to reach.
+
+The command fails for a missing package, a declaration provider used as the root, a failed or blocked library, or a manual translation in the selected closure. A dependency supplied by a checked C interface appears under `bindings` and never adds to `passed_mir`. In that case `all_libraries_passed_mir` can be true while `all_packages_passed_mir` is false. Review `foreign_edits` separately.
+
+When two surveys record different Bald revisions, the comparison checks the two local Git commit objects. It accepts a change confined to `scripts/rattle/` and `clanker-docs/rattle-*.md` if all the other identity checks still agree. Both commit IDs and the number of changed research paths appear in the report. Fetch both commits before comparing. A missing object or change elsewhere fails the comparison.
 
 Run `python3 -B audit/repeat.py REPORT_DIR bald-elf-relr` to compare two clean generations. Omit the package name to survey the complete release linker. Use an unused directory outside Git. Each run gets a new Cargo target and a clean Rattle staging tree with the same precomputed standard library. The command checks the sources, toolchain, Cargo selections, build logs, generated packages and diagnostics. Inspect both probe statuses in `repeat.json`. Matching failures are reproducible failures. No timing or proof result follows from matching translations.
 
@@ -1316,9 +1404,19 @@ The comparison returns failure for a shared failing test. Its producer coverage 
 
 ## Process commands and the isolated request
 
-The [command pass](src/command.rs) recognizes Rust’s standard `Command`, local builders and a checked `&mut Command` parameter to a direct function or inherent method. It supports `new`, `arg`, `args`, `get_program`, `current_dir`, `env`, `env_remove`, `stdin`, `stdout`, `stderr`, `status` and `output`. The [compiler adapter](compiler/command.rs) checks the actual methods, receiver types and arguments. It accepts arrays, borrowed arrays, shared slices and owned standard vectors using the global allocator, each containing supported string or path types. It also recognizes forwarding `source.get_args()` directly to `destination.args`. Stream setters accept direct calls to `Stdio::null`, `Stdio::inherit` or `Stdio::piped`. Captured builders, indirect handoffs, layout queries and user-defined conversions stop the rule.
+The [command pass](src/command.rs) recognizes Rust’s standard `Command`, local builders and a checked `&mut Command` parameter to a direct function or inherent method. It supports `new`, `arg`, `args`, `get_program`, `current_dir`, `env`, `env_remove`, `stdin`, `stdout`, `stderr`, `status` and `output`. The [compiler adapter](compiler/command.rs) checks the actual methods, receiver types and arguments. It accepts arrays, borrowed arrays, shared slices and owned standard vectors using the global allocator, each containing supported string or path types. It also recognizes forwarding `source.get_args()` directly to `destination.args`. Stream setters accept direct calls to `Stdio::null`, `Stdio::inherit` or `Stdio::piped`. They can consume a standard `File` or `OwnedFd` directly or through the standard `Stdio::from` conversion. Captured builders, indirect handoffs, layout queries and user-defined conversions stop the rule.
 
-On Unix the pass also recognizes a direct private import of `std::os::unix::process::CommandExt`, including a rename or `as _`. The compiler must confirm the imported trait and the method selected on the actual builder. The host calls `arg0` with the original OS bytes and `exec` on that builder. The failure path can return `Err(command.exec())` directly. A final immutable local can also move the error into a tail `Err`, either on its own or in a local struct or enum literal whose other fields are unadjusted locals. A successful call replaces the process. Grouped or public imports, unrelated trait bounds, other extension methods and extra uses of the returned error stop the rule. The [process replacement test](src/command/exec_tests.rs) runs disposable clients on Linux.
+The [stream adapter](src/command/lib.rt) consumes the descriptor with `IntoRawFd` and hands it to Rust’s [standard stream owner](src/command/host.rs). It never calls `dup` or reopens a file. The [proof](src/command/proofs/Lib.antt) checks the nonnegative C integer range. Rattle’s model of descriptors leaves liveness and exclusive ownership to the foreign review. The [linked test](src/command/tests.rs) compares socket input, stdout and stderr, then checks for EOF with nonblocking reads after success and failure to execute.
+
+The [import pass](src/command/imports.rs) can split a private grouped import such as `use std::{io, process::Command as Job};`. The compiler identifies each leaf in source order in the library and test builds. The pass keeps unrelated names and aliases, moves the resolved process types and Unix trait to the helper, and checks the resulting Rust through the same re-export and MIR comparison. Other source tokens keep their line and column. A group with a wildcard, a comment, an untracked process handle or too little space before another item on the same line stops translation.
+
+On Unix the pass also recognizes a private import of `std::os::unix::process::CommandExt`, including a rename or `as _`. The compiler must confirm the imported trait and the method selected on the actual builder. The host calls `arg0` with the original OS bytes and `exec` on that builder. The failure path can return `Err(command.exec())` directly. A final immutable local can also move the error into a tail `Err`, either on its own or in a local struct or enum literal whose other fields are unadjusted locals. A successful call replaces the process. Public imports, unrelated trait bounds, unsupported extension methods and extra uses of the returned error stop the rule. The [process replacement test](src/command/exec_tests.rs) runs disposable clients on Linux.
+
+For one Linux `pre_exec` pattern the [compiler pass](compiler/command_hook.rs) checks a move closure with a single capture. The closure passes PID zero and a shared borrow of the capture to an external function, discards its result and returns `Ok(())`. The capture must be a copyable record containing exactly sixteen initialized `u64` words. Each layer must have C or transparent layout, with no padding. The source closure stays in the Rust re-export for MIR comparison.
+
+Before replacing the closure, the [native comparison](src/command/hook.rs) recompiles the resolved operation and any PID constructor against the selected Rust dependencies. Its optimized x86-64 code and relocation offsets must match the [host operation](src/command/host.rs) byte for byte, including calls to `sched_setaffinity` and the errno accessor. The report records the selected paths, code digest and relocations. This checks the compiled operation on this target. It does not verify the host or establish fork safety for arbitrary callbacks.
+
+The Rust host copies the mask into the command before forking. The child runs the native operation, ignores an affinity failure as the source does and proceeds to exec without entering Rattle. The [linked checks](src/command/hook_tests.rs) compare the allowed CPU list in real children for both a valid and an empty mask, including repeated launches and a borrowed builder. Other callbacks stop translation.
 
 A caller can test `status()` with `is_ok`, `is_err` or `is_ok_and(|status| status.success())`. For `output()` it can use `is_ok`, `is_err` or `err`, or bind an immutable local with `.ok()?` or `.unwrap()`. The borrowed forms inspect `status.success()` or borrow `stdout` or `stderr` for the standard `str::from_utf8` or `String::from_utf8_lossy`. The translator also accepts `io::Result<Output>` from a checked function taking `&mut Command`. Successful returns must come from `output()`, possibly through a standard `Result::or_else` fallback. Both sides of a handoff must agree on the callee, parameter, result and helper. Capturing the local in a closure stops translation.
 
@@ -1326,9 +1424,13 @@ A [private retry helper](compiler/command_retry.rs) may accept an `impl Fn(&mut 
 
 For `String::from_utf8(output.stdout).unwrap()` and the corresponding `stderr` case, the [compiler check](compiler/command_text.rs) requires an immutable local with uses limited to `str::lines` and display formatting. Rust validates UTF-8 and keeps the original allocation. Rattle borrows the text. Escaping handles, arbitrary buffer moves and observations of the allocation or capacity stop translation. The [tests](src/command/output_tests.rs) hold a writable descriptor to force `ETXTBSY`, close it before the retry, and check the status, separate streams, non-ASCII text, CRLF and the error for byte `0xff`.
 
-The [exit status check](compiler/command_status.rs) also accepts an immutable local initialized with `status()?`. An optional `map_err` or a checked error adapter may precede `?`. It permits `success()`, `code()` and display formatting, or a single handoff to a function private to the crate. The Rust host owns the status and preserves signal termination, including `None` for the exit code. Rust can copy this status. The translated handle has one owner, so escaping it, copying it, or passing the same value in a loop or a match guard stops translation. Constructing a fresh value on each iteration works.
+The [exit status check](compiler/command_status.rs) accepts an immutable local initialized with `status()?` or `wait()?`. An optional `map_err` or checked error adapter may precede `?`. On Unix an imported `ExitStatusExt` also permits `ExitStatus::from_raw(word)`. The [Rattle value](src/command/lib.rt) is a copyable wait word. The [Rust host](src/command/host.rs) converts the entire word through the standard Unix extension trait and implements `code`, `success`, `signal`, `core_dumped`, `stopped_signal`, `continued` and display formatting. The raw conversion preserves bits that a portable signal enum or exit code would lose. The [linked comparison](src/command/status_tests.rs) covers all 65,536 low words and selected high bits.
+
+A checked local can be passed repeatedly to a private helper and read again after the call. The compiler checks each consumer and requires the original Unix trait for the extension methods. Layout queries, closure captures, untracked sources, indirect calls and other escapes still stop the rule. The representation has no public ABI contract.
 
 For a result extension method, rustc must resolve the actual implementation. The [translator](src/command.rs) checks that it maps the error and preserves the success value in both the source and the generated dependency. A provider may use the Rattle-only `NotGeneric` trait elsewhere. Its ordinary Rust check reopens the same `Sized` alias used by the [type identity pass](src/identity.rs) in a private copy, after checking the manifest and the exact generated alias. The target still uses `NotGeneric`.
+
+The implementation may also match on `self` and move the exact `Ok` binding into `Ok`. The other arm must return `Err` from a method on the error with the supplied context. The check rejects guards, additional statements and conversions of the success value. For a dependency with native pointer or callback modules, the [provider check](src/command/provider.rs) records the resolved method at the last Rust stage and requires its entire source file to survive publication unchanged. Before accepting that evidence the translator regenerates the dependency and compares the whole package, including the native modules. The [linked test](src/command/status_tests.rs) checks ordinary exits, signal termination and a failed launch through the same adapter.
 
 The caller stays in the Rust dialect. [A native Rattle helper](src/command/lib.rt) lends the original byte strings to [Rust’s process implementation](src/command/host.rs). It transfers ownership of both output vectors to opaque handles and lends the bytes for borrowed reads. The helper reconstructs OS errors from their codes. For other errors it passes the error kind and formatted text to Rattle’s `io::Error`. Arbitrary Rust error payloads and identical debug formatting are outside this check.
 
@@ -1411,7 +1513,19 @@ Run `python3 -B audit/streaming.py RUN` against a release application survey or 
 
 The [vector comparison](audit/vector_ops.py) checks a second copy with just the two dialect headers changed. Both copies must prove the library and match on optimized operations. The script checks the exact source filename behind relocated diagnostic pointers before comparing the twelve functions. It reports both client verdicts separately.
 
-The [allocator pass](src/system.rs) uses a separate `rt_system` library. The C boundary passes pointers, byte counts and alignments. Its [Rust entry points](src/system/host.rs.in) call the pinned `std::alloc::System`. The host build uses rustc LTO, `llvm-objcopy` and deterministic `llvm-ar`. The translator checks sections, symbol names, machine bytes and relocation targets before publishing. `System` stays independent of the selected program allocator. Custom `GlobalAlloc` implementations must supply all four methods. Process-wide installation, implicit defaults and overlapping native inputs require additional work. The generated build retains normal proof checks and adds no axioms. Automatic comparison stops at this foreign dependency.
+The [allocator pass](src/system.rs) uses a separate `rt_system` library. The C boundary passes pointers, byte counts and alignments. Its [Rust entry points](src/system/host.rs.in) call the pinned `std::alloc::System`. The host build uses rustc LTO, `llvm-objcopy` and deterministic `llvm-ar`. The translator checks sections, symbol names, machine bytes and relocation targets before publishing. `System` stays independent of the selected program allocator. Custom `GlobalAlloc` implementations must supply all four methods. Implicit defaults and overlapping native inputs require additional work. The generated library retains normal proof checks and adds no axioms. Automatic comparison stops at this foreign dependency.
+
+### Executable roots and process allocators
+
+The [executable pass](src/entry.rs) handles a single binary-only Cargo package with its default `src/main.rs` entry point after generating its libraries. It checks target configuration in the ordinary and test executable and preserves Cargo's binary and crate names. Direct native declaration consumers, procedure macros, renamed dependencies, separate test dependencies and library contract bundles are outside this path. Coverage counts generated executables separately from libraries. A passed MIR probe alone does not establish a successful link.
+
+For a private `#[global_allocator]` static the [compiler check](compiler/system.rs) resolves all four allocation shims in both configurations. They must use the same static, non-generic type and explicit implementation from a direct dependency. The [installation pass](src/entry/allocator.rs) checks that provider's system bridge and preserves the static and initializer. The [adapter](src/entry/allocator.rs.in) delegates to the original value, including its interior state. It checks layout overflow, returns aligned non-null pointers for empty allocations and leaves the original allocation live on a failed resize. The allocator is installed once at the executable root. Installing it in a library can conflict with the runtime selected by the final executable.
+
+The [tests](src/entry/tests.rs) compare a stateful allocator in Rust and an optimized Rattle executable, including oversized growth, alignment, zeroing and release. A [separate Rattle client](src/entry/resize.rs.in) checks lengths of zero without violating Rust's `GlobalAlloc` preconditions. The [release check](src/reach/allocator_tests.rs) also requires a small vector to reside in Bald's carved region and transfers allocations between threads. The generated allocator executable is explicitly unproved with fallback disabled. The proof-requiring `build` action rejects it.
+
+The [link pass](src/script/binary_link.rs) accepts an ordered list of Cargo `rustc-link-arg-bin` instructions for that one executable. It supports dynamic exports of individual identifiers, packed relative relocations, `-no-pie` and a single archive search directory under `OUT_DIR`. The directory must contain one regular GNU ld `INPUT` selector for a static archive resolved by `cc`. Each member must be a relocatable x86-64 ELF object. The pass records both hashes, stages the selected bytes under the search name and has Bazel verify the checksum again before linking. Other linker scripts, duplicate flags and additional search inputs stop generation.
+
+The executable's dep-info must show no use of `OUT_DIR`. With link-only output the translator compares the link inputs across Cargo captures, withholds `OUT_DIR` from source and ignores incidental build probe files. A script that also sets source configuration or environment variables cannot use this path. The [image tests](src/script/binary_link/tests.rs) check ELF type, dynamic symbols, packed relocations, static unwinding and rejection of an altered archive. A [separate executable](src/reach/allocator_exports_tests.rs) uses Bald's build script and mimalloc dependency, compares the dynamic definitions supplied for the requested symbols against Cargo and runs the allocation API. This exercises the link policy in isolation while translation of Bald's other dependencies is still in progress.
 
 The [allocator page audit](audit/alloc_pages.py) uses both this bridge and the generated glibc declarations. Run `python3 -B audit/alloc_pages.py target/reach/.runs/<run-id>` on an x86-64 GNU/Linux release survey that passed the selected libraries. It needs glibc's loader with `--preload`, `nm`, `cc`, `taskset` and `strace`. The same [client](fixtures/reach/alloc_pages.rs) checks the original Cargo release and generated library, including threshold crossings, zeroing, alignment, advice on whole pages inside the allocation, and failure to allocate or resize. A [test observer](audit/mallopt.c) records each process's own calls to glibc, using the checked strong alias to call the real function. Each process also runs separately without the observer. The audit reports different arena limits explicitly. [Rattle's CPU count](https://github.com/anthropics/rattle/blob/3237c1496/rattle/library/std/src/thread/parallelism.rt#L8-L22) uses the affinity mask and ignores cgroup quotas. The runtime check is unproved and doesn't install Bald's global allocator.
 

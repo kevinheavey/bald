@@ -16,6 +16,7 @@ extern crate rustc_span;
 extern crate rustc_trait_selection;
 
 mod aliases;
+mod array_projection;
 mod assoc_cycle;
 mod binding_arrays;
 mod binding_callees;
@@ -78,11 +79,14 @@ mod predicate;
 mod process;
 mod projection;
 mod promoted;
+mod public_path;
 mod query_ref;
 mod range_index;
 mod raw_fd;
 mod ref_delegates;
 mod ref_flow;
+mod scalar_clients;
+mod scalar_values;
 mod scale;
 mod shared_callback;
 mod slice_calls;
@@ -2113,6 +2117,8 @@ impl Callbacks for Inspect {
         let mut borrow_input = borrow_input::Capture::default();
         let mut scale = scale::Capture::default();
         if self.discover {
+            scalar_values::inspect(tcx);
+            array_projection::inspect(tcx);
             shared_callback::inspect(tcx);
             layout_queries::inspect(tcx);
             for owner in tcx.hir_body_owners() {
@@ -2633,6 +2639,9 @@ fn main() {
     } else if args.get(1).is_some_and(|s| s == "--bald-bulk-blocks") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut bulk::Blocks);
+    } else if args.get(1).is_some_and(|s| s == "--bald-entry") {
+        args.remove(1);
+        rustc_driver::run_compiler(&args, &mut system::Entry);
     } else if args.get(1).is_some_and(|s| s == "--bald-slice-output") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut slice_output::Inspect);
@@ -2719,6 +2728,10 @@ fn main() {
         args.remove(1);
         let target = args.remove(1);
         rustc_driver::run_compiler(&args, &mut slice_owner::Inspect(target));
+    } else if args.get(1).is_some_and(|s| s == "--bald-scalar-clients") {
+        args.remove(1);
+        let targets = args.remove(1);
+        rustc_driver::run_compiler(&args, &mut scalar_clients::Inspect(targets));
     } else if args.get(1).is_some_and(|s| s == "--bald-integer-defaults") {
         args.remove(1);
         let targets = args.remove(1);

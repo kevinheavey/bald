@@ -12,7 +12,7 @@ import application
 import automatic_iterators
 from native_release import compiler
 import research
-from verified import ROOT, WORKSPACE, package, tree_hash
+from verified import ROOT, WORKSPACE, command_sources, package, tree_hash
 import volatile_pool
 
 APP = "bald-env"
@@ -65,11 +65,7 @@ def check(reports, caller):
     for edit in (provider_edit, driver_edit):
         if edit["library"] != label or edit["classification"] != "foreign":
             raise ValueError("separate command implementations")
-        for path, field in [("host.rs", "host_sha256"), ("src/lib.rt", "source_sha256")]:
-            data = (folder / path).read_bytes()
-            if (sha256(data).hexdigest() != edit[field]
-                    or data != (ROOT / "src/command" / Path(path).name).read_bytes()):
-                raise ValueError("command inputs changed")
+        command_sources(folder, edit)
     param, = provider_edit["parameters"]
     actual = [s["callee"] for s in driver_edit["sites"] if "callee" in s]
     if (actual != [param] or param["unit"] != "bald_env" or not param["function"].endswith("::send")

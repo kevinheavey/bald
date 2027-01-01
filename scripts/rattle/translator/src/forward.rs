@@ -684,6 +684,7 @@ pub(crate) fn apply(
 pub(crate) struct ClientReports {
     pub dispatch: Option<Value>,
     pub selection: Option<Value>,
+    pub scalars: Option<Value>,
     pub packed: Option<Value>,
     pub slice_output: Option<Value>,
     pub records: Option<Value>,
@@ -701,10 +702,14 @@ pub(crate) fn client(
     let mut plan = Plan::default();
     let mut selectors = false;
     let mut records = false;
+    let mut scalars = false;
+    let mut arrays = false;
     for &(id, label) in libraries {
         let manifest = source(label, root);
         selectors |= manifest.with_file_name(crate::range_index::MANIFEST).try_exists()?;
         records |= manifest.with_file_name("records.json").try_exists()?;
+        scalars |= manifest.with_file_name(crate::scalar_values::MANIFEST).try_exists()?;
+        arrays |= manifest.with_file_name(crate::array_projection::MANIFEST).try_exists()?;
         r.client_evidence(id, &manifest)?;
         plan.import(id, &manifest)?;
     }
@@ -730,6 +735,20 @@ pub(crate) fn client(
     {
         let final_calls = plan.concrete(&r.concrete_client(Layer::Combined, externs, search, &main)?, false)?;
         ensure!(*after == final_calls, "boolean specialization changed concrete client dispatch");
+    }
+    let scalars =
+        if scalars { Some(crate::scalar_values::client(root, libraries, externs, search, src, r)?) } else { None };
+    if scalars.is_some() {
+        let calls = r.concrete_client(Layer::Scalars, externs, search, &main)?;
+        if let Some((after, _)) = &dispatch {
+            ensure!(*after == plan.concrete(&calls, false)?, "integer translation changed concrete client dispatch");
+        }
+    }
+    if arrays {
+        let calls = r.concrete_client(Layer::Arrays, externs, search, &main)?;
+        if let Some((after, _)) = &dispatch {
+            ensure!(*after == plan.concrete(&calls, false)?, "array projection changed concrete client dispatch");
+        }
     }
     let packed = crate::packed::client(root, src, libraries, externs, search, r)?;
     if packed.is_some()
@@ -768,5 +787,12 @@ pub(crate) fn client(
     } else {
         None
     };
-    Ok(ClientReports { dispatch, selection, packed, records, slice_output: slice_output.map(|(report, _)| report) })
+    Ok(ClientReports {
+        dispatch,
+        selection,
+        scalars,
+        packed,
+        records,
+        slice_output: slice_output.map(|(report, _)| report),
+    })
 }

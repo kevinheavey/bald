@@ -37,6 +37,19 @@ def package(label, name):
     return path
 
 
+def command_sources(folder, edit):
+    """Bind a captured command library, its host adapter and proofs to this checkout."""
+    for generated, source, field in (
+        ("src/lib.rt", "lib.rt", "source_sha256"),
+        ("host.rs", "host.rs", "host_sha256"),
+        ("proofs/Lib.antt", "proofs/Lib.antt", "proofs_sha256"),
+    ):
+        data = (folder / generated).read_bytes()
+        if (sha256(data).hexdigest() != edit.get(field)
+                or data != (ROOT / "src/command" / source).read_bytes()):
+            raise ValueError(f"changed command implementation: {generated}")
+
+
 def completed(path, args):
     """Read hash-bound files of one completed invocation, including failed surveys."""
     manifest = json.loads((path / "invocation.json").read_bytes())

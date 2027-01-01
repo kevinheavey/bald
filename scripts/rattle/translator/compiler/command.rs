@@ -8,8 +8,16 @@ use hir::{HirId, def_id::DefId};
 use rustc_span::Span;
 use std::collections::{HashMap, HashSet};
 
+#[path = "command_child.rs"]
+mod child;
+#[path = "command_hook.rs"]
+mod hook;
+#[path = "command_reap.rs"]
+mod reap;
 #[path = "command_retry.rs"]
 mod retry;
+#[path = "command_store.rs"]
+mod store;
 #[path = "command_text.rs"]
 mod text;
 #[path = "command_status.rs"]
@@ -18,14 +26,14 @@ mod wait;
 // Only a selected method of the host's actual Unix extension trait
 // is eligible. A local trait with the same name or an untracked import
 // does not authorize an extension method on the opaque handle.
-fn unix_extension(tcx: TyCtxt<'_>, command: DefId) -> Option<DefId> {
+fn unix_extension(tcx: TyCtxt<'_>, command: DefId, name: &str) -> Option<DefId> {
     let mut module = command.krate.as_def_id();
     for name in ["os", "unix", "process"] {
         module = super::external_module(tcx, module, name)?;
     }
     tcx.module_children(module).iter().find_map(|item| match item.res {
         Res::Def(DefKind::Trait, id)
-            if id.krate == command.krate && item.vis.is_public() && item.ident.name.as_str() == "CommandExt" =>
+            if id.krate == command.krate && item.vis.is_public() && item.ident.name.as_str() == name =>
         {
             Some(id)
         }
@@ -35,10 +43,13 @@ fn unix_extension(tcx: TyCtxt<'_>, command: DefId) -> Option<DefId> {
 
 struct Types<'tcx> {
     extension: Option<DefId>,
+    status_extension: Option<DefId>,
     extension_use: Option<Span>,
     tcx: TyCtxt<'tcx>,
     command: DefId,
+    child: DefId,
     stdio: DefId,
+    descriptors: Vec<(DefId, &'static str)>,
     output: DefId,
     status: DefId,
     paths: HashMap<HirId, (Span, DefId)>,
@@ -50,7 +61,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
         self.tcx
     }
     fn visit_path(&mut self, path: &hir::Path<'tcx>, id: HirId) {
-        if let Some(ext) = self.extension {
+        for ext in [self.extension, self.status_extension].into_iter().flatten() {
             let mentions = match path.res {
                 Res::Def(DefKind::Trait, def) => def == ext,
                 Res::Def(DefKind::AssocFn, def) => self.tcx.trait_of_assoc(def) == Some(ext),
@@ -58,6 +69,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
             };
             if mentions
                 && !matches!(self.tcx.hir_node(id),hir::Node::Item(item) if matches!(item.kind,hir::ItemKind::Use(_)))
+                && !matches!(self.tcx.hir_node(id), hir::Node::NestedUseTree(_))
             {
                 self.extension_use = Some(path.span);
             }
@@ -67,7 +79,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
     fn visit_ty(&mut self, t: &'tcx hir::Ty<'tcx, hir::AmbigArg>) {
         if let hir::TyKind::Path(hir::QPath::Resolved(_, p)) = t.kind
             && let Res::Def(DefKind::Struct, id) = p.res
-            && [self.command, self.stdio, self.output, self.status].contains(&id)
+            && [self.command, self.stdio, self.output, self.status, self.child].contains(&id)
         {
             self.paths.insert(t.hir_id, (t.span, id));
         }
@@ -130,12 +142,16 @@ impl<'tcx> Visitor<'tcx> for Returns<'tcx> {
 struct Commands<'tcx> {
     io_error: DefId,
     imports: Vec<hir::def_id::LocalDefId>,
+    status_imports: Vec<hir::def_id::LocalDefId>,
     return_sites: HashMap<HirId, Span>,
     types: Types<'tcx>,
     status: DefId,
     output: DefId,
     text_readers: HashSet<DefId>,
     waits: wait::Flow,
+    store: store::Storage,
+    reaped: reap::Reaped,
+    children: HashMap<HirId, (Span, usize)>,
     retries: retry::Retries,
     outputs: HashMap<HirId, (Span, usize)>,
     texts: HashMap<HirId, (Span, usize, DefId)>,
@@ -145,6 +161,65 @@ struct Commands<'tcx> {
 }
 
 impl<'tcx> Commands<'tcx> {
+    // Match the leaves in source order. Keeping a slot for every other
+    // item prevents a same-named sibling (including an alias) from
+    // inheriting another leaf's resolution.
+    fn leaves(&mut self, tree: &hir::UseTree<'tcx>, id: hir::def_id::LocalDefId, out: &mut Vec<&'static str>) {
+        if let hir::UseKind::Nested { items } = tree.kind {
+            for &(ref item, _, child) in items {
+                self.leaves(item, child, out);
+            }
+            return;
+        }
+        let role = match tree.prefix.res.type_ns {
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.command => "Command",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.stdio => "Stdio",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.output => "Output",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.status => "ExitStatus",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.child && self.store.active() => "Child",
+            Some(Res::Def(DefKind::Trait, d)) if Some(d) == self.types.extension => {
+                self.imports.push(id);
+                "CommandExt"
+            }
+            Some(Res::Def(DefKind::Trait, d)) if Some(d) == self.types.status_extension => {
+                self.status_imports.push(id);
+                "ExitStatusExt"
+            }
+            _ => "-",
+        };
+        out.push(role);
+    }
+
+    fn group(&mut self, item: &hir::Item<'tcx>, tree: &hir::UseTree<'tcx>) -> bool {
+        if !matches!(tree.kind, hir::UseKind::Nested { .. }) {
+            return false;
+        }
+        let mut leaves = Vec::new();
+        self.leaves(tree, item.owner_id.def_id, &mut leaves);
+        if leaves.iter().all(|&r| r == "-") {
+            return false;
+        }
+        // The old, fixed-width prefix replacement still covers an entire
+        // group taken from the standard process module.
+        if leaves.iter().all(|&r| !matches!(r, "-" | "CommandExt" | "ExitStatusExt"))
+            && tree.prefix.segments.last().is_some_and(|s| s.ident.name.as_str() == "process")
+        {
+            return false;
+        }
+        let tcx = self.types.tcx;
+        if tcx.visibility(item.owner_id).is_public() || item.span.from_expansion() {
+            self.refuse("expected a private source process import", item.span);
+        } else {
+            println!(
+                "command_group\t{}\t{}\t{}",
+                location(tcx, item.span),
+                location(tcx, item.span.shrink_to_hi()),
+                leaves.join(",")
+            );
+        }
+        true
+    }
+
     fn path(&self, kind: &str, span: Span) {
         let tcx = self.types.tcx;
         println!("command_path\t{kind}\t{}\t{}", location(tcx, span), location(tcx, span.shrink_to_hi()));
@@ -220,9 +295,19 @@ impl<'tcx> Commands<'tcx> {
             })
     }
 
+    // Both ends of this conversion are standard types. Coercions or a
+    // user-defined Into<Stdio> would require a different ownership audit.
+    fn descriptor(&self, ck: &TypeckResults<'tcx>, expr: &hir::Expr<'tcx>) -> Option<&'static str> {
+        if !ck.expr_adjustments(expr).is_empty() {
+            return None;
+        }
+        let def = adt(ck.expr_ty(expr))?;
+        self.types.descriptors.iter().find_map(|(ty, name)| (*ty == def).then_some(*name))
+    }
+
     fn stream(&mut self, ck: &TypeckResults<'tcx>, value: &hir::Expr<'tcx>) -> Option<()> {
         let tcx = self.types.tcx;
-        let ExprKind::Call(f, []) = value.kind else {
+        let ExprKind::Call(f, args) = value.kind else {
             return None;
         };
         let ExprKind::Path(ref path @ hir::QPath::TypeRelative(t, segment)) = f.kind else {
@@ -242,16 +327,22 @@ impl<'tcx> Commands<'tcx> {
             || parent.span.from_expansion()
             || arg.hir_id != value.hir_id
             || !ck.expr_adjustments(value).is_empty()
-            || !self.inherent(id, self.types.stdio)
             || !self.inherent(method, self.types.command)
             || !matches!(tcx.item_name(method).as_str(), "stdin" | "stdout" | "stderr")
-            || !matches!(tcx.item_name(id).as_str(), "inherit" | "null" | "piped")
         {
             return None;
         }
+        let name = tcx.item_name(id);
+        let kind = match (name.as_str(), args) {
+            ("inherit" | "null" | "piped", []) if self.inherent(id, self.types.stdio) => "Stdio",
+            ("from", [owner]) if tcx.is_diagnostic_item(rustc_span::sym::From, tcx.trait_of_assoc(id)?) => {
+                self.descriptor(ck, owner)?
+            }
+            _ => return None,
+        };
         let span = self.types.take(t.hir_id, self.types.stdio)?;
         self.path("stream", span);
-        println!("command_method\t{}\t{}\tStdio", location(tcx, segment.ident.span), tcx.item_name(id));
+        println!("command_method\t{}\t{name}\t{kind}", location(tcx, segment.ident.span));
         Some(())
     }
 
@@ -557,6 +648,28 @@ impl<'tcx> Commands<'tcx> {
         if !implicit && self.configured_borrow(borrow) {
             return self.allowed.insert(borrow.hir_id).then_some(());
         }
+        let (target, index) = self.borrow_target(ck, call, borrow)?;
+        let signature = tcx.fn_sig(target).instantiate_identity().skip_norm_wip().skip_binder();
+        if !matches!(*signature.inputs().get(index)?.kind(),
+                ty::Ref(_, value, hir::Mutability::Mut) if adt(value) == Some(self.types.command))
+            || (!implicit && !self.allowed.insert(borrow.hir_id))
+        {
+            return None;
+        }
+        let how = if self.io_output(signature.output()) { self.receive(ck, call)? } else { "plain" };
+        self.borrow_fact(borrow, implicit, target, index, how);
+        Some(())
+    }
+
+    // Both kinds of handle need a checked, direct Rust callee. A trait
+    // declaration alone can't tell us what the selected impl does.
+    fn borrow_target(
+        &self,
+        ck: &TypeckResults<'tcx>,
+        call: &hir::Expr<'tcx>,
+        borrow: &hir::Expr<'tcx>,
+    ) -> Option<(DefId, usize)> {
+        let tcx = self.types.tcx;
         let (target, args, offset) = match call.kind {
             ExprKind::Call(f, args) => {
                 let ExprKind::Path(ref path) = f.kind else {
@@ -579,14 +692,11 @@ impl<'tcx> Commands<'tcx> {
         }
         let index = args.iter().position(|arg| arg.hir_id == borrow.hir_id)? + offset;
         let signature = tcx.fn_sig(target).instantiate_identity().skip_norm_wip().skip_binder();
-        if signature.abi() != rustc_abi::ExternAbi::Rust
-            || !matches!(*signature.inputs().get(index)?.kind(),
-                ty::Ref(_, value, hir::Mutability::Mut) if adt(value) == Some(self.types.command))
-            || (!implicit && !self.allowed.insert(borrow.hir_id))
-        {
-            return None;
-        }
-        let how = if self.io_output(signature.output()) { self.receive(ck, call)? } else { "plain" };
+        (signature.abi() == rustc_abi::ExternAbi::Rust).then_some((target, index))
+    }
+
+    fn borrow_fact(&self, borrow: &hir::Expr<'tcx>, implicit: bool, target: DefId, index: usize, how: &str) {
+        let tcx = self.types.tcx;
         println!(
             "command_pass\t{}\t{}\t{implicit}\t{}\t{}\t{index}\t{how}",
             location(tcx, borrow.span),
@@ -594,7 +704,6 @@ impl<'tcx> Commands<'tcx> {
             tcx.crate_name(target.krate),
             tcx.def_path(target).to_string_no_crate_verbose()
         );
-        Some(())
     }
 
     fn unix_method(
@@ -725,6 +834,7 @@ impl<'tcx> Commands<'tcx> {
             if unix {
                 self.unix_method(ck, id, receiver, call)?;
                 match (name.as_str(), args) {
+                    ("pre_exec", [arg]) if !used => self.select_hook(ck, call, receiver, arg)?,
                     ("arg0", [v]) if matches!(*ck.expr_ty(call).kind(),ty::Ref(_,base,hir::Mutability::Mut) if adt(base)==Some(self.types.command)) =>
                     {
                         let ty = self.text(ck.expr_ty_adjusted(v))?;
@@ -759,6 +869,10 @@ impl<'tcx> Commands<'tcx> {
                     // Values::visit_expr verifies the constructor and its parent.
                     println!("command_method\t{place}\t{name}\tStdio");
                 }
+                ("stdin" | "stdout" | "stderr", [v]) => {
+                    let kind = self.descriptor(ck, v)?;
+                    println!("command_method\t{place}\t{name}\t{kind}");
+                }
                 ("get_args", []) => {
                     self.forwarded(ck, call)?;
                     println!("command_method\t{place}\tget_args\tborrowed");
@@ -783,6 +897,11 @@ impl<'tcx> Commands<'tcx> {
                 ("status", []) => {
                     let predicate = self.result_test(ck, call).or_else(|| self.try_status(ck, call))?;
                     println!("command_method\t{place}\tstatus\t{predicate}");
+                    return Some(());
+                }
+                ("spawn", []) => {
+                    let how = self.spawn(ck, call)?;
+                    println!("command_method\t{place}\tspawn\t{how}");
                     return Some(());
                 }
                 _ => return None,
@@ -837,6 +956,13 @@ impl<'tcx> Visitor<'tcx> for Values<'_, 'tcx> {
         let Some(t) = self.ck.expr_ty_opt(e) else {
             return;
         };
+        c.result_use(self.ck, e);
+        if adt(t) == Some(c.status) && matches!(e.kind, ExprKind::Call(..)) {
+            if c.raw_status(self.ck, e).is_none() {
+                c.refuse("unsupported exit status constructor or source", e.span);
+            }
+            return;
+        }
         if adt(t.peel_refs()) == Some(c.types.stdio) {
             if c.stream(self.ck, e).is_none() {
                 c.refuse("stream must go directly to a standard I/O setter", e.span);
@@ -871,6 +997,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     let Some(command) = process::process_type(tcx, "Command") else {
         return;
     };
+    let Some(child) = process::process_type(tcx, "Child") else { return };
     let Some(status) = process::process_type(tcx, "ExitStatus") else {
         return;
     };
@@ -880,18 +1007,38 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     let Some(output) = process::process_type(tcx, "Output") else {
         return;
     };
+    let mut descriptors = Vec::new();
+    for (path, name) in [(&["fs"][..], "File"), (&["os", "fd"][..], "OwnedFd")] {
+        let Some(module) =
+            path.iter().try_fold(command.krate.as_def_id(), |parent, part| super::external_module(tcx, parent, part))
+        else {
+            continue;
+        };
+        for child in tcx.module_children(module) {
+            if child.vis.is_public()
+                && child.ident.name.as_str() == name
+                && let Res::Def(DefKind::Struct, id) = child.res
+                && id.krate == command.krate
+            {
+                descriptors.push((id, name));
+            }
+        }
+    }
     let mut types = Types {
-        extension: unix_extension(tcx, command),
+        extension: unix_extension(tcx, command, "CommandExt"),
+        status_extension: unix_extension(tcx, command, "ExitStatusExt"),
         extension_use: None,
         tcx,
         command,
+        child,
         stdio,
+        descriptors,
         output,
         status,
         paths: HashMap::new(),
     };
     tcx.hir_walk_toplevel_module(&mut types);
-    if !types.paths.values().any(|(_, id)| *id == command) {
+    if !types.paths.values().any(|(_, id)| *id == command || *id == status) {
         return;
     }
     let mut strings = vec![];
@@ -953,6 +1100,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     }
     let mut c = Commands {
         imports: Vec::new(),
+        status_imports: Vec::new(),
         io_error,
         return_sites: HashMap::new(),
         types,
@@ -960,6 +1108,9 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         output,
         text_readers,
         waits: wait::Flow::default(),
+        store: store::Storage::default(),
+        reaped: reap::Reaped::default(),
+        children: HashMap::new(),
         retries: retry::Retries::default(),
         outputs: HashMap::new(),
         texts: HashMap::new(),
@@ -967,11 +1118,15 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         bindings: HashMap::new(),
         allowed: HashSet::new(),
     };
+    c.declare_storage();
     for id in tcx.hir_free_items() {
         let item = tcx.hir_item(id);
         if let hir::ItemKind::Use(tree) = item.kind {
-            if let Some(ext) = c.types.extension
-                && tree.resolutions().any(|r| r.type_ns == Some(Res::Def(DefKind::Trait, ext)))
+            if c.group(item, &tree) {
+                continue;
+            }
+            if let Some(Res::Def(DefKind::Trait, ext)) = tree.prefix.res.type_ns
+                && (Some(ext) == c.types.extension || Some(ext) == c.types.status_extension)
             {
                 if !matches!(tree.kind, hir::UseKind::Single(_))
                     || tcx.visibility(id.owner_id).is_public()
@@ -979,12 +1134,16 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
                 {
                     c.refuse("expected a private direct Unix command trait import", item.span);
                 } else {
-                    c.imports.push(id.owner_id.def_id);
+                    if Some(ext) == c.types.extension {
+                        c.imports.push(id.owner_id.def_id);
+                    } else {
+                        c.status_imports.push(id.owner_id.def_id);
+                    }
                     c.path("unix_import", tree.prefix.span);
                 }
                 continue;
             }
-            let selected = |entry| matches!(entry, Some(Res::Def(DefKind::Struct, id)) if id==command||id==stdio||id==output||id==status);
+            let selected = |entry| matches!(entry, Some(Res::Def(DefKind::Struct, id)) if id==command||id==stdio||id==output||id==status || (c.store.active() && id==child));
             if !tree.resolutions().any(|r| selected(r.type_ns)) {
                 continue;
             }
@@ -1005,6 +1164,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             continue;
         };
         let body = tcx.hir_body_owned_by(owner);
+        c.wait_signature(owner, decl, body);
         if let hir::FnRetTy::Return(ret) = decl.output
             && c.types.paths.get(&ret.hir_id).is_some_and(|p| p.1 == output)
             && decl
@@ -1016,6 +1176,13 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             c.refuse("unsupported command output producer", ret.span);
         }
         for (index, (input, param)) in decl.inputs.iter().zip(body.params).enumerate() {
+            // process::inspect owns the separate shared-ID-parameter check.
+            if let hir::TyKind::Ref(_, mt) = input.kind
+                && mt.mutbl == hir::Mutability::Not
+                && c.types.take(mt.ty.hir_id, child).is_some()
+            {
+                continue;
+            }
             if let Some(span) = c.types.take(input.hir_id, status) {
                 if c.status_parameter(owner, index, param, span).is_none() {
                     c.refuse("unsupported exit status parameter", span);
@@ -1057,6 +1224,12 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     for owner in tcx.hir_body_owners() {
         Values { commands: &mut c, ck: tcx.typeck(owner) }.visit_body(tcx.hir_body_owned_by(owner));
     }
+    c.stored_patterns();
+    c.inspect_children();
+    c.check_storage();
+    for id in c.reaped.raw.iter().chain(&c.reaped.waits) {
+        c.refuse("unchecked source of a returned status", tcx.hir_span(*id));
+    }
     c.check_remaining();
     for span in c.return_sites.values() {
         c.refuse("missing command result producer", *span)
@@ -1089,7 +1262,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         }
     }
     c.inspect_waits();
-    if !c.imports.is_empty()
+    if (!c.imports.is_empty() || !c.status_imports.is_empty())
         && let Some(span) = c.types.extension_use
     {
         c.refuse("Unix command trait used outside method syntax", span);

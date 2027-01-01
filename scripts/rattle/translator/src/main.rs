@@ -1,5 +1,6 @@
 mod abort_joins;
 mod aliases;
+mod array_projection;
 mod bindings;
 mod boolean;
 mod borrow_input;
@@ -16,6 +17,7 @@ mod callback_debug;
 mod callbacks;
 #[cfg(test)]
 mod cargo_tests;
+mod checked_edits;
 mod closure_fields;
 mod closure_index;
 mod coerce;
@@ -33,6 +35,7 @@ mod derived;
 mod drop_slices;
 mod dyn_views;
 mod emit;
+mod entry;
 mod enum_views;
 mod equality;
 mod errno;
@@ -65,7 +68,6 @@ mod path_prefix;
 mod predicate;
 mod probe;
 mod procedures;
-mod process_handle;
 mod projection;
 mod promoted;
 mod qualify;
@@ -81,6 +83,7 @@ mod rename;
 mod reports;
 mod resolve;
 mod resources;
+mod scalar_values;
 mod scale;
 mod script;
 mod shared_callback;
@@ -309,6 +312,10 @@ fn translate(
     options: Translation<'_>,
 ) -> Result<()> {
     let Translation { action, roots, flags, manual, driver, comparison, registry_test, application, exports } = options;
+    ensure!(
+        manual.keys().all(|name| graph.get(name).is_some_and(|p| p.binaries.is_empty())),
+        "manual contracts require a library target"
+    );
     let export_inputs = exports.as_ref().map(|_| bridge::exports::capture(&graph, &selected)).transpose()?;
     if let Some(scope) = application {
         ensure!(
@@ -477,6 +484,37 @@ fn translate(
                 }
             }
         }
+        // Resolve terminal executables only after reviewing library
+        // surfaces. A binary cannot supply library metadata to dependents.
+        if matches!(action.as_str(), "generate" | "probe" | "reach" | "build") {
+            for n in &selected {
+                let p = &inputs[n];
+                if p.binaries.is_empty() {
+                    continue;
+                }
+                let task = graph.get_mut(n).context("missing binary package")?;
+                task.blockers.remove(graph::BINARY_HOST);
+                if !entry::candidate(p) {
+                    continue;
+                }
+                match entry::generate(&root, n, p, &labels, resolver) {
+                    Ok(None) => continue,
+                    Ok(Some((label, changes))) => {
+                        if action == "build" && changes.iter().any(|c| c["classification"] == "foreign") {
+                            failures.push((
+                                n.clone(),
+                                "the generated executable has foreign dependencies and no proof verdict".to_owned(),
+                            ));
+                            continue;
+                        }
+                        labels.insert(n.clone(), label);
+                        edits.insert(n.clone(), changes);
+                        order.push(n.clone());
+                    }
+                    Err(e) => failures.push((n.clone(), format!("binary entry point: {e:#}"))),
+                }
+            }
+        }
         for (n, e) in failures {
             graph.get_mut(&n).unwrap().blockers.insert(e);
         }
@@ -531,7 +569,7 @@ fn translate(
                 "test": p.test,"test_dependencies":p.test_deps,"cargo_profile":p.profile,
                 "edition": p.edition,
                 "features": p.features, "target_features":p.target_features, "target_env":p.target_env,
-                "build_script": p.script.as_ref().map(script::Output::report),
+                "build_script": p.script.as_ref().map(script::Output::report).or_else(|| p.binary_link.as_ref().map(|v|json!({"binary_link":v.report()}))),
                 "host_macros": p.procedures,
                 "classification":class,"transformations":edits.get(n),"notes":notes.get(n)
             }),

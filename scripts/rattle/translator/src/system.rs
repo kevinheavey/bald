@@ -12,6 +12,9 @@ use std::{
 use syn::{UseTree, visit::Visit};
 
 mod native;
+pub(crate) fn standard_library(root: &Path) -> Result<String> {
+    Ok(native::publish(root)?.0)
+}
 #[cfg(test)]
 mod tests;
 

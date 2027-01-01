@@ -11,7 +11,7 @@ import tempfile
 import linux_calls
 import native_release
 import research
-from verified import TARGET, WORKSPACE, package, release_probe, tree_hash
+from verified import TARGET, WORKSPACE, command_sources, package, release_probe, tree_hash
 
 FEATURES = {
     "bitflags": ["std"],
@@ -25,15 +25,24 @@ PANIC = b"cstr argument contains embedded NUL bytes"
 def process(read, entry):
     edit, = [e for e in entry["transformations"] if e.get("rule") == "borrowed child process ID"]
     label = edit["library"]
-    helper = package(label, "rt_process")
+    # Older captures kept borrowed IDs in a separate crate. Only a single
+    # implementation may supply the child type in a given comparison.
+    kind = "command" if label.endswith("/rt_command") else "process"
+    helper = package(label, f"rt_{kind}")
     directory = package(entry["label"], "rustix")
     site, = edit["sites"]
     if (not edit["fixed_width"] or edit["classification"] != "foreign" or site["path"] != "pid.rs"
-            or site["calls"] != 1 or site["replacement"] != "::rt_process::Child"
-            or read("process-probe.json") != {"label": label, "status": {"stage": "passed MIR"}}
-            or edit != json.loads((directory / "process-dependency.json").read_bytes())
+            or site["calls"] != 1 or site["replacement"] != f"::rt_{kind}::Child"
+            or read(f"{kind}-probe.json") != {"label": label, "status": {"stage": "passed MIR"}}
+            or edit != json.loads((directory / f"{kind}-dependency.json").read_bytes())
             or sha256((helper / "src/lib.rt").read_bytes()).hexdigest() != edit["source_sha256"]):
         raise ValueError("child process handle changed")
+    if kind == "command":
+        command_sources(helper, edit)
+        param, = edit["parameters"]
+        if (param["unit"] != "rustix" or not param["function"].endswith("::from_child")
+                or param["handle"] != "child" or param["index"] != 0 or "result" in param):
+            raise ValueError("unexpected child process parameter")
     return label
 
 
@@ -82,7 +91,8 @@ def inputs(run):
         original = Path(unit["target"]["src_path"]).parent
         expected[name] = dict(features=features, package_id=unit["pkg_id"], original_sha256=tree_hash(original))
     check_edits(entries["rustix"])
-    labels["rt_process"] = process(read, entries["rustix"])
+    label = process(read, entries["rustix"])
+    labels[Path(label).name] = label
     _, _, labels["rt_linux"], archive, *_ = linux_calls.inputs(run)
     build = (package(labels["rustix"], "rustix") / "BUILD.bazel").read_text()
     if any(label not in build for name, label in labels.items() if name != "rustix"):
@@ -123,8 +133,9 @@ def process_products(root):
 def dependency(labels):
     # The standard Child method remains a Rust import even when the
     # library's theorem and typing checks succeed.
-    research.bazel(labels["rt_process"])
-    root = WORKSPACE / "bazel-bin" / labels["rt_process"].removeprefix("//") / "rt_process"
+    name, = labels.keys() & {"rt_command", "rt_process"}
+    research.bazel(labels[name])
+    root = WORKSPACE / "bazel-bin" / labels[name].removeprefix("//") / name
     process_products(root)
     required = labels["linux_raw_sys"]
     result = research.bazel(required, check=False)

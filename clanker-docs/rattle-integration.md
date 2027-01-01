@@ -1,6 +1,6 @@
 # Rattle integration experiments
 
-These results use Bald `72d252146d`, Rust 1.100.0 and the stock Rattle checkout at `3237c1496` on x86-64 Linux. See the [checklist](rattle-milestones.md) and [reproduction instructions](../scripts/rattle/translator/README.md#closed-application-checks). The translator and harness are research code in this working tree. Neither a Rust execution nor a Rattle execution discharges a proof obligation.
+The linker sources in these experiments are from Bald `72d252146d`. We used Rust 1.100.0 and the stock Rattle checkout at `3237c1496` on x86-64 Linux. See the [checklist](rattle-milestones.md) and [reproduction instructions](../scripts/rattle/translator/README.md#closed-application-checks). The translator and harness are research code. Survey entries identify the translator revision where available. Neither a Rust execution nor a Rattle execution discharges a proof obligation.
 
 ## Standalone release survey on 29 December 2026
 
@@ -165,6 +165,45 @@ The [Linux inventory](../scripts/rattle/translator/audit/linux_std.py) found 237
 The [source check](../scripts/rattle/translator/src/script/locations.rs) now compares the actual source files rustc opened in the library and test builds. It can leave a location-sensitive file alone when it stayed byte-identical and neither build opened it. For `bald-subprocess` the report identifies `windows.rs`. The Linux library reached MIR and failed at the two fallback calls that close standard output and error. Both pass an integer to a generic function with an `IntoRawFd` bound. The [Rust dialect's interface](https://github.com/anthropics/rattle/blob/3237c1496/rattle/library/std/src/os/fd.rt#L16-L25) lacks Rust's identity implementation for that integer.
 
 Eleven linked checks ran again, including 20 page worker cases, ordinary renames, publication and cleanup, loader replay, jobserver, leases, memory advice, arena allocation, streaming and veneer routes. The five-CPU affinity discrepancy remained. The streaming client used the original optimized Rust object. The [original-source count](#which-calls-still-use-libc) below also covers packages that could not be translated.
+
+### Release survey with raw descriptor transfer
+
+On 31 December 2026, [translator revision `43592c18da`](https://github.com/kevinheavey/bald/commit/43592c18da08f222e746a2c08c2c17d535e686d3) retained all 391 previous MIR passes and added `bald-subprocess`. Stock Rattle accepted **392 of 1,556 selected packages** (25.2%) in `run-6RGgZI`.
+
+| Release outcome | Workspace | External | Total |
+| --- | ---: | ---: | ---: |
+| Passed MIR | 350 | 42 | 392 |
+| Failed directly | 5 | 7 | 12 |
+| Blocked by dependencies | 1,146 | 5 | 1,151 |
+| Partial C bindings | 0 | 1 | 1 |
+| Selected | 1,501 | 55 | 1,556 |
+
+The translator generated 398 Rust-dialect libraries and one set of partial C bindings. Of the passing libraries, 160 used unchanged source and 232 used automatic rewrites. None used manual translations. Seventy passes included changes classified as foreign. Those operations still need review.
+
+The complete linker remains blocked. Counting each failing package and its dependents, the largest overlapping groups were `bstr` (1,031), `fearless_simd` (1,011) and `bald-parallel-write` (958). The last still needs a faithful translation of the explicit prefetch.
+
+After notifying its parent, the [child process](../crates/bald-subprocess/src/lib.rs#L287-L307) closes each output descriptor if redirecting it to `/dev/null` fails. The [descriptor check](../scripts/rattle/translator/compiler/raw_fd.rs) found that the callee consumes each number through Rust’s identity implementation of `IntoRawFd`. A [transparent wrapper](../scripts/rattle/translator/src/raw_fd/adapter.rs) supplies that conversion in the dialect. It has no destructor. The original calls still close the descriptors. The [binding check](../scripts/rattle/translator/src/resolve/bindings.rs) confirmed both constant paths and values (1 and 2) against the original and rebuilt providers in library and test builds.
+
+The [subprocess audit](../scripts/rattle/translator/audit/subprocess_exit.py) first ran the seven original Rust fork checks. The linked Rust and Rattle clients then agreed twice on eight cases covering exit status, a second thread, completion, a dropped pipe, signals, inherited locks and the fallback. Setting only the child's open-file limit to zero forced the `/dev/null` open to fail. The audit checked both descriptors while the child was still alive. The observed `MADV_DONTNEED` calls matched each executable's own nonwritable load segments, two ranges for Rust and four for Rattle. The linked Rattle client ran without proofs.
+
+We repeated the eleven earlier linked checks, including the 20 page-worker cases. With five CPUs in the affinity mask, Rust again observed four and set the arena limit to 32. Rattle observed five and set it to 40. The jobserver and cleanup clients still observed the additional `O_NOCTTY` flag. The streaming check used the optimized Rust object.
+
+The [original-source audit](#which-calls-still-use-libc) returned the same records for all 43 direct `libc` consumers. Twenty of the 35 consumers with records in the generated survey passed MIR, up from 19. The direct non-test Rust inputs still requested 25 function names. Only `fstat` and `getrandom` matched public functions in Rattle's `std::os::linux` by name. Matching names alone cannot establish equivalent error or memory semantics.
+
+[The release comparison](../scripts/rattle/translator/audit/release_delta.py) checked the parent survey (`run-M7yrMg`, `72d252146d`) against this one. It allows a change of Bald revision only if both commit objects are available and the entire diff is confined to the translator research directory and Rattle documents. All 1,146 changed paths passed that check. The Cargo graph, source records for all 1,556 units, toolchain, 37 sets of build directives and Rust comparison counts matched. Six build-script stdout hashes differed (`bald`, the host and target builds of `bald-x86-features`, `libdeflate-sys`, `mold-mimalloc-sys` and `zstd-sys`). The comparison establishes the change in compiler coverage. It does not establish byte-identical builds.
+
+### Release dependencies of bald-input-types
+
+The [closure check](../scripts/rattle/translator/audit/release_scope.py) found **117 MIR passes out of 163 packages** in this same release graph. These include 83 workspace and 34 external libraries. One additional package, `libc`, supplied partial bindings. Four packages failed directly and dependencies blocked 41 more, including `bald-input-types`.
+
+| Direct failure | Other packages blocked | Packages with only this known blocker | Shortest route from `bald-input-types` |
+| --- | ---: | ---: | --- |
+| `bstr` | 30 | 27 | `bald-input-script` → `bald-version-script-lex` → `bstr` |
+| `fearless_simd` | 14 | 7 | `bald-input-name` → `fearless_simd` |
+| `bald-parallel-write` | 6 | 0 | Direct dependency |
+| `zlib_rs` | 2 | 0 | `bald-input-decompress` → `zlib_rs` |
+
+These groups overlap. Clearing a known blocker lets the translator attempt the next package. The newly attempted package can itself fail. Recompute the table after each integration with `python3 -B audit/release_scope.py "$run" bald-input-types` from the translator directory. The command exits unsuccessfully while the closure contains failures, blocked libraries or manual translations. It reports checked declaration providers separately from translated libraries.
 
 ### Compiler checks on the page loops and cyclic ownership
 
@@ -516,7 +555,7 @@ The [signal test](../scripts/rattle/translator/fixtures/reach/union_views.rs) us
 
 ### Direct Linux system calls
 
-The `rustix 1.1.5` release probe `run-bsOQR9` passed MIR for all three packages. The roots for `rustix`, `linux-raw-sys` and `bitflags` use Rattle's Rust dialect. Two generated dependencies illustrate the distinction between source language and foreign code. [`rt_linux`](../scripts/rattle/translator/src/linux.rs) uses a Rust-dialect macro and calls a native archive. [`rt_process`](../scripts/rattle/translator/src/process_handle/lib.rt) uses native Rattle and imports Rust's `Child::id` on a shared reference. Both dependencies passed MIR. Neither requires a compiler change.
+The `rustix 1.1.5` release probe `run-bsOQR9` passed MIR for all three packages. The roots for `rustix`, `linux-raw-sys` and `bitflags` use Rattle's Rust dialect. Two generated dependencies illustrate the distinction between source language and foreign code. [`rt_linux`](../scripts/rattle/translator/src/linux.rs) uses a Rust-dialect macro and calls a native archive. [`rt_process`](https://github.com/kevinheavey/bald/blob/43592c18da08f222e746a2c08c2c17d535e686d3/scripts/rattle/translator/src/process_handle/lib.rt) uses native Rattle and imports Rust's `Child::id` on a shared reference. Both dependencies passed MIR. Neither requires a compiler change.
 
 The [assembly model](https://github.com/anthropics/rattle/blob/3237c1496/rattle/logic/assembly/README.md) describes computation on inputs. Rattle's `system_call` intrinsics are private to its library. The generator instead recognizes 14 specific register forms on x86-64 Linux. An ABI adapter passes the original register values to the kernel and returns its unmodified result. It preserves the third pointer argument in `rdx`, moves the fourth to `r10` and obtains the syscall number from the stack when there are six arguments. The generator checks the entire routine's machine code. There is a call boundary, and the foreign declaration provides no syscall proof.
 

@@ -16,7 +16,6 @@ pub(crate) const HELPER_REPORTS: &[(&str, &str)] = &[
     (crate::cpu::NAME, "cpu-probe.json"),
     (crate::linux::NAME, "linux-probe.json"),
     (crate::volatile::NAME, "volatile-probe.json"),
-    (crate::process_handle::NAME, "process-probe.json"),
     (crate::command::NAME, "command-probe.json"),
     (crate::byte_store::NAME, "byte-store-probe.json"),
     (crate::rename::NAME, "rename-probe.json"),
@@ -207,7 +206,11 @@ fn survey(
         }
         let dir = root.join(label.trim_start_matches("//"));
         // A nested module may carry contracts with a Rust root.
-        let src = dir.join(if dir.join("src/lib.rs").is_file() { "src/lib.rs" } else { "src/lib.rt" });
+        let src = if !p.binaries.is_empty() {
+            dir.join("src/main.rs")
+        } else {
+            dir.join(if dir.join("src/lib.rs").is_file() { "src/lib.rs" } else { "src/lib.rt" })
+        };
         let mut status = json!({"stage":"passed MIR"});
         for (step, ext) in [("interface", "rti"), ("mir", "mir")] {
             let mut cmd = Command::new(toolchain.join("build/rattle"));
@@ -275,7 +278,7 @@ fn survey(
     let bindings = results.values().filter(|item| item["stage"] == crate::bindings::STAGE).count();
     let partial = results.values().filter(|item| item["stage"] == crate::bindings::PARTIAL).count();
     println!(
-        "Among {} generated packages, {successful} libraries passed MIR. Native interfaces {bindings}, partial bindings {partial}. Diagnostics in {}",
+        "Among {} generated packages, {successful} passed MIR. Native interfaces {bindings}, partial bindings {partial}. Diagnostics in {}",
         results.len(),
         path.display()
     );

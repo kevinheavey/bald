@@ -60,6 +60,17 @@ class ReleaseDelta(unittest.TestCase):
         with self.assertRaises(ValueError):
             outcomes(plan, probes, coverage)
 
+    def test_terminal_executable_is_counted_separately_from_libraries(self):
+        plan, probes, coverage = example()
+        plan["packages"]["api"]["binaries"] = ["src/main.rs"]
+        with self.assertRaises(ValueError):
+            outcomes(plan, probes, coverage)
+        coverage["progress"].update(generated_libraries=2, generated_binaries=1)
+        self.assertEqual(outcomes(plan, probes, coverage)["progress"], coverage["progress"])
+        coverage["progress"]["generated_binaries"] = True
+        with self.assertRaises(ValueError):
+            outcomes(plan, probes, coverage)
+
     def test_stale_or_partial(self):
         plan, probes, coverage = example()
         for item, key, value in [

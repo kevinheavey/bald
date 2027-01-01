@@ -2,11 +2,36 @@
 use std::{
     ffi::OsStr,
     io,
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{
+        ffi::OsStrExt,
+        process::{CommandExt, ExitStatusExt},
+    },
     process::{Command, ExitStatus},
 };
 
 pub type Completed = io::Result<ExitStatus>;
+pub type Spawned = io::Result<std::process::Child>;
+pub type Killed = io::Result<()>;
+
+pub fn spawned(result: &Spawned) -> bool {
+    result.is_ok()
+}
+
+pub fn take_child(result: Spawned) -> std::process::Child {
+    result.unwrap()
+}
+
+pub fn spawn_error(result: Spawned) -> io::Error {
+    result.unwrap_err()
+}
+
+pub fn killed(result: &Killed) -> bool {
+    result.is_ok()
+}
+
+pub fn kill_error(result: Killed) -> io::Error {
+    result.unwrap_err()
+}
 
 pub fn new(program: &[u8]) -> Command {
     Command::new(OsStr::from_bytes(program))
@@ -40,8 +65,8 @@ pub fn is_ok(result: &Completed) -> bool {
     result.is_ok()
 }
 
-pub fn take_status(result: Completed) -> ExitStatus {
-    result.expect("only called for Ok")
+pub fn take_status(result: Completed) -> i32 {
+    result.expect("only called for Ok").into_raw()
 }
 
 pub fn take_error(result: Completed) -> io::Error {
@@ -71,8 +96,8 @@ pub fn stderr(result: &mut Capture) -> Buffer {
     std::mem::take(&mut result.as_mut().expect("only called for Ok").stderr)
 }
 
-pub fn child_status(result: Capture) -> ExitStatus {
-    result.expect("only called for Ok").status
+pub fn child_status(result: Capture) -> i32 {
+    result.expect("only called for Ok").status.into_raw()
 }
 
 pub fn capture_error(result: Capture) -> io::Error {
@@ -93,6 +118,14 @@ pub fn program(command: &Command) -> &[u8] {
 
 pub fn copy_args(command: &mut Command, source: &Command) {
     command.args(source.get_args());
+}
+
+/// # Safety
+/// The caller transfers sole ownership of a live descriptor in 0..=i32::MAX.
+pub unsafe fn stream_from_fd(descriptor: u32) -> std::process::Stdio {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    // SAFETY: the Rattle caller just consumed the file or descriptor.
+    std::process::Stdio::from(unsafe { OwnedFd::from_raw_fd(descriptor.cast_signed()) })
 }
 
 pub fn stdin(command: &mut Command, stream: std::process::Stdio) {
@@ -174,17 +207,41 @@ pub fn kind_name(error: &io::Error) -> &'static str {
 
 // Ask the host about its own wait status. In particular, termination
 // by signal has no exit code, even when the signal number fits in u8.
-pub fn exit_code(status: &ExitStatus, value: &mut i32) -> bool {
-    if let Some(code) = status.code() {
-        *value = code;
+pub fn success(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).success()
+}
+
+fn read_number(number: Option<i32>, value: &mut i32) -> bool {
+    if let Some(n) = number {
+        *value = n;
         true
     } else {
         false
     }
 }
 
-pub fn display_status(status: &ExitStatus) -> Buffer {
-    status.to_string().into_bytes()
+pub fn exit_code(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).code(), value)
+}
+
+pub fn signal(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).signal(), value)
+}
+
+pub fn stopped_signal(raw: i32, value: &mut i32) -> bool {
+    read_number(ExitStatus::from_raw(raw).stopped_signal(), value)
+}
+
+pub fn core_dumped(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).core_dumped()
+}
+
+pub fn continued(raw: i32) -> bool {
+    ExitStatus::from_raw(raw).continued()
+}
+
+pub fn display_status(raw: i32) -> Buffer {
+    ExitStatus::from_raw(raw).to_string().into_bytes()
 }
 
 // Preserve the allocation and validate the byte buffer once in its owner.
@@ -214,4 +271,37 @@ pub fn as_str(text: &Text) -> &str {
 
 pub fn debug_invalid(error: &InvalidText) -> Buffer {
     format!("{error:?}").into_bytes()
+}
+
+// A Linux sched_setaffinity hook must run entirely in the Rust host
+// between fork and exec. Borrow the capture already owned by Command.
+// Preserve the errno lookup on error, even when the result is discarded.
+mod affinity {
+    pub type Words = [u64; 16];
+
+    unsafe extern "C" {
+        fn sched_setaffinity(pid: i32, len: usize, set: *const Words) -> i32;
+        fn __errno_location() -> *mut i32;
+    }
+
+    #[inline(always)]
+    pub fn apply(words: &Words) {
+        // SAFETY: the kernel reads exactly the specified number of bytes.
+        if unsafe { sched_setaffinity(0, std::mem::size_of::<Words>(), words) } == -1 {
+            // SAFETY: this obtains the calling thread's errno location.
+            let _ = unsafe { __errno_location() };
+        }
+    }
+}
+
+pub fn install_affinity(command: &mut Command, words: &[u64]) {
+    let words: affinity::Words = words.try_into().expect("x86-64 Linux CPU set");
+    // SAFETY: the callback borrows only the owned mask and calls the
+    // native affinity primitive and errno accessor. It always returns Ok.
+    unsafe {
+        command.pre_exec(move || {
+            affinity::apply(&words);
+            Ok(())
+        });
+    }
 }

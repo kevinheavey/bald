@@ -7,6 +7,8 @@ use serde_json::Value;
 #[derive(Default, Debug, serde::Serialize)]
 pub(super) struct Progress {
     generated_libraries: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    generated_binaries: usize,
     generated_bindings: usize,
     passed_mir: usize,
     workspace_passed: usize,
@@ -16,6 +18,10 @@ pub(super) struct Progress {
     manual: usize,
     direct_failures: usize,
     dependency_blocked: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Progress {
@@ -37,7 +43,10 @@ impl Progress {
             );
             let binding = matches!(kind, STAGE | PARTIAL);
             if generated {
-                if binding {
+                if package["binaries"].as_array().is_some_and(|b| !b.is_empty()) {
+                    ensure!(!binding, "unexpected binary binding {name}");
+                    counts.generated_binaries += 1;
+                } else if binding {
                     counts.generated_bindings += 1;
                 } else {
                     counts.generated_libraries += 1;
@@ -71,7 +80,7 @@ impl Progress {
                 _ => bail!("unknown coverage stage {stage}"),
             }
         }
-        let generated = counts.generated_libraries + counts.generated_bindings;
+        let generated = counts.generated_libraries + counts.generated_bindings + counts.generated_binaries;
         ensure!(
             coverage["generated"] == generated
                 && plan["eligible_count"] == generated
@@ -89,12 +98,16 @@ impl Progress {
             self.passed_mir, self.workspace_passed, self.external_passed
         );
         println!(
-            "Of the passing libraries, {} used unchanged source, {} used automatic rewrites and {} used manual translations.",
+            "Of the passing packages, {} used unchanged source, {} used automatic rewrites and {} used manual translations.",
             self.unchanged, self.automatic_rewrites, self.manual
         );
         println!(
-            "Generated outputs (libraries {}, bindings {}). Direct failures {}. Blocked by dependencies {}.",
-            self.generated_libraries, self.generated_bindings, self.direct_failures, self.dependency_blocked
+            "Generated outputs (libraries {}, binaries {}, bindings {}). Direct failures {}. Blocked by dependencies {}.",
+            self.generated_libraries,
+            self.generated_binaries,
+            self.generated_bindings,
+            self.direct_failures,
+            self.dependency_blocked
         );
     }
 }
@@ -138,6 +151,12 @@ mod tests {
                 "direct_failures":2,"dependency_blocked":2
             })
         );
+        plan["packages"]["unit1"]["binaries"] = json!(["src/main.rs"]);
+        let bin = Progress::count(&plan, &report)?;
+        assert_eq!(bin.generated_libraries, 5);
+        assert_eq!(json!(bin)["generated_binaries"], 1);
+        assert_eq!(bin.passed_mir, 4);
+        plan["packages"]["unit1"]["binaries"] = json!([]);
         // An interface that failed its compiler check was still generated
         // as bindings, and must not increase the count of translated libraries.
         plan["packages"]["unit6"]["classification"] = json!(PARTIAL);

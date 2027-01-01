@@ -18,22 +18,62 @@ use std::{
 };
 
 pub const NAME: &str = "rt_command";
+pub(crate) mod provider;
 pub const MANIFEST: &str = "command-dependency.json";
-pub const REFERENCE: &str = "pub use ::std::process::{Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::CommandExt;\npub use ::std::string::String as Text;\n";
+pub const REFERENCE: &str = concat!(
+    "pub use ::std::process::{Child,Command,ExitStatus,Output,Stdio};\npub use ::std::os::unix::process::{CommandExt,ExitStatusExt};\npub use ::std::string::String as Text;\n",
+    r#"#[macro_export]
+macro_rules! pre_exec_affinity {
+    ($builder:ident, $mask:ident, $original:expr) => { $builder.pre_exec($original) };
+}
+"#,
+);
 const SOURCE: &str = include_str!("command/lib.rt");
 const HOST: &str = include_str!("command/host.rs");
+const PROOFS: &str = include_str!("command/proofs/Lib.antt");
 
 #[cfg(test)]
+mod child_tests;
+#[cfg(test)]
 mod exec_tests;
+mod hook;
+#[cfg(test)]
+mod hook_tests;
+mod imports;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]
+mod reap_tests;
+#[cfg(test)]
+mod socket_tests;
+#[cfg(test)]
 mod status_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
 
 pub(super) fn candidate(records: &str) -> bool {
-    records.lines().any(|line| line.starts_with("command_path\t") || line.starts_with("command_parameter\t"))
+    records.lines().any(|line| {
+        line.starts_with("command_path\t")
+            || line.starts_with("command_group\t")
+            || line.starts_with("command_parameter\t")
+            || line.starts_with("child_borrow\t")
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Handle {
+    #[default]
+    Command,
+    Child,
+}
+
+impl Handle {
+    fn is_command(&self) -> bool {
+        *self == Self::Command
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
@@ -41,6 +81,8 @@ struct Parameter {
     unit: String,
     function: String,
     index: usize,
+    #[serde(default, skip_serializing_if = "Handle::is_command")]
+    handle: Handle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result: Option<Returned>,
 }
@@ -53,7 +95,10 @@ enum Returned {
 
 #[derive(Eq, PartialEq)]
 enum Site {
+    Hook(hook::Hook),
     Path(usize, String, Option<Parameter>),
+    Group { end: usize, roles: Vec<String> },
+    Child { end: usize, calls: usize, param: Parameter },
     Method(String, String),
     View(String),
     Decode(usize),
@@ -77,14 +122,58 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
         let (file, start, end) = range(lo, hi)?;
         Ok((file, start, Site::Path(end, role.to_string(), param)))
     };
-    for row in facts.lines().filter(|s| s.starts_with("command_")) {
+    for row in facts.lines().filter(|s| s.starts_with("command_") || s.starts_with("child_")) {
         let (file, start, site) = match row.split('\t').collect::<Vec<_>>().as_slice() {
+            ["child_refuse", place] => bail!("unsupported child process borrow at {place}"),
+            ["child_borrow", lo, hi, calls, function, index] => {
+                let (file, start, end) = range(lo, hi)?;
+                let calls = calls.parse()?;
+                ensure!(calls > 0, "empty child process borrow");
+                let param = Parameter {
+                    unit: id.into(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle: Handle::Child,
+                    result: None,
+                };
+                (file, start, Site::Child { end, calls, param })
+            }
             ["command_refuse", reason, place] => {
                 bail!("unsupported std::process::Command at {place}: {reason}")
             }
+            ["command_hook", lo, mid, hi, builder, field, unit, record, function, initializer] => {
+                let (file, start, end) = range(lo, hi)?;
+                let (other, body) = at(src, mid)?;
+                ensure!(file == other && start < body && body < end, "invalid hook boundaries");
+                let operation = hook::Operation {
+                    unit: unit.to_string(),
+                    record: record.to_string(),
+                    function: function.to_string(),
+                    initializer: initializer.to_string(),
+                };
+                (
+                    file,
+                    start,
+                    Site::Hook(hook::Hook {
+                        body,
+                        end,
+                        builder: builder.to_string(),
+                        captured: field.to_string(),
+                        operation,
+                    }),
+                )
+            }
+            ["command_group", lo, hi, kinds] => {
+                let (file, start, end) = range(lo, hi)?;
+                let roles = kinds.split(',').map(String::from).collect::<Vec<_>>();
+                imported |=
+                    roles.iter().any(|s| matches!(s.as_str(), "Child" | "Command" | "ExitStatus" | "Output" | "Stdio"));
+                (file, start, Site::Group { end, roles })
+            }
             [
                 "command_path",
-                role @ ("import" | "new" | "stream" | "result" | "wait" | "unix_import" | "callback"),
+                role @ ("import" | "new" | "stream" | "result" | "wait" | "unix_import" | "callback" | "child_field"
+                | "wait_return"),
                 lo,
                 hi,
             ] => {
@@ -93,8 +182,13 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
             }
             ["command_parameter", lo, hi, function, index, kind @ ("plain" | "output")] => {
                 let result = (*kind == "output").then_some(Returned::Output);
-                let param =
-                    Parameter { unit: id.into(), function: function.to_string(), index: index.parse()?, result };
+                let param = Parameter {
+                    unit: id.into(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle: Handle::Command,
+                    result,
+                };
                 path(lo, hi, "parameter", Some(param))?
             }
             [
@@ -105,22 +199,30 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                 unit,
                 function,
                 index,
-                how @ ("plain" | "unwrap" | "ok_try" | "is_ok" | "is_err" | "err"),
+                how @ ("plain" | "unwrap" | "ok_try" | "is_ok" | "is_err" | "err" | "child_id"),
             ] => {
                 let (file, start) = at(src, lo)?;
                 let (other, end) = at(src, hi)?;
                 ensure!(other == file && start < end, "invalid command borrow");
-                let result = (*how != "plain").then_some(Returned::Output);
-                let param =
-                    Parameter { unit: unit.to_string(), function: function.to_string(), index: index.parse()?, result };
-                (file, start, Site::Pass { end, implicit: implicit.parse()?, param, how: how.to_string() })
+                let handle = if *how == "child_id" { Handle::Child } else { Handle::Command };
+                let result = (!matches!(*how, "plain" | "child_id")).then_some(Returned::Output);
+                let implicit: bool = implicit.parse()?;
+                ensure!(handle.is_command() || !implicit, "implicit child process borrow");
+                let param = Parameter {
+                    unit: unit.to_string(),
+                    function: function.to_string(),
+                    index: index.parse()?,
+                    handle,
+                    result,
+                };
+                (file, start, Site::Pass { end, implicit, param, how: how.to_string() })
             }
             [
                 "command_method",
                 place,
                 name @ ("arg0" | "exec" | "arg" | "args" | "get_args" | "get_program" | "stdin" | "stdout" | "stderr"
-                | "inherit" | "null" | "piped" | "current_dir" | "env" | "env_remove" | "new" | "output"
-                | "status"),
+                | "inherit" | "null" | "piped" | "from" | "current_dir" | "env" | "env_remove" | "new"
+                | "output" | "status" | "spawn" | "id" | "kill" | "wait" | "from_raw"),
                 args,
             ] => {
                 let (file, start) = at(src, place)?;
@@ -134,7 +236,13 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                     Site::Mapper { name: name.to_string(), unit: unit.to_string(), function: function.to_string() },
                 )
             }
-            ["command_wait", lo, hi, kind @ ("pass" | "code" | "success" | "display")] => {
+            [
+                "command_wait",
+                lo,
+                hi,
+                kind @ ("pass" | "code" | "success" | "display" | "signal" | "stopped_signal" | "core_dumped"
+                | "continued" | "into_raw"),
+            ] => {
                 let (file, start, end) = range(lo, hi)?;
                 (file, start, Site::Wait(end, kind.to_string()))
             }
@@ -171,6 +279,8 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                             Some(
                                 "std::process::Command"
                                     | "::std::process::Command"
+                                    | "std::process::Child"
+                                    | "::std::process::Child"
                                     | "std::process::Output"
                                     | "::std::process::Output"
                                     | "std::process::Stdio"
@@ -202,7 +312,7 @@ fn check_borrows(
     let mut calls = BTreeSet::new();
     for site in sites.values().flat_map(|f| f.values()) {
         match site {
-            Site::Path(_, _, Some(param)) => {
+            Site::Path(_, _, Some(param)) | Site::Child { param, .. } => {
                 ensure!(local.insert(param.clone()), "duplicate command parameter");
             }
             Site::Pass { param, .. } => {
@@ -243,29 +353,28 @@ fn check_adapters(
     p: &Package,
     labels: &BTreeMap<String, String>,
     r: &Resolver<'_>,
-    facts: &str,
-    sites: &modules::Sites<Site>,
+    inspections: [(&str, &modules::Sites<Site>); 2],
 ) -> Result<()> {
-    let mut providers = BTreeMap::<&str, [String; 2]>::new();
-    for site in sites.values().flat_map(|f| f.values()) {
-        let Site::Mapper { function, unit, .. } = site else {
-            continue;
-        };
-        let witness = format!("status_passthrough\t{function}");
-        let checked = |rows: &str| rows.lines().filter(|line| *line == witness).count() == 1;
-        if unit == id {
-            ensure!(checked(facts), "unchecked local exit status adapter {function}");
-            continue;
+    let mut providers = BTreeMap::<&str, BTreeSet<String>>::new();
+    for (facts, sites) in inspections {
+        for site in sites.values().flat_map(|f| f.values()) {
+            let Site::Mapper { function, unit, .. } = site else {
+                continue;
+            };
+            let witness = format!("status_passthrough\t{function}");
+            let checked = |rows: &str| rows.lines().filter(|line| *line == witness).count() == 1;
+            if unit == id {
+                ensure!(checked(facts), "unchecked local exit status adapter {function}");
+                continue;
+            }
+            if !providers.contains_key(unit.as_str()) {
+                let mut candidates = p.deps.iter().filter(|name| ident(name) == *unit);
+                let dep = candidates.next().context("exit status adapter must be a direct dependency")?;
+                ensure!(candidates.next().is_none(), "ambiguous exit status adapter provider");
+                providers.insert(unit, provider::validate(root, dep, labels, r)?);
+            }
+            ensure!(providers[unit.as_str()].contains(function), "unchecked exit status adapter {unit}{function}");
         }
-        if !providers.contains_key(unit.as_str()) {
-            let mut candidates = p.deps.iter().filter(|name| ident(name) == *unit);
-            let dep = candidates.next().context("exit status adapter must be a direct dependency")?;
-            ensure!(candidates.next().is_none(), "ambiguous exit status adapter provider");
-            let label = labels.get(dep).context("untranslated exit status adapter provider")?;
-            let src = support::checked_package(root, label, unit)?.join("src");
-            providers.insert(unit, r.command_adapters(dep, &src)?);
-        }
-        ensure!(providers[unit.as_str()].iter().all(|s| checked(s)), "unchecked exit status adapter {unit}{function}");
     }
     Ok(())
 }
@@ -276,11 +385,42 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
     for (file, occurrences) in sites {
         let path = file.strip_prefix(src)?;
         let mut code = fs::read_to_string(&file)?;
-        let mut decoded = Vec::new();
+        let mut deferred = Vec::new();
         let mut last = 0;
         for (start, site) in occurrences {
             ensure!(last <= start, "overlapping command sites");
             match site {
+                Site::Hook(hook) => {
+                    let new = hook.replacement(&code, start)?;
+                    events.push(json!({"path":path,"byte":start,"method":"pre_exec","replacement":new,
+                        "resized":new.len()!=hook.body-start,"capture":hook.captured,"operation":hook.operation,
+                        "hook_sha256":digest_bytes(&code.as_bytes()[hook.body..hook.end])}));
+                    deferred.push((start..hook.body, new));
+                    last = hook.end;
+                    changed = true;
+                }
+                Site::Group { end, roles } => {
+                    let original = code.get(start..end).context("invalid process import boundary")?;
+                    let new = imports::rewrite(original, &roles, &code[end..])
+                        .with_context(|| format!("unsupported std::process::Command import at {path:?}:{start}"))?;
+                    let resized = original.len() != new.len();
+                    events.push(json!({"path":path,"byte":start,"role":"group","leaves":roles,"replacement":new,"resized":resized}));
+                    deferred.push((start..end, new));
+                    last = end;
+                    changed = true;
+                }
+                Site::Child { end, calls, .. } => {
+                    let new = match code.get(start..end) {
+                        Some("std::process::Child") => "::rt_command::Child",
+                        Some("::std::process::Child") => "::rt_command  ::Child",
+                        _ => bail!("expected a directly named std::process::Child parameter"),
+                    };
+                    ensure!(new.len() == end - start, "child type changed width");
+                    events.push(json!({"path":path, "byte":start, "calls":calls, "replacement":new}));
+                    code.replace_range(start..end, new);
+                    changed = true;
+                    last = end;
+                }
                 Site::Path(end, role, _) => {
                     let text = code.get(start..end).context("invalid command path boundary")?;
                     let new = match text {
@@ -290,11 +430,19 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         "::std::os::unix::process::CommandExt" if role == "unix_import" => {
                             "::rt_command            ::CommandExt"
                         }
+                        "std::os::unix::process::ExitStatusExt" if role == "unix_import" => {
+                            "::rt_command          ::ExitStatusExt"
+                        }
+                        "::std::os::unix::process::ExitStatusExt" if role == "unix_import" => {
+                            "::rt_command            ::ExitStatusExt"
+                        }
                         _ if role == "unix_import" => {
-                            bail!("expected direct Unix CommandExt import at {path:?}:{start}")
+                            bail!("expected direct Unix process trait import at {path:?}:{start}")
                         }
                         "std::process" if role == "import" => "::rt_command",
                         "::std::process" if role == "import" => "::rt_command  ",
+                        "std::process::Child" => "::rt_command::Child",
+                        "::std::process::Child" => "::rt_command  ::Child",
                         "std::process::Output" => "::rt_command::Output",
                         "::std::process::Output" => "::rt_command  ::Output",
                         "std::process::Stdio" => "::rt_command::Stdio",
@@ -348,7 +496,7 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         "unsupported UTF-8 constructor path"
                     );
                     let to = "::rt_command::Text::from_utf8";
-                    decoded.push((start..end, to));
+                    deferred.push((start..end, to.to_owned()));
                     events.push(json!({"path":path,"byte":start,"decode":from,"replacement":to}));
                     last = end;
                 }
@@ -371,8 +519,9 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         let expr =
                             syn::parse_str::<syn::ExprReference>(borrow).context("command borrow source mismatch")?;
                         ensure!(
-                            expr.mutability.is_some() && matches!(*expr.expr, syn::Expr::Path(_)),
-                            "expected a borrowed command binding"
+                            expr.mutability.is_some() == param.handle.is_command()
+                                && matches!(*expr.expr, syn::Expr::Path(_)),
+                            "expected a borrowed process handle"
                         );
                     }
                     events.push(json!({"path":path,"byte":start,"callee":param,"reborrow":implicit,"received":how}));
@@ -380,8 +529,8 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                 }
             }
         }
-        for (range, name) in decoded.into_iter().rev() {
-            code.replace_range(range, name);
+        for (range, name) in deferred.into_iter().rev() {
+            code.replace_range(range, &name);
         }
         syn::parse_file(&code)?;
         fs::write(&file, code)?;
@@ -402,15 +551,29 @@ pub fn apply(
     let inspect = |test| -> Result<_> {
         let facts = r.discover_mode(id, p, src, test)?;
         let sites = read(src, id, &facts)?;
-        check_adapters(root, id, p, labels, r, &facts, &sites)?;
-        Ok(sites)
+        Ok((facts, sites))
     };
-    let library = inspect(false)?;
-    let tests = inspect(true)?;
-    let label = support::publish_rust_adapter(root, NAME, SOURCE, HOST)?;
+    let (regular, library) = inspect(false)?;
+    let (testing, tests) = inspect(true)?;
+    check_adapters(root, id, p, labels, r, [(&regular, &library), (&testing, &tests)])?;
+    let label = support::publish_rust_adapter(root, NAME, SOURCE, HOST, PROOFS)?;
     let parameters = check_borrows(root, id, p, labels, &label, &library)?;
     check_borrows(root, id, p, labels, &label, &tests)?;
     let merged = modules::merge(src, id, p, r, library, tests, "command uses")?;
+    let hooks = merged
+        .sites
+        .values()
+        .flat_map(|m| m.values())
+        .filter_map(|s| match s {
+            Site::Hook(h) => Some(&h.operation),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|op| op.verify(p, r))
+        .collect::<Result<Vec<_>>>()?;
+    let id_only =
+        merged.sites.values().flat_map(|use_sites| use_sites.values()).all(|site| matches!(site, Site::Child { .. }));
     // Fully qualified callback bounds change the compiler-generated
     // parameter name. An imported Command keeps its original spelling.
     let mut bounds = modules::Sites::new();
@@ -434,13 +597,15 @@ pub fn apply(
         r.check_facade_steps(id, p, src, (NAME, REFERENCE), merged.inputs.as_ref(), (rename, || rewrite(src, other)))?;
     sites.extend(rest);
     let change = json!({
-        "rule":"process command builder","classification":"foreign","library":label,
-        "fixed_width":sites.iter().all(|s|s.get("decode").is_none()),"sites":sites,"separate":merged.separate,"parameters":parameters,
+        "native_hook_comparisons":hooks,
+        "rule":if id_only {"borrowed child process ID"} else {"process command builder"},"classification":"foreign","library":label,
+        "fixed_width":sites.iter().all(|s|s.get("decode").is_none() && s["resized"]!=true),"sites":sites,"separate":merged.separate,"parameters":parameters,
         "rust_facade_sha256":digest_bytes(REFERENCE.as_bytes()),
         "source_sha256":digest_bytes(SOURCE.as_bytes()),"host_sha256":digest_bytes(HOST.as_bytes()),
+        "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings and standard Command behind a Rust FFI handle. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. Checked wait handles support success, exit codes and Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. A private tuple variant can hold that owner. An inherent method can return a checked match of child waits, mapped raw statuses and errors. Unix arg0 changes the first argument. An isolated pre_exec CPU mask operation must match the native code and relocations of the Linux affinity hook. The Rust host owns the mask and executes the hook after fork. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

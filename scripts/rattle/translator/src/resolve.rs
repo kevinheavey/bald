@@ -54,6 +54,10 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("element_index", include_bytes!("../compiler/element_index.rs")),
     ("defaults", include_bytes!("../compiler/defaults.rs")),
     ("integer_defaults", include_bytes!("../compiler/integer_defaults.rs")),
+    ("scalar_values", include_bytes!("../compiler/scalar_values.rs")),
+    ("scalar_clients", include_bytes!("../compiler/scalar_clients.rs")),
+    ("array_projection", include_bytes!("../compiler/array_projection.rs")),
+    ("public_path", include_bytes!("../compiler/public_path.rs")),
     ("derive", include_bytes!("../compiler/derive.rs")),
     ("drop_slices", include_bytes!("../compiler/drop_slices.rs")),
     ("erased_callback", include_bytes!("../compiler/erased_callback.rs")),
@@ -83,10 +87,14 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("cyclic", include_bytes!("../compiler/cyclic.rs")),
     ("slice_forward", include_bytes!("../compiler/slice_forward.rs")),
     ("command", include_bytes!("../compiler/command.rs")),
-    ("compression", include_bytes!("../compiler/compression.rs")),
+    ("command_child", include_bytes!("../compiler/command_child.rs")),
+    ("command_hook", include_bytes!("../compiler/command_hook.rs")),
+    ("command_reap", include_bytes!("../compiler/command_reap.rs")),
+    ("command_store", include_bytes!("../compiler/command_store.rs")),
     ("command_status", include_bytes!("../compiler/command_status.rs")),
     ("command_text", include_bytes!("../compiler/command_text.rs")),
     ("command_retry", include_bytes!("../compiler/command_retry.rs")),
+    ("compression", include_bytes!("../compiler/compression.rs")),
     ("projection", include_bytes!("../compiler/projection.rs")),
     ("promoted", include_bytes!("../compiler/promoted.rs")),
     ("whole_receiver", include_bytes!("../compiler/whole_receiver.rs")),
@@ -144,6 +152,8 @@ pub enum Layer {
     Original,
     Forwarded,
     Combined,
+    Scalars,
+    Arrays,
     Packed,
     SliceOutput,
     Records,
@@ -193,6 +203,10 @@ fn checked(c: &mut Command) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 impl<'a> Resolver<'a> {
+    pub(crate) fn reference_graph(&self) -> &'a Graph {
+        self.graph
+    }
+
     pub fn new(graph: &'a Graph) -> Result<Self> {
         let sysroot = checked(Command::new("rustc").args(["--print", "sysroot"]))?;
         let any_macros = graph.values().any(|p| !p.procedures.is_empty());
@@ -350,24 +364,31 @@ impl<'a> Resolver<'a> {
         self.configure_mode(&mut c, id, p, src, test)?;
         self.unused_spans(c)
     }
-    fn unused_spans(&self, mut c: Command) -> Result<Vec<serde_json::Value>> {
+    fn unused_diagnostics(&self, mut c: Command) -> Result<Vec<serde_json::Value>> {
         let output = c
             .args(["--emit=metadata", "--force-warn=unused-imports", "--error-format=json", "-o"])
             .arg(self.dir.path().join("unused.rmeta"))
             .output()?;
         ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        let mut spans = vec![];
+        let mut diagnostics = vec![];
         for line in String::from_utf8(output.stderr)?.lines() {
             let diagnostic: serde_json::Value = serde_json::from_str(line)?;
             if diagnostic["code"]["code"] == "unused_imports" {
-                for note in diagnostic["children"].as_array().context("missing lint details")? {
-                    if let Some([s]) = note["spans"].as_array().map(Vec::as_slice)
-                        && s["suggestion_applicability"] == "MachineApplicable"
-                        && s["suggested_replacement"] == ""
-                        && s["expansion"].is_null()
-                    {
-                        spans.push(s.clone());
-                    }
+                diagnostics.push(diagnostic);
+            }
+        }
+        Ok(diagnostics)
+    }
+    fn unused_spans(&self, c: Command) -> Result<Vec<serde_json::Value>> {
+        let mut spans = vec![];
+        for diagnostic in self.unused_diagnostics(c)? {
+            for note in diagnostic["children"].as_array().context("missing lint details")? {
+                if let Some([s]) = note["spans"].as_array().map(Vec::as_slice)
+                    && s["suggestion_applicability"] == "MachineApplicable"
+                    && s["suggested_replacement"] == ""
+                    && s["expansion"].is_null()
+                {
+                    spans.push(s.clone());
                 }
             }
         }
@@ -423,8 +444,14 @@ impl<'a> Resolver<'a> {
         let tmp = self.dir.path();
         configure_cargo(c, p);
         self.host_tools(c, p, true)?;
-        c.args(["--edition", &p.edition, "--target", TARGET, "--crate-name", id, "--crate-type=lib"])
-            .arg(src.join("lib.rs"))
+        let (kind, source) = if p.binaries.is_empty() {
+            ("--crate-type=lib", "lib.rs")
+        } else {
+            ensure!(p.binaries.len() == 1 && p.binaries.contains(&p.src.join("main.rs")), "unsupported binary target");
+            ("--crate-type=bin", "main.rs")
+        };
+        c.args(["--edition", &p.edition, "--target", TARGET, "--crate-name", id, kind])
+            .arg(src.join(source))
             .arg("-L")
             .arg(format!("dependency={}", tmp.display()));
         for dep in &p.deps {
@@ -436,6 +463,15 @@ impl<'a> Resolver<'a> {
             c.arg("--extern").arg(format!("{}={}", p.extern_name(dep), path.display()));
         }
         self.attach_helpers(c, id, p, src)
+    }
+
+    /// A terminal Cargo binary has no lib.rs or downstream Rust metadata.
+    /// Resolve it as an executable using the original dependency metadata.
+    pub(crate) fn entry(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
+        let mut cmd = self.driver()?;
+        cmd.env("RUSTC_BOOTSTRAP", "1").arg("--bald-entry").arg("--sysroot").arg(&self.sysroot);
+        self.configure_mode(&mut cmd, id, p, src, test)?;
+        checked(&mut cmd)
     }
 
     fn attach_helpers(&self, cmd: &mut Command, id: &str, p: &Package, src: &Path) -> Result<()> {
@@ -460,7 +496,6 @@ impl<'a> Resolver<'a> {
             (cpu::MANIFEST, cpu::NAME, cpu::REFERENCE),
             (crate::linux::MANIFEST, crate::linux::NAME, crate::linux::REFERENCE),
             (crate::volatile::MANIFEST, crate::volatile::NAME, crate::volatile::REFERENCE),
-            (crate::process_handle::MANIFEST, crate::process_handle::NAME, crate::process_handle::REFERENCE),
             (crate::command::MANIFEST, crate::command::NAME, crate::command::REFERENCE),
         ] {
             if !package.join(manifest).try_exists()? {
@@ -543,7 +578,7 @@ impl<'a> Resolver<'a> {
     fn layers(&self, stage: &Path) -> Vec<PathBuf> {
         let tmp = self.dir.path();
         let mut paths = vec![tmp.to_owned()];
-        for name in ["forward", "boolean", "packed", "slice_output", "records"] {
+        for name in ["forward", "boolean", "scalars", "arrays", "packed", "slice_output", "records"] {
             if paths.last().is_some_and(|dir| dir == stage) {
                 break;
             }
@@ -650,6 +685,8 @@ impl<'a> Resolver<'a> {
         self.original_metadata(id, p)?;
         let label = match layer {
             Layer::Combined => "boolean",
+            Layer::Scalars => "scalars",
+            Layer::Arrays => "arrays",
             Layer::Packed => "packed",
             Layer::SliceOutput => "slice_output",
             Layer::Records => "records",
@@ -1119,6 +1156,8 @@ impl<'a> Resolver<'a> {
             Layer::Original => tmp.to_owned(),
             Layer::Forwarded => tmp.join("forward"),
             Layer::Combined => tmp.join("boolean"),
+            Layer::Scalars => tmp.join("scalars"),
+            Layer::Arrays => tmp.join("arrays"),
             Layer::Packed => tmp.join("packed"),
             Layer::SliceOutput => tmp.join("slice_output"),
             Layer::Records => tmp.join("records"),
@@ -1135,6 +1174,8 @@ impl<'a> Resolver<'a> {
         for (file, layer, label) in [
             ("dispatch.json", "forward", "concrete dispatch"),
             ("boolean.json", "boolean", "boolean"),
+            (crate::scalar_values::MANIFEST, "scalars", "recursive integer constants"),
+            (crate::array_projection::MANIFEST, "arrays", "array projections"),
             ("packed.json", "packed", "packed"),
             ("slice_output.json", "slice_output", "slice output"),
             ("records.json", "records", "associated record"),
@@ -1361,6 +1402,62 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
+    pub fn scalar_reader(
+        &self,
+        externs: &[String],
+        search: &str,
+        path: &Path,
+        targets: &str,
+        translated: bool,
+    ) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.args(["--bald-scalar-clients", targets, "--sysroot"]).arg(&self.sysroot);
+        let stage = self.dir.path().join(if translated { "scalars" } else { "boolean" });
+        let mut c = self.client_overlay(probe, &stage, externs, search)?;
+        checked(c.arg("--cap-lints=allow").arg(path))
+    }
+    pub fn scalar_reader_unused(
+        &self,
+        externs: &[String],
+        search: &str,
+        path: &Path,
+    ) -> Result<Vec<serde_json::Value>> {
+        let mut c = self.client_overlay(Command::new("rustc"), &self.dir.path().join("scalars"), externs, search)?;
+        c.arg(path);
+        self.unused_diagnostics(c)
+    }
+    pub fn scalar_unused(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<Vec<serde_json::Value>> {
+        let stage = self.dir.path().join("scalars");
+        let mut c = self.overlay(&stage, id, p, src, None)(Command::new("rustc"), test)?;
+        c.env("RUSTC_BOOTSTRAP", "1");
+        if src.parent().context("missing integer stage")?.join(crate::forward::MANIFEST).try_exists()? {
+            self.support(&mut c);
+        }
+        self.unused_diagnostics(c)
+    }
+
+    pub fn scalar_clients(
+        &self,
+        id: &str,
+        p: &Package,
+        src: &Path,
+        test: bool,
+        targets: &str,
+        translated: bool,
+    ) -> Result<String> {
+        let mut probe = self.driver()?;
+        probe.env("RUSTC_BOOTSTRAP", "1").args(["--bald-scalar-clients", targets, "--sysroot"]).arg(&self.sysroot);
+        if !translated {
+            return checked(&mut self.staged_command(id, p, src, test, probe)?);
+        }
+        let stage = self.dir.path().join("scalars");
+        let mut probe = self.overlay(&stage, id, p, src, None)(probe, test)?;
+        if src.parent().context("missing integer stage")?.join(crate::forward::MANIFEST).try_exists()? {
+            self.support(&mut probe);
+        }
+        checked(&mut probe)
+    }
+
     pub fn integer_defaults(&self, id: &str, p: &Package, src: &Path, test: bool, targets: &str) -> Result<String> {
         let mut probe = self.driver()?;
         probe.args(["--bald-integer-defaults", targets, "--sysroot"]).arg(&self.sysroot);
@@ -1432,6 +1529,8 @@ impl<'a> Resolver<'a> {
                 ("records.json", "records"),
                 ("slice_output.json", "slice_output"),
                 ("packed.json", "packed"),
+                (crate::array_projection::MANIFEST, "arrays"),
+                (crate::scalar_values::MANIFEST, "scalars"),
                 ("boolean.json", "boolean"),
                 ("dispatch.json", "forward"),
             ] {

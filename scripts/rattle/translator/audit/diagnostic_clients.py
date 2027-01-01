@@ -17,7 +17,7 @@ import automatic_iterators
 import diagnostic_edits as edits
 from native_release import compiler
 import research
-from verified import ROOT, WORKSPACE, package, tree_hash
+from verified import ROOT, WORKSPACE, command_sources, package, tree_hash
 import volatile_pool as pool
 
 ERROR = "bald-error"
@@ -61,11 +61,7 @@ def command(read, entries):
     if (evidence["status"] != {"stage": "passed MIR"} or record["library"] != evidence["label"]
             or record["classification"] != "foreign" or record not in entries[ENV]["transformations"]):
         raise ValueError("unreviewed command dependency")
-    for path, field in [("host.rs", "host_sha256"), ("src/lib.rt", "source_sha256")]:
-        data = (directory / path).read_bytes()
-        if (sha256(data).hexdigest() != record[field]
-                or data != (ROOT / "src/command" / Path(path).name).read_bytes()):
-            raise ValueError("changed command implementation")
+    command_sources(directory, record)
     application.check_deps(env, [entries["bald-par"]["label"], evidence["label"]])
     return evidence["label"]
 

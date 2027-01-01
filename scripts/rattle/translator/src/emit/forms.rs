@@ -42,7 +42,12 @@ impl Files {
             match file.extension().and_then(|s| s.to_str()) {
                 Some("rs") => {
                     self.rs += 1;
-                    if relative == Path::new("lib.rs") {
+                    if relative == Path::new("main.rs")
+                        && !base.join("lib.rs").try_exists()?
+                        && !base.join("lib.rt").try_exists()?
+                    {
+                        ensure!(self.root.replace("binary_rs").is_none(), "two staged roots");
+                    } else if relative == Path::new("lib.rs") {
                         ensure!(self.root.replace("rust_rs").is_none(), "two staged library roots");
                     }
                 }

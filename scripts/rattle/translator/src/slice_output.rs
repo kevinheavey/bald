@@ -88,6 +88,7 @@ struct Scan {
     declarations: BTreeMap<Impl, Position>,
     elements: BTreeMap<Impl, element::Element>,
     delegated: BTreeSet<Impl>,
+    slice_predicates: BTreeMap<Impl, Site>,
     bounds: BTreeSet<Site>,
     accessors: BTreeSet<String>,
     hashes: BTreeMap<Impl, String>,
@@ -159,6 +160,17 @@ impl Scan {
                 ["delegated", k, op] => {
                     if scan.owners.contains(*k) {
                         scan.delegated.insert(((*k).into(), (*op).into()));
+                    }
+                }
+                ["slice_predicate", k, op, lo, hi] => {
+                    if scan.owners.contains(*k) {
+                        let key = ((*k).into(), (*op).into());
+                        ensure!(
+                            !after
+                                && scan.delegated.contains(&key)
+                                && scan.slice_predicates.insert(key, site(src, lo, hi)?).is_none(),
+                            "ambiguous slice predicate"
+                        );
                     }
                 }
                 ["dead-operand", k, op, role, body, local, line] => {
@@ -342,9 +354,7 @@ pub fn apply(
     forwarded: Option<&crate::forward::Applied>,
 ) -> Result<(Value, Verified)> {
     let stage = src.parent().context("missing slice output stage")?;
-    if forwarded.is_none() {
-        crate::script::check_locations(src)?;
-    }
+    let locations = if forwarded.is_none() { crate::script::check_locations(src) } else { Ok(()) };
     let incoming = imported(root, p.deps.iter().map(|d| labels[d].as_str()))?;
     let read = |test, after| r.slice_output(id, p, src, test, after);
     let (tests, scope) = TestScope::inspect(id, p, r, || read(true, false))?;
@@ -352,6 +362,8 @@ pub fn apply(
     let imports = if incoming.is_empty()
         && forwarded.is_none()
         && !stage.join("boolean.json").try_exists()?
+        && !stage.join(crate::scalar_values::MANIFEST).try_exists()?
+        && !stage.join(crate::array_projection::MANIFEST).try_exists()?
         && !stage.join("packed.json").try_exists()?
     {
         let mut files = Vec::new();
@@ -360,7 +372,7 @@ pub fn apply(
     } else {
         None
     };
-    let (owners, report, verified) = translate(src, &incoming, false, read, || {
+    let (owners, mut report, verified) = translate(src, &incoming, false, read, || {
         if let Some(i) = imports { i.clean(id, p, src, r) } else { Ok(vec![]) }
     })?;
     let dispatch = r.check_overlay(Layer::SliceOutput, id, p, src, &scope)?;
@@ -368,6 +380,17 @@ pub fn apply(
         earlier.recheck_slices(p, src, &dispatch, Some(&verified))?;
     }
     crate::save_json(&stage.join(MANIFEST), &json!(owners))?;
+    if let Err(error) = locations {
+        // A consumer can have an unrelated tracked declaration. Only
+        // compare it when all accessors come from dependencies and the
+        // final render cannot change the source again. The manifest
+        // above selects the checked slice metadata for the staged pass.
+        if incoming.is_empty() || owners != incoming || !verified.element_only() {
+            return Err(error);
+        }
+        let count = crate::script::check_input_locations(src, id, p, r)?;
+        report["tracked_references"] = json!(count);
+    }
     Ok((report, verified))
 }
 

@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- The descriptor bound follows from the assertion in Stdio::from.
+-- File liveness and the OS ownership transfer remain foreign obligations.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
