@@ -13,7 +13,6 @@ bald-par.workspace = true
 bald-icf-partition.workspace = true
 bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 rayon.workspace = true
-rustc-hash.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

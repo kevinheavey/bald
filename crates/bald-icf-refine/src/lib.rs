@@ -1,3 +1,5 @@
+mod differences;
+
 use bald_elf_types::Arch;
 use bald_icf_relocations::{field, preserved};
 use bald_icf_types::target_record::{CompactTarget, TargetContext};
@@ -43,43 +45,65 @@ pub fn refine_classes(
         Vec::new()
     };
     let hash = |i| if has_edges { with_targets(i, seed(i), &coarse) } else { seed(i) };
-    let equal = |a: usize, b: usize| {
-        a == b
-            || match (&candidates[a], &candidates[b]) {
-                (Some(a), Some(b)) => candidates_equal(files, fde_indexes, &coarse, arch, a, b, target_context),
-                _ => false,
+    // Start by comparing exact contents under the coarse target classes.
+    // Save differing target IDs during that walk. Only the relationship
+    // between those IDs can invalidate a successful comparison later.
+    let trace = candidates.len() >= 65_536 && has_edges;
+    let equal = |node: usize, first: usize, edges: &mut Vec<differences::Edge>| {
+        if node == first {
+            return true;
+        }
+        let (Some(a), Some(b)) = (&candidates[node], &candidates[first]) else { return false };
+        candidates_equal(files, fde_indexes, &coarse, arch, (a, b), target_context, |x, y| {
+            if trace {
+                differences::remember(edges, node, first, x, y);
             }
+        })
     };
-    let (initial, _) = if candidates.len() >= 65_536 {
-        bald_icf_initial::partition(par, candidates.len(), hash, equal)
+    let (mut classes, work) = if trace {
+        bald_icf_initial::partition_with(par, candidates.len(), hash, equal)
     } else {
-        bald_icf_partition::partition(par, candidates.len(), hash, equal)
+        let equal = |a, b| equal(a, b, &mut Vec::new());
+        let (classes, _) = if candidates.len() >= 65_536 {
+            bald_icf_initial::partition(par, candidates.len(), hash, equal)
+        } else {
+            bald_icf_partition::partition(par, candidates.len(), hash, equal)
+        };
+        (classes, Vec::new())
     };
     drop(coarse);
-    // Initial equality already verifies code, CFI/LSDA and every static
-    // target exactly. Without candidate edges, none of those answers can
-    // change as classes split, so refinement would repeat the same proof.
     if !has_edges {
-        return initial;
+        return classes;
     }
-    bald_icf_partition::refine_classes(
-        par,
-        initial,
-        dependencies,
-        |i, classes| with_targets(i, u64::from(classes[i]), classes),
-        |a, b, classes| match (&candidates[a], &candidates[b]) {
-            (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
-                if a.same_record(*b) {
-                    return true;
+    let hash = |i: usize, classes: &[u32]| with_targets(i, u64::from(classes[i]), classes);
+    // Initial equality already established static identity and offsets.
+    let same = |a: usize, b: usize, classes: &[u32]| match (&candidates[a], &candidates[b]) {
+        (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
+            if a.same_record(*b) {
+                return true;
+            }
+            match (a.candidate(target_context), b.candidate(target_context)) {
+                (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
+                _ => true,
+            }
+        }),
+        _ => a == b,
+    };
+    let rebuild = |node: usize, first: usize, edges: &mut Vec<differences::Edge>| {
+        if let (Some(a), Some(b)) = (&candidates[node], &candidates[first]) {
+            for (x, y) in a.targets.iter().zip(&b.targets) {
+                if !x.same_record(*y)
+                    && let (Some((x, _)), Some((y, _))) = (x.candidate(target_context), y.candidate(target_context))
+                {
+                    differences::remember(edges, node, first, x, y);
                 }
-                match (a.candidate(target_context), b.candidate(target_context)) {
-                    (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
-                    _ => true, // Exact static identity was established by the initial partition.
-                }
-            }),
-            _ => a == b,
-        },
-    )
+            }
+        }
+    };
+    if trace && differences::refine(par, &mut classes, work, hash, same, rebuild) {
+        return classes;
+    }
+    bald_icf_partition::refine_classes(par, classes, dependencies, hash, same)
 }
 
 fn streams_equal(
@@ -248,9 +272,9 @@ fn candidates_equal(
     fde_indexes: &[Option<FdeIndex<'_>>],
     classes: &[u32],
     arch: Arch,
-    left: &Cand,
-    right: &Cand,
+    (left, right): (&Cand, &Cand),
     target_context: &TargetContext,
+    mut watch: impl FnMut(bald_icf_types::CandidateId, bald_icf_types::CandidateId),
 ) -> bool {
     let a = left.frames.section();
     let b = right.frames.section();
@@ -315,7 +339,20 @@ fn candidates_equal(
             return false;
         }
     }
-    left.targets.iter().zip(&right.targets).all(|(left, right)| targets_equal(classes, left, right, target_context))
+    for (a, b) in left.targets.iter().zip(&right.targets) {
+        if a.same_record(*b) {
+            continue;
+        }
+        if !targets_equal(classes, a, b, target_context) {
+            return false;
+        }
+        if let (Some((x, _)), Some((y, _))) = (a.candidate(target_context), b.candidate(target_context))
+            && x.index() != y.index()
+        {
+            watch(x, y);
+        }
+    }
+    true
 }
 
 #[cfg(test)]

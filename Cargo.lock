@@ -6929,7 +6929,6 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bytemuck",
- "rustc-hash",
 ]
 
 [[package]]
@@ -6993,6 +6992,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-test-support-par",
 ]
 
 [[package]]

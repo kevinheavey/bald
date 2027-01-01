@@ -76,3 +76,23 @@ fn numeric_batches_cover_thresholds_and_partial_tails_once_in_input_order() {
         }
     }
 }
+
+#[test]
+fn full_probe_chains_and_failed_comparisons_keep_only_final_pairs() {
+    // All hashes start in the same slot with the same step. Each hash
+    // groups multiple unrelated keys, repeated across chunk boundaries.
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(6).build().unwrap();
+    let n = 35_019;
+    let key = |i: usize| i % 97;
+    let hash = |i: usize| ((key(i) % 31) as u64) << 20;
+    let (classes, saved) = bald_test_support_par::install(&pool, |par| {
+        super::partition_with(par, n, hash, |a, b, records| {
+            records.push((a, b));
+            key(a) == key(b)
+        })
+    });
+    let mut pairs: Vec<_> = saved.into_iter().flatten().collect();
+    pairs.sort_unstable();
+    assert_eq!(classes, (0..n).map(|i| key(i) as u32).collect::<Vec<_>>());
+    assert_eq!(pairs, (97..n).map(|i| (i, key(i))).collect::<Vec<_>>());
+}
