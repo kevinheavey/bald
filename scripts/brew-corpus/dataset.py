@@ -142,6 +142,9 @@ def fetch_source(info, attempts=7):
             if sha256(part) == source["checksum"]:
                 part.replace(path)
                 return None
+            # Once can be a download that was cut off.
+            if problem == "its source has another checksum":
+                break
             problem, gone = "its source has another checksum", True
         except Exception as error:      # also what http.client raises for an answer that is cut off
             problem = f"its source cannot be downloaded: {error}"
