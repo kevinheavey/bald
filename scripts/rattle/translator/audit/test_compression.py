@@ -3,6 +3,7 @@ from struct import pack
 import unittest
 import zlib
 
+import zlib_stream
 from compression import client
 from deflate_cases import Case, exact, match_three, validate
 
@@ -21,12 +22,51 @@ class CompressionChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 match_three(distance)
 
-    def test_decoder_stops_at_the_separate_checksum_call(self):
+    def test_decoder_includes_the_real_checksum_call(self):
         code = client()
         self.assertEqual(code.count(b"fn deflate_piece("), 1)
         self.assertIn(b"dec.block_boundary_state()?.num_bits == 0", code)
         self.assertIn(b"written == out.len()", code)
-        self.assertNotIn(b"zlib_rs::", code)
+        self.assertIn(b"then(|| zlib_rs::adler32::adler32(1, out))", code)
+
+    def test_checksum_cannot_be_omitted_or_replaced_with_the_length(self):
+        data = b"abc"
+        for op in (2, 3):
+            case = Case(op, len(data), b"", data)
+            answer = frame(data) + pack("<I", zlib.adler32(data))
+            self.assertEqual(validate([case], answer), [len(answer)])
+            for wrong in (b"", pack("<I", len(data)), pack("<I", zlib.adler32(data) ^ 1)):
+                with self.assertRaisesRegex(ValueError, "piece checksum"):
+                    validate([case], frame(data) + wrong)
+
+    def test_inflate_member_end_is_distinct_from_consuming_the_input(self):
+        plain = b"abc"
+        first = zlib.compress(plain)
+        wire = first + first
+        case = zlib_stream.Sample(1, wire, cap=3, plain=plain, used=len(first))
+
+        def record(used, written=3, code=2):
+            return pack("<BIQQB", code, 0, used, written, 0) + plain
+
+        right = record(len(first))
+        self.assertEqual(zlib_stream.validate([case], right)[1], [len(right)])
+        for wrong in (record(len(wire)), record(len(first), 2), record(len(first), code=0),
+                      right[:-1], right + b"x"):
+            with self.assertRaises(ValueError):
+                zlib_stream.validate([case], wrong)
+
+    def test_split_input_limits_count_and_dictionary(self):
+        samples = [zlib_stream.Sample(4, b"abcdef", seed=0, split=1, cap=1, plain=b"b", used=5)]
+        last = pack("<BIQQB", 2, 0, 5, 1, 0) + b"b"
+        first = pack("<BIQQB", 0, 0, 1, 0, 0)
+        zlib_stream.validate(samples, first + last)
+        for changed in [(2, 0), (0, 1)]:
+            with self.assertRaisesRegex(ValueError, "bad first step"):
+                zlib_stream.validate(samples, pack("<BIQQB", 0, 0, *changed, 0) + last)
+        dictionary = zlib_stream.Sample(1, b"abc", dictionary=4242)
+        zlib_stream.validate([dictionary], pack("<BIQQB", 3, 4242, 3, 0, 0))
+        with self.assertRaisesRegex(ValueError, "dictionary ID"):
+            zlib_stream.validate([dictionary], pack("<BIQQB", 3, 42, 3, 0, 0))
 
     def test_compressed_bytes_require_one_complete_stream(self):
         plain = b"compressed data" * 512

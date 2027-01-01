@@ -1,5 +1,5 @@
 //! Framed binary input allows exactly the same bytes in both processes.
-//! The audit appends the block loop from Bald up to its checksum call.
+//! The audit appends the block loop from Bald including its checksum call.
 use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
 use miniz_oxide::inflate::{decompress_to_vec_with_limit, decompress_to_vec_zlib_with_limit};
 
@@ -37,6 +37,9 @@ fn main() {
                 let result = deflate_piece(data, &mut buf[1..arg + 1], op == 2);
                 assert!(buf[0] == 0xa7 && buf[arg + 1] == 0xa7);
                 record(&mut output, if result.is_some() { 0 } else { 1 }, &buf[1..arg + 1]);
+                if let Some(sum) = result {
+                    output.extend_from_slice(&sum.to_le_bytes());
+                }
             }
             4 => record(&mut output, 0, &compress_to_vec(data, arg as u8)),
             5 => record(&mut output, 0, &compress_to_vec_zlib(data, arg as u8)),

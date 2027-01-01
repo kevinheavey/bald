@@ -8,7 +8,7 @@ import tempfile
 
 from deflate_cases import cases, validate
 from native_release import compiler
-from research import check_dependency_first
+import zlib_release
 from verified import ROOT, TARGET, WORKSPACE, package, tree_hash
 
 CLIENT = Path(__file__).with_suffix(".rs")
@@ -17,17 +17,16 @@ FEATURES = {"adler2": ["default", "std"], "miniz_oxide": ["block-boundary", "def
 
 
 def client():
-    # Keep the decode and acceptance logic verbatim. The checksum calls
-    # into a different, architecture-specific library outside this test.
+    # Include the whole piece decoder, including the lazy checksum.
     start = b"fn deflate_piece("
     checksum = b"    (written == out.len()).then(|| zlib_rs::adler32::adler32(1, out))\n}"
     source = DECODE.read_bytes()
     if source.count(start) != 1 or source.count(checksum) != 1:
         raise ValueError("recheck Bald's block decoder")
-    piece = source[source.index(start):source.index(checksum)]
-    if b"dec.block_boundary_state()?.num_bits == 0" not in piece:
-        raise ValueError("missing boundary decision")
-    return CLIENT.read_bytes() + b"\n" + piece + b"    (written == out.len()).then_some(written as u32)\n}\n"
+    piece = source[source.index(start):source.index(checksum) + len(checksum)]
+    if sha256(piece).hexdigest() != "833a3835676e9edab8ec7589feb7ac2e6576bf1044e457b66b477de0a708962a":
+        raise ValueError("review changes to deflate_piece")
+    return CLIENT.read_bytes() + b"\n" + piece + b"\n"
 
 
 def same_sources(original, generated, adjust):
@@ -102,13 +101,14 @@ def inputs(path):
     return labels | {"rt_buf": label}, expected, client()
 
 
-def controls(folder, labels, expected, source):
+def controls(folder, labels, expected, source, control):
     rust = folder / "rust"
     adapted = folder / "adapted"
-    original = compiler(["miniz_oxide"], ["miniz_oxide"], expected=expected)
+    original = compiler(["miniz_oxide", zlib_release.REQUEST], ["miniz_oxide", "zlib_rs"],
+                        expected=expected | zlib_release.EXPECTED)
     subprocess.run([*original, "-", "-o", rust], input=source, check=True)
-    # Compile the exact same staged .rs trees including the support library
-    # with rustc. This can distinguish a rewrite from a backend difference.
+    # Compile miniz, its support library and the Rust-compilable codec
+    # intermediate before applying Rattle-only register and import syntax.
     args = [original[0], "--target", TARGET, "-O", "-Ccodegen-units=1", "-L", f"dependency={folder}"]
     imports = []
     for name in ("adler2", "rt_buf", "miniz_oxide"):
@@ -119,11 +119,13 @@ def controls(folder, labels, expected, source):
         subprocess.run([*args, f"--edition={edition}", "--crate-type=rlib", "--crate-name", name, *flags,
                         *imports, path, "-o", library], check=True)
         imports.extend(["--extern", f"{name}={library}"])
+    imports.extend(zlib_release.control_args(original[0], control, folder))
     subprocess.run([*args, "--edition=2024", "-Clto=thin", *imports, "-", "-o", adapted], input=source, check=True)
     return rust, adapted
 
 
-def run(path):
+def run(path, zlib):
+    checksum, control = zlib_release.inputs(zlib)
     labels, expected, source = inputs(path)
     samples = list(cases())
     requests = b"".join(sample.request() for sample in samples)
@@ -133,10 +135,11 @@ def run(path):
     with (tempfile.TemporaryDirectory() as tmp,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="compression_") as stage):
         root = Path(tmp)
-        rust, adapted = controls(root, labels, expected, source)
+        rust, adapted = controls(root, labels, expected, source, control)
         (Path(stage) / "client.rs").write_bytes(source)
-        translated, verdict = check_dependency_first(
-            Path(stage), labels["rt_buf"], "compress", source, [labels["miniz_oxide"], labels["rt_buf"]])
+        translated = zlib_release.runtime(
+            Path(stage), "compress", source, [labels["miniz_oxide"], labels["rt_buf"], checksum],
+            [checksum, labels["rt_buf"]])
         reference = None
         ends = []
         for program in (rust, adapted, translated):
@@ -155,10 +158,10 @@ def run(path):
                                min(len(answers), len(reference)))
                     raise ValueError((program, "different byte", pos, "case", sum(n <= pos for n in ends)))
             print(program.name, "twice", len(reference), sha256(reference).hexdigest(), flush=True)
-    if inputs(path) != (labels, expected, source):
+    if inputs(path) != (labels, expected, source) or zlib_release.inputs(zlib) != (checksum, control):
         raise ValueError("inputs changed during comparison")
-    print("compression matched, verdict", verdict)
+    print("compression matched, unproved executable")
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    run(*map(Path, sys.argv[1:]))

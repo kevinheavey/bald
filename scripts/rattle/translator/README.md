@@ -450,11 +450,16 @@ The compiler checks both configurations again after rewriting. The selected meth
 
 ```sh
 ./run probe miniz_oxide --release
-python3 -B audit/compression.py "$(readlink -f target/selection)"
+miniz=$(readlink -f target/selection)
+./run probe zlib-rs@0.6.9 --release
+codec=$(readlink -f target/selection)
+python3 -B audit/test_compression.py
+python3 -B audit/compression.py "$miniz" "$codec"
+python3 -B audit/zlib_stream.py "$codec"
 python3 -B audit/box_slice.py
 ```
 
-The [compression comparison](audit/compression.py) checks the locked Cargo release build, the generated sources under rustc and the same generated sources under Rattle. It also exercises the raw block loop in Bald up to the checksum call. The [test cases](audit/deflate_cases.py) include exact three-byte matches, invalid history references, output limits and corrupt streams. The ownership audit inspects the optimized length check and cell view in a separate generated library. Both commands report unresolved proof obligations before running any unproved binaries.
+The [compression comparison](audit/compression.py) checks the locked Cargo release build, the generated sources under rustc and the same generated sources under Rattle. The driver includes Bald’s complete `deflate_piece`, checking the actual returned checksum against Python’s zlib. The [test cases](audit/deflate_cases.py) include exact three-byte matches, invalid history references, output limits, independent pieces around 256 KiB and corrupt streams. The [stream audit](audit/zlib_stream.py) also compares release Adler and CRC, raw DEFLATE, zlib and gzip. It checks all 32 input alignments, output canaries, consumed and produced counts, status, dictionary ID and error strings. Both audits also accept the successful `reach bald zlib_rs --release` report as the codec argument. The ownership audit inspects the optimized length check and cell view in a separate generated library. The audits record proof failures separately from the unproved runtime comparisons.
 
 ### Private packed checksums
 

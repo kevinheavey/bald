@@ -97,6 +97,21 @@ def cases():
             yield Case(2, len(data), second, data)
             yield Case(2, len(data), first, None)
             yield Case(2, len(data) * 2, first + second, data * 2)
+    # Exact, short and long independent shards. Keep the compressed bytes
+    # and output limits independent, even when a piece happened to compress.
+    for n in (262143, 262144, 262145):
+        first_data = Random(n).randbytes(n)
+        last_data = (b"shard" * ((n + 4) // 5))[:n]
+        s = zlib.compressobj(1, wbits=-15)
+        first = s.compress(first_data) + s.flush(zlib.Z_FULL_FLUSH)
+        last = s.compress(last_data) + s.flush()
+        if exact(first + last, -15) != first_data + last_data or exact(last, -15) != last_data:
+            raise ValueError("bad independent pieces")
+        for op, encoded, plain in [(3, first, first_data), (2, last, last_data)]:
+            yield Case(op, n, encoded, plain)
+            yield Case(op, n - 1, encoded, None)
+            yield Case(op, n + 1, encoded, None)
+            yield Case(op, n, encoded[:-1], None)
     # A sync flush can look like a valid cut but retain the dictionary.
     data = Random(991).randbytes(8000)
     stream = zlib.compressobj(6, wbits=-15)
@@ -126,7 +141,6 @@ def validate(samples, answers):
         offset += 5
         result = answers[offset:offset + size]
         offset += size
-        ends.append(offset)
         label = (i, case.operation, case.argument, len(case.data), status, size)
         if len(result) != size or (case.expected is None) != (status != 0):
             raise ValueError(("invalid status or size", label))
@@ -138,6 +152,11 @@ def validate(samples, answers):
             plain = exact(result, -15 if case.operation == 4 else 15) if case.operation >= 4 else result
             if plain != case.expected:
                 raise ValueError(("payload mismatch", label))
+            if case.operation in (2, 3):
+                if answers[offset:offset + 4] != pack("<I", zlib.adler32(plain)):
+                    raise ValueError(("piece checksum mismatch", label))
+                offset += 4
+        ends.append(offset)
     if offset != len(answers):
         raise ValueError("trailing output")
     return ends
