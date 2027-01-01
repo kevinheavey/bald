@@ -68,3 +68,16 @@
         8 * length source.now < 2 ^ usize_bits → specs.SeqReady scratch.old →
         (e : _) → result ≡ Err e → specs.SeqRejected section.now source.now scratch.old scratch.new e
     }
+
+// decode_sequences
+    total_if { specs.SeqInput section.now source.now scratch.old (2 ^ usize_bits) }
+    panics_only_if { specs.SeqInput section.now source.now scratch.old (2 ^ usize_bits) → ⊥ }
+    ensures success {
+        specs.SeqInput section.now source.now scratch.old (2 ^ usize_bits) → result ≡ Ok tt →
+        specs.SeqBlock section.now source.now scratch.old scratch.new target.new
+    }
+    ensures failed {
+        specs.SeqInput section.now source.now scratch.old (2 ^ usize_bits) →
+        (e : _) → result ≡ Err e →
+        specs.SeqBlockError section.now source.now scratch.old scratch.new target.old target.new e
+    }

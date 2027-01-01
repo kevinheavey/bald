@@ -1,3 +1,5 @@
+from RattleIntegers.Integer use pos as int_of_nat
+from Rattle.ruzstd.specs use SeqZeros
 from Rattle.ruzstd.specs use all_tables, SeqTrace
 from Rattle.ruzstd.specs use MixedCodes
 from RattleGenerated.Prelude use None
@@ -42,4 +44,15 @@ decoding-sequence_section_decoder-decode_sequences_with_rle = record {
             × SafeRow (length t.offsets.decode) of.state × of.state.symbol ≤ 31)
         × SeqTrace t k.args.br.old.source.now k.args.section.now.num_sequences (AtBit k.args.br.old)
             k.target.old (AtBit b) ll.state ml.state of.state;
+}
+
+abbrev pub decoding-sequence_section_decoder-decode_sequences {𝓁} :
+    given.decoding-sequence_section_decoder-decode_sequences-given {𝓁, _}
+decoding-sequence_section_decoder-decode_sequences = record {
+    loop-val = λ k.
+        let b = k.br in let i = magnitude k.skipped_bits in
+        k.skipped_bits ≡ int_of_nat i × i ≤ 8
+        × b.source ≡ k.bit_stream × b.extra_bits ≤ 64 * i
+        × SeqWindow b × AtBit b ≡ i × SeqZeros b.source.now i;
+    loop-val-measure = λ k. 9 - magnitude k.skipped_bits;
 }

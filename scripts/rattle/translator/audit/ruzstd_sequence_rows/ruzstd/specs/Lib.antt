@@ -299,3 +299,35 @@ pub data SeqRejected (h : SeqHeader) (xs : List ℕ) (old t : SeqTables) : SeqEr
     ColumnError (seq_mode (m.field-0 / 4 % 4)) 9 (drop b xs) row_types.decoding-errors-DecodeSequenceError.MissingByteForRleMlTable
         old.match_lengths old.ml_rle t.match_lengths t.ml_rle e →
     SeqRejected h xs old t e
+
+abbrev pub SeqInput : SeqHeader → List ℕ → SeqTables → ℕ → Type 0
+SeqInput h xs t max =
+    2 ^ 32 ≤ max × 0 < h.num_sequences × h.num_sequences ≤ 98047
+    × length xs ≤ 131072 × SeqReady t
+
+abbrev pub SeqZeros : List ℕ → ℕ → Type 0
+SeqZeros xs i = (j : ℕ) → j < i → decode_bits xs j 1 ≡ 0
+
+abbrev pub SeqMarker : List ℕ → SeqBits → Type 0
+SeqMarker xs b =
+    let i = AtBit b in
+    b.source.now ≡ xs × SeqWindow b
+    × 0 < i × i ≤ 8 × SeqZeros xs (i - 1) × decode_bits xs (i - 1) 1 ≡ 1
+
+abbrev pub SeqBlock : SeqHeader → List ℕ → SeqTables → SeqTables → List SeqValue → Type 0
+SeqBlock h xs old t out =
+    length out ≡ h.num_sequences × SeqReady t
+    × ((n : ℕ) × (b : SeqBits) × (last : SeqBits) × n ≤ length xs
+        × SeqSelection h xs old t n × SeqMarker (drop n xs) b
+        × last.source ≡ b.source × SeqWindow last × AtBit last ≡ 8 * length b.source.now
+        × WrittenSeq t b h.num_sequences out last)
+
+abbrev pub SeqBlockError : SeqHeader → List ℕ → SeqTables → SeqTables → List SeqValue → List SeqValue →
+    SeqError → Type 0
+SeqBlockError h xs old t prev out e =
+    (SeqRejected h xs old t e × prev ≡ out)
+    ⊎ (SeqReady t × ((n : ℕ) × n ≤ length xs × SeqSelection h xs old t n ×
+        ((SeqZeros (drop n xs) 8 × prev ≡ out
+            × e ≡ row_types.decoding-errors-DecodeSequenceError.ExtraPadding (int_of_nat 9))
+        ⊎ ((b : SeqBits) × (last : SeqBits) × SeqMarker (drop n xs) b
+            × SeqFailure t b h.num_sequences prev out last e))))

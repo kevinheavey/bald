@@ -1,3 +1,5 @@
+from RattleGenerated.Prelude use usize_bits
+from Rattle.ruzstd.specs use SeqMarker, SeqFailure
 from Rattle.ruzstd.specs use SeqTrace, open_seq, push_seq, SeqStart, NextCodes, WrittenSeq, SeqTables, SeqFSE
 from Rattle.ruzstd.specs use actual_code, code_bits, ll_width, ml_width, after_seq, seq_at, all_tables, Row
 from native.List use get_elem?-eq-get_or
@@ -643,3 +645,61 @@ decoding-sequence_section_decoder-maybe_update_fse_tables-returns-in_err-build_f
         grind only (copy, k.checked_subslice-in-Predefined-2.ensures, k.deref-in-Predefined-2.ensures, default_tactic) steps 8000000 in
     let built = k.build_from_probabilities-in-Predefined-2.ensures.table (grind (default_tactic)) norm in
     grind only (built, k.in_err-build_from_probabilities-3.is)
+
+pub decoding-sequence_section_decoder-decode_sequences-returns-clause-success {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences-returns-clause-success-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences-returns-clause-success k input ok =
+    let t = k.borrow-maybe_update_fse_tables.new in
+    let h = k.args.section.now in
+    let n = k.in_ok-bytes_read.field-0 in
+    let b = k.borrow-get_bits.new in
+    let selected = k.maybe_update_fse_tables-bytes_read.ensures.bounds (grind (default_tactic))
+        input.4 n k.in_ok-bytes_read.is in
+    let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in
+    let valid : SeqData h b (2 ^ usize_bits) = grind (default_tactic) in
+    elim k.after-if-is_some.branch [
+      | inl mixed ↦
+        let last = mixed.borrow-decode_sequences_with_rle.new in
+        let written = mixed.decode_sequences_with_rle.ensures.result valid
+            (grind (default_tactic)) (grind (default_tactic)) in
+        (written.0, grind only (selected, k.end-scratch),
+            (n, b, last, selected.0, grind only (selected, k.end-scratch), marker,
+                written.1, written.2, written.3, grind only (written, k.end-scratch)))
+      | inr pure ↦
+        let last = pure.borrow-decode_sequences_without_rle.new in
+        let unchanged : all_tables t ≡ t = grind (default_tactic) in
+        let written = pure.decode_sequences_without_rle.ensures.result valid
+            (grind (default_tactic)) (grind (default_tactic)) in
+        (written.0, grind only (selected, k.end-scratch),
+            (n, b, last, selected.0, grind only (selected, k.end-scratch), marker,
+                written.1, written.2, written.3, grind only (written, k.end-scratch, unchanged)))
+    ]
+
+pub decoding-sequence_section_decoder-decode_sequences-returns-clause-failed {𝓁} :
+    needs.decoding-sequence_section_decoder-decode_sequences-returns-clause-failed-goal {𝓁}
+decoding-sequence_section_decoder-decode_sequences-returns-clause-failed k input e error =
+    let t = k.borrow-maybe_update_fse_tables.new in
+    let h = k.args.section.now in
+    let n = k.in_ok-bytes_read.field-0 in
+    let b = k.borrow-get_bits.new in
+    let selected = k.maybe_update_fse_tables-bytes_read.ensures.bounds (grind (default_tactic))
+        input.4 n k.in_ok-bytes_read.is in
+    let marker : SeqMarker (drop n k.args.source.now) b = grind (default_tactic) in
+    let valid : SeqData h b (2 ^ usize_bits) = grind (default_tactic) in
+    elim k.after-if-is_some.branch [
+      | inl mixed ↦
+        let last = mixed.borrow-decode_sequences_with_rle.new in
+        let failed = mixed.decode_sequences_with_rle.ensures.failed valid
+            (grind (default_tactic)) e (grind (default_tactic)) in
+        inr (grind only (selected, k.end-scratch),
+            (n, selected.0, grind only (selected, k.end-scratch),
+                inr (b, last, marker, grind only (failed, k.end-scratch))))
+      | inr pure ↦
+        let last = pure.borrow-decode_sequences_without_rle.new in
+        let unchanged : all_tables t ≡ t = grind (default_tactic) in
+        let failed = pure.decode_sequences_without_rle.ensures.failed valid
+            (grind (default_tactic)) e (grind (default_tactic)) in
+        inr (grind only (selected, k.end-scratch),
+            (n, selected.0, grind only (selected, k.end-scratch),
+                inr (b, last, marker, grind only (failed, k.end-scratch, unchanged))))
+    ]

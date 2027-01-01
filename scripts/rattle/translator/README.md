@@ -846,6 +846,8 @@ Twelve additional [negative tests](audit/ruzstd_sequences_mutations.py) change o
 
 The same client verifies `maybe_update_fse_tables` under the indicated input and table bounds. It checks byte counts, all three predefined distributions, custom FSE descriptions, RLE and repeat. An error keeps updates to earlier columns. In particular, an oversized LL or OF byte produces the ML diagnostic.
 
+The public sequence decoder uses those contracts together. Given a valid positive count and ready scratch tables, the proof follows the exact table prefix, the first one in the final byte and the selected loop. Empty input or a missing stop bit returns nine skipped bits after the table changes. The prior record vector survives that failure.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

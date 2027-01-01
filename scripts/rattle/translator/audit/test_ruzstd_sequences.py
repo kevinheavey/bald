@@ -54,6 +54,20 @@ class SequenceTests(unittest.TestCase):
                 self.assertEqual(stats[f"triple{width}"], 1)
                 self.assertEqual(stats["mixed" if rle else "all_fse"], 1)
 
+    def test_marker_and_committed_tables(self):
+        h = cases.Session()
+        for width in range(8):
+            h.parse(cases.header(1, 0x54))
+            source = bytes([0, width, 0, 1 << width])
+            self.assertEqual(h.decode(source, Counter()), "")
+            self.assertEqual(h.sequences, [(0, 3, 1 << width)])
+        for tail in (b"", b"\x00", b"\xff\x00"):
+            self.assertEqual(h.decode(b"\x05\x00\x03" + tail, Counter()), "ExtraPadding { skipped_bits: 9 }")
+            self.assertEqual(h.sequences, [(0, 3, 128)])
+        h.parse(cases.header(1, 0xfc))
+        self.assertEqual(h.decode(b"\x01", Counter()), "")
+        self.assertEqual(h.sequences, [(5, 6, 1)])
+
     def test_oversized_rle_and_prefix(self):
         h = cases.Session()
         h.parse(cases.header(1, 0x54))
