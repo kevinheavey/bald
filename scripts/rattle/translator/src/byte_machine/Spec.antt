@@ -1,4 +1,5 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use length
 from Rattle.core.specs.Text.Utf8 use IsScalar
 from native.Bool use eqb, leb
 from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
@@ -24,3 +25,7 @@ Live s cp = (s ≡ @accept@) ⊎ (inside pending s cp cp ≡ true)
 
 abbrev pub Step : ℕ → ℕ → ℕ → ℕ → Type 0
 Step s cp t d = Live s cp → (t ≡ @accept@ → IsScalar d) × (t ≢ @reject@ → Live t d)
+
+-- Both failure paths consume a prefix. A zero length means the view is empty.
+abbrev pub Width : List ℕ → ℕ → Type 0
+Width xs n = (n ≤ length xs) × (n ≡ 0 → xs ≡ [])

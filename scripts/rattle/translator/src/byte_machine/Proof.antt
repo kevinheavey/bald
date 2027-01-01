@@ -15,10 +15,6 @@ from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some, some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-from Rattle.@crate@.crate.needs use
-    @prefix@@caller@-loop-@index@-init-goal, @prefix@@caller@-loop-@index@-preserved-goal,
-    @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal
-
 abbrev Checked : ℕ → ℕ → ℕ → Bool
 Checked s lo hi = cond (eqb s @accept@)
     (ltb hi 0xd800 || (leb 0xe000 lo && ltb hi 0x11_0000))
@@ -132,15 +128,3 @@ pub @prefix@rattle_byte_machine-@step@-returns {𝓁} : @prefix@rattle_byte_mach
     subst (λ v. Step s c v a.@point@.new) (sym k.end-@state@)
       (subst (Step s c t) (sym k.end-@point@)
         (step classes table refl s c b j t d k.ranges.@byte@ k.element-value.is k.element-value-2.is branch))
-
-pub @prefix@@caller@-loop-@index@-init {𝓁} : @prefix@@caller@-loop-@index@-init-goal {𝓁}
-@prefix@@caller@-loop-@index@-init@generic_arg@ _ = inl refl
-
-pub @prefix@@caller@-loop-@index@-preserved {𝓁} : @prefix@@caller@-loop-@index@-preserved-goal {𝓁}
-@prefix@@caller@-loop-@index@-preserved@generic_arg@ k =
-    (k.@step@.ensures.value k.loop-@index@.invariant).1 k.if-@s@-eq@reject@.is
-
-pub @prefix@@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
-@prefix@@caller@-from_u32_unchecked-@ch@-requires@generic_arg@ k =
-    let scalar = (k.@step@.ensures.value k.loop-@index@.invariant).0 k.if-@s@-eq@accept@.is in
-    grind_qf only scalar

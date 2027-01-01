@@ -4,6 +4,7 @@
 //! No precondition is imposed on the safe entry point.
 mod automaton;
 mod lookup;
+mod reader;
 mod render;
 mod syntax;
 #[cfg(test)]
@@ -27,6 +28,7 @@ struct Sites {
     scalar: usize,
     widen: usize,
     constants: BTreeMap<usize, usize>,
+    width: Option<reader::Observation>,
 }
 
 fn sites(src: &Path, records: &str) -> Result<Option<Sites>> {
@@ -52,6 +54,7 @@ fn sites(src: &Path, records: &str) -> Result<Option<Sites>> {
         ensure!(constants.insert(local(site)?, local(def)?).is_none(), "duplicate table reference");
     }
     Ok(Some(Sites {
+        width: reader::Observation::read(&file, caller, records)?,
         step: local(step)?,
         call: local(call)?,
         scalar: local(scalar)?,
@@ -73,6 +76,7 @@ pub struct Plan {
     body: usize,
     windows: Vec<automaton::Window>,
     validator: Option<lookup::Validation>,
+    reader: Option<reader::Reader>,
     generic: bool,
 }
 
@@ -91,6 +95,9 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     ensure!(sites(src, &test)?.as_ref() == Some(&s), "byte decoder differs by configuration");
     if let Some(lookup) = &plan.validator {
         lookup.verify(src, &plan.file, id, p, resolver, &test)?;
+    }
+    if let Some(reader) = &plan.reader {
+        reader.verify(&plan, src, id, p, resolver)?;
     }
     crate::script::check_staged_locations(src, id, p, resolver)?;
     Ok(Some(plan))

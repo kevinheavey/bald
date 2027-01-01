@@ -2,5 +2,6 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.@crate@.crate.given use @prefix@@caller@-given
 from Rattle.@crate@.specs.ByteMachine use Live
+from Prim.Native.Nat use ◌≤◌
 abbrev pub @prefix@@caller@ {𝓁} : @generic_type@@prefix@@caller@-given {𝓁, _}@generic_name@
 @prefix@@caller@@generic_name@ = record { loop-@index@ = λ x. Live x.@s@ x.@c@; }

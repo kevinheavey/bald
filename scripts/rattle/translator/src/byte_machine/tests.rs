@@ -162,6 +162,7 @@ fn selected_transition() -> Result<()> {
     let p = locked(tmp.path())?;
     let (label, edits) = emit::generate(tmp.path(), "octets", &p, &BTreeMap::new(), &r)?;
     let details = edits.iter().find(|e| e["rule"] == "byte_machine").context("missing byte machine")?;
+    assert_eq!(details["checked_width"], true);
     let w = details["windows"].as_array().context("missing certificate")?;
     assert_eq!(w.len(), 9);
     assert!(w.contains(&json!([24, 896, 17407])));
@@ -380,5 +381,91 @@ fn main(){
         "missing strict table lookup verdict"
     );
     eprintln!("closed table verdict {client}");
+    Ok(())
+}
+
+fn packet_reader() -> String {
+    // A small protocol with nonzero acceptance and rejection states. A
+    // unit can consume its first byte without consulting the two tables.
+    let code = synthetic();
+    let (tables, _) = code.split_once("pub fn read(").unwrap();
+    tables.to_owned()
+        + r#"
+use std::cmp;
+#[inline]
+pub fn field<T:AsRef<[u8]>>(packet:T)->(Option<char>,usize) {
+    let body = packet.as_ref();
+    match body.first() {
+        None => return (None,0),
+        Some(&tag) if tag <= 127 => return (Some(tag as char),1),
+        _ => {}
+    }
+    let (mut pos, mut accumulator, mut cursor)=(DONE,0,0);
+    while cursor < body.len() {
+        advance(&mut pos,&mut accumulator,body[cursor]);
+        cursor+=1;
+        if pos==DONE {
+            let letter=unsafe { char::from_u32_unchecked(accumulator) };
+            return (Some(letter),cursor);
+        } else if pos==BAD {
+            return (None,cmp::max(1,cursor.saturating_sub(1)));
+        }
+    }
+    (None,cursor)
+}
+"#
+}
+
+#[test]
+fn width_requires_the_selected_unsigned_operation() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let try_code = |code: &str| -> Result<_> {
+        let p = input(tmp.path(), code)?;
+        let rows = r.discover("report", &p, &p.src)?;
+        check(&p.src, "report", &p, &r, &rows)?.context("missing field decoder")
+    };
+    let good = packet_reader();
+    let plan = try_code(&good)?;
+    assert!(plan.reader.is_some());
+    let plain = plan.module("report", false)?;
+    assert!(plain.contains("1usize.max(cursor.saturating_sub(1))"));
+    assert!(!plain.contains("ensures"));
+    assert!(plan.module("report", true)?.contains("T-AsSlice.as_ref_gives packet bytes"));
+    let shadow = "mod cmp {pub fn max(_:usize, b:usize)->usize {b}}";
+    for code in [
+        good.replace("use std::cmp;", shadow),
+        good.replace("max(1,", "max(2,"),
+        good.replace("body.first()", "body.last()"),
+        good.replace("return (Some(letter),cursor);", "return (Some(letter),1);"),
+    ] {
+        let plan = try_code(&code)?;
+        assert!(plan.reader.is_none());
+        assert!(!plan.module("report", true)?.contains("1usize.max("));
+        assert_eq!(fs::read_to_string(tmp.path().join("src/lib.rs"))?, code);
+    }
+    let changed = good.replace("use std::cmp;", &format!("#[cfg(not(test))] use std::cmp;\n#[cfg(test)] {shadow}"));
+    let Err(error) = try_code(&changed) else { anyhow::bail!("accepted test-only maximum") };
+    ensure!(error.to_string().contains("differs by configuration"), "{error:#}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "stock checker must reject zero width for a nonempty invalid prefix"]
+fn reject_nonadvancing_reader() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = locked(tmp.path())?;
+    let (label, _) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
+    let log = reject_edit(&root, &label, "src/utf8/rattle_byte_machine.rt", "1usize.max(", "0usize.max(")?;
+    ensure!(
+        log.contains("/proofs/ByteWidth.antt:")
+            && log.contains("k.max.ensures.value")
+            && log.lines().any(|s| s == "found 1 error"),
+        "wrong zero width failure: {log}"
+    );
     Ok(())
 }

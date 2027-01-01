@@ -3,7 +3,7 @@
 use super::{
     DefKind, ExprKind, LocalDefId, Res, TyCtxt, TypeckResults, Visitor, bindings, hir, intravisit, location, ty,
 };
-use rustc_span::sym;
+use rustc_span::{def_id::DefId, sym};
 use ty::consts::ConstExt;
 
 #[derive(Default)]
@@ -11,6 +11,8 @@ struct Sites {
     steps: Vec<(LocalDefId, String)>,
     widen: Vec<String>,
     constants: Vec<(String, String)>,
+    views: Vec<String>,
+    maxima: Vec<(&'static str, String)>,
 }
 
 struct Scan<'tcx> {
@@ -25,6 +27,60 @@ impl<'tcx> Scan<'tcx> {
         let mut v = Self { tcx, owner, ck: tcx.typeck(owner), sites: Sites::default() };
         v.visit_body(tcx.hir_body_owned_by(owner));
         v.sites
+    }
+
+    // Rust's free maximum and Ord::max both select the larger usize,
+    // taking the second operand on a tie. The Rust dialect's primitive
+    // method carries the numeric contract that its loose free form lacks.
+    // Observe the selected operation on both sides of that change.
+    fn width(&mut self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+        if e.span.from_expansion() {
+            return None;
+        }
+        let Self { tcx, ck, sites, .. } = self;
+        let word = |a: &hir::Expr<'_>| ck.expr_ty(a) == tcx.types.usize && ck.expr_adjustments(a).is_empty();
+        let core = tcx.get_diagnostic_item(sym::From)?.krate;
+        // def_path_str can prefer a std re-export when std is linked.
+        let in_cmp = |item: DefId| {
+            let module = tcx.parent(item);
+            item.krate == core
+                && !module.is_crate_root()
+                && tcx.parent(module).is_crate_root()
+                && tcx.def_kind(module) == DefKind::Mod
+                && tcx.item_name(module).as_str() == "cmp"
+        };
+        let (mode, at) = match e.kind {
+            ExprKind::MethodCall(segment, _, [], _) if segment.ident.name.as_str() == "as_ref" => {
+                let method = ck.type_dependent_def_id(e.hir_id)?;
+                if tcx.is_diagnostic_item(sym::AsRef, tcx.trait_of_assoc(method)?)
+                    && matches!(*ck.expr_ty(e).kind(), ty::Ref(_, t, hir::Mutability::Not)
+                        if t == ty::Ty::new_slice(*tcx, tcx.types.u8))
+                {
+                    sites.views.push(location(*tcx, segment.ident.span));
+                }
+                return None;
+            }
+            ExprKind::Call(f, [a, b]) if word(a) && word(b) && word(e) => {
+                let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+                if tcx.def_kind(d) != DefKind::Fn || !in_cmp(d) || tcx.item_name(d).as_str() != "max" {
+                    return None;
+                }
+                ("free", f.span)
+            }
+            ExprKind::MethodCall(segment, a, [b], _) if word(a) && word(b) && word(e) => {
+                let d = ck.type_dependent_def_id(e.hir_id)?;
+                let tr = tcx.trait_of_assoc(d)?;
+                if !in_cmp(tr) || tcx.item_name(d).as_str() != "max" || tcx.item_name(tr).as_str() != "Ord" {
+                    return None;
+                }
+                ("member", segment.ident.span)
+            }
+            _ => return None,
+        };
+        if !at.from_expansion() {
+            sites.maxima.push((mode, location(*tcx, at)));
+        }
+        Some(())
     }
 
     fn site(&mut self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
@@ -81,6 +137,7 @@ impl<'tcx> Scan<'tcx> {
 
 impl<'tcx> Visitor<'tcx> for Scan<'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
+        self.width(e);
         self.site(e);
         intravisit::walk_expr(self, e);
     }
@@ -132,6 +189,10 @@ pub(super) fn inspect<'tcx>(
     let [(step, call)] = caller.steps.as_slice() else { return None };
     let body = Scan::in_body(tcx, *step);
     let [widen] = body.widen.as_slice() else { return None };
+    if let ([view], [(mode, upper)]) = (caller.views.as_slice(), caller.maxima.as_slice()) {
+        let constructor = if tcx.def_kind(d) == DefKind::Fn { "free" } else { "member" };
+        println!("byte_width\t{}\t{view}\t{upper}\t{mode}\t{constructor}", location(tcx, tcx.def_ident_span(owner)?));
+    }
     let mut line = format!(
         "byte_machine\t{path}\t{}\t{}\t{call}\t{}\t{widen}",
         location(tcx, tcx.def_ident_span(owner)?),

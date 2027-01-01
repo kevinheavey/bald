@@ -1,4 +1,3 @@
-from Prim.Native.Nat use ◌≤◌
 from Rattle.@crate@.crate.given use @prefix@@validator@-block-1-@fast@-given, @prefix@@validator@-block-1-@slow@-given
 
 abbrev pub @prefix@@validator@-block-1-@fast@ {𝓁} : @prefix@@validator@-block-1-@fast@-given {𝓁, _}

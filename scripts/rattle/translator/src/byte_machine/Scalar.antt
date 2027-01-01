@@ -1,0 +1,15 @@
+from Rattle.@crate@.crate.needs use
+    @prefix@@caller@-loop-@index@-init-goal, @prefix@@caller@-loop-@index@-preserved-goal,
+    @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal
+
+pub @prefix@@caller@-loop-@index@-init {𝓁} : @prefix@@caller@-loop-@index@-init-goal {𝓁}
+@prefix@@caller@-loop-@index@-init@generic_arg@ _ = inl refl
+
+pub @prefix@@caller@-loop-@index@-preserved {𝓁} : @prefix@@caller@-loop-@index@-preserved-goal {𝓁}
+@prefix@@caller@-loop-@index@-preserved@generic_arg@ k =
+    (k.@step@.ensures.value k.loop-@index@.invariant).1 k.if-@s@-eq@reject@.is
+
+pub @prefix@@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
+@prefix@@caller@-from_u32_unchecked-@ch@-requires@generic_arg@ k =
+    let scalar = (k.@step@.ensures.value k.loop-@index@.invariant).0 k.if-@s@-eq@accept@.is in
+    grind_qf only scalar

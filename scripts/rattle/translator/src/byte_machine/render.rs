@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 
-const MODULE: &str = "rattle_byte_machine";
+pub(super) const MODULE: &str = "rattle_byte_machine";
 
 fn write(path: &Path, text: &str) -> Result<()> {
     ensure!(!path.try_exists()?, "byte decoder would overwrite {}", path.display());
@@ -34,40 +34,30 @@ impl Plan {
         Ok(text)
     }
 
-    fn module(&self, id: &str) -> Result<String> {
-        let mut text = self.fill(
-            "#![dialect(Rust)]\nghost { from Rattle.@crate@.specs.ByteMachine use Step };\nuse super::{@classes@, @table@, @lead@};\n",id)?;
+    pub(super) fn module(&self, id: &str, contracts: bool) -> Result<String> {
+        let mut text = String::new();
+        if contracts {
+            text.push_str(&format!("#![dialect(Rust)]\nghost {{ from Rattle.{id}.specs.ByteMachine use Step }};\n"));
+        }
+        text.push_str(&self.fill("use super::{@classes@, @table@, @lead@};\n", id)?);
         text.push_str(&self.transition[..self.body]);
-        text.push_str(&self.fill("ensures { Step @state@.old @point@.old @state@.new @point@.new } ", id)?);
+        if contracts {
+            text.push_str(&self.fill("ensures { Step @state@.old @point@.old @state@.new @point@.new } ", id)?);
+        }
         text.push_str(&self.transition[self.body..]);
         text.push('\n');
+        if let Some(reader) = &self.reader {
+            reader.emit(&mut text, id, &self.names, contracts);
+        }
         Ok(text)
     }
 
-    pub fn publish(self, src: &Path, id: &str, env: &BTreeMap<String, String>) -> Result<Value> {
-        let stage = src.parent().context("missing decoder stage")?;
+    pub(super) fn edits(&self, src: &Path) -> Result<Edits> {
         let code = fs::read_to_string(&self.file)?;
         for item in self.functions.iter().chain(&self.original) {
             ensure!(code.matches(item).count() == 1, "decoder changed or ambiguous after type checking");
         }
         ensure!(!code.contains(MODULE), "decoder namespace collision");
-        let root = if self.module.is_empty() { src.to_owned() } else { src.join(self.module.replace("::", "/")) };
-        ensure!(
-            root.join("mod.rs") == self.file
-                || root.with_extension("rs") == self.file
-                || root == src && self.file == src.join("lib.rs"),
-            "decoder has a nonstandard module path"
-        );
-        fs::create_dir_all(&root)?;
-        ensure!(
-            root.canonicalize()?.starts_with(src.canonicalize()?)
-                && !root.join(format!("{MODULE}.rs")).try_exists()?
-                && !root.join(MODULE).try_exists()?,
-            "conflicting byte decoder module"
-        );
-        let generated = root.join(format!("{MODULE}.rt"));
-        let module = self.module(id)?;
-        write(&generated, &module)?;
         let name = &self.names["step"];
         let start = code.find(&self.transition).context("missing byte transition")?;
         let mut replacement = format!("pub use self::{MODULE}::{name};\nmod {MODULE};");
@@ -87,6 +77,32 @@ impl Plan {
                 "inline closed table lookup",
             )?;
         }
+        if let Some(reader) = &self.reader {
+            reader.exports(&mut edits, src, &self.file, &code)?;
+        }
+        Ok(edits)
+    }
+
+    pub fn publish(self, src: &Path, id: &str, env: &BTreeMap<String, String>) -> Result<Value> {
+        let stage = src.parent().context("missing decoder stage")?;
+        let edits = self.edits(src)?;
+        let root = if self.module.is_empty() { src.to_owned() } else { src.join(self.module.replace("::", "/")) };
+        ensure!(
+            root.join("mod.rs") == self.file
+                || root.with_extension("rs") == self.file
+                || root == src && self.file == src.join("lib.rs"),
+            "decoder has a nonstandard module path"
+        );
+        fs::create_dir_all(&root)?;
+        ensure!(
+            root.canonicalize()?.starts_with(src.canonicalize()?)
+                && !root.join(format!("{MODULE}.rs")).try_exists()?
+                && !root.join(MODULE).try_exists()?,
+            "conflicting byte decoder module"
+        );
+        let generated = root.join(format!("{MODULE}.rt"));
+        let module = self.module(id, true)?;
+        write(&generated, &module)?;
         let trace = edits.write(src)?;
         let specs = stage.join("specs");
         let proofs = stage.join("proofs");
@@ -97,7 +113,19 @@ impl Plan {
         let current = if index.try_exists()? { fs::read_to_string(&index)? } else { String::new() };
         ensure!(!current.contains("ByteMachine"), "conflicting byte decoder specification");
         fs::write(index, format!("pub mod ByteMachine\n{current}"))?;
-        let mut invariants = include_str!("Invariants.antt").to_owned();
+        let mut proof = include_str!("Proof.antt").to_owned();
+        let mut invariants = if self.reader.is_some() {
+            write(&proofs.join("ByteWidth.antt"), &self.fill(include_str!("Width.antt"), id)?)?;
+            include_str!("Cursor.antt")
+        } else {
+            let (imports, scalar) =
+                include_str!("Scalar.antt").split_once("\n\n").context("missing scalar bindings")?;
+            let at = proof.find("abbrev").context("missing decoder proof")?;
+            proof.insert_str(at, &format!("{imports}\n"));
+            proof.push_str(scalar);
+            include_str!("Invariants.antt")
+        }
+        .to_owned();
         if self.validator.is_some() {
             let (imports, loops) = include_str!("Loops.antt").split_once("\n\n").context("missing loop bindings")?;
             let at = invariants.find("abbrev").context("missing decoder invariant")?;
@@ -106,10 +134,10 @@ impl Plan {
             write(&proofs.join("ByteBounds.antt"), &self.fill(include_str!("Bounds.antt"), id)?)?;
         }
         write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
-        write(&proofs.join("ByteMachine.antt"), &self.fill(include_str!("Proof.antt"), id)?)?;
+        write(&proofs.join("ByteMachine.antt"), &self.fill(&proof, id)?)?;
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
         Ok(json!({
-            "rule":"byte_machine",
+            "rule":"byte_machine","checked_width":self.reader.is_some(),
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),
             "generated":generated.strip_prefix(src)?,"sha256":digest_bytes(module.as_bytes()),"edits":trace,

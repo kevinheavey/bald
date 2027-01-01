@@ -266,11 +266,14 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
         ("table", table.ident.to_string()),
         ("classes", classes.ident.to_string()),
         ("lead", end.to_string()),
+        ("fail", bad.to_string()),
+        ("buffer", buffer),
         ("accept", tables.accept.to_string()),
         ("reject", tables.reject.to_string()),
     ]);
     let ids = [classes.ident.span().byte_range().start, table.ident.span().byte_range().start];
     let validator = super::lookup::recognize(text, &file, &sites.file, rows, ids, &tables, &mut names)?;
+    let reader = super::reader::recognize(text, f, sites, &names)?;
     ensure!(
         names
             .values()
@@ -289,6 +292,7 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
         original,
         windows,
         validator,
+        reader,
         generic: !f.sig.generics.params.is_empty(),
         functions: [text[f.span().byte_range()].to_owned(), text[step.span().byte_range()].to_owned()],
         transition: text[begin..range.end].to_owned(),

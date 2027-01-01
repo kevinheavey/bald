@@ -1,0 +1,55 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteWidth ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+from native.List use length
+from std.Logic use inl
+from std.Path use refl, subst
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
+from Rattle.core.specs.Lemmas.Traits.Skipping use no_items
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@caller@-loop-@index@-init-goal, @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved-goal,
+    @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-in-None-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-first-le127-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@-goal,
+    @prefix@rattle_byte_machine-@caller@-returns-goal
+
+pub @prefix@rattle_byte_machine-@caller@-loop-@index@-init {𝓁} : @prefix@rattle_byte_machine-@caller@-loop-@index@-init-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-loop-@index@-init@generic_arg@ _ = (inl refl, omega)
+
+pub @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved {𝓁} : @prefix@rattle_byte_machine-@caller@-loop-@index@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-loop-@index@-preserved@generic_arg@ k =
+    ((k.@step@.ensures.value k.loop-@index@.invariant.0).1 k.if-@s@-eq@reject@.is,
+     omega only (k.check_bound.ensures.value, k.@index@.is))
+
+pub @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires {𝓁} : @prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-from_u32_unchecked-@ch@-requires@generic_arg@ k =
+    let scalar = (k.@step@.ensures.value k.loop-@index@.invariant.0).0 k.if-@s@-eq@accept@.is in
+    grind_qf only scalar
+
+pub @prefix@rattle_byte_machine-@caller@-returns-in-None {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-in-None-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-in-None _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let h = subst (Gets (0 < length xs) (λ it. HasAt xs 0 it.now)) k.in-None.is k.first.ensures.value in
+    (xs, k.as_ref-@buffer@.ensures.value, (omega, λ _. no_items xs (omega only h)))
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-first-le127 {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-first-le127-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-first-le127 _ k =
+    let xs = k.as_ref-@buffer@.result.now in
+    let h = subst (Gets (0 < length xs) (λ it. HasAt xs 0 it.now)) k.in-Some.is k.first.ensures.value in
+    (xs, k.as_ref-@buffer@.ensures.value, (h.0, λ e. absurd (omega only e)))
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@ {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@accept@ _ k =
+    (k.as_ref-@buffer@.result.now, k.as_ref-@buffer@.ensures.value, (omega only (k.check_bound.ensures.value, k.@index@.is), λ e. absurd (omega only (e, k.@index@.is))))
+
+pub @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@ {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns-then-@s@-eq@reject@ _ k =
+    (k.as_ref-@buffer@.result.now, k.as_ref-@buffer@.ensures.value, (grind_qf only (k.check_bound.ensures.value, k.@index@.is, k.max.ensures.value, k.saturating_sub.ensures.value),
+     λ e. absurd (grind_qf only (k.max.ensures.value, e))))
+
+pub @prefix@rattle_byte_machine-@caller@-returns {𝓁} : @prefix@rattle_byte_machine-@caller@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@caller@-returns _ k =
+    (k.as_ref-@buffer@.result.now, k.as_ref-@buffer@.ensures.value, (k.loop-@index@.invariant.1,
+      λ e. no_items k.as_ref-@buffer@.result.now (omega only (k.len.ensures.value, k.loop-@index@-test.is, e))))
