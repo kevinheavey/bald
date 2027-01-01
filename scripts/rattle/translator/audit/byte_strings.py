@@ -20,17 +20,22 @@ DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "
           "byte_roundtrips", "byte_queries", "byte_traits", "byte_forwarding", "byte_copies", "byte_identity",
           "byte_formatting")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
+DIRECT_TEST = "slice_owner::exported::tests::differential::selected_byte_drivers"
 
 
-def checked_reference(folder):
+def checked_reference(folder, *, direct=False):
     """Build the original graph and let the real translator project the clients."""
+    test, key = (DIRECT_TEST, "BALD_BYTE_DIRECT") if direct else (RUST_TEST, "BALD_BYTE_DRIVERS")
     subprocess.run(
-        ["cargo", "test", "--locked", RUST_TEST, "--", "--exact", "--ignored", "--nocapture"],
-        cwd=ROOT, env=dict(os.environ, BALD_BYTE_DRIVERS=str(folder)), check=True,
+        ["cargo", "test", "--locked", test, "--", "--exact", "--ignored", "--nocapture"],
+        cwd=ROOT, env={**os.environ, key: str(folder)}, check=True,
     )
     data = json.loads((folder / "reference.json").read_bytes())
     if data["target"] != TARGET or not data["cases"]:
         raise ValueError("unexpected byte reference")
+    if direct and (set(data["cases"]) != set(DIRECT) or set(data["units"]) != {"bstr", "memchr"}
+                   or any(e["libraries"] != ["bstr"] for e in data["cases"].values())):
+        raise ValueError("expected all direct drivers and the selected byte dependency")
     return data
 
 
@@ -358,8 +363,8 @@ def comparison(path, folder, reference, name, attempted):
 def compare(path, requested, *, keep_going=False):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "clients"
-        reference = checked_reference(folder)
         cases = requested or DIRECT
+        reference = checked_reference(folder, direct=all(name in DIRECT for name in cases))
         if any(name not in reference["cases"] for name in cases):
             raise ValueError("unknown byte fixture")
         attempted = set()

@@ -229,7 +229,7 @@ fn integration_targets() -> Result<()> {
     for dir in [&a, &b] {
         fs::create_dir(dir)?;
     }
-    labels_with_views(root, &graph, &order, &resolver, &a, &b)?;
+    labels_with_views(root, &graph, &order, &resolver, &a, &b, Scope::Release)?;
     for key in HELPERS {
         for dir in [&a, &b] {
             checked(&mut crate::compare::reference_library(dir, &search(dir), &ident(key), &helpers[key], &resolver)?)?;

@@ -13,6 +13,22 @@ import byte_family
 
 
 class ByteAudit(unittest.TestCase):
+    def test_direct_reference_has_no_reduced_or_unrelated_inputs(self):
+        cases = {name: dict(libraries=["bstr"]) for name in audit.DIRECT}
+        record = dict(target=audit.TARGET, cases=cases, units=dict(bstr={}, memchr={}))
+        output = self.folder / "reference.json"
+        with patch.object(audit.subprocess, "run") as run:
+            output.write_text(json.dumps(record))
+            self.assertEqual(audit.checked_reference(self.folder, direct=True), record)
+            self.assertIn(audit.DIRECT_TEST, run.call_args.args[0])
+            self.assertEqual(run.call_args.kwargs["env"]["BALD_BYTE_DIRECT"], str(self.folder))
+            for bad in (dict(record, cases={"byte_owners": cases["byte_owners"]}),
+                        dict(record, units=dict(bstr={})),
+                        dict(record, cases=dict(cases, byte_owners=dict(libraries=["other"])))):
+                output.write_text(json.dumps(bad))
+                with self.assertRaisesRegex(ValueError, "all direct drivers"):
+                    audit.checked_reference(self.folder, direct=True)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -9,6 +9,12 @@ use super::*;
 use crate::graph::{Graph, TARGET, ident};
 use std::process::{Command, Output};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Direct,
+    Release,
+}
+
 const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_strings", &["bstr"], 3202),
     ("byte_owners", &["bstr"], 1048),
@@ -186,6 +192,7 @@ fn labels_with_views(
     r: &Resolver<'_>,
     original: &Path,
     projected: &Path,
+    scope: Scope,
 ) -> Result<BTreeMap<String, String>> {
     let provider = graph::root_key(graph, "bstr@1.13.1")?;
     ensure!(graph[&provider].features == ["alloc", "std"], "unexpected bstr features");
@@ -228,6 +235,10 @@ fn labels_with_views(
         if affected.len().is_multiple_of(100) {
             eprintln!("{} libraries checked through {name}", affected.len());
         }
+    }
+    if scope == Scope::Direct {
+        ensure!(affected == BTreeSet::from([provider]), "expected only the selected byte provider");
+        return Ok(labels.into_iter().map(|(key, label)| (ident(&key), label)).collect());
     }
     for name in [
         "bald-symbol-pattern",
@@ -434,11 +445,38 @@ fn release_family(extra: &[&str]) -> Result<Graph> {
 #[test]
 #[ignore = "requires all locked release dependencies, upstream test metadata and rustc-dev"]
 fn byte_overlay_vs_original_rust() -> Result<()> {
+    drivers(Scope::Release)
+}
+
+#[test]
+#[ignore = "checks the direct drivers against the selected provider and its locked dependencies"]
+fn selected_byte_drivers() -> Result<()> {
+    drivers(Scope::Direct)
+}
+
+fn drivers(scope: Scope) -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let graph = release_family(&[])?;
+    let (graph, export) = match scope {
+        Scope::Release => (release_family(&[])?, "BALD_BYTE_DRIVERS"),
+        Scope::Direct => {
+            let repo = translator.ancestors().nth(3).unwrap();
+            let mut graph = graph::load(repo, &["bstr@1.13.1".into()], false, &["--release".into()])?;
+            // Cargo metadata also describes unselected workspace members.
+            let provider = graph::root_key(&graph, "bstr@1.13.1")?;
+            let needed = graph::closure(&graph, &[provider])?;
+            graph.retain(|k, _| needed.contains(k));
+            let dep = graph::root_key(&graph, "memchr")?;
+            ensure!(
+                graph.len() == 2 && graph[&dep].features == ["alloc", "default", "std"],
+                "review selected byte graph {needed:?} and memchr features {:?}",
+                graph[&dep].features
+            );
+            (graph, "BALD_BYTE_DIRECT")
+        }
+    };
     // The isolated audit requests the actual checked driver from the
     // byte pass. No second translation or edits in the audit script.
-    let output = std::env::var_os("BALD_BYTE_DRIVERS").map(PathBuf::from);
+    let output = std::env::var_os(export).map(PathBuf::from);
     let mut records = json!({"target":TARGET,"units":units(&graph)?,"cases":{}});
     if let Some(dir) = &output {
         fs::create_dir(dir)?;
@@ -451,8 +489,14 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
     for dir in [&original, &projected, &src] {
         fs::create_dir(dir)?;
     }
-    let labels = labels_with_views(root, &graph, &order, &r, &original, &projected)?;
+    let labels = labels_with_views(root, &graph, &order, &r, &original, &projected, scope)?;
+    let mut direct = 0;
     for &(fixture, libs, lines) in CASES {
+        if libs == ["bstr"] {
+            direct += 1;
+        } else if scope == Scope::Direct {
+            continue;
+        }
         let source = translator.join("fixtures").join(format!("{fixture}.rs"));
         let source_hash = crate::reports::digest(&source)?;
         let before = check_case(&original, libs, &source, &graph, &r)?;
@@ -519,6 +563,7 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
     }
+    ensure!(direct == 19, "review direct byte coverage");
     ensure!(units(&graph)? == records["units"], "original Rust graph changed");
     if let Some(dir) = output {
         crate::save_json(&dir.join("reference.json"), &records)?;
