@@ -9,6 +9,7 @@ fn main() {
     assert_eq!(value.buckets[0].len(), 0);
     assert_eq!(shared_test::empty().len(), 0);
     assert_eq!(shared_test::fixed()[1], 1);
+    let mut sum = 0u32;
     for n in 0..=255u8 {
         let pair = shared_test::split(n, 255 - n);
         let a = shared_test::shared([n, 255 - n]);
@@ -17,7 +18,9 @@ fn main() {
         assert_eq!(a[1], pair.1[0]);
         assert_eq!(a[0], b[1]);
         assert_eq!(a[1], b[0]);
+        sum += u32::from(a[0]) + u32::from(b[0]);
     }
+    println!("shared {sum}");
 }
 "#;
 
@@ -70,9 +73,9 @@ fn inferred_elements_keep_ownership_and_destruction_order() -> Result<()> {
     assert!(result.contains("Arc::new([0, 1])"));
     assert!(result.contains("<Local<[_]> as ::std::convert::From<_>>::from([a, b])"));
     assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, INPUT);
-    for client in [CLIENT, OWNERS] {
+    for (client, expected) in [(CLIENT, b"shared 65280\n".as_slice()), (OWNERS, b"")] {
         for dir in [&p.src, &src] {
-            compare::fixture::rust_client(root, &dir.join("lib.rs"), "shared_test", client, b"")?;
+            compare::fixture::rust_client(root, &dir.join("lib.rs"), "shared_test", client, expected)?;
         }
     }
     Ok(())
@@ -137,5 +140,16 @@ fn strict_shared_arrays() -> Result<()> {
     let driver = tmp.path().join("main.rs");
     fs::write(&driver, CLIENT)?;
     eprintln!("shared array library {label}");
-    compare::run_units(&root, &[("shared_test".into(), p, &label)], &driver, Default::default(), tmp.path(), &r)
+    compare::run_units(&root, &[("shared_test".into(), p, &label)], &driver, Default::default(), tmp.path(), &r)?;
+    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
+    let client = report["client_label"].as_str().context("missing array driver")?;
+    let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
+    ensure!(
+        report["matched"] == true
+            && !exe.with_extension("unproved").try_exists()?
+            && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
+        "missing strict shared array verdict"
+    );
+    eprintln!("shared array verdict {client}");
+    Ok(())
 }
