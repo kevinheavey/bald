@@ -1,0 +1,52 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from std.Bool use Bool, true, false, cond
+from native.Bool use ltb, eqb
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Status, bytes consumed and produced. Code 255 means a skipped decoder.
+abbrev pub Counts : Type 0
+Counts = ℕ × ℕ × ℕ
+
+abbrev pub Row : Type 0
+Row = Counts × Counts
+
+abbrev pub End : Counts → Bool
+End z = cond (eqb z.0 2) (ltb 0 z.1) false
+
+abbrev pub Done : Counts → Bool
+Done m = cond (eqb m.0 4) (ltb 0 m.1) false
+
+-- 0 means a complete member. Code 2 corresponds to the miniz
+-- diagnostic. Code 4 is an inconsistent observation, never a Bald error.
+abbrev pub fallback : Counts → Counts
+fallback m = cond (eqb m.0 255) (4, 0, 0)
+    (cond (Done m) (0, m.1, m.2) (2, 0, 0))
+
+abbrev pub selected : ℕ → Row → Counts
+selected room r =
+    let z = r.0 in let m = r.1 in
+    cond (ltb room 4096)
+        (cond (eqb z.0 255) (fallback m) (4, 0, 0))
+        (cond (eqb z.0 255) (4, 0, 0)
+            (cond (End z) (cond (eqb m.0 255) (0, z.1, z.2) (4, 0, 0)) (fallback m)))
+
+-- Final code, input prefix consumed, output prefix written and rows used.
+-- Code 0 succeeds. 1 is the expansion guard, 2 the miniz failure, 3 the
+-- output length mismatch. 4 denotes missing or impossible observations.
+abbrev pub Decision : Type 0
+Decision = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub walk : ℕ → ℕ → List Row → ℕ → ℕ → ℕ → Decision
+walk n size [] p q i = (4, p, q, i)
+walk n size (row ∷ more) p q i =
+    let r = selected (size - q) row in
+    let x = p + r.1 in let y = q + r.2 in
+    let bad : Decision = (4, p, q, i + 1) in
+    cond (eqb r.0 0)
+        (cond (ltb n x) bad
+            (cond (ltb size y) bad
+                (cond (eqb y size) (0, x, y, i + 1)
+                    (cond (eqb x n) (3, x, y, i + 1)
+                        (walk n size more x y (i + 1))))))
+        (r.0, p, q, i + 1)

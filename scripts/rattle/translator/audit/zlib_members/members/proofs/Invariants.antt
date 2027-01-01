@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.members.crate.given as given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.List use length, drop
+from Rattle.members.specs use walk
+from std.Path use ◌≡◌
+
+abbrev pub members {𝓁} : given.members-given {𝓁, _}
+members = record {
+    loop-i = λ now.
+        let n = length now.args.stream.now in let rows = now.rows.now in
+        let p = n - length now.stream.now in let q = now.written in let i = now.i in
+        (i ≤ p) × (length now.stream.now ≤ n) × (q ≤ now.size) × (i ≤ length rows)
+        × (now.stream.now ≡ drop p now.args.stream.now)
+        × (walk n now.size rows 0 0 0 ≡ walk n now.size (drop i rows) p q i);
+    loop-i-measure = λ now. length now.stream;
+}

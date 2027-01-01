@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.members.crate.needs as needs
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Prim.Native.Nat use ◌-◌
+from native.List use drop_of_length-le, length, lengths, drop-drop
+
+pub members-returns-then-i-len-clause-policy {𝓁} : needs.members-returns-then-i-len-clause-policy-goal {𝓁}
+members-returns-then-i-len-clause-policy k = grind (drop_of_length-le k.args.rows.now {i = k.loop-i.i} grind)
+
+pub members-returns-then-status-ne0-clause-policy {𝓁} : needs.members-returns-then-status-ne0-clause-policy-goal {𝓁}
+members-returns-then-status-ne0-clause-policy k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
+
+pub members-returns-then-produced-size-clause-policy {𝓁} : needs.members-returns-then-produced-size-clause-policy-goal {𝓁}
+members-returns-then-produced-size-clause-policy k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
+
+pub members-loop-i-preserved {𝓁} : needs.members-loop-i-preserved-goal {𝓁}
+members-loop-i-preserved k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is,
+        drop-drop k.zlib_member-status.result.1 (length k.args.stream.now - length k.loop-i.stream.now) k.args.stream.now)
+
+pub members-returns-then-written-size-clause-policy {𝓁} : needs.members-returns-then-written-size-clause-policy-goal {𝓁}
+members-returns-then-written-size-clause-policy k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
+
+pub members-returns-clause-policy {𝓁} : needs.members-returns-clause-policy-goal {𝓁}
+members-returns-clause-policy k = grind (lengths, drop_at k.args.rows.now k.loop-i.i k.element-rows.is)
