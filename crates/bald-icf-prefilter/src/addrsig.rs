@@ -21,12 +21,7 @@ impl MarkedSections {
         table: impl Fn(usize) -> Option<usize> + Sync,
         definition: impl Fn(FileId, usize) -> Option<InputSectionId> + Sync,
     ) -> (Self, Vec<(FileId, usize, u32)>) {
-        let mut starts = Vec::with_capacity(files.len());
-        let mut slots = 0usize;
-        for obj in files {
-            starts.push(slots);
-            slots += obj.sections.len();
-        }
+        let (starts, slots) = bald_icf_types::section_starts(files);
         let significance = Self { starts, bits: (0..slots.div_ceil(64)).map(|_| AtomicU64::new(0)).collect() };
         let stale = par
             .iter(files)

@@ -5,6 +5,17 @@ use bald_elf_abi::Rela;
 use bald_input_types::{InputSectionId, InputSymbolId, SectionFold, SectionId};
 use bald_reloc_records::Relocations;
 
+/// Dense section numbering shared by address-significance marking and ICF.
+pub fn section_starts(files: &[bald_input_types::FileRef<'_>]) -> (Vec<usize>, usize) {
+    let mut starts = Vec::with_capacity(files.len());
+    let mut slots = 0;
+    for obj in files {
+        starts.push(slots);
+        slots += obj.sections.len();
+    }
+    (starts, slots)
+}
+
 /// Folding strategy after the driver has decided to run ICF.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IcfMode {

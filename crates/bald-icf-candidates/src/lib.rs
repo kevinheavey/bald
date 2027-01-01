@@ -8,8 +8,8 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_LLVM_ADDRSIG, SHT_PROGBITS,
     SHT_X86_64_UNWIND, STT_GNU_IFUNC, STT_SECTION,
 };
-use bald_icf_prefilter::addrsig::MarkedSections;
 use bald_icf_prefilter::stream::{self, hash_bytes};
+use bald_icf_prefilter::{addrsig::MarkedSections, early::Early};
 use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{CandidateId, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex, Frame};
@@ -184,6 +184,7 @@ mod location_tests;
 struct FileScan<'link> {
     addrsig: Option<usize>,
     candidates: Vec<SectionId>,
+    hashes: Vec<u64>,
     lsda: LsdaIndex<'link>,
     eh_frames: Vec<SectionId>,
     dependents: Vec<SectionId>,
@@ -202,8 +203,9 @@ pub fn collect_candidates<'link>(
     keep_unique: &FxHashSet<InputSectionId>,
     significant: Option<&AddressSignificance>,
 ) -> CandidateLocations<'link> {
-    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique);
-    number(par, files, mode, arch, scans, significant)
+    let early = Early::new(arch, files);
+    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique, &early);
+    number(par, files, mode, early, scans, significant)
 }
 
 /// Also find the first address-significance table in each file during
@@ -217,11 +219,12 @@ pub fn collect_and_mark<'link>(
     keep_unique: &FxHashSet<InputSectionId>,
     policy: Option<(&Resolution, &[InputSectionId])>,
 ) -> (CandidateLocations<'link>, Vec<(FileId, usize, u32)>) {
-    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique);
+    let early = Early::new(arch, files);
+    let scans = scan(par, files, discarded, mode, (arch, lld), keep_unique, &early);
     let significant = policy.map(|(resolution, exports)| {
         AddressSignificance::from_tables(par, files, resolution, exports, |fi| scans[fi].addrsig)
     });
-    let locations = number(par, files, mode, arch, scans, significant.as_ref());
+    let locations = number(par, files, mode, early, scans, significant.as_ref());
     (locations, significant.map_or_else(Vec::new, |s| s.stale))
 }
 
@@ -232,11 +235,13 @@ fn scan<'link>(
     mode: IcfMode,
     (arch, lld): (Arch, bool),
     keep_unique: &FxHashSet<InputSectionId>,
+    early: &Early,
 ) -> Vec<FileScan<'link>> {
     par.iter(files)
         .enumerate()
         .map(|(fi, obj)| {
             let mut scan = FileScan::default();
+            let mut scratch = Vec::new();
             let dead = discarded[fi].as_deref();
             for (si, s) in obj.sections.iter().enumerate() {
                 if s.sh_type == SHT_LLVM_ADDRSIG && scan.addrsig.is_none() {
@@ -267,6 +272,7 @@ fn scan<'link>(
                     let section = InputSectionId::from_usize_unchecked(fi, si);
                     if !dead.is_some_and(|d| d[si]) && (keep_unique.is_empty() || !keep_unique.contains(&section)) {
                         scan.candidates.push(section.section());
+                        early.record(&mut scan.hashes, obj, si, &mut scratch);
                     }
                 };
                 // Ordinary text is eligible under either driver. Test it
@@ -343,35 +349,32 @@ fn number<'link>(
     par: &bald_par::Par,
     files: &[FileRef<'link>],
     mode: IcfMode,
-    arch: Arch,
+    early: Early,
     mut scans: Vec<FileScan<'link>>,
     significant: Option<&AddressSignificance>,
 ) -> CandidateLocations<'link> {
     // All files must finish marking before any file can filter candidates:
     // a reference in one file can keep a definition in another unique.
     par.iter_mut(&mut scans).enumerate().for_each(|(fi, scan)| {
-        if let Some(set) = significant {
-            scan.candidates.retain(|si| {
+        early.select(&mut scan.candidates, &mut scan.hashes, |si| {
+            significant.is_none_or(|set| {
                 mode == IcfMode::All && files[fi].sections[si.index()].sh_flags & SHF_EXECINSTR != 0
                     || !set.sections.contains(InputSectionId::from_usize_unchecked(fi, si.index()))
-            });
-        }
+            })
+        });
         if scan.candidates.is_empty() {
             scan.lsda = LsdaIndex::default();
             scan.eh_frames = Vec::new();
         }
         scan.lsda.exidx.sort_unstable();
     });
-    let (mut per_file, lsda_indexes, eh_frames, dependents): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) =
-        scans.into_iter().map(|scan| (scan.candidates, scan.lsda, scan.eh_frames, scan.dependents)).collect();
-    let fingerprints = bald_icf_prefilter::retain(par, files, &mut per_file, arch);
+    let (mut per_file, lsda_indexes, eh_frames, dependents, hashes): (Vec<_>, _, _, _, _) = scans
+        .into_iter()
+        .map(|scan| (scan.candidates, scan.lsda, scan.eh_frames, scan.dependents, scan.hashes))
+        .collect();
+    let fingerprints = early.finish(par, files, &mut per_file, hashes);
     // Number candidates in file order; fill each file's dense slots in parallel.
-    let mut starts = Vec::with_capacity(files.len());
-    let mut slots = 0;
-    for obj in files {
-        starts.push(slots);
-        slots += obj.sections.len();
-    }
+    let (starts, slots) = bald_icf_types::section_starts(files);
     let mut first_ids = Vec::with_capacity(files.len() + 1);
     let mut counts = Vec::with_capacity(files.len());
     let mut candidates = 0;

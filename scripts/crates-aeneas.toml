@@ -115,9 +115,9 @@ cases = "RetpolineEntryCases"
 modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"], RetpolineEntryExample = ["bound_written", "lazy_written"] }
 
 [icf-prefilter]
-roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]
+roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated", "crate::early::shared", "crate::early::claim", "crate::early::repair"]
 cases = "IcfCountersCases"
-modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", "new_run"], IcfCountersExample = ["twice"] }
+modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", "new_run"], IcfCountersExample = ["twice"], IcfEarly = ["repeated", "retained"] }
 
 [layout-relax-drift]
 roots = ["crate::align::retained", "crate::align::trim_padding"]

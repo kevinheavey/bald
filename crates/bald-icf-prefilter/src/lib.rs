@@ -4,6 +4,7 @@
 //! comparison still decides whether two sections may fold.
 
 mod adjacent;
+pub mod early;
 pub mod stream;
 
 use bald_elf_types::Arch;

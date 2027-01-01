@@ -22,4 +22,15 @@ def IcfHalf := answers [0x500000003#u64,0x600000003#u64] 0x500000003#u64
 def IcfCollide := answers [0x500000035#u64,0x500000015#u64] 0x500000015#u64
 def IcfSize := (size 0#usize,size 5#usize)
 
+/-- Both workers read zero before either sets the two first-visit bits. -/
+def IcfRace : Option Bool :=
+  let once := 5#u64
+  match (do
+      let a ← bald_icf_prefilter.early.claim 0#u64 once
+      let b ← bald_icf_prefilter.early.claim 0#u64 once
+      let c ← bald_icf_prefilter.early.repair a once b
+      bald_icf_prefilter.early.shared (a ||| b ||| c) once).match with
+  | .ok r => some r
+  | _ => none
+
 end IcfCountersCases

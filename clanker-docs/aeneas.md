@@ -312,6 +312,10 @@ The following properties are checked by the suite.
 - [IcfCounters](../verification/aeneas/IcfCounters.lean): the duplicate filter
   keeps a hash exactly when both of its counters are shared, so a repeated hash
   always stays, for any table size and any number of hashes.
+- [IcfEarly](../verification/aeneas/IcfEarly.lean) checks the shared ICF
+  filter's bit operations. Two claims for the same probes keep a repeated
+  hash after repair, even with stale initial loads and intervening ORs.
+  This assumes that the workers finish updating the word before lookup.
 - [DriftPadding](../verification/aeneas/DriftPadding.lean): alignment padding
   keeps the bytes it needs and erases every later live byte, for any sorted
   deletions.
