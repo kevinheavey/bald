@@ -40,12 +40,19 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("macho_patterns", &["bald_args_macho", "bald_symbol_pattern"], 527),
     ("filename_bytes", &["bald_posix_glob", "bald_symbol_pattern"], 291),
     ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
+    ("script_locations", &["bald_script_parse", "bald_script_locations", "bald_args_script_aliases"], 1024),
     (
         "script_selectors",
         &["bald_input_origin", "bald_script", "bald_script_pattern_order", "bald_script_claim", "bald_script_sections"],
         560,
     ),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
+    ("version_quoted", &["bald_symbol_pattern", "bald_version_script_quoted"], 1064),
+    (
+        "version_tokens",
+        &["bald_version_script_lex", "bald_version_script_exact", "bald_version_script_parse", "bstr"],
+        1024,
+    ),
     ("version_files", &["bald_args_implicit_directives", "bald_version_script"], 766),
     (
         "implicit_scripts",
