@@ -9,9 +9,16 @@ from native.Bits use log2_self-le, lt-log2_self, bit_and-two-pow-sub-one
 from native.Bits use two-pow-pos, two-pow-le-two-pow, two-pow-lt-two-pow
 from native.Nat use mul-lt-mul_of_pos_right, add-mul, pow-add, add-mul-div_right, mod-lt, mul-le-mul_right
 from native.List use get_elem?-eq-get_or
+from Rattle.ruzstd.specs use Counts, points, Prefix, Field, forward_bits,
+    begin as begin_table, count as add_count, skip as add_run
+from RattleIntegers.Integer use ℤ, magnitude, pos as int_of_nat, negsuc, ◌≤ℤ◌
+from native.List use get_or, take_of_length-le, take, replicate, length
+from std.List use List, [], ◌∷◌, ◌++◌
+from Rattle.core.specs.Traits.Clone use all_equal, Appends, Equal, or_itself
+from std.Logic use inl, inr
 
 -- FSE state bounds
-width_bound : (n : ℕ) → 0 < n → n ≤ 512 → log2 n ≤ 9
+width_bound : (n : ℕ) → 0 < n → n ≤ 1023 → log2 n ≤ 9
 width_bound n nonzero small = grind (log2_self-le n nonzero, two-pow-le-two-pow 10 (log2 n))
 
 power_width : (n k : ℕ) → n ≡ 2 ^ k → log2 n ≡ k
@@ -58,7 +65,7 @@ abbrev Slice : ℕ → ℕ → ℕ → Type 0
 Slice n t q = n ≡ t * q × q ≡ 2 ^ log2 q × log2 q + log2 t ≡ log2 n × 0 < q
 
 quotient : (n x t q : ℕ) → TableSize n → 0 < x → Slots n x t → q ≡ n / t → Slice n t q
-quotient n x t q table pos slots is =
+quotient n x t q table nonzero slots is =
     let le = power_le (log2 t) (log2 n) grind in
     let d = log2 n - log2 t in
     let eq : n ≡ 2 ^ d * t = grind (pow-add 2 d (log2 t)) in
@@ -159,3 +166,191 @@ pub fse-fse_decoder-impl-FSEDecoder-t-update_state-returns-clause-next {𝓁} :
 fse-fse_decoder-impl-FSEDecoder-t-update_state-returns-clause-next k size log end room valid =
     let s = k.args.self.old in
     grind (get_elem?-eq-get_or s.table.now.decode s.state {n = k.new_state.result} grind)
+
+-- At each step there are at most 512 points and two extra choices
+-- (-1 and zero). At least one bit remains consumed after the return.
+prob_range : (l m b : ℕ) → l ≤ 9 → 1 < m →
+    m ≤ (1 * (2 ^ l)) % (2 ^ 32) + 1 → b ≡ high m →
+    1 < b × b ≤ 10 × m < 2 ^ b × 2 ^ b ≤ 1024 × (1 * 2 ^ b) % (2 ^ 32) ≡ 2 ^ b
+prob_range l m b small nonzero cap bits =
+    let bound = two-pow-le-two-pow l 9 small in
+    let width = width_bound m grind (grind (word l grind)) in
+    let gt = lt-log2_self m in
+    grind (two-pow-le-two-pow b 10, word b grind, two-pow-le-two-pow b 1)
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-shl-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-shl-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-shl-allowed k bad valid small =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-sub-2-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-sub-2-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-sub-2-allowed k bad valid small =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-sub-low_threshold-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-sub-low_threshold-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-sub-low_threshold-allowed k bad valid small =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-sub-prob-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-sub-prob-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-sub-prob-allowed k bad valid small =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    let u = k.unchecked_value.result in
+    let v = k.if-small_value-low_threshold.value in
+    let below : u < 2 ^ b = grind in
+    let fit : v ≤ 1024 = grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-ends {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-ends-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-ends k pre =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    let u = k.unchecked_value.result in
+    let v = k.if-small_value-low_threshold.value in
+    let below : u < 2 ^ b = grind in
+    let fit : v ≤ 1024 = grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-allowed {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-allowed-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-assert!assertion_failed-else-prob-eq-allowed k bad valid small =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    let u = k.unchecked_value.result in
+    let v = k.if-small_value-low_threshold.value in
+    let below : u < 2 ^ b = grind in
+    let fit : v ≤ 1024 = grind in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-smaller {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-smaller-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-smaller k pre =
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let bounds = prob_range (5 + k.in_ok-get_bits.field-0 % 256) m b grind grind grind grind in
+    grind
+
+append_counts : (xs ys : List ℤ) → Counts xs → Counts ys →
+    Counts (xs ++ ys) × points (xs ++ ys) ≡ points xs + points ys
+append_counts [] ys a b = grind
+append_counts (x ∷ xs) ys a b = grind (append_counts xs ys a.1 b)
+
+zero_counts : (n : ℕ) → Counts (replicate n (int_of_nat 0)) × points (replicate n (int_of_nat 0)) ≡ 0
+unfolding replicate
+zero_counts zero = grind
+zero_counts (suc n) = grind (zero_counts n)
+
+fill_zero : (xs ys : List ℤ) (n : ℕ) → Counts xs →
+    Appends (or_itself Equal) (take (length xs + n) xs) (replicate (length xs + n - length xs) (int_of_nat 0)) ys →
+    Counts ys × points ys ≡ points xs × ys ≡ xs ++ replicate n (int_of_nat 0)
+fill_zero xs ys n a (clones, copy, is) =
+    let e = all_equal {A = ℤ} {R = or_itself Equal} (λ x y h. grind) _ clones copy in
+    let zeroed = zero_counts n in
+    grind (take_of_length-le, append_counts xs (replicate n (int_of_nat 0)) a zeroed.0)
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-init k valid =
+    let start : Prefix k.args.source.now k.probability_sum.result 0 4 [] = begin_table in
+    grind
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-init {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-init-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-init k valid =
+    let xs = k.loop-probability_counter.self-symbol_probabilities in
+    let source = k.args.source.now in
+    let i = k.loop-probability_counter.br.idx in
+    let j = k.if-small_value-low_threshold.br.idx in
+    let total = k.probability_sum.result in
+    let add : k.args.max_log ≤ 9 → Prefix source total 1 j (xs ++ ((int_of_nat 0) ∷ [])) =
+        λ small.
+        let extent = k.max_remaining_value.result in
+        let width = k.highest_bit_set-bits_to_read.result in
+        let l = 5 + k.in_ok-get_bits.field-0 % 256 in
+        let range = prob_range l extent width grind grind grind grind in
+        let raw = k.unchecked_value.result in
+        let below : raw < 2 ^ width = grind in
+        let low : k.small_value.result ≡ raw % 2 ^ (width - 1) =
+            grind (word (width - 1) grind, bit_and-two-pow-sub-one (width - 1) raw) in
+        let specified : Field source i (total - points xs + 1) j (int_of_nat 0) = grind in
+        add_count xs i j (int_of_nat 0) 1 grind grind specified (λ eq. grind) (λ ne. grind) in
+    grind (append_counts xs (int_of_nat 0 ∷ []))
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-loop-skip_amount-preserved k valid =
+    let xs = k.loop-skip_amount.self-symbol_probabilities in
+    let source = k.args.source.now in
+    let i = k.loop-skip_amount.br.idx in
+    let total = k.probability_sum.result in
+    -- A two-bit three appends three zero counts and stays inside the run.
+    let add : k.args.max_log ≤ 9 → Prefix source total 1 k.borrow-get_bits-else-prob-ne0.new.idx k.borrow-resize.new =
+        λ small.
+        let here : Prefix source total 1 i xs = grind in
+        let more = add_run xs i here grind in
+        grind (fill_zero xs k.borrow-resize.new k.skip_amount.result) in
+    grind (fill_zero xs k.borrow-resize.new k.skip_amount.result)
+
+-- Decoding a truncated binary word cannot exceed the maximum value.
+word_limit : (m b : ℕ) → 1 < m → b ≡ high m → b ≤ 10 →
+    (1 * 2 ^ (b - 1)) % (2 ^ 32) ≤ m × 2 ^ b ≤ 2 * m
+word_limit m b nonzero width bound =
+    grind (log2_self-le m grind, pow-add 2 (log2 m) 1, word (b - 1) grind)
+
+pub fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-preserved {𝓁} :
+    needs.fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-preserved-goal {𝓁}
+fse-fse_decoder-impl-FSETable-read_probabilities-loop-probability_counter-preserved k valid =
+    let xs = k.loop-probability_counter.self-symbol_probabilities in
+    let m = k.max_remaining_value.result in
+    let b = k.highest_bit_set-bits_to_read.result in
+    let u = k.unchecked_value.result in
+    let p = k.prob.result in
+    let v = k.if-small_value-low_threshold.value in
+    let bound : k.args.max_log ≤ 9 → (1 < b) × b ≤ 10 × v ≤ m × m ≤ 513 × u < 2 ^ b × 2 ^ b ≤ 1024 =
+        λ small.
+        let l = 5 + k.in_ok-get_bits.field-0 % 256 in
+        let range = prob_range l m b grind grind grind grind in
+        let fit = word_limit m b grind grind grind in
+        let below : u < 2 ^ b = grind in
+        grind (word l grind, two-pow-le-two-pow l 9) in
+    elim k.if-prob-ne0.branch [
+      | inl set ↦
+        let source = k.args.source.now in
+        let i = k.loop-probability_counter.br.idx in
+        let j = k.if-small_value-low_threshold.br.idx in
+        let total = k.probability_sum.result in
+        let add : k.args.max_log ≤ 9 → Prefix source total 0 j (xs ++ (p ∷ [])) =
+            λ small.
+            let low : k.small_value.result ≡ u % 2 ^ (b - 1) =
+                grind (word (b - 1) grind, bit_and-two-pow-sub-one (b - 1) u) in
+            let specified : Field source i (total - points xs + 1) j p = grind in
+            add_count xs i j p 0 grind grind specified (λ eq. grind) (λ ne. grind) in
+        grind (append_counts xs (p ∷ []))
+      | inr skip ↦
+        let ys = skip.loop-skip_amount.self-symbol_probabilities in
+        let source = k.args.source.now in
+        let i = skip.loop-skip_amount.br.idx in
+        let total = k.probability_sum.result in
+        let add : k.args.max_log ≤ 9 → Prefix source total 0 skip.borrow-get_bits-else-prob-ne0.new.idx skip.borrow-resize.new =
+            λ small.
+            let here : Prefix source total 1 i ys = grind in
+            let more = add_run ys i here grind in
+            grind (fill_zero ys skip.borrow-resize.new skip.skip_amount.result) in
+        grind (fill_zero ys skip.borrow-resize.new skip.skip_amount.result)
+    ]

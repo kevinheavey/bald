@@ -1,5 +1,29 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.ruzstd.crate.given as given
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌^◌
+from native.List use length
+from std.Path use ◌≡◌
+from RattleLanguage.Target use address_space
+from Rattle.ruzstd.specs use Counts, points, Prefix
 
--- FSE state
+abbrev pub fse-fse_decoder-impl-FSETable-read_probabilities {𝓁} :
+    given.fse-fse_decoder-impl-FSETable-read_probabilities-given {𝓁, _}
+fse-fse_decoder-impl-FSETable-read_probabilities = record {
+    loop-probability_counter = λ k.
+        let xs = k.args.source.now in
+        8 * length xs < address_space k.target →
+        (4 ≤ k.br.idx) × (k.br.idx ≤ 8 * length xs) × (k.br.source ≡ k.args.source)
+        × (k.args.max_log ≤ 9 → points k.self.old.symbol_probabilities ≡ k.probability_counter
+           × Counts k.self.old.symbol_probabilities × k.probability_counter ≤ k.probability_sum
+           × Prefix xs k.probability_sum 0 k.br.idx k.self.old.symbol_probabilities);
+    loop-probability_counter-measure = λ k. 8 * length k.args.source - k.br.idx;
+    loop-skip_amount = λ k.
+        let xs = k.args.source.now in
+        8 * length xs < address_space k.target →
+        (k.br-initial.idx ≤ k.br.idx) × (4 ≤ k.br.idx) × (k.br.idx ≤ 8 * length xs) × (k.br.source ≡ k.args.source)
+        × (k.args.max_log ≤ 9 → points k.self.old.symbol_probabilities ≡ k.probability_counter
+           × Counts k.self.old.symbol_probabilities × k.probability_counter < k.probability_sum
+           × Prefix xs k.probability_sum 1 k.br.idx k.self.old.symbol_probabilities);
+    loop-skip_amount-measure = λ k. 8 * length k.args.source - k.br.idx;
+}

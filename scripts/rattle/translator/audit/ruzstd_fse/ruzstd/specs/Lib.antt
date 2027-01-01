@@ -1,5 +1,8 @@
 from Prim.Native.Nat use log2, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌, ◌<◌
 from std.Path use ◌≡◌
+from native.List use length, replicate
+from std.List use List, [], ◌∷◌, ◌++◌
+from RattleIntegers.Integer use ℤ, magnitude, ◌≤ℤ◌, negsuc, pos as int_of_nat, ◌-ℤ◌
 
 abbrev pub TableSize : ℕ → Type 0
 TableSize n = (32 ≤ n) × (n ≤ 512) × (n ≡ 2 ^ log2 n)
@@ -13,3 +16,13 @@ width total next = log2 total - log2 next
 
 abbrev pub high : ℕ → ℕ
 high n = log2 n + 1
+
+-- Minus one consumes one slot, like plus one, but is placed at
+-- the high end. A run of zeros cannot change the sum.
+abbrev pub points : List ℤ → ℕ
+points [] = 0
+points (p ∷ ps) = magnitude p + points ps
+
+abbrev pub Counts : List ℤ → Type 0
+Counts [] = Unit
+Counts (p ∷ ps) = (negsuc 0 ≤ℤ p) × Counts ps

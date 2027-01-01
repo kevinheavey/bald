@@ -1,7 +1,9 @@
 """Finite State Entropy fixtures, normalization and conditional contract placement."""
 from collections import Counter
+from pathlib import Path
 import random
 import struct
+from tempfile import TemporaryDirectory
 import unittest
 
 import ruzstd_fse_cases as fse
@@ -109,6 +111,29 @@ class FSE(unittest.TestCase):
         self.assertEqual(sum("AccLogTooBig" in note for _, note in damaged), 48)
         self.assertIn("HuffmanTableError", damaged[0][1])
         self.assertIn("DecodeSequenceError", damaged[-1][1])
+
+    def test_error_conversion_is_scoped(self):
+        shared = "    fn from(val: GetBitsError) -> Self {\n        Self::GetBitsError(val)\n    }\n}\n"
+        original = ("impl From<GetBitsError> for AnotherError {\n" + shared
+                    + "impl From<GetBitsError> for FSETableError {\n" + shared)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "errors.rs"
+            for guards in (2, 21):
+                path.write_text(original + source.forward.STD * guards)
+                source.propagation(path)
+                annotated = path.with_suffix(".rt").read_text()
+                self.assertEqual(annotated.count(shared), 2)
+                self.assertIn(original.split("impl From<GetBitsError> for FSETableError")[0], annotated)
+                self.assertIn("for FSETableError {\n    ghost from_gives =", annotated)
+                self.assertEqual(annotated.count("#[total]"), 1)
+                self.assertNotIn(source.forward.STD, annotated)
+            for invalid in (original, original + source.forward.STD * 3,
+                            original.replace("FSETableError", "NewError") + source.forward.STD * 2,
+                            original * 2 + source.forward.STD * 2):
+                path.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    source.propagation(path)
+                self.assertEqual(path.read_text(), invalid)
 
     def test_signatures_and_contracts(self):
         code = ""

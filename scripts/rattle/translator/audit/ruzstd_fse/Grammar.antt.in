@@ -1,0 +1,25 @@
+-- One count is described either by the narrow field (a one-bit
+-- lookahead), or by the low or high part of the wider field.
+abbrev pub Field : List ℕ → ℕ → ℕ → ℕ → ℤ → Type 0
+Field xs i m j p =
+    let b = log2 m + 1 in let x = forward_bits xs i b in
+    let half = 2 ^ (b - 1) in let low = x % half in
+    let cut = 2 ^ b - 1 - m in
+    (i + b ≤ 8 * length xs)
+    × (low < cut → j ≡ i + b - 1 × p ≡ int_of_nat low -ℤ int_of_nat 1)
+    × (cut ≤ low → j ≡ i + b
+        × (x < half → p ≡ int_of_nat x -ℤ int_of_nat 1)
+        × (half ≤ x → p ≡ int_of_nat (x - cut) -ℤ int_of_nat 1))
+
+-- Phase zero reads a new count. Phase one must finish the run of
+-- zeros with one or more two-bit groups, continuing for each three.
+pub data Prefix (xs : List ℕ) (total : ℕ) : ℕ → ℕ → List ℤ → Type 0 where
+  begin : Prefix xs total 0 4 []
+  count : (ps : List ℤ) (i j : ℕ) (p : ℤ) (phase : ℕ) →
+    Prefix xs total 0 i ps → points ps < total →
+    Field xs i (total - points ps + 1) j p →
+    (p ≡ int_of_nat 0 → phase ≡ 1) → ((p ≡ int_of_nat 0 → ⊥) → phase ≡ 0) →
+    Prefix xs total phase j (ps ++ (p ∷ []))
+  skip : (ps : List ℤ) (i : ℕ) →
+    Prefix xs total 1 i ps → i + 2 ≤ 8 * length xs →
+    Prefix xs total (forward_bits xs i 2 / 3) (i + 2) (ps ++ replicate (forward_bits xs i 2) (int_of_nat 0))

@@ -13,7 +13,7 @@ FILE = "src/fse/fse_decoder.rs"
 DIGEST = "fbc8a2740d3f44e629d18d6f6205ff8310ebcbf3c5ff52ef6fbca1bb9e05d217"
 ERRORS = "src/decoding/errors.rs"
 ERROR_DIGEST = "6677222e6cae5dd87113e444e05d6b38aec3cf72122cdae9ae89899ecf602169"
-TARGET = "#![dialect(Rust)]\nghost { from native.List use get_or };\n"
+TARGET = "#![dialect(Rust)]\nghost { from native.List use get_or };\nghost { from std.Logic use ◌⊎◌ };\n"
 
 
 def error_types(raw):
@@ -49,7 +49,23 @@ def annotate(original):
     return TARGET + code
 
 
+def propagation(path):
+    raw = path.read_text()
+    # Only the std cfg is present. Keep the active Error implementations.
+    if raw.count(forward.STD) not in (2, 21):
+        raise ValueError("review selected error types")
+    active = raw.replace(forward.STD, "")
+    head = "impl From<GetBitsError> for FSETableError {\n"
+    method = "    fn from(val: GetBitsError) -> Self {"
+    claim = ("    ghost from_gives = { λ value result. "
+             "result ≡ types.decoding-errors-FSETableError.GetBitsError value };\n    #[total]\n")
+    annotated = once(active, head + method, head + claim + method)
+    path.with_suffix(".rt").write_text("#![dialect(Rust)]\n" + annotated)
+    path.unlink()
+
+
 def replace(library):
+    propagation(library / ERRORS)
     path = library / FILE
     path.with_suffix(".rt").write_text(annotate(checked(path, DIGEST)))
     path.unlink()
@@ -71,12 +87,27 @@ def stage(root, folder):
     replace(library)
     reverse.install(library)
     forward.install(library)
+    grammar(library)
     inflate_check.client(root, "check", CASE / "client.rs", (MODULE.name,))
 
 
 def install(library):
     """Keep the original module, types, sibling modules and upstream tests."""
+    checked(library / ERRORS, ERROR_DIGEST)
     replace(library)
     reverse.append(library / "specs/Lib.antt", (MODULE / "specs/Lib.antt").read_text())
     proof = (MODULE / "proofs/Lib.antt").read_text()
     reverse.append(library / "proofs/Lib.antt", proof[proof.index("from Rattle.ruzstd.specs use"):])
+
+    # Merge with the existing history and forward reader loop invariants.
+    inv = (MODULE / "proofs/Invariants.antt").read_text()
+    reverse.append(library / "proofs/Invariants.antt", inv[inv.index("from Prim.Native.Nat use"):])
+
+    grammar(library)
+
+
+def grammar(library):
+    # Prefix and Field use both the normalized counts and forward_bits.
+    # Append these declarations once both specification files are present.
+    path = library / "specs/Lib.antt"
+    path.write_text(path.read_text().rstrip() + "\n\n" + (CASE / "Grammar.antt.in").read_text())
