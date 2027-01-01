@@ -159,3 +159,29 @@ recorded facts for all. Bald (main of 2026-12-30) makes every link, and these di
 | 2, `libLLVM-C` | Bald also lists the symbols that are exported again from `libLLVM` |
 
 Only the first is known to be harmless. The causes of the others have not been looked into.
+
+### Growth to 30,490 links
+
+On 2026-12-31 and 2027-01-01 the rest of `plan.py`'s shortlist was captured in guests on one Mac, release and debug, in nine groups:
+1,221 formulae, of which 974 gave links that may be published. The published revision `b4a5e2674c` has 30,490 links of 1,222 formulae
+(15,175 release, 15,315 debug) in 22.6 GB. 30 formulae are there in only one configuration.
+
+The other 247 (`left-out.csv.gz` has the reasons): 104 have no licence file at the top of their source, 36 debug builds had no debug
+information, most of the rest take a library whose licence is not free (`gmp`, `libusb`, `xz`, `gettext`), and 25 were not built at all.
+Of these, nine failed to build from source in both configurations: `sc-im`, `nextpnr-ice40`, `gcli`, `spin`, `bgpstream`,
+`tcltls`, `bioawk`, `s-nail` and `openiked`, `pinocchio` takes more than an hour, and
+the sources of `cdi`, `cdo`, `mmix`, `ptunnel`, `xlispstat`,
+`magics`, `ecflow-ui`, `pmix`, `qttranslations`, `classads`, `tin`, `crf++`, `libvdpau`, `ngt` and `findent` could not be fetched, or had another checksum.
+
+- A host that an allowed one redirects to is refused by the guest's proxy. `*.proxy.jsonl` names it; add it to `allow.txt` if it serves sources.
+- A source's first address can be dead while Homebrew builds from a `mirror` of the recipe, which the API does not list. The check
+  reads the recipe for it. Savannah redirects to a different mirror each time, so a fixed one is asked.
+- A formula whose source the check cannot fetch is left out and named as `UNREACHED`; more than three stop the check.
+- Homebrew's public-domain label was not taken as free, which had hidden 44 formulae.
+- Each group had texts that looked like mail addresses by chance, or the guest's own account. The check shows the bytes around them:
+  look at those before adding a rule or a `REVIEWED` text.
+
+A sample from the public copy, 804 links of 59 of these formulae, was linked again in a guest. Apple's `ld` gives the recorded facts for all.
+Bald (built 2026-12-26) makes every link, and 32 differ: 24 of `allegro` only in `dyld_stub_binder`, and 8 debug programs of `rnp`, which
+with Apple's linker import one `std::allocator<...>::construct` as a coalesced weak definition and with Bald do not. The cause of
+the latter has not been looked into. The other new links have only been repeated in the guests that captured them.
