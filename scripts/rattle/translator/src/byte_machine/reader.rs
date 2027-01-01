@@ -251,6 +251,9 @@ impl Reader {
             if let Some(validation) = &plan.language {
                 validation.verify(plan, src, &copy, &file, &rows)?;
             }
+            if let Some(casts) = &plan.casts {
+                casts.verify(plan, &copy, &file, &rows)?;
+            }
             let expected = Observation {
                 view: start + self.view,
                 maximum: start + self.maximum,

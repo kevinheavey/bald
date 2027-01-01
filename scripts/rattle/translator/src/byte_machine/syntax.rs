@@ -305,6 +305,7 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
         spelling,
         validator,
         language,
+        casts: None,
         reader,
         generic: !f.sig.generics.params.is_empty(),
         functions: [text[f.span().byte_range()].to_owned(), text[step.span().byte_range()].to_owned()],

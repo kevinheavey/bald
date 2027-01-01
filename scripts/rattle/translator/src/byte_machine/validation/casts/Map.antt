@@ -1,0 +1,4 @@
+pub @first@ {𝓁} : @hidden@@first@-goal {𝓁}
+@first@@generic@ k _ ok =
+    let xs = @view@.now in
+    record { lower = λ _. subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) ok k.@validator@.ensures.value }

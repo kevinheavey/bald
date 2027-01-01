@@ -76,6 +76,9 @@ impl Plan {
         if let Some(validation) = &self.language {
             validation.emit(&mut text, id, &self.names, contracts)?;
         }
+        if let Some(casts) = &self.casts {
+            casts.emit(&mut text, &self.names, contracts);
+        }
         Ok(text)
     }
 
@@ -108,6 +111,9 @@ impl Plan {
         }
         if let Some(reader) = &self.reader {
             reader.exports(&mut edits, src, &self.file, &code)?;
+        }
+        if let Some(casts) = &self.casts {
+            casts.edits(src, self, &mut edits)?;
         }
         Ok(edits)
     }
@@ -149,6 +155,9 @@ impl Plan {
         if self.language.is_some() {
             extend(&mut spec, include_str!("validation/Seen.antt"), None)?;
             extend(&mut proof, include_str!("validation/Scan.antt"), None)?;
+        }
+        if let Some(casts) = &self.casts {
+            write(&proofs.join("ByteCasts.antt"), &self.fill(&casts.proof()?, id)?)?;
         }
         write(&specs.join("ByteMachine.antt"), &self.fill(&spec, id)?)?;
         let index = specs.join("Lib.antt");
@@ -199,6 +208,7 @@ impl Plan {
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
             "validation_contracts":self.language.is_some(),
+            "validated_views":self.casts.as_ref().map(|c| c.summary()).unwrap_or_default(),
             "lossy_width":lossy,"iterator_progress":stream,
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),

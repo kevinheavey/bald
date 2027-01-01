@@ -2,6 +2,7 @@
 //! layer needs both the scalar spelling and the closed table lookup.
 //! In particular it does not assume that the prefix scanner returns
 //! ASCII. The skip branch has its own preservation goal in Rattle.
+pub(super) mod casts;
 mod shape;
 mod sites;
 

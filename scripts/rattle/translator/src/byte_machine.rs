@@ -82,6 +82,7 @@ pub struct Plan {
     spelling: bool,
     validator: Option<lookup::Validation>,
     language: Option<validation::Validation>,
+    casts: Option<validation::casts::Casts>,
     reader: Option<reader::Reader>,
     generic: bool,
 }
@@ -95,7 +96,7 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     let selected = resolver.discover_mode(id, p, src, p.test)?;
     let Some(s) = sites(src, &selected)? else { return Ok(None) };
     let text = fs::read_to_string(&s.file)?;
-    let Some(plan) = syntax::recognize(&text, &s, &selected)? else { return Ok(None) };
+    let Some(mut plan) = syntax::recognize(&text, &s, &selected)? else { return Ok(None) };
     let (other, _) = TestScope::inspect(id, p, resolver, || resolver.discover_mode(id, p, src, !p.test))?;
     let test = other.context("byte decoder needs both library and test evidence")?;
     ensure!(sites(src, &test)?.as_ref() == Some(&s), "byte decoder differs by configuration");
@@ -104,6 +105,7 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     }
     if let Some(validation) = &plan.language {
         validation.compare(&plan, &test)?;
+        plan.casts = validation::casts::Casts::select(&plan, src, &selected, &test)?;
     }
     if let Some(reader) = &plan.reader {
         for rows in [&selected, &test] {

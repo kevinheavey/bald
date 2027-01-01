@@ -84,3 +84,62 @@ fn selected_validator() -> Result<()> {
     assert!(check().err().context("accepted a shadow comparator")?.to_string().contains("wrong validator target"));
     Ok(())
 }
+
+const CONSUMER: &str = r#"
+mod sealed { pub trait Input {} }
+impl sealed::Input for [u8] {}
+impl<const N:usize> sealed::Input for [u8;N] {}
+pub trait Decode:sealed::Input {
+    fn octets(&self)->&[u8];
+    fn checked(&self)->Result<&str, Utf8Error> {
+        validate(self.octets()).map(|_|unsafe {
+            core::str::from_utf8_unchecked(self.octets())
+        })
+    }
+}
+impl Decode for [u8] { fn octets(&self)->&[u8]{self} }
+impl<const N:usize> Decode for [u8;N] { fn octets(&self)->&[u8]{self} }
+"#;
+
+#[test]
+#[ignore = "uses the locked validator, a separate sealed consumer and both rustc configurations"]
+fn validate_exact_view() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = validation(tmp.path())?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let lib = p.src.join("lib.rs");
+    let original = fs::read_to_string(&lib)?;
+    let select = |input: &str| -> Result<Plan> {
+        fs::write(&lib, format!("{original}\n{input}"))?;
+        let rows = r.discover_mode("octets", &p, &p.src, false)?;
+        super::super::check(&p.src, "octets", &p, &r, &rows)?.context("missing decoder")
+    };
+    let positive = select(CONSUMER)?;
+    assert_eq!(positive.casts.as_ref().context("missed checked map")?.summary(), ["Decode-checked"]);
+    let projected = tmp.path().join("projected");
+    emit::copy(&p.src, &projected)?;
+    positive.edits(&p.src)?.write(&projected)?;
+    let checked = fs::read_to_string(projected.join("lib.rs"))?;
+    assert_eq!(checked.matches("self.octets()").count(), 1);
+    assert!(checked.contains("validate(__view)"));
+    assert!(checked.contains("from_utf8_unchecked(__view)"));
+    for negative in [
+        CONSUMER.replace("mod sealed", "pub mod sealed"),
+        CONSUMER.replace("{self}", "{&self[..]}"),
+        CONSUMER.replace("validate(self", "let __view = self; validate(self"),
+        CONSUMER.replace("validate(self", "let _ = self.octets(); validate(self"),
+        CONSUMER.replace("core::str::from_utf8_unchecked(self.octets())", "core::str::from_utf8_unchecked(b\"ok\")"),
+        CONSUMER.replace("validate(self.octets())", "core::str::from_utf8(self.octets()).map_err(|_| unreachable!())"),
+    ] {
+        let p = select(&negative)?;
+        ensure!(p.casts.is_none() && p.language.is_some(), "unexpected conversion match on {negative}");
+    }
+    let extra = format!("{CONSUMER}\n#[cfg(test)] impl sealed::Input for Vec<u8> {{}}");
+    let err = select(&extra).err().context("accepted an open seal in test mode")?;
+    assert!(
+        err.to_string().contains("alternate build") || err.to_string().contains("differ by configuration"),
+        "{err}"
+    );
+    Ok(())
+}

@@ -1,0 +1,12 @@
+pub @first@ {𝓁} : @hidden@@first@-goal {𝓁}
+@first@@generic@ k =
+    let xs = @view@.now in
+    subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) k.in-Ok.is k.@validator@.ensures.value
+
+pub @second@ {𝓁} : @hidden@@second@-goal {𝓁}
+@second@@generic@ k =
+    let xs = @view@.now in
+    let ok : ValidTo xs k.in-Err.field-0.@valid@ =
+        subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) k.in-Err.is k.@validator@.ensures.value in
+    let used = k.split_at-@front@.ensures.front ∙ ap (λ u. take u xs) k.@getter@.ensures.value in
+    subst IsUtf8 (sym used) ok.1
