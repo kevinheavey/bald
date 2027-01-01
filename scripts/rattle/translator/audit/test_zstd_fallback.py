@@ -29,7 +29,7 @@ class Fallback(unittest.TestCase):
             self.assertIn(source.validator(), observed)
             self.assertNotIn("__codec_append", observed)
             guest = zstd_reader.project(observed)
-            self.assertEqual(guest.count("__codec_append(dec.take("), 2)
+            self.assertEqual(guest.count(".__zstd_read(&mut out)"), 2)
             self.assertIn(source.DIRECT, guest)
             self.assertNotIn(source.READ, guest)
             self.assertIn("dec.take(" + source.LIMIT + ")", guest)

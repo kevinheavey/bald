@@ -308,6 +308,7 @@ fn generate_once(
     if let Some(edit) = crate::test_scope::checks::apply(&src, &id, p, resolver)? {
         changes.push(edit);
     }
+    changes.extend(crate::compression::reader::apply(&src, &id, p, resolver)?);
     // Discovery only selects validators. Each still checks the staged
     // sources in both configurations before publishing any change.
     let mut records = resolver.discover(&id, p, &src)?;

@@ -1,0 +1,52 @@
+// Extract the release read statement verbatim. Expose the cursor and
+// retained prefix to the caller, even when the result is an error.
+use std::io::Read;
+
+fn msg(s: String) -> String {
+    s
+}
+
+pub fn decode(mut rest: &[u8], size: u64, mut out: Vec<u8>) -> (Result<usize, String>, usize, Vec<u8>) {
+    let initial = out.len();
+    let dec = match ruzstd::decoding::StreamingDecoder::new(&mut rest) {
+        Ok(dec) => dec,
+        Err(e) => return (Err(msg(format!("init: {e}"))), rest.len(), out),
+    };
+    let result = @READ@;
+    if let Ok(n) = &result {
+        assert_eq!(*n, out.len() - initial);
+    }
+    (result, rest.len(), out)
+}
+
+// Same token sequence on other readers. None may be selected.
+pub fn slice(rest: &[u8], size: u64) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let dec = rest;
+    @READ@?;
+    Ok(out)
+}
+
+pub fn owned_source(rest: &[u8], size: u64) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let dec = ruzstd::decoding::StreamingDecoder::new(rest).map_err(|e| msg(format!("zstd: {e}")))?;
+    @READ@?;
+    Ok(out)
+}
+
+struct Local;
+impl Local {
+    fn take(self, _: u64) -> Self {
+        self
+    }
+    fn read_to_end(&mut self, _: &mut Vec<u8>) -> Result<usize, String> {
+        Err("local checked".to_string())
+    }
+}
+
+pub fn inherent(size: u64) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let dec = Local;
+    @READ@?;
+    Ok(out)
+}

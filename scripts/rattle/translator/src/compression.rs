@@ -16,6 +16,7 @@ use syn::{spanned::Spanned, visit::Visit};
 mod arrays;
 mod dots;
 mod packed;
+pub(crate) mod reader;
 #[cfg(test)]
 mod tests;
 

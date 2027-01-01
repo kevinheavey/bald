@@ -208,6 +208,7 @@ impl<'t> super::Visitor<'t> for Walk<'t, '_> {
             self.factors.facts.push(fact);
         }
         inspect(self.tcx, self.ck, e);
+        limited(self.tcx, self.ck, e);
         super::intravisit::walk_expr(self, e);
     }
 }
@@ -303,4 +304,106 @@ pub(super) fn sink_original(tcx: TyCtxt<'_>, new: hir::def_id::DefId, original: 
     });
     let old = matches.next()?;
     matches.next().is_none().then_some(old)
+}
+
+// Only consider calls on the actual standard Take adapter over a concrete
+// streaming decoder. The decoder inherits Read::read_buf, which initializes
+// every offered slice before decoding. The emitter checks the body version.
+fn limited<'t>(tcx: TyCtxt<'t>, ck: &TypeckResults<'t>, e: &'t hir::Expr<'t>) -> Option<()> {
+    use hir::Mutability::{Mut, Not};
+    let ExprKind::MethodCall(method, receiver, [buffer], _) = e.kind else {
+        return None;
+    };
+    let token = method.ident;
+    if !matches!(token.name.as_str(), "read_to_end" | "__zstd_read") {
+        return None;
+    }
+    let ExprKind::MethodCall(take, source, [limit], _) = receiver.kind else {
+        return None;
+    };
+    let ty::Adt(adapter, wrapped) = *ck.expr_ty(receiver).kind() else {
+        return None;
+    };
+    let ty::Adt(dec, params) = *ck.expr_ty(source).kind() else {
+        return None;
+    };
+    let alloc = tcx.get_diagnostic_item(rustc_span::sym::Vec)?.krate;
+    let method_id = ck.type_dependent_def_id(e.hir_id)?;
+    let take_id = ck.type_dependent_def_id(receiver.hir_id)?;
+    let read = tcx.trait_of_assoc(take_id)?;
+    let owner = tcx.trait_of_assoc(method_id)?;
+    let path = |id| tcx.def_path(id).to_string_no_crate_verbose();
+    if method.args.is_some()
+        || !tcx.parent(e.hir_id.owner.def_id.to_def_id()).is_crate_root()
+        || take.args.is_some()
+        || adapter.did().krate != tcx.lang_items().copy_trait()?.krate
+        || path(adapter.did()) != "::io::util::Take"
+        || wrapped.len() != 1
+        || wrapped.type_at(0) != ck.expr_ty(source)
+        || read.krate != alloc
+        || path(read) != "::io::read::Read"
+        || tcx.item_name(take_id).as_str() != "take"
+        || ck.expr_ty_adjusted(limit) != tcx.types.u64
+        || !ck.expr_adjustments(source).is_empty()
+        || params.len() != 2
+        || dec.did().is_local()
+        || tcx.crate_name(dec.did().krate).as_str() != "ruzstd"
+        || path(dec.did()) != "::decoding::streaming_decoder::StreamingDecoder"
+    {
+        return None;
+    }
+    let ty::Ref(_, endpoint, Mut) = *ck.expr_ty_adjusted(receiver).kind() else {
+        return None;
+    };
+    let ty::Ref(_, dest, Mut) = *ck.expr_ty_adjusted(buffer).kind() else {
+        return None;
+    };
+    let ty::Ref(_, reference, Mut) = *params[0].as_type()?.kind() else {
+        return None;
+    };
+    let ty::Ref(_, bytes, Not) = *reference.kind() else {
+        return None;
+    };
+    let ty::Adt(frame, others) = *params[1].as_type()?.kind() else {
+        return None;
+    };
+    let ty::Adt(answer, result) = *ck.expr_ty(e).kind() else {
+        return None;
+    };
+    if endpoint != ck.expr_ty(receiver)
+        || super::join::vector(tcx, dest)? != tcx.types.u8
+        || bytes != ty::Ty::new_slice(tcx, tcx.types.u8)
+        || frame.did().krate != dec.did().krate
+        || path(frame.did()) != "::decoding::frame_decoder::FrameDecoder"
+        || !others.is_empty()
+        || !tcx.is_diagnostic_item(rustc_span::sym::Result, answer.did())
+        || result.type_at(0) != tcx.types.usize
+    {
+        return None;
+    }
+    let state = match token.name.as_str() {
+        "read_to_end" if owner == read && tcx.item_name(method_id) == token.name => "original",
+        "__zstd_read"
+            if owner.is_local() && path(owner) == "::__ZstdAppend" && tcx.item_name(method_id) == token.name =>
+        {
+            "projected"
+        }
+        _ => return None,
+    };
+    if [e, receiver, limit, buffer].iter().any(|x| x.span.from_expansion()) || token.span.from_expansion() {
+        println!("codec_append_expanded");
+        return None;
+    }
+    println!(
+        "codec_append\t{state}\t{}\t{}\t{}\t{}\t{}\t{}\t{:?}\t{}",
+        location(tcx, token.span),
+        location(tcx, token.span.shrink_to_hi()),
+        location(tcx, source.span),
+        location(tcx, buffer.span),
+        location(tcx, e.span.shrink_to_hi()),
+        location(tcx, tcx.def_span(dec.did())),
+        tcx.def_path_hash(dec.did()),
+        result.type_at(1),
+    );
+    Some(())
 }

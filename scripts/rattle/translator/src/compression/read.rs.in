@@ -2,11 +2,35 @@
 // Take<StreamingDecoder<&mut &[u8], FrameDecoder>> on x86-64 Linux.
 // The decoder inherits Read::read_buf and initializes the offered slice.
 // Take forwards at most its limit and never calls the decoder at EOF.
+trait __ZstdAppend {
+    fn __zstd_read(&mut self, out: &mut ::std::vec::Vec<u8>) -> ::std::io::Result<usize>;
+}
+
+impl<R: ::std::io::Read> __ZstdAppend for ::std::io::Take<R> {
+    fn __zstd_read(&mut self, out: &mut ::std::vec::Vec<u8>) -> ::std::io::Result<usize> {
+        __codec_append(self, out)
+    }
+}
+
+// read_buf advances the vector only on return. Hide the initialized
+// tail on both error and unwind while keeping reads in the same allocation.
+struct __ZstdTail<'a> {
+    out: &'a mut ::std::vec::Vec<u8>,
+    keep: usize,
+}
+
+impl ::std::ops::Drop for __ZstdTail<'_> {
+    fn drop(&mut self) {
+        self.out.truncate(self.keep);
+    }
+}
+
 fn __codec_append<R: ::std::io::Read>(
-    mut reader: ::std::io::Take<R>,
+    reader: &mut ::std::io::Take<R>,
     out: &mut ::std::vec::Vec<u8>,
 ) -> ::std::io::Result<usize> {
     use ::std::io::{ErrorKind, Read};
+    use ::std::result::Result::{Err, Ok};
     let start = out.len();
     let first = out.capacity();
     let mut init = start;
@@ -35,32 +59,36 @@ fn __codec_append<R: ::std::io::Read>(
         // Read into the vector itself. Make the spare bytes safe to pass
         // as a slice, and leave only the previous prefix on error.
         init = n + count;
-        out.resize(init, 0);
+        let mut tail = __ZstdTail { out, keep: n };
+        tail.out.resize(init, 0);
         let result = loop {
-            match reader.read(&mut out[n..]) {
+            match reader.read(&mut tail.out[n..]) {
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 other => break other,
             }
         };
         match result {
             Ok(k) => {
-                out.truncate(n + k);
+                tail.keep += k;
                 if k == 0 {
                     return Ok(n - start);
                 }
                 maximum = __codec_ceiling(maximum, k);
             }
-            Err(e) => {
-                out.truncate(n);
-                return Err(e);
-            }
+            Err(e) => return Err(e),
         }
     }
 }
 
 // 0 use spare capacity, 1 probe a possible exact fit, 2 reserve.
 fn __codec_space(spare: usize, initial: bool) -> u8 {
-    if spare >= 32 { 0 } else if initial { 1 } else { 2 }
+    if spare >= 32 {
+        0
+    } else if initial {
+        1
+    } else {
+        2
+    }
 }
 
 fn __codec_room(spare: usize, kept: usize, maximum: usize) -> usize {
