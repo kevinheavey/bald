@@ -912,7 +912,7 @@ fn generate_once(
         }
     }
     // The final MIR comparison uses a restricted re-export crate. Import
-    // rewrites preserve width. Moving legacy SIMD controls also requires
+    // rewrites preserve other tokens' line and column. Moving legacy SIMD controls also requires
     // a location audit. Earlier checks see the original core bindings.
     if command {
         let (dep, change) = crate::command::apply(root, &src, &id, p, labels, resolver)?;

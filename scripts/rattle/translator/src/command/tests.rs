@@ -330,7 +330,13 @@ fn main() {
 "#;
 
 const CLIENT: &str = r#"
-use std::process::{Command, Stdio};
+use std::{
+    fs::File,
+    io::{Read,Write},
+    net::Shutdown,
+    os::{fd::OwnedFd,unix::{net::UnixStream,process::CommandExt as _}},
+    process::{Command, Stdio},
+};
 fn through_parameter(c: &mut Command) -> bool {
     let received = commands::capture(c).unwrap();
     received.status.success()
@@ -386,11 +392,6 @@ pub fn run() {
     assert_eq!(std::str::from_utf8(&next.stderr).unwrap(),"");
     assert!(Command::new("/bin/true").stdin(Stdio::inherit()).status().is_ok());
     {
-        use std::fs::File;
-        use std::io::{Read,Write};
-        use std::net::Shutdown;
-        use std::os::fd::OwnedFd;
-        use std::os::unix::net::UnixStream;
         let (mut reader, worker) = UnixStream::pair().unwrap();
         reader.write_all(b"socket\0payload").unwrap();
         reader.shutdown(Shutdown::Write).unwrap();
@@ -406,7 +407,7 @@ pub fn run() {
         assert_eq!(reader.read(&mut [0u8; 1]).unwrap(), 0);
         let (mut rx, tx) = UnixStream::pair().unwrap();
         let (mut log, err) = UnixStream::pair().unwrap();
-        assert!(Command::new("/bin/sh").args(["-c", "printf out; printf err >&2"])
+        assert!(Command::new("/bin/sh").arg0("redirected").args(["-c", "test \"$0\" = redirected || exit 9; printf out; printf err >&2"])
             .stdout(OwnedFd::from(tx)).stderr(File::from(OwnedFd::from(err)))
             .status().is_ok_and(|s|s.success()));
         rx.set_nonblocking(true).unwrap();
@@ -445,6 +446,46 @@ pub fn run() {
     println!("status ok");
 }
 "#;
+
+#[test]
+fn grouped_aliases_keep_their_unrelated_imports_and_locations() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let source = r#"
+mod own {pub struct Command;}
+use ::std::{io,process::{Command as Job,Stdio as Stream},fs::File};
+use own::Command as Unrelated;
+pub fn configure(input:File) -> io::Result<bool> {
+    let _other=Unrelated;
+    let mut tool=Job::new("/bin/true");
+    tool.stdin(Stream::from(input));
+    Ok(tool.status().is_ok_and(|s|s.success()))
+}
+#[cfg(test)]
+mod tests {
+    use std::{fs::File,process::Command as Builder};
+    fn check(c:&mut Builder,f:File) { c.stdin(f); }
+}
+"#;
+    let p = package(root, source)?;
+    let graph = Graph::new();
+    let r = Resolver::new(&graph)?;
+    let (label, changes) = emit::generate(root, "grouped", &p, &BTreeMap::new(), &r)?;
+    let new = fs::read_to_string(root.join(label.trim_start_matches("//")).join("src/lib.rs"))?;
+    assert!(new.contains("use own::Command as Unrelated;"), "{new}");
+    assert!(new.contains("::{std::{io, fs::File}"), "{new}");
+    assert!(new.contains("rt_command::{Command as Job, Stdio as Stream}"), "{new}");
+    assert!(new.contains("rt_command::{Command as Builder}"), "{new}");
+    for text in ["pub fn configure", "fn check", "tool.stdin"] {
+        let position =
+            |s: &str| s.lines().enumerate().find_map(|(row, line)| line.find(text).map(|column| (row, column)));
+        assert_eq!(position(source), position(&new));
+    }
+    let edit = changes.iter().find(|x| x["rule"] == "process command builder").context("missing grouped import")?;
+    assert_eq!(edit["sites"].as_array().unwrap().iter().filter(|e| e["role"] == "group").count(), 2);
+    assert_eq!(edit["fixed_width"], false);
+    Ok(())
+}
 
 #[test]
 #[ignore = "requires staged Rattle, Bazel and the standard library"]

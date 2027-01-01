@@ -62,6 +62,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
             };
             if mentions
                 && !matches!(self.tcx.hir_node(id),hir::Node::Item(item) if matches!(item.kind,hir::ItemKind::Use(_)))
+                && !matches!(self.tcx.hir_node(id), hir::Node::NestedUseTree(_))
             {
                 self.extension_use = Some(path.span);
             }
@@ -150,6 +151,60 @@ struct Commands<'tcx> {
 }
 
 impl<'tcx> Commands<'tcx> {
+    // Match the leaves in source order. Keeping a slot for every other
+    // item prevents a same-named sibling (including an alias) from
+    // inheriting another leaf's resolution.
+    fn leaves(&mut self, tree: &hir::UseTree<'tcx>, id: hir::def_id::LocalDefId, out: &mut Vec<&'static str>) {
+        if let hir::UseKind::Nested { items } = tree.kind {
+            for &(ref item, _, child) in items {
+                self.leaves(item, child, out);
+            }
+            return;
+        }
+        let role = match tree.prefix.res.type_ns {
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.command => "Command",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.stdio => "Stdio",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.output => "Output",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.status => "ExitStatus",
+            Some(Res::Def(DefKind::Trait, d)) if Some(d) == self.types.extension => {
+                self.imports.push(id);
+                "CommandExt"
+            }
+            _ => "-",
+        };
+        out.push(role);
+    }
+
+    fn group(&mut self, item: &hir::Item<'tcx>, tree: &hir::UseTree<'tcx>) -> bool {
+        if !matches!(tree.kind, hir::UseKind::Nested { .. }) {
+            return false;
+        }
+        let mut leaves = Vec::new();
+        self.leaves(tree, item.owner_id.def_id, &mut leaves);
+        if leaves.iter().all(|&r| r == "-") {
+            return false;
+        }
+        // The old, fixed-width prefix replacement still covers an entire
+        // group taken from the standard process module.
+        if leaves.iter().all(|&r| r != "-" && r != "CommandExt")
+            && tree.prefix.segments.last().is_some_and(|s| s.ident.name.as_str() == "process")
+        {
+            return false;
+        }
+        let tcx = self.types.tcx;
+        if tcx.visibility(item.owner_id).is_public() || item.span.from_expansion() {
+            self.refuse("expected a private source process import", item.span);
+        } else {
+            println!(
+                "command_group\t{}\t{}\t{}",
+                location(tcx, item.span),
+                location(tcx, item.span.shrink_to_hi()),
+                leaves.join(",")
+            );
+        }
+        true
+    }
+
     fn path(&self, kind: &str, span: Span) {
         let tcx = self.types.tcx;
         println!("command_path\t{kind}\t{}\t{}", location(tcx, span), location(tcx, span.shrink_to_hi()));
@@ -1039,6 +1094,9 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     for id in tcx.hir_free_items() {
         let item = tcx.hir_item(id);
         if let hir::ItemKind::Use(tree) = item.kind {
+            if c.group(item, &tree) {
+                continue;
+            }
             if let Some(ext) = c.types.extension
                 && tree.resolutions().any(|r| r.type_ns == Some(Res::Def(DefKind::Trait, ext)))
             {

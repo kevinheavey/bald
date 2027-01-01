@@ -28,6 +28,7 @@ const PROOFS: &str = include_str!("command/proofs/Lib.antt");
 mod child_tests;
 #[cfg(test)]
 mod exec_tests;
+mod imports;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]
@@ -38,6 +39,7 @@ mod tests;
 pub(super) fn candidate(records: &str) -> bool {
     records.lines().any(|line| {
         line.starts_with("command_path\t")
+            || line.starts_with("command_group\t")
             || line.starts_with("command_parameter\t")
             || line.starts_with("child_borrow\t")
     })
@@ -77,6 +79,7 @@ enum Returned {
 #[derive(Eq, PartialEq)]
 enum Site {
     Path(usize, String, Option<Parameter>),
+    Group { end: usize, roles: Vec<String> },
     Child { end: usize, calls: usize, param: Parameter },
     Method(String, String),
     View(String),
@@ -119,6 +122,12 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
             }
             ["command_refuse", reason, place] => {
                 bail!("unsupported std::process::Command at {place}: {reason}")
+            }
+            ["command_group", lo, hi, kinds] => {
+                let (file, start, end) = range(lo, hi)?;
+                let roles = kinds.split(',').map(String::from).collect::<Vec<_>>();
+                imported |= roles.iter().any(|s| matches!(s.as_str(), "Command" | "ExitStatus" | "Output" | "Stdio"));
+                (file, start, Site::Group { end, roles })
             }
             [
                 "command_path",
@@ -327,11 +336,21 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
     for (file, occurrences) in sites {
         let path = file.strip_prefix(src)?;
         let mut code = fs::read_to_string(&file)?;
-        let mut decoded = Vec::new();
+        let mut deferred = Vec::new();
         let mut last = 0;
         for (start, site) in occurrences {
             ensure!(last <= start, "overlapping command sites");
             match site {
+                Site::Group { end, roles } => {
+                    let original = code.get(start..end).context("invalid process import boundary")?;
+                    let new = imports::rewrite(original, &roles, &code[end..])
+                        .with_context(|| format!("unsupported std::process::Command import at {path:?}:{start}"))?;
+                    let resized = original.len() != new.len();
+                    events.push(json!({"path":path,"byte":start,"role":"group","leaves":roles,"replacement":new,"resized":resized}));
+                    deferred.push((start..end, new));
+                    last = end;
+                    changed = true;
+                }
                 Site::Child { end, calls, .. } => {
                     let new = match code.get(start..end) {
                         Some("std::process::Child") => "::rt_command::Child",
@@ -411,7 +430,7 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         "unsupported UTF-8 constructor path"
                     );
                     let to = "::rt_command::Text::from_utf8";
-                    decoded.push((start..end, to));
+                    deferred.push((start..end, to.to_owned()));
                     events.push(json!({"path":path,"byte":start,"decode":from,"replacement":to}));
                     last = end;
                 }
@@ -444,8 +463,8 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                 }
             }
         }
-        for (range, name) in decoded.into_iter().rev() {
-            code.replace_range(range, name);
+        for (range, name) in deferred.into_iter().rev() {
+            code.replace_range(range, &name);
         }
         syn::parse_file(&code)?;
         fs::write(&file, code)?;
@@ -501,7 +520,7 @@ pub fn apply(
     sites.extend(rest);
     let change = json!({
         "rule":if id_only {"borrowed child process ID"} else {"process command builder"},"classification":"foreign","library":label,
-        "fixed_width":sites.iter().all(|s|s.get("decode").is_none()),"sites":sites,"separate":merged.separate,"parameters":parameters,
+        "fixed_width":sites.iter().all(|s|s.get("decode").is_none() && s["resized"]!=true),"sites":sites,"separate":merged.separate,"parameters":parameters,
         "rust_facade_sha256":digest_bytes(REFERENCE.as_bytes()),
         "source_sha256":digest_bytes(SOURCE.as_bytes()),"host_sha256":digest_bytes(HOST.as_bytes()),
         "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
