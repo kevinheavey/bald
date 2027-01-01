@@ -1,4 +1,5 @@
 mod differential;
+mod pattern_core;
 mod public_driver;
 use super::*;
 use crate::graph;

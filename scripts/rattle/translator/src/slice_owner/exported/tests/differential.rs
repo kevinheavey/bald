@@ -42,6 +42,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("raw_symbols", &["bald_symbol_pattern"], 36),
     ("symbol_storage", &["bald_symbol_pattern", "bstr"], 15),
     ("symbol_lists", &["bald_symbol_pattern", "bald_llvm_glob"], 532),
+    ("symbol_core", &["bald_symbol_pattern", "bald_llvm_glob"], 1319),
     ("macho_patterns", &["bald_args_macho", "bald_symbol_pattern"], 527),
     ("filename_bytes", &["bald_posix_glob", "bald_symbol_pattern"], 291),
     ("file_patterns", &["bald_input_origin", "bald_script_file_match"], 2240),
