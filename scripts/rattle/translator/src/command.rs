@@ -45,6 +45,8 @@ mod output_tests;
 #[cfg(test)]
 mod reap_tests;
 #[cfg(test)]
+mod socket_tests;
+#[cfg(test)]
 mod status_tests;
 #[cfg(test)]
 mod store_tests;
