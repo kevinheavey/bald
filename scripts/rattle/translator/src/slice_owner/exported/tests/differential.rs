@@ -67,6 +67,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     ("version_quoted", &["bald_symbol_pattern", "bald_version_script_quoted"], 1064),
+    ("version_implicit", &["bald_version_script_lex"], 1349),
     ("version_index", &["bald_symbol_pattern", "bald_version_script_exact"], 12),
     (
         "version_tokens",

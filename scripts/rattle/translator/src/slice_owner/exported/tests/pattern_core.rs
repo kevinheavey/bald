@@ -3,7 +3,6 @@
 //! This does not include the memchr-based LLVM normalizer, compiled sets,
 //! or the rest of either crate. The full-graph driver has the same body.
 use super::*;
-use crate::emit;
 use syn::Item;
 
 fn items(source: &Path, names: &[&str]) -> Result<String> {
@@ -66,29 +65,15 @@ fn isolated(tmp: &Path) -> Result<Package> {
 #[ignore = "strict stock Rattle build of the selected matcher items and a wide differential driver"]
 fn strict_grammar() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let (root, _) = crate::staging::workspace()?;
     let p = isolated(tmp.path())?;
-    let g = graph::Graph::new();
-    let r = Resolver::new(&g)?;
-    let id = "pattern_core";
-    let (label, changes) = emit::generate(&root, id, &p, &BTreeMap::new(), &r)?;
-    eprintln!("strict pattern library {label} changes {changes:?}");
     let fixture = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/symbol_core.rs"))?;
     let imports = "use bald_llvm_glob as llvm;\nuse bald_symbol_pattern as gnu;";
     ensure!(fixture.matches(imports).count() == 1, "changed symbol driver imports");
-    let driver = tmp.path().join("driver.rs");
-    fs::write(&driver, fixture.replace(imports, "use pattern_core::{gnu,llvm};"))?;
-    crate::compare::run_units(&root, &[(id.into(), &p, &label)], &driver, Default::default(), tmp.path(), &r)?;
-    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
-    let client = report["client_label"].as_str().context("missing grammar driver")?;
-    let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
-    ensure!(
-        report["matched"] == true
-            && report["runs"]["rattle"][0]["stdout"]["newlines"] == 1319
-            && !exe.with_extension("unproved").try_exists()?
-            && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
-        "missing strict pattern verdict"
-    );
-    eprintln!("strict pattern verdict {client} output {}", report["runs"]["rattle"][0]["stdout"]);
-    Ok(())
+    super::standalone::compare(
+        tmp.path(),
+        "pattern_core",
+        &p,
+        &fixture.replace(imports, "use pattern_core::{gnu,llvm};"),
+        1319,
+    )
 }
