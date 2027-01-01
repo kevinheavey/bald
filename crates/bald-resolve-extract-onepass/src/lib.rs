@@ -37,9 +37,6 @@ const GROUP: usize = 64;
 /// Members parsed in turn by one task.
 const PARSE_RUN: usize = 4;
 
-/// Marks the input of a weak definition in [`GroupDefinitions`].
-const WEAK: u32 = 1 << 31;
-
 /// A group's definitions, (confirm, length, input) by bucket: each bucket's
 /// offset into one array.
 type GroupDefinitions = (Vec<u32>, Vec<(u64, u32, u32)>);
@@ -73,8 +70,6 @@ struct Entry {
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
-    /// How many definitions of it are weak, up to two.
-    weak: u8,
 }
 
 /// A group's definitions in `bucket`.
@@ -93,7 +88,7 @@ struct Definers {
 }
 
 /// No load time: they are at most the number of inputs, or `NONE`.
-const UNKNOWN: u32 = WEAK;
+const UNKNOWN: u32 = 1 << 31;
 
 struct Bucket {
     /// Indices into `entries`, hashed by confirm: probes walk 4-byte slots,
@@ -102,8 +97,6 @@ struct Bucket {
     /// The bucket's names in insertion order.
     entries: Vec<Entry>,
     definers: Vec<Definers>,
-    /// The names that two members define weakly: lld keeps the first that it reads.
-    weak: Vec<u32>,
 }
 
 /// A name as the map finds it: bucket and entry.
@@ -320,7 +313,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let definition = |syms: LazyRows<'_>, meta: &[GsymMeta], index: usize| {
         matches!(LazyKind::of(syms, meta, index), Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common))
     };
-    if end >= WEAK as usize {
+    if end >= UNKNOWN as usize {
         return None;
     }
     let members = (0..end).filter(|&index| member(index).is_some()).count();
@@ -360,11 +353,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
             for index in indices {
                 let Some((syms, meta)) = member(index) else { continue };
                 for (row, m) in meta.iter().enumerate() {
-                    let kind = LazyKind::of(syms, meta, row);
-                    if matches!(kind, Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common)) && m.len != 0 {
+                    if definition(syms, meta, row) && m.len != 0 {
                         let at = &mut cursor[m.h as usize & (buckets - 1)];
-                        let weak = if kind == Some(LazyKind::Def) { WEAK } else { 0 };
-                        lists[*at as usize] = (m.c, m.len, index as u32 | weak);
+                        lists[*at as usize] = (m.c, m.len, index as u32);
                         *at += 1;
                     }
                 }
@@ -380,10 +371,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
                 let mut definers: Vec<Definers> = Vec::new();
-                let mut weak_again = Vec::new();
                 for group in &groups {
-                    for &(confirm, len, marked) in bucket_of(group, bucket) {
-                        let (file, weak) = (marked & !WEAK, marked & WEAK != 0);
+                    for &(confirm, len, file) in bucket_of(group, bucket) {
                         let found = table.find(confirm, |&i| {
                             let e = &entries[i as usize];
                             e.confirm == confirm && e.len == len
@@ -400,19 +389,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                     shared: AtomicU32::new(NONE),
                                     local_ref: AtomicBool::new(false),
                                     definers: NONE,
-                                    weak: 0,
                                 });
                                 table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
                                 next
                             }
                         };
                         let entry = &mut entries[index];
-                        if weak && entry.weak < 2 {
-                            entry.weak += 1;
-                            if entry.weak == 2 {
-                                weak_again.push(index as u32);
-                            }
-                        }
                         if entry.first != file {
                             if entry.definers == NONE {
                                 entry.definers = definers.len() as u32;
@@ -429,7 +411,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                     }
                 }
-                Bucket { table, entries, definers, weak: weak_again }
+                Bucket { table, entries, definers }
             })
             .collect(),
     };
@@ -817,7 +799,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let mut live = bald_resolve_extract_types::eager_inputs(files);
         let mut by_time: Vec<(u32, usize)> = loaded.iter().map(|&index| (time[index].load(Relaxed), index)).collect();
         par.sort_unstable(&mut by_time);
-        if !order_ties(par, &map, &time, &mut by_time, &roots_list, &refs_of, library_roots) {
+        if !order_ties(par, &map, &time, &mut by_time, &roots_list, &refs_of) {
             return None;
         }
         let mut load_at = Vec::new();
@@ -875,40 +857,6 @@ fn load_in_read_order<'m>(
     }
 }
 
-/// Load times with competing weak definitions. LLD keeps the first it reads.
-fn weak_ties(par: &Par, map: &Map, time: &[AtomicU32], by_time: &[(u32, usize)]) -> FxHashSet<u32> {
-    // Whether several members load at a time, and none of them is known yet to
-    // define the same name weakly as another. One such name is enough.
-    // What only `-u` or the entry asks for loads after the last input.
-    let open: Vec<AtomicBool> = (0..=time.len()).map(|_| AtomicBool::new(false)).collect();
-    for pair in by_time.windows(2).filter(|pair| pair[0].0 == pair[1].0) {
-        open[pair[0].0 as usize].store(true, Relaxed);
-    }
-    // The times at which two members with such a name load.
-    par.iter(&map.buckets)
-        .flat_map_iter(|bucket| {
-            let mut found = Vec::new();
-            let mut times: Vec<u32> = Vec::new();
-            let entries = bucket.weak.iter().map(|&index| &bucket.entries[index as usize]);
-            for entry in entries.filter(|entry| entry.definers != NONE) {
-                times.clear();
-                let at =
-                    bucket.definers[entry.definers as usize].members.iter().map(|&at| time[at as usize].load(Relaxed));
-                times.extend(at.filter(|&at| at != NONE && open[at as usize].load(Relaxed)));
-                if times.len() < 2 {
-                    continue;
-                }
-                times.sort_unstable();
-                for pair in times.windows(2).filter(|pair| pair[0] == pair[1]) {
-                    open[pair[0] as usize].store(false, Relaxed);
-                    found.push(pair[0]);
-                }
-            }
-            found
-        })
-        .collect()
-}
-
 /// Order the members that load together by lld's depth-first walk.
 /// Return false if the walk fails to reach a selected member.
 /// Members that need each other always load at one time. `by_time` holds each
@@ -920,16 +868,10 @@ fn order_ties<'m>(
     by_time: &mut [(u32, usize)],
     roots: &[&[Reference<'_>]],
     refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
-    library_roots: bool,
 ) -> bool {
-    // A library with a matching reference used to require the ordered
-    // engine. Preserve its member order even for ties where no weak
-    // definition competes. Other links keep their established order.
-    let weak = (!library_roots).then(|| weak_ties(par, map, time, by_time));
-    let mut groups: Vec<_> = by_time
-        .chunk_by_mut(|a, b| a.0 == b.0)
-        .filter(|group| group.len() > 1 && weak.as_ref().is_none_or(|times| times.contains(&group[0].0)))
-        .collect();
+    // Members loaded together can contribute to one output section even
+    // when every definition is strong. Use reference order for all ties.
+    let mut groups: Vec<_> = by_time.chunk_by_mut(|a, b| a.0 == b.0).filter(|group| group.len() > 1).collect();
     if groups.is_empty() {
         return true;
     }

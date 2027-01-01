@@ -368,3 +368,38 @@ fn member_references_with_competing_definitions_are_all_reconsidered() {
         }
     }
 }
+
+#[test]
+fn strong_member_dependencies_contribute_sections_in_reference_order() {
+    use bald_test_support_host_tools::elf_image::Image;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".globl _start\n_start: call third\n");
+    let mut member = |name: &str, id: u8, body: &str| {
+        t.object(
+            &format!("{name}.s"),
+            &format!(".globl {name}\n{name}: ret\n.section .members,\"a\"\n.byte {id}\n{body}"),
+        )
+    };
+    let first = member("first", 1, "");
+    let second = member("second", 2, "");
+    let third = member("third", 3, ".data\n.quad first, second\n");
+    // All three load when the linker reaches third. Reading them in
+    // archive order would produce [1, 2, 3] with the same live set.
+    let archive = t.archive("providers.a", &[&first, &second, &third], "crs");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let output = t.path("image");
+    for flag in ["--threads=1", "--threads=4"] {
+        let link = || {
+            let mut command = uncached(&linker);
+            command.args(["--no-fork", "--no-incremental", flag]).arg(&entry).arg(&archive).arg("-o").arg(&output);
+            command
+        };
+        link().checked_output();
+        let image = Image::read(&output);
+        assert_eq!(image.contents(image.expect(".members")), &[3, 1, 2]);
+        let bytes = std::fs::read(&output).unwrap();
+        let checked = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").checked_output();
+        assert!(String::from_utf8_lossy(&checked.stderr).contains("verified one-pass extraction"));
+        assert!(bytes == std::fs::read(&output).unwrap());
+    }
+}

@@ -7936,8 +7936,23 @@ Checking just the live set missed an observable difference. On x86-64,
 1,743 member positions in 247 groups differed with the right members
 selected at the right times. For links that used to take the ordered
 path, feed the matching roots to the depth-first walk in dynamic symbol
-order and visit all tied groups. Keep the existing order on other links.
-After that change both Chromium outputs matched the ordered engine.
+order and visit all tied groups. After that change both Chromium outputs
+matched the ordered engine. Other links initially kept their old order.
+
+## Ordering strong archive definitions in the one-pass planner (2027-01-01)
+
+A shared weak name is only one way to observe the order of tied members.
+When the last of three members references the first two, all three can
+load together. A section contributed by each member then has bytes
+3, 1, 2 in LLD's output and 1, 2, 3 in archive order.
+
+Walk every tied group in reference order. This removes the weak
+definition flags, per-bucket lists and global set of times to check.
+On Clang release this changed 24 member positions and on Godot debug
+it changed 400. Both files now match the ordered engine byte for byte.
+Neither Chromium release file changed. The absolute change in user
+instruction count was below 0.3% on each of the four captures on the
+Ryzen 9 7950X3D.
 
 ## Parallel LLD-order selection on Chrome release, re-measured (i9, 2026-12-10)
 
