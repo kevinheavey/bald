@@ -188,7 +188,19 @@ fn render(source: &str, steps: &[Step]) -> Result<String> {
     Ok(out)
 }
 
-pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str) -> Result<Option<Value>> {
+pub struct Plan {
+    stage: (PathBuf, String),
+    pub report: Value,
+}
+
+impl Plan {
+    pub fn publish(self, src: &Path, id: &str) -> Result<Value> {
+        ensure!(src == self.stage.0 && id == self.stage.1, "mismatched byte cursor stage");
+        Ok(self.report)
+    }
+}
+
+pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str) -> Result<Option<Plan>> {
     if !previous.lines().any(|line| line.starts_with(TAG)) {
         return Ok(None);
     }
@@ -219,11 +231,12 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
         r.check_lints(id, p, src, test)?;
         ensure!(records(src, &r.discover_mode(id, p, src, test)?)?.is_empty(), "residual raw word cursors");
     }
-    Ok(Some(json!({
+    let report = json!({
         "rule":"immutable byte cursors",
         "classification":"experimental",
         "files":files,
         "verification":"Rustc checked one slice origin and the closed private pointer uses in both configurations. The original loops retain their alignment, native word loads and scalar tails.",
         "limit":"Defined pointer steps within the borrowed allocation on x86-64. No transformation of public pointer interfaces, writes or vector loads. Check the Rattle verdict separately."
-    })))
+    });
+    Ok(Some(Plan { stage: (src.into(), id.into()), report }))
 }

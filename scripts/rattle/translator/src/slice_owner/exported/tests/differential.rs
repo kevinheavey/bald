@@ -240,7 +240,7 @@ fn slice_defaults(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
 
 fn word_search(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Value> {
     let rows = r.discover(id, p, src)?;
-    let edit = crate::word_cursor::apply(src, id, p, r, &rows)?.context("missing inverse byte searches")?;
+    let edit = crate::word_cursor::apply(src, id, p, r, &rows)?.context("missing inverse byte searches")?.report;
     let ops = &edit["files"][0]["operations"];
     ensure!(
         ops["word"] == 4 && ops["unaligned"] == 1 && ops["read"] == 2 && ops["input"] == 4 && ops["helper"] == 4,

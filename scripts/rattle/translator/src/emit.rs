@@ -817,8 +817,8 @@ fn generate_once(
     }
     let slice_output = crate::slice_output::candidate(root, p, labels, &records)?;
     let range_index = crate::range_index::candidate(&records);
-    if let Some(edit) = crate::word_cursor::apply(&src, &id, p, resolver, &records)? {
-        changes.push(edit);
+    let word_cursors = crate::word_cursor::apply(&src, &id, p, resolver, &records)?;
+    if word_cursors.is_some() {
         records = resolver.discover(&id, p, &src)?;
     }
     let machine = crate::byte_machine::check(&src, &id, p, resolver, &records)?;
@@ -1160,6 +1160,9 @@ fn generate_once(
     }
     if let Some(plan) = machine {
         changes.push(plan.publish(&src, &id, &env)?);
+    }
+    if let Some(plan) = word_cursors {
+        changes.push(plan.publish(&src, &id)?);
     }
     crate::contracts::index(stage.path(), &id)?;
     let check = if p.test || !test_deps.is_empty() || stage.path().join("dispatch.json").is_file() {

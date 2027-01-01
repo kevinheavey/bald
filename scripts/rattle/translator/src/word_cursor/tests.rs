@@ -42,7 +42,7 @@ fn recognize_single_origin() -> Result<()> {
     let p = package(tmp.path(), SCAN)?;
     let facts = resolver.discover("walk", &p, &p.src)?;
     let ok = apply(&p.src, "walk", &p, &resolver, &facts)?.context("missing byte cursors")?;
-    let ops = &ok["files"][0]["operations"];
+    let ops = &ok.report["files"][0]["operations"];
     assert_eq!(ops["address"], 3);
     assert_eq!(ops["read"], 1);
     assert_eq!(ops["word"], 1);
