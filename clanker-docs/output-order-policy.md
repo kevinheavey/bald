@@ -124,17 +124,16 @@ Where Bald keeps more than LLD:
   `crtbeginT.o`'s `__EH_FRAME_BEGIN__`, so FDEs placed before it are not
   found and throws reach `std::terminate`
   (`elf_lto_links::binding_across_lto::lld_static_cxx_throw_from_a_gcc_ir_archive_member_is_caught`).
-- Archive member load order. In the ld.lld driver, links the one-pass
-  selection decides (`bald-resolve-extract-onepass`: no script expressions,
-  LTO, `--wrap`, versioned archive names or shared-library references to
-  archive names) load members by the time lld would take up each member's
-  first extracting reference, then input position, as the order-free
-  planner already did for large links. If members that load at one time define
-  the same weak name, those follow lld's depth-first walk instead. Members that
-  need each other always load at one time. If the parallel search ends without
-  a plan, a serial one runs: which order a link gets must not depend on how
-  threads interleave. Other links keep lld's depth-first
-  order where the ordered drain decides them.
+- Archive member load order. In the ld.lld driver the one-pass planner
+  (`bald-resolve-extract-onepass`) orders every group of members loaded
+  together by following references depth first, even when all definitions
+  are strong. A member can contribute a constructor or part of a table
+  that exposes this order. The ordered drain follows references too.
+  The separate `bald-resolve-extract-unordered` planner for large queues
+  can still break ties by input position. It follows references when
+  tied members compete for a weak definition. If the parallel search
+  ends without a plan, the serial drain decides the order. The result
+  must be independent of how the threads interleave.
 - `.symtab` globals follow global numbering under both personalities, except
   in links whose IFUNC plan keeps LLD's insertion ranks.
 

@@ -1,9 +1,10 @@
 import SystemLinkLayout
 
 /-! The order between archive members. LLD puts a member where it loads it: a file, then the members that it needs,
-then those that they need. For most links Bald has [a documented order](../clanker-docs/output-order-policy.md)
-instead: the members that one input brings in stand in the order of the command and of their archive, unless two of them
-define a name weakly. A program can see the difference in its constructors and in tables between `__start_` and `__stop_`. -/
+then those that they need. Bald's one-pass planner follows that order. Its separate
+[unordered planner](../clanker-docs/output-order-policy.md) for large queues can order the members that one input
+brings in by command and archive position, unless two of them compete for a weak name. A program can see the
+difference in its constructors and in tables between `__start_` and `__stop_`. -/
 namespace SystemLink.Compare
 open Std
 

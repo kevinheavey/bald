@@ -165,8 +165,6 @@ def group(name, signature):
 FRAME = ".cfi_startproc\nret\n.cfi_endproc\n"
 KEPT = '.section kept,"a"\n.globl in_kept\nin_kept: .quad 5\n'
 
-# Bald keeps the members of one round in the order of the command (output-order-policy.md). Both orders satisfy the claim.
-ORDER = "order of members"
 GOES_BACK = "goes back to an archive, which System.beyond leaves out"
 UNSUPPORTED = "the Lean linker does not support it"
 OWN_SHAPE = "a plain number has no type and size of its own, and nothing uses them"
@@ -179,21 +177,20 @@ CASES = {
     # Archives
     "archive before its use": Case({"m": start("call f"), "a": marked("a", "f")}, "-static l.a m.o", marks, REFUSED, "a", {"l": "a"},
                                    other={"bald gnu": ("a", GOES_BACK)}),
+    # Bald follows the same references as LLD for these one-pass links.
     "archives that need each other": Case(
         {"m": start("call f"), "a": marked("a", "f", "call g"), "b": marked("b", "g", "call h"), "c": marked("c", "h")},
         "-static m.o l.a k.a", marks, REFUSED, "a b c", {"l": "ac", "k": "b"},
-        other={"bald gnu": ("a b c", GOES_BACK), "bald": ("a c b", ORDER)}),
+        other={"bald gnu": ("a b c", GOES_BACK)}),
     "first archive or the one in use": Case(
         {"m": start("call g"), "a": marked("a", "f"), "b": marked("b", "g", "call f"), "c": marked("c", "f")},
-        "-static m.o l.a k.a", marks, "b c", "b a", {"l": "a", "k": "bc"}, other={"bald": ("a b", ORDER)}),
+        "-static m.o l.a k.a", marks, "b c", "b a", {"l": "a", "k": "bc"}),
     "order of members": Case(
         {"m": start("call g; call f"), "a": ctor("a", "f"), "b": ctor("b", "g")}, "-static m.o l.a", marks, "a b", "a b", {"l": "ab"}),
     "constructors of two archives": Case(
-        {"m": start("call g"), "a": ctor("a", "f"), "b": ctor("b", "g", "call f")}, "-static m.o --start-group l.a k.a --end-group", marks, "b a", "b a", {"l": "a", "k": "b"},
-        other={"bald": ("a b", ORDER)}),
+        {"m": start("call g"), "a": ctor("a", "f"), "b": ctor("b", "g", "call f")}, "-static m.o --start-group l.a k.a --end-group", marks, "b a", "b a", {"l": "a", "k": "b"}),
     "constructors of members out of order": Case(
-        {"m": start("call g"), "a": ctor("a", "f"), "b": ctor("b", "g", "call f"), "c": ctor("c", "h", "call g")}, "-static m.o l.a", marks, "b a", "b a", {"l": "abc"},
-        other={"bald": ("a b", ORDER)}),
+        {"m": start("call g"), "a": ctor("a", "f"), "b": ctor("b", "g", "call f"), "c": ctor("c", "h", "call g")}, "-static m.o l.a", marks, "b a", "b a", {"l": "abc"}),
     "nested groups": Case({"m": start("call f"), "a": marked("a", "f")}, "-static m.o --start-group --start-group l.a --end-group --end-group",
                           marks, "a", REFUSED, {"l": "a"}),
     "member for tentative storage": Case(

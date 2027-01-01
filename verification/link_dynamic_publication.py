@@ -26,8 +26,7 @@ if mode.startswith("group"):
     words = c.c_void_p * 3
     root = words.in_dll(lib, "anchor")
     start = c.addressof(root)
-    order = (48, 24) if sys.argv[3] == "reverse" else (24, 48)
-    m, n = (start+off for off in order)
+    m, n = start+24, start+48
     ok = (list(root) == [m, f, b] and list(words.from_address(m)) == [f-8, b+8, n]
           and list(words.from_address(n)) == [f+8, b, m])
 elif mode == "reordered":
@@ -103,15 +102,14 @@ def check(ref, bald, driver, retain, reverse, mode, moved):
         inputs = [mode+".o"]
     args = ["--flavor", driver, "--gc-sections", retain, *inputs, *libs,
             "-shared", "--hash-style=both", "-soname", "out.so"]
-    # The comparison does not depend on where a section is. Like LLD, Bald orders members that
-    # arrive together as they lie in the archives, unless it reports why it extracts them.
+    # The root reaches node before branch, even though branch.a comes first.
+    # Reporting the extraction must preserve that order.
     own = [*(["--section-start=.data=0x7000"] if moved else []), *(["--why-extract=why"] if report else [])]
-    for command, out, swap in [([bald, *args, *own], Path("native.so"), grouped and driver == "ld.lld" and not report),
-                               ([ref, *args], Path("lean.so"), False)]:
+    for command, out in [([bald, *args, *own], Path("native.so")), ([ref, *args], Path("lean.so"))]:
         run(*command, "-o", out)
         compare_file(ref, out, *args)
         actual = run("env", "-i", "LD_LIBRARY_PATH=.", sys.executable, "-c", OBSERVE,
-                     "./"+out.name, mode, "reverse" if swap else "forward")
+                     "./"+out.name, mode)
         require(actual.strip() == f"{40 if reverse else 17} 2 True", (out, args, actual))
         if not moved and not reverse:
             damaged(ref, out, args)
