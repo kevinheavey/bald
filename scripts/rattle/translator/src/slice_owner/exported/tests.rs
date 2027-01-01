@@ -2,6 +2,7 @@ mod differential;
 mod pattern_core;
 mod public_driver;
 mod standalone;
+mod storage;
 use super::*;
 use crate::graph;
 
