@@ -26,7 +26,7 @@ impl Route {
     // own concrete methods can use the slice value directly. Do not
     // give a contract to an abstract trait method by assuming the
     // receiver is a slice.
-    pub fn view_clauses(&self, text: &str) -> Result<String> {
+    pub fn view_clauses(&self, text: &str, expected: usize) -> Result<String> {
         let mut edits = vec![];
         for item in syn::parse_file(text)?.items {
             let Item::Impl(i) = item else { continue };
@@ -41,7 +41,7 @@ impl Route {
                 let claim = if name == &self.project {
                     "ensures { result.now ≡ self.now }"
                 } else if name == &self.unchecked && f.sig.unsafety.is_some() {
-                    "requires { IsUtf8 self.now }"
+                    "requires { IsUtf8 self.now } ensures { result.now ≡ self.now }"
                 } else if name == &self.text {
                     "ensures { elim result [ Borrowed _ ↦ IsUtf8 self.now | Owned _ ↦ ⊤ ] }"
                 } else {
@@ -50,7 +50,7 @@ impl Route {
                 edits.push((f.block.brace_token.span.open().byte_range().start, format!(" {claim} ")));
             }
         }
-        insert(text, "ghost { from Rattle.std.types use Borrowed, Owned };\n", edits, 3)
+        insert(text, "ghost { from Rattle.std.types use Borrowed, Owned };\n", edits, expected)
     }
 
     pub fn owner_clauses(&self, text: &str) -> Result<String> {
@@ -71,7 +71,7 @@ impl Route {
                         } else if name == &self.take {
                             "ensures { result ≡ rattle_bytes self }"
                         } else if name == &self.cast && m.sig.unsafety.is_some() {
-                            "requires { IsUtf8 (rattle_bytes self) }"
+                            "requires { IsUtf8 (rattle_bytes self) } ensures { result ≡ rattle_bytes self }"
                         } else {
                             continue;
                         };

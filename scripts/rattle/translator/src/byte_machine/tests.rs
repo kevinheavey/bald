@@ -276,7 +276,7 @@ fn check_decoder(permuted: bool) -> Result<()> {
     Ok(())
 }
 
-fn reject_edit(root: &Path, label: &str, file: &str, from: &str, to: &str) -> Result<String> {
+pub(super) fn reject_edit(root: &Path, label: &str, file: &str, from: &str, to: &str) -> Result<String> {
     let positive = root.join(label.trim_start_matches("//"));
     let base = fs::read_to_string(positive.join(file))?;
     assert_eq!(base.matches(from).count(), 1);

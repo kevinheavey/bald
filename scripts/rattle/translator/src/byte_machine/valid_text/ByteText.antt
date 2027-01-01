@@ -8,8 +8,10 @@ from Rattle.std.types use Owned, Borrowed
 from Rattle.@crate@.crate.needs use
     @slices@-@shared@-returns-goal,
     @slices@-@raw_str@-from_utf8_unchecked-requires-goal,
+    @slices@-@raw_str@-returns-goal,
     @slices@-@lossy_str@-returns-goal,
     @vectors@-@raw_string@-from_utf8_unchecked-requires-goal,
+    @vectors@-@raw_string@-returns-goal,
     @vectors@-@checked_string@-@raw_string@-requires-goal,
     @vectors@-@lossy_string@-@raw_string@-requires-goal,
     @concrete@-@vec_ref@-returns-goal,
@@ -20,6 +22,9 @@ pub @slices@-@shared@-returns {𝓁} : @slices@-@shared@-returns-goal {𝓁}
 
 pub @slices@-@raw_str@-from_utf8_unchecked-requires {𝓁} : @slices@-@raw_str@-from_utf8_unchecked-requires-goal {𝓁}
 @slices@-@raw_str@-from_utf8_unchecked-requires k = subst IsUtf8 (sym k.@shared@.ensures.value) k.requires
+
+pub @slices@-@raw_str@-returns {𝓁} : @slices@-@raw_str@-returns-goal {𝓁}
+@slices@-@raw_str@-returns k = k.from_utf8_unchecked.ensures.value ∙ k.@shared@.ensures.value
 
 pub @slices@-@lossy_str@-returns {𝓁} : @slices@-@lossy_str@-returns-goal {𝓁}
 @slices@-@lossy_str@-returns k =
@@ -36,6 +41,9 @@ pub @slices@-@lossy_str@-returns {𝓁} : @slices@-@lossy_str@-returns-goal {�
 
 pub @vectors@-@raw_string@-from_utf8_unchecked-requires {𝓁} : @extra@@vectors@-@raw_string@-from_utf8_unchecked-requires-goal {𝓁}
 @vectors@-@raw_string@-from_utf8_unchecked-requires _ k = subst IsUtf8 (sym k.@vec_move@.ensures.value) k.requires
+
+pub @vectors@-@raw_string@-returns {𝓁} : @extra@@vectors@-@raw_string@-returns-goal {𝓁}
+@vectors@-@raw_string@-returns _ k = k.from_utf8_unchecked.ensures.value ∙ k.@vec_move@.ensures.value
 
 pub @vectors@-@checked_string@-@raw_string@-requires {𝓁} : @extra@@vectors@-@checked_string@-@raw_string@-requires-goal {𝓁}
 @vectors@-@checked_string@-@raw_string@-requires _ k =

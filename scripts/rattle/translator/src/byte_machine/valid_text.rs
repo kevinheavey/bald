@@ -90,7 +90,7 @@ pub(super) fn prepare(
     let actual = identify(copy, &validator, [(&slice, &x), (&vector, &y)], &observed, casts)?;
     ensure!(actual.as_ref() == Some(&route), "changed vector transfer after cfg selection");
     let modules = [
-        Module { file: route.slice.clone(), before: xs, annotated: route.view_clauses(&x)?, projected: x },
+        Module { file: route.slice.clone(), before: xs, annotated: route.view_clauses(&x, 3)?, projected: x },
         Module { file: route.vector.clone(), before: ys, annotated: route.owner_clauses(&y)?, projected: y },
     ];
     Ok(Some(Checked { route, modules }))

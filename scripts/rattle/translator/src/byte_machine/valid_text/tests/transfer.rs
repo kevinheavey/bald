@@ -1,0 +1,239 @@
+//! Isolate seven generated goals from the selected library. Only tests
+//! use this reduced interface. In particular the unsized trait's generic
+//! default and the optimized UTF-8 scanner stay in the full package.
+use super::*;
+use crate::{byte_machine, emit, graph};
+use std::collections::BTreeMap;
+use syn::spanned::Spanned;
+use syn::{ImplItem, Item, TraitItem};
+
+fn selected(tmp: &Path) -> Result<Checked> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let key = "bstr@1.13.1";
+    let g = graph::load(repo, &[key.into()], false, &["--release".into()])?;
+    let id = graph::root_key(&g, key)?;
+    let p = &g[&id];
+    let r = Resolver::new(&g)?;
+    let src = &tmp.join("full");
+    emit::copy(&p.src, src)?;
+    r.supply_tests(&id, p)?;
+    let observe = || r.discover(&id, p, src);
+    let edit = crate::slice_owner::apply(src, &id, p, &r, &observe()?)?.context("missing public byte views")?;
+    crate::borrow_input::apply(src, &id, p, &r, &observe()?, &[edit])?.context("missing byte arguments")?;
+    crate::defaults::apply(src, &id, p, &r, &observe()?)?;
+    let plan = byte_machine::check(src, &id, p, &r, &observe()?)?.context("missing machine")?;
+    plan.valid_text.context("missing byte transfer contracts")
+}
+
+// Copy the actual method bodies, declarations, private seals and impls.
+// Only the slice method is made required. Its concrete implementation was
+// already emitted by the default-method pass for the unsized implementor.
+fn subset(module: &Module, tr: &str, names: &[&str], view: bool) -> Result<String> {
+    let mut text = if view { "use core::str;\n".to_owned() } else { String::new() };
+    let mut seen = (0, 0);
+    let needed = |name: &syn::Ident| names.iter().any(|s| name == s);
+    let source = &module.projected;
+    let literal = |span: proc_macro2::Span| &source[span.byte_range()];
+    for item in syn::parse_file(source)?.items {
+        match item {
+            Item::Mod(m) if m.ident == "private" => text.push_str(literal(m.span())),
+            Item::Trait(t) if t.ident == tr => {
+                text.push_str(&source[t.vis.span().byte_range().start..t.brace_token.span.open().byte_range().end]);
+                for m in &t.items {
+                    let TraitItem::Fn(f) = m else { continue };
+                    if !needed(&f.sig.ident) {
+                        continue;
+                    }
+                    if view && f.default.is_some() {
+                        text.push_str(literal(f.sig.span()));
+                        text.push(';');
+                    } else {
+                        text.push_str(literal(m.span()));
+                    }
+                    text.push('\n');
+                    seen.0 += 1;
+                }
+                text.push('}');
+            }
+            Item::Impl(i) if literal(i.self_ty.span()) == if view { "[u8]" } else { "Vec<u8>" } => {
+                let Some((_, path, _)) = &i.trait_ else { continue };
+                if path.is_ident(tr) {
+                    text.push_str(
+                        &source[i.impl_token.span.byte_range().start..i.brace_token.span.open().byte_range().end],
+                    );
+                    for m in &i.items {
+                        if matches!(m,ImplItem::Fn(f) if needed(&f.sig.ident)) {
+                            text.push_str(literal(m.span()));
+                            text.push('\n');
+                            seen.1 += 1;
+                        }
+                    }
+                    text.push('}');
+                } else if literal(path.span()) == "private::Sealed" {
+                    text.push_str(literal(i.span()));
+                }
+            }
+            _ => continue,
+        }
+        text.push('\n');
+    }
+    ensure!(seen == (names.len(), 2), "incorrect selection for {tr}: {seen:?}");
+    Ok(text)
+}
+
+fn proof(r: &Route) -> Result<String> {
+    // Only String is carried by these seven goals. The other owner
+    // contracts belong to the rest of the vector trait.
+    let mut local = r.clone();
+    local.hidden = "string".to_owned();
+    let generated = local.proof()?.replace("@crate@", "octets");
+    let (head, defs) = generated.split_once("\n\n").context("missing proof declarations")?;
+    let mut keep = String::new();
+    let excluded = [
+        format!("{}-{}-", r.slices, r.text),
+        format!("{}-{}-", r.vectors, r.checked),
+        format!("{}-{}-", r.vectors, r.lossy),
+    ];
+    let omit = |s: &str| excluded.iter().any(|prefix| s.contains(prefix));
+    for line in head.lines() {
+        if !omit(line) && !line.contains(".specs.ByteMachine use") {
+            keep.push_str(line);
+            keep.push('\n');
+        }
+    }
+    for body in defs.split("\n\n") {
+        if !omit(body) {
+            keep.push('\n');
+            keep.push_str(body);
+            keep.push('\n');
+        }
+    }
+    ensure!(
+        keep.lines().filter(|l| l.starts_with("pub ")).count() == 7 && !keep.contains('@'),
+        "missing transfer proof"
+    );
+    Ok(keep)
+}
+
+// Independent callers for the two unsafe operations. The stock library
+// supplies the guard and the only facts about its result.
+const CLIENTS: &str = r#"
+mod ext_slice;
+mod ext_vec;
+pub use ext_slice::ByteSlice;
+pub use ext_vec::ByteVec;
+
+pub fn read(bytes: &[u8]) -> Option<&str> {
+    match core::str::from_utf8(bytes) {
+        Ok(_) => Some(unsafe { bytes.to_str_unchecked() }),
+        Err(_) => None,
+    }
+}
+
+pub fn take(bytes: Vec<u8>) -> Result<String, Vec<u8>> {
+    match core::str::from_utf8(&bytes) {
+        Ok(_) => Ok(unsafe { bytes.into_string_unchecked() }),
+        Err(_) => Err(bytes),
+    }
+}
+"#;
+
+fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package, String)> {
+    let checked = selected(tmp)?;
+    let r = &checked.route;
+    let [view, owner] = &checked.modules;
+    let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], true)?;
+    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &r.take, &r.cast], false)?;
+    let p = Package { src: tmp.join("src"), edition: "2021".to_owned(), ..Default::default() };
+    fs::create_dir(&p.src)?;
+    fs::write(p.src.join("lib.rs"), CLIENTS)?;
+    fs::write(p.src.join(&view.file), &slice)?;
+    fs::write(p.src.join(&owner.file), &vector)?;
+    let (label, _) = emit::generate(root, "octets", &p, &BTreeMap::new(), resolver)?;
+    let base = root.join(label.trim_start_matches("//"));
+    let stage = tempfile::tempdir_in(root)?;
+    fs::copy(base.join("BUILD.bazel"), stage.path().join("BUILD.bazel"))?;
+    let src = stage.path().join("src");
+    fs::create_dir(&src)?;
+    fs::write(src.join("lib.rs"), CLIENTS)?;
+    fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2)?)?;
+    fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector)?)?;
+    let proofs = stage.path().join("proofs");
+    fs::create_dir(&proofs)?;
+    fs::create_dir(stage.path().join("specs"))?;
+    fs::write(proofs.join("ByteText.antt"), proof(r)?)?;
+    fs::write(proofs.join("Clients.antt"), include_str!("Clients.antt"))?;
+    crate::contracts::index(stage.path(), "octets")?;
+    Ok((p, emit::publish(root, "octets", stage)?))
+}
+
+#[test]
+#[ignore = "strict stock verdict for selected byte transfers and guarded callers"]
+fn strict_transfers() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = Graph::new();
+    let resolver = Resolver::new(&g)?;
+    let (p, label) = isolate(&root, tmp.path(), &resolver)?;
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/byte_valid_text.rs");
+    eprintln!("strict transfer library {label}");
+    crate::compare::run_units(
+        &root,
+        &[("octets".into(), &p, &label)],
+        &driver,
+        Default::default(),
+        tmp.path(),
+        &resolver,
+    )?;
+    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
+    let client = report["client_label"].as_str().context("missing transfer driver")?;
+    let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
+    ensure!(
+        report["matched"] == true
+            && report["runs"]["rattle"][0]["stdout"]["newlines"] == 65793
+            && !exe.with_extension("unproved").try_exists()?
+            && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
+        "missing strict byte transfer verdict"
+    );
+    eprintln!("strict transfer verdict {client}");
+    Ok(())
+}
+
+// Never execute these clients. Both are valid Rust, but proving safety
+// for a proper subslice cannot license converting the entire allocation.
+#[test]
+#[ignore = "stock proofs must reject validation of a different range"]
+fn reject_partial_validation() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = Graph::new();
+    let resolver = Resolver::new(&g)?;
+    let (_, label) = isolate(&root, tmp.path(), &resolver)?;
+    let clients = include_str!("Clients.antt");
+    for (guard, obligation) in [
+        ("from_utf8(bytes)", "read-to_str_unchecked-requires"),
+        ("from_utf8(&bytes)", "take-into_string_unchecked-requires"),
+    ] {
+        let log = byte_machine::tests::reject_edit(&root, &label, "src/lib.rs", guard, "from_utf8(&bytes[..0])")?;
+        let expected = format!("pub {obligation} ");
+        let failure = log
+            .lines()
+            .filter_map(|line| {
+                let (_, rest) = line.split_once("/proofs/Clients.antt:")?;
+                rest.split_once(':')?.0.parse::<usize>().ok()
+            })
+            .any(|n| {
+                clients
+                    .lines()
+                    .take(n)
+                    .filter(|l| l.starts_with("pub "))
+                    .last()
+                    .is_some_and(|l| l.starts_with(&expected))
+            });
+        ensure!(
+            failure && log.contains("k.checked_subslice.result.now") && log.lines().any(|l| l == "found 1 error"),
+            "incorrect {obligation} failure: {log}"
+        );
+    }
+    Ok(())
+}

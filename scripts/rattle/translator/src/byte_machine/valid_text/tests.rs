@@ -1,5 +1,6 @@
 use super::*;
 use crate::graph::Graph;
+mod transfer;
 
 fn project(p: &Package, r: &Resolver<'_>, source: &str) -> Result<Option<String>> {
     let Some(groups) = Conditions::collect(&syn::parse_file(source)?) else { return Ok(None) };
