@@ -627,3 +627,75 @@ fn unavailable_dev_dependency_is_limited_to_the_original_test_graph() -> Result<
     assert!(generate(&p).is_err());
     Ok(())
 }
+
+// A one-name call to a translated script selector uses array::IntoIter.
+// Check the remaining sequence after both kinds of short-circuit.
+#[test]
+#[ignore = "requires strict stock Rattle and a Rust executable comparison"]
+fn arrays_of_borrowed_names() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (root, _) = crate::staging::workspace()?;
+    let p = fixture(
+        tmp.path(),
+        r#"
+// A pair of local overrides enables method forwarding for generic callers.
+pub struct Empty;
+impl Iterator for Empty {
+    type Item = u8;
+    fn next(&mut self) -> Option<u8> { None }
+    fn all<P: FnMut(u8)->bool>(&mut self, _f:P) -> bool { true }
+}
+impl DoubleEndedIterator for Empty {
+    fn next_back(&mut self) -> Option<u8> { None }
+    fn rfind<P: FnMut(&u8)->bool>(&mut self, _f:P) -> Option<u8> { None }
+}
+pub fn names<'a>(mut it: impl Iterator<Item=&'a [u8]>) -> (bool,usize) {
+    let ok = it.all(|s| s.starts_with(b"."));
+    (ok, it.next().map_or(0, |s| s.len()))
+}
+pub fn suffix<'a>(mut it:impl DoubleEndedIterator<Item=&'a [u8]>) -> usize {
+    let _ = it.rfind(|s| s.ends_with(b"b"));
+    it.next_back().map_or(0,|s| s.len())
+}
+"#,
+    )?;
+    let graph = Graph::from([("bucket".into(), p)]);
+    let r = Resolver::new(&graph)?;
+    let p = &graph["bucket"];
+    let (label, _) = emit::generate(&root, "bucket", p, &BTreeMap::new(), &r)?;
+    let stage = root.join(label.trim_start_matches("//"));
+    let code = fs::read_to_string(stage.join("src/lib.rs"))?;
+    ensure!(code.contains("it.__bald_all(") && code.contains("it.__bald_rfind("), "missing iterator forwarding");
+    let main = tmp.path().join("main.rs");
+    fs::write(
+        &main,
+        r#"
+fn main(){
+    let good:&[u8]=b".a";
+    let bad:&[u8]=b"\xffb";
+    let tail:&[u8]=b".end";
+    assert!(bucket::names([good].into_iter()).0);
+    assert!(!bucket::names([bad].into_iter()).0);
+    let empty:[&[u8];0]=[];
+    assert!(bucket::names(empty.into_iter()).0);
+    let (ok,n)=bucket::names([good,bad,tail].into_iter());
+    assert!(!ok);
+    assert_eq!(n,4);
+    let m=bucket::suffix([good,bad,tail].into_iter());
+    assert_eq!(m,2);
+    println!("{n} {m}");
+}
+"#,
+    )?;
+    crate::compare::run_units(&root, &[("bucket".into(), p, &label)], &main, Default::default(), tmp.path(), &r)?;
+    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
+    let client = report["client_label"].as_str().context("missing array client")?;
+    let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
+    ensure!(
+        report["matched"] == true
+            && !exe.with_extension("unproved").try_exists()?
+            && report["executables"]["rattle"]["sha256"] == crate::reports::digest(&exe.with_extension("verdict"))?,
+        "missing strict array verdict"
+    );
+    Ok(())
+}

@@ -83,5 +83,7 @@ impl<T,F> ForwardIterator for core::iter::FilterMap<core::slice::Iter<'_, T>, F>
 impl<T,F> ForwardDoubleEndedIterator for core::iter::FilterMap<core::slice::Iter<'_, T>, F> where Self: DoubleEndedIterator {}
 impl<T> ForwardIterator for core::slice::IterMut<'_, T> {}
 impl<T> ForwardDoubleEndedIterator for core::slice::IterMut<'_, T> {}
+impl<T, const N: usize> ForwardIterator for core::array::IntoIter<T, N> {}
+impl<T, const N: usize> ForwardDoubleEndedIterator for core::array::IntoIter<T, N> {}
 impl<T> ForwardIterator for alloc::vec::IntoIter<T> {}
 impl<T> ForwardDoubleEndedIterator for alloc::vec::IntoIter<T> {}
