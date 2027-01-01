@@ -295,3 +295,23 @@ pub extern "C" fn shards_block(enter: bool) {
     }
     assert_eq!(rayon::in_blocking_section(), enter);
 }
+
+// Parallel word and record swapping in the ELF byte-order helper. As
+// with the decoders, every output sub-slice belongs to one callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn shards_swap(
+    dst: *mut u8,
+    len: usize,
+    width: usize,
+    context: usize,
+    job: extern "C" fn(usize, usize, usize, usize) -> u64,
+) {
+    let bytes = unsafe { std::slice::from_raw_parts_mut(dst, len) };
+    schedule(|par, session| {
+        par.chunks_mut(bytes, width).enumerate().for_each(|(index, chunk)| {
+            let value = session
+                .record(chunk.len(), || job(context, index, chunk.as_mut_ptr().expose_provenance(), chunk.len()));
+            assert_eq!(value, 1);
+        });
+    })
+}

@@ -1,10 +1,10 @@
 {
-  "abi_and_contracts": "6c11a552072f43118e3f97f6d52258792b096aa3cc5715c8b8ca07e01f7a6096",
+  "abi_and_contracts": "ccb333d83c186c3d18a6a3115dd1e67be217f39a86d4b5dabc355a62a8fcb378",
   "build_sha256": "ce658cfc5d147f9d8fe8eb1f4172fed75d49d903341184ec0767dda7dace39a9",
   "cargo_lock": "95be2e4c37534690e7d6ee4ad5c17ea710e7aa57a588e07d9bded130c17673fb",
   "cargo_sources": "25b0c5b1c42e3a0cd618263ff4b94b2ae4583458734d3647b1f069131d83177f",
-  "client_sha256": "2499a8249c7578d6eecb13fb0227dea3a9b288af828a8f4298e5fa12e7b98d8d",
-  "host_sha256": "bcf9e43e91380e0aff2be6e026e20aec4226a25bb9dd10ce145c04330cfa148d",
+  "client_sha256": "af0815970a98b3af41def7561c3ae87dd2c5ee97eda9ed9838fd938acc254611",
+  "host_sha256": "7b45e13362493be5ed9f31b8a73c5db8179c54ba970dcf6add02866b75c6e250",
   "imports": [
     "close_pool",
     "encode_shards",
@@ -14,8 +14,9 @@
     "open_pool",
     "pool_width",
     "read_pair",
-    "read_trace"
+    "read_trace",
+    "swap_chunks"
   ],
-  "shim_sha256": "29b0ad342cec1a0516e2a0c8b501fbaf16f246a8bc2f21e2d01a2e6f3c67e620",
+  "shim_sha256": "bcb56d1f83996d8facb821f0923bd8ae309b1a8be2142aabf53db13a151bee1a",
   "target": "x86_64-unknown-linux-gnu"
 }

@@ -14,6 +14,13 @@ unsafe extern "C" {
     ) -> usize;
     fn shards_pair(context: usize, job: extern "C" fn(usize, usize) -> u64);
     fn shards_block(enter: bool);
+    fn shards_swap(
+        dst: *mut u8,
+        len: usize,
+        width: usize,
+        context: usize,
+        job: extern "C" fn(usize, usize, usize, usize) -> u64,
+    );
     fn shards_encode(
         src: *const u8,
         len: usize,
@@ -115,4 +122,14 @@ pub fn read_pair(context: usize, job: extern "C" fn(usize, usize) -> u64) {
 
 pub fn mark_blocking(enter: bool) {
     unsafe { shards_block(enter) }
+}
+
+pub fn swap_chunks(
+    bytes: &mut [u8],
+    width: usize,
+    context: usize,
+    job: extern "C" fn(usize, usize, usize, usize) -> u64,
+) {
+    assert!(width > 0);
+    unsafe { shards_swap(bytes.as_mut_ptr(), bytes.len(), width, context, job) }
 }

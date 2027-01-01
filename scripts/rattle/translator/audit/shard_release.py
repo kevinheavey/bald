@@ -9,6 +9,7 @@ import subprocess
 import application
 import bridge
 import compression
+import elf32_source
 import memchr_release
 import native_compression
 import native_release
@@ -28,7 +29,8 @@ ROOTS = ["bald-input-decompress", "bald-input-elf32", "bald-debug-compress"]
 EXTRA = ["bytemuck", "twox-hash", "linux-raw-sys", "nix", "rustix", "bald-par", "rayon"]
 CRATES = [
     "bald_input_decompress", "bald_input_elf32", "bald_input_storage", "bald_error", "bald_debug_compress",
-    "adler2", "rustc_hash",
+    "adler2", "rustc_hash", "bald_error_core", "bald_elf_arm_pc", "bald_elf_i386",
+    "bald_elf_sh4", "bald_elf_loongarch", "bytemuck",
     "bald_elf_abi", "bald_elf_types", "bald_binary_read", "bald_par", "rayon",
     "memchr", "zlib_rs", "zstd_safe", "ruzstd", "libdeflater", "miniz_oxide", "anyhow",
 ]
@@ -289,6 +291,8 @@ def client(root, required, labels, focused):
     spec.write_text(rules.replace(marker, f"    deps = {deps},"))
     (root / "src").mkdir()
     source = final_accessors(focused)
+    if "bald_elf_abi" in labels:
+        source = elf32_source.packed(source, REPO)
     (root / "src/main.rt").write_text(header + source)
     # Give the local record and endian projection its own ordinary
     # theorem build, independent of the callback and foreign codecs.
@@ -320,15 +324,15 @@ def client(root, required, labels, focused):
                 [("libdeflater", 15), ("zstd_safe", 57), ("zlib_rs", 14), ("ruzstd", 16)]}
     focus = f"//{root.name}:shards_checked"
     if (any(diagnostic.get(key) != count for key, count in expected.items())
-            or diagnostic.get(focus) != 11 or actions[focus]["unresolved_names"]):
+            or diagnostic.get(focus) != 13 or actions[focus]["unresolved_names"]):
         raise ValueError(("review theorem failures", diagnostic))
     start = check.stderr.index("Checking the theorem of " + focus + " failed:")
-    messages = check.stderr[start:].split("found 11 errors", 1)[0]
+    messages = check.stderr[start:].split("found 13 errors", 1)[0]
     direct = Counter(line for line in messages.splitlines() if line.startswith("error:"))
     if direct != Counter({
-        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 7,
+        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 8,
         "error: no proof can be generated yet for a pointer to a function that needs `T` or its bounds to last; "
-        "add a bound like `T: 'static`": 4,
+        "add a bound like `T: 'static`": 5,
     }):
         raise ValueError(("review callback diagnostics", direct))
     print("theorems refused", json.dumps(diagnostic, sort_keys=True), flush=True)

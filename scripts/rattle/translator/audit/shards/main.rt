@@ -445,3 +445,26 @@ impl<F> Filtered<'_, F> {
 fn paired<T: Send>(par: &bald_par::Par, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
     select_ordered(par.source, &[], |_, i| Some(job(i)))
 }
+
+// The same synchronous callback shape applies to a mutable chunk. The
+// worker only swaps its own bytes, and the caller retains the allocation.
+fn swap_chunk<F>(ctx: usize, _: usize, address: usize, len: usize) -> u64
+where
+    F: Fn(&mut [u8]) + Send + Sync,
+{
+    unsafe {
+        let job = &*(ctx as *const F);
+        job(core::slice::from_raw_parts_mut(address as *mut u8, len))
+    }
+    1
+}
+
+impl Chunks<'_, '_> {
+    fn for_each<F>(self, job: F)
+    where
+        F: Fn(&mut [u8]) + Send + Sync,
+    {
+        let work = Encoder { environment: &job as *const F as usize, apply: swap_chunk::<F> };
+        swap_chunks(self.out, self.width, &work as *const Encoder as usize, encode_callback);
+    }
+}

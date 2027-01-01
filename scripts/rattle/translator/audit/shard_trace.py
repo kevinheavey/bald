@@ -84,3 +84,29 @@ def trace(work, gdb, programs, encoder, frames):
             "shards::sharded_zstd": 1, "zstd_sys::ZSTD_decompress::adapter": count,
             "ruzstd::decoding::frame_decoder::impl-FrameDecoder::decode_all": fallbacks,
         })
+
+
+def widening(work, gdb, guest, records):
+    # The pair is (implicit ARM addends read, full decodes). For an
+    # explicit PowerPC RELA there is no target read during widening.
+    expected = {
+        "addends-40-be-zlib-0": (7, 1),
+        "keep-40-be-zlib": (0, 0),
+        "read-40-be-zlib-1": (7, 2),
+        "read-20-be-zlib-1": (0, 1),
+        "read-40-le-zstd-0": (7, 2),
+    }
+    for case in records:
+        if case.name not in expected:
+            continue
+        reads, decodes = expected.pop(case.name)
+        native = ("zstd_sys::ZSTD_decompress::adapter" if "zstd" in case.name
+                  else "libdeflate_sys::libdeflate_zlib_decompress::adapter")
+        observe(work, gdb, "rattle_unproved", guest, case, {
+            "shards::widening::bald_elf_arm::encode::read": reads,
+            "shards::sections::parse_for_link": int(case.op == 19),
+            "shards::widening::bald_input_be64::keeps": int(case.op == 20),
+            native: decodes,
+        })
+    if expected:
+        raise ValueError(("missing ELF32 control", expected))

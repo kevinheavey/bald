@@ -515,6 +515,20 @@ The [section tests](audit/section_cases.py) exercise the source of [`parse_for_l
 
 `--gdb PROGRAM` optionally traces specific symbols outside the timings. `--bench` optionally measures median throughput, CPU time and peak RSS with untimed warmups, six interleaved trials and affinity restricted to one, two or four CPUs. Each measured process opens a pool, decodes the same input eight times or encodes it four times, joins its threads and writes one output. The parent checks the output of each process. The two-member BFD workload uses the extracted Rust member loop. The other Cargo measurements call the public Rust `inflate_in`, `zlib` or `zstd` directly.
 
+### Widening compressed ELF32 input
+
+The [image audit](audit/elf32_cases.py) also needs Clang with x86, ARM and PowerPC targets, LLVM objcopy and GNU objcopy. Keep the shell variables above. Save the codec report **before** starting this larger reach. The full closure currently has independent failures. Use the completed report directory printed at the start of that command. The [dependency check](audit/elf32_source.py) requires a validated release capture and successful MIR for the exact record libraries and their target dependencies.
+
+```sh
+./run reach bald bald-input-decompress bald-input-elf32 bald-debug-compress --release
+python3 -B audit/test_elf32.py
+python3 -B audit/shards.py --elf32 FULL_REACH_DIR --gdb gdb "$codec" "$miniz" "$memchr" "$deflate" "$zstd" "$ruzstd" "$records" "$table"
+```
+
+The Cargo reference calls `transcode` and `transcode_summary` with the real storage owner. The focused client keeps the widening, byte swapping, summary selection, alias detection, REL and RELA planning and target inflation logic. Generated packed record constructors store the same integer fields. The driver returns the copied image in a vector, or passes its table directly to `parse_for_link`. It excludes non-summary relocatable objects of at least 256 KiB that could require a Linux mapping, and requires the actual placement plan to request no splice. Large executable images still run parallel byte swaps, section groups, decoder jobs and relocation decoding across shard boundaries.
+
+[Fixtures](audit/elf32_files.py) include compiler-generated little- and big-endian debug records, both modern encodings, GNU legacy sections and native x86-64 ELF64 controls. Check the original and widened bytes, actual addends including SH-4 and Thumb instructions, diagnostics, summary disposition, both policies on concatenated members, cache reads and word chunk lengths. The complete image and each diagnostic are compared even when an independent oracle checks only selected fields. An unproved callback executable remains separate from the record reader theorem.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) requires totality for every pair of 32-bit inputs and every 64-bit length. When all four halves are below 65521 it specifies the two modular sums and their packing. The [proof](audit/adler_combine/Lib.antt) checks the reductions, carries and bit operations. The audit requires a strict executable verdict, rejects a one-bit change to the final shift and requires byte-identical code on restoration. It also compares the checked executable twice against locked release Rust, including noncanonical inputs and split streams. This particular verdict covers combination alone.

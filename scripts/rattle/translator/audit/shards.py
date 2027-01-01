@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import zlib
 
+import elf32_cases
+import elf32_source
 import measure
 import section_cases
 import shard_cases as cases
@@ -49,7 +51,7 @@ def compare(work, programs, samples, category):
                                           result.stdout[:256], result.stderr[:1024]))
                     if name != "cargo":
                         peak = case.trace(result.stdout)
-                        if case.jobs in ("complete", "groups"):
+                        if case.jobs in ("complete", "groups", "swap"):
                             key = f"{name}/codec-{case.codec}/{case.threads}"
                             peaks[key] = max(peak, peaks.get(key, 0))
                     reply = (folder / "reply.bin").read_bytes()
@@ -63,9 +65,9 @@ def compare(work, programs, samples, category):
                     elif (reply, output) != reference:
                         raise ValueError((case.name, name, "changed result", reply[:300], reference[0][:300],
                                           sha256(output).hexdigest(), sha256(reference[1]).hexdigest()))
-    if category in ("parallel", "encoding", "grouped"):
+    if category in ("parallel", "encoding", "grouped", "elf-layout"):
         for name in ("rattle_unproved", "rust_abi"):
-            for codec in ((0,) if category == "grouped" else (1, 2)):
+            for codec in ((0,) if category in ("grouped", "elf-layout") else (1, 2)):
                 if peaks.get(f"{name}/codec-{codec}/4", 0) < 2:
                     raise ValueError(("no concurrent worker evidence", name, codec, peaks))
     if not names:
@@ -142,11 +144,20 @@ def bench(work, encoder, programs, frames):
             time_case(work, monitor, programs, writer, iterations=4, repeats=6)
 
 
-def run(reports, benchmark=False, gdb=None):
-    stamp = tree_hash(release.CASE)
-    required = release.selected(reports[0])
+def sources(reports, required, elf32):
     labels, endian = release.dependencies(reports, required)
     original, focused = release.sources(endian)
+    if elf32 is not None:
+        labels.update(elf32_source.inputs(elf32, required))
+        original, focused = elf32_source.extend(original, focused, release.REPO)
+    return labels, original, focused
+
+
+def run(reports, benchmark=False, gdb=None, elf32=None):
+    inputs = [release.CASE] + ([elf32_source.CASE] if elf32 is not None else [])
+    stamps = {path: tree_hash(path) for path in inputs}
+    required = release.selected(reports[0])
+    labels, original, focused = sources(reports, required, elf32)
     print("clients", sha256(original.encode()).hexdigest(), sha256(focused.encode()).hexdigest(), flush=True)
     with (tempfile.TemporaryDirectory() as tmp,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="shards_") as dst):
@@ -169,13 +180,22 @@ def run(reports, benchmark=False, gdb=None):
         compare(work, programs, section_cases.errors(), "invalid-objects")
         compare(work, programs, section_cases.grouped(encoder, work, frames), "grouped")
         compare(work, programs, section_cases.overlap(frames), "overlap")
+        if elf32 is not None:
+            compare(work, programs, elf32_cases.compiler_inputs(work, frames), "elf-objects")
+            compare(work, programs, elf32_cases.records(frames), "elf-addends")
+            compare(work, programs, elf32_cases.invalid(), "elf-invalid")
+            compare(work, programs, elf32_cases.large(), "elf-layout")
+            compare(work, programs, elf32_cases.parallel(encoder, work, frames), "elf-parallel")
         if gdb:
             shard_trace.trace(work, gdb, programs, encoder, frames)
+            if elf32 is not None:
+                shard_trace.widening(work, gdb, guest, elf32_cases.records(frames))
         if benchmark:
             bench(work, encoder, programs, frames)
         if (hashes != {n: measure.digest(f) for n, f in apps.items()} or tree_hash(root) != host
-                or tree_hash(release.CASE) != stamp or release.dependencies(reports, required) != (labels, endian)
-                or release.sources(endian) != (original, focused) or release.selected(reports[0]) != required):
+                or {path: tree_hash(path) for path in inputs} != stamps
+                or sources(reports, required, elf32) != (labels, original, focused)
+                or release.selected(reports[0]) != required):
             raise ValueError("inputs changed during comparison")
     print("matched Original Rust, Rust ABI control and unproved Rattle, twice", flush=True)
 
@@ -186,5 +206,7 @@ if __name__ == "__main__":
     parser.add_argument("reports", nargs=8, type=Path,
                         help="zlib reach, miniz, memchr, libdeflater, zstd-safe, ruzstd, binary-read and rustc-hash")
     parser.add_argument("--gdb", metavar="PROGRAM", help="also count optimized calls with GNU gdb")
+    parser.add_argument("--elf32", type=Path, help="also use ELF libraries from the full compression reach report")
     opt = parser.parse_args()
-    run([p.resolve(strict=True) for p in opt.reports], opt.bench, opt.gdb)
+    run([p.resolve(strict=True) for p in opt.reports], opt.bench, opt.gdb,
+        opt.elf32.resolve(strict=True) if opt.elf32 else None)
