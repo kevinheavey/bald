@@ -443,8 +443,14 @@ impl<'a> Resolver<'a> {
         let tmp = self.dir.path();
         configure_cargo(c, p);
         self.host_tools(c, p, true)?;
-        c.args(["--edition", &p.edition, "--target", TARGET, "--crate-name", id, "--crate-type=lib"])
-            .arg(src.join("lib.rs"))
+        let (kind, source) = if p.binaries.is_empty() {
+            ("--crate-type=lib", "lib.rs")
+        } else {
+            ensure!(p.binaries.len() == 1 && p.binaries.contains(&p.src.join("main.rs")), "unsupported binary target");
+            ("--crate-type=bin", "main.rs")
+        };
+        c.args(["--edition", &p.edition, "--target", TARGET, "--crate-name", id, kind])
+            .arg(src.join(source))
             .arg("-L")
             .arg(format!("dependency={}", tmp.display()));
         for dep in &p.deps {
@@ -456,6 +462,15 @@ impl<'a> Resolver<'a> {
             c.arg("--extern").arg(format!("{}={}", p.extern_name(dep), path.display()));
         }
         self.attach_helpers(c, id, p, src)
+    }
+
+    /// A terminal Cargo binary has no lib.rs or downstream Rust metadata.
+    /// Resolve it as an executable using the original dependency metadata.
+    pub(crate) fn entry(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
+        let mut cmd = self.driver()?;
+        cmd.env("RUSTC_BOOTSTRAP", "1").arg("--bald-entry").arg("--sysroot").arg(&self.sysroot);
+        self.configure_mode(&mut cmd, id, p, src, test)?;
+        checked(&mut cmd)
     }
 
     fn attach_helpers(&self, cmd: &mut Command, id: &str, p: &Package, src: &Path) -> Result<()> {

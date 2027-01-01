@@ -34,6 +34,7 @@ mod derived;
 mod drop_slices;
 mod dyn_views;
 mod emit;
+mod entry;
 mod enum_views;
 mod equality;
 mod errno;
@@ -310,6 +311,10 @@ fn translate(
     options: Translation<'_>,
 ) -> Result<()> {
     let Translation { action, roots, flags, manual, driver, comparison, registry_test, application, exports } = options;
+    ensure!(
+        manual.keys().all(|name| graph.get(name).is_some_and(|p| p.binaries.is_empty())),
+        "manual contracts require a library target"
+    );
     let export_inputs = exports.as_ref().map(|_| bridge::exports::capture(&graph, &selected)).transpose()?;
     if let Some(scope) = application {
         ensure!(
@@ -475,6 +480,37 @@ fn translate(
                     notes.remove(n);
                 } else if let Some(record) = surface.downstream.get(n) {
                     edits.get_mut(n).context("missing re-export consumer changes")?.push(record.clone());
+                }
+            }
+        }
+        // Resolve terminal executables only after reviewing library
+        // surfaces. A binary cannot supply library metadata to dependents.
+        if matches!(action.as_str(), "generate" | "probe" | "reach" | "build") {
+            for n in &selected {
+                let p = &inputs[n];
+                if p.binaries.is_empty() {
+                    continue;
+                }
+                let task = graph.get_mut(n).context("missing binary package")?;
+                task.blockers.remove(graph::BINARY_HOST);
+                if !entry::candidate(p) {
+                    continue;
+                }
+                match entry::generate(&root, n, p, &labels, resolver) {
+                    Ok(None) => continue,
+                    Ok(Some((label, changes))) => {
+                        if action == "build" && changes.iter().any(|c| c["classification"] == "foreign") {
+                            failures.push((
+                                n.clone(),
+                                "the generated executable uses a foreign allocator and has no proof verdict".to_owned(),
+                            ));
+                            continue;
+                        }
+                        labels.insert(n.clone(), label);
+                        edits.insert(n.clone(), changes);
+                        order.push(n.clone());
+                    }
+                    Err(e) => failures.push((n.clone(), format!("binary entry point: {e:#}"))),
                 }
             }
         }

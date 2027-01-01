@@ -69,12 +69,15 @@ def outcomes(plan, probes, coverage):
                 foreign.add(name)
     totals = counts["workspace"] + counts["external"]
     bindings = sum(totals[k] for k in BINDINGS)
-    progress = dict(generated_libraries=len(generated)-bindings, generated_bindings=bindings,
+    binaries = sum(bool(packages[k].get("binaries")) for k in generated)
+    progress = dict(generated_libraries=len(generated)-bindings-binaries, generated_bindings=bindings,
                     passed_mir=len(passed), workspace_passed=counts["workspace"][PASS],
                     external_passed=counts["external"][PASS], unchanged=len(passed-changed-manual),
                     automatic_rewrites=len(changed), manual=len(manual),
                     direct_failures=sum(totals[k] for k in FAIL),
                     dependency_blocked=sum(totals[k] for k in BLOCKED))
+    if binaries:
+        progress["generated_binaries"] = binaries
     # Early captures have the package table and totals but no progress rollup.
     rollup = coverage.get("progress", progress)
     if (rollup != progress or any(type(v) is not int for v in rollup.values()) or counts != coverage["totals"]

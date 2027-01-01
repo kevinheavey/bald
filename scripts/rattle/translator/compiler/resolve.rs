@@ -2635,6 +2635,9 @@ fn main() {
     } else if args.get(1).is_some_and(|s| s == "--bald-bulk-blocks") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut bulk::Blocks);
+    } else if args.get(1).is_some_and(|s| s == "--bald-entry") {
+        args.remove(1);
+        rustc_driver::run_compiler(&args, &mut system::Entry);
     } else if args.get(1).is_some_and(|s| s == "--bald-slice-output") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut slice_output::Inspect);

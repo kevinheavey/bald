@@ -552,8 +552,9 @@ pub fn stage(src: &Path, p: &Package, id: &str, resolver: &crate::resolve::Resol
         ensure!(mir == resolver.qualified_mir(id, p, src, !p.test)?, "cfg rewrite changes Rust MIR");
     }
     if env_change {
+        let normal = if p.binaries.is_empty() { "library" } else { "binary" };
         changes.push(json!({"kind":"target environment","rule":"target environment","classification":"compatibility",
-            "value":p.target_env,"checked":["library","test"]}));
+            "value":p.target_env,"checked":[normal,"test"]}));
     }
     if let Some(before) = calls_before {
         let after = [resolver.forward(id, p, src, false)?, resolver.forward(id, p, src, true)?];

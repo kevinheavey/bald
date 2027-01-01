@@ -8,6 +8,7 @@ use std::{
 };
 
 pub const TARGET: &str = "x86_64-unknown-linux-gnu";
+pub(crate) const BINARY_HOST: &str = "binary entry point requires a native host";
 pub type Graph = BTreeMap<String, Package>;
 #[derive(Default, Debug, Clone)]
 pub struct Package {
@@ -245,8 +246,11 @@ fn parse(meta: &Value, units: &Value) -> Result<Graph> {
             row.cargo_env.insert("CARGO_CRATE_NAME".into(), string(&t["name"])?.into());
         }
         if binary {
+            let bin = string(&t["name"])?;
+            row.cargo_env.insert("CARGO_BIN_NAME".into(), bin.into());
+            row.cargo_env.insert("CARGO_CRATE_NAME".into(), ident(bin));
             row.binaries.insert(path.to_owned());
-            row.blockers.insert("binary entry point requires a native host".into());
+            row.blockers.insert(BINARY_HOST.into());
         } else if !path.ends_with("src/lib.rs") || string(&t["name"])? != ident(name) {
             row.blockers.insert("custom library target".into());
         }
