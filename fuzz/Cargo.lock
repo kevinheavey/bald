@@ -8285,6 +8285,7 @@ dependencies = [
  "bald-wasm-replace-selection",
  "bald-wasm-replace-state",
  "bald-wasm-room",
+ "bald-wasm-types",
  "hashbrown 0.15.5",
 ]
 

@@ -4,6 +4,7 @@ use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::fmt::Write as _;
+use std::path::PathBuf;
 use std::process::Command;
 
 #[test]
@@ -402,4 +403,40 @@ fn strong_member_dependencies_contribute_sections_in_reference_order() {
         assert!(String::from_utf8_lossy(&checked.stderr).contains("verified one-pass extraction"));
         assert!(bytes == std::fs::read(&output).unwrap());
     }
+}
+
+/// Every name has a strong definition in one archive and a weak one in
+/// another, and every member refers on to both. Each member is then first
+/// reached late, and again and again at earlier points, along the whole chain:
+/// passing on all of those times took a time quadratic in the members.
+#[test]
+fn load_times_that_keep_falling_along_a_chain_are_settled_in_read_order() {
+    const MEMBERS: usize = 80;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".globl _start\n_start: call m0\n");
+    let mut archive = |which: &str| {
+        let members: Vec<_> = (0..MEMBERS)
+            .map(|i| {
+                let (next, far) = ((i + 1) % MEMBERS, i * 3 % MEMBERS);
+                let weak = if which == "q" { format!(".weak m{i}\nm{i}: ret\n") } else { String::new() };
+                let source = format!(".globl {which}{i}\n{which}{i}: ret\n{weak}.data\n.quad m{next}, q{far}\n");
+                t.object(&format!("{which}{i}.s"), &source)
+            })
+            .collect();
+        t.archive(&format!("{which}.a"), &members.iter().map(PathBuf::as_path).collect::<Vec<_>>(), "crs")
+    };
+    let archives = [archive("m"), archive("q")];
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let link = |name: &str, settings: &[(&str, &str)]| {
+        let output = t.path(name);
+        let mut command = uncached(&linker);
+        command.args(["--no-fork", "--no-incremental"]).arg(&entry).args(&archives).arg("-o").arg(&output);
+        let stderr = command.envs(settings.iter().copied()).checked_output().stderr;
+        (std::fs::read(output).unwrap(), String::from_utf8_lossy(&stderr).into_owned())
+    };
+    let (ordered, _) = link("ordered", &[("BALD_INTERNAL_NO_ONEPASS", "1")]);
+    let (planned, _) = link("planned", &[]);
+    assert!(planned == ordered, "the two engines load members in different orders");
+    let (_, verified) = link("verified", &[("BALD_INTERNAL_VERIFY_ONEPASS", "1")]);
+    assert!(verified.contains("verified one-pass extraction"), "{verified}");
 }

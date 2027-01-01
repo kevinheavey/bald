@@ -34,6 +34,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
+/// Visits to a member, on average, before the relaxation gives up.
+const MAX_VISITS: usize = 4;
 /// Members parsed in turn by one task.
 const PARSE_RUN: usize = 4;
 
@@ -642,13 +644,13 @@ fn decide<'link, T: ExtractionInput<'link>>(
             }
             (time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
         };
+        // A time that falls is passed on again. Along a chain of references,
+        // many waves can follow one another: past this many visits, reading the
+        // inputs in order is cheaper.
+        let budget = members.saturating_mul(MAX_VISITS);
         let planned = par.scope(|par, scope| {
-            let mut frontier: Vec<usize> =
-                par.iter(&roots_list).flat_map_iter(|batch| batch.iter().filter_map(|&r| propose(r, None))).collect();
-            while !frontier.is_empty() {
-                frontier.sort_unstable();
-                frontier.dedup();
-                let starting: Vec<usize> = frontier
+            let start = |proposed: &[usize]| {
+                let starting: Vec<usize> = proposed
                     .iter()
                     .copied()
                     .filter(|&index| started.get(index).is_some_and(|started| !started.swap(true, Relaxed)))
@@ -666,6 +668,18 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                     });
                 }
+            };
+            let mut visits = 0;
+            let mut frontier: Vec<usize> =
+                par.iter(&roots_list).flat_map_iter(|batch| batch.iter().filter_map(|&r| propose(r, None))).collect();
+            while !frontier.is_empty() {
+                frontier.sort_unstable();
+                frontier.dedup();
+                visits += frontier.len();
+                if visits > budget {
+                    break;
+                }
+                start(&frontier);
                 frontier = par
                     .iter(&frontier)
                     .flat_map_iter(|&index| {
@@ -783,9 +797,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
             };
             // A reference can still propose its provider just before
             // another definition loads. Only one plan can pass.
-            prove(par).or_else(|| {
+            let settled = if frontier.is_empty() { prove(par) } else { None };
+            settled.or_else(|| {
                 load_in_read_order(&map, &time, &roots_list, &refs_of);
-                prove(par)
+                let loaded = prove(par)?;
+                start(&loaded);
+                Some(loaded)
             })
         });
         let loaded = planned?;

@@ -8,7 +8,7 @@ pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
 use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, SegmentPlacement, TableSlot, TypeIndex};
-use bald_wasm_replace_image::Image;
+use bald_wasm_replace_image::{Image, append::NewSlots};
 use bald_wasm_replace_old::Old;
 use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_state::State;
@@ -47,17 +47,11 @@ struct Resolver<'i, 'a> {
     functions: HashMap<String, (BodyIndex, BindingStrength)>,
     data: HashMap<String, (u64, BindingStrength)>,
     /// Types and table entries the patch adds, in order.
-    new_types: Vec<Vec<u8>>,
-    new_table: Vec<FunctionIndex>,
+    output_types: bald_wasm_types::output::OutputTypes<'i>,
+    new_table: NewSlots,
 }
 
 impl Resolver<'_, '_> {
-    /// The output type of `object`'s type `ty`: one the image has, or a new
-    /// one after them.
-    fn type_index(&mut self, object: &Object<'_>, ty: u32) -> Result<TypeIndex, String> {
-        bald_wasm_replace_check::type_index(&self.image.types, &mut self.new_types, object, ty).map(TypeIndex)
-    }
-
     fn table_slot(&mut self, index: FunctionIndex) -> Result<TableSlot, String> {
         bald_wasm_replace_image::append::table_slot(self.image, &mut self.new_table, index)
     }
@@ -114,7 +108,7 @@ impl Resolver<'_, '_> {
                 if let Some(&t) = self.types.get(&key) {
                     return Ok(u64::from(t.0));
                 }
-                let found = self.type_index(object, r.index)?;
+                let found = self.output_types.index(&object.type_info, r.index).map(TypeIndex)?;
                 self.types.insert(key, found);
                 Ok(u64::from(found.0))
             }

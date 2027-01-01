@@ -114,8 +114,8 @@ pub fn plan<'a>(
         }
     }
     let mut resolver = Resolver {
-        new_types: Vec::new(),
-        new_table: Vec::new(),
+        output_types: bald_wasm_types::output::OutputTypes::new(&image.types),
+        new_table: Default::default(),
         image: &image,
         old: &old,
         types: Default::default(),
@@ -313,8 +313,8 @@ pub fn plan<'a>(
             let new = relocated(&mut resolver, oi, placing, &placing.object.code[ci])?;
             let body = match placement {
                 Placement::Appended(body) => {
-                    let ty = resolver.type_index(&placing.object, placing.object.functions[ci])?;
-                    new_bodies.push((body.0, new, ty.0));
+                    let ty = resolver.output_types.index(&placing.object.type_info, placing.object.functions[ci])?;
+                    new_bodies.push((body.0, new, ty));
                     continue;
                 }
                 Placement::Retained(body) => body.0,
@@ -324,7 +324,7 @@ pub fn plan<'a>(
             if placing.same[ci] && slot.as_deref() == Some(&bytes[at..at + len]) {
                 continue;
             }
-            let ty = resolver.type_index(&placing.object, placing.object.functions[ci])?;
+            let ty = resolver.output_types.index(&placing.object.type_info, placing.object.functions[ci])?;
             match slot {
                 Some(slot) => writes.push((at as u64, slot)),
                 None => {
@@ -341,7 +341,7 @@ pub fn plan<'a>(
                     )
                     .ok_or("an outgrown slot cannot hold a call")?;
                     writes.push((at as u64, call));
-                    new_bodies.push((target, new, ty.0));
+                    new_bodies.push((target, new, ty));
                 }
             }
         }
@@ -412,8 +412,8 @@ pub fn plan<'a>(
     };
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
-    let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
-    bald_wasm_replace_check::own_table(opts, image.limits.is_some() || resolver.new_table.is_empty())?;
+    let prefix = (resolver.output_types.added(), &functions[..], resolver.new_table.functions());
+    bald_wasm_replace_check::own_table(opts, image.limits.is_some() || resolver.new_table.functions().is_empty())?;
     let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
     bald_wasm_replace_check::one_table(image.elements.is_none() && (uses.1 || !prefix.2.is_empty()), &state.objects)?;

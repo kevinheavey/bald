@@ -135,6 +135,13 @@ enum Records<'a> {
 #[derive(Clone, Copy)]
 pub struct Relocs<'a>(Records<'a>);
 impl<'a> Relocs<'a> {
+    /// All but the first `n`.
+    pub fn after(self, n: usize) -> Self {
+        Self(match self.0 {
+            Records::Compact(v) => Records::Compact(&v[n..]),
+            Records::Wide(v) => Records::Wide(&v[n..]),
+        })
+    }
     pub fn iter(self) -> Iter<'a> {
         self.into_iter()
     }

@@ -4,7 +4,9 @@
 //! and only the chunks the patch comes to use are placed anew.
 use crate::{Old, Placing};
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_check::{binds_in_place, competing, indices::ChunkRef, loads_no_other, pulls_chunks_alone};
+use bald_wasm_replace_check::{
+    Names, binds_in_place, competing, indices::ChunkRef, loads_no_other, pulls_chunks_alone,
+};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_selection::Inputs;
 use bald_wasm_replace_state::State;
@@ -60,11 +62,12 @@ pub(crate) fn pull<'a>(
 ) -> Result<(), String> {
     let dead = state.left_out();
     let mut defs = HashMap::new();
-    let mut work = Vec::new();
+    // The chunks to scan, each from the relocation of that place on.
+    let mut work: Vec<(ChunkRef, usize)> = Vec::new();
     for (p, placing) in placings.iter().enumerate() {
         define(&mut defs, p, &placing.object);
-        work.extend((0..placing.object.code.len()).map(|ci| ChunkRef::Code(p, ci)));
-        work.extend((0..placing.object.data.len()).map(|di| ChunkRef::Data(p, di)));
+        work.extend((0..placing.object.code.len()).map(|ci| (ChunkRef::Code(p, ci), 0)));
+        work.extend((0..placing.object.data.len()).map(|di| (ChunkRef::Data(p, di), 0)));
     }
     let records: HashMap<&str, usize> = (state.objects.iter().enumerate()).map(|(o, r)| (r.name.as_str(), o)).collect();
     let mut pulled: hashbrown::HashSet<String> = hashbrown::HashSet::new();
@@ -72,7 +75,8 @@ pub(crate) fn pull<'a>(
     // Which unchanged inputs define each global name, placed or left out:
     // made once something is pulled.
     let mut definers: Option<HashMap<&str, Vec<usize>>> = None;
-    while let Some(current) = work.pop() {
+    let mut names = Names::default();
+    while let Some((current, scanned)) = work.pop() {
         let p = current.object();
         let object = &placings[p].object;
         let chunk = match current {
@@ -81,7 +85,10 @@ pub(crate) fn pull<'a>(
         };
         let mut uses = Vec::new();
         let mut missing = None;
-        for r in object.relocs(chunk).iter().filter(|r| !matches!(r.kind, 6 | 8 | 9)) {
+        for (at, r) in (scanned..).zip(object.relocs(chunk).after(scanned).iter()) {
+            if matches!(r.kind, 6 | 8 | 9) {
+                continue;
+            }
             let Some(s) = object.symbols.get(r.index()) else { continue };
             match (s.kind, s.undefined()) {
                 (_, false) => uses.extend(ChunkRef::defined(p, s, object.imports.len())),
@@ -102,7 +109,7 @@ pub(crate) fn pull<'a>(
                         return Err(format!("a weak reference to {} cannot load a member", s.name));
                     }
                     if !had {
-                        missing = Some(s.name);
+                        missing = Some((s.name, at));
                         break;
                     }
                     if bound.contains(s.name) {
@@ -126,8 +133,8 @@ pub(crate) fn pull<'a>(
                 _ => {}
             }
         }
-        if let Some(name) = missing {
-            // Its definer joins the placings, and this chunk is scanned again:
+        if let Some((name, scanned)) = missing {
+            // Its definer joins the placings, and this chunk is scanned on:
             // a direct input that left it out, or else an archive's member.
             let several = || Err(format!("several inputs left out a definition of {name}"));
             let (pull, input) = match dead.get(name) {
@@ -171,19 +178,17 @@ pub(crate) fn pull<'a>(
                 if !opts.module.gc.enabled() {
                     return Err(format!("the link would keep all of {}, which it did not have", member.name));
                 }
-                let used = placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name);
                 let has = |n: &str| old.functions.contains_key(n) || old.data.contains_key(n) || defs.contains_key(n);
                 let joined = |m: &String| loaded(m) || pulled.contains(m);
                 loads_no_other(inputs, (&member.name, &added.object), |n| has(n) || elsewhere(n), joined)?;
-                let unchanged = state.objects.iter().enumerate().filter(|(o, _)| !old.replaced.contains(o));
-                let refs = unchanged.flat_map(|(_, r)| r.uses.iter().map(String::as_str)).collect();
-                if let Some(rival) = competing(inputs, (&member.name, name), &added.object, used.collect(), has, refs) {
+                let names = names.of(placings.iter().map(|p| &p.object), (state, &old.replaced));
+                if let Some(rival) = competing(inputs, (&member.name, name), &added.object, names, has) {
                     return Err(format!("{rival} competes with a definition another input has or may have"));
                 }
             }
             placings.push(added);
             define(&mut defs, at, &placings[at].object);
-            work.push(current);
+            work.push((current, scanned));
         }
         for target in uses {
             let placing = &mut placings[target.object()];
@@ -205,7 +210,7 @@ pub(crate) fn pull<'a>(
                 return Err(format!("{} has passive or thread-local data", pull.name));
             }
             *wanted = true;
-            work.push(target);
+            work.push((target, 0));
         }
     }
     Ok(())

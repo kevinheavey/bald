@@ -173,6 +173,13 @@ impl InputTypes {
         true
     }
 
+    /// What types [`equivalent`](Self::equivalent) to type `index` have in
+    /// common with it: the shape of its group, and its place there.
+    pub fn outline(&self, index: u32) -> Option<(&[u8], usize)> {
+        let &(group, member) = self.positions.get(index as usize)?;
+        Some((self.groups[group].shape.as_slice(), member))
+    }
+
     pub fn function(&self, index: u32) -> Result<&FuncType> {
         let &(group, member) = self.positions.get(index as usize).context("invalid function type index")?;
         match &self.groups[group].members[member].composite {

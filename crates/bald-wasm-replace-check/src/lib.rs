@@ -7,6 +7,7 @@ use bald_wasm_replace_facts::{adds_exports, bounded, customs, interface, link_fa
 use bald_wasm_replace_selection as selection;
 use bald_wasm_replace_selection::{BindingStrength, Definers, Inputs, definitions, strengths};
 use bald_wasm_replace_state::State;
+use bald_wasm_types::types::InputTypes;
 use hashbrown::{HashMap, HashSet};
 
 /// The global functions and data an object defines, each with whether it
@@ -312,8 +313,12 @@ fn referenced(named: &[&str], state: &State, replaced: &HashSet<&str>, inputs: &
     let after: HashSet<String> = inputs.iter().flat_map(|o| uses(o)).collect();
     let before: HashSet<&str> = old.iter().flat_map(|o| &o.uses).map(String::as_str).collect();
     let changed = |name: &&&str| before.contains(**name) != after.contains(**name);
-    let known = |name: &&&str| unchanged.iter().any(|o| strengths(o).any(|(n, _)| n == **name));
-    match named.iter().filter(changed).find(|name| !known(name)) {
+    let mut lost: Vec<&&str> = named.iter().filter(changed).collect();
+    if !lost.is_empty() {
+        let known: HashSet<&str> = unchanged.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).collect();
+        lost.retain(|name| !known.contains(**name));
+    }
+    match lost.first() {
         Some(name) => Err(format!("the command line exports `{name}`, to which the edit adds or drops a reference")),
         None => Ok(()),
     }
@@ -454,13 +459,46 @@ pub fn competing<'o>(
     inputs: &dyn Inputs<'_>,
     (member, name): (&str, &str),
     object: &'o Object<'_>,
-    used: HashSet<&str>,
+    (used, refs): (&HashSet<&str>, &HashSet<&str>),
     has: impl Fn(&str) -> bool,
-    refs: HashSet<&str>,
 ) -> Option<&'o str> {
     let other = |n: &str| n != name && used.contains(n) && inputs.member(n).is_none_or(|(m, _)| m != member);
     let mut defined = object.symbols.iter().filter(|s| !s.local() && !s.undefined()).map(|s| s.name);
     defined.find(|n| has(n) || refs.contains(n) || other(n))
+}
+
+/// The names that decide whether a new member [competes](competing), gathered
+/// once for all the members that a patch loads.
+#[derive(Default)]
+pub struct Names<'a, 's> {
+    /// Those that the first `read` placed inputs refer to.
+    used: HashSet<&'a str>,
+    read: usize,
+    /// Those that the unchanged inputs refer to.
+    refs: Option<HashSet<&'s str>>,
+}
+
+impl<'a, 's> Names<'a, 's> {
+    /// The names that the `placed` inputs, of which there may be more than
+    /// last time, and those of `state` not `replaced` refer to.
+    pub fn of<'o>(
+        &mut self,
+        placed: impl Iterator<Item = &'o Object<'a>>,
+        (state, replaced): (&'s State, &HashSet<usize>),
+    ) -> (&HashSet<&'a str>, &HashSet<&'s str>)
+    where
+        'a: 'o,
+    {
+        for object in placed.skip(self.read) {
+            self.used.extend(object.symbols.iter().filter(|s| s.undefined()).map(|s| s.name));
+            self.read += 1;
+        }
+        let refs = || {
+            let unchanged = state.objects.iter().enumerate().filter(|(o, _)| !replaced.contains(o));
+            unchanged.flat_map(|(_, o)| o.uses.iter().map(String::as_str)).collect()
+        };
+        (&self.used, self.refs.get_or_insert_with(refs))
+    }
 }
 
 /// Whether `object`, the archive `member` a patch loads, would load no
@@ -503,10 +541,10 @@ pub fn binds_in_place(
 /// module's actual import type, not the input's type index.
 pub fn signatures<'a>(
     object: &Object<'_>,
-    types: &'a bald_wasm_types::types::InputTypes,
+    types: &'a InputTypes,
     imports: &HashMap<(&str, &str), u32>,
     import_types: &[u32],
-    defined: impl Fn(&str) -> Option<(&'a bald_wasm_types::types::InputTypes, u32)>,
+    defined: impl Fn(&str) -> Option<(&'a InputTypes, u32)>,
 ) -> Result<(), String> {
     for s in object.symbols.iter().filter(|s| s.kind == 0 && s.undefined()) {
         let import = object.imports.get(s.index as usize).ok_or("invalid function import")?;
@@ -521,28 +559,6 @@ pub fn signatures<'a>(
         }
     }
     Ok(())
-}
-
-/// The output type of `object`'s type `ty`: one of the image's `types`, or
-/// one of `added` after them.
-pub fn type_index(
-    types: &bald_wasm_types::types::InputTypes,
-    added: &mut Vec<Vec<u8>>,
-    object: &Object<'_>,
-    ty: u32,
-) -> Result<u32, String> {
-    if let Some(t) = (0..types.len() as u32).find(|&t| object.type_info.equivalent(ty, types, t)) {
-        return Ok(t);
-    }
-    let shape = object.type_info.plain(ty).ok_or("a function needs a new type of a kind not re-placed")?;
-    let at = match added.iter().position(|s| s.as_slice() == shape) {
-        Some(at) => at,
-        None => {
-            added.push(shape.to_vec());
-            added.len() - 1
-        }
-    };
-    Ok((types.len() + at) as u32)
 }
 
 /// Unchanged callers, exports and table slots still name the old body

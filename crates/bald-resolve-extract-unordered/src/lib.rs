@@ -28,6 +28,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const UNLOADED: usize = usize::MAX;
+/// Visits to a member, on average, before the relaxation gives up.
+const MAX_VISITS: usize = 4;
 
 /// `cell.fetch_min(value)` that leaves the line shared when it would not
 /// lower the value: popular providers are proposed by thousands of
@@ -574,9 +576,18 @@ where
         }
     };
     let mut frontier: Vec<usize> = on_plan_pool(par, |par| par.iter(&roots).filter_map(|&(_, r)| propose(r)).collect());
+    // A time that falls is passed on again. Along a chain of references, many
+    // waves can follow one another: past this many visits, reading the inputs
+    // in order is cheaper.
+    let budget = end.saturating_mul(MAX_VISITS);
+    let mut visits = 0;
     while !frontier.is_empty() {
         frontier.sort_unstable();
         frontier.dedup();
+        visits += frontier.len();
+        if visits > budget {
+            break;
+        }
         // Nearly every proposed member loads: start its parse now.
         if let Some(early) = early.as_deref_mut() {
             frontier.iter().for_each(|&member| early(member));
@@ -731,10 +742,15 @@ where
     // Only one plan can pass, but whether the relaxation finds it can depend
     // on how its tasks interleave: a reference may propose its provider just
     // before the definer that meets it is loaded.
-    let proved = prove().or_else(|| {
+    let settled = if frontier.is_empty() { prove() } else { None };
+    let proved = settled.or_else(|| {
         let unmet = |r: Reference<'_>| unmet((lazy, &events, &definers), &time, live_before, r) != Some(false);
         load_in_read_order(&time, &roots, &unmet, &references);
-        prove()
+        let proved = prove()?;
+        if let Some(early) = early {
+            proved.0.iter().for_each(|&member| early(member));
+        }
+        Some(proved)
     });
     let Some((loaded, cause_rank, now)) = proved else {
         return Ok(false);

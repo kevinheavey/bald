@@ -106,13 +106,30 @@ pub fn sections(mut size: u64, made: Vec<(String, Vec<u8>)>, writes: &mut Writes
     Ok(size)
 }
 
+/// The functions that a patch adds to the table, in order.
+#[derive(Default)]
+pub struct NewSlots {
+    functions: Vec<FunctionIndex>,
+    places: hashbrown::HashMap<FunctionIndex, usize>,
+}
+
+impl NewSlots {
+    pub fn functions(&self) -> &[FunctionIndex] {
+        &self.functions
+    }
+
+    /// Where among them `index` is, added if it is new.
+    fn place(&mut self, index: FunctionIndex) -> usize {
+        *self.places.entry(index).or_insert_with(|| {
+            self.functions.push(index);
+            self.functions.len() - 1
+        })
+    }
+}
+
 /// Function `index`'s table slot: the one it has, or a new one after the
 /// element segment's, recorded in `added`.
-pub fn table_slot(
-    image: &Image<'_>,
-    added: &mut Vec<FunctionIndex>,
-    index: FunctionIndex,
-) -> Result<TableSlot, String> {
+pub fn table_slot(image: &Image<'_>, added: &mut NewSlots, index: FunctionIndex) -> Result<TableSlot, String> {
     select_slot(
         image.table.get(&index).copied(),
         image.elements,
@@ -128,7 +145,7 @@ fn select_slot(
     existing: Option<TableSlot>,
     elements: Option<(u32, u32)>,
     (table_base, minimum): (u32, Option<u32>),
-    added: &mut Vec<FunctionIndex>,
+    added: &mut NewSlots,
     index: FunctionIndex,
 ) -> Option<TableSlot> {
     if let Some(slot) = existing {
@@ -142,12 +159,14 @@ fn select_slot(
         (None, Some(min)) if min <= table_base => (table_base, 0),
         (None, Some(_)) => return None,
     };
-    let at = match added.iter().position(|&f| f == index) {
-        Some(at) => at,
-        None => {
-            added.push(index);
-            added.len() - 1
-        }
-    };
+    let at = added.place(index);
     Some(TableSlot(base.checked_add(count)?.checked_add(at as u32)?))
+}
+
+#[test]
+fn new_slots_keep_the_order_of_first_use() {
+    let mut slots = NewSlots::default();
+    let places: Vec<_> = [7, 3, 7, 9, 3].map(|index| slots.place(FunctionIndex(index))).to_vec();
+    assert_eq!(places, [0, 1, 0, 2, 1]);
+    assert_eq!(slots.functions(), [7, 3, 9].map(FunctionIndex));
 }

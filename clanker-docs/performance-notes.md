@@ -15144,3 +15144,16 @@ sections. An image of many sections made patches slower than full links, as each
 Errors past `--error-limit` are only counted, so their text is not made, nor their names demangled: 200,000 undefined C++ names in LLD mode
 went from 1.07 to 0.16 s, 100,000 undefined Wasm names from 0.52 to 0.12 s, and 100,000 Wasm duplicates from 0.57 to 0.09 s and from 613 to
 116 MB. `--ignore-unresolved-symbol` for 8,000 names with 40,000 undefined ones went from 0.33 to 0.03 s.
+
+An eleventh audit swept edits that change thousands of one thing at once (imports, exports, types, table slots, members), edits of a few
+thousand symbols in images of 100,000, and shapes of archive graphs:
+
+- ELF archive selection: both planners (`bald-resolve-extract-onepass` and `-unordered`) lower load times until they settle, and pass each
+  time that falls on again. Where many waves follow one another along a chain of members, that is quadratic. Two archives of 32,000 members
+  that refer on to each other took 10.2 s (GNU mode 0.2), and take 0.17. With `--wrap`, 16,000 members of 80 references took 5.4 s, and take 0.23.
+  After four visits per member on average, the planners now load the members in read order, as they did when a plan was not proved.
+- Wasm patches compared each new function type with all of the image's and all new ones, and each new table entry with the other new ones:
+  64,000 functions of new types took 5.4 s (a full link 0.1), and take 0.3; as many new table entries went from 1.7 to 0.57 s.
+  `OutputTypes` and `NewSlots` index them.
+- A Wasm patch that loads new members listed all names that the link's inputs use again for each, and scanned the chunk that refers to them from
+  its start: 4,000 members went from 0.47 to 0.12 s.
