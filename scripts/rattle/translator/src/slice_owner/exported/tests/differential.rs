@@ -2,6 +2,7 @@
 //! from such later, Rattle-only changes as the vector import facade.
 mod allocations;
 mod downstream;
+mod suites;
 mod upstream;
 
 use super::*;
@@ -191,7 +192,9 @@ fn labels_with_views(
     for name in order {
         let p = &graph[name];
         let id = ident(name);
-        checked(&mut crate::compare::reference_library(original, &search(original), &id, p, r)?)?;
+        let mut build = crate::compare::reference_library(original, &search(original), &id, p, r)?;
+        crate::script::archive::reference_link(p, original, &mut build)?;
+        checked(&mut build)?;
         if name != &provider && p.deps.is_disjoint(&affected) {
             let lib = format!("lib{id}.rlib");
             fs::hard_link(original.join(&lib), projected.join(&lib))?;
@@ -345,18 +348,26 @@ fn application_metadata() -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[ignore = "requires all locked release dependencies, upstream test metadata and rustc-dev"]
-fn byte_overlay_vs_original_rust() -> Result<()> {
-    let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
+fn release_family(extra: &[&str]) -> Result<Graph> {
     // Select after feature unification. Passing just the client names to
     // Cargo would for example omit the application's bytemuck derives.
     let mut graph = release_graph()?;
     let mut roots = downstream::cohort(&graph)?;
     roots.extend(["bald-coff-archive", "bald-pe-definition", "bald-pe-dll-import"].map(String::from));
+    for name in extra {
+        roots.push(graph::root_key(&graph, name)?);
+    }
     let needed = graph::closure(&graph, &roots)?;
     graph.retain(|k, _| needed.contains(k));
     ensure!(graph::order(&graph).len() == graph.len(), "incomplete Rust fixture closure");
+    Ok(graph)
+}
+
+#[test]
+#[ignore = "requires all locked release dependencies, upstream test metadata and rustc-dev"]
+fn byte_overlay_vs_original_rust() -> Result<()> {
+    let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let graph = release_family(&[])?;
     // The isolated audit requests the actual checked driver from the
     // byte pass. No second translation or edits in the audit script.
     let output = std::env::var_os("BALD_BYTE_DRIVERS").map(PathBuf::from);
