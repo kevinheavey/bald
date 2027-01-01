@@ -7670,6 +7670,19 @@ Against `2fc81d8bbe`, the eight-thread release build retired
 22.88 → 22.34 on Godot debug. Both outputs matched. The short runs
 with proof checks on other cores did not establish a wall time gain.
 
+A follow-up selects a pair of starts first and then one member of the
+pair. This takes two comparisons to choose among four entries. For
+tables with at most 65,536 strings the compact builder uses zero bases,
+so the probe reads just the fine index. The fallback still consults the
+full radix and handles interior references and end labels.
+
+On this Ryzen 9 7950X3D, a single worker replayed 26,965,980 Godot debug
+references in six alternating pairs. All answers matched, including
+probe misses. Median thread CPU time per lookup fell from 5.73 ns to
+5.06 ns. Against `c4f949ab66`, eight-thread release links with the cache
+disabled retired 21.68 → 21.40 billion user instructions and produced
+the same output. Whole-link times varied too much to resolve this change.
+
 ### Earlier experiments on this host
 
 I measured the first ICF, dynamic symbol and branch changes separately

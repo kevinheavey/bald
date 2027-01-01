@@ -176,11 +176,11 @@ impl<'link> FragStarts<'link> {
     #[inline(always)]
     pub fn try_start(&self, in_off: u64) -> Option<u64> {
         let bucket = in_off.wrapping_sub(1) >> FRAG_BUCKET_SHIFT;
-        let before = self.radix.start(bucket as usize)?;
+        let before = self.radix.candidate(bucket as usize, self.starts.len())?;
         let four = self.starts.get(before.checked_add(1)?..)?.first_chunk::<4>()?;
-        let i = usize::from(u64::from(four[1].in_off) <= in_off)
-            + usize::from(u64::from(four[2].in_off) <= in_off)
-            + usize::from(u64::from(four[3].in_off) <= in_off);
+        // Two comparisons select one of four ordered starts.
+        let pair = if u64::from(four[2].in_off) <= in_off { 2 } else { 0 };
+        let i = pair + usize::from(u64::from(four[pair + 1].in_off) <= in_off);
         let hit = four[i];
         (u64::from(hit.in_off) == in_off).then_some(u64::from(hit.out_off))
     }
@@ -281,6 +281,8 @@ mod tests {
                 }),
             );
             assert_eq!(map.try_start(7), Some(1000));
+            assert_eq!(map.try_start(9), Some(2000));
+            assert_eq!(map.try_start(22), Some(3000));
             assert_eq!(map.try_start(64), Some(0));
             assert_eq!(map.try_start(68), Some(0));
             assert_eq!(map.try_start(69), None);
@@ -348,6 +350,10 @@ mod tests {
             assert_eq!(bases.iter().all(|&b| b == 0), count <= 65_536);
             for i in 0..count {
                 assert_eq!(radix.start(i), Some(i));
+                assert_eq!(radix.candidate(i, count + 1), Some(i));
+                if i > 0 && i + 3 <= count {
+                    assert_eq!(map.try_start(i as u64 * 64), Some(i as u64 * 128));
+                }
                 assert_eq!(map.map_offset(i as u64 * 64 + 17), Some(i as u64 * 128 + 17));
             }
             let end = count as u64 * 64;

@@ -37,6 +37,21 @@ impl<'link> PreparedOffsetMap<'link> {
         Self(Slots::Compact { fine, coarse })
     }
 
+    /// Hint for an exact start lookup. The caller checks the candidate
+    /// against its table. A miss can go straight to the ordinary walk.
+    /// With at most 65,536 starts plus the end marker the compact
+    /// builder uses only zero bases, so the fine index suffices.
+    #[inline(always)]
+    pub fn candidate(&self, bucket: usize, starts_with_end: usize) -> Option<usize> {
+        match self.0 {
+            Slots::Wide(slots) => Some(*slots.get(bucket)? as usize),
+            Slots::Compact { fine, coarse } => {
+                let b = *fine.get(bucket)? as usize;
+                if starts_with_end <= 65_537 { Some(b) } else { Some(coarse[bucket / BLOCK_BUCKETS] as usize + b) }
+            }
+        }
+    }
+
     /// Start the forward walk in the last bucket for offsets past the radix.
     #[inline(always)]
     pub fn start(&self, bucket: usize) -> Option<usize> {
