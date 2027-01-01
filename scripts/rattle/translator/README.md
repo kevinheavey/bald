@@ -456,10 +456,13 @@ codec=$(readlink -f target/selection)
 python3 -B audit/test_compression.py
 python3 -B audit/compression.py "$miniz" "$codec"
 python3 -B audit/zlib_stream.py "$codec"
+python3 -B audit/zlib_roundtrip.py --gdb gdb "$codec"
 python3 -B audit/box_slice.py
 ```
 
-The [compression comparison](audit/compression.py) checks the locked Cargo release build, the generated sources under rustc and the same generated sources under Rattle. The driver includes Bald’s complete `deflate_piece`, checking the actual returned checksum against Python’s zlib. The [test cases](audit/deflate_cases.py) include exact three-byte matches, invalid history references, output limits, independent pieces around 256 KiB and corrupt streams. The [stream audit](audit/zlib_stream.py) also compares release Adler and CRC, raw DEFLATE, zlib and gzip. It checks all 32 input alignments, output canaries, consumed and produced counts, status, dictionary ID and error strings. Both audits also accept the successful `reach bald zlib_rs --release` report as the codec argument. The ownership audit inspects the optimized length check and cell view in a separate generated library. The audits record proof failures separately from the unproved runtime comparisons.
+The [compression comparison](audit/compression.py) checks the locked Cargo release build, the generated sources under rustc and the same generated sources under Rattle. The driver includes Bald’s complete `deflate_piece`, checking the actual returned checksum against Python’s zlib. The [test cases](audit/deflate_cases.py) include exact three-byte matches, invalid history references, output limits, independent pieces around 256 KiB and corrupt streams. The [stream audit](audit/zlib_stream.py) also compares release Adler and CRC, raw DEFLATE, zlib and gzip. It checks all 32 input alignments, output canaries, consumed and produced counts, status, dictionary ID and error strings. All three codec audits accept the successful `reach bald zlib_rs --release` report as the codec argument. The ownership audit inspects the optimized length check and cell view in a separate generated library. The audits record proof failures separately from the unproved runtime comparisons.
+
+The [round-trip audit](audit/zlib_roundtrip.py) compares every encoding and decoding call, including returned cursors, error strings, level changes, dictionary retries and a second member after reset. Python zlib independently validates each complete wire image. The audit preserves the 0.6.9 `InflateFlush::Trees` error on re-entry at certain sync and full flushes, including the earlier output prefix. Bald uses `Finish` here. Optional `--gdb gdb` traces optimized match comparison, hash sliding and the native CRC leaf on a host with AVX2 and PCLMULQDQ. Use `python3 -B audit/test_zlib_roundtrip.py` for malformed transcript controls.
 
 ### Private packed checksums
 
