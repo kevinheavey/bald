@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use usize_bits
+from Prim.Native.Nat use ◌^◌, ◌<◌
+from native.List use get_or
+from Rattle.ruzstd.specs use RunTrace, RunPlan, run_fixed, run_room, run_size, match_total
+
+abbrev pub decoding-sequence_execution-execute_sequences {𝓁} :
+    given.decoding-sequence_execution-execute_sequences-given {𝓁, _}
+decoding-sequence_execution-execute_sequences = record {
+    loop-idx = λ k.
+        let s = k.args.scratch.old in let b = k.scratch.old.buffer in
+        let total = match_total s.sequences (length s.sequences) in
+        let matched = match_total s.sequences k.idx in
+        RunPlan s (2 ^ usize_bits) →
+        k.literals_copy_counter ≤ length s.literals_buffer
+        × matched ≤ total
+        × k.seq_sum ≡ k.literals_copy_counter + matched
+        × run_size b ≡ k.old_buffer_size + k.seq_sum
+        × run_fixed s.buffer b × run_room b 0
+        × b.total_output_counter ≤ s.buffer.total_output_counter + k.seq_sum
+        × 0 < get_or k.scratch.old.offset_hist 0 0
+        × RunTrace s k.idx k.literals_copy_counter k.scratch.old.offset_hist b;
+}

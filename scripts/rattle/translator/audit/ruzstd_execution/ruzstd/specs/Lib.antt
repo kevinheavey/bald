@@ -1,0 +1,125 @@
+from native.Bool use ltb
+use Rattle.ruzstd.types as exec_types
+from std.List use [], ◌∷◌
+from Prim.Native.Nat use zero, suc, ◌^◌
+from native.List use take, drop
+
+-- Repeated offsets are one-based. With no literals the three
+-- references instead mean offsets 2, 3 and (first offset minus 1).
+abbrev pub distance : List ℕ → ℕ → ℕ → ℕ
+distance hs of ll =
+    cond (leb 4 of) (of - 3)
+        (cond (leb 1 ll) (get_or hs (of - 1) 0)
+            (cond (leb 3 of) (get_or hs 0 0 - 1) (get_or hs of 0)))
+
+abbrev pub remember : List ℕ → ℕ → ℕ → List ℕ
+remember hs of ll =
+    let d = distance hs of ll in
+    let a = get_or hs 0 0 in
+    let b = get_or hs 1 0 in
+    let c = get_or hs 2 0 in
+    let slot = cond (leb 1 ll) of (of + 1) in
+    cond (leb slot 1) hs (d ∷ a ∷ cond (leb slot 2) c b ∷ [])
+
+abbrev pub RunBuffer : Type 0
+RunBuffer = exec_types.decoding-decode_buffer-DecodeBuffer
+abbrev pub RunScratch : Type 0
+RunScratch = exec_types.decoding-scratch-DecoderScratch
+abbrev pub RunSeq : Type 0
+RunSeq = exec_types.blocks-sequence_section-Sequence
+abbrev pub RunError : Type 0
+RunError = exec_types.decoding-errors-ExecuteSequencesError
+
+abbrev pub run_size : RunBuffer → ℕ
+run_size t = let b = t.buffer in live b.cap b.head b.tail
+
+abbrev pub run_room : RunBuffer → ℕ → Type 0
+run_room t n =
+    let b = t.buffer in Valid b.buf b.cap b.head b.tail × run_size t + n < b.cap
+    × t.total_output_counter + n < 2 ^ 64
+
+abbrev pub run_fixed : RunBuffer → RunBuffer → Type 0
+run_fixed old t =
+    t.buffer.head ≡ old.buffer.head × t.buffer.cap ≡ old.buffer.cap
+    × t.hash ≡ old.hash × t.dict_content ≡ old.dict_content × t.window_size ≡ old.window_size
+
+abbrev pub run_added : RunBuffer → RunBuffer → List ℕ → Type 0
+run_added old t slice =
+    let b = old.buffer in
+    run_fixed old t × t.total_output_counter ≡ old.total_output_counter + length slice
+    × Added b.buf t.buffer.buf b.cap b.head b.tail t.buffer.tail slice
+
+abbrev pub get_seq : List RunSeq → ℕ → RunSeq
+get_seq qs j = get_or qs j (record { ll = 0; ml = 0; of = 0; })
+
+abbrev pub match_total : List RunSeq → ℕ → ℕ
+match_total qs zero = 0
+match_total qs (suc i) = match_total qs i + (get_seq qs i).ml
+
+abbrev pub output_size : RunScratch → ℕ
+output_size s = length s.literals_buffer + match_total s.sequences (length s.sequences)
+
+abbrev pub RunPlan : RunScratch → ℕ → Type 0
+RunPlan s max =
+    let qs = s.sequences in let n = output_size s in
+    2 ^ 33 ≤ max × n < 2 ^ 32 × run_room s.buffer n
+    × 0 < get_or s.offset_hist 0 0
+    × ((j : ℕ) → j < length qs → 0 < (get_seq qs j).of)
+
+-- Copy this sequence's literal bytes before resolving its offset. A
+-- later match failure still retains the literals in the ring.
+abbrev pub RunLiterals : List ℕ → ℕ → RunSeq → RunBuffer → RunBuffer → Type 0
+RunLiterals xs p q before mid =
+    p + q.ll ≤ length xs
+    × (q.ll ≡ 0 → mid ≡ before)
+    × (0 < q.ll → run_added before mid (drop p (take (p + q.ll) xs)))
+
+-- A match wholly in the dictionary leaves the counter unchanged.
+-- Crossing into the live window counts the whole match.
+abbrev pub RunMatch : RunBuffer → RunBuffer → ℕ → ℕ → Type 0
+RunMatch old t d n =
+    let b = old.buffer in let used = run_size old in
+    0 < d × (n ≡ 0 → old ≡ t)
+    × (0 < n →
+        (d ≤ used ⊎ (old.total_output_counter ≤ old.window_size × d ≤ used + length old.dict_content))
+        × run_fixed old t
+        × Match b.buf t.buffer.buf old.dict_content b.cap b.head b.tail t.buffer.tail d n
+        × t.total_output_counter ≡ old.total_output_counter + cond (ltb used d) (cond (leb n (d - used)) 0 n) n)
+
+pub data RunTrace (s : RunScratch) : ℕ → ℕ → List ℕ → RunBuffer → Type 0 where
+  start_run : RunTrace s 0 0 s.offset_hist s.buffer
+  more_run : (j p : ℕ) (hs : List ℕ) (before mid after : RunBuffer) (q : RunSeq) →
+    RunTrace s j p hs before → j < length s.sequences → q ≡ get_seq s.sequences j →
+    RunLiterals s.literals_buffer p q before mid →
+    RunMatch mid after (distance hs q.of q.ll) q.ml →
+    RunTrace s (suc j) (p + q.ll) (remember hs q.of q.ll) after
+
+abbrev pub RunComplete : RunScratch → RunScratch → Type 0
+RunComplete s t =
+    let xs = s.literals_buffer in
+    (p : ℕ) × (prior : RunBuffer) × RunTrace s (length s.sequences) p t.offset_hist prior
+    × p ≤ length xs × (p ≡ length xs → prior ≡ t.buffer)
+    × (p < length xs → run_added prior t.buffer (drop p xs))
+
+abbrev pub RunMatchError : RunBuffer → ℕ → RunError → Type 0
+RunMatchError b d e =
+    let used = run_size b in let dict = length b.dict_content in
+    used < d ×
+    ((b.window_size < b.total_output_counter
+        × e ≡ exec_types.decoding-errors-ExecuteSequencesError.DecodebufferError
+            (exec_types.decoding-errors-DecodeBufferError.OffsetTooBig d used))
+    ⊎ (b.total_output_counter ≤ b.window_size × used + dict < d
+        × e ≡ exec_types.decoding-errors-ExecuteSequencesError.DecodebufferError
+            (exec_types.decoding-errors-DecodeBufferError.NotEnoughBytesInDictionary dict (d - used))))
+
+pub data RunFailed (s t : RunScratch) : RunError → Type 0 where
+  need_literals : (j p : ℕ) (q : RunSeq) →
+    RunTrace s j p t.offset_hist t.buffer → j < length s.sequences → q ≡ get_seq s.sequences j →
+    length s.literals_buffer < p + q.ll →
+    RunFailed s t (exec_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
+        (p + q.ll) (length s.literals_buffer))
+  bad_distance : (j p : ℕ) (hs : List ℕ) (before : RunBuffer) (q : RunSeq) (e : RunError) →
+    RunTrace s j p hs before → j < length s.sequences → q ≡ get_seq s.sequences j →
+    RunLiterals s.literals_buffer p q before t.buffer → t.offset_hist ≡ remember hs q.of q.ll →
+    ((distance hs q.of q.ll ≡ 0 × e ≡ exec_types.decoding-errors-ExecuteSequencesError.ZeroOffset)
+    ⊎ (0 < q.ml × RunMatchError t.buffer (distance hs q.of q.ll) e)) → RunFailed s t e

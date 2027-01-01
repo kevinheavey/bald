@@ -1,0 +1,29 @@
+// do_offset_history
+    total_if { 0 < offset_value × (lit_len ≡ 0 → offset_value ≡ 3 → 0 < get_or scratch.old 0 0) }
+    panics_only_if { 0 < offset_value → (lit_len ≡ 0 → offset_value ≡ 3 → 0 < get_or scratch.old 0 0) → ⊥ }
+    ensures {
+        0 < offset_value → (lit_len ≡ 0 → offset_value ≡ 3 → 0 < get_or scratch.old 0 0) →
+        result ≡ specs.distance scratch.old offset_value lit_len
+        × scratch.new ≡ specs.remember scratch.old offset_value lit_len
+    }
+
+// execute_sequences
+    total_if { specs.RunPlan scratch.old (2 ^ usize_bits) }
+    panics_only_if { specs.RunPlan scratch.old (2 ^ usize_bits) → ⊥ }
+    ensures fixed {
+        specs.RunPlan scratch.old (2 ^ usize_bits) →
+        scratch.new.sequences ≡ scratch.old.sequences × scratch.new.literals_buffer ≡ scratch.old.literals_buffer
+        × specs.run_fixed scratch.old.buffer scratch.new.buffer
+    }
+    ensures size {
+        specs.RunPlan scratch.old (2 ^ usize_bits) → result ≡ Ok tt →
+        specs.run_size scratch.new.buffer ≡ specs.run_size scratch.old.buffer + specs.output_size scratch.old
+    }
+    ensures written {
+        specs.RunPlan scratch.old (2 ^ usize_bits) → result ≡ Ok tt →
+        specs.RunComplete scratch.old scratch.new
+    }
+    ensures failed {
+        specs.RunPlan scratch.old (2 ^ usize_bits) →
+        (e : _) → result ≡ Err e → specs.RunFailed scratch.old scratch.new e
+    }

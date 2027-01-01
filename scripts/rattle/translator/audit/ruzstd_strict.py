@@ -76,14 +76,20 @@ def stage(root, labels, code):
         f'proved=True, o3=True, fallback=False, deps=["//library/std", "//{root.name}/ruzstd"])\n')
 
 
-def machine(app):
+def transfers(app):
     assembly = subprocess.check_output(
         ["objdump", "-d", "--no-show-raw-insn", "--disassemble=" + COPY, app], text=True)
     loads = re.findall(r"\bvmovups\s+[^\n]*\),%xmm\d+", assembly)
     stores = re.findall(r"\bvmovups\s+%xmm\d+,[^\n]*\)", assembly)
-    if min(len(loads), len(stores)) < 5 or HASH not in subprocess.check_output(["nm", app], text=True):
-        raise ValueError("review the selected u128 transfers and XXH64 updates")
+    if min(len(loads), len(stores)) < 5:
+        raise ValueError("review the selected u128 transfers")
     print("optimized 16-byte loads and stores in the ring copy", len(loads), len(stores), flush=True)
+
+
+def machine(app):
+    transfers(app)
+    if HASH not in subprocess.check_output(["nm", app], text=True):
+        raise ValueError("review the selected XXH64 updates")
 
 
 def verify(root):

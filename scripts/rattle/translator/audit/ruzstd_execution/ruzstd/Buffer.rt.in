@@ -1,0 +1,12 @@
+// len
+        total_if { specs.run_room self.now 0 }
+        panics_only_if { specs.run_room self.now 0 → ⊥ }
+        ensures { specs.run_room self.now 0 → result ≡ specs.run_size self.now }
+
+// push
+        total_if { specs.run_room self.old (length data.now) }
+        panics_only_if { specs.run_room self.old (length data.now) → ⊥ }
+        ensures {
+            specs.run_room self.old (length data.now) →
+            specs.run_added self.old self.new data.now
+        }

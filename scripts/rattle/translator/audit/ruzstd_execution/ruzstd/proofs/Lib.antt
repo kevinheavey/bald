@@ -1,0 +1,165 @@
+from Rattle.ruzstd.specs use match_total, RunSeq, get_seq
+from native.List use get_elem?-eq-get_or
+from std.List use List
+from Prim.Native.Nat use suc, zero, ◌^◌
+from RattleLanguage.Target use address_space
+from RattleGenerated.Prelude use usize_bits
+from Rattle.ruzstd.specs use RunTrace, RunLiterals, RunMatch, more_run, start_run, distance, need_literals, bad_distance, RunFailed
+use Rattle.ruzstd.types as exec_types
+
+match_ceiling : (qs : List RunSeq) (i n : ℕ) → i ≤ n → match_total qs i ≤ match_total qs n
+match_ceiling qs i zero le = grind
+match_ceiling qs i (suc n) le = grind (match_ceiling qs i n)
+
+match_step : (qs : List RunSeq) (i h : ℕ) → h ≡ i + 1 →
+    match_total qs h ≡ match_total qs i + (get_seq qs i).ml
+match_step qs i h next = grind
+
+pub decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-ends {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-ends-goal {𝓁}
+decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-ends k plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-allowed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-allowed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-do_offset_history-actual_offset-allowed k bad plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-repeat-ends {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-repeat-ends-goal {𝓁}
+decoding-sequence_execution-execute_sequences-repeat-ends k plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-repeat-allowed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-repeat-allowed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-repeat-allowed k bad plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-fixed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-fixed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-fixed k plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-add-seq_sum-allowed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-add-seq_sum-allowed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-add-seq_sum-allowed k bad plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-add-seq_sum-2-allowed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-add-seq_sum-2-allowed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-add-seq_sum-2-allowed k bad plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-loop-idx-preserved {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-loop-idx-preserved-goal {𝓁}
+decoding-sequence_execution-execute_sequences-loop-idx-preserved k plan =
+    let qs = k.args.scratch.old.sequences in
+    let j = k.loop-idx.idx in
+    let row = get_elem?-eq-get_or qs (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let tick = match_step qs j ((j + 1) % address_space k.target) (grind (default_tactic)) in
+    let room = match_ceiling qs (suc j) (length qs) (grind (default_tactic)) in
+    let hs = k.loop-idx.scratch-offset_hist in
+    let b = k.loop-idx.scratch-buffer in
+    let mid = k.if-ll-gt0.scratch-buffer in
+    let after = k.if-ml-gt0.scratch-buffer in
+    let s = k.args.scratch.old in
+    let p = k.loop-idx.literals_copy_counter in
+    let q = k.element-value.value in
+    let prev = k.loop-idx.invariant plan in
+    let copy : RunLiterals s.literals_buffer p q b mid = grind (default_tactic) in
+    let repeat : RunMatch mid after (distance hs q.of q.ll) q.ml = grind (default_tactic) in
+    let trace = more_run j p hs b mid after q prev.8 (grind (default_tactic)) (grind (default_tactic)) copy repeat in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-loop-idx-init {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-loop-idx-init-goal {𝓁}
+decoding-sequence_execution-execute_sequences-loop-idx-init k plan =
+    let s = k.args.scratch.old in
+    let trace : RunTrace s 0 0 s.offset_hist s.buffer = start_run in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-returns-then-high-len-clause-failed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-returns-then-high-len-clause-failed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-returns-then-high-len-clause-failed k plan e error =
+    let s = k.args.scratch.old in
+    let j = k.loop-idx.idx in
+    let p = k.loop-idx.literals_copy_counter in
+    let q = k.element-value.value in
+    let prev = k.loop-idx.invariant plan in
+    let row = get_elem?-eq-get_or s.sequences (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let failure : RunFailed s k.args.scratch.new
+        (exec_types.decoding-errors-ExecuteSequencesError.NotEnoughBytesForSequence
+            (p + q.ll) (length s.literals_buffer)) = need_literals j p q
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub decoding-sequence_execution-execute_sequences-returns-then-actual_offset-eq0-clause-failed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-returns-then-actual_offset-eq0-clause-failed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-returns-then-actual_offset-eq0-clause-failed k plan e error =
+    let s = k.args.scratch.old in
+    let j = k.loop-idx.idx in
+    let p = k.loop-idx.literals_copy_counter in
+    let q = k.element-value.value in
+    let prev = k.loop-idx.invariant plan in
+    let row = get_elem?-eq-get_or s.sequences (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let hs = k.loop-idx.scratch-offset_hist in
+    let b = k.loop-idx.scratch-buffer in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let room = match_ceiling s.sequences (suc j) (length s.sequences) (grind (default_tactic)) in
+    bad_distance j p hs b q e prev.8 (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+
+pub decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-failed {𝓁} :
+    needs.decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-failed-goal {𝓁}
+decoding-sequence_execution-execute_sequences-returns-in_err-repeat-clause-failed k plan e error =
+    let s = k.args.scratch.old in
+    let j = k.loop-idx.idx in
+    let p = k.loop-idx.literals_copy_counter in
+    let q = k.element-value.value in
+    let prev = k.loop-idx.invariant plan in
+    let row = get_elem?-eq-get_or s.sequences (record { ll = 0; ml = 0; of = 0; }) {n = j} (grind (default_tactic)) in
+    let hs = k.loop-idx.scratch-offset_hist in
+    let b = k.loop-idx.scratch-buffer in
+    let valid = plan.4 j (grind (default_tactic)) in
+    let room = match_ceiling s.sequences (suc j) (length s.sequences) (grind (default_tactic)) in
+    bad_distance j p hs b q e prev.8 (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))

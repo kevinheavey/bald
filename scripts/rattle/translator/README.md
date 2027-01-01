@@ -848,6 +848,16 @@ The same client verifies `maybe_update_fse_tables` under the indicated input and
 
 The public sequence decoder uses those contracts together. Given a valid positive count and ready scratch tables, the proof follows the exact table prefix, the first one in the final byte and the selected loop. Empty input or a missing stop bit returns nine skipped bits after the table changes. The prior record vector survives that failure.
 
+### Checked Zstd sequence execution
+
+```sh
+python3 -B audit/ruzstd_execution.py "$probe" --gdb gdb
+```
+
+Use the `bald-validate-compression` release probe. The [execution client](audit/ruzstd_execution.py) compares a [separate model](audit/ruzstd_execution_cases.py), three Rust controls and both raw and checked Rattle. It calls the selected `execute_sequences` over preallocated windows. Blocks share offset history, a dictionary, output counters and a complete physical ring including spare capacity.
+
+The [contracts](audit/ruzstd_execution/ruzstd/Contracts.rt.in) check the repeat-offset permutation, every literal and match, the final literal suffix, output differences and precise failure state. They require a positive first history offset and positive encoded offsets, a 64-bit count without overflow, at least 33 address bits and room for the literals plus all match lengths. The sum must fit in u32. Logical bytes and status are proved under these bounds. Scratch allocation and the equivalence of spare writes to raw Rust are tested separately.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

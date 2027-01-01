@@ -19,6 +19,7 @@ import ruzstd_bits_frames as entropy
 import ruzstd_bits_source as bits
 import ruzstd_cases as records
 import ruzstd_forward_source as forward
+import ruzstd_execution_source as execution
 import ruzstd_fse_frames as fse_frames
 import ruzstd_fse_source as fse
 import ruzstd_huffman_source as huffman
@@ -60,6 +61,16 @@ def client():
 
 
 def controls(work, src, hash_library, needed, code):
+    trial = work / "checked"
+    shutil.copytree(src, trial)
+    for name, text in zip(("ringbuffer", "decode_buffer"), strict.project(src / "decoding"), strict=True):
+        (trial / ("decoding/" + name + ".rs")).write_text(text)
+    sources = [("cargo", None, False), ("staged", src, False), ("rust_bytes", trial, True)]
+    return compile_controls(work, sources, hash_library, needed, code)
+
+
+def compile_controls(work, sources, hash_library, needed, code):
+    """Use the validator's release flags and the matching hash library for each copy."""
     flags, _, libraries = native_release.build([release.ROOT_CRATE], ["ruzstd", "twox_hash"], expected=needed)
     stamp = {p: digest(p) for p in libraries}
     start = flags.index("--extern")
@@ -69,14 +80,10 @@ def controls(work, src, hash_library, needed, code):
         raise ValueError("unexpected Cargo release graph")
 
     projected_hash = content_sum.rust_projection(work, hash_library, flags[0])
-    trial = work / "checked"
-    shutil.copytree(src, trial)
-    for name, text in zip(("ringbuffer", "decode_buffer"), strict.project(src / "decoding"), strict=True):
-        (trial / ("decoding/" + name + ".rs")).write_text(text)
     cfg = [arg for feature in frames.FEATURES for arg in ("--cfg", f'feature="{feature}"')]
     programs = {}
-    for name, source, dep in [("cargo", None, None), ("staged", src, xx),
-                              ("rust_bytes", trial, f"twox_hash={projected_hash}")]:
+    for name, source, projected in sources:
+        dep = f"twox_hash={projected_hash}" if projected else xx
         unit = original
         if source is not None:
             folder = work / (name + "_rlib")
@@ -87,7 +94,7 @@ def controls(work, src, hash_library, needed, code):
                             "--extern", dep, source / "lib.rs", "-o", out], check=True)
             unit = f"ruzstd={out}"
         path = work / name
-        extra = ["--extern", f"twox_hash={projected_hash}", "-L", f"dependency={work}"] if source == trial else []
+        extra = ["--extern", f"twox_hash={projected_hash}", "-L", f"dependency={work}"] if projected else []
         subprocess.run([*flags[:start], "--extern", unit, *extra, "-", "-o", path],
                        input=code, check=True)
         programs[name] = path
@@ -138,6 +145,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         streams.install(root / "ruzstd")
         sequences.install(root / "ruzstd")
         rows.install(root / "ruzstd")
+        execution.install(root / "ruzstd")
         stamp = tree_hash(root)
         src = package(labels["ruzstd"], "ruzstd") / "src"
         programs = controls(work, src, root / "twox_hash", needed, code)
