@@ -73,3 +73,6 @@ xorg.freedesktop.org
 launchpadlibrarian.net
 bbuseruploads.s3.amazonaws.com
 download-mirror.savannah.gnu.org
+# Mirrors that Debian and Xiph sources come from
+deb.debian.org
+ftp.osuosl.org
