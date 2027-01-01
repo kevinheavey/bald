@@ -1,0 +1,175 @@
+// Rust-dialect adapter for just the two indexed slice consumers. Rayon
+// still owns splitting, work stealing, short-circuiting and ordered collect.
+// No fake ready values or sequential implementation of an iterator.
+mod bald_par {
+    pub struct Par<'a> {
+        pub source: &'a [u8],
+    }
+
+    impl<'a> Par<'a> {
+        pub fn chunks_mut<'b>(&self, out: &'b mut [u8], width: usize) -> crate::Chunks<'a, 'b> {
+            crate::Chunks { input: self.source, out, width }
+        }
+
+        pub fn into_iter<'b>(&self, pieces: Vec<&'b [u8]>) -> Vec<&'b [u8]> {
+            pieces
+        }
+    }
+}
+
+mod rayon {
+    pub mod prelude {
+        pub use crate::{IndexedParallelIterator, ParallelIterator};
+    }
+
+    pub fn current_num_threads() -> usize {
+        crate::pool_width()
+    }
+}
+
+struct Chunks<'a, 'b> {
+    input: &'a [u8],
+    out: &'b mut [u8],
+    width: usize,
+}
+
+struct Joined<'a, 'b> {
+    chunks: Chunks<'a, 'b>,
+    bounds: Vec<usize>,
+}
+
+struct Mapped<'a, 'b, F> {
+    joined: Joined<'a, 'b>,
+    job: F,
+}
+
+pub trait IndexedParallelIterator<'a, 'b> {
+    fn zip(self, pieces: Vec<&[u8]>) -> Joined<'a, 'b>;
+}
+
+impl<'a, 'b> IndexedParallelIterator<'a, 'b> for Chunks<'a, 'b> {
+    fn zip(self, pieces: Vec<&[u8]>) -> Joined<'a, 'b> {
+        let mut bounds = Vec::with_capacity(pieces.len() * 2);
+        let base = self.input.as_ptr().addr();
+        for piece in pieces {
+            let start = piece.as_ptr().addr().checked_sub(base).unwrap();
+            let end = start.checked_add(piece.len()).unwrap();
+            assert!(end <= self.input.len());
+            bounds.push(start);
+            bounds.push(end);
+        }
+        Joined { chunks: self, bounds }
+    }
+}
+
+pub trait ParallelIterator<'a, 'b>: Sized {
+    fn enumerate(self) -> Self;
+    fn map<F>(self, job: F) -> Mapped<'a, 'b, F>
+    where
+        F: Fn((usize, (&mut [u8], &[u8]))) -> Option<u32> + Sync;
+    fn all<F>(self, job: F) -> bool
+    where
+        F: Fn((&mut [u8], &[u8])) -> bool + Sync;
+}
+
+// The only callers are inside shards_execute. Each output pointer is a
+// unique sub-borrow from Par::chunks_mut, and each input slice is read-only.
+// The shared closure stays alive until the pool has joined every callback.
+// The six words are passed unchanged by the C adapter on x86-64 Linux.
+struct Work {
+    environment: usize,
+    apply: fn(usize, usize, usize, usize, usize, usize) -> u64,
+}
+
+extern "C" fn callback(ctx: usize, i: usize, out: usize, cap: usize, src: usize, n: usize) -> u64 {
+    let work = unsafe { &*(ctx as *const Work) };
+    (work.apply)(work.environment, i, out, cap, src, n)
+}
+
+fn check_piece<F>(ctx: usize, index: usize, dst: usize, size: usize, src: usize, n: usize) -> u64
+where
+    F: Fn((usize, (&mut [u8], &[u8]))) -> Option<u32> + Sync,
+{
+    unsafe {
+        let job = &*(ctx as *const F);
+        let out = core::slice::from_raw_parts_mut(dst as *mut u8, size);
+        let input = core::slice::from_raw_parts(src as *const u8, n);
+        match job((index, (out, input))) {
+            None => 0,
+            Some(value) => 1u64 << 32 | value as u64,
+        }
+    }
+}
+
+fn check_frame<F>(ctx: usize, _: usize, dst: usize, size: usize, src: usize, n: usize) -> u64
+where
+    F: Fn((&mut [u8], &[u8])) -> bool + Sync,
+{
+    unsafe {
+        let job = &*(ctx as *const F);
+        let out = core::slice::from_raw_parts_mut(dst as *mut u8, size);
+        let input = core::slice::from_raw_parts(src as *const u8, n);
+        u64::from(job((out, input)))
+    }
+}
+
+impl<'a, 'b> ParallelIterator<'a, 'b> for Joined<'a, 'b> {
+    fn enumerate(self) -> Self {
+        // Only the map consumer enumerates, in the native iterator.
+        self
+    }
+
+    fn map<F>(self, job: F) -> Mapped<'a, 'b, F>
+    where
+        F: Fn((usize, (&mut [u8], &[u8]))) -> Option<u32> + Sync,
+    {
+        Mapped { joined: self, job }
+    }
+
+    fn all<F>(self, job: F) -> bool
+    where
+        F: Fn((&mut [u8], &[u8])) -> bool + Sync,
+    {
+        let c = self.chunks;
+        let work = Work { environment: &job as *const F as usize, apply: check_frame::<F> };
+        execute_shards(c.input, c.out, c.width, &self.bounds, &mut [], false,
+                       &work as *const Work as usize, callback)
+    }
+}
+
+impl<'a, 'b, F> Mapped<'a, 'b, F>
+where
+    F: Fn((usize, (&mut [u8], &[u8]))) -> Option<u32> + Sync,
+{
+    fn collect(self) -> Option<Vec<u32>> {
+        let c = self.joined.chunks;
+        let mut sums = vec![0; self.joined.bounds.len() / 2];
+        let work = Work { environment: &self.job as *const F as usize, apply: check_piece::<F> };
+        let valid = execute_shards(c.input, c.out, c.width, &self.joined.bounds, &mut sums, true,
+                                   &work as *const Work as usize, callback);
+        valid.then_some(sums)
+    }
+}
+
+fn with_pool<T>(source: &[u8], op: impl FnOnce(&bald_par::Par) -> T) -> T {
+    op(&bald_par::Par { source })
+}
+
+fn execute(c: &Case, n: usize, iterations: u8) -> Reply {
+    let trace = iterations == 0;
+    open_pool(n, trace);
+    let answer = with_pool(c.wire, |par| {
+        for _ in 1..iterations {
+            let r = drive(c, par);
+            assert!(r.code == 0 && r.bytes.len() as u64 == c.size);
+        }
+        drive(c, par)
+    });
+    if trace {
+        let mut a = [0usize; 5];
+        read_trace(&mut a);
+        println!("{} {} {} {} {}", a[0], a[1], a[2], a[3], a[4]);
+    }
+    close_pool();
+    answer
+}

@@ -476,6 +476,35 @@ The [codec pass](src/compression.rs) requires resolved packed byte products and 
 
 The [target pass](src/compression/packed.rs) retains the dispatch, cache, guards, Adler vector loop, comparison loop, inflate and deflate code. Two private sets of register operations use stock Rattle SIMD. The AVX2 and BMI annotations are redundant on the x86-64-v3 executable target. Cargo's selected baseline and features still govern the library. The separate `checksum_host` Rust dependency evaluates the eight standard-library feature queries and runs the original carryless CRC leaf. Four 128-bit words carry its state across the boundary. No checksum or decoder is stubbed. This is an experimental mixed-language library. Passing MIR does not certify its unsafe operations, native imports or optimized code.
 
+### Parallel decompression and compressed sections
+
+The [focused client](audit/shards.py) needs GNU/Linux x86-64, four available CPUs, system `libzstd.so.1` for an independent oracle, the release Cargo caches and the ruzstd corpus described below. Resolve each report before the next run changes a selection link.
+
+```sh
+./run reach bald zlib_rs --release
+codec=$(readlink -f target/reach/bald)
+./run probe miniz_oxide --release
+miniz=$(readlink -f target/selection)
+./run probe memchr@2.8.3 --release
+memchr=$(readlink -f target/selection)
+./run probe libdeflater@1.27.1 --release
+deflate=$(readlink -f target/selection)
+./run probe zstd-safe@8.0.0 --release
+zstd=$(readlink -f target/selection)
+./run probe ruzstd@0.8.3 --release
+ruzstd=$(readlink -f target/selection)
+./run generate bald-binary-read --release
+records=$(readlink -f target/selection)
+python3 -B audit/test_shards.py
+python3 -B audit/shards.py --bench --gdb gdb "$codec" "$miniz" "$memchr" "$deflate" "$zstd" "$ruzstd" "$records"
+```
+
+The [release check](audit/shard_release.py) walks the application’s Cargo target graph, checks the Rust reference artifacts and verifies the extracted functions. Original `bald-debug-compress` produces inputs on one and four threads. The reference compares private functions with public decompression and section APIs where available. A second Rust process uses the focused adapter. The unproved Rattle process executes Bald’s splitting, worker closures, decoders, ordered checksum combination, trailer checks, fallbacks, header parsing and ELF32 endian selection. The [native host](audit/shards/host.rs) runs the real Bald Rayon pool, including indexed iteration and short-circuiting. The focused adapter transports slice offsets and typed diagnostics. Storage, general error allocation and complete ELF consumers are outside this projection. The host, the CPU providers, the zlib-rs PCLMUL leaf, libdeflate and native Zstd stay native. No foreign axioms are supplied.
+
+The [cases](audit/shard_cases.py) cover the 4 MiB threshold, the last partial 256 KiB piece, false sync markers, cross-piece history, size limits, concatenation, truncation, native window limits, compressed sections and legacy headers. The client compares exact return values, messages, diagnostic categories and bytes twice. The scheduling checks allow nondeterministic cancellation but require real overlap. A flipped zlib Adler trailer fails. Bald’s existing fallback to ruzstd accepts a flipped Zstd content checksum after native rejection. The audit requires both outcomes and checks the corrupted frame independently.
+
+`--gdb PROGRAM` optionally traces specific symbols outside the timings. `--bench` optionally measures median throughput, CPU time and peak RSS with untimed warmups, six interleaved trials and affinity restricted to one, two or four CPUs. Each measured process opens a pool, decodes the same input eight times, writes one output and joins its threads. The parent checks the output of each process. The two-member BFD workload uses the extracted Rust member loop. The other measurements call the public Rust `inflate_in` directly.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) requires totality for every pair of 32-bit inputs and every 64-bit length. When all four halves are below 65521 it specifies the two modular sums and their packing. The [proof](audit/adler_combine/Lib.antt) checks the reductions, carries and bit operations. The audit requires a strict executable verdict, rejects a one-bit change to the final shift and requires byte-identical code on restoration. It also compares the checked executable twice against locked release Rust, including noncanonical inputs and split streams. The proof does not cover forming a checksum from the bytes or the rest of the decoder.

@@ -1,0 +1,70 @@
+"""Optional call-count evidence on actual release executables, outside timings."""
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import zlib
+
+from shard_cases import Case, MINIMUM, SHARD, encoded, flip, sample
+
+
+def observe(work, gdb, name, program, case, counts):
+    # Ordinary GDB symbol breakpoints, without changing input code, CPU
+    # answers or build options. Disable auto-loading external debug helpers.
+    lines = ["set print thread-events off", "set breakpoint pending off"]
+    for symbol in counts:
+        command = "tbreak" if case.op == 5 else "break"
+        lines.extend([f"{command} '{symbol}'", "commands", "silent",
+                      f'printf "HIT {symbol}\\n"', "continue", "end"])
+    lines.append("run")
+    with tempfile.TemporaryDirectory(dir=work) as directory:
+        folder = Path(directory)
+        (folder / "commands").write_text("\n".join(lines) + "\n")
+        request = case.request()
+        (folder / "case.bin").write_bytes(request)
+        run = subprocess.run([gdb, "-nx", "-q", "-batch", "-iex", "set auto-load off",
+                              "-ex", "set disable-randomization off", "-x", "commands", program],
+                             cwd=folder, capture_output=True, timeout=120, env=dict(os.environ, DEBUGINFOD_URLS=""))
+        observed = Counter(line[4:] for line in run.stdout.decode().splitlines() if line.startswith("HIT "))
+        if (run.returncode or b"exited normally" not in run.stdout or (folder / "case.bin").read_bytes() != request
+                or observed != Counter(counts) or b"not defined" in run.stderr):
+            raise ValueError((name, case.name, "wrong path", counts, observed, run.stdout[-512:], run.stderr[:512]))
+        case.validate((folder / "reply.bin").read_bytes(), (folder / "bytes.bin").read_bytes())
+    print(json.dumps(dict(program=name, trace=case.name, hits=counts), sort_keys=True), flush=True)
+
+
+def trace(work, gdb, programs, encoder, frames):
+    size = MINIMUM + 9389
+    count = (size + SHARD - 1) // SHARD
+    plain = sample(size)
+    z, _, parts = encoded(encoder, work, plain, frames)
+    fast = Case("fast-member", 5, 1, size, z, plain, first=len(z), second=size, threads=1)
+    packed = "zlib_rs::adler32::avx2::adler32_avx2"
+    inflate = "zlib_rs::inflate::inflate_fast_help_avx2"
+    # The number of calls inside an inflate can vary with buffering. Check
+    # that the active optimized functions are reached, and separately count
+    # the per-piece checksum paths exactly.
+    for name in ("cargo", "rattle_unproved"):
+        targets = {inflate: 1, packed + ("_help" if name == "cargo" else ""): 1}
+        if name == "rattle_unproved":
+            targets["zlib_rs::inflate::inflate_fast_help_vanilla"] = 0
+        observe(work, gdb, name, programs[name], fast, targets)
+    guest = programs["rattle_unproved"]
+    split = size // 2
+    pair = zlib.compress(plain[:split], 1) + zlib.compress(plain[split:], 1)
+    observe(work, gdb, "rattle_unproved", guest, Case("bfd-members", 3, 1, size, pair, plain, threads=1), {
+        "libdeflate_sys::libdeflate_zlib_decompress::adapter": 1, "shards::zlib_member": 2, "shards::fast_zlib_member": 2,
+        "zlib_rs::stable::impl-Inflate::decompress_uninit": 2,
+    })
+    observe(work, gdb, "rattle_unproved", guest, Case("parallel-zlib", 0, 1, size, z, plain), {
+        "shards::sharded_zlib": 1, "shards::deflate_piece": count, packed: count,
+        "zlib_rs::adler32::adler32_combine": count,
+    })
+    zstd = b"".join(parts)
+    for tag, stream, fallbacks in (("ordinary", zstd, 0), ("checksum-flipped", flip(zstd), 1)):
+        observe(work, gdb, "rattle_unproved", guest, Case(f"parallel-zstd-{tag}", 0, 2, size, stream, plain), {
+            "shards::sharded_zstd": 1, "zstd_sys::ZSTD_decompress::adapter": count,
+            "ruzstd::decoding::frame_decoder::impl-FrameDecoder::decode_all": fallbacks,
+        })

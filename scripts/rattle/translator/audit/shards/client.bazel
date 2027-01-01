@@ -1,0 +1,26 @@
+rattle_binary(
+    name = "shards",
+    crate_edition = "2024",
+    crate_features = ["native-zlib", "native-zstd"],
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    cc_deps = [],
+    proved = False,
+    foreign_stack = 2 * 1024 * 1024,
+    const_eval = True,
+    debug_assertions = False,
+    o3 = True,
+    fallback = False,
+)
+
+rattle_library(
+    name = "shards_checked",
+    root = "src/main.rt",
+    crate_edition = "2024",
+    crate_features = ["native-zlib", "native-zstd"],
+    deps = ["//library/std"],
+    rust_deps = [":bridge"],
+    cc_deps = [],
+    const_eval = True,
+    debug_assertions = False,
+)
