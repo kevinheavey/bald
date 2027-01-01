@@ -1,7 +1,10 @@
 from collections import Counter
+from pathlib import Path
+import tempfile
 import unittest
 
 import deflate_wire as wire
+import inflate_builder_source as builder
 import inflate_table_cases as tables
 
 
@@ -9,6 +12,31 @@ def table(kind, seq, width=None):
     if width is None:
         width = tables.ROOT[kind]
     return tables.oracle(tables.Case(kind, seq, width), Counter())
+
+
+class Builder(unittest.TestCase):
+    def test_concrete_receiver_preserves_both_operands(self):
+        source = "min = Ord::min(min, x); max = Ord::max(max, y);"
+        self.assertEqual(builder.explicit(source), "min = usize::min(min, x); max = usize::max(max, y);")
+        for updated in (source * 2, source.replace("max, y", "y, max"), source.replace("min, x", "x, min")):
+            with self.assertRaises(ValueError):
+                builder.explicit(updated)
+
+    def test_strict_copy_uses_the_payload_contract(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            source = root / "src/inflate/inftrees.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text("fn f() -> InflateTable { Ord::min(min, x); Ord::max(max, y) }")
+            builder.install(root)
+            self.assertFalse(source.exists())
+            projected = source.with_suffix(".rt").read_text()
+            self.assertEqual(projected.count("ensures built"), 1)
+            self.assertIn("usize::min(min, x); usize::max(max, y)", projected)
+            spec = (root / "specs/Lib.antt").read_text()
+            self.assertEqual(spec.count(builder.lookup_contract()), 1)
+            self.assertEqual(spec.count("abbrev pub Usable :"), 1)
+            self.assertNotIn("abbrev pub Clean :", spec)
 
 
 class Tables(unittest.TestCase):
@@ -19,6 +47,20 @@ class Tables(unittest.TestCase):
         for lengths in shapes:
             self.assertEqual(len(lengths), 19)
             self.assertEqual(sum(1 << (7 - bits) for bits in lengths if bits), 128)
+
+    def test_metadata_subtables_keep_the_same_rank_order(self):
+        items = iter(tables.smaller_roots())
+        for original in tables.metadata():
+            expected = table(tables.META, original.lengths)
+            lo = min(n for n in original.lengths if n)
+            for bits in range(7):
+                case = next(items)
+                self.assertEqual((case.lengths, case.bits), (original.lengths, bits))
+                result = tables.oracle(case, Counter())
+                self.assertEqual((result.status, result.root), (tables.OK, max(lo, min(bits, max(case.lengths)))))
+                self.assertEqual(result.work, expected.work)
+                self.assertLessEqual(result.used, 128 + 64 * 19)
+        self.assertIsNone(next(items, None))
 
     def test_tight_table_and_stable_symbol_order(self):
         for kind, seq, root, size in [(tables.META, tables.TIGHT_META, 5, 32),

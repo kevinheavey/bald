@@ -207,6 +207,44 @@ then restore them and re-run verification.
   2,492 allocation estimates at the selected root widths. The harness
   rejects nine mutations. The Python test indexes every slot in both
   tight tables by trying all 32,768 input words per table.
+* The expanded `audit/inflate_tables.py` also proves the selected
+  `inflate_table` function with the [builder contracts](../scripts/rattle/translator/audit/inflate_builder/inflate_tables/Contracts.rt.in).
+  Stock Rattle exposes the concrete numeric contracts when the two
+  `Ord` calls spell the receiver type `usize`. This change is confined
+  to the proof copy. Rustc emitted identical MIR and object bytes
+  before and after at O0 and O3 with overflow checks, and at O3 without
+  them, with debug assertions off and x86-64-v3 in all three runs.
+
+  The total contract applies to up to 288 literal/length or 32 distance
+  widths of at most 15 bits, or 19 metadata widths of at most seven
+  bits. Work space must cover the input. It assumes 592 destination
+  entries for distances and 1,332 for either other kind. It places
+  no completeness condition on the histogram. The proof counts
+  positive widths, locates the extremes, clamps the root, checks the
+  remaining prefixes and ranks each symbol by width then input order.
+  It tracks the suffix of scratch space and all changes to the table.
+  The overfull and incomplete cases leave both arrays intact. The
+  root capacity failure comes after sorting, before any table write.
+  Later capacity failures retain the exact earlier writes.
+
+  Each symbol has a left-aligned canonical position and a reversed
+  32-bit index. The proof checks the subtable width search, link
+  targets, literal and match entries, reserved codes, replicas and the
+  final invalid entry of a singleton. It preserves lookup for previously
+  filled prefixes as new entries arrive. On success the table supplies
+  the payload decoder's `Usable` contract, including short reads through
+  a root or a child. Even the empty alphabet supplies two invalid entries.
+  The formula in the separate space checker remains an independent test
+  of allocation.
+
+  Both Rust controls, the raw unproved translation and the strict
+  executable matched twice on 13,913 complete table and scratch images.
+  Of these, 13,412 succeeded, 374 were invalid, 85 exhausted the root
+  budget and 42 ran out while opening a subtable. This adds 10,675
+  small-root requests to the earlier suite. The three upstream tests
+  passed twice and the checked client also matched all 2,492 estimates.
+  The strict client digest was
+  `4b9c8a4c05d024e302f02318f352dd9002242548852a88b92a5280e47937a78c`.
 * `audit/inflate_headers.py`, `3f2ba9edf1`. This extracts the
   Table, LenLens and CodeLens phases from the selected zlib-rs.
   The indexed proof covers taking exactly the required bytes, shape
@@ -216,8 +254,8 @@ then restore them and re-run verification.
   and suffix, unconsumed bits and failure message. The total loop
   preserves the unbounded logical bit suffix, proves termination and
   checks that length 256 exists and is nonzero. The caller checks
-  the metadata bounds before use. The unchanged table builder has
-  its default partial contract. A real corner case occurs when the
+  the metadata bounds before use. In this earlier header client the
+  table builder still has its default partial contract. A real corner case occurs when the
   first code is 16. The decoder peeks two more bits but rejects
   before removing them. One witness retains nine bits with value 3.
   Another stalls on code 18 with ten bits and 138 lengths, leaving

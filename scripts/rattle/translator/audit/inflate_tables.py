@@ -1,4 +1,4 @@
-"""Run the actual Inflate table builder and check a total prefix-space bound."""
+"""Check the selected Inflate table builder, lookup safety and an independent prefix-space bound."""
 import argparse
 from collections import Counter
 from contextlib import contextmanager
@@ -12,6 +12,7 @@ import tempfile
 import adler_combine
 import codec_verdict
 import cpu
+import inflate_builder_source as builder
 import inflate_check
 import inflate_table_cases as cases
 import inflate_tables_source as source
@@ -103,7 +104,7 @@ def decoder_clients(report, projection, assets, instructions, raw_instructions, 
 
 def exercise(programs):
     counts = Counter()
-    for generate in (cases.boundaries, cases.metadata, cases.trees, cases.members):
+    for generate in (cases.boundaries, cases.metadata, cases.smaller_roots, cases.trees, cases.members):
         request, expected, stats = cases.batch(generate())
         if not stats["cases"]:
             raise ValueError(("empty codebook suite", generate.__name__))
@@ -123,13 +124,15 @@ def run(report):
     label, control = release.inputs(report)
     generated = package(label, "zlib_rs") / "src"
     flags, original = adler_combine.source()
-    before = [tree_hash(p) for p in (source.CASE, source.BUDGET)]
+    assets = (source.CASE, source.BUDGET, builder.CASE, builder.payload.CASE)
+    before = [tree_hash(p) for p in assets]
     with (tempfile.TemporaryDirectory() as d,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_proof_") as a,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_raw_") as b,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_client_") as c):
         work, root, guest, app = map(Path, (d, a, b, c))
-        source.stage(root, control)
+        builder.resolution(work, control)
+        builder.stage(root, control)
         inflate_check.instrument(guest / "zlib_rs", generated, source, guest=True)
         programs = inflate_check.controls(work, original, control, flags, source)
         stamp = [tree_hash(p) for p in (work, guest, root)]
@@ -142,7 +145,7 @@ def run(report):
         upstream(tests)
         exercise(programs)
         if (stamp != [tree_hash(p) for p in (work, guest, root)]
-                or before != [tree_hash(p) for p in (source.CASE, source.BUDGET)]
+                or before != [tree_hash(p) for p in assets]
                 or release.inputs(report) != (label, control) or adler_combine.source() != (flags, original)
                 or hashes != {name: digest(p) for name, p in binaries.items()}):
             raise ValueError("table inputs or binaries changed")

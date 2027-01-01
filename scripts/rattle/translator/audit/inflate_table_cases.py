@@ -179,6 +179,15 @@ def metadata():
         yield Case(META, tuple(values), 7)
 
 
+def smaller_roots():
+    # The normal request for the code-length alphabet is seven.
+    # Check each smaller subtable construction against the same
+    # shuffled symbols, including clamping a zero-width request.
+    for case in metadata():
+        for bits in range(ROOT[META]):
+            yield Case(META, case.lengths, bits)
+
+
 def trees(rounds=80):
     rng = Random(0xB17)
     for kind in (LIT, DIST):

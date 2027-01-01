@@ -1,0 +1,6 @@
+    total_if { specs.BuildInput codetype lens.now (length work.old) (length table.old) }
+    panics_only_if { specs.BuildInput codetype lens.now (length work.old) (length table.old) → ⊥ }
+    ensures built {
+        specs.BuildInput codetype lens.now (length work.old) (length table.old) →
+        specs.Built codetype lens.now bits work.old table.old work.new table.new result
+    }

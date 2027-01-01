@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_tables.crate.given as given
+use Rattle.inflate_tables.types as types
+from Rattle.inflate_tables.specs use Covered, Patch, Scratch, Writes, Fill, Encoded, Live, TreeWindow, Space, Reversed, Queue, BuildInput, step,
+    Counts, Widths, Fits, nodes, leaves, freq, LowHigh, Placed
+from native.List use length, drop, get_or
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from std.List use List
+from RattleIntegers.Integer use pos, magnitude
+from std.Path use ◌≡◌
+
+abbrev pub inflate-inftrees-inflate_table {𝓁} : given.inflate-inftrees-inflate_table-given {𝓁, _}
+inflate-inftrees-inflate_table = record {
+    loop-len = λ k.
+        let xs = k.lens.now in let rest = k.len-iterator in let i = length xs - length rest in
+        length xs ≤ 288 → Widths xs 15 →
+        length rest ≤ length xs × rest ≡ drop i xs × Counts xs i k.count × LowHigh k.count k.min k.max;
+    loop-sym = λ k.
+        let h = k.count in let rest = k.sym-iterator in let n = 15 - length rest in
+        length rest ≤ 15 × rest ≡ drop (n + 1) h × Fits h n × k.left ≡ nodes h n × k.left ≤ 2 ^ n;
+    loop-len-2 = λ k.
+        1 ≤ k.len × k.len ≤ 15
+        × ((j : ℕ) → 0 < j → j ≤ k.len → get_or k.offs j 0 ≡ leaves k.count (j - 1));
+    loop-sym-2 = λ k.
+        let xs = k.lens.now in let it = k.sym-iterator in let i = it.count in let h = k.count in
+        length xs ≤ 288 → Widths xs 15 → length xs ≤ length k.work.old →
+        i ≤ length xs × it.source ≡ drop i xs × Placed xs h k.work.old i
+        × ((j : ℕ) → 0 < j → j ≤ 15 → get_or k.offs j 0 ≡ leaves h (j - 1) + freq xs j i)
+        × Scratch h k.args.work.old k.work.old;
+    outer = λ k.
+        let h = k.count-initial in let n = k.reversed_huff in let w = k.len in
+        BuildInput k.args.codetype k.args.lens.now (length k.args.work.old) (length k.args.table.old) →
+        Queue k.codetype k.lens.now (length k.table.old) k.work.old h k.min k.max k.root
+        × Live h k.count k.max k.sym w n × Reversed n k.huff
+        × TreeWindow h k.max k.root w n k.huff k.drop_ k.curr k.low k.next k.used
+        × k.used ≤ length k.table.old × k.used ≤ 1332 × k.mask ≡ 2 ^ k.root - 1
+        × k.sym < length k.work.old × get_or k.work.old k.sym 0 < length k.lens.now
+        × k.huff < 2 ^ w × k.drop_ < w × w ≤ k.curr + k.drop_ × k.curr ≤ 15
+        × k.huff / 2 ^ k.drop_ < 2 ^ (w - k.drop_)
+        × (k.codetype ≡ types.inflate-inftrees-CodeType.Codes → k.used ≤ 128 + 64 * k.sym)
+        × Writes k.codetype k.lens.now k.work.old h k.max k.root k.args.table.old
+            k.sym k.next k.drop_ k.curr k.low k.table.old
+        × Covered k.codetype k.lens.now k.work.old h k.root k.next k.curr k.low n k.len k.table.old
+        × (k.codetype ≡ types.inflate-inftrees-CodeType.Dists → k.used ≤ 592);
+    outer-measure = λ k. length k.work - k.sym;
+    loop-fill = λ k.
+        BuildInput k.args.codetype k.args.lens.now (length k.args.work.old) (length k.args.table.old) →
+        0 < k.fill × k.fill ≤ k.fill-initial × k.fill % k.incr ≡ 0 × 0 < k.incr
+        × Encoded k.codetype (get_or k.work.old k.sym 0) (k.len - k.drop_) k.here
+        × Fill k.table-initial.old (k.next + k.huff / 2 ^ k.drop_) k.incr k.fill-initial k.here k.fill k.table.old
+        × Patch k.table-initial.old k.table.old k.next k.fill-initial (k.huff / 2 ^ k.drop_) k.incr k.fill k.here
+        × k.huff / 2 ^ k.drop_ < k.incr;
+    loop-fill-measure = λ k. k.fill;
+    loop-curr = λ k.
+        let m = magnitude k.left in
+        BuildInput k.args.codetype k.args.lens.now (length k.args.work.old) (length k.args.table.old) →
+        k.drop_ ≡ k.root × k.root < k.len × k.len ≤ k.curr + k.root × k.curr + k.root ≤ k.max
+        × k.max ≤ 15 × k.left ≡ pos m × 0 < m × m ≤ 2 ^ k.curr
+        × ((h : List ℕ) → Fits h 15 → Live h k.count k.max k.sym k.len k.reversed_huff →
+            k.reversed_huff % step k.root ≡ 0 → Space h k.count k.max k.root k.len k.reversed_huff k.curr m);
+    loop-curr-measure = λ k. 15 - k.curr;
+}

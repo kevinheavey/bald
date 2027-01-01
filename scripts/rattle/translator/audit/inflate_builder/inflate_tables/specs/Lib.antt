@@ -1,0 +1,314 @@
+from std.Logic use ◌⊎◌
+use Rattle.inflate_tables.types as types
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, suc, zero
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌
+from native.List use length, get_or, set
+from native.Bool use eqb
+from std.Bool use cond, Bool, true, false
+from Rattle.core.specs.Numbers.BitOrder use ReversesBits
+
+abbrev pub nodes : List ℕ → ℕ → ℕ
+nodes h zero = 1
+nodes h (suc i) = 2 * nodes h i - get_or h (suc i) 0
+
+abbrev pub leaves : List ℕ → ℕ → ℕ
+leaves h zero = 0
+leaves h (suc i) = leaves h i + get_or h (suc i) 0
+
+abbrev pub Fits : List ℕ → ℕ → Type 0
+Fits h k = (i : ℕ) → i < k → get_or h (i + 1) 0 ≤ 2 * nodes h i
+
+abbrev pub freq : List ℕ → ℕ → ℕ → ℕ
+freq xs k zero = 0
+freq xs k (suc i) = freq xs k i + cond (eqb (get_or xs i 0) k) 1 0
+
+abbrev pub Counts : List ℕ → ℕ → List ℕ → Type 0
+Counts xs i h = (get_or h 0 0 ≡ 0) ×
+    ((k : ℕ) → 0 < k → k ≤ 15 → get_or h k 0 ≡ freq xs k i)
+
+abbrev pub Widths : List ℕ → ℕ → Type 0
+Widths xs max =
+    (i : ℕ) → i < length xs → get_or xs i 0 ≤ max
+
+abbrev pub BuildInput : types.inflate-inftrees-CodeType → List ℕ → ℕ → ℕ → Type 0
+BuildInput kind xs nw nt =
+    length xs ≤ 288 × length xs ≤ nw × Widths xs 15 × 2 ≤ nt
+    × (kind ≡ types.inflate-inftrees-CodeType.Codes → length xs ≤ 19 × Widths xs 7 × 1332 ≤ nt)
+    × (kind ≡ types.inflate-inftrees-CodeType.Lens → 1332 ≤ nt)
+    × (kind ≡ types.inflate-inftrees-CodeType.Dists → length xs ≤ 32 × 592 ≤ nt)
+
+abbrev pub LowHigh : List ℕ → ℕ → ℕ → Type 0
+LowHigh h low hi =
+    0 < low × low ≤ 15 × hi ≤ 15
+    × ((k : ℕ) → 0 < k → k ≤ 15 → 0 < get_or h k 0 → low ≤ k × k ≤ hi)
+    × (0 < hi → low ≤ hi × 0 < get_or h low 0 × 0 < get_or h hi 0)
+    × (hi ≡ 0 → low ≡ 15)
+
+abbrev pub Placed : List ℕ → List ℕ → List ℕ → ℕ → Type 0
+Placed xs h work i =
+    (q : ℕ) → q < i → let k = get_or xs q 0 in 0 < k →
+    get_or work (leaves h (k - 1) + freq xs k q) 0 ≡ q
+
+-- Each occupied rank identifies the original symbol, its width and the
+-- number of earlier symbols of the same width.
+abbrev pub Ranked : List ℕ → List ℕ → List ℕ → Type 0
+Ranked xs h work =
+    (w p : ℕ) → 0 < w → w ≤ 15 → p < get_or h w 0 →
+    let sym = get_or work (leaves h (w - 1) + p) 0 in
+    sym < length xs × get_or xs sym 0 ≡ w × freq xs w sym ≡ p
+
+abbrev pub Queue : types.inflate-inftrees-CodeType → List ℕ → ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Queue kind xs nt work h lo hi root =
+    BuildInput kind xs (length work) nt × Counts xs (length xs) h × LowHigh h lo hi
+    × lo ≤ root × root ≤ hi × Fits h 15
+    × (0 < nodes h 15 → hi ≡ 1 × (kind ≡ types.inflate-inftrees-CodeType.Codes → ⊥))
+    × Ranked xs h work × (kind ≡ types.inflate-inftrees-CodeType.Codes → hi ≤ 7)
+
+-- Canonical words are left-aligned u32. The reverse is a
+-- right-aligned DEFLATE index.
+abbrev pub step : ℕ → ℕ
+step w = 2 ^ (32 - w)
+
+abbrev pub Reversed : ℕ → ℕ → Type 0
+Reversed n index = n < 2 ^ 32 × index < 2 ^ 32 × ReversesBits 32 n index
+
+-- The first canonical word of the next root prefix.
+abbrev pub edge : ℕ → ℕ → ℕ
+edge n r = (n / step r + 1) * step r
+
+abbrev pub front : List ℕ → ℕ → ℕ
+front h w = 2 ^ 32 - nodes h w * step w
+
+-- c is the remaining histogram in the loop. h is the original one.
+-- The first unprocessed symbol has index i, width w and canonical
+-- position n. Future lengths retain their original frequencies.
+abbrev pub Live : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Live h c hi i w n =
+    0 < w × w ≤ hi × leaves h (w - 1) ≤ i × i < leaves h w
+    × get_or c w 0 ≡ leaves h w - i
+    × ((j : ℕ) → w < j → j ≤ 15 → get_or c j 0 ≡ get_or h j 0)
+    × n + get_or c w 0 * step w ≡ front h w
+    × n % step w ≡ 0
+
+-- A subtable has enough bits for every code under its root prefix.
+-- No smaller width covers all codes in that prefix.
+abbrev pub Reaches : List ℕ → ℕ → ℕ → ℕ → Type 0
+Reaches h n r k =
+    edge n r ≤ front h k × ((j : ℕ) → j < k → front h j < edge n r)
+
+abbrev pub TreeWindow : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+TreeWindow h hi r w n index drop cur low start used =
+    used ≡ start + 2 ^ cur
+    × (w ≤ r → drop ≡ 0 × cur ≡ r × start ≡ 0 × 2 ^ r ≤ low)
+    × (r < w → drop ≡ r × w ≤ cur + r × cur + r ≤ hi × 2 ^ r ≤ start
+       × low ≡ index % 2 ^ r × Reaches h n r (cur + r))
+
+abbrev pub Space : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Space h c hi r w n cur left =
+    w ≤ cur + r × cur + r ≤ hi × 0 < left × left ≤ 2 ^ cur
+    × (let k = cur + r in front h k + left * step k ≡ edge n r + get_or c k 0 * step k)
+    × ((j : ℕ) → j < cur + r → front h j < edge n r)
+
+abbrev pub Safe : List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Safe xs work i w h d cur =
+    i < length work × get_or work i 0 < length xs
+    × h < 2 ^ w × d < w × w ≤ cur + d × cur ≤ 15 × h / 2 ^ d < 2 ^ (w - d)
+
+-- Connect canonical ranks to the actual table. A repeated entry fills
+-- every alias of the same low bits, in descending address order.
+abbrev pub Word : Type 0
+Word = types.Code
+
+abbrev pub Kind : Type 0
+Kind = types.inflate-inftrees-CodeType
+
+abbrev pub skipped : Word
+skipped = record { bits = 1; op = 64; val = 0; }
+
+abbrev pub link_word : ℕ → ℕ → ℕ → Word
+link_word root width base = record { bits = root; op = width; val = base; }
+
+abbrev pub Bases : List ℕ
+Bases = [ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83,
+          99, 115, 131, 163, 195, 227, 258, 0, 0 ]
+
+abbrev pub Extras : List ℕ
+Extras = [ 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19,
+           20, 20, 20, 20, 21, 21, 21, 21, 16, 77, 202 ]
+
+abbrev pub Distances : List ℕ
+Distances = [ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+              1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 0, 0 ]
+
+abbrev pub OffsetExtras : List ℕ
+OffsetExtras = [ 16, 16, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23,
+                 24, 24, 25, 25, 26, 26, 27, 27, 28, 28, 29, 29, 64, 64 ]
+
+abbrev pub Encoded : Kind → ℕ → ℕ → Word → Type 0
+Encoded kind sym bits e =
+    e.bits ≡ bits
+    × (kind ≡ types.inflate-inftrees-CodeType.Codes → e.op ≡ 0 × e.val ≡ sym)
+    × (kind ≡ types.inflate-inftrees-CodeType.Lens →
+       (sym < 256 → e.op ≡ 0 × e.val ≡ sym)
+       × (sym ≡ 256 → e.op ≡ 96 × e.val ≡ 0)
+       × (256 < sym → e.op ≡ get_or Extras (sym - 257) 0 × e.val ≡ get_or Bases (sym - 257) 0))
+    × (kind ≡ types.inflate-inftrees-CodeType.Dists →
+       e.op ≡ get_or OffsetExtras sym 0 × e.val ≡ get_or Distances sym 0)
+
+pub data Fill (original : List Word) (slot stride size : ℕ) (here : Word) : ℕ → List Word → Type 0 where
+    start_fill : Fill original slot stride size here size original
+    one_slot : (prior : List Word) (at : ℕ) → Fill original slot stride size here (at + stride) prior →
+        slot + at < length prior →
+        Fill original slot stride size here at (set prior (slot + at) here)
+
+-- A symbol consumes the first remaining canonical word of its width.
+-- Independently fix its position by counting the lower ranks.
+abbrev pub AtCode : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+AtCode xs work h i w n x =
+    let sym = get_or work i 0 in
+    w ≡ get_or xs sym 0 × sym < length xs × 0 < w × w ≤ 15
+    × i ≡ leaves h (w - 1) + freq xs w sym × i < leaves h w
+    × n + (leaves h w - i) * step w ≡ front h w × Reversed n x
+
+abbrev pub Grow : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Grow h hi r w n x low bits =
+    r < w × (x % 2 ^ r ≡ low → ⊥) × n % step r ≡ 0 × w ≤ r + bits
+    × r + bits ≤ hi × Reaches h n r (r + bits)
+
+-- Writes is a trace of the constructed prefix. A code adds exactly
+-- one complete Fill. A new subtable changes a single root entry and
+-- its base is the previous allocation's exclusive upper bound.
+pub data Writes (kind : Kind) (xs work h : List ℕ) (hi r : ℕ) (initial : List Word) :
+    ℕ → ℕ → ℕ → ℕ → ℕ → List Word → Type 0 where
+  open_table : Writes kind xs work h hi r initial 0 0 0 r 18446744073709551615 initial
+  write_code : (i start d k low w n x : ℕ) (entry : Word) (prior table : List Word) →
+    Writes kind xs work h hi r initial i start d k low prior →
+    AtCode xs work h i w n x → TreeWindow h hi r w n x d k low start (start + 2 ^ k) →
+    Encoded kind (get_or work i 0) (w - d) entry →
+    Fill prior (start + x / 2 ^ d) (2 ^ (w - d)) (2 ^ k) entry 0 table →
+    Writes kind xs work h hi r initial (i + 1) start d k low table
+  new_table : (i start d k low w n x width : ℕ) (table : List Word) →
+    Writes kind xs work h hi r initial i start d k low table →
+    AtCode xs work h i w n x → Grow h hi r w n x low width →
+    Writes kind xs work h hi r initial i (start + 2 ^ k) r width (x % 2 ^ r)
+        (set table (x % 2 ^ r) (link_word r width (start + 2 ^ k)))
+
+-- A whole repeated write is an exact update of a congruence class
+-- inside one row. The inner loop has processed the part from left up.
+abbrev pub hole : Word
+hole = record { op = 0; bits = 0; val = 0; }
+
+abbrev pub cell_at : List Word → ℕ → Word
+cell_at t i = get_or t i hole
+
+abbrev pub Aliases : List Word → ℕ → ℕ → ℕ → ℕ → Word → Type 0
+Aliases t base size key stride e =
+    (j : ℕ) → j < size → j % stride ≡ key → cell_at t (base + j) ≡ e
+
+abbrev pub Patch : List Word → List Word → ℕ → ℕ → ℕ → ℕ → ℕ → Word → Type 0
+Patch initial t base size key stride left e =
+    ((j : ℕ) → j < size → j % stride ≡ key → left ≤ j → cell_at t (base + j) ≡ e)
+    × ((i : ℕ) → (cell_at t i ≡ cell_at initial i → ⊥) →
+        base ≤ i × i < base + size × (i - base) % stride ≡ key)
+
+abbrev pub Stripe : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Stripe a cut bound w n x =
+    n % step w ≡ 0 × x < 2 ^ w × n ≤ a × a < n + step w × n + step w ≤ cut × w ≤ bound
+
+-- Every canonical interval already allocated still resolves to its
+-- original symbol, through the root alone or through exactly one link.
+pub data Seen (kind : Kind) (xs work h : List ℕ) (r start k low cut bound : ℕ)
+              (t : List Word) (a : ℕ) : Type 0 where
+    short_code : (i w n x : ℕ) (e : Word) →
+        AtCode xs work h i w n x → Stripe a cut bound w n x → w ≤ r →
+        Encoded kind (get_or work i 0) w e → Aliases t 0 (2 ^ r) x (2 ^ w) e →
+        Seen kind xs work h r start k low cut bound t a
+    long_code : (i w n x base width : ℕ) (e : Word) →
+        AtCode xs work h i w n x → Stripe a cut bound w n x → r < w → w ≤ r + width →
+        r + width ≤ 15 → 2 ^ r ≤ base →
+        (base + 2 ^ width ≤ start ⊎ (base ≡ start × width ≡ k × low ≡ x % 2 ^ r)) →
+        cell_at t (x % 2 ^ r) ≡ link_word r width base →
+        Encoded kind (get_or work i 0) (w - r) e →
+        Aliases t base (2 ^ width) (x / 2 ^ r) (2 ^ (w - r)) e →
+        Seen kind xs work h r start k low cut bound t a
+
+abbrev pub Covered : Kind → List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List Word → Type 0
+Covered kind xs work h r start k low cut bound t =
+    (2 ^ r ≤ start → cell_at t low ≡ link_word r k start)
+    × ((a : ℕ) → a < cut → Seen kind xs work h r start k low cut bound t a)
+
+-- Decoder lookup contract
+
+
+abbrev pub unpack : Word → Cell
+unpack e = (e.op, e.bits, e.val)
+
+abbrev pub table_of : List Word → Table
+table_of t i = unpack (cell_at t i)
+
+abbrev pub Mode : Kind → Bool → Type 0
+Mode kind dist =
+    (kind ≡ types.inflate-inftrees-CodeType.Codes → dist ≡ false)
+    × (kind ≡ types.inflate-inftrees-CodeType.Lens → dist ≡ false)
+    × (kind ≡ types.inflate-inftrees-CodeType.Dists → dist ≡ true)
+
+abbrev pub Readable : Kind → List Word → ℕ → ℕ → Type 0
+Readable kind t r used =
+    (d : Bool) → Mode kind d → (n : ℕ) → used ≤ n → n ≤ cond d 592 1332 →
+    Usable d (table_of t) n r
+
+abbrev pub Failure : Kind → ℕ → Type 0
+Failure kind n =
+    (kind ≡ types.inflate-inftrees-CodeType.Lens × 1332 < n)
+    ⊎ (kind ≡ types.inflate-inftrees-CodeType.Dists × 592 < n)
+
+-- Unused scratch slots retain the caller's values. Width zero skips
+-- the symbol. Every positive width has a unique stable rank.
+abbrev pub Scratch : List ℕ → List ℕ → List ℕ → Type 0
+Scratch h before work =
+    length work ≡ length before
+    × ((i : ℕ) → leaves h 15 ≤ i → get_or work i 0 ≡ get_or before i 0)
+
+abbrev pub Ready : Kind → List ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Ready kind xs bits nt before work h lo hi r =
+    Queue kind xs nt work h lo hi r × Scratch h before work
+    × Placed xs h work (length xs)
+    × (bits < lo → r ≡ lo) × (hi < bits → r ≡ hi) × (lo ≤ bits → bits ≤ hi → r ≡ bits)
+
+-- All-zero input produces two invalid entries. For a nonempty tree,
+-- over-subscribed and incomplete sets fail before either destination
+-- changes, except for the permitted one-bit singleton. The two space
+-- failures are distinguished by the point where construction stops.
+pub data Built (kind : Kind) (xs : List ℕ) (bits : ℕ) (before : List ℕ) (initial : List Word) :
+    List ℕ → List Word → types.inflate-inftrees-InflateTable → Type 0 where
+  no_symbols : (h : List ℕ) → Counts xs (length xs) h → LowHigh h 15 0 →
+    Readable kind (set (set initial 0 skipped) 1 skipped) 1 2 →
+    Built kind xs bits before initial before (set (set initial 0 skipped) 1 skipped)
+        (types.inflate-inftrees-InflateTable.Success 1 2)
+  crowded : (h : List ℕ) (j : ℕ) → Counts xs (length xs) h → j < 15 →
+    Fits h j → 2 * nodes h j < get_or h (j + 1) 0 →
+    Built kind xs bits before initial before initial types.inflate-inftrees-InflateTable.InvalidCode
+  short_tree : (h : List ℕ) (lo hi : ℕ) → Counts xs (length xs) h → LowHigh h lo hi → 0 < hi →
+    Fits h 15 → 0 < nodes h 15 → (kind ≡ types.inflate-inftrees-CodeType.Codes ⊎ 1 < hi) →
+    Built kind xs bits before initial before initial types.inflate-inftrees-InflateTable.InvalidCode
+  large_root : (work h : List ℕ) (lo hi r : ℕ) →
+    Ready kind xs bits (length initial) before work h lo hi r → Failure kind (2 ^ r) →
+    Built kind xs bits before initial work initial types.inflate-inftrees-InflateTable.EnoughIsNotEnough
+  large_subtree : (work h : List ℕ) (lo hi r i start d k low w n x width : ℕ) (table : List Word) →
+    Ready kind xs bits (length initial) before work h lo hi r →
+    Writes kind xs work h hi r initial i start d k low table →
+    Covered kind xs work h r start k low n w table →
+    AtCode xs work h i w n x → Grow h hi r w n x low width →
+    Failure kind (start + 2 ^ k + 2 ^ width) →
+    Built kind xs bits before initial work table types.inflate-inftrees-InflateTable.EnoughIsNotEnough
+  installed : (work h : List ℕ) (lo hi r start d k low x used : ℕ) (table output : List Word) →
+    Ready kind xs bits (length initial) before work h lo hi r →
+    Writes kind xs work h hi r initial (leaves h hi) start d k low table →
+    Covered kind xs work h r start k low (front h hi) hi table →
+    Readable kind output r used →
+    used ≡ start + 2 ^ k → used ≤ length initial → used ≤ 1332 →
+    (kind ≡ types.inflate-inftrees-CodeType.Dists → used ≤ 592) → Reversed (front h hi % 2 ^ 32) x →
+    (x ≡ 0 → output ≡ table) →
+    ((x ≡ 0 → ⊥) → x ≡ 1 × hi ≡ 1 × used ≡ 2 × output ≡ set table 1 skipped) →
+    Built kind xs bits before initial work output (types.inflate-inftrees-InflateTable.Success r used)

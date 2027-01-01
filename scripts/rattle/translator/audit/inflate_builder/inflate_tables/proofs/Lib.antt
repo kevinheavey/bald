@@ -1,0 +1,1835 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.inflate_tables.specs use Built, no_symbols, crowded, short_tree, large_root, large_subtree, installed,
+    Ready, skipped, Kind, AtCode, Writes, Grow, open_table, write_code, new_table, Word, Fill, Encoded,
+    start_fill, one_slot, Bases, Extras, Distances, OffsetExtras
+use Rattle.inflate_tables.types as types
+from RattleIntegers.Integer use pos as signed_nat, magnitude
+from native.Bits use bit_and-two-pow-sub-one
+use Rattle.inflate_tables.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, suc, zero
+from std.Path use ◌≡◌
+from std.List use List
+from native.List use get_or-set_same, get_or-set-ne, drop, drop-drop, get_or-drop, length, get_or, lengths,
+    elements, get_elem?-eq-get_or, get_elem?, get_or-replicate, replicate
+from native.Nat use pow-le-pow_right, pow-add, mul-le-mul_right, mul-le-mul_left, mul-add, add-mul, mul_assoc, mul_comm
+from Rattle.inflate_tables.specs use Ranked, Queue, Counts, Widths, LowHigh, Placed, nodes, leaves, freq, Fits
+from RattleGenerated.Prelude use inl, inr, ⊤
+from std.Option use some
+from std.List use ◌∷◌
+from Rattle.inflate_tables.specs use step, Reversed
+from native.Nat use mod-lt, mod-eq_of_lt
+from native.Bits use test_bit, eq_of_test_bit-eq, test_bit-mod-two-pow, test_bit-div-two-pow,
+    test_bit_of_lt-two-pow, zero-test_bit, test_bit_def, two-pow-pos
+from Rattle.inflate_tables.specs use edge, front
+from native.Nat use div-add-mod', add-mod_right, mul-mod_left, mul-div_left,
+    mul-lt-mul_of_pos_right, mul-add-mod_self_right, mul-one, one-mul, mod-eq-sub-mod
+from Rattle.inflate_tables.specs use Live
+from native.List use set
+from native.Nat use zero-mul
+from Rattle.inflate_tables.specs use Space, TreeWindow, Reaches
+from Rattle.inflate_tables.specs use Safe
+from native.Nat use div-lt_iff_lt-mul
+from Rattle.inflate_tables.specs use cell_at, hole, Aliases, Patch, Stripe, Seen, short_code, long_code, Covered, link_word
+from native.Nat use mod-add-mod, mod-le
+from native.Nat use div-div-eq-div-mul
+from std.Logic use ◌⊎◌
+from Rattle.inflate_tables.specs use Cell, Table, Leaf, Replicas, Terminal, Next, Root, Usable,
+    unpack, table_of, Mode, Readable, BuildInput
+from std.Bool use Bool, true, false, cond
+from std.List use []
+
+next : (h : List ℕ) (i : ℕ) →
+    (nodes h (i + 1) ≡ 2 * nodes h i - get_or h (i + 1) 0)
+    × (leaves h (i + 1) ≡ leaves h i + get_or h (i + 1) 0)
+next h i =
+    let eq : i + 1 ≡ suc i = grind in
+    grind
+
+frequency : (xs : List ℕ) (k i : ℕ) →
+    (get_or xs i 0 ≡ k → freq xs k (i + 1) ≡ freq xs k i + 1)
+    × ((get_or xs i 0 ≡ k → ⊥) → freq xs k (i + 1) ≡ freq xs k i)
+frequency xs k i =
+    let eq : i + 1 ≡ suc i = grind in
+    grind
+
+-- The number of nonzero widths at most w among the first i entries.
+abbrev covered : List ℕ → ℕ → ℕ → ℕ
+covered xs zero i = 0
+covered xs (suc w) i = covered xs w i + freq xs (suc w) i
+
+more_covered : (xs : List ℕ) (w i : ℕ) →
+    let x = get_or xs i 0 in
+    (0 < x → x ≤ w → covered xs w (i + 1) ≡ covered xs w i + 1)
+    × (w < x → covered xs w (i + 1) ≡ covered xs w i)
+    × (x ≡ 0 → covered xs w (i + 1) ≡ covered xs w i)
+more_covered xs zero i = grind
+more_covered xs (suc w) i = grind (more_covered xs w i, frequency xs (suc w) i)
+
+none_seen : (xs : List ℕ) (w : ℕ) → covered xs w 0 ≡ 0
+none_seen xs zero = grind
+none_seen xs (suc w) = grind (none_seen xs w)
+
+seen_limit : (xs : List ℕ) (w i : ℕ) → covered xs w i ≤ i
+seen_limit xs w zero = grind (none_seen xs w)
+seen_limit xs w (suc i) =
+    let eq : i + 1 ≡ suc i = grind in
+    grind (more_covered xs w i, seen_limit xs w i)
+
+leaves_bounded : (xs h : List ℕ) (w n : ℕ) → Counts xs n h → w ≤ 15 →
+    leaves h w ≡ covered xs w n × leaves h w ≤ n
+leaves_bounded xs h zero n tally small = grind
+leaves_bounded xs h (suc w) n tally small =
+    grind (tally.1 (suc w) omega small, leaves_bounded xs h w n tally omega, seen_limit xs (suc w) n)
+
+later : (xs : List ℕ) (v n i : ℕ) → i ≤ n → freq xs v i ≤ freq xs v n
+later xs v zero i le = grind
+later xs v (suc n) i le =
+    grind (later xs v n i, frequency xs v n)
+
+present : (xs : List ℕ) (v n i : ℕ) → i < n → get_or xs i 0 ≡ v →
+    freq xs v i < freq xs v n
+present xs v n i lt hit =
+    grind (frequency xs v i, later xs v n (i + 1) omega)
+
+leaf_step : (h : List ℕ) (k : ℕ) → 0 < k →
+    leaves h k ≡ leaves h (k - 1) + get_or h k 0
+leaf_step h k gt = grind (next h (k - 1))
+
+leaf_order : (h : List ℕ) (j k : ℕ) → j ≤ k → leaves h j ≤ leaves h k
+leaf_order h j zero le = grind
+leaf_order h j (suc k) le = grind (leaf_order h j k)
+
+-- The active iterators expose the current suffix, in the original order.
+advance_symbol : (xs rest : List ℕ) (i x : ℕ) → drop i xs ≡ x ∷ rest →
+    get_or xs i 0 ≡ x × drop (i + 1) xs ≡ rest × i < length xs
+advance_symbol xs rest i x consumed = grind (lengths, drop-drop 1 i xs, get_or-drop i xs 0 0)
+
+pub inflate-inftrees-inflate_table-loop-len-init {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-len-init-goal {𝓁}
+inflate-inftrees-inflate_table-loop-len-init k small widths =
+    (grind (default_tactic), grind (default_tactic),
+     (get_or-replicate 0 0 16 omega,
+      λ j ok bound. grind (get_or-replicate {A = ℕ} 0 0 {i = j} 16 omega, default_tactic)),
+     (grind, grind, grind,
+      λ j ok bound. grind (get_or-replicate {A = ℕ} 0 0 {i = j} 16 omega),
+      grind, grind))
+
+pub inflate-inftrees-inflate_table-check_bound-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-allowed k bad ok =
+    let xs = k.args.lens.now in let n = length xs - length k.loop-len.len-iterator in
+    let current = k.loop-len.invariant ok.0 ok.2 in
+    let hit = advance_symbol xs k.borrow-next.new n k.in-Some.field-0.now (grind (default_tactic)) in
+    grind (ok.2 n hit.2)
+
+pub inflate-inftrees-inflate_table-add-count-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-add-count-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-add-count-allowed k bad ok =
+    let xs = k.args.lens.now in let n = length xs - length k.loop-len.len-iterator in
+    let c = k.loop-len.count in let v = k.in-Some.field-0.now in
+    let current = k.loop-len.invariant ok.0 ok.2 in
+    let bound = leaves_bounded xs c v n current.2 (grind (default_tactic)) in
+    grind (get_elem?-eq-get_or c 0 {n = v} (grind (default_tactic)), leaf_step c v grind)
+
+pub inflate-inftrees-inflate_table-loop-len-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-len-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-len-preserved k small widths =
+    let xs = k.args.lens.now in let n = length xs - length k.loop-len.len-iterator in
+    let state = k.loop-len.invariant small widths in
+    let c = k.loop-len.count in let v = k.in-Some.field-0.now in
+    let hit = advance_symbol xs k.borrow-next.new n v (grind (default_tactic)) in
+    let index : length xs - length k.borrow-next.new ≡ n + 1 = grind (default_tactic) in
+    let bound : v ≤ 15 = grind (widths n hit.2) in
+    let old = get_elem?-eq-get_or c 0 {n = v} (grind (default_tactic)) in
+    elim k.if-len-gt0.branch [
+      | inl added ↦
+        (grind (default_tactic), grind,
+         (grind (default_tactic, get_or-set-ne),
+          λ j p le. grind (default_tactic, get_or-set_same, get_or-set-ne, state.2.1 j p le, frequency xs j n)),
+         (grind (default_tactic), grind (default_tactic), grind (default_tactic),
+          λ j p le at. grind (default_tactic, get_or-set-ne, state.3.3 j p le),
+          λ pos. grind (default_tactic, get_or-set_same, get_or-set-ne), grind (default_tactic)))
+      | inr skipped ↦
+        (grind (default_tactic), grind, (grind,
+          λ j p le. grind (default_tactic, state.2.1 j p le, frequency xs j n)), grind)
+    ]
+
+pub inflate-inftrees-inflate_table-loop-sym-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-sym-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-sym-preserved k =
+    let h = k.loop-len.count in let n = 15 - length k.loop-sym.sym-iterator in
+    let hit = advance_symbol h k.borrow-next-2.new (n + 1) k.in-Some-next.field-0.now
+        (grind (default_tactic)) in
+    let index : 15 - length k.borrow-next-2.new ≡ n + 1 = grind (default_tactic) in
+    let le : n ≤ 15 = grind in
+    let bound : k.loop-sym.left ≤ 2 ^ 15 =
+        grind (pow-le-pow_right {n = 2} omega le) in
+    let fit : get_or h (n + 1) 0 ≤ 2 * nodes h n = grind (default_tactic) in
+    (grind (default_tactic), grind,
+     λ j prior. grind (k.loop-sym.invariant.2 j), grind (default_tactic, next h n),
+     grind (default_tactic, pow-add 2 n 1))
+
+pub inflate-inftrees-inflate_table-loop-len-2-init {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-len-2-init-goal {𝓁}
+inflate-inftrees-inflate_table-loop-len-2-init k =
+    (grind, grind, λ j gt le. grind (get_or-replicate {A = ℕ} 0 0 {i = j} 16 omega))
+
+pub inflate-inftrees-inflate_table-add-offs-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-add-offs-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-add-offs-allowed k bad ok =
+    let xs = k.args.lens.now in let c = k.loop-len.count in let n = k.loop-len-2.len in
+    let complete = k.loop-len.invariant ok.0 ok.2 in
+    let tally : Counts xs (length xs) c = grind (default_tactic) in
+    let total = leaves_bounded xs c n (length xs) tally grind in
+    let first = k.loop-len-2.invariant.2 n grind grind in
+    grind (leaf_step c n grind, get_elem?-eq-get_or c 0 {n = n} grind,
+           get_elem?-eq-get_or k.loop-len-2.offs 0 {n = n} grind)
+
+pub inflate-inftrees-inflate_table-loop-len-2-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-len-2-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-len-2-preserved k =
+    let c = k.loop-len.count in let n = k.loop-len-2.len in let a = k.loop-len-2.offs in
+    let prior = k.loop-len-2.invariant.2 in
+    let final : k.element-offs.value + k.element-count.value ≡ leaves c n =
+        grind (prior n grind grind, leaf_step c n grind, get_elem?-eq-get_or c 0 {n = n} grind,
+               get_elem?-eq-get_or a 0 {n = n} grind) in
+    (grind (default_tactic), grind (default_tactic),
+     λ j gt le. grind (prior j gt, default_tactic, get_or-set_same, get_or-set-ne))
+-- Every nonzero input has a stable position. The ranges of different
+-- lengths are disjoint and later symbols of the same length come last.
+abbrev symbol_slot : List ℕ → List ℕ → ℕ → ℕ
+symbol_slot xs h i =
+    let k = get_or xs i 0 in leaves h (k - 1) + freq xs k i
+
+interval : (xs h : List ℕ) (i : ℕ) → Counts xs (length xs) h → Widths xs 15 →
+    i < length xs → 0 < get_or xs i 0 →
+    let k = get_or xs i 0 in
+    leaves h (k - 1) ≤ symbol_slot xs h i × symbol_slot xs h i < leaves h k × leaves h k ≤ length xs
+interval xs h i counts widths lt pos =
+    let k = get_or xs i 0 in
+    grind (present xs k (length xs) i lt grind, counts.1 k pos (widths i lt), leaf_step h k pos,
+           leaves_bounded xs h k (length xs) counts (widths i lt))
+
+distinct : (xs h : List ℕ) (q i : ℕ) → Counts xs (length xs) h → Widths xs 15 →
+    q < i → i < length xs → 0 < get_or xs q 0 → 0 < get_or xs i 0 →
+    symbol_slot xs h q ≡ symbol_slot xs h i → ⊥
+distinct xs h q i counts widths lt end prev pos eq =
+    let k = get_or xs i 0 in let j = get_or xs q 0 in
+    let x = interval xs h q counts widths omega prev in
+    let y = interval xs h i counts widths end pos in
+    grind (leaf_order h j (k - 1), leaf_order h k (j - 1), present xs k i q lt)
+
+pub inflate-inftrees-inflate_table-check_bound-then-len-ne0-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-len-ne0-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-len-ne0-allowed k bad ok =
+    let xs = k.args.lens.now in let i = k.loop-sym-2.sym-iterator.count in
+    let v = k.in-Some-next-2.field-0.1 in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let hit = advance_symbol xs k.borrow-next-3.new.source i v (grind (default_tactic)) in
+    grind (ok.2 i hit.2)
+
+pub inflate-inftrees-inflate_table-add-offs-then-len-ne0-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-add-offs-then-len-ne0-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-add-offs-then-len-ne0-allowed k bad ok =
+    let xs = k.args.lens.now in let i = k.loop-sym-2.sym-iterator.count in
+    let h = k.loop-len.count in let v = k.in-Some-next-2.field-0.1 in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let ready : Counts xs (length xs) h = grind (default_tactic) in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let hit = advance_symbol xs k.borrow-next-3.new.source i v (grind (default_tactic)) in
+    let inside = interval xs h i ready ok.2 hit.2 (grind (default_tactic)) in
+    let width : v ≤ 15 = grind (ok.2 i hit.2) in
+    let cell = state.3 v (grind (default_tactic)) width in
+    grind (get_elem?-eq-get_or k.loop-sym-2.offs 0 {n = v} (grind (default_tactic)))
+
+pub inflate-inftrees-inflate_table-check_bound-then-len-ne0-3-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-len-ne0-3-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-len-ne0-3-allowed k bad ok =
+    let xs = k.args.lens.now in let i = k.loop-sym-2.sym-iterator.count in
+    let h = k.loop-len.count in let v = k.in-Some-next-2.field-0.1 in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let ready : Counts xs (length xs) h = grind (default_tactic) in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let hit = advance_symbol xs k.borrow-next-3.new.source i v (grind (default_tactic)) in
+    let inside = interval xs h i ready ok.2 hit.2 (grind (default_tactic)) in
+    let width : v ≤ 15 = grind (ok.2 i hit.2) in
+    let cell = state.3 v (grind (default_tactic)) width in
+    grind (get_elem?-eq-get_or k.loop-sym-2.offs 0 {n = v} (grind (default_tactic)))
+
+pub inflate-inftrees-inflate_table-loop-sym-2-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-sym-2-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-sym-2-preserved k small widths room =
+    let xs = k.args.lens.now in let i = k.loop-sym-2.sym-iterator.count in
+    let h = k.loop-len.count in let v = k.in-Some-next-2.field-0.1 in
+    let counts = k.loop-len.invariant small widths in
+    let ready : Counts xs (length xs) h = grind (default_tactic) in
+    let state = k.loop-sym-2.invariant small widths (grind (default_tactic)) in
+    let hit = advance_symbol xs k.borrow-next-3.new.source i v (grind (default_tactic)) in
+    let index : k.in-Some-next-2.field-0.0 ≡ i = grind (default_tactic) in
+    let step : k.borrow-next-3.new.count ≡ i + 1 = grind (default_tactic) in
+    let width : v ≤ 15 = grind (widths i hit.2) in
+    let read = get_elem?-eq-get_or k.loop-sym-2.offs 0 {n = v} (grind (default_tactic)) in
+    (grind, grind,
+     elim k.if-len-ne0.branch [
+       | inl placed ↦
+         let pos : 0 < get_or xs i 0 = grind in
+         let inside = interval xs h i ready widths hit.2 pos in
+         let cell : placed.element-offs.value ≡ symbol_slot xs h i =
+             grind (state.3 v grind width) in
+         let at = symbol_slot xs h i in let buf = k.loop-sym-2.work in
+         let within : at < length buf = grind only (inside, room, k.if-len-ne0.work-keeps_length) in
+         let changed : get_or k.if-len-ne0.work at 0 ≡ i =
+             grind only (placed.work-is, index, cell, hit.2, small, get_or-set_same buf at i 0 within) in
+         λ q lt nz.
+             let key = symbol_slot xs h q in
+             let earlier : q < i → get_or k.if-len-ne0.work key 0 ≡ q = λ less.
+                 let different = distinct xs h q i ready widths less hit.2 nz pos in
+                 grind only (different, cell, placed.work-is, get_or-set-ne, state.2 q less nz) in
+             grind only (earlier, changed, lt, step, index)
+       | inr zero_case ↦ λ q lt nz. grind (state.2 q)
+     ],
+     λ j p le. elim k.if-len-ne0.branch [
+       | inl placed ↦ grind (get_or-set-ne, get_or-set_same, state.3 j p le, frequency xs j i)
+       | inr zero_case ↦ grind (state.3 j p le, frequency xs j i)
+     ],
+     (grind (default_tactic, lengths),
+      λ j le. elim k.if-len-ne0.branch [
+       | inl placed ↦
+         let pos : 0 < get_or xs i 0 = grind in
+         let inside = interval xs h i ready widths hit.2 pos in
+         let cell : placed.element-offs.value ≡ symbol_slot xs h i = grind (state.3 v grind width) in
+         grind (get_or-set-ne, state.4.1 j le, leaf_order h v 15 width)
+       | inr zero_case ↦ grind (state.4.1 j le)
+      ]))
+
+ranked_before : (xs h work : List ℕ) (w p n : ℕ) →
+    0 < w → Placed xs h work n → p < freq xs w n →
+    let sym = get_or work (leaves h (w - 1) + p) 0 in
+    sym < n × get_or xs sym 0 ≡ w × freq xs w sym ≡ p
+ranked_before xs h work w p zero positive placed below = grind
+ranked_before xs h work w p (suc n) positive placed below =
+    let smaller : Placed xs h work n = λ j lt. placed j omega in
+    let earlier = ranked_before xs h work w p n positive smaller in
+    grind (placed n omega, frequency xs w n)
+
+ranked : (xs h work : List ℕ) → Counts xs (length xs) h →
+    Placed xs h work (length xs) → Ranked xs h work
+ranked xs h work tally placed w p positive small below =
+    ranked_before xs h work w p (length xs) positive placed (grind (tally.1 w positive small))
+
+rev_bit : (n h i : ℕ) → Reversed n h → i < 32 →
+    test_bit h i ≡ test_bit n (31 - i)
+rev_bit n h i rev valid = grind (rev.2 i valid, test_bit_def h i, test_bit_def n (31 - i))
+
+index_limit : (n h w : ℕ) → Reversed n h → n % step w ≡ 0 → h < 2 ^ w
+index_limit n h w rev aligned =
+    let digit : (i : ℕ) → test_bit h i ≡ test_bit (h % 2 ^ w) i = λ i.
+        let a = test_bit-mod-two-pow w h i in
+        let b = test_bit-mod-two-pow (32 - w) n (31 - i) in
+        grind (rev_bit n h i rev, zero-test_bit (31 - i), test_bit_of_lt-two-pow 32 h i rev.1) in
+    grind (eq_of_test_bit-eq h (h % 2 ^ w) digit, mod-lt h (two-pow-pos w))
+
+-- A root slot is shared exactly when the canonical prefixes agree.
+same_root : (a b h j r : ℕ) → r ≤ 32 → Reversed a h → Reversed b j →
+    h % 2 ^ r ≡ j % 2 ^ r → a / step r ≡ b / step r
+same_root a b h j r small first second same =
+    eq_of_test_bit-eq (a / step r) (b / step r) λ i.
+        let k = 32 - r + i in let t = 31 - k in
+        let top = test_bit-mod-two-pow r h t in let top2 = test_bit-mod-two-pow r j t in
+        let u = test_bit-div-two-pow (32 - r) a i in let v = test_bit-div-two-pow (32 - r) b i in
+        grind (rev_bit a h t first, rev_bit b j t second, test_bit_of_lt-two-pow 32 a k first.0,
+               test_bit_of_lt-two-pow 32 b k second.0)
+
+same_prefix : (a b h j r : ℕ) → r ≤ 32 → Reversed a h → Reversed b j →
+    a / step r ≡ b / step r → h % 2 ^ r ≡ j % 2 ^ r
+same_prefix a b h j r small first second same =
+    eq_of_test_bit-eq (h % 2 ^ r) (j % 2 ^ r) λ i.
+        let t = r - 1 - i in
+        let top = test_bit-mod-two-pow r h i in let top2 = test_bit-mod-two-pow r j i in
+        let u = test_bit-div-two-pow (32 - r) a t in let v = test_bit-div-two-pow (32 - r) b t in
+        grind (rev_bit a h i first, rev_bit b j i second)
+
+-- Changing widths keeps the same 32-bit position. Each coarser
+-- increment consists of exactly 2^(w-r) increments at the finer width.
+units : (r w : ℕ) → r ≤ w → w ≤ 32 → step r ≡ 2 ^ (w - r) * step w
+units r w le small = grind (pow-add 2 (w - r) (32 - w))
+
+align : (n r w : ℕ) → r ≤ w → w ≤ 32 → n % step r ≡ 0 → n % step w ≡ 0
+align n r w le small old =
+    let q = n / step r in
+    grind (div-add-mod' n (step r), units r w le small, mul_assoc q (2 ^ (w - r)) (step w),
+           mul-mod_left (q * 2 ^ (w - r)) (step w))
+
+division : (n q d : ℕ) → 0 < d → q * d ≤ n → n < (q + 1) * d → n / d ≡ q
+division n q d pos lower upper =
+    let a = n / d in
+    let left : a < q → (a + 1) * d ≤ q * d = λ lt. mul-le-mul_right d omega in
+    let right : q < a → (q + 1) * d ≤ a * d = λ lt. mul-le-mul_right d omega in
+    grind (div-add-mod' n d, add-mul a 1 d, one-mul d, mod-lt n pos)
+
+spaced : (n e d : ℕ) → n < e → n % d ≡ 0 → e % d ≡ 0 → n + d ≤ e
+spaced n e d lt a b =
+    let q = n / d in let p = e / d in
+    let small : p ≤ q → p * d ≤ q * d = λ le. mul-le-mul_right d omega in
+    let big : q < p → (q + 1) * d ≤ p * d = λ le. mul-le-mul_right d omega in
+    grind (div-add-mod' n d, div-add-mod' e d, add-mul q 1 d, one-mul d)
+
+-- If the prefix changes, the next root begins exactly at the
+-- incremented canonical word, even across a change in code lengths.
+new_root : (a b h j w r : ℕ) → r ≤ 15 → w ≤ 15 → b ≡ a + step w → a % step w ≡ 0 →
+    Reversed a h → Reversed b j → (h % 2 ^ r ≡ j % 2 ^ r → ⊥) → b % step r ≡ 0
+new_root a b h j w r small width added aligned first second changed =
+    let q = a / step r in let end = edge a r in
+    let pos = two-pow-pos (32 - r) in
+    let earlier : w ≤ r → b % step r ≡ 0 = λ le.
+        align b w r le omega (grind (add-mod_right a (step w))) in
+    let bottom = div-add-mod' a (step r) in
+    let before : a < end = grind (add-mul q 1 (step r), one-mul (step r), mod-lt a pos) in
+    let after : b < end → ⊥ = λ lt.
+        let equal = division b q (step r) pos (grind) lt in
+        changed (same_prefix a b h j r omega first second grind) in
+    let bound : r ≤ w → b ≤ end = λ le.
+        let limit = align end r w le omega (mul-mod_left (q + 1) (step r)) in
+        grind (spaced a end (step w) before aligned limit) in
+    grind (mul-mod_left (q + 1) (step r))
+
+shift_step : (w : ℕ) → 0 < w → w ≤ 15 → 2147483648 / 2 ^ (w - 1) ≡ step w
+shift_step w positive width =
+    let product : step w * 2 ^ (w - 1) ≡ 2147483648 = grind (pow-add 2 (32 - w) (w - 1)) in
+    grind (mul-div_left (step w) (two-pow-pos (w - 1)))
+
+-- The Kraft check in the first pass gives an exact count of the unused
+-- 32-bit words and the extent occupied by codes through each width.
+kraft_step : (h : List ℕ) (w : ℕ) → Fits h 15 → w < 15 →
+    nodes h w * step w ≡ nodes h (w + 1) * step (w + 1) + get_or h (w + 1) 0 * step (w + 1)
+kraft_step h w fits lt =
+    let after = nodes h (w + 1) in let count = get_or h (w + 1) 0 in
+    let exact : after + count ≡ 2 * nodes h w = grind (next h w, fits w lt) in
+    let unit : step w ≡ 2 * step (w + 1) = grind (units w (w + 1) omega omega) in
+    grind (add-mul after count (step (w + 1)), mul_assoc (nodes h w) 2 (step (w + 1)), mul_comm (nodes h w) 2)
+
+kraft : (h : List ℕ) (w : ℕ) → Fits h 15 → w ≤ 15 →
+    front h w + nodes h w * step w ≡ 2 ^ 32
+kraft h zero fits le = grind
+kraft h (suc w) fits le =
+    let eq : w + 1 ≡ suc w = grind in
+    grind (kraft_step h w fits omega, kraft h w fits omega)
+
+moved : (h : List ℕ) (w : ℕ) → Fits h 15 → w < 15 →
+    front h (w + 1) ≡ front h w + get_or h (w + 1) 0 * step (w + 1)
+moved h w fits lt =
+    grind (kraft h w fits omega, kraft h (w + 1) fits omega, kraft_step h w fits lt)
+
+over : (h : List ℕ) (u w : ℕ) → Fits h 15 → u ≤ w → w ≤ 15 →
+    front h u ≤ front h w × (leaves h u ≡ leaves h w → front h u ≡ front h w)
+over h u zero fits le small = grind
+over h u (suc w) fits le small =
+    let eq : w + 1 ≡ suc w = grind in
+    grind (over h u w fits, leaf_order h u w, moved h w fits omega, next h w)
+
+after_max : (h : List ℕ) (lo hi w : ℕ) → LowHigh h lo hi → w ≤ 15 → leaves h w ≤ leaves h hi
+after_max h lo hi zero bounds small = grind
+after_max h lo hi (suc w) bounds small =
+    let earlier = after_max h lo hi w bounds omega in
+    grind (bounds.3 (suc w) omega small, leaf_order h (suc w) hi)
+
+before_min : (h : List ℕ) (lo hi w : ℕ) → LowHigh h lo hi → w < lo → leaves h w ≡ 0
+before_min h lo hi zero bounds lt = grind
+before_min h lo hi (suc w) bounds lt =
+    grind (before_min h lo hi w bounds omega, bounds.3 (suc w) omega omega)
+
+complete : (h : List ℕ) (lo hi : ℕ) → Fits h 15 → LowHigh h lo hi → nodes h 15 ≡ 0 →
+    front h hi ≡ 2 ^ 32
+complete h lo hi fits bounds full =
+    grind (over h hi 15 fits bounds.2 omega, after_max h lo hi 15 bounds omega, leaf_order h hi 15 bounds.2)
+
+-- Invert the sorted table only at occupied positions. This also
+-- handles consecutive empty widths and equal-length neighbors.
+lookup : (xs h work : List ℕ) (w i : ℕ) → Ranked xs h work → w ≤ 15 → i < leaves h w →
+    let sym = get_or work i 0 in let v = get_or xs sym 0 in
+    sym < length xs × 0 < v × v ≤ w × leaves h (v - 1) ≤ i × i < leaves h v
+lookup xs h work zero i ranked small hit = grind
+lookup xs h work (suc w) i ranked small hit =
+    let eq : suc w - 1 ≡ w = grind in
+    let here = ranked (suc w) (i - leaves h w) omega small in
+    grind (lookup xs h work w i ranked omega, next h w)
+
+find_code : (xs h work : List ℕ) (i w : ℕ) → Ranked xs h work → w ≤ 15 →
+    leaves h (w - 1) ≤ i → i < leaves h w →
+    get_or work i 0 < length xs × get_or xs (get_or work i 0) 0 ≡ w
+find_code xs h work i w rank small lower upper =
+    let pos : 0 < w = grind in
+    let p = i - leaves h (w - 1) in
+    grind (rank w p pos small, leaf_step h w pos)
+
+begin : (h : List ℕ) (lo hi : ℕ) → LowHigh h lo hi → Fits h 15 → 0 < hi →
+    Live h h hi 0 lo 0
+begin h lo hi range fits pos =
+    let first = range.4 pos in
+    let start = before_min h lo hi (lo - 1) range omega in
+    let initial = over h 0 (lo - 1) fits omega omega in
+    let moved_to = moved h (lo - 1) fits omega in
+    grind (leaf_step h lo range.0, mod-eq_of_lt {n = 0} (two-pow-pos (32 - lo)))
+
+room : (h c : List ℕ) (hi i w n : ℕ) → Live h c hi i w n →
+    0 < get_or c w 0 × n + step w ≤ front h w × front h w ≤ 2 ^ 32
+room h c hi i w n live =
+    let pos : 1 ≤ get_or c w 0 = omega in
+    grind (mul-le-mul_right (step w) pos, one-mul (step w))
+
+-- Continue a run of equal widths or skip exactly the exhausted and
+-- empty widths. v is supplied by the original lens[work[i+1]].
+advance_live : (xs h work c : List ℕ) (lo hi i w n v : ℕ) →
+    Ranked xs h work → LowHigh h lo hi → Fits h 15 → Live h c hi i w n →
+    w < length c → i + 1 < leaves h hi →
+    (1 < get_or c w 0 → v ≡ w) → (get_or c w 0 ≡ 1 → v ≡ get_or xs (get_or work (i + 1) 0) 0) →
+    let remaining = set c w (get_or c w 0 - 1) in
+    w ≤ v × Live h remaining hi (i + 1) v (n + step w)
+advance_live xs h work c lo hi i w n v rank range fits live valid more same_width change =
+    let r = get_or c w 0 in let next = set c w (r - 1) in
+    let later = lookup xs h work hi (i + 1) rank range.2 more in
+    let loc : 0 < v × v ≤ hi × leaves h (v - 1) ≤ i + 1 × i + 1 < leaves h v = grind in
+    let rising : w ≤ v = grind (leaf_order h v (w - 1)) in
+    let same = get_or-set_same c w (r - 1) 0 valid in
+    let gap : w < v → i + 1 ≡ leaves h w × i + 1 ≡ leaves h (v - 1) =
+        λ lt. grind (leaf_order h w (v - 1)) in
+    let hit : get_or next v 0 ≡ leaves h v - (i + 1) =
+        grind (leaf_step h v loc.0, get_or-set-ne, live.5 v) in
+    let neighbor : w ≡ v → n + step w + get_or next v 0 * step v ≡ front h v =
+        λ eq. grind (add-mul (r - 1) 1 (step w), one-mul (step w)) in
+    let skipped : w < v → n + step w + get_or next v 0 * step v ≡ front h v =
+        λ lt. grind (gap lt, over h w (v - 1) fits omega omega, moved h (v - 1) fits omega,
+                     one-mul (step w), live.5 v lt omega, get_or-set-ne) in
+    (rising, (loc.0, loc.1, loc.2, loc.3, hit, λ j gt le. grind (get_or-set-ne, live.5 j),
+       grind, align (n + step w) w v rising omega (grind (add-mod_right n (step w)))))
+
+edge_after : (n r : ℕ) → n < edge n r
+edge_after n r =
+    grind (div-add-mod' n (step r), add-mul (n / step r) 1 (step r),
+           one-mul (step r), mod-lt n (two-pow-pos (32 - r)))
+
+edge_le : (n r : ℕ) → r ≤ 15 → n < 2 ^ 32 → edge n r ≤ 2 ^ 32
+edge_le n r small bound =
+    let q = n / step r in
+    let p = two-pow-pos (32 - r) in
+    let base : q * step r ≤ n = grind (div-add-mod' n (step r)) in
+    let units32 : 2 ^ r * step r ≡ 2 ^ 32 = grind (units 0 r omega omega) in
+    let lt : 2 ^ r ≤ q → 2 ^ 32 ≤ n = λ ge. grind (mul-le-mul_right (step r) ge) in
+    grind (mul-le-mul_right {m = q + 1} {n = 2 ^ r} (step r) grind)
+
+earlier : (h c : List ℕ) (hi i w n : ℕ) → Fits h 15 → hi ≤ 15 → Live h c hi i w n →
+    (j : ℕ) → j < w → front h j ≤ n
+earlier h c hi i w n fits small live j lt =
+    let freq = leaf_step h w live.0 in
+    let le : get_or c w 0 ≤ get_or h w 0 = omega in
+    grind (moved h (w - 1) fits omega, mul-le-mul_right (step w) le,
+           over h j (w - 1) fits omega omega)
+
+keep_window : (h c : List ℕ) (hi r w a x d k low start used i v b y : ℕ) →
+    Fits h 15 → hi ≤ 15 → r ≤ hi → TreeWindow h hi r w a x d k low start used →
+    w ≤ v → Live h c hi i v b → Reversed a x → Reversed b y →
+    (r < v → y % 2 ^ r ≡ low) → TreeWindow h hi r v b y d k low start used
+keep_window h c hi r w a x d k low start used i v b y fits small root prior rising live first second shared =
+    (prior.0, λ short. prior.1 omega, λ long.
+        let same = shared long in
+        let covered = prior.2 (grind (prior.1, mod-lt y (two-pow-pos r))) in
+        let prefix = same_root a b x y r omega first second (grind) in
+        let fits_here : v ≤ k + r = grind (covered.5.0, earlier h c hi i v b fits small live (k + r),
+                                              edge_after b r) in
+        (covered.0, fits_here, covered.2, covered.3, grind, (grind, λ j lt. grind (covered.5.1 j lt))))
+
+move_window : (h c : List ℕ) (hi r w a x d k low start used i v b y : ℕ) →
+    TreeWindow h hi r w a x d k low start used → r < v → b ≡ a + step w → a % step w ≡ 0 →
+    w ≤ v → Live h c hi i v b → hi ≤ 15 → Reversed a x → Reversed b y →
+    (y % 2 ^ r ≡ low → ⊥) → b % step r ≡ 0
+move_window h c hi r w a x d k low start used i v b y prior long added aligned rising live small first second changed =
+    let before : w ≤ r → b % step r ≡ 0 = λ le.
+        align b w r le omega (grind (add-mod_right a (step w))) in
+    grind (new_root a b x y w r omega omega added aligned first second, prior.2)
+
+start_space : (h c : List ℕ) (hi r i w n : ℕ) →
+    Fits h 15 → hi ≤ 15 → Live h c hi i w n → r < w → n % step r ≡ 0 →
+    Space h c hi r w n (w - r) (2 ^ (w - r))
+start_space h c hi r i w n fits small live long aligned =
+    let exact : edge n r ≡ n + step r =
+        grind (div-add-mod' n (step r), add-mul (n / step r) 1 (step r), one-mul (step r)) in
+    let pos = two-pow-pos (w - r) in
+    let scale = units r w omega omega in
+    (omega, omega, pos, omega, grind, λ j lt. grind (earlier h c hi i w n fits small live j omega, edge_after n r))
+
+increase : (h c : List ℕ) (hi r i w n cur left : ℕ) →
+    Fits h 15 → hi ≤ 15 → Live h c hi i w n → Space h c hi r w n cur left →
+    cur + r < hi → get_or c (cur + r) 0 < left →
+    Space h c hi r w n (cur + 1) (2 * (left - get_or c (cur + r) 0))
+increase h c hi r i w n cur left fits small live space lt more =
+    let k = cur + r in let used = get_or c k 0 in
+    let inc = left - used in
+    let positive : 0 < inc * step k = grind (mul-lt-mul_of_pos_right {m = 0} {n = inc}
+                                   omega (two-pow-pos (32 - k)), zero-mul (step k)) in
+    let step2 : step k ≡ 2 * step (k + 1) = grind (units k (k + 1) omega omega) in
+    let split : left * step k ≡ used * step k + inc * step k = grind (add-mul used inc (step k)) in
+    let moved_left : 2 * inc * step (k + 1) ≡ inc * step k =
+        grind (mul_assoc inc 2 (step (k + 1)), mul_comm inc 2) in
+    let count = live.5 (k + 1) omega omega in
+    let upper : 2 * inc ≤ 2 ^ (cur + 1) =
+        grind (pow-add 2 cur 1, mul_comm (2 ^ cur) 2, mul-le-mul_left {m = inc} {n = 2 ^ cur} 2 omega) in
+    (omega, omega, omega, upper, grind (moved h k fits omega), λ j jl. grind (space.5 j))
+
+stop_space : (h c : List ℕ) (hi r w n cur left : ℕ) →
+    Space h c hi r w n cur left → left ≤ get_or c (cur + r) 0 → Reaches h n r (cur + r)
+stop_space h c hi r w n cur left space enough =
+    (grind (mul-le-mul_right (step (cur + r)) enough), space.5)
+
+finish_space : (h c : List ℕ) (lo hi r w n cur left : ℕ) →
+    Space h c hi r w n cur left → hi ≤ cur + r → Fits h 15 → LowHigh h lo hi →
+    1 < hi → (0 < nodes h 15 → hi ≡ 1) → n < 2 ^ 32 → Reaches h n r (cur + r)
+finish_space h c lo hi r w n cur left space end fits range large all bound =
+    let full : nodes h 15 ≡ 0 = grind in
+    (grind (complete h lo hi fits range full, edge_le n r omega bound), space.5)
+
+safe : (xs h work c : List ℕ) (lo hi r i w a x d k low start used : ℕ) →
+    Counts xs (length xs) h → length xs ≤ length work → LowHigh h lo hi → Ranked xs h work →
+    lo ≤ r → r ≤ hi → Live h c hi i w a → Reversed a x → TreeWindow h hi r w a x d k low start used →
+    Safe xs work i w x d k
+safe xs h work c lo hi r i w a x d k low start used tally size range rank lower upper live rev window =
+    let inside = leaves_bounded xs h w (length xs) tally omega in
+    let symbol = find_code xs h work i w rank omega live.2 live.3 in
+    let index = index_limit a x w rev live.7 in
+    let drops : d < w = grind (window.1, window.2) in
+    let offset : x / 2 ^ d < 2 ^ (w - d) =
+        grind (div-lt_iff_lt-mul {x = x} {y = 2 ^ (w - d)} (two-pow-pos d), pow-add 2 (w - d) d) in
+    grind (window.1, window.2)
+
+-- Until the final symbol the wrapping addition is exact. When
+-- oversubscribed and incomplete inputs have been excluded, any wrap
+-- lands at zero and a nonzero tail implies a one-bit table.
+advance_code : (xs h work c : List ℕ) (lo hi i w n v m x : ℕ) →
+    Ranked xs h work → LowHigh h lo hi → Fits h 15 → Live h c hi i w n →
+    w < length c → (i + 1 ≡ leaves h w → w ≡ hi → ⊥) →
+    (1 < get_or c w 0 → v ≡ w) → (get_or c w 0 ≡ 1 → v ≡ get_or xs (get_or work (i + 1) 0) 0) →
+    m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 → Reversed m x →
+    let remaining = set c w (get_or c w 0 - 1) in
+    w ≤ v × m ≡ n + step w × Live h remaining hi (i + 1) v m
+advance_code xs h work c lo hi i w n v m x rank range fits live valid more same_width change add rev =
+    let remains : i + 1 < leaves h hi = grind (leaf_order h w hi live.1,
+        leaf_order h w (hi - 1), leaf_step h hi omega, range.4) in
+    let advanced = advance_live xs h work c lo hi i w n v rank range fits live valid remains same_width change in
+    let next = set c w (get_or c w 0 - 1) in
+    let nonempty = room h next hi (i + 1) v (n + step w) advanced.1 in
+    let limit : n + step w < 2 ^ 32 = grind (two-pow-pos (32 - v)) in
+    let exact : m ≡ n + step w = grind (shift_step w live.0 omega, mod-eq_of_lt limit) in
+    grind only (exact, advanced)
+
+last : (h c : List ℕ) (lo hi r i w n j m x d cur low start used : ℕ) →
+    LowHigh h lo hi → Fits h 15 → Live h c hi i w n → TreeWindow h hi r w n j d cur low start used →
+    lo ≤ r → r ≤ hi → (0 < nodes h 15 → hi ≡ 1) → get_or c w 0 ≡ 1 → w ≡ hi →
+    m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 → Reversed m x →
+    (x ≡ 0 → ⊥) → hi ≡ 1 × start ≡ 0 × x < 2 × used ≡ 2 × d ≡ 0
+last h c lo hi r i w n j m x d cur low start used range fits live prior lower upper allow one final add rev tail =
+    let shift = shift_step w live.0 omega in
+    let stop : n + step w ≡ front h hi = grind (one-mul (step w)) in
+    let full : nodes h 15 ≡ 0 → m ≡ 0 = λ yes. grind (complete h lo hi fits range yes) in
+    let zero : m ≡ 0 → x ≡ 0 = λ no. grind (index_limit m x 0 rev grind) in
+    let single : hi ≡ 1 = grind in
+    let bounded : x < 2 = grind (index_limit m x w rev, mod-eq_of_lt, add-mod_right n (step w)) in
+    grind (prior.1)
+
+empty_patch : (t : List Word) (base size key gap : ℕ) (e : Word) →
+    Patch t t base size key gap size e
+empty_patch t base size key gap e = (λ j lt same le. grind, λ j diff. grind)
+
+patch_one : (init t : List Word) (base size key gap left : ℕ) (e : Word) →
+    Patch init t base size key gap (left + gap) e →
+    key < gap → left + gap ≤ size → left % gap ≡ 0 → base + key + left < length t →
+    Patch init (set t (base + key + left) e) base size key gap left e
+patch_one init t base size key gap left e prior small inside exact room =
+    let slot = base + key + left in let target = set t slot e in
+    (λ j lt same after.
+        let offset = j - left in
+        let first : j < left + gap → offset ≡ key =
+            λ less. let tight : offset < gap = omega in grind (mod-add-mod left gap offset, mod-eq_of_lt tight) in
+        grind (get_or-set_same t slot e hole room, get_or-set-ne, prior.0 j lt same),
+     λ i diff.
+        let hit : i ≡ slot → (i - base) % gap ≡ key = λ eq.
+            grind (mod-add-mod left gap key, mod-eq_of_lt small) in
+        grind (get_or-set-ne, prior.1 i))
+
+untouched : (init t : List Word) (base size key gap : ℕ) (e : Word) →
+    Patch init t base size key gap 0 e →
+    (i : ℕ) → (base ≤ i → i < base + size → (i - base) % gap ≡ key → ⊥) →
+    cell_at t i ≡ cell_at init i
+untouched init t base size key gap e patch i clean = grind (patch.1 i)
+low_part : (z w v : ℕ) → w ≤ v → z % 2 ^ v % 2 ^ w ≡ z % 2 ^ w
+low_part z w v le =
+    eq_of_test_bit-eq _ _ λ i.
+        grind (test_bit-mod-two-pow w (z % 2 ^ v) i, test_bit-mod-two-pow w z i,
+               test_bit-mod-two-pow v z i)
+
+both_parts : (x y r w : ℕ) → r ≤ w →
+    x % 2 ^ r ≡ y % 2 ^ r →
+    x / 2 ^ r % 2 ^ (w - r) ≡ y / 2 ^ r % 2 ^ (w - r) →
+    x % 2 ^ w ≡ y % 2 ^ w
+both_parts x y r w le first second =
+    eq_of_test_bit-eq _ _ λ i.
+        let j = i - r in
+        grind (test_bit-mod-two-pow w x i, test_bit-mod-two-pow w y i,
+               test_bit-mod-two-pow r x i, test_bit-mod-two-pow r y i,
+               test_bit-div-two-pow r x j, test_bit-div-two-pow r y j,
+               test_bit-mod-two-pow (w - r) (x / 2 ^ r) j,
+               test_bit-mod-two-pow (w - r) (y / 2 ^ r) j)
+
+past : (n m x y w : ℕ) → Reversed n x → Reversed m y → w ≤ 32 →
+    n % step w ≡ 0 → n + step w ≤ m → x % 2 ^ w ≡ y % 2 ^ w → ⊥
+past n m x y w old next small exact done same =
+    let equal = same_root n m x y w small old next same in
+    grind (div-add-mod' n (step w), div-add-mod' m (step w), mod-lt m (two-pow-pos (32 - w)))
+
+future : (n m x y r : ℕ) → Reversed n x → Reversed m y → r ≤ 32 →
+    m % step r ≡ 0 → n < m → x % 2 ^ r ≡ y % 2 ^ r → ⊥
+future n m x y r old next small exact done same =
+    let equal = same_root n m x y r small old next same in
+    grind (div-add-mod' n (step r), div-add-mod' m (step r))
+
+-- A later, at least as long code cannot touch any alias of an earlier
+-- short code. Two long codes can share a row only under the same root.
+root_kept : (old new : List Word) (r w n x v m y start d k : ℕ) (e added : Word) →
+    Reversed n x → Reversed m y → n % step w ≡ 0 → x < 2 ^ w → n + step w ≤ m →
+    w ≤ v → w ≤ r → w ≤ 15 →
+    (v ≤ r → d ≡ 0 × start ≡ 0) → (r < v → 2 ^ r ≤ start) →
+    Patch old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) 0 added →
+    Aliases old 0 (2 ^ r) x (2 ^ w) e → Aliases new 0 (2 ^ r) x (2 ^ w) e
+root_kept old new r w n x v m y start d k e added
+    first second exact within end rising short small root far patch saved j lt same =
+    let disjoint = past n m x y w first second omega exact end in
+    let outside : start ≤ j → j < start + 2 ^ k → (j - start) % 2 ^ (v - d) ≡ y / 2 ^ d → ⊥ =
+        λ le upper hit. disjoint (grind (root, far, low_part j w v rising, mod-eq_of_lt within)) in
+    let prior = untouched old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) added patch j outside in
+    grind (saved j lt same)
+
+child_kept : (old new : List Word) (r w n x v m y start k base width : ℕ) (e added : Word) →
+    Reversed n x → Reversed m y → n % step w ≡ 0 → x < 2 ^ w → n + step w ≤ m →
+    w ≤ v → r < w → w ≤ 15 →
+    (base + 2 ^ width ≤ start ⊎ (base ≡ start × width ≡ k × y % 2 ^ r ≡ x % 2 ^ r)) →
+    Patch old new start (2 ^ k) (y / 2 ^ r) (2 ^ (v - r)) 0 added →
+    Aliases old base (2 ^ width) (x / 2 ^ r) (2 ^ (w - r)) e →
+    Aliases new base (2 ^ width) (x / 2 ^ r) (2 ^ (w - r)) e
+child_kept old new r w n x v m y start k base width e added
+    first second exact within end rising long small place patch saved j lt same =
+    let disjoint = past n m x y w first second omega exact end in
+    let earlier : x / 2 ^ r < 2 ^ (w - r) =
+        grind (div-lt_iff_lt-mul (two-pow-pos r), pow-add 2 (w - r) r) in
+    let slot = base + j in
+    let outside : start ≤ slot → slot < start + 2 ^ k → (slot - start) % 2 ^ (v - r) ≡ y / 2 ^ r → ⊥ =
+        λ le upper hit.
+            let aligned : x % 2 ^ r ≡ y % 2 ^ r = grind in
+            let chosen : slot - start ≡ j = omega in
+            let indexed : j % 2 ^ (v - r) ≡ y / 2 ^ r = grind only (hit, chosen) in
+            let lowest = low_part j (w - r) (v - r) omega in
+            let both = both_parts x y r w omega aligned
+                (grind only (indexed, same, lowest, mod-eq_of_lt earlier)) in
+            disjoint both in
+    let prior = untouched old new start (2 ^ k) (y / 2 ^ r) (2 ^ (v - r)) added patch slot outside in
+    grind (saved j lt same)
+
+retain : (kind : Kind) (xs work h : List ℕ) (r start k low m v y d hi used a : ℕ)
+    (old new : List Word) (added : Word) →
+    Seen kind xs work h r start k low m v old a → TreeWindow h hi r v m y d k low start used →
+    Reversed m y → Patch old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) 0 added →
+    Seen kind xs work h r start k low (m + step v) v new a
+retain kind xs work h r start k low m v y d hi used a old new added previous window reverse patch =
+    elim previous [
+      | short_code i w n x e at span short encoded saved ↦
+          let still = root_kept old new r w n x v m y start d k e added at.7 reverse span.0
+              span.1 span.4 span.5 short at.3 (grind (window.1)) (grind (window.2)) patch saved in
+          short_code i w n x e at (grind) short encoded still
+      | long_code i w n x base width e at span long fits small inside place link encoded saved ↦
+          let far = window.2 omega in
+          let slot = x % 2 ^ r in let lt = mod-lt x (two-pow-pos r) in
+          let stable = untouched old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) added
+              patch slot (λ le upper hit. omega) in
+          let still = child_kept old new r w n x v m y start k base width e added at.7 reverse span.0 span.1
+              span.4 span.5 long at.3 grind grind saved in
+          long_code i w n x base width e at grind long fits small inside place (grind) encoded still
+    ]
+
+cover : (kind : Kind) (xs work h : List ℕ) (r start k low m v y d hi used i : ℕ)
+    (old new : List Word) (e : Word) →
+    Covered kind xs work h r start k low m v old → TreeWindow h hi r v m y d k low start used →
+    AtCode xs work h i v m y → m % step v ≡ 0 → hi ≤ 15 →
+    Encoded kind (get_or work i 0) (v - d) e →
+    Patch old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) 0 e →
+    Covered kind xs work h r start k low (m + step v) v new
+cover kind xs work h r start k low m v y d hi used i old new e prior window position aligned small encoded patch =
+    let inside = index_limit m y v position.7 aligned in
+    let aliases : Aliases new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) e =
+        λ j lt same. patch.0 j lt same omega in
+    let saved : 2 ^ r ≤ start → cell_at new low ≡ link_word r k start = λ far.
+        let span = two-pow-pos r in
+        let long : r < v = grind (window.1) in
+        let mode = window.2 long in
+        let here : low < start = grind (mod-lt y span) in
+        grind (untouched old new start (2 ^ k) (y / 2 ^ d) (2 ^ (v - d)) e patch low
+                   (λ le upper hit. omega), prior.0 far) in
+    (saved, λ a lt.
+        let previous : a < m → Seen kind xs work h r start k low (m + step v) v new a = λ early.
+            retain kind xs work h r start k low m v y d hi used a old new e (prior.1 a early)
+                window position.7 patch in
+        let current : m ≤ a → Seen kind xs work h r start k low (m + step v) v new a = λ fresh.
+            let span : Stripe a (m + step v) v v m y = (aligned, inside, fresh, lt, omega, omega) in
+            let first : v ≤ r → Seen kind xs work h r start k low (m + step v) v new a = λ short.
+                let here = window.1 short in
+                short_code i v m y e position span short grind grind in
+            let child : r < v → Seen kind xs work h r start k low (m + step v) v new a = λ long.
+                let here = window.2 long in
+                long_code i v m y start k e position span long omega omega here.3 (inr (grind))
+                    (grind (saved here.3)) grind grind in
+            grind only (first, child) in
+        grind only (previous, current))
+
+raise_width : (kind : Kind) (xs work h : List ℕ) (r start k low m w v : ℕ) (t : List Word) →
+    Covered kind xs work h r start k low m w t → w ≤ v → Covered kind xs work h r start k low m v t
+raise_width kind xs work h r start k low m w v t done next =
+    (done.0, λ a lt. elim (done.1 a lt) [
+        | short_code i b n x e at span short encoded saved ↦
+            short_code i b n x e at grind short encoded saved
+        | long_code i b n x base width e at span long fits small inside place link encoded saved ↦
+            long_code i b n x base width e at grind long fits small inside place link encoded saved
+    ])
+
+-- Opening a child replaces just the entry for a new root prefix.
+-- Its base follows all earlier children, including their last aliases.
+open_child : (kind : Kind) (xs work h : List ℕ) (r start k low m y w v cur : ℕ) (t : List Word) →
+    r ≤ 15 → Reversed m y → m % step r ≡ 0 → w ≤ v →
+    2 ^ r ≤ start + 2 ^ k → 2 ^ r ≤ length t → Covered kind xs work h r start k low m w t →
+    let base = start + 2 ^ k in let slot = y % 2 ^ r in
+    Covered kind xs work h r base cur slot m v (set t slot (link_word r cur base))
+open_child kind xs work h r start k low m y w v cur t small second aligned rising advanced enough previous =
+    let base = start + 2 ^ k in let slot = y % 2 ^ r in
+    let word = link_word r cur base in let new = set t slot word in
+    let bound = mod-lt y (two-pow-pos r) in
+    (λ ok. get_or-set_same t slot word hole omega,
+     λ a lt. elim (previous.1 a lt) [
+       | short_code i b n x e at span short encoded saved ↦
+            let disjoint = future n m x y r at.7 second omega aligned omega in
+            let intact : Aliases new 0 (2 ^ r) x (2 ^ b) e = λ j fits same.
+                let different : j ≡ slot → ⊥ = λ eq.
+                    let bottom : x % 2 ^ b ≡ y % 2 ^ b =
+                        grind (mod-eq_of_lt span.1, low_part y b r short) in
+                    past n m x y b at.7 second omega span.0 span.4 bottom in
+                grind (get_or-set-ne, saved j fits same) in
+            short_code i b n x e at grind short encoded intact
+       | long_code i b n x old width e at span long fits limit inside place link encoded saved ↦
+            let disjoint = future n m x y r at.7 second omega aligned omega in
+            let intact : Aliases new old (2 ^ width) (x / 2 ^ r) (2 ^ (b - r)) e =
+                λ j fits same. grind (get_or-set-ne, saved j fits same) in
+            long_code i b n x old width e at grind long fits limit inside (inl (grind))
+                (grind (get_or-set-ne)) encoded intact
+     ])
+
+-- A total, independent inverse for querying any row. Only the low
+-- bits of the lookup index are significant.
+abbrev flip : ℕ → ℕ → ℕ
+flip zero y = 0
+flip (suc w) y = 2 * flip w y + y / 2 ^ w % 2
+
+flipped : (w y : ℕ) → flip w y < 2 ^ w
+    × ((i : ℕ) → i < w → y / 2 ^ i % 2 ≡ flip w y / 2 ^ (w - 1 - i) % 2)
+flipped zero y = (grind, λ i lt. omega)
+flipped (suc w) y =
+    let prior = flipped w y in
+    let word = flip (suc w) y in
+    let base : word ≡ 2 * flip w y + y / 2 ^ w % 2 = grind in
+    let half : word / 2 ≡ flip w y = omega in
+    (grind (pow-add 2 1 w),
+     λ i lt.
+        let j = w - 1 - i in
+        let div : word / 2 / 2 ^ j ≡ word / 2 ^ (1 + j) =
+            grind (div-div-eq-div-mul word 2 (2 ^ j), pow-add 2 1 j) in
+        let bottom : i ≡ w → y / 2 ^ i % 2 ≡ word / 2 ^ (w - i) % 2 = λ last. grind in
+        grind (prior.1 i))
+
+lookup_word : (y : ℕ) → y < 2 ^ 32 → Reversed (flip 32 y) y
+lookup_word y bound = ((flipped 32 y).0, bound, (flipped 32 y).1)
+
+-- Check all valid bases together with the two reserved entries in
+-- each table. Their op bytes matter independently of the extra count.
+abbrev Pairs : Bool → List ℕ → List ℕ → Type 0
+Pairs d [] bs = ⊤
+Pairs d (op ∷ ops) [] = ⊥
+Pairs d (op ∷ ops) (base ∷ bs) = Leaf d (op, 0, base) × Pairs d ops bs
+
+pair : (d : Bool) (ops bs : List ℕ) (i : ℕ) →
+    Pairs d ops bs → i < length ops → Leaf d (get_or ops i 0, 0, get_or bs i 0)
+pair d [] bs i proof lt = grind
+pair d (op ∷ ops) [] i proof lt = grind
+pair d (op ∷ ops) (base ∷ bs) zero proof lt = proof.0
+pair d (op ∷ ops) (base ∷ bs) (suc i) proof lt =
+    pair d ops bs i proof.1 (grind (lengths))
+
+lengths_checked : Pairs false Extras Bases
+lengths_checked = grind
+
+distances_checked : Pairs true OffsetExtras Distances
+distances_checked = grind
+
+field_zero : (d : Bool) (op val b : ℕ) →
+    Leaf d (op, 0, val) → Leaf d (op, b, val)
+field_zero d op val b leaf = leaf
+
+encoded_leaf : (kind : Kind) (xs : List ℕ) (nw nt sym bits : ℕ) (e : Word) (d : Bool) →
+    BuildInput kind xs nw nt → sym < length xs → Encoded kind sym bits e →
+    Mode kind d → Leaf d (unpack e)
+encoded_leaf types.inflate-inftrees-CodeType.Codes xs nw nt sym bits e d input bound encoded kind =
+    grind (encoded.1, input.4, kind.0)
+encoded_leaf types.inflate-inftrees-CodeType.Lens xs nw nt sym bits e d input bound encoded kind =
+    let fields = encoded.2 grind in
+    let normal : sym < 256 → Leaf d (unpack e) = λ lt. grind (fields.0 lt, kind.1) in
+    let stop : sym ≡ 256 → Leaf d (unpack e) = λ last. grind (fields.1 last, kind.1) in
+    let high : 256 < sym → Leaf d (unpack e) = λ more.
+        let index = sym - 257 in
+        let base = pair false Extras Bases index lengths_checked (grind (lengths)) in
+        let known = field_zero false (get_or Extras index 0) (get_or Bases index 0) e.bits base in
+        grind only (kind.1, fields.2 more, known) in
+    grind only (normal, stop, high)
+encoded_leaf types.inflate-inftrees-CodeType.Dists xs nw nt sym bits e d input bound encoded kind =
+    let small = input.6 grind in
+    let base = pair true OffsetExtras Distances sym distances_checked (grind (lengths)) in
+    let known = field_zero true (get_or OffsetExtras sym 0) (get_or Distances sym 0) e.bits base in
+    grind only (kind.2, encoded.3, known)
+
+-- Query a full lookahead. Validity of a root link includes the
+-- range of its child and the terminal selected by the remaining bits.
+abbrev Probe : Bool → List Word → ℕ → ℕ → ℕ → Type 0
+Probe d t r size y =
+    let tab = table_of t in let index = y % 2 ^ r in let c = tab index in
+    Terminal d tab 0 r index
+    ⊎ (c.1 ≡ r × 0 < c.0 × r + c.0 ≤ 15 × c.2 + 2 ^ c.0 ≤ size
+       × Terminal d tab c.2 c.0 (y / 2 ^ r % 2 ^ c.0))
+
+row_read : (d : Bool) (t : List Word) (base width key bits j : ℕ) (e : Word) →
+    0 < bits → bits ≤ width → e.bits ≡ bits → Leaf d (unpack e) →
+    Aliases t base (2 ^ width) key (2 ^ bits) e → j < 2 ^ width → j % 2 ^ bits ≡ key →
+    Terminal d (table_of t) base width j
+row_read d t base width key bits j e nonzero fits width_ok sound all small same =
+    let hit = all j small same in
+    (grind, grind, grind, λ i lt like. grind (all i lt))
+
+under : (n a x y w : ℕ) → w ≤ 15 → Reversed n x → Reversed a y →
+    n % step w ≡ 0 → n ≤ a → a < n + step w → y % 2 ^ w ≡ x % 2 ^ w
+under n a x y w small code look exact lower upper =
+    let gap = step w in let pos = two-pow-pos (32 - w) in
+    let q = n / gap in let right = div-add-mod' n gap in
+    let range = division a q gap pos omega (grind (add-mul q 1 gap, one-mul gap)) in
+    same_prefix a n y x w omega look code range
+
+above_root : (x y r w : ℕ) → r ≤ w → y % 2 ^ w ≡ x % 2 ^ w →
+    y / 2 ^ r % 2 ^ (w - r) ≡ x / 2 ^ r % 2 ^ (w - r)
+above_root x y r w le same =
+    eq_of_test_bit-eq _ _ λ i.
+        grind (test_bit-mod-two-pow (w - r) (y / 2 ^ r) i, test_bit-mod-two-pow (w - r) (x / 2 ^ r) i,
+               test_bit-div-two-pow r x i, test_bit-div-two-pow r y i,
+               test_bit-mod-two-pow w x (i + r), test_bit-mod-two-pow w y (i + r))
+
+resolve : (kind : Kind) (xs work h : List ℕ) (r start k low cut bound a y nt : ℕ) (t : List Word) (d : Bool) →
+    BuildInput kind xs (length work) nt → Mode kind d → Reversed a y →
+    Seen kind xs work h r start k low cut bound t a → Probe d t r (start + 2 ^ k) y
+resolve kind xs work h r start k low cut bound a y nt t d input kind_ok look seen =
+    elim seen [
+      | short_code i w n x e at span short encoded saved ↦
+          let hit = under n a x y w at.3 at.7 look span.0 span.2 span.3 in
+          let valid = encoded_leaf kind xs (length work) nt (get_or work i 0) w e d input at.1 encoded kind_ok in
+          inl (row_read d t 0 r x w (y % 2 ^ r) e at.2 short encoded.0 valid saved (mod-lt y (two-pow-pos r))
+                 (grind (mod-eq_of_lt span.1, low_part y w r short)))
+      | long_code i w n x base width e at span long fits small inside place link encoded saved ↦
+          let hit = under n a x y w at.3 at.7 look span.0 span.2 span.3 in
+          let prefix : y % 2 ^ r ≡ x % 2 ^ r =
+              grind only (hit, low_part y r w omega, low_part x r w omega) in
+          let valid = encoded_leaf kind xs (length work) nt (get_or work i 0) (w - r) e d input at.1 encoded kind_ok in
+          let digit = y / 2 ^ r in
+          let key : x / 2 ^ r < 2 ^ (w - r) =
+              grind (div-lt_iff_lt-mul (two-pow-pos r), pow-add 2 (w - r) r) in
+          let read = row_read d t base width (x / 2 ^ r) (w - r) (digit % 2 ^ width) e omega omega encoded.0
+              valid saved (mod-lt digit (two-pow-pos width))
+              (grind only (above_root x y r w omega hit, mod-eq_of_lt key, low_part digit (w - r) width omega)) in
+          let picked : table_of t (y % 2 ^ r) ≡ (width, r, base) = grind only (prefix, link) in
+          inr (grind only (picked, long, fits, small, place, read))
+    ]
+
+-- Reconstruct a lookahead that selects any requested child entry.
+select_child : (i j r w : ℕ) → r + w ≤ 15 → i < 2 ^ r → j < 2 ^ w →
+    let y = j * 2 ^ r + i in
+    y < 2 ^ 32 × y % 2 ^ r ≡ i × y / 2 ^ r % 2 ^ w ≡ j
+select_child i j r w small first second =
+    let y = j * 2 ^ r + i in let lo = 2 ^ r in
+    let here : j + 1 ≤ 2 ^ w = omega in
+    let end = mul-le-mul_right lo here in
+    let bits : w + r ≤ 32 = omega in
+    let cap = pow-le-pow_right {n = 2} omega bits in
+    let upper : y < (j + 1) * lo = grind (add-mul j 1 lo, one-mul lo) in
+    let slot = division y j lo (two-pow-pos r) omega upper in
+    (grind (pow-add 2 w r), grind (mul-add-mod_self_right j lo i, mod-eq_of_lt first),
+     grind (mod-eq_of_lt second))
+
+root_leaf : (d : Bool) (tab : Table) (n r i : ℕ) → Terminal d tab 0 r i → Root d tab n r i
+root_leaf d tab n r i read = (grind, grind, grind, λ pos small. grind (read.2.1), grind, grind)
+
+check_root : (d : Bool) (t : List Word) (r size n i : ℕ) →
+    0 < r → r ≤ 15 → size ≤ n →
+    ((y : ℕ) → y < 2 ^ 32 → Probe d t r size y) → i < 2 ^ r →
+    Root d (table_of t) n r i
+check_root d t r size n i positive small room probe first =
+    let width : r ≤ 32 = omega in
+    let inside : i < 2 ^ 32 = grind (pow-le-pow_right {n = 2} omega width) in
+    let tab = table_of t in let c = tab i in
+    let index = mod-eq_of_lt first in
+    elim (probe i inside) [
+      | inl plain ↦ root_leaf d tab n r i grind
+      | inr link ↦
+          let kind : c.1 ≡ r × 0 < c.0 × r + c.0 ≤ 15 × c.2 + 2 ^ c.0 ≤ size = grind in
+          let copies : Replicas tab 0 i (2 ^ r) = λ j lt same.
+              grind (mod-eq_of_lt lt) in
+          let child : (j : ℕ) → j < 2 ^ c.0 → Terminal d tab c.2 c.0 j = λ j lt.
+              let hit = select_child i j r c.0 kind.2 first lt in
+              let y = j * 2 ^ r + i in
+              elim (probe y hit.0) [
+                | inl leaf ↦ grind (leaf.2.1)
+                | inr nested ↦ grind only (hit, nested)
+              ] in
+          (grind, grind, copies, λ pos ok. (kind.0, kind.2, omega, child), grind, grind)
+    ]
+
+-- Every possible root and child index is now known to meet the
+-- decoder's own bounds and replication contract.
+complete_rows : (kind : Kind) (xs work h : List ℕ) (r start k low cut bound size nt : ℕ) (t : List Word) →
+    BuildInput kind xs (length work) nt → 0 < r → r ≤ 15 → cut ≡ 2 ^ 32 →
+    Covered kind xs work h r start k low cut bound t → 2 ^ r ≤ size → size ≡ start + 2 ^ k →
+    Readable kind t r size
+complete_rows kind xs work h r start k low cut bound size nt t input positive small full covered minimum used d mode n room cap =
+    let all : (y : ℕ) → y < 2 ^ 32 → Probe d t r (start + 2 ^ k) y = λ y inside.
+        let look = lookup_word y inside in
+        resolve kind xs work h r start k low cut bound (flip 32 y) y nt t d input mode look
+            (covered.1 _ omega) in
+    let limit : r ≤ cond d 9 10 =
+        let big : 10 ≤ r → 1024 ≤ 2 ^ r = λ high. pow-le-pow_right {n = 2} omega high in
+        let huge : 11 ≤ r → 2048 ≤ 2 ^ r = λ high. pow-le-pow_right {n = 2} omega high in
+        grind in
+    (positive, limit, omega, grind, λ i le. check_root d t r (start + 2 ^ k) n i positive small omega all le)
+
+-- A one-bit singleton leaves the other root entry explicitly invalid.
+two_cells : (kind : Kind) (t : List Word) →
+    ((d : Bool) → Mode kind d → (i : ℕ) → i < 2 →
+     (cell_at t i).bits ≡ 1 × Leaf d (table_of t i)) → Readable kind t 1 2
+two_cells kind t valid d mode n lower upper =
+    (omega, grind, lower, grind, λ i lt.
+        let entry = valid d mode i lt in
+        let alias : Replicas (table_of t) 0 i 2 = λ j short same.
+            grind (mod-eq_of_lt lt, mod-eq_of_lt short) in
+        root_leaf d (table_of t) n 1 i (grind, grind, grind only (entry.1), alias))
+
+empty_read : (kind : Kind) (init : List Word) → 2 ≤ length init →
+    Readable kind (set (set init 0 skipped) 1 skipped) 1 2
+empty_read kind init size =
+    let mid = set init 0 skipped in let t = set mid 1 skipped in
+    two_cells kind t λ d mode i lt.
+        let first = get_or-set_same init 0 skipped hole omega in
+        let next = get_or-set_same mid 1 skipped hole (grind (lengths)) in
+        let chosen : cell_at t i ≡ skipped = grind (get_or-set-ne) in
+        grind only (chosen)
+
+singleton_read : (kind : Kind) (xs work h : List ℕ) (start k low cut nt : ℕ) (t : List Word) →
+    BuildInput kind xs (length work) nt → 0 < cut → 2 ≤ length t →
+    Covered kind xs work h 1 start k low cut 1 t →
+    Readable kind (set t 1 skipped) 1 2
+singleton_read kind xs work h start k low cut nt t input nonzero size covered =
+    let out = set t 1 skipped in
+    two_cells kind out λ d mode j lt.
+        let vacant = get_or-set_same t 1 skipped hole omega in
+        let used : (cell_at t 0).bits ≡ 1 × Leaf d (table_of t 0) =
+            elim (covered.1 0 nonzero) [
+              | short_code i w n x e at span short encoded saved ↦
+                  let zero : n ≡ 0 = omega in
+                  let small = index_limit n x 0 at.7 (grind only (zero)) in
+                  let valid = encoded_leaf kind xs (length work) nt (get_or work i 0) w e d input at.1 encoded mode in
+                  let hit = saved 0 omega (grind (two-pow-pos w)) in
+                  grind only (hit, valid, at.2, short, encoded.0)
+              | long_code i w n x b width e at span long fits small inside place link encoded saved ↦ grind
+            ] in
+        let aliases : j ≡ 0 → cell_at out j ≡ cell_at t 0 = λ zero. grind (get_or-set-ne) in
+        grind only (used, lt, aliases, vacant)
+
+zero_index : (cut x : ℕ) → 0 < cut → cut ≤ 2 ^ 32 → Reversed (cut % 2 ^ 32) x →
+    x ≡ 0 → cut ≡ 2 ^ 32
+zero_index cut x positive small rev zero_x =
+    let empty : Reversed 0 0 = (omega, omega, λ i lt. grind (two-pow-pos i, two-pow-pos (31 - i))) in
+    let same = same_root (cut % 2 ^ 32) 0 x 0 32 omega rev empty grind in
+    let normal : cut < 2 ^ 32 → cut % 2 ^ 32 ≡ cut = λ lt. mod-eq_of_lt lt in
+    grind
+
+finish_read : (kind : Kind) (xs work h : List ℕ) (r start k low cut hi size nt x : ℕ) (t out : List Word) →
+    BuildInput kind xs (length work) nt → 0 < r → r ≤ hi → hi ≤ 15 →
+    0 < cut → cut ≤ 2 ^ 32 → Reversed (cut % 2 ^ 32) x →
+    Covered kind xs work h r start k low cut hi t → 2 ^ r ≤ size → size ≡ start + 2 ^ k →
+    size ≤ length t → (x ≡ 0 → out ≡ t) →
+    ((x ≡ 0 → ⊥) → x ≡ 1 × hi ≡ 1 × size ≡ 2 × out ≡ set t 1 skipped) →
+    Readable kind out r size
+finish_read kind xs work h r start k low cut hi size nt x t out input positive upper small
+    filled bound rev covered minimum used fits plain left =
+    let all : x ≡ 0 → Readable kind out r size = λ zero.
+        let full = zero_index cut x filled bound rev zero in
+        let safe = complete_rows kind xs work h r start k low cut hi size nt t
+            input positive omega full covered minimum used in
+        grind only (plain zero, safe) in
+    let single : (x ≡ 0 → ⊥) → Readable kind out r size = λ one.
+        let end = left one in
+        let r1 : r ≡ 1 = omega in
+        let safe = singleton_read kind xs work h start k low cut nt t input filled omega (grind only (r1, end.1, covered)) in
+        grind only (r1, end, safe) in
+    grind only (all, single)
+
+location : (xs work h c : List ℕ) (hi i w n x : ℕ) →
+    Ranked xs h work → hi ≤ 15 → Live h c hi i w n → Reversed n x →
+    AtCode xs work h i w n x
+location xs work h c hi i w n x order small live rev =
+    let p = i - leaves h (w - 1) in
+    let value = order w p live.0 omega (grind (leaf_step h w live.0)) in
+    grind
+
+-- The break in the inner loop follows the last write. Include that
+-- write in the table even on the path that then runs out of space.
+emit_last : (kind : Kind) (xs work h c : List ℕ) (hi r i w n x d k low start used : ℕ)
+    (initial table mid : List Word) (entry : Word) (stride size fill left : ℕ) →
+    Ranked xs h work → hi ≤ 15 → Live h c hi i w n → Reversed n x →
+    TreeWindow h hi r w n x d k low start used →
+    Writes kind xs work h hi r initial i start d k low table →
+    Encoded kind (get_or work i 0) (w - d) entry →
+    let slot = start + x / 2 ^ d in
+    Fill table slot stride size entry fill mid →
+    Covered kind xs work h r start k low n w table →
+    Patch table mid start size (x / 2 ^ d) stride fill entry → x / 2 ^ d < stride → fill ≤ size →
+    stride ≡ 2 ^ (w - d) → size ≡ 2 ^ k → stride ≤ fill → left ≡ fill - stride →
+    left ≡ 0 → slot + left < length mid →
+    Writes kind xs work h hi r initial (i + 1) start d k low (set mid (slot + left) entry)
+    × Covered kind xs work h r start k low (n + step w) w (set mid (slot + left) entry)
+emit_last kind xs work h c hi r i w n x d k low start used initial table mid entry stride size fill left
+    order small live rev window written correct partial seen patch key within gap power le sub zeroed bounds =
+    let slot = start + x / 2 ^ d in
+    let prior : Fill table slot stride size entry (left + stride) mid = grind only (partial, le, sub) in
+    let final = one_slot mid left prior bounds in
+    let out = set mid (slot + left) entry in
+    let at = location xs work h c hi i w n x order small live rev in
+    let changed = patch_one table mid start size (x / 2 ^ d) stride left entry
+        (grind only (patch, sub, le)) key omega (grind only (zeroed, key)) bounds in
+    (write_code i start d k low w n x entry table out written at (grind only (window))
+         correct (grind only (final, gap, power, zeroed)),
+     cover kind xs work h r start k low n w x d hi used i table out entry seen window at live.7 small correct
+         (grind only (changed, power, gap, zeroed)))
+
+pub inflate-inftrees-inflate_table-sub-mask-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-sub-mask-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-sub-mask-allowed k bad ok =
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let r = k.clamp-root.result in
+    let small : r ≤ 15 = grind (default_tactic) in
+    grind (default_tactic, two-pow-pos r, pow-le-pow_right {n = 2} omega small)
+
+pub inflate-inftrees-inflate_table-outer-init {𝓁} :
+    needs.inflate-inftrees-inflate_table-outer-init-goal {𝓁}
+inflate-inftrees-inflate_table-outer-init k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in let work = k.loop-sym-2.work in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let placed : Placed xs h work (length xs) = grind (default_tactic) in
+    let order = ranked xs h work tally placed in
+    let lo = k.loop-len.min in let hi = k.loop-len.max in
+    let range : LowHigh h lo hi = counts.3 in
+    let bounds = range.4 (grind (default_tactic)) in
+    let end = order hi 0 (grind (default_tactic)) range.2 bounds.2 in
+    let r = k.clamp-root.result in
+    let unused : k.loop-sym.left ≡ nodes h 15 = grind (default_tactic) in
+    let q : Queue k.args.codetype xs (length k.args.table.old) work h lo hi r =
+        (grind (default_tactic), tally, range, grind (default_tactic), grind (default_tactic),
+         grind (default_tactic), λ remaining. grind only (k.not-then-left-gt0.branch, unused, remaining),
+         order, λ codes. grind ((ok.4 codes).1 _ end.0)) in
+    let small : r ≤ 15 = omega in
+    let bound = pow-le-pow_right {n = 2} omega small in
+    let count : k.used.result ≡ 2 ^ r = grind (default_tactic, one-mul) in
+    let codes : k.args.codetype ≡ types.inflate-inftrees-CodeType.Codes → k.used.result ≤ 128 =
+        λ code. grind (pow-le-pow_right {n = 2} omega (q.8 code), pow-le-pow_right {n = 2} omega q.4) in
+    let live = begin h lo hi range q.5 (grind (default_tactic)) in
+    let rev : Reversed 0 0 = (omega, omega, λ j lt. grind (two-pow-pos j, two-pow-pos (31 - j))) in
+    let window : TreeWindow h hi r lo 0 0 0 r 18446744073709551615 0 k.used.result = grind in
+    let access = safe xs h work h lo hi r 0 lo 0 0 0 r 18446744073709551615 0 k.used.result
+        tally q.0.1 range order q.3 q.4 live rev window in
+    (q, live, rev, window, grind (default_tactic), grind (default_tactic), grind (default_tactic),
+        access.0, access.1, access.2, access.3, access.4, access.5, access.6, λ code. grind (codes code), open_table,
+        (λ more. grind (two-pow-pos r), λ a lt. grind),
+        λ dist. grind (default_tactic))
+
+pub inflate-inftrees-inflate_table-check_bound-then-work-match_-2-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-work-match_-2-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-work-match_-2-allowed k bad ok =
+    let good = k.outer.invariant ok in
+    let sym = get_elem?-eq-get_or k.loop-sym-2.work 0 {n = k.outer.sym} good.7 in
+    grind (default_tactic, lengths)
+
+pub inflate-inftrees-inflate_table-loop-fill-init {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-fill-init-goal {𝓁}
+inflate-inftrees-inflate_table-loop-fill-init k ok =
+    let good = k.outer.invariant ok in
+    let stride = k.outer.len - k.outer.drop_ in let w = k.outer.curr in
+    let le : stride ≤ w = omega in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let step = pow-le-pow_right {n = 2} omega le in
+    let factor : 2 ^ w ≡ 2 ^ (w - stride) * 2 ^ stride = grind (pow-add 2 (w - stride) stride) in
+    let exact : k.incr.result ≡ 2 ^ stride × k.fill.result ≡ 2 ^ w =
+        grind only (k.incr.is, k.fill.is, k.wide_words.address_space, size, step, one-mul) in
+    let sym = get_or k.loop-sym-2.work k.outer.sym 0 in
+    let hit = get_elem?-eq-get_or k.loop-sym-2.work 0 {n = k.outer.sym} good.7 in
+    let word = k.if-work-match_.here in
+    let chosen : k.element-work.value ≡ sym = grind only (hit, k.element-work.is) in
+    let lower : k.args.codetype ≡ types.inflate-inftrees-CodeType.Lens →
+            k.match-codetype.value-field-2 ≡ 257 = λ lens. grind (default_tactic) in
+    let correct : Encoded k.args.codetype sym stride word =
+        (grind (default_tactic), λ meta.
+            let small : sym < 19 = grind only (good.8, chosen, (ok.4 meta).0) in
+            let index : k.match-codetype.value-field-2 ≡ 20 = grind (default_tactic) in
+            grind only (chosen, small, index, k.if-work-match_.branch), λ lens.
+            (λ raw. grind only (chosen, raw, lower lens, k.if-work-match_.branch),
+             λ end. grind only (chosen, end, lower lens, k.if-work-match_.branch), λ high.
+                grind (default_tactic, get_elem?-eq-get_or Extras 0 {n = sym - 257} (grind (default_tactic, lengths)),
+                       get_elem?-eq-get_or Bases 0 {n = sym - 257} (grind (default_tactic, lengths)))),
+         λ distance.
+             elim k.if-work-match_.branch [
+             | inl way ↦
+                let small : sym < 32 = grind only (good.8, chosen, distance, ok.6 distance) in
+                let index : k.match-codetype.value-field-2 ≡ 0 = grind (default_tactic) in
+                let first : k.match-codetype.value-field-0.now ≡ Distances = grind (default_tactic) in
+                let second : k.match-codetype.value-field-1.now ≡ OffsetExtras = grind (default_tactic) in
+                let extras = get_elem?-eq-get_or OffsetExtras 0 {n = sym} (grind only (lengths, small)) in
+                let values = get_elem?-eq-get_or Distances 0 {n = sym} (grind only (lengths, small)) in
+                grind only (chosen, index, first, second, extras, values, way.here-is,
+                            way.element-extra.is, way.element-base.is)
+             | inr way ↦ grind (default_tactic)
+             ]) in
+    (grind (two-pow-pos w), omega, grind (mul-mod_left (2 ^ (w - stride)) (2 ^ stride)),
+     grind (two-pow-pos stride), correct, start_fill,
+     empty_patch k.outer.table k.outer.next k.fill.result (k.outer.huff / 2 ^ k.outer.drop_) k.incr.result word,
+     grind only (good.13, exact.0))
+
+pub inflate-inftrees-inflate_table-check_bound-6-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-6-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-6-allowed k bad ok =
+    let good = k.outer.invariant ok in let state = k.loop-fill.invariant ok in
+    let stride = k.outer.len - k.outer.drop_ in let w = k.outer.curr in
+    let le : stride ≤ w = omega in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let step = pow-le-pow_right {n = 2} omega le in
+    let exact : k.incr.result ≡ 2 ^ stride × k.fill.result ≡ 2 ^ w =
+        grind only (k.incr.is, k.fill.is, k.wide_words.address_space, size, step, one-mul) in
+    grind (default_tactic)
+
+pub inflate-inftrees-inflate_table-sub-count-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-sub-count-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-sub-count-allowed k bad ok =
+    let good = k.outer.invariant ok in
+    let count = get_elem?-eq-get_or k.outer.count 0 {n = k.outer.len} (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub inflate-inftrees-inflate_table-check_bound-then-count-eq0-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-count-eq0-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-count-eq0-allowed k bad ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let remain : i + 1 < leaves h hi = grind (default_tactic, leaf_order h w (hi - 1),
+        leaf_step h hi omega, range.4) in
+    let bound = leaves_bounded k.args.lens.now h hi (length k.args.lens.now) q.1 range.2 in
+    grind (default_tactic)
+
+pub inflate-inftrees-inflate_table-check_bound-then-count-eq0-2-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-count-eq0-2-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-count-eq0-2-allowed k bad ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let remain : i + 1 < leaves h hi = grind (default_tactic, leaf_order h w (hi - 1),
+        leaf_step h hi omega, range.4) in
+    let bound = leaves_bounded k.args.lens.now h hi (length k.args.lens.now) q.1 range.2 in
+    let accessed = lookup k.args.lens.now h k.loop-sym-2.work hi (i + 1) q.7 range.2 remain in
+    grind (default_tactic, get_elem?-eq-get_or k.loop-sym-2.work 0 {n = k.sym.result} (grind (default_tactic)))
+
+pub inflate-inftrees-inflate_table-shl-left-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-shl-left-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-shl-left-allowed k bad ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let v = k.if-count-eq0.len in
+    let steps = advance_code k.args.lens.now h k.loop-sym-2.work c lo hi i w n v m x q.7 range q.5 good.1
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic, get_elem?-eq-get_or)) added reversed in
+    grind (default_tactic)
+
+pub inflate-inftrees-inflate_table-loop-curr-init {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-curr-init-goal {𝓁}
+inflate-inftrees-inflate_table-loop-curr-init k ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let v = k.if-count-eq0.len in
+    let steps = advance_code k.args.lens.now h k.loop-sym-2.work c lo hi i w n v m x q.7 range q.5 good.1
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic, get_elem?-eq-get_or)) added reversed in
+    let dropped : k.if-drop_-eq0.drop_ ≡ r = grind (default_tactic, good.3.1, good.3.2) in
+    let scale : v - r ≤ 15 = omega in
+    let width = pow-le-pow_right {n = 2} omega scale in
+    let exact : k.left.result ≡ signed_nat (2 ^ (v - r)) = grind (default_tactic) in
+    (dropped, grind (default_tactic), omega, omega, range.2, grind, grind (two-pow-pos (v - r)), grind,
+        λ h fits current aligned. grind (start_space h (set c w (k.element-count.value - 1)) hi r k.sym.result v m fits range.2 current (grind (default_tactic)) aligned))
+
+pub inflate-inftrees-inflate_table-add-used-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-add-used-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-add-used-allowed k bad ok =
+    let good = k.outer.invariant ok in let state = k.loop-curr.invariant ok in
+    let scale : k.loop-curr.curr ≤ 15 = omega in
+    grind (default_tactic, pow-le-pow_right {n = 2} omega scale, one-mul)
+
+pub inflate-inftrees-inflate_table-check_bound-then-huff-ne0-allowed {𝓁} :
+    needs.inflate-inftrees-inflate_table-check_bound-then-huff-ne0-allowed-goal {𝓁}
+inflate-inftrees-inflate_table-check_bound-then-huff-ne0-allowed k bad ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let final = last h c lo hi r i w n k.outer.huff m x k.outer.drop_ k.outer.curr k.outer.low k.outer.next k.outer.used
+        range q.5 good.1 good.3 q.3 q.4 (λ positive. (q.6 positive).0)
+        (grind (default_tactic)) (grind (default_tactic)) added reversed (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub inflate-inftrees-inflate_table-loop-curr-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-curr-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-curr-preserved k ok =
+    let state = k.loop-curr.invariant ok in
+    let r = k.clamp-root.result in let cur = k.loop-curr.curr in let w = k.if-count-eq0.len in
+    let m = k.wrapping_add-reversed_huff.result in
+    let c = set k.outer.count k.outer.len (k.element-count.value - 1) in
+    let count = get_or c (cur + r) 0 in let left = magnitude k.loop-curr.left in
+    let found : k.element-count-3.value ≡ count =
+        grind (default_tactic, get_elem?-eq-get_or c 0 {n = cur + r} (grind (default_tactic, lengths))) in
+    let more : count < left = grind (default_tactic) in
+    let scale : cur ≤ 15 = omega in let limit = pow-le-pow_right {n = 2} omega scale in
+    let actual : k.left-3.result ≡ signed_nat (2 * (left - count)) = grind (default_tactic) in
+    let eq : k.curr.result ≡ cur + 1 = grind (default_tactic) in
+    let bound : 2 * (left - count) ≤ 2 ^ (cur + 1) = grind (pow-add 2 cur 1) in
+    (state.0, state.1, omega, grind (default_tactic), state.4, grind, grind, grind,
+        λ h fits live aligned.
+            let new_space = increase h c k.loop-len.max r k.sym.result w m cur left fits state.4
+                live (state.8 h fits live aligned) (grind (default_tactic)) more in
+            grind only (actual, eq, new_space))
+
+pub inflate-inftrees-inflate_table-outer-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-outer-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-outer-preserved k ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let v = k.if-count-eq0.len in
+    let steps = advance_code k.args.lens.now h k.loop-sym-2.work c lo hi i w n v m x q.7 range q.5 good.1
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic))
+        (grind (default_tactic, get_elem?-eq-get_or)) added reversed in
+    let next = k.after-if-len-root in
+    let new = set c w (k.element-count.value - 1) in let j = k.sym.result in
+    let live : Live h new hi j v m = grind (default_tactic) in
+    let old = good.3 in let d = k.outer.drop_ in let seen = k.outer.low in
+    let start = k.outer.next in let used = k.outer.used in let y = k.outer.huff in let wid = k.outer.curr in
+    let mask : k.mask.result ≡ 2 ^ r - 1 = good.6 in
+    let mask_law = bit_and-two-pow-sub-one r x in
+    let xs = k.args.lens.now in let work = k.loop-sym-2.work in
+    let init = k.args.table.old in let kind = k.args.codetype in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let narrower : w - d ≤ wid = omega in
+    let power = pow-le-pow_right {n = 2} omega narrower in
+    let partial = k.loop-fill.invariant ok in
+    let here = k.if-work-match_.here in let mid = k.loop-fill.table in
+    let slot = start + y / 2 ^ d in let end = set mid (slot + k.fill-2.result) here in
+    let output = emit_last kind xs work h c hi r i w n y d wid seen start used init k.outer.table mid
+        here k.incr.result k.fill.result k.loop-fill.fill k.fill-2.result
+        q.7 range.2 good.1 good.2 old good.15 partial.4 partial.5 good.16 partial.6 partial.7 partial.1
+        (grind only (k.incr.is, size, power, one-mul, k.wide_words.address_space))
+        (grind only (k.fill.is, size, one-mul, k.wide_words.address_space))
+        k.sub-fill.passed k.fill-2.is k.if-fill-eq0.is k.check_bound-6.ensures.value in
+    let covered : Covered kind xs work h r start wid seen m w end = grind only (steps.1, output.1) in
+    let maintained : TreeWindow h hi r v m x next.drop_ next.curr next.low next.next next.used
+        × Writes kind xs work h hi r init j next.next next.drop_ next.curr next.low next.table
+        × Covered kind xs work h r next.next next.curr next.low m v next.table =
+        elim next.branch [
+          | inl move ↦
+              let long : r < v = move.if-len-root.is in
+              let diff : x % 2 ^ r ≡ seen → ⊥ = grind (default_tactic) in
+              let aligned = move_window h new hi r w n y d wid seen start used j v m x old
+                  long steps.1 good.1.7 steps.0 live range.2 good.2 reversed diff in
+              let test = move.loop-curr.invariant ok in
+              let cur = move.loop-curr.curr in let left = magnitude move.loop-curr.left in
+              let space = test.8 h q.5 live aligned in
+              let reaches : Reaches h m r (cur + r) =
+                  elim move.after-loop-curr.branch [
+                    | inl stop ↦
+                        let entry : stop.element-count-3.value ≡ get_or new (cur + r) 0 =
+                            grind (default_tactic, get_elem?-eq-get_or new 0 {n = cur + r} (grind (default_tactic, lengths))) in
+                        stop_space h new hi r v m cur left space (grind (default_tactic))
+                    | inr end ↦
+                        finish_space h new lo hi r v m cur left space (grind (default_tactic))
+                            q.5 range omega (λ pos. (q.6 pos).0) reversed.0
+                  ] in
+              let size = pow-le-pow_right {n = 2} omega good.12 in
+              let scale : cur ≤ 15 = omega in
+              let width = pow-le-pow_right {n = 2} omega scale in
+              let capped : 2 ^ r ≤ used = grind (old.1, old.2) in
+              let base : next.next ≡ used = grind (default_tactic, one-mul) in
+              let grew : next.used ≡ next.next + 2 ^ next.curr = grind (default_tactic, one-mul) in
+              let valid = location xs work h new hi j v m x q.7 range.2 live reversed in
+              let width_ok : Grow h hi r v m x seen cur = grind in
+              let prior : Writes kind xs work h hi r init j start d wid seen end = grind only (output.0, k.sym.is) in
+              let wrote = new_table j start d wid seen v m x cur end prior valid width_ok in
+              let small_base : start + 2 ^ wid < 65536 = omega in
+              let enough : 2 ^ r ≤ length end =
+                  grind only (capped, good.4, k.loop-fill.table-keeps_length, lengths) in
+              let opened = open_child kind xs work h r start wid seen m x w v cur end omega
+                  reversed aligned steps.0 omega enough covered in
+              let link : next.table ≡ set end (x % 2 ^ r) (link_word r cur (start + 2 ^ wid))
+                      × next.low ≡ x % 2 ^ r × next.next ≡ start + 2 ^ wid
+                      × next.curr ≡ cur × next.drop_ ≡ r =
+                  grind only (mask, mask_law, small_base, old.0, test.0, scale, q.4, range.2,
+                              move.table-is, move.low-is, move.next-is, move.curr-is, move.drop_-is, base) in
+              ((grew, grind, λ long. (grind (default_tactic), grind, grind, grind, grind, grind)),
+               grind only (wrote, link),
+               (grind only (opened.0, link), λ a lt. grind only (opened.1 a lt, link)))
+          | inr keep ↦
+              let shared : r < v → x % 2 ^ r ≡ seen = grind (default_tactic) in
+              let stable = keep_window h new hi r w n y d wid seen start used j v m x q.5 range.2 q.4 old
+                  steps.0 live good.2 reversed shared in
+              let previous = raise_width kind xs work h r start wid seen m w v end covered steps.0 in
+              (grind (default_tactic), grind only (output.0, k.sym.is, keep.low-is, keep.next-is, keep.curr-is,
+                                                     keep.drop_-is, keep.table-is),
+               grind only (previous, keep.low-is, keep.next-is, keep.curr-is, keep.table-is))
+        ] in
+    let window = maintained.0 in
+    let access = safe k.args.lens.now h k.loop-sym-2.work new lo hi r j v m x
+        next.drop_ next.curr next.low next.next next.used q.1 q.0.1 range q.7 q.3 q.4 live reversed window in
+    -- The Codes case has no explicit ENOUGH test. Only 19 code
+    -- lengths are possible. Each new subtable uses at most 64 slots.
+    let meta : k.args.codetype ≡ types.inflate-inftrees-CodeType.Codes → next.used ≤ 128 + 64 * j = λ code.
+        let prior = good.14 code in
+        elim next.branch [
+          | inl move ↦
+              let width : move.loop-curr.curr ≤ 6 = grind (q.8 code, move.loop-curr.invariant ok) in
+              let power = pow-le-pow_right {n = 2} omega width in
+              grind only (k.sym.is, move.used-is, move.used-2.is, power,
+                          k.wide_words.address_space, one-mul, prior)
+          | inr keep ↦ grind only (k.sym.is, prior, keep.used-is)
+        ] in
+    let limits : next.used ≤ length k.args.table.old × next.used ≤ 1332
+            × (k.args.codetype ≡ types.inflate-inftrees-CodeType.Dists → next.used ≤ 592) =
+        elim next.branch [
+          | inl move ↦
+              let codes : k.args.codetype ≡ types.inflate-inftrees-CodeType.Codes → next.used ≤ 1332 =
+                  λ code. grind only (meta code, (ok.4 code).0, access.0, access.1, live.3, leaf_order h v hi live.1, leaves_bounded k.args.lens.now h hi (length k.args.lens.now) q.1 range.2) in
+              grind only (move.matches!match-codetype-then-huff-low.branch, move.matches!match-codetype-then-huff-low-2.branch,
+                          move.not-then-then-huff-low.branch, move.not-then-then-huff-low-2.branch,
+                          move.used-is, codes, ok.4, ok.5, ok.6)
+          | inr keep ↦ grind (default_tactic)
+        ] in
+    (grind (default_tactic), live, reversed, window, grind (default_tactic), limits.1, good.6,
+     access.0, access.1, access.2, access.3, access.4, access.5, access.6, meta, maintained.1, maintained.2, limits.2)
+
+pub inflate-inftrees-inflate_table-loop-fill-preserved {𝓁} :
+    needs.inflate-inftrees-inflate_table-loop-fill-preserved-goal {𝓁}
+inflate-inftrees-inflate_table-loop-fill-preserved k ok =
+    let state = k.loop-fill.invariant ok in
+    let n = k.fill-2.result in let stride = k.incr.result in
+    let at = k.outer.next + k.outer.huff / 2 ^ k.outer.drop_ in
+    let prior : Fill k.outer.table at stride k.fill.result k.if-work-match_.here
+            (n + stride) k.loop-fill.table = grind only (state.5, k.fill-2.is, k.sub-fill.passed) in
+    (grind (default_tactic), grind (default_tactic), grind (default_tactic, mod-eq-sub-mod k.sub-fill.passed),
+        state.3, state.4, one_slot k.loop-fill.table n prior (grind (default_tactic)),
+        patch_one k.outer.table k.loop-fill.table k.outer.next k.fill.result (k.outer.huff / 2 ^ k.outer.drop_)
+            stride n k.if-work-match_.here (grind only (state.6, k.fill-2.is, k.sub-fill.passed)) state.7
+            (grind only (state.1, k.fill-2.is, k.sub-fill.passed))
+            (grind (default_tactic, mod-eq-sub-mod k.sub-fill.passed)) k.check_bound-6.ensures.value, state.7)
+
+-- The return paths preserve the untouched suffix of work and every
+-- table entry outside the actual sequence of code and link writes.
+pub inflate-inftrees-inflate_table-returns-then-max-eq0-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-max-eq0-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-max-eq0-clause-built k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let done : Built k.args.codetype xs k.args.bits k.args.work.old k.args.table.old
+                     k.args.work.old (set (set k.args.table.old 0 skipped) 1 skipped)
+                     (types.inflate-inftrees-InflateTable.Success 1 2) =
+        no_symbols h tally (grind (default_tactic)) (empty_read k.args.codetype k.args.table.old ok.3) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-in-None-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-in-None-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-in-None-clause-built k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let j = 15 - length k.loop-sym.sym-iterator in
+    let hit = advance_symbol h k.borrow-next-2.new (j + 1) k.in-Some-next.field-0.now
+        (grind (default_tactic)) in
+    let le : j ≤ 15 = grind in
+    let bound : k.loop-sym.left ≤ 2 ^ 15 = grind (pow-le-pow_right {n = 2} omega le) in
+    let done : Built k.args.codetype xs k.args.bits k.args.work.old k.args.table.old
+                     k.args.work.old k.args.table.old types.inflate-inftrees-InflateTable.InvalidCode =
+        crowded h j tally omega k.loop-sym.invariant.2 (grind (default_tactic)) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-then-max-ne1-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-max-ne1-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-max-ne1-clause-built k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let done : Built k.args.codetype xs k.args.bits k.args.work.old k.args.table.old
+                     k.args.work.old k.args.table.old types.inflate-inftrees-InflateTable.InvalidCode =
+        short_tree h k.loop-len.min k.loop-len.max tally counts.3 (grind (default_tactic))
+            (grind (default_tactic)) (grind (default_tactic))
+            (elim k.after-match-codetype.branch [
+              | inl codes ↦ inl (grind only (codes, k.matches!match-codetype.branch))
+              | inr too_long ↦ inr (grind (default_tactic))
+            ]) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-then-used-gt1332-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-used-gt1332-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-used-gt1332-clause-built k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in let work = k.loop-sym-2.work in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let placed : Placed xs h work (length xs) = grind (default_tactic) in
+    let order = ranked xs h work tally placed in
+    let lo = k.loop-len.min in let hi = k.loop-len.max in
+    let range : LowHigh h lo hi = counts.3 in
+    let bounds = range.4 (grind (default_tactic)) in
+    let end = order hi 0 (grind (default_tactic)) range.2 bounds.2 in
+    let r = k.clamp-root.result in
+    let unused : k.loop-sym.left ≡ nodes h 15 = grind (default_tactic) in
+    let q : Queue k.args.codetype xs (length k.args.table.old) work h lo hi r =
+        (grind (default_tactic), tally, range, grind (default_tactic), grind (default_tactic),
+         grind (default_tactic), λ remaining. grind only (k.not-then-left-gt0.branch, unused, remaining),
+         order, λ codes. grind ((ok.4 codes).1 _ end.0)) in
+    let ready : Ready k.args.codetype xs k.args.bits (length k.args.table.old)
+            k.args.work.old work h lo hi r =
+        (grind (default_tactic), state.4, placed, grind only (k.clamp-root.ensures, q.3, q.4),
+         grind only (k.clamp-root.ensures, q.3, q.4), grind only (k.clamp-root.ensures, q.3, q.4)) in
+    let small : r ≤ 15 = omega in
+    let usage : k.used.result ≡ 2 ^ r =
+        grind (default_tactic, pow-le-pow_right {n = 2} omega small, one-mul) in
+    let done : Built k.args.codetype xs k.args.bits k.args.work.old k.args.table.old
+                     work k.args.table.old types.inflate-inftrees-InflateTable.EnoughIsNotEnough =
+        large_root work h lo hi r ready (inl (grind (default_tactic), grind (default_tactic))) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-then-used-gt1332-2-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-used-gt1332-2-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-used-gt1332-2-clause-built k ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let old = good.3 in let d = k.outer.drop_ in let seen = k.outer.low in
+    let start = k.outer.next in let used = k.outer.used in let y = k.outer.huff in let wid = k.outer.curr in
+    let xs = k.args.lens.now in let work = k.loop-sym-2.work in
+    let init = k.args.table.old in let kind = k.args.codetype in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let narrower : w - d ≤ wid = omega in
+    let power = pow-le-pow_right {n = 2} omega narrower in
+    let partial = k.loop-fill.invariant ok in
+    let here = k.if-work-match_.here in let mid = k.loop-fill.table in
+    let slot = start + y / 2 ^ d in let end = set mid (slot + k.fill-2.result) here in
+    let output = emit_last kind xs work h c hi r i w n y d wid seen start used init k.outer.table mid
+        here k.incr.result k.fill.result k.loop-fill.fill k.fill-2.result
+        q.7 range.2 good.1 good.2 old good.15 partial.4 partial.5 good.16 partial.6 partial.7 partial.1
+        (grind only (k.incr.is, size, power, one-mul, k.wide_words.address_space))
+        (grind only (k.fill.is, size, one-mul, k.wide_words.address_space))
+        k.sub-fill.passed k.fill-2.is k.if-fill-eq0.is k.check_bound-6.ensures.value in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let placed : Placed xs h work (length xs) =
+        grind only (state.0, state.1, state.2, k.next-3.ensures.value, k.in-None-next-2.is, lengths) in
+    let ready : Ready k.args.codetype xs k.args.bits (length k.args.table.old)
+            k.args.work.old work h lo hi r =
+        (grind (default_tactic), state.4, placed, grind only (k.clamp-root.ensures, q.3, q.4),
+         grind only (k.clamp-root.ensures, q.3, q.4), grind only (k.clamp-root.ensures, q.3, q.4)) in
+    let v = k.if-count-eq0.len in
+    let steps = advance_code k.args.lens.now h k.loop-sym-2.work c lo hi i w n v m x q.7 range q.5 good.1
+        (grind (default_tactic)) (grind only (k.if-count-eq0.branch, good.1, decrement))
+        (grind only (k.if-count-eq0.branch, decrement))
+        (grind only (k.if-count-eq0.branch, decrement, k.sym.is, get_elem?-eq-get_or)) added reversed in
+    let new = set c w (k.element-count.value - 1) in let j = k.sym.result in
+    let live : Live h new hi j v m = grind (default_tactic) in
+    let mask : k.mask.result ≡ 2 ^ r - 1 = good.6 in
+    let mask_law = bit_and-two-pow-sub-one r x in
+    let long : r < v = k.if-len-root.is in
+    let diff : x % 2 ^ r ≡ seen → ⊥ = grind (default_tactic) in
+    let aligned = move_window h new hi r w n y d wid seen start used j v m x old
+        long steps.1 good.1.7 steps.0 live range.2 good.2 reversed diff in
+    let test = k.loop-curr.invariant ok in
+    let cur = k.loop-curr.curr in let left = magnitude k.loop-curr.left in
+    let space = test.8 h q.5 live aligned in
+    let reaches : Reaches h m r (cur + r) =
+        elim k.after-loop-curr.branch [
+          | inl stop ↦
+              let entry : stop.element-count-3.value ≡ get_or new (cur + r) 0 =
+                  grind (default_tactic, get_elem?-eq-get_or new 0 {n = cur + r} (grind (default_tactic, lengths))) in
+              stop_space h new hi r v m cur left space (grind (default_tactic))
+          | inr end ↦
+              finish_space h new lo hi r v m cur left space (grind (default_tactic))
+                  q.5 range omega (λ pos. (q.6 pos).0) reversed.0
+        ] in
+    let scale : cur ≤ 15 = omega in
+    let width = pow-le-pow_right {n = 2} omega scale in
+    let valid = location xs work h new hi j v m x q.7 range.2 live reversed in
+    let width_ok : Grow h hi r v m x seen cur = grind in
+    let prior : Writes kind xs work h hi r init j start d wid seen end = grind only (output.0, k.sym.is) in
+    let covered : Covered kind xs work h r start wid seen m w end = grind only (steps.1, output.1) in
+    let previous = raise_width kind xs work h r start wid seen m w v end covered steps.0 in
+    let required : k.used-2.result ≡ start + 2 ^ wid + 2 ^ cur =
+        grind only (old.0, k.used-2.is, width, k.wide_words.address_space, one-mul) in
+    let done : Built kind xs k.args.bits k.args.work.old init work end
+               types.inflate-inftrees-InflateTable.EnoughIsNotEnough =
+        large_subtree work h lo hi r j start d wid seen v m x cur end ready prior previous valid width_ok
+            (inl (grind (default_tactic), grind (default_tactic))) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-then-used-gt592-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-used-gt592-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-used-gt592-clause-built k ok =
+    let xs = k.args.lens.now in let h = k.loop-len.count in let work = k.loop-sym-2.work in
+    let counts = k.loop-len.invariant ok.0 ok.2 in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let tally : Counts xs (length xs) h = grind (default_tactic) in
+    let placed : Placed xs h work (length xs) =
+        grind only (state.0, state.1, state.2, k.next-3.ensures.value, k.in-None-next-2.is, lengths) in
+    let order = ranked xs h work tally placed in
+    let lo = k.loop-len.min in let hi = k.loop-len.max in
+    let range : LowHigh h lo hi = counts.3 in
+    let bounds = range.4 (grind (default_tactic)) in
+    let end = order hi 0 (grind (default_tactic)) range.2 bounds.2 in
+    let r = k.clamp-root.result in
+    let unused : k.loop-sym.left ≡ nodes h 15 = grind (default_tactic) in
+    let q : Queue k.args.codetype xs (length k.args.table.old) work h lo hi r =
+        (grind (default_tactic), tally, range, grind (default_tactic), grind (default_tactic),
+         grind (default_tactic), λ remaining. grind only (k.not-then-left-gt0.branch, unused, remaining),
+         order, λ codes. grind ((ok.4 codes).1 _ end.0)) in
+    let ready : Ready k.args.codetype xs k.args.bits (length k.args.table.old)
+            k.args.work.old work h lo hi r =
+        (grind (default_tactic), state.4, placed, grind only (k.clamp-root.ensures, q.3, q.4),
+         grind only (k.clamp-root.ensures, q.3, q.4), grind only (k.clamp-root.ensures, q.3, q.4)) in
+    let small : r ≤ 15 = omega in
+    let usage : k.used.result ≡ 2 ^ r =
+        grind (default_tactic, pow-le-pow_right {n = 2} omega small, one-mul) in
+    let done : Built k.args.codetype xs k.args.bits k.args.work.old k.args.table.old
+                     work k.args.table.old types.inflate-inftrees-InflateTable.EnoughIsNotEnough =
+        large_root work h lo hi r ready (inr (grind (default_tactic), grind (default_tactic))) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-then-used-gt592-2-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-then-used-gt592-2-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-then-used-gt592-2-clause-built k ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let old = good.3 in let d = k.outer.drop_ in let seen = k.outer.low in
+    let start = k.outer.next in let used = k.outer.used in let y = k.outer.huff in let wid = k.outer.curr in
+    let xs = k.args.lens.now in let work = k.loop-sym-2.work in
+    let init = k.args.table.old in let kind = k.args.codetype in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let narrower : w - d ≤ wid = omega in
+    let power = pow-le-pow_right {n = 2} omega narrower in
+    let partial = k.loop-fill.invariant ok in
+    let here = k.if-work-match_.here in let mid = k.loop-fill.table in
+    let slot = start + y / 2 ^ d in let end = set mid (slot + k.fill-2.result) here in
+    let output = emit_last kind xs work h c hi r i w n y d wid seen start used init k.outer.table mid
+        here k.incr.result k.fill.result k.loop-fill.fill k.fill-2.result
+        q.7 range.2 good.1 good.2 old good.15 partial.4 partial.5 good.16 partial.6 partial.7 partial.1
+        (grind only (k.incr.is, size, power, one-mul, k.wide_words.address_space))
+        (grind only (k.fill.is, size, one-mul, k.wide_words.address_space))
+        k.sub-fill.passed k.fill-2.is k.if-fill-eq0.is k.check_bound-6.ensures.value in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let placed : Placed xs h work (length xs) =
+        grind only (state.0, state.1, state.2, k.next-3.ensures.value, k.in-None-next-2.is, lengths) in
+    let ready : Ready k.args.codetype xs k.args.bits (length k.args.table.old)
+            k.args.work.old work h lo hi r =
+        (grind (default_tactic), state.4, placed, grind only (k.clamp-root.ensures, q.3, q.4),
+         grind only (k.clamp-root.ensures, q.3, q.4), grind only (k.clamp-root.ensures, q.3, q.4)) in
+    let v = k.if-count-eq0.len in
+    let steps = advance_code k.args.lens.now h k.loop-sym-2.work c lo hi i w n v m x q.7 range q.5 good.1
+        (grind (default_tactic)) (grind only (k.if-count-eq0.branch, good.1, decrement))
+        (grind only (k.if-count-eq0.branch, decrement))
+        (grind only (k.if-count-eq0.branch, decrement, k.sym.is, get_elem?-eq-get_or)) added reversed in
+    let new = set c w (k.element-count.value - 1) in let j = k.sym.result in
+    let live : Live h new hi j v m = grind (default_tactic) in
+    let mask : k.mask.result ≡ 2 ^ r - 1 = good.6 in
+    let mask_law = bit_and-two-pow-sub-one r x in
+    let long : r < v = k.if-len-root.is in
+    let diff : x % 2 ^ r ≡ seen → ⊥ = grind (default_tactic) in
+    let aligned = move_window h new hi r w n y d wid seen start used j v m x old
+        long steps.1 good.1.7 steps.0 live range.2 good.2 reversed diff in
+    let test = k.loop-curr.invariant ok in
+    let cur = k.loop-curr.curr in let left = magnitude k.loop-curr.left in
+    let space = test.8 h q.5 live aligned in
+    let reaches : Reaches h m r (cur + r) =
+        elim k.after-loop-curr.branch [
+          | inl stop ↦
+              let entry : stop.element-count-3.value ≡ get_or new (cur + r) 0 =
+                  grind (default_tactic, get_elem?-eq-get_or new 0 {n = cur + r} (grind (default_tactic, lengths))) in
+              stop_space h new hi r v m cur left space (grind (default_tactic))
+          | inr end ↦
+              finish_space h new lo hi r v m cur left space (grind (default_tactic))
+                  q.5 range omega (λ pos. (q.6 pos).0) reversed.0
+        ] in
+    let scale : cur ≤ 15 = omega in
+    let width = pow-le-pow_right {n = 2} omega scale in
+    let valid = location xs work h new hi j v m x q.7 range.2 live reversed in
+    let width_ok : Grow h hi r v m x seen cur = grind in
+    let prior : Writes kind xs work h hi r init j start d wid seen end = grind only (output.0, k.sym.is) in
+    let covered : Covered kind xs work h r start wid seen m w end = grind only (steps.1, output.1) in
+    let previous = raise_width kind xs work h r start wid seen m w v end covered steps.0 in
+    let required : k.used-2.result ≡ start + 2 ^ wid + 2 ^ cur =
+        grind only (old.0, k.used-2.is, width, k.wide_words.address_space, one-mul) in
+    let done : Built kind xs k.args.bits k.args.work.old init work end
+               types.inflate-inftrees-InflateTable.EnoughIsNotEnough =
+        large_subtree work h lo hi r j start d wid seen v m x cur end ready prior previous valid width_ok
+            (inr (grind (default_tactic), grind (default_tactic))) in
+    grind only (done, k.end-work, k.end-table)
+
+pub inflate-inftrees-inflate_table-returns-clause-built {𝓁} :
+    needs.inflate-inftrees-inflate_table-returns-clause-built-goal {𝓁}
+inflate-inftrees-inflate_table-returns-clause-built k ok =
+    let good = k.outer.invariant ok in let q = good.0 in let range = q.2 in
+    let h = k.loop-len.count in let hi = k.loop-len.max in let lo = k.loop-len.min in
+    let c = k.outer.count in let i = k.outer.sym in let w = k.outer.len in
+    let r = k.clamp-root.result in let n = k.outer.reversed_huff in
+    let m = k.wrapping_add-reversed_huff.result in let x = k.reverse_bits.result in
+    let count = get_elem?-eq-get_or c 0 {n = w} (grind (default_tactic)) in
+    let current : k.element-count.value ≡ get_or c w 0 = grind (default_tactic) in
+    let decrement : k.element-count-2.value ≡ get_or c w 0 - 1 = grind (default_tactic,
+        get_elem?-eq-get_or (set c w (get_or c w 0 - 1)) 0 {n = w} (grind (default_tactic, lengths)),
+        get_or-set_same) in
+    let added : m ≡ (n + 2147483648 / 2 ^ (w - 1)) % 2 ^ 32 =
+        grind only (k.wrapping_add-reversed_huff.ensures) in
+    let reversed : Reversed m x = grind (default_tactic) in
+    let old = good.3 in let d = k.outer.drop_ in let seen = k.outer.low in
+    let start = k.outer.next in let used = k.outer.used in let y = k.outer.huff in let wid = k.outer.curr in
+    let xs = k.args.lens.now in let work = k.loop-sym-2.work in
+    let init = k.args.table.old in let kind = k.args.codetype in
+    let size = pow-le-pow_right {n = 2} omega good.12 in
+    let narrower : w - d ≤ wid = omega in
+    let power = pow-le-pow_right {n = 2} omega narrower in
+    let partial = k.loop-fill.invariant ok in
+    let here = k.if-work-match_.here in let mid = k.loop-fill.table in
+    let slot = start + y / 2 ^ d in let end = set mid (slot + k.fill-2.result) here in
+    let output = emit_last kind xs work h c hi r i w n y d wid seen start used init k.outer.table mid
+        here k.incr.result k.fill.result k.loop-fill.fill k.fill-2.result
+        q.7 range.2 good.1 good.2 old good.15 partial.4 partial.5 good.16 partial.6 partial.7 partial.1
+        (grind only (k.incr.is, size, power, one-mul, k.wide_words.address_space))
+        (grind only (k.fill.is, size, one-mul, k.wide_words.address_space))
+        k.sub-fill.passed k.fill-2.is k.if-fill-eq0.is k.check_bound-6.ensures.value in
+    let state = k.loop-sym-2.invariant ok.0 ok.2 (grind (default_tactic)) in
+    let placed : Placed xs h work (length xs) =
+        grind only (state.0, state.1, state.2, k.next-3.ensures.value, k.in-None-next-2.is, lengths) in
+    let ready : Ready k.args.codetype xs k.args.bits (length k.args.table.old)
+            k.args.work.old work h lo hi r =
+        (grind (default_tactic), state.4, placed, grind only (k.clamp-root.ensures, q.3, q.4),
+         grind only (k.clamp-root.ensures, q.3, q.4), grind only (k.clamp-root.ensures, q.3, q.4)) in
+    let final : w ≡ hi = k.if-len-max.is in
+    let one : get_or c w 0 ≡ 1 = grind (default_tactic) in
+    let stop : i + 1 ≡ leaves h hi = grind in
+    let step_eq = shift_step w good.1.0 omega in
+    let at_end : n + step w ≡ front h hi = grind (one-mul (step w)) in
+    let tail : Reversed (front h hi % 2 ^ 32) x = grind only (added, step_eq, at_end, reversed) in
+    let built : Writes kind xs work h hi r init (leaves h hi) start d wid seen end = grind only (stop, output.0) in
+    let result = k.if-huff-ne0.table in
+    let filled : Covered kind xs work h r start wid seen (front h hi) hi end =
+        grind only (output.1, at_end, final) in
+    let finish : x ≡ 0 → result ≡ end = λ complete. grind (default_tactic) in
+    let missing : (x ≡ 0 → ⊥) → x ≡ 1 × hi ≡ 1 × used ≡ 2 × result ≡ set end 1 skipped = λ extra.
+        let leftover = last h c lo hi r i w n y m x d wid seen start used range q.5 good.1 old
+            q.3 q.4 (λ positive. (q.6 positive).0) one final added reversed extra in
+        (omega, leftover.0, leftover.3,
+         grind only (k.if-huff-ne0.branch, leftover, final, extra)) in
+    let fit : used ≤ length end = grind only (good.4, k.loop-fill.table-keeps_length, lengths) in
+    let ready_to_query = finish_read kind xs work h r start wid seen (front h hi) hi used
+        (length k.outer.table) x end result q.0 omega q.4 range.2
+        (grind only (at_end, two-pow-pos (32 - w))) omega tail filled (grind (old.1, old.2))
+        old.0 fit finish missing in
+    let done : Built kind xs k.args.bits k.args.work.old init work result
+               (types.inflate-inftrees-InflateTable.Success r used) =
+        installed work h lo hi r start d wid seen x used end result ready built filled ready_to_query old.0
+            (grind (default_tactic)) good.5 good.17 tail finish missing in
+    grind only (done, k.end-work, k.end-table)
