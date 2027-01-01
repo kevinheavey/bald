@@ -40,9 +40,9 @@ impl<'ast> Visit<'ast> for SiteTypes<'_> {
                 if let Some(last) = p.path.segments.last()
                     && let syn::PathArguments::AngleBracketed(args) = &last.arguments
                     && matches!(args.args.last(),Some(syn::GenericArgument::Type(ty)) if self.nominal(ty))
-                    && (last.ident == "Box" || last.ident == "Cow") =>
+                    && let Some(wrapper) = self.sites.wrappers.get(&coords(t)) =>
             {
-                if last.ident == "Box" {
+                if wrapper == "owned" {
                     self.edits.set(t, self.family.carrier("Owned"));
                 } else if let Some(syn::GenericArgument::Lifetime(l)) = args.args.first() {
                     self.cow = true;
@@ -90,6 +90,9 @@ pub(super) fn convert(
     let self_view = types.nominal(&item.self_ty);
     let target = single_arg(path);
     let target_view = target.is_some_and(|ty| types.nominal(ty));
+    if self_view {
+        super::companions::record(item, tr, target_view, rules)?;
+    }
     let mut copies = Vec::new();
     let mut subject = shared.clone();
     let mut whole = false;
@@ -316,6 +319,9 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
     let shared = f.view(false, "'_");
     let unique = f.view(true, "'_");
     for rule in rules {
+        if rule.contains("::") {
+            continue;
+        }
         let name = f.carrier(rule);
         let name = name.strip_prefix("crate::").unwrap();
         let (generics, signature) = match rule.as_str() {
@@ -330,9 +336,6 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
                 let owner = &f.owner;
                 let wrap = f.vector.op("wrap");
                 let project = f.vector.op("mutable");
-                let view = f.name;
-                let borrow = f.shared;
-                let as_ref = f.carrier("AsRef");
                 root.push_str(&format!(
                     "
 #[doc(hidden)]
@@ -348,22 +351,9 @@ impl {name}<'_> {{
     #[inline] pub fn into_owned(self) -> {owner} {{ {owner}::{wrap}(self.0.into_owned()) }}
     #[inline] pub fn to_mut(&mut self) -> &mut {owner} {{ {owner}::{project}(self.0.to_mut()) }}
 }}
-impl {as_ref} for {name}<'_> {{
-    #[inline] fn as_ref(&self) -> {shared} {{ {view}::{borrow}(&self.0) }}
-}}
 "
                 ));
-                for tr in ["Debug", "Display"] {
-                    root.push_str(&format!(
-                        "
-impl ::core::fmt::{tr} for {name}<'_> {{
-    fn fmt(&self, f:&mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{
-        ::core::fmt::{tr}::fmt(&{view}::{borrow}(&self.0),f)
-    }}
-}}
-"
-                    ));
-                }
+                super::companions::cow(f, root);
                 continue;
             }
             _ => bail!("unknown byte trait {rule}"),
@@ -377,5 +367,6 @@ impl ::core::fmt::{tr} for {name}<'_> {{
             "\nimpl {ty} {{ #[inline] pub(crate) fn {access}(&self) -> &[u8] {{ &self.{field} }} }}\n"
         ));
     }
+    super::companions::forward(f, rules, module, root);
     Ok(())
 }

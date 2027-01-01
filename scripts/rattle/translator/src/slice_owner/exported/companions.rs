@@ -1,0 +1,183 @@
+//! Standard reference, Box and Cow implementations used to forward to
+//! the unsized target. Reborrow that target for each call. In particular,
+//! formatting a byte string need not be equivalent to formatting bytes.
+use super::Family;
+use anyhow::{Result, ensure};
+use std::collections::BTreeSet;
+use syn::{ImplItem, ItemImpl};
+
+pub(super) fn record(item: &ItemImpl, tr: &str, target_view: bool, rules: &mut BTreeSet<String>) -> Result<()> {
+    let name = match tr {
+        "core::fmt::Display" | "core::fmt::Debug" => "fmt",
+        "core::hash::Hash" => "hash",
+        "core::cmp::Eq" => "",
+        "core::cmp::Ord" => "cmp",
+        "core::cmp::PartialOrd" | "core::cmp::PartialEq" => {
+            let path = &item.trait_.as_ref().unwrap().1;
+            if !target_view && !matches!(path.segments.last().unwrap().arguments, syn::PathArguments::None) {
+                return Ok(());
+            }
+            if tr.ends_with("Ord") { "partial_cmp" } else { "eq" }
+        }
+        _ => return Ok(()),
+    };
+    ensure!(
+        matches!(item.items.as_slice(),[ImplItem::Fn(m)] if m.sig.ident==name)
+            || name.is_empty() && item.items.is_empty(),
+        "unsupported companion trait override in {tr}"
+    );
+    rules.insert(tr.to_owned());
+    Ok(())
+}
+
+pub(super) fn cow(f: &Family<'_>, root: &mut String) {
+    // Keep Cow's actual storage and its to_mut / into_owned algorithms.
+    // An explicit, consuming two-way match can recover the original
+    // payloads by transferring the allocation, never by cloning it.
+    let parts = f.carrier("CowParts");
+    let decl = parts.strip_prefix("crate::").unwrap();
+    let cow = f.carrier("Cow");
+    let shared = f.view(false, "'a");
+    let owner = &f.owner;
+    let wrap = f.vector.op("wrap");
+    let unwrap = f.vector.op("unwrap");
+    let view = f.name;
+    let borrow = f.shared;
+    let access = f.access;
+    root.push_str(&format!(
+        "
+#[doc(hidden)]
+pub enum {decl}<'a> {{ Borrowed({shared}), Owned({owner}) }}
+impl<'a> {cow}<'a> {{
+    #[doc(hidden)] #[inline]
+    pub fn __bald_borrowed(value: {shared}) -> Self {{
+        Self(::alloc::borrow::Cow::Borrowed(value.{access}()))
+    }}
+    #[doc(hidden)] #[inline]
+    pub fn __bald_owned(value: {owner}) -> Self {{
+        Self(::alloc::borrow::Cow::Owned(value.{unwrap}()))
+    }}
+    #[doc(hidden)] #[inline]
+    pub fn __bald_parts(self) -> {parts}<'a> {{
+        match self.0 {{
+            ::alloc::borrow::Cow::Borrowed(v) => {parts}::Borrowed({view}::{borrow}(v)),
+            ::alloc::borrow::Cow::Owned(v) => {parts}::Owned({owner}::{wrap}(v)),
+        }}
+    }}
+}}
+"
+    ));
+}
+
+pub(super) fn forward(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut String, root: &mut String) {
+    let view = f.name;
+    let shared = f.view(false, "'_");
+    let unique = f.view(true, "'_");
+    let freeze = f.view(false, "'a");
+    let exclusive = f.view(true, "'a");
+    let field = &f.field;
+    let borrow = f.shared;
+    let project = f.unique;
+    let owner = &f.owner;
+    module.push_str(&format!(
+        "
+impl<'a> {exclusive} {{
+    #[doc(hidden)] #[inline]
+    pub fn __bald_freeze(self) -> {freeze} {{ {view}::{borrow}(self.{field}) }}
+}}
+"
+    ));
+    root.push_str(&format!(
+        "
+impl {unique} {{
+    #[inline] pub fn to_owned(&self) -> {owner} {{ self.__bald_shared().to_owned() }}
+}}
+"
+    ));
+    let targets =
+        [("Unique", unique.clone()), ("Owned", f.carrier("Owned")), ("Cow", format!("{}<'_>", f.carrier("Cow")))];
+    for (mode, ty) in targets {
+        let cow = mode == "Cow";
+        if cow && !rules.contains("Cow") {
+            continue;
+        }
+        let (dest, member) = if cow { (&mut *root, "0") } else { (&mut *module, field.as_str()) };
+        dest.push_str(&format!(
+            "
+impl {ty} {{
+    #[doc(hidden)] #[inline]
+    pub fn __bald_shared(&self) -> {shared} {{ {view}::{borrow}(&self.{member}) }}
+}}
+"
+        ));
+        if !cow {
+            dest.push_str(&format!(
+                "
+impl {ty} {{
+    #[doc(hidden)] #[inline]
+    pub fn __bald_unique(&mut self) -> {unique} {{ {view}::{project}(&mut self.{member}) }}
+}}
+"
+            ));
+        }
+        for rule in rules {
+            let (tr, body) = match rule.as_str() {
+                "AsRef" | "Borrow" | "AsMut" | "BorrowMut" => {
+                    let mutable = rule.ends_with("Mut");
+                    if mutable && cow {
+                        continue;
+                    }
+                    let name = if rule.starts_with("As") {
+                        if mutable { "as_mut" } else { "as_ref" }
+                    } else if mutable {
+                        "borrow_mut"
+                    } else {
+                        "borrow"
+                    };
+                    let signature = if mutable {
+                        format!("(&mut self) -> {unique} {{ self.__bald_unique() }}")
+                    } else {
+                        format!("(&self) -> {shared} {{ self.__bald_shared() }}")
+                    };
+                    (f.carrier(rule), format!("#[inline] fn {name}{signature}"))
+                }
+                "core::fmt::Debug" | "core::fmt::Display" => (
+                    format!("::{rule}"),
+                    format!(
+                        "
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{
+        ::{rule}::fmt(&self.__bald_shared(), f)
+    }}"
+                    ),
+                ),
+                "core::hash::Hash" => (
+                    format!("::{rule}"),
+                    "
+    fn hash<H: ::core::hash::Hasher>(&self, state:&mut H) {
+        ::core::hash::Hash::hash(&self.__bald_shared(),state)
+    }"
+                    .into(),
+                ),
+                "core::cmp::Eq" => (format!("::{rule}"), String::new()),
+                "core::cmp::PartialEq" | "core::cmp::PartialOrd" | "core::cmp::Ord" => {
+                    let (method, result) = match rule.as_str() {
+                        "core::cmp::PartialEq" => ("eq", "bool"),
+                        "core::cmp::PartialOrd" => ("partial_cmp", "Option<::core::cmp::Ordering>"),
+                        _ => ("cmp", "::core::cmp::Ordering"),
+                    };
+                    (
+                        format!("::{rule}"),
+                        format!(
+                            "
+    fn {method}(&self, other:&Self) -> {result} {{
+        ::{rule}::{method}(&self.__bald_shared(), &other.__bald_shared())
+    }}"
+                        ),
+                    )
+                }
+                _ => continue,
+            };
+            root.push_str(&format!("\nimpl {tr} for {ty} {{ {body} }}\n"));
+        }
+    }
+}

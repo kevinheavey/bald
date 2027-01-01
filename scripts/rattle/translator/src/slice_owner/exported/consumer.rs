@@ -5,6 +5,7 @@ use crate::{reports::digest_bytes, storage::at};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
@@ -21,12 +22,15 @@ pub(super) struct Plan {
 #[derive(Default)]
 struct File {
     types: BTreeSet<Span>,
+    wrappers: BTreeMap<Span, String>,
     bindings: BTreeSet<Span>,
     dereferences: BTreeSet<Span>,
+    shared_keys: BTreeSet<Span>,
     borrows: BTreeMap<Span, (String, bool)>,
     bytes: BTreeMap<Span, (String, bool)>,
     arguments: BTreeMap<Span, String>,
     indexing: BTreeMap<Span, String>,
+    projections: BTreeMap<Span, String>,
     cow: BTreeSet<Span>,
 }
 
@@ -71,22 +75,31 @@ impl Plan {
                 ("lookup", [target, key]) => {
                     let method = target.rsplit_once("::").context("invalid byte query")?;
                     ensure!(
-                        Some(*key) == query_key
+                        (*key == "shared"
+                            || (query_key.is_some() && (Some(*key) == query_key || *key == "alloc::boxed::Box")))
                             && matches!(
                                 method,
                                 (
                                     "std::collections::hash::map::HashMap",
                                     "get" | "contains_key" | "get_mut" | "get_key_value" | "remove" | "remove_entry"
                                 ) | ("std::collections::hash::set::HashSet", "contains" | "get" | "remove" | "take")
+                                    | ("core::ops::index::Index", "index")
                             ),
                         "unverified byte hash lookup"
                     );
-                    f.dereferences.insert(span);
+                    if *key == "shared" {
+                        f.shared_keys.insert(span);
+                    } else {
+                        f.dereferences.insert(span);
+                    }
                 }
                 ("cow_from", []) => {
                     f.cow.insert(span);
                 }
                 ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
+                ("project", [kind]) => record(&mut f.projections, span, kind.to_string())?,
+                ("wrapper", ["owned" | "cow"]) => record(&mut f.wrappers, span, extra[0].to_string())?,
+                ("wrapper", _) => bail!("unsupported byte wrapper"),
                 ("bytes", [name, method]) => record(&mut f.bytes, span, (name.to_string(), method.parse()?))?,
                 ("borrow", [callee, reference]) => {
                     record(&mut f.borrows, span, (callee.to_string(), reference.parse()?))?
@@ -109,6 +122,7 @@ impl Plan {
                 file: sites,
                 text: &text,
                 prefix: suffix.as_deref().unwrap_or(""),
+                named: Cell::new(false),
                 name,
                 changes: Changes::default(),
             };
@@ -129,19 +143,50 @@ struct Consumer<'a> {
     file: File,
     text: &'a str,
     prefix: &'a str,
+    named: Cell<bool>,
     name: &'a str,
     changes: Changes,
 }
 
 impl Consumer<'_> {
     fn carrier(&self, mode: &str) -> String {
+        self.named.set(true);
         format!("{}{mode}{}", self.prefix, self.name)
     }
 
     fn finish(mut self) -> Result<String> {
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
+        ensure!(self.file.wrappers.is_empty(), "unhandled byte wrapper");
         ensure!(self.file.bindings.is_empty(), "unsupported mutable byte binding");
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
+        for (&(lo, hi), kind) in &self.file.projections {
+            let value = match kind.as_str() {
+                "unique" | "shared" => {
+                    self.changes.0.push((lo..lo, "(".into()));
+                    self.changes.0.push((hi..hi, format!(").__bald_{kind}()")));
+                    continue;
+                }
+                "freeze" | "reborrow_shared" | "reborrow_unique" | "identity" => {
+                    let Expr::Reference(r) = syn::parse_str::<Expr>(&self.text[lo..hi])? else {
+                        bail!("indirect byte freeze")
+                    };
+                    let Expr::Unary(d) = *r.expr else { bail!("indirect byte dereference") };
+                    ensure!(matches!(d.op, syn::UnOp::Deref(_)), "invalid byte dereference");
+                    let operand = part(&self.text[lo..hi], &d.expr);
+                    let method = kind.strip_prefix("reborrow_").unwrap_or(kind);
+                    if method == "identity" {
+                        format!("({operand})")
+                    } else {
+                        ensure!((method == "unique") == r.mutability.is_some(), "invalid byte reborrow");
+                        format!("({operand}).__bald_{method}()")
+                    }
+                }
+                "to_owned" => format!("{}::to_owned", self.carrier("Shared")),
+                "cow_borrowed" | "cow_owned" => format!("{}::__bald_{}", self.carrier("Cow"), &kind[4..]),
+                _ => bail!("unsupported byte projection {kind}"),
+            };
+            self.changes.0.push((lo..hi, value));
+        }
         for &(lo, hi) in &self.file.dereferences {
             self.changes.0.push((lo..lo, "(".into()));
             self.changes.0.push((hi..hi, ").__bald_as_ref()".into()));
@@ -181,15 +226,17 @@ impl Consumer<'_> {
             ensure!(tokens(&self.text[lo..hi])? == tokens("Cow::from")?, "indirect cow constructor");
             self.changes.0.push((lo..hi, format!("{}::from", self.carrier("Cow"))));
         }
-        ensure!(self.changes.0.is_empty() || !self.prefix.is_empty(), "byte view provider must be a direct dependency");
+        ensure!(!self.named.get() || !self.prefix.is_empty(), "byte view provider must be a direct dependency");
         for (&(lo, hi), target) in &self.file.arguments {
             if self.file.dereferences.contains(&(lo, hi)) {
                 continue;
             }
-            if matches!(
-                target.as_str(),
-                "core::fmt::Display::fmt" | "core::fmt::Debug::fmt" | "std::collections::hash::set::HashSet::contains"
-            ) {
+            if self.file.shared_keys.contains(&(lo, hi))
+                || matches!(
+                    target.as_str(),
+                    "core::fmt::Display::fmt" | "core::fmt::Debug::fmt" | "alloc::borrow::ToOwned::to_owned"
+                )
+            {
                 self.changes.0.push((lo..lo, "&(".to_owned()));
                 self.changes.0.push((hi..hi, ")".to_owned()));
             }
@@ -199,6 +246,40 @@ impl Consumer<'_> {
 }
 
 impl<'ast> Visit<'ast> for Consumer<'_> {
+    fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
+        let pos = coords(expr);
+        if self.file.projections.get(&pos).is_some_and(|op| op == "cow_match") {
+            // Never force a move through a match on a place that originally
+            // borrowed the payload or did not bind one of the variants.
+            let mut variants = BTreeMap::new();
+            for arm in &expr.arms {
+                let syn::Pat::TupleStruct(pat) = &arm.pat else { return };
+                if arm.guard.is_some()
+                    || pat.qself.is_some()
+                    || pat.elems.len() != 1
+                    || !matches!(&pat.elems[0],syn::Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none())
+                    || pat.path.segments.len() != 2
+                    || pat.path.segments[0].ident != "Cow"
+                {
+                    return;
+                }
+                variants.insert(pat.path.segments[1].ident.to_string(), &pat.path);
+            }
+            if expr.arms.len() != 2 || !variants.contains_key("Owned") || !variants.contains_key("Borrowed") {
+                return;
+            }
+            let parts = self.carrier("CowParts");
+            for (variant, path) in variants {
+                self.changes.set(path, format!("{parts}::{variant}"));
+            }
+            let (lo, hi) = coords(&expr.expr);
+            self.changes.0.push((lo..lo, "(".into()));
+            self.changes.0.push((hi..hi, ").__bald_parts()".into()));
+            self.file.projections.remove(&pos);
+        }
+        syn::visit::visit_expr_match(self, expr);
+    }
+
     fn visit_type(&mut self, t: &'ast Type) {
         match t {
             Type::Reference(r) if self.file.types.remove(&coords(&*r.elem)) => {
@@ -212,10 +293,11 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
                     && let Some(syn::GenericArgument::Type(target)) = a.args.last()
                     && self.file.types.contains(&coords(target)) =>
             {
-                if seg.ident == "Box" && a.args.len() == 1 {
+                let wrapper = self.file.wrappers.remove(&coords(t));
+                if wrapper.as_deref() == Some("owned") && a.args.len() == 1 {
                     self.file.types.remove(&coords(target));
                     self.changes.set(t, self.carrier("Owned"));
-                } else if seg.ident == "Cow"
+                } else if wrapper.as_deref() == Some("cow")
                     && a.args.len() == 2
                     && let Some(syn::GenericArgument::Lifetime(l)) = a.args.first()
                 {

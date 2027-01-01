@@ -22,15 +22,25 @@ impl<'tcx> Uses<'tcx> {
         }
         !id.is_local() && self.tcx.def_kind(id) == DefKind::Struct && slice_owner::original(self.tcx, id)
     }
-    fn shared(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
-        if let ty::Ref(_, inner, hir::Mutability::Not) = t.kind()
-            && let ty::Adt(d, _) = inner.kind()
+    fn view(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
+        if let ty::Adt(d, _) = t.kind()
             && self.selected(d.did())
         {
             Some(d.did())
         } else {
             None
         }
+    }
+    fn shared(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
+        let ty::Ref(_, inner, hir::Mutability::Not) = *t.kind() else { return None };
+        self.view(inner)
+    }
+    fn cow(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
+        let ty::Adt(adt, args) = *t.kind() else { return None };
+        if path(self.tcx, adt.did()) != "alloc::borrow::Cow" {
+            return None;
+        }
+        self.view(args.types().next()?)
     }
     fn calls(&self) {
         let tcx = self.tcx;
@@ -46,6 +56,27 @@ impl<'tcx> intravisit::Visitor<'tcx> for Uses<'tcx> {
         self.tcx
     }
     fn visit_ty(&mut self, t: &'tcx hir::Ty<'tcx, hir::AmbigArg>) {
+        if let hir::TyKind::Path(hir::QPath::Resolved(None, p)) = t.kind
+            && let Res::Def(DefKind::Struct | DefKind::Enum, container) = p.res
+            && !t.span.from_expansion()
+            && let Some(args) = p.segments.last().and_then(|s| s.args)
+            && let Some(hir::GenericArg::Type(target)) = args.args.last()
+            && let hir::TyKind::Path(hir::QPath::Resolved(None, inner)) = target.kind
+            && let Res::Def(DefKind::Struct, id) = inner.res
+            && self.selected(id)
+        {
+            let kind = match (path(self.tcx, container).as_str(), args.args.len()) {
+                ("alloc::boxed::Box", 1) => "owned",
+                ("alloc::borrow::Cow", 2) => "cow",
+                _ => "unsupported",
+            };
+            println!(
+                "wrapper\t{}\t{}\t{}\t{kind}",
+                path(self.tcx, id),
+                location(self.tcx, t.span),
+                location(self.tcx, t.span.shrink_to_hi())
+            );
+        }
         if let hir::TyKind::Path(hir::QPath::Resolved(None, p)) = t.kind
             && let Res::Def(DefKind::Struct, id) = p.res
             && self.selected(id)
@@ -68,6 +99,105 @@ struct Calls<'a, 'tcx> {
     uses: &'a Uses<'tcx>,
     ck: &'tcx ty::TypeckResults<'tcx>,
 }
+
+impl<'tcx> Calls<'_, 'tcx> {
+    fn mutable_reborrow(&self, local: hir::HirId) -> bool {
+        let tcx = self.uses.tcx;
+        let hir::Node::Expr(place) = tcx.parent_hir_node(local) else { return false };
+        let hir::Node::Expr(borrow) = tcx.parent_hir_node(place.hir_id) else { return false };
+        matches!(place.kind, ExprKind::Unary(hir::UnOp::Deref, _))
+            && matches!(borrow.kind, ExprKind::AddrOf(hir::BorrowKind::Ref, hir::Mutability::Mut, _))
+            && !self.returned(borrow)
+    }
+
+    // A terminal &*unique can give the shared view its original lifetime.
+    // A local reborrow must leave the unique carrier usable afterwards.
+    fn returned(&self, e: &hir::Expr<'_>) -> bool {
+        let mut child = e.hir_id;
+        for (parent, node) in self.uses.tcx.hir_parent_iter(child) {
+            match node {
+                hir::Node::Block(block) if block.expr.is_some_and(|v| v.hir_id == child) => {}
+                hir::Node::Expr(x) if matches!(x.kind, ExprKind::Block(..)) => {}
+                hir::Node::Expr(x) if matches!(x.kind, ExprKind::Ret(_)) => return true,
+                _ => return node.associated_body().is_some(),
+            }
+            child = parent;
+        }
+        false
+    }
+
+    fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let emit = |id, site: &hir::Expr<'_>, kind: &str| {
+            println!(
+                "project\t{}\t{}\t{}\t{kind}",
+                path(tcx, id),
+                location(tcx, site.span),
+                location(tcx, site.span.shrink_to_hi())
+            );
+        };
+        match e.kind {
+            ExprKind::Call(f, [arg]) if let ty::FnDef(target, _) = *ck.expr_ty(f).kind() => {
+                let callee = path(tcx, target);
+                if let Some(id) = self.uses.cow(ck.expr_ty(e)) {
+                    match callee.as_str() {
+                        "alloc::borrow::Cow::Borrowed::{constructor#0}" => emit(id, f, "cow_borrowed"),
+                        "alloc::borrow::Cow::Owned::{constructor#0}" => emit(id, f, "cow_owned"),
+                        _ => {}
+                    }
+                }
+                if callee == "alloc::borrow::ToOwned::to_owned"
+                    && let Some(id) = self.uses.shared(ck.expr_ty(arg))
+                {
+                    emit(id, f, "to_owned");
+                }
+            }
+            ExprKind::Match(source, _, hir::MatchSource::Normal)
+                if let Some(id) = self.uses.cow(ck.expr_ty(source)) =>
+            {
+                emit(id, e, "cow_match");
+            }
+            ExprKind::AddrOf(hir::BorrowKind::Ref, access, place)
+                if let ExprKind::Unary(hir::UnOp::Deref, receiver) = place.kind
+                    && let Some(id) = self.uses.view(ck.expr_ty(place)) =>
+            {
+                let r = ck.expr_ty(receiver);
+                let mutable = access == hir::Mutability::Mut;
+                let reborrow = if mutable { "reborrow_unique" } else { "reborrow_shared" };
+                if let ty::Ref(_, t, b) = *r.kind()
+                    && self.uses.view(t) == Some(id)
+                {
+                    let kind = if b == hir::Mutability::Not {
+                        "identity"
+                    } else if self.returned(e) {
+                        if mutable { "identity" } else { "freeze" }
+                    } else {
+                        reborrow
+                    };
+                    emit(id, e, kind);
+                } else if r == ty::Ty::new_box(tcx, ck.expr_ty(place)) || self.uses.cow(r) == Some(id) {
+                    emit(id, e, reborrow);
+                }
+            }
+            _ => {}
+        }
+        // A mutable reference passed as an argument can be reborrowed
+        // implicitly. Its carrier is linear and needs an explicit reborrow.
+        if let ExprKind::Path(_) = e.kind
+            && let ty::Ref(_, t, hir::Mutability::Mut) = *ck.expr_ty(e).kind()
+            && let Some(id) = self.uses.view(t)
+            && let ty::Ref(_, u, mutability) = *ck.expr_ty_adjusted(e).kind()
+            && t == u
+            && !ck.expr_adjustments(e).is_empty()
+            && let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id)
+            && let ExprKind::Call(_, args) | ExprKind::MethodCall(_, _, args, _) = parent.kind
+            && args.iter().any(|arg| arg.hir_id == e.hir_id)
+        {
+            emit(id, e, if mutability == hir::Mutability::Mut { "unique" } else { "shared" });
+        }
+    }
+}
 impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
@@ -75,6 +205,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         let as_bytes = matches!(*ck.expr_ty_adjusted(e).kind(),
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
+            self.projections(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {
                 println!(
                     "deref\t{}\t{}\t{}",
@@ -116,7 +247,11 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 && let Res::Local(binding) = p.res
                 && let hir::Node::Pat(pat) = tcx.hir_node(binding)
                 && let hir::PatKind::Binding(_, _, name, _) = pat.kind
-                && ck.expr_adjustments(e).iter().any(|a| matches!(a.target.kind(), ty::Ref(_, _, hir::Mutability::Mut)))
+                && (ck
+                    .expr_adjustments(e)
+                    .iter()
+                    .any(|a| matches!(a.target.kind(), ty::Ref(_, _, hir::Mutability::Mut)))
+                    || self.mutable_reborrow(e.hir_id))
             {
                 println!(
                     "mutable\t{}\t{}\t{}",
@@ -131,7 +266,9 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             {
                 let callee = match e.kind {
                     ExprKind::MethodCall(_, receiver, _, _) => {
-                        ck.type_dependent_def_id(e.hir_id).map(|d| (d, ck.expr_ty(receiver).is_ref()))
+                        let receiver = ck.expr_ty(receiver);
+                        let reference = receiver.is_ref() && self.uses.view(receiver.peel_refs()).is_none();
+                        ck.type_dependent_def_id(e.hir_id).map(|d| (d, reference))
                     }
                     ExprKind::Call(f, _) => {
                         if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() {
@@ -207,6 +344,9 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 ExprKind::MethodCall(_, _, args, _) if args.iter().any(|a| a.hir_id == e.hir_id) => {
                     ck.type_dependent_def_id(parent.hir_id)
                 }
+                ExprKind::Index(_, index, _) if index.hir_id == e.hir_id && self.uses.local.is_none() => {
+                    ck.type_dependent_def_id(parent.hir_id)
+                }
                 _ => None,
             };
             if let Some(d) = arg {
@@ -219,16 +359,44 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 } else {
                     path(tcx, d)
                 };
+                // The same expression can be the key itself for insert,
+                // or the borrowed query for get, indexing and removal.
+                let query = match parent.kind {
+                    ExprKind::MethodCall(_, receiver, [first, ..], _)
+                        if first.hir_id == e.hir_id
+                            && matches!(
+                                tcx.item_name(d).as_str(),
+                                "get"
+                                    | "get_key_value"
+                                    | "contains"
+                                    | "contains_key"
+                                    | "get_mut"
+                                    | "remove"
+                                    | "remove_entry"
+                                    | "take"
+                            ) =>
+                    {
+                        Some(receiver)
+                    }
+                    ExprKind::Index(receiver, _, _) => Some(receiver),
+                    _ => None,
+                };
                 if self.uses.local.is_none()
-                    && let ExprKind::MethodCall(_, receiver, ..) = parent.kind
+                    && let Some(receiver) = query
                     && let ty::Adt(container, parameters) = *ck.expr_ty(receiver).peel_refs().kind()
                     && matches!(
                         path(tcx, container.did()).as_str(),
                         "std::collections::hash::map::HashMap" | "std::collections::hash::set::HashSet"
                     )
                     && let Some(key) = parameters.types().next()
-                    && let ty::Adt(key, _) = *key.kind()
-                    && key.did().krate == id.krate
+                    && let ty::Ref(_, view, _) = *ck.expr_ty(e).kind()
+                    && let Some(form) = (match *key.kind() {
+                        ty::Adt(adt, _) if adt.did().krate == id.krate || key == ty::Ty::new_box(tcx, view) => {
+                            Some(path(tcx, adt.did()))
+                        }
+                        ty::Ref(_, inner, hir::Mutability::Not) if inner == view => Some("shared".into()),
+                        _ => None,
+                    })
                 {
                     println!(
                         "lookup\t{}\t{}\t{}\t{}\t{}",
@@ -236,7 +404,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                         location(tcx, e.span),
                         location(tcx, e.span.shrink_to_hi()),
                         callee,
-                        path(tcx, key.did())
+                        form
                     );
                 }
                 println!(

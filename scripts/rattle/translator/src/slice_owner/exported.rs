@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use syn::{spanned::Spanned, visit::Visit};
 
+mod companions;
 mod comparisons;
 mod consumer;
 pub(crate) mod overlay;
@@ -21,6 +22,7 @@ mod vector;
 struct File {
     // Spans of resolved type paths, not of their enclosing references.
     paths: BTreeSet<(usize, usize)>,
+    wrappers: BTreeMap<(usize, usize), String>,
     impls: BTreeMap<usize, String>,
     macros: BTreeMap<usize, Vec<Expansion>>,
     targets: BTreeMap<usize, String>,
@@ -54,7 +56,9 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                 ensure!(inv.path.is_empty(), "multiple exported owners");
                 inv.path = path.to_string();
             }
-            ["nominal" | "cow_from", path, lo, hi] | ["index", path, lo, hi, _] | ["argument", path, lo, hi, _, _] => {
+            ["nominal" | "cow_from", path, lo, hi]
+            | ["index" | "wrapper", path, lo, hi, _]
+            | ["argument", path, lo, hi, _, _] => {
                 ensure!(inv.path == *path, "unrelated byte view");
                 let (file, start) = at(src, lo)?;
                 let (other, end) = at(src, hi)?;
@@ -66,6 +70,12 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                     file.cows.insert((start, end));
                 } else if fields[0] == "index" {
                     file.indices.insert((start, end), fields[4].into());
+                } else if fields[0] == "wrapper" {
+                    ensure!(matches!(fields[4], "owned" | "cow"), "unsupported byte wrapper");
+                    ensure!(
+                        file.wrappers.insert((start, end), fields[4].into()).is_none_or(|old| old == fields[4]),
+                        "ambiguous byte wrapper"
+                    );
                 } else {
                     ensure!(
                         file.arguments.insert((start, end), fields[4].into()).is_none(),

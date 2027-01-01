@@ -103,10 +103,11 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     fs::create_dir(&dir)?;
     let input = r#"
         use renamed::{Packet,Buffer};
+        use std::boxed::Box as Parcel;
         pub fn read<'a>(input:&'a [u8])->&'a Packet { Packet::read(input) }
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
         pub fn transfer(input:Box<[u8]>)->Box<[u8]> {
-            let parcel:Box<Packet>=Packet::wrap(input);
+            let parcel:Parcel<Packet>=Packet::wrap(input);
             Packet::unpack(parcel)
         }
 "#;
@@ -132,6 +133,47 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
     assert_eq!(fs::read_to_string(dir.join("lib.rs"))?, input);
+    let fake = tmp.path().join("fake");
+    fs::create_dir(&fake)?;
+    fs::write(
+        fake.join("lib.rs"),
+        r#"
+        use renamed::Packet;
+        pub struct Box<T:?Sized>(pub T);
+        pub fn inspect(_: &Box<Packet>) {}
+    "#,
+    )?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    let err = consumer::Plan::default().add(&fake, &rows, "wire::bytes::Packet", None).unwrap_err();
+    ensure!(err.to_string().contains("unsupported byte wrapper"), "incorrect rejection {err:#}");
+    Ok(())
+}
+
+#[test]
+fn refuse_borrowed_or_partial_cow_match() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("lib.rs");
+    for arms in [
+        "Cow::Owned(ref o)=>{}, Cow::Borrowed(b)=>{}",
+        "Cow::Owned(_)=>{}, Cow::Borrowed(b)=>{}",
+        "Cow::Owned(o) if o.is_empty()=>{}, Cow::Borrowed(b)=>{}, _=>{}",
+    ] {
+        let expr = format!("match v {{ {arms} }}");
+        let prefix = "fn client(){";
+        let input = format!("{prefix}{expr}}}");
+        fs::write(&file, &input)?;
+        let path = file.display();
+        let rows = format!(
+            "project\twire::Packet\t{path}:{}\t{path}:{}\tcow_match\ncomplete\n",
+            prefix.len(),
+            prefix.len() + expr.len()
+        );
+        let mut plan = consumer::Plan::default();
+        plan.add(tmp.path(), &rows, "wire::Packet", None)?;
+        let error = plan.rewrite(tmp.path(), "wire::Packet", Some("wire")).unwrap_err();
+        ensure!(error.to_string().contains("unsupported byte projection cow_match"), "unexpected failure {error:#}");
+        assert_eq!(fs::read_to_string(&file)?, input);
+    }
     Ok(())
 }
 
