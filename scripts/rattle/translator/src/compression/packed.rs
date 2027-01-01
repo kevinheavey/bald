@@ -12,6 +12,7 @@ fn vocab(template: &str) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     for item in syn::parse_file(template)?.items {
         match item {
+            syn::Item::Fn(f) if f.sig.ident.to_string().starts_with("__codec_") => {}
             syn::Item::Fn(f) => {
                 names.insert(f.sig.ident.to_string());
             }
@@ -244,6 +245,7 @@ pub(super) fn stage(
     p: &Package,
     normal: &str,
     tests: &str,
+    factors: [&str; 2],
     edits: &mut Edits,
 ) -> Result<(String, String, Value)> {
     let evidence = rows(normal);
@@ -334,6 +336,7 @@ pub(super) fn stage(
             fold = Some(original);
         } else if adler.as_ref() == Some(&ops) {
             adler = None;
+            dots::specialize(src, &file, &tree, factors, edits)?;
             edits.entry(file).or_default().push((range, ADLER.to_owned(), "packed sums and weighted products"));
         } else if compare.as_ref() == Some(&ops) {
             compare = None;

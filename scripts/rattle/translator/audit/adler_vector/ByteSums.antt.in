@@ -1,3 +1,4 @@
+from Rattle.adler.crate.needs use packed-__codec_sum8-returns-goal
 from Rattle.core.specs.Numbers.Simd use u8 as byte, u32 as dword, u64 as quad
 from native.List use ext_get_or
 from Rattle.adler.specs use zeroes
@@ -50,19 +51,29 @@ pub packed-_mm256_sad_epu8-returns {𝓁} : packed-_mm256_sad_epu8-returns-goal 
 packed-_mm256_sad_epu8-returns k zeroes_b i ok =
     let bs = k.to_le_bytes.result in
     let os = k.to_le_bytes-2.result in
-    let x = k.from_le_bytes-x.result in
-    let pairs = k.add-pairs.result in
-    let y = k.from_le_bytes-y.result in
-    let quads = k.add-quads.result in
-    let z = k.from_le_bytes-z.result in
-    let result = k.from_le_bytes.result in
     let same : k.abs_diff.result ≡ bs =
         ext_get_or 0 _ _ omega λ j h.
             let small : j < 32 = omega in
             let zero = zero_byte k.args.b os zeroes_b k.to_le_bytes-2.ensures.value j small in
             grind only (get_or-zip_with diff bs os j 0 0 0 omega omega, zero, k.abs_diff.ensures.value,
                         k.to_le_bytes.range-lanes j small) in
-    let x_bytes : HasBytes 2 16 x bs = grind only (same, k.from_le_bytes-x.ensures.value) in
+    let equal : k.from_le_bytes.result ≡ k.args.a =
+        ext_get_or 0 _ _ omega λ j h.
+            let small : j < 8 = omega in
+            grind only (same, k.from_le_bytes.ensures.value j small, k.to_le_bytes.ensures.value j small,
+                k.from_le_bytes.range-lanes j small, k.ranges.a-lanes j small) in
+    grind only (equal, k.__codec_sum8.ensures.value i ok)
+
+pub packed-__codec_sum8-returns {𝓁} : packed-__codec_sum8-returns-goal {𝓁}
+packed-__codec_sum8-returns k i ok =
+    let bs = k.to_le_bytes.result in
+    let x = k.from_le_bytes-x.result in
+    let pairs = k.add-pairs.result in
+    let y = k.from_le_bytes-y.result in
+    let quads = k.add-quads.result in
+    let z = k.from_le_bytes-z.result in
+    let result = k.from_le_bytes.result in
+    let x_bytes = k.from_le_bytes-x.ensures.value in
     let step1 : (j : ℕ) → j < 16 → lane pairs j ≡ pair_bytes (lane x j) =
         λ j small.
             let one = pairing x k.bitand.result k.shr.result pairs 16 255 8 j half.shr half.add
@@ -76,7 +87,7 @@ packed-_mm256_sad_epu8-returns k zeroes_b i ok =
             let split = halves x k.args.a bs x_bytes k.to_le_bytes.ensures.value j small
                 (k.from_le_bytes-x.range-lanes u omega) (k.from_le_bytes-x.range-lanes v omega)
                 (k.ranges.a-lanes j small) in
-            let packed = halves pairs y k.to_le_bytes-3.result k.to_le_bytes-3.ensures.value
+            let packed = halves pairs y k.to_le_bytes-2.result k.to_le_bytes-2.ensures.value
                 k.from_le_bytes-y.ensures.value j small
                 (k.add-pairs.range-lanes u omega) (k.add-pairs.range-lanes v omega)
                 (k.from_le_bytes-y.range-lanes j small) in
@@ -87,9 +98,9 @@ packed-_mm256_sad_epu8-returns k zeroes_b i ok =
                         bit_and-two-pow-sub-one 16 (lane y j)) in
     let left = 2 * i in
     let right = left + 1 in
-    let split = words quads z k.to_le_bytes-4.result k.to_le_bytes-4.ensures.value k.from_le_bytes-z.ensures.value
+    let split = words quads z k.to_le_bytes-3.result k.to_le_bytes-3.ensures.value k.from_le_bytes-z.ensures.value
         i ok (k.add-quads.range-lanes left omega) (k.add-quads.range-lanes right omega) (k.from_le_bytes-z.range-lanes i ok) in
-    let packed = words result k.add.result k.to_le_bytes-5.result k.from_le_bytes.ensures.value k.to_le_bytes-5.ensures.value
+    let packed = words result k.add.result k.to_le_bytes-4.result k.from_le_bytes.ensures.value k.to_le_bytes-4.ensures.value
         i ok (k.from_le_bytes.range-lanes left omega) (k.from_le_bytes.range-lanes right omega) (k.add.range-lanes i ok) in
     let last = pairing z k.bitand-3.result k.shr-3.result k.add.result 4 4294967295 32 i quad.shr quad.add
         k.from_le_bytes-z.range-length k.bitand-3.range-length k.shr-3.range-length ok

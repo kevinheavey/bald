@@ -8,7 +8,7 @@ import subprocess
 
 from adler_combine import EXPECTED, FEATURES, REQUEST
 from research import bazel, failures, trial
-from verified import TARGET, package, report, single_release, tree_hash
+from verified import ROOT, TARGET, package, report, single_release, tree_hash
 
 
 TABLES = {
@@ -47,6 +47,29 @@ def inputs(path):
     return check_inputs(*selected(path))
 
 
+def packed_loop(data, edit, guest):
+    """Accept only the two local changes whose operands were checked."""
+    kinds = {
+        "packed sum against zero": (b"_mm256_sad_epu8(vbuf, ZERO)", b"self::__codec_sum8(vbuf)"),
+        "packed descending dot product": (
+            b"let v_short_sum2 = _mm256_maddubs_epi16(vbuf, DOT2V); // sum 32 uint8s to 16 shorts\n"
+            b"            let vsum2 = _mm256_madd_epi16(v_short_sum2, DOT3V);",
+            b"let vsum2 = self::__codec_taps(vbuf, self::__codec_words(" + str(list(range(32, 0, -1))).encode() + b"));"
+        ),
+    }
+    if guest.count((ROOT / "src/compression/adler.rs.in").read_bytes()) != 1:
+        raise ValueError("wrong Adler SIMD operations")
+    original = data
+    for kind, (source, output) in kinds.items():
+        site, = [e for e in edit["target_edits"] if e["kind"] == kind]
+        if (site["file"] != "adler32/avx2.rs" or original.count(source) != 1
+                or original.index(source) != site["byte"]
+                or sha256(source).hexdigest() != site["original"] or sha256(output).hexdigest() != site["generated"]):
+            raise ValueError(("unreviewed packed edit", kind))
+        data = data.replace(source, output)
+    return data
+
+
 def check_inputs(label, original, item):
     target = package(label, "zlib_rs")
     edit, = [x for x in item["transformations"] if x["rule"] == "packed checksum codec"]
@@ -79,6 +102,10 @@ def check_inputs(label, original, item):
             data = data.replace(attr, b" " * len(attr))
         observed = (guest / file).read_bytes()
         if file == "adler32/avx2.rs":
+            if sha256((original / file).read_bytes()).hexdigest() != (
+                    "7aaa38f49d28d2a2259356e99538a77d4e945ab64822fa500fa7d1ed3c03740f"):
+                raise ValueError("review the original Adler loop and vector constants")
+            data = packed_loop(data, edit, observed)
             start = b"use crate::adler32::"
             data = data[data.index(start):]
             observed = observed[observed.index(start):]

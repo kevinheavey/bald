@@ -24,7 +24,7 @@ def verify(root, target, name, library, mutations):
     body = "".join(subprocess.check_output(
         ["objdump", "-d", "--no-show-raw-insn", "--disassemble=adler::packed::" + fn, app], text=True)
         for fn in ("adler32_avx2_help", "helper_32_bytes"))
-    for op in ("vpaddd", "vpaddsw", "vpmullw", "vpmulld", "vpsrlq", "vpsrad", "vpslld"):
+    for op in ("vpaddd", "vpmaddubsw", "vpmaddwd", "vpsrlq", "vpslld"):
         if not re.search(r"\b" + op + r"\s+[^\n]*%ymm", body):
             raise ValueError(("missing packed instruction in strict kernel", op))
     return app

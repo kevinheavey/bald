@@ -144,3 +144,59 @@ unsafe extern "C" fn release(p: *mut u8) {
     }
     Ok(())
 }
+
+#[test]
+fn packed_dot_needs_typed_constants_and_one_adjacent_consumer() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let src = temp.path();
+    let path = src.join("lib.rs");
+    let code = r#"
+use core::arch::x86_64::{__m256i,_mm256_sad_epu8,_mm256_maddubs_epi16,_mm256_madd_epi16};
+const fn load(v:[u8;32]) -> __m256i { unsafe { core::mem::transmute(v) } }
+const WEIGHTS:__m256i = load([32,31,30,29,28,27,26,25,24,23,22,21,20,19,18,17,
+    16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1]);
+const UNITS:__m256i = unsafe { core::mem::transmute([1i16;16]) };
+const BLANK:__m256i = load([0;32]);
+#[target_feature(enable="avx2")]
+pub unsafe fn stripes(v:__m256i) -> (__m256i,__m256i) {
+    let plain = _mm256_sad_epu8(v, BLANK);
+    let pairs = _mm256_maddubs_epi16(v, WEIGHTS);
+    let group = _mm256_madd_epi16(pairs, UNITS);
+    (plain,group)
+}
+"#;
+    let graph = Graph::new();
+    let r = Resolver::new(&graph)?;
+    let p = Package { src: src.to_owned(), edition: "2021".into(), ..Default::default() };
+    let stage = |input: &str| -> Result<String> {
+        fs::write(&path, input)?;
+        let rows = r.codec("example", &p, src, false)?;
+        let tests = r.codec("example", &p, src, true)?;
+        let mut edits = Edits::new();
+        dots::specialize(src, &path, &syn::parse_file(input)?, [&rows, &tests], &mut edits)?;
+        write(src, edits)?;
+        Ok(fs::read_to_string(&path)?)
+    };
+    let valid = stage(code)?;
+    assert!(valid.contains("self::__codec_sum8(v)"), "{valid}");
+    assert!(valid.contains("let group = self::__codec_taps(v, self::__codec_words([32, 31, 30"));
+    assert!(!valid.contains("let pairs ="));
+    let other = stage(&code.replace("[0;32]", "[1;32]"))?;
+    assert!(other.contains("_mm256_sad_epu8(v, BLANK)") && other.contains("self::__codec_taps(v,"));
+    for wrong in [
+        code.replace("32,31,30", "31,32,30"),
+        code.replace("[1i16;16]", "[2i16;16]"),
+        code.replace("16(pairs, UNITS)", "16(v, UNITS)"),
+        code.replace("    let group", "    let _ = v;\n    let group"),
+        code.replace("(plain,group)", "(pairs,group)"),
+        code.replace("(plain,group)", "let _ = || pairs; (plain,group)"),
+        code.replace("(plain,group)", "#[cfg(test)] let _ = pairs; (plain,group)"),
+        code.replace("let pairs =", "let pairs:__m256i ="),
+        code.replace("v, WEIGHTS", "v, load([42;32])"),
+    ] {
+        let staged = stage(&wrong)?;
+        assert!(!staged.contains("self::__codec_taps("), "{staged}");
+        assert!(staged.contains("self::__codec_sum8(v)") && staged.contains("_mm256_maddubs_epi16(v,"));
+    }
+    Ok(())
+}

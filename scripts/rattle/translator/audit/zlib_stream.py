@@ -173,10 +173,10 @@ def machine(program):
     names = ["zlib_rs::adler32::avx2::adler32_avx2", "zlib_rs::adler32::avx2::adler32_avx2_help"]
     assembly = "".join(subprocess.check_output(
         ["objdump", "-d", "-j", ".rattle.text", "--disassemble=" + n, program], text=True) for n in names)
-    for op in (r"vmov\w+", r"vpaddd", r"vpmullw|vpmaddubsw"):
+    for op in (r"vmov\w+", r"vpaddd", r"vpmaddubsw", r"vpmaddwd"):
         if not re.search(r"\b(?:" + op + r")\s+[^\n]*%ymm", assembly):
             raise ValueError(("missing packed Adler instruction", op))
-    print("packed Adler machine code present", flush=True)
+    print("packed Adler byte and halfword multiply-adds present", flush=True)
 
 
 def execute(program, samples, root, reference=None, ends=None):

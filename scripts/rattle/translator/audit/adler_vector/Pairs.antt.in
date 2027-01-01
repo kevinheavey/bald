@@ -1,0 +1,102 @@
+from native.List use get_or-append
+from Rattle.adler.crate.needs use packed-__codec_pairs-returns-goal, packed-__codec_taps-returns-goal
+from Rattle.adler.specs use at16
+
+-- The widened lanes are nonnegative bytes. Neither their product
+-- nor the sum of two products can wrap in a 32-bit lane.
+abbrev widen16 : ℤ → ℤ
+widen16 z = word.from_number (short.to_number z)
+
+widened_product : (a b : ℕ) → a ≤ 255 → b ≤ 32 →
+    word.mul (widen16 (positive a)) (widen16 (positive b)) ≡ positive (a * b)
+widened_product a b left right = grind (integers, product_bound a b omega right)
+
+widened_sum : (a b : ℕ) → a ≤ 8160 → b ≤ 8160 →
+    unsigned 32 (word.add (positive a) (positive b)) ≡ a + b
+widened_sum a b left right = grind integers
+
+pub packed-__codec_pairs-returns {𝓁} : packed-__codec_pairs-returns-goal {𝓁}
+packed-__codec_pairs-returns k i ok x0 y0 x1 y1 a b c d e f g h =
+    let x = k.args.x in
+    let y = k.args.y in
+    let p = k.mul-prod.result in
+    let u = k.even.result in
+    let v = k.odd.result in
+    let one : (j : ℕ) → j < 16 →
+            signed_lane p j ≡ word.mul (widen16 (at16 x j)) (widen16 (at16 y j)) =
+        λ j valid.
+            grind only (applying word.mul k.cast.result k.cast-2.result p j omega omega k.mul-prod.ensures.value,
+                k.cast.ensures.value, k.cast-2.ensures.value,
+                get_or-map_of_lt x (positive 0) (positive 0) j widen16 omega,
+                get_or-map_of_lt y (positive 0) (positive 0) j widen16 omega) in
+    let even = eight (λ j. signed_lane u j ≡ signed_lane (p ++ p) (2 * j))
+        (grind only k.even.is) (grind only k.even.is) (grind only k.even.is) (grind only k.even.is)
+        (grind only k.even.is) (grind only k.even.is) (grind only k.even.is) (grind only k.even.is) i ok in
+    let odd = eight (λ j. signed_lane v j ≡ signed_lane (p ++ p) (2 * j + 1))
+        (grind only k.odd.is) (grind only k.odd.is) (grind only k.odd.is) (grind only k.odd.is)
+        (grind only k.odd.is) (grind only k.odd.is) (grind only k.odd.is) (grind only k.odd.is) i ok in
+    let first : signed_lane u i ≡ positive (x0 * y0) =
+        grind only (a, b, even, get_or-append p p (positive 0) (2 * i) omega,
+            one (2 * i) omega, widened_product x0 y0 e f) in
+    let second : signed_lane v i ≡ positive (x1 * y1) =
+        grind only (c, d, odd, get_or-append p p (positive 0) (2 * i + 1) omega,
+            one (2 * i + 1) omega, widened_product x1 y1 g h) in
+    grind only (first, second, applying word.add u v k.add.result i omega omega k.add.ensures.value,
+        k.cast_unsigned.ensures.value, get_or-map_of_lt k.add.result (positive 0) 0 i (unsigned 32) omega,
+        widened_sum (x0 * y0) (x1 * y1) (product_bound x0 y0 omega f) (product_bound x1 y1 omega h))
+
+low_byte : (input masked : List ℕ) (small : List ℤ) →
+    length input ≡ 16 → length masked ≡ 16 →
+    masked ≡ zip_with bit_and input (replicate 16 255) →
+    small ≡ map (signed 16) masked →
+    (i : ℕ) → i < 16 → at16 small i ≡ positive (lane input i % 256)
+low_byte input masked small len shape mask cast i ok =
+    grind (integers, get_or-zip_with bit_and input (replicate 16 255) i 0 0 0 omega (grind lengths),
+        get_or-replicate {A = ℕ} 255 0 16 ok, get_or-map_of_lt masked 0 (positive 0) i (signed 16) omega,
+        bit_and-two-pow-sub-one 8 (lane input i))
+
+high_byte : (input shifted : List ℕ) (small : List ℤ) →
+    length input ≡ 16 → length shifted ≡ 16 →
+    shifted ≡ zip_with half.shr input (replicate 16 8) →
+    small ≡ map (signed 16) shifted →
+    (i : ℕ) → i < 16 → lane input i < 65536 → at16 small i ≡ positive (lane input i / 256)
+high_byte input shifted small len shape shift cast i ok fits =
+    grind (integers, get_or-zip_with half.shr input (replicate 16 8) i 0 0 0 omega (grind lengths),
+        get_or-replicate {A = ℕ} 8 0 16 ok, get_or-map_of_lt shifted 0 (positive 0) i (signed 16) omega)
+
+pub packed-__codec_taps-returns {𝓁} : packed-__codec_taps-returns-goal {𝓁}
+packed-__codec_taps-returns k i ok pattern =
+    let x = k.from_le_bytes-x.result in
+    let y = k.from_le_bytes-y.result in
+    let xf = k.from_le_bytes-x.range-lanes in
+    let yf = k.from_le_bytes-y.range-lanes in
+    let lo = 2 * i in
+    let hi = 2 * i + 1 in
+    let xs = halves x k.args.a k.to_le_bytes.result k.from_le_bytes-x.ensures.value k.to_le_bytes.ensures.value
+        i ok (xf lo omega) (xf hi omega) (k.ranges.a-lanes i ok) in
+    let ys = halves y k.args.b k.to_le_bytes-2.result k.from_le_bytes-y.ensures.value k.to_le_bytes-2.ensures.value
+        i ok (yf lo omega) (yf hi omega) (k.ranges.b-lanes i ok) in
+    let xl = low_byte x k.bitand.result k.cast_signed.result omega omega
+        (grind only (k.bitand.ensures.value, k.splat-mask.ensures.value)) k.cast_signed.ensures.lanes in
+    let yl = low_byte y k.bitand-2.result k.cast_signed-2.result omega omega
+        (grind only (k.bitand-2.ensures.value, k.splat-mask.ensures.value)) k.cast_signed-2.ensures.lanes in
+    let xh = high_byte x k.shr.result k.cast_signed-3.result omega omega
+        k.shr.ensures.value k.cast_signed-3.ensures.lanes in
+    let yh = high_byte y k.shr-2.result k.cast_signed-4.result omega omega
+        k.shr-2.ensures.value k.cast_signed-4.ensures.lanes in
+    let even = k.__codec_pairs-even.ensures.value i ok
+        (lane x lo % 256) (lane y lo % 256) (lane x hi % 256) (lane y hi % 256)
+        (xl lo omega) (yl lo omega) (xl hi omega) (yl hi omega)
+        omega (grind only (ok, ys, pattern)) omega (grind only (ok, ys, pattern)) in
+    let odd = k.__codec_pairs-odd.ensures.value i ok
+        (lane x lo / 256) (lane y lo / 256) (lane x hi / 256) (lane y hi / 256)
+        (xh lo omega (xf lo omega)) (yh lo omega (yf lo omega))
+        (xh hi omega (xf hi omega)) (yh hi omega (yf hi omega))
+        (omega only (xf lo omega)) (grind only (ok, ys, pattern))
+        (omega only (xf hi omega)) (grind only (ok, ys, pattern)) in
+    let plus = get_or-zip_with add32 k.__codec_pairs-even.result k.__codec_pairs-odd.result i 0 0 0 omega omega in
+    grind only (plus, k.add.ensures.value, xs, ys, pattern, even, odd,
+        dot_bound (lane x lo) (lane y lo) (xf lo omega)
+            (grind only (ok, ys, pattern)) (grind only (ok, ys, pattern)),
+        dot_bound (lane x hi) (lane y hi) (xf hi omega)
+            (grind only (ok, ys, pattern)) (grind only (ok, ys, pattern)))

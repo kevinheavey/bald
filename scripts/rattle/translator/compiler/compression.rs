@@ -133,13 +133,80 @@ pub(super) fn inspect<'t>(tcx: TyCtxt<'t>, ck: &TypeckResults<'t>, e: &'t hir::E
 
 // The extra const normalizations belong only to codec candidates. Keep
 // them out of ordinary discovery, in particular for open user generics.
-struct Walk<'t> {
+// Only specialize a direct packed call with a local register input and
+// a fully initialized, pointer-free 32-byte constant. In particular,
+// never infer a vector's value from its spelling or a transmute idiom.
+fn factor<'t>(tcx: TyCtxt<'t>, ck: &TypeckResults<'t>, e: &'t hir::Expr<'t>) -> Option<(hir::HirId, String)> {
+    use rustc_middle::mir::{
+        ConstValue,
+        interpret::{GlobalAlloc, alloc_range},
+    };
+
+    let ExprKind::Call(function, [left, right]) = e.kind else { return None };
+    let ExprKind::Path(ref path) = function.kind else { return None };
+    let Res::Def(DefKind::Fn, id) = ck.qpath_res(path, function.hir_id) else { return None };
+    let op = tcx.item_name(id);
+    if !matches!(op.as_str(), "_mm256_sad_epu8" | "_mm256_maddubs_epi16" | "_mm256_madd_epi16")
+        || id.krate != tcx.get_diagnostic_item(rustc_span::sym::From)?.krate
+        || [function, left, right, e].iter().any(|x| x.span.from_expansion() || !ck.expr_adjustments(x).is_empty())
+    {
+        return None;
+    }
+    let hir::Node::LetStmt(decl) = tcx.parent_hir_node(e.hir_id) else { return None };
+    let hir::PatKind::Binding(hir::BindingMode::NONE, output, _, None) = decl.pat.kind else { return None };
+    let input = box_slice::binding(ck, left)?;
+    let ExprKind::Path(ref operand) = right.kind else { return None };
+    let Res::Def(DefKind::Const, key) = ck.qpath_res(operand, right.hir_id) else { return None };
+    let t = ck.expr_ty(e);
+    if decl.ty.is_some()
+        || decl.els.is_some()
+        || decl.init?.hir_id != e.hir_id
+        || decl.span.from_expansion()
+        || input.owner != e.hir_id.owner
+        || !key.is_local()
+        || tcx.generics_of(key).count() != 0
+        || !t.is_simd()
+        || ck.expr_ty(left) != t
+        || ck.expr_ty(right) != t
+        || tcx.def_path_str(t.ty_adt_def()?.did()) != "std::arch::x86_64::__m256i"
+    {
+        return None;
+    }
+    let layout = tcx.layout_of(ty::TypingEnv::fully_monomorphized().as_query_input(t)).ok()?;
+    let ConstValue::Indirect { alloc_id, offset } = tcx.const_eval_poly(key).ok()? else { return None };
+    let GlobalAlloc::Memory(mem) = tcx.global_alloc(alloc_id) else { return None };
+    if layout.size.bytes() != 32 || offset.bytes().checked_add(32)? > mem.inner().len() as u64 {
+        return None;
+    }
+    let bytes = mem.inner().get_bytes_strip_provenance(&tcx, alloc_range(offset, layout.size)).ok()?;
+    let data = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let start = location(tcx, e.span);
+    let end = location(tcx, e.span.shrink_to_hi());
+    let from = location(tcx, tcx.hir_span(input));
+    let to = location(tcx, tcx.hir_span(output));
+    Some((output, format!("codec_factor\t{op}\t{start}\t{end}\t{from}\t{to}\t{data}")))
+}
+
+#[derive(Default)]
+struct Factors {
+    reads: std::collections::HashMap<hir::HirId, usize>,
+    facts: Vec<(hir::HirId, String)>,
+}
+
+struct Walk<'t, 'a> {
+    factors: &'a mut Factors,
     tcx: TyCtxt<'t>,
     ck: &'t TypeckResults<'t>,
 }
 
-impl<'t> super::Visitor<'t> for Walk<'t> {
+impl<'t> super::Visitor<'t> for Walk<'t, '_> {
     fn visit_expr(&mut self, e: &'t hir::Expr<'t>) {
+        if let Some(id) = box_slice::binding(self.ck, e) {
+            *self.factors.reads.entry(id).or_default() += 1;
+        }
+        if let Some(fact) = factor(self.tcx, self.ck, e) {
+            self.factors.facts.push(fact);
+        }
         inspect(self.tcx, self.ck, e);
         super::intravisit::walk_expr(self, e);
     }
@@ -149,8 +216,12 @@ pub(super) struct Check;
 impl super::Callbacks for Check {
     fn after_analysis<'t>(&mut self, _: &super::Compiler, tcx: TyCtxt<'t>) -> super::Compilation {
         use super::Visitor;
+        let mut factors = Factors::default();
         for owner in tcx.hir_body_owners() {
-            Walk { tcx, ck: tcx.typeck(owner) }.visit_expr(tcx.hir_body_owned_by(owner).value);
+            Walk { tcx, ck: tcx.typeck(owner), factors: &mut factors }.visit_expr(tcx.hir_body_owned_by(owner).value);
+        }
+        for (id, row) in factors.facts {
+            println!("{row}\t{}", factors.reads.get(&id).copied().unwrap_or(0));
         }
         println!("codec-complete");
         super::Compilation::Stop

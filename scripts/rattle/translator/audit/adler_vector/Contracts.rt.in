@@ -93,3 +93,30 @@
         result ≡ (specs.second (adler % 65536) (adler / 65536) src.now % 65521) * 65536
             + specs.first (adler % 65536) src.now % 65521
     }
+
+// __codec_sum8
+    ensures {
+        (i : ℕ) → i < 4 →
+        (specs.lane result (2 * i) ≡ specs.four_bytes (specs.lane a (2 * i))
+            + specs.four_bytes (specs.lane a (2 * i + 1))) ×
+        (specs.lane result (2 * i + 1) ≡ 0)
+    }
+
+// __codec_words
+    ensures bytes_of { basics.simd.HasBytes 4 8 result bytes }
+    ensures words { (i : ℕ) → i < 8 → specs.lane result i ≡ specs.read32 bytes i }
+
+// __codec_pairs
+    ensures {
+        (i : ℕ) → i < 8 → (x0 y0 x1 y1 : ℕ) →
+        specs.at16 x (2 * i) ≡ pos x0 → specs.at16 y (2 * i) ≡ pos y0 →
+        specs.at16 x (2 * i + 1) ≡ pos x1 → specs.at16 y (2 * i + 1) ≡ pos y1 →
+        x0 ≤ 255 → y0 ≤ 32 → x1 ≤ 255 → y1 ≤ 32 →
+        specs.lane result i ≡ x0 * y0 + x1 * y1
+    }
+
+// __codec_taps
+    ensures {
+        (i : ℕ) → i < 8 → specs.lane b i ≡ specs.weights i →
+        specs.lane result i ≡ specs.weighted (specs.lane a i) i
+    }

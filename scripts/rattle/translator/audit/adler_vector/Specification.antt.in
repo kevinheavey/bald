@@ -1,3 +1,4 @@
+from RattleIntegers.Integer use ℤ, pos as positive
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Prim.Native.Nat use ◌%◌, ◌*◌, ◌<◌
 from native.List use get_or, take, drop
@@ -48,3 +49,6 @@ subtotal xs = weighted (lane xs 0) 0 + weighted (lane xs 1) 1
     + weighted (lane xs 2) 2 + weighted (lane xs 3) 3
     + weighted (lane xs 4) 4 + weighted (lane xs 5) 5
     + weighted (lane xs 6) 6 + weighted (lane xs 7) 7
+
+abbrev pub at16 : List ℤ → ℕ → ℤ
+at16 v i = get_or v i (positive 0)

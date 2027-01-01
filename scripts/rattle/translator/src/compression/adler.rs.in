@@ -65,8 +65,13 @@ fn _mm256_permutevar8x32_epi32(a: u32x8, control: u32x8) -> u32x8 {
 
 #[inline(always)]
 fn _mm256_sad_epu8(a: u32x8, b: u32x8) -> u32x8 {
-    // Sum eight absolute byte differences independently in each qword.
-    let x = u16x16::from_le_bytes(a.to_le_bytes().abs_diff(b.to_le_bytes()));
+    __codec_sum8(u32x8::from_le_bytes(a.to_le_bytes().abs_diff(b.to_le_bytes())))
+}
+
+#[inline(always)]
+fn __codec_sum8(a: u32x8) -> u32x8 {
+    // Sum eight bytes independently in each qword.
+    let x = u16x16::from_le_bytes(a.to_le_bytes());
     let pairs = (x & u16x16::splat(255)) + (x >> 8u16);
     let y = u32x8::from_le_bytes(pairs.to_le_bytes());
     let quads = (y & u32x8::splat(65535)) + (y >> 16u32);
@@ -93,4 +98,29 @@ fn _mm256_madd_epi16(a: u32x8, b: u32x8) -> u32x8 {
     let lo = ((x << 16i32) >> 16i32) * ((y << 16i32) >> 16i32);
     let hi = (x >> 16i32) * (y >> 16i32);
     (lo + hi).cast_unsigned()
+}
+
+// The compiler has checked the 32 unsigned weights, the absence of
+// saturation and the second multiply by adjacent pairs of ones.
+#[inline(always)]
+fn __codec_words(bytes: [u8; 32]) -> u32x8 {
+    u32x8::from_le_bytes(::core::simd::u8x32::from_array(bytes))
+}
+
+#[inline(always)]
+fn __codec_pairs(x: i16x16, y: i16x16) -> u32x8 {
+    let prod = x.cast::<i32>() * y.cast::<i32>();
+    let even: i32x8 = prod.swizzle([0, 2, 4, 6, 8, 10, 12, 14]);
+    let odd: i32x8 = prod.swizzle([1, 3, 5, 7, 9, 11, 13, 15]);
+    (even + odd).cast_unsigned()
+}
+
+#[inline(always)]
+fn __codec_taps(a: u32x8, b: u32x8) -> u32x8 {
+    let x = u16x16::from_le_bytes(a.to_le_bytes());
+    let y = u16x16::from_le_bytes(b.to_le_bytes());
+    let mask = u16x16::splat(255);
+    let even = __codec_pairs((x & mask).cast_signed(), (y & mask).cast_signed());
+    let odd = __codec_pairs((x >> 8u16).cast_signed(), (y >> 8u16).cast_signed());
+    even + odd
 }

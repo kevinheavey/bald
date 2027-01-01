@@ -16,29 +16,17 @@ pub packed-helper_32_bytes-loop-bytes-preserved {𝓁} :
 packed-helper_32_bytes-loop-bytes-preserved k =
     let x = k.__m256i_literal-vbuf.result in
     let bs = k.in-Some.field-0 in
-    let sad = k._mm256_sad_epu8-vs1_sad.result in
-    let madd = k._mm256_madd_epi16-vsum2.result in
-    let blank = k.__m256i_literal.ensures.words in
-    let zero : zeroes k.__m256i_literal.result =
-        eight (λ i. lane k.__m256i_literal.result i ≡ 0)
-            (blank 0 omega) (blank 1 omega) (blank 2 omega) (blank 3 omega)
-            (blank 4 omega) (blank 5 omega) (blank 6 omega) (blank 7 omega) in
-    let by_sad = k._mm256_sad_epu8-vs1_sad.ensures.value zero in
+    let sad = k.__codec_sum8-vs1_sad.result in
+    let madd = k.__codec_taps-vsum2.result in
+    let by_sad = k.__codec_sum8-vs1_sad.ensures.value in
     let plain : (total_sum sad ≡ added x) × (even_sum sad ≡ added x) =
         grind only (by_sad 0 omega, by_sad 1 omega, by_sad 2 omega, by_sad 3 omega) in
-    let w = k.__m256i_literal-2.ensures.words in
-    let taps = eight (λ i. lane k.__m256i_literal-2.result i ≡ weights i)
+    let w = k.__codec_words.ensures.words in
+    let taps = eight (λ i. lane k.__codec_words.result i ≡ weights i)
         (w 0 omega) (w 1 omega) (w 2 omega) (w 3 omega)
         (w 4 omega) (w 5 omega) (w 6 omega) (w 7 omega) in
-    let u = k.__m256i_literal-3.ensures.words in
-    let units = eight (λ i. lane k.__m256i_literal-3.result i ≡ 65537)
-        (u 0 omega) (u 1 omega) (u 2 omega) (u 3 omega)
-        (u 4 omega) (u 5 omega) (u 6 omega) (u 7 omega) in
     let dot : (i : ℕ) → i < 8 → lane madd i ≡ weighted (lane x i) i =
-        λ i ok.
-            let halves_ok = k._mm256_maddubs_epi16-v_short_sum2.ensures.value i ok (taps i ok) in
-            k._mm256_madd_epi16-vsum2.ensures.value i ok (units i ok)
-                (omega only halves_ok.0) (omega only halves_ok.1) ∙ halves_ok.2 in
+        λ i ok. k.__codec_taps-vsum2.ensures.value i ok (taps i ok) in
     let scaled : total_sum madd ≡ subtotal x =
         grind only (dot 0 omega, dot 1 omega, dot 2 omega, dot 3 omega,
             dot 4 omega, dot 5 omega, dot 6 omega, dot 7 omega) in

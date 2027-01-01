@@ -63,9 +63,11 @@ def constants(text):
     body = re.sub(r"const (\w+): __m256i = __m256i_literal\((\[.*?\])\);", constant, text[end:], flags=re.S)
     if names != ["DOT2V", "DOT3V", "ZERO", "PERM_VEC"]:
         raise ValueError(("changed vector constants", names))
+    # The automatic pass consumed ZERO in SAD and both multipliers in
+    # the fused call. It exposes rustc's bytes directly in __codec_words.
     for name in names:
         body, uses = re.subn(r"\b" + name + r"\b(?!:)", f"__m256i_literal({name})", body)
-        if uses != (2 if name == "ZERO" else 1):
+        if uses != int(name in ("ZERO", "PERM_VEC")):
             raise ValueError(("unexpected constant use", name))
     return text[:start] + """#[inline(always)]
 fn __m256i_literal(bytes: [u8; 32]) -> __m256i {
@@ -102,7 +104,7 @@ def packed(text):
         return "#[total]\n" + match[1] + "\n" + specs[name] + "\n{"
 
     text = re.sub(r"^((?:pub )?(?:unsafe )?fn (\w+)\(.*) \{$", annotate, text, flags=re.M)
-    if len(functions) != 19 or functions != set(specs):
+    if len(functions) != 23 or functions != set(specs):
         raise ValueError(("changed packed functions", functions))
     return once(text, "use ::core::simd::{", "ghost { use Rattle.core.specs as basics };\nuse ::core::simd::{")
 
@@ -128,7 +130,7 @@ def stage_library(root, src, label):
     (adler / "src/packed.rt").write_text(packed(module.read_text()))
     for path, parts in [
         ("specs/Lib.antt", ["Specification"]),
-        ("proofs/Lib.antt", ["Selectors", "Arithmetic", "Signed", "Products", "ByteSums", "Segments", "Stripe", "Loop"]),
+        ("proofs/Lib.antt", ["Selectors", "Arithmetic", "Signed", "Products", "ByteSums", "Segments", "Stripe", "Loop", "Pairs"]),
         ("proofs/Invariants.antt", ["Invariants"]),
     ]:
         file = adler / path

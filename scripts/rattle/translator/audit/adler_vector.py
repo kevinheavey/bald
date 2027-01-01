@@ -22,7 +22,12 @@ CALL = "adler::packed::adler32_avx2_help(seed, data)"
 PUBLIC = "zlib_rs::adler32::adler32(seed, data)"
 
 MUTATIONS = [
-    ("32, 31, 30, 29", "31, 32, 30, 29", "weights 0"),
+    ("__codec_words([32, 31, 30, 29", "__codec_words([31, 32, 30, 29", "weights 0"),
+    ("prod.swizzle([1, 3, 5", "prod.swizzle([1, 5, 3", "grind only k.odd.is"),
+    ("let mask = u16x16::splat(255);", "let mask = u16x16::splat(127);", "k.splat-mask.ensures.value"),
+    ("__codec_pairs((x >> 8u16)", "__codec_pairs((x >> 7u16)", "k.shr.ensures.value"),
+    ("even + odd\n}", "even + even\n}", "xs, ys, pattern, even, odd"),
+    ("let pairs = (x & u16x16::splat(255))", "let pairs = (x & u16x16::splat(254))", "k.add-pairs.ensures.value"),
     ("_mm256_slli_epi32(vs3, 5)", "_mm256_slli_epi32(vs3, 4)", "returns-clause-sums"),
     ("_mm256_add_epi32(vs3, vs1_0)", "_mm256_add_epi32(vs3, vs1)", "prev_next"),
     ("vs1 = _mm256_add_epi32(vs1, vs1_sad)", "vs1 = _mm256_add_epi32(vs1, vs1)", "same_a"),

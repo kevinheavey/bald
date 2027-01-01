@@ -14,6 +14,7 @@ use std::{
 use syn::{spanned::Spanned, visit::Visit};
 
 mod arrays;
+mod dots;
 mod packed;
 #[cfg(test)]
 mod tests;
@@ -218,20 +219,21 @@ pub(crate) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Resu
     arrays::recheck(src, id, p, &constants)?;
     let after = [r.forward(id, p, src, false)?, r.forward(id, p, src, true)?];
     let tracked = crate::script::check_forward_locations(&baseline, src, &before[0], Some(&before[1]), &after)?;
-    let recheck = |test, before: &str| -> Result<String> {
+    let recheck = |test, before: &str| -> Result<(String, String)> {
         let rows = r.codec(id, p, src, test)?;
         ensure!(relevant(&rows).is_empty(), "unhandled codec conversion");
         ensure!(foreign(before) == foreign(&rows), "allocator calls or signatures changed");
-        r.discover_mode(id, p, src, test)
+        Ok((r.discover_mode(id, p, src, test)?, rows))
     };
-    let normal = recheck(false, &normal)?;
-    let tests = recheck(true, &tests)?;
+    let (normal, lib_factors) = recheck(false, &normal)?;
+    let (tests, test_factors) = recheck(true, &tests)?;
     // Preserve the Rust-compilable intermediate for a third differential
     // reference. The CPU and register adapters below use Rattle syntax.
     let control = src.parent().context("missing codec stage")?.join("checksum_control");
     emit::copy(src, &control)?;
     let mut edits = Edits::new();
-    let (rules, deps, boundary) = packed::stage(src, id, p, &normal, &tests, &mut edits)?;
+    let (rules, deps, boundary) =
+        packed::stage(src, id, p, &normal, &tests, [&lib_factors, &test_factors], &mut edits)?;
     let rattle = write(src, edits)?;
     Ok((
         rules,
