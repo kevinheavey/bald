@@ -33,13 +33,8 @@ CONTRACTS = {
         result ≡ (specs.second (adler % 65536) (adler / 65536) buf.now % 65521) * 65536
             + specs.first (adler % 65536) buf.now % 65521
     }""",
-    "adler32_combine": """    ensures {
-        first % 65536 < 65521 → second % 65536 < 65521 →
-        first / 65536 < 65521 → second / 65536 < 65521 →
-        result ≡ ((second_len % 65521 * (first % 65536) + first / 65536 + second / 65536 + 65521
-                    - second_len % 65521) % 65521) * 65536
-            + ((first % 65536 + second % 65536 + 65520) % 65521)
-    }""",
+    "adler32_combine": adler_combine.contract().replace("adler1", "first").replace(
+        "adler2", "second").replace("len2", "second_len").rstrip(),
     "zlib_header": """    ensures {
         result ≡ (120 ∷ cond (ltb level 2) 1 (cond (ltb level 6) 94 (cond (ltb level 7) 156 218)) ∷ [])
     }""",
@@ -164,7 +159,8 @@ def build(root, inputs):
     for name, old, bad, symptom in [
         ("adler", "$sum2 += $sum1;", "$sum2 += 1;", "ceiling m ok"),
         ("adler", "*$chunk.get_unchecked($i)", "*$chunk.get_unchecked($i + 1)", "get_unchecked"),
-        ("encproof", "sum2 << 16", "sum2 << 15", "omega (pack "),
+        ("encproof", "sum2 << 16", "sum2 << 15", "grind (pack "),
+        ("encproof", "(sum1 | sum2 << 16)", "((sum1 % BASE) | sum2 << 16)", "grind (low, high)"),
         ("scanframe", "stream.len() - rest.len()", "stream.len() - rest.len() + 1", "returns-then-header"),
         ("scanframe", "compressed.saturating_mul(8)", "compressed.saturating_mul(9)", "shard_output_size"),
     ]:
@@ -205,7 +201,7 @@ def compare(work, cargo, checked):
         if len(answers) != len(expected) * 8:
             raise ValueError(("wrong response length", program))
         for i, (value,) in enumerate(struct.iter_unpack("<Q", answers)):
-            if expected[i] is not None and expected[i] != value:
+            if expected[i] != value:
                 raise ValueError(("wrong response", program.name, i, expected[i], value))
         if original is None:
             original = answers

@@ -9,7 +9,7 @@ import tempfile
 import zlib
 
 from native_release import artifacts
-from research import bazel
+from research import bazel, failures
 from verified import WORKSPACE, tree_hash
 
 CASE = Path(__file__).with_suffix("")
@@ -30,6 +30,10 @@ def source():
     return args, Path(unit["target"]["src_path"]).parent
 
 
+def contract():
+    return (CASE / "contract.rt.in").read_text()
+
+
 def contracted(src):
     # Only declarations from the digest-checked dependency. Keep self::BASE.
     text = (src / "adler32.rs").read_text()
@@ -38,25 +42,41 @@ def contracted(src):
     if text.count(start + " {") != 1:
         raise ValueError("review the combine signature")
     body = text[text.index(start) + len(start) + 1:]
-    contract = (CASE / "contract.rt.in").read_text()
-    return f"#![dialect(Rust)]\n{base}\n#[total]\n{start}\n{contract}" + body[:body.index("\n}") + 2] + "\n"
+    return f"#![dialect(Rust)]\n{base}\n#[total]\n{start}\n{contract()}" + body[:body.index("\n}") + 2] + "\n"
+
+
+def combined(first, second, n):
+    """Normal residues for checksums, bounded reductions for arbitrary u32 arguments."""
+    hi1, lo1 = divmod(first, 1 << 16)
+    hi2, lo2 = divmod(second, 1 << 16)
+    if max(hi1, hi2, lo1, lo2) < BASE:
+        return ((hi1 + hi2 + n * (lo1 - 1)) % BASE) * 65536 + (lo1 + lo2 - 1) % BASE
+
+    def reduced(value, limit):
+        q, r = divmod(value, BASE)
+        return r + max(q - limit, 0) * BASE
+
+    lo = reduced(lo1 + lo2 + BASE - 1, 2)
+    hi = reduced((lo1 * n) % BASE + hi1 + hi2 + BASE - n % BASE, 3)
+    # A residual bit 16 of lo overlaps bit 0 of hi. Do not mask lo
+    # separately, or use addition to pack the two components.
+    return lo | ((hi & 65535) << 16)
 
 
 def cases():
     lengths = (0, 1, 15, 32, 5552, BASE - 1, BASE, BASE + 1, 262144, 2**32, 2**64 - 1)
-    components = (0, 1, BASE - 2, BASE - 1)
-    for a, b, c, d, n in product(components, components, components, components, lengths):
-        yield a + (b << 16), c + (d << 16), n, (a + c - 1) % BASE + (((b + d + n * (a - 1)) % BASE) << 16)
+    components = (0, 1, BASE - 2, BASE - 1, BASE, BASE + 1, 65528, 65529, 65534, 65535)
+    halves = [a + (b << 16) for a, b in product(components, repeat=2)]
+    for x, y, n in product(halves, halves, lengths):
+        yield x, y, n, combined(x, y, n)
     rng = Random(314159)
     for n in (0, 1, 31, 32, 33, 5551, 5552, BASE, 262143, 262144, 262145):
         data = rng.randbytes(n)
         for i in sorted({0, n // 3, n // 2, n}):
             yield zlib.adler32(data[:i]), zlib.adler32(data[i:]), n - i, zlib.adler32(data)
-    # Noncanonical arguments have no modular postcondition. Still require
-    # agreement with Rust for them, including noncanonical upper halves.
     for _ in range(4096):
-        yield rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(64), None
-    yield 0xffffffff, 0xffffffff, 0xffffffffffffffff, None
+        a, b, n = rng.getrandbits(32), rng.getrandbits(32), rng.getrandbits(64)
+        yield a, b, n, combined(a, b, n)
 
 
 def exercise(root, rust, checked):
@@ -73,7 +93,7 @@ def exercise(root, rust, checked):
                 raise ValueError("bad combine transcript")
         if reference is None:
             for i, (_, _, _, expected) in enumerate(samples):
-                if expected is not None and unpack_from("<I", answer, 4 * i)[0] != expected:
+                if unpack_from("<I", answer, 4 * i)[0] != expected:
                     raise ValueError(("wrong combine", i))
             reference = answer
         elif answer != reference:
@@ -110,22 +130,33 @@ def run(root):
     def strict():
         build = bazel(label, check=False)
         if (build.returncode or not out.with_suffix(".verdict").is_file()
-                or out.with_suffix(".unproved").exists() or tree_hash(root) != stamp):
+                or out.with_suffix(".unproved").exists() or tree_hash(root) != stamp
+                or out.read_bytes() != out.with_suffix(".verdict").read_bytes()):
             raise RuntimeError(build.stderr)
         return sha256(out.read_bytes()).hexdigest()
 
     before = strict()
-    path.write_text(original.replace("sum2 << 16", "sum2 << 15"))
-    wrong = bazel(label, check=False)
-    if (not wrong.returncode or "error: `omega`: the goal does not follow" not in wrong.stderr
-            or "combine/proofs/Lib.antt:" not in wrong.stderr or "omega (pack " not in wrong.stderr
-            or "* 2 ^ 15" not in wrong.stderr or "found 1 error" not in wrong.stderr):
-        raise RuntimeError("expected a return proof failure\n" + wrong.stderr[-2400:])
-    path.write_text(original)
+    for old, new, symptoms in [
+        ("sum2 << 16", "sum2 << 15", ("grind (pack ", "grind (low, high)")),
+        ("(sum1 | (sum2 << 16))", "((sum1 % BASE) | (sum2 << 16))", ("grind (low, high)",)),
+    ]:
+        if original.count(old) != 1:
+            raise ValueError(("ambiguous source", old))
+        try:
+            path.write_text(original.replace(old, new))
+            wrong = bazel(label, check=False)
+        finally:
+            path.write_text(original)
+        action = f"//{root.name}/combine:combine"
+        expected = {action: dict(test_configuration=False, unresolved_names=[], errors=len(symptoms))}
+        if (not wrong.returncode or failures(wrong.stderr) != expected or "compiler bug:" in wrong.stderr
+                or any(key not in wrong.stderr for key in symptoms)):
+            raise RuntimeError("expected a return proof failure\n" + wrong.stderr[-2400:])
+        print("proof rejected", new, flush=True)
     if strict() != before or tree_hash(src) != SOURCE:
         raise ValueError("restoring the proof changed the executable or inputs")
     exercise(root, rust, out)
-    print("strict combine verdict, wrong shift rejected, restored", before)
+    print("strict combine verdict, restored", before)
 
 
 if __name__ == "__main__":

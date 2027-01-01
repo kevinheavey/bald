@@ -1,6 +1,14 @@
-    ensures {
+    ensures canonical {
         adler1 % 65536 < 65521 → adler2 % 65536 < 65521 →
         adler1 / 65536 < 65521 → adler2 / 65536 < 65521 →
         result ≡ ((len2 % 65521 * (adler1 % 65536) + adler1 / 65536 + adler2 / 65536 + 65521 - len2 % 65521) % 65521) * 65536
             + ((adler1 % 65536 + adler2 % 65536 + 65520) % 65521)
+    }
+    ensures exact {
+        let n = len2 % 65521 in
+        let a = adler1 % 65536 + adler2 % 65536 + 65520 in
+        let b = (n * (adler1 % 65536)) % 65521 + adler1 / 65536 + adler2 / 65536 + 65521 - n in
+        let lo = a - min 2 (a / 65521) * 65521 in
+        let hi = b - min 3 (b / 65521) * 65521 in
+        result ≡ bit_or lo (hi * 65536) % 4294967296
     }
