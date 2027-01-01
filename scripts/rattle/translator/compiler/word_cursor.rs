@@ -91,13 +91,7 @@ impl<'tcx> Check<'_, 'tcx> {
     }
 
     fn local(&self, e: Expr<'tcx>) -> Option<HirId> {
-        let ExprKind::Path(ref path) = e.kind else {
-            return None;
-        };
-        let Res::Local(id) = self.ck.qpath_res(path, e.hir_id) else {
-            return None;
-        };
-        Some(id)
+        local(self.ck, e)
     }
 
     fn permit(&mut self, p: Expr<'tcx>) -> Option<()> {
@@ -109,20 +103,7 @@ impl<'tcx> Check<'_, 'tcx> {
     }
 
     fn inherent(&self, e: Expr<'tcx>) -> Option<&'static str> {
-        let id = self.ck.type_dependent_def_id(e.hir_id)?;
-        if !matches!(self.tcx.assoc_parent(id), Some((_, DefKind::Impl { of_trait: false })))
-            || id.krate != self.tcx.get_diagnostic_item(sym::From)?.krate
-        {
-            return None;
-        }
-        match self.tcx.item_name(id).as_str() {
-            "as_ptr" => Some("as_ptr"),
-            "add" => Some("add"),
-            "sub" => Some("sub"),
-            "offset" => Some("offset"),
-            "read_unaligned" => Some("read_unaligned"),
-            _ => None,
-        }
+        inherent(self.tcx, self.ck, e)
     }
 
     // A word pointer may only be the immediate operand of a word read.
@@ -384,13 +365,16 @@ fn group(tcx: TyCtxt<'_>, parent: DefId, items: &[hir::ItemId]) -> Option<()> {
     if uses.invalid || !uses.allowed.is_empty() {
         return None;
     }
+    emit(tcx, parent, "word_cursor", evidence)
+}
+fn emit(tcx: TyCtxt<'_>, parent: DefId, tag: &str, evidence: Vec<(&str, Vec<Span>)>) -> Option<()> {
     let source = tcx.sess.source_map();
     let first = evidence.first()?.1[0];
     let file = source.lookup_source_file(first.lo()).start_pos;
     let scope = tcx.def_path(parent).to_string_no_crate_verbose();
     let mut rows = Vec::new();
     for (op, spans) in evidence {
-        let mut row = format!("word_cursor\t{scope}\t{op}");
+        let mut row = format!("{tag}\t{scope}\t{op}");
         for s in spans {
             if s.from_expansion() || s.is_empty() || source.lookup_source_file(s.lo()).start_pos != file {
                 return None;
@@ -410,20 +394,24 @@ pub fn discover(tcx: TyCtxt<'_>) {
     // The common case has no reader. Avoid building per-module tables
     // for it, even when a crate contains many free functions.
     let mut readers = HashMap::new();
+    let mut tails = HashMap::new();
     for id in tcx.hir_free_items() {
         let item = tcx.hir_item(id);
         let def = id.owner_id.to_def_id();
         if let hir::ItemKind::Fn { sig, has_body: true, .. } = item.kind
             && item.vis_span.is_empty()
-            && let [arg] = sig.decl.inputs
-            && matches!(arg.kind, hir::TyKind::Ptr(_))
+            && matches!(sig.decl.inputs.len(), 1 | 3)
+            && sig.decl.inputs.iter().all(|arg| matches!(arg.kind, hir::TyKind::Ptr(_)))
             && let signature = tcx.fn_sig(def).instantiate_identity().skip_binder()
-            && raw_byte(tcx, signature.inputs()[0])
+            && signature.inputs().iter().all(|t| raw_byte(tcx, *t))
             && signature.output() == tcx.types.usize
             && let parent = tcx.parent(def)
             && tcx.def_kind(parent) == DefKind::Mod
         {
             readers.entry(parent).or_insert_with(Vec::new);
+            if signature.inputs().len() == 3 && signature.safety().is_unsafe() {
+                tails.entry(parent).or_insert_with(Vec::new).push(def);
+            }
         }
     }
     if readers.is_empty() {
@@ -438,6 +426,367 @@ pub fn discover(tcx: TyCtxt<'_>) {
         }
     }
     for (parent, functions) in readers {
-        group(tcx, parent, &functions);
+        if group(tcx, parent, &functions).is_none()
+            && let Some([helper]) = tails.get(&parent).map(Vec::as_slice)
+        {
+            tail::inspect(tcx, parent, &functions, *helper);
+        }
+    }
+}
+
+fn local<'tcx>(ck: &TypeckResults<'tcx>, e: Expr<'tcx>) -> Option<HirId> {
+    let ExprKind::Path(ref path) = e.kind else {
+        return None;
+    };
+    let Res::Local(id) = ck.qpath_res(path, e.hir_id) else {
+        return None;
+    };
+    Some(id)
+}
+
+fn inherent<'tcx>(tcx: TyCtxt<'tcx>, ck: &TypeckResults<'tcx>, e: Expr<'tcx>) -> Option<&'static str> {
+    let id = ck.type_dependent_def_id(e.hir_id)?;
+    if !matches!(tcx.assoc_parent(id), Some((_, DefKind::Impl { of_trait: false })))
+        || id.krate != tcx.get_diagnostic_item(sym::From)?.krate
+    {
+        return None;
+    }
+    match tcx.item_name(id).as_str() {
+        "len" => Some("len"),
+        "as_ptr" => Some("as_ptr"),
+        "add" => Some("add"),
+        "sub" => Some("sub"),
+        "offset" => Some("offset"),
+        "read_unaligned" => Some("read_unaligned"),
+        _ => None,
+    }
+}
+
+// An unmodified wide scan can delegate the last few bytes to a
+// private scalar function. Only the latter takes positions. Require
+// a single base/end pair obtained from the same immutable slice, at
+// every use of the helper. In particular a pointer which is passed by
+// mutable reference or updated with a second origin is ineligible.
+mod tail {
+    use super::*;
+
+    fn binding<'a>(s: &'a hir::Stmt<'a>, mode: hir::BindingMode) -> Option<(HirId, Expr<'a>)> {
+        let hir::StmtKind::Let(l) = s.kind else {
+            return None;
+        };
+        let hir::PatKind::Binding(m, id, _, None) = l.pat.kind else {
+            return None;
+        };
+        (m == mode && l.els.is_none() && l.ty.is_none() && !s.span.from_expansion()).then_some((id, l.init?))
+    }
+
+    fn declaration<'tcx>(tcx: TyCtxt<'tcx>, id: DefId) -> Option<&'tcx hir::Item<'tcx>> {
+        let hir::Node::Item(i) = tcx.hir_node_by_def_id(id.as_local()?) else {
+            return None;
+        };
+        Some(i)
+    }
+
+    fn checked(tcx: TyCtxt<'_>, s: &hir::Stmt<'_>) -> Option<()> {
+        let (hir::StmtKind::Semi(e) | hir::StmtKind::Expr(e)) = s.kind else {
+            return None;
+        };
+        let x = e.span.ctxt().outer_expn_data();
+        (tcx.is_diagnostic_item(sym::debug_assert_macro, x.macro_def_id?) && !x.call_site.from_expansion())
+            .then_some(())
+    }
+
+    fn callee<'tcx>(ck: &TypeckResults<'tcx>, f: Expr<'tcx>) -> Option<DefId> {
+        let ExprKind::Path(hir::QPath::Resolved(_, p)) = f.kind else {
+            return None;
+        };
+        let Res::Def(DefKind::Fn, id) = p.res else {
+            return None;
+        };
+        (ck.expr_adjustments(f).is_empty() && !f.span.from_expansion()).then_some(id)
+    }
+
+    // A resolved local shim is allowed only for the exact operation
+    // and binding order of the inherent raw pointer add method.
+    fn addition<'tcx>(tcx: TyCtxt<'tcx>, ck: &'tcx TypeckResults<'tcx>, cursor: HirId, rhs: Expr<'tcx>) -> Option<()> {
+        if rhs.span.from_expansion() || !ck.expr_adjustments(rhs).is_empty() {
+            return None;
+        }
+        if let ExprKind::MethodCall(_, p, [n], _) = rhs.kind {
+            return (local(ck, p)? == cursor && inherent(tcx, ck, rhs)? == "add" && ck.expr_ty(n) == tcx.types.usize)
+                .then_some(());
+        }
+        let ExprKind::Call(f, [p, n]) = rhs.kind else {
+            return None;
+        };
+        if local(ck, p)? != cursor || ck.expr_ty(n) != tcx.types.usize {
+            return None;
+        }
+        let id = callee(ck, f)?;
+        let shim = Function::read(tcx, declaration(tcx, id)?)?;
+        let [(_, base, _)] = shim.raw.as_slice() else {
+            return None;
+        };
+        let [_, count] = shim.body.params else {
+            return None;
+        };
+        let hir::PatKind::Binding(_, amount, _, None) = count.pat.kind else {
+            return None;
+        };
+        let ExprKind::Block(block, None) = shim.body.value.kind else {
+            return None;
+        };
+        let call = block.expr?;
+        let ExprKind::MethodCall(_, a, [b], _) = call.kind else {
+            return None;
+        };
+        let ck = tcx.typeck(id.as_local()?);
+        (block.stmts.is_empty()
+            && !call.span.from_expansion()
+            && local(ck, a)? == *base
+            && local(ck, b)? == amount
+            && inherent(tcx, ck, call)? == "add")
+            .then_some(())
+    }
+
+    struct Caller<'tcx> {
+        tcx: TyCtxt<'tcx>,
+        ck: &'tcx TypeckResults<'tcx>,
+        helper: DefId,
+        input: Span,
+        input_name: rustc_span::Symbol,
+        outer: HirId,
+        caller: Span,
+        origin: [HirId; 3],
+        facts: Evidence,
+        failed: bool,
+    }
+
+    impl<'tcx> Caller<'tcx> {
+        fn read(tcx: TyCtxt<'tcx>, helper: DefId, item: &'tcx hir::Item<'tcx>) -> Option<Self> {
+            let f = Function::read(tcx, item)?;
+            let (data, input) = f.input?;
+            let input_name = f.body.params.iter().find_map(|param| {
+                if let hir::PatKind::Binding(_, id, name, None) = param.pat.kind
+                    && id == data
+                {
+                    Some(name.name)
+                } else {
+                    None
+                }
+            })?;
+            let ck = tcx.typeck(item.owner_id.def_id);
+            let ExprKind::Block(block, None) = f.body.value.kind else {
+                return None;
+            };
+            let mut stmts = block.stmts.iter().skip_while(|s| matches!(s.kind, hir::StmtKind::Item(_)));
+            let (start, base) = binding(stmts.next()?, hir::BindingMode::NONE)?;
+            let (end, limit) = binding(stmts.next()?, hir::BindingMode::NONE)?;
+            let (cursor, init) = binding(stmts.next()?, hir::BindingMode::MUT)?;
+            let ExprKind::MethodCall(_, xs, [], _) = base.kind else {
+                return None;
+            };
+            let ExprKind::MethodCall(_, suffix, [], _) = limit.kind else {
+                return None;
+            };
+            let ExprKind::Index(ys, range, _) = suffix.kind else {
+                return None;
+            };
+            let ExprKind::Struct(_, [from], hir::StructTailExpr::None) = range.kind else {
+                return None;
+            };
+            let ExprKind::MethodCall(_, zs, [], _) = from.expr.kind else {
+                return None;
+            };
+            let ty::Adt(kind, _) = *ck.expr_ty(range).kind() else {
+                return None;
+            };
+            if local(ck, xs)? != data
+                || local(ck, ys)? != data
+                || local(ck, zs)? != data
+                || local(ck, init)? != start
+                || kind.did() != tcx.lang_items().range_from_struct()?
+                || inherent(tcx, ck, base)? != "as_ptr"
+                || inherent(tcx, ck, limit)? != "as_ptr"
+                || inherent(tcx, ck, from.expr)? != "len"
+                || ![base, limit, init]
+                    .iter()
+                    .all(|e| raw_byte(tcx, ck.expr_ty(e)) && ck.expr_adjustments(e).is_empty())
+            {
+                return None;
+            }
+            Some(Self {
+                tcx,
+                ck,
+                helper,
+                input,
+                input_name,
+                outer: block.hir_id,
+                caller: f.ident,
+                origin: [start, end, cursor],
+                facts: Evidence::default(),
+                failed: false,
+            })
+        }
+
+        fn observe(&mut self, e: Expr<'tcx>) -> Option<()> {
+            if let ExprKind::Call(f, args) = e.kind
+                && callee(self.ck, f) == Some(self.helper)
+            {
+                if args.len() != 3 {
+                    return None;
+                }
+                for (arg, id) in args.iter().zip(self.origin) {
+                    if local(self.ck, arg)? != id || !self.ck.expr_adjustments(arg).is_empty() {
+                        return None;
+                    }
+                }
+                self.facts.calls.insert((self.helper, f.hir_id));
+                self.facts
+                    .edits
+                    .push(("site", vec![e.span, self.caller, self.input, args[0].span, args[1].span, args[2].span]));
+            }
+            if matches!(e.kind, ExprKind::Closure(_) | ExprKind::InlineAsm(_)) {
+                return None;
+            }
+            let cursor = self.origin[2];
+            if local(self.ck, e) != Some(cursor) {
+                return Some(());
+            }
+            // Admit only value reads or a checked assignment. This
+            // excludes let ref mut, implicit autoref, raw address-of,
+            // destructuring assignments, and pattern or closure uses.
+            if !self.ck.expr_adjustments(e).is_empty() {
+                return None;
+            }
+            let (_, hir::Node::Expr(parent)) = self.tcx.hir_parent_iter(e.hir_id).next()? else {
+                return None;
+            };
+            match parent.kind {
+                ExprKind::Assign(lhs, rhs, _) if lhs.hir_id == e.hir_id && !parent.span.from_expansion() => {
+                    addition(self.tcx, self.ck, cursor, rhs)
+                }
+                ExprKind::MethodCall(..)
+                | ExprKind::Call(..)
+                | ExprKind::Cast(..)
+                | ExprKind::Binary(..)
+                | ExprKind::Unary(..) => Some(()),
+                _ => None,
+            }
+        }
+    }
+
+    impl<'tcx> Visitor<'tcx> for Caller<'tcx> {
+        // We introduce a fresh use of the input at each tail call.
+        // A block-local constant or import can hide it even when
+        // there are no other pattern bindings of the same name.
+        fn visit_stmt(&mut self, s: &'tcx hir::Stmt<'tcx>) {
+            if let hir::StmtKind::Item(id) = s.kind
+                && self.tcx.hir_parent_iter(s.hir_id).next().map(|(id, _)| id) != Some(self.outer)
+                && !matches!(self.tcx.hir_item(id).kind, hir::ItemKind::Fn { ident, .. } if ident.name != self.input_name)
+            {
+                self.failed = true;
+            }
+            intravisit::walk_stmt(self, s)
+        }
+        fn visit_expr(&mut self, e: Expr<'tcx>) {
+            if self.observe(e).is_none() {
+                self.failed = true;
+            }
+            intravisit::walk_expr(self, e)
+        }
+        fn visit_pat(&mut self, p: &'tcx hir::Pat<'tcx>) {
+            if let hir::PatKind::Binding(_, _, name, _) = p.kind
+                && name.span != self.input
+                && name.name == self.input_name
+            {
+                self.failed = true;
+            }
+            intravisit::walk_pat(self, p)
+        }
+    }
+
+    struct Loop<'tcx> {
+        tcx: TyCtxt<'tcx>,
+        ck: &'tcx TypeckResults<'tcx>,
+        difference: DefId,
+        cursor: HirId,
+        uses: usize,
+        offsets: usize,
+    }
+    impl<'tcx> Visitor<'tcx> for Loop<'tcx> {
+        fn visit_expr(&mut self, e: Expr<'tcx>) {
+            match e.kind {
+                ExprKind::Call(f, _) if callee(self.ck, f) == Some(self.difference) => self.uses += 1,
+                ExprKind::MethodCall(_, p, [_], _)
+                    if local(self.ck, p) == Some(self.cursor) && inherent(self.tcx, self.ck, e) == Some("offset") =>
+                {
+                    self.offsets += 1
+                }
+                _ => (),
+            }
+            intravisit::walk_expr(self, e)
+        }
+    }
+
+    // Also check the two safety assertions and both uses of the
+    // identical local pointer-difference function. The exact bodies
+    // (including the predicate and the stride) are checked on source.
+    pub(super) fn inspect(tcx: TyCtxt<'_>, parent: DefId, items: &[hir::ItemId], helper: DefId) -> Option<()> {
+        let f = Function::read(tcx, declaration(tcx, helper)?)?;
+        let [_, _, (_, cursor, _)] = f.raw.as_slice() else {
+            return None;
+        };
+        let ExprKind::Block(block, None) = f.body.value.kind else {
+            return None;
+        };
+        let [a, b, _] = block.stmts else {
+            return None;
+        };
+        checked(tcx, a)?;
+        checked(tcx, b)?;
+        let ExprKind::Call(last, [_, _]) = block.expr?.kind else {
+            return None;
+        };
+        let ck = tcx.typeck(helper.as_local()?);
+        let difference = callee(ck, last)?;
+        if tcx.parent(difference) != parent {
+            return None;
+        }
+        let sub = Function::read(tcx, declaration(tcx, difference)?)?;
+        let ExprKind::Block(distance, None) = sub.body.value.kind else {
+            return None;
+        };
+        let [assertion] = distance.stmts else {
+            return None;
+        };
+        checked(tcx, assertion)?;
+        let mut body = Loop { tcx, ck, difference, cursor: *cursor, uses: 0, offsets: 0 };
+        body.visit_body(f.body);
+        if body.uses != 2 || body.offsets != 1 || sub.raw.len() != 2 || sub.body.params.len() != 2 {
+            return None;
+        }
+        let mut evidence = vec![("helper", vec![f.ident, sub.ident])];
+        let helpers = HashMap::from([(helper, f)]);
+        let mut uses = Uses { tcx, helpers: &helpers, allowed: HashSet::new(), invalid: false };
+        for id in items {
+            let def = id.owner_id.to_def_id();
+            let Some(mut caller) = Caller::read(tcx, helper, tcx.hir_item(*id)) else {
+                continue;
+            };
+            caller.visit_body(tcx.hir_body_owned_by(def.as_local()?));
+            if !caller.failed {
+                evidence.extend(caller.facts.edits);
+                uses.allowed.extend(caller.facts.calls);
+            }
+        }
+        if uses.allowed.is_empty() {
+            return None;
+        }
+        tcx.hir_walk_toplevel_module(&mut uses);
+        if uses.invalid || !uses.allowed.is_empty() {
+            return None;
+        }
+        emit(tcx, parent, "byte_tail", evidence)
     }
 }

@@ -33,7 +33,7 @@ pub(super) fn init(l: &Local) -> Option<&Expr> {
     Some(l.init.as_ref()?.expr.as_ref())
 }
 
-pub(super) fn same(actual: &str, expected: &str) -> Result<bool> {
+pub(crate) fn same(actual: &str, expected: &str) -> Result<bool> {
     // Compare integer values across radices and underscores, keeping
     // suffixes and the rest of the tokens (including punctuation) exact.
     fn normalized(input: &str) -> Result<Vec<String>> {

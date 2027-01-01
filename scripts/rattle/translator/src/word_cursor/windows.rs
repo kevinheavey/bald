@@ -26,11 +26,11 @@ pub(super) struct Invariant {
     pub bytes: String,
 }
 
-fn plain(s: &str) -> bool {
+pub(super) fn plain(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-fn parameter(arg: &FnArg) -> Option<String> {
+pub(super) fn parameter(arg: &FnArg) -> Option<String> {
     let FnArg::Typed(arg) = arg else { return None };
     let Pat::Ident(p) = &*arg.pat else { return None };
     let name = p.ident.to_string();

@@ -13,6 +13,7 @@ use std::{
 };
 
 mod proof;
+mod tail;
 #[cfg(test)]
 mod tests;
 mod windows;
@@ -32,8 +33,12 @@ struct Step {
 type Records = BTreeMap<PathBuf, Vec<Step>>;
 
 fn records(src: &Path, rows: &str) -> Result<Records> {
+    observations(src, rows, TAG)
+}
+
+fn observations(src: &Path, rows: &str, tag: &str) -> Result<Records> {
     let mut files = Records::new();
-    for row in rows.lines().filter_map(|s| s.strip_prefix(TAG)) {
+    for row in rows.lines().filter_map(|s| s.strip_prefix(tag)) {
         let fields: Vec<_> = row.split('\t').collect();
         let [scope, op, start, end, rest @ ..] = fields.as_slice() else { bail!("truncated byte cursor observation") };
         let (file, lo) = at(src, start)?;
@@ -215,27 +220,35 @@ pub struct Plan {
     stage: (PathBuf, String),
     pub report: Value,
     proofs: Vec<proof::Read>,
+    tails: Vec<tail::Tail>,
 }
 
 impl Plan {
     pub fn publish(self, src: &Path, id: &str) -> Result<Value> {
         ensure!(src == self.stage.0 && id == self.stage.1, "mismatched byte cursor stage");
         proof::publish(&self.proofs, src, id)?;
+        tail::publish(&self.tails, src, id)?;
         Ok(self.report)
     }
 }
 
 pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str) -> Result<Option<Plan>> {
-    if !previous.lines().any(|line| line.starts_with(TAG)) {
+    if !previous.lines().any(|line| line.starts_with(TAG) || line.starts_with(tail::TAG)) {
         return Ok(None);
     }
-    let selected = records(src, &r.discover_mode(id, p, src, p.test)?)?;
-    if selected.is_empty() {
+    let rows = r.discover_mode(id, p, src, p.test)?;
+    let selected = records(src, &rows)?;
+    if selected.is_empty() && !rows.lines().any(|l| l.starts_with(tail::TAG)) {
         return Ok(None);
     }
     let (other, _) = TestScope::inspect(id, p, r, || r.discover_mode(id, p, src, !p.test))?;
-    let other = records(src, &other.context("byte cursors require both Rust configurations")?)?;
-    ensure!(other == selected, "different byte cursor computations under cfg(test)");
+    let other = other.context("byte cursors require both Rust configurations")?;
+    ensure!(records(src, &other)? == selected, "different byte cursor computations under cfg(test)");
+    let (ordinary, tests) = if p.test { (&other, &rows) } else { (&rows, &other) };
+    let tails = tail::prepare(src, ordinary, tests, &selected)?;
+    if selected.is_empty() && tails.is_empty() {
+        return Ok(None);
+    }
     crate::script::check_staged_locations(src, id, p, r)?;
     let mut files = vec![];
     let mut proofs = vec![];
@@ -258,17 +271,24 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
         files.push(json!({"file":path.strip_prefix(src)?, "functions":functions, "operations":counts}));
         fs::write(path, after.text)?;
     }
+    for item in &tails {
+        item.write(src)?;
+    }
     for test in [false, true] {
         r.check_lints(id, p, src, test)?;
-        ensure!(records(src, &r.discover_mode(id, p, src, test)?)?.is_empty(), "residual raw word cursors");
+        let after = r.discover_mode(id, p, src, test)?;
+        ensure!(records(src, &after)?.is_empty(), "residual raw word cursors");
+        let rest = observations(src, &after, tail::TAG)?;
+        ensure!(tails.iter().all(|item| !rest.contains_key(&item.parent)), "residual raw scalar tail");
     }
     let report = json!({
         "rule":"immutable byte cursors",
         "classification":"experimental",
         "files":files,
         "native_reads":proofs.iter().map(proof::Read::report).collect::<Vec<_>>(),
+        "scalar_tails":tails.iter().map(tail::Tail::report).collect::<Vec<_>>(),
         "verification":"Rustc checked one slice origin and the closed private pointer uses in both configurations. The original loops retain their alignment, native word loads and scalar tails.",
         "limit":"Defined pointer steps within the borrowed allocation on x86-64. No transformation of public pointer interfaces, writes or vector loads. Check the Rattle verdict separately."
     });
-    Ok(Some(Plan { stage: (src.into(), id.into()), report, proofs }))
+    Ok(Some(Plan { stage: (src.into(), id.into()), report, proofs, tails }))
 }

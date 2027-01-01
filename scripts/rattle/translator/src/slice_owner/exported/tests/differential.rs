@@ -258,6 +258,11 @@ fn word_search(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Va
         ops["word"] == 4 && ops["unaligned"] == 1 && ops["read"] == 2 && ops["input"] == 4 && ops["helper"] == 4,
         "review scalar search operations {ops}"
     );
+    let tail = &edit["scalar_tails"][0];
+    ensure!(
+        tail["first_at_least"] == 128 && tail["release_calls"] == 2 && tail["test_calls"] == 4,
+        "missing scalar suffix, dispatch or fallback sites: {tail}"
+    );
     Ok(edit)
 }
 

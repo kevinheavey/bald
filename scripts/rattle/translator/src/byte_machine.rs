@@ -16,6 +16,8 @@ mod tests;
 mod valid_text;
 mod validation;
 
+pub(crate) use syntax::same;
+
 use crate::{graph::Package, resolve::Resolver, storage::at, test_scope::TestScope};
 use anyhow::{Context, Result, ensure};
 use std::{
