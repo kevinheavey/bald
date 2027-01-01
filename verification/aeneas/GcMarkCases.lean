@@ -65,7 +65,7 @@ symbol nowhere. Its group goes on with section 3. Section 2 leads to section 0. 
 
 private def graph : GcGraphView where
   files := .from [⟨.from [2#u32,2147483648#u32,2147483649#u32,0#u32] (by simp; scalar_tac),
-    .from [0#u32,0#u32,3#u32,4#u32,4#u32] (by simp; scalar_tac)⟩] (by simp; scalar_tac)
+    .from [0#u32,0#u32,3#u32,4#u32,4#u32] (by simp; scalar_tac),.new _⟩] (by simp; scalar_tac)
   targets := .from [.from [(4294967302#u64 : Std.U64),0#u64] (by simp; scalar_tac)] (by simp; scalar_tac)
   rings := .from [(.from [4294967295#u32,3#u32,4294967295#u32,1#u32] (by simp; scalar_tac) : alloc.vec.Vec Std.U32)] (by simp; scalar_tac)
 
@@ -131,18 +131,18 @@ instance : Calls Unit where
   function8 := by intros; exact fail .undef -- ext_context
   function9 := by intros; exact fail .undef -- ext_context
   function10 := by intros; exact fail .undef -- decode_for
-  function11 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
-  function12 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
-  function13 _ _ := ok none
-  function14 _ _ _ := ok ()
-  function15 := by intros; exact ok (.new _) -- cast_slice
-  function16 := ok false -- has_popcnt
-  function17 _ := ok false -- LinkStorage.lld_input_validation
-  function18 := by intros; exact fail .undef -- section_name
-  function19 := ok
-  function20 _ _ _ _ := ok (.Ok ())
-  function21 _ t _ := ok (t,(0#u32,0#u64))
-  function22 := by intros; exact fail .undef -- get
+  function11 := by intros; exact fail .undef -- get
+  function12 _ _ _ _ := ok (.new _) -- drain_pre, which empties the worklist
+  function13 _ _ _ fdes := if fdes.groups.val.length = 0 then fail .panic else ok () -- fde_fixpoint
+  function14 _ _ := ok none
+  function15 _ _ _ := ok ()
+  function16 := by intros; exact ok (.new _) -- cast_slice
+  function17 := ok false -- has_popcnt
+  function18 _ := ok false -- LinkStorage.lld_input_validation
+  function19 := by intros; exact fail .undef -- section_name
+  function20 := ok
+  function21 _ _ _ _ := ok (.Ok ())
+  function22 _ t _ := ok (t,(0#u32,0#u64))
   function23 _ := ok true
   function24 := ok 2#usize -- current_num_threads
   function25 _ i := ok (.Ok (.Full (if i = 0#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)
@@ -531,7 +531,7 @@ private def linked : bald_input_types.ObjectFile := { file with
 private def unwound : bald_input_types.ObjectFile := { linked with
   symbols := .from [symbol 0#u16,symbol 1#u16,symbol 2#u16,symbol 0#u16] (by simp; scalar_tac)
   first_global := 3#usize, may_have_link_order := false, link_order_sections := .new _ }
-private def graphs : bald_gc_edges.GcFileEdges := ⟨.new _,.from [0#u32,0#u32,0#u32,0#u32] (by simp; scalar_tac)⟩
+private def graphs : bald_gc_edges.GcFileEdges := ⟨.new _,.from [0#u32,0#u32,0#u32,0#u32] (by simp; scalar_tac),.new _⟩
 private def early : GcEarly where
   storage := ()
   pre := ⟨.from [graphs,graphs] (by simp; scalar_tac),.from [.new _,.from [8#u64] (by simp; scalar_tac)] (by simp; scalar_tac),

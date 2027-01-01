@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_abi::Rela;
+use bald_elf_crel::CrelTable;
 use bald_input_storage::LinkStorage;
 use bald_reloc_records::{CompactRela, Relocations};
 use std::num::NonZeroU32;
@@ -8,15 +9,15 @@ use std::num::NonZeroU32;
 /// falls back to a COMPLETE original decode, including all trailing validation.
 pub(crate) fn retained<'link>(
     storage: &'link LinkStorage,
-    table: bald_elf_crel::CrelTable<'_>,
-) -> Result<(Relocations<'link>, u32)> {
+    table: CrelTable<'_>,
+) -> Result<(Relocations<'link>, u32, u64)> {
     let compact = storage.with_arena(|arena| arena.slice_uninit::<CompactRela>(table.count()));
     if let bald_elf_crel::CompactDecode::Complete(decoded) = table.compact(compact)? {
-        return Ok((Relocations::Compact(decoded.rows), decoded.maximum));
+        return Ok((Relocations::Compact(decoded.rows), decoded.maximum, decoded.largest_offset));
     }
     let full = storage.with_arena(|arena| arena.slice_uninit::<Rela>(table.count()));
     let decoded = table.full(full)?;
-    Ok((Relocations::Full(decoded.rows), decoded.maximum))
+    Ok((Relocations::Full(decoded.rows), decoded.maximum, decoded.largest_offset))
 }
 /// ELF32 deltas wrap at 32 bits before widening to the internal records.
 pub(crate) fn retained32<'link>(storage: &'link LinkStorage, bytes: &[u8]) -> Result<(Relocations<'link>, u32)> {
@@ -187,8 +188,8 @@ mod tests {
             let storage = LinkStorage::new();
             let bytes = table(row);
             let expected_compact = bald_reloc_records::CompactRela::encode(row).is_some();
-            let (view, maximum) = retained(&storage, bald_elf_crel::CrelTable::parse(&bytes).unwrap()).unwrap();
-            assert_eq!(maximum, row.sym());
+            let (view, maximum, offset) = retained(&storage, bald_elf_crel::CrelTable::parse(&bytes).unwrap()).unwrap();
+            assert_eq!((maximum, offset), (row.sym(), row.r_offset));
             assert_eq!(view.is_compact(), expected_compact);
             assert_eq!(view.storage_bytes(), if expected_compact { 12 } else { 24 });
             assert_eq!(fields(view.at(0)), fields(row));

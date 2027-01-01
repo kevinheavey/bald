@@ -127,7 +127,7 @@ pub fn finish_link_expanded<'link>(
                 bald_gc_pre::IndexedFiles::new(&files, &file_indices)?,
                 pipeline,
             ),
-            None => bald_gc_pre::precompute(par, storage, input_context.cache_recorder(), &files),
+            None => bald_gc_pre::precompute_for_mark(par, storage, input_context.cache_recorder(), &files),
         }?;
         Ok(resolution::GcWork::Ready(pre))
     };

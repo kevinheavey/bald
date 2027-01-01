@@ -43,7 +43,9 @@ pub fn used(
         .collect::<Result<_>>()?;
     // A script's KEEP names whole sections. (LLD keeps only the first entry.)
     let kept: FxHashSet<InputSectionId> =
-        bald_gc_pre::script_kept(par, files, script, |header| header.sh_flags & SHF_MERGE != 0).into_iter().collect();
+        bald_gc_section_scan::script_kept(par, files, script, |header| header.sh_flags & SHF_MERGE != 0)
+            .into_iter()
+            .collect();
     let mut used = marked.concat();
     used.retain(|(section, _)| !kept.contains(section));
     used.sort_unstable();

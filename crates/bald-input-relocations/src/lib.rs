@@ -14,6 +14,7 @@ use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use std::mem::MaybeUninit;
+type Pending<'link> = (Relocations<'link>, bool, u64);
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated explicit CREL/profile REL tables left encoded
 /// (sorted by target; their `relas` slot is empty).
@@ -164,7 +165,7 @@ struct Later<'link> {
     deferred_any: bool,
     lazy: Vec<LazyRelocations<'link>>,
     /// Whether the symbols are checked already, and the size of the target.
-    deferred: Vec<(Relocations<'link>, bool, u64)>,
+    deferred: Vec<Pending<'link>>,
     /// The last section that [`repeats_symbol_table`] accepted. Every relocation section can link to it.
     repeated: Option<usize>,
 }
@@ -400,12 +401,14 @@ fn crel_table<'link, const LLD: bool>(
         later.lazy.push(LazyRelocations::new(storage, target as u32, LazyEncoding::Crel(crel)));
         return Ok(Relocations::Full(&[]));
     }
-    let (rows, max_symbol) = if elf32 {
-        decoded::retained32(storage, bytes)
+    let (rows, max_symbol, offset) = if elf32 {
+        decoded::retained32(storage, bytes).map(|(r, m)| (r, m, None))
     } else if crel.explicit().is_none() {
-        crel.decode().and_then(|rows| decoded::addends(storage, data, target_header, machine, LLD, rows))
+        crel.decode()
+            .and_then(|rows| decoded::addends(storage, data, target_header, machine, LLD, rows))
+            .map(|(r, m)| (r, m, None))
     } else {
-        decoded::retained(storage, crel)
+        decoded::retained(storage, crel).map(|(r, m, o)| (r, m, Some(o)))
     }
     .with_context(invalid)?;
     if count > 0 && max_symbol >= symbols && target_header.sh_flags & SHF_ALLOC != 0 {
@@ -416,7 +419,11 @@ fn crel_table<'link, const LLD: bool>(
         )));
     }
     // The decoder already proved every symbol index in range.
-    check_table(inputs, table, rows, true, found, later)?;
+    if offset.is_some_and(|o| o <= target_header.sh_size) && !found.allocated_ordered {
+        found.alloc_rela_count += usize::from(graph_source) * rows.len();
+    } else {
+        check_table(inputs, table, rows, true, found, later)?;
+    }
     Ok(rows)
 }
 /// Prove that the rows of an allocated target lie inside it, or leave that for later, and count the rows for the GC.
@@ -471,14 +478,14 @@ fn keep_lazy<'link>(
 }
 /// Check the tables that the pass left for later: the first error in the order of the headers.
 #[inline(always)]
-fn check_deferred(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Result<()> {
+fn check_deferred(par: &Par, name: &str, symbols: u32, tables: &[Pending<'_>]) -> Result<()> {
     match first_bad(par, name, symbols, tables) {
         Some(index) => check_one(name, symbols, &tables[index]),
         None => Ok(()),
     }
 }
 #[inline(always)]
-fn check_one(name: &str, symbols: u32, &(table, checked, size): &(Relocations<'_>, bool, u64)) -> Result<()> {
+fn check_one(name: &str, symbols: u32, &(table, checked, size): &Pending<'_>) -> Result<()> {
     Walked::scan(&table, |_| {}).check(name, symbols, checked, size)
 }
 fn threads() -> usize {
@@ -486,7 +493,7 @@ fn threads() -> usize {
 }
 /// The first table with a bad row.
 #[inline(always)]
-fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Option<usize> {
+fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[Pending<'_>]) -> Option<usize> {
     let mut total = 0usize;
     for (table, _, _) in tables {
         // Tables can share rows, so nothing bounds the sum. It only chooses how to search.
@@ -503,12 +510,7 @@ fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bo
     }
     None
 }
-fn first_bad_in_parallel(
-    par: &Par,
-    name: &str,
-    symbols: u32,
-    tables: &[(Relocations<'_>, bool, u64)],
-) -> Option<usize> {
+fn first_bad_in_parallel(par: &Par, name: &str, symbols: u32, tables: &[Pending<'_>]) -> Option<usize> {
     let bad =
         par.iter(tables).with_min_len(64).enumerate().find_first(|(_, table)| check_one(name, symbols, table).is_err());
     bad.map(|(i, _)| i)

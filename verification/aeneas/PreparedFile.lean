@@ -141,13 +141,15 @@ private theorem renumbered {c c' : directory.Complete} {words : Slice Std.U64} {
     · exact ranked
     · exact ranked
   unfold bald_gc_edges.GcFileEdges.built at built
-  -- Its ten steps are checks of debug builds.
+  -- Debug builds check the directory before attaching the empty source bitmap.
   first
-  | rw [← ok_injective built]; exact ⟨inner,rfl⟩
   | iterate 10
       replace built := split built
       obtain ⟨_,_,built⟩ := built
-    rw [← ok_injective built]; exact ⟨inner,rfl⟩
+  | skip
+  simp only [lift,bind_ok] at built
+  rw [← ok_injective built]
+  exact ⟨inner,rfl⟩
 
 private theorem limit_exact {limit : Std.Usize} (h : bald_gc_edges.EDGE_INDEX_LIMIT = ok limit) : limit.val = 2^31 := by
   unfold bald_gc_edges.EDGE_INDEX_LIMIT at h

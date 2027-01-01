@@ -16,13 +16,15 @@ theorem place_exact (live : bald_gc_state.Live) (s : Set Id) (t : Id) (apart : �
     place live t ∈ places live s ↔ t ∈ s :=
   ⟨fun ⟨a,ha,eq⟩ => apart a ha eq ▸ ha,fun h => ⟨t,h,rfl⟩⟩
 
-theorem answers_live (a : Activation) (s : Set Id) (t : Id) (valid : Valid a.live t) (apart : ∀ b ∈ s, place a.live b = place a.live t → b = t)
+variable {σ : Type} [Foreign σ]
+
+theorem answers_live (a : Activation (σ := σ)) (s : Set Id) (t : Id) (valid : Valid a.live t) (apart : ∀ b ∈ s, place a.live b = place a.live t → b = t)
     (v : Views a.live (places a.live s) (places a.live s)) :
     ∃ b, Activation.Insts.Bald_gc_unwindMarks.live a t = ok b ∧ (b = true ↔ t ∈ s) := by
   obtain ⟨b,run,is⟩ := LiveMark.get_sees a.live t valid _ _ v
   exact ⟨b,run,is.trans (place_exact a.live s t apart)⟩
 
-theorem answers_mark (a : Activation) (s : Set Id) (source t : Id) (kt : Known a.live t) (ks : Known a.live source)
+theorem answers_mark (a : Activation (σ := σ)) (s : Set Id) (source t : Id) (kt : Known a.live t) (ks : Known a.live source)
     (apart : ∀ b ∈ s, place a.live b = place a.live t → b = t) (v : Views a.live (places a.live s) (places a.live s)) :
     ∃ b, Activation.Insts.Bald_gc_unwindMarks.mark a source t = ok (b,a) ∧ (b = true ↔ t ∉ s) := by
   obtain ⟨b,run,is⟩ := GcExpand.mark_from_wins a.live t source kt.valid ks.valid kt.tracks ks.tracks _ _ v subset_rfl
@@ -30,15 +32,23 @@ theorem answers_mark (a : Activation) (s : Set Id) (source t : Id) (kt : Known a
   simp [Activation.Insts.Bald_gc_unwindMarks.mark,run]
 
 open Classical in
-/-- `expand` lists the targets of a section's ordinary edges that are not marked. If two edges have one target, the
+/-- On a stored section, `expand` lists the targets of its ordinary edges that are not marked. If two edges have one target, the
 second finds the mark of the first, so in a real run it is there once. -/
-theorem answers_expand (a : Activation) (s : Set Id) (t : Id) (ready : Ready a.graph a.live t)
-    (apart : ∀ u ∈ leads a.graph t, ∀ b ∈ s, place a.live b = place a.live u → b = u) (v : Views a.live (places a.live s) (places a.live s))
-    (w : alloc.vec.Vec Id) (room : w.val.length + (leads a.graph t).length ≤ Std.Usize.max) :
+theorem answers_expand [Calls σ] (a : Activation (σ := σ)) (s : Set Id) (t : Id) (ready : Ready a.graph.stored a.live t)
+    (stored : (a.graph.stored.files.val[t.file.val]'ready.listed.file).borrows (UScalar.cast .Usize t.section) = ok false)
+    (apart : ∀ u ∈ leads a.graph.stored t, ∀ b ∈ s, place a.live b = place a.live u → b = u) (v : Views a.live (places a.live s) (places a.live s))
+    (w : alloc.vec.Vec Id) (room : w.val.length + (leads a.graph.stored t).length ≤ Std.Usize.max) :
     ∃ w', Activation.Insts.Bald_gc_unwindMarks.expand a t w = ok (a,w') ∧
-      ∀ n, n ∈ w'.val ↔ n ∈ w.val ∨ n ∈ leads a.graph t ∧ n ∉ s := by
-  obtain ⟨w',run,is⟩ := GcExpand.expand_exact a.graph a.live t ready.listed ready.known ready.leads _ _ v subset_rfl w room
-  refine ⟨w',by simp [Activation.Insts.Bald_gc_unwindMarks.expand,run],fun n => ?_⟩
+      ∀ n, n ∈ w'.val ↔ n ∈ w.val ∨ n ∈ leads a.graph.stored t ∧ n ∉ s := by
+  obtain ⟨w',run,is⟩ := GcExpand.expand_exact a.graph.stored a.live t ready.listed ready.known ready.leads _ _ v subset_rfl w room
+  obtain ⟨_,atFile,rfl⟩ := Straight.result (Slice.index_usize_spec a.graph.stored.files
+    (UScalar.cast .Usize t.file) (by simpa using ready.listed.file))
+  have step : MarkGraph.expand a.graph a.live t w = ok w' := by
+    unfold MarkGraph.expand
+    simp only [bald_input_types.InputSectionId.impl.file,bald_input_types.InputSectionId.impl.section,
+      bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,atFile]
+    simp only [show (UScalar.cast .Usize t.file : Std.Usize).val = t.file.val by simp,stored,bind_ok,Bool.false_eq_true,ite_false,run]
+  refine ⟨w',by simp [Activation.Insts.Bald_gc_unwindMarks.expand,step],fun n => ?_⟩
   simp only [is,List.mem_append,fresh,List.mem_filter,decide_eq_true_eq]
   refine or_congr_right (and_congr_right fun h => not_congr (place_exact a.live s n (apart n h)))
 

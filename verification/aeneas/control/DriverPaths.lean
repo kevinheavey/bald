@@ -94,7 +94,7 @@ def finishing (paths : List (Fn × String)) : List Item := open Control_bald_elf
     { enter "::join<" .write with results := res .write ".0" }, { enter "::join<" .writeWide with results := res .writeWide ".0" }] },[],[]⟩) ++
   [Marking.off,.after,.early].map (fun m => ⟨.beside m,fn_beside,{ paths, kind := .bundle false, sites := [
       { callee := "bald_join::join<", labels := [both .globals (.edges m)] }] },[],[]⟩) ++
-  [Marking.off,.after,.early].map (fun m => ⟨.edges m,fn_edges,{ paths, sites := [step "bald_gc_pre::precompute<" .edges, step "::precompute_pipelined<" .edges], tests := [("gc_sections","gc")] },[("gc",if m == .off then "false" else "true")],[]⟩) ++ [
+  [Marking.off,.after,.early].map (fun m => ⟨.edges m,fn_edges,{ paths, sites := [step "bald_gc_pre::precompute_for_mark<" .edges, step "::precompute_pipelined<" .edges], tests := [("gc_sections","gc")] },[("gc",if m == .off then "false" else "true")],[]⟩) ++ [
   ⟨.globals,fn_globals,{ paths, sites := [step "::resolve_phase1<" .globals] },[],[]⟩,
   ⟨.write,fn_write,{ paths, sites := [enter "bald_elf_replan::write_retaining<" .replan] },[],[]⟩,
   ⟨.writeWide,fn_writeWide,{ paths, sites := [enter "}::install_in<" .write] },[],[]⟩]

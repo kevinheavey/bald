@@ -54,6 +54,7 @@ impl ExplicitAddends<'_> {
 pub struct InitializedRows<'a, T> {
     pub rows: &'a [T],
     pub maximum: u32,
+    pub largest_offset: u64,
 }
 pub enum CompactDecode<T> {
     Complete(T),
@@ -199,6 +200,7 @@ fn decode_records<'o, T>(
     let scale = (header & 3) as u32;
     let (mut offset, mut symbol, mut kind, mut addend) = (0u64, 0u32, 0u32, 0u64);
     let mut max_symbol = 0u32;
+    let mut largest_offset = 0u64;
     for slot in &mut *out {
         let Some(&first) = bytes.get(pos) else {
             return Err(Malformed::TruncatedRecord);
@@ -208,6 +210,7 @@ fn decode_records<'o, T>(
         symbol = next_symbol(bytes, &mut pos, first, symbol, &mut max_symbol)?;
         kind = changed(bytes, &mut pos, first & 2 != 0, u64::from(kind))? as u32;
         addend = changed(bytes, &mut pos, addends && first & 4 != 0, addend)?;
+        largest_offset = largest_offset.max(offset.wrapping_shl(scale));
         slot.write(convert(Rela {
             r_offset: offset.wrapping_shl(scale),
             r_info: (u64::from(symbol) << 32) | u64::from(kind),
@@ -219,7 +222,7 @@ fn decode_records<'o, T>(
     }
     // SAFETY: the loop above wrote every slot or returned.
     let rows = unsafe { out.assume_init_ref() };
-    Ok(InitializedRows { rows, maximum: max_symbol })
+    Ok(InitializedRows { rows, maximum: max_symbol, largest_offset })
 }
 
 /// How far the offset moves. Its low bits share the record's first byte with the flags.
@@ -573,6 +576,24 @@ mod tests {
             let decoded = decode(&encode(&relas, addends, shift)).unwrap();
             let got: Vec<_> = decoded.iter().map(|r| (r.r_offset, r.sym(), r.rtype(), r.r_addend)).collect();
             assert_eq!(got, relas, "addends={addends} shift={shift}");
+        }
+    }
+
+    #[test]
+    fn greatest_offset_counts_scaled_rows_before_a_decrease() {
+        for high in [0x1000, u64::MAX - 7] {
+            let rows = [(0, 3, 5, 0), (high, 1, 0, 0), (8, 2, 0, 0)];
+            let bytes = encode(&rows, true, 3);
+            let table = CrelTable::parse(&bytes).unwrap();
+            let mut full = [MaybeUninit::uninit(); 3];
+            assert_eq!(table.full(&mut full).unwrap().largest_offset, high);
+            if high <= u64::from(u32::MAX) {
+                let mut compact = [MaybeUninit::uninit(); 3];
+                let CompactDecode::Complete(decoded) = table.compact(&mut compact).unwrap() else {
+                    panic!("expected compact records");
+                };
+                assert_eq!(decoded.largest_offset, high);
+            }
         }
     }
 

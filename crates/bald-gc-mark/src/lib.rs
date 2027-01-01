@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
 use bald_gc_closure::targets::{Definitions, TargetCache, file_targets, record_target};
-use bald_gc_closure::{GcGraphView, GcTarget, Threads, drain_pre, fde_fixpoint};
-use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
+use bald_gc_closure::{GcTarget, MarkGraph, Threads, drain_pre, fde_fixpoint};
+use bald_gc_pre::{GcPre, dense_idx};
+use bald_gc_section_scan::script_keep_roots;
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
 use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre, sweeps};
@@ -271,7 +272,7 @@ pub fn gc_early<'link>(
 pub fn gc_drain(par: &bald_par::Par, early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
     let GcEarly { pre, live, worklist, targets, rings, fdes, .. } = early;
     let pre: &GcPre = pre;
-    let graph = GcGraphView::new(pre, targets, rings, files);
+    let graph = MarkGraph::new(pre, targets, rings, files);
     let (armed, ()) = par.join(|par| arm(par, pre, targets, files), |par| drain_pre(par, graph, live, worklist));
     *fdes = armed;
     fde_fixpoint(par, graph, live, fdes);
@@ -500,7 +501,7 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
         fdes.start_stop = true;
         changed = true;
     }
-    let graph = GcGraphView::new(&pre, &targets, &rings, files);
+    let graph = MarkGraph::new(&pre, &targets, &rings, files);
     let marks = LateMarks { threads: Threads::new(par, graph, &live), live: &live, files, resolution, discarded };
     finish_marks(marks, &late_roots, &fdes.groups, fdes.shared(), worklist, changed, !lld);
     if !lld {

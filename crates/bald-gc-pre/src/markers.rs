@@ -94,7 +94,7 @@ pub fn referring_sections(
 }
 
 #[inline]
-fn dense_name(dense: &[(usize, u32, u32)], index: usize) -> Option<u32> {
+pub fn dense_name(dense: &[(usize, u32, u32)], index: usize) -> Option<u32> {
     let mut low = 0;
     let mut high = dense.len();
     while low < high {

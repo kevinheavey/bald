@@ -500,9 +500,23 @@ impl<'a> StartStop<'a> {
                 let fi = dense[0].0;
                 let graph = pre.per_file[fi];
                 let last = graph.section_count().min(first + SECTIONS);
-                referring_sections(graph.edges(), graph.offsets(), dense, first, last)
-                    .into_iter()
-                    .map(move |(section, name)| (InputSectionId::from_usize_unchecked(fi, section), name))
+                let mut refs = referring_sections(graph.edges(), graph.offsets(), dense, first, last);
+                if !graph.fully_stored() {
+                    for section in first..last {
+                        if !graph.borrows(section) {
+                            continue;
+                        }
+                        bald_gc_section_scan::visit_globals(files[fi], section, |slot| {
+                            if let Some(name) = bald_gc_pre::markers::dense_name(dense, slot) {
+                                refs.push((section, name));
+                            }
+                        });
+                    }
+                    // Ordinary and unwind sources are disjoint. Preserve
+                    // section order and within-section relocation order.
+                    refs.sort_by_key(|e| e.0);
+                }
+                refs.into_iter().map(move |(section, name)| (InputSectionId::from_usize_unchecked(fi, section), name))
             })
             .collect()
     }

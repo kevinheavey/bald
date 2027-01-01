@@ -21,18 +21,18 @@ local instance : Calls Unit where
   function8 := by intros; exact fail .undef -- ext_context
   function9 := by intros; exact fail .undef -- ext_context
   function10 := by intros; exact fail .undef -- decode_for
-  function11 _ _ _ _ := ok (.new _)
-  function12 _ _ _ _ := ok ()
-  function13 _ _ := ok none
-  function14 _ _ _ := ok ()
-  function15 := by intros; exact fail .undef -- cast_slice
-  function16 := fail .undef -- has_popcnt
-  function17 _ := fail .undef
-  function18 := by intros; exact fail .undef -- section_name
-  function19 := ok
-  function20 _ _ _ _ := fail .undef
-  function21 _ _ _ := fail .undef
-  function22 := by intros; exact fail .undef -- get
+  function11 := by intros; exact fail .undef -- get
+  function12 _ _ _ _ := ok (.new _)
+  function13 _ _ _ _ := ok ()
+  function14 _ _ := ok none
+  function15 _ _ _ := ok ()
+  function16 := by intros; exact fail .undef -- cast_slice
+  function17 := fail .undef -- has_popcnt
+  function18 _ := fail .undef
+  function19 := by intros; exact fail .undef -- section_name
+  function20 := ok
+  function21 _ _ _ _ := fail .undef
+  function22 _ _ _ := fail .undef
   function23 _ := fail .undef
   function24 := fail .undef -- current_num_threads
   function25 _ _ := fail .undef
@@ -60,7 +60,7 @@ abbrev files : Slice ObjectFile := slice [first,second]
 /-- Symbol 1 is the function, 2 its table and 3 the global. -/
 abbrev records : Slice Std.U32 := slice [1#u32,2#u32,2#u32,3#u32]
 abbrev leads : Slice bald_gc_closure.GcTarget := slice [(4294967298#u64 : Std.U64)]
-abbrev edges : bald_gc_edges.GcFileEdges := ⟨slice [],slice [0#u32,0#u32,0#u32,0#u32]⟩
+abbrev edges : bald_gc_edges.GcFileEdges := ⟨slice [],slice [0#u32,0#u32,0#u32,0#u32],slice []⟩
 abbrev pre : bald_gc_pre.GcPre :=
   ⟨vec [edges,edges],vec [slice [8#u64],slice []],vec [slice [0#u32,1#u32],slice [0#u32]],vec [records,slice []],
     vec [⟨0#u32,(0#u32 : Std.U32),(4#u32 : Std.U32)⟩],vec [],vec [],vec []⟩

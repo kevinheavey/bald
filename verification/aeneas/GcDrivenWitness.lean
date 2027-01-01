@@ -164,18 +164,18 @@ private instance : bald_gc_mark.Calls Unit where
   function8 := by intros; exact fail .undef -- ext_context
   function9 := by intros; exact fail .undef -- ext_context
   function10 := by intros; exact fail .undef -- decode_for
-  function11 _ _ _ _ := ok (.new _) -- drain_pre
-  function12 _ _ _ _ := ok ()
-  function13 _ _ := ok none
-  function14 _ _ _ := ok ()
-  function15 := by intros; exact fail .undef -- cast_slice
-  function16 := fail .undef -- has_popcnt
-  function17 _ := ok false -- LinkStorage.lld_input_validation
-  function18 := by intros; exact fail .undef -- section_name
-  function19 := ok
-  function20 _ _ _ _ := ok (.Ok ())
-  function21 _ t _ := ok (t,(0#u32,0#u64))
-  function22 := by intros; exact fail .undef -- get
+  function11 := by intros; exact fail .undef -- get
+  function12 _ _ _ _ := ok (.new _) -- drain_pre
+  function13 _ _ _ _ := ok ()
+  function14 _ _ := ok none
+  function15 _ _ _ := ok ()
+  function16 := by intros; exact fail .undef -- cast_slice
+  function17 := fail .undef -- has_popcnt
+  function18 _ := ok false -- LinkStorage.lld_input_validation
+  function19 := by intros; exact fail .undef -- section_name
+  function20 := ok
+  function21 _ _ _ _ := ok (.Ok ())
+  function22 _ t _ := ok (t,(0#u32,0#u64))
   function23 _ := ok true
   function24 := fail .undef -- current_num_threads
   function25 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
@@ -197,7 +197,7 @@ private def goes (sym : Nat) : Option GcSection := if sym = 2 then some (sec 1#u
 
 private def graph (ring : bald_gc_mark.bald_gc_state.GroupRing) : bald_gc_mark.bald_gc_closure.GcGraphView where
   files := .from [⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),
-    .from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩] (by simp; scalar_tac)
+    .from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac),.new _⟩] (by simp; scalar_tac)
   targets := .from [.from [(2#u64 : Std.U64)] (by simp; scalar_tac)] (by simp; scalar_tac)
   rings := .from [ring] (by simp; scalar_tac)
 
@@ -565,7 +565,7 @@ private theorem scans : ∃ w, scan_sections writers obj ⟨0#usize,7#usize⟩ e
   · exact h6
 
 private def edges : bald_gc_edges.GcFileEdges :=
-  ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩
+  ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac),.new _⟩
 
 private theorem under (si : Std.Usize) : ScanSection.Under (σ := Unit) obj si where
   few t rs load reads := by rw [table si load reads]; unfold rowsAt pairs; split <;> simp
@@ -812,7 +812,7 @@ private theorem row_is (n : Nat) (low : n < 7) : GraphEdges.rowOf rows (after 7)
   rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> first | rfl | omega
 
 private theorem prepared : GraphEdges.Prepared obj [4#u64] chunk
-    ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac)⟩
+    ⟨.from [(2#u32 : Std.U32),2147483648#u32] (by simp; scalar_tac),.from [0#u32,0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32] (by simp; scalar_tac),.new _⟩
     (.from [(2#u64 : Std.U64)] (by simp; scalar_tac)) goes rows (after 7) where
   scanned := by rw [show obj.sections.val.length = 7 by simp [sections_are,headers]]; exact scanned
   holds := by

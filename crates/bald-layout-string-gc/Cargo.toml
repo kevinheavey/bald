@@ -11,7 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-elf-types.workspace = true
-bald-gc-pre.workspace = true
+bald-gc-section-scan.workspace = true
 bald-input-types.workspace = true
 bald-layout-placement.workspace = true
 bald-par.workspace = true

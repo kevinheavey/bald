@@ -1,7 +1,7 @@
 //! The closure over a two-section COMDAT group with conditional FDE edges
 //! matches a direct transitive closure, and sweeping keeps exactly it.
-use bald_elf_abi::Shdr;
-use bald_gc_closure::{GcGraphView, GcTarget, activate_group, drain_pre, fde_fixpoint};
+use bald_elf_abi::{Rela, Shdr, Sym};
+use bald_gc_closure::{GcTarget, MarkGraph, activate_group, drain_pre, fde_fixpoint};
 use bald_gc_edges::{GcEdge, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{Live, group_ring, sweep_pre};
@@ -114,18 +114,44 @@ enum Phase {
     Split(bool),
 }
 
-fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
+fn check(roots: u8, global: bool, local: bool, phase: Phase) {
+    for borrowed in [false, true] {
+        check_graph(roots, global, local, phase, borrowed);
+    }
+}
+
+fn check_graph(roots: u8, global: bool, local: bool, phase: Phase, borrowed: bool) {
     let storage = LinkStorage::new();
     let sections = [<Shdr as bytemuck::Zeroable>::zeroed(); 5];
     let members = [SectionId::from_u32(1), SectionId::from_u32(2)];
     let groups = [ComdatGroup { confirm: 0, members: &members, sig_len: 1, shard: 0, comdat: true }];
-    let object = file(&storage, &sections, &groups);
+    let mut object = file(&storage, &sections, &groups);
+    let mut symbols = [<Sym as bytemuck::Zeroable>::zeroed(); 4];
+    if borrowed {
+        // C uses the second global. D uses an extended local section
+        // index or an undefined local. Include repeated references.
+        symbols[1].st_shndx = u16::MAX;
+        object.first_global = 2;
+        object.symbols = &symbols;
+        object.shndx_ext = &[0, 2, 0, 0];
+        let row = |index: u64| Rela { r_info: index << 32 | 1, r_addend: 0, r_offset: 0 };
+        object.relas = RelaTables::empty().replaced(&storage, 5, 3, &[row(3); 12]).replaced(
+            &storage,
+            5,
+            4,
+            &[row(u64::from(local)); 8],
+        );
+    }
     let files = [&object];
     let rings = [group_ring(&files[0])];
     let live = Live::recording(&files, false);
     let edges = [GcEdge::global_dense(0), GcEdge::local(SectionId::from_u32(2))];
     let offsets = [0, 0, 0, 0, 1, 1 + u32::from(local)];
-    let graph = GcFileEdges::validated(&edges[..1 + usize::from(local)], &offsets, 5).unwrap();
+    let graph = if borrowed {
+        GcFileEdges::validated(&[], &[0; 6], 5).unwrap().with_borrowed_sources(&[0b11110])
+    } else {
+        GcFileEdges::validated(&edges[..1 + usize::from(local)], &offsets, 5).unwrap()
+    };
     let pre = GcPre {
         per_file: vec![graph],
         referenced: vec![],
@@ -136,9 +162,10 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
         personalities: vec![],
         collectable: vec![&[0b11110]],
     };
-    let targets = [if global { GcTarget::resolved(node(1)) } else { GcTarget::UNRESOLVED }];
-    let tables = [targets.as_slice()];
-    let graph = GcGraphView::new(&pre, &tables, &rings, &files);
+    let targets =
+        [GcTarget::resolved(node(2)), if global { GcTarget::resolved(node(1)) } else { GcTarget::UNRESOLVED }];
+    let tables = [&targets[usize::from(!borrowed)..]];
+    let graph = MarkGraph::new(&pre, &tables, &rings, &files);
     // Reverse the conditional chain. Reaching C via B requires another
     // activation pass even when expanding C adds nothing to the queue.
     let fdes = if let Phase::Split(reverse) = phase {
@@ -165,7 +192,7 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
             assert!(found[0] == node(target));
         }
         assert_eq!(bits(&live), after);
-        return after;
+        return;
     }
     let (mut queue, expected) = if let Phase::Ordinary(pending) = phase {
         (frontier_ids(pending), ordinary(roots, global, local))
@@ -189,7 +216,6 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
             }
         }
     });
-    expected
 }
 
 #[test]
@@ -356,7 +382,7 @@ fn long_conditional_chains_match_a_plain_closure() {
         let live = Live::recording(&files, false);
         assert!(live.mark_root(section(root)));
         let (tables, rings) = ([&[][..]], [group_ring(&files[0])]);
-        let graph = GcGraphView::new(&pre, &tables, &rings, &files);
+        let graph = MarkGraph::new(&pre, &tables, &rings, &files);
         bald_test_support_par::par(|par| {
             let mut queue = vec![section(root)];
             drain_pre(par, graph, &live, &mut queue);

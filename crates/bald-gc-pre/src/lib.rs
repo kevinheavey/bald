@@ -48,63 +48,6 @@ fn group_companions(obj: &ObjectFile<'_>, collectable: &mut [u64]) {
     }
 }
 
-/// Explicit KEEP roots; GNU ordinary metadata also roots allocated targets.
-pub fn script_keep_roots(
-    par: &bald_par::Par,
-    files: &[FileRef],
-    sc: &bald_script_sections::Sections,
-) -> Vec<InputSectionId> {
-    script_kept(par, files, sc, |_| true)
-}
-
-/// The [`script_keep_roots`] among the sections that `asked` is true of.
-pub fn script_kept(
-    par: &bald_par::Par,
-    files: &[FileRef],
-    sc: &bald_script_sections::Sections,
-    asked: impl Fn(&bald_elf_abi::Shdr) -> bool + Sync,
-) -> Vec<InputSectionId> {
-    let asked = &asked;
-    use bald_script_claim::{AnyOfFile, FileClaims};
-    use bald_script_sections::{Command, Place};
-    if !sc.has_keep() {
-        return Vec::new();
-    }
-    let keeps: Vec<_> = (sc.commands().iter().enumerate())
-        // GNU's lang_gc_sections_1 and lld's shouldKeep root every KEEP,
-        // one inside /DISCARD/ too, whichever statement places the section.
-        .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
-        .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
-        .collect();
-    let keeps = bald_script_claim::AnySpec::new(keeps);
-    let keeps_section =
-        |claims: &mut FileClaims<'_, '_>, kept: &AnyOfFile, obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
-            let name = obj.section_name(shdr);
-            keeps.may_match(name)
-                && (kept.matches(name, shdr.sh_flags)
-                    || matches!(claims.place(name, shdr.sh_flags), Some(Place::Into { keep: true, .. })))
-        };
-    par.iter(files)
-        .enumerate()
-        .flat_map_iter(|(fi, obj)| {
-            let file = obj.origin.source(obj.name);
-            let (mut claims, kept) = (FileClaims::new(sc, file), keeps.of_file(file));
-            let keeps_section = &keeps_section;
-            obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                (asked(shdr)
-                    && (shdr.sh_flags & SHF_ALLOC != 0
-                        || !sc.lld
-                            && obj.name_flags.gc_metadata()
-                            && obj.sec_class[si].named()
-                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
-                    && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
-                    && keeps_section(&mut claims, &kept, obj, shdr))
-                .then_some(InputSectionId::from_usize_unchecked(fi, si))
-            })
-        })
-        .collect()
-}
-
 /// Resolution-independent gc precomputation, built CONCURRENTLY with
 /// symbol resolution on gc-sections links. The mark fixpoint's edge
 /// STRUCTURE — which sections reference which symbols — is fixed at parse;
@@ -173,7 +116,7 @@ impl<'link> GcPipeline<'link> {
         // scan runs in parallel, and must not while others block on the cell.
         let slot = &self.slots[idx];
         if slot.get().is_none() {
-            let pre = file_pre(par, storage, cache_session, obj).ok();
+            let pre = for_mark(par, storage, cache_session, obj).ok();
             let _ = slot.set(pre.map(|pre| &storage.with_arena(|arena| arena.slice(1, pre))[0]));
         }
     }
@@ -457,6 +400,53 @@ pub fn precompute<'link>(
     let per_file: Vec<FilePre<'link>> =
         par_collect_ok(par, par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
     assemble(par, files, per_file)
+}
+
+/// The marking path can borrow validated ordinary relocation tables.
+/// Call `precompute` when all edges are required, even for dead sections.
+pub fn precompute_for_mark<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    cache: CacheRecorder<'link>,
+    objects: &[FileRef<'link>],
+) -> Result<GcPre<'link>> {
+    let parts = par_collect_ok(par, par.iter(objects).map_par(|p, file| for_mark(p, storage, cache, file)))?;
+    assemble(par, objects, parts)
+}
+
+fn for_mark<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    cache: CacheRecorder<'link>,
+    obj: &ObjectFile<'link>,
+) -> Result<FilePre<'link>> {
+    let n = obj.sections.len();
+    let symbols = obj.symbols.len();
+    if cache.is_enabled() || !bald_gc_section_scan::can_borrow(obj) {
+        return file_pre(par, storage, cache, obj);
+    }
+    storage.with_arena(|arena| {
+        let ordinary = arena.slice_zeroed(n.div_ceil(64));
+        let collectable = arena.slice_zeroed(n.div_ceil(64));
+        let offsets = arena.slice_zeroed(n + 1);
+        let facts = bald_gc_section_scan::borrow(obj, ordinary, collectable, offsets)?;
+        group_companions(obj, collectable);
+        let edges = arena.slice_zeroed(facts.edges.len());
+        edges.copy_from_slice(&facts.edges);
+        let referenced = arena.slice_zeroed(symbols.div_ceil(64));
+        bald_gc_section_scan::all_globals(referenced, obj.first_global, symbols);
+        let rank = arena.slice_zeroed(referenced.len() + 1);
+        rank_and_renumber(referenced, rank, edges);
+        Ok(FilePre {
+            edges: GcFileEdges::built(edges, offsets, n).with_borrowed_sources(ordinary),
+            referenced,
+            rank,
+            fdes: arena.copy_slice(&facts.fdes),
+            personalities: arena.copy_slice(&facts.personalities),
+            pinned: arena.copy_slice(&facts.pinned),
+            collectable,
+        })
+    })
 }
 
 /// One input file's precompute: link-lifetime slices only.

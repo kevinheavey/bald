@@ -266,7 +266,7 @@ theorem armed_groups (casts : ArmedRecords.Casts (σ := σ)) {par : Par} {pre : 
 /-- What `gc_drain` leaves: the marks go through `drain_pre` from the worklist, then through the fixpoint over the groups of `arm`, each with the same graph.
 Only the worklist and the groups change. -/
 theorem drained {par : Par} {early early' : GcEarly} {files : Slice ObjectFile} (run : gc_drain par early files = ok early') :
-    let graph : bald_gc_closure.GcGraphView := ⟨early.pre.per_file.deref,early.targets.deref,early.rings.deref⟩
+    let graph : bald_gc_closure.MarkGraph := ⟨⟨early.pre.per_file.deref,early.targets.deref,early.rings.deref⟩,files⟩
     ∃ worklist fdes, early' = { early with worklist, fdes } ∧ arm (par.child 0) early.pre early.targets.deref files = ok fdes ∧
       bald_gc_closure.drain_pre (par.child 1) graph early.live early.worklist = ok worklist ∧ bald_gc_closure.fde_fixpoint par graph early.live fdes = ok () ∧
       early.pre.per_file.val.length = files.val.length ∧ early.targets.val.length = files.val.length := by
@@ -274,7 +274,7 @@ theorem drained {par : Par} {early early' : GcEarly} {files : Slice ObjectFile} 
   unfold gc_drain at run
   obtain ⟨view,made,run⟩ := split run
   have view_ : view = graph ∧ early.pre.per_file.val.length = files.val.length ∧ early.targets.val.length = files.val.length := by
-    unfold bald_gc_closure.GcGraphView.new at made
+    unfold bald_gc_closure.MarkGraph.new at made
     obtain ⟨_,one,made⟩ := split made
     obtain ⟨_,two,made⟩ := split made
     obtain ⟨_,_,made⟩ := split made

@@ -170,3 +170,28 @@ fn pipeline_keeps_selected_file_order_across_misses() {
         assert!(precompute_pipelined(par, &storage, cache, indexed, GcPipeline::new(6)).is_err());
     });
 }
+
+#[test]
+fn borrowed_graph_keeps_the_unwind_terminator_and_all_dependencies() {
+    let mut relocations = vec![(8, 5, 1), (20, 1, 2), (24, 4, 2), (40, 6, 1), (52, 2, 2), (68, 3, 2)];
+    relocations.extend([(76, 4, 1); 10]);
+    let bytes = object_with(1, &relocations);
+    let storage = LinkStorage::new();
+    bald_test_support_par::par(|par| {
+        let object = bald_input_parse::parse_object(par, &storage, "terminator.o", &bytes).unwrap();
+        let cache = CacheRecorder::disabled();
+        let stored = precompute(par, &storage, cache, &[object]).unwrap();
+        let direct = bald_gc_pre::precompute_for_mark(par, &storage, cache, &[object]).unwrap();
+        assert!(!direct.per_file[0].fully_stored());
+        assert!(!direct.per_file[0].borrows(2));
+        assert!(stored.per_file[0].fully_stored());
+        assert_eq!(direct.pinned, stored.pinned);
+        assert_eq!(direct.pinned.len(), 1);
+        assert_eq!(direct.fdes, stored.fdes);
+        assert_eq!(direct.personalities, stored.personalities);
+        assert_eq!(direct.collectable, stored.collectable);
+        assert_eq!(direct.per_file[0].offsets(), stored.per_file[0].offsets());
+        assert_eq!(direct.per_file[0].edges(), stored.per_file[0].edges());
+        assert_eq!(direct.per_file[0].edges().len(), 10);
+    });
+}

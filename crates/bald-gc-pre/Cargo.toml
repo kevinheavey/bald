@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-reloc-records.workspace = true
 bald-error.workspace = true
@@ -20,12 +19,10 @@ anyhow.workspace = true
 bytemuck.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
-bald-elf-abi.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-store.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
-bald-script-sections.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

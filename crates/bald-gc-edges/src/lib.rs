@@ -25,6 +25,9 @@ pub const EDGE_INDEX_LIMIT: usize = 1 << 31;
 pub struct GcFileEdges<'link> {
     edges: &'link [GcEdge],
     offsets: &'link [u32],
+    // A bit for each ordinary source whose edges are still in the input.
+    // The bitmap is empty for a cached or otherwise fully stored graph.
+    ordinary: &'link [u64],
 }
 
 impl<'link> GcFileEdges<'link> {
@@ -39,7 +42,7 @@ impl<'link> GcFileEdges<'link> {
         {
             return None;
         }
-        Some(Self { edges, offsets })
+        Some(Self { edges, offsets, ordinary: &[] })
     }
 
     /// A graph its builder already proved: offsets partition the edges by
@@ -50,7 +53,25 @@ impl<'link> GcFileEdges<'link> {
         debug_assert_eq!(offsets.len(), section_count + 1);
         debug_assert_eq!(offsets.first(), Some(&0));
         debug_assert_eq!(offsets.last().copied().map(|n| n as usize), Some(edges.len()));
-        Self { edges, offsets }
+        Self { edges, offsets, ordinary: &[] }
+    }
+
+    /// Only the builder of an uncached graph may defer ordinary edges.
+    /// The marked sections have no stored edges and validated input rows.
+    pub fn with_borrowed_sources(mut self, ordinary: &'link [u64]) -> Self {
+        assert_eq!(ordinary.len(), self.section_count().div_ceil(64));
+        self.ordinary = ordinary;
+        self
+    }
+
+    #[inline]
+    pub fn fully_stored(self) -> bool {
+        self.ordinary.is_empty()
+    }
+
+    #[inline]
+    pub fn borrows(self, section: usize) -> bool {
+        !self.ordinary.is_empty() && self.ordinary[section / 64] & (1 << (section % 64)) != 0
     }
 
     #[inline]

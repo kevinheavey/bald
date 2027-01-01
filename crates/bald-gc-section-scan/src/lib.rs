@@ -5,12 +5,71 @@
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
 use bald_elf_abi::Rela;
+use bald_elf_types::SHF_ALLOC;
 use bald_gc_edges::GcEdge;
-use bald_input_types::{ObjectFile, SymbolId};
+use bald_input_types::{FileRef, InputSectionId, ObjectFile, SymbolId};
 use bald_reloc_records::bounds::Walked;
 use bald_reloc_records::{CompactRela, Relocations};
 use bald_section_class::is_pinned;
+use rayon::prelude::*;
 use std::ops::Range;
+
+/// Explicit KEEP roots; GNU ordinary metadata also roots allocated targets.
+pub fn script_keep_roots(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    sc: &bald_script_sections::Sections,
+) -> Vec<InputSectionId> {
+    script_kept(par, files, sc, |_| true)
+}
+
+/// The [`script_keep_roots`] among the sections that `asked` is true of.
+pub fn script_kept(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    sc: &bald_script_sections::Sections,
+    asked: impl Fn(&bald_elf_abi::Shdr) -> bool + Sync,
+) -> Vec<InputSectionId> {
+    let asked = &asked;
+    use bald_script_claim::{AnyOfFile, FileClaims};
+    use bald_script_sections::{Command, Place};
+    if !sc.has_keep() {
+        return Vec::new();
+    }
+    let keeps: Vec<_> = (sc.commands().iter().enumerate())
+        // GNU's lang_gc_sections_1 and lld's shouldKeep root every KEEP,
+        // one inside /DISCARD/ too, whichever statement places the section.
+        .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
+        .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
+        .collect();
+    let keeps = bald_script_claim::AnySpec::new(keeps);
+    let keeps_section =
+        |claims: &mut FileClaims<'_, '_>, kept: &AnyOfFile, obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
+            let name = obj.section_name(shdr);
+            keeps.may_match(name)
+                && (kept.matches(name, shdr.sh_flags)
+                    || matches!(claims.place(name, shdr.sh_flags), Some(Place::Into { keep: true, .. })))
+        };
+    par.iter(files)
+        .enumerate()
+        .flat_map_iter(|(fi, obj)| {
+            let file = obj.origin.source(obj.name);
+            let (mut claims, kept) = (FileClaims::new(sc, file), keeps.of_file(file));
+            let keeps_section = &keeps_section;
+            obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
+                (asked(shdr)
+                    && (shdr.sh_flags & SHF_ALLOC != 0
+                        || !sc.lld
+                            && obj.name_flags.gc_metadata()
+                            && obj.sec_class[si].named()
+                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
+                    && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+                    && keeps_section(&mut claims, &kept, obj, shdr))
+                .then_some(InputSectionId::from_usize_unchecked(fi, si))
+            })
+        })
+        .collect()
+}
 
 /// Per-section edge deduplicator.
 enum EdgeFilter {
@@ -65,6 +124,31 @@ fn symbol_edge(obj: &ObjectFile<'_>, symbol: u32) -> Option<GcEdge> {
         Some(GcEdge::global_symbol(SymbolId::from_u32(symbol)))
     } else {
         obj.sym_real_section(index).map(GcEdge::local)
+    }
+}
+
+/// The dense slot of each ordinary global edge, in materialized order.
+/// Marker discovery also needs the references of dead sections.
+pub fn visit_globals(obj: &ObjectFile<'_>, section: usize, mut visit: impl FnMut(usize)) {
+    let rows = obj.relas.get(section);
+    let mut filter = EdgeFilter::new(rows.len());
+    for row in rows {
+        if let Some(edge) = symbol_edge(obj, row.sym())
+            && filter.insert(edge)
+            && let Some(symbol) = edge.global_index()
+        {
+            visit(symbol - obj.first_global);
+        }
+    }
+}
+
+/// Without a walk to discover referenced symbols, target lookup uses
+/// one slot per global, including unreferenced ones.
+pub fn all_globals(referenced: &mut [u64], first: usize, end: usize) {
+    for (i, word) in referenced.iter_mut().enumerate().skip(first / 64) {
+        let lo = first.saturating_sub(i * 64);
+        let hi = (end - i * 64).min(64);
+        *word = (u64::MAX << lo) & (u64::MAX >> (64 - hi));
     }
 }
 
@@ -125,6 +209,82 @@ pub fn scan_sections<S: Sink>(obj: &ObjectFile<'_>, sections: Range<usize>, sink
         scan_section(obj, si, sink)?;
     }
     Ok(())
+}
+
+/// Retain the parallel chunk scan of giant individual objects and all
+/// deferred checks. The stored form has less overhead for very small files.
+pub fn can_borrow(obj: &ObjectFile<'_>) -> bool {
+    let n = obj.sections.len();
+    let symbols = obj.symbols.len();
+    obj.alloc_rela_count >= 16
+        && !obj.relas.deferred_checks()
+        && obj.lazy_relas.is_empty()
+        && !(n >= 4096 && obj.alloc_rela_count >= 1 << 17 && rayon::current_num_threads() > 1)
+        && obj.first_global <= symbols
+        && n < bald_gc_edges::EDGE_INDEX_LIMIT
+        && symbols < bald_gc_edges::EDGE_INDEX_LIMIT
+}
+
+/// Only references from unwind terminators need ordinary edge storage.
+/// Grow the edge buffer on demand instead of reserving one slot per input row.
+#[derive(Default)]
+pub struct FrameFacts {
+    pub edges: Vec<GcEdge>,
+    pub pinned: Vec<u32>,
+    pub fdes: Vec<u32>,
+    pub personalities: Vec<u32>,
+}
+
+struct FrameSink<'a> {
+    facts: FrameFacts,
+    collectable: &'a mut [u64],
+}
+
+impl Sink for FrameSink<'_> {
+    // The scan below writes offsets on each iteration. All globals have slots.
+    fn begin(&mut self) {}
+    fn referenced(&mut self, _: usize) {}
+    fn edge(&mut self, edge: GcEdge) {
+        self.facts.edges.push(edge);
+    }
+    fn collectable(&mut self, section: usize) {
+        self.collectable[section / 64] |= 1 << (section % 64);
+    }
+    fn pin(&mut self, section: u32) {
+        self.facts.pinned.push(section);
+    }
+    fn fde(&mut self, word: u32) {
+        self.facts.fdes.push(word);
+    }
+    fn fdes(&mut self, words: &[u32]) {
+        self.facts.fdes.extend_from_slice(words);
+    }
+    fn personality(&mut self, symbol: u32) {
+        self.facts.personalities.push(symbol);
+    }
+}
+
+/// Retain section policy, pins and unwind dependencies. Only ordinary
+/// sources can read the original relocations during marking.
+pub fn borrow(
+    obj: &ObjectFile<'_>,
+    ordinary: &mut [u64],
+    collectable: &mut [u64],
+    offsets: &mut [u32],
+) -> Result<FrameFacts> {
+    assert!(!obj.relas.deferred_checks() && obj.lazy_relas.is_empty());
+    let mut sink = FrameSink { facts: FrameFacts::default(), collectable };
+    for si in 0..obj.sections.len() {
+        match start_section(obj, si, &mut sink) {
+            Walk::Nothing => (),
+            Walk::Frames => {
+                scan_frames(obj, si, *obj.relas_for(si)?, &mut sink)?;
+            }
+            Walk::Rows => ordinary[si / 64] |= 1 << (si % 64),
+        }
+        offsets[si + 1] = u32::try_from(sink.facts.edges.len())?;
+    }
+    Ok(sink.facts)
 }
 
 /// Scan a file's chunk of sections, for a parallel scan of the file.

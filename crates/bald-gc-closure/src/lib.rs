@@ -56,21 +56,87 @@ pub struct GcGraphView<'a, 'link> {
     rings: &'a [GroupRing],
 }
 
-impl<'a, 'link> GcGraphView<'a, 'link> {
+/// Stored graph plus the validated inputs for ordinary sections that do
+/// not need a second copy of their relocations.
+#[derive(Clone, Copy)]
+pub struct MarkGraph<'a, 'link> {
+    stored: GcGraphView<'a, 'link>,
+    files: &'a [FileRef<'link>],
+}
+
+impl<'a, 'link> MarkGraph<'a, 'link> {
     pub fn new(
         pre: &'a GcPre<'link>,
         targets: &'a [&'link [GcTarget]],
         rings: &'a [GroupRing],
-        files: &[FileRef],
+        files: &'a [FileRef<'link>],
     ) -> Self {
         assert_eq!(pre.per_file.len(), files.len());
         assert_eq!(targets.len(), files.len());
         for (graph, file) in pre.per_file.iter().zip(files) {
             assert_eq!(graph.section_count(), file.sections.len());
         }
-        Self { files: &pre.per_file, targets, rings }
+        Self { stored: GcGraphView { files: &pre.per_file, targets, rings }, files }
     }
 
+    #[inline]
+    fn expand(self, live: &Live, section: InputSectionId, out: &mut Vec<InputSectionId>) {
+        let file = section.file();
+        let si = section.section().index();
+        if !self.stored.files[file.index()].borrows(si) {
+            expand_pre(self.stored, live, section, out);
+            return;
+        }
+        let obj = self.files[file.index()];
+        let targets = self.stored.targets[file.index()];
+        let mut last = u32::MAX;
+        let rows = obj.relas.get(si);
+        let mut i = 0;
+        while i < rows.len() {
+            let symbol = rows.at(i).sym();
+            i += 1;
+            // Consecutive references to one symbol have the same edge.
+            if symbol == last {
+                continue;
+            }
+            last = symbol;
+            let symbol = symbol as usize;
+            let target = if symbol < obj.first_global {
+                obj.sym_real_section(symbol).map(|id| InputSectionId::new(file, id))
+            } else {
+                targets.get(symbol - obj.first_global).and_then(|v| v.section())
+            };
+            if let Some(t) = target
+                && live.mark_from(t, section)
+            {
+                out.push(t);
+            }
+        }
+        if let Some(next) = self.stored.rings.get(file.index()).and_then(|ring| ring.next(section.section())) {
+            let t = InputSectionId::new(file, next);
+            if live.mark_from(t, section) {
+                out.push(t);
+            }
+        }
+    }
+
+    #[inline]
+    fn expand_batch(self, live: &Live, batch: &[InputSectionId], mut out: Vec<InputSectionId>) -> Vec<InputSectionId> {
+        for (i, &section) in batch.iter().enumerate() {
+            if let Some(&next) = batch.get(i + 8) {
+                if self.stored.files[next.file().index()].fully_stored() {
+                    self.stored.prefetch_offsets(next);
+                } else {
+                    prefetch_read(self.files[next.file().index()].relas.get(next.section().index()));
+                }
+            }
+            self.expand(live, section, &mut out);
+        }
+        out
+    }
+}
+
+impl<'a, 'link> GcGraphView<'a, 'link> {
     #[inline]
     fn section(self, section: InputSectionId) -> (&'link [GcEdge], &'link [GcTarget]) {
         let file = section.file().index();
@@ -186,7 +252,7 @@ fn expand_batch(
 }
 
 /// Drain a worklist to its fixpoint over the compact edges.
-pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
+pub fn drain_pre(par: &bald_par::Par, graph: MarkGraph<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
     // Work-stealing traversal, no global rounds: level-synchronous rounds
     // are bound by their barriers and by edge-chasing latency, not by core
     // count. Each task expands a batch and spawns its successors, so a worker
@@ -200,19 +266,22 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
     }
     fn go<'sc, 'link: 'sc>(
         sc: Scope<'_, 'sc>,
-        graph: GcGraphView<'sc, 'link>,
+        graph: MarkGraph<'sc, 'link>,
         live: &'sc Live,
         batch: Vec<InputSectionId>,
+        stored: bool,
     ) {
-        chase(batch, &mut |batch, found| expand_batch(graph, live, batch, found), &mut |tail| {
-            sc.spawn(move |_, sc| go(sc, graph, live, tail))
-        });
+        let mut expand = |batch: &[InputSectionId], found| {
+            if stored { expand_batch(graph.stored, live, batch, found) } else { graph.expand_batch(live, batch, found) }
+        };
+        chase(batch, &mut expand, &mut |tail| sc.spawn(move |_, sc| go(sc, graph, live, tail, stored)));
     }
+    let stored = graph.stored.files.iter().all(|file| file.fully_stored());
     let seed = std::mem::take(worklist);
     par.scope(|_, sc| {
         for chunk in seed.chunks(BATCH) {
             let batch = chunk.to_vec();
-            sc.spawn(move |_, sc| go(sc, graph, live, batch));
+            sc.spawn(move |_, sc| go(sc, graph, live, batch, stored));
         }
     });
 }
@@ -220,14 +289,14 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
 /// Expand the newly live dependents of a single group immediately. A
 /// successful activation can still leave the ordinary worklist empty.
 #[inline]
-pub fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
+pub fn activate_group(graph: MarkGraph<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
     expand_live_dependents(group, &mut Activation { graph, live })
 }
 
 /// Atomic marks, whose new sections are expanded at once.
 #[derive(Clone, Copy)]
 struct Activation<'a, 'g, 'l> {
-    graph: GcGraphView<'g, 'l>,
+    graph: MarkGraph<'g, 'l>,
     live: &'a Live,
 }
 
@@ -242,13 +311,13 @@ impl Marks for Activation<'_, '_, '_> {
     }
     #[inline]
     fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>) {
-        expand_pre(self.graph, self.live, section, found);
+        self.graph.expand(self.live, section, found);
     }
 }
 
 /// Apply the conditional FDE edges (live function -> its LSDA chain) and
 /// re-drain until nothing changes. The worklist is drained already.
-pub fn fde_fixpoint(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes) {
+pub fn fde_fixpoint(par: &bald_par::Par, graph: MarkGraph<'_, '_>, live: &Live, fdes: &ArmedFdes) {
     fixpoint(Threads::new(par, graph, live), &fdes.groups, fdes.shared());
 }
 
@@ -259,7 +328,7 @@ pub struct Threads<'a, 'g, 'l> {
 }
 
 impl<'a, 'g, 'l> Threads<'a, 'g, 'l> {
-    pub fn new(par: &'a bald_par::Par, graph: GcGraphView<'g, 'l>, live: &'a Live) -> Self {
+    pub fn new(par: &'a bald_par::Par, graph: MarkGraph<'g, 'l>, live: &'a Live) -> Self {
         Self { par, marks: Activation { graph, live } }
     }
 }
