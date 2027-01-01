@@ -264,7 +264,7 @@ def exercise(target, expected, units, views=None):
         needed = {k: units[k.removesuffix(".test")]["projection"]["projected_sha256"] for k in expected
                   if "projection" in units.get(k.removesuffix(".test"), {})}
         actual = {p.name: p.read_text().strip() for p in receipts.iterdir()}
-        if actual != needed or units != byte_program.selected(views):
+        if actual != needed or units != byte_program.selected(views, LIBRARIES):
             raise ValueError("unexpected test projections")
     return {name: run(executables[name], name) for name in CASES}
 
@@ -277,7 +277,7 @@ def selection(units):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         views = Path(tmp) / "views"
-        units = byte_program.stage(views)
+        units = byte_program.stage(views, LIBRARIES)
         expected = selection(units)
         with tempfile.TemporaryDirectory() as work:
             before = exercise(Path(work) / "original", expected, units)

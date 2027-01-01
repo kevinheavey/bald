@@ -46,6 +46,10 @@ class CargoRedirect(unittest.TestCase):
 
     def test_test_crate_needs_separate_receipt_and_opt_in(self):
         command = self.command[:5] + ["--test"] + self.command[7:]
+        # Opt-in alone cannot authorize a pass over release-only sources.
+        with self.assertRaises(ValueError):
+            redirect(self.views, self.used, command, tests=True)
+        (self.views / "units.json").write_text(json.dumps({"units": {"wire": self.unit}, "test_configurations": ["wire"]}))
         with self.assertRaises(ValueError):
             redirect(self.views, self.used, command)
         with self.assertRaises(ValueError):

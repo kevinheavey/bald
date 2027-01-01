@@ -43,7 +43,8 @@ def redirect(root, records, args, *, tests=False):
     name, = option(args, "--crate-name")
     if not (root / name).is_dir():
         return
-    unit = json.loads((root / "units.json").read_bytes())["units"][name]
+    manifest = json.loads((root / "units.json").read_bytes())
+    unit = manifest["units"][name]
     edit = unit["projection"]
     old = Path(edit["original"])
     new = root / name / edit["source"]
@@ -52,7 +53,8 @@ def redirect(root, records, args, *, tests=False):
     features = sorted(json.loads(c.partition("=")[2]) for c in option(args, "--cfg")
                       if c.partition("=")[0].strip() == "feature")
     test = "--test" in args
-    if ((test and not tests) or args.count("--test") > 1 or option(args, "--crate-type") != ([] if test else ["lib"])
+    if ((test and (not tests or name not in manifest.get("test_configurations", [])))
+            or args.count("--test") > 1 or option(args, "--crate-type") != ([] if test else ["lib"])
             or source.resolve() != old / "lib.rs"
             or features != sorted(unit["features"]) or not new.is_relative_to(root / name)
             or not (new / "lib.rs").is_file()
@@ -65,17 +67,19 @@ def redirect(root, records, args, *, tests=False):
         print(edit["projected_sha256"], file=record)
 
 
-def stage(path):
+def stage(path, test_clients=()):
     subprocess.run(["cargo", "test", "--locked", TEST, "--", "--ignored", "--exact", "--nocapture"],
-                   cwd=ROOT, env=dict(os.environ, BALD_BYTE_PROGRAM=str(path)), check=True)
-    return selected(path)
+                   cwd=ROOT, env=dict(os.environ, BALD_BYTE_PROGRAM=str(path),
+                                      BALD_BYTE_UNIT_TESTS=json.dumps(sorted(test_clients))), check=True)
+    return selected(path, test_clients)
 
 
-def selected(path):
+def selected(path, test_clients=()):
     selection = json.loads((path / "units.json").read_bytes())
     units = selection["units"]
     changes = {k: u["projection"] for k, u in units.items() if "projection" in u}
-    if (selection["target"] != TARGET or len(units) != 1556 or len(changes) != 19
+    if (selection.get("test_configurations", []) != sorted(test_clients)
+            or selection["target"] != TARGET or len(units) != 1556 or len(changes) != 19
             or not {"bstr", "bald_symbol_pattern", "bald_version_script"} <= changes.keys()
             or not units["bstr"]["package_id"].endswith("#bstr@1.13.1")
             or units["bstr"]["features"] != ["alloc", "std"]

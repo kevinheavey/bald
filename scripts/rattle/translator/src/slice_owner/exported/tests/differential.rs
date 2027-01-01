@@ -328,7 +328,19 @@ fn release_graph() -> Result<Graph> {
 fn application_metadata() -> Result<()> {
     let graph = release_graph()?;
     let tmp = tempfile::tempdir()?;
-    let changed = check_metadata(&graph, tmp.path(), &BTreeSet::new())?;
+    // A test module can use a temporary projected view even when the
+    // release library has no such call. Resolve both before generating
+    // the shared snapshot that Cargo will use for the two units.
+    let requested: Vec<String> = match std::env::var_os("BALD_BYTE_UNIT_TESTS") {
+        Some(names) => serde_json::from_str(names.to_str().context("invalid unit test names")?)?,
+        None => vec![],
+    };
+    let tests = graph.keys().filter(|key| requested.contains(&ident(key))).cloned().collect::<BTreeSet<_>>();
+    ensure!(
+        tests.iter().map(|name| ident(name)).collect::<BTreeSet<_>>().into_iter().eq(requested),
+        "expected sorted distinct application unit tests"
+    );
+    let changed = check_metadata(&graph, tmp.path(), &tests)?;
     ensure!(changed.len() == 18, "review release byte edits");
     Ok(())
 }
@@ -352,7 +364,9 @@ fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Resul
     }
     let order = order.into_iter().filter(|n| affected.contains(n)).collect::<Vec<_>>();
     ensure!(order.len() == affected.len(), "incomplete application closure");
-    ensure!(order.len() == if tests.is_empty() { 1030 } else { 276 }, "review byte graph");
+    let application = graph.contains_key("bald");
+    ensure!(order.len() == if application { 1030 } else { 276 }, "review byte graph");
+    ensure!(tests.is_subset(&affected), "requested test is not a byte client");
     ensure!(graph.values().filter(|p| p.deps.contains(&provider)).count() == 47, "review direct byte clients");
     let mut checked = graph.clone();
     let mut changed = BTreeSet::new();
@@ -429,9 +443,7 @@ fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Resul
     eprintln!("checked all {} affected libraries in release mode", order.len());
     ensure!(tested == *tests, "missing direct byte test configuration");
     eprintln!("{} test configurations, {helpers} supplemental graphs", tested.len());
-    if tests.is_empty()
-        && let Some(path) = std::env::var_os("BALD_BYTE_PROGRAM")
-    {
+    if application && let Some(path) = std::env::var_os("BALD_BYTE_PROGRAM") {
         // Supply the exact rechecked inputs, including relative resources,
         // to Cargo in a private build of the whole executable.
         let out = PathBuf::from(path);
@@ -454,7 +466,11 @@ fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Resul
         ensure!(app.binaries.len() == 1, "expected one application binary");
         records["bald"] = json!({"package_id":app.package_id,"features":app.features,
             "original_sha256":crate::emit::hash(&app.src)?,"profile":app.profile["name"]});
-        crate::save_json(&out.join("units.json"), &json!({"target":TARGET,"units":records}))?;
+        let configurations = tested.iter().map(|name| ident(name)).collect::<BTreeSet<_>>();
+        crate::save_json(
+            &out.join("units.json"),
+            &json!({"target":TARGET,"units":records,"test_configurations":configurations}),
+        )?;
     }
     Ok(changed)
 }
