@@ -45,7 +45,7 @@ impl Group<'_> {
             return Ok(Some(text));
         }
         let module = match role.as_str() {
-            "Command" | "Stdio" | "Output" | "ExitStatus" => "std::process",
+            "Command" | "Stdio" | "Output" | "ExitStatus" | "Child" => "std::process",
             "CommandExt" | "ExitStatusExt" => "std::os::unix::process",
             _ => bail!("unknown grouped process role {role}"),
         };

@@ -10,8 +10,12 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "command_child.rs"]
 mod child;
+#[path = "command_reap.rs"]
+mod reap;
 #[path = "command_retry.rs"]
 mod retry;
+#[path = "command_store.rs"]
+mod store;
 #[path = "command_text.rs"]
 mod text;
 #[path = "command_status.rs"]
@@ -73,7 +77,7 @@ impl<'tcx> Visitor<'tcx> for Types<'tcx> {
     fn visit_ty(&mut self, t: &'tcx hir::Ty<'tcx, hir::AmbigArg>) {
         if let hir::TyKind::Path(hir::QPath::Resolved(_, p)) = t.kind
             && let Res::Def(DefKind::Struct, id) = p.res
-            && [self.command, self.stdio, self.output, self.status].contains(&id)
+            && [self.command, self.stdio, self.output, self.status, self.child].contains(&id)
         {
             self.paths.insert(t.hir_id, (t.span, id));
         }
@@ -143,6 +147,8 @@ struct Commands<'tcx> {
     output: DefId,
     text_readers: HashSet<DefId>,
     waits: wait::Flow,
+    store: store::Storage,
+    reaped: reap::Reaped,
     children: HashMap<HirId, (Span, usize)>,
     retries: retry::Retries,
     outputs: HashMap<HirId, (Span, usize)>,
@@ -168,6 +174,7 @@ impl<'tcx> Commands<'tcx> {
             Some(Res::Def(DefKind::Struct, d)) if d == self.types.stdio => "Stdio",
             Some(Res::Def(DefKind::Struct, d)) if d == self.output => "Output",
             Some(Res::Def(DefKind::Struct, d)) if d == self.status => "ExitStatus",
+            Some(Res::Def(DefKind::Struct, d)) if d == self.types.child && self.store.active() => "Child",
             Some(Res::Def(DefKind::Trait, d)) if Some(d) == self.types.extension => {
                 self.imports.push(id);
                 "CommandExt"
@@ -946,6 +953,7 @@ impl<'tcx> Visitor<'tcx> for Values<'_, 'tcx> {
         let Some(t) = self.ck.expr_ty_opt(e) else {
             return;
         };
+        c.result_use(self.ck, e);
         if adt(t) == Some(c.status) && matches!(e.kind, ExprKind::Call(..)) {
             if c.raw_status(self.ck, e).is_none() {
                 c.refuse("unsupported exit status constructor or source", e.span);
@@ -1097,6 +1105,8 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         output,
         text_readers,
         waits: wait::Flow::default(),
+        store: store::Storage::default(),
+        reaped: reap::Reaped::default(),
         children: HashMap::new(),
         retries: retry::Retries::default(),
         outputs: HashMap::new(),
@@ -1105,6 +1115,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
         bindings: HashMap::new(),
         allowed: HashSet::new(),
     };
+    c.declare_storage();
     for id in tcx.hir_free_items() {
         let item = tcx.hir_item(id);
         if let hir::ItemKind::Use(tree) = item.kind {
@@ -1129,7 +1140,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
                 }
                 continue;
             }
-            let selected = |entry| matches!(entry, Some(Res::Def(DefKind::Struct, id)) if id==command||id==stdio||id==output||id==status);
+            let selected = |entry| matches!(entry, Some(Res::Def(DefKind::Struct, id)) if id==command||id==stdio||id==output||id==status || (c.store.active() && id==child));
             if !tree.resolutions().any(|r| selected(r.type_ns)) {
                 continue;
             }
@@ -1150,6 +1161,7 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             continue;
         };
         let body = tcx.hir_body_owned_by(owner);
+        c.wait_signature(owner, decl, body);
         if let hir::FnRetTy::Return(ret) = decl.output
             && c.types.paths.get(&ret.hir_id).is_some_and(|p| p.1 == output)
             && decl
@@ -1161,6 +1173,13 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
             c.refuse("unsupported command output producer", ret.span);
         }
         for (index, (input, param)) in decl.inputs.iter().zip(body.params).enumerate() {
+            // process::inspect owns the separate shared-ID-parameter check.
+            if let hir::TyKind::Ref(_, mt) = input.kind
+                && mt.mutbl == hir::Mutability::Not
+                && c.types.take(mt.ty.hir_id, child).is_some()
+            {
+                continue;
+            }
             if let Some(span) = c.types.take(input.hir_id, status) {
                 if c.status_parameter(owner, index, param, span).is_none() {
                     c.refuse("unsupported exit status parameter", span);
@@ -1202,7 +1221,12 @@ pub(super) fn inspect(tcx: TyCtxt<'_>) {
     for owner in tcx.hir_body_owners() {
         Values { commands: &mut c, ck: tcx.typeck(owner) }.visit_body(tcx.hir_body_owned_by(owner));
     }
+    c.stored_patterns();
     c.inspect_children();
+    c.check_storage();
+    for id in c.reaped.raw.iter().chain(&c.reaped.waits) {
+        c.refuse("unchecked source of a returned status", tcx.hir_span(*id));
+    }
     c.check_remaining();
     for span in c.return_sites.values() {
         c.refuse("missing command result producer", *span)

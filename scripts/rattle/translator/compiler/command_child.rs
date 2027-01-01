@@ -39,7 +39,8 @@ impl<'tcx> Commands<'tcx> {
         let tcx = self.types.tcx;
         if e.span.from_expansion()
             || tcx.hir_enclosing_body_owner(local) != tcx.hir_enclosing_body_owner(e.hir_id)
-            || adt(ck.expr_ty(e)) != Some(self.types.child)
+            || adt(ck.expr_ty(e).peel_refs()) != Some(self.types.child)
+            || (adt(ck.expr_ty(e)) != Some(self.types.child) && !self.store.readers.contains(&local))
         {
             return None;
         }
@@ -48,6 +49,9 @@ impl<'tcx> Commands<'tcx> {
             return None;
         }
         match parent.kind {
+            ExprKind::Call(..) if !self.store.readers.contains(&local) => {
+                self.store_child(ck, e, parent)?;
+            }
             ExprKind::MethodCall(seg, receiver, [], _)
                 if receiver.hir_id == e.hir_id && !seg.ident.span.from_expansion() =>
             {
@@ -58,6 +62,9 @@ impl<'tcx> Commands<'tcx> {
                 let name = tcx.item_name(def);
                 let how = match name.as_str() {
                     "id" | "kill" => "Child",
+                    "wait" if self.store.readers.contains(&local) && self.reaped.waits.remove(&parent.hir_id) => {
+                        "return"
+                    }
                     "wait" => self.result_test(ck, parent).or_else(|| self.try_status(ck, parent))?,
                     _ => return None,
                 };
@@ -65,6 +72,7 @@ impl<'tcx> Commands<'tcx> {
             }
             ExprKind::AddrOf(hir::BorrowKind::Ref, hir::Mutability::Not, inner)
                 if inner.hir_id == e.hir_id
+                    && !self.store.readers.contains(&local)
                     && ck.expr_adjustments(e).is_empty()
                     && (ck.expr_adjustments(parent).is_empty() || super::super::shared_reborrow(tcx, ck, parent)) =>
             {

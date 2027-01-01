@@ -32,7 +32,11 @@ mod imports;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]
+mod reap_tests;
+#[cfg(test)]
 mod status_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
 
@@ -126,12 +130,14 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
             ["command_group", lo, hi, kinds] => {
                 let (file, start, end) = range(lo, hi)?;
                 let roles = kinds.split(',').map(String::from).collect::<Vec<_>>();
-                imported |= roles.iter().any(|s| matches!(s.as_str(), "Command" | "ExitStatus" | "Output" | "Stdio"));
+                imported |=
+                    roles.iter().any(|s| matches!(s.as_str(), "Child" | "Command" | "ExitStatus" | "Output" | "Stdio"));
                 (file, start, Site::Group { end, roles })
             }
             [
                 "command_path",
-                role @ ("import" | "new" | "stream" | "result" | "wait" | "unix_import" | "callback"),
+                role @ ("import" | "new" | "stream" | "result" | "wait" | "unix_import" | "callback" | "child_field"
+                | "wait_return"),
                 lo,
                 hi,
             ] => {
@@ -237,6 +243,8 @@ fn read(src: &Path, id: &str, facts: &str) -> Result<modules::Sites<Site>> {
                             Some(
                                 "std::process::Command"
                                     | "::std::process::Command"
+                                    | "std::process::Child"
+                                    | "::std::process::Child"
                                     | "std::process::Output"
                                     | "::std::process::Output"
                                     | "std::process::Stdio"
@@ -389,6 +397,8 @@ fn rewrite(src: &Path, sites: modules::Sites<Site>) -> Result<Vec<Value>> {
                         }
                         "std::process" if role == "import" => "::rt_command",
                         "::std::process" if role == "import" => "::rt_command  ",
+                        "std::process::Child" => "::rt_command::Child",
+                        "::std::process::Child" => "::rt_command  ::Child",
                         "std::process::Output" => "::rt_command::Output",
                         "::std::process::Output" => "::rt_command  ::Output",
                         "std::process::Stdio" => "::rt_command::Stdio",
@@ -538,7 +548,7 @@ pub fn apply(
         "proofs_sha256":digest_bytes(PROOFS.as_bytes()),
         "anonymous_bounds":bound_count,
         "verification":"Resolved standard types and methods. Compared typed Rust bodies for changed anonymous parameter spellings and qualified Rust MIR for remaining edits against re-exports in the library and tests.",
-        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
+        "limit":"Linux OS strings, standard Command and spawned Child behind Rust FFI handles. A shared child borrow permits only the checked inherent ID reader. Kill and wait run on the original Rust owner. A private tuple variant can hold that owner. An inherent method can return a checked match of child waits, mapped raw statuses and errors. Unix arg0 changes the first argument. A successful exec replaces the current process. An exec failure must move into Result::Err directly or via a final local, optionally inside a local error record. A copyable Unix wait word preserves raw status, including core, signal, stop and continuation information. Rust decodes the word and implements Display. A private retry helper may accept a direct noncapturing configuration callback and return a checked Output. The host owns captured buffers, including successful UTF-8 conversions. Decoded text permits borrowed str::lines and Display. I/O errors use the Rattle standard library. Owned streams transfer their descriptor to Rust without dup. Rattle checks that the number fits a nonnegative C int. The live descriptor and sole ownership remain foreign obligations. No public value layout or proof of the host calls.",
     });
     crate::save_json(&src.parent().context("missing library root")?.join(MANIFEST), &change)?;
     Ok((label, change))

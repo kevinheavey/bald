@@ -143,7 +143,7 @@ impl<'tcx> Commands<'tcx> {
         Some(how)
     }
 
-    fn unix_status_method(&self, ck: &TypeckResults<'tcx>, def: DefId) -> Option<&'static str> {
+    pub(super) fn unix_status_method(&self, ck: &TypeckResults<'tcx>, def: DefId) -> Option<&'static str> {
         let tcx = self.types.tcx;
         if tcx.trait_of_assoc(def) != Some(self.types.status_extension?)
             || !self.status_imports.iter().any(|import| ck.used_trait_imports.contains(import))
@@ -174,12 +174,14 @@ impl<'tcx> Commands<'tcx> {
         {
             return None;
         }
-        let hir::Node::LetStmt(decl) = tcx.parent_hir_node(e.hir_id) else { return None };
-        if decl.ty.is_some() || decl.els.is_some() || decl.init?.hir_id != e.hir_id || decl.span.from_expansion() {
-            return None;
+        if !self.reaped.raw.remove(&e.hir_id) {
+            let hir::Node::LetStmt(decl) = tcx.parent_hir_node(e.hir_id) else { return None };
+            if decl.ty.is_some() || decl.els.is_some() || decl.init?.hir_id != e.hir_id || decl.span.from_expansion() {
+                return None;
+            }
+            let local = literal_binding(decl.pat)?;
+            self.waits.locals.insert(local, Status::new(decl.pat.span, false));
         }
-        let local = literal_binding(decl.pat)?;
-        self.waits.locals.insert(local, Status::new(decl.pat.span, false));
         let span = self.types.take(ty.hir_id, self.status)?;
         self.path("wait", span);
         println!("command_method\t{}\tfrom_raw\ti32", location(tcx, method.ident.span));

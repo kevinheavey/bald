@@ -84,6 +84,8 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("slice_forward", include_bytes!("../compiler/slice_forward.rs")),
     ("command", include_bytes!("../compiler/command.rs")),
     ("command_child", include_bytes!("../compiler/command_child.rs")),
+    ("command_reap", include_bytes!("../compiler/command_reap.rs")),
+    ("command_store", include_bytes!("../compiler/command_store.rs")),
     ("command_status", include_bytes!("../compiler/command_status.rs")),
     ("command_text", include_bytes!("../compiler/command_text.rs")),
     ("command_retry", include_bytes!("../compiler/command_retry.rs")),

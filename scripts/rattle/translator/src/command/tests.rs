@@ -54,7 +54,7 @@ mod tests {
 }
 "#;
 
-fn package(dir: &Path, source: &str) -> Result<Package> {
+pub(super) fn package(dir: &Path, source: &str) -> Result<Package> {
     let src = dir.join("original/src");
     fs::create_dir_all(&src)?;
     fs::write(src.join("lib.rs"), source)?;
