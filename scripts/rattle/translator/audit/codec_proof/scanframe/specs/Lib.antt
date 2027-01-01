@@ -1,0 +1,52 @@
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌/◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌
+from native.List use length, take, drop
+from native.Bool use eqb
+from std.Bool use cond
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+abbrev pub word : List ℕ → ℕ
+word bytes = of_little_endian (take 3 bytes)
+
+abbrev pub kind : List ℕ → ℕ
+kind bytes = word bytes / 2 % 4
+
+-- A run-length block carries one byte, even when the header specifies
+-- a zero decoded length. Other supported tags carry the encoded size.
+abbrev pub size : List ℕ → ℕ
+size bytes = 3 + cond (eqb (kind bytes) 1) 1 (word bytes / 8)
+
+abbrev pub Block : List ℕ → Type 0
+Block bytes = kind bytes < 3 × size bytes ≤ length bytes
+
+-- Inductive grammar for the structural scanner. full is the original
+-- stream length. The checksummed last block consumes four extra bytes,
+-- leaving all subsequent frames outside the result.
+pub data Blocks (full answer : ℕ) : List ℕ → Type 0 where
+  last : (bytes : List ℕ) → Block bytes → word bytes % 2 ≡ 1 →
+         size bytes + 4 ≤ length bytes →
+         answer ≡ full - length bytes + size bytes + 4 → Blocks full answer bytes
+  more : (bytes : List ℕ) → Block bytes → word bytes % 2 ≡ 0 →
+         Blocks full answer (drop (size bytes) bytes) → Blocks full answer bytes
+
+abbrev pub Frame : List ℕ → ℕ → Type 0
+Frame stream n = take 6 stream ≡ (40 ∷ 181 ∷ 47 ∷ 253 ∷ 4 ∷ 56 ∷ [])
+    × Blocks (length stream) n (drop 6 stream)
+
+
+-- A complete sequence of exactly count Bald frames. Empty suffix
+-- after the last frame is part of the grammar.
+pub data Complete : ℕ → List ℕ → Type 0 where
+  empty : (bs : List ℕ) → length bs ≡ 0 → Complete 0 bs
+  piece : (count n : ℕ) (bs : List ℕ) → Frame bs n →
+          Complete count (drop n bs) → Complete (count + 1) bs
+
+abbrev pub Slices : Type 0
+Slices = List (RefValue (List ℕ))
+
+abbrev pub Pieces : List ℕ → Slices → Type 0
+Pieces bs [] = length bs ≡ 0
+Pieces bs (h ∷ t) =
+    (n : ℕ) × Frame bs n × (length h.now ≡ n) × (h.now ≡ take n bs) × Pieces (drop n bs) t

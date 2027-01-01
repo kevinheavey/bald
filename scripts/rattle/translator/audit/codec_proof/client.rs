@@ -2,7 +2,7 @@
 // The Rust build also checks the public optimized Cargo implementation.
 use adler::adler32_rust;
 use encproof::{adler32_combine, zlib_header};
-use scanframe::{shard_output_size, zstd_frame_len};
+use scanframe::{shard_output_size, split, zstd_frame_len};
 
 fn word(bytes: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap())
@@ -33,6 +33,21 @@ fn main() {
             2 => u16::from_be_bytes(zlib_header(a as u8)) as u64,
             3 => zstd_frame_len(bytes).unwrap_or(usize::MAX) as u64,
             4 => shard_output_size(a, b as usize, c as usize, d as usize).unwrap_or(usize::MAX) as u64,
+            5 => {
+                if let Some(frames) = split(a as usize, bytes) {
+                    answers.extend_from_slice(&frames.len().to_le_bytes());
+                    let mut rest = bytes;
+                    for frame in frames {
+                        answers.extend_from_slice(&frame.len().to_le_bytes());
+                        assert_eq!(frame, &rest[..frame.len()]);
+                        rest = &rest[frame.len()..];
+                    }
+                    assert!(rest.is_empty());
+                    input = &input[41 + n..];
+                    continue;
+                }
+                u64::MAX
+            }
             _ => panic!("invalid request"),
         };
         answers.extend_from_slice(&answer.to_le_bytes());

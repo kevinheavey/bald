@@ -1,4 +1,5 @@
 """Strict proofs for the scalar checksum, encoder arithmetic and frame boundaries."""
+import argparse
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
@@ -10,6 +11,7 @@ import tempfile
 
 import adler_combine
 import codec_samples
+import shard_release
 from measure import digest
 from research import bazel, failures
 from shard_release import REPO, FILES
@@ -38,10 +40,17 @@ CONTRACTS = {
     "zlib_header": """    ensures {
         result ≡ (120 ∷ cond (ltb level 2) 1 (cond (ltb level 6) 94 (cond (ltb level 7) 156 218)) ∷ [])
     }""",
-    "zstd_frame_len": """    ensures {
+    "zstd_frame_len": """    ensures bounds {
         (n : ℕ) → result ≡ Some n → 13 ≤ n × n ≤ length stream.now
             × take 6 stream.now ≡ (40 ∷ 181 ∷ 47 ∷ 253 ∷ 4 ∷ 56 ∷ [])
-    }""",
+    }
+    ensures exact { (n : ℕ) → (result ≡ Some n) ↔ specs.Frame stream.now n }""",
+    "split": """    ensures accepted {
+        (parts : _) → result ≡ Some parts →
+            length parts ≡ (size + 262143) / 262144 × specs.Pieces stream.now parts
+            × specs.Complete ((size + 262143) / 262144) stream.now
+    }
+    ensures rejected { result ≡ None → specs.Complete ((size + 262143) / 262144) stream.now → ⊥ }""",
     "shard_output_size": """    ensures {
         basics.slice.Gets (4194304 ≤ size × size ≤ 4294967296 × min_workers ≤ workers × size ≤ compressed * 8)
             (λ n. n ≡ size) result
@@ -71,6 +80,15 @@ def annotate(text):
     return text
 
 
+def partition(source):
+    """The exact frame list between the size/worker gate and the parallel decoders."""
+    shard, = (s for s in source.splitlines() if s.startswith("const SHARD:"))
+    decode = extract(source, "sharded_zstd")
+    body = decode[decode.index("    let count = size.div_ceil(SHARD);"):decode.index("    let mut out =")]
+    return (shard + "\npub fn split(size: usize, mut stream: &[u8]) -> Option<Vec<&[u8]>> {\n"
+            + body + "    Some(frames)\n}\n")
+
+
 def libraries(src):
     """Preserve bodies, including unchecked accesses and both unrolling branches."""
     def bald(crate):
@@ -94,7 +112,7 @@ def libraries(src):
     # separately observes actual pool widths and scheduling decisions.
     gate = once(gate, "min_workers: usize)", "min_workers: usize, workers: usize)")
     gate = once(gate, "rayon::current_num_threads()", "workers")
-    scanframe = header + "\n" + extract(decode, "zstd_frame_len") + gate
+    scanframe = header + "\n" + extract(decode, "zstd_frame_len") + gate + partition(decode)
     return dict(adler=adler, encproof=encproof, scanframe=scanframe)
 
 
@@ -150,7 +168,7 @@ def build(root, inputs):
     def strict():
         result = bazel(label, check=False)
         if (result.returncode or tree_hash(root) != stamp or not app.with_suffix(".verdict").is_file()
-                or app.with_suffix(".unproved").exists()):
+                or app.with_suffix(".unproved").exists() or digest(app) != digest(app.with_suffix(".verdict"))):
             raise RuntimeError(result.stderr)
         return digest(app), digest(app.with_suffix(".verdict"))
 
@@ -162,16 +180,26 @@ def build(root, inputs):
         ("encproof", "sum2 << 16", "sum2 << 15", "grind (pack "),
         ("encproof", "(sum1 | sum2 << 16)", "((sum1 % BASE) | sum2 << 16)", "grind (low, high)"),
         ("scanframe", "stream.len() - rest.len()", "stream.len() - rest.len() + 1", "returns-then-header"),
+        ("scanframe", "1 => 1,", "1 => 2,", "let width : size bs"),
+        ("scanframe", "0 | 2 =>", "0 | 2 | 3 =>", "let ok : Block bs"),
+        ("scanframe", "rest.get(4..)", "rest.get(3..)", "last bs ok ends"),
+        ("scanframe", "rest.get(3 + len..)", "rest.get(4 + len..)", "valid ((k.loop-header.invariant.1 n)"),
+        ("scanframe", "header & 1 != 0", "header & 2 != 0", "let ends : word bs"),
+        ("scanframe", "frames.push(frame)", "frames.push(tail)", "append_assoc step.frames"),
+        ("scanframe", "if !stream.is_empty()", "if false", "append-nil cut.frames"),
+        ("scanframe", "size.div_ceil(SHARD)", "size.div_ceil(SHARD + 1)", "complete k.args.stream.now parts"),
         ("scanframe", "compressed.saturating_mul(8)", "compressed.saturating_mul(9)", "shard_output_size"),
     ]:
         source = inputs[name]
         original = source.read_text()
-        source.write_text(once(original, old, bad))
-        wrong = bazel(label, check=False)
-        source.write_text(original)
+        try:
+            source.write_text(once(original, old, bad))
+            wrong = bazel(label, check=False)
+        finally:
+            source.write_text(original)
         failed = failures(wrong.stderr) if wrong.returncode else {}
-        if (f"//{root.name}/{name}:{name}" not in failed or symptom not in wrong.stderr
-                or "compiler bug:" in wrong.stderr or "nothing named" in wrong.stderr):
+        if (set(failed) != {f"//{root.name}/{name}:{name}"} or symptom not in wrong.stderr
+                or any(s in wrong.stderr for s in ["compiler bug:", "nothing named", "has no field", "has no `"])):
             raise RuntimeError(("bad change must fail verification", name, old, wrong.stderr[:1600]))
         print("proof rejected", name, bad, flush=True)
     if strict() != good:
@@ -179,16 +207,19 @@ def build(root, inputs):
     return app
 
 
-def compare(work, cargo, checked):
+def compare(work, cargo, checked, encoder):
     counts = Counter()
     records = bytearray()
     expected = []
-    for args, answer in codec_samples.cases():
+    for args, answer in codec_samples.cases(work, encoder):
         op, a, b, c, d, payload = args
         counts[op] += 1
         records.extend(struct.pack("<B5Q", op, a, b, c, d, len(payload)))
         records.extend(payload)
-        expected.append(answer)
+        if op == 5 and answer != codec_samples.NONE:
+            expected.extend((len(answer), *answer))
+        else:
+            expected.append(answer)
     original = None
     for program in (cargo, checked, checked, cargo):
         with tempfile.TemporaryDirectory(dir=work) as tmp:
@@ -210,7 +241,7 @@ def compare(work, cargo, checked):
     print(dict(counts), "twice, sha256", sha256(answers).hexdigest())
 
 
-def run():
+def run(frames=None):
     args, src = adler_combine.source()
     sources = libraries(src)
     before = tree_hash(ROOT)
@@ -220,11 +251,18 @@ def run():
         inputs, client = stage(root, sources)
         rust = reference(Path(folder), args, sources, client)
         checked = build(root, inputs)
-        compare(Path(folder), rust, checked)
+        encoder = None
+        if frames:
+            required = shard_release.selected(frames)
+            encoder, _, _ = shard_release.oracle(Path(folder) / "oracle", required)
+        compare(Path(folder), rust, checked, encoder)
         if (sources != libraries(src) or tree_hash(src) != adler_combine.SOURCE or tree_hash(ROOT) != before):
             raise ValueError("proof or original changed during verification")
-    print("checked eight total functions, rejected all mutations and restored identical code and verdict")
+    print("checked nine total functions, rejected all mutations and restored identical code and verdict")
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--frames", type=Path, help="release zlib_rs reach for Bald encoder fixtures")
+    args = parser.parse_args()
+    run(args.frames.resolve(strict=True) if args.frames else None)

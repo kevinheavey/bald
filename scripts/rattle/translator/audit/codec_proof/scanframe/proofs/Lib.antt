@@ -1,1 +1,131 @@
+from RattleGenerated.Prelude use ThisTarget, bit_and
+mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.scanframe.specs use word, kind, size, Block, Blocks, Frame, last, more, Pieces, Slices, Complete, empty, piece
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌≤◌, ◌<◌
+from std.List use List, ◌∷◌, [], append_assoc, append-nil
+from native.List use drop_of_length-le, length, lengths, take, drop, get_elem?
+from std.Path use ◌≡◌
+from std.Option use some
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.scanframe.crate.needs use
+    zstd_frame_len-returns-in_default-clause-exact-goal,
+    zstd_frame_len-returns-in_err-rest-2-clause-exact-goal,
+    zstd_frame_len-returns-in_err-rest-3-clause-exact-goal,
+    zstd_frame_len-returns-then-header-ne0-clause-exact-goal,
+    zstd_frame_len-loop-header-preserved-goal,
+    split-loop-stream-preserved-goal, split-returns-clause-accepted-goal
+
+-- The three indexed bytes are exactly the next header. The fourth
+-- byte of from_le_bytes is zero. Relate both masks to the grammar.
+parse : (bs head : List ℕ) {a b c w : ℕ} → head ≡ take 3 bs → length head ≡ 3 →
+    get_elem? head 0 ≡ some a → get_elem? head 1 ≡ some b → get_elem? head 2 ≡ some c →
+    w ≡ of_little_endian (a ∷ b ∷ c ∷ 0 ∷ []) →
+    (word bs ≡ w) × (bit_and (w / 2) 3 ≡ kind bs) × (bit_and w 1 ≡ word bs % 2)
+parse bs head {a} {b} {c} {w} eq len x y z value =
+    let bytes : take 3 bs ≡ a ∷ b ∷ c ∷ [] =
+        grind (drop_of_length-le head {i = 3} omega, drop_at head 0 x, drop_at head 1 y, drop_at head 2 z) in
+    grind (bit_and-two-pow-sub-one 2 (w / 2), bit_and-two-pow-sub-one 1 w)
+
+-- Invert a successful parse at the current position.
+valid : {full answer : ℕ} {bs : List ℕ} → Blocks full answer bs → Block bs
+valid (last _ ok _ _ _) = ok
+valid (more _ ok _ _) = ok
+
+final : {full answer : ℕ} {bs : List ℕ} → word bs % 2 ≡ 1 → Blocks full answer bs →
+    size bs + 4 ≤ length bs × answer ≡ full - length bs + size bs + 4
+final h (last _ ok end enough pos) = (enough, pos)
+final h (more _ ok next rest) = grind
+
+advance : {full answer : ℕ} {bs : List ℕ} → word bs % 2 ≡ 0 → Blocks full answer bs →
+    Blocks full answer (drop (size bs) bs)
+advance h (last _ ok end enough pos) = grind
+advance h (more _ ok next rest) = rest
+
+pub zstd_frame_len-returns-in_default-clause-exact {𝓁} : zstd_frame_len-returns-in_default-clause-exact-goal {𝓁}
+zstd_frame_len-returns-in_default-clause-exact k n =
+    let bs = k.loop-header.rest.now in
+    let view = parse bs k.in_ok-a.field-0.now grind omega k.element-value.is
+                   k.element-value-2.is k.element-value-3.is k.from_le_bytes-header.ensures.value.0 in
+    (λ eq. grind, λ bad. grind (valid ((k.loop-header.invariant.1 n).0 bad)))
+
+pub zstd_frame_len-returns-in_err-rest-2-clause-exact {𝓁} : zstd_frame_len-returns-in_err-rest-2-clause-exact-goal {𝓁}
+zstd_frame_len-returns-in_err-rest-2-clause-exact k n =
+    let bs = k.loop-header.rest.now in
+    let view = parse bs k.in_ok-a.field-0.now grind omega k.element-value.is
+                   k.element-value-2.is k.element-value-3.is k.from_le_bytes-header.ensures.value.0 in
+    let width : size bs ≡ 3 + k.match-header.len = grind in
+    (λ eq. grind, λ bad. grind (valid ((k.loop-header.invariant.1 n).0 bad)))
+
+pub zstd_frame_len-returns-in_err-rest-3-clause-exact {𝓁} : zstd_frame_len-returns-in_err-rest-3-clause-exact-goal {𝓁}
+zstd_frame_len-returns-in_err-rest-3-clause-exact k n =
+    let bs = k.loop-header.rest.now in
+    let view = parse bs k.in_ok-a.field-0.now grind omega k.element-value.is
+                   k.element-value-2.is k.element-value-3.is k.from_le_bytes-header.ensures.value.0 in
+    let width : size bs ≡ 3 + k.match-header.len = grind in
+    let ok : Block bs = grind in
+    (λ eq. grind, λ bad. grind (lengths, final grind ((k.loop-header.invariant.1 n).0 bad)))
+
+pub zstd_frame_len-returns-then-header-ne0-clause-exact {𝓁} : zstd_frame_len-returns-then-header-ne0-clause-exact-goal {𝓁}
+zstd_frame_len-returns-then-header-ne0-clause-exact k n =
+    let bs = k.loop-header.rest.now in
+    let view = parse bs k.in_ok-a.field-0.now grind omega k.element-value.is
+                   k.element-value-2.is k.element-value-3.is k.from_le_bytes-header.ensures.value.0 in
+    let width : size bs ≡ 3 + k.match-header.len = grind in
+    let ok : Block bs = grind in
+    let ends : word bs % 2 ≡ 1 = grind in
+    (λ eq. (k.loop-header.invariant.1 n).1 (last bs ok ends (grind lengths) (grind lengths)),
+     λ sc. grind (lengths, final ends ((k.loop-header.invariant.1 n).0 sc)))
+
+pub zstd_frame_len-loop-header-preserved {𝓁} : zstd_frame_len-loop-header-preserved-goal {𝓁}
+zstd_frame_len-loop-header-preserved k =
+    let bs = k.loop-header.rest.now in
+    let view = parse bs k.in_ok-a.field-0.now grind omega k.element-value.is
+                   k.element-value-2.is k.element-value-3.is k.from_le_bytes-header.ensures.value.0 in
+    let width : size bs ≡ 3 + k.match-header.len = grind in
+    let ok : Block bs = grind in
+    let next : word bs % 2 ≡ 0 = grind in
+    let after : k.in_ok-rest-2.field-0.now ≡ drop (size bs) bs = grind in
+    (grind lengths, λ n.
+        (λ sc. grind only (after, advance next ((k.loop-header.invariant.1 n).0 sc)),
+         λ rest. (k.loop-header.invariant.1 n).1 (more bs ok next (grind only (after, rest)))))
+
+-- If any exact partition exists, its next boundary has to be the
+-- length just returned by the scanner.
+rest : {count n : ℕ} {bs : List ℕ} → 0 < count → Complete count bs →
+    ((m : ℕ) → Frame bs m → n ≡ m) → Complete (count - 1) (drop n bs)
+rest positive (empty bs eq) unique = grind
+rest positive (piece count m bs frame tail) unique = grind (unique m frame)
+
+complete : (bs : List ℕ) (parts : Slices) → Pieces bs parts → Complete (length parts) bs
+complete bs [] done = empty bs done
+complete bs (h ∷ t) (n, valid, len, front, tail) =
+    grind only (lengths, piece (length t) n bs valid (complete (drop n bs) t tail))
+
+pub split-loop-stream-preserved {𝓁} : split-loop-stream-preserved-goal {𝓁}
+split-loop-stream-preserved k =
+    let step = k.loop-stream in
+    let bs = step.stream.now in
+    let n = k.in_ok-zstd_frame_len.field-0 in
+    let part = k.split_at-frame.result.0 in
+    let good = (k.zstd_frame_len.ensures.exact n).0 k.in_ok-zstd_frame_len.is in
+    let bounds = k.zstd_frame_len.ensures.bounds n k.in_ok-zstd_frame_len.is in
+    (grind lengths,
+     λ tail ok.
+        let current : Pieces bs (part ∷ tail) =
+            (n, good, grind lengths, k.split_at-frame.ensures.front, grind) in
+        let added = step.invariant.1 (part ∷ tail) current in
+        grind only (added, k.push.ensures.value, append_assoc step.frames (part ∷ []) tail),
+     λ whole.
+        let left = step.invariant.2 whole in
+        let unique : (m : ℕ) → Frame bs m → n ≡ m =
+              λ m other. grind ((k.zstd_frame_len.ensures.exact m).1 other) in
+        grind (rest omega left unique))
+
+pub split-returns-clause-accepted {𝓁} : split-returns-clause-accepted-goal {𝓁}
+split-returns-clause-accepted k parts selected =
+    let cut = k.loop-stream in
+    let ok : Pieces k.args.stream.now parts = grind (cut.invariant.1 [] grind, append-nil cut.frames) in
+    (grind, ok, grind (complete k.args.stream.now parts ok))

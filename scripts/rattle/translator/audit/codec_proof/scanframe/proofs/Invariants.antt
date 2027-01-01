@@ -1,11 +1,29 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.scanframe.crate.given use zstd_frame_len-given
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.scanframe.crate.given use zstd_frame_len-given, split-given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from native.List use length
+from Rattle.scanframe.specs use Frame, Blocks, Slices, Pieces, Complete
+from std.Logic use ◌↔◌
+from std.List use ◌++◌
+from std.Path use ◌≡◌
 
+-- Removing a non-final block preserves exactly the set of possible
+-- end positions. Every iteration shortens the remaining byte list.
 abbrev pub zstd_frame_len {𝓁} : zstd_frame_len-given {𝓁, _}
 zstd_frame_len = record {
-  loop-header = λ now. length now.rest.now + 6 ≤ length now.stream.now;
+  loop-header = λ now. (length now.rest.now + 6 ≤ length now.stream.now) ×
+      ((n : ℕ) → Frame now.stream.now n ↔ Blocks (length now.stream.now) n now.rest.now);
   loop-header-measure = λ now. length now.rest;
+}
+
+-- A valid suffix extends the accumulated prefix to a partition.
+-- If a complete partition exists, it must traverse this prefix.
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+    loop-stream = λ now.
+        (length now.frames ≡ now.for-counter)
+        × ((tail : Slices) → Pieces now.stream.now tail → Pieces now.args.stream.now (now.frames ++ tail))
+        × (Complete now.for-end now.args.stream.now →
+            Complete (now.for-end - now.for-counter) now.stream.now);
 }
