@@ -72,8 +72,13 @@ def verify_pair(root, name, library, machine, mutations):
         expected = {f"//{root.name}/{crate}:{crate}"}
         if library == crate:
             expected.add(package_name + ":" + library + ".tests")
-        if (set(actions) != expected or any(a["errors"] != 1 or a["unresolved_names"] for a in actions.values())
-                or wrong.stderr.count(reason) != len(expected) or "compiler bug:" in wrong.stderr):
+        # A changed wire field can invalidate several branches of one
+        # contract. Match all diagnostics and reject any extra failure.
+        reasons = (reason,) if isinstance(reason, str) else reason
+        if (not reasons or len(set(reasons)) != len(reasons) or set(actions) != expected
+                or any(a["errors"] != len(reasons) or a["unresolved_names"] for a in actions.values())
+                or any(wrong.stderr.count(r) != len(expected) for r in reasons)
+                or "compiler bug:" in wrong.stderr):
             raise RuntimeError(("expected original obligation to reject mutation", reason, wrong.stderr[:3000]))
         print("rejected", file, repr(new), reason, flush=True)
     if build() != good:

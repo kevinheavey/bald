@@ -697,6 +697,19 @@ The validator's XXH64-only feature selection supports a strict executable and up
 
 `--upstream` additionally runs the actual 62 release tests. The [dev dependency](audit/ruzstd_frames/test_dependency.rs) passes the five tests' requests over a local socket pair to the exact locked Rust zstd implementation. The harness compares every encode and decode request and response with Rust. This test-only interoperation, the independent libzstd and libxxhash oracles and the correspondence to the original raw pointers are outside the proof. The original expected-panic test for dirty upper bits fails to panic in release. The checker requires the same failure, with no other differences in outcomes.
 
+### Checked DWARF codec and allocation limits
+
+Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.
+
+```shell
+python3 -B audit/test_dwarf_strict.py
+python3 -B audit/dwarf_strict.py VALIDATOR_PROBE_DIR --pool FULL_REACH_DIR --gdb gdb
+```
+
+[The audit](audit/dwarf_strict.py) builds a strict executable with the complete, unchanged `bald-validate-compression/src/codec.rs` and its own miniz and ruzstd projections. The second strict executable puts the Zstd allocation guard in a separate checked function at the same call site. The [specification](audit/dwarf_strict/specs/Lib.antt) gives the exact decision on arbitrary bytes and limits. It distinguishes a window byte of at most 104 from a single segment with a size field after the dictionary ID. The latter must fit in the remaining destination. The proof includes truncation, little-endian padding, the two-byte bias and absence of overflow. Test magic, checksum, block validity, data production and the caller’s use of this result separately.
+
+The [wire fixtures](audit/dwarf_segments.py) cover all four field widths for both the dictionary ID and the frame content size. They give the validator and input reader identical section bytes. Their policies differ for mismatched sizes and bad checksums. Check all replies against their respective Rust clients, including partially modified storage, metadata, destination guards and ordered diagnostics. The pool trace additionally checks both native entry points, fallback header reads and XXH64 updates. The translated pool uses an unproved runtime client. The broader validator `prepare` path, including `memchr`, stays in [the independent comparison](audit/dwarf.py).
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) gives two results. For valid checksums (all four halves below 65,521) it proves the modular sum formula. For every pair of 32-bit inputs and every 64-bit length it proves the exact bounded reductions and final bitwise packing. The low half gets at most two subtractions, the high half at most three. Either can still exceed 65,535 for arbitrary inputs. Combining `0x0000ffff` with itself and length zero returns `0x0001000c`. Its low sum sets bit 16.

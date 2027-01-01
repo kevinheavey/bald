@@ -1,0 +1,20 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌
+from native.List use length, get_or, take, drop
+from native.Bool use eqb
+from std.Bool use cond
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+-- Window allocation policy only. The decoder checks the magic, the
+-- dictionary ID and the stream itself. A single segment carries no
+-- explicit window descriptor. Its content size bounds the window.
+abbrev pub Allowed : List ℕ → ℕ → Type 0
+Allowed bytes limit =
+    let d = get_or bytes 4 0 in
+    let dict = get_or (0 ∷ 1 ∷ 2 ∷ 4 ∷ []) (d % 4) 0 in
+    let w = 2 ^ (d / 64) in
+    let raw = of_little_endian (take w (drop (5 + dict) bytes)) in
+    (5 ≤ length bytes)
+    × (d / 32 % 2 ≡ 0 → (6 ≤ length bytes × get_or bytes 5 0 ≤ 104))
+    × (d / 32 % 2 ≡ 1 → (5 + dict + w ≤ length bytes × raw + cond (eqb w 2) 256 0 ≤ limit))

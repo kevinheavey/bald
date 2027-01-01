@@ -1,5 +1,6 @@
 """Compare translated compression and its translated scheduler with the Cargo libraries."""
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import subprocess
@@ -30,7 +31,8 @@ def check_library(report, be64=False):
         return result.returncode
 
 
-def run(report, benchmark=False, gdb=None, validator=None, be64=False):
+@contextmanager
+def clients(report, be64=False):
     projection = be64_source if be64 else source
     required, labels, helper = pool.inputs(report)
     directories = (release.CASE, elf32_source.CASE)
@@ -51,13 +53,18 @@ def run(report, benchmark=False, gdb=None, validator=None, be64=False):
         hashes = {n: digest(f) for n, f in apps.items()}
         stamp = tree_hash(root)
         print("binaries", json.dumps(hashes, sort_keys=True), flush=True)
-        shards.exercise(work, programs, encoder, benchmark, gdb, True, validator, callbacks=False)
-        if be64:
-            be64_cases.exercise(work, programs, encoder, gdb)
+        yield work, programs, encoder
         if (hashes != {n: digest(f) for n, f in apps.items()} or tree_hash(root) != stamp
                 or {p: tree_hash(p) for p in directories} != before
                 or projection.sources() != (original, direct, guest) or pool.inputs(report) != (required, labels, helper)):
             raise ValueError("changed inputs during compression comparison")
+
+
+def run(report, benchmark=False, gdb=None, validator=None, be64=False):
+    with clients(report, be64) as (work, programs, encoder):
+        shards.exercise(work, programs, encoder, benchmark, gdb, True, validator, callbacks=False)
+        if be64:
+            be64_cases.exercise(work, programs, encoder, gdb)
     print("matched original Cargo, focused Rust and unproved translated pool twice", flush=True)
 
 

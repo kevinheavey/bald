@@ -20,8 +20,8 @@ def raw_proof(labels):
     print("raw buffer conversions and !: Debug test failures", actions, flush=True)
 
 
-def rustc(expected):
-    args, selected, _ = native_release.build(["miniz_oxide"], ["adler2", "miniz_oxide"], expected=expected)
+def rustc(expected, request="miniz_oxide"):
+    args, selected, _ = native_release.build([request], ["adler2", "miniz_oxide"], expected=expected)
     if (args[1] != "--edition=2024" or selected["miniz_oxide"]["target"]["edition"] != "2021"
             or args[-4::2] != ["--extern", "--extern"] or not args[-3].startswith("adler2=")):
         raise ValueError("review miniz release graph")
@@ -29,8 +29,8 @@ def rustc(expected):
     return [args[0], "--edition=2021", *args[2:-2], "--crate-name", "miniz_oxide", *cfg], selected
 
 
-def rust_tests(work, root, expected):
-    args, selected = rustc(expected)
+def rust_tests(work, root, expected, request="miniz_oxide"):
+    args, selected = rustc(expected, request)
     controls = []
     for name, source in (("upstream", selected["miniz_oxide"]["target"]["src_path"]),
                          ("projected", root / "lib.rs")):

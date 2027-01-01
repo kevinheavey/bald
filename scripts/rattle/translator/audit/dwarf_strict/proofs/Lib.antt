@@ -1,0 +1,96 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.dwindow.crate.needs as needs
+from RattleGenerated.Prelude use bit_and, inl, inr
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from native.Bits use bit_and-two-pow-sub-one, bit_and-two-pow, test_bit_def
+from native.List use length, lengths, get_elem?, get_elem?-eq-get_or, get_or, get_or-drop, take, drop,
+    drop-drop, drop-take, drop-replicate, replicate
+from native.Nat use pow-le-pow_right
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
+
+-- The size bytes occupy the low end of a zero-filled eight-byte array.
+zeros : (n : ℕ) → of_little_endian (replicate n 0) ≡ 0
+unfolding replicate
+zeros zero = refl
+zeros (suc n) = grind (zeros n)
+
+padded : (xs : List ℕ) (n : ℕ) → of_little_endian (xs ++ replicate n 0) ≡ of_little_endian xs
+padded [] n = zeros n
+padded (a ∷ t) n = grind (padded t n)
+
+-- Only two-byte sizes receive a bias. Establish a bound before adding 256.
+pair : (xs : List ℕ) → length xs ≡ 2 →
+    ((i b : ℕ) → get_elem? xs i ≡ some b → b < 256) → of_little_endian xs < 65536
+pair [] len small = grind
+pair (a ∷ []) len small = grind
+pair (a ∷ b ∷ []) _ small = grind (small 0 a refl, small 1 b refl)
+pair (a ∷ b ∷ c ∷ t) len small = grind
+
+pub permits-add-then-descriptor-ne0-allowed {𝓁} : needs.permits-add-then-descriptor-ne0-allowed-goal {𝓁}
+permits-add-then-descriptor-ne0-allowed k =
+    let w = k.width.result in
+    let bytes = k.in-Some-get.field-0.now in
+    let size : length bytes ≡ w = grind lengths in
+    let raw : k.from_le_bytes.result ≡ of_little_endian bytes =
+        grind (drop-replicate {A = ℕ} w 8 0, padded bytes (8 - w)) in
+    let small : w ≡ 2 → k.from_le_bytes.result < 65536 =
+        λ eq. grind (pair bytes grind k.ranges-size.size-items) in
+    grind
+
+-- Read bit 5, bits 0–1 and bits 6–7 using arithmetic on the descriptor.
+flags : (d : ℕ) → d < 256 →
+    (bit_and d 32 ≡ (d / 32 % 2) * 32) × (bit_and d 3 ≡ d % 4) × (2 ^ (d / 64) ≤ 8)
+flags d h =
+    grind (bit_and-two-pow 5 d, test_bit_def d 5, bit_and-two-pow-sub-one 2 d,
+           pow-le-pow_right {n = 2} omega {i = d / 64} {j = 3} omega)
+
+pub permits-returns-else-get-clause-accepts {𝓁} : needs.permits-returns-else-get-clause-accepts-goal {𝓁}
+permits-returns-else-get-clause-accepts k =
+    let bytes = k.args.stream.now in
+    let d = k.in-Some.field-0.0.now in
+    let shape = flags d grind in
+    grind (lengths, get_elem?-eq-get_or, get_or-drop 4 bytes 0 0, drop-drop 1 4 bytes)
+
+pub permits-returns-then-is_none_or-clause-accepts {𝓁} : needs.permits-returns-then-is_none_or-clause-accepts-goal {𝓁}
+permits-returns-then-is_none_or-clause-accepts k =
+    let bytes = k.args.stream.now in
+    let d = k.in-Some.field-0.0.now in
+    let shape = flags d grind in
+    grind (lengths, get_elem?-eq-get_or, get_or-drop 4 bytes 0 0, drop-drop 1 4 bytes, get_or-drop 5 bytes 0 0)
+
+pub permits-returns-then-add-truncating_cast-clause-accepts {𝓁} :
+    needs.permits-returns-then-add-truncating_cast-clause-accepts-goal {𝓁}
+permits-returns-then-add-truncating_cast-clause-accepts k =
+    let xs = k.args.stream.now in
+    let d = k.in-Some.field-0.0.now in
+    let shape = flags d grind in
+    let w = k.width.result in
+    let pos = k.element-value.value in
+    let bytes = k.in-Some-get.field-0.now in
+    let raw : k.from_le_bytes.result ≡ of_little_endian bytes =
+        grind (drop-replicate {A = ℕ} w 8 0, padded bytes (8 - w)) in
+    grind (lengths, get_elem?-eq-get_or, get_or-drop 4 xs 0 0, drop-drop 1 4 xs,
+           drop-take pos (pos + w) (drop 5 xs), drop-drop pos 5 xs)
+
+pub permits-returns-clause-accepts {𝓁} : needs.permits-returns-clause-accepts-goal {𝓁}
+permits-returns-clause-accepts k =
+    let xs = k.args.stream.now in
+    let d = k.in-Some.field-0.0.now in
+    let shape = flags d grind in
+    elim k.if-descriptor-ne0.branch [
+      | inl way ↦
+        let w = way.width.result in
+        let pos = way.element-value.value in
+        let bytes = way.in-Some-get.field-0.now in
+        let raw : way.from_le_bytes.result ≡ of_little_endian bytes =
+            grind (drop-replicate {A = ℕ} w 8 0, padded bytes (8 - w)) in
+        grind (lengths, get_elem?-eq-get_or, get_or-drop 4 xs 0 0, drop-drop 1 4 xs,
+               drop-take pos (pos + w) (drop 5 xs), drop-drop pos 5 xs)
+      | inr way ↦
+        grind (lengths, get_elem?-eq-get_or, get_or-drop 4 xs 0 0, drop-drop 1 4 xs, get_or-drop 5 xs 0 0)
+    ]

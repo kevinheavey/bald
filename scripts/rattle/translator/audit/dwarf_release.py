@@ -114,11 +114,14 @@ def select(report):
     return labels | {"rt_cpu": detector, "rt_simd": vector}, needed
 
 
-def controls(work, needed, original, focused):
+def controls(work, needed, original, focused, bounded=None):
     flags, _, libraries = native_release.build([ROOT_CRATE], NAMES, expected=needed)
     stamp = {p: digest(p) for p in libraries}
     programs = {}
-    for name, code in (("cargo", original), ("rust_input", focused)):
+    clients = [("cargo", original), ("rust_input", focused)]
+    if bounded is not None:
+        clients.append(("rust_bounded", bounded))
+    for name, code in clients:
         path = work / name
         subprocess.run([*flags, "--cap-lints=allow", "-", "-o", path], input=code.encode(), check=True)
         programs[name] = path
