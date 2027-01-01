@@ -454,6 +454,7 @@ fn capture_graph(
     let mut records = BTreeMap::new();
     let mut artifacts = BTreeMap::new();
     let mut metadata = vec![];
+    let mut scripts = vec![];
     let mut tested = 0;
     for row in std::str::from_utf8(&checked)?.lines() {
         let a: Value = serde_json::from_str(row)?;
@@ -464,6 +465,10 @@ fn capture_graph(
                     .all(|k| a[k].as_array().is_some_and(Vec::is_empty)),
                 "supplemental feature changed test crate build directives"
             );
+        }
+        if a["reason"] == "build-script-executed" {
+            scripts.push(a);
+            continue;
         }
         if a["reason"] != "compiler-artifact" {
             continue;
@@ -554,7 +559,7 @@ fn capture_graph(
             "metadata_sha256":digest(path)?}));
         provider = Some(path.clone());
     }
-    let mut builder = shared::Builder::new(p, selected, &regular, &meta, graph, &metadata)?;
+    let mut builder = shared::Builder::new(p, selected, &regular, &meta, graph, &metadata, &scripts)?;
     for (&name, u) in &wanted {
         if let Some(key) = regular.iter().find(|key| selected[*key].package_id == u["pkg_id"]) {
             let library = &selected[key];

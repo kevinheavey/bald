@@ -6,6 +6,8 @@ use super::*;
 use crate::{emit, reports::digest_bytes, resolve::configure_cargo};
 use std::{cell::RefCell, fs, rc::Rc};
 
+mod generated;
+
 pub(super) struct Helper {
     package: Package,
     id: String,
@@ -15,6 +17,7 @@ pub(super) struct Helper {
     private: BTreeMap<String, PathBuf>,
     source: String,
     manifest: String,
+    generated: Option<generated::Inputs>,
     folder: Rc<tempfile::TempDir>,
     built: RefCell<BTreeMap<PathBuf, String>>,
 }
@@ -32,6 +35,7 @@ impl Helper {
             && checked.features == selected.features
             && checked.cargo_env == selected.cargo_env
             && checked.src == selected.src
+            && self.generated.as_ref().map_or_else(|| selected.script.is_none(), |inputs| inputs.matches(selected))
             && ["debug_assertions", "overflow_checks", "panic", "name", "opt_level"]
                 .iter()
                 .all(|k| checked.profile[*k] == selected.profile[*k])
@@ -52,6 +56,9 @@ impl Helper {
             self.manifest == digest(&self.package.src.parent().unwrap().join("Cargo.toml"))?,
             "changed shared helper manifest"
         );
+        if let Some(inputs) = &self.generated {
+            ensure!(inputs.matches(&self.package), "changed shared helper build inputs for {}", self.id);
+        }
         for child in self.children.values() {
             child.verify()?;
         }
@@ -66,10 +73,12 @@ impl Helper {
             self.private.iter().map(|(name, path)| Ok((name, digest(path)?))).collect::<Result<BTreeMap<_, _>>>()?;
         let nested =
             self.children.iter().map(|(alias, h)| Ok((alias, h.evidence()?))).collect::<Result<BTreeMap<_, _>>>()?;
-        Ok(
-            json!({"regular":self.shared,"inherited":self.inherited,"other_metadata":private,"source_sha256":self.source,
-        "manifest_sha256":self.manifest,"package_id":self.package.package_id,"features":self.package.features,"nested":nested}),
-        )
+        let mut evidence = json!({"regular":self.shared,"inherited":self.inherited,"other_metadata":private,"source_sha256":self.source,
+        "manifest_sha256":self.manifest,"package_id":self.package.package_id,"features":self.package.features,"nested":nested});
+        if let Some(inputs) = &self.generated {
+            evidence["generated"] = inputs.evidence();
+        }
+        Ok(evidence)
     }
 
     pub fn metadata(&self, client: &Command, dirs: &BTreeSet<PathBuf>) -> Result<PathBuf> {
@@ -168,6 +177,7 @@ pub(super) struct Builder<'a> {
     meta: &'a Value,
     units: &'a [Value],
     artifacts: &'a [(Value, PathBuf)],
+    scripts: &'a [Value],
     folder: Rc<tempfile::TempDir>,
     cache: BTreeMap<usize, Option<Rc<Helper>>>,
     visiting: BTreeSet<usize>,
@@ -180,6 +190,7 @@ impl<'a> Builder<'a> {
         meta: &'a Value,
         cargo: &'a Value,
         artifacts: &'a [(Value, PathBuf)],
+        scripts: &'a [Value],
     ) -> Result<Self> {
         Ok(Self {
             p,
@@ -188,6 +199,7 @@ impl<'a> Builder<'a> {
             meta,
             units: array(&cargo["units"])?,
             artifacts,
+            scripts,
             folder: Rc::new(tempfile::tempdir()?),
             cache: Default::default(),
             visiting: Default::default(),
@@ -221,11 +233,14 @@ impl<'a> Builder<'a> {
         let mut inherited = BTreeMap::new();
         let mut children = BTreeMap::new();
         let mut others = vec![];
+        let mut script = None;
         for edge in array(&unit["dependencies"])? {
             let ix = usize::try_from(edge["index"].as_u64().context("missing helper edge")?)?;
             let dep = units.get(ix).context("invalid helper edge")?;
             let alias = text(&edge["extern_crate_name"])?;
-            if let Some(normal) = self.regular.iter().find(|key| dep["pkg_id"] == graph[*key].package_id) {
+            if dep["mode"] == "run-custom-build" {
+                ensure!(script.replace(dep).is_none(), "multiple shared helper build scripts");
+            } else if let Some(normal) = self.regular.iter().find(|key| dep["pkg_id"] == graph[*key].package_id) {
                 let selected = &graph[normal];
                 let scope = if p.deps.contains(normal) { &mut shared } else { &mut inherited };
                 ensure!(
@@ -277,7 +292,7 @@ impl<'a> Builder<'a> {
             "nonstandard workspace helper"
         );
         let source = emit::hash(&src)?;
-        let package = Package {
+        let mut package = Package {
             package_id: text(&unit["pkg_id"])?.to_owned(),
             edition: text(&unit["target"]["edition"])?.into(),
             features: serde_json::from_value(unit["features"].clone())?,
@@ -291,6 +306,7 @@ impl<'a> Builder<'a> {
             src,
             ..Default::default()
         };
+        let generated = script.map(|run| generated::attach(self, &mut package, run)).transpose()?;
         let manifest = digest(&manifest.join("Cargo.toml"))?;
         Ok(Some(Helper {
             package,
@@ -301,6 +317,7 @@ impl<'a> Builder<'a> {
             private,
             source,
             manifest,
+            generated,
             folder: self.folder.clone(),
             built: RefCell::default(),
         }))
