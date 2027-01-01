@@ -24,6 +24,28 @@ pub(super) struct DenseRoutes {
     targets: Vec<u64>,
 }
 
+type Redirect = (u64, u64);
+
+/// A worker owns a contiguous range of rows. Most adjacent branches
+/// belong to the same worker. Keep those slices in input order so the
+/// last redirect still wins when two entries name the same site.
+fn partition(chunk: &[Redirect], base: u64, block_bytes: u64, blocks: usize) -> Vec<Vec<&[Redirect]>> {
+    let mut buckets = vec![Vec::new(); blocks];
+    let mut start = 0;
+    let mut block = ((chunk[0].0 - base) / block_bytes) as usize;
+    let mut first = base + block as u64 * block_bytes;
+    for (i, &(site, _)) in chunk.iter().enumerate().skip(1) {
+        if site < first || site - first >= block_bytes {
+            buckets[block].push(&chunk[start..i]);
+            start = i;
+            block = ((site - base) / block_bytes) as usize;
+            first = base + block as u64 * block_bytes;
+        }
+    }
+    buckets[block].push(&chunk[start..]);
+    buckets
+}
+
 impl DenseRoutes {
     pub(super) fn from_parts<P: AsRef<[(u64, u64)]> + Sync>(par: &bald_par::Par, parts: &[P]) -> Option<Self> {
         let len: usize = parts.iter().map(|part| part.as_ref().len()).sum();
@@ -58,21 +80,12 @@ impl DenseRoutes {
         let blocks = row_len.div_ceil(span);
         // Whole rows have one owner; chunks retain their original order so
         // the final occurrence of a duplicate site supplies its destination.
-        let buckets: Vec<Vec<Vec<(u64, u64)>>> = par
-            .iter(&chunks)
-            .map(|chunk| {
-                let mut buckets = vec![Vec::new(); blocks];
-                for &(site, target) in *chunk {
-                    let row = ((site - base) / 768) as usize;
-                    buckets[row / span].push((site, target));
-                }
-                buckets
-            })
-            .collect();
-        let mut rows = vec![RankRow::default(); row_len];
+        let block_bytes = span as u64 * 768;
+        let buckets: Vec<_> = par.iter(&chunks).map(|chunk| partition(chunk, base, block_bytes, blocks)).collect();
+        let mut rows: Vec<RankRow> = par.into_iter(0..row_len).map(|_| RankRow::default()).collect();
         par.chunks_mut(&mut rows, span).enumerate().for_each(|(block, rows)| {
             for chunk in &buckets {
-                for &(site, _) in &chunk[block] {
+                for &(site, _) in chunk[block].iter().copied().flatten() {
                     let index = (site - base) / 4;
                     let word = (index / 64) as usize;
                     rows[word / 3 - block * span].words[word % 3] |= 1 << (index % 64);
@@ -122,7 +135,7 @@ impl DenseRoutes {
         par.into_iter(slots).enumerate().for_each(|(block, targets)| {
             let rank_base = rows[block * span].start;
             for chunk in &buckets {
-                for &(site, target) in &chunk[block] {
+                for &(site, target) in chunk[block].iter().copied().flatten() {
                     let index = (site - base) / 4;
                     let word = (index / 64) as usize;
                     let rank = rows[word / 3].rank(word % 3, 1 << (index % 64));
@@ -179,6 +192,26 @@ impl DenseRoutes {
 #[cfg(test)]
 mod tests {
     use super::DenseRoutes;
+
+    #[test]
+    fn visits_repeated_ranges_in_order() {
+        let start = u64::MAX - 3071;
+        let entries = [
+            (start + 1536, 77),
+            (start + 2300, 76),
+            (start + 768, 16),
+            (start + 1536, 78),
+            (start, 42),
+            (start + 764, 140),
+            (u64::MAX - 3, 73),
+            (start + 768, 17),
+        ];
+        let ranges = super::partition(&entries, start, 768, 4);
+        assert_eq!(ranges[0], [&entries[4..6]]);
+        assert_eq!(ranges[1], [&entries[2..3], &entries[7..8]]);
+        assert_eq!(ranges[2], [&entries[..2], &entries[3..4]]);
+        assert_eq!(ranges[3], [&entries[6..7]]);
+    }
 
     #[test]
     fn one_row_per_four_routes_includes_holes_and_repeated_sites() {
