@@ -4,6 +4,7 @@ use std::process::Command;
 
 mod element_ids;
 mod generic;
+mod locations;
 
 const LIB: &str = r#"#![deny(unused_imports)]
 use std::ops::{Index as Select,IndexMut as Update};

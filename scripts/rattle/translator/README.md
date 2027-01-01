@@ -483,6 +483,13 @@ This matters when the slice starts at an offset or the method has effects.
 The [shifted view test](src/slice_output/tests/generic.rs) checks the
 receiver, index and view in order, including a write through a subrange.
 
+An importing crate can have a separate `#[track_caller]` function.
+When all index accessors come from dependencies, the translator can
+compare [resolved locations](src/script/locations.rs) on the original
+and staged Rust source. It checks both build configurations. Tracked
+declarations must stay intact and at the same position. A moved call
+through an alias also fails, even if only tests contain the call.
+
 ## Equalities for fixed array storage
 
 The [compiler adapter](compiler/array_projection.rs) finds bounds such as
