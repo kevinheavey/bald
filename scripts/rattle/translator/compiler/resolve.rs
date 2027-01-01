@@ -39,6 +39,7 @@ mod box_slice;
 mod buffers;
 mod bulk;
 mod byte_calls;
+mod byte_clone;
 mod byte_steps;
 mod byte_strings;
 mod byte_view;
