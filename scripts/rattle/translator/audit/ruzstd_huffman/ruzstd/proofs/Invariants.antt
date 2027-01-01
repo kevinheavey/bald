@@ -1,0 +1,32 @@
+from native.List use length
+from Prim.Native.Nat use ◌%◌
+from RattleIntegers.Integer use pos as int_of_nat
+from Rattle.ruzstd.specs use ZeroPrefix, Pairs, PackedWeights, ReverseWindow, cursor, SafeRow, SafeRows
+
+abbrev pub huff0-huff0_decoder-impl-HuffmanTable-read_weights {𝓁} :
+    given.huff0-huff0_decoder-impl-HuffmanTable-read_weights-given {𝓁, _}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights = record {
+    loop-val = λ k.
+        let b = k.br in let i = magnitude k.skipped_bits in
+        k.skipped_bits ≡ int_of_nat i × i ≤ 8
+        × b.source ≡ k.compressed_weights × b.extra_bits ≤ 64 * i
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × cursor b.source.now b.index b.bits_consumed b.extra_bits ≡ i
+        × ZeroPrefix b.source.now i;
+    loop-val-measure = λ k. 9 - magnitude k.skipped_bits;
+    loop-br = λ k.
+        let b = k.br in let t = k.dec1.table.now in let n = length t.decode in
+        let j = length k.weights_out.old in
+        8 * length k.args.source.now < address_space k.target →
+        j ≤ 255 × j % 2 ≡ 0 × b.source ≡ k.compressed_weights × b.extra_bits ≤ 704 + 64 * j
+        × ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        × n ≤ 512 × k.dec1.table ≡ k.dec2.table × SafeRows t.decode
+        × SafeRow n k.dec1.state × SafeRow n k.dec2.state
+        × k.dec1.table.now ≡ k.self.old.fse_table
+        × Pairs b.source.now t.decode t.accuracy_log k.weights_out.old k.dec1.state k.dec2.state
+            (cursor b.source.now b.index b.bits_consumed b.extra_bits);
+    loop-br-measure = λ k. 256 - length k.weights_out;
+    loop-idx = λ k.
+        length k.self.old.weights ≡ k.num_weights × k.bits_read ≡ 8 + 4 * k.idx
+        × PackedWeights k.weights_raw.now k.self.old.weights k.idx;
+}

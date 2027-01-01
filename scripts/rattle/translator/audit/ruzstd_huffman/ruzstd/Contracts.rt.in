@@ -1,0 +1,148 @@
+// highest_bit_set
+    total_if { 0 < x }
+    panics_only_if { x ≡ 0 }
+    ensures { result ≡ specs.high x × 0 < result × result ≤ 32 }
+
+// new:table
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result.state ≡ 0 × result.table ≡ table }
+
+// decode_symbol
+        total_if { self.old.state < length self.old.table.now.decode }
+        panics_only_if { length self.old.table.now.decode ≤ self.old.state }
+        ensures {
+            self.new ≡ self.old × (self.old.state < length self.old.table.now.decode → result ≡ (specs.literal self.old.table.now.decode self.old.state).symbol)
+        }
+
+// new:()
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            length result.decode ≡ 0 × length result.weights ≡ 0 × result.max_num_bits ≡ 0
+            × length result.bits ≡ 0 × length result.bit_ranks ≡ 0 × length result.rank_indexes ≡ 0
+            × result.fse_table.max_symbol ≡ 255 × result.fse_table.accuracy_log ≡ 0
+            × length result.fse_table.decode ≡ 0 × length result.fse_table.symbol_counter ≡ 0
+            × length result.fse_table.symbol_probabilities ≡ 0
+        }
+
+// reset
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            let t = self.new in
+            length t.decode ≡ 0 × length t.weights ≡ 0 × t.max_num_bits ≡ 0
+            × length t.bits ≡ 0 × length t.bit_ranks ≡ 0 × length t.rank_indexes ≡ 0
+            × t.fse_table.max_symbol ≡ self.old.fse_table.max_symbol × t.fse_table.accuracy_log ≡ 0
+            × length t.fse_table.decode ≡ 0 × length t.fse_table.symbol_counter ≡ 0
+            × length t.fse_table.symbol_probabilities ≡ 0
+        }
+
+// reinit_from
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            let t = self.new in let o = other.now in
+            t.decode ≡ o.decode × t.weights ≡ o.weights × t.max_num_bits ≡ o.max_num_bits
+            × t.bits ≡ o.bits × length t.bit_ranks ≡ 0 × t.rank_indexes ≡ o.rank_indexes
+            × t.fse_table.max_symbol ≡ self.old.fse_table.max_symbol × t.fse_table.accuracy_log ≡ o.fse_table.accuracy_log
+            × t.fse_table.decode ≡ o.fse_table.decode × t.fse_table.symbol_counter ≡ o.fse_table.symbol_counter
+            × t.fse_table.symbol_probabilities ≡ o.fse_table.symbol_probabilities
+        }
+
+// init_state
+        total_if {
+            let b = br.old in self.old.table.now.max_num_bits ≤ 11 × b.extra_bits + 64 < 2 ^ usize_bits
+            × specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        }
+        panics_only_if {
+            let b = br.old in self.old.table.now.max_num_bits ≤ 11 → b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container → ⊥
+        }
+        ensures table { self.new.table ≡ self.old.table }
+        ensures start {
+            let b = br.old in let n = self.old.table.now.max_num_bits in
+            n ≤ 11 → b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container →
+            let i = specs.cursor b.source.now b.index b.bits_consumed b.extra_bits in let v = br.new in
+            result ≡ n × self.new.state < 2 ^ n × self.new.state ≡ specs.decode_bits b.source.now i n
+            × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
+            × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
+            × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+        }
+
+// next_state
+        total_if {
+            let b = br.old in let t = self.old.table.now in let m = t.max_num_bits in
+            let a = self.old.state in let n = (specs.literal t.decode a).num_bits in
+            a < length t.decode × n ≤ m × m ≤ 11 × length t.decode ≡ 2 ^ m × b.extra_bits + 64 < 2 ^ usize_bits
+            × specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container
+        }
+        panics_only_if {
+            let b = br.old in let t = self.old.table.now in let m = t.max_num_bits in
+            let a = self.old.state in let n = (specs.literal t.decode a).num_bits in
+            a < length t.decode → n ≤ m → m ≤ 11 → length t.decode ≡ 2 ^ m → b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container → ⊥
+        }
+        ensures table { self.new.table ≡ self.old.table }
+        ensures advance {
+            let b = br.old in let t = self.old.table.now in let m = t.max_num_bits in
+            let a = self.old.state in let n = (specs.literal t.decode a).num_bits in
+            a < length t.decode → n ≤ m → m ≤ 11 → length t.decode ≡ 2 ^ m → b.extra_bits + 64 < 2 ^ usize_bits →
+            specs.ReverseWindow b.source.now b.index b.bits_consumed b.extra_bits b.bit_container →
+            let i = specs.cursor b.source.now b.index b.bits_consumed b.extra_bits in let v = br.new in
+            result ≡ n × self.new.state < length t.decode
+            × self.new.state ≡ (a * 2 ^ n + specs.decode_bits b.source.now i n) % 2 ^ m
+            × v.source ≡ b.source × v.extra_bits ≤ b.extra_bits + 64
+            × specs.ReverseWindow v.source.now v.index v.bits_consumed v.extra_bits v.bit_container
+            × specs.cursor v.source.now v.index v.bits_consumed v.extra_bits ≡ i + n
+        }
+
+// read_weights
+        total_if { 8 * length source.now < 2 ^ usize_bits }
+        panics_only_if { 8 * length source.now < 2 ^ usize_bits → ⊥ }
+        ensures unchanged {
+            self.new.decode ≡ self.old.decode × self.new.bits ≡ self.old.bits
+            × self.new.max_num_bits ≡ self.old.max_num_bits
+            × self.new.rank_indexes ≡ self.old.rank_indexes × self.new.bit_ranks ≡ self.old.bit_ranks
+            × self.new.fse_table.max_symbol ≡ self.old.fse_table.max_symbol
+        }
+        ensures size {
+            8 * length source.now < 2 ^ usize_bits →
+            (used : ℕ) → result ≡ Ok used →
+            0 < length self.new.weights × length self.new.weights ≤ 257 × 0 < used × used ≤ length source.now
+        }
+        ensures empty {
+            length source.now ≡ 0 →
+            self.new ≡ self.old × result ≡ Err types.decoding-errors-HuffmanTableError.SourceIsEmpty
+        }
+        ensures direct {
+            let header = get_or source.now 0 0 in
+            0 < length source.now → 128 ≤ header →
+            let n = header - 127 in let got = length source.now - 1 in let need = (n + 1) / 2 in
+            self.new.fse_table ≡ self.old.fse_table × length self.new.weights ≡ n
+            × (got < need → result ≡ Err (types.decoding-errors-HuffmanTableError.NotEnoughBytesInSource got need)
+               × self.new.weights ≡ specs.ResizeWeights self.old.weights n)
+            × (need ≤ got → result ≡ Ok (1 + need) × specs.PackedWeights (drop 1 source.now) self.new.weights n)
+        }
+        ensures compressed {
+            let header = get_or source.now 0 0 in
+            0 < length source.now → header ≤ 127 →
+            let got_bytes = length source.now - 1 in let expected_bytes = header in
+            (got_bytes < header → self.new ≡ self.old × result ≡ Err
+                (types.decoding-errors-HuffmanTableError.NotEnoughBytesForWeights got_bytes expected_bytes))
+            × ((n : ℕ) → result ≡ Ok n → n ≡ header + 1 × 2 ≤ length self.new.weights)
+        }
+        ensures sequence {
+            let h = get_or source.now 0 0 in
+            8 * length source.now < 2 ^ usize_bits → 0 < length source.now → h ≤ 127 →
+            (used : ℕ) → result ≡ Ok used →
+            specs.WeightsWire (drop 1 source.now) h self.new.fse_table self.new.weights
+        }
+        ensures failure {
+            let h = get_or source.now 0 0 in
+            8 * length source.now < 2 ^ usize_bits → 0 < length source.now → h ≤ 127 →
+            h < length source.now → (e : _) → result ≡ Err e →
+            specs.WeightError (drop 1 source.now) h self.old.fse_table self.old.weights
+                self.new.fse_table self.new.weights e
+        }

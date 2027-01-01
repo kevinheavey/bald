@@ -1,0 +1,229 @@
+use Rattle.ruzstd.types as weight_types
+from Rattle.ruzstd.specs use WeightError, TableFailure, TableDescription, failed_table, too_long, no_marker, limit_hit
+from Rattle.ruzstd.specs use WeightEnd, first_done, second_done
+from Rattle.ruzstd.specs use Marker, Pairs, open_pair, more_pair, AfterSymbol
+from Rattle.ruzstd.specs use PackedWeights
+from Prim.Native.Nat use bit_and, bit_or
+from native.Bits use mul-two-pow-bit_or, bit_or-mod-two-pow, bit_and-two-pow-sub-one
+from native.Nat use mul-le-mul, mod-eq_of_lt
+
+-- Both shift amounts and the state fit in the two low eleven-bit windows.
+huff_roll : (a d m n : ℕ) → a < 2 ^ m → d < 2 ^ n → n ≤ m → m ≤ 11 →
+    let r = bit_or (bit_and (a * 2 ^ n % 2 ^ 64) (2 ^ m - 1)) d in
+    r ≡ (a * 2 ^ n + d) % 2 ^ m × r < 2 ^ m
+huff_roll a d m n at got low high =
+    let fits = two-pow-le-two-pow n m low in
+    let small = two-pow-le-two-pow m 11 high in
+    let a_size : a ≤ 2048 = grind in
+    let n_size : 2 ^ n ≤ 2048 = grind in
+    let shifted : a * 2 ^ n < 2 ^ 64 = grind (mul-le-mul a_size n_size) in
+    let restored = mod-eq_of_lt shifted in
+    let short : d < 2 ^ m = grind in
+    grind (bit_and-two-pow-sub-one m (a * 2 ^ n), bit_or-mod-two-pow m (a * 2 ^ n) d,
+           mul-two-pow-bit_or n a d got, mod-eq_of_lt short, mod-lt (a * 2 ^ n + d) (two-pow-pos m))
+
+pub huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-ends {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-ends-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-ends k ok =
+    let a = k.args.self.old.state in
+    let t = k.args.self.old.table.now in
+    let row = get_elem?-eq-get_or t.decode (record { symbol = 0; num_bits = 0; }) {n = a} grind in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-get_bits-new_bits-allowed k bad ok =
+    let a = k.args.self.old.state in
+    let t = k.args.self.old.table.now in
+    let row = get_elem?-eq-get_or t.decode (record { symbol = 0; num_bits = 0; }) {n = a} grind in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-shl-state-allowed {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-shl-state-allowed-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-shl-state-allowed k bad ok =
+    let a = k.args.self.old.state in
+    let t = k.args.self.old.table.now in
+    let row = get_elem?-eq-get_or t.decode (record { symbol = 0; num_bits = 0; }) {n = a} grind in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-returns-clause-advance {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-returns-clause-advance-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanDecoder-t-next_state-returns-clause-advance k at low high len room valid =
+    let a = k.args.self.old.state in
+    let t = k.args.self.old.table.now in
+    let row = get_elem?-eq-get_or t.decode (record { symbol = 0; num_bits = 0; }) {n = a} grind in
+    let d = k.get_bits-new_bits.result in
+    let n = k.element-value.value.num_bits in
+    let moved = huff_roll a d t.max_num_bits n grind grind grind high in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanDecoder-t-decode_symbol-returns {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanDecoder-t-decode_symbol-returns-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanDecoder-t-decode_symbol-returns k =
+    let s = k.args.self.old in
+    (k.end-self, λ inside. grind (get_elem?-eq-get_or s.table.now.decode (record { symbol = 0; num_bits = 0; }) {n = s.state} inside, default_tactic))
+
+put_nibble : (xs ws : List ℕ) (i w : ℕ) → i < length ws → PackedWeights xs ws i →
+    (i % 2 ≡ 0 → w ≡ get_or xs (i / 2) 0 / 16) →
+    (i % 2 ≡ 1 → w ≡ get_or xs (i / 2) 0 % 16) →
+    PackedWeights xs (set ws i w) (suc i)
+put_nibble xs ws i w lt prior even odd j through =
+    grind (prior j, get_or-set-ne, get_or-set_same)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-idx-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-idx-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-idx-preserved k =
+    let xs = k.checked_subslice-weights_raw.result.now in
+    let ws = k.loop-idx.self-weights in
+    let i = k.loop-idx.idx in
+    let next : (i + 1) % (2 ^ 8) ≡ suc i = grind in
+    let byte = get_elem?-eq-get_or xs 0 {n = i / 2} grind in
+    elim k.if-rem-eq0.branch [
+      | inl even ↦
+        let stored = put_nibble xs ws i (even.element-weights_raw.value / 16) grind grind grind grind in
+        grind (default_tactic)
+      | inr odd ↦
+        let stored = put_nibble xs ws i (odd.element-weights_raw.value % 16) grind grind grind grind in
+        grind (default_tactic, bit_and-two-pow-sub-one 4 odd.element-weights_raw.value)
+    ]
+
+actual_row : (ds : List Row) (i : ℕ) (v d : Row) →
+    i < length ds → v ≡ get_or ds i d → v ≡ entry_at ds i
+actual_row ds i v d inside same =
+    grind (get_elem?-eq-get_or ds d {n = i} inside,
+           get_elem?-eq-get_or ds (record { symbol = 0; num_bits = 0; base_line = 0; }) {n = i} inside)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-init {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-init-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-init k fit =
+    let t = k.borrow-build_decoder.new in
+    let l = t.accuracy_log in let ds = t.decode in
+    let a = k.borrow-init_state-then-header-le127.new.state in
+    let b = k.borrow-init_state-then-header-le127-3.new.state in
+    let i = magnitude k.skipped_bits.result in
+    let xs = k.checked_subslice-compressed_weights-then-header-le127.result.now in
+    let stop : Marker xs i = grind (default_tactic) in
+    let first = actual_row ds (decode_bits xs i l) a k.new-dec1.result.state
+        (grind (default_tactic)) (grind (default_tactic)) in
+    let second = actual_row ds (decode_bits xs (i + l) l) b k.new-dec2.result.state
+        (grind (default_tactic)) (grind (default_tactic)) in
+    let ready : Pairs xs ds l [] a b (i + l + l) = open_pair i a b stop first second in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-preserved {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-preserved-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-loop-br-preserved k fit =
+    let t = k.loop-br.dec1.table.now in let ds = t.decode in
+    let ws = k.loop-br.weights_out in
+    let br = k.loop-br.br in let xs = br.source.now in
+    let i = cursor xs br.index br.bits_consumed br.extra_bits in
+    let a = k.loop-br.dec1.state in let b = k.loop-br.dec2.state in
+    let x = k.borrow-update_state-then-header-le127.new.state in
+    let y = k.borrow-update_state-then-header-le127-3.new.state in
+    let prior : Pairs xs ds t.accuracy_log ws a b i = grind in
+    let trace = more_pair ws a b i x y prior grind
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-clause-sequence {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-clause-sequence-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-clause-sequence k fit nonempty small used success =
+    let header = get_elem?-eq-get_or k.args.source.now 0 {n = 0} nonempty in
+    elim k.after-if-header-ge0.branch [
+      | inl r ↦
+        let t = r.borrow-build_decoder.new in let ds = t.decode in let l = t.accuracy_log in
+        let bytes = r.in_ok-bytes_used_by_fse_header.field-0 in
+        let ready = r.build_decoder-bytes_used_by_fse_header.ensures.ready grind (grind (default_tactic))
+            bytes r.in_ok-bytes_used_by_fse_header.is in
+        let ws = r.loop-br.weights_out in
+        let br = r.loop-br.br in let xs = br.source.now in
+        let i = cursor xs br.index br.bits_consumed br.extra_bits in
+        let a = r.loop-br.dec1.state in let b = r.loop-br.dec2.state in
+        let x = r.borrow-update_state-then-header-le127.new.state in
+        let prior : Pairs xs ds l ws a b i = grind (default_tactic) in
+        let ended : WeightEnd xs ds l r.borrow-weights_out.new =
+            elim r.after-loop-br.branch [
+              | inl first ↦
+                let done = first_done ws a b i prior grind (grind (default_tactic)) in
+                grind (default_tactic)
+              | inr second ↦
+                let done = second_done ws a b i x prior grind (grind (default_tactic))
+                    (grind (default_tactic)) (grind (default_tactic)) in
+                grind (default_tactic)
+            ] in
+        (bytes, grind (default_tactic), grind (default_tactic), grind (default_tactic))
+      | inr direct ↦ grind (default_tactic)
+    ]
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-in_err-bytes_used_by_fse_header-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-in_err-bytes_used_by_fse_header-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-in_err-bytes_used_by_fse_header-clause-failure k fit nonempty small within e failure =
+    let source = k.args.source.now in
+    let header = get_elem?-eq-get_or source 0 {n = 0} nonempty in
+    let h = k.element-source.value in
+    let prior = k.args.self.old in
+    let src = k.checked_subslice-fse_stream.result.now in
+    let t = k.borrow-build_decoder.new in
+    let inner = k.in_err-bytes_used_by_fse_header.field-0 in
+    let rejected : WeightError src h prior.fse_table prior.weights t prior.weights
+            (weight_types.decoding-errors-HuffmanTableError.FSETableError inner) =
+        failed_table inner (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-bytes_used_by_fse_header-truncating_cast-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-bytes_used_by_fse_header-truncating_cast-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-bytes_used_by_fse_header-truncating_cast-clause-failure k fit nonempty small within e failure =
+    let source = k.args.source.now in
+    let header = get_elem?-eq-get_or source 0 {n = 0} nonempty in
+    let h = k.element-source.value in
+    let prior = k.args.self.old in
+    let src = k.checked_subslice-fse_stream.result.now in
+    let t = k.borrow-build_decoder.new in
+    let bytes = k.in_ok-bytes_used_by_fse_header.field-0 in
+    let ready : TableDescription src t bytes = grind (default_tactic) in
+    let rejected : WeightError src h prior.fse_table prior.weights t prior.weights
+            (weight_types.decoding-errors-HuffmanTableError.FSETableUsedTooManyBytes bytes h) =
+        too_long bytes ready grind in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-skipped_bits-gt8-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-skipped_bits-gt8-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-skipped_bits-gt8-clause-failure k fit nonempty small within e failure =
+    let source = k.args.source.now in
+    let header = get_elem?-eq-get_or source 0 {n = 0} nonempty in
+    let h = k.element-source.value in
+    let prior = k.args.self.old in
+    let src = k.checked_subslice-fse_stream.result.now in
+    let t = k.borrow-build_decoder.new in
+    let bytes = k.in_ok-bytes_used_by_fse_header.field-0 in
+    let ready : TableDescription src t bytes = grind (default_tactic) in
+    let rejected : WeightError src h prior.fse_table prior.weights t prior.weights
+            (weight_types.decoding-errors-HuffmanTableError.ExtraPadding (int_of_nat 9)) =
+        no_marker bytes ready grind (grind (default_tactic)) in
+    grind (default_tactic)
+
+pub huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-len-gt255-clause-failure {𝓁} :
+    needs.huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-len-gt255-clause-failure-goal {𝓁}
+huff0-huff0_decoder-impl-HuffmanTable-read_weights-returns-then-len-gt255-clause-failure k fit nonempty small within e failure =
+    let source = k.args.source.now in
+    let header = get_elem?-eq-get_or source 0 {n = 0} nonempty in
+    let h = k.element-source.value in
+    let prior = k.args.self.old in
+    let src = k.checked_subslice-fse_stream.result.now in
+    let t = k.borrow-build_decoder.new in
+    let bytes = k.in_ok-bytes_used_by_fse_header.field-0 in
+    let ready : TableDescription src t bytes = grind (default_tactic) in
+    let ws = k.loop-br.weights_out in
+    let br = k.loop-br.br in let xs = br.source.now in
+    let i = cursor xs br.index br.bits_consumed br.extra_bits in
+    let a = k.loop-br.dec1.state in let b = k.loop-br.dec2.state in
+    let x = k.borrow-update_state-then-header-le127.new.state in
+    let y = k.borrow-update_state-then-header-le127-3.new.state in
+    let out = k.borrow-push-then-header-le127.new in
+    let prefix : Pairs xs t.decode t.accuracy_log ws a b i = grind (default_tactic) in
+    let at_limit = more_pair ws a b i x y prefix grind
+        (grind (default_tactic)) (grind (default_tactic)) (grind (default_tactic)) in
+    let rejected : WeightError src h prior.fse_table prior.weights t out
+            (weight_types.decoding-errors-HuffmanTableError.TooManyWeights 256) =
+        limit_hit bytes out x y (i + a.num_bits + b.num_bits) ready grind (grind (default_tactic)) (grind (default_tactic)) in
+    grind (default_tactic)

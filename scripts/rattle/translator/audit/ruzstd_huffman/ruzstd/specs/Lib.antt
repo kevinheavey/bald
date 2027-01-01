@@ -1,0 +1,105 @@
+from native.List use take
+use Rattle.ruzstd.types as row_types
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌
+from native.List use get_or, length
+from std.List use List
+
+abbrev pub HuffRow : Type 0
+HuffRow = row_types.huff0-huff0_decoder-Entry
+
+abbrev pub literal : List HuffRow → ℕ → HuffRow
+literal ds j = get_or ds j (record { symbol = 0; num_bits = 0; })
+
+-- The high nibble comes first, including a final unpaired nibble.
+abbrev pub PackedWeights : List ℕ → List ℕ → ℕ → Type 0
+PackedWeights src ws n = (j : ℕ) → j < n →
+    let byte = get_or src (j / 2) 0 in let w = get_or ws j 0 in
+    (j % 2 ≡ 0 → w ≡ byte / 16) × (j % 2 ≡ 1 → w ≡ byte % 16)
+
+abbrev pub ZeroPrefix : List ℕ → ℕ → Type 0
+ZeroPrefix xs i = (j : ℕ) → j < i → decode_bits xs j 1 ≡ 0
+
+-- The first one must be in the last byte. The two starting states
+-- each consume the table log, with zero extension at the low end.
+abbrev pub Marker : List ℕ → ℕ → Type 0
+Marker xs i = 0 < i × i ≤ 8 × ZeroPrefix xs (i - 1) × decode_bits xs (i - 1) 1 ≡ 1
+
+abbrev pub AfterSymbol : List ℕ → List Row → Row → ℕ → Row → Type 0
+AfterSymbol xs ds a i next =
+    let j = a.base_line + decode_bits xs i a.num_bits in
+    j < length ds × next ≡ get_or ds j a
+
+-- A pair advances both states, provided neither read went past the
+-- end. Every stored symbol is from the state before that update.
+pub data Pairs (xs : List ℕ) (ds : List Row) (l : ℕ) : List ℕ → Row → Row → ℕ → Type 0 where
+  open_pair : (i : ℕ) (a b : Row) →
+    Marker xs i →
+    a ≡ entry_at ds (decode_bits xs i l) →
+    b ≡ entry_at ds (decode_bits xs (i + l) l) →
+    Pairs xs ds l [] a b (i + l + l)
+  more_pair : (ws : List ℕ) (a b : Row) (i : ℕ) (x y : Row) →
+    Pairs xs ds l ws a b i → length ws ≤ 255 →
+    AfterSymbol xs ds a i x → AfterSymbol xs ds b (i + a.num_bits) y →
+    i + a.num_bits + b.num_bits ≤ 8 * length xs →
+    Pairs xs ds l ((ws ++ (a.symbol ∷ [])) ++ (b.symbol ∷ [])) x y (i + a.num_bits + b.num_bits)
+
+-- An overrun collects the opposite state's last symbol. The limit
+-- applies only after two updates that have not gone past the end.
+pub data WeightEnd (xs : List ℕ) (ds : List Row) (l : ℕ) : List ℕ → Type 0 where
+  first_done : (ws : List ℕ) (a b : Row) (i : ℕ) →
+    Pairs xs ds l ws a b i → length ws ≤ 255 →
+    8 * length xs < i + a.num_bits →
+    WeightEnd xs ds l ((ws ++ (a.symbol ∷ [])) ++ (b.symbol ∷ []))
+  second_done : (ws : List ℕ) (a b : Row) (i : ℕ) (x : Row) →
+    Pairs xs ds l ws a b i → length ws ≤ 255 →
+    AfterSymbol xs ds a i x → i + a.num_bits ≤ 8 * length xs →
+    8 * length xs < i + a.num_bits + b.num_bits →
+    WeightEnd xs ds l (((ws ++ (a.symbol ∷ [])) ++ (b.symbol ∷ [])) ++ (x.symbol ∷ []))
+
+abbrev pub WTable : Type 0
+WTable = row_types.fse-fse_decoder-FSETable
+
+abbrev pub WError : Type 0
+WError = row_types.decoding-errors-HuffmanTableError
+
+abbrev pub TableDescription : List ℕ → WTable → ℕ → Type 0
+TableDescription src t k =
+    let l = t.accuracy_log in let ps = t.symbol_probabilities in
+    0 < k × k ≤ length src × l ≤ 6 × Normalized l ps × Built l ps t.decode t.symbol_counter
+    × l ≡ 5 + forward_bits src 0 4 × length ps ≤ t.max_symbol + 1
+    × ((p : ℕ) × Prefix src (2 ^ l) 0 p ps × k ≡ (p + 7) / 8)
+
+abbrev pub TableFailure : List ℕ → WTable → row_types.decoding-errors-FSETableError → Type 0
+TableFailure src t e =
+    let l = t.accuracy_log in let ps = t.symbol_probabilities in
+    (length src ≡ 0 → l ≡ 0 × length ps ≡ 0 × e ≡ row_types.decoding-errors-FSETableError.GetBitsError
+        (row_types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits 4 0))
+    × (0 < length src → l ≡ 5 + forward_bits src 0 4
+        × (6 < l → length ps ≡ 0 × e ≡ row_types.decoding-errors-FSETableError.AccLogTooBig l 6)
+        × (l ≤ 6 → Rejected src l t.max_symbol ps e))
+
+-- The first two errors precede the padding scan. Clearing the old
+-- weights happens after both states have been initialized.
+pub data WeightError (src : List ℕ) (h : ℕ) (old : WTable) (before : List ℕ) (t : WTable) :
+    List ℕ → WError → Type 0 where
+  failed_table : (e : row_types.decoding-errors-FSETableError) →
+    TableFailure src t e → t.decode ≡ old.decode → t.symbol_counter ≡ old.symbol_counter →
+    WeightError src h old before t before (row_types.decoding-errors-HuffmanTableError.FSETableError e)
+  too_long : (k : ℕ) → TableDescription src t k → h < k →
+    WeightError src h old before t before (row_types.decoding-errors-HuffmanTableError.FSETableUsedTooManyBytes k h)
+  no_marker : (k : ℕ) → TableDescription src t k → k ≤ h →
+    ZeroPrefix (take (h - k) (drop k src)) 8 →
+    WeightError src h old before t before (row_types.decoding-errors-HuffmanTableError.ExtraPadding (int_of_nat 9))
+  limit_hit : (k : ℕ) (ws : List ℕ) (a b : Row) (i : ℕ) →
+    TableDescription src t k → k ≤ h → length ws ≡ 256 →
+    Pairs (take (h - k) (drop k src)) t.decode t.accuracy_log ws a b i →
+    WeightError src h old before t ws (row_types.decoding-errors-HuffmanTableError.TooManyWeights 256)
+
+abbrev pub WeightsWire : List ℕ → ℕ → WTable → List ℕ → Type 0
+WeightsWire src h t ws =
+    (k : ℕ) × TableDescription src t k × k ≤ h
+        × WeightEnd (take (h - k) (drop k src)) t.decode t.accuracy_log ws
+
+abbrev pub ResizeWeights : List ℕ → ℕ → List ℕ
+ResizeWeights ws n = take n ws ++ replicate (n - length ws) 0

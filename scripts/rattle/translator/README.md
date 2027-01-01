@@ -801,6 +801,17 @@ The [wire fixtures](audit/ruzstd_weights.py) generate 252 through 259 explicit w
 
 Run `python3 -B audit/test_ruzstd_weights.py` for the wire checks. The [full comparison](audit/ruzstd_frames.py) sends the frames to all five builds, including valid and corrupt checksums. The [native reader](audit/zstd_native.py) and [fallback](audit/zstd_fallback.py) audits also exercise the affected tables with 4 KiB, 128 KiB and 4 MiB destinations.
 
+### Huffman tables and interleaved weight decoding
+
+Use the same release probe for the [Huffman audit](audit/ruzstd_huffman.py).
+
+```sh
+python3 -B audit/test_ruzstd_huffman.py
+python3 -B audit/ruzstd_huffman.py "$probe" --gdb gdb
+```
+
+This client checks the [upstream readers and state updates](audit/ruzstd_huffman/ruzstd/Contracts.rt.in), including both interleaved endings, zero-bit state transitions, truncated nibbles, warm starts and the effects of errors on the next call. The [model](audit/ruzstd_huffman_cases.py) sorts code lengths and symbols, rebuilds the lookup table and predicts the state after each reverse read. In the temporary Rattle source, a named borrow lets the termination measure count weights independently of the FSE table borrow. A second build retains the original field expressions with aligned line numbers. The audit requires identical optimized executables and test harnesses. It also installs these contracts through the full frame comparison.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

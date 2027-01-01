@@ -22,19 +22,21 @@ from verified import WORKSPACE, tree_hash
 TABLE = "ruzstd::fse::fse_decoder::impl-FSETable::"
 
 
-def control(work, original):
+def control(work, original, *, main=None, client=None):
     private = work / "src"
     for path, code in original.items():
         dest = work / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(code)
-    (private / "lib.rs").write_bytes((source.CASE / "lib.rs").read_bytes())
+    (private / "lib.rs").write_text(main if main is not None else (source.CASE / "lib.rs").read_text())
+    if client is None:
+        client = source.CASE / "client.rs"
     flags = ["rustc", "-O", "-Cpanic=abort", "-Ctarget-cpu=x86-64-v3"]
     cfg = [option for name in FEATURES for option in ("--cfg", f'feature="{name}"')]
     lib, app = work / "libruzstd.rlib", work / "control"
     subprocess.run([*flags, "--edition=2018", "--crate-type=rlib", "--crate-name=ruzstd", *cfg,
                     private / "lib.rs", "-o", lib], check=True)
-    subprocess.run([*flags, "--edition=2024", "--extern", f"ruzstd={lib}", source.CASE / "client.rs",
+    subprocess.run([*flags, "--edition=2024", "--extern", f"ruzstd={lib}", client,
                     "-o", app], check=True)
     tests = work / "tests"
     subprocess.run(["rustc", "-O", "-Ctarget-cpu=x86-64-v3", "--edition=2018", "--crate-name=ruzstd",

@@ -33,26 +33,34 @@ def plain(folder):
     }
 
 
-def annotate(original):
+def annotate(original, template=MODULE, *, align=False):
     code = original
-    sections = (MODULE / "Contracts.rt.in").read_text().strip().split("\n\n")
+    sections = (template / "Contracts.rt.in").read_text().strip().split("\n\n")
     for section in sections:
         name, contract = section.split("\n", 1)
         name, _, param = name.removeprefix("// ").partition(":")
-        signature, = re.findall(r"^(?:    )?(?:pub )?fn " + re.escape(name) + r"\(" + re.escape(param)
+        prefix = r"(?=\))" if param == "()" else re.escape(param)
+        signature, = re.findall(r"^(?:    )?(?:pub )?fn " + re.escape(name) + r"\(" + prefix
                                 + r"[^)]*?\).*\{$", code, re.M)
         indent = signature[:len(signature) - len(signature.lstrip())]
         code = once(code, signature, signature[:-2] + "\n" + contract + "\n" + indent + "{")
-    stripped, count = re.subn(r"\n +(?:total_if|ensures) .*?^(?:    )?\{", " {", code, flags=re.M | re.S)
+    pattern = r"\n +(?:total_if|ensures) .*?^(?:    )?\{"
+    stripped, count = re.subn(pattern, " {", code, flags=re.M | re.S)
     if count != len(sections) or stripped != original:
-        raise ValueError("FSE methods changed")
+        raise ValueError(f"{template.parent.name} methods changed")
+    if align:
+        # Leave exactly the same line numbers for panic locations.
+        def spaces(match):
+            return "\n" * match[0].count("\n") + match[0].splitlines()[-1]
+
+        code = re.sub(pattern, spaces, code, flags=re.M | re.S)
     return TARGET + code
 
 
-def propagation(path):
+def propagation(path, *, guards=(2, 21)):
     raw = path.read_text()
     # Only the std cfg is present. Keep the active Error implementations.
-    if raw.count(forward.STD) not in (2, 21):
+    if raw.count(forward.STD) not in guards:
         raise ValueError("review selected error types")
     active = raw.replace(forward.STD, "")
     head = "impl From<GetBitsError> for FSETableError {\n"
@@ -64,18 +72,22 @@ def propagation(path):
     path.unlink()
 
 
-def replace(library):
-    propagation(library / ERRORS)
+def replace(library, *, guards):
+    propagation(library / ERRORS, guards=guards)
     path = library / FILE
     path.with_suffix(".rt").write_text(annotate(checked(path, DIGEST)))
     path.unlink()
 
 
 def stage(root, folder):
-    path = inflate_check.library(root, MODULE, (CASE / "lib.rs").read_text(), edition=2018)
+    focus(root, (CASE / "lib.rs").read_text(), plain(folder), CASE / "client.rs", guards=2)
+
+
+def focus(root, main, files, client, *, guards):
+    path = inflate_check.library(root, MODULE, main, edition=2018)
     path.rename(path.with_suffix(".rs"))
     library = root / MODULE.name
-    for name, code in plain(folder).items():
+    for name, code in files.items():
         dest = library / name
         dest.parent.mkdir(exist_ok=True, parents=True)
         dest.write_text(code)
@@ -84,17 +96,17 @@ def stage(root, folder):
     text = once(rule.read_text(), cfg, cfg + ' crate_features=["default","hash","std"],')
     text = once(text, '"rattle_library")', '"rattle_library", "rattle_test")')
     rule.write_text(text + 'rattle_test(name="check", crate=":ruzstd", proved=True, o3=True, fallback=False)\n')
-    replace(library)
+    replace(library, guards=(guards,))
     reverse.install(library)
     forward.install(library)
     grammar(library)
-    inflate_check.client(root, "check", CASE / "client.rs", (MODULE.name,))
+    inflate_check.client(root, "check", client, (MODULE.name,))
 
 
 def install(library):
     """Keep the original module, types, sibling modules and upstream tests."""
     checked(library / ERRORS, ERROR_DIGEST)
-    replace(library)
+    replace(library, guards=(21,))
     reverse.append(library / "specs/Lib.antt", (MODULE / "specs/Lib.antt").read_text())
     proof = (MODULE / "proofs/Lib.antt").read_text()
     reverse.append(library / "proofs/Lib.antt", proof[proof.index("from Rattle.ruzstd.specs use"):])
