@@ -89,6 +89,22 @@ fn strict_slice_ranges() -> Result<()> {
 
 #[test]
 fn generic_accessors_must_not_move_observed_locations() -> Result<()> {
+    // Use the accepted generic byte accessors above so the only reason
+    // to refuse the lifetime insertions is the observed source location.
+    let d = tempfile::tempdir()?;
+    let source = format!("{SUBJECT}\n#[track_caller] pub fn observe() {{}}\n");
+    let g = make(d.path(), &source)?;
+    let r = Resolver::new(&g)?;
+    let e = emit::generate(d.path(), "spans", &g["spans"], &BTreeMap::new(), &r).unwrap_err();
+    ensure!(format!("{e:#}").contains("location-dependent source"), "{e:#}");
+    assert_eq!(fs::read_to_string(g["spans"].src.join("lib.rs"))?, source);
+    Ok(())
+}
+
+#[test]
+fn nondelegating_index_fails_even_with_a_tracked_caller() -> Result<()> {
+    // A generic Index impl has to pass slice-output validation before
+    // that pass can decide which location inventory applies.
     let d = tempfile::tempdir()?;
     let g = make(
         d.path(),
@@ -103,7 +119,7 @@ fn generic_accessors_must_not_move_observed_locations() -> Result<()> {
     )?;
     let r = Resolver::new(&g)?;
     let e = emit::generate(d.path(), "spans", &g["spans"], &BTreeMap::new(), &r).unwrap_err();
-    ensure!(format!("{e:#}").contains("location-dependent source"), "{e:#}");
+    ensure!(format!("{e:#}").contains("unsupported slice output impl spans::V::index"), "{e:#}");
     Ok(())
 }
 
