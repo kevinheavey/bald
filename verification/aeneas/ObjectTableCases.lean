@@ -209,6 +209,13 @@ def crel (l : List Std.U8) (n : Std.Usize) (h : l.length ≤ Std.Usize.max := by
 /-- Two rows with explicit addends. The second only moves the offset by 2^4 and the type by minus one. -/
 def CrelPair := crel [20#u8,15#u8,1#u8,2#u8,124#u8,130#u8,1#u8,127#u8] 2#usize
 
+/-- The same negative addend and type delta, each with redundant sign bytes. -/
+def CrelLongPair := crel
+  [20#u8,15#u8,1#u8,2#u8,252#u8,255#u8,127#u8,130#u8,1#u8,255#u8,255#u8,127#u8] 2#usize
+
+/-- An addend that needs a second digit. -/
+def CrelTwo := crel [12#u8,4#u8,129#u8,1#u8] 1#usize
+
 /-- A number that ends with its tenth digit. -/
 def CrelLongest := (value (bald_elf_crel.leb true (.from [128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,127#u8] (by simp; scalar_tac)) 0#usize)).bind
   fun (r,p) => match r with | .Ok (v : Std.U64) => some (v.val,p.val) | .Err _ => none

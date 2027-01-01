@@ -262,9 +262,31 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Rela>> {
     CrelTable::parse(bytes)?.decode()
 }
 
+// A terminal byte has seven value bits. Flipping bit six and subtracting
+// the bias sign-extends those bits without branching on the sign.
+#[inline(always)]
+fn terminal<const SIGNED: bool>(byte: u8) -> u64 {
+    if SIGNED { u64::from(byte ^ 64).wrapping_sub(64) } else { u64::from(byte) }
+}
+
 /// Read one LEB128 value at `pos`, advancing it. Most deltas fit one byte.
 #[inline(always)]
 fn leb<const SIGNED: bool>(bytes: &[u8], pos: &mut usize) -> Result<u64, Malformed> {
+    // Most offset, symbol, type and addend deltas take one or two
+    // bytes. Leave the cursor untouched on a miss so the loop still
+    // diagnoses truncated and overflowing values at the same position.
+    if let Some(&first) = bytes.get(*pos) {
+        if first < 128 {
+            *pos += 1;
+            return Ok(terminal::<SIGNED>(first));
+        }
+        if let Some(&second) = bytes.get(*pos + 1)
+            && second < 128
+        {
+            *pos += 2;
+            return Ok(u64::from(first & 0x7f) | (terminal::<SIGNED>(second) << 7));
+        }
+    }
     let mut value = 0u64;
     let mut shift = 0u32;
     loop {
@@ -394,6 +416,61 @@ mod tests {
             [(0, 2, 4, -4), (4, 1, 4, -4), (72, 1, 1, 4)]
         );
     }
+
+    #[test]
+    fn short_leb_handles_every_sign_and_terminator_position() {
+        for last in 0u8..128 {
+            let one = [0xff, last, 0x80];
+            let mut here = 1;
+            assert_eq!(leb::<false>(&one, &mut here).unwrap(), u64::from(last));
+            assert_eq!(here, 2);
+            let mut here = 1;
+            let signed = if last < 64 { i64::from(last) } else { i64::from(last) - 128 };
+            assert_eq!(leb::<true>(&one, &mut here).unwrap() as i64, signed);
+            assert_eq!(here, 2);
+            // Nonminimal encodings are valid too.
+            for low in 0u8..128 {
+                let two = [0xff, 0x80 | low, last, 0x80];
+                let mut here = 1;
+                assert_eq!(leb::<false>(&two, &mut here).unwrap(), u64::from(last) * 128 + u64::from(low));
+                assert_eq!(here, 3);
+                let mut here = 1;
+                assert_eq!(leb::<true>(&two, &mut here).unwrap() as i64, signed * 128 + i64::from(low));
+                assert_eq!(here, 3);
+            }
+        }
+    }
+
+    #[test]
+    fn longer_leb_restarts_at_the_same_byte() {
+        for len in 0..10 {
+            let mut here = 1;
+            assert!(matches!(leb::<true>(&[0x80; 11][..=len], &mut here), Err(Malformed::TruncatedLeb)));
+            assert_eq!(here, len + 1);
+        }
+        let mut bytes = [0x80; 11];
+        for (last, expected) in [(0, 0), (0x7f, 1 << 63)] {
+            bytes[10] = last;
+            let mut here = 1;
+            assert_eq!(leb::<true>(&bytes, &mut here).unwrap(), expected);
+            assert_eq!(here, 11);
+        }
+        for last in [1, 0x7e, 0x81] {
+            bytes[10] = last;
+            let mut here = 1;
+            assert!(matches!(leb::<true>(&bytes, &mut here), Err(Malformed::LebOverflow)));
+            assert_eq!(here, 11);
+        }
+        bytes[10] = 0xff;
+        let mut here = 1;
+        assert!(matches!(leb::<true>(&bytes, &mut here), Err(Malformed::UnterminatedLeb)));
+        assert_eq!(here, 11);
+        bytes[10] = 2;
+        let mut here = 1;
+        assert!(matches!(leb::<false>(&bytes, &mut here), Err(Malformed::LebOverflow)));
+        assert_eq!(here, 11);
+    }
+
     #[test]
     fn malformed_counts_and_leb_values_are_errors() {
         for bytes in [&[][..], &[0x80], &[20, 7], &[12, 7, 0x80], &[0, 1], &[0xff; 11]] {

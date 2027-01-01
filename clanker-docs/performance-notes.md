@@ -7397,6 +7397,23 @@ still took about 2.7 billion user instructions. Special cases for
 common CREL headers and symbol deltas gave inconsistent results
 on the two Chromium architectures.
 
+### Decode short CREL deltas directly
+
+In a sample of 313,626 x86-64 Chromium CREL tables and 309,667
+AArch64 tables, one or two bytes sufficed for 99.8% and 98.4% of
+the LEB128 fields after the row control byte, respectively.
+[yauld extends the last digit before shifting it into place](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Crel.cpp#L14-L30).
+Bald can use this property to read those short values directly.
+A miss leaves the cursor at the first byte so the general loop
+still checks the tenth digit and reports the same errors.
+`CrelLeb.leb_general` proves that the result and final cursor agree
+with that loop for any input, including redundant sign bytes.
+
+With eight workers in a release build, retired user instructions
+for a whole Chromium link fell from 30.84 to 30.19 billion on
+x86-64 and from 40.73 to 39.85 billion on AArch64. Both output
+digests matched. These figures measure the amount of work.
+
 ### Recognize common input rows in one check
 
 [yauld checks plain section indices before calling its general index resolver](https://github.com/MaskRay/yauld/blob/9b07ac29c206ce5fcbe21899078419e9badf5fa6/src/Digest.cpp#L877-L969).

@@ -71,9 +71,9 @@ private theorem sign_bit (b : Std.U8) (small : b.val < 128) : ((b &&& 64#u8) != 
   exact this b.bv small
 
 theorem step_ok {signed bytes pos v s y} {i : Nat} (digit : i < 10) (at_ : s.val = 7*i) (small : v.val < 2^(7*i))
-    (h : leb_loop.body signed bytes pos v s = ok y) :
+    (h : leb_loop0.body signed bytes pos v s = ok y) :
     Agrees signed ((bytes.val[pos.val]?).map (·.val)) i v.val pos.val y := by
-  unfold leb_loop.body at h
+  unfold leb_loop0.body at h
   peel h with o get
   have get : o = bytes.val[pos.val]? := by
     simpa [core.slice.Slice.get,core.slice.index.Usize.get,eq_comm] using get
@@ -269,7 +269,7 @@ theorem raw_nat (x : Std.U8) : (raw x).toNat = x.val := by simp [raw]
 /-- The digits from `i` on. -/
 theorem digits_ok {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) pos (v : Std.U64) (sh : Std.U32) w q, i + n = 10 →
     i < 10 → pos.val = start + i → sh.val = 7*i → v.val < 2^(7*i) →
-    leb_loop signed pos s v sh = ok (.Ok w,q) →
+    leb_loop0 signed pos s v sh = ok (.Ok w,q) →
     pos.val < q.val ∧
       ∃ acc, forIn (List.range' i n) (none,v.val) (round (bytes s.val) start signed) = .ok (some (w.val,q.val),acc) := by
   intro n
@@ -277,7 +277,7 @@ theorem digits_ok {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) po
   | zero => intros; omega
   | succ n ih =>
     intro i pos v sh w q total lt at_ shift small h
-    unfold leb_loop at h
+    unfold leb_loop0 at h
     rw [loop] at h
     peel h with y step
     have agrees := step_ok lt shift small step
@@ -334,14 +334,139 @@ theorem digits_ok {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) po
       rfl
     · cases same h
 
+private theorem plus_wrap (p n : Std.Usize) (le : p.val + n.val ≤ UScalar.max .Usize) :
+    p + n = ok (Std.Usize.wrapping_add p n) := by
+  rw [Straight.add p n le]
+  rfl
+
+private def digit (b : Std.U8) : Std.U64 :=
+  core.convert.num.FromU64U8.from (b &&& 127#u8)
+
+private def last (signed : Bool) (b : Std.U8) : Std.U64 :=
+  if signed && (b &&& 64#u8 != 0#u8) then digit b ||| 0xffff_ffff_ffff_ff80#u64 else digit b
+
+/- At the last digit, biasing bit six and subtracting the bias implements
+the loop's explicit sign extension. Only the 128 possible final bytes matter. -/
+set_option maxHeartbeats 800000 in
+private theorem final_value (signed : Bool) (b : Std.U8) (small : b < 128#u8) :
+    terminal signed b = ok (last signed b) := by
+  have check : ∀ x : BitVec 8, x.toNat < 128 →
+      core.convert.num.FromU64U8.from ⟨x⟩ = last false ⟨x⟩ ∧
+      core.num.U64.wrapping_sub (core.convert.num.FromU64U8.from (⟨x⟩ ^^^ 64#u8)) 64#u64 = last true ⟨x⟩ := by decide
+  cases signed
+  · exact congrArg ok (check b.bv small).1
+  · simp only [terminal, ite_true, lift, Std.bind_ok]
+    exact congrArg ok (check b.bv small).2
+
+/- The two short paths agree with entering the general loop at digit zero.
+On a miss the translated copies of the loop are definitionally equal, including
+the starting position. For a hit, unroll once or twice. The shift and addition
+lemmas cover both settings of Rust's overflow checks. -/
+set_option linter.unusedSimpArgs false in
+theorem leb_general (signed : Bool) (s : Slice Std.U8) (pos : Std.Usize) :
+    leb signed s pos = leb_loop0 signed pos s 0#u64 0#u32 := by
+  unfold leb
+  simp only [core.slice.Slice.get, core.slice.index.Usize.get, Std.bind_ok]
+  cases at_ : s.val[pos.val]? with
+  | none => rfl
+  | some a =>
+    have most := s.property
+    have le := (List.getElem?_eq_some_iff.mp at_).1
+    have one := plus_wrap pos 1#usize (by scalar_tac)
+    have index : (Std.Usize.wrapping_add pos 1#usize).val = pos.val + 1 := plus one
+    have read : s[pos]? = some a := at_
+    dsimp only
+    have sh (x : Std.U64) : x <<< 0#u32 = ok ⟨x.bv <<< 0⟩ := Straight.shlBy x 0#u32 (by decide)
+    have shift : (0#u32 : Std.U32) + 7#u32 = ok 7#u32 := by rfl
+    have pad : core.num.U64.MAX <<< 7#u32 = ok (0xffff_ffff_ffff_ff80#u64) := by rfl
+    have start : (0#u64 ||| (⟨(digit a).bv <<< 0⟩ : Std.U64)) = digit a := by
+      apply (UScalar.eq_equiv_bv_eq _ _).mpr
+      change 0#64 ||| (digit a).bv <<< 0 = (digit a).bv
+      simp
+    simp only [digit] at start
+
+    have sh0 (x : Std.U64) : Std.U64.wrapping_shl x 0#u32 = ⟨x.bv <<< 0⟩ := by rfl
+    have wrap : Std.U32.wrapping_add 0#u32 7#u32 = 7#u32 := by rfl
+    have pad0 : Std.U64.wrapping_shl core.num.U64.MAX 7#u32 = 0xffff_ffff_ffff_ff80#u64 := by rfl
+    by_cases small : a < 128#u8
+    · rw [ite_eq_left small]
+      have low := (high_bit a).mpr small
+      rw [leb_loop0, loop]
+      simp only [leb_loop0.body, core.slice.Slice.get, core.slice.index.Usize.get, Std.bind_ok, read, one, lift,
+        show ¬ (0#u32 : Std.U32) = 63#u32 by decide, ite_false, low, ite_true]
+      cases signed <;>
+        simp only [final_value _ a small, last, digit, lift, Std.bind_ok, Bool.false_eq_true, ite_true,
+          ite_false, sh, shift, pad, sh0, wrap, pad0,
+          Bool.true_and, Bool.false_and, start, show (0#u32 : Std.U32) < 63#u32 by decide]
+      split <;> simp only [Std.bind_ok]
+    · rw [ite_eq_right small]
+      simp only [one, lift, Std.bind_ok]
+      let next := Std.Usize.wrapping_add pos 1#usize
+      cases there : s.val[next.val]? with
+      | none =>
+        rfl
+      | some b =>
+        have get : s[next]? = some b := there
+        dsimp only
+        by_cases short : b < 128#u8
+        · rw [ite_eq_left short]
+          have big : ¬ a &&& 128#u8 = 0#u8 := fun h => small ((high_bit a).mp h)
+          have lt := (List.getElem?_eq_some_iff.mp there).1
+          have size : next.val = pos.val + 1 := index
+          have two := plus_wrap pos 2#usize (by scalar_tac)
+          have advance := plus_wrap next 1#usize (by scalar_tac)
+          have samepos : Std.Usize.wrapping_add next 1#usize = Std.Usize.wrapping_add pos 2#usize := by
+            rw [UScalar.eq_equiv, plus advance, plus two, size]
+            rfl
+          have more : leb_loop0.body signed s pos 0#u64 0#u32 =
+              ok (ControlFlow.cont (next, digit a, 7#u32)) := by
+            simp only [leb_loop0.body, core.slice.Slice.get, core.slice.index.Usize.get, Std.bind_ok, read,
+              one, lift, two,
+              show ¬ (0#u32 : Std.U32) = 63#u32 by decide, ite_false, big, ite_true,
+              shift, show ¬ (7#u32 : Std.U32) > 63#u32 by decide,
+              sh, sh0, start, wrap]
+            rfl
+          rw [leb_loop0, loop]
+          simp only [more, Std.bind_ok]
+          rw [loop]
+          have low := (high_bit b).mpr short
+          simp only [leb_loop0.body, core.slice.Slice.get, core.slice.index.Usize.get, Std.bind_ok, get,
+            advance, lift, two, samepos,
+            show ¬ (7#u32 : Std.U32) = 63#u32 by decide, ite_false, low, ite_true, final_value _ b short]
+          have scaled (x : Std.U64) : x <<< 7#i32 = ok ⟨x.bv <<< 7⟩ := Straight.shl x 7#i32 (by decide)
+          have scaled' (x : Std.U64) : Std.U64.wrapping_shl x (IScalar.hcast .U32 7#i32) = ⟨x.bv <<< 7⟩ := by rfl
+          have high (x : Std.U64) : x <<< 7#u32 = ok ⟨x.bv <<< 7⟩ := Straight.shlBy x 7#u32 (by decide)
+          have high' (x : Std.U64) : Std.U64.wrapping_shl x 7#u32 = ⟨x.bv <<< 7⟩ := by rfl
+          have add : (7#u32 : Std.U32) + 7#u32 = ok 14#u32 := by rfl
+          have ext : core.num.U64.MAX <<< 14#u32 = ok (0xffff_ffff_ffff_c000#u64) := by rfl
+          have ext' : Std.U64.wrapping_shl core.num.U64.MAX 14#u32 = 0xffff_ffff_ffff_c000#u64 := by rfl
+          -- Extending the second digit before shifting it is equivalent to
+          -- extending the assembled word from bit thirteen.
+          have move (x y : Std.U64) :
+              x ||| (⟨(y ||| 0xffff_ffff_ffff_ff80#u64).bv <<< 7⟩ : Std.U64) =
+              x ||| (⟨y.bv <<< 7⟩ : Std.U64) ||| 0xffff_ffff_ffff_c000#u64 := by
+            apply (UScalar.eq_equiv_bv_eq _ _).mpr
+            change x.bv ||| ((y.bv ||| 0xffff_ffff_ffff_ff80#64) <<< 7) =
+              x.bv ||| (y.bv <<< 7) ||| 0xffff_ffff_ffff_c000#64
+            rw [BitVec.shiftLeft_or_distrib, BitVec.or_assoc]
+            rfl
+          cases signed <;> by_cases neg : (b &&& 64#u8 != 0#u8) = true <;>
+            simp only [last, digit, scaled, scaled', high, high', add, ext, ext', move, neg, Std.bind_ok,
+              Bool.true_and, Bool.false_and,
+              Bool.false_eq_true, ite_true, ite_false, show (7#u32 : Std.U32) < 63#u32 by decide,
+              show Std.U32.wrapping_add 7#u32 7#u32 = 14#u32 by rfl]
+        · rw [ite_eq_right short]; rfl
+
 theorem leb_ok {signed} {s : Slice Std.U8} {pos w q} (h : leb signed s pos = ok (.Ok w,q)) :
     LinkCrel.leb (bytes s.val) pos.val signed = .ok (w.val,q.val) := by
+  rw [leb_general] at h
   obtain ⟨_,acc,run⟩ := digits_ok (start := pos.val) 10 0 pos 0#u64 0#u32 w q rfl (by decide) rfl rfl (by decide) h
   rw [rounds]
   exact (congrArg (· >>= _) run)
 
-theorem leb_grows {signed} {s : Slice Std.U8} {pos w q} (h : leb signed s pos = ok (.Ok w,q)) : pos.val < q.val :=
-  (digits_ok (start := pos.val) 10 0 pos 0#u64 0#u32 w q rfl (by decide) rfl rfl (by decide) h).1
+theorem leb_grows {signed} {s : Slice Std.U8} {pos w q} (h : leb signed s pos = ok (.Ok w,q)) : pos.val < q.val := by
+  rw [leb_general] at h
+  exact (digits_ok (start := pos.val) 10 0 pos 0#u64 0#u32 w q rfl (by decide) rfl rfl (by decide) h).1
 
 /-- The reference refuses. -/
 def Fails {α : Type} (x : Except String α) : Prop := ∃ m, x = .error m
@@ -355,7 +480,7 @@ theorem Fails.never {α : Type} {x : Except String α} {y : α} (h : Fails x) (r
 /-- If Bald refuses the digits from `i` on, the reference does too. -/
 theorem digits_fail {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) pos (v : Std.U64) (sh : Std.U32) e q, i + n = 10 →
     i < 10 → pos.val = start + i → pos.val ≤ s.val.length → sh.val = 7*i → v.val < 2^(7*i) →
-    leb_loop signed pos s v sh = ok (.Err e,q) →
+    leb_loop0 signed pos s v sh = ok (.Err e,q) →
     q.val ≤ s.val.length ∧ Fails (do
       let r ← forIn (List.range' i n) (none,v.val) (round (bytes s.val) start signed)
       match r.1 with
@@ -366,7 +491,7 @@ theorem digits_fail {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) 
   | zero => intros; omega
   | succ n ih =>
     intro i pos v sh e q total lt at_ inside shift small h
-    unfold leb_loop at h
+    unfold leb_loop0 at h
     rw [loop] at h
     peel h with y step
     have agrees := step_ok lt shift small step
@@ -419,19 +544,20 @@ theorem digits_fail {signed} {s : Slice Std.U8} {start : Nat} : ∀ (n i : Nat) 
 
 theorem leb_fails {signed} {s : Slice Std.U8} {pos e q} (inside : pos.val ≤ s.val.length) (h : leb signed s pos = ok (.Err e,q)) :
     q.val ≤ s.val.length ∧ Fails (LinkCrel.leb (bytes s.val) pos.val signed) := by
+  rw [leb_general] at h
   rw [rounds]
   exact digits_fail (start := pos.val) 10 0 pos 0#u64 0#u32 e q rfl (by decide) rfl inside rfl (by decide) h
 
 /-- What was read lies in the table. -/
 theorem leb_inside {signed} {s : Slice Std.U8} {pos w q} (h : leb signed s pos = ok (.Ok w,q)) : q.val ≤ s.val.length := by
   have : ∀ (n i : Nat) pos (v : Std.U64) (sh : Std.U32), i + n = 10 → i < 10 → sh.val = 7*i → v.val < 2^(7*i) →
-      leb_loop signed pos s v sh = ok (.Ok w,q) → q.val ≤ s.val.length := by
+      leb_loop0 signed pos s v sh = ok (.Ok w,q) → q.val ≤ s.val.length := by
     intro n
     induction n with
     | zero => intros; omega
     | succ n ih =>
       intro i pos v sh total lt shift small h
-      unfold leb_loop at h
+      unfold leb_loop0 at h
       rw [loop] at h
       peel h with y step
       have agrees := step_ok lt shift small step
@@ -447,6 +573,7 @@ theorem leb_inside {signed} {s : Slice Std.U8} {pos w q} (h : leb signed s pos =
         have := (List.getElem?_eq_some_iff.mp found).1
         omega
       · cases same h
+  rw [leb_general] at h
   exact this 10 0 _ _ _ rfl (by decide) rfl (by decide) h
 
 #print axioms leb_ok

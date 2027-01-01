@@ -28,12 +28,13 @@ macro "refused" : tactic => `(tactic| (refine Yields.step ⟨_,passed_on⟩ fun 
 macro "one_more " h:term : tactic => `(tactic| first | exact ParseReturns.value | exact ParseReturns.plus $h)
 
 theorem leb_returns {signed} {s : Slice Std.U8} {pos} (inside : pos.val ≤ s.val.length) : Returns (leb signed s pos) := by
+  rw [leb_general]
   have most := s.property
   refine looped (fun a => a.1.val ≤ s.val.length ∧ ∃ i, i < 10 ∧ a.2.2.val = 7*i ∧ a.2.1.val < 2^(7*i)) (fun a => s.val.length - a.1.val) ?_ ?_ _
     ⟨inside,0,by decide,rfl,by show 0 < 2^(7*0); decide⟩
   · rintro ⟨pos,v,sh⟩ ⟨inside,i,lt,shift,small⟩
     dsimp only at inside shift small ⊢
-    unfold leb_loop.body
+    unfold leb_loop0.body
     refine step ⟨_,rfl⟩ fun o get => ?_
     have get : o = s.val[pos.val]? := by simpa [core.slice.Slice.get,core.slice.index.Usize.get,eq_comm] using get
     subst get
