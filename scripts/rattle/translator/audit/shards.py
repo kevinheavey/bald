@@ -153,7 +153,7 @@ def sources(reports, required, elf32):
     return labels, original, focused
 
 
-def run(reports, benchmark=False, gdb=None, elf32=None):
+def run(reports, benchmark=False, gdb=None, elf32=None, validator=None):
     inputs = [release.CASE] + ([elf32_source.CASE] if elf32 is not None else [])
     stamps = {path: tree_hash(path) for path in inputs}
     required = release.selected(reports[0])
@@ -190,6 +190,9 @@ def run(reports, benchmark=False, gdb=None, elf32=None):
             shard_trace.trace(work, gdb, programs, encoder, frames)
             if elf32 is not None:
                 shard_trace.widening(work, gdb, guest, elf32_cases.records(frames))
+        if validator is not None:
+            import dwarf
+            dwarf.run(validator, linker=(encoder, programs, compare))
         if benchmark:
             bench(work, encoder, programs, frames)
         if (hashes != {n: measure.digest(f) for n, f in apps.items()} or tree_hash(root) != host
@@ -207,6 +210,8 @@ if __name__ == "__main__":
                         help="zlib reach, miniz, memchr, libdeflater, zstd-safe, ruzstd, binary-read and rustc-hash")
     parser.add_argument("--gdb", metavar="PROGRAM", help="also count optimized calls with GNU gdb")
     parser.add_argument("--elf32", type=Path, help="also use ELF libraries from the full compression reach report")
+    parser.add_argument("--validator", type=Path, help="also run the independent validator probe on paired streams")
     opt = parser.parse_args()
     run([p.resolve(strict=True) for p in opt.reports], opt.bench, opt.gdb,
-        opt.elf32.resolve(strict=True) if opt.elf32 else None)
+        opt.elf32.resolve(strict=True) if opt.elf32 else None,
+        opt.validator.resolve(strict=True) if opt.validator else None)

@@ -529,6 +529,21 @@ The Cargo reference calls `transcode` and `transcode_summary` with the real stor
 
 [Fixtures](audit/elf32_files.py) include compiler-generated little- and big-endian debug records, both modern encodings, GNU legacy sections and native x86-64 ELF64 controls. Check the original and widened bytes, actual addends including SH-4 and Thumb instructions, diagnostics, summary disposition, both policies on concatenated members, cache reads and word chunk lengths. The complete image and each diagnostic are compared even when an independent oracle checks only selected fields. An unproved callback executable remains separate from the record reader theorem.
 
+### Independent compressed DWARF validation
+
+[This checker](audit/dwarf.py) uses the validator’s own release graph. Its `miniz_oxide` lacks the linker’s `block-boundary` feature, `adler2` has no features, and `twox_hash` has only `xxhash64`. The full probe currently reports unrelated dependency failures. Use its completed output directory. The [release check](audit/dwarf_release.py) needs a fresh identical Cargo unit graph, successful MIR for each codec and a matching feature and source hash for every target rlib. Retain the upstream ruzstd data and install the `zstd` CLI for independent checksummed inputs.
+
+```sh
+./run probe bald-validate-compression --release
+python3 -B audit/test_dwarf.py
+python3 -B audit/dwarf.py VALIDATOR_PROBE_DIR
+python3 -B audit/shards.py --validator VALIDATOR_PROBE_DIR --elf32 FULL_REACH_DIR --gdb gdb "$codec" "$miniz" "$memchr" "$deflate" "$zstd" "$ruzstd" "$records" "$table"
+```
+
+The last command runs the complete comparison, including both consumers of the same compressed ELF64 payloads. The standalone validator command can be omitted in that case. The [focused source](audit/dwarf_source.py) keeps `codec.rs`, `prepare`, `replaced` and `Pending::resolve`. The test supplies ELF records and the normalized compression options. The reference uses the public Rust `inventory_with`, `expand` and `prepare` and extracts the private `decode` and `shrinks` code unchanged. The focused control and Rattle use two command fields, the actual record declarations and the same DWARF logic. File parsing and later runtime-address checking are separate tasks.
+
+The [samples](audit/dwarf_cases.py) check invalid content checksums, concatenated members, trailing bytes, size limits, exact buffers after failure, incomplete two-phase metadata changes, requested compression, padding, merged strings and relocations. All 101 upstream Zstd frames are checked along with altered and concatenated copies. Empty frames can succeed at a lower API and fail the validator’s progress check. A flipped Zstd checksum accepted by the input reader must fail validation. The validator client produces a library theorem. Failures in its dependencies still prevent an executable verdict. The runtime comparisons use separate unproved targets with fallback disabled.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) requires totality for every pair of 32-bit inputs and every 64-bit length. When all four halves are below 65521 it specifies the two modular sums and their packing. The [proof](audit/adler_combine/Lib.antt) checks the reductions, carries and bit operations. The audit requires a strict executable verdict, rejects a one-bit change to the final shift and requires byte-identical code on restoration. It also compares the checked executable twice against locked release Rust, including noncanonical inputs and split streams. This particular verdict covers combination alone.
