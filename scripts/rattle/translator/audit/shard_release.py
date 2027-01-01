@@ -166,7 +166,7 @@ def sources(endian):
         section(read, "/// Return the exclusive end of a byte range", "/// Read an unaligned fixed"),
         section(read, "/// A borrowed fixed-width", "/// A checked, zero-copy table"),
         section(read, "macro_rules! endian_readers", "/// A checked cursor"),
-        "pub mod endian {", endian.read_text().split("#[cfg(test)]")[0], "} }",
+        "pub mod endian {", concrete_integers(endian.read_text().split("#[cfg(test)]")[0]), "} }",
         "use bald_binary_read::endian::{ByteOrder, Le};",
     ])
     fields = section(files["elf-abi"], "pub struct Shdr {", "#[inline]")
@@ -178,6 +178,37 @@ def sources(endian):
         elf32, "}", body, driver,
     ])
     return original, focused
+
+
+def concrete_integers(source):
+    """Scope a proof workaround to the six sealed integer implementations.
+
+    A higher-ranked TryFrom<&'a [u8]> through an associated array type
+    gives a generated proof with incompatible lifetimes. Keep the bound
+    and let the macro perform the same conversion at each concrete type.
+    Rust and Rattle both run this form in the adapter comparison.
+    """
+    edits = [
+        ("    const SIZE: usize;",
+         "    const SIZE: usize;\n    fn bytes_from(b: &[u8]) -> Option<Self::Bytes>;"),
+        ("            const SIZE: usize = size_of::<$ty>();",
+         "            const SIZE: usize = size_of::<$ty>();\n"
+         "            #[inline(always)]\n"
+         "            fn bytes_from(b: &[u8]) -> Option<Self::Bytes> { b.try_into().ok() }"),
+        ("data.get(at..at.checked_add(T::SIZE)?)?.try_into().ok()?",
+         "T::bytes_from(data.get(at..at.checked_add(T::SIZE)?)?)?"),
+    ]
+    for interval in ("..T::SIZE", "at..at + T::SIZE"):
+        edits.append((f"let Ok(raw) = b[{interval}].try_into()",
+                      f"let Some(raw) = T::bytes_from(&b[{interval}])"))
+    if (source.count("int!(u16, u32, u64, i16, i32, i64);") != 1
+            or source.count("impl Int for ") != 1 or "bytes_from" in source):
+        raise ValueError("review the sealed integer list")
+    for old, new in edits:
+        if source.count(old) != 1:
+            raise ValueError(("review endian integer conversion", old))
+        source = source.replace(old, new)
+    return source
 
 
 def controls(work, root, args, objects, original, focused):
@@ -235,8 +266,24 @@ def client(root, required, labels, focused):
     deps = json.dumps(["//library/std", *labels.values()])
     spec.write_text(rules.replace(marker, f"    deps = {deps},"))
     (root / "src").mkdir()
-    (root / "src/main.rt").write_text(header + final_accessors(focused))
+    source = final_accessors(focused)
+    (root / "src/main.rt").write_text(header + source)
+    # Give the local record and endian projection its own ordinary
+    # theorem build, independent of the callback and foreign codecs.
+    records = section(source, "mod bald_binary_read {", "use bald_binary_read::endian::{ByteOrder")
+    reader = root / "reader"
+    (reader / "src").mkdir(parents=True)
+    (reader / "src/lib.rt").write_text("#![dialect(Rust)]\n" + records)
+    (reader / "BUILD.bazel").write_text(
+        'load("//bazel:rules.bzl", "rattle_library")\n'
+        'rattle_library(name="reader", crate_edition="2024", const_eval=True, '
+        'debug_assertions=False, deps=["//library/std"])\n')
     stamp = tree_hash(root)
+    bazel(f"//{root.name}/reader")
+    meta = WORKSPACE / "bazel-bin" / root.name / "reader"
+    if not all((meta / ("reader." + s)).is_file() for s in ("theorem", "tests.theorem", "typing")):
+        raise ValueError("missing record reader theorem")
+    print("record reader library checked", tree_hash(reader), flush=True)
     # Attempt the library theorem with the very same source, dependencies
     # and native bridge. Add no contracts or foreign axioms. A foreign
     # executable requires assumptions even to configure a verdict target.
@@ -251,13 +298,17 @@ def client(root, required, labels, focused):
                 [("libdeflater", 15), ("zstd_safe", 57), ("zlib_rs", 14), ("ruzstd", 16)]}
     focus = f"//{root.name}:shards_checked"
     if (any(diagnostic.get(key) != count for key, count in expected.items())
-            or diagnostic.get(focus) != 8 or actions[focus]["unresolved_names"]):
+            or diagnostic.get(focus) != 5 or actions[focus]["unresolved_names"]):
         raise ValueError(("review theorem failures", diagnostic))
     start = check.stderr.index("Checking the theorem of " + focus + " failed:")
-    messages = check.stderr[start:].split("found 8 errors", 1)[0]
+    messages = check.stderr[start:].split("found 5 errors", 1)[0]
     direct = Counter(line for line in messages.splitlines() if line.startswith("error:"))
-    if not direct:
-        raise ValueError("missing client diagnostic")
+    if direct != Counter({
+        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 3,
+        "error: no proof can be generated yet for a pointer to a function that needs `T` or its bounds to last; "
+        "add a bound like `T: 'static`": 2,
+    }):
+        raise ValueError(("review callback diagnostics", direct))
     print("theorems refused", json.dumps(diagnostic, sort_keys=True), flush=True)
     print("client failures", json.dumps(direct, sort_keys=True), flush=True)
     program = WORKSPACE / "bazel-bin" / root.name / "shards"

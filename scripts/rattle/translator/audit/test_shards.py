@@ -92,6 +92,19 @@ class Comparisons(unittest.TestCase):
             with self.assertRaises(ValueError):
                 shard_release.final_accessors(changed + methods)
 
+    def test_only_concrete_integer_slice_conversions(self):
+        raw = (shard_release.REPO / "crates/bald-binary-read/src/endian.rs").read_text().split("#[cfg(test)]")[0]
+        rewritten = shard_release.concrete_integers(raw)
+        self.assertEqual(rewritten.count("T::bytes_from("), 3)
+        self.assertEqual(rewritten.count("try_into().ok()"), 1)
+        self.assertIn("for<'a> TryFrom<&'a [u8]>", rewritten)
+        self.assertIn("T::bytes_from(data.get(at..at.checked_add(T::SIZE)?)?)?", rewritten)
+        self.assertIn("T::bytes_from(&b[at..at + T::SIZE])", rewritten)
+        for changed in (raw.replace("i64);", "i64, i128);"), raw.replace("..T::SIZE]", "..4]"),
+                        raw + "impl Int for Other {}", rewritten):
+            with self.assertRaises(ValueError):
+                shard_release.concrete_integers(changed)
+
 
 if __name__ == "__main__":
     unittest.main()
