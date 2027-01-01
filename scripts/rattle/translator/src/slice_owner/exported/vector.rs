@@ -106,6 +106,7 @@ pub(super) struct Storage {
     pub(super) decl: (PathBuf, usize),
     pub(super) ops: BTreeMap<String, (String, (PathBuf, usize))>,
     pub(super) cow: bool,
+    pub(super) materializations: BTreeMap<String, String>,
     pub(super) traits: BTreeSet<String>,
     pub(super) conversions: BTreeMap<String, ((PathBuf, usize), String)>,
 }
@@ -119,6 +120,18 @@ impl Storage {
         let (file, offset) = &self.decl;
         let name = &self.name;
         let field = &self.field;
+        if self.cow {
+            ensure!(
+                self.materializations.len() == 2
+                    && self.materializations.get("to_mut").map(String::as_str)
+                        == Some("Borrowed:replace(to_owned),Owned:mut")
+                    && self.materializations.get("into_owned").map(String::as_str)
+                        == Some("Borrowed:to_owned,Owned:move"),
+                "unverified Cow materialization"
+            );
+        } else {
+            ensure!(self.materializations.is_empty(), "unexpected Cow materialization");
+        }
         ensure!(
             self.ops.keys().all(|k| matches!(k.as_str(), "wrap" | "unwrap" | "mutable" | "shared" | "view" | "bytes")),
             "unknown byte vector operation"

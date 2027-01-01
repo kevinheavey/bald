@@ -115,6 +115,12 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                 );
             }
             ["cow_op", "required", _, _] => inv.vector.cow = true,
+            ["cow_materialization", method, arms] => {
+                ensure!(
+                    inv.vector.materializations.insert(method.to_string(), arms.to_string()).is_none(),
+                    "duplicate Cow materialization"
+                );
+            }
             ["owner_trait", name @ ("core::fmt::Debug" | "core::fmt::Display" | "core::default::Default")] => {
                 ensure!(inv.vector.traits.insert(name.to_string()), "ambiguous byte owner trait");
             }
@@ -305,6 +311,11 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     if family.vector.cow {
         let new = &ev.sites.methods.get("borrow").context("missing generic byte constructor")?.0;
         family.vector.check_cow(&family, new)?;
+        let (file, start) = &family.vector.conversions["copy"].0;
+        ensure!(
+            inv.files.get(file).is_some_and(|sites| sites.copies.contains_key(start)),
+            "missing exact Cow slice copy"
+        );
     }
     let keys = family.vector.queries(family.access, inv)?;
     let mut files = Vec::new();
@@ -392,6 +403,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
         "shared_input":input,"owner_comparisons":owner_comparisons,"exact_slice_copies":slice_copies,
         "vector_owner":inv.vector.name, "owner_traits":inv.vector.traits, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
+        "cow_materialization":inv.vector.materializations,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,
         "declaration":digest_bytes(translated.as_bytes()),"exports":digest_bytes(support.as_bytes())}))
 }

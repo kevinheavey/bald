@@ -20,6 +20,11 @@ fn locked_exported_views() -> Result<()> {
     // Alter only the compiler observations. A changed dispatch must
     // disable exactly the affected kind of key, with no source changes.
     let observed = r.byte_strings(&id, p, &src, false, "::bstr::BStr")?;
+    for (arm, changed) in [("Borrowed:replace(to_owned)", "Borrowed:replace(clone)"), ("Owned:move", "Owned:clone")] {
+        let altered = observed.replacen(arm, changed, 1);
+        let Err(error) = inventory(&src, &altered) else { bail!("accepted changed Cow dispatch") };
+        assert_eq!(error.to_string(), "unverified Cow materialization");
+    }
     for (bad, hash, order) in [
         ("core::cmp::PartialOrd::partial_cmp<[u8]>", true, false),
         ("core::option::Option::unwrap,core::cmp::PartialOrd::partial_cmp", true, false),
@@ -35,6 +40,7 @@ fn locked_exported_views() -> Result<()> {
     let details = &edit["details"];
     assert_eq!(details["comparisons"], 43);
     assert_eq!(details["exact_slice_copies"], 3);
+    assert_eq!(details["cow_materialization"].as_object().unwrap().len(), 2);
     let copies = fs::read_to_string(src.join("impls.rs"))?;
     for input in ["s", "s.as_bytes()", "s.bytes"] {
         assert!(copies.contains(&format!("::from({input}).into_vec()")));

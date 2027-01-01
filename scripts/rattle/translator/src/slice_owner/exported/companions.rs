@@ -31,7 +31,7 @@ pub(super) fn record(item: &ItemImpl, tr: &str, target_view: bool, rules: &mut B
 }
 
 pub(super) fn cow(f: &Family<'_>, root: &mut String) {
-    // Keep Cow's actual storage and its to_mut / into_owned algorithms.
+    // Keep Cow's actual storage for mutable, shared and consuming views.
     // An explicit, consuming two-way match can recover the original
     // payloads by transferring the allocation, never by cloning it.
     let parts = f.carrier("CowParts");

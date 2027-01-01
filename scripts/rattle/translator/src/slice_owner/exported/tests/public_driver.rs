@@ -115,6 +115,7 @@ pub struct Buffer { data: Vec<u8> }
 impl Buffer {
     pub fn make(data:Vec<u8>)->Buffer { Buffer {data} }
     pub fn take(self)->Vec<u8> { self.data }
+    pub fn capacity(&self)->usize { self.data.capacity() }
     pub fn view(&self)->&Packet { Packet::new(&self.data) }
     pub fn shared(v:&Vec<u8>)->&Buffer { unsafe { &*(v as *const Vec<u8> as *const Buffer) } }
     pub fn edit(v:&mut Vec<u8>)->&mut Buffer { unsafe { &mut *(v as *mut Vec<u8> as *mut Buffer) } }
@@ -163,10 +164,15 @@ fn main() {
     assert_eq!(init().into_owned().take(), [77]);
     let mut value: Cow<'_, Packet> = Cow::Borrowed(Packet::read(b"abc"));
     println!("{value} {value:?}");
+    let mut lazy = value.clone();
+    assert_eq!(lazy.to_mut().capacity(), 3);
+    assert_eq!(lazy.into_owned().take(), b"abc");
+    assert_eq!(value.clone().into_owned().capacity(), 3);
     let saved = std::mem::take(&mut value);
     println!("{value} {value:?}");
     assert!(matches!(saved, Cow::Borrowed(_)));
     assert!(matches!(value, Cow::Owned(_)));
+    assert_eq!(value.to_mut().capacity(), 29);
     let data = value.into_owned().take();
     assert_eq!(data, [77]);
     assert!(data.capacity() >= 29);

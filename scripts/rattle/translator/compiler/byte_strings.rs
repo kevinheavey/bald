@@ -1607,6 +1607,144 @@ fn cow_dispatch<'tcx>(tcx: TyCtxt<'tcx>, tr: DefId) -> Option<()> {
     Some(())
 }
 
+// A Cow stores a reference in its Borrowed arm. It must call the
+// *referent's* ToOwned on that arm only. Recover the two arm operations
+// from alloc MIR before specializing them to a by-value byte carrier.
+// In particular, the materialization in to_mut must precede the drop.
+fn cow_materialization<'tcx>(tcx: TyCtxt<'tcx>, name: &str) -> Option<&'static str> {
+    use rustc_middle::mir::{
+        self, Operand, ProjectionElem as P, Rvalue, StatementKind as S, TerminatorKind as K, UnwindAction as U,
+    };
+    let mutable = name == "to_mut";
+    let cow = tcx.get_diagnostic_item(rustc_span::sym::Cow)?;
+    let mut methods = tcx
+        .inherent_impls(cow)
+        .iter()
+        .flat_map(|&imp| tcx.associated_items(imp).in_definition_order())
+        .map(|i| i.def_id)
+        .filter(|&id| tcx.def_kind(id) == DefKind::AssocFn && tcx.item_name(id).as_str() == name);
+    let id = methods.next()?;
+    if methods.next().is_some() || !tcx.is_mir_available(id) || !tcx.promoted_mir(id).is_empty() {
+        return None;
+    }
+    let ty::Adt(adt, types) = *tcx.type_of(tcx.parent(id)).instantiate_identity().skip_norm_wip().kind() else {
+        return None;
+    };
+    let mir = tcx.optimized_mir(id);
+    let blocks = &mir.basic_blocks;
+    if mir.arg_count != 1 || blocks.len() != if mutable { 10 } else { 6 } {
+        return None;
+    }
+    let variant = |name: &str| adt.variants().iter_enumerated().find(|(_, v)| v.name.as_str() == name).map(|(i, _)| i);
+    let borrowed = variant("Borrowed")?;
+    let owned = variant("Owned")?;
+    let arms = |block: mir::BasicBlock, offset: usize| {
+        let b = &blocks[block];
+        let [read] = b.statements.get(offset..)? else { return None };
+        let S::Assign(pair) = &read.kind else { return None };
+        let Rvalue::Discriminant(place) = pair.1 else { return None };
+        let K::SwitchInt { discr: Operand::Move(tag), targets } = &b.terminator().kind else { return None };
+        let unreachable = &blocks[targets.otherwise()];
+        if pair.0.as_local().is_none()
+            || *tag != pair.0
+            || place.local.as_usize() != 1
+            || !matches!((mutable, &place.projection[..]), (true, [P::Deref]) | (false, []))
+            || targets.iter().count() != 2
+            || !unreachable.statements.is_empty()
+            || !matches!(unreachable.terminator().kind, K::Unreachable)
+        {
+            return None;
+        }
+        let arm = |v| targets.iter().find(|(i, _)| *i == adt.discriminant_for_variant(tcx, v).val).map(|(_, bb)| bb);
+        Some((place, arm(borrowed)?, arm(owned)?))
+    };
+    let (place, copy, moved) = arms(mir::START_BLOCK, 0)?;
+    let field = |p: mir::Place<'tcx>, expected| {
+        p.local == place.local
+            && p.projection.starts_with(place.projection)
+            && matches!(p.projection.get(place.projection.len()..),
+            Some([P::Downcast(_,v),P::Field(i,_)]) if *v==expected && i.as_usize()==0)
+    };
+    let output = |s: &mir::Statement<'tcx>| {
+        let S::Assign(pair) = &s.kind else { return None };
+        let source = match pair.1 {
+            Rvalue::Use(Operand::Move(p), _) if !mutable => p,
+            Rvalue::Ref(_, mir::BorrowKind::Mut { .. }, p) if mutable => p,
+            _ => return None,
+        };
+        (pair.0.as_local() == Some(mir::RETURN_PLACE) && field(source, owned)).then_some(())
+    };
+    let [direct] = blocks[moved].statements.as_slice() else { return None };
+    output(direct)?;
+    let K::Goto { target: end } = blocks[moved].terminator().kind else { return None };
+    if !blocks[end].statements.is_empty() || !matches!(blocks[end].terminator().kind, K::Return) {
+        return None;
+    }
+    let b = &blocks[copy];
+    let [live, load, rest @ ..] = b.statements.as_slice() else { return None };
+    let S::StorageLive(tmp) = live.kind else { return None };
+    let S::Assign(pair) = &load.kind else { return None };
+    let Rvalue::Use(Operand::Copy(source), _) = pair.1 else { return None };
+    let K::Call { func, args, destination, target: Some(next), unwind: U::Continue, .. } = &b.terminator().kind else {
+        return None;
+    };
+    let [arg] = args.as_ref() else { return None };
+    let (method, substs) = func.const_fn_def()?;
+    if pair.0.as_local() != Some(tmp)
+        || !field(source, borrowed)
+        || !tcx.is_diagnostic_item(rustc_span::sym::to_owned_method, method)
+        || substs.len() != 1
+        || substs.type_at(0) != types.types().next()?
+        || !matches!(arg.node,Operand::Move(p) if p.as_local()==Some(tmp))
+    {
+        return None;
+    }
+    let next = &blocks[*next];
+    if !mutable {
+        let [dead] = next.statements.as_slice() else { return None };
+        return (rest.is_empty()
+            && destination.as_local() == Some(mir::RETURN_PLACE)
+            && matches!(dead.kind,S::StorageDead(t) if t==tmp)
+            && matches!(next.terminator().kind,K::Goto{target} if target==end))
+        .then_some("Borrowed:to_owned,Owned:move");
+    }
+    let [a, b] = rest else { return None };
+    let S::StorageLive(replacement) = a.kind else { return None };
+    let S::StorageLive(value) = b.kind else { return None };
+    let [build, dead] = next.statements.as_slice() else { return None };
+    let S::Assign(pair) = &build.kind else { return None };
+    let Rvalue::Aggregate(kind, fields) = &pair.1 else { return None };
+    let mir::AggregateKind::Adt(d, v, _, None, None) = **kind else { return None };
+    let K::Drop { place: old, target, unwind: U::Cleanup(cleanup), .. } = next.terminator().kind else { return None };
+    if old != place
+        || pair.0.as_local() != Some(replacement)
+        || destination.as_local() != Some(value)
+        || d != cow
+        || v != owned
+        || fields.len() != 1
+        || !matches!(fields.iter().next()?,Operand::Move(p) if p.as_local()==Some(value))
+        || !matches!(dead.kind,S::StorageDead(t) if t==value)
+    {
+        return None;
+    }
+    let [store, dead, _] = blocks[target].statements.as_slice() else { return None };
+    let [unwind] = blocks[cleanup].statements.as_slice() else { return None };
+    for assign in [store, unwind] {
+        let S::Assign(pair) = &assign.kind else { return None };
+        if pair.0 != place || !matches!(pair.1,Rvalue::Use(Operand::Move(p),_) if p.as_local()==Some(replacement)) {
+            return None;
+        }
+    }
+    let (_, _, project) = arms(target, 2)?;
+    let [reference, drop] = blocks[project].statements.as_slice() else { return None };
+    output(reference)?;
+    (matches!(dead.kind,S::StorageDead(t) if t==replacement)
+        && matches!(blocks[cleanup].terminator().kind, K::UnwindResume)
+        && matches!(drop.kind,S::StorageDead(t) if t==tmp)
+        && matches!(blocks[project].terminator().kind,K::Goto{target} if target==end))
+    .then_some("Borrowed:replace(to_owned),Owned:mut")
+}
+
 // A Copy view would select the blanket ToOwned impl and clone the
 // reference. Recover the *actual* default of the original implementation
 // before lifting clone_into. Check both the return and cleanup assignment.
@@ -1774,6 +1912,11 @@ impl Callbacks for Inspect {
                 }
             }
             if uses_cow {
+                for name in ["to_mut", "into_owned"] {
+                    if let Some(arms) = cow_materialization(tcx, name) {
+                        println!("cow_materialization\t{name}\t{arms}");
+                    }
+                }
                 for (name, tr, span) in owner_traits {
                     if cow_dispatch(tcx, tr).is_some() {
                         println!("owner_trait\t{name}");

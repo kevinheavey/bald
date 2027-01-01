@@ -441,8 +441,14 @@ pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut Str
             "BorrowMut" => ("", format!("fn borrow_mut(&mut self)->{unique}")),
             "Cow" => {
                 let owner = &f.owner;
-                let wrap = f.vector.op("wrap");
                 let project = f.vector.op("mutable");
+                let view = f.name;
+                let borrow = f.shared;
+                let parts = f.carrier("CowParts");
+                // Project the two checked alloc MIR dispatches onto the
+                // actual payloads. The lazy copy belongs to the referent's
+                // ToOwned, not to the underlying Cow<[u8]>. Once owned,
+                // the standard method gives us the original vector loan.
                 root.push_str(&format!(
                     "
 #[doc(hidden)]
@@ -455,8 +461,20 @@ impl ::core::ops::Deref for {name}<'_> {{
     fn deref(&self) -> &[u8] {{ &self.0 }}
 }}
 impl {name}<'_> {{
-    #[inline] pub fn into_owned(self) -> {owner} {{ {owner}::{wrap}(self.0.into_owned()) }}
-    #[inline] pub fn to_mut(&mut self) -> &mut {owner} {{ {owner}::{project}(self.0.to_mut()) }}
+    #[inline]
+    pub fn into_owned(self) -> {owner} {{
+        match self.__bald_parts() {{
+            {parts}::Borrowed(v) => v.to_owned(),
+            {parts}::Owned(v) => v,
+        }}
+    }}
+    #[inline]
+    pub fn to_mut(&mut self) -> &mut {owner} {{
+        if let ::alloc::borrow::Cow::Borrowed(v) = self.0 {{
+            *self = Self::__bald_owned({view}::{borrow}(v).to_owned());
+        }}
+        {owner}::{project}(self.0.to_mut())
+    }}
 }}
 "
                 ));

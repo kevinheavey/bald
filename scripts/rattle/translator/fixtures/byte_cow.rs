@@ -71,9 +71,11 @@ fn constructors<'a>(input: &'a [u8]) {
     let mut data = Vec::with_capacity(input.len() + 7);
     data.extend_from_slice(input);
     let (address, capacity) = (data.as_ptr(), data.capacity());
-    let moved = owner_fn(BString::from(data));
+    let mut moved = owner_fn(BString::from(data));
     assert!(!borrowed(&moved));
     assert_eq!(moved.as_ptr(), address);
+    assert_eq!(moved.to_mut().capacity(), capacity);
+    assert_eq!(moved.to_mut().as_ptr(), address);
     let out = moved.into_owned();
     assert_eq!(out.as_slice(), input);
     assert_eq!(out.capacity(), capacity);
@@ -140,6 +142,7 @@ fn run(input: &[u8]) {
                 }
             }
             let expected = b"!";
+            assert_eq!(value.to_mut().capacity(), input.len());
             value.to_mut().push(b'!');
             let frozen = value.as_ptr();
             let cloned = value.clone();
@@ -152,6 +155,7 @@ fn run(input: &[u8]) {
             assert_eq!(view.as_ptr(), input.as_ptr());
             let copy = selected(src.clone());
             assert_eq!(copy, view);
+            assert_eq!(copy.capacity(), input.len());
             assert!(input.is_empty() || copy.as_ptr() != source_addr);
             println!(
                 "{original} {lazy} {} {} {moved:?} {cloned:>7.3} {copy:?}",
