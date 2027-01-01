@@ -1,0 +1,125 @@
+//! The unchecked operation has a documented safety obligation. Lift
+//! precisely the selected callee's UTF-8 requirement over an identity
+//! projection. Its safe callers still owe that obligation in full.
+use super::{Casts, calls::Route};
+use anyhow::{Result, ensure};
+use std::collections::BTreeSet;
+use syn::{ImplItem, Item, TraitItem, spanned::Spanned};
+
+const PRELUDE: &str = "#![dialect(Rust)]\nghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };\n";
+
+fn insert(text: &str, imports: &str, mut edits: Vec<(usize, String)>, expected: usize) -> Result<String> {
+    ensure!(edits.len() == expected, "wrong number of text contracts");
+    let mut code = text.to_owned();
+    edits.sort_by_key(|(pos, _)| *pos);
+    let mut next = code.len();
+    for (pos, clause) in edits.into_iter().rev() {
+        ensure!(pos < next, "overlapping text contract");
+        next = pos;
+        code.insert_str(pos, &clause);
+    }
+    Ok(format!("{PRELUDE}{imports}{code}"))
+}
+
+impl Route {
+    // A slice impl cannot have associated ghosts in stock Rattle. Its
+    // own concrete methods can use the slice value directly. Do not
+    // give a contract to an abstract trait method by assuming the
+    // receiver is a slice.
+    pub fn view_clauses(&self, text: &str) -> Result<String> {
+        let mut edits = vec![];
+        for item in syn::parse_file(text)?.items {
+            let Item::Impl(i) = item else { continue };
+            if !i.trait_.as_ref().is_some_and(|(_, t, _)| t.is_ident(&self.slice_trait))
+                || !matches!(&*i.self_ty,syn::Type::Slice(s) if matches!(&*s.elem,syn::Type::Path(p) if p.path.is_ident("u8")))
+            {
+                continue;
+            }
+            for method in i.items {
+                let ImplItem::Fn(f) = method else { continue };
+                let name = &f.sig.ident;
+                let claim = if name == &self.project {
+                    "ensures { result.now ≡ self.now }"
+                } else if name == &self.unchecked && f.sig.unsafety.is_some() {
+                    "requires { IsUtf8 self.now }"
+                } else if name == &self.text {
+                    "ensures { elim result [ Borrowed _ ↦ IsUtf8 self.now | Owned _ ↦ ⊤ ] }"
+                } else {
+                    continue;
+                };
+                edits.push((f.block.brace_token.span.open().byte_range().start, format!(" {claim} ")));
+            }
+        }
+        insert(text, "ghost { from Rattle.std.types use Borrowed, Owned };\n", edits, 3)
+    }
+
+    pub fn owner_clauses(&self, text: &str) -> Result<String> {
+        let mut edits = vec![];
+        ensure!(!text.contains("rattle_bytes"), "collision with byte model");
+        for item in syn::parse_file(text)?.items {
+            match item {
+                Item::Trait(t) if t.ident == self.vec_trait => {
+                    edits.push((
+                        t.brace_token.span.open().byte_range().end,
+                        " ghost rattle_bytes: { Self → List ℕ };".to_owned(),
+                    ));
+                    for method in t.items {
+                        let TraitItem::Fn(m) = method else { continue };
+                        let name = &m.sig.ident;
+                        let claim = if name == &self.borrow {
+                            "ensures { result.now ≡ rattle_bytes self.now }"
+                        } else if name == &self.take {
+                            "ensures { result ≡ rattle_bytes self }"
+                        } else if name == &self.cast && m.sig.unsafety.is_some() {
+                            "requires { IsUtf8 (rattle_bytes self) }"
+                        } else {
+                            continue;
+                        };
+                        let comma = m
+                            .sig
+                            .generics
+                            .where_clause
+                            .as_ref()
+                            .is_some_and(|where_| !where_.predicates.trailing_punct());
+                        edits.push((
+                            m.sig.span().byte_range().end,
+                            format!("{} {claim} ", if comma { "," } else { "" }),
+                        ));
+                    }
+                }
+                Item::Impl(i) if i.trait_.as_ref().is_some_and(|(_, t, _)| t.is_ident(&self.vec_trait)) => {
+                    edits.push((
+                        i.brace_token.span.open().byte_range().end,
+                        " ghost rattle_bytes = { λ xs. xs };".to_owned(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        insert(text, "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n", edits, 5)
+    }
+
+    pub fn proof(&self) -> Result<String> {
+        let mut imports = BTreeSet::new();
+        let extra = Casts::hidden(&self.hidden, &mut imports)?;
+        let mut text = include_str!("ByteText.antt")
+            .replace("@extra_imports@", &imports.into_iter().collect::<String>())
+            .replace("@extra@", &extra);
+        for (name, value) in [
+            ("slices", &self.slices),
+            ("vectors", &self.vectors),
+            ("concrete", &self.concrete),
+            ("shared", &self.project),
+            ("raw_str", &self.unchecked),
+            ("lossy_str", &self.text),
+            ("raw_string", &self.cast),
+            ("vec_ref", &self.borrow),
+            ("vec_move", &self.take),
+            ("checked_string", &self.checked),
+            ("lossy_string", &self.lossy),
+        ] {
+            text = text.replace(&format!("@{name}@"), value);
+        }
+        Ok(text)
+    }
+}

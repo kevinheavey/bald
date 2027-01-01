@@ -12,6 +12,7 @@ mod stream;
 mod syntax;
 #[cfg(test)]
 mod tests;
+mod valid_text;
 mod validation;
 
 use crate::{graph::Package, resolve::Resolver, storage::at, test_scope::TestScope};
@@ -83,6 +84,7 @@ pub struct Plan {
     validator: Option<lookup::Validation>,
     language: Option<validation::Validation>,
     casts: Option<validation::casts::Casts>,
+    valid_text: Option<valid_text::Checked>,
     reader: Option<reader::Reader>,
     generic: bool,
 }
@@ -111,7 +113,7 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
         for rows in [&selected, &test] {
             reader.check_calls(&plan.file, rows)?;
         }
-        reader.verify(&plan, src, id, p, resolver)?;
+        plan.valid_text = reader.verify(&plan, src, id, p, resolver)?;
     }
     crate::script::check_staged_locations(src, id, p, resolver)?;
     Ok(Some(plan))
@@ -122,7 +124,9 @@ pub(crate) fn project_validation(src: &Path, id: &str, p: &Package, r: &Resolver
     let rows = r.discover(id, p, src)?;
     let plan = check(src, id, p, r, &rows)?.context("missing selected decoder")?;
     ensure!(
-        plan.language.is_some() && plan.casts.as_ref().is_some_and(|c| c.summary().len() == 7),
+        plan.language.is_some()
+            && plan.casts.as_ref().is_some_and(|c| c.summary().len() == 7)
+            && plan.valid_text.is_some(),
         "missing validation or conversion projections"
     );
     plan.project(src, src, id)?;

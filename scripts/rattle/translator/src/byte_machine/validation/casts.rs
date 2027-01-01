@@ -151,6 +151,16 @@ impl Casts {
         out.push_str(&format!("impl {} {{\n{method}\n}}\n", names["error"]));
     }
 
+    pub fn has_view(&self, file: &Path, tag: &str, text: &str) -> bool {
+        self.clients.iter().any(|c| {
+            c.relative == file
+                && !c.generic
+                && c.tag == tag
+                && c.edited == text
+                && matches!(c.form.branch, Branch::View)
+        })
+    }
+
     pub fn summary(&self) -> Vec<&str> {
         self.clients.iter().map(|c| c.tag.as_str()).collect()
     }

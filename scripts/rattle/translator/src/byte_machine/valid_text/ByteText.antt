@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget, Ok, Err, ⊤
+mod ByteText ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.specs.ByteMachine use ValidTo
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from std.Path use refl, subst, sym, ◌∙◌
+from Rattle.std.types use Owned, Borrowed
+@extra_imports@from std.Logic use inl, inr
+from Rattle.@crate@.crate.needs use
+    @slices@-@shared@-returns-goal,
+    @slices@-@raw_str@-from_utf8_unchecked-requires-goal,
+    @slices@-@lossy_str@-returns-goal,
+    @vectors@-@raw_string@-from_utf8_unchecked-requires-goal,
+    @vectors@-@checked_string@-@raw_string@-requires-goal,
+    @vectors@-@lossy_string@-@raw_string@-requires-goal,
+    @concrete@-@vec_ref@-returns-goal,
+    @concrete@-@vec_move@-returns-goal
+
+pub @slices@-@shared@-returns {𝓁} : @slices@-@shared@-returns-goal {𝓁}
+@slices@-@shared@-returns k = refl
+
+pub @slices@-@raw_str@-from_utf8_unchecked-requires {𝓁} : @slices@-@raw_str@-from_utf8_unchecked-requires-goal {𝓁}
+@slices@-@raw_str@-from_utf8_unchecked-requires k = subst IsUtf8 (sym k.@shared@.ensures.value) k.requires
+
+pub @slices@-@lossy_str@-returns {𝓁} : @slices@-@lossy_str@-returns-goal {𝓁}
+@slices@-@lossy_str@-returns k =
+    let xs = k.@shared@-__view.result.now in
+    elim k.match-@validator@.branch [
+      | inl success ↦
+        let valid = subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) success.in-Ok.is k.@validator@.ensures.value in
+        subst (λ cow. elim cow [ Borrowed _ ↦ IsUtf8 k.args.self.now | Owned _ ↦ ⊤ ])
+           (sym success.value-is) (subst IsUtf8 k.@shared@-__view.ensures.value valid)
+      | inr failure ↦
+        subst (λ cow. elim cow [ Borrowed _ ↦ IsUtf8 k.args.self.now | Owned _ ↦ ⊤ ])
+           (sym failure.value-is) (grind_qf)
+    ]
+
+pub @vectors@-@raw_string@-from_utf8_unchecked-requires {𝓁} : @extra@@vectors@-@raw_string@-from_utf8_unchecked-requires-goal {𝓁}
+@vectors@-@raw_string@-from_utf8_unchecked-requires _ k = subst IsUtf8 (sym k.@vec_move@.ensures.value) k.requires
+
+pub @vectors@-@checked_string@-@raw_string@-requires {𝓁} : @extra@@vectors@-@checked_string@-@raw_string@-requires-goal {𝓁}
+@vectors@-@checked_string@-@raw_string@-requires _ k =
+    let xs = k.deref.result.now in
+    let valid = subst (λ it. elim it [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs e.@valid@ ]) k.in-Ok.is k.@validator@.ensures.value in
+    subst IsUtf8 (k.deref.ensures.value ∙ k.@vec_ref@.ensures.value) valid
+
+pub @vectors@-@lossy_string@-@raw_string@-requires {𝓁} : @extra@@vectors@-@lossy_string@-@raw_string@-requires-goal {𝓁}
+@vectors@-@lossy_string@-@raw_string@-requires _ k =
+    let xs = k.deref.result.now in
+    let valid = subst (λ cow. elim cow [ Borrowed _ ↦ IsUtf8 xs | Owned _ ↦ ⊤ ]) k.in-Borrowed.is k.@lossy_str@.ensures.value in
+    subst IsUtf8 (k.deref.ensures.value ∙ k.@vec_ref@.ensures.value) valid
+
+pub @concrete@-@vec_ref@-returns {𝓁} : @concrete@-@vec_ref@-returns-goal {𝓁}
+@concrete@-@vec_ref@-returns k = refl
+
+pub @concrete@-@vec_move@-returns {𝓁} : @concrete@-@vec_move@-returns-goal {𝓁}
+@concrete@-@vec_move@-returns k = refl

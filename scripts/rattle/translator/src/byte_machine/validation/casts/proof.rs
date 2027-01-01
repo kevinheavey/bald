@@ -10,6 +10,19 @@ const OWNERS: [(&str, &str, &str); 4] = [
 ];
 
 impl Casts {
+    pub fn hidden(hidden: &str, imports: &mut BTreeSet<String>) -> Result<String> {
+        let owners = hidden.split(',').filter(|s| !s.is_empty()).collect::<BTreeSet<_>>();
+        let mut extra = String::new();
+        ensure!(owners.iter().all(|k| OWNERS.iter().any(|(key, _, _)| key == k)), "unknown owned representation");
+        for (key, library, ty) in OWNERS {
+            if owners.contains(key) {
+                imports.insert(format!("from Rattle.{library}.contracts use {ty}-read-Hidden\n"));
+                extra.push_str(&format!("⦃the-{ty}-read : {ty}-read-Hidden {{𝓁}}⦄ → "));
+            }
+        }
+        Ok(extra)
+    }
+
     pub fn proof(&self) -> Result<String> {
         let mut text = include_str!("Header.antt").to_owned();
         let mut defs = String::new();
@@ -19,15 +32,7 @@ impl Casts {
         needs.push(format!("{get}-goal"));
         defs.push_str(&format!("\npub {get} {{𝓁}} : {get}-goal {{𝓁}}\n{get} k = refl\n"));
         for c in &self.clients {
-            let owners = c.hidden.split(',').filter(|s| !s.is_empty()).collect::<BTreeSet<_>>();
-            let mut extra = String::new();
-            ensure!(owners.iter().all(|k| OWNERS.iter().any(|(key, _, _)| key == k)), "unknown owned representation");
-            for (key, library, ty) in OWNERS {
-                if owners.contains(key) {
-                    imports.insert(format!("from Rattle.{library}.contracts use {ty}-read-Hidden\n"));
-                    extra.push_str(&format!("⦃the-{ty}-read : {ty}-read-Hidden {{𝓁}}⦄ → "));
-                }
-            }
+            let extra = Self::hidden(&c.hidden, &mut imports)?;
             let tag = &c.tag;
             let prefix = c.form.prefix.as_deref().unwrap_or_default();
             let first = if matches!(c.form.branch, Branch::Map) {

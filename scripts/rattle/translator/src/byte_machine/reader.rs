@@ -233,12 +233,20 @@ impl Reader {
     // Compile the exact source to be published, excluding just ghost
     // clauses. In both configurations the new call must resolve to core
     // Ord::max over usize, with the same byte view and scalar constructor.
-    pub fn verify(&self, plan: &Plan, src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<()> {
+    pub fn verify(
+        &self,
+        plan: &Plan,
+        src: &Path,
+        id: &str,
+        p: &Package,
+        r: &Resolver<'_>,
+    ) -> Result<Option<super::valid_text::Checked>> {
         let tmp = tempfile::tempdir()?;
         let copy = tmp.path().join("src");
         crate::emit::copy(src, &copy)?;
         let (file, code) = plan.project(src, &copy, id)?;
         let start = code.find(&self.primary.rust).context("missing width reader")?;
+        let mut modes = Vec::new();
         for test in [false, true] {
             let rows = r.discover_mode(id, p, &copy, test)?;
             let observed = super::sites(&copy, &rows)?.context("lost projected byte decoder")?;
@@ -267,8 +275,9 @@ impl Reader {
                     stream.verify(&file, &rows, Some((&code, base, moved)))?;
                 }
             }
+            modes.push(rows);
         }
-        Ok(())
+        super::valid_text::prepare(plan, &copy, &file, id, p, r, &modes)
     }
 }
 
@@ -285,6 +294,9 @@ impl Plan {
         let edits = self.edits(src)?;
         fs::write(&file, &code)?;
         edits.write(copy)?;
+        if let Some(validated) = &self.valid_text {
+            validated.project(copy, false)?;
+        }
         Ok((file, code))
     }
 }

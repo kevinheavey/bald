@@ -139,6 +139,7 @@ impl Plan {
         let module = self.module(id, true)?;
         write(&generated, &module)?;
         let trace = edits.write(src)?;
+        let text_contracts = self.valid_text.as_ref().map(|s| s.project(src, true)).transpose()?;
         let specs = stage.join("specs");
         let proofs = stage.join("proofs");
         fs::create_dir_all(&specs)?;
@@ -158,6 +159,9 @@ impl Plan {
         }
         if let Some(casts) = &self.casts {
             write(&proofs.join("ByteCasts.antt"), &self.fill(&casts.proof()?, id)?)?;
+        }
+        if let Some(contracts) = &self.valid_text {
+            write(&proofs.join("ByteText.antt"), &self.fill(&contracts.proof()?, id)?)?;
         }
         write(&specs.join("ByteMachine.antt"), &self.fill(&spec, id)?)?;
         let index = specs.join("Lib.antt");
@@ -208,6 +212,7 @@ impl Plan {
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
             "validation_contracts":self.language.is_some(),
+            "text_contracts":text_contracts,
             "validated_views":self.casts.as_ref().map(|c| c.summary()).unwrap_or_default(),
             "lossy_width":lossy,"iterator_progress":stream,
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
