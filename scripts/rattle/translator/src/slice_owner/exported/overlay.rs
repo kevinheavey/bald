@@ -95,7 +95,12 @@ pub(crate) fn apply(
         "ordered_key":family.keys.ordered_key,"boxed_bytes":family.keys.boxed_bytes,"shared_inputs":family.shared_inputs,
         "owner_comparisons":family.keys.owner_comparisons,
         "local":local.is_some(),"files":files,"test_helpers":test_helpers,"missing_test_dependencies":scope.missing});
-    crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
+    let stage = src.parent().context("missing byte consumer stage")?;
+    if let Some(edit) = local {
+        let loans: super::reborrow::Loans = serde_json::from_value(edit["details"]["vector_loans"].clone())?;
+        loans.publish(stage, id)?;
+    }
+    crate::save_json(&stage.join(MANIFEST), &report)?;
     if files.is_empty() && test_helpers.is_empty() {
         return Ok(None);
     }

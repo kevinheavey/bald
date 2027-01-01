@@ -1,0 +1,50 @@
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub @GOAL@-by_hand : goals.@GOAL@
+  @GOAL@-by_hand G B x uses _ _ =
+      implementing src.@GOAL@ [] (goal_contract @API@.@GOAL@-contract none B x)
+        (known_by G B.callees goals.@GOAL@-uses uses) refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          laid ← laid_out 3 refl
+          naming_pointer 0 refl as_raw
+          typed ← typing_latest refl
+          addressing_part refl refl typed
+          past_copies refl
+          addressing_part refl refl typed
+          past_copies refl
+          let has = use_among G B.callees goals.@GOAL@-uses uses
+          let A = arguments_of types.@TYPE@-name
+          let T = contracts.@TYPE@-type mir.@TYPE@
+          let c = concrete_of types.@TYPE@-name
+          let fields = fields_in T S.declarations A
+          let V = name_at (name_at fields 0) 0
+          let vec_def = has (mir_type alloc_types.vec-Vec-head.id alloc_mir.vec-Vec) refl
+          let global_def = has (mir_type alloc_types.alloc-Global-head.id alloc_mir.alloc-Global) refl
+          let vec_owner = has alloc.vec-Vec-ownership refl
+          let K = known_by G B.callees goals.@GOAL@-uses uses
+          let is : IsStruct c [ concrete_of V ] = is_struct K refl refl
+          let declared = has (mir_type types.@TYPE@-head.id mir.@TYPE@) refl
+          let owner = owns_its_fields T (has (fields_use T) refl) A
+          let κ = a.ghost.0 0
+          let m = left_of a.models
+          let v = first_value a.values
+          let z = wrap m
+          have [ "pre" ] [ "v" ] (first _ ⨾ first _ ⨾ ref_out κ _ m v)
+          let byte = Scalar (Ty.int u8)
+          let J = alloc_types.alloc-Global-name
+          let w = allocator_witness (concrete_of V)
+          let fields_v = declared_variants {variants = [ [ header_type (concrete_of byte), concrete_of J ] ]}
+              vec_def.lower (to_args [ concrete_of byte, concrete_of J, w ]) refl
+          let fields_a = declared_variants {variants = [ [] ]} global_def.lower no_args refl
+          let p = pointer_of v
+          let live = ⊑_trans lasts (meet_left κ B.witnesses.during)
+          have [ "v" ] [ "v", "copy" ] (shared_twice V κ m p)
+          update [ "copy", "alive" ] [ "alive" ] (
+              ready global byte J (the_variant fields_v 0 refl) (the_variant fields_a 0 refl)
+                vec_owner τ m p live)
+          here ← obtain "alive" itself
+          let valid = λ (_ : Model) (_ : Ends). tt
+          update [ "v" ] [ "buf" ] (share_wrapper declared.lower refl V A is laid owner valid κ m p refl here)
+          returning refl
+          leaving [ "buf" ] refl (choosing _ z (
+              ref_in κ types.@TYPE@-name z (ptr p) ⨾ alone ⨾ mono itself (observed_always λ _. tt)))

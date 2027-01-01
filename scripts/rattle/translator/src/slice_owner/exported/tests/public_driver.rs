@@ -181,9 +181,20 @@ fn main() {
     assert_eq!(spare.into_owned().take(), [77]);
     assert_eq!(value.clone().into_owned().capacity(), 1);
     assert_eq!(value.to_mut().capacity(), 29);
-    let data = value.into_owned().take();
+    let mut data = value.into_owned().take();
     assert_eq!(data, [77]);
     assert!(data.capacity() >= 29);
+    // Replace the allocation through the exclusive wrapper. Dropping or
+    // restoring the old vector at the end of this borrow would be wrong.
+    assert_eq!(wire::Buffer::shared(&data).capacity(), 29);
+    let mut replacement = Vec::with_capacity(57);
+    replacement.push(255);
+    replacement.push(0);
+    let returned = std::mem::replace(wire::Buffer::edit(&mut data), wire::Buffer::make(replacement));
+    assert_eq!(data.capacity(), 57);
+    assert_eq!(data, [255, 0]);
+    assert_eq!(returned.capacity(), 29);
+    assert_eq!(returned.take(), [77]);
 }
 "#;
 
@@ -264,6 +275,45 @@ fn public_cow_verdict() -> Result<()> {
     let input = tmp.path().join("main.rs");
     fs::write(&input, COW_CLIENT)?;
     strict_packet(tmp.path(), cow_provider(tmp.path())?, &input)
+}
+
+#[test]
+#[ignore = "builds two deliberately incorrect borrow proofs with stock Rattle"]
+fn changed_vector_models_fail() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let (root, _) = crate::staging::workspace()?;
+    let p = cow_provider(tmp.path())?;
+    let (label, _) = crate::emit::generate(&root, "wire", &p, &BTreeMap::new(), &r)?;
+    let positive = root.join(label.trim_start_matches("//"));
+    let file = "proofs/ByteOwner.antt";
+    let base = fs::read_to_string(positive.join(file))?;
+    for (model, expected) in [("m", "left_of a.models"), ("(mut_now m)", "mut_now (left_of a.models)")] {
+        let bad = tempfile::Builder::new().prefix("vector_loan_invalid_").tempdir_in(&root)?;
+        let site = bad.path().join("wire");
+        fs::create_dir_all(site.join("proofs"))?;
+        crate::emit::copy(&positive.join("src"), &site.join("src"))?;
+        for item in ["proofs/Lib.antt", "BUILD.bazel"] {
+            fs::copy(positive.join(item), site.join(item))?;
+        }
+        let before = format!("\n          let z = wrap {model}\n");
+        assert_eq!(base.matches(&before).count(), 1);
+        fs::write(site.join(file), base.replace(&before, "\n          let z = wrap (number 42)\n"))?;
+        let target = format!("//{}/wire", bad.path().file_name().unwrap().to_string_lossy());
+        let out = Command::new("bazel").current_dir(&root).args(["build", "--jobs=1", &target]).output()?;
+        let log = String::from_utf8(out.stderr)?;
+        let comparison = format!("`wrap ({expected})` ≟ `wrap (number 42)`: does not hold");
+        ensure!(
+            out.status.code() == Some(1)
+                && log.contains(&format!("/{file}:"))
+                && log.contains(&comparison)
+                && log.lines().filter(|s| s.starts_with("error:")).count() == 1
+                && log.lines().any(|s| s == "found 1 error"),
+            "wrong failure for vector model {model}: {log}"
+        );
+    }
+    Ok(())
 }
 
 fn strict_packet(output: &Path, p: Package, source: &Path) -> Result<()> {

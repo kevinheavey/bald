@@ -1,0 +1,45 @@
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub @GOAL@-by_hand : goals.@GOAL@
+  @GOAL@-by_hand G B x uses _ _ =
+      implementing src.@GOAL@ [] (goal_contract @API@.@GOAL@-contract none B x)
+        (known_by G B.callees goals.@GOAL@-uses uses) refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          laid ← laid_out 3 refl
+          naming_pointer 0 refl as_raw
+          typed ← typing_latest refl
+          addressing_part refl refl typed
+          past_copies refl
+          addressing_part refl refl typed
+          past_copies refl
+          let has = use_among G B.callees goals.@GOAL@-uses uses
+          let A = arguments_of types.@TYPE@-name
+          let T = contracts.@TYPE@-type mir.@TYPE@
+          let c = concrete_of types.@TYPE@-name
+          let fields = fields_in T S.declarations A
+          let V = name_at (name_at fields 0) 0
+          let K = known_by G B.callees goals.@GOAL@-uses uses
+          let is : IsStruct c [ concrete_of V ] = is_struct K refl refl
+          let declared = has (mir_type types.@TYPE@-head.id mir.@TYPE@) refl
+          let owner = owns_its_fields T (has (fields_use T) refl) A
+          let κ = a.ghost.0 0
+          let m = left_of a.models
+          let v = first_value a.values
+          let z = wrap (mut_now m)
+          let γ = mut_name m
+          let p = pointer_of v
+          let valid = λ (_ : Model) (_ : Ends). tt
+          let live = ⊑_trans lasts (meet_left κ B.witnesses.during)
+          have [ "pre" ] [ "v" ] (first _ ⨾ first _)
+          is_m ← learn [ "v" ] (mut_shape κ V m v)
+          have [ "v" ] [ "v" ] (along (λ n. own (Mut κ V) n v) is_m)
+          update [ "v", "alive" ] [ "opened", "field" ] (mut_open emp τ V γ (mut_now m) v live)
+          have [ "field" ] [ "place", "rest" ]
+              (wrap_place declared.lower refl V A is laid owner valid (mut_now m) p ⨾ alone)
+          update [ "opened", "place", "rest" ] [ "loan" ] (
+              mut_onto emp emp κ τ V γ v types.@TYPE@-name z p field
+                (λ w. first _ ⨾ unwrap_place declared.lower refl V A is laid owner valid w p))
+          ε ← obtain "loan" itself
+          have [ "loan" ] [ "buf", "_", "alive" ] itself
+          returning refl
+          leaving [ "buf" ] refl (choosing _ (mut ε z) (alone ⨾ mono itself (observed_always λ _. tt)))

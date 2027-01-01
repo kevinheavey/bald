@@ -1248,11 +1248,12 @@ fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<DefId> {
     }
     let name = tcx.item_name(adt.did());
     println!(
-        "vector_owner\t{}\t{name}\t{}\t{}\t{}",
+        "vector_owner\t{}\t{name}\t{}\t{}\t{}\t{}",
         location(tcx, tcx.def_ident_span(adt.did())?),
         field.name,
         l.size.bytes(),
-        l.align.abi.bytes()
+        l.align.abi.bytes(),
+        path(tcx, adt.did())
     );
     for &id in tcx.inherent_impls(adt.did()) {
         for method in tcx.associated_items(id).in_definition_order() {

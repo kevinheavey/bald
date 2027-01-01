@@ -16,6 +16,7 @@ mod escapes;
 mod imports;
 mod macros;
 pub(crate) mod overlay;
+mod reborrow;
 mod result_text;
 #[cfg(test)]
 mod tests;
@@ -90,11 +91,12 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                     );
                 }
             }
-            ["vector_owner", site, name, field, "24", "8"] => {
+            ["vector_owner", site, name, field, "24", "8", owner] => {
                 ensure!(inv.vector.name.is_empty(), "multiple byte vector owners");
                 inv.vector.decl = at(src, site)?;
                 inv.vector.name = (*name).to_string();
                 inv.vector.field = (*field).to_string();
+                inv.vector.loans.owner = (*owner).into();
             }
             ["vector_op", role, name, site] => {
                 ensure!(
@@ -185,6 +187,11 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
         "externally visible owner without a resolved ToOwned implementation"
     );
     inv.vector.check()?;
+    if !inv.vector.loans.is_empty() {
+        let owner = inv.vector.decl.0.clone();
+        ensure!(owner != evidence.sites.decl.0, "vector reborrow in the view declaration module");
+        inv.files.entry(owner).or_default();
+    }
     Ok((evidence, inv))
 }
 
@@ -353,6 +360,9 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         let mut items = Items::default();
         items.visit_file(&parsed);
         let mut changes = Changes::default();
+        if file == &inv.vector.decl.0 {
+            inv.vector.loans.expose_layout(&mut changes);
+        }
         let mut covered = Vec::new();
         let mut paths = sites.paths.clone();
         for (start, copy) in &sites.copies {
@@ -425,6 +435,7 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
     Ok(json!({"files":files,"family":inv.path,"support":rules,"comparisons":comparisons,"direct_traits":traits,
         "shared_input":input,"owner_comparisons":owner_comparisons,"exact_slice_copies":slice_copies,
         "vector_owner":inv.vector.name, "owner_traits":inv.vector.traits, "cow":inv.vector.cow, "layouts":ev.sites.layouts,
+        "vector_loans":inv.vector.loans,
         "cow_materialization":inv.vector.materializations,
         "debug_scalars":debug_scalars,
         "query_key":keys.query_key, "ordered_key":keys.ordered_key,"boxed_bytes":keys.boxed_bytes,

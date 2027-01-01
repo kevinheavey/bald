@@ -102,6 +102,7 @@ pub(super) struct Queries {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Storage {
     pub(super) name: String,
+    pub(super) loans: super::reborrow::Loans,
     pub(super) field: String,
     pub(super) decl: (PathBuf, usize),
     pub(super) ops: BTreeMap<String, (String, (PathBuf, usize))>,
@@ -116,7 +117,7 @@ impl Storage {
         &self.ops[mode].0
     }
 
-    pub(super) fn check(&self) -> Result<()> {
+    pub(super) fn check(&mut self) -> Result<()> {
         let (file, offset) = &self.decl;
         let name = &self.name;
         let field = &self.field;
@@ -197,6 +198,9 @@ impl Storage {
                 _ => bail!("invalid byte vector receiver"),
             };
             ensure!(tokens(part(&text, &member.block))? == tokens(&body)?, "nontrivial byte vector {role}");
+            if matches!(role, "mutable" | "shared") {
+                self.loans.record(role, name, member)?;
+            }
         }
         Ok(())
     }
