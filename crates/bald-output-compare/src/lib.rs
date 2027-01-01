@@ -47,7 +47,6 @@ impl<'link> Context<'_, 'link> {
         relaxed: &[u8],
         copy: impl FnOnce(&mut [u8], &[u8]),
     ) -> Result<()> {
-        let index = job.section.section().index();
         copy(destination, relaxed);
         bald_output_apply::apply_relocations(par, job, destination, object, self.resolution, &self.layout, source)?;
         if INSPECT && self.layout.report_errors.is_some() && self.layout.lld {
@@ -60,6 +59,28 @@ impl<'link> Context<'_, 'link> {
                 &self.layout,
             )?;
         }
+        self.finish(job, object, destination)
+    }
+
+    /// The caller has already checked that this fresh section needs neither a split
+    /// copy nor an input hash. Legacy arrays still reverse after relocation.
+    #[inline(always)]
+    pub fn materialize_fresh(
+        &self,
+        par: &bald_par::Par,
+        file: &bald_output_apply::FreshFile<'_, 'link>,
+        job: &Job,
+        destination: &mut [u8],
+        source: &'link [u8],
+    ) -> Result<()> {
+        destination.copy_from_slice(source);
+        file.apply(par, job, destination, source)?;
+        self.finish(job, self.files[job.section.file().index()], destination)
+    }
+
+    #[inline]
+    fn finish(&self, job: &Job, object: FileRef<'link>, destination: &mut [u8]) -> Result<()> {
+        let index = job.section.section().index();
         let placement = self.layout.placements[job.section.file().index()][index];
         let output = &self.layout.outsecs[placement.out_sec.output_index()];
         if let Some(array) =

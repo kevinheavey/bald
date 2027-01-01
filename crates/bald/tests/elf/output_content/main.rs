@@ -55,6 +55,47 @@ fn stdout_of(exe: &Path, library_dir: Option<&Path>) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// A short PC32 and PLT32 prefix followed by an absolute relocation and another
+/// PC32. Grow the same input past the single-copy path and check both executables.
+#[test]
+fn fresh_text_continues_after_direct_relocations() {
+    let Some(t) = TestDir::x86_64() else { return };
+    for padding in [1, 65536] {
+        let assembly = format!(
+            r#"
+            .globl _start
+            .text
+        _start:
+            lea target(%rip), %rdi
+            call check@PLT
+            movabs $target, %rax
+            lea target+1(%rip), %rcx
+            inc %rax
+            sub %rax, %rcx
+            or %rcx, %rdi
+            setne %dil
+            mov $60, %eax
+            syscall
+            .zero {padding}
+            .section .text.check,"ax"
+            .globl check
+        check:
+            movzbl (%rdi), %edi
+            xor $42, %edi
+            ret
+            .section .rodata,"a"
+        target:
+            .byte 42
+            "#
+        );
+        let object = t.path("mixed.o");
+        let output = t.path("mixed");
+        Command::new("as").arg("-o").arg(&object).arg(source(&t, "mixed.s", &assembly)).checked_output();
+        bald_ld().args(["-flavor", "gnu", "-o"]).arg(&output).arg(&object).checked_output();
+        assert_eq!(stdout_of(&output, None), "");
+    }
+}
+
 #[test]
 fn zero_to_bss_stores_all_zero_data_as_nobits() {
     let Some(mut t) = TestDir::x86_64() else { return };

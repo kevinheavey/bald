@@ -18,6 +18,103 @@ use bald_output_debug_relocs::Tombstones;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
 
+/// Resolution tables and branch policy shared by the sections of one x86-64 file.
+/// The common PC-relative prefix needs neither a merge cache nor a section lookup.
+pub struct FileRelocations<'a> {
+    values: &'a [SymbolValue],
+    flags: &'a [u8],
+    routed: bool,
+    dynamic: bool,
+}
+
+impl<'a> FileRelocations<'a> {
+    #[inline]
+    pub fn new(layout: &RelocationLayout<'a, '_>, file: usize) -> Self {
+        let values = layout.values[file];
+        let flags = &layout.symbol_flags[file][..values.len()];
+        Self { values, flags, routed: find_routes(layout, SHF_EXECINSTR).is_some(), dynamic: layout.dynamic.is_some() }
+    }
+
+    /// A small allocated section of the file supplied to `new`, on a plain LLD link.
+    #[inline(always)]
+    pub fn apply<'link>(
+        &self,
+        job: &Job,
+        dst: &mut [u8],
+        obj: &ObjectFile<'link>,
+        resolution: &Resolution<'link>,
+        layout: &RelocationLayout<'_, 'link>,
+        src: &'link [u8],
+    ) -> Result<()> {
+        let index = job.section.section().index();
+        debug_assert!(obj.sections[index].sh_flags & SHF_ALLOC != 0 && obj.lazy_relas.is_empty());
+        let relas = *obj.relas.get(index);
+        let first = self.prefix(job, dst, obj, resolution, layout, relas, WHOLE);
+        if first < relas.len()
+            && finish_part::<false, true, false>(
+                job,
+                dst,
+                obj,
+                resolution,
+                layout,
+                src,
+                relas,
+                Part { first, ..WHOLE },
+            )?
+        {
+            bald_output_debug_relocs::preserve_section(job, dst, obj, layout, src)?;
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    #[expect(clippy::too_many_arguments, reason = "section and its decoded relocation range")]
+    fn prefix<'link>(
+        &self,
+        job: &Job,
+        dst: &mut [u8],
+        obj: &ObjectFile<'link>,
+        resolution: &Resolution<'link>,
+        layout: &RelocationLayout<'_, 'link>,
+        relas: Relocations<'_>,
+        part: Part,
+    ) -> usize {
+        let end = relas.len().min(part.end);
+        let mut first = part.first;
+        let values = self.values;
+        let flags = self.flags;
+        let exec = obj.sections[job.section.section().index()].sh_flags & SHF_EXECINSTR != 0;
+        let routed = self.routed && exec;
+        let weak_calls = self.dynamic && exec;
+        while first < end {
+            let rela = relas.at(first);
+            let symbol = rela.sym() as usize;
+            if symbol >= flags.len() || flags[symbol] & (SPECIAL & !symbol_flags::UNBOUND_IMPORT) != 0 {
+                break;
+            }
+            let mut value = values[symbol].resolved_value() as i64;
+            // An imported function can have a PLT entry and no address.
+            // Only a call may use that entry. Leave a missing entry and
+            // any routed branch to the general loop.
+            if value == 0 && weak_calls && rela.rtype() == R_X86_64_PLT32 && !routed {
+                let id = SymbolId::from_u32(rela.sym());
+                value = bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, id, rela.rtype())
+                    .unwrap_or(0);
+            }
+            if value == 0 || !scalar::handles(rela.rtype(), value, routed) {
+                break;
+            }
+            let off = (rela.r_offset as usize).wrapping_sub(part.base);
+            let place = job.addr.wrapping_add(off.wrapping_add(part.base) as u64) as i64;
+            if scalar::write(dst, off, value, rela.r_addend, place).is_err() {
+                break;
+            }
+            first += 1;
+        }
+        first
+    }
+}
+
 /// Apply one section's relocations to its bytes.
 pub fn apply<'link>(
     par: &bald_par::Par,
@@ -102,41 +199,28 @@ fn apply_part<'link, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bo
         && find_dynamic(layout).is_none()
         && !layout.x86_jump_flips.contains_key(&job.section)
     {
-        let file = job.section.file().index();
-        let values = layout.values[file];
-        let flags = &layout.symbol_flags[file][..values.len()];
-        let section_flags = obj.sections[job.section.section().index()].sh_flags;
-        let routed = find_routes(layout, section_flags).is_some();
-        let weak_calls = layout.dynamic.is_some() && section_flags & SHF_EXECINSTR != 0;
-        while first < end {
-            let rela = relas.at(first);
-            let symbol = rela.sym() as usize;
-            if symbol >= flags.len() || flags[symbol] & (SPECIAL & !symbol_flags::UNBOUND_IMPORT) != 0 {
-                break;
-            }
-            let mut value = values[symbol].resolved_value() as i64;
-            // An imported function can have a PLT entry and no address.
-            // Only a call may use that entry. Leave a missing entry and
-            // any routed branch to the general loop.
-            if value == 0 && weak_calls && rela.rtype() == R_X86_64_PLT32 && !routed {
-                let id = SymbolId::from_u32(rela.sym());
-                value = bald_output_apply_routing::weak_call_plt(obj, resolution, layout, job, id, rela.rtype())
-                    .unwrap_or(0);
-            }
-            if value == 0 || !scalar::handles(rela.rtype(), value, routed) {
-                break;
-            }
-            let off = (rela.r_offset as usize).wrapping_sub(part.base);
-            let place = job.addr.wrapping_add(off.wrapping_add(part.base) as u64) as i64;
-            if scalar::write(dst, off, value, rela.r_addend, place).is_err() {
-                break;
-            }
-            first += 1;
-        }
+        first = FileRelocations::new(layout, job.section.file().index())
+            .prefix(job, dst, obj, resolution, layout, relas, part);
         if first == end {
             return Ok(false);
         }
     }
+    finish_part::<MERGE_FIRST, LLD, INSPECT>(job, dst, obj, resolution, layout, src, relas, Part { first, ..part })
+}
+
+#[expect(clippy::too_many_arguments, reason = "continue the section with the already decoded relocations")]
+fn finish_part<'link, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bool>(
+    job: &Job,
+    dst: &mut [u8],
+    obj: &ObjectFile<'link>,
+    resolution: &Resolution<'link>,
+    layout: &RelocationLayout<'_, 'link>,
+    src: &'link [u8],
+    relas: Relocations<'_>,
+    part: Part,
+) -> Result<bool> {
+    let end = relas.len().min(part.end);
+    let mut first = part.first;
     let merge_layout = MergeLayout::new(layout, job, obj, resolution);
     let mut slot = MergeSlot::<MERGE_FIRST>::empty();
     let mut caches = Caches { merge: slot.bind(job, obj, &merge_layout), twins: KeptTwinCache::new(obj, layout, job) };

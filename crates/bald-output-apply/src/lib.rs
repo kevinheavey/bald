@@ -12,6 +12,57 @@ use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_x86_64_section as x86_64;
 use bald_resolve_types::Resolution;
 use bald_veneer_routes::calls::{Backend, Visitor};
+/// Resolution state for fresh allocated sections with eager relocations and no edits.
+/// The common x86-64 case can start directly in the scalar loop.
+pub struct FreshFile<'a, 'link> {
+    obj: &'a ObjectFile<'link>,
+    resolution: &'a Resolution<'link>,
+    layout: &'a RelocationLayout<'a, 'link>,
+    x86: Option<x86_64::FileRelocations<'a>>,
+}
+
+impl<'a, 'link> FreshFile<'a, 'link> {
+    #[inline]
+    pub fn new(
+        obj: &'a ObjectFile<'link>,
+        resolution: &'a Resolution<'link>,
+        layout: &'a RelocationLayout<'a, 'link>,
+        file: usize,
+    ) -> Option<Self> {
+        if !layout.lld
+            || !layout.deletions.is_empty()
+            || !obj.lazy_relas.is_empty()
+            || layout.report_errors.is_some()
+            || layout.dynamic.as_ref().and_then(|d| d.recovered_direct).is_some()
+        {
+            return None;
+        }
+        // Only the ordinary executable route can bypass the post-pass that clears
+        // dynamic places. Shared links and jump rewrites also need section-specific checks.
+        let x86 = (layout.arch == Arch::X86_64
+            && layout.x86_jump_flips.is_empty()
+            && !layout.dynamic.as_ref().is_some_and(|dynamic| dynamic.shared)
+            && layout.unapplied.is_none_or(|places| places.apply_relative))
+        .then(|| x86_64::FileRelocations::new(layout, file));
+        Some(Self { obj, resolution, layout, x86 })
+    }
+
+    /// Relocate a small allocated input that has just been copied into its final range.
+    #[inline(always)]
+    pub fn apply(&self, par: &bald_par::Par, job: &Job, dst: &mut [u8], src: &'link [u8]) -> Result<()> {
+        let index = job.section.section().index();
+        debug_assert_ne!(self.obj.sections[index].sh_flags & bald_elf_types::SHF_ALLOC, 0);
+        if self.obj.relas.get(index).is_empty() {
+            return Ok(());
+        }
+        if let Some(x86) = &self.x86 {
+            x86.apply(job, dst, self.obj, self.resolution, self.layout, src)
+        } else {
+            apply_relocations(par, job, dst, self.obj, self.resolution, self.layout, src)
+        }
+    }
+}
+
 pub fn apply_relocations<'link>(
     par: &bald_par::Par,
     job: &Job,

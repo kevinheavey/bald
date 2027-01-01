@@ -429,7 +429,14 @@ pub(super) fn run<'a>(
             overlap_merge,
         );
     } else {
-        run_fresh(par, request.inputs.cache, &writer, merge, overlap_merge, request.mode.prepared_covers_output)?;
+        run_fresh(
+            par,
+            &writer,
+            merge,
+            overlap_merge,
+            request.mode.prepared_covers_output,
+            request.inputs.layout.placement_candidates,
+        )?;
     }
     Ok(CopyRun { overlap_merge, validated, compare_metadata })
 }
@@ -455,31 +462,38 @@ pub(super) fn write_retained_merge(
 
 fn run_fresh<'link>(
     par: &Par,
-    cache_ref: cache::CacheRecorder<'_>,
     writer: &JobWriter<'_, 'link>,
     merge: MergeWriter<'_>,
     overlap_merge: bool,
     prepared_covers_output: bool,
+    candidates: &[Option<&[u32]>],
 ) -> Result<()> {
     let icf_folded = writer.context.layout.icf_folded;
     if writer.context.layout.placements.len() != writer.context.files.len() {
         return Err(bald_error::internal("internal error: input files and placement tables differ in length"));
     }
     let run = |par: &Par| -> Result<()> {
+        let cache_ref = writer.cache;
         let record = cache_ref.is_enabled();
         let run_file = |par: &Par, file_index: usize, object: FileRef<'link>| -> Result<()> {
-            let placements = writer
-                .context
-                .layout
-                .placements
-                .get(file_index)
-                .internal_context("internal error: copy job references missing placement table")?;
+            let context = &writer.context;
+            let layout = &context.layout;
+            let placements = &layout.placements[file_index];
             if placements.len() != object.sections.len() {
                 return Err(bald_error::internal("internal error: input sections and placements differ in length"));
             }
+            let fresh = if record {
+                None
+            } else {
+                bald_output_apply::FreshFile::new(object, context.resolution, layout, file_index)
+            };
             let mut file_jobs = Vec::new();
             let mut file_dels = Vec::new();
-            for (section_index, (section, placement)) in object.sections.iter().zip(&**placements).enumerate() {
+            let listed = candidates.get(file_index).copied().flatten();
+            debug_assert!(bald_layout_placement::candidates_cover(placements, listed));
+            for section_index in bald_layout_placement::Candidates::new(listed, placements.len()) {
+                let section = &object.sections[section_index];
+                let placement = &placements[section_index];
                 let Some(output_id) = placement.out_sec.output_section() else {
                     continue;
                 };
@@ -493,9 +507,7 @@ fn run_fresh<'link>(
                 {
                     continue;
                 }
-                let output_section = writer
-                    .context
-                    .layout
+                let output_section = layout
                     .outsecs
                     .get(output_id.index())
                     .internal_context("internal error: fresh copy job references missing output section")?;
@@ -510,16 +522,26 @@ fn run_fresh<'link>(
                 }
                 let source = object.section_bytes(section_index)?;
                 let size = (source.len() as u64)
-                    .checked_sub(writer.context.layout.deletions.total(section_id))
+                    .checked_sub(layout.deletions.total(section_id))
                     .internal_context("internal error: relaxed bytes exceed input section size")?;
                 let job = placed_job(section_id, placement.offset, size, output_section, writer.validated)?;
+                if let Some(file) = &fresh
+                    && section.sh_flags & SHF_ALLOC != 0
+                    && source.len() <= 64 << 10
+                {
+                    // SAFETY: As in JobWriter::run, this range belongs exclusively to this
+                    // placed section. No deletions means both lengths agree.
+                    let dst = unsafe { writer.output.range(job.output.start()..job.output.end()) };
+                    if let Err(error) = context.materialize_fresh(par, file, &job, dst, source) {
+                        writer.error.report(&job, error);
+                    }
+                    continue;
+                }
                 if record {
                     let section = SectionId::from_usize_unchecked(section_index);
                     file_jobs.push(SectionCopyRecord::new(section, job.output.start() as u64, size));
                     file_dels.extend(
-                        writer
-                            .context
-                            .layout
+                        layout
                             .deletions
                             .ranges(section_id)
                             .iter()
