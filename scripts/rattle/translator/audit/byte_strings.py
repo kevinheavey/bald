@@ -296,6 +296,10 @@ def checked_client(folder, name, source, deps):
     # such assumptions, then use a distinct runtime target.
     crate = driver_library(folder, name, source, deps)
     strict_library(folder, f"//{folder.name}/{name}", name, "driver")
+    return hosted_image(folder, crate, source, deps)
+
+
+def hosted_image(folder, crate, source, deps):
     # Even a successful library build cannot vouch for this hosted
     # executable. Build it in a separate package with the exact same source.
     out = cpu.translated(folder, deps[0], source, False, dependencies=deps[1:])
@@ -386,15 +390,20 @@ def comparison(path, folder, reference, name, attempted, *, mir_only=False, inte
             attempted.add(label)
     with tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="byte_audit_") as build:
         binary = checked_client(Path(build), name, source["client"], libraries)
-        stamp = tree_hash(Path(build))
-        executable = sha256(binary.read_bytes()).hexdigest()
-        execute(binary, source, name, entry["assertions"])
-        if (tree_hash(Path(build)) != stamp or sha256(binary.read_bytes()).hexdigest() != executable
-                or client(folder, name, entry) != source or inputs(path, reference, [name]) != selected):
-            raise ValueError("byte comparison inputs changed")
-        print(json.dumps(dict(case=name, verdict=False, unproved=True, repetitions=2,
-                              linkage="mixed graph with native Rust CPU detector", executable=executable,
-                              build=stamp, **entry)), flush=True)
+        compare_image(Path(build), binary, path, folder, reference, name, selected, source)
+
+
+def compare_image(build, binary, path, folder, reference, name, selected, source):
+    entry = reference["cases"][name]
+    stamp = tree_hash(build)
+    executable = sha256(binary.read_bytes()).hexdigest()
+    execute(binary, source, name, entry["assertions"])
+    if (tree_hash(build) != stamp or sha256(binary.read_bytes()).hexdigest() != executable
+            or client(folder, name, entry) != source or inputs(path, reference, [name]) != selected):
+        raise ValueError("byte comparison inputs changed")
+    print(json.dumps(dict(case=name, verdict=False, unproved=True, repetitions=2,
+                          linkage="mixed graph with native Rust CPU detector", executable=executable,
+                          build=stamp, **entry)), flush=True)
 
 
 def compare(path, requested, *, keep_going=False, mir_only=False, interpret=None):
