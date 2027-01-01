@@ -5,6 +5,7 @@ import subprocess
 
 import application
 import automatic_iterators
+import rustix
 from measure import digest
 from slot import disassemble
 from verified import package
@@ -22,17 +23,24 @@ GRAPH = {
 }
 HELPERS = {
     "crossbeam_deque": ["volatile"], "either": ["dispatch"], "tempfile": ["dispatch"],
-    "once_cell": ["dispatch"], "rustix": ["linux", "process"],
+    "once_cell": ["dispatch"],
 }
 GET = 'unsafe extern "C" { pub fn fcntl(v0: i32, v1: i32) -> i32; }'
 
 
-def checked(run, graph, helpers):
-    manifest, read, entries, units, abi, relays = application.replayed_bindings(run, graph, "libc")
+def checked(run, graph, helpers, *, root=None):
+    manifest, read, entries, units, abi, relays = application.replayed_bindings(run, graph, "libc", root=root)
     runtime = Path(subprocess.check_output(["cc", "-print-file-name=libc.so.6"], text=True).strip()).resolve(strict=True)
     if abi["runtime_sha256"] != digest(runtime):
         raise ValueError("changed C runtime")
-    labels, tools = application.published_dependencies(entries, graph, helpers)
+    child = rustix.process(read, entries["rustix"])
+    # Old captures used a separate process library. With the shared
+    # implementation, every consumer must select the same command label.
+    kind = "command" if child.endswith("/rt_command") else "process"
+    selected = {**helpers, "rustix": sorted(["linux", kind])}
+    labels, tools = application.published_dependencies(entries, graph, selected)
+    if tools[kind] != child:
+        raise ValueError("different child process implementation")
     _, helper, archive = pool.check_dependencies(read, entries, manifest["tools"]["rustc"])
     if tools["volatile"] != helper:
         raise ValueError("changed queue helper")

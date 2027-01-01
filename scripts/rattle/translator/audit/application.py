@@ -179,6 +179,11 @@ def fingerprint(value):
 
 def focused(run, graph, application, root):
     """Only a complete successful probe of the requested library closure."""
+    require_closure(graph, root)
+    return _checked(run, graph, application, [root])
+
+
+def require_closure(graph, root):
     if root not in graph:
         raise ValueError("missing focused root")
     pending, reachable = [root], set()
@@ -191,7 +196,6 @@ def focused(run, graph, application, root):
             pending.extend(graph[node])
     if reachable != set(graph):
         raise ValueError("extra focused dependency")
-    return _checked(run, graph, application, [root])
 
 
 def _checked(run, graph, application, roots):
@@ -213,14 +217,20 @@ def binding_survey(run, graph, provider):
     return read, entries, selected, data
 
 
-def _bindings(run, graph, provider, direct):
-    manifest, read = completed(run, ["reach", "bald", "--release"])
+def _bindings(run, graph, provider, direct, root=None):
+    roots = []
+    if root is not None:
+        require_closure(graph, root)
+        args = json.loads((run / "invocation.json").read_bytes())["args"]
+        if args == ["reach", "bald", root, "--release"]:
+            roots = [root]
+    manifest, read = completed(run, ["reach", "bald", *roots, "--release"])
     if not direct or provider not in graph or graph[provider]:
         raise ValueError("expected direct binding consumers")
     outcome = read("probes.json").get(provider, {})
     if outcome.get("stage") not in ("partial bindings", "native declarations"):
         raise ValueError("missing declaration provider")
-    entries, selected = _validate_units(read, graph, "bald", [], manifest["status"], provider)
+    entries, selected = _validate_units(read, graph, "bald", roots, manifest["status"], provider)
     unit = provider.replace("-", "_")
     entry = entries[provider]
     folder = package(entry["label"], unit)
@@ -241,10 +251,10 @@ def _bindings(run, graph, provider, direct):
     return manifest, read, entries, selected, data
 
 
-def replayed_bindings(run, graph, provider):
+def replayed_bindings(run, graph, provider, *, root=None):
     """Validate downstream users reached through a checked module re-export."""
     direct = {key for key, deps in graph.items() if provider in deps}
-    manifest, read, entries, selected, data = _bindings(run, graph, provider, direct)
+    manifest, read, entries, selected, data = _bindings(run, graph, provider, direct, root)
     paths = _replays(graph, entries, selected, data, provider, direct)
     return manifest, read, entries, selected, data, paths
 

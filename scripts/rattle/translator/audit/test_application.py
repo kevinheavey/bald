@@ -119,6 +119,28 @@ class Survey(unittest.TestCase):
         files["summary.json"]["external"] = {stage: 1}
         return files
 
+    def test_focused_binding_capture_requires_exact_successful_closure(self):
+        files = self.binding_fixture()
+        plan = files["plan.json"]
+        plan["roots"] = ["reader"]
+        plan["packages"].pop("bald")
+        args = ["reach", "bald", "reader", "--release"]
+        self.publish(files, "succeeded", args)
+        manifest, _, entries, selected, abi = audit._bindings(self.run, self.graph, "wire", {"reader"}, "reader")
+        self.assertEqual(manifest["status"], "succeeded")
+        self.assertEqual(entries.keys(), self.graph.keys())
+        self.assertEqual(selected.keys(), self.graph.keys())
+        self.assertEqual(abi["crate"], "wire")
+        with self.assertRaises(ValueError):
+            audit.binding_survey(self.run, self.graph, "wire")
+        for graph, root in [(self.graph, "wire"), ({**self.graph, "extra": []}, "reader")]:
+            with self.assertRaises(ValueError):
+                audit._bindings(self.run, graph, "wire", {"reader"}, root)
+        for status, flags in [("failed", args), ("succeeded", ["reach", "bald", "wire", "--release"])]:
+            self.publish(files, status, flags)
+            with self.assertRaises(ValueError):
+                audit._bindings(self.run, self.graph, "wire", {"reader"}, "reader")
+
     def test_checked_reexport_needs_both_captured_units(self):
         files = self.binding_fixture()
         entries = files["plan.json"]["packages"]
