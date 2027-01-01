@@ -85,6 +85,8 @@ const COW_CLIENT: &str = r#"
 use wire::Packet;
 use std::borrow::Cow;
 fn main() {
+    let init: fn() -> Cow<'static, Packet> = Cow::default;
+    assert_eq!(init().into_owned().take(), [77]);
     let mut value: Cow<'_, Packet> = Cow::Borrowed(Packet::read(b"abc"));
     println!("{value} {value:?}");
     let saved = std::mem::take(&mut value);
@@ -97,12 +99,15 @@ fn main() {
 }
 "#;
 
+fn cow_provider(root: &Path) -> Result<Package> {
+    package(root, &API.replace("impl Packet {", COW_API), COW_OWNER, COMPARE)
+}
+
 #[test]
 fn cow_preserves_the_owner_operations() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
-    let p = package(root, &API.replace("impl Packet {", COW_API), COW_OWNER, COMPARE)?;
-    compare_packets(root, p, COW_CLIENT, b"packet bytes\nowner/77 vector\n")
+    compare_packets(root, cow_provider(root)?, COW_CLIENT, b"packet bytes\nowner/77 vector\n")
 }
 
 #[test]
@@ -161,13 +166,26 @@ fn compare_packets(root: &Path, p: Package, source: &str, expected: &[u8]) -> Re
 #[ignore = "uses stock Rattle and requires a strict executable verdict"]
 fn public_packet_verdict() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let p = provider(tmp.path())?;
+    strict_packet(tmp.path(), provider(tmp.path())?, &driver())
+}
+
+#[test]
+#[ignore = "uses stock Rattle and requires a strict copy-on-write executable verdict"]
+fn public_cow_verdict() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let input = tmp.path().join("main.rs");
+    fs::write(&input, COW_CLIENT)?;
+    strict_packet(tmp.path(), cow_provider(tmp.path())?, &input)
+}
+
+fn strict_packet(output: &Path, p: Package, source: &Path) -> Result<()> {
     let g = graph::Graph::new();
     let r = Resolver::new(&g)?;
     let (root, _) = crate::staging::workspace()?;
     let (label, _) = crate::emit::generate(&root, "wire", &p, &BTreeMap::new(), &r)?;
-    crate::compare::run_units(&root, &[("wire".into(), &p, &label)], &driver(), Default::default(), tmp.path(), &r)?;
-    let report: Value = serde_json::from_slice(&fs::read(tmp.path().join("comparison.json"))?)?;
+    eprintln!("strict packet library {label}");
+    crate::compare::run_units(&root, &[("wire".into(), &p, &label)], source, Default::default(), output, &r)?;
+    let report: Value = serde_json::from_slice(&fs::read(output.join("comparison.json"))?)?;
     let client = report["client_label"].as_str().context("missing packet driver")?;
     let exe = root.join("bazel-bin").join(client.trim_start_matches("//")).join("driver_compare");
     ensure!(
