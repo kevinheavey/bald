@@ -101,6 +101,78 @@ struct Calls<'a, 'tcx> {
 }
 
 impl<'tcx> Calls<'_, 'tcx> {
+    // Binary comparison syntax borrows the operands implicitly. An
+    // explicit trait call already has those borrows in its parameters.
+    // Preserve the original view comparison instead of falling through
+    // Deref to an unrelated implementation on the backing slice.
+    fn comparisons(&self, e: &'tcx hir::Expr<'tcx>) {
+        use hir::BinOpKind::{Eq, Ge, Gt, Le, Lt, Ne};
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let (a, b, binary, receiver, method) = match e.kind {
+            ExprKind::Binary(op, a, b) if matches!(op.node, Eq | Ne | Lt | Le | Gt | Ge) => {
+                (a, b, true, false, ck.type_dependent_def_id(e.hir_id))
+            }
+            ExprKind::MethodCall(_, a, [b], _) => (a, b, false, true, ck.type_dependent_def_id(e.hir_id)),
+            ExprKind::Call(f, [a, b]) if let ty::FnDef(d, _) = *ck.expr_ty(f).kind() => (a, b, false, false, Some(d)),
+            _ => return,
+        };
+        let Some(method) = method else { return };
+        let operand = |x: &hir::Expr<'tcx>| {
+            if binary {
+                return Some(ck.expr_ty(x));
+            }
+            if let ty::Ref(_, t, hir::Mutability::Not) = *ck.expr_ty_adjusted(x).kind() { Some(t) } else { None }
+        };
+        let (Some(left), Some(right)) = (operand(a), operand(b)) else { return };
+        let Some(id) = self.uses.view(left).or_else(|| self.uses.view(right)) else { return };
+        let method = path(tcx, method);
+        if !matches!(
+            method.rsplit_once("::"),
+            Some(
+                ("core::cmp::PartialEq", "eq" | "ne")
+                    | ("core::cmp::PartialOrd", "partial_cmp" | "lt" | "le" | "gt" | "ge")
+                    | ("core::cmp::Ord", "cmp")
+            )
+        ) {
+            return;
+        }
+        for (site, ty) in [(a, left), (b, right)] {
+            let view = self.uses.view(ty) == Some(id);
+            if !view && !ty.is_str() && ty != ty::Ty::new_slice(tcx, tcx.types.u8) {
+                continue;
+            }
+            let kind = if receiver && site.hir_id == a.hir_id {
+                if view {
+                    continue;
+                }
+                if ck.expr_ty(site).is_ref() { "compared_receiver" } else { "compared_place" }
+            } else if binary && view {
+                match site.kind {
+                    ExprKind::Unary(hir::UnOp::Deref, base) if self.uses.shared(ck.expr_ty(base)) == Some(id) => {
+                        "compared_view"
+                    }
+                    ExprKind::Unary(hir::UnOp::Deref, base)
+                        if ck.expr_ty(base) == ty::Ty::new_box(tcx, ty)
+                            || self.uses.cow(ck.expr_ty(base)) == Some(id)
+                            || matches!(*ck.expr_ty(base).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==ty) =>
+                    {
+                        "compared_owner"
+                    }
+                    _ => "unsupported_comparison",
+                }
+            } else {
+                "compared_borrow"
+            };
+            println!(
+                "project\t{}\t{}\t{}\t{kind}",
+                path(tcx, id),
+                location(tcx, site.span),
+                location(tcx, site.span.shrink_to_hi())
+            );
+        }
+    }
+
     fn mutable_reborrow(&self, local: hir::HirId) -> bool {
         let tcx = self.uses.tcx;
         let hir::Node::Expr(place) = tcx.parent_hir_node(local) else { return false };
@@ -206,6 +278,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
             self.projections(e);
+            self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {
                 println!(
                     "deref\t{}\t{}\t{}",

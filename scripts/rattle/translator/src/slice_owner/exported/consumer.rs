@@ -161,6 +161,28 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "compared_borrow" | "compared_receiver" | "compared_place" => {
+                    let (open,close)=match kind.as_str(){
+                        "compared_receiver"=>("(&(", "))"),
+                        "compared_place"=>("(&&(", "))"),
+                        _=>("&(", ")"),
+                    };
+                    self.changes.0.push((lo..lo, open.into()));
+                    self.changes.0.push((hi..hi, close.into()));
+                    continue;
+                }
+                "compared_view" | "compared_owner" => {
+                    let Expr::Unary(d) = syn::parse_str::<Expr>(&self.text[lo..hi])? else {
+                        bail!("indirect byte comparison")
+                    };
+                    ensure!(matches!(d.op, syn::UnOp::Deref(_)), "invalid comparison operand");
+                    let operand = part(&self.text[lo..hi], &d.expr);
+                    if kind == "compared_owner" {
+                        format!("({operand}).__bald_shared()")
+                    } else {
+                        format!("({operand})")
+                    }
+                }
                 "unique" | "shared" => {
                     self.changes.0.push((lo..lo, "(".into()));
                     self.changes.0.push((hi..hi, format!(").__bald_{kind}()")));

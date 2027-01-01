@@ -124,18 +124,35 @@ pub(super) fn apply(
                 || matches!(&args[1], Type::Slice(_)));
         let a = if borrowed_owner { format!("&'a {left}") } else { operand(f, text, &args[0])? };
         let b = operand(f, text, &args[1])?;
-        let key = (tr, a.clone(), b.clone());
-        if let Some(previous) = seen.insert(key, name) {
-            ensure!(previous == name, "different comparison implementations project to the same pair");
-            edits.set(*item, "");
-        } else {
+        // &View also got PartialEq<&R> / PartialOrd<&R> from core's
+        // blanket impls for references. Keep them when R is sized, even
+        // if R is itself a reference. Repeat the checked macro call with
+        // the same cfg and attributes. Unsized RHS operands already
+        // project to a borrow. The comparison bodies stay in the macro.
+        let mut rhs = vec![b];
+        if left == f.name
+            && !matches!(&args[1], Type::Slice(_))
+            && !matches!(&args[1],Type::Path(p) if p.path.is_ident("str") || p.path.is_ident(f.name))
+        {
+            rhs.push(format!("&'a {}", rhs[0]));
+        }
+        let mut rendered = Vec::new();
+        for b in rhs {
+            let key = (tr, tokens(&a)?, tokens(&b)?);
+            if let Some(previous) = seen.insert(key, name) {
+                ensure!(previous == name, "different comparison implementations project to the same pair");
+                continue;
+            }
+            let mut one = Changes::default();
             if left != a {
-                edits.set(&args[0], a);
+                one.set(&args[0], a.clone());
             }
             if right != b {
-                edits.set(&args[1], b);
+                one.set(&args[1], b);
             }
+            rendered.push(one.render(text, item.span().byte_range())?);
         }
+        edits.set(*item, rendered.join("\n"));
         covered.push(item.span().byte_range());
         count += 1;
     }
