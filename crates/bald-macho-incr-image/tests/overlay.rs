@@ -26,7 +26,7 @@ fn whole_pages_skip_identical_bytes_but_keep_new_pages_and_later_edits() {
         assert_eq!(overlay.changed().count(), 2);
         overlay.write(PAGE + 7, &[13; 13]).unwrap();
         assert_eq!(overlay.changed().count(), 1);
-        assert!(overlay.write(limit, &[1]).is_none());
+        assert!(overlay.write(limit, &[1]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
 }
