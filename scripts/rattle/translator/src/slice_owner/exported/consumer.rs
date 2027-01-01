@@ -1,6 +1,6 @@
 //! Recover the nominal view at use sites. All decisions to treat a type,
 //! receiver, or index as a byte view come from the original rustc session.
-use super::{Changes, coords, macros, part, tokens, vector::Queries};
+use super::{Changes, coords, macros, part, vector::Queries};
 use crate::{reports::digest_bytes, storage::at};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -40,7 +40,7 @@ struct File {
     explicit: BTreeMap<Span, (String, bool)>,
     projections: BTreeMap<Span, String>,
     observations: BTreeMap<Span, String>,
-    cow: BTreeSet<Span>,
+    cow: BTreeMap<Span, String>,
 }
 
 fn record<K: Ord, T: Eq>(sites: &mut BTreeMap<K, T>, pos: K, v: T) -> Result<()> {
@@ -70,9 +70,12 @@ impl Plan {
             // without changing the span or the argument adjustments.
             // Ordinary calls supply vetoes only. Never use their paths
             // to read files or authorize changes.
-            if matches!(*kind, "observe" | "ordinary_call") {
+            if matches!(*kind, "observe" | "ordinary_call" | "cow_item") {
                 ensure!(*kind != "ordinary_call" || (*path == "-" && extra.is_empty()), "invalid byte call guard");
-                let selected = *kind == "observe" && *path == provider;
+                if *kind == "cow_item" {
+                    ensure!((*path == "-") == (extra == ["ordinary"]), "invalid byte Cow guard");
+                }
+                let selected = *kind != "ordinary_call" && *path == provider;
                 record(&mut self.observing, ((*lo).into(), (*hi).into()), selected)?;
                 if !selected {
                     continue;
@@ -148,8 +151,8 @@ impl Plan {
                         f.dereferences.insert(span);
                     }
                 }
-                ("cow_from", []) => {
-                    f.cow.insert(span);
+                ("cow_item", [role @ ("borrowed" | "owned" | "default" | "from")]) => {
+                    record(&mut f.cow, span, role.to_string())?
                 }
                 ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
                 ("index_call", [mode, scalar]) => record(&mut f.explicit, span, (mode.to_string(), scalar.parse()?))?,
@@ -447,7 +450,56 @@ impl Consumer<'_> {
         self.visit_expr(&i.index);
     }
 
+    // A constructor path can occur inside a macro argument as well as
+    // ordinary syntax. Keep any explicit Cow lifetime and check both the
+    // nominal argument and the receiver before consuming their edits.
+    fn cow_item(&mut self, (lo, hi): Span, role: &str) -> Result<()> {
+        let original = self.text.get(lo..hi).context("invalid byte Cow constructor")?;
+        let expr = syn::parse_str::<syn::ExprPath>(original)?;
+        if expr.qself.is_some() {
+            // The ordinary type visitor handles <Cow<'a, T> as From<U>>.
+            ensure!(matches!(role, "from" | "default"), "qualified byte Cow variant");
+            return Ok(());
+        }
+        let mut lifetime = "'_";
+        for (i, segment) in expr.path.segments.iter().rev().enumerate() {
+            let arguments = match &segment.arguments {
+                syn::PathArguments::None => continue,
+                syn::PathArguments::AngleBracketed(a) if i == 1 => &a.args,
+                _ => bail!("indirect byte Cow constructor"),
+            };
+            if let Some(syn::GenericArgument::Lifetime(l)) = arguments.first() {
+                lifetime = part(original, l);
+                ensure!(arguments.len() == 2, "unsupported byte Cow arguments");
+            } else {
+                ensure!(arguments.len() == 1, "unsupported byte Cow arguments");
+            }
+            let Some(syn::GenericArgument::Type(t)) = arguments.last() else { bail!("expected byte Cow target") };
+            let (start, end) = coords(t);
+            ensure!(self.file.types.remove(&(lo + start, lo + end)), "unresolved byte Cow argument");
+            // For a variant the enum is a segment of the resolved path.
+            // Only type-relative associated functions have a separate
+            // HIR type node for this receiver.
+            if matches!(role, "from" | "default") {
+                let span = (lo, lo + coords(segment).1);
+                ensure!(self.file.wrappers.remove(&span).as_deref() == Some("cow"), "unresolved byte Cow receiver");
+            }
+        }
+        let ty = format!("{}<{lifetime}>", self.carrier("Cow"));
+        let target = match role {
+            "default" => format!("<{ty} as ::core::default::Default>::default"),
+            "from" => format!("<{ty} as ::core::convert::From<_>>::from"),
+            "owned" | "borrowed" => format!("<{ty}>::__bald_{role}"),
+            _ => bail!("unverified byte Cow operation"),
+        };
+        self.changes.0.push((lo..hi, target));
+        Ok(())
+    }
+
     fn finish(mut self, tree: &syn::File) -> Result<String> {
+        for (span, role) in std::mem::take(&mut self.file.cow) {
+            self.cow_item(span, &role)?;
+        }
         ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
         ensure!(self.file.observations.is_empty(), "unsupported byte view observation");
         ensure!(self.file.borrow_traits.is_empty(), "unsupported byte borrow trait use");
@@ -534,7 +586,6 @@ impl Consumer<'_> {
                     }
                 }
                 "to_owned" | "clone_into" => format!("{}::{kind}", self.carrier("Shared")),
-                "cow_borrowed" | "cow_owned" => format!("{}::__bald_{}", self.carrier("Cow"), &kind[4..]),
                 _ => bail!("unsupported byte projection {kind}"),
             };
             self.changes.0.push((lo..hi, value));
@@ -562,10 +613,6 @@ impl Consumer<'_> {
                 _ => bail!("unsupported byte borrow call"),
             };
             self.changes.0.push((lo..hi, format!("{target}({argument})")));
-        }
-        for &(lo, hi) in &self.file.cow {
-            ensure!(tokens(&self.text[lo..hi])? == tokens("Cow::from")?, "indirect cow constructor");
-            self.changes.0.push((lo..hi, format!("{}::from", self.carrier("Cow"))));
         }
         ensure!(!self.named.get() || !self.prefix.is_empty(), "byte view provider must be a direct dependency");
         for (&(lo, hi), target) in &self.file.arguments {
@@ -764,12 +811,14 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
                 if wrapper.as_deref() == Some("owned") && a.args.len() == 1 {
                     self.file.types.remove(&coords(target));
                     self.changes.set(t, self.carrier("Owned"));
-                } else if wrapper.as_deref() == Some("cow")
-                    && a.args.len() == 2
-                    && let Some(syn::GenericArgument::Lifetime(l)) = a.args.first()
-                {
+                } else if wrapper.as_deref() == Some("cow") {
+                    let lifetime = match (a.args.len(), a.args.first()) {
+                        (1, _) => "'_",
+                        (2, Some(syn::GenericArgument::Lifetime(l))) => part(self.text, l),
+                        _ => return,
+                    };
                     self.file.types.remove(&coords(target));
-                    self.changes.set(t, format!("{}<{}>", self.carrier("Cow"), part(self.text, l)));
+                    self.changes.set(t, format!("{}<{lifetime}>", self.carrier("Cow")));
                 }
             }
             _ => syn::visit::visit_type(self, t),

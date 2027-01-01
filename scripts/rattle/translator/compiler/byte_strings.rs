@@ -37,7 +37,7 @@ impl<'tcx> Uses<'tcx> {
     }
     fn cow(&self, t: ty::Ty<'tcx>) -> Option<DefId> {
         let ty::Adt(adt, args) = *t.kind() else { return None };
-        if path(self.tcx, adt.did()) != "alloc::borrow::Cow" {
+        if !self.tcx.is_diagnostic_item(rustc_span::sym::Cow, adt.did()) {
             return None;
         }
         self.view(args.types().next()?)
@@ -660,6 +660,52 @@ impl<'tcx> Calls<'_, 'tcx> {
         Some(())
     }
 
+    // Calls, callbacks and function pointers all refer to a constructor
+    // by a path. Follow the resolved item and the substitutions on that
+    // path. A test-only import can change either at the same location.
+    fn cow_item(&self, e: &'tcx hir::Expr<'tcx>) {
+        let ExprKind::Path(ref q) = e.kind else { return };
+        let ck = self.ck;
+        let tcx = self.uses.tcx;
+        let selected = || {
+            let ty::FnDef(target, args) = *ck.expr_ty(e).kind() else { return None };
+            let Res::Def(kind, item) = ck.qpath_res(q, e.hir_id) else { return None };
+            if item != target {
+                return None;
+            }
+            let first = args.skip_binder().types().next()?;
+            let callee = path(tcx, target);
+            let (family, role) = match kind {
+                DefKind::AssocFn if target.krate == tcx.get_diagnostic_item(rustc_span::sym::From)?.krate => {
+                    let role = match callee.as_str() {
+                        "core::convert::From::from" => "from",
+                        "core::default::Default::default" => "default",
+                        _ => return None,
+                    };
+                    (self.uses.cow(first)?, role)
+                }
+                DefKind::Ctor(..) if tcx.is_diagnostic_item(rustc_span::sym::Cow, tcx.parent(tcx.parent(target))) => {
+                    let role = match callee.as_str() {
+                        "alloc::borrow::Cow::Borrowed::{constructor#0}" => "borrowed",
+                        "alloc::borrow::Cow::Owned::{constructor#0}" => "owned",
+                        _ => return None,
+                    };
+                    (self.uses.view(first)?, role)
+                }
+                _ => return None,
+            };
+            Some((path(tcx, family), role))
+        };
+        // A variant can have any imported name. In another configuration
+        // that name can even refer to a local closure or a const pointer.
+        let (family, role) = match selected() {
+            Some(found) => found,
+            None if e.span.from_expansion() => return,
+            None => ("-".into(), "ordinary"),
+        };
+        println!("cow_item\t{family}\t{}\t{}\t{role}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+    }
+
     fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
@@ -732,16 +778,6 @@ impl<'tcx> Calls<'_, 'tcx> {
                     ) =>
             {
                 emit(id, e, tcx.item_name(target).as_str());
-            }
-            ExprKind::Call(f, [_]) if let ty::FnDef(target, _) = *ck.expr_ty(f).kind() => {
-                let callee = path(tcx, target);
-                if let Some(id) = self.uses.cow(ck.expr_ty(e)) {
-                    match callee.as_str() {
-                        "alloc::borrow::Cow::Borrowed::{constructor#0}" => emit(id, f, "cow_borrowed"),
-                        "alloc::borrow::Cow::Owned::{constructor#0}" => emit(id, f, "cow_owned"),
-                        _ => {}
-                    }
-                }
             }
             ExprKind::Match(source, arms, hir::MatchSource::Normal) => {
                 if !self.discriminant(source, arms.iter().map(|a| a.pat)) {
@@ -872,6 +908,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             {
                 println!("ordinary_call\t-\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
             }
+            self.cow_item(e);
             self.projections(e);
             self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {
@@ -989,7 +1026,8 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
                 target
             );
         }
-        if let ExprKind::Call(callee, _) = e.kind
+        if self.uses.local.is_some()
+            && let ExprKind::Call(callee, _) = e.kind
             && let ty::Adt(cow, args) = *ck.expr_ty(e).kind()
             && path(tcx, cow.did()) == "alloc::borrow::Cow"
             && let Some(&ty::Adt(d, _)) = args.types().next().map(|t| t.kind())

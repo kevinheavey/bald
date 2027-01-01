@@ -42,7 +42,63 @@ fn count<'a>(x: Cow<'a, BStr>, n: &Cell<usize>) -> Cow<'a, BStr> {
     x
 }
 
+// Reexporting Cow or storing a constructor does not change which
+// conversion Rust picked. An explicit lifetime belongs to the result.
+fn constructors<'a>(input: &'a [u8]) {
+    use std::borrow::Cow as Alias;
+    use std::borrow::Cow::Borrowed as Keep;
+    let view = BStr::new(input);
+    let borrowed_fn: fn(&'a BStr) -> Alias<'a, BStr> = Alias::Borrowed;
+    let from_fn: fn(&'a BStr) -> Cow<'a, BStr> = Cow::from;
+    let owner_fn: fn(BString) -> Cow<'a, BStr> = Cow::Owned;
+    let init: fn() -> Cow<'a, BStr> = Cow::default;
+    let kept: Cow<BStr> = Keep(view);
+    let implicit: Cow<BStr> = From::from(view);
+    for value in [
+        borrowed_fn(view),
+        from_fn(view),
+        kept,
+        implicit,
+        Alias::from(view),
+        Cow::<BStr>::from(view),
+        Cow::<'a, BStr>::Borrowed(view),
+        ::std::borrow::Cow::from(view),
+    ] {
+        assert!(borrowed(&value));
+        assert_eq!(value.as_ptr(), input.as_ptr());
+        assert_eq!(value.len(), input.len());
+    }
+    let mut data = Vec::with_capacity(input.len() + 7);
+    data.extend_from_slice(input);
+    let (address, capacity) = (data.as_ptr(), data.capacity());
+    let moved = owner_fn(BString::from(data));
+    assert!(!borrowed(&moved));
+    assert_eq!(moved.as_ptr(), address);
+    let out = moved.into_owned();
+    assert_eq!(out.as_slice(), input);
+    assert_eq!(out.capacity(), capacity);
+    let inferred: Cow<BStr> = Default::default();
+    for empty in [
+        init(),
+        inferred,
+        Alias::default(),
+        Cow::<'a, BStr>::default(),
+        ::std::borrow::Cow::default(),
+        <Cow<'a, BStr> as Default>::default(),
+        <Alias<'a, BStr>>::default(),
+        Cow::<BStr>::Owned(BString::default()),
+    ] {
+        assert!(!borrowed(&empty));
+        assert!(empty.is_empty());
+    }
+    let text: Alias<'_, str> = Keep("unchanged");
+    let other: Cow<'_, str> = Cow::default();
+    assert!(matches!(text, Cow::Borrowed("unchanged")));
+    assert!(matches!(other, Cow::Owned(_)));
+}
+
 fn run(input: &[u8]) {
+    constructors(input);
     let view = input.as_bstr();
     let from_view: Cow<'_, BStr> = Cow::from(view);
     let from_owner = view.to_owned();

@@ -277,24 +277,40 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     pointer.add(&fake, &rows, "wire::bytes::Packet", &vector::Queries::default())?;
     let err = pointer.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
     assert!(err.to_string().contains("unsupported explicit unsized byte type"), "{err}");
-    fs::write(
-        fake.join("lib.rs"),
-        r#"
+    for (source, expected, other) in [
+        (
+            r#"
         use renamed::Packet;
         #[cfg(not(test))] use core::mem::size_of_val as measure;
         #[cfg(test)] fn measure(_: &Packet) -> usize { 99 }
         pub fn selected(a: &mut Packet) -> usize { measure(a) }
     "#,
-    )?;
-    let library = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
-    let tests = r.byte_strings("reader", &g["reader"], &fake, true, "client")?;
-    assert!(library.contains("observe\t") && tests.contains("ordinary_call\t"));
-    for (a, b) in [(&library, &tests), (&tests, &library)] {
-        let mut plan = consumer::Plan::default();
-        let keys = vector::Queries::default();
-        plan.add(&fake, a, "wire::bytes::Packet", &keys)?;
-        let err = plan.add(&fake, b, "wire::bytes::Packet", &keys).unwrap_err();
-        assert!(err.to_string().contains("differs across configurations"), "{err}");
+            "observe\t",
+            "ordinary_call\t",
+        ),
+        (
+            r#"
+        use renamed::Packet;
+        use std::borrow::Cow;
+        #[cfg(not(test))] use std::borrow::Cow::Borrowed as KEEP;
+        #[cfg(test)] const KEEP: fn(&Packet) -> Cow<'_, Packet> = |v| Cow::Owned(v.to_owned());
+        pub fn selected(v: &Packet) -> Cow<'_, Packet> { KEEP(v) }
+    "#,
+            "cow_item\twire::bytes::Packet",
+            "cow_item\t-",
+        ),
+    ] {
+        fs::write(fake.join("lib.rs"), source)?;
+        let library = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+        let tests = r.byte_strings("reader", &g["reader"], &fake, true, "client")?;
+        assert!(library.contains(expected) && tests.contains(other));
+        for (a, b) in [(&library, &tests), (&tests, &library)] {
+            let mut plan = consumer::Plan::default();
+            let keys = vector::Queries::default();
+            plan.add(&fake, a, "wire::bytes::Packet", &keys)?;
+            let err = plan.add(&fake, b, "wire::bytes::Packet", &keys).unwrap_err();
+            assert!(err.to_string().contains("differs across configurations"), "{err}");
+        }
     }
     fs::write(
         fake.join("lib.rs"),
