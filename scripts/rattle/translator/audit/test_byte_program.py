@@ -172,12 +172,29 @@ class CargoClients(unittest.TestCase):
 class LinkComparisons(unittest.TestCase):
     def test_wrong_category_is_not_the_expected_error(self):
         for key, category in [("ld.bfd/brace", b"invalid-input"), ("ld.lld/cpp/hex-text", b"invalid-invocation"),
-                              ("coff/roots/missing", b"symbol-resolution")]:
+                              ("coff/roots/missing", b"symbol-resolution"),
+                              ("ld.lld/byte-nodes/require/quoted/missing", b"symbol-resolution")]:
             error = b"bald: error[" + category + b"]: invalid declaration"
             byte_links.verify_error(key, error)
             for other in [b"bad input", error.replace(b"error", b"warning"), error.replace(category, b"other")]:
                 with self.assertRaises(ValueError):
                     byte_links.verify_error(key, other)
+
+    def test_version_tables_preserve_raw_spelling_and_provider_identity(self):
+        raw = b'"V_\xff"'
+        replacement = b'"V_\xef\xbf\xbd"'
+        header = b"  0x0000: File: test.so  Cnt: 2\n"
+        first = b"  0x0010:   Name: " + raw + b"  Flags: none  Version: 2\n"
+        second = b"  0x0020:   Name: " + replacement + b"  Flags: none  Version: 3\n"
+        table = header + first + second
+        byte_links.version_names(table, [raw, replacement], b"test.so")
+        byte_links.version_names(first + second, [raw, replacement])
+        for other in [table + first, table.replace(raw, replacement), table.replace(raw, b"V_\xff"),
+                      header + table, first + second, table.replace(b"test.so", b"other.so")]:
+            with self.assertRaises(ValueError):
+                byte_links.version_names(other, [raw, replacement], b"test.so")
+        with self.assertRaises(ValueError):
+            byte_links.version_names(table, [raw, replacement])
 
     def test_raw_export_member_and_rva_are_checked_independently(self):
         images = {"sample.dll": b"MZ", "sample.lib": b"!<arch>\n"}

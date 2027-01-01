@@ -60,7 +60,7 @@ def check(programs, folder, key, args, sources, expected):
 
 def verify_error(key, error):
     kind = b"invalid-input"
-    if key.endswith(("/require/THREE", "/roots/missing", "/roots/collision")):
+    if key.endswith(("/require/THREE", "/roots/missing", "/roots/collision")) or "/byte-nodes/require/" in key:
         kind = b"symbol-resolution"
     elif (key.startswith("macho/") or key.endswith("/versions/absent") or key == "ld.bfd/versions/absent-binary"
           or "/cpp/" in key and key.split("/")[-1] in ("quoted-glob", "missing", "invalid-bytes", "hex-text", "wrong-node")):
@@ -180,6 +180,7 @@ def elf(programs, folder):
                         wanted = [s + b"@@V0" if s in tagged else s for s in EXPORTS]
                     dynamic(files["image.so"], wanted, mode, b"V0", b"V1")
         versions_and_imports(programs, folder, mode)
+        raw_versions(programs, folder, mode)
         cpp_symbols(programs, folder, mode)
 
 
@@ -280,10 +281,65 @@ def versions_and_imports(programs, folder, mode):
             if result is not None:
                 requirements = subprocess.run(["llvm-readelf", "--version-info", "-"], input=result["use.so"],
                                               stdout=subprocess.PIPE, check=True).stdout
-                required = sorted(line.split()[2] for line in requirements.splitlines() if b" Name: " in line)
-                expected = sorted({target.encode(), b"TWO"})
-                if requirements.count(b"File: api.so ") != 1 or required != expected:
-                    raise ValueError(f"missing version requirement {target}: {requirements!r}")
+                version_names(requirements, {target.encode(), b"TWO"}, b"api.so")
+
+
+def version_names(table, wanted, provider=None):
+    """Account for each name in a definition or requirement table, even duplicate bytes."""
+    def records(key):
+        return sorted(line.split(key, 1)[1].strip().split(b" ", 1)[0] for line in table.splitlines() if key in line)
+
+    if records(b" File: ") != ([] if provider is None else [provider]) or records(b" Name: ") != sorted(wanted):
+        raise ValueError(f"unexpected version names for {provider!r}: {table!r}")
+
+
+def raw_versions(programs, folder, mode):
+    # These three spellings have the same lossy display. Exercise the
+    # byte keys in a second link, where they come from ELF string tables.
+    triple = "x86_64-unknown-linux-gnu"
+    suffixes = (b"\xff", b"\xfe", b"\xef\xbf\xbd")
+    names = [b"raw_" + s for s in suffixes]
+    obj = assemble(triple, b'.text\n' + b''.join(
+        b'.globl "' + n + b'"\n.type "' + n + b'",@function\n"' + n + b'":ret\n' for n in names))
+    args = ["-flavor", mode, "--no-fork", "-shared", "--no-undefined-version",
+            "-o", "test.so", "test.o", "--version-script=vs"]
+    prefix = f"{mode}/byte-nodes"
+    quoted = [b'"V_' + s + b'"' for s in suffixes]
+    numbered = [b"V0", b"V1", b"V2"]
+    lld = mode == "ld.lld"
+    for key, tags, nodes in [
+        ("plain", [b"V_\xff"], [] if lld else [b"V_"]),
+        ("quoted", quoted[:1], quoted[:1] if lld else [b"V_"]),
+        ("three", quoted, quoted if lld else []),
+        ("numbered", numbered, numbered),
+    ]:
+        # In GNU mode the three quoted labels collapse to the same tag.
+        # In LLVM mode a quoted name keeps its delimiters in .dynstr.
+        script = b" ".join(tag + b' { global: "' + name + b'";' +
+                           (b" local: *;" if len(tags) == 1 else b"") + b" };"
+                           for tag, name in zip(tags, names))
+        files = check(programs, folder, f"{prefix}/{key}", args, {"test.o": obj, "vs": script}, bool(nodes))
+        if files is None:
+            continue
+        image = files["test.so"]
+        exported = dict(zip(names, nodes))
+        dynamic(image, [n + b"@@" + v for n, v in exported.items()], mode, *nodes)
+        definitions = subprocess.run(["llvm-readelf", "--version-info", "-"], input=image,
+                                     stdout=subprocess.PIPE, check=True).stdout
+        version_names(definitions, [b"test.so", *nodes])
+        for case, imports in [("one", names[:1]), ("pair", names[1:]), ("all", names), ("missing", [b"raw_\xfd"])]:
+            client = assemble(triple, b".text\n.globl caller\ncaller:\n" +
+                              b"".join(b'call "' + name + b'"@PLT\n' for name in imports) + b"ret\n")
+            linked = check(programs, folder, f"{prefix}/require/{key}/{case}",
+                           ["-flavor", mode, "--no-fork", "-shared", "-z", "defs", "-o", "use.so", "use.o", "test.so"],
+                           {"use.o": client, "test.so": image}, all(name in exported for name in imports))
+            if linked is None:
+                continue
+            wanted = [name + b"@" + exported[name] for name in imports]
+            dynamic(linked["use.so"], [*wanted, b"caller"], mode)
+            table = subprocess.run(["llvm-readelf", "--version-info", "-"], input=linked["use.so"],
+                                   stdout=subprocess.PIPE, check=True).stdout
+            version_names(table, [exported[name] for name in imports], b"test.so")
 
 
 def coff_names(files, entries, imports):
