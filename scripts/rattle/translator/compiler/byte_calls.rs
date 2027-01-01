@@ -210,3 +210,62 @@ pub(super) fn classify<'tcx>(
         _ => None,
     }
 }
+
+// Only a literal array with no elements can be replaced this way.
+// An empty subslice can still have the address of a real allocation.
+// Keep sized uses (including method receivers) and const code intact.
+pub(super) fn empty_literal<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+    as_bytes: bool,
+) -> Option<&'static str> {
+    use hir::ExprKind;
+    use rustc_middle::ty::consts::ConstExt;
+
+    if e.span.from_expansion() {
+        return None;
+    }
+    let (array, call) = match e.kind {
+        ExprKind::MethodCall(m, array, [], _) if m.ident.name.as_str() == "as_slice" && m.args.is_none() => {
+            (array, true)
+        }
+        ExprKind::Lit(_) | ExprKind::AddrOf(..) => (e, false),
+        _ => return None,
+    };
+    if array.span.from_expansion() {
+        return None;
+    }
+    let role = match array.kind {
+        ExprKind::Lit(lit) if matches!(&lit.node, rustc_ast::LitKind::ByteStr(b, _) if b.as_byte_str().is_empty()) => {
+            "byte_literal"
+        }
+        ExprKind::AddrOf(hir::BorrowKind::Ref, hir::Mutability::Not, a)
+            if matches!(a.kind, ExprKind::Array([])) && !a.span.from_expansion() =>
+        {
+            "array_literal"
+        }
+        _ => return None,
+    };
+    if !as_bytes
+        || tcx.hir_body_const_context(e.hir_id.owner.def_id).is_some()
+        || !matches!(*ck.expr_ty(array).kind(), ty::Ref(_, t, hir::Mutability::Not)
+            if matches!(*t.kind(), ty::Array(u, len) if u == tcx.types.u8 && len.try_to_target_usize(tcx) == Some(0)))
+    {
+        return Some("-");
+    }
+    if call {
+        let method = ck.type_dependent_def_id(e.hir_id)?;
+        if method.krate != tcx.get_diagnostic_item(rustc_span::sym::From)?.krate
+            || tcx.item_name(method).as_str() != "as_slice"
+            || !tcx.inherent_impl_of_assoc(method).is_some_and(|imp| {
+                matches!(*tcx.type_of(imp).instantiate_identity().skip_norm_wip().kind(), ty::Array(..))
+            })
+            || ck.expr_ty(e) != ck.expr_ty_adjusted(e)
+        {
+            return Some("-");
+        }
+        return Some(if role == "byte_literal" { "byte_literal_slice" } else { "array_literal_slice" });
+    }
+    Some(role)
+}

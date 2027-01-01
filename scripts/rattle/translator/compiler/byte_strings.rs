@@ -954,6 +954,9 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
             self.input_sites(e);
+            if let Some(role) = super::byte_calls::empty_literal(tcx, ck, e, as_bytes) {
+                println!("empty_slice\t{role}\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));
+            }
             if let ExprKind::MethodCall(m, source, [], _) = e.kind
                 && m.ident.name.as_str() == "as_mut_str"
                 && !e.span.from_expansion()

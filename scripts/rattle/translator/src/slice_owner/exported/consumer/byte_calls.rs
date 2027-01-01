@@ -3,6 +3,45 @@
 use super::{Changes, Expr, Result, Type, bail, coords, ensure, part};
 use syn::{GenericArgument, PathArguments};
 
+// For &[u8] the pinned Rust Default implementation is exactly &[].
+// This retains the byte-aligned dangling address used by zero-length
+// copies. No integer address or allocation is introduced. Do not lose
+// side effects, the identity of other zero-sized arrays, or the offset
+// of a zero-length view into a nonempty slice.
+pub(super) fn empty(text: &str, role: &str) -> Result<String> {
+    let parsed = syn::parse_str::<Expr>(text)?;
+    let mut expr = &parsed;
+    let mut call = false;
+    let kind = loop {
+        match expr {
+            Expr::Paren(p) if p.attrs.is_empty() => expr = &p.expr,
+            Expr::MethodCall(m)
+                if !call
+                    && m.attrs.is_empty()
+                    && m.method == "as_slice"
+                    && m.turbofish.is_none()
+                    && m.args.is_empty() =>
+            {
+                call = true;
+                expr = &m.receiver;
+            }
+            Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit, syn::Lit::ByteStr(s) if s.value().is_empty()) => {
+                break if call { "byte_literal_slice" } else { "byte_literal" };
+            }
+            Expr::Reference(r)
+                if r.attrs.is_empty()
+                    && r.mutability.is_none()
+                    && matches!(&*r.expr, Expr::Array(a) if a.attrs.is_empty() && a.elems.is_empty()) =>
+            {
+                break if call { "array_literal_slice" } else { "array_literal" };
+            }
+            _ => bail!("unrecognized empty byte slice"),
+        }
+    };
+    ensure!(kind == role, "unexpected empty byte literal");
+    Ok("<&[::core::primitive::u8] as ::core::default::Default>::default()".into())
+}
+
 pub(super) fn project(text: &str, lo: usize, hi: usize, role: &str, changes: &mut Changes) -> Result<()> {
     let fragment = &text[lo..hi];
     let expression = syn::parse_str::<Expr>(fragment)?;
@@ -59,6 +98,36 @@ pub(super) fn project(text: &str, lo: usize, hi: usize, role: &str, changes: &mu
             changes.0.push((lo..hi, format!("({borrow}(*({receiver}))[{subscript}])")));
         }
         _ => bail!("unknown byte call"),
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_slice_requires_literal_syntax() -> Result<()> {
+    for (source, role) in [
+        ("b\"\"", "byte_literal"),
+        ("br\"\".as_slice()", "byte_literal_slice"),
+        ("&[]", "array_literal"),
+        ("(&[]).as_slice()", "array_literal_slice"),
+    ] {
+        assert!(empty(source, role)?.ends_with("::default()"));
+        assert!(empty(source, "other").is_err());
+    }
+    for other in [
+        "b\"x\"",
+        "b\"x\".as_slice()",
+        "bytes.as_slice()",
+        "make().as_slice()",
+        "&mut []",
+        "&[0; 0]",
+        "&f()[..0]",
+        "Other::as_slice(&[])",
+        "b\"\".as_ref()",
+        "b\"\".as_slice().as_slice()",
+    ] {
+        for role in ["byte_literal", "array_literal", "byte_literal_slice", "array_literal_slice"] {
+            assert!(empty(other, role).is_err());
+        }
     }
     Ok(())
 }

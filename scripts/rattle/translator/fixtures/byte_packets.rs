@@ -51,6 +51,21 @@ fn check(input: &[u8]) -> usize {
 }
 
 fn main() {
+    // Empty literals and empty copies have the byte-aligned address.
+    // Empty subranges and cleared owners can point into live storage.
+    let literals: &[&[u8]] = &[b"", &[], b"".as_slice(), (&[]).as_slice()];
+    let copied = <Box<[u8]> as From<&[u8]>>::from(literals[0]);
+    for literal in literals {
+        assert_eq!(identity(literal).raw().as_ptr(), copied.as_ptr());
+    }
+    let backing = [42u8, 0xff];
+    let head = identity(&backing[..0]);
+    let tail = identity(&backing[2..]);
+    assert_eq!(head.raw().as_ptr(), backing.as_ptr());
+    assert_ne!(head.raw().as_ptr(), tail.raw().as_ptr());
+    let reserved = Vec::<u8>::with_capacity(11);
+    assert_eq!(identity(&reserved).raw().as_ptr(), reserved.as_ptr());
+    assert_ne!(identity(&reserved).raw().as_ptr(), copied.as_ptr());
     let mut n = 0;
     let mut total = 0;
     for i in 0..=255u8 {

@@ -23,6 +23,7 @@ pub(super) struct Plan {
     shared_inputs: BTreeMap<String, usize>,
     observing: BTreeMap<(String, String), bool>,
     input_receivers: BTreeMap<(String, String), bool>,
+    empty_slices: BTreeMap<(String, String), String>,
 }
 
 #[derive(Default)]
@@ -69,6 +70,18 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *kind == "empty_slice" {
+                ensure!(
+                    extra.is_empty()
+                        && matches!(
+                            *path,
+                            "-" | "array_literal" | "array_literal_slice" | "byte_literal" | "byte_literal_slice"
+                        ),
+                    "invalid empty byte slice"
+                );
+                record(&mut self.empty_slices, ((*lo).into(), (*hi).into()), path.to_string())?;
+                continue;
+            }
             if *kind == "text_cmp" {
                 let selected = *path == provider || keys.owner_comparisons.contains(*path);
                 record(&mut self.observing, ((*lo).into(), (*hi).into()), selected)?;
@@ -223,9 +236,21 @@ impl Plan {
         super::imports::Inventory::capture(sources, provider, alias, tests, lint)
     }
 
-    pub(super) fn rewrite(self, src: &Path, provider: &str, alias: Option<&str>) -> Result<Vec<Value>> {
+    pub(super) fn rewrite(mut self, src: &Path, provider: &str, alias: Option<&str>) -> Result<Vec<Value>> {
         let name = provider.rsplit("::").next().context("missing slice name")?;
         let mut edits = Vec::new();
+        // An empty literal by itself must never select a new client file.
+        for ((lo, hi), kind) in self.empty_slices {
+            if kind == "-" {
+                continue;
+            }
+            let (path, _) = lo.rsplit_once(':').context("missing empty byte slice location")?;
+            let Some(sites) = self.files.get_mut(Path::new(path)) else { continue };
+            let (file, start) = at(src, &lo)?;
+            let (other, end) = at(src, &hi)?;
+            ensure!(file == other && start < end, "invalid empty byte slice span");
+            record(&mut sites.projections, (start, end), kind)?;
+        }
         for (file, sites) in self.files {
             let text = fs::read_to_string(&file)?;
             let suffix = alias.map(|dep| format!("::{dep}::"));
@@ -538,6 +563,9 @@ impl Consumer<'_> {
         ensure!(self.file.indexing.is_empty(), "unsupported borrowed byte range");
         for (&(lo, hi), kind) in &self.file.projections {
             let value = match kind.as_str() {
+                "byte_literal" | "array_literal" | "byte_literal_slice" | "array_literal_slice" => {
+                    byte_calls::empty(self.text.get(lo..hi).context("invalid literal span")?, kind)?
+                }
                 "byte_input" | "os_bytes" | "byte_subslice" | "byte_subslice_mut" | "input_self" => {
                     byte_calls::project(self.text, lo, hi, kind, &mut self.changes)?;
                     continue;

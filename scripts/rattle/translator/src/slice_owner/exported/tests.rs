@@ -775,6 +775,59 @@ fn text_receiver_must_be_the_same_in_both_configurations() -> Result<()> {
 }
 
 #[test]
+fn only_an_empty_literal_adjusted_to_a_byte_slice_can_use_default() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let src = dir.path().join("src");
+    fs::create_dir(&src)?;
+    let file = src.join("lib.rs");
+    let original = r#"
+        const C: &[u8] = b"".as_slice();
+        const fn constant() -> &'static [u8] { &[] }
+        struct Other;
+        impl Other { fn as_slice(&self) -> &[u8] { b"nonempty" } }
+        fn borrow(array: &[u8; 0], bytes: &[u8]) {
+            let _: &[u8; 0] = b"";
+            let _: &[u16] = &[];
+            let _: &[u8] = array.as_slice();
+            let _: &[u8] = Other.as_slice();
+            let _: &[u8] = &bytes[1..1];
+            let _: &[u8] = b"";
+            let _: &[u8] = br"".as_slice();
+            let _: &[u8] = &[];
+            let _: &[u8] = (&[]).as_slice();
+        }
+    "#;
+    fs::write(&file, original)?;
+    let p = Package {
+        src: src.clone(),
+        edition: "2024".into(),
+        profile: json!({"debug_assertions":false,"overflow_checks":false}),
+        ..Package::default()
+    };
+    let graph = graph::Graph::from([("reader".into(), p)]);
+    let r = Resolver::new(&graph)?;
+    let mut plan = consumer::Plan::default();
+    for test in [false, true] {
+        let rows = r.byte_strings("reader", &graph["reader"], &src, test, "client")?;
+        for kind in ["byte_literal", "array_literal", "byte_literal_slice", "array_literal_slice"] {
+            assert_eq!(rows.matches(&format!("empty_slice\t{kind}\t")).count(), 1, "{rows}");
+        }
+        plan.add(&src, &rows, "wire::Packet", &Default::default())?;
+        let stale = rows.replace("empty_slice\tbyte_literal\t", "empty_slice\t-\t");
+        for pair in [[&rows, &stale], [&stale, &rows]] {
+            let mut changed = consumer::Plan::default();
+            changed.add(&src, pair[0], "wire::Packet", &Default::default())?;
+            let error = changed.add(&src, pair[1], "wire::Packet", &Default::default()).unwrap_err();
+            ensure!(error.to_string().contains("differs across configurations"), "{error:#}");
+        }
+    }
+    // No actual byte carrier edits in this file.
+    assert!(plan.rewrite(&src, "wire::Packet", None)?.is_empty());
+    assert_eq!(fs::read_to_string(file)?, original);
+    Ok(())
+}
+
+#[test]
 fn explicit_byte_calls_require_the_standard_dispatch() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let src = dir.path().join("src");
