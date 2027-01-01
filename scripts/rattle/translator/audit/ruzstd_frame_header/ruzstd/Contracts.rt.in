@@ -1,0 +1,61 @@
+// frame_content_size_flag
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.field-0 / 64 }
+
+// reserved_flag
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ eqb (self.now.field-0 / 8 % 2) 1 }
+
+// single_segment_flag
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ eqb (self.now.field-0 / 32 % 2) 1 }
+
+// content_checksum_flag
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ eqb (self.now.field-0 / 4 % 2) 1 }
+
+// dict_id_flag
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.field-0 % 4 }
+
+// frame_content_size_bytes
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ Ok (specs.content_bytes self.now.field-0) }
+
+// dictionary_id_bytes
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ Ok (specs.dictionary_bytes self.now.field-0) }
+
+// dictionary_id
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.dict_id }
+
+// frame_content_size
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.frame_content_size }
+
+// window_size
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures window {
+            let d = self.now.descriptor.field-0 in let w = self.now.window_descriptor in
+            (d / 32 % 2 ≡ 1 → result ≡ Ok self.now.frame_content_size)
+            × (d / 32 % 2 ≡ 0 → w < 255 → result ≡ Ok (specs.frame_window w))
+            × (d / 32 % 2 ≡ 0 → w ≡ 255 → result ≡ Err
+                (types.decoding-errors-FrameHeaderError.WindowTooBig 4123168604160))
+        }
+
+// read_slice
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+    ensures size { length r.new.now ≤ length r.old.now }
+    ensures parsed { specs.FrameRead r.old.now r.new.now result }

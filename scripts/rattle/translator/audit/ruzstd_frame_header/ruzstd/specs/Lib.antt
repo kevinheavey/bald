@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use Ok, Err, Result, Some, None
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from native.List use take, drop
+from std.List use []
+from Prim.Native.Nat use ◌^◌
+from native.Bool use eqb
+use Rattle.ruzstd.types as row_types
+
+abbrev pub dictionary_bytes : ℕ → ℕ
+dictionary_bytes d = let n = d % 4 in cond (eqb n 3) 4 n
+
+abbrev pub content_bytes : ℕ → ℕ
+content_bytes d = let flag = d / 64 in cond (eqb flag 0) (d / 32 % 2) (2 ^ flag)
+
+abbrev pub frame_window : ℕ → ℕ
+frame_window w =
+    let base = 2 ^ (10 + w / 8) in
+    base + base / 8 * (w % 8)
+
+-- The short read of a skip length uses the descriptor error too.
+abbrev pub frame_magic : List ℕ → ℕ
+frame_magic xs = of_little_endian (take 4 xs)
+
+abbrev pub skippable : ℕ → Type 0
+skippable m = 407710288 ≤ m × m ≤ 407710303
+
+abbrev pub framed : List ℕ → Type 0
+framed xs = 5 ≤ length xs × frame_magic xs ≡ 4247762216
+
+abbrev pub descriptor_byte : List ℕ → ℕ
+descriptor_byte xs = get_or (drop 4 xs) 0 0
+
+abbrev pub window_bytes : ℕ → ℕ
+window_bytes d = cond (eqb (d / 32 % 2) 1) 0 1
+
+abbrev pub id_bytes : List ℕ → List ℕ
+id_bytes xs = drop (window_bytes (descriptor_byte xs)) (drop 1 (drop 4 xs))
+
+abbrev pub size_bytes : List ℕ → List ℕ
+size_bytes xs = drop (dictionary_bytes (descriptor_byte xs)) (id_bytes xs)
+
+abbrev pub id_ready : List ℕ → Type 0
+id_ready xs = framed xs × 5 + window_bytes (descriptor_byte xs) ≤ length xs
+
+abbrev pub size_ready : List ℕ → Type 0
+size_ready xs = id_ready xs × dictionary_bytes (descriptor_byte xs) ≤ length (id_bytes xs)
+
+abbrev pub frame_field : ℕ → List ℕ → ℕ
+frame_field n xs = of_little_endian (take n xs)
+
+abbrev pub FrameRead : List ℕ → List ℕ →
+    Result (row_types.decoding-frame-FrameHeader × ℕ) row_types.decoding-errors-ReadFrameHeaderError → Type 0
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.MagicNumberReadError e)) =
+    length xs < 4 × e ≡ 0 × rest ≡ []
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.FrameDescriptorReadError e)) =
+    4 ≤ length xs × e ≡ 0 × rest ≡ []
+    × ((skippable (frame_magic xs) × length xs < 8) ⊎ (frame_magic xs ≡ 4247762216 × length xs < 5))
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.SkipFrame magic n)) =
+    8 ≤ length xs × skippable magic × magic ≡ frame_magic xs × n ≡ frame_magic (drop 4 xs)
+    × rest ≡ drop 4 (drop 4 xs)
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.BadMagicNumber magic)) =
+    4 ≤ length xs × magic ≡ frame_magic xs × (skippable magic → ⊥) × (magic ≡ 4247762216 → ⊥)
+    × rest ≡ drop 4 xs
+FrameRead _ _ (Err (row_types.decoding-errors-ReadFrameHeaderError.InvalidFrameDescriptor _)) = ⊥
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.WindowDescriptorReadError e)) =
+    framed xs × length xs < 5 + window_bytes (descriptor_byte xs) × e ≡ 0 × rest ≡ []
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.DictionaryIdReadError e)) =
+    id_ready xs × length (id_bytes xs) < dictionary_bytes (descriptor_byte xs) × e ≡ 0 × rest ≡ []
+FrameRead xs rest (Err (row_types.decoding-errors-ReadFrameHeaderError.FrameContentSizeReadError e)) =
+    size_ready xs × length (size_bytes xs) < content_bytes (descriptor_byte xs) × e ≡ 0 × rest ≡ []
+FrameRead xs rest (Ok pair) =
+    let h = pair.0 in let d = descriptor_byte xs in
+    let dw = dictionary_bytes d in let cw = content_bytes d in
+    let id = frame_field dw (id_bytes xs) in
+    size_ready xs × cw ≤ length (size_bytes xs)
+    × pair.1 ≡ 5 + window_bytes d + dw + cw × rest ≡ drop cw (size_bytes xs)
+    × h.descriptor.field-0 ≡ d
+    × h.window_descriptor ≡ cond (eqb (window_bytes d) 0) 0 (get_or (drop 1 (drop 4 xs)) 0 0)
+    × h.dict_id ≡ cond (eqb id 0) None (Some id)
+    × h.frame_content_size ≡ frame_field cw (size_bytes xs) + cond (eqb cw 2) 256 0

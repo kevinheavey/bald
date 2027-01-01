@@ -1,0 +1,86 @@
+from Rattle.ruzstd.specs use dictionary_bytes, content_bytes, frame_window
+from native.Bits use bit_and-two-pow-sub-one
+from Prim.Native.Nat use ◌*◌, ◌/◌, ◌^◌
+from native.Nat use pow-le-pow_right, mul-le-mul_left
+from native.Nat use pow-add, mul-le-mul_right, add-mul
+from std.Option use some
+from native.List use get_elem?-eq-get_or
+from native.List use get_or, take, drop, get_elem?, take-suc
+from std.List use List, [], ◌∷◌, ◌++◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+frame_bound : (n bound : ℕ) → n ≤ bound → 2 ^ n ≤ 2 ^ bound
+frame_bound n bound h = pow-le-pow_right {n = 2} omega h
+
+-- The largest window byte hits the excluded endpoint exactly.
+frame_span : (w : ℕ) → w < 256 →
+    1024 ≤ frame_window w × frame_window w ≤ 4123168604160
+    × (w < 255 → frame_window w < 4123168604160)
+frame_span w valid =
+    let n = 10 + w / 8 in let a = 2 ^ n in
+    let b = frame_bound 10 n omega in let c = frame_bound n 41 omega in
+    let high : w % 8 ≤ 7 = omega in
+    let extra = mul-le-mul_left (a / 8) high in
+    (omega, grind, λ small.
+        let early : n < 41 → a ≤ 1099511627776 = λ h. frame_bound n 40 omega in
+        let late : n ≡ 41 → a ≡ 2199023255552 × w % 8 ≤ 6 = λ h. grind in
+        grind)
+
+pub decoding-frame-impl-FrameHeader-window_size-add-window_size-allowed {𝓁} :
+    needs.decoding-frame-impl-FrameHeader-window_size-add-window_size-allowed-goal {𝓁}
+decoding-frame-impl-FrameHeader-window_size-add-window_size-allowed k =
+    let w = k.args.self.now.window_descriptor in
+    grind (default_tactic, frame_span w grind, frame_bound (10 + w / 8) 41 omega,
+        bit_and-two-pow-sub-one 3 w)
+
+pub decoding-frame-impl-FrameHeader-window_size-returns-clause-window {𝓁} :
+    needs.decoding-frame-impl-FrameHeader-window_size-returns-clause-window-goal {𝓁}
+decoding-frame-impl-FrameHeader-window_size-returns-clause-window k =
+    let w = k.args.self.now.window_descriptor in
+    grind (default_tactic, frame_span w grind, frame_bound (10 + w / 8) 41 omega,
+        bit_and-two-pow-sub-one 3 w)
+
+pub decoding-frame-impl-FrameDescriptor-reserved_flag-returns {𝓁} :
+    needs.decoding-frame-impl-FrameDescriptor-reserved_flag-returns-goal {𝓁}
+decoding-frame-impl-FrameDescriptor-reserved_flag-returns k =
+    grind (bit_and-two-pow-sub-one 1 (k.args.self.now.field-0 / 8))
+
+pub decoding-frame-impl-FrameDescriptor-single_segment_flag-returns {𝓁} :
+    needs.decoding-frame-impl-FrameDescriptor-single_segment_flag-returns-goal {𝓁}
+decoding-frame-impl-FrameDescriptor-single_segment_flag-returns k =
+    grind (bit_and-two-pow-sub-one 1 (k.args.self.now.field-0 / 32))
+
+pub decoding-frame-impl-FrameDescriptor-content_checksum_flag-returns {𝓁} :
+    needs.decoding-frame-impl-FrameDescriptor-content_checksum_flag-returns-goal {𝓁}
+decoding-frame-impl-FrameDescriptor-content_checksum_flag-returns k =
+    grind (bit_and-two-pow-sub-one 1 (k.args.self.now.field-0 / 4))
+
+pub decoding-frame-impl-FrameDescriptor-dict_id_flag-returns {𝓁} :
+    needs.decoding-frame-impl-FrameDescriptor-dict_id_flag-returns-goal {𝓁}
+decoding-frame-impl-FrameDescriptor-dict_id_flag-returns k =
+    grind (bit_and-two-pow-sub-one 2 (k.args.self.now.field-0 / 1))
+
+-- Both multibyte fields are accumulated from least significant to
+-- most significant. Keep the same equation for 32 and 64 bit outputs.
+field_step : (xs : List ℕ) (v i octet width : ℕ) →
+    v ≡ of_little_endian (take i xs) × v < 2 ^ (8 * i) →
+    get_elem? xs i ≡ some octet → i < length xs → octet < 256 → 8 * (i + 1) ≤ width →
+    let total = v + (octet * 2 ^ (8 * i)) % 2 ^ width in
+    total ≡ of_little_endian (take (i + 1) xs) × total < 2 ^ (8 * (i + 1)) × total < 2 ^ width
+field_step xs v i octet width known hit inside byte room =
+    let n = 8 * i in let base = 2 ^ n in
+    let smaller : octet + 1 ≤ 256 = omega in
+    let high = frame_bound (8 * (i + 1)) width room in
+    let size : v + octet * base < 2 ^ (8 * (i + 1)) =
+        grind (add-mul octet 1 base, pow-add 2 8 n, mul-le-mul_right base smaller) in
+    let letter : get_or xs i 0 ≡ octet = grind only (hit, get_elem?-eq-get_or xs 0 inside) in
+    grind (lengths, take-suc xs i 0 inside, join_bytes (take i xs) [ octet ])
+
+pub decoding-frame-read_slice-loop-i-then-fcs_len-ne0-preserved {𝓁} :
+    needs.decoding-frame-read_slice-loop-i-then-fcs_len-ne0-preserved-goal {𝓁}
+decoding-frame-read_slice-loop-i-then-fcs_len-ne0-preserved k =
+    let t = k.loop-i-then-fcs_len-ne0 in
+    let step = field_step k.borrow-read_exact-then-fcs_len-ne0.new t.fcs t.i
+        k.element-fcs_buf.value 64 t.invariant k.element-fcs_buf.is
+        k.check_bound-then-fcs_len-ne0.ensures.value k.ranges-fcs_buf.value (grind (default_tactic)) in
+    grind only (step, k.fcs.is, k.shl-then-fcs_len-ne0.passed)

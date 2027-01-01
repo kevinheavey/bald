@@ -20,6 +20,7 @@ import ruzstd_bits_source as bits
 import ruzstd_block_source as block
 import ruzstd_cases as records
 import ruzstd_forward_source as forward
+import ruzstd_frame_header_source as frame_header
 import ruzstd_execution_source as execution
 import ruzstd_fse_frames as fse_frames
 import ruzstd_fse_source as fse
@@ -126,7 +127,7 @@ def exercise(programs):
                 lambda data: steps.inspect_complete(items, data), len(items))
 
 
-BLOCK_STAGES = (bits, forward, fse, huffman, literals, streams, sequences, rows, execution, block)
+BLOCK_STAGES = (bits, forward, fse, huffman, literals, streams, sequences, rows, execution, block, frame_header)
 
 
 def proof_inputs():

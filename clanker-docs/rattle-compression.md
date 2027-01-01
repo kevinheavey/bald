@@ -154,6 +154,8 @@ python3 -B audit/zlib_split.py "$miniz" "$codec" "$pool" --gdb gdb
 python3 -B audit/zstd_native.py "$pool" --gdb gdb
 python3 -B audit/zstd_fallback.py "$validator" "$pool" --gdb gdb
 python3 -B audit/ruzstd_execution.py "$validator" --gdb gdb
+python3 -B audit/ruzstd_frame_header.py "$validator" --gdb gdb
+python3 -B audit/ruzstd_block.py "$validator" --gdb gdb
 python3 -B audit/ruzstd_frames.py "$validator" --upstream --gdb gdb --bench
 python3 -B audit/dwarf_strict.py "$validator" --pool "$pool" --gdb gdb
 ```

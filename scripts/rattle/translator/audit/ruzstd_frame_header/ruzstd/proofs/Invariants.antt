@@ -1,0 +1,11 @@
+from native.List use take
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+abbrev pub decoding-frame-read_slice {𝓁} : given.decoding-frame-read_slice-given {𝓁, _}
+decoding-frame-read_slice = record {
+    loop-i = λ k.
+        k.dict_id ≡ of_little_endian (take k.i k.buf.old) × k.dict_id < 2 ^ (8 * k.i);
+    loop-i-then-fcs_len-ne0 = λ k.
+        k.fcs ≡ of_little_endian (take k.i k.fcs_buf.old) × k.fcs < 2 ^ (8 * k.i);
+}

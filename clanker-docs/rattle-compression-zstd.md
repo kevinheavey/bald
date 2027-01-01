@@ -790,3 +790,37 @@ The first negative test now identifies the RLE size calculation next
 to the compressed size arm. The observer also encodes RLE as 1,
 which made the earlier search ambiguous. The shared audit checks
 the uniqueness of each edit against the staged source before building.
+
+#### Frame header reads and exact consumption
+
+The [header client](../scripts/rattle/translator/audit/ruzstd_frame_header.py)
+uses the validator probe. The projection keeps the generic reader and
+adds a copy specialized to `&mut &[u8]`. It expands the inclusive range
+test and six error conversions into explicit branches. The strict verdict
+covers the executable and the upstream test harness. The total contract
+for the specialized reader relates each result to the initial bytes and
+the remaining suffix. It covers the sizes of all three optional fields,
+little-endian values, the two-byte size bias, zero dictionary IDs, the
+two skippable magic boundaries and every short read. In particular a
+short skippable length gives the descriptor read error. A complete
+skippable header consumes eight bytes and leaves its payload in place.
+
+The window calculation is separate. The single segment case returns
+the content size, even at the maximum 64-bit value. Window descriptor
+255 reaches the exclusive limit and reports 4,123,168,604,160. The
+reader still accepts that header. The [cases](../scripts/rattle/translator/audit/ruzstd_frame_header_cases.py)
+check both operations and include reserved flags. All 256 descriptor
+bytes and all 256 window bytes occur. The 3,481 distinct requests
+produce 1,537 headers, 43 bad magic numbers, 128 skip results and
+1,773 short reads. The latter comprise 58 magic, 209 descriptor,
+128 window, 449 dictionary and 929 content size errors.
+
+The original, staged and specialized Rust builds, unproved guest and
+strict guest each agreed twice with the independent model. The 501,264
+reply bytes had SHA-256
+`836137d3333ca78c51e12cfacb11d0354051441d4e01fa3d7b9404b9e0f98a6e`.
+GDB observed nine calls in each guest. The strict application verdict
+matched `c5f9c0a2c9af1f316e6fcdb823e1ccd8077c0207d52365438b484c6945ad2ece`.
+Nineteen individual edits failed their library proof obligations,
+including skipping a magic endpoint and misreporting which field ran
+short. Correspondence to the generic implementation is a runtime check.

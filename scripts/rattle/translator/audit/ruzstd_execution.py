@@ -102,7 +102,8 @@ def trace(work, app, gdb):
     print("observed execution and match calls", counts, flush=True)
 
 
-def compare_observer(report, gdb, *, name, inputs, install, observe, exercise, trace, changes):
+def compare_observer(report, gdb, *, name, inputs, install, observe, exercise, trace, changes,
+                     machine=strict.transfers):
     """Compare a private observer with both the original and the checked projection."""
     labels, needed = dwarf_release.select(report)
     original = ruzstd_inputs.checked()
@@ -125,7 +126,7 @@ def compare_observer(report, gdb, *, name, inputs, install, observe, exercise, t
         programs["raw_unproved"] = cpu.translated(client, f"//{guest.name}/ruzstd", code, False) / "queries"
         sources = [root, guest, client, *roots.values()]
         stamp = [tree_hash(d) for d in sources]
-        app, harness = codec_verdict.verify_pair(root, "frames", "ruzstd", strict.transfers, changes)
+        app, harness = codec_verdict.verify_pair(root, "frames", "ruzstd", machine, changes)
         checked = codec_verdict.verdict(harness)
         programs["strict"] = app
         hashes = {name: digest(p) for name, p in programs.items()}

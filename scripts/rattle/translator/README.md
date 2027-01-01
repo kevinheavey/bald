@@ -886,6 +886,14 @@ Use the `bald-validate-compression` release probe. The [execution client](audit/
 
 The [contracts](audit/ruzstd_execution/ruzstd/Contracts.rt.in) check the repeat-offset permutation, every literal and match, the final literal suffix, output differences and precise failure state. They require a positive first history offset and positive encoded offsets, a 64-bit count without overflow, at least 33 address bits and room for the literals plus all match lengths. The sum must fit in u32. Logical bytes and status are proved under these bounds. Scratch allocation and the equivalence of spare writes to raw Rust are tested separately.
 
+### Checked Zstd frame headers
+
+Use the validation probe. The [frame header audit](audit/ruzstd_frame_header.py) compares all descriptor and window bytes, skippable frames, field truncation and the exact input suffix. The [contracts](audit/ruzstd_frame_header/ruzstd/Contracts.rt.in) cover the byte slice specialization, descriptor accessors and window calculation. The original generic reader remains a Rust and raw guest control.
+
+```sh
+python3 -B audit/ruzstd_frame_header.py "$probe" --gdb gdb
+```
+
 ### Checked Zstd blocks
 
 ```sh
