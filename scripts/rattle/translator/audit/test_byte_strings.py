@@ -269,6 +269,34 @@ class ByteAudit(unittest.TestCase):
         self.assertRaises(ValueError, audit.checked_subset, "bstr", entry, src, app)
         self.assertEqual(file.read_bytes(), original)
 
+    def test_layout_validation_is_independent_of_unused_item_validation(self):
+        src = self.folder / "layout"
+        src.mkdir()
+        (src / "lib.rs").write_text("struct Record(u8);")
+        digest = audit.tree_hash(src)
+        identity = dict(package_id="one", features=["std"])
+        change = dict(rule="closed application", application="bald", source_sha256=digest, reduced_sha256="0" * 64)
+        entry = dict(**identity, transformations=[change])
+        layout = dict(rule="checked record", scope="selected application only")
+        record = dict(**identity, decision="rejected", original_sha256=digest, layout=layout,
+                      layout_validated=True, candidates=[dict(reason="unused")])
+
+        def check(rec, valid=True, name="consumer", edits=entry):
+            return audit.checked_subset(name, edits, src, dict(validated=valid, libraries={name: rec}))
+
+        only = ["layout (checked record)"]
+        self.assertEqual(check(record), only)
+        self.assertEqual(check(dict(record, decision="unchanged", candidates=[])), only)
+        self.assertEqual(check(dict(record, decision="application subset")), [*only, "unused"])
+        for patch in [dict(layout_validated=False), dict(layout_validated=1), dict(layout=None),
+                      dict(layout=dict(layout, scope="other")), dict(layout={}), dict(original_sha256="different"),
+                      dict(decision="application subset", candidates=[]), dict(decision="unknown")]:
+            self.assertRaises(ValueError, check, dict(record, **patch))
+        self.assertRaises(ValueError, check, record, False)
+        self.assertRaises(ValueError, check, record, edits=dict(entry, transformations=[]))
+        for name in ("bstr", "memchr"):
+            self.assertRaises(ValueError, check, record, name=name)
+
     def test_bindings(self):
         manifest = dict(original_sha256="source", features=["x"], package_id="one", target=audit.TARGET,
                         crate="wire", declarations={"read": {}})

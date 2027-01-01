@@ -105,26 +105,40 @@ def validate_provider(entry):
 
 
 def checked_subset(name, entry, original, app):
-    """Bald's release capture may remove three unused formatting derives.
+    """Check the application reduction independently from its layout projection.
 
-    Replay the source hash, including blanked bytes. A standalone probe
-    must always include the whole library.
+    Replay the three blanked formatting derives for the two byte libraries.
+    Other dependencies can have checked layouts even if the unused-item
+    reduction was rejected. Never count those rejected cuts as applied.
     """
     edits = [e for e in entry["transformations"] if e.get("rule") == "closed application"]
     record = app["libraries"].get(name) if app else None
+    layout = record.get("layout") if record else None
+    subset = record and record["decision"] == "application subset"
+    if record and (layout is not None or record.get("layout_validated") is not None):
+        if (record.get("layout_validated") is not True or not isinstance(layout, dict)
+                or not isinstance(layout.get("rule"), str) or not layout["rule"] or app.get("validated") is not True
+                or layout.get("scope", "selected application only") != "selected application only"
+                or name in {"bstr", "memchr"}):
+            raise ValueError(f"unvalidated layout for {name}")
     if not edits:
-        if record and record["decision"] == "application subset":
+        if subset or layout is not None:
             raise ValueError(f"missing reduction for {name}")
         return []
     edit, = edits
-    if (not record or record["decision"] != "application subset" or edit["application"] != "bald"
+    if (not record or edit["application"] != "bald"
             or record["package_id"] != entry["package_id"] or record["features"] != entry["features"]
-            or not record["candidates"] or record["original_sha256"] != edit["source_sha256"]
+            or record["original_sha256"] != edit["source_sha256"]
+            or (subset and not record["candidates"])
+            or (not subset and (layout is None or record["decision"] not in {"unchanged", "rejected"}))
             or tree_hash(original) != edit["source_sha256"]):
         raise ValueError(f"unvalidated reduction of {name}")
     ranges = []
     if name not in {"bstr", "memchr"}:
-        return sorted({cut["reason"] for cut in record["candidates"]})
+        reasons = {cut["reason"] for cut in record["candidates"]} if subset else set()
+        if layout is not None:
+            reasons.add(f"layout ({layout['rule']})")
+        return sorted(reasons)
     with tempfile.TemporaryDirectory() as tmp:
         root = shutil.copytree(original, Path(tmp) / "src", symlinks=True)
         for cut in record["candidates"]:
