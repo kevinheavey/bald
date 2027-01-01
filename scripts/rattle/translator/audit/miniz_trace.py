@@ -41,12 +41,13 @@ def run(work, program, debugger):
     return hits
 
 
-def observe(work, program, debugger, requests, targets, *, pool_case=None):
+def observe(work, program, debugger, requests, targets, *, pool_case=None, offsets=None):
     commands = ["set breakpoint pending off", "set pagination off"]
     for key, (symbol, registers) in targets.items():
         fmt = " %lu" * len(registers)
         args = "".join(", " + register for register in registers)
-        commands.extend([f"break *'{symbol}'", "commands", "silent", f'printf "HIT {key}{fmt}\\n"{args}',
+        extra = f"+{offsets[key]}" if offsets and key in offsets else ""
+        commands.extend([f"break *'{symbol}'{extra}", "commands", "silent", f'printf "HIT {key}{fmt}\\n"{args}',
                          "continue", "end"])
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         root = Path(tmp)

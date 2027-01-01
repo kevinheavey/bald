@@ -1,0 +1,9 @@
+from native.List use get_or
+
+abbrev pub consumed : List ℕ → ℕ → ℕ
+consumed widths zero = 0
+consumed widths (suc i) = consumed widths i + get_or widths i 0
+
+abbrev pub Answers : List ℕ → List ℕ → List ℕ → ℕ → Type 0
+Answers xs widths output count = (i : ℕ) → i < count →
+    get_or output i 0 ≡ decode_bits xs (consumed widths i) (get_or widths i 0)

@@ -1,0 +1,181 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.reverse.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
+from native.List use length, lengths, get_elem?, take, drop, drop-replicate, replicate, take-append-drop, length-take_of_le
+from native.Nat use pow-le-pow_right, add-mul-mod_self_right, pow-add, mul-mod, one-le-pow,
+    dvd-mul_left, mod-mod_of_dvd, div-div-eq-div-mul, add-mul-div_right, div-add-mod'
+from native.Bits use bit_and-two-pow-sub-one
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.reverse.specs use ReverseWindow, cursor, decode_bits
+
+zeros : (n : ℕ) → of_little_endian (replicate n 0) ≡ 0
+unfolding replicate
+zeros zero = refl
+zeros (suc n) = grind (zeros n)
+
+padded : (xs : List ℕ) (n : ℕ) → of_little_endian (xs ++ replicate n 0) ≡ of_little_endian xs
+padded [] n = zeros n
+padded (a ∷ t) n = grind (padded t n)
+
+-- Little-endian words preserve the earlier bytes at the low end.
+join_bytes : (xs ys : List ℕ) → of_little_endian (xs ++ ys) ≡
+    of_little_endian xs + of_little_endian ys * 2 ^ (8 * length xs)
+join_bytes [] ys = grind
+join_bytes (x ∷ xs) ys =
+    let n = 8 * length xs in
+    grind (join_bytes xs ys, pow-add 2 n 8)
+
+low : (xs : List ℕ) → 8 ≤ length xs →
+    of_little_endian xs % 2 ^ 64 ≡ of_little_endian (take 8 xs) % 2 ^ 64
+low xs ok =
+    let a = take 8 xs in let b = drop 8 xs in
+    grind (join_bytes a b, take-append-drop 8 xs, length-take_of_le 8 xs ok,
+           add-mul-mod_self_right (of_little_endian a) (of_little_endian b) (2 ^ 64))
+
+roll : (x n : ℕ) → x % 2 ^ 64 * 2 ^ n % 2 ^ 64 ≡ x * 2 ^ n % 2 ^ 64
+roll x n = grind (mul-mod x (2 ^ n) (2 ^ 64), mul-mod (x % 2 ^ 64) (2 ^ n) (2 ^ 64))
+
+pub impl-BitReaderReversed-s-refill-returns-clause-pos {𝓁} :
+    needs.impl-BitReaderReversed-s-refill-returns-clause-pos-goal {𝓁}
+impl-BitReaderReversed-s-refill-returns-clause-pos k valid =
+    grind (bit_and-two-pow-sub-one 3 k.args.self.old.bits_consumed)
+
+pub impl-BitReaderReversed-s-refill-returns-clause-valid {𝓁} :
+    needs.impl-BitReaderReversed-s-refill-returns-clause-valid-goal {𝓁}
+impl-BitReaderReversed-s-refill-returns-clause-valid k valid =
+    let r = k.args.self.old in let xs = r.source.now in
+    let p = r.index - k.bytes_consumed.result in let b = r.bits_consumed in
+    let n = b - 8 * r.index in let e = r.extra_bits in
+    elim k.if-index-bytes_consumed.branch [
+      | inl full ↦
+        grind (bit_and-two-pow-sub-one 3 b, lengths, low (drop p xs) (grind lengths),
+               full.from_le_bytes-bit_container.ensures.value.0)
+      | inr last ↦ elim last.if-index-gt0.branch [
+        | inl tail ↦ elim tail.if-len-ge8.branch [
+          | inl long ↦ grind (lengths, low xs grind, roll (of_little_endian xs) n,
+              roll (of_little_endian (take 8 xs)) n, long.from_le_bytes-bit_container-then-len-ge8.ensures.value.0)
+          | inr short ↦ grind (lengths, drop-replicate {A = ℕ} (length xs) 8 0,
+              padded xs (8 - length xs), short.from_le_bytes-bit_container-else-len-ge8.ensures.value.0)
+        ]
+        | inr past ↦ elim past.if-bits_consumed-lt64.branch [
+          | inl partial ↦ grind (pow-add 2 e b, roll (of_little_endian xs * 2 ^ e) b)
+          | inr empty ↦ grind (pow-add 2 e 64,
+               add-mul-mod_self_right 0 (of_little_endian xs * 2 ^ e) (2 ^ 64))
+        ]
+      ]
+    ]
+
+positive : (n : ℕ) → 0 < 2 ^ n
+positive n = one-le-pow n 2 omega
+
+limit : (n bound : ℕ) → n ≤ bound → 2 ^ n ≤ 2 ^ bound
+limit n bound h = pow-le-pow_right {n = 2} omega h
+
+shift : (n : ℕ) → n < 64 → (1 * 2 ^ n) % 2 ^ 64 ≡ 2 ^ n
+shift n h = grind (limit n 63 omega)
+
+low_bits : (x m n : ℕ) → n ≤ m → x % 2 ^ m % 2 ^ n ≡ x % 2 ^ n
+low_bits x m n le =
+    grind (pow-add 2 (m - n) n, mod-mod_of_dvd (2 ^ n) x (dvd-mul_left (2 ^ n) (2 ^ (m - n))))
+
+residue : (x m n : ℕ) → n ≤ m → (x / 2 ^ n) % 2 ^ (m - n) ≡ x % 2 ^ m / 2 ^ n
+residue x m n le =
+    let a = 2 ^ n in
+    let b = 2 ^ (m - n) in
+    let d = 2 ^ m in
+    let q = x / d in
+    let r = x % d in
+    grind (pow-add 2 n (m - n), div-div-eq-div-mul x a b,
+           div-add-mod' x d, div-add-mod' (x / a) b, add-mul-div_right r (q * b) (positive n))
+
+abbrev Bytes : List ℕ → Type 0
+Bytes xs = (i x : ℕ) → get_elem? xs i ≡ some x → x < 256
+
+-- Dropping a whole byte is a right shift even beyond the last byte.
+skip : (xs : List ℕ) (p : ℕ) → Bytes xs →
+    of_little_endian (drop p xs) ≡ of_little_endian xs / 2 ^ (8 * p)
+skip xs zero bytes = grind
+skip [] (suc p) bytes = grind
+skip (x ∷ xs) (suc p) bytes =
+    let bound : x < 256 = bytes 0 x refl in
+    let y = of_little_endian xs in
+    let prior = skip xs p λ i v h. bytes (suc i) v h in
+    grind (add-mul-div_right x y (positive 8), div-div-eq-div-mul (x + 256 * y) 256 (2 ^ (8 * p)), pow-add 2 8 (8 * p))
+
+scale : (x a b d : ℕ) → x * 2 ^ a / 2 ^ b ≡ x * 2 ^ (a + d) / 2 ^ (b + d)
+scale x a b d =
+    grind (pow-add 2 a d, pow-add 2 b d, add-mul-div_right 0 (x * 2 ^ a) (positive d),
+           div-div-eq-div-mul (x * 2 ^ (a + d)) (2 ^ d) (2 ^ b))
+
+place : (x p e t : ℕ) → (0 < p → e ≡ 0) →
+    x / 2 ^ (8 * p) * 2 ^ e / 2 ^ t ≡ x * 2 ^ e / 2 ^ (8 * p + t)
+place x p e t zeroes = grind (pow-add 2 (8 * p) t, div-div-eq-div-mul x (2 ^ (8 * p)) (2 ^ t))
+
+-- A field of the cache is the corresponding group of high bits of the
+-- entire little-endian input, with the stream extended by zeroes.
+extract : (xs : List ℕ) (p b e h a n : ℕ) → Bytes xs → ReverseWindow xs p b e h → b + a + n ≤ 64 →
+    h / 2 ^ (64 - b - a - n) % 2 ^ n ≡ decode_bits xs (cursor xs p b e + a) n
+extract xs p b e h a n bytes ok enough =
+    let t = 64 - b - a - n in
+    let y = of_little_endian (drop p xs) * 2 ^ e in
+    let x = of_little_endian xs in
+    let m = 8 * length xs in let k = 8 * p + t in
+    let q = cursor xs p b e + a + n in
+    let small : h / 2 ^ t % 2 ^ n ≡ y / 2 ^ t % 2 ^ n =
+        grind (residue y 64 t grind, low_bits (y / 2 ^ t) (64 - t) n grind) in
+    let extent : q + k ≡ e + m = grind in
+    let shift : y / 2 ^ t ≡ x * 2 ^ e / 2 ^ k = grind (skip xs p bytes, place x p e t ok.3) in
+    grind (scale x e k m, scale x q m k)
+
+pub impl-BitReaderReversed-s-peek_bits-sub-mask-allowed {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits-sub-mask-allowed-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits-sub-mask-allowed k valid =
+    grind (shift k.args.n grind, positive k.args.n)
+
+pub impl-BitReaderReversed-s-peek_bits_triple-sub-mask1-allowed {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits_triple-sub-mask1-allowed-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits_triple-sub-mask1-allowed k valid =
+    grind (shift k.args.n1 grind, positive k.args.n1)
+
+pub impl-BitReaderReversed-s-peek_bits_triple-sub-mask2-allowed {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits_triple-sub-mask2-allowed-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits_triple-sub-mask2-allowed k valid =
+    grind (shift k.args.n2 grind, positive k.args.n2)
+
+pub impl-BitReaderReversed-s-peek_bits_triple-sub-mask3-allowed {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits_triple-sub-mask3-allowed-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits_triple-sub-mask3-allowed k valid =
+    grind (shift k.args.n3 grind, positive k.args.n3)
+
+pub impl-BitReaderReversed-s-peek_bits-returns {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits-returns-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits-returns k valid =
+    let r = k.args.self.old in let n = k.args.n in
+    let word = r.bit_container in let t = 64 - r.bits_consumed - n in
+    let ok = extract r.source.now r.index r.bits_consumed r.extra_bits word 0 n
+        k.ranges.self-source-items valid.0 grind in
+    grind (shift n grind, bit_and-two-pow-sub-one n (word / 2 ^ t))
+
+later : (word t d : ℕ) → word / 2 ^ t / 2 ^ d ≡ word / 2 ^ (t + d)
+later word t d = grind (div-div-eq-div-mul word (2 ^ t) (2 ^ d), pow-add 2 t d)
+
+pub impl-BitReaderReversed-s-peek_bits_triple-returns {𝓁} :
+    needs.impl-BitReaderReversed-s-peek_bits_triple-returns-goal {𝓁}
+impl-BitReaderReversed-s-peek_bits_triple-returns k valid =
+    let r = k.args.self.old in let x = k.args.n1 in let y = k.args.n2 in let z = k.args.n3 in
+    let word = r.bit_container in let t = 64 - r.bits_consumed - k.args.sum in
+    let a = extract r.source.now r.index r.bits_consumed r.extra_bits word 0 x
+        k.ranges.self-source-items valid.0 grind in
+    let b = extract r.source.now r.index r.bits_consumed r.extra_bits word x y
+        k.ranges.self-source-items valid.0 grind in
+    let c = extract r.source.now r.index r.bits_consumed r.extra_bits word (x + y) z
+        k.ranges.self-source-items valid.0 grind in
+    grind (later word t (z + y), later word t z, shift x grind, shift y grind, shift z grind,
+           bit_and-two-pow-sub-one x (word / 2 ^ t / 2 ^ (z + y)),
+           bit_and-two-pow-sub-one y (word / 2 ^ t / 2 ^ z), bit_and-two-pow-sub-one z (word / 2 ^ t))

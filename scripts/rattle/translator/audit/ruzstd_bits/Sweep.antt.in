@@ -1,0 +1,55 @@
+from Rattle.reverse.specs use consumed, Answers
+from native.List use get_elem?-eq-get_or, get_or, set, elements
+
+width : (ws : List ℕ) (i n : ℕ) → ((j : ℕ) → j < length ws → get_or ws j 0 ≤ 56) →
+    i < length ws → get_elem? ws i ≡ some n → (n ≡ get_or ws i 0) × (n ≤ 56)
+width ws i n small ok eq = grind (small i ok, get_elem?-eq-get_or ws 0 ok)
+
+next : (ws : List ℕ) (i : ℕ) → consumed ws (suc i) ≡ consumed ws i + get_or ws i 0
+next ws i = refl
+
+written : (xs ws out : List ℕ) (i x : ℕ) →
+    Answers xs ws out i → i < length out →
+    x ≡ decode_bits xs (consumed ws i) (get_or ws i 0) → Answers xs ws (set out i x) (suc i)
+written xs ws out i x done room value j ok = grind (elements, done j)
+
+pub sweep-get_bits_triple-a-ends {𝓁} : needs.sweep-get_bits_triple-a-ends-goal {𝓁}
+sweep-get_bits_triple-a-ends k total =
+    let ws = k.args.widths.now in
+    let i = k.loop-i.i in
+    let a = width ws i k.element-widths.value k.requires.4 grind k.element-widths.is in
+    let b = width ws (i + 1) k.element-widths-2.value k.requires.4 grind k.element-widths-2.is in
+    let c = width ws (i + 2) k.element-widths-3.value k.requires.4 grind k.element-widths-3.is in
+    grind
+
+pub sweep-get_bits_triple-a-allowed {𝓁} : needs.sweep-get_bits_triple-a-allowed-goal {𝓁}
+sweep-get_bits_triple-a-allowed k panic =
+    let ws = k.args.widths.now in
+    let i = k.loop-i.i in
+    let a = width ws i k.element-widths.value k.requires.4 grind k.element-widths.is in
+    let b = width ws (i + 1) k.element-widths-2.value k.requires.4 grind k.element-widths-2.is in
+    let c = width ws (i + 2) k.element-widths-3.value k.requires.4 grind k.element-widths-3.is in
+    grind
+
+pub sweep-loop-i-preserved {𝓁} : needs.sweep-loop-i-preserved-goal {𝓁}
+sweep-loop-i-preserved k =
+    let ws = k.args.widths.now in
+    let i = k.loop-i.i in
+    let a = width ws i k.element-widths.value k.requires.4 grind k.element-widths.is in
+    let b = width ws (i + 1) k.element-widths-2.value k.requires.4 grind k.element-widths-2.is in
+    let c = width ws (i + 2) k.element-widths-3.value k.requires.4 grind k.element-widths-3.is in
+    let xs = k.args.source.now in
+    let out = k.loop-i.output in
+    let v = k.get_bits_triple-a.result in
+    let first = written xs ws out i v.0 k.loop-i.invariant.6 grind grind in
+    let o = set out i v.0 in
+    let second = written xs ws o (i + 1) v.1 (λ j h. first j grind) (grind lengths) (grind (next ws i)) in
+    let oo = set o (i + 1) v.1 in
+    let third = written xs ws oo (i + 2) v.2 (λ j h. second j grind) (grind lengths)
+        (grind (next ws i, next ws (i + 1))) in
+    grind (next ws i, next ws (i + 1), next ws (i + 2))
+
+pub exercise-loop-seen-preserved {𝓁} : needs.exercise-loop-seen-preserved-goal {𝓁}
+exercise-loop-seen-preserved k =
+    let value = get_elem?-eq-get_or k.args.widths.now 0 {n = k.loop-seen.seen} grind in
+    (grind, λ i lt. grind (k.loop-seen.invariant.1 i))

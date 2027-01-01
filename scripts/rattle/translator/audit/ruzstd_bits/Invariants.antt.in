@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.reverse.crate.given as given
+from Rattle.reverse.specs use ReverseWindow, cursor, consumed, Answers
+from native.List use length, get_or
+from Prim.Native.Nat use ◌%◌, ◌-◌, ◌*◌, ◌≤◌, ℕ, ◌<◌
+from std.Path use ◌≡◌
+
+abbrev pub sweep {𝓁} : given.sweep-given {𝓁, _}
+sweep = record {
+    loop-i = λ now.
+        let r = now.r in
+        let xs = now.source.now in
+        let ws = now.widths.now in
+        (now.i ≤ length ws) × (now.i % 3 ≡ 0)
+        × (r.source.now ≡ xs) × (r.extra_bits ≤ 64 * now.i)
+        × ReverseWindow xs r.index r.bits_consumed r.extra_bits r.bit_container
+        × (cursor xs r.index r.bits_consumed r.extra_bits ≡ consumed ws now.i)
+        × Answers xs ws now.output.old now.i;
+    loop-i-measure = λ now. length now.widths - now.i;
+}
+
+abbrev pub exercise {𝓁} : given.exercise-given {𝓁, _}
+exercise = record {
+    loop-step = λ now. length now.steps.now % 4 ≡ 0;
+    loop-x = λ now. length now.widths.now % 3 ≡ 0;
+    loop-seen = λ now. (now.seen ≤ length now.widths.now)
+        × ((i : ℕ) → i < now.seen → get_or now.widths.now i 0 ≤ 56);
+}

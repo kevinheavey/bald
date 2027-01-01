@@ -750,6 +750,19 @@ The validator's XXH64-only feature selection supports a strict executable and up
 
 `--upstream` additionally runs the actual 62 release tests. The [dev dependency](audit/ruzstd_frames/test_dependency.rs) passes the five tests' requests over a local socket pair to the exact locked Rust zstd implementation. The harness compares every encode and decode request and response with Rust. This test-only interoperation, the independent libzstd and libxxhash oracles and the correspondence to the original raw pointers are outside the proof. The original expected-panic test for dirty upper bits fails to panic in release. The checker requires the same failure, with no other differences in outcomes.
 
+### Reverse Zstd bit reads and split sequence fields
+
+Using the `ruzstd@0.8.3` release probe from [the Zstd setup](#reproducing-the-zstd-checks), run
+
+```sh
+python3 -B audit/test_ruzstd_bits.py
+python3 -B audit/ruzstd_bits.py "$probe" --gdb gdb
+```
+
+The [reader audit](audit/ruzstd_bits.py) attaches [contracts](audit/ruzstd_bits/reverse/Contracts.rt.in) to the original eight methods and checks the stream cursor, padded 64-bit window, signed bit count and field values. A separate total loop proves successive triples against the whole little-endian input. It requires three widths per group, at most 56 bits per field, equally many output slots, fewer than 2⁶⁰ input bytes and at most 2⁴⁰ widths on x86-64. The private Rust client compares the window after each operation with a [bit-string model](audit/ruzstd_bits_cases.py).
+
+The [frame audit](audit/ruzstd_frames.py) also installs the conditional contracts in the original module. It retains the same reader bodies and tests. [Two frames](audit/ruzstd_bits_frames.py) use a 64 MiB history to force actual 56-bit and 57-bit sequences with valid long-distance matches. With GDB, the audit checks both branches of the optimized comparison and observes the reader from Huffman weights, literals and sequence decoding. These traces and the byte comparisons establish coverage. The reader proofs assume the documented widths and available counter space at their call sites.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

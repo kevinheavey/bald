@@ -15,6 +15,8 @@ import dwarf_source
 from measure import digest
 import native_release
 import ruzstd_bench as bench
+import ruzstd_bits_frames as entropy
+import ruzstd_bits_source as bits
 import ruzstd_cases as records
 import ruzstd_measure as timing
 import ruzstd_release as frames
@@ -107,7 +109,7 @@ def exercise(programs):
 
 
 def run(report, *, tests=False, benchmark=False, gdb=None):
-    inputs = [CASE, strict.claims.CASE, content_sum.CASE]
+    inputs = [CASE, strict.claims.CASE, content_sum.CASE, bits.CASE]
     original = [tree_hash(d) for d in inputs]
     labels, needed = release.select(report)
     code = client()
@@ -117,6 +119,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="ruzstd_raw_") as c):
         work, root, raw = Path(a), Path(b), Path(c)
         strict.stage(root, labels, code)
+        bits.install(root / "ruzstd")
         stamp = tree_hash(root)
         src = package(labels["ruzstd"], "ruzstd") / "src"
         programs = controls(work, src, root / "twox_hash", needed, code)
@@ -126,6 +129,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         hashes = {k: digest(p) for k, p in programs.items()}
         print(json.dumps(dict(binaries=hashes, client=sha256(code).hexdigest()), sort_keys=True), flush=True)
         exercise(programs)
+        entropy.exercise(work, programs, gdb)
         if gdb:
             timing.trace(work, gdb, programs["strict"])
         if tests:
@@ -145,7 +149,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("probe", type=Path, help="bald-validate-compression release probe directory")
     parser.add_argument("--upstream", action="store_true", help="compare the 62 tests with the locked Rust dev graph")
-    parser.add_argument("--gdb", help="trace copies, growth and checksum updates with this debugger")
+    parser.add_argument("--gdb", help="trace reverse reads, copies, growth and checksum updates with this debugger")
     parser.add_argument("--bench", action="store_true", help="also measure real DWARF frame decodes")
     args = parser.parse_args()
     run(args.probe.resolve(strict=True), tests=args.upstream, benchmark=args.bench, gdb=args.gdb)

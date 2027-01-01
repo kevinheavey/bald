@@ -1,0 +1,21 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌%◌, ◌/◌, suc, zero, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+from std.List use List
+from native.List use length, drop
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+-- Position from the high end, including any zero padding already consumed.
+abbrev pub cursor : List ℕ → ℕ → ℕ → ℕ → ℕ
+cursor xs p b e = 8 * length xs + e + b - (8 * p + 64)
+
+-- Invariant for an overlapping eight-byte cache or its zero-padded tail.
+abbrev pub cached : List ℕ → ℕ → ℕ → ℕ
+cached xs p e = of_little_endian (drop p xs) * 2 ^ e % 2 ^ 64
+
+abbrev pub ReverseWindow : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+ReverseWindow xs p b e h = (p ≤ length xs) × (b ≤ 64) × (8 * p + 64 ≤ 8 * length xs + e + b)
+    × (0 < p → e ≡ 0) × (h ≡ cached xs p e)
+
+-- Next n bits of the entire little-endian input, read from the high end.
+abbrev pub decode_bits : List ℕ → ℕ → ℕ → ℕ
+decode_bits xs i n = of_little_endian xs * 2 ^ (i + n) / 2 ^ (8 * length xs) % 2 ^ n

@@ -1,0 +1,87 @@
+// new
+        ensures start {
+            result.index ≡ length source.now × result.source ≡ source
+            × result.bits_consumed ≡ 64 × result.extra_bits ≡ 0 × result.bit_container ≡ 0
+        }
+        ensures valid { specs.ReverseWindow source.now result.index result.bits_consumed result.extra_bits result.bit_container }
+
+// refill
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { self.old.extra_bits + 64 < 2 ^ usize_bits }
+        ensures fixed { self.new.source ≡ self.old.source }
+        ensures ready { self.new.bits_consumed < 8 × self.new.extra_bits ≤ self.old.extra_bits + 64 }
+        ensures pos {
+            specs.cursor self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits
+                ≡ specs.cursor self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits
+        }
+        ensures valid { specs.ReverseWindow self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits self.new.bit_container }
+
+// bits_remaining
+        requires { specs.ReverseWindow self.now.source.now self.now.index self.now.bits_consumed self.now.extra_bits self.now.bit_container }
+        requires { 16 * length self.now.source.now < 2 ^ usize_bits × 2 * self.now.extra_bits < 2 ^ usize_bits }
+        ensures remaining {
+            result ≡ pos (8 * length self.now.source.now) -ℤ
+                pos (specs.cursor self.now.source.now self.now.index self.now.bits_consumed self.now.extra_bits)
+        }
+
+// peek_bits
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { n ≤ 56 × self.old.bits_consumed + n ≤ 64 }
+        ensures fixed { self.new ≡ self.old }
+        ensures value {
+            let xs = self.old.source.now in
+            result ≡ specs.decode_bits xs (specs.cursor xs self.old.index self.old.bits_consumed self.old.extra_bits) n
+        }
+
+// peek_bits_triple
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { sum ≡ n1 + n2 + n3 × sum ≤ 56 × self.old.bits_consumed + sum ≤ 64 }
+        ensures fixed { self.new ≡ self.old }
+        ensures value {
+            let xs = self.old.source.now in
+            let i = specs.cursor xs self.old.index self.old.bits_consumed self.old.extra_bits in
+            result ≡ (specs.decode_bits xs i n1, specs.decode_bits xs (i + n1) n2, specs.decode_bits xs (i + n1 + n2) n3)
+        }
+
+// consume
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { self.old.bits_consumed + n ≤ 64 }
+        ensures advance {
+            self.new.source ≡ self.old.source × self.new.extra_bits ≡ self.old.extra_bits
+            × self.new.index ≡ self.old.index × self.new.bits_consumed ≡ self.old.bits_consumed + n
+            × self.new.bit_container ≡ self.old.bit_container
+        }
+        ensures pos {
+            specs.cursor self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits
+                ≡ specs.cursor self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits + n
+        }
+        ensures valid { specs.ReverseWindow self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits self.new.bit_container }
+
+// get_bits
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { n ≤ 56 × self.old.extra_bits + 64 < 2 ^ usize_bits }
+        ensures fixed { self.new.source ≡ self.old.source × self.new.extra_bits ≤ self.old.extra_bits + 64 }
+        ensures valid { specs.ReverseWindow self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits self.new.bit_container }
+        ensures pos {
+            specs.cursor self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits
+                ≡ specs.cursor self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits + n
+        }
+        ensures value {
+            let xs = self.old.source.now in
+            result ≡ specs.decode_bits xs (specs.cursor xs self.old.index self.old.bits_consumed self.old.extra_bits) n
+        }
+
+// get_bits_triple
+        requires { specs.ReverseWindow self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits self.old.bit_container }
+        requires { n1 ≤ 56 × n2 ≤ 56 × n3 ≤ 56 × self.old.extra_bits + 192 < 2 ^ usize_bits }
+        ensures fixed { self.new.source ≡ self.old.source × self.new.extra_bits ≤ self.old.extra_bits + 192 }
+        ensures valid { specs.ReverseWindow self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits self.new.bit_container }
+        ensures pos {
+            specs.cursor self.new.source.now self.new.index self.new.bits_consumed self.new.extra_bits
+                ≡ specs.cursor self.old.source.now self.old.index self.old.bits_consumed self.old.extra_bits + n1 + n2 + n3
+        }
+        ensures value {
+            let xs = self.old.source.now in
+            let i = specs.cursor xs self.old.index self.old.bits_consumed self.old.extra_bits in
+            result ≡ (specs.decode_bits xs i n1, specs.decode_bits xs (i + n1) n2, specs.decode_bits xs (i + n1 + n2) n3)
+        }

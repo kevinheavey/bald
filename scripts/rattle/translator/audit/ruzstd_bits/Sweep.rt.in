@@ -1,0 +1,9 @@
+    requires {
+        8 * length source.now < 9223372036854775808 × length widths.now ≤ 1099511627776
+        × length widths.now % 3 ≡ 0 × length widths.now ≡ length output.old
+        × ((i : ℕ) → i < length widths.now → get_or widths.now i 0 ≤ 56)
+    }
+    ensures fields { specs.Answers source.now widths.now output.new (length widths.now) }
+    ensures remaining {
+        result ≡ pos (8 * length source.now) -ℤ pos (specs.consumed widths.now (length widths.now))
+    }
