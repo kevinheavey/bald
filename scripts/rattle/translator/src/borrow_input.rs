@@ -177,7 +177,14 @@ fn write(src: &Path, edits: &mut Changes, helper: &str) -> Result<Vec<Value>> {
     Ok(sites)
 }
 
-pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, records: &str) -> Result<Option<Value>> {
+pub(super) fn apply(
+    src: &Path,
+    id: &str,
+    p: &Package,
+    r: &Resolver<'_>,
+    records: &str,
+    _previous: &[Value],
+) -> Result<Option<Value>> {
     let before = inventory(src, records, false)?;
     if before.is_empty() || p.edition == "2015" {
         return Ok(None);

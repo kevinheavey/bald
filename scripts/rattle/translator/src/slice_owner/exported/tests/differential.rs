@@ -94,7 +94,8 @@ fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
     let rows = r.discover(id, p, src)?;
     let change = super::super::super::apply(src, id, p, r, &rows)?.context("missing byte provider")?;
     let rows = r.discover(id, p, src)?;
-    let inputs = crate::borrow_input::apply(src, id, p, r, &rows)?.context("missing borrowed inputs")?;
+    let inputs = crate::borrow_input::apply(src, id, p, r, &rows, std::slice::from_ref(&change))?
+        .context("missing borrowed inputs")?;
     ensure!(inputs["parameters"] == 13, "missing selected generic byte inputs: {inputs}");
     Ok(vec![change, inputs])
 }

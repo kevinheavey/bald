@@ -221,7 +221,7 @@ fn reject_namesakes_other_uses_and_incomplete_chains() -> Result<()> {
         let p = &g["borrower"];
         let r = Resolver::new(&g)?;
         let first = r.discover("borrower", p, &p.src)?;
-        assert!(apply(&p.src, "borrower", p, &r, &first)?.is_none(), "{code}");
+        assert!(apply(&p.src, "borrower", p, &r, &first, &[])?.is_none(), "{code}");
         assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, code);
     }
     Ok(())
@@ -257,7 +257,7 @@ pub fn exercise(x:&[u8])->&[u8] { x.prefix(Input("abc")) }
         let src = tmp.path().join("copy");
         crate::emit::copy(&p.src, &src)?;
         let records = r.discover("borrower", p, &src)?;
-        let report = apply(&src, "borrower", p, &r, &records)?.context("missing shared conversion")?;
+        let report = apply(&src, "borrower", p, &r, &records, &[])?.context("missing shared conversion")?;
         assert_eq!(report["parameters"], expected);
         let text = fs::read_to_string(src.join("lib.rs"))?;
         assert_eq!(text.contains("?Sized"), expected != 3);

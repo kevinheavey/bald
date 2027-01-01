@@ -480,7 +480,7 @@ fn generate_once(
         records = resolver.discover(&id, p, &src)?;
     }
     if records.lines().any(|line| line.starts_with("borrow_input\t"))
-        && let Some(edit) = crate::borrow_input::apply(&src, &id, p, resolver, &records)?
+        && let Some(edit) = crate::borrow_input::apply(&src, &id, p, resolver, &records, &changes)?
     {
         changes.push(edit);
         records = resolver.discover(&id, p, &src)?;
