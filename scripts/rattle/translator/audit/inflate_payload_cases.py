@@ -44,6 +44,11 @@ class Case:
     def request(self):
         if self.initial not in range(8) or (self.room != 0 and (self.room < 260 or len(self.data) < 15)):
             raise ValueError("unsafe payload probe")
+        return self.for_dispatch()
+
+    def for_dispatch(self):
+        if self.initial not in range(8):
+            raise ValueError("invalid prime")
         head, have, area = self.window()
         fields = pack("<8I", self.room, self.initial, self.hold, len(self.prefix), len(self.data), self.size, head, have)
         return fields + area + self.prefix + self.data
@@ -104,22 +109,23 @@ def distance_extra(code):
     return max(0, code // 2 - 1)
 
 
-def stalled(r, l, d, lw, dw, stats):
-    length = offset = was = extra = back = 0
+def decision(r, l, d, lw, dw, stats, length=0, offset=0, was=0, extra=0):
+    """Read one literal, end marker or match. Preserve unused fields."""
+    start = r.used
+    back = 0
 
     def finish(mode, error=0):
         stats["slow_" + MODES[mode]] += 1
         if error:
             stats[f"slow_error_{error}"] += 1
         rc = ERROR if error else CONTINUE if mode == TYPE else PAUSE
-        short = mode in (LEN, LEN_EXT, DISTANCE, DIST_EXT)
-        return (pack("<BBB5I", mode, rc, error, length, offset, was, extra, back)
-                + r.state(short) + bytes(4))
+        return mode, rc, error, length, offset, was, extra, back
 
     code = r.symbol(l, stats, "length", lw)
     if code is None:
         return finish(LEN)
-    back = r.used
+    back = r.used - start
+    length = 0
     if code == 256:
         back = 0xffffffff
         return finish(TYPE)
@@ -133,13 +139,13 @@ def stalled(r, l, d, lw, dw, stats):
     k = r.read(extra)
     if k is None:
         return finish(LEN_EXT)
-    back = r.used
+    back = r.used - start
     length += k
     was = length
     code = r.symbol(d, stats, "distance", dw)
     if code is None:
         return finish(DISTANCE)
-    back = r.used
+    back = r.used - start
     if code < 0 or code > 29:
         return finish(BAD, DISTANCE_CODE)
     extra = distance_extra(code)
@@ -148,8 +154,14 @@ def stalled(r, l, d, lw, dw, stats):
     if k is None:
         return finish(DIST_EXT)
     offset += k
-    back = r.used
+    back = r.used - start
     return finish(MATCH)
+
+
+def stalled(r, l, d, lw, dw, stats):
+    fields = decision(r, l, d, lw, dw, stats)
+    short = fields[0] in (LEN, LEN_EXT, DISTANCE, DIST_EXT)
+    return pack("<BBB5I", *fields) + r.state(short) + bytes(4)
 
 
 def expand(job, output, p, distance, size, stats):
@@ -238,9 +250,8 @@ def turn(job, r, l, d, lw, dw, output, p, have, stats):
     return p, mode, error, cached
 
 
-def quick(job, r, l, d, lw, dw, stats):
-    start = p = len(job.prefix)
-    output = bytearray(job.prefix + bytes([0x9d]) * job.room)
+def sweep(job, r, l, d, lw, dw, output, stats):
+    p = len(job.prefix)
     have = min(job.size, len(job.history))
     rounds = 0
     while True:
@@ -263,6 +274,13 @@ def quick(job, r, l, d, lw, dw, stats):
     stats["rounds"] += rounds
     if rounds > 1:
         stats["multi_" + MODES[mode]] += 1
+    return p, mode, error
+
+
+def quick(job, r, l, d, lw, dw, stats):
+    start = len(job.prefix)
+    output = bytearray(job.prefix + bytes([0x9d]) * job.room)
+    p, mode, error = sweep(job, r, l, d, lw, dw, output, stats)
     return (pack("<BBB", mode, CONTINUE, error) + bytes(20)
             + r.state(False) + pack("<I", p - start) + output[start:])
 

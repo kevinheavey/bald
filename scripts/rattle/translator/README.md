@@ -573,6 +573,22 @@ The [match audit](audit/inflate_match.py) extracts the fast copy branch in `infl
 
 The [stream client](audit/inflate_match/stream.rs) drives the ordinary release API with stored history, a single fixed-code match, a zlib trailer and extra input. [Cases](audit/inflate_match_cases.py) cover every length, both ends of all distance ranges, wraparound, transitions into overlapping output, retries and wrong checksums. It checks each step against the oracle and compares both Rust traces and the unproved translation, including canaries, spare bytes and exact cursor positions. GDB additionally checks entry to the actual AVX2 routine above and below the output threshold. The strict executable covers the indexed branches and their composition. Raw pointer operations, the full stream state machine, checksum dispatch and the source projection still require separate evidence.
 
+### DEFLATE payload dispatch and suspended symbols
+
+Use the selected zlib-rs reach or probe directory.
+
+```shell
+python3 -B audit/test_inflate_payload.py
+python3 -B audit/test_inflate_continue.py
+python3 -B audit/inflate_payload.py "$codec" --gdb gdb
+python3 -B audit/inflate_continue.py "$codec" --gdb gdb
+python3 -B audit/inflate_rates.py "$codec" --gdb gdb
+```
+
+The [payload audit](audit/inflate_payload.py) compares the actual fast helper and the zero-room slow reader against a bit-at-a-time model. It checks the order of the optimized word loads. The [dispatch audit](audit/inflate_continue.py) instead calls the original `len_and_friends` on both sides of its 15-byte input and 260-byte output thresholds. It compares the entire destination, decoder status, error text, byte cursor, held bits and fields that survive across symbols. GDB checks dispatch and the checked reader's call order. The [separate benchmark](audit/inflate_rates.py) runs Bald's actual `fast_zlib_member`, including Adler validation and failed decodes.
+
+The [checked walk](audit/inflate_continue/Continue.rt) starts in Len with clear pending fields and fewer than eight clean buffered bits. It requires validated two-level tables and a valid indexed history. Its [trace](audit/inflate_continue/Spec.antt.in) joins the fast loop to consecutive slow symbols, exact partial match copies and failures. It covers one dispatch. The raw release code, native calls and equivalence to pointer-based reads remain outside that proof.
+
 ### Inflate history and suspended matches
 
 Run the [window and retry audit](audit/inflate_window.py) with the release report used above.

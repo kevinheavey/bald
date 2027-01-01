@@ -1,0 +1,130 @@
+from std.Logic use ◌↔◌
+use Rattle.inflate_bits.types as payload_types
+use Rattle.inflate_writer.types as writer_types
+from Rattle.inflate_match.specs use Expansion
+from Rattle.inflate_writer.specs use Outside
+
+abbrev pub Info : Type 0
+Info = payload_types.Status
+
+abbrev pub Reader : Type 0
+Reader = payload_types.BitReader
+
+abbrev pub Destination : Type 0
+Destination = writer_types.Writer
+
+abbrev pub Pending : Info → Type 0
+Pending t =
+    t.mode ≤ 7
+    × (t.mode ≡ 3 → t.length ≤ 255 × t.rc ≡ 1 × t.error ≡ 0)
+    × (t.mode ≡ 7 → 3 ≤ t.length × t.length ≤ 258 × 1 ≤ t.offset × t.offset ≤ 32768
+        × t.rc ≡ 1 × t.error ≡ 0)
+
+-- Len always resets back. A missing code leaves the old length in
+-- place. A completed length replaces was even if the distance is bad.
+abbrev pub Carry : Info → Info → Info → Type 0
+Carry old t u =
+    u.mode ≡ t.mode × u.rc ≡ t.rc × u.error ≡ t.error × u.back ≡ t.back
+    × u.length ≡ cond (eqb t.mode 0) old.length t.length
+    × u.offset ≡ cond (ltb t.mode 6) old.offset t.offset
+    × u.was ≡ cond (ltb t.mode 5) (cond (eqb t.error 2) t.was old.was) t.was
+    × u.extra ≡ cond (ltb t.mode 4) (cond (eqb t.error 2) t.extra old.extra) t.extra
+
+-- A successful match sets length to zero. Short copies leave exactly
+-- the unissued suffix. Check for a full buffer before an invalid
+-- distance, just as the original Match arm does.
+abbrev pub Remainder : Info → Info → ℕ → Type 0
+Remainder t u n =
+    u.length ≡ n × u.mode ≡ t.mode × u.rc ≡ t.rc × u.error ≡ t.error
+    × u.offset ≡ t.offset × u.was ≡ t.was × u.extra ≡ t.extra × u.back ≡ t.back
+
+abbrev pub TooFar : Info → Info → Type 0
+TooFar t u =
+    u.length ≡ t.length × u.mode ≡ 2 × u.rc ≡ 2 × u.error ≡ 3
+    × u.offset ≡ t.offset × u.was ≡ t.was × u.extra ≡ t.extra × u.back ≡ t.back
+
+abbrev pub Produce : List ℕ → ℕ → ℕ → ℕ → Destination → Info → Destination → Info → Bool → Type 0
+Produce win size next have old t w u again =
+    let p = old.filled in let room = length old.buf - p in
+    let d = t.offset in let n = t.length in let amount = min n room in
+    (room ≡ 0 → again ≡ false × w ≡ old × t ≡ u)
+    × (0 < room →
+        (t.mode ≡ 3 → again ≡ true × t ≡ u × w.filled ≡ p + 1
+            × Outside old.buf w.buf p 1 × get_or w.buf p 0 ≡ n)
+        × (t.mode ≡ 7 →
+            (p + have < d → again ≡ false × w ≡ old × TooFar t u)
+            × (d ≤ p + have → w.filled ≡ p + amount
+                × Expansion old.buf w.buf win size next p d amount
+                × Remainder t u (n - amount) × (again ≡ true ↔ n ≤ room))))
+    × ((t.mode ≡ 3 → ⊥) → (t.mode ≡ 7 → ⊥) → again ≡ false × w ≡ old × t ≡ u)
+
+abbrev pub Advances : Reader → Reader → Type 0
+Advances a b = Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+    × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+
+abbrev pub SlowRead : Table → ℕ → Table → ℕ → Reader → Reader → Info → Type 0
+SlowRead l lw d dw a b t =
+    let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+    let n = cond (eqb t.mode 1) (width_of l lw x) t.back in
+    Advances a b × Pending t
+    × Stalled l lw d dw x (a.bits_used + 8 * (a.end - a.ptr))
+        (t.mode, t.rc, t.error, t.length, t.offset, t.was, t.extra, t.back)
+    × b.ptr ≡ a.ptr + pulled t.mode (a.end - a.ptr) a.bits_used n
+    × b.bits_used + n ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+    × stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x / 2 ^ n
+
+abbrev pub SlowToken : Table → ℕ → Table → ℕ → List ℕ → ℕ → ℕ → ℕ →
+    Reader → Destination → Info → Reader → Destination → Info → Bool → Type 0
+SlowToken l lw d dw win size next have a old prior b w u again =
+    (t : Info) × (v : Info) × SlowRead l lw d dw a b t × Carry prior t v × Produce win size next have old v w u again
+
+abbrev pub empty_info : Info
+empty_info = record { mode = 0; rc = 0; error = 0; length = 0; offset = 0; was = 0; extra = 0; back = 0; }
+
+-- Each prior token issued at least one byte. The final visit can
+-- consume input even if the preceding write filled the last slot.
+pub data SlowPath (l : Table) (lw : ℕ) (d : Table) (dw : ℕ) (win : List ℕ) (size next have : ℕ)
+        (a : Reader) (old : Destination) : Reader → Destination → Info → Type 0 where
+  start_slow : SlowPath l lw d dw win size next have a old a old empty_info
+  emit_slow : (b c : Reader) (w z : Destination) (t u : Info) →
+    SlowPath l lw d dw win size next have a old b w t →
+    SlowToken l lw d dw win size next have b w t c z u true →
+    SlowPath l lw d dw win size next have a old c z u
+
+abbrev pub SlowExit : Table → ℕ → Table → ℕ → List ℕ → ℕ → ℕ → ℕ →
+    Reader → Destination → Reader → Destination → Info → Type 0
+SlowExit l lw d dw win size next have a old c z u =
+    (b : Reader) × (w : Destination) × (t : Info) × SlowPath l lw d dw win size next have a old b w t
+    × SlowToken l lw d dw win size next have b w t c z u false
+
+abbrev pub FastReady : Reader → Destination → Type 0
+FastReady a w = a.ptr + 15 ≤ a.end × w.filled + 260 ≤ length w.buf
+
+abbrev pub FastExit : Table → ℕ → Table → ℕ → List ℕ → ℕ → ℕ → ℕ →
+    Reader → Destination → Reader → Destination → Info → Type 0
+FastExit l lw d dw win size next have a v b w t =
+    let n = spent a.ptr a.bits_used b.ptr b.bits_used in
+    let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+    FastReady a v × Advances a b × b.bits_used < 8 × b.ptr ≡ a.ptr + needed a.bits_used n
+    × b.bits_used + n ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+    × b.bit_buffer ≡ x / 2 ^ n % 2 ^ b.bits_used
+    × (t.mode ≡ 0 → t.error ≡ 0 × (FastReady b w → ⊥))
+    × t.mode ≤ 2 × t.rc ≡ 0 × t.length ≡ 0 × t.offset ≡ 0 × t.was ≡ 0 × t.extra ≡ 0 × t.back ≡ 0
+    × ((rounds : ℕ) × 0 < rounds × rounds ≤ n × n ≤ 68 * rounds
+        × Series l lw d dw win size next have x (a.end - a.ptr) a.bits_used v.buf v.filled rounds n
+            w.buf w.filled t.mode t.error)
+
+-- On entry to Len, only the first call can have enough input
+-- AND output for a sweep. Both remaining capacities are monotone.
+pub data Payload (l : Table) (lw : ℕ) (d : Table) (dw : ℕ) (win : List ℕ) (size next have : ℕ)
+        (a : Reader) (old : Destination) : Reader → Destination → Info → Type 0 where
+  just_slow : (c : Reader) (z : Destination) (u : Info) → (FastReady a old → ⊥) →
+    SlowExit l lw d dw win size next have a old c z u →
+    Payload l lw d dw win size next have a old c z u
+  just_fast : (b : Reader) (w : Destination) (t : Info) →
+    FastExit l lw d dw win size next have a old b w t → 0 < t.mode →
+    Payload l lw d dw win size next have a old b w t
+  finish_slow : (b c : Reader) (w z : Destination) (t u : Info) →
+    FastExit l lw d dw win size next have a old b w t → t.mode ≡ 0 →
+    SlowExit l lw d dw win size next have b w c z u →
+    Payload l lw d dw win size next have a old c z u

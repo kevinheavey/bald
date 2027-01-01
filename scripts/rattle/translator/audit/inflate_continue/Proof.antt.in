@@ -1,0 +1,34 @@
+from Rattle.inflate_bits.specs use just_fast, just_slow, finish_slow
+from Rattle.inflate_bits.specs use SlowPath, start_slow, emit_slow
+
+pub walk_slow-loop-again-init {𝓁} : needs.walk_slow-loop-again-init-goal {𝓁}
+walk_slow-loop-again-init k = (grind (default_tactic), grind, grind, grind (default_tactic), start_slow)
+
+pub walk_slow-loop-again-preserved {𝓁} : needs.walk_slow-loop-again-preserved-goal {𝓁}
+walk_slow-loop-again-preserved k =
+    let prev = k.loop-again in
+    (grind (default_tactic), grind (default_tactic), grind (default_tactic), grind (default_tactic),
+        emit_slow prev.r k.borrow-slow_token.new prev.w k.borrow-slow_token-2.new prev.prior
+            k.slow_token-state.result.0 prev.invariant.4 (grind (default_tactic)))
+
+pub walk_slow-returns-then-not-again-clause-effect {𝓁} :
+    needs.walk_slow-returns-then-not-again-clause-effect-goal {𝓁}
+walk_slow-returns-then-not-again-clause-effect k =
+    let prev = k.loop-again in
+    (prev.r, prev.w, prev.prior, prev.invariant.4, grind (default_tactic))
+
+pub dispatch-returns-then-mode-ne0-clause-effect {𝓁} :
+    needs.dispatch-returns-then-mode-ne0-clause-effect-goal {𝓁}
+dispatch-returns-then-mode-ne0-clause-effect k =
+    just_fast k.args.r.new k.args.w.new k.sweep-status.result.0 (grind (default_tactic)) (grind (default_tactic))
+
+pub dispatch-returns-clause-effect {𝓁} : needs.dispatch-returns-clause-effect-goal {𝓁}
+dispatch-returns-clause-effect k =
+    let c = k.args.r.new in let z = k.args.w.new in let u = k.walk_slow.result in
+    let after = k.after-if-bytes_remaining-ge15 in
+    elim after.branch [
+      | inl fast ↦
+        finish_slow after.r c after.w z fast.sweep-status.result.0 u
+            (grind (default_tactic)) fast.if-mode-ne0.is k.walk_slow.ensures.effect
+      | inr short ↦ just_slow c z u (grind (default_tactic)) (grind (default_tactic))
+    ]

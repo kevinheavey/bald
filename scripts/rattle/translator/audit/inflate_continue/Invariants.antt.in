@@ -1,0 +1,12 @@
+from Rattle.inflate_bits.specs use Advances, SlowPath
+
+abbrev pub walk_slow {𝓁} : given.walk_slow-given {𝓁, _}
+walk_slow = record {
+    loop-again = λ now.
+        let l : Table = λ k. let c = get_or now.len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : Table = λ k. let c = get_or now.dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = now.args.r.old in let v = now.args.w.old in let w = now.w.old in
+        Advances a now.r.old × length w.buf ≡ length v.buf × v.filled ≤ w.filled × w.filled ≤ length w.buf
+        × SlowPath l now.lw d now.dw now.window.now now.size now.next now.have a v now.r.old w now.prior;
+    loop-again-measure = λ now. length now.w.buf - now.w.filled;
+}
