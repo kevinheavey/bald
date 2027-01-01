@@ -1,0 +1,203 @@
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.inflate_bits.specs use amount, Ready, extra, run, fill, Written, Advanced, Permuted, rank
+from RattleGenerated.Prelude use inl, inr
+
+pub grow-returns-clause-state {𝓁} : needs.grow-returns-clause-state-goal {𝓁}
+grow-returns-clause-state k =
+    let r = k.args.r.old in let xs = r.bytes.now in
+    let n = amount r.ptr r.end r.bits_used k.args.n in
+    let valid = k.ranges.r-bytes-items in
+    grind (prefix_bound xs r.ptr r.bits_used r.bit_buffer n valid grind grind,
+           loaded_exact xs r.ptr r.bits_used r.bit_buffer n valid grind grind grind)
+
+pub impl-Header-a-consume-returns-clause-action {𝓁} : needs.impl-Header-a-consume-returns-clause-action-goal {𝓁}
+impl-Header-a-consume-returns-clause-action k fits =
+    let a = k.args.self.old in
+    (grind, grind, λ good enough. (grind, grind, (grind, λ j lt.
+        elim k.after-if-val-ge0.branch [
+            | inl literal ↦ grind (lengths, elements)
+            | inr repeat ↦ elim repeat [
+                | inl previous ↦
+                    let last = get_elem?-eq-get_or a.lens 0 {n = a.have - 1} grind in
+                    grind (lengths, elements, equal_copies _ _ previous.fill.ensures.value, get_or-replicate)
+                | inr zeros ↦ elim zeros [
+                    | inl few ↦ grind (lengths, elements, equal_copies _ _ few.fill-in_17.ensures.value, get_or-replicate)
+                    | inr many ↦ grind (lengths, elements, equal_copies _ _ many.fill-in_default.ensures.value, get_or-replicate)
+                ]
+            ]
+        ])))
+
+pub peek-returns-clause-found {𝓁} : needs.peek-returns-clause-found-goal {𝓁}
+peek-returns-clause-found k =
+    let at = k.bits-bits.result in
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = at} grind in
+    let valid = k.requires.3 at grind in
+    grind
+
+pub lookup-returns-then-is_err-clause-short {𝓁} : needs.lookup-returns-then-is_err-clause-short-goal {𝓁}
+lookup-returns-then-is_err-clause-short k =
+    let b = k.loop-here.r in
+    let index = b.bit_buffer % 2 ^ k.args.width in
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index} grind in
+    grind
+
+pub lookup-returns-clause-short {𝓁} : needs.lookup-returns-clause-short-goal {𝓁}
+lookup-returns-clause-short k =
+    let b = k.loop-here.r in
+    let index = b.bit_buffer % 2 ^ k.args.width in
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index} grind in
+    grind
+
+pub lookup-returns-clause-found {𝓁} : needs.lookup-returns-clause-found-goal {𝓁}
+lookup-returns-clause-found k =
+    let b = k.loop-here.r in
+    let index = b.bit_buffer % 2 ^ k.args.width in
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index} grind in
+    grind
+
+pub lookup-loop-here-preserved {𝓁} : needs.lookup-loop-here-preserved-goal {𝓁}
+lookup-loop-here-preserved k =
+    let b = k.loop-here.r in
+    let index = b.bit_buffer % 2 ^ k.args.width in
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index} grind in
+    let p = b.ptr in let n = b.bits_used in let w = b.bit_buffer in let xs = b.bytes.now in
+    let valid = k.ranges-loop-here.r-bytes-items in
+    let clean : w < 2 ^ n = grind in
+    let exact = loaded_exact xs p n w 1 valid clean grind grind in
+    grind (prefix_bound xs p n w 1 valid clean grind, more xs p n w 0, empty xs p n w)
+
+pub impl-Header-a-consume-returns-clause-lengths {𝓁} : needs.impl-Header-a-consume-returns-clause-lengths-goal {𝓁}
+impl-Header-a-consume-returns-clause-lengths k =
+    let a = k.args.self.old in
+    let b = k.args.self.new in
+    let good = impl-Header-a-consume-returns-clause-action k grind in
+    let written = good.2 grind grind in
+    (λ j lt. grind (written.2.1 j lt),
+     λ before j lt.
+        let prev : 0 < a.have → get_or a.lens (a.have - 1) 0 ≤ 15 = λ pos. before (a.have - 1) grind in
+        let first : j < a.have → get_or a.lens j 0 ≤ 15 = before j in
+        grind (written.2.1 j grind), grind)
+
+pub impl-Header-a-2-decode-returns-then-deref-eq0-clause-status {𝓁} :
+    needs.impl-Header-a-2-decode-returns-then-deref-eq0-clause-status-goal {𝓁}
+impl-Header-a-2-decode-returns-then-deref-eq0-clause-status k =
+    grind (get_elem?-eq-get_or k.args.self.new.lens 0 {n = 256} grind)
+
+pub impl-Header-a-2-decode-returns-clause-status {𝓁} :
+    needs.impl-Header-a-2-decode-returns-clause-status-goal {𝓁}
+impl-Header-a-2-decode-returns-clause-status k =
+    grind (get_elem?-eq-get_or k.args.self.new.lens 0 {n = 256} grind)
+
+repack : (xs : List ℕ) (p b h k : ℕ) → p + k ≤ length xs →
+    stream xs (p + k) (b + 8 * k) (packed xs p b h k) ≡ stream xs p b h
+repack xs p b h k enough =
+    grind (split_at xs p k enough, pow-add 2 b (8 * k))
+
+residual : (xs : List ℕ) (p b h n : ℕ) → n ≤ b →
+    stream xs p (b - n) (h / 2 ^ n) ≡ stream xs p b h / 2 ^ n
+residual xs p b h n enough =
+    let tail = of_little_endian (drop p xs) in
+    grind (pow-add 2 (b - n) n, add-mul-div_right h (tail * 2 ^ (b - n)) (positive n))
+
+advanced : (xs : List ℕ) (p b h q c v : ℕ) → p ≤ q → q ≤ length xs → c ≤ b + 8 * (q - p) →
+    v ≡ packed xs p b h (q - p) / 2 ^ (b + 8 * (q - p) - c) → Advanced xs p b h q c v
+advanced xs p b h q c v le enough bound exact =
+    let n = q - p in let w = packed xs p b h n in
+    grind (repack xs p b h n grind, residual xs q (b + 8 * n) w (b + 8 * n - c) grind)
+
+continued : (xs : List ℕ) (p b h q c v r d w : ℕ) → Advanced xs p b h q c v → Advanced xs q c v r d w →
+    Advanced xs p b h r d w
+continued xs p b h q c v r d w first next =
+    let m = b + 8 * (q - p) - c in let n = c + 8 * (r - q) - d in
+    grind (pow-add 2 m n, div-div-eq-div-mul (stream xs p b h) (2 ^ m) (2 ^ n))
+
+pub impl-Header-a-2-decode-returns-in-Bad-clause-remaining {𝓁} :
+    needs.impl-Header-a-2-decode-returns-in-Bad-clause-remaining-goal {𝓁}
+impl-Header-a-2-decode-returns-in-Bad-clause-remaining k =
+    let r = k.args.self.old.bit_reader in let t = k.loop-self.self.bit_reader in
+    let m = k.borrow-lookup.new in let u = k.borrow-consume.new.bit_reader in
+    let xs = r.bytes.now in
+    let same = repack xs t.ptr t.bits_used t.bit_buffer (m.ptr - t.ptr) grind in
+    let last = advanced xs m.ptr m.bits_used m.bit_buffer u.ptr u.bits_used u.bit_buffer grind grind grind grind in
+    let done = continued xs r.ptr r.bits_used r.bit_buffer m.ptr m.bits_used m.bit_buffer
+                   u.ptr u.bits_used u.bit_buffer grind last in
+    grind default_tactic
+
+pub impl-Header-a-2-decode-loop-self-preserved {𝓁} :
+    needs.impl-Header-a-2-decode-loop-self-preserved-goal {𝓁}
+impl-Header-a-2-decode-loop-self-preserved k =
+    let r = k.args.self.old.bit_reader in let t = k.loop-self.self.bit_reader in
+    let m = k.borrow-lookup.new in let u = k.borrow-consume.new.bit_reader in
+    let xs = r.bytes.now in
+    let same = repack xs t.ptr t.bits_used t.bit_buffer (m.ptr - t.ptr) grind in
+    let last = advanced xs m.ptr m.bits_used m.bit_buffer u.ptr u.bits_used u.bit_buffer grind grind grind grind in
+    let done = continued xs r.ptr r.bits_used r.bit_buffer m.ptr m.bits_used m.bit_buffer
+                   u.ptr u.bits_used u.bit_buffer grind last in
+    grind default_tactic
+
+pub grow-returns-clause-logical {𝓁} : needs.grow-returns-clause-logical-goal {𝓁}
+grow-returns-clause-logical k =
+    let r = k.args.r.old in let xs = r.bytes.now in
+    let same = grow-returns-clause-state k in
+    let n = amount r.ptr r.end r.bits_used k.args.n in
+    grind (repack xs r.ptr r.bits_used r.bit_buffer n grind)
+
+abbrev order : List ℕ
+order = 16 ∷ 17 ∷ 18 ∷ 0 ∷ 8 ∷ 7 ∷ 9 ∷ 6 ∷ 10 ∷ 5 ∷ 11 ∷ 4 ∷ 12 ∷ 3 ∷ 13 ∷ 2 ∷ 14 ∷ 1 ∷ 15 ∷ []
+
+ranked : (i : ℕ) → i < 19 → get_elem? order i ≡ some (rank i)
+ranked i lt = grind
+
+separate : (i j : ℕ) → i < 19 → j < 19 → rank i ≡ rank j → i ≡ j
+separate i j lt l eq = grind
+
+place : (xs ys : List ℕ) (w start i n x : ℕ) → start ≤ i → start ≤ n → i < 19 →
+    length ys ≡ 320 → Permuted xs ys w start i n → (i < n → x ≡ w / 2 ^ (3 * (i - start)) % 8) →
+    (n ≤ i → x ≡ 0) → Permuted xs (set ys (rank i) x) w start (i + 1) n
+place xs ys w start i n x begin lo small len prev value pad =
+    let fits : rank i < 19 = grind in
+    (λ j lt. grind (prev.0 j lt, lengths, elements, separate i j small lt),
+     λ j l h. grind (prev.1 j l h, lengths, elements))
+
+pub impl-Header-a-4-alphabet-loop-self-2-preserved {𝓁} :
+    needs.impl-Header-a-4-alphabet-loop-self-2-preserved-goal {𝓁}
+impl-Header-a-4-alphabet-loop-self-2-preserved k =
+    let a = k.args.self.old in let r = a.bit_reader in
+    let w = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+    let i = k.loop-self-2.self-have in
+    let p = ranked i grind in
+    let filled = place a.lens k.loop-self-2.self-lens w a.have i a.ncode 0
+        grind grind grind grind k.loop-self-2.invariant.3 grind grind in
+    grind (lengths, default_tactic)
+
+pub impl-Header-a-4-alphabet-loop-self-preserved {𝓁} :
+    needs.impl-Header-a-4-alphabet-loop-self-preserved-goal {𝓁}
+impl-Header-a-4-alphabet-loop-self-preserved k =
+    let a = k.args.self.old in let r = a.bit_reader in
+    let w = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+    let i = k.loop-self.self-have in
+    let t = k.borrow-grow.new in let b = t.bits_used in let h = t.bit_buffer in
+    let y = stream t.bytes.now t.ptr b h in
+    let used = 3 * (i - a.have) in
+    let p = ranked i grind in
+    let same : y ≡ w / 2 ^ used = grind in
+    let clean : h < 2 ^ b = grind in
+    let small = mod-eq_of_lt clean in
+    let limit : y % 2 ^ b ≡ h = grind (add-mul-mod_self_right h (of_little_endian (drop t.ptr t.bytes.now)) (2 ^ b)) in
+    let low3 : w / 2 ^ used % 8 ≡ k.bits.result =
+        grind (low y b 3 grind, k.bits.ensures.low) in
+    let filled = place a.lens k.loop-self.self-lens w a.have i a.ncode k.bits.result
+        grind grind grind grind k.loop-self.invariant.9 grind grind in
+    grind (lengths, default_tactic, pow-add 2 used 3, div-div-eq-div-mul w (2 ^ used) 8,
+           residual t.bytes.now t.ptr b h 3 grind)
+
+pub usable-loop-i-preserved {𝓁} : needs.usable-loop-i-preserved-goal {𝓁}
+usable-loop-i-preserved k =
+    let found = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = k.loop-i.i} grind in
+    (grind, λ j lt. grind (k.loop-i.invariant.1 j))
+
+pub prefix-loop-i-preserved {𝓁} : needs.prefix-loop-i-preserved-goal {𝓁}
+prefix-loop-i-preserved k =
+    let found = get_elem?-eq-get_or k.args.lens.now 0 {n = k.loop-i.i} grind in
+    (grind, λ j lt. grind (k.loop-i.invariant.1 j))

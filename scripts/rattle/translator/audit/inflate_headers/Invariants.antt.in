@@ -1,0 +1,70 @@
+from Rattle.inflate_bits.specs use Ready, packed, Prefix, Outside, Advanced, Permuted
+
+abbrev pub lookup {𝓁} : given.lookup-given {𝓁, _}
+lookup = record {
+    loop-here = λ now.
+        let a = now.args.r.old in let b = now.r.old in
+        let x = a.bit_buffer % 2 ^ now.width in
+        let v = get_or now.table.now x (record { op = 0; bits = 0; val = 0; }) in
+        Ready b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × (b.bytes ≡ a.bytes) × (b.end ≡ a.end) × (a.ptr ≤ b.ptr) × (b.ptr ≤ a.ptr + 1)
+        × (b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr))
+        × (b.bit_buffer ≡ packed a.bytes.now a.ptr a.bits_used a.bit_buffer (b.ptr - a.ptr))
+        × (a.ptr ≡ b.ptr → a ≡ b)
+        × (a.ptr < b.ptr → a.bits_used < v.bits);
+    loop-here-measure = λ now. now.r.end - now.r.ptr;
+}
+
+abbrev pub impl-Header-a-2-decode {𝓁} : given.impl-Header-a-2-decode-given {𝓁, _}
+impl-Header-a-2-decode = record {
+    loop-self = λ now.
+        let a = now.args.self.old in let b = now.self.old in let r = a.bit_reader in let s = b.bit_reader in
+        let read = r.bits_used + 8 * (s.ptr - r.ptr) in let n = b.have - a.have in
+        Ready s.bytes.now s.ptr s.end s.bits_used s.bit_buffer
+        × (s.bytes ≡ r.bytes) × (s.end ≡ r.end) × (r.ptr ≤ s.ptr)
+        × (a.nlen ≡ b.nlen) × (a.ndist ≡ b.ndist) × (a.ncode ≡ b.ncode) × (length b.lens ≡ 320)
+        × (a.have ≤ b.have) × (b.have ≤ a.nlen + a.ndist)
+        × (s.bits_used ≤ read) × (n ≤ 138 * (read - s.bits_used))
+        × (read ≤ s.bits_used + 14 * n)
+        × Prefix b.lens b.have × Outside a.lens b.lens a.have b.have
+        × Advanced r.bytes.now r.ptr r.bits_used r.bit_buffer s.ptr s.bits_used s.bit_buffer;
+    loop-self-measure = λ now. now.self.nlen + now.self.ndist - now.self.have;
+}
+
+abbrev pub impl-Header-a-4-alphabet {𝓁} : given.impl-Header-a-4-alphabet-given {𝓁, _}
+impl-Header-a-4-alphabet = record {
+    loop-self = λ now.
+        let a = now.args.self.old in let b = now.self.old in let r = a.bit_reader in let s = b.bit_reader in
+        let w = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+        let count = 3 * (b.have - a.have) in
+        Ready s.bytes.now s.ptr s.end s.bits_used s.bit_buffer
+        × (s.bytes ≡ r.bytes) × (s.end ≡ r.end) × (length b.lens ≡ 320)
+        × (a.have ≤ b.have) × (b.have ≤ a.ncode)
+        × (s.ptr ≡ r.ptr + needed r.bits_used count)
+        × (s.bits_used + count ≡ r.bits_used + 8 * (s.ptr - r.ptr))
+        × (stream s.bytes.now s.ptr s.bits_used s.bit_buffer ≡ w / 2 ^ count)
+        × Permuted a.lens b.lens w a.have b.have a.ncode;
+    loop-self-measure = λ now. now.self.ncode - now.self.have;
+    loop-self-2 = λ now.
+        let a = now.args.self.old in let b = now.self.old in let r = a.bit_reader in
+        let w = stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+        (a.ncode ≤ b.have) × (b.have ≤ 19) × (length b.lens ≡ 320)
+        × Permuted a.lens b.lens w a.have b.have a.ncode;
+    loop-self-2-measure = λ now. 19 - now.self.have;
+}
+
+abbrev pub usable {𝓁} : given.usable-given {𝓁, _}
+usable = record {
+    loop-i = λ now.
+        (now.i ≤ now.len)
+        × ((j : ℕ) → j < now.i →
+            let v = get_or now.table.now j (record { op = 0; bits = 0; val = 0; }) in
+            0 < v.bits × v.bits ≤ now.width × v.val ≤ 18);
+    loop-i-measure = λ now. now.len - now.i;
+}
+
+abbrev pub prefix {𝓁} : given.prefix-given {𝓁, _}
+prefix = record {
+    loop-i = λ now. (now.i ≤ now.count) × Prefix now.lens.now now.i;
+    loop-i-measure = λ now. now.count - now.i;
+}

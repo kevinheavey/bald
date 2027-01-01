@@ -1,0 +1,41 @@
+pub enum Step {
+    More,
+    Short,
+    Bad(&'static str),
+}
+
+pub struct Header<'a> {
+    pub bit_reader: BitReader<'a>,
+    pub lens: Vec<u16>,
+    pub have: usize,
+    pub nlen: usize,
+    pub ndist: usize,
+    pub ncode: usize,
+}
+
+#[total]
+fn grow(r: &mut BitReader, n: usize) -> Result<(), ReturnCode>
+    requires {
+        let s = r.old in
+        specs.Ready s.bytes.now s.ptr s.end s.bits_used s.bit_buffer × n ≤ 14
+    }
+    ensures state {
+        let a = r.old in let b = r.new in
+        let count = specs.amount a.ptr a.end a.bits_used n in
+        specs.Ready b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.ptr ≡ a.ptr + count × b.end ≡ a.end
+        × b.bits_used ≡ a.bits_used + 8 * count
+        × b.bit_buffer ≡ specs.packed a.bytes.now a.ptr a.bits_used a.bit_buffer count
+    }
+    ensures logical {
+        let a = r.old in let b = r.new in
+        specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer ≡ specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer
+    }
+    ensures outcome {
+        let a = r.old in let i = a.ptr + specs.needed a.bits_used n in
+        (i ≤ a.end → result ≡ Ok tt × n ≤ r.new.bits_used)
+        × (a.end < i → result ≡ Err types.ReturnCode.Ok × r.new.bits_used < n × r.new.ptr ≡ a.end)
+    }
+{
+    r.need_bits(n)
+}

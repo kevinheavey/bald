@@ -539,6 +539,17 @@ Both Rust controls and unproved Rattle call the actual release unit. The strict 
 
 At the root each unresolved prefix needs two child entries. At each later level the remaining slots form a suffix in canonical order. Round the suffix length up to the size of a whole prefix group when doubling unresolved subtables. The [proof](audit/inflate_budget/proofs/Lib.antt) bounds the sum of these costs at 308 and 80 entries beyond the respective roots, for at most 286 and 30 active symbols and lengths through 15. The strict harness checks the prediction against the returned allocation and status. That correspondence, the complete contents and the equality of the isolated and release builders are runtime comparisons. No contract on the original builder proves it implements the estimator.
 
+### Dynamic DEFLATE headers
+
+```sh
+python3 -B audit/test_inflate_headers.py
+python3 -B audit/inflate_headers.py "$codec" --gdb gdb
+```
+
+The [header projection](audit/inflate_header_source.py) takes Table, LenLens and CodeLens from the same dispatcher. The indexed reader exposes exactly which bits a call takes, including the bits left when repeat 16 occurs before any previous length. The [contracts](audit/inflate_headers/Consume.rt.in) cover every code, the repeat bounds, the entire written range, unchanged surrounding lengths, and exact NUL-terminated failures. The metadata parser proves the permutation and zero padding. A [lookup](audit/inflate_headers/Lookup.rt.in) either uses the held bits, takes a single byte, or stalls without dropping a bit. The [loop](audit/inflate_headers/Loop.rt.in) proves termination, the cost in bits, preservation of the logical unread suffix, the 15-bit length bound and the end-of-block check. It requires a bounded metadata table. The checked client tests that precondition on the output of the unchanged builder, whose own default contract gives partial correctness.
+
+The [fixtures](audit/inflate_header_members.py) cover every legal run, repeats spanning the two alphabets, root widths one to seven, malformed trees and two headers reaching both allocation bounds at once. Each byte cut gets a Trees request. Suspensions get an empty retry and a resumption. Both Rust builds and unproved Rattle run through actual Inflate, including the payload, checksum and next-member boundary. The indexed client runs the same header cuts through table construction. The [oracle](audit/inflate_header_cases.py) compares pending bits, table identifiers and widths, every length, the sorting workspace and the full successful tables. GDB checks fast-loop entry after each maximum-sized header and its absence after each malformed header. Pointer validity, the mapping to the original dispatcher and the remaining payload path are runtime comparisons.
+
 ### DEFLATE match copies and window padding
 
 Run `python3 -B audit/test_inflate_writer.py` and `python3 -B audit/inflate_writer.py "$codec"` in the same x86-64-v3 setup. The [writer experiment](audit/inflate_writer.py) exercises the runtime dispatch, the AVX2 specialization, the 8-, 16- and 32-byte helpers and the exact-copy `inflateBack` variants. The raw controls initialize all spare bytes, pad the independent window and put canaries around the output. Both Rust versions, raw Rattle and strict Rattle report the entire destination along with per-operation lengths and fullness. Fixtures include every destination alignment, overlapping and distance-one matches, zero lengths, exact-capacity thresholds, mixed sequences and 256 KiB outputs with a 32 KiB history.

@@ -2,13 +2,12 @@
 import argparse
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 from random import Random
-import subprocess
 import tempfile
 
 import codec_check
+import inflate_check
 import inflate_match_cases as cases
 import inflate_match_source as source
 import inflate_writer
@@ -35,31 +34,11 @@ def trace(gdb, work, programs):
     rng = Random(1)
     samples = [cases.Case(9, rng.randbytes(n), rng.randbytes(k), d, 258, 257)
                for n, k, d in ((0, 31, 1), (512, 3, 4), (519, 13, 31), (23, 0, 24), (327, 0, 327), (1022, 0, 512))]
-    commands = """set breakpoint pending off
-break 'zlib_rs::inflate::inflate_fast_help_avx2'
-commands
-silent
-printf "HIT\\n"
-continue
-end
-run
-"""
     for room, hits in ((260, len(samples)), (257, 0)):
         request = b"".join(c.stream(room, c.wire()) for c in samples)
         expected = execute(programs["cargo"], request)
         for name in ("cargo", "translated"):
-            with tempfile.TemporaryDirectory(dir=work) as d:
-                root = Path(d)
-                (root / "commands").write_text(commands)
-                (root / "requests.bin").write_bytes(request)
-                run = subprocess.run([gdb, "-nx", "-q", "-batch", "-iex", "set auto-load off",
-                                      "-ex", "set disable-randomization off", "-x", "commands", programs[name]],
-                                     cwd=root, capture_output=True, timeout=90, text=True,
-                                     env=dict(os.environ, DEBUGINFOD_URLS=""))
-                if (run.returncode or "exited normally" not in run.stdout or "not defined" in run.stderr
-                        or run.stdout.splitlines().count("HIT") != hits or "Breakpoint 1 at" not in run.stdout
-                        or (root / "requests.bin").read_bytes() != request or (root / "answers.bin").read_bytes() != expected):
-                    raise ValueError(("unexpected AVX2 hits", name, room, run.stdout[-400:], run.stderr[:400]))
+            inflate_check.fast_entries(gdb, work, programs[name], request, expected, hits)
             print(name, "room", room, "AVX2 entries", hits, flush=True)
 
 

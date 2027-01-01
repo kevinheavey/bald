@@ -1,5 +1,6 @@
 """Build private raw release and strict indexed state-machine clients for zlib-rs."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -96,6 +97,31 @@ def exercise(programs, cases, **kwargs):
                          min(len(actual), len(expected)))
                 raise ValueError((name, "response byte", i, actual[i:i+32], expected[i:i+32]))
         print(name, "matched twice", flush=True)
+
+
+def fast_entries(gdb, work, program, request, expected, hits):
+    """Verify the actual fast-loop entry count without changing the response."""
+    commands = """set breakpoint pending off
+break 'zlib_rs::inflate::inflate_fast_help_avx2'
+commands
+silent
+printf "HIT\\n"
+continue
+end
+run
+"""
+    with tempfile.TemporaryDirectory(dir=work) as d:
+        root = Path(d)
+        (root / "commands").write_text(commands)
+        (root / "requests.bin").write_bytes(request)
+        run = subprocess.run([gdb, "-nx", "-q", "-batch", "-iex", "set auto-load off",
+                              "-ex", "set disable-randomization off", "-x", "commands", program],
+                             cwd=root, capture_output=True, timeout=90, text=True,
+                             env=dict(os.environ, DEBUGINFOD_URLS=""))
+        if (run.returncode or "exited normally" not in run.stdout or "not defined" in run.stderr
+                or run.stdout.splitlines().count("HIT") != hits or "Breakpoint 1 at" not in run.stdout
+                or (root / "requests.bin").read_bytes() != request or (root / "answers.bin").read_bytes() != expected):
+            raise ValueError(("unexpected AVX2 hits", program, hits, run.stdout[-400:], run.stderr[:400]))
 
 
 def run(path, source, cases, mutations, machine):

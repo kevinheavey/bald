@@ -422,3 +422,9 @@ pub exercise-loop-checked-preserved {𝓁} : needs.exercise-loop-checked-preserv
 exercise-loop-checked-preserved k =
     let next = get_elem?-eq-get_or k.args.widths.now 0 {n = k.loop-checked.checked} grind in
     (grind, λ i lt. grind (k.loop-checked.invariant.1 i))
+
+pub impl-BitReader-a-drop_bits-returns-clause-clean {𝓁} :
+    needs.impl-BitReader-a-drop_bits-returns-clause-clean-goal {𝓁}
+impl-BitReader-a-drop_bits-returns-clause-clean k small =
+    let r = k.args.self.old in
+    grind (residue_bound r.bit_buffer r.bits_used k.args.n grind small)

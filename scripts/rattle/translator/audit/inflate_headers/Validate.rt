@@ -1,0 +1,51 @@
+// Check the preconditions at the interface with the unannotated builder
+// and at the restart point in the comparison client.
+#[total]
+fn usable(table: &[Code], width: usize) -> bool
+    ensures {
+        result ≡ true → 0 < width × width ≤ 7 × 2 ^ width ≤ length table.now
+        × ((i : ℕ) → i < 2 ^ width →
+            let v = get_or table.now i (record { op = 0; bits = 0; val = 0; }) in
+            0 < v.bits × v.bits ≤ width × v.val ≤ 18)
+    }
+{
+    if width == 0 || width > 7 {
+        return false;
+    }
+    let len = 1usize << width;
+    if table.len() < len {
+        return false;
+    }
+    let mut i = 0;
+    while i < len {
+        let here = table[i];
+        if here.bits == 0 || here.bits as usize > width || here.val > 18 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+fn prefix(lens: &[u16], count: usize) -> bool
+    requires { count ≤ length lens.now }
+    ensures { result ≡ true → specs.Prefix lens.now count }
+{
+    let mut i = 0;
+    while i < count {
+        if lens[i] > 15 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+fn clean(r: &BitReader) -> bool
+    ensures { let b = r.now in result ≡ true → specs.Ready b.bytes.now b.ptr b.end b.bits_used b.bit_buffer }
+{
+    r.ptr <= r.end && r.end == r.bytes.len()
+        && r.bits_used <= 21 && r.bit_buffer < 1u64 << r.bits_used
+}

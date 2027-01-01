@@ -1,0 +1,42 @@
+impl<'a> Header<'a> {
+    #[total]
+    pub fn shape(&mut self) -> Step
+        requires {
+            let r = self.old.bit_reader in
+            specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+        }
+        ensures state {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            specs.Ready s.bytes.now s.ptr s.end s.bits_used s.bit_buffer
+            × r.bytes ≡ s.bytes × s.end ≡ r.end × a.lens ≡ b.lens
+            × s.ptr ≡ r.ptr + specs.amount r.ptr r.end r.bits_used 14
+        }
+        ensures short {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            r.end < r.ptr + specs.needed r.bits_used 14 →
+                result ≡ types.Step.Short × s.ptr ≡ r.end
+                × s.bits_used ≡ r.bits_used + 8 * (r.end - r.ptr)
+                × s.bit_buffer ≡ specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer (r.end - r.ptr)
+                × a.nlen ≡ b.nlen × a.ndist ≡ b.ndist × a.ncode ≡ b.ncode × a.have ≡ b.have
+        }
+        ensures read {
+            let r = self.old.bit_reader in let b = self.new in let s = b.bit_reader in
+            let count = specs.needed r.bits_used 14 in
+            let x = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer count in
+            r.ptr + count ≤ r.end →
+                s.bits_used + 14 ≡ r.bits_used + 8 * count × s.bit_buffer ≡ x / 16384
+                × b.nlen ≡ 257 + x % 32 × b.ndist ≡ 1 + x / 32 % 32 × b.ncode ≡ 4 + x / 1024 % 16
+                × (286 < b.nlen → result ≡ types.Step.Bad specs.counts × b.have ≡ self.old.have)
+                × (30 < b.ndist → result ≡ types.Step.Bad specs.counts × b.have ≡ self.old.have)
+                × (b.nlen ≤ 286 → b.ndist ≤ 30 → result ≡ types.Step.More × b.have ≡ 0)
+        }
+        ensures success {
+            let b = self.new in
+            result ≡ types.Step.More → 257 ≤ b.nlen × b.nlen ≤ 286 × 1 ≤ b.ndist × b.ndist ≤ 30
+                × 4 ≤ b.ncode × b.ncode ≤ 19 × b.have ≡ 0
+        }
+    {
+        // BODY
+        Step::More
+    }
+}

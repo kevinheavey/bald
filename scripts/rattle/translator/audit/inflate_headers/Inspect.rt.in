@@ -1,0 +1,124 @@
+mod inflate {
+    mod inffixed_tbl;
+    pub(crate) mod inftrees;
+}
+
+use inflate::inftrees::{inflate_table, CodeType, InflateTable};
+
+struct Tables {
+    meta: Vec<Code>,
+    lit: Vec<Code>,
+    dist: Vec<Code>,
+    work: Vec<u16>,
+    phase: u8,
+    n: usize,
+    lbits: usize,
+    dbits: usize,
+}
+
+fn advance(h: &mut Header, t: &mut Tables) -> Step {
+    assert!(clean(&h.bit_reader));
+    if t.phase == 0 {
+        if grow(&mut h.bit_reader, 3).is_err() {
+            return Step::Short;
+        }
+        assert_eq!(h.bit_reader.bits(3), 5);
+        h.bit_reader.drop_bits(3);
+        t.phase = 1;
+    }
+    if t.phase == 1 {
+        match h.shape() {
+            Step::More => t.phase = 2,
+            other => return other,
+        }
+    }
+    if t.phase == 2 {
+        assert!(h.lens.len() == 320 && h.have <= h.ncode && h.ncode <= 19);
+        match h.alphabet() {
+            Step::More => (),
+            other => return other,
+        }
+        // Codes
+        t.n = used;
+        t.lbits = root;
+        h.have = 0;
+        t.phase = 3;
+    }
+    assert_eq!(t.phase, 3);
+    assert!(h.lens.len() == 320 && h.have <= h.nlen + h.ndist);
+    assert!(h.nlen >= 257 && h.nlen + h.ndist <= 316);
+    assert!(prefix(&h.lens, h.have));
+    assert!(usable(&t.meta, t.lbits));
+    match h.decode(&t.meta, t.lbits) {
+        Step::More => (),
+        other => return other,
+    }
+    // Lens
+    t.lbits = root;
+    t.n = used;
+    // Dists
+    t.dbits = root;
+    t.n += used;
+    t.phase = 4;
+    Step::More
+}
+
+pub fn inspect(bytes: &[u8], cut: usize, out: &mut Vec<u8>) {
+    let mut h = Header {
+        bit_reader: BitReader::new(&[]),
+        lens: vec![0; 320],
+        have: 0,
+        nlen: 0,
+        ndist: 0,
+        ncode: 0,
+    };
+    let mut t = Tables {
+        meta: vec![Code::default(); ENOUGH_LENS],
+        lit: vec![Code::default(); ENOUGH_LENS],
+        dist: vec![Code::default(); ENOUGH_DISTS],
+        work: vec![0; 288],
+        phase: 0,
+        n: 0,
+        lbits: 0,
+        dbits: 0,
+    };
+    let mut start = 0;
+    for end in [cut, cut, bytes.len()] {
+        h.bit_reader.update_slice(&bytes[start..end]);
+        let msg = match advance(&mut h, &mut t) {
+            Step::More | Step::Short => "",
+            Step::Bad(msg) => {
+                t.phase = 5;
+                msg
+            }
+        };
+        start += h.bit_reader.ptr;
+        out.extend_from_slice(&[t.phase, h.bit_reader.bits_used, t.lbits as u8, t.dbits as u8]);
+        out.extend_from_slice(&h.bit_reader.bit_buffer.to_le_bytes());
+        out.extend_from_slice(&(start as u32).to_le_bytes());
+        for n in [h.ncode, h.nlen, h.ndist, h.have, t.n] {
+            out.extend_from_slice(&(n as u16).to_le_bytes());
+        }
+        for codes in [&h.lens[..], &t.work[..]] {
+            for value in codes {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        out.push(msg.len() as u8);
+        out.extend_from_slice(msg.as_bytes());
+        if t.phase == 4 {
+            for table in [&t.meta[..], &t.lit[..], &t.dist[..]] {
+                for cell in table {
+                    out.push(cell.op);
+                    out.push(cell.bits);
+                    out.extend_from_slice(&cell.val.to_le_bytes());
+                }
+            }
+        }
+        if t.phase >= 4 {
+            return;
+        }
+        assert_eq!(start, end);
+    }
+    panic!("incomplete test request")
+}

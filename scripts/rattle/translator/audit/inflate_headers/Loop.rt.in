@@ -1,0 +1,59 @@
+impl<'a> Header<'a> {
+    #[total]
+    pub fn decode(&mut self, table: &[Code], width: usize) -> Step
+        requires {
+            let s = self.old in let a = s.bit_reader in
+            specs.Ready a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+            × s.have ≤ s.nlen + s.ndist × 257 ≤ s.nlen × s.nlen + s.ndist ≤ 316
+            × length s.lens ≡ 320 × specs.Prefix s.lens s.have
+            × 0 < width × width ≤ 7 × 2 ^ width ≤ length table.now
+            × ((i : ℕ) → i < 2 ^ width →
+                let v = get_or table.now i (record { op = 0; bits = 0; val = 0; }) in
+                0 < v.bits × v.bits ≤ width × v.val ≤ 18)
+        }
+        ensures state {
+            let a = self.old in let b = self.new in let r = b.bit_reader in
+            specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+            × r.bytes ≡ a.bit_reader.bytes × r.end ≡ a.bit_reader.end × a.bit_reader.ptr ≤ r.ptr
+            × a.nlen ≡ b.nlen × a.ndist ≡ b.ndist × a.ncode ≡ b.ncode × length b.lens ≡ 320
+            × a.have ≤ b.have × b.have ≤ a.nlen + a.ndist
+        }
+        ensures remaining {
+            let r = self.old.bit_reader in let s = self.new.bit_reader in
+            specs.Advanced r.bytes.now r.ptr r.bits_used r.bit_buffer s.ptr s.bits_used s.bit_buffer
+        }
+        ensures kept {
+            let a = self.old in let b = self.new in
+            specs.Prefix b.lens b.have × specs.Outside a.lens b.lens a.have b.have
+        }
+        ensures status {
+            let b = self.new in let limit = b.nlen + b.ndist in
+            (result ≡ types.Step.Short → b.have < limit × b.bit_reader.ptr ≡ b.bit_reader.end)
+            × (result ≡ types.Step.More → b.have ≡ limit × 0 < get_or b.lens 256 0)
+            × (b.have ≡ limit → get_or b.lens 256 0 ≡ 0 → result ≡ types.Step.Bad specs.missing_end)
+            × (b.have ≡ limit → 0 < get_or b.lens 256 0 → result ≡ types.Step.More)
+            × ((msg : _) → result ≡ types.Step.Bad msg → b.have < limit → msg ≡ specs.error)
+        }
+        ensures cost {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            let read = r.bits_used + 8 * (s.ptr - r.ptr) in let n = b.have - a.have in
+            s.bits_used ≤ read × n ≤ 138 * (read - s.bits_used)
+            × read ≤ s.bits_used + 14 * (n + 1)
+            × (result ≡ types.Step.Short → read ≤ s.bits_used + 14 * n)
+            × (b.have ≡ b.nlen + b.ndist → read ≤ s.bits_used + 14 * n)
+        }
+    {
+        while self.have < self.nlen + self.ndist {
+            let Some(here) = lookup(&mut self.bit_reader, table, width) else {
+                return Step::Short;
+            };
+            match self.consume(here) {
+                Step::More => (),
+                Step::Short => return Step::Short,
+                Step::Bad(msg) => return Step::Bad(msg),
+            }
+        }
+        // END
+        Step::More
+    }
+}

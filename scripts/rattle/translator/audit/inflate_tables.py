@@ -47,12 +47,12 @@ def machine(program):
             raise ValueError(("review optimized table builder", op))
 
 
-def upstream(harness):
-    suite = harness.with_name("inflate_tables.tests.test-list")
+def upstream(harness, library="inflate_tables"):
+    suite = harness.with_name(library + ".tests.test-list")
     rows = [row.split() for row in suite.read_text().splitlines()]
     names = {"not_enough_errors", "generate_fixed_length_table", "generate_fixed_distance_table"}
     if (len({key for key, _ in rows}) != len(rows)
-            or {name.removeprefix("inflate_tables::inflate::inftrees::test::") for _, name in rows} != names
+            or {name.removeprefix(library + "::inflate::inftrees::test::") for _, name in rows} != names
             or len(rows) != len(names)):
         raise ValueError("changed table test list")
     for _ in range(2):

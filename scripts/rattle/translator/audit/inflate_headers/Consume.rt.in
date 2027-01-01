@@ -1,0 +1,75 @@
+impl<'a> Header<'a> {
+    #[total]
+    pub fn consume(&mut self, here: Code) -> Step
+        requires {
+            let s = self.old in let r = s.bit_reader in
+            specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+            × 0 < here.bits × here.bits ≤ 7 × here.bits ≤ r.bits_used × here.val ≤ 18
+            × s.have < s.nlen + s.ndist × s.nlen + s.ndist ≤ length s.lens
+            × length s.lens ≡ 320
+        }
+        ensures state {
+            let a = self.old in let b = self.new in let r = b.bit_reader in
+            specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+            × r.bytes ≡ a.bit_reader.bytes × r.end ≡ a.bit_reader.end
+            × a.nlen ≡ b.nlen × a.ndist ≡ b.ndist × a.ncode ≡ b.ncode × length b.lens ≡ 320
+            × r.ptr ≤ a.bit_reader.ptr + 1 × a.bit_reader.ptr ≤ r.ptr
+        }
+        ensures stalled {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            let n = here.bits + specs.extra here.val in
+            r.end < r.ptr + specs.needed r.bits_used n →
+                result ≡ types.Step.Short × b.lens ≡ a.lens × b.have ≡ a.have
+                × s.ptr ≡ r.end × s.bits_used ≡ r.bits_used × s.bit_buffer ≡ r.bit_buffer
+        }
+        ensures held {
+            let r = self.old.bit_reader in let s = self.new.bit_reader in
+            let n = s.ptr - r.ptr in
+            s.bit_buffer ≡ specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer n / 2 ^ (r.bits_used + 8 * n - s.bits_used)
+        }
+        ensures read {
+            let r = self.old.bit_reader in let s = self.new.bit_reader in
+            let n = here.bits + specs.extra here.val in let count = specs.needed r.bits_used n in
+            let x = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer count in
+            let removed = specs.used here.val here.bits self.old.have in
+            r.ptr + count ≤ r.end →
+                s.ptr ≡ r.ptr + count × s.bits_used + removed ≡ r.bits_used + 8 * count
+                × s.bit_buffer ≡ x / 2 ^ removed
+        }
+        ensures action {
+            let a = self.old in let b = self.new in let r = a.bit_reader in
+            let n = here.bits + specs.extra here.val in let count = specs.needed r.bits_used n in
+            let x = specs.packed r.bytes.now r.ptr r.bits_used r.bit_buffer count in
+            let k = specs.run here.val here.bits x in
+            let reject = result ≡ types.Step.Bad specs.error × b.lens ≡ a.lens × b.have ≡ a.have in
+            r.ptr + count ≤ r.end →
+                (specs.Missing here.val a.have → reject)
+                × (a.nlen + a.ndist < a.have + k → reject)
+                × ((specs.Missing here.val a.have → ⊥) → a.have + k ≤ a.nlen + a.ndist →
+                    result ≡ types.Step.More × b.have ≡ a.have + k
+                    × specs.Written a.lens b.lens a.have k (specs.fill here.val a.lens a.have))
+        }
+        ensures lengths {
+            let a = self.old in let b = self.new in
+            specs.Outside a.lens b.lens a.have b.have
+            × (specs.Prefix a.lens a.have → specs.Prefix b.lens b.have)
+            × ((msg : _) → result ≡ types.Step.Bad msg → msg ≡ specs.error)
+        }
+        ensures cost {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            let total = r.bits_used + 8 * (s.ptr - r.ptr) in
+            s.bits_used ≤ total × total ≤ s.bits_used + 14
+            × (result ≡ types.Step.Short → total ≡ s.bits_used × b.have ≡ a.have)
+            × (result ≡ types.Step.More → s.bits_used < total × b.have ≤ a.have + 138)
+            × ((msg : _) → result ≡ types.Step.Bad msg → b.have ≡ a.have × s.bits_used < total)
+        }
+        ensures progress {
+            self.old.have ≤ self.new.have × self.new.have ≤ self.old.nlen + self.old.ndist
+            × (result ≡ types.Step.More → self.old.have < self.new.have)
+            × (result ≡ types.Step.Short → self.new.bit_reader.ptr ≡ self.old.bit_reader.end)
+        }
+    {
+        // BODY
+        Step::More
+    }
+}

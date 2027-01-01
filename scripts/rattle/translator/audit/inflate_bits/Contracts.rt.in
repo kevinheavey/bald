@@ -65,10 +65,13 @@
 
 // drop_bits
         requires { n < 64 × n ≤ self.old.bits_used }
-        ensures {
+        ensures value {
             self.new.ptr ≡ self.old.ptr × self.new.end ≡ self.old.end × self.new.bytes ≡ self.old.bytes
             × self.new.bits_used + n ≡ self.old.bits_used
             × self.new.bit_buffer ≡ self.old.bit_buffer / 2 ^ n
+        }
+        ensures clean {
+            self.old.bit_buffer < 2 ^ self.old.bits_used → self.new.bit_buffer < 2 ^ self.new.bits_used
         }
 
 // next_byte_boundary

@@ -1,0 +1,37 @@
+ghost { from Prim.Native.Nat use min };
+
+impl<'a> Header<'a> {
+    #[total]
+    pub fn alphabet(&mut self) -> Step
+        requires {
+            let a = self.old in let r = a.bit_reader in
+            specs.Ready r.bytes.now r.ptr r.end r.bits_used r.bit_buffer
+            × length a.lens ≡ 320 × a.have ≤ a.ncode × a.ncode ≤ 19
+        }
+        ensures state {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            specs.Ready s.bytes.now s.ptr s.end s.bits_used s.bit_buffer
+            × s.bytes ≡ r.bytes × s.end ≡ r.end × a.nlen ≡ b.nlen × a.ndist ≡ b.ndist
+            × a.ncode ≡ b.ncode × length b.lens ≡ 320 × a.have ≤ b.have
+        }
+        ensures read {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            let w = specs.stream r.bytes.now r.ptr r.bits_used r.bit_buffer in
+            let consumed = 3 * (min b.have a.ncode - a.have) in
+            specs.Permuted a.lens b.lens w a.have b.have a.ncode
+            × s.ptr ≡ r.ptr + specs.amount r.ptr r.end r.bits_used consumed
+            × s.bits_used + consumed ≡ r.bits_used + 8 * (s.ptr - r.ptr)
+            × specs.stream s.bytes.now s.ptr s.bits_used s.bit_buffer ≡ w / 2 ^ consumed
+        }
+        ensures outcome {
+            let a = self.old in let b = self.new in let r = a.bit_reader in let s = b.bit_reader in
+            let count = specs.needed r.bits_used (3 * (a.ncode - a.have)) in
+            (r.ptr + count ≤ r.end → result ≡ types.Step.More × b.have ≡ 19)
+            × (r.end < r.ptr + count → result ≡ types.Step.Short × b.have < b.ncode
+                × s.ptr ≡ s.end × s.bits_used < 3)
+        }
+    {
+        // BODY
+        Step::More
+    }
+}

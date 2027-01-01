@@ -1,6 +1,8 @@
 """Common executable and record checks for the codec proof clients."""
+from collections import Counter
 from hashlib import sha256
 import json
+import re
 import subprocess
 
 from measure import digest
@@ -38,6 +40,19 @@ def compare(programs, title, request, check, count):
                      sort_keys=True), flush=True)
 
 
+def rejected(stderr, expected, reason):
+    """Require the right number of occurrences in each affected proof."""
+    actions = failures(stderr) if stderr else {}
+    reasons = (reason,) if isinstance(reason, str) else reason
+    if (not reasons or not all(reasons) or set(actions) != expected or "compiler bug:" in stderr
+            or any(a["errors"] != len(reasons) or a["unresolved_names"] for a in actions.values())):
+        return False
+    blocks = re.split(r"^ERROR: .*?Checking the theorem of \S+ failed: ", stderr, flags=re.M)[1:]
+    counts = Counter(reasons)
+    return (len(blocks) == len(expected)
+            and all(block.count(text) == count for block in blocks for text, count in counts.items()))
+
+
 def verify_pair(root, name, library, machine, mutations):
     """Check a codec client and its test harness with the same proofs.
     Each mutation must fail at its own proof in every affected build.
@@ -67,18 +82,13 @@ def verify_pair(root, name, library, machine, mutations):
             wrong = subprocess.run(cmd, cwd=WORKSPACE, capture_output=True, text=True)
         finally:
             path.write_text(source)
-        actions = failures(wrong.stderr) if wrong.returncode else {}
         crate = file.split("/")[0]
         expected = {f"//{root.name}/{crate}:{crate}"}
         if library == crate:
             expected.add(package_name + ":" + library + ".tests")
         # A changed wire field can invalidate several branches of one
         # contract. Match all diagnostics and reject any extra failure.
-        reasons = (reason,) if isinstance(reason, str) else reason
-        if (not reasons or len(set(reasons)) != len(reasons) or set(actions) != expected
-                or any(a["errors"] != len(reasons) or a["unresolved_names"] for a in actions.values())
-                or any(wrong.stderr.count(r) != len(expected) for r in reasons)
-                or "compiler bug:" in wrong.stderr):
+        if not wrong.returncode or not rejected(wrong.stderr, expected, reason):
             raise RuntimeError(("expected original obligation to reject mutation", reason, wrong.stderr[:3000]))
         print("rejected", file, repr(new), reason, flush=True)
     if build() != good:

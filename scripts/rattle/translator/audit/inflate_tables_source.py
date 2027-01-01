@@ -23,14 +23,18 @@ def additions():
     return {"lib.rs": "pub use self::inflate::inspect;\n", "inflate.rs": (CASE / "inspect.rs").read_text()}
 
 
-def code(src):
+def declarations(src):
     lib = (src / "lib.rs").read_text()
     pos = lib.index("pub(crate) struct Code {")
     limits = section(lib, "pub(crate) const ENOUGH_LENS:", "\n\n")
     fields = lib[lib.rindex("#[derive", 0, pos):lib.index("\n}", pos) + 2]
+    return limits + "\n" + fields
+
+
+def code(src):
     return """#![dialect(Rust)]
 #![targets("x86_64-linux")]
-""" + limits + "\n" + fields + """
+""" + declarations(src) + """
 mod inflate {
     mod inffixed_tbl;
     mod inftrees;
@@ -39,14 +43,18 @@ mod inflate {
 """ + additions()["inflate.rs"] + "}\n" + additions()["lib.rs"]
 
 
-def stage(root, src):
+def files(project, src):
     # Keep both upstream files byte-identical, including all three tests.
     validate(src)
-    project = root / CASE.name
     folder = project / "src/inflate"
     folder.mkdir(parents=True)
     for file in HASHES:
         shutil.copyfile(src / "inflate" / file, folder / file)
+
+
+def stage(root, src):
+    project = root / CASE.name
+    files(project, src)
     (project / "src/lib.rt").write_text(code(src))
     (project / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_library", "rattle_test")\n'

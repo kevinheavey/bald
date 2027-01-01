@@ -1,0 +1,55 @@
+ghost { from native.List use get_elem? };
+
+#[total]
+fn peek(r: &mut BitReader, table: &[Code], width: usize) -> Code
+    requires {
+        0 < width × width ≤ 7 × 2 ^ width ≤ length table.now
+        × ((i : ℕ) → i < 2 ^ width →
+            let v = get_or table.now i (record { op = 0; bits = 0; val = 0; }) in
+            0 < v.bits × v.bits ≤ width × v.val ≤ 18)
+    }
+    ensures fixed { r.old ≡ r.new }
+    ensures found {
+        get_elem? table.now (r.old.bit_buffer % 2 ^ width) ≡ Some result
+        × 0 < result.bits × result.bits ≤ width × result.val ≤ 18
+    }
+{
+    // PEEK
+}
+
+#[total]
+fn lookup(r: &mut BitReader, table: &[Code], width: usize) -> Option<Code>
+    requires {
+        let a = r.old in
+        specs.Ready a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × 0 < width × width ≤ 7 × 2 ^ width ≤ length table.now
+        × ((i : ℕ) → i < 2 ^ width →
+            let v = get_or table.now i (record { op = 0; bits = 0; val = 0; }) in
+            0 < v.bits × v.bits ≤ width × v.val ≤ 18)
+    }
+    ensures state {
+        let a = r.old in let b = r.new in
+        specs.Ready b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr × b.ptr ≤ a.ptr + 1
+        × b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+        × b.bit_buffer ≡ specs.packed a.bytes.now a.ptr a.bits_used a.bit_buffer (b.ptr - a.ptr)
+    }
+    ensures short {
+        let a = r.old in let x = a.bit_buffer % 2 ^ width in
+        let v = get_or table.now x (record { op = 0; bits = 0; val = 0; }) in
+        (result ≡ None → r.new ≡ r.old × a.ptr ≡ a.end × a.bits_used < v.bits)
+        × (a.bits_used < v.bits → a.ptr ≡ a.end → result ≡ None)
+        × (a.bits_used < v.bits → a.ptr < a.end → r.new.ptr ≡ a.ptr + 1)
+        × (v.bits ≤ a.bits_used → r.new ≡ r.old)
+    }
+    ensures found {
+        let b = r.new in
+        let x = b.bit_buffer % 2 ^ width in
+        let v = get_or table.now x (record { op = 0; bits = 0; val = 0; }) in
+        (result ≡ None → ⊥) →
+            result ≡ Some v × v.bits ≤ b.bits_used × 0 < v.bits × v.bits ≤ width × v.val ≤ 18
+    }
+{
+    // LOOKUP
+    Some(here)
+}

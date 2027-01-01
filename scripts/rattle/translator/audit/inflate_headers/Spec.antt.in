@@ -1,0 +1,70 @@
+from native.Bool use eqb, ltb
+from Prim.Native.Nat use min
+from std.Bool use cond
+from std.List use []
+from RattleOwnership.References use RefValue
+
+abbrev pub Ready : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Ready xs p end b h = (p ≤ end) × (end ≡ length xs) × (b ≤ 21) × (h < 2 ^ b)
+
+abbrev pub amount : ℕ → ℕ → ℕ → ℕ → ℕ
+amount p end b n = min (end - p) (needed b n)
+
+abbrev pub error : RefValue (List ℕ)
+error = record { now = 105 ∷ 110 ∷ 118 ∷ 97 ∷ 108 ∷ 105 ∷ 100 ∷ 32 ∷ 98 ∷ 105 ∷ 116 ∷ 32 ∷ 108 ∷ 101 ∷ 110 ∷ 103 ∷ 116 ∷ 104 ∷ 32 ∷ 114 ∷ 101 ∷ 112 ∷ 101 ∷ 97 ∷ 116 ∷ 0 ∷ []; }
+
+abbrev pub extra : ℕ → ℕ
+extra v = cond (ltb v 16) 0 (cond (eqb v 16) 2 (cond (eqb v 17) 3 7))
+
+abbrev pub run : ℕ → ℕ → ℕ → ℕ
+run v b h = cond (ltb v 16) 1 (cond (ltb v 18) 3 11 + h / (2 ^ b) % (2 ^ extra v))
+
+abbrev pub fill : ℕ → List ℕ → ℕ → ℕ
+fill v xs i = cond (ltb v 16) v (cond (eqb v 16) (get_or xs (i - 1) 0) 0)
+
+abbrev pub Written : List ℕ → List ℕ → (i n value : ℕ) → Type 0
+Written xs ys i n value = (length xs ≡ length ys) × ((j : ℕ) → j < length xs →
+    (j < i → get_or ys j 0 ≡ get_or xs j 0)
+    × (i ≤ j → j < i + n → get_or ys j 0 ≡ value)
+    × (i + n ≤ j → get_or ys j 0 ≡ get_or xs j 0))
+
+abbrev pub used : ℕ → ℕ → ℕ → ℕ
+used v b i = b + cond (eqb v 16) (cond (eqb i 0) 0 2) (extra v)
+
+abbrev pub Missing : ℕ → ℕ → Type 0
+Missing v i = v ≡ 16 × i ≡ 0
+
+abbrev pub Prefix : List ℕ → ℕ → Type 0
+Prefix xs i = (j : ℕ) → j < i → get_or xs j 0 ≤ 15
+
+abbrev pub Outside : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Outside xs ys i k = (j : ℕ) → j < length xs →
+    (j < i → get_or ys j 0 ≡ get_or xs j 0)
+    × (k ≤ j → get_or ys j 0 ≡ get_or xs j 0)
+
+abbrev pub missing_end : RefValue (List ℕ)
+missing_end = record { now = 105 ∷ 110 ∷ 118 ∷ 97 ∷ 108 ∷ 105 ∷ 100 ∷ 32 ∷ 99 ∷ 111 ∷ 100 ∷ 101 ∷ 32 ∷ 45 ∷ 45 ∷ 32 ∷ 109 ∷ 105 ∷ 115 ∷ 115 ∷ 105 ∷ 110 ∷ 103 ∷ 32 ∷ 101 ∷ 110 ∷ 100 ∷ 45 ∷ 111 ∷ 102 ∷ 45 ∷ 98 ∷ 108 ∷ 111 ∷ 99 ∷ 107 ∷ 0 ∷ []; }
+
+-- There is no loss or duplication in the unbounded logical suffix.
+abbrev pub Advanced : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Advanced xs p b h q c v =
+    (p ≤ q) × (c ≤ b + 8 * (q - p))
+    × stream xs q c v ≡ stream xs p b h / 2 ^ (b + 8 * (q - p) - c)
+
+abbrev pub counts : RefValue (List ℕ)
+counts = record { now = 116 ∷ 111 ∷ 111 ∷ 32 ∷ 109 ∷ 97 ∷ 110 ∷ 121 ∷ 32 ∷ 108 ∷ 101 ∷ 110 ∷ 103 ∷ 116 ∷ 104 ∷ 32 ∷ 111 ∷ 114 ∷ 32 ∷ 100 ∷ 105 ∷ 115 ∷ 116 ∷ 97 ∷ 110 ∷ 99 ∷ 101 ∷ 32 ∷ 115 ∷ 121 ∷ 109 ∷ 98 ∷ 111 ∷ 108 ∷ 115 ∷ 0 ∷ []; }
+
+-- RFC 1951, section 3.2.7. After 16, 17, 18, 0, the ranks
+-- alternate up and down from the middle, starting at eight.
+abbrev pub rank : ℕ → ℕ
+rank i = cond (ltb i 3) (16 + i)
+    (cond (eqb i 3) 0 (cond (eqb (i % 2) 0) (6 + i / 2) (9 - i / 2)))
+
+abbrev pub Permuted : List ℕ → List ℕ → (word first at ncode : ℕ) → Type 0
+Permuted xs ys w start step n =
+    ((i : ℕ) → i < 19 →
+        let next = get_or ys (rank i) 0 in let prev = get_or xs (rank i) 0 in
+        (i < start → next ≡ prev) × (step ≤ i → next ≡ prev)
+        × (start ≤ i → i < step → i < n → next ≡ w / 2 ^ (3 * (i - start)) % 8)
+        × (n ≤ i → i < step → next ≡ 0))
+    × ((i : ℕ) → 19 ≤ i → i < length xs → get_or ys i 0 ≡ get_or xs i 0)
