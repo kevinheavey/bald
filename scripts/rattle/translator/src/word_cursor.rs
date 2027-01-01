@@ -15,6 +15,7 @@ use std::{
 mod proof;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 const TAG: &str = "word_cursor\t";
 const BYTES: &str = "__bald_cursor_bytes";
@@ -85,7 +86,13 @@ fn function<'a>(file: &'a syn::File, name: &Extent) -> Result<&'a syn::ItemFn> {
     Ok(f)
 }
 
-fn pieces(source: &str, file: &syn::File, step: &Step, out: &mut Vec<Piece>) -> Result<()> {
+fn pieces(
+    source: &str,
+    file: &syn::File,
+    step: &Step,
+    scan: Option<&windows::Scan>,
+    out: &mut Vec<Piece>,
+) -> Result<()> {
     let at = &step.span;
     let text = source.get(at.clone()).context("invalid cursor position")?;
     ensure!(!text.is_empty(), "empty cursor expression");
@@ -127,6 +134,11 @@ fn pieces(source: &str, file: &syn::File, step: &Step, out: &mut Vec<Piece>) -> 
             piece(start..start, format!("{BYTES}, "));
         }
         ("zero", []) => piece(at.clone(), "0usize".into()),
+        ("minimum", []) => {
+            if scan.is_some() {
+                piece(at.clone(), "::core::primitive::usize::min".into());
+            }
+        }
         ("add" | "sub" | "offset", [p, n]) => {
             ensure!(at.start <= p.start && p.end <= n.start && n.end < at.end, "invalid cursor step");
             // A defined pointer step stays within one allocation,
@@ -152,6 +164,9 @@ fn pieces(source: &str, file: &syn::File, step: &Step, out: &mut Vec<Piece>) -> 
         ("word" | "unaligned" | "address" | "read", [p]) => {
             ensure!(at.start <= p.start && p.end <= at.end, "invalid cursor read");
             let (before, after) = match op {
+                "word" if let Some(plan) = scan => (format!("self::{}({BYTES}, ", plan.reader), ")"),
+                "read" if scan.is_some() => (format!("self::{}({BYTES}, ", windows::BYTE), ")"),
+                "address" if scan.is_some_and(|s| s.difference.contains(&at.start)) => (String::new(), ""),
                 // The x86-64 target loads one native word. The exact
                 // byte window also works for the first unaligned word.
                 "word" | "unaligned" => {
@@ -168,12 +183,18 @@ fn pieces(source: &str, file: &syn::File, step: &Step, out: &mut Vec<Piece>) -> 
     Ok(())
 }
 
-fn render(source: &str, steps: &[Step]) -> Result<String> {
+struct Rendered {
+    text: String,
+    scan: Option<windows::Scan>,
+}
+
+fn render(source: &str, steps: &[Step]) -> Result<Rendered> {
     ensure!(!source.contains(BYTES), "reserved byte cursor name");
     let file = syn::parse_file(source)?;
-    let mut parts = vec![];
+    let mut scan = windows::plan(source, &file, steps);
+    let mut parts = scan.as_mut().map(|s| std::mem::take(&mut s.extra)).unwrap_or_default();
     for step in steps {
-        pieces(source, &file, step, &mut parts)?;
+        pieces(source, &file, step, scan.as_ref(), &mut parts)?;
     }
     parts.sort_by_key(|p| (p.span.start, p.span.end, Reverse(p.outer)));
     let mut out = String::new();
@@ -187,7 +208,7 @@ fn render(source: &str, steps: &[Step]) -> Result<String> {
     }
     out.push_str(&source[pos..]);
     syn::parse_file(&out)?;
-    Ok(out)
+    Ok(Rendered { text: out, scan })
 }
 
 pub struct Plan {
@@ -221,8 +242,10 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
     for (path, steps) in selected {
         let source = fs::read_to_string(&path)?;
         let after = render(&source, &steps)?;
-        if let Some(read) = proof::prepare(src, &path, &steps, [&source, &after], id, p, r)? {
+        if let Some(read) = proof::prepare(src, &path, &steps, (&source, &after), id, p, r)? {
             proofs.push(read);
+        } else {
+            ensure!(after.scan.is_none(), "byte search scan has no selected proof input");
         }
         let mut counts = BTreeMap::new();
         let mut functions = BTreeSet::new();
@@ -233,7 +256,7 @@ pub fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, previous: &str
             }
         }
         files.push(json!({"file":path.strip_prefix(src)?, "functions":functions, "operations":counts}));
-        fs::write(path, after)?;
+        fs::write(path, after.text)?;
     }
     for test in [false, true] {
         r.check_lints(id, p, src, test)?;

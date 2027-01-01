@@ -205,6 +205,18 @@ impl<'tcx> Check<'_, 'tcx> {
                     }
                     self.facts.calls.insert((def, f.hir_id));
                     self.facts.edits.push(("call", vec![e.span, args[0].span, callee.ident]));
+                } else if let ty::FnDef(def, _) = *self.ck.expr_ty(f).kind()
+                    && t == self.tcx.types.usize
+                    && args.len() == 2
+                    && args.iter().all(|a| self.ck.expr_ty(a) == t)
+                    && self.tcx.get_diagnostic_item(sym::From).is_some_and(|core| core.krate == def.krate)
+                    && self.tcx.def_path(def).to_string_no_crate_verbose() == "::cmp::min"
+                    && !e.span.from_expansion()
+                    && !f.span.from_expansion()
+                {
+                    // Only a resolved minimum of two native words has
+                    // the same semantics as the direct primitive call.
+                    self.facts.edits.push(("minimum", vec![f.span]));
                 }
             }
             ExprKind::Assign(left, right, _) if self.ck.expr_ty(left).is_raw_ptr() => {
@@ -335,7 +347,10 @@ fn group(tcx: TyCtxt<'_>, parent: DefId, items: &[hir::ItemId]) -> Option<()> {
         if check.failed || !check.allowed.is_empty() {
             return None;
         }
-        let facts = check.facts;
+        let mut facts = check.facts;
+        if !facts.word {
+            facts.edits.retain(|(kind, _)| *kind != "minimum");
+        }
         if facts.edits.is_empty() {
             if f.input.is_some() {
                 continue;

@@ -248,8 +248,8 @@ fn word_search(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Va
     let rows = r.discover(id, p, src)?;
     let edit = crate::word_cursor::apply(src, id, p, r, &rows)?.context("missing inverse byte searches")?.report;
     ensure!(
-        edit["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 3),
-        "expected a native word result and both call obligations"
+        edit["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 10),
+        "expected both exact results and all eight load obligations"
     );
     let ops = &edit["files"][0]["operations"];
     ensure!(

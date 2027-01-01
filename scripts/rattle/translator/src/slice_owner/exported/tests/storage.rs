@@ -297,7 +297,7 @@ fn strict_storage_comparisons() -> Result<()> {
     let (label, edits) = crate::emit::generate(&root, "bstr", &p, &BTreeMap::new(), &subset)?;
     let scalar = edits.iter().find(|e| e["rule"] == "immutable byte cursors").context("missing scalar search")?;
     ensure!(
-        scalar["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 3),
+        scalar["native_reads"][0]["obligations"].as_array().is_some_and(|a| a.len() == 10),
         "missing scalar search claims"
     );
     eprintln!("selected storage library {label}");

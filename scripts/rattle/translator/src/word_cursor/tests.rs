@@ -121,7 +121,6 @@ fn bind_claims_to_the_selected_code() -> Result<()> {
 #[test]
 #[ignore = "requires stock proof and rejection of wrong native load and insufficient length"]
 fn strict_native_value() -> Result<()> {
-    use std::process::Command;
     let tmp = tempfile::tempdir()?;
     let g = graph::Graph::new();
     let r = Resolver::new(&g)?;
@@ -131,8 +130,24 @@ fn strict_native_value() -> Result<()> {
     let edit = edits.iter().find(|e| e["rule"] == "immutable byte cursors").context("missing cursor proof")?;
     let goals = &edit["native_reads"][0]["obligations"];
     assert_eq!(goals, &json!(["native-returns", "sample-native-first-requires"]));
-    let build = |name: &str| Command::new("bazel").current_dir(&root).args(["build", "--jobs=1", name]).output();
-    let out = build(&label)?;
+    strict(
+        &root,
+        &label,
+        &[
+            (
+                "::from_ne_bytes(*__bald_cursor_bytes[position..]",
+                "::from_be_bytes(*__bald_cursor_bytes[position..]",
+                "native-returns",
+            ),
+            ("data.len() < 17", "data.len() < 7", "sample-native-first-requires"),
+        ],
+    )
+}
+
+fn strict(root: &Path, label: &str, invalid: &[(&str, &str, &str)]) -> Result<()> {
+    use std::process::Command;
+    let build = |name: &str| Command::new("bazel").current_dir(root).args(["build", "--jobs=1", name]).output();
+    let out = build(label)?;
     ensure!(out.status.success(), "missing positive proof: {}", String::from_utf8_lossy(&out.stderr));
     let library = root.join("bazel-bin").join(label.trim_start_matches("//")).join("walk");
     ensure!(
@@ -143,16 +158,9 @@ fn strict_native_value() -> Result<()> {
     let original = root.join(label.trim_start_matches("//"));
     let path = "src/lib.rt";
     let base = fs::read_to_string(original.join(path))?;
-    for (from, to, goal) in [
-        (
-            "::from_ne_bytes(*__bald_cursor_bytes[position..]",
-            "::from_be_bytes(*__bald_cursor_bytes[position..]",
-            "native-returns",
-        ),
-        ("data.len() < 17", "data.len() < 7", "sample-native-first-requires"),
-    ] {
+    for &(from, to, goal) in invalid {
         assert_eq!(base.matches(from).count(), 1);
-        let bad = tempfile::Builder::new().prefix("invalid_cursor_").tempdir_in(&root)?;
+        let bad = tempfile::Builder::new().prefix("invalid_cursor_").tempdir_in(root)?;
         let copy = bad.path().join("walk");
         fs::create_dir(&copy)?;
         for name in ["src", "proofs"] {
@@ -171,4 +179,110 @@ fn strict_native_value() -> Result<()> {
         );
     }
     Ok(())
+}
+
+// One aligned word per iteration instead of a pair, no type parameters,
+// no predicate argument and different bindings throughout.
+const SINGLE: &str = r#"
+use core::cmp;
+unsafe fn head(point: *const u8) -> usize {
+    (point as *const usize).read_unaligned()
+}
+fn distance(cursor: *const u8, origin: *const u8) -> usize {
+    (cursor as usize) - (origin as usize)
+}
+unsafe fn rest(lo: *const u8, hi: *const u8, mut it: *const u8) -> Option<usize> {
+    while it < hi {
+        if *it != 0 { return Some(distance(it, lo)); }
+        it = it.add(1);
+    }
+    None
+}
+pub fn nonzero(bytes: &[u8]) -> Option<usize> {
+    let origin = bytes.as_ptr();
+    let limit = cmp::min(8usize, bytes.len());
+    unsafe {
+        let stop = origin.add(bytes.len());
+        if bytes.len() < 8 { return rest(origin, stop, origin); }
+        let initial = head(origin);
+        if initial != 0 { return rest(origin, stop, origin); }
+        let mut at = origin.add(8 - (origin as usize & 7));
+        while limit == 8 && at <= stop.sub(limit) {
+            let actual = *(at as *const usize);
+            if actual != 0 { break; }
+            at = at.add(limit);
+        }
+        rest(origin, stop, at)
+    }
+}
+"#;
+
+#[test]
+fn scan_requires_resolved_minimum_and_exact_distance() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    for (text, active, minimum) in [
+        (SINGLE.to_owned(), true, true),
+        (
+            SINGLE.replace("use core::cmp;", "mod cmp { pub fn min(x: usize, y: usize) -> usize { x.max(y) } }"),
+            false,
+            false,
+        ),
+        (SINGLE.replace(" - (origin as usize)", " ^ (origin as usize)"), false, true),
+        (SINGLE.replace("limit == 8 && at <= stop.sub(limit)", "at < stop"), false, true),
+        (format!("{SINGLE} fn __bald_read_byte() {{}}"), false, true),
+    ] {
+        let p = package(tmp.path(), &text)?;
+        let steps = records(&p.src, &r.discover("walk", &p, &p.src)?)?;
+        let steps = steps.values().next().context("missing byte loop")?;
+        assert_eq!(steps.iter().any(|s| s.op == "minimum"), minimum);
+        let after = render(&text, steps)?;
+        assert_eq!(after.scan.is_some(), active, "{text}");
+        assert_eq!(after.text.contains("self::head("), active);
+        assert_eq!(after.text.contains("::core::primitive::usize::min"), active);
+        assert_eq!(after.text.contains("self::__bald_read_byte"), active);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires stock proof, then failure at an overread and a wrong byte result"]
+fn strict_windows() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let p = package(tmp.path(), SINGLE)?;
+    let (root, _) = crate::staging::workspace()?;
+    let (label, edits) = crate::emit::generate(&root, "walk", &p, &BTreeMap::new(), &r)?;
+    let plan = edits.iter().find(|e| e["rule"] == "immutable byte cursors").context("missing byte proof")?;
+    let read = &plan["native_reads"][0];
+    assert_eq!(read["checked_loops"], json!(["rest", "nonzero"]));
+    assert_eq!(
+        read["obligations"],
+        json!([
+            "head-returns",
+            "nonzero-head-initial-requires",
+            "rest-__bald_read_byte-requires",
+            "nonzero-head-actual-requires",
+            "__bald_read_byte-returns"
+        ])
+    );
+    strict(
+        &root,
+        &label,
+        &[
+            (
+                "self::head(__bald_cursor_bytes, at)",
+                "self::head(__bald_cursor_bytes, at + 1)",
+                "nonzero-head-actual-requires",
+            ),
+            (
+                "self::__bald_read_byte(__bald_cursor_bytes, it)",
+                "self::__bald_read_byte(__bald_cursor_bytes, hi)",
+                "rest-__bald_read_byte-requires",
+            ),
+            ("octets[pos]", "octets[0]", "__bald_read_byte-returns"),
+        ],
+    )
 }
