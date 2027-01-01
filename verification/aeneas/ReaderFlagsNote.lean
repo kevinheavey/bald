@@ -150,7 +150,7 @@ private theorem flag {f : Std.U64} {m : Std.U64} :
   simp only [bne_iff_ne]
   exact not_congr ⟨fun e => by rw [e]; rfl,fun e => UScalar.eq_of_val_eq e⟩
 
-private theorem kind {x : Shdr} :
+private theorem eligible_kind {x : Shdr} :
     (x.sh_type.val == 1 || x.sh_type.val == 7) = true ↔ x.sh_type = 1#u32 ∨ x.sh_type = 7#u32 := by
   simp only [Bool.or_eq_true,beq_iff_eq]
   exact or_congr ⟨fun e => UScalar.eq_of_val_eq e,fun e => by rw [e]; rfl⟩
@@ -161,7 +161,7 @@ private theorem matching {x : Shdr} {tail : Slice Std.U8} :
       text tail.val = CoreLink.letters ".note.GNU-stack" ∧
       (x.sh_flags &&& 2#u64 != 0#u64) = false ∧ (x.sh_flags &&& 2147483648#u64 != 0#u64) = false ∧
       (x.sh_type = 1#u32 ∨ x.sh_type = 7#u32) := by
-  simp only [named,eligible,entry,Bool.and_eq_true,beq_iff_eq,flag,bne_eq_false_iff_eq,kind]
+  simp only [named,eligible,entry,Bool.and_eq_true,beq_iff_eq,flag,bne_eq_false_iff_eq,eligible_kind]
   simp [and_assoc]
 
 

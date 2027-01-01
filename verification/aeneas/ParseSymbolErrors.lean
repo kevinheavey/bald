@@ -184,7 +184,7 @@ theorem ordinary_valid {r : SymbolRules} {i x} (h : SymbolRules.ordinary r i x =
   peel h with b' again
   cases same (bound.symm.trans again)
   have short : x.st_info.val / 16 < 3 := by rw [← binding_ok bound]; exact accepted
-  have within : x.st_shndx.val < r.sections.val := by
+  have section_bound : x.st_shndx.val < r.sections.val := by
     rw [← same cast] at placed
     have : (UScalar.cast .Usize x.st_shndx : Std.Usize).val < r.sections.val := placed
     rwa [UScalar.cast_val_eq,Nat.mod_eq_of_lt (by scalar_tac)] at this

@@ -143,7 +143,7 @@ theorem caller_means (wide : System.Platform.numBits = 64) (par : bald_par.Par) 
   have : QuietContents World := ⟨Sample.quiet_contents.zlib,Sample.quiet_contents.zstd,Sample.quiet_contents.listed,Sample.quiet_contents.text,
     Sample.quiet_contents.workers,Sample.quiet_contents.retain⟩
   have path : src.path = "a.o" := by kernel_rfl
-  have data : src.bytes = first := (show src.bytes = one by kernel_rfl).trans one_is
+  have data : src.bytes = first := (show src.bytes = DriverPositiveExample.PC.one by kernel_rfl).trans one_is
   obtain ⟨raw,_,u,keys,sel,_,ran,_,same⟩ := parsed_means (Model.contracts wide par origin) 0 asked unexcused
     (Array.mem_of_getElem? srcAt) (by rw [data,← one_is,one_size]; decide) (by rw [path,Std.U32.max_eq]; decide +kernel)
     (fun f old => by
@@ -164,7 +164,7 @@ theorem caller_flags (wide : System.Platform.numBits = 64) (par : bald_par.Par) 
   have : QuietContents World := ⟨Sample.quiet_contents.zlib,Sample.quiet_contents.zstd,Sample.quiet_contents.listed,Sample.quiet_contents.text,
     Sample.quiet_contents.workers,Sample.quiet_contents.retain⟩
   have path : src.path = "a.o" := by kernel_rfl
-  have data : src.bytes = first := (show src.bytes = one by kernel_rfl).trans one_is
+  have data : src.bytes = first := (show src.bytes = DriverPositiveExample.PC.one by kernel_rfl).trans one_is
   obtain ⟨index,rows⟩ := Controls.eligible (b := first) (by decide +kernel)
   refine flags_mean (Model.contracts wide par origin) asked unexcused
     (Array.mem_of_getElem? srcAt) (by rw [data,← one_is,one_size]; decide) (by rw [path,Std.U32.max_eq]; decide +kernel)
