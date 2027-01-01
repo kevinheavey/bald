@@ -129,6 +129,7 @@ fn drive(c: &Case, par: &bald_par::Par) -> Reply {
             };
             ok(encoded, 0, 0)
         }
+        17 => parse_object(par, c),
         _ => panic!("unknown operation"),
     }
 }

@@ -11,6 +11,7 @@ import tempfile
 import zlib
 
 import measure
+import section_cases
 import shard_cases as cases
 import shard_encoding
 import shard_release as release
@@ -48,7 +49,7 @@ def compare(work, programs, samples, category):
                                           result.stdout[:256], result.stderr[:1024]))
                     if name != "cargo":
                         peak = case.trace(result.stdout)
-                        if case.jobs == "complete":
+                        if case.jobs in ("complete", "groups"):
                             key = f"{name}/codec-{case.codec}/{case.threads}"
                             peaks[key] = max(peak, peaks.get(key, 0))
                     reply = (folder / "reply.bin").read_bytes()
@@ -62,9 +63,9 @@ def compare(work, programs, samples, category):
                     elif (reply, output) != reference:
                         raise ValueError((case.name, name, "changed result", reply[:300], reference[0][:300],
                                           sha256(output).hexdigest(), sha256(reference[1]).hexdigest()))
-    if category in ("parallel", "encoding"):
+    if category in ("parallel", "encoding", "grouped"):
         for name in ("rattle_unproved", "rust_abi"):
-            for codec in (1, 2):
+            for codec in ((0,) if category == "grouped" else (1, 2)):
                 if peaks.get(f"{name}/codec-{codec}/4", 0) < 2:
                     raise ValueError(("no concurrent worker evidence", name, codec, peaks))
     if not names:
@@ -164,6 +165,10 @@ def run(reports, benchmark=False, gdb=None):
         compare(work, programs, cases.streams(frames), "streams")
         compare(work, programs, cases.sections(frames), "sections")
         compare(work, programs, cases.windows(frames), "windows")
+        compare(work, programs, section_cases.policies(frames), "policies")
+        compare(work, programs, section_cases.errors(), "invalid-objects")
+        compare(work, programs, section_cases.grouped(encoder, work, frames), "grouped")
+        compare(work, programs, section_cases.overlap(frames), "overlap")
         if gdb:
             shard_trace.trace(work, gdb, programs, encoder, frames)
         if benchmark:
@@ -178,8 +183,8 @@ def run(reports, benchmark=False, gdb=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bench", action="store_true", help="also measure complete processes on one, two and four CPUs")
-    parser.add_argument("reports", nargs=7, type=Path,
-                        help="zlib reach, miniz, memchr, libdeflater, zstd-safe, ruzstd and binary-read generation")
+    parser.add_argument("reports", nargs=8, type=Path,
+                        help="zlib reach, miniz, memchr, libdeflater, zstd-safe, ruzstd, binary-read and rustc-hash")
     parser.add_argument("--gdb", metavar="PROGRAM", help="also count optimized calls with GNU gdb")
     opt = parser.parse_args()
     run([p.resolve(strict=True) for p in opt.reports], opt.bench, opt.gdb)

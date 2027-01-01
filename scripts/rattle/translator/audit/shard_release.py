@@ -13,10 +13,11 @@ import memchr_release
 import native_compression
 import native_release
 import ruzstd_release
+import section_source
 import zlib_release
 from measure import digest
 from research import bazel, failures
-from verified import ROOT, TARGET, WORKSPACE, generation, package, report, tree_hash
+from verified import ROOT, TARGET, WORKSPACE, generation, package, report, single_release, tree_hash
 
 CASE = Path(__file__).with_name("shards")
 REPO = ROOT.parents[2]
@@ -27,7 +28,7 @@ ROOTS = ["bald-input-decompress", "bald-input-elf32", "bald-debug-compress"]
 EXTRA = ["bytemuck", "twox-hash", "linux-raw-sys", "nix", "rustix", "bald-par", "rayon"]
 CRATES = [
     "bald_input_decompress", "bald_input_elf32", "bald_input_storage", "bald_error", "bald_debug_compress",
-    "adler2",
+    "adler2", "rustc_hash",
     "bald_elf_abi", "bald_elf_types", "bald_binary_read", "bald_par", "rayon",
     "memchr", "zlib_rs", "zstd_safe", "ruzstd", "libdeflater", "miniz_oxide", "anyhow",
 ]
@@ -90,7 +91,7 @@ def oracle(root, required):
 
 
 def dependencies(reports, required):
-    codec, miniz, memchr, deflate, zstd, ruzstd, records = reports
+    codec, miniz, memchr, deflate, zstd, ruzstd, records, table = reports
     mz, expected, _ = compression.inputs(miniz)
     marker, cpu, marker_unit, _, _ = memchr_release.inputs(memchr)
     frames, _, _, frame_units, detector, _, _ = ruzstd_release.inputs(ruzstd)
@@ -99,6 +100,11 @@ def dependencies(reports, required):
     for name, unit in (expected | frame_units | zlib_release.EXPECTED | {"memchr": marker_unit}).items():
         if {k: required[name][k] for k in unit} != unit:
             raise ValueError(("library differs from application", name))
+    entry, original, expected_hash, _ = single_release(table, "rustc-hash@2.1.3", "rustc_hash", ["default", "std"])
+    if (entry["transformations"] or tree_hash(package(entry["label"], "rustc_hash") / "src") != tree_hash(original)
+            or {k: required["rustc_hash"][k] for k in expected_hash} != expected_hash):
+        raise ValueError("review the section override map")
+    labels["rustc_hash"] = entry["label"]
     if cpu != detector:
         raise ValueError("different CPU providers")
     for path, key in ((deflate, "libdeflater"), (zstd, "zstd_safe")):
@@ -151,7 +157,7 @@ def sources(endian):
         "mod stored {", stored.decode().split("#[cfg(test)]")[0], "}",
         section(files["debug-compress"], "use miniz_oxide::deflate::core::{", "#[cfg(test)]"), "}",
     ])
-    driver = load("drive.rs")
+    driver = load("view.rs") + "\n" + load("drive.rs")
     # In the control, the ELF32 helper calls the real Cargo library.
     original = "\n".join([load("original.rs"), "mod elf32 { use super::{Context, Result};",
                            elf32, "}", body, encoder, driver])
@@ -188,7 +194,8 @@ def sources(endian):
     constants = [line for line in files["elf-types"].splitlines()
                  if line.startswith(("pub const ELFCOMPRESS_", "pub const SHT_NOBITS:", "pub const SHF_COMPRESSED:"))]
     focused = "\n".join([
-        load("main.rt"), load("writer.rs"), load("diagnostic.rs"), *constants, fields, records,
+        section_source.adapter(load("main.rt"), REPO), load("writer.rs"), load("diagnostic.rs"),
+        section_source.parser(REPO, files["elf-types"]), *constants, fields, records,
         "mod elf32 { use super::{bald_binary_read, Context, Result}; use crate as bald_input_decompress;",
         elf32, "}", body, encoder, driver,
     ])
@@ -313,15 +320,15 @@ def client(root, required, labels, focused):
                 [("libdeflater", 15), ("zstd_safe", 57), ("zlib_rs", 14), ("ruzstd", 16)]}
     focus = f"//{root.name}:shards_checked"
     if (any(diagnostic.get(key) != count for key, count in expected.items())
-            or diagnostic.get(focus) != 8 or actions[focus]["unresolved_names"]):
+            or diagnostic.get(focus) != 11 or actions[focus]["unresolved_names"]):
         raise ValueError(("review theorem failures", diagnostic))
     start = check.stderr.index("Checking the theorem of " + focus + " failed:")
-    messages = check.stderr[start:].split("found 8 errors", 1)[0]
+    messages = check.stderr[start:].split("found 11 errors", 1)[0]
     direct = Counter(line for line in messages.splitlines() if line.startswith("error:"))
     if direct != Counter({
-        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 5,
+        "error: no proof can be generated yet for a cast from a number to a pointer, or of a function pointer": 7,
         "error: no proof can be generated yet for a pointer to a function that needs `T` or its bounds to last; "
-        "add a bound like `T: 'static`": 3,
+        "add a bound like `T: 'static`": 4,
     }):
         raise ValueError(("review callback diagnostics", direct))
     print("theorems refused", json.dumps(diagnostic, sort_keys=True), flush=True)

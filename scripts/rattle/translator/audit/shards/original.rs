@@ -98,3 +98,25 @@ fn execute(c: &Case, n: usize, iterations: u8) -> Reply {
     }
     r
 }
+
+use bald_input_decompress::sections;
+
+fn policy(defer: bool, overlap: bool) -> LinkStorage {
+    let storage = LinkStorage::new();
+    storage.set_section_policy(false, defer);
+    storage.set_overlap_debug(overlap);
+    storage
+}
+
+fn paired<T: Send>(par: &Par, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let (a, b) = par.join(|_| job(0), |_| job(1));
+    vec![a, b]
+}
+
+fn with_object<T>(par: &Par, _: &[u8], f: impl FnOnce(&Par) -> T) -> T {
+    f(par)
+}
+
+fn section_causes(error: anyhow::Error) -> Vec<String> {
+    error.chain().map(|e| e.to_string()).collect()
+}

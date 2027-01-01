@@ -4,6 +4,16 @@ unsafe extern "C" {
     fn shards_width() -> usize;
     fn shards_close();
     fn shards_trace(out: *mut usize);
+    fn shards_sections(
+        bounds: *const usize,
+        count: usize,
+        order: *mut usize,
+        capacity: usize,
+        context: usize,
+        job: extern "C" fn(usize, usize) -> u64,
+    ) -> usize;
+    fn shards_pair(context: usize, job: extern "C" fn(usize, usize) -> u64);
+    fn shards_block(enter: bool);
     fn shards_encode(
         src: *const u8,
         len: usize,
@@ -39,7 +49,7 @@ pub fn close_pool() {
 }
 
 pub fn read_trace(output: &mut [usize]) {
-    assert_eq!(output.len(), 5);
+    assert_eq!(output.len(), 11);
     unsafe { shards_trace(output.as_mut_ptr()) }
 }
 
@@ -84,4 +94,25 @@ pub fn encode_shards(
 ) {
     assert!(width > 0);
     unsafe { shards_encode(input.as_ptr(), input.len(), width, context, job) }
+}
+
+pub fn grouped_sections(
+    bounds: &[usize],
+    order: &mut [usize],
+    context: usize,
+    job: extern "C" fn(usize, usize) -> u64,
+) -> usize {
+    assert!(bounds.len().is_multiple_of(2));
+    let count = bounds.len() / 2;
+    let selected = unsafe { shards_sections(bounds.as_ptr(), count, order.as_mut_ptr(), order.len(), context, job) };
+    assert!(selected <= order.len());
+    selected
+}
+
+pub fn read_pair(context: usize, job: extern "C" fn(usize, usize) -> u64) {
+    unsafe { shards_pair(context, job) }
+}
+
+pub fn mark_blocking(enter: bool) {
+    unsafe { shards_block(enter) }
 }

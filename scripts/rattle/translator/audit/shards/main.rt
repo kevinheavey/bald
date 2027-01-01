@@ -11,8 +11,8 @@ mod bald_par {
             crate::Chunks { input: self.source, out, width }
         }
 
-        pub fn into_iter<'b>(&self, pieces: Vec<&'b [u8]>) -> Vec<&'b [u8]> {
-            pieces
+        pub fn into_iter<T: crate::Selection<'a>>(&self, pieces: T) -> T::Iter {
+            pieces.start(self.source)
         }
     }
 }
@@ -20,6 +20,21 @@ mod bald_par {
 mod rayon {
     pub mod prelude {
         pub use crate::{IndexedParallelIterator, ParallelIterator};
+    }
+
+    pub struct BlockingSection;
+
+    impl BlockingSection {
+        pub fn enter() -> Self {
+            crate::mark_blocking(true);
+            Self
+        }
+    }
+
+    impl Drop for BlockingSection {
+        fn drop(&mut self) {
+            crate::mark_blocking(false)
+        }
     }
 
     pub fn current_num_threads() -> usize {
@@ -287,10 +302,146 @@ fn execute(c: &Case, n: usize, iterations: u8) -> Reply {
         drive(c, par)
     });
     if trace {
-        let mut a = [0usize; 5];
+        let mut a = [0usize; 11];
         read_trace(&mut a);
+        if c.op == 17 {
+            println!("{} {} {} {} {} {}", a[5], a[6], a[7], a[8], a[9], a[10]);
+        } else {
+            assert!(a[5..].iter().all(|&x| x == 0));
+        }
         println!("{} {} {} {} {}", a[0], a[1], a[2], a[3], a[4]);
     }
     close_pool();
     answer
+}
+
+// Project just the indexed selection and ordered read operations used by
+// sections::parse_for_link. The native side owns the real iterator and
+// its order. Each selected result, including its contents, stays here.
+use std::ops::Range;
+
+trait Selection<'a> {
+    type Iter;
+    fn start(self, data: &'a [u8]) -> Self::Iter;
+}
+
+impl<'a, 'b> Selection<'a> for Vec<&'b [u8]> {
+    type Iter = Self;
+
+    fn start(self, _: &'a [u8]) -> Self {
+        self
+    }
+}
+
+struct Groups<'a> {
+    source: &'a [u8],
+    ranges: Vec<Range<usize>>,
+}
+
+impl<'a> Selection<'a> for Vec<Range<usize>> {
+    type Iter = Groups<'a>;
+
+    fn start(self, source: &'a [u8]) -> Self::Iter {
+        Groups { source, ranges: self }
+    }
+}
+
+struct Filtered<'a, F> {
+    groups: Groups<'a>,
+    job: F,
+}
+
+impl<'a> Groups<'a> {
+    fn with_max_len(self, n: usize) -> Self {
+        // The native iterator has the same fixed bound.
+        assert_eq!(n, 1);
+        self
+    }
+
+    fn flat_map_iter(self, f: fn(Range<usize>) -> Range<usize>) -> Self {
+        Self { source: self.source, ranges: self.ranges.into_iter().map(f).collect() }
+    }
+
+    fn filter_map_par<T: Send, F>(self, job: F) -> Filtered<'a, F>
+    where
+        F: Fn(&bald_par::Par, usize) -> Option<T> + Send + Sync,
+    {
+        Filtered { groups: self, job }
+    }
+}
+
+struct SelectionJob {
+    environment: usize,
+    apply: fn(usize, usize) -> u64,
+}
+
+extern "C" fn select_index(ctx: usize, index: usize) -> u64 {
+    let work = unsafe { &*(ctx as *const SelectionJob) };
+    (work.apply)(work.environment, index)
+}
+
+struct SelectionBatch<'a, F, T> {
+    source: &'a [u8],
+    job: F,
+    slots: *mut Option<T>,
+    count: usize,
+}
+
+fn apply_index<F, T: Send>(ctx: usize, index: usize) -> u64
+where
+    F: Fn(&bald_par::Par, usize) -> Option<T> + Sync,
+{
+    // The host validates disjoint contiguous ranges starting at zero or
+    // joins exactly two disjoint readers. There is no concurrent read of
+    // the result vector, and the shared closure lives until the join.
+    unsafe {
+        let batch = &*(ctx as *const SelectionBatch<F, T>);
+        assert!(index < batch.count);
+        let slot = &mut *batch.slots.add(index);
+        *slot = (batch.job)(&bald_par::Par { source: batch.source }, index);
+        u64::from(slot.is_some())
+    }
+}
+
+fn select_ordered<F, T: Send>(source: &[u8], bounds: &[usize], job: F) -> Vec<T>
+where
+    F: Fn(&bald_par::Par, usize) -> Option<T> + Sync,
+{
+    // Only the two-reader join has no group boundaries.
+    let count = bounds.last().copied().unwrap_or(2);
+    let mut slots: Vec<_> = (0..count).map(|_| None).collect();
+    let batch = SelectionBatch { source, job, slots: slots.as_mut_ptr(), count };
+    let work = SelectionJob { environment: &batch as *const SelectionBatch<F, T> as usize, apply: apply_index::<F, T> };
+    let ctx = &work as *const SelectionJob as usize;
+    let mut order = vec![0; count];
+    if bounds.is_empty() {
+        read_pair(ctx, select_index);
+        order[1] = 1;
+    } else {
+        let used = grouped_sections(bounds, &mut order, ctx, select_index);
+        order.truncate(used);
+    }
+    let selected = order.into_iter().map(|i| slots[i].take().unwrap()).collect();
+    assert!(slots.iter().all(|s| s.is_none()));
+    selected
+}
+
+impl<F> Filtered<'_, F> {
+    fn collect<T: Send>(self) -> Vec<T>
+    where
+        F: Fn(&bald_par::Par, usize) -> Option<T> + Sync,
+    {
+        let mut bounds = Vec::new();
+        for range in self.groups.ranges {
+            println!("{} {}", range.start, range.end);
+            bounds.push(range.start);
+            bounds.push(range.end);
+        }
+        assert!(!bounds.is_empty());
+        select_ordered(self.groups.source, &bounds, self.job)
+    }
+}
+
+fn paired<T: Send>(par: &bald_par::Par, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    select_ordered(par.source, &[], |_, i| Some(job(i)))
 }
