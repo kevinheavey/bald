@@ -6,6 +6,7 @@
 //! This is the value `bald_layout_assign_locals` assigns to a local of a file
 //! without IFUNCs when no section has relaxation deletions.
 pub mod eager;
+pub mod tables;
 
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_assign_symbols::section_sym_value;

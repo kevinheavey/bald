@@ -10772,6 +10772,7 @@ name = "bald-layout-local-value"
 version = "4.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-assign-symbols",
  "bald-layout-merge-types",

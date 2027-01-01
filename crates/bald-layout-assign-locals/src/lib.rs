@@ -7,6 +7,7 @@ use bald_input_types::symbol_flags::{DISCARDED, MERGE, SMALL_ADDRESS_LIMIT, TLS,
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionId, SymbolId, SymbolValue};
 use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::{prep::GlobalPrep, section_sym_value};
+use bald_layout_local_value::tables::{Deferred, record_capacity, relaxing_machine};
 use bald_layout_local_value::{eager, ordinary_address};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_par::{Par, ParIteratorExt};
@@ -124,14 +125,6 @@ fn lld_labels(context: &FileSymbolContext<'_, '_, '_>, object: FileRef<'_>) -> b
     context.prep.lld && !relaxing_machine(object.e_machine)
 }
 
-/// The machines whose links delete instruction bytes and lay out again
-/// until the deletions settle (RISC-V and LoongArch), and whose objects are
-/// mostly assembler temporaries.
-#[inline]
-fn relaxing_machine(machine: u16) -> bool {
-    machine == bald_elf_types::EM_RISCV || machine == bald_elf_types::EM_LOONGARCH
-}
-
 /// Symbols per run when one file's table is split across workers. Firefox's
 /// Rust library alone held a worker for 10 ms after every other file.
 const SYMBOL_CHUNK: usize = 1 << 15;
@@ -205,14 +198,16 @@ fn build_file_symbols_with_wide<'link, const WIDE: bool>(
     } else {
         1
     };
+    let blanks = (context.lazy_locals && !cfg!(debug_assertions) && !context.deletions.moves_symbols())
+        .then(|| Deferred::new(context.storage, context.files));
     par.iter(context.files)
         .with_min_len(files_per_task)
         .enumerate()
         .map_par(|par, (file_index, object)| {
             if relaxing_machine(object.e_machine) && !context.deletions.is_empty() {
-                build_object_symbols::<true, WIDE>(par, context, file_index, object)
+                build_object_symbols::<true, WIDE>(par, context, file_index, object, blanks)
             } else {
-                build_object_symbols::<false, WIDE>(par, context, file_index, object)
+                build_object_symbols::<false, WIDE>(par, context, file_index, object, blanks)
             }
         })
         .collect()
@@ -496,6 +491,26 @@ fn prefetch_local(object: FileRef<'_>, placements: &[Placement], names: bool, in
 
 const LOCAL_AHEAD: usize = 16;
 
+/// Count from the first record that did not fit. With no placement passed to
+/// drops_temporary this is an upper bound, including any RISC-V anchors.
+fn remaining(context: &FileSymbolContext<'_, '_, '_>, object: FileRef<'_>, symbols: &[Sym]) -> usize {
+    let temporaries = if context.prep.emit_relocs && object.e_machine == bald_elf_types::EM_RISCV {
+        Temporaries::All
+    } else {
+        context.temporaries
+    };
+    let lld = context.prep.lld;
+    let labels = lld_labels(context, object);
+    symbols
+        .iter()
+        .filter(|symbol| {
+            let name = object.sym_name_tail(symbol);
+            name.first().copied().unwrap_or(0) != 0
+                && (!assembler_local(name, labels) || !drops_temporary(temporaries, lld, object, None))
+        })
+        .count()
+}
+
 // Select the existing per-object IFUNC fact before the local-symbol walk.
 #[inline]
 fn build_object_symbols<'a, 'link, const CURSOR: bool, const WIDE: bool>(
@@ -503,14 +518,16 @@ fn build_object_symbols<'a, 'link, const CURSOR: bool, const WIDE: bool>(
     context: &FileSymbolContext<'a, 'link, '_>,
     file_index: usize,
     object: FileRef<'link>,
+    blanks: Option<Deferred<'link>>,
 ) -> FileSymbols<'link> {
     // Untyped references bound to TLS definitions need a check per global;
     // only links whose resolution saw mixed TLS bindings compile it in.
+    let file = (file_index, object);
     match (object.symbol_features.has_ifunc(), context.resolution.mixed_tls) {
-        (true, false) => build_object_symbols_inner::<CURSOR, true, WIDE, false>(par, context, file_index, object),
-        (false, false) => build_object_symbols_inner::<CURSOR, false, WIDE, false>(par, context, file_index, object),
-        (true, true) => build_object_symbols_inner::<CURSOR, true, WIDE, true>(par, context, file_index, object),
-        (false, true) => build_object_symbols_inner::<CURSOR, false, WIDE, true>(par, context, file_index, object),
+        (true, false) => build_object_symbols_inner::<CURSOR, true, WIDE, false>(par, context, file, blanks),
+        (false, false) => build_object_symbols_inner::<CURSOR, false, WIDE, false>(par, context, file, blanks),
+        (true, true) => build_object_symbols_inner::<CURSOR, true, WIDE, true>(par, context, file, blanks),
+        (false, true) => build_object_symbols_inner::<CURSOR, false, WIDE, true>(par, context, file, blanks),
     }
 }
 
@@ -525,8 +542,8 @@ fn build_object_symbols_inner<
 >(
     par: &Par,
     context: &FileSymbolContext<'a, 'link, '_>,
-    file_index: usize,
-    object: FileRef<'link>,
+    (file_index, object): (usize, FileRef<'link>),
+    blanks: Option<Deferred<'link>>,
 ) -> FileSymbols<'link> {
     let placements = &context.layout.sections.placements;
     // ELF32 addresses wrap; ELF64 retains every bit. Select once per file,
@@ -587,11 +604,16 @@ fn build_object_symbols_inner<
             local_indices: if origins && record.is_some() { &[1] } else { &[] },
         };
     }
-    // RISC-V and LoongArch assemblers retain many temporary labels (`.L`,
-    // `L0^A`) that need values but never output symbol records, so start
-    // the record capacity small.
-    let local_record_capacity =
-        if names && relaxing_machine(object.e_machine) { local_capacity.min(64) } else { local_capacity };
+    if !CURSOR && !IFUNCS && let Some(blanks) = blanks
+        && bald_layout_local_value::eligible(object)
+        // MTE descriptors need the winning definitions' values even during planning.
+        && context.layout.dyn_info.as_ref().and_then(|d| d.layout.memtag_globals.as_ref())
+            .is_none_or(|state| !state.tags.has_file(file_index))
+    {
+        let (values, symbol_flags) = blanks.prefix(object.symbols.len());
+        return FileSymbols { values, symbol_flags, local_symbols: &[], local_indices: &[] };
+    }
+    let local_record_capacity = record_capacity(names, object.e_machine, local_capacity);
     let split = !CURSOR && local_capacity >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
@@ -609,21 +631,6 @@ fn build_object_symbols_inner<
             prefetch_local(object, file_placements, names, index);
         }
     };
-    let lazy = context.lazy_locals
-        && !CURSOR
-        && !IFUNCS
-        && !cfg!(debug_assertions)
-        && !context.deletions.moves_symbols()
-        && bald_layout_local_value::eligible(object)
-        // MTE descriptor finalization reads winning tagged definitions' values
-        // even in the otherwise disposable thunk-planning layout.
-        && context
-            .layout
-            .dyn_info
-            .as_ref()
-            .and_then(|dynamic| dynamic.layout.memtag_globals.as_ref())
-            .is_none_or(|state| !state.tags.has_file(file_index));
-    // Lazy planning computes values on demand and leaves all flags zero.
     let file_symbol = || {
         if context.prep.lld || object.symbols[..local_capacity].iter().any(|sym| sym.sym_type() == STT_FILE) {
             return None;
@@ -633,7 +640,7 @@ fn build_object_symbols_inner<
         let file = Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 };
         Some((file, name))
     };
-    if !lazy && split {
+    if split {
         // Collect each run independently, then concatenate in symbol order.
         let mut parts: Vec<_> = par
             .chunks_mut(&mut values[..local_capacity], SYMBOL_CHUNK)
@@ -695,7 +702,7 @@ fn build_object_symbols_inner<
                 slots.copy_from_slice(&indices);
             });
         }
-    } else if !lazy {
+    } else {
         let mut ordinary_section = None;
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
@@ -706,28 +713,8 @@ fn build_object_symbols_inner<
                 return;
             };
             if local_count == local_symbols.len() {
-                // This is needed only once: the exact remaining-name upper
-                // bound includes this symbol and every later possible
-                // emitted local.
-                let remaining = object.symbols[index..local_capacity]
-                    .iter()
-                    .filter(|symbol| {
-                        let name = object.sym_name_tail(symbol);
-                        name.first().copied().unwrap_or(0) != 0
-                            && (!assembler_local(name, lld_labels(context, object))
-                                || !drops_temporary(
-                                    if context.prep.emit_relocs && object.e_machine == bald_elf_types::EM_RISCV {
-                                        Temporaries::All
-                                    } else {
-                                        context.temporaries
-                                    },
-                                    context.prep.lld,
-                                    object,
-                                    None,
-                                ))
-                    })
-                    .count();
-                let capacity = local_count + remaining;
+                let tail = &object.symbols[index..local_capacity];
+                let capacity = local_count + remaining(context, object, tail);
                 context.storage.with_arena(|arena| {
                     let grown = arena.slice_uninit::<(Sym, &'link [u8])>(capacity);
                     grown[..local_count].copy_from_slice(&local_symbols[..local_count]);
@@ -764,28 +751,26 @@ fn build_object_symbols_inner<
         }
     };
     (0..AHEAD).for_each(prefetch_global);
-    if !lazy {
-        let prefetch = |offset| prefetch_global(offset + AHEAD);
-        if file_globals.len() >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1 {
-            // Global IDs start at the first global. Section and discard
-            // lookups still use the symbol's absolute index in the file.
-            par.chunks_mut(&mut values[local_capacity..], SYMBOL_CHUNK)
-                .zip_eq(par.chunks_mut(&mut symbol_flags[local_capacity..], SYMBOL_CHUNK))
-                .enumerate()
-                .for_each(|(run, (values, flags))| {
-                    let base = run * SYMBOL_CHUNK;
-                    let first = local_capacity + base;
-                    let symbols = &object.symbols[first..first + values.len()];
-                    fill_globals(symbols, 0, values, flags, |offset, index, ty| {
-                        prefetch(base + offset);
-                        let id = file_globals[base + offset];
-                        file_slot::<WIDE, MIXED_TLS>(object, context, file_index, id, first + index, ty)
-                    });
+    let prefetch = |offset| prefetch_global(offset + AHEAD);
+    if file_globals.len() >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1 {
+        // Global IDs start at the first global. Section and discard
+        // lookups still use the symbol's absolute index in the file.
+        par.chunks_mut(&mut values[local_capacity..], SYMBOL_CHUNK)
+            .zip_eq(par.chunks_mut(&mut symbol_flags[local_capacity..], SYMBOL_CHUNK))
+            .enumerate()
+            .for_each(|(run, (values, flags))| {
+                let base = run * SYMBOL_CHUNK;
+                let first = local_capacity + base;
+                let symbols = &object.symbols[first..first + values.len()];
+                fill_globals(symbols, 0, values, flags, |offset, index, ty| {
+                    prefetch(base + offset);
+                    let id = file_globals[base + offset];
+                    file_slot::<WIDE, MIXED_TLS>(object, context, file_index, id, first + index, ty)
                 });
-        } else {
-            let file = (file_index, object);
-            assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
-        }
+            });
+    } else {
+        let file = (file_index, object);
+        assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
     }
     // SAFETY: only the initialized prefix below local_count is exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };

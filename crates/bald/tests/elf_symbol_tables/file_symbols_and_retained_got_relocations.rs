@@ -110,3 +110,34 @@ fn retained_got_relocations_describe_the_relaxed_instruction_and_addend() {
         }
     }
 }
+
+#[test]
+fn growing_local_records_keeps_relocation_targets_in_input_order() {
+    use std::fmt::Write as _;
+
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut assembly = String::from(".file \"locals.c\"\n.text\n.globl _start\n_start: ret\n.data\n");
+    for i in 0..96 {
+        writeln!(assembly, ".type item{i},@object\nitem{i}: .quad {i}").unwrap();
+    }
+    for i in 0..96 {
+        writeln!(assembly, ".reloc .,R_X86_64_64,item{i}\n.quad 0").unwrap();
+    }
+    let object = t.object("locals.s", &assembly);
+    let image = t.path("image");
+    bald_ld()
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "--emit-relocs"])
+        .arg(&object)
+        .arg("-o")
+        .arg(&image)
+        .checked_output();
+    let records = readelf_stdout(&["-rW"], &image);
+    let targets: Vec<_> = records
+        .lines()
+        .filter(|line| line.contains("R_X86_64_64"))
+        .map(|line| line.split_whitespace().nth(4).unwrap())
+        .collect();
+    let expected: Vec<_> = (0..96).map(|i| format!("item{i}")).collect();
+    assert_eq!(targets, expected, "{records}");
+}
