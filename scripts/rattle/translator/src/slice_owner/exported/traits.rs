@@ -164,7 +164,36 @@ pub(super) fn convert(
             } else {
                 copies.extend([&unique, &owned]);
             }
-            if !matches!(arg,Type::Path(p) if p.path.is_ident("usize")) {
+            if matches!(arg,Type::Path(p) if p.path.is_ident("usize")) {
+                let method = match (mutable, item.items.as_slice()) {
+                    (false, [ImplItem::Type(ty), ImplItem::Fn(m)])
+                        if ty.ident == "Output" && tokens(part(text, &ty.ty))? == tokens("u8")? =>
+                    {
+                        m
+                    }
+                    (true, [ImplItem::Fn(m)]) => m,
+                    _ => bail!("unsupported byte subscript"),
+                };
+                let Some(syn::FnArg::Typed(input)) = method.sig.inputs.get(1) else { bail!("missing scalar index") };
+                let syn::Pat::Ident(binding) = &*input.pat else { bail!("indirect scalar index") };
+                let idx = &binding.ident;
+                let body = part(text, &method.block);
+                let (target, mode, expected) = if mutable {
+                    ("__bald_element_mut", "mut ", format!("{{ &mut self.{}[{idx}] }}", f.field))
+                } else {
+                    ("__bald_element", "", format!("{{ &self.{}()[{idx}] }}", f.access))
+                };
+                ensure!(tokens(body)? == tokens(&expected)?, "non-forwarding scalar index");
+                let receiver = f.view(mutable, "'__bald");
+                projection = format!(
+                    "
+impl<'__bald> {receiver} {{
+    #[doc(hidden)] #[inline]
+    pub fn {target}(self, {idx}: usize) -> &'__bald {mode}u8 {body}
+}}
+"
+                );
+            } else {
                 let Type::Path(p) = arg else { bail!("unsupported byte range index") };
                 let which = p.path.segments.last().unwrap().ident.to_string();
                 ensure!(

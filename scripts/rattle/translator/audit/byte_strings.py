@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -15,7 +16,7 @@ from verified import ROOT, TARGET, WORKSPACE, completed, package, tree_hash
 
 REQUEST = "bstr@1.13.1"
 DIRECT = ("byte_strings", "byte_owners", "byte_transfers", "byte_comparisons", "byte_ranges",
-          "byte_records", "byte_inputs", "byte_arguments")
+          "byte_records", "byte_inputs", "byte_arguments", "byte_index_calls")
 RUST_TEST = "slice_owner::exported::tests::differential::byte_overlay_vs_original_rust"
 
 
@@ -254,6 +255,20 @@ def execute(path, expected, case):
             if actual != want:
                 offset = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
                 raise ValueError(f"{case} {stream} differs at byte {offset} ({len(actual)} vs {len(want)})")
+    if case == "byte_index_calls":
+        # The Rust control checks exact unwind payloads. Rattle aborts
+        # instead, so require a reported panic and its abort signal.
+        for index in range(10):
+            previous = None
+            for _ in range(2):
+                with tempfile.TemporaryDirectory() as work:
+                    r = subprocess.run([path, str(index)], cwd=work, capture_output=True, timeout=30)
+                    if (r.returncode not in (-signal.SIGILL, -signal.SIGABRT) or r.stdout
+                            or not r.stderr.startswith(b"panicked")
+                            or (previous is not None and previous != (r.returncode, r.stderr))):
+                        raise ValueError(f"review byte bounds case {index}: {r.returncode} {r.stderr!r}")
+                    previous = r.returncode, r.stderr
+        print(json.dumps(dict(case=case, expected_aborts=10, repetitions=2)), flush=True)
 
 
 def compare(path, requested):

@@ -32,6 +32,7 @@ struct File {
     bytes: BTreeMap<Span, (String, bool)>,
     arguments: BTreeMap<Span, String>,
     indexing: BTreeMap<Span, String>,
+    explicit: BTreeMap<Span, (String, bool)>,
     projections: BTreeMap<Span, String>,
     cow: BTreeSet<Span>,
 }
@@ -114,6 +115,7 @@ impl Plan {
                     f.cow.insert(span);
                 }
                 ("index", [callee]) => record(&mut f.indexing, span, callee.to_string())?,
+                ("index_call", [mode, scalar]) => record(&mut f.explicit, span, (mode.to_string(), scalar.parse()?))?,
                 ("project", [kind]) => record(&mut f.projections, span, kind.to_string())?,
                 ("wrapper", ["owned" | "cow"]) => record(&mut f.wrappers, span, extra[0].to_string())?,
                 ("wrapper", _) => bail!("unsupported byte wrapper"),
@@ -180,6 +182,62 @@ impl Consumer<'_> {
         format!("{}{mode}{}", self.prefix, self.name)
     }
 
+    // Only replace the callee and delimiters. Evaluate the receiver and
+    // index expressions once, in their original order, including nested
+    // edits. UFCS and method syntax have the same resolved standard trait.
+    fn explicit_index(&mut self, e: &Expr, mode: &str, scalar: bool) -> Option<()> {
+        let pos = coords(e);
+        let (unique, open, close) = match mode {
+            "shared" => (false, "", ""),
+            "transfer" => (true, "", ""),
+            "freeze" => (false, "(", ").__bald_freeze()"),
+            "shared_loan" => (false, "(", ").__bald_shared()"),
+            "unique_loan" => (true, "(", ").__bald_unique()"),
+            _ => return None,
+        };
+        let (kind, method) = match (unique, scalar) {
+            (false, false) => ("Slice", "index"),
+            (true, false) => ("SliceMut", "index_mut"),
+            (false, true) => ("Shared", "__bald_element"),
+            (true, true) => ("Unique", "__bald_element_mut"),
+        };
+        let target = format!("{}::{method}", self.carrier(kind));
+        let (receiver, index) = match e {
+            Expr::Call(c) if c.args.len() == 2 => {
+                let Expr::Path(p) = &*c.func else { return None };
+                if let Some(q) = &p.qself {
+                    self.file.types.remove(&coords(&*q.ty));
+                }
+                self.changes.set(&*c.func, target);
+                let (lo, hi) = coords(&c.args[0]);
+                self.changes.0.push((lo..lo, open.into()));
+                self.changes.0.push((hi..hi, close.into()));
+                (&c.args[0], &c.args[1])
+            }
+            Expr::MethodCall(m) if m.args.len() == 1 && m.turbofish.is_none() => {
+                let (lo, hi) = coords(&*m.receiver);
+                self.changes.0.push((pos.0..lo, format!("{target}({open}")));
+                self.changes.0.push((hi..m.paren_token.span.open().byte_range().end, format!("{close}, ")));
+                (&*m.receiver, &m.args[0])
+            }
+            Expr::Reference(r) if scalar && r.mutability.is_some() == unique => {
+                let Expr::Index(i) = &*r.expr else { return None };
+                self.changes.0.push((pos.0..coords(&*i.expr).0, format!("{target}({open}")));
+                self.changes.0.push((i.bracket_token.span.open().byte_range(), format!("{close}, ")));
+                self.changes.0.push((i.bracket_token.span.close().byte_range(), ")".into()));
+                (&*i.expr, &*i.index)
+            }
+            _ => return None,
+        };
+        if self.file.dereferences.remove(&pos) {
+            self.changes.0.push((pos.1..pos.1, ".__bald_as_ref()".into()));
+        }
+        self.file.explicit.remove(&pos);
+        self.visit_expr(receiver);
+        self.visit_expr(index);
+        Some(())
+    }
+
     // Keep the two operand subtrees in place. An index expression can
     // itself contain a translated length query or another projection.
     fn range(&mut self, start: usize, i: &syn::ExprIndex, call: RangeCall) {
@@ -202,6 +260,7 @@ impl Consumer<'_> {
     }
 
     fn finish(mut self) -> Result<String> {
+        ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
         ensure!(self.file.wrappers.is_empty(), "unhandled byte wrapper");
@@ -334,6 +393,28 @@ impl Consumer<'_> {
 }
 
 impl<'ast> Visit<'ast> for Consumer<'_> {
+    fn visit_expr(&mut self, e: &'ast Expr) {
+        if let Some((mode, scalar)) = self.file.explicit.get(&coords(e)).cloned()
+            && self.explicit_index(e, &mode, scalar).is_some()
+        {
+            return;
+        }
+        syn::visit::visit_expr(self, e)
+    }
+
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        // Argument tokens of assertions and formatting macros can be
+        // ordinary expressions. As elsewhere, only rustc-confirmed spans
+        // in the caller's source can authorize a change.
+        use syn::parse::Parser;
+        let parse = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated;
+        if let Ok(args) = parse.parse2(m.tokens.clone()) {
+            for arg in &args {
+                self.visit_expr(arg);
+            }
+        }
+    }
+
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
         if self.file.projections.get(&coords(path)).is_some_and(|op| op == "to_owned")
             && let Some(q) = &path.qself

@@ -100,6 +100,13 @@ struct Calls<'a, 'tcx> {
     ck: &'tcx ty::TypeckResults<'tcx>,
 }
 
+struct IndexUse {
+    family: DefId,
+    receiver: hir::HirId,
+    mode: &'static str,
+    scalar: bool,
+}
+
 impl<'tcx> Calls<'_, 'tcx> {
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
@@ -203,14 +210,62 @@ impl<'tcx> Calls<'_, 'tcx> {
         matches!(parent.kind, ExprKind::AddrOf(hir::BorrowKind::Ref, _, _)) && self.returned(parent)
     }
 
+    // A range returns another view, whereas a scalar subscript returns
+    // a reference to the byte itself. Both can outlive the binding that
+    // holds the carrier. Require the original standard trait and Self.
+    fn index_use(&self, e: &'tcx hir::Expr<'tcx>) -> Option<IndexUse> {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let ty::Ref(_, result, access) = *ck.expr_ty(e).kind() else { return None };
+        let scalar = result == tcx.types.u8;
+        let (id, receiver, self_ty) = match e.kind {
+            ExprKind::Call(f, [receiver, _]) if let ty::FnDef(d, args) = *ck.expr_ty(f).kind() => {
+                (d, receiver, args.skip_binder().types().next()?)
+            }
+            ExprKind::MethodCall(_, receiver, [_], _) => {
+                (ck.type_dependent_def_id(e.hir_id)?, receiver, ck.node_args(e.hir_id).types().next()?)
+            }
+            ExprKind::AddrOf(hir::BorrowKind::Ref, _, place)
+                if scalar
+                    && self.returned(e)
+                    && let ExprKind::Index(receiver, ..) = place.kind =>
+            {
+                (ck.type_dependent_def_id(place.hir_id)?, receiver, ck.node_args(place.hir_id).types().next()?)
+            }
+            _ => return None,
+        };
+        let family = self.uses.view(self_ty)?;
+        let ty::Ref(_, view, borrow) = *ck.expr_ty(receiver).kind() else { return None };
+        if view != self_ty || (!scalar && result != self_ty) {
+            return None;
+        }
+        let mutable = access.is_mut();
+        let expected = if mutable { "core::ops::index::IndexMut::index_mut" } else { "core::ops::index::Index::index" };
+        if path(tcx, id) != expected {
+            return None;
+        }
+        let mode = match (borrow.is_mut(), mutable, self.returned(e)) {
+            (false, false, _) => "shared",
+            (true, false, true) => "freeze",
+            (true, true, true) => "transfer",
+            (true, true, false) => "unique_loan",
+            (true, false, false) => "shared_loan",
+            _ => return None,
+        };
+        Some(IndexUse { family, receiver: receiver.hir_id, mode, scalar })
+    }
+
     fn transferred(&self, e: &'tcx hir::Expr<'tcx>) -> bool {
         // No fresh mutable binding is needed to move the unique carrier.
         if self.returned(e) {
             return true;
         }
         let hir::Node::Expr(parent) = self.uses.tcx.parent_hir_node(e.hir_id) else { return false };
+        if self.index_use(parent).is_some_and(|u| u.receiver == e.hir_id && self.returned(parent)) {
+            return true;
+        }
         matches!(parent.kind, ExprKind::Index(receiver, ..) if receiver.hir_id == e.hir_id)
-            && self.uses.view(self.ck.expr_ty(parent)).is_some()
+            && (self.uses.view(self.ck.expr_ty(parent)).is_some() || self.ck.expr_ty(parent) == self.uses.tcx.types.u8)
             && self.returned_range(parent)
     }
 
@@ -288,6 +343,16 @@ impl<'tcx> Calls<'_, 'tcx> {
     fn projections(&self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
+        if let Some(index) = self.index_use(e) {
+            println!(
+                "index_call\t{}\t{}\t{}\t{}\t{}",
+                path(tcx, index.family),
+                location(tcx, e.span),
+                location(tcx, e.span.shrink_to_hi()),
+                index.mode,
+                index.scalar
+            );
+        }
         let emit = |id, site: &hir::Expr<'_>, kind: &str| {
             println!(
                 "project\t{}\t{}\t{}\t{kind}",
@@ -389,6 +454,7 @@ impl<'tcx> Calls<'_, 'tcx> {
             && let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id)
             && let ExprKind::Call(_, args) | ExprKind::MethodCall(_, _, args, _) = parent.kind
             && args.iter().any(|arg| arg.hir_id == e.hir_id)
+            && !self.index_use(parent).is_some_and(|u| u.receiver == e.hir_id)
         {
             emit(id, e, if mutability == hir::Mutability::Mut { "unique" } else { "shared" });
         }

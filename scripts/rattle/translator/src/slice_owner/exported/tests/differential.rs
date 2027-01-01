@@ -15,6 +15,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
     ("byte_arguments", &["bstr"], 320),
+    ("byte_index_calls", &["bstr"], 256),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     (
@@ -75,6 +76,29 @@ fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, reso
     );
     ensure!(Command::new(&executable).output()? == out, "unstable byte fixture {}", source.display());
     Ok(out)
+}
+
+// The location points at a different file after projection. Require
+// the panic payload (including the offending index) and exit code.
+fn bounds_failures(dir: &Path) -> Result<Vec<String>> {
+    (0..10)
+        .map(|i| {
+            let run = || Command::new(dir.join("fixture")).arg(i.to_string()).env("RUST_BACKTRACE", "0").output();
+            let out = run()?;
+            ensure!(out.status.code() == Some(101) && out.stdout.is_empty() && out == run()?, "bounds case {i}");
+            let message = String::from_utf8(out.stderr)?;
+            let mut lines = message.trim_start().lines();
+            ensure!(lines.next().is_some_and(|s| s.contains("panicked at ")), "not a panic: {message}");
+            let payload = lines.next().context("missing bounds failure")?;
+            ensure!(
+                ["index out of bounds", "range end", "range start", "slice index"]
+                    .iter()
+                    .any(|s| payload.starts_with(s)),
+                "unexpected panic {message}"
+            );
+            Ok(payload.to_owned())
+        })
+        .collect()
 }
 
 fn units(graph: &Graph) -> Result<Value> {
@@ -300,6 +324,9 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
         let args = externs(&original, libs);
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
         let after = check_case(&projected, libs, &client, &graph, &r)?;
+        if fixture == "byte_index_calls" {
+            assert_eq!(bounds_failures(&original)?, bounds_failures(&projected)?);
+        }
         ensure!(
             before == after,
             "{fixture} differs at byte {:?}",

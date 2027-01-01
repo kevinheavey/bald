@@ -229,6 +229,17 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
     reject(
         API,
+        &format!(
+            "{BUFFER}\nimpl std::ops::Index<usize> for Packet {{
+            type Output=u8;
+            fn index(&self, i:usize)->&u8 {{ &self.raw()[i+1] }}
+        }}"
+        ),
+        COMPARE,
+        "non-forwarding scalar index",
+    )?;
+    reject(
+        API,
         &format!("{BUFFER}{}", INPUT.replace("self.raw()", "&self.raw()[1..]")),
         COMPARE,
         "non-forwarding slice accessor",
