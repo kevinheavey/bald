@@ -355,6 +355,12 @@ This changes the public generic signature. The supported calls infer the paramet
 
 The [compiler adapter](compiler/borrowed.rs) and [source pass](src/borrowed.rs) handle a shared reference to a private, transparent tuple struct with one unsized integral slice field. The generated struct holds a borrowed slice and carries its lifetime. Converting the old constructor to a tuple constructor reuses the existing borrow. This preserves the nominal type and requires no allocation. The pass checks the Rust reference and value layouts, including the ABI representation, and checks the expansion count of edited type fragments. It compares resolved calls, field uses and source observations under the library and test configurations. Foreign signatures, escaping field uses and incompatible type or macro contexts require separate support. Caller obligations on the original data still apply.
 
+## Public transparent slice views
+
+For a public, transparent record with one private unsized integer slice, the [view pass](src/named_view.rs) can represent a shared reference as a lifetime-bearing value. The value stores the same borrowed slice. It introduces no allocation or copy of its elements. The [compiler checks](compiler/named_view.rs) identify the original slice conversion, representation, field accesses and delegated operations in both Rust builds. Where the source relies on a reference comparison, the pass checks the original comparison method before adding a forwarding implementation. The Rust comparison uses a local witness for the target's `DerefUnsized` trait.
+
+This changes the public Rust type. Each [consumer](src/resolve/named_view.rs) needs the checked metadata for that exact translation, including through renamed and transitive dependencies. A client that needs a different qualified Rust MIR still fails. Existing preconditions on unchecked constructors still apply. The [linked test](src/named_view/tests.rs) checks that a view and an independent caller see the same storage.
+
 ## Concrete mutable slice calls
 
 Rattle can represent a mutable slice argument even when the inferred Rust parameter `T = [u8]` of `&mut T` is rejected. The [Rust observer](compiler/slice_calls.rs) identifies direct calls to a local function or inherent method with just one type parameter, including the implicit parameter of `impl Trait`. The [specialization pass](src/slice_calls.rs) keeps the generic definition, adds a private copy for each qualifying integral slice and redirects only the confirmed calls. The copy can qualify parameter methods through the original trait to prevent an inherent slice method from taking precedence. It adds no trait implementation.
@@ -489,6 +495,12 @@ compare [resolved locations](src/script/locations.rs) on the original
 and staged Rust source. It checks both build configurations. Tracked
 declarations must stay intact and at the same position. A moved call
 through an alias also fails, even if only tests contain the call.
+
+## Ordering inherited bounds and qualifying methods
+
+Two direct supertraits can inherit the same associated type while only one fixes its value. The [compiler adapter](compiler/precedence.rs) identifies a local path with that equality. The [translation](src/precedence.rs) can put that path first by exchanging two plain supertrait names. This preserves the set of bounds. It provides no guarantee about trait object layout across builds or languages.
+
+A blanket implementation can also introduce a method with the same name as the intended operation. For a simple call on a named local, the adapter checks which trait rustc selected and whether the receiver adjustment is a single mutable borrow. The [source edit](src/precedence/edit.rs) names the selected trait method and passes the borrow explicitly. Both passes recheck the equalities, method identities and tracked inputs in library and test mode. Qualified Rust MIR must agree at optimization level two with inlining disabled. A [linked client](src/precedence/tests.rs) exercises both namesakes with different results.
 
 ## Equalities for fixed array storage
 
@@ -719,6 +731,8 @@ The [dependency pass](src/aliases.rs) keeps Cargo’s local crate name on each e
 
 The [compiler check](compiler/aliases.rs) compares module membership throughout the crate, including names imported into nested modules. Both library and test builds must keep their input sets, expanded tokens after reversing just those declarations, and fully qualified Rust MIR. The [tests](src/aliases/tests.rs) exercise absolute and nested paths, a downstream caller, and a dependency selected by the workspace lockfile.
 
+The dependency checks use the translated Rust metadata already selected for the caller. This matters when a renamed dependency supplies a generated slice-indexing operation. Reopening its original metadata would hide that operation from the final namespace and MIR checks.
+
 The [attribute pass](src/emit/attributes.rs) masks an inner `crate_name` literal only if it names the selected Cargo unit. The [macro pass](src/emit/disabled.rs) considers attributed `NAME;` entries and inline modules containing a union in item macro arguments. It examines active source files and asks rustc to evaluate each configuration in both library and test mode. Entries enabled in either build stay in the source. This handles cases where Rattle parses a platform-specific fragment before filtering it.
 
 Both comparisons check the expanded tokens, including literal contents, and Rust MIR. Some macro repetitions leave empty statements when Rust drops the entry. If and only if removing parsed `;` or `{;};` statements from the original expansion accounts for the whole difference, the pass compares MIR with level 1 optimizations to let rustc remove unit temporaries. Otherwise it compares unoptimized MIR. `checked crate attributes` records edit locations, source hashes, predicates, counts of empty statements, MIR levels and digests. Source observed by `stringify!` or `include_str!` can make the check fail. The generated copy keeps its coordinates for ASCII edits.
@@ -787,6 +801,8 @@ For a workspace test helper that passes a regular dependency's type across a cra
 
 If a helper would use a smaller feature set for a shared library, the [workspace check](src/test_scope/dev/unified.rs) asks Cargo to reproduce the application's selection. When workspace unification widens unrelated inputs, the translator can request only the missing features of a direct dependency. Each requested feature must also appear in the workspace graph. The resulting graph must match the isolated graph except for the exact application features on the shared library and its own build script. All profiles, edges and other units must agree. The original and accepted graphs must compile in separate directories. A shared build script must reproduce the application's target configuration, environment and output files. The plan records the selection method, features and metadata hashes under `workspace_unification`. Only the supplemental test build uses these requests.
 
+A package can run a build script for the host and again for the target. The [script check](src/test_scope/dev/unified/scripts.rs) matches the private Cargo output directories to the unit graph. It requires one target result and accounts for every host result separately. Changing target features can reorder the compiled scripts in Cargo's table. The checker accepts a permutation only when the complete units match unambiguously within the same package and every edge still selects the same script. The [tests](src/test_scope/dev/unified/tests.rs) cover distinct host features, reordered events, missing outputs, stale directives and changed dependencies.
+
 The [feature selection check](src/test_scope/dev/unified/selection.rs) can also request missing features through one existing local test helper. The helper must directly depend on every changed library. Cargo checks the consumer and helper by full package ID. The only additional roots can be the existing helper and a single test unit identical to it in Cargo's unit graph. The checker predicts and compares every reindexed edge and both compiler events. A new dev dependency of the helper stops the translation.
 
 ## Native C declarations
@@ -794,6 +810,8 @@ The [feature selection check](src/test_scope/dev/unified/selection.rs) can also 
 The generated linker units still call the selected host functions. If an external provider cannot be translated, the [compiler adapter](compiler/bindings.rs) identifies the foreign items used directly by each consumer in its normal and test builds. The [binding pass](src/bindings.rs) generates only the required subset. For an ordinary Rust function the provider must also supply its implementation. It checks the proposed dependency separately for each consumer, repeats the check for the union and requires matching qualified Rust MIR and resolved items. No package name enables a substitution. An unhandled provider or consumer remains blocked.
 
 The plan, coverage and probe reports distinguish `native declarations`, `partial bindings` with translated Rust bodies or packed field access, and libraries that passed MIR. Neither type of binding counts as a whole library. Read `foreign-bindings.json` in the generated package for the selected consumers, input digests, scalar declarations, defining modules, GNU symbol versions and data layout. The [ELF check](src/bindings/elf.rs) uses the host C compiler's `libc.so.6`. Names and versions alone cannot establish a correct calling convention or foreign contract. The [integration measurements](../../../clanker-docs/rattle-integration.md#calling-the-gnu-c-library) check specific signatures against C headers and run the original Cargo library, a Rust control with the generated declarations, and a separately marked unproved Rattle client.
+
+The provider report records unsuccessful direct and forwarded requests separately in `direct_refusals` and `forwarded_refusals`. They can explain why a package lacks a declaration even when some other dependency also blocks translation. These diagnostics stay outside the manifest of accepted declarations.
 
 A provider must have a checked library consumer that calls C. A collection of Rust constants, test calls or inactive dependencies cannot establish one. The [consumer checks](src/bindings/scalar_tests.rs) also cover three cases once a provider qualifies.
 
@@ -1291,6 +1309,8 @@ This rule needs a captured application. In particular, `bald-par` by itself supp
 python3 -B audit/volatile_pool.py "$(realpath target/reach/bald)"
 ```
 
+A closed application can also contain a generic volatile load with no instantiated reader. The [unused load check](src/reach/unused_load.rs) follows incoming references to the private function. It proposes removing the entire group only for uninstantiated bodies in the same source file. A live caller or an unexplained edge stops the removal. The ordinary release replay must still account for all surviving bodies and trait implementations. This rule leaves live volatile operations to their own representation checks.
+
 ## Automatic iterator translation
 
 The [collection pass](src/bulk.rs) uses rustc to select five standard `Extend` implementations missing from the dialect. It handles direct calls with plain receivers and complete statement macros. For shared macros it materializes only the affected invocations, compares both expanded Rust configurations and checks that all original implementations still resolve. A re-export of the standard trait must preserve Rust MIR before the generated methods replace it. The [tests](src/bulk/tests.rs) include an observable `Clone` on a `Copy` element. The collection methods use the Rust dialect, including the original reservation, collection and append order.
@@ -1339,7 +1359,9 @@ The [allocator pass](src/system.rs) uses a separate `rt_system` library. The C b
 
 ### Executable roots and process allocators
 
-The [executable pass](src/entry.rs) handles a single binary-only Cargo package with its default `src/main.rs` entry point after generating its libraries. It checks target configuration in the ordinary and test executable and preserves Cargo's binary and crate names. Direct native declaration consumers, procedure macros, renamed dependencies, separate test dependencies and library contract bundles are outside this path. Coverage counts generated executables separately from libraries. A passed MIR probe alone does not establish a successful link.
+The [executable pass](src/entry.rs) handles a single binary-only Cargo package with its default `src/main.rs` entry point after generating its libraries. It checks target configuration in the ordinary and test executable and preserves Cargo's binary and crate names. Procedure macros, renamed dependencies, separate test dependencies and library contract bundles are outside this path. Coverage counts generated executables separately from libraries. A passed MIR probe alone does not establish a successful link.
+
+Executables can consume checked C declarations directly or through a public module. When both paths reach the same provider, the [binding check](src/bindings/shared.rs) can rebuild the intervening Rust dependencies against that single provider in the selected application. It compares both builds against the original and records the modules or shared records for replay. Foreign calls remain unproved. A variadic call that needs a rewrite alongside a process allocator still stops translation. The [executable test](src/reach/executable_bindings_tests.rs) links and runs a Cargo client of the pinned libc release through both paths.
 
 For a private `#[global_allocator]` static the [compiler check](compiler/system.rs) resolves all four allocation shims in both configurations. They must use the same static, non-generic type and explicit implementation from a direct dependency. The [installation pass](src/entry/allocator.rs) checks that provider's system bridge and preserves the static and initializer. The [adapter](src/entry/allocator.rs.in) delegates to the original value, including its interior state. It checks layout overflow, returns aligned non-null pointers for empty allocations and leaves the original allocation live on a failed resize. The allocator is installed once at the executable root. Installing it in a library can conflict with the runtime selected by the final executable.
 
@@ -1397,6 +1419,14 @@ python3 -B audit/cache_release.py CACHE_RUN
 ```
 
 The [function address pass](src/fn_address.rs) reifies a safe function item when necessary and uses `core::ptr::fn_addr` on a function pointer. It does not promise that two addresses are unique or stable between processes. The [seed comparison](audit/foldhash.py) checks deterministic outputs across implementations and copied randomized states within the same process.
+
+### ELF constructors and hosted process inputs
+
+The [startup pass](src/entry/startup.rs) supports one private, retained `.init_array` slot containing an ordinary C function pointer. The [compiler adapter](compiler/startup.rs) checks the pointer's evaluated relocation and the selected callback in both configurations. The generated executable retains the section and invokes the callback before Rust's `main`. Its host calls the Rattle launcher and uses the selected process allocator. The runtime build is unproved. Relative initialization order with arbitrary native archives requires a check of the linked image.
+
+Hosted Rattle libraries otherwise see empty process vectors. The [input pass](src/process_inputs.rs) resolves reads of the arguments, environment and temporary directory and checks their Rust calls against a forwarding interface, including their imported names. A [glibc constructor](src/process_inputs/vectors.c) captures the original vectors on x86-64 GNU/Linux. The [Rattle implementation](src/process_inputs/lib.rt) reads those bytes and creates owned values as requested. That process must keep the vectors and their strings intact for its entire lifetime. The pass rejects recognized mutations in Rust and C. A foreign library can still violate this assumption.
+
+The [startup tests](src/entry/startup_tests.rs) compare argument and environment bytes, including empty and non-Unicode values. The [allocator comparison](src/reach/allocator_startup_tests.rs) builds a small application using Bald's actual allocator, build script and startup hook. It checks the arena reserve with and without an address-space limit, explicit reserve and huge-page overrides, and the argument count in each process.
 
 ## Allocator-backed slices in a closed application
 

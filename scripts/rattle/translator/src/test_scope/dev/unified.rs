@@ -3,6 +3,7 @@
 //! reproduce the application selection and compare the entire graph.
 use super::*;
 
+mod scripts;
 mod selection;
 use selection::Selection;
 
@@ -108,7 +109,7 @@ pub(super) fn propose(
     for (&ix, name) in &changed {
         set_features(&mut expected, ix, &selected[name])?;
     }
-    let request = if workspace == expected {
+    let request = if scripts::equivalent(&expected, &workspace)? {
         Selection::Workspace
     } else {
         let targeted = Selection::targeted(graph, &workspace, &changed, consumer, selected, roots)?;
@@ -126,7 +127,7 @@ impl Alignment {
     pub(super) fn flags(&self) -> Vec<&str> {
         self.request.flags()
     }
-    pub(super) fn evidence(&self, first: &[u8], second: &[u8], selected: &Graph) -> Result<Value> {
+    pub(super) fn evidence(&self, first: &[u8], second: &[u8], selected: &Graph, build: &Path) -> Result<Value> {
         let mut entries = BTreeMap::new();
         for (&ix, name) in &self.changes {
             let old = &self.baseline["units"][ix];
@@ -134,17 +135,15 @@ impl Alignment {
             let mut item =
                 json!({"package_id":next["pkg_id"],"isolated_features":old["features"],"features":next["features"]});
             if let Some(script) = &selected[name].script {
-                let mut found = None;
-                for row in std::str::from_utf8(second)?.lines() {
-                    let event: Value = serde_json::from_str(row)?;
-                    if event["reason"] == "build-script-executed" && event["package_id"] == next["pkg_id"] {
-                        ensure!(found.is_none(), "multiple shared build scripts for {name}");
-                        found = Some(crate::script::test_script_inputs(&event, script)?);
-                    }
-                }
-                item["build_script"] = found.context("missing supplemental build script")?;
+                let (event, host) = scripts::select(&self.graph, next, &build.join("unified"), second)
+                    .with_context(|| format!("identifying the shared build script for {name}"))?;
+                item["build_script"] = crate::script::test_script_inputs(&event, script)?;
+                item["host_script_outputs"] = json!(host);
             }
-            for (key, bytes, unit) in [("isolated_metadata_sha256", first, old), ("metadata_sha256", second, next)] {
+            for (key, bytes, unit, side) in
+                [("isolated_metadata_sha256", first, old, "isolated"), ("metadata_sha256", second, next, "unified")]
+            {
+                let target = build.join(side).join(TARGET).canonicalize()?;
                 let mut matched = None;
                 for row in std::str::from_utf8(bytes)?.lines() {
                     let event: Value = serde_json::from_str(row)?;
@@ -158,9 +157,7 @@ impl Alignment {
                     }
                     for file in array(&event["filenames"])? {
                         let path = Path::new(text(file)?);
-                        if path.extension().is_some_and(|e| e == "rmeta")
-                            && path.components().any(|s| s.as_os_str() == TARGET)
-                        {
+                        if path.extension().is_some_and(|e| e == "rmeta") && path.canonicalize()?.starts_with(&target) {
                             ensure!(matched.replace(digest(path)?).is_none(), "ambiguous unified artifact {name}");
                         }
                     }

@@ -1,6 +1,8 @@
 //! A record crossing a dependency boundary needs the same nominal
 //! definition on both sides. Recompile the dependency against the exact
-//! declaration provider being checked. Never cast a record by layout.
+//! declaration provider being checked. This also keeps a direct import
+//! and the same crate re-exported by a dependency at one crate identity.
+//! Never cast a record by layout.
 use super::forwarded::{Approved, Inputs};
 use super::*;
 
@@ -12,6 +14,7 @@ pub(super) struct PathSet {
     // Topological order, without the consumer or provider.
     via: Vec<String>,
     records: BTreeMap<String, BTreeSet<String>>,
+    modules: BTreeSet<String>,
 }
 
 fn path_to_provider(graph: &Graph, order: &[String], root: &str, provider: &str) -> Result<Vec<String>> {
@@ -31,6 +34,16 @@ fn path_to_provider(graph: &Graph, order: &[String], root: &str, provider: &str)
 }
 
 impl PathSet {
+    pub(super) fn key(&self) -> &'static str {
+        if self.records.is_empty() { "shared_modules" } else { "shared_records" }
+    }
+
+    pub(super) fn recorded(path: Option<&Self>, data: &Value) -> bool {
+        ["shared_modules", "shared_records"]
+            .iter()
+            .all(|key| data.get(*key).is_some() == path.is_some_and(|p| p.key() == *key))
+    }
+
     fn find(
         inputs: &Inputs<'_, '_>,
         order: &[String],
@@ -58,7 +71,16 @@ impl PathSet {
                 (!shared.is_empty()).then(|| (n.clone(), shared))
             })
             .collect::<BTreeMap<_, _>>();
-        if records.is_empty() {
+        // A shared module can expose an ordinary function, even if no
+        // nominal record crosses the boundary. Substituting only the
+        // direct --extern leaves a second copy behind the module path.
+        // Require a real, checked facade on a path to this consumer.
+        let modules = via
+            .iter()
+            .filter(|n| approved.get(*n).is_some_and(|(i, _)| i.modules.is_some()))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        if records.is_empty() && modules.is_empty() {
             return Ok(None);
         }
         ensure!(
@@ -75,7 +97,7 @@ impl PathSet {
                 "unvalidated shared binding user {n}"
             );
         }
-        Ok(Some(Self { via, records }))
+        Ok(Some(Self { via, records, modules }))
     }
 
     fn sources(&self, inputs: &Inputs<'_, '_>, approved: &Approved) -> Result<BTreeMap<String, String>> {
@@ -175,8 +197,11 @@ impl PathSet {
         }
         let mut evidence = trial_projected(r, name, &graph[name], provider, lib, client, (&rust, &model))?;
         ensure!(sources == self.sources(inputs, approved)?, "shared binding sources changed during replay");
-        evidence["shared_records"] =
+        evidence[self.key()] =
             json!({"via":self.via,"declarations":self.records,"sources":sources,"library_mir":parents});
+        if self.records.is_empty() {
+            evidence[self.key()]["facades"] = json!(self.modules);
+        }
         Ok(evidence)
     }
 }
@@ -217,7 +242,7 @@ pub(super) fn private(
     let Some(set) = PathSet::find(inputs, order, scope, approved, name, req)? else { return Err(failure) };
     let evidence = set
         .private(inputs, scope, approved, name, req)
-        .with_context(|| format!("shared C record replay after isolated compilation failed ({failure:#})"))?;
+        .with_context(|| format!("shared C interface replay after isolated compilation failed ({failure:#})"))?;
     req.shared = Some(set);
     Ok(evidence)
 }
@@ -270,6 +295,9 @@ impl PathSet {
         client: Option<(&Path, &BTreeMap<String, String>)>,
         replay: Option<&Value>,
     ) -> Result<()> {
+        if self.records.is_empty() {
+            ensure!(!self.modules.is_empty() && proof["facades"] == json!(self.modules), "changed shared module paths");
+        }
         ensure!(
             proof["via"] == json!(self.via) && proof["declarations"] == json!(self.records),
             "changed shared binding paths"

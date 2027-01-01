@@ -57,6 +57,7 @@ mod linux;
 mod local_impl;
 mod mir_labels;
 mod mutable;
+mod named_view;
 mod once_eq;
 mod opaque;
 mod overlap;
@@ -64,9 +65,11 @@ mod owned_item;
 mod owned_variant;
 mod packed;
 mod path_prefix;
+mod precedence;
 mod predicate;
 mod probe;
 mod procedures;
+mod process_inputs;
 mod projection;
 mod promoted;
 mod qualify;
@@ -351,6 +354,9 @@ fn translate(
             "manual contract bundle overlaps a tail field move"
         );
         let resolver = compiler.insert(resolve::Resolver::for_translation(&inputs, &order)?);
+        let binaries = matches!(action.as_str(), "generate" | "probe" | "reach" | "build");
+        let consumers = entry::binding_order(&inputs, &order, |n| binaries && selected.contains(n));
+        entry::plan_startup(&inputs, &consumers[order.len()..], resolver)?;
         let mut checkpoint = std::time::Instant::now();
         for (index, n) in order.iter().enumerate() {
             if failures.iter().any(|(name, _)| name == n) || graph[n].deps.iter().any(|d| !labels.contains_key(d)) {
@@ -391,7 +397,7 @@ fn translate(
                 && exports.is_none()
                 && !staged.as_ref().is_some_and(|s| s.edits.contains_key(n))
             {
-                match bindings::project_in(&root, &inputs, &order, resolver, n, application) {
+                match bindings::project_in(&root, &inputs, &consumers, resolver, n, application) {
                     Ok(Some(mut projection)) => {
                         projection.report["full_library_blocker"] = json!(format!("{original:#}"));
                         outcome = Ok((projection.label.clone(), vec![projection.report.clone()]));
@@ -458,6 +464,37 @@ fn translate(
                 }
             }
         }
+        // Generate terminals last so that re-export review below also
+        // checks every emitted binary against the same library graph.
+        if binaries {
+            for n in &selected {
+                let p = &inputs[n];
+                if p.binaries.is_empty() {
+                    continue;
+                }
+                let task = graph.get_mut(n).context("missing binary package")?;
+                task.blockers.remove(graph::BINARY_HOST);
+                if !entry::candidate(p) {
+                    continue;
+                }
+                match entry::generate(&root, n, &inputs, &labels, resolver, &declarations) {
+                    Ok(None) => continue,
+                    Ok(Some((label, changes))) => {
+                        if action == "build" && changes.iter().any(|c| c["classification"] == "foreign") {
+                            failures.push((
+                                n.clone(),
+                                "the generated executable has foreign dependencies and no proof verdict".to_owned(),
+                            ));
+                            continue;
+                        }
+                        labels.insert(n.clone(), label);
+                        edits.insert(n.clone(), changes);
+                        order.push(n.clone());
+                    }
+                    Err(e) => failures.push((n.clone(), format!("binary entry point: {e:#}"))),
+                }
+            }
+        }
         // Resolution through a public provider module is closed over
         // emitted clients only. Remove any failed client and dependent
         // labels before writing a plan or invoking a compiler probe.
@@ -480,37 +517,6 @@ fn translate(
                     notes.remove(n);
                 } else if let Some(record) = surface.downstream.get(n) {
                     edits.get_mut(n).context("missing re-export consumer changes")?.push(record.clone());
-                }
-            }
-        }
-        // Resolve terminal executables only after reviewing library
-        // surfaces. A binary cannot supply library metadata to dependents.
-        if matches!(action.as_str(), "generate" | "probe" | "reach" | "build") {
-            for n in &selected {
-                let p = &inputs[n];
-                if p.binaries.is_empty() {
-                    continue;
-                }
-                let task = graph.get_mut(n).context("missing binary package")?;
-                task.blockers.remove(graph::BINARY_HOST);
-                if !entry::candidate(p) {
-                    continue;
-                }
-                match entry::generate(&root, n, p, &labels, resolver) {
-                    Ok(None) => continue,
-                    Ok(Some((label, changes))) => {
-                        if action == "build" && changes.iter().any(|c| c["classification"] == "foreign") {
-                            failures.push((
-                                n.clone(),
-                                "the generated executable has foreign dependencies and no proof verdict".to_owned(),
-                            ));
-                            continue;
-                        }
-                        labels.insert(n.clone(), label);
-                        edits.insert(n.clone(), changes);
-                        order.push(n.clone());
-                    }
-                    Err(e) => failures.push((n.clone(), format!("binary entry point: {e:#}"))),
                 }
             }
         }

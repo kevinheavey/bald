@@ -22,6 +22,8 @@ mod alias;
 #[cfg(test)]
 mod array_tests;
 #[cfg(test)]
+mod binary_tests;
+#[cfg(test)]
 mod callbacks;
 #[cfg(test)]
 mod coexist;
@@ -554,6 +556,12 @@ rattle_library(
         )
     };
     let mut report = json!({"rule":rule,"classification":"foreign","bindings":manifest,"limit":limit});
+    // A refusal can be hidden in the generation order by a different
+    // dependency that failed earlier. Keep it visible on the provider,
+    // separate from the manifest of accepted declarations.
+    if !refused.is_empty() {
+        report["direct_refusals"] = json!(refused);
+    }
     if !supplement.refused.is_empty() {
         report["forwarded_refusals"] = json!(supplement.refused);
     }

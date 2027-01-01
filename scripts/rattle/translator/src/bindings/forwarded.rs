@@ -31,7 +31,9 @@ impl Inputs<'_, '_> {
         let p = &self.graph[name];
         let provider = self.provider;
         ensure!(
-            !p.test_deps.contains(provider) && p.procedures.is_empty() && p.blockers.is_empty(),
+            !p.test_deps.contains(provider)
+                && p.procedures.is_empty()
+                && (p.blockers.is_empty() || crate::entry::candidate(p)),
             "unavailable re-export consumer"
         );
         ensure!(

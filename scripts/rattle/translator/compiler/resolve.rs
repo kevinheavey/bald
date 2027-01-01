@@ -69,14 +69,17 @@ mod layout_queries;
 mod linux;
 mod local_impl;
 mod locations;
+mod named_view;
 mod once_eq;
 mod opaque;
 mod os_collect;
 mod overlap;
 mod owned_variant;
 mod packed;
+mod precedence;
 mod predicate;
 mod process;
+mod process_inputs;
 mod projection;
 mod promoted;
 mod public_path;
@@ -98,6 +101,7 @@ mod slice_ptr;
 mod slice_receiver;
 mod slice_storage;
 mod standard;
+mod startup;
 mod storage;
 mod system;
 mod test_checks;
@@ -1481,6 +1485,7 @@ impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
             bounds::map_projection(self.tcx, self.owner, self.results, e);
             bounds::forwarded_pair(self.tcx, self.owner, self.results, e);
             bounds::projected_call(self.tcx, self.owner, self.results, e);
+            precedence::call(self.tcx, self.owner, self.results, e);
             slice_receiver::inspect(self.tcx, self.owner, self.results, e);
             slice_forward::inspect(self.tcx, self.owner, self.results, e);
             bulk::inspect(self.tcx, self.owner, self.results, e);
@@ -1968,6 +1973,7 @@ impl Callbacks for Inspect {
             storage::Inspect.after_analysis(compiler, tcx);
             vectors::inspect(tcx);
             system::inspect(tcx);
+            process_inputs::inspect(tcx);
             linux::imports(tcx);
             process::inspect(tcx);
             command::inspect(tcx);
@@ -1990,6 +1996,7 @@ impl Callbacks for Inspect {
             if self.discover {
                 projection::declaration(tcx, id);
                 assoc_cycle::discover(tcx, id);
+                precedence::parents(tcx, id);
             }
             if self.discover && matches!(tcx.def_kind(id), DefKind::TyAlias | DefKind::Use) {
                 let item = tcx.hir_item(item);
@@ -2013,6 +2020,7 @@ impl Callbacks for Inspect {
             }
             if self.discover && tcx.def_kind(id) == DefKind::Struct {
                 borrowed::candidate(tcx, id);
+                named_view::candidate(tcx, id);
                 slice_owner::candidate(tcx, id);
                 let repr = tcx.adt_def(id).repr();
                 if repr.pack.is_some() {
@@ -2717,6 +2725,10 @@ fn main() {
     } else if args.get(1).is_some_and(|s| s == "--bald-vec-mut") {
         args.remove(1);
         rustc_driver::run_compiler(&args, &mut vec_mut::Inspect);
+    } else if args.get(1).is_some_and(|s| s == "--bald-named-view") {
+        args.remove(1);
+        let target = args.remove(1);
+        rustc_driver::run_compiler(&args, &mut named_view::Inspect(target));
     } else if args.get(1).is_some_and(|s| s == "--bald-borrowed") {
         args.remove(1);
         let target = args.remove(1);

@@ -311,6 +311,16 @@ fn generate_once(
     // Discovery only selects validators. Each still checks the staged
     // sources in both configurations before publishing any change.
     let mut records = resolver.discover(&id, p, &src)?;
+    let named_views =
+        records.lines().filter_map(|s| s.strip_prefix("named_view_candidate\t").map(str::to_owned)).collect::<Vec<_>>();
+    if resolver.hosted.contains(name)
+        && let Some((library, change)) = crate::process_inputs::apply(root, &src, &id, p, resolver, &records)?
+    {
+        ensure!(contracts.is_none(), "hosted input access overlaps a manual contract bundle");
+        deps.push(library);
+        changes.push(change);
+        records = resolver.discover(&id, p, &src)?;
+    }
     let kernel = crate::cpu::leaf::stage(&src, &id, p, resolver, &records)?;
     if kernel.is_some() {
         ensure!(
@@ -816,6 +826,16 @@ fn generate_once(
         pending_accessors = Some((changes.len(), verified));
         changes.push(edit);
     }
+    if crate::precedence::candidate(&records) {
+        ensure!(
+            raw.is_none()
+                && callbacks.is_none()
+                && contracts.is_none()
+                && forwarded.as_ref().is_none_or(|f| f.report["native"].is_null()),
+            "trait resolution overlaps a native overlay"
+        );
+        changes.push(crate::precedence::apply(&src, &id, p, resolver)?);
+    }
     if crate::projection::cycle::candidate(&records) {
         // Resolve the final Rust declarations against every earlier
         // checked layer. A record rewrite can change impl headers.
@@ -1045,6 +1065,20 @@ fn generate_once(
         ensure!(calls.is_none(), "dereference overlaps a specialized binding");
         changes.extend(crate::dyn_views::dereferences(&src, &id, p, resolver, &src)?);
     }
+    if let Some(change) = resolver.check_view_client(root, stage.path(), name, p, labels)? {
+        changes.push(change);
+    }
+    if !named_views.is_empty() {
+        ensure!(
+            named_views.len() == 1
+                && changes.iter().all(|c| c["rule"] == "relocate-input")
+                && contracts.is_none()
+                && kernel.is_none()
+                && calls.is_none(),
+            "a named slice view requires an independent projection"
+        );
+        changes.push(crate::named_view::apply(&src, name, p, resolver, &named_views[0])?);
+    }
     if let Some(mut tests) = resolver.test_evidence(p)? {
         if !p.test && test_deps.is_empty() {
             let imports = resolver.translated_tests(p, root, labels)?;
@@ -1164,13 +1198,26 @@ load("//bazel:rules.bzl", "rattle_library", "rattle_test")
         json!(test_deps)
     );
     fs::write(stage.path().join("BUILD.bazel"), build)?;
-    if let Some(index) = calls {
-        ensure!(changes[index]["output_sha256"] == hash(&src)?, "source changed after checking C calls");
-    }
     if cyclic {
         crate::cyclic::check_helper(&src, &changes)?;
     }
-    let label = publish(root, &id, stage)?;
+    publish_consumer(root, &id, stage, changes, calls)
+}
+
+pub(crate) fn publish_consumer(
+    root: &Path,
+    id: &str,
+    stage: tempfile::TempDir,
+    mut changes: Vec<serde_json::Value>,
+    calls: Option<usize>,
+) -> Result<(String, Vec<serde_json::Value>)> {
+    if let Some(index) = calls {
+        ensure!(
+            changes[index]["output_sha256"] == hash(&stage.path().join("src"))?,
+            "source changed after checking C calls"
+        );
+    }
+    let label = publish(root, id, stage)?;
     if let Some(index) = calls {
         // The package digest includes its call record. Keep the final
         // label in the translation plan to avoid a circular digest.

@@ -322,6 +322,13 @@ pub(crate) fn retained(p: &Package) -> bool {
     p.script.as_ref().and_then(|s| s.archive.as_ref()).is_some_and(retention::active)
 }
 
+// Rattle's export archive carries ordinary cc_deps. An alwayslink
+// object must also reach the final cc_binary link as a live dependency.
+pub(crate) fn retained_target(p: &Package, label: &str) -> Option<String> {
+    let archive = p.script.as_ref()?.archive.as_ref()?;
+    retention::active(archive).then(|| format!("{label}:retained_{}", archive.digest))
+}
+
 pub(crate) fn dependencies(p: &Package) -> String {
     p.script
         .as_ref()
