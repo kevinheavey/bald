@@ -35,11 +35,17 @@ pub(super) fn project(text: &str, lo: usize, hi: usize, role: &str, changes: &mu
             let Expr::Call(call) = expression else { bail!("indirect OS byte input") };
             let Some(Expr::Reference(loan)) = call.args.first() else { bail!("expected a borrowed Cow") };
             ensure!(call.args.len() == 1 && loan.mutability.is_none(), "mutable OS byte input");
+            ensure!(!text.contains("__bald_os_loan"), "OS byte loan name already in use");
             let (start, end) = coords(loan);
-            // Use the already borrowed Cow as receiver. Calling a method
-            // directly on the value could select a by-value extension.
-            changes.0.push((lo + start..lo + start, "(".into()));
-            changes.0.push((lo + end..lo + end, ").as_ref()".into()));
+            // The scrutinee keeps a temporary Cow alive for the original
+            // statement. Scope the standard trait to the new method call
+            // alone, even inside no_implicit_prelude. A rival extension
+            // must cause an ambiguity, never silently win.
+            changes.0.push((lo + start..lo + start, "match ".into()));
+            changes.0.push((
+                lo + end..lo + end,
+                " { __bald_os_loan => { use ::core::convert::AsRef as _; __bald_os_loan.as_ref() } }".into(),
+            ));
         }
         "byte_subslice" | "byte_subslice_mut" => {
             let (source, index) = match &expression {

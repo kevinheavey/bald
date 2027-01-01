@@ -19,6 +19,80 @@ fn compile(cmd: &mut Command) -> Result<()> {
 }
 
 #[test]
+fn an_os_borrow_never_selects_a_client_extension() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let lib = root.join("lib.rs");
+    let rlib = root.join("libwire.rlib");
+    fs::write(
+        &lib,
+        r#"
+        use std::ffi::OsStr;
+        pub trait Bytes { fn read(input: &OsStr) -> &[u8]; }
+        impl Bytes for [u8] {
+            fn read(input: &OsStr) -> &[u8] { input.as_encoded_bytes() }
+        }
+        "#,
+    )?;
+    compile(
+        Command::new("rustc")
+            .args(["--edition=2024", "--crate-type=lib", "--crate-name=wire"])
+            .arg(&lib)
+            .arg("-o")
+            .arg(&rlib),
+    )?;
+    let imports = [format!("wire={}", rlib.display())];
+    let search = format!("dependency={}", root.display());
+    let main = root.join("main.rs");
+    let graph = graph::Graph::new();
+    let r = Resolver::new(&graph)?;
+    let check = || r.byte_string_client(&imports, &search, &main);
+    for extension in [
+        "",
+        r#"
+        trait Other { fn as_ref(&self) -> &OsStr; }
+        impl Other for Cow<'_, OsStr> {
+            fn as_ref(&self) -> &OsStr { OsStr::new("other") }
+        }
+    "#,
+    ] {
+        let source = format!(
+            r#"
+            #![no_implicit_prelude]
+            extern crate std;
+            extern crate wire;
+            use std::borrow::Cow;
+            use std::ffi::OsStr;
+            use std::convert::From;
+            {extension}
+            fn temporary() -> Cow<'static, OsStr> {{
+                Cow::Owned(std::ffi::OsString::from("temporary"))
+            }}
+            fn main() {{
+                let value = Cow::Borrowed(OsStr::new("real"));
+                let bytes = <[u8] as wire::Bytes>::read(&value);
+                std::assert_eq!(bytes, b"real");
+                std::assert_eq!(<[u8] as wire::Bytes>::read(&temporary()), b"temporary");
+            }}
+        "#
+        );
+        fs::write(&main, &source)?;
+        let rows = check()?;
+        assert_eq!(rows.matches("byte_call\tos_bytes\t").count(), 2, "{rows}");
+        let mut plan = consumer::Plan::default();
+        plan.add(root, &rows, "wire::Packet", &Default::default())?;
+        assert_eq!(plan.rewrite(root, "wire::Packet", None)?.len(), 1);
+        if extension.is_empty() {
+            check()?;
+        } else {
+            let error = check().unwrap_err();
+            ensure!(error.to_string().contains("multiple applicable items"), "{error:#}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn public_rust_packets() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();

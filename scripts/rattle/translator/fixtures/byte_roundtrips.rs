@@ -14,6 +14,10 @@ fn os(input: &BStr) -> &OsStr {
     input.to_os_str().unwrap()
 }
 
+fn owned(input: &[u8]) -> Cow<'static, OsStr> {
+    Cow::Owned(input.to_vec().into_os_string().unwrap())
+}
+
 fn collect<'a>(a: &'a BStr, b: &'a BStr) -> BString {
     <BString as FromIterator<&'a BStr>>::from_iter([a, b])
 }
@@ -40,6 +44,7 @@ fn check(input: &[u8]) {
     let again = view.to_os_str_lossy();
     assert!(matches!(again, Cow::Borrowed(_)));
     assert_eq!(<[u8]>::from_os_str(&again).unwrap().as_ptr(), address);
+    assert_eq!(<[u8]>::from_os_str(&owned(input)).unwrap(), input);
     let joined = collect(view, &view[input.len().min(1)..]);
     let parts = [view, input.as_bstr(), view];
     let copied: BString = parts.into_iter().map(BStr::to_owned).collect();
