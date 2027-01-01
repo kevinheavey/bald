@@ -18,6 +18,7 @@ import ruzstd_bench as bench
 import ruzstd_bits_frames as entropy
 import ruzstd_bits_source as bits
 import ruzstd_cases as records
+import ruzstd_forward_source as forward
 import ruzstd_measure as timing
 import ruzstd_release as frames
 import ruzstd_strict as strict
@@ -109,7 +110,7 @@ def exercise(programs):
 
 
 def run(report, *, tests=False, benchmark=False, gdb=None):
-    inputs = [CASE, strict.claims.CASE, content_sum.CASE, bits.CASE]
+    inputs = [CASE, strict.claims.CASE, content_sum.CASE, bits.CASE, forward.CASE]
     original = [tree_hash(d) for d in inputs]
     labels, needed = release.select(report)
     code = client()
@@ -120,6 +121,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         work, root, raw = Path(a), Path(b), Path(c)
         strict.stage(root, labels, code)
         bits.install(root / "ruzstd")
+        forward.install(root / "ruzstd")
         stamp = tree_hash(root)
         src = package(labels["ruzstd"], "ruzstd") / "src"
         programs = controls(work, src, root / "twox_hash", needed, code)

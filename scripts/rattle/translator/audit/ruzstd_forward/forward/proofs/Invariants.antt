@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.forward.crate.given as given
+from Rattle.forward.specs use forward_bits
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌*◌, ◌%◌
+
+abbrev pub impl-BitReader-s-get_bits {𝓁} : given.impl-BitReader-s-get_bits-given {𝓁, _}
+impl-BitReader-s-get_bits = record {
+    loop-self = λ now.
+        let r = now.args.self.old in
+        let b = now.bit_shift in
+        (b ≡ now.bits_left_in_current_byte + now.for-counter * 8)
+        × (now.self.old.idx ≡ r.idx + b)
+        × (now.self.old.idx % 8 ≡ 0)
+        × (now.value ≡ forward_bits r.source.now r.idx b);
+    loop-self-measure = λ now. now.for-end - now.for-counter;
+}

@@ -1,0 +1,10 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌%◌, ◌/◌, ◌<◌, ◌≤◌
+from std.List use List
+from native.List use length
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+
+abbrev pub Readable : List ℕ → ℕ → ℕ → Type 0
+Readable xs i limit = (i ≤ 8 * length xs) × (8 * length xs < limit)
+
+abbrev pub forward_bits : List ℕ → ℕ → ℕ → ℕ
+forward_bits xs i n = of_little_endian xs / 2 ^ i % 2 ^ n

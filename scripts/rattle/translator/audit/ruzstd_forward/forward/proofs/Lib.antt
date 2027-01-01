@@ -1,0 +1,105 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.forward.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌/◌, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, suc, zero
+from native.List use length, lengths, get_elem?, take, drop
+from native.Nat use pow-le-pow_right, add-mul-mod_self_right, pow-add, mul-mod, one-le-pow,
+    dvd-mul_left, mod-mod_of_dvd, div-div-eq-div-mul, add-mul-div_right, div-add-mod',
+    mod-lt, mul-le-mul_right, add-mul
+from native.Bits use bit_and-two-pow-sub-one, bit_or_comm, mul-two-pow-bit_or
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌, refl
+from RattleGenerated.Prelude use bit_or
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.forward.specs use forward_bits, Readable
+
+-- Shared arithmetic
+
+byte : (xs : List ℕ) (p x : ℕ) → Bytes xs → get_elem? xs p ≡ some x →
+    of_little_endian (drop p xs) % 256 ≡ x
+byte [] p x bytes eq = grind
+byte (a ∷ rest) zero x bytes eq = grind (bytes zero a refl, add-mul-mod_self_right a (of_little_endian rest) 256)
+byte (a ∷ rest) (suc p) x bytes eq = byte rest p x (λ i v h. bytes (suc i) v h) eq
+
+-- Consume through the next byte boundary. The remainder in the next
+-- source byte is precisely the first part of an arbitrary forward read.
+head_bits : (xs : List ℕ) (i x : ℕ) → Bytes xs → get_elem? xs (i / 8) ≡ some x →
+    x / 2 ^ (i % 8) ≡ forward_bits xs i (8 - i % 8)
+head_bits xs i x bytes found =
+    let p = i / 8 in let n = i % 8 in
+    let y = of_little_endian (drop p xs) in
+    grind (skip xs p bytes, byte xs p x bytes found,
+           div-div-eq-div-mul (of_little_endian xs) (2 ^ (8 * p)) (2 ^ n),
+           residue y 8 n grind, pow-add 2 (8 * p) n)
+
+split_bits : (x b n : ℕ) →
+    x % 2 ^ (b + n) ≡ x % 2 ^ b + x / 2 ^ b % 2 ^ n * 2 ^ b
+split_bits x b n =
+    grind (low_bits x (b + n) b grind, residue x (b + n) b grind,
+           div-add-mod' (x % 2 ^ (b + n)) (2 ^ b))
+fit : (old b v n : ℕ) → old < 2 ^ b → old + v % 2 ^ n * 2 ^ b < 2 ^ (b + n)
+fit old b v n h =
+    let value = v % 2 ^ n in
+    let smaller : value + 1 ≤ 2 ^ n = omega (mod-lt v (positive n)) in
+    grind (mul-le-mul_right (2 ^ b) smaller, add-mul value 1 (2 ^ b), pow-add 2 n b)
+
+-- The low and high fields are disjoint and fit together in this word.
+push_field : (x b y n : ℕ) → x < 2 ^ b → b + n ≤ 64 →
+    bit_or x ((y % 2 ^ n * 2 ^ b) % 2 ^ 64) ≡ x + y % 2 ^ n * 2 ^ b
+push_field x b y n clean size =
+    let v = y % 2 ^ n in
+    grind (fit x b y n clean, limit (b + n) 64 size, bit_or_comm x (v * 2 ^ b),
+           mul-two-pow-bit_or b v x clean)
+
+extend_field : (xs : List ℕ) (i b x v n : ℕ) → b + n ≤ 64 → n ≤ 8 → (i + b) % 8 ≡ 0 →
+    Bytes xs → get_elem? xs ((i + b) / 8) ≡ some v → x ≡ forward_bits xs i b →
+    bit_or x ((v % 2 ^ n * 2 ^ b) % 2 ^ 64) ≡ forward_bits xs i (b + n)
+extend_field xs i b x v n ok small aligned bytes found state =
+    let stream = of_little_endian xs in
+    let word = stream / 2 ^ i in
+    let hb = head_bits xs (i + b) v bytes found in
+    let high : word / 2 ^ b % 2 ^ n ≡ v % 2 ^ n =
+        grind (pow-add 2 i b, div-div-eq-div-mul stream (2 ^ i) (2 ^ b),
+               low_bits (stream / 2 ^ (i + b)) 8 n small) in
+    grind (push_field x b v n (grind (mod-lt word (positive b))) ok, split_bits word b n)
+
+pub impl-BitReader-s-get_bits-loop-self-init {𝓁} :
+    needs.impl-BitReader-s-get_bits-loop-self-init-goal {𝓁}
+impl-BitReader-s-get_bits-loop-self-init k =
+    let r = k.args.self.old in
+    grind (head_bits r.source.now r.idx k.element-self-source.value
+           k.ranges.self-source-items k.element-self-source.is)
+
+pub impl-BitReader-s-get_bits-loop-self-preserved {𝓁} :
+    needs.impl-BitReader-s-get_bits-loop-self-preserved-goal {𝓁}
+impl-BitReader-s-get_bits-loop-self-preserved k =
+    let r = k.args.self.old in let q = k.loop-self in
+    let v = k.element-self-source-2.value in
+    grind (extend_field r.source.now r.idx q.bit_shift q.value v 8 grind grind grind
+           k.ranges.self-source-items grind grind)
+
+pub impl-BitReader-s-get_bits-returns-clause-field {𝓁} :
+    needs.impl-BitReader-s-get_bits-returns-clause-field-goal {𝓁}
+impl-BitReader-s-get_bits-returns-clause-field k ok limit enough =
+    let r = k.args.self.old in let n = k.args.n in
+    let xs = r.source.now in let i = r.idx in
+    elim k.if-bits_left_in_current_byte-n.branch [
+      | inl initial ↦
+        let h = head_bits xs i k.element-self-source.value k.ranges.self-source-items k.element-self-source.is in
+        grind (shift n grind, bit_and-two-pow-sub-one n k.from-value.result,
+               low_bits (of_little_endian xs / 2 ^ i) (8 - i % 8) n grind)
+      | inr many ↦
+        let tail = many.bits_in_last_byte_needed.result in
+        let q = many.loop-self in
+        elim many.if-bits_in_last_byte_needed-gt0.branch [
+          | inl last ↦
+            let v = last.element-self-source-2.value in
+            grind (extend_field xs i q.bit_shift q.value v tail grind grind grind
+                k.ranges.self-source-items grind grind,
+                shift tail grind, bit_and-two-pow-sub-one tail v)
+          | inr done ↦ grind
+        ]
+    ]

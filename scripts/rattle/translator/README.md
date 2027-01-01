@@ -763,6 +763,19 @@ The [reader audit](audit/ruzstd_bits.py) attaches [contracts](audit/ruzstd_bits/
 
 The [frame audit](audit/ruzstd_frames.py) also installs the conditional contracts in the original module. It retains the same reader bodies and tests. [Two frames](audit/ruzstd_bits_frames.py) use a 64 MiB history to force actual 56-bit and 57-bit sequences with valid long-distance matches. With GDB, the audit checks both branches of the optimized comparison and observes the reader from Huffman weights, literals and sequence decoding. These traces and the byte comparisons establish coverage. The reader proofs assume the documented widths and available counter space at their call sites.
 
+### Forward Zstd fields and one-bit returns
+
+Use the same release probe and checked inputs as for the reverse reader.
+
+```sh
+python3 -B audit/test_ruzstd_forward.py
+python3 -B audit/ruzstd_forward.py "$probe" --gdb gdb
+```
+
+The [five original methods](audit/ruzstd_forward_source.py) carry [contracts](audit/ruzstd_forward/forward/Contracts.rt.in) for an in-bounds cursor and an input bit length that fits in `usize`. Reads extract up to 64 bits from the low end of the little-endian input. The loop invariant relates each unaligned prefix, whole byte and final partial byte to the same field. An excessive width takes precedence over a short input. Both errors preserve the cursor and report the original fields.
+
+The [audit](audit/ruzstd_forward.py) compares returned values, positions, remaining bits and complete messages against Rust and an independent integer model. Rewinding before the start and requesting zero bits exactly at EOF panic in the selected source. Subprocess checks distinguish Rust's abort and full bounds text from Rattle's illegal instruction and shorter diagnostic. The [frame audit](audit/ruzstd_frames.py) also installs these proofs in place. Its GDB trace identifies direct forward reads by return address in the actual FSE table constructor and checks for a one-bit return between observed calls. Constant-width calls can inline.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

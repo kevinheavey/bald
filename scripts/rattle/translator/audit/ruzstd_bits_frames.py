@@ -1,4 +1,4 @@
-"""Force and trace real reverse reads at the Zstd three-field split."""
+"""Trace real forward and reverse bit reads in FSE tables and Zstd sequence fields."""
 from collections import Counter
 import random
 import re
@@ -9,6 +9,7 @@ from miniz_trace import observe
 from ruzstd_cases import SHARD, frame, requests, validate
 from ruzstd_steps import Oracle
 
+FORWARD = "ruzstd::bit_io::bit_reader::impl-BitReader-s::get_bits"
 REFILL = "ruzstd::bit_io::bit_reader_reverse::impl-BitReaderReversed-s::refill"
 SEQUENCES = "ruzstd::decoding::sequence_section_decoder::decode_sequences"
 RUNS = SEQUENCES + "_with_rle"
@@ -109,25 +110,65 @@ def dispatch(work, app, gdb, item, width):
     print("observed sequence", hits, flush=True)
 
 
+def forward_counts(hits, sites):
+    """Classify direct reads, including repeated bits after a one-bit return.
+
+    Short constant reads can inline. Count only rewinds between adjacent
+    observed calls in a table. A gap may include a zero-probability run.
+    """
+    if len(sites) != 2:
+        raise ValueError(("review FSE bit calls", sites))
+    count = Counter()
+    end = None
+    for hit in hits:
+        if not hit.startswith("forward "):
+            continue
+        width, pos, caller = map(int, hit.split()[1:])
+        if caller not in sites:
+            count["other"] += 1
+            continue
+        if not pos:
+            if width != 4:
+                raise ValueError(("wrong accuracy log width", hit))
+            count["tables"] += 1
+        elif end is None or not 2 <= width <= 10 or pos < end - 1:
+            raise ValueError(("invalid FSE field", end, hit))
+        elif pos == end - 1:
+            count["rewinds"] += 1
+        count["fields"] += 1
+        end = pos + width
+    if not count["rewinds"]:
+        raise ValueError(("missing one-bit return", count))
+    return count
+
+
 def trace(work, app, gdb, items):
     # Match real return addresses to instructions immediately after
     # direct call sites. Subtract the same symbol to allow PIE relocation.
     anchor = TARGETS["execute"]
     dump = listing(app, anchor)
     base, = re.findall(r"^([0-9a-f]+) <" + re.escape(anchor) + r">:", dump, re.M)
-    callers = {}
-    for name, symbol in TARGETS.items():
-        sites = re.findall(r"\bcall\s+[0-9a-f]+ <" + re.escape(REFILL) + r">\n\s*([a-f0-9]+):", listing(app, symbol))
-        for site in sites:
-            callers[(int(site, 16) - int(base, 16)) % (1 << 64)] = name
+
+    def offsets(symbol, target):
+        sites = re.findall(r"\bcall\s+[0-9a-f]+ <" + re.escape(target) + r">\n\s*([a-f0-9]+):", listing(app, symbol))
+        return {(int(site, 16) - int(base, 16)) % (1 << 64) for site in sites}
+
+    callers = {site: name for name, symbol in TARGETS.items() for site in offsets(symbol, REFILL)}
+    reader = offsets(TARGETS["fse"], FORWARD)
+    relative = f"*(unsigned long*)$rsp - (unsigned long)'{anchor}'"
     points = {name: (symbol, []) for name, symbol in TARGETS.items()}
-    points["refill"] = (REFILL, [f"*(unsigned long*)$rsp - (unsigned long)'{anchor}'"])
+    points["refill"] = (REFILL, [relative])
+    points["forward"] = (FORWARD, ["$rsi", "*(unsigned long*)$rdi", relative])
     hits, response = observe(work, app, gdb, requests(items), points)
     validate(items, response)
     count = Counter(h.split()[0] for h in hits)
     refills = Counter(callers[int(h.split()[1])] for h in hits if h.startswith("refill "))
     if not set(TARGETS) <= count.keys() or set(refills) != {"literal", "weights", "sequence"}:
         raise ValueError(("missing live Zstd path", count, refills))
+    reads = forward_counts(hits, reader)
+    if reads["tables"] != count["fse"]:
+        raise ValueError(("missing table header", reads, count))
+    print("observed forward calls", dict(reads), flush=True)
     print("observed decoder calls", dict(count), "refill callers", dict(refills), flush=True)
 
 

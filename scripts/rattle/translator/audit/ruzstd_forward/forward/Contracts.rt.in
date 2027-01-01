@@ -1,0 +1,44 @@
+// new
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result.idx ≡ 0 × result.source ≡ source }
+
+// bits_left
+        total_if { ⊤ }
+        panics_only_if { specs.Readable self.now.source.now self.now.idx (2 ^ usize_bits) → ⊥ }
+        ensures { specs.Readable self.now.source.now self.now.idx (2 ^ usize_bits) → result ≡ 8 * length self.now.source.now - self.now.idx }
+
+// bits_read
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ self.now.idx }
+
+// return_bits
+        total_if { n ≤ self.old.idx }
+        panics_only_if { self.old.idx < n }
+        ensures { self.new.source ≡ self.old.source × n ≤ self.old.idx × self.new.idx ≡ self.old.idx - n }
+
+// get_bits
+        total_if { specs.Readable self.old.source.now self.old.idx (2 ^ usize_bits) }
+        panics_only_if {
+            specs.Readable self.old.source.now self.old.idx (2 ^ usize_bits) →
+            n ≡ 0 × self.old.idx ≡ 8 * length self.old.source.now
+        }
+        ensures fixed { self.new.source ≡ self.old.source }
+        ensures too_many {
+            let num_requested_bits = n in let limit : ℕ = 64 in
+            64 < n → self.new.idx ≡ self.old.idx × result ≡ Err (types.GetBitsError.TooManyBits num_requested_bits limit)
+        }
+        ensures short {
+            let xs = self.old.source.now in
+            let i = self.old.idx in
+            specs.Readable xs i (2 ^ usize_bits) → n ≤ 64 → 8 * length xs < i + n →
+            let requested = n in let remaining = 8 * length xs - i in
+            self.new.idx ≡ i × result ≡ Err (types.GetBitsError.NotEnoughRemainingBits requested remaining)
+        }
+        ensures field {
+            let xs = self.old.source.now in
+            let i = self.old.idx in
+            specs.Readable xs i (2 ^ usize_bits) → n ≤ 64 → i + n ≤ 8 * length xs →
+            i < 8 * length xs × self.new.idx ≡ i + n × result ≡ Ok (specs.forward_bits xs i n)
+        }
