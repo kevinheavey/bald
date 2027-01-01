@@ -127,6 +127,9 @@ fn validate_exact_view() -> Result<()> {
     };
     let positive = select(CONSUMER)?;
     assert_eq!(positive.casts.as_ref().context("missed checked map")?.summary(), ["Decode-checked"]);
+    let method = positive.module("octets", true)?;
+    assert!(method.contains("ensures { result ≡ self.now.valid_up_to }"));
+    assert!(method.contains("ensures { result ≡ self.now.error_len }"));
     let projected = tmp.path().join("projected");
     emit::copy(&p.src, &projected)?;
     positive.edits(&p.src)?.write(&projected)?;
@@ -134,6 +137,19 @@ fn validate_exact_view() -> Result<()> {
     assert_eq!(checked.matches("self.octets()").count(), 1);
     assert!(checked.contains("validate(__view)"));
     assert!(checked.contains("from_utf8_unchecked(__view)"));
+    let path = p.src.join("utf8.rs");
+    let text = fs::read_to_string(&path)?;
+    let renamed = text.replace("pub fn error_len(", "pub fn width(");
+    fs::write(&path, &renamed)?;
+    let method = select(CONSUMER)?.module("octets", true)?;
+    assert!(method.contains("pub fn width(&self) -> Option<usize> ensures { result ≡ self.now.error_len }"));
+    let wrong = renamed.replace("        self.error_len\n", "        self.error_len.map(|n| n + 1)\n");
+    ensure!(wrong != renamed, "stale error getter");
+    fs::write(&path, &wrong)?;
+    let method = select(CONSUMER)?.module("octets", true)?;
+    assert!(!method.contains("ensures { result ≡ self.now.error_len }"));
+    assert!(method.contains("ensures { result ≡ self.now.valid_up_to }"));
+    fs::write(&path, text)?;
     for negative in [
         CONSUMER.replace("mod sealed", "pub mod sealed"),
         CONSUMER.replace("{self}", "{&self[..]}"),

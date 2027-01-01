@@ -53,6 +53,7 @@ struct Client {
 
 pub struct Casts {
     getter: Accessor,
+    length: Option<Accessor>,
     clients: Vec<Client>,
 }
 
@@ -67,10 +68,18 @@ impl Casts {
     pub fn select(plan: &Plan, src: &Path, selected: &str, test: &str) -> Result<Option<Self>> {
         let code = fs::read_to_string(&plan.file)?;
         let ast = syn::parse_file(&code)?;
-        let Some(access) = observe::getter(&plan.file, &ast, &plan.names) else { return Ok(None) };
-        let Some(getter) = access.source(&code, &plan.names)? else { return Ok(None) };
         let routine = sites::find(&ast, &plan.names["validator"]).context("missing checked validator")?;
         let validator = sites::at(&plan.file, &routine.sig.ident);
+        let certified = |role: &str, kind: &str| {
+            observe::getter(&plan.file, &ast, &plan.names, role)
+                .filter(|m| [selected, test].iter().all(|rows| m.matches(rows, &validator, kind)))
+        };
+        let Some(access) = certified("valid", "position") else { return Ok(None) };
+        let Some(getter) = access.source(&code, &plan.names["valid"], "usize")? else { return Ok(None) };
+        let length = match certified("invalid", "length") {
+            Some(m) => m.source(&code, &plan.names["invalid"], "Option<usize>")?,
+            None => None,
+        };
         let mut clients = vec![];
         let sources = observe::observations(src, selected, &validator, &access)?;
         for (file, source) in sources {
@@ -90,14 +99,22 @@ impl Casts {
             );
             ensure!(tags.insert(&c.tag), "ambiguous conversion obligation");
         }
-        Ok(Some(Self { getter, clients }))
+        Ok(Some(Self { getter, length, clients }))
     }
 
     pub fn verify(&self, plan: &Plan, copy: &Path, file: &Path, rows: &str) -> Result<()> {
         let ast = syn::parse_file(&fs::read_to_string(file)?)?;
-        let access = observe::getter(file, &ast, &plan.names).context("missing projected error accessor")?;
         let routine = sites::find(&ast, &plan.names["validator"]).context("missing projected validation")?;
         let validator = sites::at(file, &routine.sig.ident);
+        let checked = |role, kind, name: &str| {
+            observe::getter(file, &ast, &plan.names, role)
+                .filter(|m| m.method.sig.ident == name && m.matches(rows, &validator, kind))
+                .context("changed projected error accessor")
+        };
+        let access = checked("valid", "position", &self.getter.name)?;
+        if let Some(m) = &self.length {
+            checked("invalid", "length", &m.name)?;
+        }
         let sources = observe::observations(copy, rows, &validator, &access)?;
         for c in &self.clients {
             let path = copy.join(&c.relative);
@@ -116,16 +133,18 @@ impl Casts {
     }
 
     pub fn edits(&self, src: &Path, plan: &Plan, edits: &mut Edits) -> Result<()> {
-        let orig = &self.getter.rust;
-        let at = start(&fs::read_to_string(&plan.file)?, orig)?;
-        edits.push(
-            src,
-            &plan.file,
-            at..at + orig.len(),
-            "\n".repeat(orig.matches('\n').count()),
-            &self.getter.name,
-            "valid prefix accessor",
-        )?;
+        for accessor in self.accessors() {
+            let orig = &accessor.rust;
+            let at = start(&fs::read_to_string(&plan.file)?, orig)?;
+            edits.push(
+                src,
+                &plan.file,
+                at..at + orig.len(),
+                "\n".repeat(orig.matches('\n').count()),
+                &accessor.name,
+                "validation error accessor",
+            )?;
+        }
         for c in &self.clients {
             let path = src.join(&c.relative);
             let at = start(&fs::read_to_string(&path)?, &c.original)?;
@@ -143,12 +162,21 @@ impl Casts {
         Ok(())
     }
 
+    fn accessors(&self) -> impl Iterator<Item = &Accessor> {
+        std::iter::once(&self.getter).chain(&self.length)
+    }
+
     pub fn emit(&self, out: &mut String, names: &Names, contracts: bool) {
-        let mut method = self.getter.rust.clone();
-        if contracts {
-            method.insert_str(self.getter.insertion, &format!("ensures {{ result ≡ self.now.{} }} ", names["valid"]));
+        out.push_str(&format!("impl {} {{\n", names["error"]));
+        for (m, role) in self.accessors().zip(["valid", "invalid"]) {
+            let mut method = m.rust.clone();
+            if contracts {
+                method.insert_str(m.insertion, &format!("ensures {{ result ≡ self.now.{} }} ", names[role]));
+            }
+            out.push_str(&method);
+            out.push('\n');
         }
-        out.push_str(&format!("impl {} {{\n{method}\n}}\n", names["error"]));
+        out.push_str("}\n");
     }
 
     pub fn has_view(&self, file: &Path, tag: &str, text: &str) -> bool {

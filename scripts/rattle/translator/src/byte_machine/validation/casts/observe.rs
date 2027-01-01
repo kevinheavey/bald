@@ -27,9 +27,10 @@ pub(super) struct Calls {
 pub(super) struct Getter<'a> {
     pub method: &'a ImplItemFn,
     pub location: String,
+    field: String,
 }
 
-pub(super) fn getter<'a>(file: &Path, ast: &'a syn::File, n: &super::Names) -> Option<Getter<'a>> {
+pub(super) fn getter<'a>(file: &Path, ast: &'a syn::File, n: &super::Names, role: &str) -> Option<Getter<'a>> {
     let mut found = None;
     for item in &ast.items {
         let Item::Impl(i) = item else { continue };
@@ -45,7 +46,7 @@ pub(super) fn getter<'a>(file: &Path, ast: &'a syn::File, n: &super::Names) -> O
         for method in &i.items {
             let ImplItem::Fn(f) = method else { continue };
             let [syn::Stmt::Expr(syn::Expr::Field(field), None)] = f.block.stmts.as_slice() else { continue };
-            if !matches!(&field.member, syn::Member::Named(id) if id == &n["valid"])
+            if !matches!(&field.member, syn::Member::Named(id) if id == &n[role])
                 || !matches!(&*field.base, syn::Expr::Path(p) if p.path.is_ident("self"))
                 || !f.attrs.iter().all(|a| a.path().is_ident("doc") || a.path().is_ident("inline"))
             {
@@ -54,7 +55,11 @@ pub(super) fn getter<'a>(file: &Path, ast: &'a syn::File, n: &super::Names) -> O
             if found.is_some() {
                 return None;
             }
-            found = Some(Getter { method: f, location: sites::at(file, &f.sig.ident) });
+            found = Some(Getter {
+                method: f,
+                location: sites::at(file, &f.sig.ident),
+                field: format!("{}:{}", file.display(), field.span().byte_range().start),
+            });
         }
     }
     found
@@ -106,14 +111,24 @@ pub(super) fn observations(
 }
 
 impl Getter<'_> {
-    pub fn source(&self, text: &str, n: &super::Names) -> Result<Option<super::Accessor>> {
+    // The accessor must belong to the error of this validator in both
+    // builds, including after the method has moved to the child module.
+    pub fn matches(&self, rows: &str, validator: &str, kind: &str) -> bool {
+        let calls = format!("byte_validator\t{validator}\t");
+        let Some(error) = rows.lines().find_map(|line| line.strip_prefix(&calls)?.split('\t').nth(1)) else {
+            return false;
+        };
+        let key = format!("byte_error_field\t{kind}\t{}\t{}\t{error}", self.location, self.field);
+        rows.lines().filter(|line| *line == key).count() == 1
+    }
+
+    pub fn source(&self, text: &str, field: &str, ty: &str) -> Result<Option<super::Accessor>> {
         let f = self.method;
         let name = f.sig.ident.to_string();
         let start = f.span().byte_range().start;
-        let field = &n["valid"];
         if !super::same(
             &text[f.vis.span().byte_range().start..f.span().byte_range().end],
-            &format!("pub fn {name}(&self) -> usize {{ self.{field} }}"),
+            &format!("pub fn {name}(&self) -> {ty} {{ self.{field} }}"),
         )? {
             return Ok(None);
         }

@@ -28,9 +28,11 @@ impl Casts {
         let mut defs = String::new();
         let mut imports = BTreeSet::new();
         let mut needs = Vec::new();
-        let get = format!("@prefix@rattle_byte_machine-impl-@error@-{}-returns", self.getter.name);
-        needs.push(format!("{get}-goal"));
-        defs.push_str(&format!("\npub {get} {{𝓁}} : {get}-goal {{𝓁}}\n{get} k = refl\n"));
+        for m in self.accessors() {
+            let get = format!("@prefix@rattle_byte_machine-impl-@error@-{}-returns", m.name);
+            needs.push(format!("{get}-goal"));
+            defs.push_str(&format!("\npub {get} {{𝓁}} : {get}-goal {{𝓁}}\n{get} k = refl\n"));
+        }
         for c in &self.clients {
             let extra = Self::hidden(&c.hidden, &mut imports)?;
             let tag = &c.tag;

@@ -755,6 +755,39 @@ fn retained<'tcx>(
     if fields.len() != 2 {
         return None;
     }
+    // Both the original accessor and the projected one must read the
+    // actual offset / length on the validator's error type. A local
+    // Option or an adjustment to a different result is insufficient.
+    if let Some(name) = read
+        && matches!(sig.inputs(),[arg] if matches!(*arg.kind(),ty::Ref(_,t,hir::Mutability::Not) if t==ty))
+        && ck.expr_adjustments(e).is_empty()
+        && output == ck.expr_ty(e)
+        && let Some(field) = fields.iter().find(|f| f.name == name)
+        && field.ty(tcx, args).skip_norm_wip() == output
+    {
+        let offset = |t| t == tcx.types.usize;
+        let length = |t: ty::Ty<'tcx>| {
+            matches!(*t.kind(), ty::Adt(opt, parts)
+            if tcx.is_diagnostic_item(sym::Option, opt.did()) && parts.type_at(0) == tcx.types.usize)
+        };
+        let other = fields.iter().find(|f| f.did != field.did)?.ty(tcx, args).skip_norm_wip();
+        let kind = if offset(output) && length(other) {
+            Some("position")
+        } else if length(output) && offset(other) {
+            Some("length")
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            println!(
+                "byte_error_field\t{kind}\t{}\t{}\t{}",
+                location(tcx, tcx.def_ident_span(member)?),
+                location(tcx, site),
+                location(tcx, tcx.def_ident_span(def.did())?)
+            );
+            return Some(());
+        }
+    }
     let bytes =
         fields.iter().find(|f| super::join::vector(tcx, f.ty(tcx, args).skip_norm_wip()) == Some(tcx.types.u8))?;
     let detail = fields.iter().find(|f| f.did != bytes.did)?;
