@@ -826,6 +826,16 @@ fn generate_once(
         pending_accessors = Some((changes.len(), verified));
         changes.push(edit);
     }
+    if crate::precedence::candidate(&records) {
+        ensure!(
+            raw.is_none()
+                && callbacks.is_none()
+                && contracts.is_none()
+                && forwarded.as_ref().is_none_or(|f| f.report["native"].is_null()),
+            "trait resolution overlaps a native overlay"
+        );
+        changes.push(crate::precedence::apply(&src, &id, p, resolver)?);
+    }
     if crate::projection::cycle::candidate(&records) {
         // Resolve the final Rust declarations against every earlier
         // checked layer. A record rewrite can change impl headers.

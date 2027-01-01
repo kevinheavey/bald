@@ -65,6 +65,7 @@ mod owned_item;
 mod owned_variant;
 mod packed;
 mod path_prefix;
+mod precedence;
 mod predicate;
 mod probe;
 mod procedures;

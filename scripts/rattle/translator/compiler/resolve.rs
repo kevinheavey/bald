@@ -75,6 +75,7 @@ mod os_collect;
 mod overlap;
 mod owned_variant;
 mod packed;
+mod precedence;
 mod predicate;
 mod process;
 mod process_inputs;
@@ -1483,6 +1484,7 @@ impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
             bounds::map_projection(self.tcx, self.owner, self.results, e);
             bounds::forwarded_pair(self.tcx, self.owner, self.results, e);
             bounds::projected_call(self.tcx, self.owner, self.results, e);
+            precedence::call(self.tcx, self.owner, self.results, e);
             slice_receiver::inspect(self.tcx, self.owner, self.results, e);
             slice_forward::inspect(self.tcx, self.owner, self.results, e);
             bulk::inspect(self.tcx, self.owner, self.results, e);
@@ -1993,6 +1995,7 @@ impl Callbacks for Inspect {
             if self.discover {
                 projection::declaration(tcx, id);
                 assoc_cycle::discover(tcx, id);
+                precedence::parents(tcx, id);
             }
             if self.discover && matches!(tcx.def_kind(id), DefKind::TyAlias | DefKind::Use) {
                 let item = tcx.hir_item(item);

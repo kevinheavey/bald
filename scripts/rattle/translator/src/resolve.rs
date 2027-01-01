@@ -44,6 +44,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("os_collect", include_bytes!("../compiler/os_collect.rs")),
     ("cow_owner", include_bytes!("../compiler/cow_owner.rs")),
     ("predicate", include_bytes!("../compiler/predicate.rs")),
+    ("precedence", include_bytes!("../compiler/precedence.rs")),
     ("slice_receiver", include_bytes!("../compiler/slice_receiver.rs")),
     ("box_locals", include_bytes!("../compiler/box_locals.rs")),
     ("box_slice", include_bytes!("../compiler/box_slice.rs")),
@@ -903,6 +904,17 @@ impl<'a> Resolver<'a> {
     pub fn folded_mir(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
         let cmd = self.qualified_level(src, "diagnostics", 1)?;
         checked(&mut self.staged_command(id, p, src, test, cmd)?)
+    }
+
+    // A mutable UFCS argument inserts a reborrow at level zero. Let
+    // rustc remove the temporary, keeping calls visible for comparison.
+    pub fn dispatch_mir(&self, id: &str, p: &Package, src: &Path, test: bool, report: bool) -> Result<String> {
+        let scope = if report { "diagnostics,macro" } else { "diagnostics" };
+        let cmd = self.qualified_level(src, scope, 2)?;
+        // An overlay supplies its own default for metadata. Set the
+        // comparison level last on both direct and translated inputs.
+        let mut cmd = self.staged_command(id, p, src, test, cmd)?;
+        checked(cmd.args(["-Zmir-opt-level=2", "-Zinline-mir=no"]))
     }
 
     pub fn inlined_mir(&self, id: &str, p: &Package, src: &Path, test: bool) -> Result<String> {
