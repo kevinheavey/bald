@@ -79,25 +79,32 @@ fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, reso
     Ok(out)
 }
 
-// The location points at a different file after projection. Require
-// the panic payload (including the offending index) and exit code.
+// The location changes after projection and the panic header includes
+// a process-specific thread id. Compare the diagnostics after the header
+// (including the offending index) and require the panic exit code.
 fn bounds_failures(dir: &Path) -> Result<Vec<String>> {
     (0..10)
         .map(|i| {
-            let run = || Command::new(dir.join("fixture")).arg(i.to_string()).env("RUST_BACKTRACE", "0").output();
+            let run = || -> Result<String> {
+                let out = Command::new(dir.join("fixture")).arg(i.to_string()).env("RUST_BACKTRACE", "0").output()?;
+                ensure!(out.status.code() == Some(101) && out.stdout.is_empty(), "bounds case {i}: {out:?}");
+                let message = String::from_utf8(out.stderr)?;
+                let (header, payload) = message.trim_start().split_once('\n').context("missing bounds failure")?;
+                ensure!(
+                    header.starts_with("thread 'main' ") && header.contains("panicked at "),
+                    "not a panic: {message}"
+                );
+                ensure!(
+                    ["index out of bounds", "range end", "range start", "slice index"]
+                        .iter()
+                        .any(|s| payload.starts_with(s)),
+                    "unexpected panic {message}"
+                );
+                Ok(payload.to_owned())
+            };
             let out = run()?;
-            ensure!(out.status.code() == Some(101) && out.stdout.is_empty() && out == run()?, "bounds case {i}");
-            let message = String::from_utf8(out.stderr)?;
-            let mut lines = message.trim_start().lines();
-            ensure!(lines.next().is_some_and(|s| s.contains("panicked at ")), "not a panic: {message}");
-            let payload = lines.next().context("missing bounds failure")?;
-            ensure!(
-                ["index out of bounds", "range end", "range start", "slice index"]
-                    .iter()
-                    .any(|s| payload.starts_with(s)),
-                "unexpected panic {message}"
-            );
-            Ok(payload.to_owned())
+            ensure!(out == run()?, "unstable bounds diagnostics in case {i}");
+            Ok(out)
         })
         .collect()
 }
