@@ -34,6 +34,14 @@ def run(work, program, debugger):
         "checksum": ("adler::packed::adler32_avx2_help", ["(unsigned long)$rsi & 31", "$rdx"]),
         "packed": (adler_assembly.SYMBOL, ["$rcx"]),
     }
+    hits, response = observe(work, program, debugger, requests, targets)
+    validate(cases, response)
+    check_paths(hits)
+    print(json.dumps(dict(hits=Counter(h.split()[0] for h in hits))), flush=True)
+    return hits
+
+
+def observe(work, program, debugger, requests, targets):
     commands = ["set breakpoint pending off", "set pagination off"]
     for key, (symbol, registers) in targets.items():
         fmt = " %lu" * len(registers)
@@ -50,11 +58,9 @@ def run(work, program, debugger):
         if (result.returncode or b"exited normally" not in result.stdout
                 or (root / "requests.bin").read_bytes() != requests):
             raise ValueError(("debugger failed", result.stderr[:1000]))
-        validate(cases, (root / "answers.bin").read_bytes())
+        answer = (root / "answers.bin").read_bytes()
     hits = [line[4:] for line in result.stdout.decode().splitlines() if line.startswith("HIT ")]
-    check_paths(hits)
-    print(json.dumps(dict(hits=Counter(h.split()[0] for h in hits))), flush=True)
-    return hits
+    return hits, answer
 
 
 def check_paths(hits):

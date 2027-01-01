@@ -680,6 +680,17 @@ The [release checks](audit/shard_pool_release.py) follow the target dependencies
 
 The [optional execution trace](audit/shard_activity.py) matches function entry and return on each GDB thread against the translated worker loop. Require 17 balanced jobs with actual overlap on four workers for both encoders and decoders, and zero decoder jobs in the one-worker control. Traces are separate from the checked, interleaved process measurements. The volatile pair transfers, native Zstd and libdeflate, CPU queries, CRC leaf and allocator dependencies remain outside the verification result. The runner requires the specific zlib-rs and volatile theorem refusals before using the unproved build. The experiment leaves the whole-program verdict and race freedom open. To attempt the entire client library theorem separately, run `python3 -B audit/shard_pool.py FULL_REACH_DIR --check-library`. This forwards Bazel’s exit status and all diagnostics. The Rayon contracts action can exhaust a 16 GiB machine.
 
+### From the first zlib marker to the whole checksum
+
+```sh
+python3 -B audit/test_zlib_split.py
+python3 -B audit/zlib_split.py "$miniz" "$codec" FULL_REACH_DIR --gdb gdb
+```
+
+The [split audit](audit/zlib_split.py) requires the same translated miniz, adler2 and zlib-rs libraries in the three reports. The pool clients keep the actual `sharded_zlib` and add a [separate query](audit/zlib_split_source.py) for every offset returned by its bounded `memchr::memmem::Finder` search up to the first miss. Check these against an independent search. Compare the direct decision, LLD and BFD fallbacks, typed errors and output bytes twice. [Valid limit cases](audit/zlib_split_cases.py) vary the encoded length of a 256 KiB piece with stored and empty fixed blocks so that a marker straddles the 512 KiB limit by one, two or three bytes. Also vary the final tail, 8× ratio, worker count, checksums, history, concatenation and misleading markers in the stored payload.
+
+The [strict client](audit/zlib_split/client.rs) takes the observed offsets as untrusted evidence. It rechecks every required hit with a [total first-occurrence proof](audit/zlib_split/zparts/proofs/Lib.antt). With the worker count explicit, the original size, wrapper, partition and tail tests accept exactly the [specified layouts](audit/zlib_split/zparts/specs/Lib.antt). A successful layout is unique, covers the entire raw stream in order and respects the piece bounds. The marker rule alone permits an empty tail. The [whole-member proof](audit/zlib_split/member/lib.rt) also applies the checked piece decoder and ordered Adler fold above. Any returned bytes have the advertised length and checksum. This last result is partial. The equivalence of the captured search to the optimized implementation, successful DEFLATE decoding and Rayon scheduling remain runtime comparisons. Sixteen mutations must fail the intended proof obligations. With GDB, check the optimized search, worker, combine and checksum entries as well as each checked piece length, final flag and packed stripe count on good and bad trailers.
+
 ### Big-endian compressed ELF64
 
 ```sh

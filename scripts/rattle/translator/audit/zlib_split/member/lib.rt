@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+ghost { use Rattle.core.specs as basics };
+ghost { use Rattle.zparts.specs as split };
+ghost { use Rattle.combine.specs as checksum };
+
+#[partial]
+pub fn sharded(size: u64, stream: &[u8], workers: usize, hints: &[u32]) -> Option<Vec<u8>>
+    ensures accepted {
+        (bytes : List ℕ) → result ≡ Some bytes →
+            split.Eligible size stream.now workers hints.now
+            × length bytes ≡ size
+            × checksum.checksum bytes ≡ basics.bits.of_big_endian (split.trailer stream.now)
+    }
+{
+    let (pieces, trailer) = zparts::plan(size, stream, workers, hints)?;
+    let out = vec![0u8; size as usize];
+    combine::collected(pieces, out, trailer)
+}

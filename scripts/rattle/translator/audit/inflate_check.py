@@ -21,18 +21,18 @@ def dependencies(root, libraries):
     return json.dumps(["//library/std", *(f"//{root.name}/{lib}" for lib in libraries)])
 
 
-def library(root, assets, code, libraries=()):
+def library(root, assets, code, libraries=(), *, edition=2021, specs=True):
     name = assets.name
     deps = dependencies(root, libraries)
     crate = root / name
     (crate / "src").mkdir(parents=True)
     target = crate / "src/lib.rt"
     target.write_text(code)
-    for folder in ("proofs", "specs"):
+    for folder in (("proofs", "specs") if specs else ("proofs",)):
         shutil.copytree(assets / folder, crate / folder)
     (crate / "BUILD.bazel").write_text(
         'load("//bazel:rules.bzl", "rattle_library")\n'
-        f'rattle_library(name="{name}", crate_edition="2021", const_eval=True, debug_assertions=False, '
+        f'rattle_library(name="{name}", crate_edition="{edition}", const_eval=True, debug_assertions=False, '
         f'deps={deps}, visibility=["//visibility:public"])\n')
     return target
 

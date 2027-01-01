@@ -1,0 +1,54 @@
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌, ◌<◌, zero, suc
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from native.List use length, take, drop, get_or
+
+abbrev pub Marker : List ℕ → ℕ → Type 0
+Marker bs p =
+    p + 4 ≤ length bs × get_or bs p 0 ≡ 0 × get_or bs (p + 1) 0 ≡ 0
+    × get_or bs (p + 2) 0 ≡ 255 × get_or bs (p + 3) 0 ≡ 255
+
+abbrev pub First : List ℕ → ℕ → Type 0
+First bs p = Marker bs p × ((i : ℕ) → i < p → Marker bs i → ⊥)
+
+abbrev pub Slices : Type 0
+Slices = List (RefValue (List ℕ))
+
+-- n is the number of nonfinal pieces. The last raw tail is allowed
+-- to be empty at this stage. It still has to pass deflate_piece.
+abbrev pub Valid : ℕ → List ℕ → List ℕ → Type 0
+Valid zero bs hs = length bs ≤ 524288
+Valid (suc n) bs hs =
+    let p = get_or hs 0 0 in
+    (0 < length hs) × (p + 4 ≤ 524288) × First bs p
+    × Valid n (drop (p + 4) bs) (drop 1 hs)
+
+abbrev pub layout : ℕ → List ℕ → List ℕ → Slices
+layout zero bs hs = record { now = bs; } ∷ []
+layout (suc n) bs hs =
+    let k = get_or hs 0 0 + 4 in
+    record { now = take k bs; } ∷ layout n (drop k bs) (drop 1 hs)
+
+abbrev pub count : ℕ → ℕ
+count n = (n + 262143) / 262144
+
+abbrev pub payload : List ℕ → List ℕ
+payload bs = take (length bs - 6) (drop 2 bs)
+
+abbrev pub trailer : List ℕ → List ℕ
+trailer bs = drop (length bs - 4) bs
+
+abbrev pub Eligible : ℕ → List ℕ → ℕ → List ℕ → Type 0
+Eligible n bs workers hs =
+    (4194304 ≤ n) × (n ≤ 4294967296) × (4 ≤ workers) × (n ≤ length bs * 8)
+    × (take 2 bs ≡ 120 ∷ 1 ∷ []) × (6 ≤ length bs)
+    × Valid (count n - 1) (payload bs) hs
+
+abbrev pub joined : Slices → List ℕ
+joined [] = []
+joined (part ∷ more) = part.now ++ joined more
+
+abbrev pub Bounded : Slices → Type 0
+Bounded [] = Unit
+Bounded (part ∷ more) = (length part.now ≤ 524288) × Bounded more

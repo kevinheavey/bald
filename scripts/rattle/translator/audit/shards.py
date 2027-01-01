@@ -21,7 +21,7 @@ import shard_trace
 from verified import WORKSPACE, tree_hash
 
 
-def compare(work, programs, samples, category, *, callbacks=True):
+def compare(work, programs, samples, category, *, callbacks=True, observed=None):
     """Compare all bytes twice. Allow only scheduling statistics to vary."""
     digest = sha256()
     names = set()
@@ -65,6 +65,8 @@ def compare(work, programs, samples, category, *, callbacks=True):
                     elif (reply, output) != reference:
                         raise ValueError((case.name, name, "changed result", reply[:300], reference[0][:300],
                                           sha256(output).hexdigest(), sha256(reference[1]).hexdigest()))
+        if observed:
+            observed(case, *reference)
     if callbacks and category in ("parallel", "encoding", "grouped", "elf-layout"):
         for name in ("rattle_unproved", "rust_abi"):
             for codec in ((0,) if category in ("grouped", "elf-layout") else (1, 2)):

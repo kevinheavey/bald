@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.zparts.crate.given as given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from native.List use length, drop, get_or
+from Rattle.zparts.specs use Marker, Valid, layout
+from std.Logic use ◌↔◌
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub confirms {𝓁} : given.confirms-given {𝓁, _}
+confirms = record {
+    loop-i = λ now.
+        (now.i ≤ now.pos + 1)
+        × ((j : ℕ) → j < now.i → Marker now.bytes.now j → ⊥);
+    loop-i-measure = λ now. now.pos + 1 - now.i;
+}
+
+abbrev pub split {𝓁} : given.split-given {𝓁, _}
+split = record {
+    loop-raw = λ now.
+        let n = now.for-end - 1 in let i = now.for-counter - 1 in let m = now.for-end - now.for-counter in
+        let hs = now.marker.now in let xs = now.args.raw.now in let ys = now.raw.now in
+        (1 ≤ now.for-counter) × (length now.pieces ≡ i)
+        × (Valid n xs hs ↔ Valid m ys (drop i hs))
+        × (layout n xs hs ≡ now.pieces ++ layout m ys (drop i hs));
+}

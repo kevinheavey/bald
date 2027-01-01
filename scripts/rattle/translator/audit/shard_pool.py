@@ -32,7 +32,7 @@ def check_library(report, be64=False):
 
 
 @contextmanager
-def clients(report, be64=False):
+def clients(report, be64=False, *, augment=None):
     projection = be64_source if be64 else source
     required, labels, helper = pool.inputs(report)
     directories = (release.CASE, elf32_source.CASE)
@@ -41,7 +41,12 @@ def clients(report, be64=False):
         directories += (be64_source.CASE,)
         extra = [*extra, "bald_input_be64"]
     before = {p: tree_hash(p) for p in directories}
-    original, direct, guest = projection.sources()
+
+    def sources():
+        programs = projection.sources()
+        return tuple(augment(p) for p in programs) if augment else programs
+
+    original, direct, guest = sources()
     with (tempfile.TemporaryDirectory() as tmp,
           tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="pool_codec_") as dst):
         work, root = Path(tmp), Path(dst)
@@ -56,7 +61,7 @@ def clients(report, be64=False):
         yield work, programs, encoder
         if (hashes != {n: digest(f) for n, f in apps.items()} or tree_hash(root) != stamp
                 or {p: tree_hash(p) for p in directories} != before
-                or projection.sources() != (original, direct, guest) or pool.inputs(report) != (required, labels, helper)):
+                or sources() != (original, direct, guest) or pool.inputs(report) != (required, labels, helper)):
             raise ValueError("changed inputs during compression comparison")
 
 

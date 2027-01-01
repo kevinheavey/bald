@@ -1,0 +1,113 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.zparts.crate.needs as needs
+from Rattle.zparts.specs use First, Marker, Valid, layout, Slices, joined, Bounded, count, payload
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌*◌, ◌≤◌, ◌<◌, zero, suc, min
+from std.List use List, ◌∷◌, [], ◌++◌, append_assoc, append-nil
+from native.List use length, lengths, elements, take, drop, get_elem?, get_elem?-eq-get_or, get_or, drop-drop, get_or-drop, take-append-drop
+from std.Path use ◌≡◌, refl
+from std.Logic use ◌↔◌
+
+pub confirms-returns-then-bytes-eq255 {𝓁} : needs.confirms-returns-then-bytes-eq255-goal {𝓁}
+confirms-returns-then-bytes-eq255 k =
+    let i = k.loop-i.i in let bs = k.args.bytes.now in
+    let yes : Marker bs i = grind (get_elem?-eq-get_or bs 0 {n = i} grind,
+        get_elem?-eq-get_or bs 0 {n = i + 1} grind, get_elem?-eq-get_or bs 0 {n = i + 2} grind,
+        get_elem?-eq-get_or bs 0 {n = i + 3} grind) in
+    (λ eq. (grind, grind), λ ok. grind (ok.1 i))
+
+pub confirms-loop-i-preserved {𝓁} : needs.confirms-loop-i-preserved-goal {𝓁}
+confirms-loop-i-preserved k =
+    let i = k.loop-i.i in let bs = k.args.bytes.now in
+    let no : Marker bs i → ⊥ = grind (get_elem?-eq-get_or bs 0 {n = i} grind,
+        get_elem?-eq-get_or bs 0 {n = i + 1} grind, get_elem?-eq-get_or bs 0 {n = i + 2} grind,
+        get_elem?-eq-get_or bs 0 {n = i + 3} grind) in
+    (grind, λ j lt. grind (k.loop-i.invariant.1 j))
+
+pub claimed-returns {𝓁} : needs.claimed-returns-goal {𝓁}
+claimed-returns k =
+    let val = get_elem?-eq-get_or k.args.marker.now 0 {n = k.args.index} grind in
+    grind (k.confirms.ensures.value.0, k.confirms.ensures.value.1)
+
+clipped : (bs : List ℕ) (p : ℕ) →
+    First (take (min (length bs) 524288) bs) p ↔ (p + 4 ≤ 524288 × First bs p)
+clipped bs p =
+    let n = min (length bs) 524288 in
+    let hit : (i : ℕ) → i + 4 ≤ n → Marker (take n bs) i ↔ Marker bs i =
+        λ i enough. grind (lengths, elements) in
+    (λ small.
+        let enough : p + 4 ≤ n = grind lengths in
+        (grind, ((hit p enough).0 small.0,
+         λ i lt m. small.1 i lt ((hit i grind).1 m))),
+     λ whole.
+        let enough : p + 4 ≤ n = grind in
+        ((hit p enough).1 whole.1.0, λ i lt m. whole.1.1 i lt ((hit i grind).0 m)))
+
+next : (n : ℕ) (bs hs : List ℕ) → 0 < n →
+    Valid n bs hs ↔
+       ((0 < length hs) × (get_or hs 0 0 + 4 ≤ 524288) × First bs (get_or hs 0 0)
+        × Valid (n - 1) (drop (get_or hs 0 0 + 4) bs) (drop 1 hs))
+next zero bs hs pos = grind
+next (suc n) bs hs pos = grind
+
+pub split-returns-in_err-claimed-clause-rejected {𝓁} : needs.split-returns-in_err-claimed-clause-rejected-goal {𝓁}
+split-returns-in_err-claimed-clause-rejected k _ valid =
+    let a = k.loop-raw in let bs = a.raw.now in let i = a.for-counter - 1 in
+    let hs = k.args.marker.now in let rem = drop i hs in
+    let m = k.div_ceil-count.result - a.for-counter in
+    let good = (next m bs rem grind).0 (a.invariant.2.0 grind) in
+    let p = get_or rem 0 0 in
+    let hit = (clipped bs p).1 (good.1, good.2) in
+    grind (lengths, get_or-drop i hs 0 0)
+
+step : (n : ℕ) (bs hs : List ℕ) →
+    let k = get_or hs 0 0 + 4 in
+    layout (suc n) bs hs ≡ (record { now = take k bs; } ∷ layout n (drop k bs) (drop 1 hs))
+step n bs hs = refl
+
+pub split-loop-raw-preserved {𝓁} : needs.split-loop-raw-preserved-goal {𝓁}
+split-loop-raw-preserved k =
+    let a = k.loop-raw in let bs = a.raw.now in let i = a.for-counter - 1 in
+    let hs = k.args.marker.now in let rem = drop i hs in
+    let m = k.div_ceil-count.result - a.for-counter in
+    let p = get_or rem 0 0 in
+    let num : 0 < length rem = grind lengths in
+    let same : k.index-2.result ≡ p + 4 = grind (get_or-drop i hs 0 0) in
+    let hit = (clipped bs p).0 grind in
+    let cut = next m bs rem grind in
+    let tail = layout (m - 1) (drop (p + 4) bs) (drop 1 rem) in
+    let more = step (m - 1) bs rem in
+    let smaller = drop-drop 1 i hs in
+    (grind, grind lengths,
+     (λ good. grind ((cut.0 (a.invariant.2.0 good)).3),
+      λ rest. a.invariant.2.1 (cut.1 (num, hit.0, hit.1, grind))),
+     grind (append_assoc a.pieces (k.split_at-piece.result.0 ∷ []) tail))
+
+first_unique : (xs : List ℕ) (i j : ℕ) → First xs i → First xs j → i ≡ j
+first_unique xs i j first other = grind (first.1 j, other.1 i)
+
+unique : (n : ℕ) (xs hs js : List ℕ) → Valid n xs hs → Valid n xs js →
+    layout n xs hs ≡ layout n xs js
+unique zero xs hs js valid more = refl
+unique (suc n) xs hs js valid more =
+    let p = get_or hs 0 0 in let q = get_or js 0 0 in
+    let same = first_unique xs p q valid.2 more.2 in
+    grind (unique n (drop (p + 4) xs) (drop 1 hs) (drop 1 js) valid.3 grind, step n xs hs, step n xs js)
+
+coverage : (n : ℕ) (xs hs : List ℕ) → Valid n xs hs →
+    joined (layout n xs hs) ≡ xs × Bounded (layout n xs hs)
+coverage zero xs hs valid = grind (append-nil xs)
+coverage (suc n) xs hs valid =
+    let k = get_or hs 0 0 + 4 in
+    let rest = coverage n (drop k xs) (drop 1 hs) valid.3 in
+    grind (lengths, take-append-drop k xs, step n xs hs)
+
+pub plan-returns-clause-partition {𝓁} : needs.plan-returns-clause-partition-goal {𝓁}
+plan-returns-clause-partition k value ok =
+    let n = count k.args.size - 1 in let xs = payload k.args.stream.now in let hs = k.args.marker.now in
+    let accepted = k.split-pieces.ensures.accepted k.in_ok-pieces.field-0 k.in_ok-pieces.is in
+    let valid : Valid n xs hs = grind lengths in
+    let exact : value.0 ≡ layout n xs hs = grind lengths in
+    let all = coverage n xs hs valid in
+    (grind, grind, λ js good. grind (unique n xs js hs good valid))

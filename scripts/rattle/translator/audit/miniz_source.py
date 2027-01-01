@@ -164,7 +164,7 @@ def reference(code):
     return (driver + "\n" + functions).encode()
 
 
-def proof_client(root, code, checksum):
+def proof_library(root, code, checksum):
     _, src = adler_combine.source()
     vector.stage_library(root, src, checksum)
     assembly.assemble(root)
@@ -186,6 +186,11 @@ def proof_client(root, code, checksum):
         f'deps=["//library/std","//{root.name}/miniz_oxide","//{root.name}/adler"], '
         'visibility=["//visibility:public"])\n')
 
+    return driver
+
+
+def proof_client(root, code, checksum):
+    driver = proof_library(root, code, checksum)
     app = root / "piece"
     (app / "src").mkdir(parents=True)
     (app / "src/main.rs").write_text(driver)

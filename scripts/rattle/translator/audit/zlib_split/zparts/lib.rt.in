@@ -1,0 +1,75 @@
+#![targets("x86_64-linux")]
+ghost { use Rattle.core.specs as basics };
+ghost { from native.List use get_or, take, drop };
+
+#[total]
+pub fn confirms(bytes: &[u8], pos: usize) -> bool
+    ensures { (result ≡ true) ↔ specs.First bytes.now pos }
+{
+    if bytes.len() < 4 || pos > bytes.len() - 4 {
+        return false;
+    }
+    let mut i = 0;
+    while i <= pos {
+        if bytes[i] == 0 && bytes[i+1] == 0 && bytes[i+2] == 255 && bytes[i+3] == 255 {
+            return i == pos;
+        }
+        i += 1;
+    }
+    false
+}
+
+GATE
+
+SHARD_DECL
+
+#[total]
+fn claimed(bytes: &[u8], marker: &[u32], index: usize) -> Option<usize>
+    ensures {
+        let p = get_or marker.now index 0 in
+        basics.slice.Gets (index < length marker.now × specs.First bytes.now p) (λ n. n ≡ p) result
+    }
+{
+    let pos = *marker.get(index)? as usize;
+    confirms(bytes, pos).then_some(pos)
+}
+
+#[total]
+pub fn split<'a>(size: usize, mut raw: &'a [u8], marker: &[u32]) -> Option<Vec<&'a [u8]>>
+    requires { 0 < size × size ≤ 4294967296 }
+    ensures accepted {
+        let n = (size + 262143) / 262144 in
+        (parts : _) → result ≡ Some parts →
+            length parts ≡ n × specs.Valid (n - 1) raw.now marker.now
+            × parts ≡ specs.layout (n - 1) raw.now marker.now
+    }
+    ensures rejected {
+        let n = (size + 262143) / 262144 in
+        result ≡ None → specs.Valid (n - 1) raw.now marker.now → ⊥
+    }
+{
+PARTITION
+    Some(pieces)
+}
+
+#[total]
+pub fn plan<'a>(size: u64, stream: &'a [u8], workers: usize, marker: &[u32]) -> Option<(Vec<&'a [u8]>, &'a [u8; 4])>
+    ensures accepted {
+        let n = specs.count size in let bs = stream.now in let hs = marker.now in
+        (layout : _) → result ≡ Some layout →
+            specs.Eligible size bs workers hs × length layout.0 ≡ n
+            × layout.0 ≡ specs.layout (n - 1) (specs.payload bs) hs
+            × layout.1.now ≡ specs.trailer bs
+    }
+    ensures partition {
+        let n = specs.count size - 1 in let bs = specs.payload stream.now in
+        (value : _) → result ≡ Some value →
+            specs.joined value.0 ≡ bs × specs.Bounded value.0
+            × ((js : List ℕ) → specs.Valid n bs js → specs.layout n bs js ≡ value.0)
+    }
+    ensures rejected { result ≡ None → specs.Eligible size stream.now workers marker.now → ⊥ }
+{
+PREFIX
+    let pieces = split(size, raw, marker)?;
+    Some((pieces, trailer))
+}
