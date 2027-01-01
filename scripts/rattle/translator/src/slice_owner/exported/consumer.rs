@@ -350,7 +350,8 @@ impl Consumer<'_> {
                         format!("({operand})")
                     }
                 }
-                "unique" | "shared" => {
+                "unique" | "shared" | "cow_test" => {
+                    let kind = if kind == "cow_test" { "cow_ref" } else { kind };
                     self.changes.0.push((lo..lo, "(".into()));
                     self.changes.0.push((hi..hi, format!(").__bald_{kind}()")));
                     continue;
@@ -460,33 +461,65 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
 
     fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
         let pos = coords(expr);
-        if self.file.projections.get(&pos).is_some_and(|op| op == "cow_match") {
+        if let Some(op) = self.file.projections.get(&pos)
+            && matches!(op.as_str(), "cow_match" | "cow_ref_match" | "cow_mut_match")
+        {
             // Never force a move through a match on a place that originally
             // borrowed the payload or did not bind one of the variants.
+            let method = match op.as_str() {
+                "cow_ref_match" => "__bald_ref_parts",
+                "cow_mut_match" => "__bald_mut_parts",
+                _ => "__bald_parts",
+            };
+            let moving = op == "cow_match";
             let mut variants = BTreeMap::new();
+            let mut copy = None;
             for arm in &expr.arms {
                 let syn::Pat::TupleStruct(pat) = &arm.pat else { return };
                 if arm.guard.is_some()
                     || pat.qself.is_some()
                     || pat.elems.len() != 1
-                    || !matches!(&pat.elems[0],syn::Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none())
                     || pat.path.segments.len() != 2
                     || pat.path.segments[0].ident != "Cow"
+                    || !pat.path.segments.iter().all(|s| s.arguments.is_none())
                 {
                     return;
                 }
-                variants.insert(pat.path.segments[1].ident.to_string(), &pat.path);
+                let variant = pat.path.segments[1].ident.to_string();
+                match &pat.elems[0] {
+                    syn::Pat::Wild(_) if !moving => {}
+                    syn::Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none() => {
+                        if !moving && variant == "Borrowed" {
+                            // The reference in the Borrowed slot is Copy. A
+                            // reference to that slot itself must never escape
+                            // or be used to overwrite the original field.
+                            if p.mutability.is_some()
+                                || !matches!(&*arm.body, Expr::Unary(d) if matches!(d.op,syn::UnOp::Deref(_))
+                                    && matches!(&*d.expr,Expr::Path(x) if x.qself.is_none() && x.path.is_ident(&p.ident)))
+                            {
+                                return;
+                            }
+                            copy = Some(p);
+                        }
+                    }
+                    _ => return,
+                }
+                variants.insert(variant, &pat.path);
             }
             if expr.arms.len() != 2 || !variants.contains_key("Owned") || !variants.contains_key("Borrowed") {
                 return;
             }
             let parts = self.carrier("CowParts");
+            if let Some(binding) = copy {
+                let start = coords(&binding.ident).0;
+                self.changes.0.push((start..start, "ref ".into()));
+            }
             for (variant, path) in variants {
                 self.changes.set(path, format!("{parts}::{variant}"));
             }
             let (lo, hi) = coords(&expr.expr);
             self.changes.0.push((lo..lo, "(".into()));
-            self.changes.0.push((hi..hi, ").__bald_parts()".into()));
+            self.changes.0.push((hi..hi, format!(").{method}()")));
             self.file.projections.remove(&pos);
         }
         syn::visit::visit_expr_match(self, expr);

@@ -41,14 +41,18 @@ pub(super) fn cow(f: &Family<'_>, root: &mut String) {
     let owner = &f.owner;
     let wrap = f.vector.op("wrap");
     let unwrap = f.vector.op("unwrap");
+    let borrow_vec = f.vector.op("shared");
+    let edit_vec = f.vector.op("mutable");
     let view = f.name;
     let borrow = f.shared;
     let access = f.access;
     root.push_str(&format!(
         "
 #[doc(hidden)]
-pub enum {decl}<'a> {{ Borrowed({shared}), Owned({owner}) }}
+pub enum {decl}<'a, O> {{ Borrowed({shared}), Owned(O) }}
 impl<'a> {cow}<'a> {{
+    #[doc(hidden)] #[inline]
+    pub fn __bald_cow_ref(&self) -> &::alloc::borrow::Cow<'a,[u8]> {{ &self.0 }}
     #[doc(hidden)] #[inline]
     pub fn __bald_borrowed(value: {shared}) -> Self {{
         Self(::alloc::borrow::Cow::Borrowed(value.{access}()))
@@ -58,10 +62,24 @@ impl<'a> {cow}<'a> {{
         Self(::alloc::borrow::Cow::Owned(value.{unwrap}()))
     }}
     #[doc(hidden)] #[inline]
-    pub fn __bald_parts(self) -> {parts}<'a> {{
+    pub fn __bald_parts(self) -> {parts}<'a, {owner}> {{
         match self.0 {{
             ::alloc::borrow::Cow::Borrowed(v) => {parts}::Borrowed({view}::{borrow}(v)),
             ::alloc::borrow::Cow::Owned(v) => {parts}::Owned({owner}::{wrap}(v)),
+        }}
+    }}
+    #[doc(hidden)] #[inline]
+    pub fn __bald_ref_parts(&self) -> {parts}<'a, &{owner}> {{
+        match &self.0 {{
+            ::alloc::borrow::Cow::Borrowed(v) => {parts}::Borrowed({view}::{borrow}(*v)),
+            ::alloc::borrow::Cow::Owned(v) => {parts}::Owned({owner}::{borrow_vec}(v)),
+        }}
+    }}
+    #[doc(hidden)] #[inline]
+    pub fn __bald_mut_parts(&mut self) -> {parts}<'a, &mut {owner}> {{
+        match &mut self.0 {{
+            ::alloc::borrow::Cow::Borrowed(v) => {parts}::Borrowed({view}::{borrow}(*v)),
+            ::alloc::borrow::Cow::Owned(v) => {parts}::Owned({owner}::{edit_vec}(v)),
         }}
     }}
 }}

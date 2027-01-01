@@ -115,6 +115,50 @@ struct Access {
 }
 
 impl<'tcx> Calls<'_, 'tcx> {
+    // A discriminant test needs neither payload. Keep the original
+    // pattern and inspect the standard Cow through a shared reference.
+    // This applies to the expansion of matches! only when the scrutinee
+    // itself comes from the caller. Captures need a different projection.
+    fn discriminant(
+        &self,
+        source: &'tcx hir::Expr<'tcx>,
+        pats: impl IntoIterator<Item = &'tcx hir::Pat<'tcx>>,
+    ) -> bool {
+        use hir::PatKind;
+        let tcx = self.uses.tcx;
+        if source.span.from_expansion() {
+            return false;
+        }
+        let ty = self.ck.expr_ty(source);
+        let Some(id) = self.uses.cow(ty.peel_refs()) else { return false };
+        let mut tested = false;
+        for pat in pats {
+            if matches!(pat.kind, PatKind::Wild) {
+                continue;
+            }
+            let PatKind::TupleStruct(ref q, [payload], _) = pat.kind else { return false };
+            let Res::Def(DefKind::Ctor(..), ctor) = self.ck.qpath_res(q, pat.hir_id) else { return false };
+            if !matches!(payload.kind, PatKind::Wild)
+                || !matches!(
+                    path(tcx, ctor).as_str(),
+                    "alloc::borrow::Cow::Borrowed::{constructor#0}" | "alloc::borrow::Cow::Owned::{constructor#0}"
+                )
+            {
+                return false;
+            }
+            tested = true;
+        }
+        if tested {
+            println!(
+                "project\t{}\t{}\t{}\tcow_test",
+                path(tcx, id),
+                location(tcx, source.span),
+                location(tcx, source.span.shrink_to_hi())
+            );
+        }
+        tested
+    }
+
     // Binary comparison syntax borrows the operands implicitly. An
     // explicit trait call already has those borrows in its parameters.
     // Preserve the original view comparison instead of falling through
@@ -438,10 +482,20 @@ impl<'tcx> Calls<'_, 'tcx> {
                     }
                 }
             }
-            ExprKind::Match(source, _, hir::MatchSource::Normal)
-                if let Some(id) = self.uses.cow(ck.expr_ty(source)) =>
-            {
-                emit(id, e, "cow_match");
+            ExprKind::Match(source, arms, hir::MatchSource::Normal) => {
+                if !self.discriminant(source, arms.iter().map(|a| a.pat)) {
+                    let input = ck.expr_ty(source);
+                    if let Some(id) = self.uses.cow(input) {
+                        emit(id, e, "cow_match");
+                    } else if let ty::Ref(_, target, access) = *input.kind()
+                        && let Some(id) = self.uses.cow(target)
+                    {
+                        emit(id, e, if access == hir::Mutability::Mut { "cow_mut_match" } else { "cow_ref_match" });
+                    }
+                }
+            }
+            ExprKind::Let(test) => {
+                self.discriminant(test.init, [test.pat]);
             }
             ExprKind::AddrOf(hir::BorrowKind::Ref, access, place)
                 if let ExprKind::Unary(hir::UnOp::Deref, receiver) = place.kind
@@ -517,6 +571,17 @@ impl<'tcx> Calls<'_, 'tcx> {
     }
 }
 impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
+    fn visit_local(&mut self, local: &'tcx hir::LetStmt<'tcx>) {
+        if self.uses.local.is_none()
+            && local.els.is_some()
+            && local.ty.is_none()
+            && let Some(value) = local.init
+        {
+            self.discriminant(value, [local.pat]);
+        }
+        intravisit::walk_local(self, local);
+    }
+
     fn visit_expr(&mut self, e: &'tcx hir::Expr<'tcx>) {
         let tcx = self.uses.tcx;
         let ck = self.ck;
@@ -788,6 +853,9 @@ fn vector_owner(tcx: TyCtxt<'_>, imp: DefId) -> Option<DefId> {
             } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Mut),ty::Ref(b,t,hir::Mutability::Mut)) if *s==vec && *t==owned && a==b)
             {
                 "mutable"
+            } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Not),ty::Ref(b,t,hir::Mutability::Not)) if *s==vec && *t==owned && a==b)
+            {
+                "shared"
             } else if matches!((arg.kind(),out.kind()),(ty::Ref(a,s,hir::Mutability::Not),ty::Ref(b,t,hir::Mutability::Not)) if *s==owned && *t==view && a==b)
             {
                 "view"

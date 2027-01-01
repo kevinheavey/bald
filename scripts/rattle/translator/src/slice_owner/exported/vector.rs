@@ -26,7 +26,7 @@ impl Storage {
         let name = &self.name;
         let field = &self.field;
         ensure!(
-            self.ops.keys().all(|k| matches!(k.as_str(), "wrap" | "unwrap" | "mutable" | "view" | "bytes")),
+            self.ops.keys().all(|k| matches!(k.as_str(), "wrap" | "unwrap" | "mutable" | "shared" | "view" | "bytes")),
             "unknown byte vector operation"
         );
         let text = fs::read_to_string(file)?;
@@ -38,7 +38,10 @@ impl Storage {
                 .any(|i| matches!(i,Item::Struct(s) if s.ident==name && s.ident.span().byte_range().start==*offset)),
             "missing vector-backed byte owner"
         );
-        for role in ["wrap", "unwrap", "mutable"] {
+        for role in ["wrap", "unwrap", "mutable", "shared"] {
+            if role == "shared" && !self.cow && !self.ops.contains_key(role) {
+                continue;
+            }
             let (ident, (path, start)) = self.ops.get(role).context("missing byte vector conversion")?;
             ensure!(path == file, "nonlocal byte vector projection");
             let member = parsed
@@ -71,6 +74,8 @@ impl Storage {
                         } else {
                             format!("{{{name} {{ {field}: {arg} }} }}")
                         }
+                    } else if role == "shared" {
+                        format!("{{unsafe {{ &*({arg} as *const Vec<u8> as *const {name}) }} }}")
                     } else {
                         format!("{{unsafe {{ &mut *({arg} as *mut Vec<u8> as *mut {name}) }} }}")
                     }

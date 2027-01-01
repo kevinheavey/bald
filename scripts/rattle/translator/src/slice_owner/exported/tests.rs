@@ -238,13 +238,16 @@ fn project_shared_view_in_nested_test_dependency() -> Result<()> {
 }
 
 #[test]
-fn refuse_borrowed_or_partial_cow_match() -> Result<()> {
+fn refuse_incompatible_cow_match() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let file = tmp.path().join("lib.rs");
-    for arms in [
-        "Cow::Owned(ref o)=>{}, Cow::Borrowed(b)=>{}",
-        "Cow::Owned(_)=>{}, Cow::Borrowed(b)=>{}",
-        "Cow::Owned(o) if o.is_empty()=>{}, Cow::Borrowed(b)=>{}, _=>{}",
+    for (projection, arms) in [
+        ("cow_match", "Cow::Owned(ref o)=>{}, Cow::Borrowed(b)=>{}"),
+        ("cow_match", "Cow::Owned(_)=>{}, Cow::Borrowed(b)=>{}"),
+        ("cow_match", "Cow::Owned(o) if o.is_empty()=>{}, Cow::Borrowed(b)=>{}, _=>{}"),
+        ("cow_ref_match", "Cow::Owned(_)=>None, Cow::Borrowed(b)=>Some(b)"),
+        ("cow_mut_match", "Cow::Owned(_)=>{}, Cow::Borrowed(b)=>*b=other"),
+        ("cow_mut_match", "Cow::Owned(_)=>{}, Cow::Borrowed(b)=>save_address(b)"),
     ] {
         let expr = format!("match v {{ {arms} }}");
         let prefix = "fn client(){";
@@ -252,14 +255,17 @@ fn refuse_borrowed_or_partial_cow_match() -> Result<()> {
         fs::write(&file, &input)?;
         let path = file.display();
         let rows = format!(
-            "project\twire::Packet\t{path}:{}\t{path}:{}\tcow_match\ncomplete\n",
+            "project\twire::Packet\t{path}:{}\t{path}:{}\t{projection}\ncomplete\n",
             prefix.len(),
             prefix.len() + expr.len()
         );
         let mut plan = consumer::Plan::default();
         plan.add(tmp.path(), &rows, "wire::Packet", None)?;
         let error = plan.rewrite(tmp.path(), "wire::Packet", Some("wire")).unwrap_err();
-        ensure!(error.to_string().contains("unsupported byte projection cow_match"), "unexpected failure {error:#}");
+        ensure!(
+            error.to_string().contains(&format!("unsupported byte projection {projection}")),
+            "unexpected failure {error:#}"
+        );
         assert_eq!(fs::read_to_string(&file)?, input);
     }
     Ok(())
@@ -289,6 +295,14 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
         "unsupported comparison delegation",
     )?;
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
+    reject(
+        API,
+        &format!(
+            "{BUFFER} impl Buffer {{ fn shared(v:&Vec<u8>)->&Buffer {{assert!(!v.is_empty()); unsafe {{ &*(v as *const Vec<u8> as *const Buffer) }} }} }}"
+        ),
+        COMPARE,
+        "nontrivial byte vector shared",
+    )?;
     reject(
         API,
         &BUFFER.replace("type Owned=Buffer;", "type Owned=Buffer;fn clone_into(&self,t:&mut Buffer){t.data.clear()}"),
