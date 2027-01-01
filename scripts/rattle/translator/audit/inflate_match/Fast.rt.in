@@ -1,6 +1,6 @@
     requires {
         specs.Width N × specs.Window window.now window_size window_next have
-        × writer.old.filled + 260 ≤ length writer.old.buf
+        × writer.old.filled + len ≤ length writer.old.buf
         × 3 ≤ len × len ≤ 258 × 0 < dist × dist ≤ 32768
     }
     ensures status {

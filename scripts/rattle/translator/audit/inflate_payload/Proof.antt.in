@@ -1,0 +1,398 @@
+from std.Bool use Bool, true, false, cond
+from native.Bool use ltb, eqb
+from RattleGenerated.Prelude use inl, inr, bit_and
+from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Leaf, Cell, Usable, Next, Row, Clean,
+    slot, at, via, child, selected, depth, width_of, more_bits, used, value, ahead, leading, doubles, two, kept_bits, amount
+
+pub leaf-add-allowed {𝓁} : needs.leaf-add-allowed-goal {𝓁}
+leaf-add-allowed k = grind (limit (k.args.c.op - 16) 13 grind)
+
+pub leaf-returns {𝓁} : needs.leaf-returns-goal {𝓁}
+leaf-returns k = grind (shift (k.args.c.op - 16) grind)
+
+pub entry-returns {𝓁} : needs.entry-returns-goal {𝓁}
+entry-returns k = grind (get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = k.args.i} grind)
+
+pub span-returns {𝓁} : needs.span-returns-goal {𝓁}
+span-returns k = grind (positive k.args.width, limit k.args.width 15 grind)
+
+pub probe-returns-clause-hit {𝓁} : needs.probe-returns-clause-hit-goal {𝓁}
+probe-returns-clause-hit k =
+    let h = k.args.r.old.bit_buffer in let a = k.args.skip in let w = k.args.width in
+    let i = slot h a w in
+    let good = k.requires.1.1 i (mod-lt _ (positive w)) in
+    grind (limit (a + w) 15 grind, mod-lt h (positive (a + w)), residue h (a + w) a grind)
+
+matching : (x h b a w n : ℕ) → h ≡ x % 2 ^ b → a + n ≤ b → n ≤ w →
+    slot h a w % 2 ^ n ≡ slot x a w % 2 ^ n
+matching x h b a w n small fits narrow =
+    grind (residue x b a grind, low (h / 2 ^ a) w n narrow, low (x / 2 ^ a) w n narrow,
+        low (x / 2 ^ a) (b - a) n grind)
+
+replicated : (t : Table) (n base a w x h b : ℕ) → Row t n base w → h ≡ x % 2 ^ b →
+    let i = at t base a w h in let j = at t base a w x in
+    (a + i.1 ≤ b → i ≡ j) × (a + j.1 ≤ b → i ≡ j)
+replicated t n base a w x h b row small =
+    let i = slot h a w in let j = slot x a w in
+    let p = t (base + i) in let q = t (base + j) in
+    let ip : i < 2 ^ w = mod-lt _ (positive w) in
+    let jp : j < 2 ^ w = mod-lt _ (positive w) in
+    let r = row.1 i ip in let s = row.1 j jp in
+    (λ fit. grind (r.2 j jp (grind (matching x h b a w p.1 small fit r.1))),
+     λ fit. s.2 i ip (matching x h b a w q.1 small fit s.1))
+
+-- STREAM
+
+little : (xs : List ℕ) (p b h : ℕ) → h < 2 ^ b → h ≡ stream xs p b h % 2 ^ b
+little xs p b h clean =
+    grind (add-mul-mod_self_right h (of_little_endian (drop p xs)) (2 ^ b))
+
+pub lookup-loop-skip-preserved {𝓁} : needs.lookup-loop-skip-preserved-goal {𝓁}
+lookup-loop-skip-preserved k =
+    let a = k.args in let r = k.loop-skip.r in
+    let xs = r.bytes.now in let p = r.ptr in let b = r.bits_used in let h = r.bit_buffer in
+    let x = stream xs p b h in
+    let clean : h < 2 ^ b = grind in
+    let valid = k.ranges-loop-skip.r-bytes-items in
+    let t : Table = λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in (v.op, v.bits, v.val) in
+    let stable = replicated t (length a.table.now) a.base a.skip a.width x h b k.requires.1 (little xs p b h clean) in
+    let exact = loaded_exact xs p b h 1 valid clean grind grind in
+    grind (prefix_bound xs p b h 1 valid clean grind, more xs p b h 0, empty xs p b h,
+        repack xs p b h 1 grind, stable.1)
+
+pub lookup-returns-clause-found {𝓁} : needs.lookup-returns-clause-found-goal {𝓁}
+lookup-returns-clause-found k c eq =
+    let a = k.args in let r = k.loop-skip.r in
+    let xs = r.bytes.now in let p = r.ptr in let b = r.bits_used in let h = r.bit_buffer in
+    let x = stream xs p b h in
+    let t : Table = λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in (v.op, v.bits, v.val) in
+    let stable = replicated t (length a.table.now) a.base a.skip a.width x h b k.requires.1 (little xs p b h grind) in
+    grind (stable.0 grind)
+
+pub link-returns {𝓁} : needs.link-returns-goal {𝓁}
+link-returns k = grind (bit_and-bit_not-two-pow-sub-one 8 4 k.args.here.op grind)
+
+chosen : (dist : Bool) (t : Table) (n w x : ℕ) → Usable dist t n w →
+    Leaf dist (selected t w x) × 0 < width_of t w x × width_of t w x ≤ 15
+chosen dist t n w x ok =
+    let i = slot x 0 w in let c = t i in
+    let root = ok.4 i (mod-lt _ (positive w)) in
+    let j = slot x c.1 c.0 in
+    let sub : 0 < c.0 → c.0 < 16 → Next dist t n w c = root.3 in
+    let more : 0 < c.0 → c.0 < 16 → Terminal dist t c.2 c.0 j =
+        λ pos small. (sub pos small).3 j (mod-lt _ (positive c.0)) in
+    grind (root.4, root.5, sub, more)
+
+pub slow-returns-clause-code {𝓁} : needs.slow-returns-clause-code-goal {𝓁}
+slow-returns-clause-code k c n success =
+    let a = k.args in let b = a.r.old in
+    let t : Table = λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in (v.op, v.bits, v.val) in
+    let x = stream b.bytes.now b.ptr b.bits_used b.bit_buffer in
+    let good = chosen a.dist t (length a.table.now) a.width x k.requires.0 in
+    let primary = k.lookup-here.ensures.found k.in_ok-here.field-0 k.in_ok-here.is in
+    elim k.if-link.branch [
+        | inl indirect ↦
+            let secondary = indirect.lookup-here-then-link.ensures.found indirect.in_ok-here-2.field-0 indirect.in_ok-here-2.is in
+            grind
+        | inr direct ↦ grind
+    ]
+
+pub slow-returns-clause-cursor {𝓁} : needs.slow-returns-clause-cursor-goal {𝓁}
+slow-returns-clause-cursor k c n success =
+    let a = k.args.r.old in let b = k.if-link.r in
+    let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+    let d = k.if-link.here.bits in
+    let rest = residual b.bytes.now b.ptr b.bits_used b.bit_buffer d grind in
+    let primary = k.lookup-here.ensures.found k.in_ok-here.field-0 k.in_ok-here.is in
+    elim k.if-link.branch [
+        | inl indirect ↦
+            let last = k.in_ok-here.field-0.bits in
+            let secondary = indirect.lookup-here-then-link.ensures.found indirect.in_ok-here-2.field-0 indirect.in_ok-here-2.is in
+            let old = indirect.borrow-lookup-then-link.new in
+            let first = residual old.bytes.now old.ptr old.bits_used old.bit_buffer last grind in
+            grind (pow-add 2 last d, div-div-eq-div-mul x (2 ^ last) (2 ^ d))
+        | inr direct ↦ grind
+    ]
+
+extra_mask : (op : ℕ) → op ≤ 29 → bit_and op 16 ≡ op - op % 16 × bit_and op 64 ≡ 0
+extra_mask op small =
+    grind (bit_and-bit_not-two-pow-sub-one 5 4 op grind, bit_and-bit_not-two-pow-sub-one 7 6 op grind)
+
+pub action-returns {𝓁} : needs.action-returns-goal {𝓁}
+action-returns k = grind (extra_mask k.args.op)
+
+pub head-returns {𝓁} : needs.head-returns-goal {𝓁}
+head-returns k =
+    let w = k.args.width in let h = k.args.hold in
+    let index = h % 2 ^ w in
+    let yes = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index}
+        (grind (mod-lt h (positive w))) in
+    grind (bit_and-two-pow-sub-one w h, shift w grind)
+
+pub secondary-returns-clause-read {𝓁} : needs.secondary-returns-clause-read-goal {𝓁}
+secondary-returns-clause-read k =
+    let op = k.args.here.op in let h = k.args.r.old.bit_buffer in
+    let index = k.args.here.val + h % 2 ^ op in
+    let ok = mod-lt h (positive op) in
+    let yes = get_elem?-eq-get_or k.args.table.now (record { op = 0; bits = 0; val = 0; }) {n = index} grind in
+    grind
+
+pub walk-loop-kind-preserved {𝓁} : needs.walk-loop-kind-preserved-goal {𝓁}
+walk-loop-kind-preserved k =
+    let a = k.args in let b = k.loop-kind in let h = a.r.old.bit_buffer in
+    let op = b.here.op in let w = a.width in
+    let ok = chosen a.dist (λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in
+        (v.op, v.bits, v.val)) (length a.table.now) w h k.requires.0 in
+    let more = k.action-kind.ensures.value.2.0 k.in-More.is in
+    let zero : b.used ≡ 0 = grind (b.invariant.8) in
+    grind (b.invariant.7 zero)
+
+pub walk-returns-in_default-clause-reader {𝓁} : needs.walk-returns-in_default-clause-reader-goal {𝓁}
+walk-returns-in_default-clause-reader k =
+    let b = k.loop-kind in let d = b.here.bits in
+    grind (pow-add 2 b.used d, div-div-eq-div-mul k.args.r.old.bit_buffer (2 ^ b.used) (2 ^ d))
+
+extended_width : (op : ℕ) → 16 ≤ op → op ≤ 29 → bit_and op 15 ≡ op - 16
+extended_width op lower upper = grind (bit_and-two-pow-sub-one 4 op)
+
+pub extended-add-v-allowed {𝓁} : needs.extended-add-v-allowed-goal {𝓁}
+extended-add-v-allowed k =
+    let a = k.args in
+    grind (extended_width a.op grind grind, mod-lt a.r.old.bit_buffer (positive (a.op - 16)))
+
+pub extended-drop_bits-requires {𝓁} : needs.extended-drop_bits-requires-goal {𝓁}
+extended-drop_bits-requires k = grind (extended_width k.args.op grind grind)
+
+pub extended-returns-clause-payload {𝓁} : needs.extended-returns-clause-payload-goal {𝓁}
+extended-returns-clause-payload k =
+    let a = k.args in
+    grind (extended_width a.op grind grind, mod-lt a.r.old.bit_buffer (positive (a.op - 16)))
+
+pub token-returns-clause-reader {𝓁} : needs.token-returns-clause-reader-goal {𝓁}
+token-returns-clause-reader k =
+    let n = k.walk-c.result.2 in let x = k.args.r.old.bit_buffer in
+    elim k.after-match-kind.branch [
+        | inl more ↦
+            let d = more.extended-v.result.1 in
+            grind (pow-add 2 n d, div-div-eq-div-mul x (2 ^ n) (2 ^ d))
+        | inr basic ↦ grind
+    ]
+
+-- A speculative reload can only replace bits above the cached portion.
+kept : (h word b w : ℕ) → w ≤ b → b < 64 →
+    bit_or h ((word * 2 ^ b) % 2 ^ 64) % 2 ^ w ≡ h % 2 ^ w
+kept h word b w fits small =
+    let v = word * 2 ^ b in
+    let clear : v % 2 ^ w ≡ 0 =
+        grind (low v b w fits, add-mul-mod_self_right 0 word (2 ^ b)) in
+    let x = h % 2 ^ w in
+    grind (bit_or-mod-two-pow w h (v % 2 ^ 64), low v 64 w grind,
+        bit_or_comm x 0, mul-two-pow-bit_or w 0 x (mod-lt h (positive w)))
+
+pub cached-returns-clause-state {𝓁} : needs.cached-returns-clause-state-goal {𝓁}
+cached-returns-clause-state k x t win =
+    let a = k.args.r.old in
+    grind (refilled a.bytes.now x a.ptr a.bits_used a.bit_buffer t k.ranges.r-bytes-items win grind)
+
+pub cached-returns-clause-hit {𝓁} : needs.cached-returns-clause-hit-goal {𝓁}
+cached-returns-clause-hit k =
+    let a = k.args.r.old in
+    grind (kept a.bit_buffer (word a.bytes.now a.ptr) a.bits_used k.args.width)
+
+pub distance_root-returns-clause-state {𝓁} : needs.distance_root-returns-clause-state-goal {𝓁}
+distance_root-returns-clause-state k x t win =
+    let a = k.args.r.old in
+    grind (refilled a.bytes.now x a.ptr a.bits_used a.bit_buffer t k.ranges.r-bytes-items win grind)
+
+pub distance_root-returns-clause-hit {𝓁} : needs.distance_root-returns-clause-hit-goal {𝓁}
+distance_root-returns-clause-hit k =
+    let a = k.args.r.old in
+    grind (kept a.bit_buffer (word a.bytes.now a.ptr) a.bits_used k.args.width grind grind)
+
+jumps : (x m n : ℕ) → x / 2 ^ m / 2 ^ n ≡ x / 2 ^ (m + n)
+jumps x m n = grind (pow-add 2 m n, div-div-eq-div-mul x (2 ^ m) (2 ^ n))
+
+pub literals-returns-clause-reader {𝓁} : needs.literals-returns-clause-reader-goal {𝓁}
+literals-returns-clause-reader k =
+    elim k.if-op-eq0.branch [
+        | inl first ↦ grind (jumps k.args.r.old.bit_buffer k.args.here.bits first.head-here.result.bits)
+        | inr none ↦ grind
+    ]
+
+-- Reading a symbol and its extra bits only depends on the first 20 or
+-- 28 bits. High speculative bits above these positions are irrelevant.
+same_slot : (x m a w : ℕ) → a + w ≤ m → slot (x % 2 ^ m) a w ≡ slot x a w
+same_slot x m a w enough = grind (residue x m a grind, low (x / 2 ^ a) (m - a) w grind)
+
+seen : (dist : Bool) (t : Table) (n w x m : ℕ) → Usable dist t n w → cond dist 28 20 ≤ m →
+    selected t w (x % 2 ^ m) ≡ selected t w x × used t w (x % 2 ^ m) ≡ used t w x
+    × value t w (x % 2 ^ m) ≡ value t w x
+seen d t n w x m ok enough =
+    let c = child t w x in
+    let hit = ok.4 (slot x 0 w) (mod-lt _ (positive w)) in
+    let same : child t w (x % 2 ^ m) ≡ c = grind (same_slot x m 0 w grind) in
+    let secondary : 0 < c.0 → c.0 < 16 → slot (x % 2 ^ m) c.1 c.0 ≡ slot x c.1 c.0 =
+        λ pos small. same_slot x m c.1 c.0 (grind (hit.3 grind grind)) in
+    let equal : selected t w (x % 2 ^ m) ≡ selected t w x = grind (secondary) in
+    let leaf = chosen d t n w x ok in
+    let tail = more_bits (selected t w x) in
+    let consumed = width_of t w x in
+    let bound : consumed + tail ≤ m = grind in
+    grind (same_slot x m consumed tail bound)
+
+same_two : (t : Table) (n w x : ℕ) → Usable false t n w →
+    two t w (x % 2 ^ 64) ≡ two t w x × doubles t w (x % 2 ^ 64) ≡ doubles t w x
+same_two t n w x ok =
+    let c = child t w x in
+    let hit = ok.4 (slot x 0 w) (mod-lt _ (positive w)) in
+    let first : child t w (x % 2 ^ 64) ≡ c = grind (same_slot x 64 0 w grind) in
+    let upto : ahead c ≤ 10 = grind in
+    let next = same_slot (x / 2 ^ ahead c) (64 - ahead c) 0 w grind in
+    grind (residue x 64 (ahead c) grind)
+
+shifted_window : (xs : List ℕ) (x p b h t n : ℕ) → Window xs x p b h t → n ≤ b →
+    Window xs (x / 2 ^ n) p (b - n) (h / 2 ^ n) (t - n)
+shifted_window xs x p b h t n win enough =
+    grind (residue x t n grind, pow-add 2 n (b - n), div-div-eq-div-mul x (2 ^ n) (2 ^ (b - n)))
+
+pub fast_length-returns-clause-logical {𝓁} : needs.fast_length-returns-clause-logical-goal {𝓁}
+fast_length-returns-clause-logical k x m win =
+    let a = k.args in let w = a.width in let xs = a.r.old.bytes.now in
+    let t : Table = λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in (v.op, v.bits, v.val) in
+    let words = length a.table.now in
+    let read = k.cached-here.ensures.state x m win in
+    let b = k.borrow-cached.new in
+    let j = k.literals-prefix.result.2 in let d = k.token-kind.result.2 in
+    let prefix = same_two t words w x k.requires.0 in
+    let short = dropped b.bytes.now x b.ptr b.bits_used b.bit_buffer j read grind in
+    let tail = seen false t words w (x / 2 ^ j) (64 - j) k.requires.0 grind in
+    let rest = dropped b.bytes.now x b.ptr b.bits_used b.bit_buffer (j + d) read grind in
+    grind (jumps b.bit_buffer j d)
+
+pub fast_distance-returns-clause-logical {𝓁} : needs.fast_distance-returns-clause-logical-goal {𝓁}
+fast_distance-returns-clause-logical k x m win =
+    let a = k.args in let w = a.width in let xs = a.r.old.bytes.now in
+    let t : Table = λ j. let v = get_or a.table.now j (record { op = 0; bits = 0; val = 0; }) in (v.op, v.bits, v.val) in
+    let read = k.distance_root-here.ensures.state x m win in
+    let b = k.borrow-distance_root.new in
+    let depth = cond (ltb a.r.old.bits_used 28) 64 m in
+    let n = k.token.result.2 in
+    let leaf = chosen true t (length a.table.now) w x k.requires.0 in
+    let same = seen true t (length a.table.now) w x depth k.requires.0 grind in
+    let rest = shifted_window b.bytes.now x b.ptr b.bits_used b.bit_buffer depth n read grind in
+    grind
+
+pub step-returns-clause-literal {𝓁} : needs.step-returns-clause-literal-goal {𝓁}
+step-returns-clause-literal k x m win =
+    grind (k.fast_length-prefix.ensures.logical x m win)
+
+pub step-returns-clause-distance {𝓁} : needs.step-returns-clause-distance-goal {𝓁}
+step-returns-clause-distance k x m win kind value eq =
+    let first = k.fast_length-prefix.ensures.logical x m win in
+    let y = x / 2 ^ k.fast_length-prefix.result.3 in
+    elim k.after-match-kind.branch [
+        | inl next ↦ grind (next.fast_distance-how.ensures.logical y (64 - k.fast_length-prefix.result.3) first.7)
+        | inr done ↦ grind
+    ]
+
+pub step-returns-clause-state {𝓁} : needs.step-returns-clause-state-goal {𝓁}
+step-returns-clause-state k x m win =
+    let first = k.fast_length-prefix.ensures.logical x m win in
+    let n = k.fast_length-prefix.result.3 in let y = x / 2 ^ n in
+    elim k.after-match-kind.branch [
+        | inl next ↦
+            let last = next.fast_distance-how.ensures.logical y (64 - n) first.7 in
+            grind only (k.fast_length-prefix.ensures.room, next.value-is, next.fast_distance-how.ensures.room,
+                jumps x n next.fast_distance-how.result.2, last.4)
+        | inr done ↦ grind only (done.end-r, done.value-is, first.7)
+    ]
+
+pub burst-returns-clause-literal {𝓁} : needs.burst-returns-clause-literal-goal {𝓁}
+burst-returns-clause-literal k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let fresh = stream_ready xs a.ptr a.bits_used a.bit_buffer grind grind in
+    let w = k.if-bits_in_buffer-lt10.r in
+    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer 64 =
+        grind (refilled xs x a.ptr a.bits_used a.bit_buffer a.bits_used k.ranges.r-bytes-items fresh grind) in
+    k.step-batch.ensures.literal x 64 ready
+
+pub burst-returns-clause-distance {𝓁} : needs.burst-returns-clause-distance-goal {𝓁}
+burst-returns-clause-distance k kind value eq =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let fresh = stream_ready xs a.ptr a.bits_used a.bit_buffer grind grind in
+    let w = k.if-bits_in_buffer-lt10.r in
+    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer 64 =
+        grind (refilled xs x a.ptr a.bits_used a.bit_buffer a.bits_used k.ranges.r-bytes-items fresh grind) in
+    k.step-batch.ensures.distance x 64 ready kind value eq
+
+pub burst-returns-clause-residue {𝓁} : needs.burst-returns-clause-residue-goal {𝓁}
+burst-returns-clause-residue k =
+    let a = k.args.r.old in let xs = a.bytes.now in let x = stream xs a.ptr a.bits_used a.bit_buffer in
+    let fresh = stream_ready xs a.ptr a.bits_used a.bit_buffer grind grind in
+    let w = k.if-bits_in_buffer-lt10.r in
+    let ready : Window w.bytes.now x w.ptr w.bits_used w.bit_buffer 64 =
+        grind (refilled xs x a.ptr a.bits_used a.bit_buffer a.bits_used k.ranges.r-bytes-items fresh grind) in
+    let prior = k.step-batch.ensures.state x 64 ready in
+    let z = k.borrow-step.new in let d = k.step-batch.result in let n = z.bits_used % 8 in
+    let kept = kept_bits w.bits_used d.first d.bits in
+    grind only (low (x / 2 ^ d.bits) kept n grind, mod-lt z.bit_buffer (positive n), prior,
+                k.return_unused_bytes.ensures.cursor, k.return_unused_bytes.ensures.residue)
+
+-- GROW
+
+slow_masks : (op : ℕ) → op ≤ 29 → bit_and op 32 ≡ 0 × bit_and op 64 ≡ 0
+slow_masks op small =
+    grind (bit_and-bit_not-two-pow-sub-one 6 5 op grind, bit_and-bit_not-two-pow-sub-one 7 6 op grind)
+
+pub slow_kind-returns {𝓁} : needs.slow_kind-returns-goal {𝓁}
+slow_kind-returns k = grind (slow_masks k.args.here.op)
+
+pub count-returns {𝓁} : needs.count-returns-goal {𝓁}
+count-returns k = grind (extended_width k.args.op grind grind)
+
+pub add_bits-add-value-allowed {𝓁} : needs.add_bits-add-value-allowed-goal {𝓁}
+add_bits-add-value-allowed k =
+    let n = k.args.extra in let r = k.borrow-grow.new in
+    grind (mod-lt r.bit_buffer (positive n), limit n 13 grind)
+
+pub add_bits-returns-clause-complete {𝓁} : needs.add_bits-returns-clause-complete-goal {𝓁}
+add_bits-returns-clause-complete k v eq =
+    let n = k.args.extra in
+    elim k.if-extra-ne0.branch [
+        | inl read ↦
+            let r = read.borrow-grow.new in let xs = r.bytes.now in let h = r.bit_buffer in let b = r.bits_used in
+            let same = little xs r.ptr b h grind in
+            let bits = low (stream xs r.ptr b h) b n grind in
+            grind (residual xs r.ptr b h n grind)
+        | inr basic ↦ grind
+    ]
+
+pub symbol-returns-clause-cursor {𝓁} : needs.symbol-returns-clause-cursor-goal {𝓁}
+symbol-returns-clause-cursor k s eq =
+    let a = k.args.r.old in let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+    let pair = k.in_ok-here.field-0 in
+    let start = k.slow-here.ensures.cursor pair.0 pair.1 k.in_ok-here.is in
+    elim k.after-match-kind.branch [
+        | inl read ↦
+            let done = read.add_bits-v.ensures.complete read.in-Some.field-0 read.in-Some.is in
+            grind (jumps x pair.1 read.count-extra.result)
+        | inr basic ↦ grind
+    ]
+
+pub stalled-returns-clause-cursor {𝓁} : needs.stalled-returns-clause-cursor-goal {𝓁}
+stalled-returns-clause-cursor k =
+    let a = k.args.r.old in let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+    let first = k.in-Some.field-0 in let start = k.symbol-first.ensures.cursor first k.in-Some.is in
+    elim k.match-kind.branch [
+        | inl literal ↦ grind
+        | inr more ↦ elim more [
+            | inl end ↦ grind
+            | inr rest ↦ elim rest [
+                | inl bad ↦ grind
+                | inr match ↦
+                    let second = match.in-Some-symbol.field-0 in
+                    let done = match.symbol-second.ensures.cursor second match.in-Some-symbol.is in
+                    grind (jumps x first.back second.back)
+            ]
+        ]
+    ]

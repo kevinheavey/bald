@@ -1,6 +1,7 @@
 """Run the actual Inflate table builder and check a total prefix-space bound."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import inflate_check
 import inflate_table_cases as cases
 import inflate_tables_source as source
 from measure import digest
+from research import bazel
 from ruzstd_release import execute
 from verified import WORKSPACE, package, tree_hash
 import zlib_release as release
@@ -61,6 +63,42 @@ def upstream(harness, library="inflate_tables"):
             if result.returncode != 50 or result.stderr or result.stdout:
                 raise ValueError(("table test failed", name, result.returncode, result.stderr[:200]))
     print("three checked upstream table tests passed twice", flush=True)
+
+
+@contextmanager
+def decoder_clients(report, projection, assets, instructions, raw_instructions, mutations):
+    """Use the same checked reader, original table tests and raw controls for headers and payloads."""
+    label, control = release.inputs(report)
+    generated = package(label, "zlib_rs") / "src"
+    flags, original = adler_combine.source()
+    name = projection.CASE.name
+    before = [tree_hash(p) for p in assets]
+    check = bazel(label, check=False)
+    if not check.returncode:
+        raise ValueError("review newly available release proof")
+    print(json.dumps(release.check_diagnostics(label, check.stderr), sort_keys=True), flush=True)
+    with (tempfile.TemporaryDirectory() as d,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=name + "_proof_") as a,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=name + "_raw_") as b,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix=name + "_client_") as c):
+        work, root, guest, app = map(Path, (d, a, b, c))
+        projection.stage(root, control)
+        inflate_check.instrument(guest / "zlib_rs", generated, projection, guest=True)
+        programs = inflate_check.controls(work, original, control, flags, projection)
+        stamp = [tree_hash(p) for p in (work, guest, root)]
+        raw = cpu.translated(app, f"//{guest.name}/zlib_rs", inflate_check.driver(projection), False)
+        programs["raw_unproved"] = raw / "queries"
+        raw_instructions(programs["raw_unproved"])
+        programs["strict"], tests = codec_verdict.verify_pair(root, "check", "inflate_bits", instructions, mutations)
+        binaries = dict(programs, harness=tests, suite=tests.with_name("inflate_bits.tests.test-list"))
+        hashes = {name: digest(p) for name, p in binaries.items()}
+        print(json.dumps(hashes, sort_keys=True), flush=True)
+        upstream(tests, "inflate_bits")
+        yield work, programs
+        if (stamp != [tree_hash(p) for p in (work, guest, root)] or before != [tree_hash(p) for p in assets]
+                or release.inputs(report) != (label, control) or adler_combine.source() != (flags, original)
+                or hashes != {name: digest(p) for name, p in binaries.items()}):
+            raise ValueError("decoder inputs or binaries changed")
 
 
 def exercise(programs):

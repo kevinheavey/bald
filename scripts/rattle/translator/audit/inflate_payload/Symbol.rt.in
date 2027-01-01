@@ -1,0 +1,137 @@
+#[total]
+fn slow_kind(here: Code, dist: bool) -> Action
+    requires { specs.Leaf dist (here.op, here.bits, here.val) }
+    ensures {
+        let op = here.op in
+        (result ≡ types.Action.Literal ↔ op ≡ 0)
+        × (result ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+        × (result ≡ types.Action.End ↔ op ≡ 96)
+        × (result ≡ types.Action.Bad ↔ (64 ≤ op × (op ≡ 96 → ⊥)))
+        × (result ≡ types.Action.More → ⊥)
+    }
+{
+    if !dist && here.op == 0 {
+        Action::Literal
+    } else if !dist && here.op & 32 != 0 {
+        Action::End
+    } else if here.op & 64 != 0 {
+        Action::Bad
+    } else {
+        Action::Extra
+    }
+}
+
+#[total]
+fn count(op: u8) -> usize
+    requires { 16 ≤ op × op ≤ 29 }
+    ensures { result ≡ op - 16 × result ≤ 13 }
+{
+    // COUNT
+}
+
+#[total]
+fn add_bits(r: &mut BitReader, extra: usize, mut value: usize) -> Option<usize>
+    requires {
+        let a = r.old in
+        specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+        × extra ≤ 13 × value ≤ 65535
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        specs.Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+    }
+    ensures short {
+        let a = r.old in let b = r.new in
+        result ≡ None → b.ptr ≡ a.end
+            × b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr) × b.bits_used < extra
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer
+    }
+    ensures complete {
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        (v : ℕ) → result ≡ Some v →
+            v ≡ value + x % 2 ^ extra
+            × b.ptr ≡ a.ptr + specs.needed a.bits_used extra
+            × b.bits_used + extra ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x / 2 ^ extra
+    }
+{
+    // EXTRA
+}
+
+pub struct Symbol {
+    pub kind: Action,
+    pub value: usize,
+    pub extra: usize,
+    pub back: usize,
+    pub pending: bool,
+}
+
+#[total]
+pub fn symbol(r: &mut BitReader, table: &[Code], width: u8, dist: bool) -> Option<Symbol>
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable dist t (length table.now) width
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        specs.Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+    }
+    ensures short {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        result ≡ None → b.ptr ≡ a.end
+            × b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+            × b.bits_used < specs.width_of t width x
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x
+    }
+    ensures bounds {
+        (s : _) → result ≡ Some s →
+            0 < s.back × s.back ≤ 28 × s.extra ≤ 13
+            × (s.kind ≡ types.Action.Literal → dist ≡ false × s.value ≤ 255)
+            × (s.kind ≡ types.Action.End → dist ≡ false)
+            × (s.kind ≡ types.Action.More → ⊥)
+    }
+    ensures found {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let c = specs.selected t width x in let op = c.0 in
+        (s : _) → result ≡ Some s →
+            (s.kind ≡ types.Action.Literal ↔ op ≡ 0)
+            × (s.kind ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+            × (s.kind ≡ types.Action.End ↔ op ≡ 96)
+            × (s.kind ≡ types.Action.Bad ↔ (64 ≤ op × (op ≡ 96 → ⊥)))
+            × s.extra ≡ specs.more_bits c
+            × (s.pending ≡ true → s.value ≡ c.2 × s.back ≡ specs.width_of t width x
+                × b.ptr ≡ a.end × b.bits_used < s.extra × s.kind ≡ types.Action.Extra)
+            × (s.pending ≡ false → s.value ≡ specs.value t width x × s.back ≡ specs.used t width x)
+    }
+    ensures cursor {
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        (s : _) → result ≡ Some s →
+            b.bits_used + s.back ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x / 2 ^ s.back
+            × (s.pending ≡ false → b.ptr ≡ a.ptr + specs.needed a.bits_used s.back)
+    }
+{
+    let (here, mut back) = slow(r, table, width, dist)?;
+    let kind = slow_kind(here, dist);
+    let mut value = here.val as usize;
+    let mut extra = 0;
+    if let Action::Extra = kind {
+        extra = count(here.op);
+        let Some(v) = add_bits(r, extra, value) else {
+            return Some(Symbol { kind, value, extra, back, pending: true });
+        };
+        value = v;
+        back += extra;
+    }
+    Some(Symbol { kind, value, extra, back, pending: false })
+}

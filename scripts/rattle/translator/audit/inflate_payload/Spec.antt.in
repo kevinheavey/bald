@@ -1,0 +1,146 @@
+from std.Bool use Bool, true, false, cond
+from std.Logic use ◌⊎◌
+from native.Bool use ltb, eqb
+from std.List use [], ◌++◌
+from Prim.Native.Nat use min
+
+abbrev pub Cell : Type 0
+Cell = ℕ × ℕ × ℕ
+
+abbrev pub Table : Type 0
+Table = ℕ → Cell
+
+abbrev pub Leaf : Bool → Cell → Type 0
+Leaf dist c =
+    let op = c.0 in let base = c.2 in
+    (op ≡ 0 → dist ≡ false × base ≤ 255)
+    × (0 < op → 16 ≤ op)
+    × (16 ≤ op → op < 64 →
+        op ≤ cond dist 29 21 × cond dist 1 3 ≤ base × base + 2 ^ (op - 16) ≤ cond dist 32769 259)
+    × (64 ≤ op → (op ≡ 64) ⊎ (dist ≡ false × ((op ≡ 96) ⊎ ((op ≡ 77) ⊎ (op ≡ 202)))))
+
+-- A partial lookahead cannot depend on bits beyond the consumed code.
+abbrev pub Replicas : Table → ℕ → ℕ → ℕ → Type 0
+Replicas t base i end =
+    let c = t (base + i) in
+    (j : ℕ) → j < end → j % 2 ^ c.1 ≡ i % 2 ^ c.1 → t (base + j) ≡ c
+
+abbrev pub Terminal : Bool → Table → ℕ → ℕ → ℕ → Type 0
+Terminal dist t base width i =
+    let c = t (base + i) in
+    0 < c.1 × c.1 ≤ width × Leaf dist c × Replicas t base i (2 ^ width)
+
+abbrev pub Next : Bool → Table → ℕ → ℕ → Cell → Type 0
+Next dist t n width c =
+    c.1 ≡ width × width + c.0 ≤ 15 × c.2 + 2 ^ c.0 ≤ n
+    × ((j : ℕ) → j < 2 ^ c.0 → Terminal dist t c.2 c.0 j)
+
+abbrev pub Root : Bool → Table → ℕ → ℕ → ℕ → Type 0
+Root dist t n width i =
+    let c = t i in
+    0 < c.1 × c.1 ≤ width × Replicas t 0 i (2 ^ width)
+    × (0 < c.0 → c.0 < 16 → Next dist t n width c)
+    × (c.0 ≡ 0 → Leaf dist c) × (16 ≤ c.0 → Leaf dist c)
+
+abbrev pub Usable : Bool → Table → ℕ → ℕ → Type 0
+Usable dist t n width =
+    0 < width × width ≤ cond dist 9 10 × 2 ^ width ≤ n × n ≤ 1332
+    × ((i : ℕ) → i < 2 ^ width → Root dist t n width i)
+
+abbrev pub Clean : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Clean xs p end b h = p ≤ end × end ≡ length xs × b ≤ 22 × h < 2 ^ b
+
+abbrev pub slot : ℕ → ℕ → ℕ → ℕ
+slot x skip width = x / 2 ^ skip % 2 ^ width
+
+abbrev pub Row : Table → ℕ → ℕ → ℕ → Type 0
+Row t n base width =
+    base + 2 ^ width ≤ n
+    × ((j : ℕ) → j < 2 ^ width →
+        let c = t (base + j) in 0 < c.1 × c.1 ≤ width × Replicas t base j (2 ^ width))
+
+abbrev pub at : Table → ℕ → ℕ → ℕ → ℕ → Cell
+at t base skip width x = t (base + slot x skip width)
+
+abbrev pub via : ℕ → Bool
+via op = cond (eqb op 0) false (ltb op 16)
+
+abbrev pub child : Table → ℕ → ℕ → Cell
+child t w x = at t 0 0 w x
+
+abbrev pub selected : Table → ℕ → ℕ → Cell
+selected t w x =
+    let c = child t w x in
+    cond (via c.0) (at t c.2 c.1 c.0 x) c
+
+abbrev pub depth : Table → ℕ → ℕ → ℕ
+depth t w x = let c = child t w x in cond (via c.0) c.1 0
+
+abbrev pub width_of : Table → ℕ → ℕ → ℕ
+width_of t w x = depth t w x + (selected t w x).1
+
+abbrev pub more_bits : Cell → ℕ
+more_bits c = cond (ltb c.0 16) 0 (cond (ltb 29 c.0) 0 (c.0 - 16))
+
+abbrev pub used : Table → ℕ → ℕ → ℕ
+used t w x = width_of t w x + more_bits (selected t w x)
+
+abbrev pub value : Table → ℕ → ℕ → ℕ
+value t w x =
+    let c = selected t w x in
+    c.2 + x / 2 ^ width_of t w x % 2 ^ more_bits c
+
+-- The unrolled section dispatches at most two direct literal entries.
+-- A literal in a subtable is left for the ordinary walk.
+abbrev pub ahead : Cell → ℕ
+ahead c = cond (eqb c.0 0) c.1 0
+
+abbrev pub leading : Cell → List ℕ
+leading c = cond (eqb c.0 0) (c.2 ∷ []) []
+
+abbrev pub doubles : Table → ℕ → ℕ → ℕ
+doubles t w x =
+    let a = child t w x in
+    ahead a + ahead (child t w (x / 2 ^ ahead a))
+
+abbrev pub two : Table → ℕ → ℕ → List ℕ
+two t w x =
+    let a = child t w x in
+    leading a ++ leading (child t w (x / 2 ^ ahead a))
+
+abbrev pub kept_bits : ℕ → ℕ → ℕ → ℕ
+kept_bits b first n =
+    cond (eqb first n) (64 - first)
+        (cond (ltb (56 + b % 8 - first) 28) 64 (64 - first) - (n - first))
+
+-- A full output buffer suspends at the next literal or match. The
+-- length and distance fields can already contain a partially read value.
+abbrev pub Snapshot : Type 0
+Snapshot = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub Stalled : Table → ℕ → Table → ℕ → ℕ → ℕ → Snapshot → Type 0
+Stalled l lw d dw x avail t =
+    let a = selected l lw x in let n = width_of l lw x in
+    let k = used l lw x in let v = value l lw x in let e = more_bits a in
+    let y = x / 2 ^ k in let b = selected d dw y in
+    let j = k + width_of d dw y in let z = k + used d dw y in
+    (avail < n → t ≡ (0, 1, 0, 0, 0, 0, 0, 0))
+    × (n ≤ avail →
+        (a.0 ≡ 0 → t ≡ (3, 1, 0, a.2, 0, 0, 0, n))
+        × (a.0 ≡ 96 → t ≡ (1, 0, 0, a.2, 0, 0, 0, 2 ^ 64 - 1))
+        × (64 ≤ a.0 → (a.0 ≡ 96 → ⊥) → t ≡ (2, 2, 1, a.2, 0, 0, 0, n))
+        × (16 ≤ a.0 → a.0 ≤ 29 →
+            (avail < k → t ≡ (4, 1, 0, a.2, 0, 0, e, n))
+            × (k ≤ avail →
+                (avail < j → t ≡ (5, 1, 0, v, 0, v, e, k))
+                × (j ≤ avail →
+                    (64 ≤ b.0 → t ≡ (2, 2, 2, v, 0, v, e, j))
+                    × (16 ≤ b.0 → b.0 ≤ 29 →
+                        (avail < z → t ≡ (6, 1, 0, v, b.2, v, more_bits b, j))
+                        × (z ≤ avail → t ≡ (7, 1, 0, v, value d dw y, v, more_bits b, z)))))))
+
+abbrev pub pulled : ℕ → ℕ → ℕ → ℕ → ℕ
+pulled mode avail bits back =
+    let n = needed bits back in
+    cond (eqb mode 0) avail
+        (cond (eqb mode 4) avail (cond (eqb mode 5) avail (cond (eqb mode 6) avail n)))

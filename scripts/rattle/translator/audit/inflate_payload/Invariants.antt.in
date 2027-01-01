@@ -1,0 +1,54 @@
+from Rattle.inflate_bits.specs use Table, Replicas, Terminal, Root, Row, Clean, slot, at, selected, depth, width_of, Leaf, Next, child, Cell
+
+abbrev pub replicas {𝓁} : given.replicas-given {𝓁, _}
+replicas = record {
+    loop-j = λ now.
+        let t : Table = λ k. let c = get_or now.table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        Replicas t now.base now.i now.j;
+    loop-j-measure = λ now. 2 ^ now.width - now.j;
+}
+
+abbrev pub subtable {𝓁} : given.subtable-given {𝓁, _}
+subtable = record {
+    loop-i = λ now.
+        let t : Table = λ k. let c = get_or now.table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (j : ℕ) → j < now.i → Terminal now.dist t now.base now.width j;
+    loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub usable {𝓁} : given.usable-given {𝓁, _}
+usable = record {
+    loop-i = λ now.
+        let t : Table = λ k. let c = get_or now.table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (j : ℕ) → j < now.i → Root now.dist t (length now.table.now) now.width j;
+    loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub lookup {𝓁} : given.lookup-given {𝓁, _}
+lookup = record {
+    loop-skip = λ now.
+        let t : Table = λ k. let c = get_or now.table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = now.args.r.old in let b = now.r.old in
+        let x = stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let v = at t now.base now.skip now.width x in
+        Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × (b.bytes ≡ a.bytes) × (b.end ≡ a.end) × (a.ptr ≤ b.ptr)
+        × (b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr))
+        × (stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x)
+        × (a.ptr < b.ptr → b.bits_used < now.skip + v.1 + 8);
+    loop-skip-measure = λ now. now.r.end - now.r.ptr;
+}
+
+abbrev pub walk {𝓁} : given.walk-given {𝓁, _}
+walk = record {
+    loop-kind = λ now.
+        let t : Table = λ k. let c = get_or now.table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = now.args.r.old in let b = now.r.old in let w = now.args.width in let d = now.dist in
+        let x = a.bit_buffer in let v = now.here in let c : Cell = (v.op, v.bits, v.val) in
+        (a.bytes ≡ b.bytes) × (a.ptr ≡ b.ptr) × (a.end ≡ b.end)
+        × (b.bits_used + now.used ≡ a.bits_used) × (b.bit_buffer ≡ x / 2 ^ now.used)
+        × (0 < v.bits) × (now.used + v.bits ≤ 15)
+        × (now.used ≡ 0 → c ≡ child t w x)
+        × (0 < now.used → (c ≡ selected t w x) × (depth t w x ≡ now.used) × Leaf d c);
+    loop-kind-measure = λ now. 16 - now.used;
+}

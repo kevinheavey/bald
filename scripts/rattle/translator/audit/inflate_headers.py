@@ -6,21 +6,14 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
-import adler_combine
-import codec_verdict
-import cpu
 import inflate_check
 import inflate_header_cases as cases
 import inflate_header_members as members
 import inflate_header_source as source
+import inflate_payload_inputs as payload
 import inflate_tables
-from measure import digest
-from research import bazel
 from ruzstd_release import execute
-from verified import WORKSPACE, package, tree_hash
-import zlib_release as release
 import zlib_stream
 
 FILE = "inflate_bits/src/lib.rt"
@@ -68,7 +61,7 @@ def machine(program):
 def trace(gdb, work, programs):
     # Give the decoder one byte less than the header needs, then let it
     # finish the header before making any output space available.
-    for item in (members.maximum(False), members.maximum(True), *members.invalid()):
+    for item in (members.maximum(False), members.maximum(True), *payload.members(), *members.invalid()):
         request, answer, _, _ = cases.one(item, item.state.used - 1, Counter())
         hits = int(not item.message)
         for name in ("rust_original", "rust_staged", "raw_unproved"):
@@ -79,7 +72,7 @@ def trace(gdb, work, programs):
 def exercise(programs):
     stats = Counter()
     for name, group in (("maxima", (members.maximum(False), members.maximum(True))),
-                        ("simple", members.simple()), ("invalid", members.invalid()),
+                        ("payload", payload.members()), ("simple", members.simple()), ("invalid", members.invalid()),
                         ("repeats", members.runs()), ("alphabets", members.alphabets()),
                         ("compressor", members.generated())):
         request, answer, strict, checked, counts = cases.batch(group)
@@ -98,45 +91,17 @@ def exercise(programs):
 
 
 def run(report, gdb):
-    label, control = release.inputs(report)
-    generated = package(label, "zlib_rs") / "src"
-    flags, original = adler_combine.source()
     assets = (source.CASE, source.ASSETS, source.bits.CASE)
-    before = [tree_hash(p) for p in assets]
-    check = bazel(label, check=False)
-    if not check.returncode:
-        raise ValueError("review newly available release proof")
-    print(json.dumps(release.check_diagnostics(label, check.stderr), sort_keys=True), flush=True)
-    with (tempfile.TemporaryDirectory() as d,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="header_proof_") as a,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="header_raw_") as b,
-          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="header_client_") as c):
-        work, root, guest, app = map(Path, (d, a, b, c))
-        source.stage(root, control)
-        inflate_check.instrument(guest / "zlib_rs", generated, source, guest=True)
-        programs = inflate_check.controls(work, original, control, flags, source)
-        stamp = [tree_hash(p) for p in (work, guest, root)]
-        raw = cpu.translated(app, f"//{guest.name}/zlib_rs", inflate_check.driver(source), False)
-        programs["raw_unproved"] = raw / "queries"
-        zlib_stream.machine(programs["raw_unproved"])
-        programs["strict"], tests = codec_verdict.verify_pair(root, "check", "inflate_bits", machine, MUTATIONS)
-        binaries = dict(programs, harness=tests, suite=tests.with_name("inflate_bits.tests.test-list"))
-        hashes = {name: digest(p) for name, p in binaries.items()}
-        print(json.dumps(hashes, sort_keys=True), flush=True)
-        inflate_tables.upstream(tests, "inflate_bits")
+    with inflate_tables.decoder_clients(report, source, assets, machine, zlib_stream.machine, MUTATIONS) as (work, programs):
         exercise(programs)
         if gdb:
             trace(gdb, work, programs)
-        if (stamp != [tree_hash(p) for p in (work, guest, root)] or before != [tree_hash(p) for p in assets]
-                or release.inputs(report) != (label, control) or adler_combine.source() != (flags, original)
-                or hashes != {name: digest(p) for name, p in binaries.items()}):
-            raise ValueError("header inputs or binaries changed")
     print("checked dynamic header reads and unproved full Inflate behavior")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="selected zlib-rs 0.6.9 Bald reach or release probe")
-    parser.add_argument("--gdb", help="verify AVX2 entry for both maximum tables and absence on malformed headers")
+    parser.add_argument("--gdb", help="verify AVX2 entry for both maximum tables, every payload alignment and absence on malformed headers")
     args = parser.parse_args()
     run(args.report.resolve(strict=True), args.gdb)

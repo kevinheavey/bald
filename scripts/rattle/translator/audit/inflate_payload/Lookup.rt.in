@@ -1,0 +1,119 @@
+#[total]
+fn probe(r: &mut BitReader, table: &[Code], base: usize, skip: u8, width: u8) -> Code
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        skip + width ≤ 15 × specs.Row t (length table.now) base width
+    }
+    ensures fixed { r.new ≡ r.old }
+    ensures hit {
+        let x = specs.slot r.old.bit_buffer skip width in
+        result ≡ get_or table.now (base + x) (record { op = 0; bits = 0; val = 0; })
+        × 0 < result.bits × result.bits ≤ width
+    }
+{
+    // INDEX
+}
+
+#[total]
+fn lookup(r: &mut BitReader, table: &[Code], base: usize, skip: u8, width: u8) -> Option<Code>
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        skip + width ≤ 15 × specs.Row t (length table.now) base width
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        specs.Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+        × b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+        × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer
+    }
+    ensures found {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let v = specs.at t base skip width x in
+        (c : _) → result ≡ Some c →
+            (c.op, c.bits, c.val) ≡ v × 0 < c.bits × c.bits ≤ width
+            × skip + c.bits ≤ b.bits_used × b.ptr ≡ a.ptr + specs.needed a.bits_used (skip + c.bits)
+    }
+    ensures short {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let v = specs.at t base skip width x in
+        result ≡ None → b.ptr ≡ a.end × b.bits_used < skip + v.1
+    }
+{
+    let here = loop {
+        let here = probe(r, table, base, skip, width);
+        if skip + here.bits <= r.bits_in_buffer() {
+            break here;
+        }
+        if r.pull_byte().is_err() {
+            return None;
+        }
+    };
+    Some(here)
+}
+
+#[total]
+fn link(here: Code, dist: bool) -> bool
+    requires { dist ≡ true → 0 < here.op }
+    ensures { result ≡ specs.via here.op }
+{
+    // LINK
+}
+
+#[total]
+pub fn slow(r: &mut BitReader, table: &[Code], width: u8, dist: bool) -> Option<(Code, usize)>
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable dist t (length table.now) width
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        specs.Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+    }
+    ensures short {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        result ≡ None → b.ptr ≡ a.end
+            × b.bits_used ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+            × b.bits_used < specs.width_of t width x
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x
+    }
+    ensures code {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        (c : _) (n : ℕ) → result ≡ Some (c, n) →
+            (c.op, c.bits, c.val) ≡ specs.selected t width x
+            × specs.Leaf dist (c.op, c.bits, c.val) × n ≡ specs.width_of t width x × 0 < n × n ≤ 15
+    }
+    ensures cursor {
+        let a = r.old in let b = r.new in
+        let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        (c : _) (n : ℕ) → result ≡ Some (c, n) →
+            b.ptr ≡ a.ptr + specs.needed a.bits_used n
+            × b.bits_used + n ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+            × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x / 2 ^ n
+    }
+{
+    let mut back = 0;
+    let mut here = lookup(r, table, 0, 0, width)?;
+    if link(here, dist) {
+        let last = here;
+        here = lookup(r, table, last.val as usize, last.bits, last.op)?;
+        r.drop_bits(last.bits);
+        back += last.bits as usize;
+    }
+    r.drop_bits(here.bits);
+    back += here.bits as usize;
+    Some((here, back))
+}

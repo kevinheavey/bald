@@ -1,0 +1,117 @@
+#[total]
+pub fn leaf(c: Code, dist: bool) -> bool
+    ensures { result ≡ true → specs.Leaf dist (c.op, c.bits, c.val) }
+{
+    let op = c.op;
+    if op == 0 {
+        return !dist && c.val <= 255;
+    }
+    if op >= 64 {
+        return op == 64 || (!dist && (op == 96 || op == 77 || op == 202));
+    }
+    if op < 16 || op > (if dist { 29 } else { 21 }) {
+        return false;
+    }
+    c.val >= (if dist { 1 } else { 3 })
+        && c.val as usize + (1usize << (op - 16)) <= (if dist { 32769 } else { 259 })
+}
+
+#[total]
+fn replicas(table: &[Code], base: usize, width: usize, i: usize) -> bool
+    requires {
+        let c = get_or table.now (base + i) (record { op = 0; bits = 0; val = 0; }) in
+        width ≤ 15 × base + 2 ^ width ≤ length table.now × i < 2 ^ width × c.bits ≤ width
+    }
+    ensures {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        result ≡ true → specs.Replicas t base i (2 ^ width)
+    }
+{
+    let c = entry(table, base + i);
+    let stride = span(c.bits as usize);
+    let mut j = 0;
+    while j < span(width) {
+        if j % stride == i % stride {
+            let d = entry(table, base + j);
+            if d.op != c.op || d.bits != c.bits || d.val != c.val {
+                return false;
+            }
+        }
+        j += 1;
+    }
+    true
+}
+
+#[total]
+fn entry(table: &[Code], i: usize) -> Code
+    requires { i < length table.now }
+    ensures { result ≡ get_or table.now i (record { op = 0; bits = 0; val = 0; }) }
+{
+    table[i]
+}
+
+#[total]
+fn span(width: usize) -> usize
+    requires { width ≤ 15 }
+    ensures { result ≡ 2 ^ width × 0 < result × result ≤ 32768 }
+{
+    1usize << width
+}
+
+#[total]
+fn subtable(table: &[Code], base: usize, width: usize, dist: bool) -> bool
+    requires { base ≤ 65535 × width ≤ 15 }
+    ensures {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        result ≡ true → base + 2 ^ width ≤ length table.now
+            × ((i : ℕ) → i < 2 ^ width → specs.Terminal dist t base width i)
+    }
+{
+    let n = span(width);
+    if base + n > table.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < n {
+        let c = entry(table, base + i);
+        if c.bits == 0 || c.bits as usize > width || !leaf(c, dist) || !replicas(table, base, width, i) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+pub fn usable(table: &[Code], width: usize, dist: bool) -> bool
+    ensures {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        result ≡ true → specs.Usable dist t (length table.now) width
+    }
+{
+    if width == 0 || width > (if dist { 9 } else { 10 }) || table.len() > 1332 {
+        return false;
+    }
+    let n = span(width);
+    if n > table.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < n {
+        let c = entry(table, i);
+        if c.bits == 0 || c.bits as usize > width || !replicas(table, 0, width, i) {
+            return false;
+        }
+        if c.op != 0 && c.op < 16 {
+            if c.bits as usize != width || width + c.op as usize > 15
+                || !subtable(table, c.val as usize, c.op as usize, dist)
+            {
+                return false;
+            }
+        } else if !leaf(c, dist) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

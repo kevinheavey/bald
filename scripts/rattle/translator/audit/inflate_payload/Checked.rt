@@ -1,0 +1,200 @@
+use inflate_match::{Exit, fast};
+use inflate_writer::Writer;
+
+mod inflate {
+    pub(crate) mod inffixed_tbl;
+    pub(crate) mod inftrees;
+}
+
+fn make_table(lens: &[u16], dist: bool) -> (Vec<Code>, u8) {
+    use inflate::inffixed_tbl::{DISTFIX, LENFIX};
+    use inflate::inftrees::{CodeType, InflateTable, inflate_table};
+    if lens.is_empty() {
+        return if dist { (DISTFIX.to_vec(), 5) } else { (LENFIX.to_vec(), 9) };
+    }
+    let mut work = [0; 288];
+    let mut codes = vec![Code::default(); if dist { ENOUGH_DISTS } else { ENOUGH_LENS }];
+    let ty = if dist { CodeType::Dists } else { CodeType::Lens };
+    let InflateTable::Success { root, .. } = inflate_table(ty, lens, &mut codes, if dist { 9 } else { 10 }, &mut work)
+    else {
+        panic!("invalid table");
+    };
+    (codes, root as u8)
+}
+
+// One visit to Len with the output already full. Stop at the same
+// state as len_and_friends, including partial extra bits and back.
+#[total]
+fn stalled(r: &mut BitReader, len: &[Code], lw: u8, dist: &[Code], dw: u8) -> Status
+    requires {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable false l (length len.now) lw × specs.Usable true d (length dist.now) dw
+        × specs.Clean a.bytes.now a.ptr a.end a.bits_used a.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        specs.Clean b.bytes.now b.ptr b.end b.bits_used b.bit_buffer
+        × b.bytes ≡ a.bytes × b.end ≡ a.end × a.ptr ≤ b.ptr
+    }
+    ensures status {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let d : specs.Table = λ k. let c = get_or dist.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let t = result in
+        specs.Stalled l lw d dw x (a.bits_used + 8 * (a.end - a.ptr))
+            (t.mode, t.rc, t.error, t.length, t.offset, t.was, t.extra, t.back)
+    }
+    ensures cursor {
+        let l : specs.Table = λ k. let c = get_or len.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in let x = specs.stream a.bytes.now a.ptr a.bits_used a.bit_buffer in
+        let n = cond (eqb result.mode 1) (specs.width_of l lw x) result.back in
+        b.ptr ≡ a.ptr + specs.pulled result.mode (a.end - a.ptr) a.bits_used n
+        × b.bits_used + n ≡ a.bits_used + 8 * (b.ptr - a.ptr)
+        × specs.stream b.bytes.now b.ptr b.bits_used b.bit_buffer ≡ x / 2 ^ n
+    }
+{
+    let mut t = Status { mode: 0, rc: 0, error: 0, length: 0, offset: 0, was: 0, extra: 0, back: 0 };
+    t.rc = 1;
+    let Some(first) = symbol(r, len, lw, false) else {
+        return t;
+    };
+    t.back = first.back;
+    t.length = first.value;
+    match first.kind {
+        Action::Literal => t.mode = 3,
+        Action::End => {
+            t.mode = 1;
+            t.rc = 0;
+            t.back = usize::MAX;
+        }
+        Action::Bad => {
+            t.mode = 2;
+            t.rc = 2;
+            t.error = 1;
+        }
+        Action::Extra => {
+            t.extra = first.extra;
+            if first.pending {
+                t.mode = 4;
+                return t;
+            }
+            t.was = t.length;
+            let Some(second) = symbol(r, dist, dw, true) else {
+                t.mode = 5;
+                return t;
+            };
+            t.back += second.back;
+            match second.kind {
+                Action::Bad => {
+                    t.mode = 2;
+                    t.rc = 2;
+                    t.error = 2;
+                }
+                Action::Extra => {
+                    t.offset = second.value;
+                    t.extra = second.extra;
+                    t.mode = if second.pending { 6 } else { 7 };
+                }
+                _ => unreachable!(),
+            }
+        }
+        Action::More => unreachable!(),
+    }
+    t
+}
+
+#[total]
+fn write_batch(w: &mut Writer, batch: Batch) -> Status
+    requires {
+        let k = batch.kind in let v = batch.value in
+        w.old.filled + 260 ≤ length w.old.buf × batch.first ≤ batch.bits
+        × length batch.prefix ≤ 2 × (k ≡ types.Action.Literal → v ≤ 255)
+        × (k ≡ types.Action.Extra → 3 ≤ v × v ≤ 258)
+        × (k ≡ types.Action.More → ⊥)
+        × (batch.distance ≡ None ↔ batch.first ≡ batch.bits)
+        × (k ≡ types.Action.Extra ↔ batch.first < batch.bits)
+        × ((how : _) (z : ℕ) → batch.distance ≡ Some (how, z) →
+            (how ≡ types.Action.Bad) ⊎ (how ≡ types.Action.Extra × 1 ≤ z × z ≤ 32768))
+    }
+    ensures room {
+        let a = w.old in let b = w.new in let n = length batch.prefix in
+        length b.buf ≡ length a.buf × a.filled + n ≤ b.filled × b.filled ≤ a.filled + n + 258
+        × (result.mode ≡ 0 → a.filled < b.filled)
+        × result.rc ≡ 0 × result.length ≡ 0 × result.offset ≡ 0
+        × result.was ≡ 0 × result.extra ≡ 0 × result.back ≡ 0
+    }
+    ensures status {
+        let k = batch.kind in let p = w.old.filled + length batch.prefix in let q = w.new.filled in
+        let m = result.mode in let e = result.error in
+        (k ≡ types.Action.Literal → m ≡ 0 × e ≡ 0 × q ≡ p + 1 × get_or w.new.buf p 0 ≡ batch.value)
+        × (k ≡ types.Action.End → m ≡ 1 × e ≡ 0 × q ≡ p)
+        × (k ≡ types.Action.Bad → m ≡ 2 × e ≡ 1 × q ≡ p)
+        × ((d : ℕ) → batch.distance ≡ Some (types.Action.Bad, d) → m ≡ 2 × e ≡ 2 × q ≡ p)
+        × ((d : ℕ) → batch.distance ≡ Some (types.Action.Extra, d) →
+            (p < d → m ≡ 2 × e ≡ 3 × q ≡ p)
+            × (d ≤ p → m ≡ 0 × e ≡ 0 × q ≡ p + batch.value))
+    }
+    ensures bytes {
+        let a = w.old in let b = w.new in let n = length batch.prefix in let p = a.filled + n in
+        ((i : ℕ) → i < a.filled → get_or b.buf i 0 ≡ get_or a.buf i 0)
+        × ((i : ℕ) → i < n → get_or b.buf (a.filled + i) 0 ≡ get_or batch.prefix i 0)
+        × ((d i : ℕ) → batch.distance ≡ Some (types.Action.Extra, d) → p ≤ i → i < b.filled →
+            get_or b.buf i 0 ≡ get_or b.buf (i - d) 0)
+    }
+{
+    let mut t = Status { mode: 0, rc: 0, error: 0, length: 0, offset: 0, was: 0, extra: 0, back: 0 };
+    w.extend(&batch.prefix);
+    match batch.kind {
+        Action::Literal => w.push(batch.value as u8),
+        Action::End => t.mode = 1,
+        Action::Bad => {
+            t.mode = 2;
+            t.error = 1;
+        }
+        Action::Extra => match batch.distance {
+            Some((Action::Bad, _)) => {
+                t.mode = 2;
+                t.error = 2;
+            }
+            Some((Action::Extra, distance)) => {
+                let outcome = fast::<32>(w, &[0; 64], 0, 0, 0, distance, batch.value);
+                if let Exit::TooFar = outcome {
+                    t.mode = 2;
+                    t.error = 3;
+                }
+            }
+            _ => unreachable!(),
+        },
+        Action::More => unreachable!(),
+    }
+    t
+}
+
+pub fn payload(l: &[u16], d: &[u16], mut src: &[u8], out: &mut Vec<u8>) {
+    assert!(l.is_empty() == d.is_empty());
+    let (a, lw) = make_table(l, false);
+    let (b, dw) = make_table(d, true);
+    let len = a.as_slice();
+    let dist = b.as_slice();
+    assert!(usable(len, lw as usize, false));
+    assert!(usable(dist, dw as usize, true));
+    while !src.is_empty() {
+        let job = next_job(&mut src);
+        let mut buf = job.prefix.to_vec();
+        buf.extend_from_slice(&vec![0x9d; job.room]);
+        let mut w = Writer { buf, filled: job.prefix.len() };
+        let mut r = BitReader::new(job.input);
+        assert!(job.initial < 8);
+        r.prime(job.initial, job.hold);
+        let t = if job.room == 0 {
+            stalled(&mut r, len, lw, dist, dw)
+        } else {
+            assert!(job.input.len() >= 15 && job.room == 260);
+            write_batch(&mut w, burst(&mut r, len, lw, dist, dw))
+        };
+        record_job(out, &job, &r, &t);
+        record_writer(out, &job, w.filled, &w.buf);
+    }
+}

@@ -1,0 +1,151 @@
+#[total]
+fn cached(r: &mut BitReader, table: &[Code], width: u8) -> Code
+    requires {
+        let a = r.old in
+        width ≤ 10 × 2 ^ width ≤ length table.now
+        × a.ptr + 8 ≤ a.end × a.end ≡ length a.bytes.now × a.bits_used < 64
+        × a.ptr + 15 ≤ a.end + a.bits_used / 8
+    }
+    ensures room {
+        let a = r.old in let b = r.new in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr + 8 ≤ b.end
+        × b.ptr * 8 + a.bits_used ≡ a.ptr * 8 + b.bits_used × b.bits_used ≡ 56 + a.bits_used % 8 × 56 ≤ b.bits_used × b.bits_used < 64
+    }
+    ensures state {
+        let a = r.old in let b = r.new in
+        (x t : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer t →
+            specs.Window b.bytes.now x b.ptr b.bits_used b.bit_buffer 64
+    }
+    ensures hit {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (result.op, result.bits, result.val) ≡ specs.child t width r.new.bit_buffer
+    }
+{
+    // CACHED
+}
+
+#[total]
+fn distance_root(r: &mut BitReader, table: &[Code], width: u8) -> Code
+    requires {
+        let a = r.old in
+        width ≤ 9 × 2 ^ width ≤ length table.now
+        × a.ptr + 8 ≤ a.end × a.end ≡ length a.bytes.now × 16 ≤ a.bits_used × a.bits_used < 64
+    }
+    ensures room {
+        let a = r.old in let b = r.new in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≤ b.end
+        × b.ptr * 8 + a.bits_used ≡ a.ptr * 8 + b.bits_used × 28 ≤ b.bits_used × b.bits_used < 64
+        × (28 ≤ a.bits_used → b ≡ a) × (a.bits_used < 28 → 56 ≤ b.bits_used)
+    }
+    ensures state {
+        let a = r.old in let b = r.new in
+        (x t : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer t →
+            specs.Window b.bytes.now x b.ptr b.bits_used b.bit_buffer (cond (ltb a.bits_used 28) 64 t)
+    }
+    ensures hit {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (result.op, result.bits, result.val) ≡ specs.child t width r.new.bit_buffer
+    }
+{
+    // DISTANCE_ROOT
+}
+
+#[total]
+fn literals(r: &mut BitReader, table: &[Code], width: u8, mut here: Code) -> (Vec<u8>, Code, u8)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Usable false t (length table.now) width × 56 ≤ r.old.bits_used
+        × (here.op, here.bits, here.val) ≡ specs.child t width r.old.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in let n = result.2 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≡ a.ptr
+        × b.bits_used + n ≡ a.bits_used × b.bit_buffer ≡ a.bit_buffer / 2 ^ n
+    }
+    ensures emitted {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in let c = result.1 in
+        result.0 ≡ specs.two t width a.bit_buffer × length result.0 ≤ 2
+        × result.2 ≡ specs.doubles t width a.bit_buffer × result.2 ≤ 20
+        × (c.op, c.bits, c.val) ≡ specs.child t width b.bit_buffer
+    }
+{
+    // LITERALS
+}
+
+#[total]
+fn fast_length(r: &mut BitReader, table: &[Code], width: u8) -> (Vec<u8>, Action, u16, u8)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable false t (length table.now) width
+        × a.ptr + 8 ≤ a.end × a.end ≡ length a.bytes.now × a.bits_used < 64
+        × a.ptr + 15 ≤ a.end + a.bits_used / 8
+    }
+    ensures room {
+        let a = r.old in let b = r.new in let n = result.3 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr + 8 ≤ b.end
+        × b.ptr * 8 + a.bits_used ≡ a.ptr * 8 + b.bits_used + n
+        × b.bits_used + n ≡ 56 + a.bits_used % 8 × 16 ≤ b.bits_used × b.bits_used < 64 × 0 < n × n ≤ 40
+        × length result.0 ≤ 2
+    }
+    ensures bounds {
+        let k = result.1 in let v = result.2 in
+        (k ≡ types.Action.Literal → v ≤ 255)
+        × (k ≡ types.Action.Extra → 3 ≤ v × v ≤ 258)
+        × (k ≡ types.Action.More → ⊥)
+    }
+    ensures logical {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in let n = result.3 in
+        (x m : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer m →
+            let j = specs.doubles t width x in
+            let y = x / 2 ^ j in let op = (specs.selected t width y).0 in let kind = result.1 in
+            result.0 ≡ specs.two t width x × result.2 ≡ specs.value t width y
+            × n ≡ j + specs.used t width y
+            × (kind ≡ types.Action.Literal ↔ op ≡ 0)
+            × (kind ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+            × (kind ≡ types.Action.End ↔ op ≡ 96)
+            × (kind ≡ types.Action.Bad ↔ (64 ≤ op × (op ≡ 96 → ⊥)))
+            × specs.Window b.bytes.now (x / 2 ^ n) b.ptr b.bits_used b.bit_buffer (64 - n)
+    }
+{
+    let here = cached(r, table, width);
+    let (prefix, next, prior) = literals(r, table, width, here);
+    let (kind, val, n) = token(r, table, width, false, next);
+    (prefix, kind, val, prior + n)
+}
+
+#[total]
+fn fast_distance(r: &mut BitReader, table: &[Code], width: u8) -> (Action, u16, u8)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in
+        specs.Usable true t (length table.now) width
+        × a.ptr + 8 ≤ a.end × a.end ≡ length a.bytes.now × 16 ≤ a.bits_used × a.bits_used < 64
+    }
+    ensures room {
+        let a = r.old in let b = r.new in let n = result.2 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≤ b.end
+        × b.ptr * 8 + a.bits_used ≡ a.ptr * 8 + b.bits_used + n
+        × b.bits_used < 64 × 0 < n × n ≤ 28
+    }
+    ensures bounds {
+        (result.0 ≡ types.Action.Extra → 1 ≤ result.1 × result.1 ≤ 32768)
+        × ((result.0 ≡ types.Action.Extra) ⊎ (result.0 ≡ types.Action.Bad))
+    }
+    ensures logical {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let a = r.old in let b = r.new in let n = result.2 in
+        (x m : ℕ) → specs.Window a.bytes.now x a.ptr a.bits_used a.bit_buffer m →
+            let op = (specs.selected t width x).0 in
+            result.1 ≡ specs.value t width x × n ≡ specs.used t width x
+            × (result.0 ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+            × (result.0 ≡ types.Action.Bad ↔ 64 ≤ op)
+            × specs.Window b.bytes.now (x / 2 ^ n) b.ptr b.bits_used b.bit_buffer
+                (cond (ltb a.bits_used 28) 64 m - n)
+    }
+{
+    let here = distance_root(r, table, width);
+    token(r, table, width, true, here)
+}

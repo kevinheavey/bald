@@ -1,0 +1,168 @@
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Bool use cond };
+ghost { from native.Bool use ltb, eqb };
+#[derive(Debug, Copy, Clone)]
+pub enum Action {
+    Literal,
+    Extra,
+    More,
+    End,
+    Bad,
+}
+
+#[total]
+fn action(op: u8, dist: bool) -> Action
+    requires {
+        (op ≡ 0 → dist ≡ false)
+        × (16 ≤ op → op < 64 → op ≤ 29)
+        × (64 ≤ op → (op ≡ 64) ⊎ (dist ≡ false × ((op ≡ 96) ⊎ ((op ≡ 77) ⊎ (op ≡ 202)))))
+    }
+    ensures {
+        (result ≡ types.Action.Literal ↔ op ≡ 0)
+        × (result ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+        × (result ≡ types.Action.More ↔ (0 < op × op < 16))
+        × (result ≡ types.Action.End ↔ op ≡ 96)
+        × (result ≡ types.Action.Bad ↔ (64 ≤ op × (op ≡ 96 → ⊥)))
+    }
+{
+    if !dist && op == 0 {
+        Action::Literal
+    } else if op & 16 != 0 {
+        Action::Extra
+    } else if (op & 64) == 0 {
+        Action::More
+    } else if !dist && op & 32 != 0 {
+        Action::End
+    } else {
+        Action::Bad
+    }
+}
+
+#[total]
+fn head(table: &[Code], width: u8, hold: u64) -> Code
+    requires { width ≤ 10 × 2 ^ width ≤ length table.now }
+    ensures {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        (result.op, result.bits, result.val) ≡ specs.child t width hold
+    }
+{
+    // HEAD
+}
+
+#[total]
+fn secondary(r: &mut BitReader, table: &[Code], here: Code) -> Code
+    requires { here.op ≤ 15 × here.val + 2 ^ here.op ≤ length table.now × length table.now ≤ 1332 }
+    ensures read {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        r.new ≡ r.old
+        × (result.op, result.bits, result.val) ≡ specs.at t here.val 0 here.op r.old.bit_buffer
+    }
+{
+    // SECONDARY
+}
+
+// Descend through dolen or dodist. The initial load may precede the
+// refill. The caller has proved that it picked exactly this root.
+#[total]
+fn walk(r: &mut BitReader, table: &[Code], width: u8, dist: bool, mut here: Code) -> (Code, Action, u8)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Usable dist t (length table.now) width × 15 ≤ r.old.bits_used
+        × (here.op, here.bits, here.val) ≡ specs.child t width r.old.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in let n = result.2 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≡ a.ptr
+        × b.bits_used + n ≡ a.bits_used × b.bit_buffer ≡ a.bit_buffer / 2 ^ n
+    }
+    ensures code {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let x = r.old.bit_buffer in let c = result.0 in
+        (c.op, c.bits, c.val) ≡ specs.selected t width x
+        × specs.Leaf dist (c.op, c.bits, c.val)
+        × result.2 ≡ specs.width_of t width x × 0 < result.2 × result.2 ≤ 15
+    }
+    ensures kind {
+        let kind = result.1 in let op = result.0.op in
+        (kind ≡ types.Action.Literal ↔ op ≡ 0)
+        × (kind ≡ types.Action.Extra ↔ (16 ≤ op × op ≤ 29))
+        × (kind ≡ types.Action.End ↔ op ≡ 96)
+        × (kind ≡ types.Action.Bad ↔ (64 ≤ op × (op ≡ 96 → ⊥)))
+        × (kind ≡ types.Action.More → ⊥)
+    }
+{
+    let mut used = 0u8;
+    loop {
+        r.drop_bits(here.bits);
+        used += here.bits;
+        let op = here.op;
+        let kind = action(op, dist);
+        match kind {
+            Action::More => {
+                here = secondary(r, table, here);
+                continue;
+            }
+            _ => return (here, kind, used),
+        }
+    }
+}
+
+#[total]
+fn extended(r: &mut BitReader, op: u8, val: u16, dist: bool) -> (u16, u8)
+    requires {
+        16 ≤ op × op ≤ (cond dist 29 21)
+        × (cond dist 1 3) ≤ val
+        × val + 2 ^ (op - 16) ≤ (cond dist 32769 259)
+        × op - 16 ≤ r.old.bits_used
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in
+        b.ptr ≡ a.ptr × b.end ≡ a.end × b.bytes ≡ a.bytes
+        × b.bits_used + result.1 ≡ a.bits_used × b.bit_buffer ≡ a.bit_buffer / 2 ^ result.1
+    }
+    ensures payload {
+        result.1 ≡ op - 16 × result.0 ≡ val + r.old.bit_buffer % 2 ^ result.1
+        × (cond dist 1 3) ≤ result.0 × result.0 < (cond dist 32769 259)
+    }
+{
+    // EXTENDED
+}
+
+#[total]
+fn token(r: &mut BitReader, table: &[Code], width: u8, dist: bool, here: Code) -> (Action, u16, u8)
+    requires {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        specs.Usable dist t (length table.now) width × (cond dist 28 20) ≤ r.old.bits_used
+        × (here.op, here.bits, here.val) ≡ specs.child t width r.old.bit_buffer
+    }
+    ensures reader {
+        let a = r.old in let b = r.new in let n = result.2 in
+        b.bytes ≡ a.bytes × b.end ≡ a.end × b.ptr ≡ a.ptr
+        × b.bits_used + n ≡ a.bits_used × b.bit_buffer ≡ a.bit_buffer / 2 ^ n
+    }
+    ensures payload {
+        let t : specs.Table = λ k. let c = get_or table.now k (record { op = 0; bits = 0; val = 0; }) in (c.op, c.bits, c.val) in
+        let x = r.old.bit_buffer in let c = specs.selected t width x in
+        result.1 ≡ specs.value t width x × result.2 ≡ specs.used t width x
+        × 0 < result.2 × result.2 ≤ (cond dist 28 20)
+        × (result.0 ≡ types.Action.Literal ↔ c.0 ≡ 0)
+        × (result.0 ≡ types.Action.Extra ↔ (16 ≤ c.0 × c.0 ≤ 29))
+        × (result.0 ≡ types.Action.End ↔ c.0 ≡ 96)
+        × (result.0 ≡ types.Action.Bad ↔ (64 ≤ c.0 × (c.0 ≡ 96 → ⊥)))
+    }
+    ensures limits {
+        let kind = result.0 in let v = result.1 in
+        (kind ≡ types.Action.Literal → dist ≡ false × v ≤ 255)
+        × (kind ≡ types.Action.Extra → (cond dist 1 3) ≤ v × v < (cond dist 32769 259))
+        × (kind ≡ types.Action.End → dist ≡ false)
+        × (kind ≡ types.Action.More → ⊥)
+    }
+{
+    let (c, kind, bits) = walk(r, table, width, dist, here);
+    if let Action::Extra = kind {
+        let (v, extra) = extended(r, c.op, c.val, dist);
+        (kind, v, bits + extra)
+    } else {
+        (kind, c.val, bits)
+    }
+}
