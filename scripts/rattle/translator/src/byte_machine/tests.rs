@@ -109,7 +109,7 @@ fn reject_test_only_shadow_and_stale_proof_inputs() -> Result<()> {
     let rows = r.discover("codes", &p, &p.src)?;
     let plan = check(&p.src, "codes", &p, &r, &rows)?.context("missed clean decoder")?;
     fs::write(p.src.join("lib.rs"), code.replace("[0,1,2,4,2,1]", "[0,1,2,4,1,1]"))?;
-    let error = plan.publish(&p.src, "codes", &BTreeMap::new()).unwrap_err();
+    let error = plan.publish(tmp.path(), &p.src, "codes", &BTreeMap::new()).unwrap_err();
     ensure!(error.to_string().contains("decoder changed"), "{error:#}");
     ensure!(!p.src.join("rattle_byte_machine.rt").exists(), "published before validation");
     Ok(())

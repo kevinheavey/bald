@@ -121,7 +121,13 @@ impl Plan {
         Ok(edits)
     }
 
-    pub fn publish(self, src: &Path, id: &str, env: &BTreeMap<String, String>) -> Result<Value> {
+    pub fn publish(
+        self,
+        _workspace: &Path,
+        src: &Path,
+        id: &str,
+        env: &BTreeMap<String, String>,
+    ) -> Result<(Value, Option<String>)> {
         let stage = src.parent().context("missing decoder stage")?;
         let edits = self.edits(src)?;
         let root = if self.module.is_empty() { src.to_owned() } else { src.join(self.module.replace("::", "/")) };
@@ -217,7 +223,7 @@ impl Plan {
         write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
         write(&proofs.join("ByteMachine.antt"), &self.fill(&proof, id)?)?;
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
-        Ok(json!({
+        let report = json!({
             "rule":"byte_machine","checked_width":self.reader.is_some(),
             "utf8_spelling":self.spelling,
             "validation_contracts":self.language.is_some(),
@@ -230,6 +236,7 @@ impl Plan {
             "generated":generated.strip_prefix(src)?,"sha256":digest_bytes(module.as_bytes()),"edits":trace,
             "evidence":"Both rustc modes resolve the local step, constants, From<u8> for u32 and core scalar constructor. The certificate checks all 256 byte values against the compiled tables.",
             "limit":"The scalar invariant is conditional on a live input state. The step remains safe to call on arbitrary states with Rust indexing behavior. Check the proof verdict separately."
-        }))
+        });
+        Ok((report, None))
     }
 }

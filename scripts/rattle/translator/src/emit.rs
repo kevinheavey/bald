@@ -1164,7 +1164,9 @@ fn generate_once(
         changes[index]["projected_constants"] = json!(verified.recheck(&src, &id, p, resolver)?);
     }
     if let Some(plan) = machine {
-        changes.push(plan.publish(&src, &id, &env)?);
+        let (report, operations) = plan.publish(root, &src, &id, &env)?;
+        deps.extend(operations);
+        changes.push(report);
     }
     if let Some(plan) = word_cursors {
         changes.push(plan.publish(&src, &id)?);

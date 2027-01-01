@@ -32,6 +32,7 @@ HELPERS = {
     "initialized-probe.json": "rt_initialized",
     "prefix-probe.json": "rt_prefix",
     "byte-store-probe.json": "rt_byte_store",
+    "byte-operations-probe.json": "rt_byte_operations",
     "rename-probe.json": "rt_rename",
     "errno-probe.json": "rt_errno",
 }

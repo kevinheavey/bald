@@ -6,6 +6,7 @@ mod alphabet;
 mod automaton;
 pub(crate) mod conditions;
 mod lookup;
+pub(crate) mod operations;
 mod reader;
 mod render;
 mod replacement;

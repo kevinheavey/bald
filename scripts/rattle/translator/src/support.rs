@@ -19,10 +19,17 @@ pub struct Library {
 
 // One inventory for probing, source-form reports and comparisons.
 pub fn libraries(root: &Path, package: &Path) -> Result<Vec<Library>> {
+    use crate::byte_machine::operations;
     use crate::{buffers, cpu, errno, forward, initialized::methods, join, path_prefix, slice_ptr, system, vectors};
     use Boundary::{Foreign, Rattle};
     let mut found = Vec::new();
     for (name, field, boundary, label) in [
+        (
+            operations::NAME,
+            "byte_operations_library",
+            Rattle,
+            dependency(root, package, operations::MANIFEST, operations::NAME)?,
+        ),
         (vectors::NAME, "vector_library", Rattle, vectors::dependency(root, package)?),
         (system::NAME, "system_library", Foreign, dependency(root, package, system::MANIFEST, system::NAME)?),
         (

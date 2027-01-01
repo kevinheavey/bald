@@ -19,6 +19,7 @@ pub(crate) const HELPER_REPORTS: &[(&str, &str)] = &[
     (crate::command::NAME, "command-probe.json"),
     (crate::process_inputs::NAME, "process-inputs-probe.json"),
     (crate::byte_store::NAME, "byte-store-probe.json"),
+    (crate::byte_machine::operations::NAME, "byte-operations-probe.json"),
     (crate::rename::NAME, "rename-probe.json"),
     (crate::errno::NAME, "errno-probe.json"),
     (crate::initialized::methods::NAME, "initialized-probe.json"),
