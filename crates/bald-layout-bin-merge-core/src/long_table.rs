@@ -47,7 +47,7 @@ impl Table {
 
     /// The output offset of `fragment`, whose scan hashes are `(hash, hash2)`,
     /// and whether this call placed it.
-    #[inline]
+    #[inline(always)]
     pub fn get_or_insert<const CHECK_ALIGN: bool>(
         &mut self,
         (hash, hash2): (u64, u64),
