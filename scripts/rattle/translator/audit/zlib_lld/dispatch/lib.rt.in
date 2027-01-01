@@ -1,0 +1,90 @@
+#![targets("x86_64-linux")]
+ghost { use Rattle.miniz_oxide.specs as mini };
+ghost { use Rattle.miniz_oxide.types as mini_types };
+use members::{Counts, FAST_ZLIB_MIN};
+
+#[total]
+pub fn fixed(size: u64, compressed: usize) -> bool
+    ensures { result ≡ true ↔ specs.Fixed size compressed }
+{
+    let len = size as usize;
+    @GATE@
+}
+
+// First enforce the public size ceiling. Native success needs all
+// output bytes. The fast decoder also needs a complete member.
+#[total]
+pub fn route(size: u64, compressed: usize, native: Option<usize>, z: Counts) -> u8
+    ensures limit { result ≡ 0 ↔ 4294967296 < size }
+    ensures native { result ≡ 1 ↔ specs.Native size compressed native }
+    ensures fast { result ≡ 2 ↔ specs.Fast size compressed native z }
+    ensures miniz {
+        result ≡ 3 ↔ (size ≤ 4294967296 × (specs.Native size compressed native → ⊥)
+            × (specs.Fast size compressed native z → ⊥))
+    }
+{
+@SIZE_CHECK@
+        return 0;
+    }
+    let len = size as usize;
+    if fixed(size, compressed) {
+        if members::native_zlib(len, native) {
+            return 1;
+        }
+        @FAST@
+        {
+            return 2;
+        }
+    }
+    3
+}
+
+pub enum Outcome {
+    Oversized,
+    Done(Vec<u8>),
+    Short(Vec<u8>),
+    Bad(miniz_oxide::inflate::DecompressError),
+    Inconsistent,
+}
+
+#[partial]
+#[unconfined]
+pub fn inflate(
+    size: u64, stream: &[u8], native: Option<usize>, z: Counts, snapshot: Vec<u8>,
+) -> (u8, Outcome)
+    ensures limit { result.1 ≡ types.Outcome.Oversized ↔ 4294967296 < size }
+    ensures native { result.0 ≡ 1 ↔ specs.Native size (length stream.now) native }
+    ensures fast { result.0 ≡ 2 ↔ specs.Fast size (length stream.now) native z }
+    ensures replay {
+        0 < result.0 → result.0 < 3 →
+            (length snapshot ≡ size → result.1 ≡ types.Outcome.Done snapshot)
+            × ((length snapshot ≡ size → ⊥) → result.1 ≡ types.Outcome.Inconsistent)
+    }
+    ensures done { (v : _) → result.1 ≡ types.Outcome.Done v → length v ≡ size }
+    ensures short { (v : _) → result.1 ≡ types.Outcome.Short v → length v < size × result.0 ≡ 3 }
+    ensures status { (e : _) → result.1 ≡ types.Outcome.Bad e → e.status ≡ mini_types.inflate-TINFLStatus.Done → ⊥ }
+    ensures error {
+        (e : _) → result.1 ≡ types.Outcome.Bad e →
+            mini.Growth (length stream.now) size (length e.output) × result.0 ≡ 3
+    }
+{
+    let op = route(size, stream.len(), native, z);
+    if op == 0 {
+        return (op, Outcome::Oversized);
+    }
+    if op != 3 {
+        return if snapshot.len() as u64 == size {
+            (op, Outcome::Done(snapshot))
+        } else {
+            (op, Outcome::Inconsistent)
+        };
+    }
+    let bytes = match @DECODE@ {
+        Ok(data) => data,
+        Err(e) => return (op, Outcome::Bad(e)),
+    };
+    if bytes.len() as u64 != size {
+        return (op, Outcome::Short(bytes));
+    }
+    (op, Outcome::Done(bytes))
+}

@@ -1,0 +1,12 @@
+from Prim.Native.Nat use ◌*◌, ◌^◌, min
+from native.Nat use pow-add, mul_assoc
+from native.List use length, drop-drop
+
+pub inflate-bounded-decompress_to_vec_inner-loop-status-preserved {𝓁} :
+    needs.inflate-bounded-decompress_to_vec_inner-loop-status-preserved-goal {𝓁}
+inflate-bounded-decompress_to_vec_inner-loop-status-preserved k =
+    let n = length k.args.input.now in let r = k.loop-status.invariant.0.1.0 in
+    let exact : length k.borrow-resize.new ≡ k.min-new_len.result = grind (lengths, equal_copies) in
+    ((grind, (r + 1, grind (pow-add 2 (r + 1) 1, mul_assoc n (2 ^ (r + 1)) 2))),
+        grind (lengths), grind (lengths, drop-drop k.decompress-status.result.1
+            (n - length k.loop-status.input.now) k.args.input.now))

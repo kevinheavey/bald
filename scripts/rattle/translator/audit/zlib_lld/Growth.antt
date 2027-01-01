@@ -1,0 +1,7 @@
+from Prim.Native.Nat use ◌*◌, ◌^◌, min
+
+-- The length of the vector exposed to each inner call. Spare allocator
+-- capacity is separate and no claim about it is needed.
+abbrev pub Growth : ℕ → ℕ → ℕ → Type 0
+Growth compressed limit n =
+    (n ≤ limit) × ((k : ℕ) × n ≡ min (compressed * 2 ^ (k + 1)) limit)

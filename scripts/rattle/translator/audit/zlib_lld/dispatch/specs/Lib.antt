@@ -1,0 +1,15 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌≤◌, ◌<◌
+from std.Path use ◌≡◌
+from std.Option use Option, some
+
+abbrev pub Fixed : ℕ → ℕ → Type 0
+Fixed size compressed = 4096 ≤ size × size ≤ compressed * 8
+
+abbrev pub Native : ℕ → ℕ → Option ℕ → Type 0
+Native size compressed called =
+    size ≤ 4294967296 × Fixed size compressed × called ≡ some size
+
+abbrev pub Fast : ℕ → ℕ → Option ℕ → (ℕ × ℕ × ℕ) → Type 0
+Fast size compressed called z =
+    size ≤ 4294967296 × Fixed size compressed × (called ≡ some size → ⊥)
+    × z.0 ≡ 2 × 0 < z.1 × z.2 ≡ size

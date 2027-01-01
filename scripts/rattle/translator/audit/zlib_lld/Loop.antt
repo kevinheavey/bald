@@ -1,0 +1,14 @@
+from native.List use length, drop
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌≤◌
+from Rattle.miniz_oxide.specs use Growth
+from Rattle.miniz_oxide.crate.given use inflate-bounded-decompress_to_vec_inner-given
+
+abbrev pub inflate-bounded-decompress_to_vec_inner {𝓁} : inflate-bounded-decompress_to_vec_inner-given {𝓁, _}
+inflate-bounded-decompress_to_vec_inner = record {
+    loop-status = λ now.
+        let n = length now.args.input.now in let left = length now.input.now in
+        Growth n now.max_output_size (length now.ret)
+        × (left ≤ n)
+        × (now.input.now ≡ drop (n - left) now.args.input.now);
+}

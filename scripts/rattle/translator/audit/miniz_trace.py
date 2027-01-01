@@ -41,7 +41,7 @@ def run(work, program, debugger):
     return hits
 
 
-def observe(work, program, debugger, requests, targets):
+def observe(work, program, debugger, requests, targets, *, pool_case=None):
     commands = ["set breakpoint pending off", "set pagination off"]
     for key, (symbol, registers) in targets.items():
         fmt = " %lu" * len(registers)
@@ -50,15 +50,20 @@ def observe(work, program, debugger, requests, targets):
                          "continue", "end"])
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         root = Path(tmp)
-        (root / "requests.bin").write_bytes(requests)
+        request = root / ("case.bin" if pool_case else "requests.bin")
+        request.write_bytes(requests)
         (root / "script").write_text("\n".join([*commands, "run", ""]))
-        result = subprocess.run([debugger, "-nx", "-batch", "-ex", "set disable-randomization off", "-x", "script",
-                                 program], cwd=root, capture_output=True, timeout=120,
+        result = subprocess.run([debugger, "-nx", "-batch", "-iex", "set auto-load off",
+                                 "-ex", "set disable-randomization off", "-x", "script", program], cwd=root, capture_output=True, timeout=120,
                                 env=dict(os.environ, DEBUGINFOD_URLS=""))
         if (result.returncode or b"exited normally" not in result.stdout
-                or (root / "requests.bin").read_bytes() != requests):
+                or request.read_bytes() != requests or b"not defined" in result.stderr):
             raise ValueError(("debugger failed", result.stderr[:1000]))
-        answer = (root / "answers.bin").read_bytes()
+        if pool_case:
+            answer = (root / "reply.bin").read_bytes(), (root / "bytes.bin").read_bytes()
+            pool_case.validate(*answer)
+        else:
+            answer = (root / "answers.bin").read_bytes()
     hits = [line[4:] for line in result.stdout.decode().splitlines() if line.startswith("HIT ")]
     return hits, answer
 
