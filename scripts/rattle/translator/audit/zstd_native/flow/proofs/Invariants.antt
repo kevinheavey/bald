@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.flow.crate.given as given
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from native.List use length, drop
+from Rattle.flow.specs use walk
+from std.Path use ◌≡◌
+
+abbrev pub streaming {𝓁} : given.streaming-given {𝓁, _}
+streaming = record {
+    loop-i = λ now.
+        let p = now.pos in let q = now.written in let cap = now.capacity in
+        let i = now.i in let log = now.calls.now in
+        (p ≤ now.n) × (q ≤ cap) × (cap ≤ now.len) × (i ≤ length log) × (i ≤ p + q)
+        × (walk now.len now.n log 0 0 0 0 ≡ walk now.len now.n (drop i log) p q cap i);
+    loop-i-measure = λ now. (now.n - now.pos) + (now.len - now.written);
+}

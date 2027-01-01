@@ -1,0 +1,146 @@
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn window_log_max() -> u32
+    ensures { result ≡ 23 }
+{
+    @WINDOW@
+}
+
+// 0 is no native attempt, 1 is bulk and 2 is streaming.
+#[total]
+pub fn native(len: usize, n: usize) -> u8
+    ensures bulk { result ≡ 1 ↔ (4096 ≤ len × len ≤ n * 8) }
+    ensures stream { result ≡ 2 ↔ (131072 ≤ len × n * 8 < len) }
+    ensures declined { (result ≡ 1 → ⊥) → (result ≡ 2 → ⊥) → result ≡ 0 }
+{
+    @BULK@
+    1
+}
+
+#[total]
+pub fn exact(len: usize, answer: Option<usize>) -> bool
+    ensures { result ≡ true ↔ answer ≡ Some len }
+{
+    answer == Some(len)
+}
+
+#[total]
+pub fn direct(len: usize, n: usize) -> bool
+    ensures { result ≡ true ↔ (4194304 ≤ len × len ≤ n * 8) }
+{
+    @DIRECT@
+}
+
+// Target capacity after the requested growth. The native allocation
+// can provide more. The original function rejects any excess over len.
+#[total]
+pub fn reserve(len: usize, written: usize, capacity: usize) -> usize
+    ensures amount { result ≡ specs.target len written capacity }
+    ensures bounds {
+        written ≤ capacity → capacity ≤ len →
+            capacity ≤ result × result ≤ len × (written < len → written < result)
+    }
+{
+    @RESERVE@
+    capacity
+}
+
+// Capacity after reserve, then the two positions after the native
+// operation. Kind 0 means remaining == 0, 1 is a positive hint, 2
+// is an error. Input and output quantities are absolute throughout.
+pub type Call = (usize, usize, usize, u8);
+
+#[total]
+pub fn step(len: usize, n: usize, start: usize, written: usize, capacity: usize, row: Call) -> u8
+    requires valid { start ≤ n × written ≤ capacity × capacity ≤ len }
+    ensures policy { result ≡ specs.step len n start written capacity row }
+    ensures accepted { result ≡ 0 → row.1 ≡ n × row.2 ≡ len × row.3 ≡ 0 }
+    ensures short { result ≡ 2 → row.1 ≡ n × row.2 < len × row.3 ≡ 0 }
+    ensures bounds { result < 5 → start ≤ row.1 × row.1 ≤ n × written ≤ row.2 × row.2 ≤ row.0 × row.0 ≤ len }
+    ensures progress { result ≡ 1 → start + written < row.1 + row.2 }
+{
+    let need = reserve(len, written, capacity);
+    if row.0 < need || (capacity == need && row.0 != capacity) {
+        return 9;
+    }
+    if row.0 > len {
+        return 5;
+    }
+    let (pos, made, remaining) = (row.1, row.2, row.3);
+    if pos < start || pos > n || made < written || made > row.0 || remaining > 2 {
+        return 9;
+    }
+    if remaining == 2 {
+        return 3;
+    }
+    @TERMINAL@
+    1
+}
+
+pub type Decision = (u8, usize, usize, usize);
+
+// 0 success, 2 short, 3 native error, 4 stalled, 5 excessive capacity.
+// 9 identifies a missing or inconsistent observation in this replay.
+#[total]
+pub fn streaming(len: usize, n: usize, calls: &[Call]) -> Decision
+    ensures policy { result ≡ specs.walk len n calls.now 0 0 0 0 }
+    ensures bounds {
+        result.1 ≤ n × result.2 ≤ len × result.3 ≤ length calls.now
+        × result.3 ≤ result.1 + result.2 + 1
+        × (result.0 ≡ 0 → result.1 ≡ n × result.2 ≡ len × 0 < result.3)
+        × (result.0 ≡ 2 → result.1 ≡ n × result.2 < len)
+    }
+{
+    let mut i = 0;
+    let mut pos = 0;
+    let mut written = 0;
+    let mut capacity = 0;
+    loop {
+        if i == calls.len() {
+            return (9, pos, written, i);
+        }
+        let row = calls[i];
+        let code = step(len, n, pos, written, capacity, row);
+        i += 1;
+        if code >= 5 {
+            return (code, pos, written, i);
+        }
+        pos = row.1;
+        written = row.2;
+        capacity = row.0;
+        if code != 1 {
+            return (code, pos, written, i);
+        }
+    }
+}
+
+// Native completion is an early return, before either Rust fallback.
+#[total]
+pub fn path(size: u64, n: usize, bulk: Option<usize>, rows: &[Call]) -> u8
+    ensures oversized { result ≡ 0 ↔ 4294967296 < size }
+    ensures missing { result ≡ 1 ↔ (size ≤ 4294967296 × n ≡ 0) }
+    ensures accepted { result ≡ 2 ↔ (size ≤ 4294967296 × 0 < n × specs.Accepted size n bulk rows.now) }
+    ensures fixed {
+        result ≡ 3 ↔ (size ≤ 4294967296 × 0 < n × (specs.Accepted size n bulk rows.now → ⊥)
+            × 4194304 ≤ size × size ≤ n * 8)
+    }
+    ensures streaming {
+        result ≡ 4 ↔ (size ≤ 4294967296 × 0 < n × (specs.Accepted size n bulk rows.now → ⊥)
+            × ((4194304 ≤ size × size ≤ n * 8) → ⊥))
+    }
+{
+    if @SIZE@ {
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
+    let len = size as usize;
+    match native(len, n) {
+        1 if exact(len, bulk) => return 2,
+        2 if streaming(len, n, rows).0 == 0 => return 2,
+        _ => (),
+    }
+    if direct(len, n) { 3 } else { 4 }
+}

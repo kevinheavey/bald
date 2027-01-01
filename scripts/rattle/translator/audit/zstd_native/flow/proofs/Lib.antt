@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.flow.crate.needs as needs
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+
+pub streaming-returns-then-code-ge5-clause-policy {𝓁} : needs.streaming-returns-then-code-ge5-clause-policy-goal {𝓁}
+streaming-returns-then-code-ge5-clause-policy k = grind (drop_at k.args.calls.now k.loop-i.i k.element-calls.is)
+
+pub streaming-returns-then-code-ne1-clause-policy {𝓁} : needs.streaming-returns-then-code-ne1-clause-policy-goal {𝓁}
+streaming-returns-then-code-ne1-clause-policy k = grind (drop_at k.args.calls.now k.loop-i.i k.element-calls.is)
+
+pub streaming-loop-i-preserved {𝓁} : needs.streaming-loop-i-preserved-goal {𝓁}
+streaming-loop-i-preserved k = grind (drop_at k.args.calls.now k.loop-i.i k.element-calls.is)

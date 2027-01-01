@@ -54,25 +54,33 @@ def rejected(stderr, expected, reason):
 
 
 def verify_pair(root, name, library, machine, mutations):
-    """Check a codec client and its test harness with the same proofs.
+    return verify(root, name, machine, mutations, library=library)
+
+
+def verify(root, name, machine, mutations, *, library=None):
+    """Check a codec client and any upstream harness with the same proofs.
     Each mutation must fail at its own proof in every affected build.
     """
     base = WORKSPACE / "bazel-bin" / root.name
     app = base / name / name
-    tests = base / library / "check_harness"
+    tests = base / library / "check_harness" if library else None
     stamp = tree_hash(root)
     target = f"//{root.name}/{name}"
     package_name = f"//{root.name}/{library}"
     cmd = ["bazel", "build", "--jobs=2", "--keep_going", target]
 
     def build():
-        out = subprocess.run([*cmd, package_name + ":check"], cwd=WORKSPACE, capture_output=True, text=True)
+        targets = [package_name + ":check"] if library else []
+        out = subprocess.run([*cmd, *targets], cwd=WORKSPACE, capture_output=True, text=True)
         if out.returncode or stamp != tree_hash(root):
             raise RuntimeError(out.stderr)
+        if not library:
+            return (verdict(app),)
         return verdict(app), verdict(tests), digest(tests.with_name(library + ".tests.test-list"))
 
     good = build()
-    print("strict client, upstream harness and test list", good, flush=True)
+    title = "strict client, upstream harness and test list" if library else "strict client"
+    print(title, good, flush=True)
     machine(app)
     for file, old, new, reason in mutations:
         path = root / file

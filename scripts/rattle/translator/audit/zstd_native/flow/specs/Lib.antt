@@ -1,0 +1,51 @@
+from Prim.Native.Nat use ◌≤◌, ◌<◌, ◌*◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, min, max
+from std.List use List, [], ◌∷◌
+from std.Bool use Bool, cond, false, true
+from native.Bool use eqb, ltb
+
+abbrev pub target : ℕ → ℕ → ℕ → ℕ
+target len written cap =
+    cond (eqb written cap)
+        (cond (ltb written len) (min len (written + max 131072 written)) cap)
+        cap
+
+abbrev pub Call : Type 0
+Call = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub end_code : ℕ → ℕ → ℕ → ℕ → Call → ℕ
+end_code len n p q row =
+    let stalled = cond (eqb row.1 p) (cond (eqb row.2 q) 4 1) 1 in
+    cond (eqb row.3 2) 3
+        (cond (eqb row.3 0)
+            (cond (eqb row.1 n) (cond (eqb row.2 len) 0 2) stalled)
+            stalled)
+
+abbrev pub step : ℕ → ℕ → ℕ → ℕ → ℕ → Call → ℕ
+step len n p q cap row =
+    let next = target len q cap in
+    let wrong = cond (eqb next cap) (cond (eqb row.0 cap) false true) (ltb row.0 next) in
+    let order = cond (ltb row.1 p) false (cond (ltb n row.1) false
+        (cond (ltb row.2 q) false (cond (ltb row.0 row.2) false (ltb row.3 3)))) in
+    cond wrong 9
+        (cond (ltb len row.0) 5
+            (cond order (end_code len n p q row) 9))
+
+abbrev pub Decision : Type 0
+Decision = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub walk : ℕ → ℕ → List Call → ℕ → ℕ → ℕ → ℕ → Decision
+walk len n [] p q cap i = (9, p, q, i)
+walk len n (row ∷ rest) p q cap i =
+    let code = step len n p q cap row in
+    cond (eqb code 1)
+        (walk len n rest row.1 row.2 row.0 (i + 1))
+        (cond (ltb code 5) (code, row.1, row.2, i + 1) (code, p, q, i + 1))
+
+abbrev pub Accepted : ℕ → ℕ → Option ℕ → List Call → Type 0
+Accepted len n bulk rows =
+    (4096 ≤ len × len ≤ n * 8 × bulk ≡ some len)
+    ⊎ (131072 ≤ len × n * 8 < len × (walk len n rows 0 0 0 0).0 ≡ 0)
