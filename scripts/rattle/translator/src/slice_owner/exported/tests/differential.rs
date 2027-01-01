@@ -634,6 +634,11 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         let linked = libs.iter().map(|&id| (id, labels[id].as_str())).collect::<Vec<_>>();
         let args = externs(&original, libs);
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
+        if fixture == "byte_ascii" {
+            let calls = fs::read_to_string(&client)?;
+            assert!(calls.contains("<[u8] as ByteSlice>::is_ascii(bytes)"));
+            assert!(calls.contains("ByteSlice::is_ascii(&storage)"));
+        }
         if fixture == "byte_result_text" {
             assert_eq!(fs::read_to_string(&client)?.matches("mod __bald_quoted").count(), 2);
         }

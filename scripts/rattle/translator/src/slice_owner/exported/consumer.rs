@@ -22,7 +22,7 @@ pub(super) struct Plan {
     macros: BTreeMap<PathBuf, macros::Sites>,
     shared_inputs: BTreeMap<String, usize>,
     observing: BTreeMap<(String, String), bool>,
-    input_receivers: BTreeMap<(String, String), bool>,
+    input_receivers: BTreeMap<(String, String), Option<String>>,
     empty_slices: BTreeMap<(String, String), String>,
     debug_results: BTreeMap<(String, String), String>,
 }
@@ -122,14 +122,18 @@ impl Plan {
                 if !keys.owner_comparisons.contains(*path) {
                     continue;
                 }
-            } else if matches!(*kind, "input_type" | "input_loan" | "input_self") {
-                if *kind == "input_self" {
-                    record(
-                        &mut self.input_receivers,
-                        ((*lo).into(), (*hi).into()),
-                        self.shared_inputs.contains_key(*path),
-                    )?;
+            } else if *kind == "input_self" {
+                // Stock Rattle cannot infer a bare slice as a type
+                // parameter. rustc proved Self = [u8] for this trait
+                // path, independently of any ?Sized method inputs.
+                let selected = path
+                    .split_once("::")
+                    .is_some_and(|(krate, _)| provider.split_once("::").is_some_and(|(owner, _)| owner == krate));
+                record(&mut self.input_receivers, ((*lo).into(), (*hi).into()), selected.then(|| (*path).to_owned()))?;
+                if !selected {
+                    continue;
                 }
+            } else if matches!(*kind, "input_type" | "input_loan") {
                 let Some(&index) = self.shared_inputs.get(*path) else { continue };
                 if *kind == "input_loan" {
                     let [position] = extra else { bail!("missing byte input position") };

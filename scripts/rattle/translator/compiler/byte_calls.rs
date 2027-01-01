@@ -127,7 +127,8 @@ fn local_bytes<'tcx>(
 
 // Trait::method(slice, ...) infers unsized Self even though the impl
 // itself is concrete. Qualify only the trait named at the call site.
-// The consumer still requires a matching provider input record.
+// The consumer checks the defining crate against the byte provider.
+// No part of the argument list changes solely because Self is a slice.
 pub(super) fn explicit_self<'tcx>(
     tcx: TyCtxt<'tcx>,
     ck: &TypeckResults<'tcx>,

@@ -888,6 +888,19 @@ fn guard_explicit_byte_calls_in_both_configurations() -> Result<()> {
     let lo = original.find("View").unwrap();
     let hi = original.find("(s,s)").unwrap();
     let row = |tag: &str| format!("{tag}\t{place}:{lo}\t{place}:{hi}\ncomplete\n");
+    // The receiver alone needs qualification even for an unmodified
+    // method. A conflicting import must veto it in either configuration.
+    for other in ["-", "dep::View::read", "wire::Other::read"] {
+        let mut plan = consumer::Plan::default();
+        plan.add(dir.path(), &row("input_self\twire::View::read"), "wire::Packet", &Default::default())?;
+        let err = plan
+            .add(dir.path(), &row(&format!("input_self\t{other}")), "wire::Packet", &Default::default())
+            .unwrap_err();
+        ensure!(err.to_string().contains("differs across configurations"), "{err:#}");
+    }
+    let mut plan = consumer::Plan::default();
+    plan.add(dir.path(), &row("input_self\tdep::View::read"), "wire::Packet", &Default::default())?;
+    assert!(plan.rewrite(dir.path(), "wire::Packet", None)?.is_empty());
     let mut plan = consumer::Plan::with_inputs(BTreeMap::from([("wire::View::read".into(), 1)]));
     plan.add(dir.path(), &row("input_self\twire::View::read"), "wire::Packet", &Default::default())?;
     let err = plan.add(dir.path(), &row("input_self\t-"), "wire::Packet", &Default::default()).unwrap_err();
