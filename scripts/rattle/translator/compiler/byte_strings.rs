@@ -330,16 +330,7 @@ impl<'tcx> Calls<'_, 'tcx> {
         use hir::BinOpKind::{Eq, Ge, Gt, Le, Lt, Ne};
         let tcx = self.uses.tcx;
         let ck = self.ck;
-        let ty::Adt(string, _) = *ck.expr_ty(source).kind() else { return None };
-        let method = ck.type_dependent_def_id(e.hir_id)?;
-        if string.did().krate != tcx.get_diagnostic_item(rustc_span::sym::Vec)?.krate
-            || path(tcx, string.did()) != "alloc::string::String"
-            || !tcx.inherent_impls(string.did()).contains(&tcx.inherent_impl_of_assoc(method)?)
-            || tcx.item_name(method).as_str() != "as_mut_str"
-            || !matches!(*ck.expr_ty(e).kind(), ty::Ref(_, ty, hir::Mutability::Mut) if ty.is_str())
-        {
-            return None;
-        }
+        super::byte_calls::whole_text(tcx, ck, e, source)?;
         let hir::Node::Expr(parent) = tcx.parent_hir_node(e.hir_id) else { return None };
         let ExprKind::Binary(op, a, b) = parent.kind else { return None };
         let tr = match op.node {

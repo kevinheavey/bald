@@ -50,6 +50,7 @@ pub(crate) const MODULES: &[(&str, &[u8])] = &[
     ("box_slice", include_bytes!("../compiler/box_slice.rs")),
     ("buffers", include_bytes!("../compiler/buffers.rs")),
     ("borrow_input", include_bytes!("../compiler/borrow_input.rs")),
+    ("byte_calls", include_bytes!("../compiler/byte_calls.rs")),
     ("byte_strings", include_bytes!("../compiler/byte_strings.rs")),
     ("byte_view", include_bytes!("../compiler/byte_view.rs")),
     ("enum_views", include_bytes!("../compiler/enum_views.rs")),
