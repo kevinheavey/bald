@@ -39,7 +39,10 @@ impl Storage {
             "missing vector-backed byte owner"
         );
         for role in ["wrap", "unwrap", "mutable", "shared"] {
-            if role == "shared" && !self.cow && !self.ops.contains_key(role) {
+            // Only the Cow carrier projects a loan of the Vec field
+            // back into a loan of the owner. Check any such method if
+            // present, and require both whenever Cow is used.
+            if matches!(role, "mutable" | "shared") && !self.cow && !self.ops.contains_key(role) {
                 continue;
             }
             let (ident, (path, start)) = self.ops.get(role).context("missing byte vector conversion")?;

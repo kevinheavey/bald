@@ -1,4 +1,5 @@
 mod differential;
+mod public_driver;
 use super::*;
 use crate::graph;
 
@@ -46,7 +47,6 @@ pub struct Buffer { data: Vec<u8> }
 impl Buffer {
     pub fn make(data:Vec<u8>)->Buffer { Buffer {data} }
     pub fn take(self)->Vec<u8> { self.data }
-    pub fn project(v:&mut Vec<u8>)->&mut Buffer { unsafe { &mut *(v as *mut Vec<u8> as *mut Buffer) } }
 }
 impl std::borrow::Borrow<Packet> for Buffer {
     fn borrow(&self)->&Packet { Packet::read(&self.data) }
@@ -295,6 +295,14 @@ fn reject_changed_delegation_storage_and_visibility() -> Result<()> {
         "unsupported comparison delegation",
     )?;
     reject(API, &BUFFER.replace("Buffer {data}", "Buffer {data:data.clone()}"), COMPARE, "nontrivial byte vector")?;
+    reject(
+        API,
+        &format!(
+            "{BUFFER} impl Buffer {{ fn mutable(v:&mut Vec<u8>)->&mut Buffer {{ v.clear();unsafe {{ &mut *(v as *mut Vec<u8> as *mut Buffer) }} }} }}"
+        ),
+        COMPARE,
+        "nontrivial byte vector mutable",
+    )?;
     reject(
         API,
         &format!(
