@@ -3,6 +3,7 @@ use crate::{emit, graph};
 use serde_json::{Value, json};
 use std::process::Command;
 use syn::{Item, spanned::Spanned};
+mod packets;
 
 fn synthetic() -> String {
     let mut tags = [0u8; 256];
@@ -131,7 +132,7 @@ fn locked(tmp: &Path) -> Result<Package> {
     let g = graph::load(repo, &[key.into()], false, &["--release".into()])?;
     let package = &g[&graph::root_key(&g, key)?];
     let text = fs::read_to_string(package.src.join("utf8.rs"))?;
-    let p = input(tmp, "mod utf8;\npub use utf8::{decode, decode_step};\n")?;
+    let p = input(tmp, "mod utf8;\npub use utf8::{decode, decode_lossy, decode_step};\n")?;
     let mut module = String::from("use core::{char, cmp};\n");
     let mut count = 0;
     for item in syn::parse_file(&text)?.items {
@@ -139,7 +140,7 @@ fn locked(tmp: &Path) -> Result<Package> {
             Item::Const(c) => {
                 matches!(c.ident.to_string().as_str(), "ACCEPT" | "REJECT" | "CLASSES" | "STATES_FORWARD")
             }
-            Item::Fn(f) => matches!(f.sig.ident.to_string().as_str(), "decode" | "decode_step"),
+            Item::Fn(f) => matches!(f.sig.ident.to_string().as_str(), "decode" | "decode_lossy" | "decode_step"),
             _ => false,
         };
         if part {
@@ -148,7 +149,7 @@ fn locked(tmp: &Path) -> Result<Package> {
             module.push('\n');
         }
     }
-    ensure!(count == 6, "locked decoder changed");
+    ensure!(count == 7, "locked decoder changed");
     fs::write(p.src.join("utf8.rs"), module)?;
     Ok(Package { edition: package.edition.clone(), profile: package.profile.clone(), ..p })
 }
@@ -163,6 +164,8 @@ fn selected_transition() -> Result<()> {
     let (label, edits) = emit::generate(tmp.path(), "octets", &p, &BTreeMap::new(), &r)?;
     let details = edits.iter().find(|e| e["rule"] == "byte_machine").context("missing byte machine")?;
     assert_eq!(details["checked_width"], true);
+    assert_eq!(details["lossy_width"], true);
+    assert_eq!(details["iterator_progress"], false);
     let w = details["windows"].as_array().context("missing certificate")?;
     assert_eq!(w.len(), 9);
     assert!(w.contains(&json!([24, 896, 17407])));

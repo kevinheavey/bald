@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteStream ⦃this_target : ThisTarget⦄ where
+use Rattle.@crate@.types as types
+from Rattle.@crate@.specs.ByteMachine use Consumes
+from Rattle.core.specs.Traits.Iterator use Steps, Lifted
+from Rattle.core.specs.Lemmas.Traits.Skipping use Passes, passes_one_more, counts_passed
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌, ◌+◌
+from native.List use length, drop
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some, none
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ap, ◌∙◌, ◌≡◌
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-then-@next_size@-eq0-goal,
+    @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-goal,
+    @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-init-goal,
+    @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-preserved-goal,
+    @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-returns-then-@advance@-eq0-goal
+
+pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-then-@next_size@-eq0 {𝓁} : @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-then-@next_size@-eq0-goal {𝓁}
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-then-@next_size@-eq0 k =
+    let h = k.@lossy@-@out@.ensures.value in
+    let empty = sym h.1 ∙ h.2.1 k.if-@next_size@-eq0.is in
+    record { lower = (empty, ap (λ s. s.@field@.now) k.end-self ∙ empty) }
+
+pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns {𝓁} : @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns-goal {𝓁}
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-next-returns k =
+    record { lower = (k.@lossy@-@out@.result.1, omega only k.if-@next_size@-eq0.is, k.checked_subslice-@field@.ensures.fits,
+       ap (λ s. s.@field@.now) k.end-self ∙ k.checked_subslice-@field@.ensures.picks) }
+-- Record one logical step per element of a checked fast prefix. This
+-- consumes exactly that prefix even when the scanner returns zero.
+prefix : {source : List ℕ} (xs : List ℕ) (start n total : ℕ)
+    → n ≤ length xs → total ≡ start + n
+    → Passes Consumes source start xs → Passes Consumes source total (drop n xs)
+prefix {source} xs start zero total _ eq p = subst (λ j. Passes Consumes source j xs) (omega only eq) p
+prefix [] _ (suc _) _ le _ _ = absurd (omega only le)
+prefix (x ∷ xs) start (suc n) total le eq p =
+    prefix xs (suc start) n total (omega only le) (omega only eq)
+      (passes_one_more Consumes _ start (x ∷ xs) xs x p (1, omega, omega, refl))
+
+abbrev Stream : Type 0
+Stream = types.@prefix@@stream@
+
+abbrev pack : List ℕ → Stream
+pack xs = record { @field@ = record { now = xs; }; }
+
+abbrev steps {ℓ} : Steps {ℓ} Stream ℕ
+steps = Lifted (λ before result after. Consumes before.@field@.now result after.@field@.now)
+
+lift_steps {ℓ} : (xs : List ℕ) (n : ℕ) (ys : List ℕ) → Passes Consumes xs n ys → Passes (steps {ℓ}) (pack xs) n (pack ys)
+lift_steps _ zero _ p = record { lower = ap pack p.lower }
+lift_steps _ (suc n) ys (c, rest, step, later) = (c, pack rest, record { lower = step }, lift_steps rest n ys later)
+
+abbrev label : Option ℕ → ℕ
+label none = 65533
+label (some ch) = ch
+
+pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-init {𝓁} : @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-init-goal {𝓁}
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-init _ _ = record { lower = refl }
+
+pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-preserved {𝓁} : @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-preserved-goal {𝓁}
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-loop-@advance@-preserved _ k =
+    let src = k.args.self.@field@.now in
+    let old = k.loop-@advance@ in
+    let post = k.after-if-len-ge2 in
+    let consumed : Passes Consumes src post.@total@ post.self-@field@.now = elim post.branch [
+        | inl w ↦
+            let size = w.@scan@-@many@.result in
+            let p = prefix {source = src} old.self-@field@.now old.@total@ size w.@total@.result
+                        w.checked_subslice-@field@.ensures.fits w.@total@.is old.invariant in
+            rw (w.self-@field@-is, w.@total@-is, w.checked_subslice-@field@.ensures.picks) p
+        | inr w ↦ rw (w.self-@field@-is, w.@total@-is) old.invariant
+    ] in
+    let d = k.@caller@-@item@.result in
+    let picked = k.checked_subslice-@field@-else-@advance@-eq0 in
+    let item : Consumes post.self-@field@.now (some (label d.0)) picked.result.now =
+       (d.1, omega only k.if-@advance@-eq0.is, picked.ensures.fits, picked.ensures.picks) in
+    let add : suc post.@total@ ≡ k.@total@.result = omega only k.@total@.is in
+    subst (λ n. Passes Consumes src n picked.result.now) add
+       (passes_one_more Consumes src post.@total@ post.self-@field@.now picked.result.now (label d.0) consumed item)
+
+pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-returns-then-@advance@-eq0 {𝓁} : @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-returns-then-@advance@-eq0-goal {𝓁}
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-returns-then-@advance@-eq0 _ k =
+    let src = k.args.self.@field@.now in
+    let old = k.loop-@advance@ in
+    let post = k.after-if-len-ge2 in
+    let consumed : Passes Consumes src post.@total@ post.self-@field@.now = elim post.branch [
+        | inl w ↦
+            let size = w.@scan@-@many@.result in
+            let p = prefix {source = src} old.self-@field@.now old.@total@ size w.@total@.result
+                        w.checked_subslice-@field@.ensures.fits w.@total@.is old.invariant in
+            rw (w.self-@field@-is, w.@total@-is, w.checked_subslice-@field@.ensures.picks) p
+        | inr w ↦ rw (w.self-@field@-is, w.@total@-is) old.invariant
+    ] in
+    let h = k.@caller@-@item@.ensures.value in
+    let empty = sym h.1 ∙ h.2.1 k.if-@advance@-eq0.is in
+    let final = pack post.self-@field@.now in
+    counts_passed (steps {𝓁}) k.args.self post.@total@ final final
+      (lift_steps src post.@total@ post.self-@field@.now consumed) (record { lower = (empty, empty) })

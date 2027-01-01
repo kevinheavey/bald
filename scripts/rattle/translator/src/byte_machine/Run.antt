@@ -1,0 +1,8 @@
+from Rattle.@crate@.specs.ByteMachine use Consumes
+from Rattle.core.specs.Lemmas.Traits.Skipping use Passes
+from Rattle.@crate@.crate.given use @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-given
+
+abbrev pub @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count {𝓁} : (generics : _) → @prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count-given {𝓁, _} generics
+@prefix@rattle_byte_machine-impl-Iterator-for-@stream@-@life@-count generics = record {
+    loop-@advance@ = λ x. Passes Consumes x.args.self.@field@.now x.@total@ x.self.@field@.now;
+}

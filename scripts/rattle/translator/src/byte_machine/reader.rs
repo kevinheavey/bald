@@ -46,14 +46,17 @@ impl Observation {
 pub(super) struct Routine {
     original: String,
     rust: String,
+    ident: usize,
     body: usize,
     pub name: String,
     generic: String,
-    arg: String,
+    pub arg: String,
 }
 
 pub(super) struct Reader {
     primary: Routine,
+    pub replacement: Option<super::replacement::Replacement>,
+    pub stream: Option<super::stream::Stream>,
     imported_char: bool,
     view: usize,
     maximum: usize,
@@ -62,7 +65,7 @@ pub(super) struct Reader {
 // Permit only ordinary inline public functions with the standard generic
 // byte view. Keep their documentation attached to the public re-export.
 impl Routine {
-    fn parse(text: &str, f: &ItemFn, output: &str) -> Result<Option<Self>> {
+    pub(super) fn parse(text: &str, f: &ItemFn, output: &str) -> Result<Option<Self>> {
         let Some(arg) = f.sig.inputs.first().and_then(parameter) else { return Ok(None) };
         let Some(ty) = f.sig.generics.type_params().next() else { return Ok(None) };
         let generic = ty.ident.to_string();
@@ -80,7 +83,8 @@ impl Routine {
             return Ok(None);
         }
         let original = text[begin..f.span().byte_range().end].to_owned();
-        Ok(Some(Self { rust: original.clone(), original, body: body - begin, name, generic, arg }))
+        let ident = f.sig.ident.span().byte_range().start - begin;
+        Ok(Some(Self { rust: original.clone(), original, ident, body: body - begin, name, generic, arg }))
     }
 
     pub fn emit(&self, out: &mut String, contracts: bool) {
@@ -105,12 +109,19 @@ impl Routine {
     }
 }
 
-type Names = BTreeMap<&'static str, String>;
+pub(super) type Names = BTreeMap<&'static str, String>;
 
 // The DFA slice, header, step, increments and scalar branch have already
 // been recognized. Inspect the remaining return paths and reject an extra
 // statement, direction change or operator with different ownership.
-pub(super) fn recognize(text: &str, f: &ItemFn, sites: &Sites, names: &Names) -> Result<Option<Reader>> {
+pub(super) fn recognize(
+    text: &str,
+    tree: &syn::File,
+    f: &ItemFn,
+    sites: &Sites,
+    rows: &str,
+    names: &mut Names,
+) -> Result<Option<Reader>> {
     let Some(observation) = &sites.width else { return Ok(None) };
     if observation.member {
         return Ok(None);
@@ -162,8 +173,16 @@ pub(super) fn recognize(text: &str, f: &ItemFn, sites: &Sites, names: &Names) ->
     let to = other.span().byte_range().start - start;
     ensure!(!primary.rust[from..to].contains('/'), "comment in unsigned maximum");
     primary.rust.replace_range(from..to, "1usize.max(");
+    let replacement = super::replacement::recognize(text, tree, names, sites.caller)?;
+    let stream = if let Some(fallback) = &replacement {
+        super::stream::recognize(text, tree, &sites.file, rows, fallback, names)?
+    } else {
+        None
+    };
     Ok(Some(Reader {
         primary,
+        replacement,
+        stream,
         imported_char: observation.imported_char,
         view: observation.view - start,
         maximum: from + "1usize.".len(),
@@ -180,10 +199,33 @@ impl Reader {
             out.push_str("use super::char;\n");
         }
         self.primary.emit(out, contracts);
+        if let Some(fallback) = &self.replacement {
+            fallback.routine.emit(out, contracts);
+        }
+        if let Some(stream) = &self.stream {
+            stream.emit(out, id, names, contracts);
+        }
     }
 
     pub fn exports(&self, edits: &mut Edits, src: &Path, file: &Path, code: &str) -> Result<()> {
-        self.primary.export(edits, src, file, code)
+        self.primary.export(edits, src, file, code)?;
+        if let Some(fallback) = &self.replacement {
+            fallback.routine.export(edits, src, file, code)?;
+        }
+        if let Some(stream) = &self.stream {
+            stream.consume(edits, src, file, code, &self.primary.name)?;
+        }
+        Ok(())
+    }
+
+    pub fn check_calls(&self, path: &Path, rows: &str) -> Result<()> {
+        if let Some(fallback) = &self.replacement {
+            fallback.verify(path, rows, None)?;
+        }
+        if let Some(stream) = &self.stream {
+            stream.verify(path, rows, None)?;
+        }
+        Ok(())
     }
 
     // Compile the exact source to be published, excluding just ghost
@@ -199,7 +241,7 @@ impl Reader {
         ensure!(!file.try_exists()?, "reader module collision");
         let code = plan.module(id, false)?;
         let start = code.find(&self.primary.rust).context("missing width reader")?;
-        fs::write(&file, code)?;
+        fs::write(&file, &code)?;
         plan.edits(src)?.write(&copy)?;
         for test in [false, true] {
             let rows = r.discover_mode(id, p, &copy, test)?;
@@ -214,6 +256,15 @@ impl Reader {
                 observed.file == file && observed.width == Some(expected),
                 "changed reader operations after projection"
             );
+            if let Some(fallback) = &self.replacement {
+                let base = start + self.primary.ident;
+                let moved =
+                    code.find(&fallback.routine.rust).context("missing fallback reader")? + fallback.routine.ident;
+                fallback.verify(&file, &rows, Some((base, moved)))?;
+                if let Some(stream) = &self.stream {
+                    stream.verify(&file, &rows, Some((&code, base, moved)))?;
+                }
+            }
         }
         Ok(())
     }

@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ByteLossy ⦃this_target : ThisTarget⦄ where
+from Rattle.@crate@.specs.ByteMachine use Width
+from std.Path use ap, subst, sym, ◌≡◌
+from std.Logic use inl, inr
+from Rattle.@crate@.crate.needs use
+    @prefix@rattle_byte_machine-@lossy@-returns-goal
+
+pub @prefix@rattle_byte_machine-@lossy@-returns {𝓁} : @prefix@rattle_byte_machine-@lossy@-returns-goal {𝓁}
+@prefix@rattle_byte_machine-@lossy@-returns _ k =
+    let h = k.@caller@.ensures.value in
+    let same : k.@caller@.result.1 ≡ k.match-@caller@.value.1 = elim k.match-@caller@.branch [
+        inl w ↦ sym (ap (λ p. p.1) w.value-is)
+        | inr w ↦ sym (ap (λ p. p.1) w.value-is)
+    ] in (h.0, h.1, subst (Width h.0) same h.2)

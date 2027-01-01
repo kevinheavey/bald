@@ -1,10 +1,11 @@
-from Prim.Native.Nat use ℕ, ◌≤◌
-from native.List use length
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from native.List use length, drop
 from Rattle.core.specs.Text.Utf8 use IsScalar
 from native.Bool use eqb, leb
 from std.Bool use Bool, true, false, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub Windows : Type 0
@@ -29,3 +30,8 @@ Step s cp t d = Live s cp → (t ≡ @accept@ → IsScalar d) × (t ≢ @reject@
 -- Both failure paths consume a prefix. A zero length means the view is empty.
 abbrev pub Width : List ℕ → ℕ → Type 0
 Width xs n = (n ≤ length xs) × (n ≡ 0 → xs ≡ [])
+
+-- The number of bytes consumed, not a claim about the returned scalar.
+abbrev pub Consumes : List ℕ → Option ℕ → List ℕ → Type 0
+Consumes xs none ys = (xs ≡ []) × (ys ≡ [])
+Consumes xs (some _) ys = (n : ℕ) × (0 < n) × (n ≤ length xs) × (ys ≡ drop n xs)

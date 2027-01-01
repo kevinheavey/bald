@@ -6,6 +6,8 @@ mod automaton;
 mod lookup;
 mod reader;
 mod render;
+mod replacement;
+mod stream;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -97,6 +99,9 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
         lookup.verify(src, &plan.file, id, p, resolver, &test)?;
     }
     if let Some(reader) = &plan.reader {
+        for rows in [&selected, &test] {
+            reader.check_calls(&plan.file, rows)?;
+        }
         reader.verify(&plan, src, id, p, resolver)?;
     }
     crate::script::check_staged_locations(src, id, p, resolver)?;

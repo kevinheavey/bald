@@ -152,6 +152,7 @@ pub(super) fn inspect<'tcx>(
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
         return lookup(tcx, owner, ck, e);
     }
+    cursor(tcx, owner, ck, e);
     let ExprKind::Call(f, [arg]) = e.kind else { return None };
     if ck.expr_ty(e) != tcx.types.char
         || ck.expr_ty(arg) != tcx.types.u32
@@ -262,6 +263,70 @@ fn lookup<'tcx>(
         location(tcx, tcx.def_ident_span(owner)?),
         location(tcx, base.span),
         location(tcx, tcx.def_ident_span(table)?)
+    );
+    Some(())
+}
+
+// The two iterator methods may look like a byte reader but belong to a
+// different trait, view an unrelated field, or call a nested namesake.
+// Report all three actual callees, including the optimized prefix scan.
+fn cursor<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    let ExprKind::Call(f, [arg]) = e.kind else { return None };
+    let ExprKind::Field(_, field) = arg.kind else { return None };
+    if e.span.from_expansion()
+        || f.span.from_expansion()
+        || arg.span.from_expansion()
+        || tcx.def_kind(owner) != DefKind::AssocFn
+        || !matches!(*ck.expr_ty(arg).kind(), ty::Ref(_, t, hir::Mutability::Not) if t==ty::Ty::new_slice(tcx,tcx.types.u8))
+    {
+        return None;
+    }
+    let (imp, DefKind::Impl { of_trait: true }) = tcx.assoc_parent(owner.to_def_id())? else { return None };
+    let tr = tcx.impl_trait_ref(imp).skip_binder();
+    if tr.def_id != tcx.lang_items().iterator_trait()? {
+        return None;
+    }
+    let ty::Adt(adt, _) = *tr.self_ty().kind() else { return None };
+    let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+    if !adt.is_struct()
+        || !adt.did().is_local()
+        || !d.is_local()
+        || tcx.def_kind(d) != DefKind::Fn
+        || adt.non_enum_variant().fields.len() != 1
+        || adt.has_dtor(tcx)
+    {
+        return None;
+    }
+    let method = tcx.item_name(owner.to_def_id());
+    let kind = match *ck.expr_ty(e).kind() {
+        ty::Tuple(fields) if fields.len() == 2 && fields[1] == tcx.types.usize => {
+            if method.as_str() == "next" && fields[0] == tcx.types.char {
+                "item"
+            } else if method.as_str() == "count"
+                && let ty::Adt(choice, args) = *fields[0].kind()
+                && tcx.is_diagnostic_item(sym::Option, choice.did())
+                && args.type_at(0) == tcx.types.char
+            {
+                "single"
+            } else {
+                return None;
+            }
+        }
+        _ if method.as_str() == "count" && ck.expr_ty(e) == tcx.types.usize => "prefix",
+        _ => return None,
+    };
+    println!(
+        "byte_cursor\t{kind}\t{}\t{}\t{}\t{}\t{}\t{field}",
+        location(tcx, tcx.def_ident_span(owner)?),
+        location(tcx, f.span),
+        location(tcx, tcx.def_ident_span(d)?),
+        tcx.def_path_str(d),
+        tcx.def_path_str(adt.did())
     );
     Some(())
 }

@@ -1,9 +1,14 @@
 //! The extracted decoder is always read from the locked release source.
 //! A successful verdict covers this library and driver in isolation.
-use octets::decode;
+use octets::{decode, decode_lossy};
 
 fn show(bytes: &[u8]) {
     let (scalar, consumed) = decode(bytes);
+    let (lossy, width) = decode_lossy(bytes);
+    assert_eq!(lossy, scalar.unwrap_or('\u{FFFD}'));
+    assert_eq!(width, consumed);
+    assert_eq!(width == 0, bytes.is_empty());
+    assert!(width <= bytes.len());
     match scalar {
         Some(c) => println!("{} {consumed}", c as u32),
         None => println!("- {consumed}"),
@@ -21,11 +26,13 @@ fn main() {
             let (got, n) = decode(bytes);
             assert!(got == Some(c));
             assert_eq!(n, bytes.len());
+            assert_eq!(decode_lossy(bytes), (c, n));
             count += 1;
             for len in 1..bytes.len() {
                 let (partial, used) = decode(&bytes[..len]);
                 assert!(partial.is_none());
                 assert_eq!(used, len);
+                assert_eq!(decode_lossy(&bytes[..len]), ('\u{FFFD}', len));
                 truncated += 1;
             }
         }

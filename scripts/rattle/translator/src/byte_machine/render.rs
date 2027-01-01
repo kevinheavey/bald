@@ -126,18 +126,30 @@ impl Plan {
             include_str!("Invariants.antt")
         }
         .to_owned();
-        if self.validator.is_some() {
-            let (imports, loops) = include_str!("Loops.antt").split_once("\n\n").context("missing loop bindings")?;
+        let lossy = self.reader.as_ref().is_some_and(|r| r.replacement.is_some());
+        let stream = self.reader.as_ref().is_some_and(|r| r.stream.is_some());
+        if lossy {
+            write(&proofs.join("ByteLossy.antt"), &self.fill(include_str!("Lossy.antt"), id)?)?;
+        }
+        for (matched, extra, name, body) in [
+            (self.validator.is_some(), include_str!("Loops.antt"), "ByteBounds.antt", include_str!("Bounds.antt")),
+            (stream, include_str!("Run.antt"), "ByteStream.antt", include_str!("Stream.antt")),
+        ] {
+            if !matched {
+                continue;
+            }
+            let (imports, loops) = extra.split_once("\n\n").context("missing loop bindings")?;
             let at = invariants.find("abbrev").context("missing decoder invariant")?;
             invariants.insert_str(at, &format!("{imports}\n"));
             invariants.push_str(loops);
-            write(&proofs.join("ByteBounds.antt"), &self.fill(include_str!("Bounds.antt"), id)?)?;
+            write(&proofs.join(name), &self.fill(body, id)?)?;
         }
         write(&proofs.join("Invariants.antt"), &self.fill(&invariants, id)?)?;
         write(&proofs.join("ByteMachine.antt"), &self.fill(&proof, id)?)?;
         crate::save_json(&stage.join("contract-env.json"), &json!(env))?;
         Ok(json!({
             "rule":"byte_machine","checked_width":self.reader.is_some(),
+            "lossy_width":lossy,"iterator_progress":stream,
             "module":self.module,"checked_lookups":if self.validator.is_some(){2}else{0},"bindings":self.names,"windows":self.windows,
             "source":self.file.strip_prefix(src)?,"transition":digest_bytes(self.transition.as_bytes()),
             "generated":generated.strip_prefix(src)?,"sha256":digest_bytes(module.as_bytes()),"edits":trace,

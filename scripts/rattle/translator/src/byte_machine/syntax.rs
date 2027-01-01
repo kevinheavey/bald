@@ -38,11 +38,11 @@ pub(super) fn same(actual: &str, expected: &str) -> Result<bool> {
     // suffixes and the rest of the tokens (including punctuation) exact.
     fn normalized(input: &str) -> Result<Vec<String>> {
         let mut result = tokens(input)?;
-        // A colon in a parameter before a reference can be marked
-        // joint. Preserve the distinction between a colon and a path.
+        // A colon or assignment before a reference can be marked joint.
+        // Neither :& nor =& is a Rust operator.
         for i in 0..result.len().saturating_sub(1) {
-            if result[i] == "joint::" && result[i + 1] == "&" {
-                result[i] = ":".into();
+            if matches!(result[i].as_str(), "joint::" | "joint:=") && result[i + 1] == "&" {
+                result[i] = result[i][6..].to_owned();
             }
         }
         for t in &mut result {
@@ -273,7 +273,7 @@ pub(super) fn recognize(text: &str, sites: &Sites, rows: &str) -> Result<Option<
     ]);
     let ids = [classes.ident.span().byte_range().start, table.ident.span().byte_range().start];
     let validator = super::lookup::recognize(text, &file, &sites.file, rows, ids, &tables, &mut names)?;
-    let reader = super::reader::recognize(text, f, sites, &names)?;
+    let reader = super::reader::recognize(text, &file, f, sites, rows, &mut names)?;
     ensure!(
         names
             .values()
