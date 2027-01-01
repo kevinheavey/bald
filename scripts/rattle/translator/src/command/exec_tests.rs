@@ -169,7 +169,8 @@ fn refuse_other_traits_public_imports_and_unchecked_exec_uses() -> Result<()> {
             + "\nstruct Wrapper<'a>(&'a OsStr);impl AsRef<OsStr> for Wrapper<'_>{fn as_ref(&self)->&OsStr{self.0}}",
         LIB.replace("command.arg0(name)", "command.uid(7).arg0(name)"),
         LIB.replace("CommandExt as _", "CommandExt") + "\npub fn unrelated<T:CommandExt>(_:T){}",
-        LIB.replace("CommandExt as _", "{CommandExt,ExitStatusExt}"),
+        LIB.replace("CommandExt as _", "{CommandExt,ExitStatusExt}")
+            + "\nfn depends_on_original_trait<T: ExitStatusExt>(_: T) {}",
         LIB.replace("CommandExt as _", "*"),
         LIB.to_owned() + "\n#[cfg(test)] fn extra(c:&mut std::process::Command){c.gid(100);}",
     ] {

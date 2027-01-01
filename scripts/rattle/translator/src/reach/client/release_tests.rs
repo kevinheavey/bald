@@ -1,4 +1,4 @@
-//! Exercise three real release clients that share a projected dependency
+//! Exercise four real release clients that share a projected dependency
 //! graph. The command client runs itself as a child. No process executes
 //! before the focused application comparison and all MIR checks succeed.
 use super::*;
@@ -35,11 +35,11 @@ fn check_sites(root: &Path, labels: &BTreeMap<String, String>, plan: &Value) -> 
 }
 
 #[test]
-#[ignore = "locked Bald application build, Rattle, Bazel, and three unproved native clients"]
+#[ignore = "locked Bald application build, Rattle, Bazel, and four unproved native clients"]
 fn check_chained_strides_isolated_links_and_workers() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let output = tmp.path().join("capture");
-    let targets = [STRIDES.to_owned(), ISOLATE.to_owned(), WORKERS.to_owned()];
+    let targets = [STRIDES, ISOLATE, WORKERS, allocator_tests::PROVIDER].map(str::to_owned);
     super::super::run("bald", &targets, &["--release".into()], &output)?;
     let report = json_file(&output, "report.json")?;
     let probes = json_file(&output, "probes.json")?;
@@ -79,6 +79,7 @@ fn check_chained_strides_isolated_links_and_workers() -> Result<()> {
     }
     let order = graph::order(&graph).into_iter().filter(|key| selected.contains(key)).collect::<Vec<_>>();
     assert_eq!(order.len(), selected.len());
+    allocator_tests::check(&graph, &labels)?;
     let driver = tmp.path().join("main.rs");
     let encoding = include_str!("../../../fixtures/reach/chain_encoding.rs");
     fs::write(&driver, encoding)?;

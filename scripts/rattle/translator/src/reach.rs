@@ -1467,6 +1467,10 @@ fn evaluate(
 }
 
 #[cfg(test)]
+mod allocator_exports_tests;
+#[cfg(test)]
+mod allocator_tests;
+#[cfg(test)]
 mod crossbeam_tests;
 
 #[cfg(test)]

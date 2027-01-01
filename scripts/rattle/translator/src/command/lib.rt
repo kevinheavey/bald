@@ -3,9 +3,15 @@ use std::ffi::AsOsStr;
 #[rust_path = "std::process"]
 extern "Rust" {
     pub type Command: Drop + Send + Sync;
-    pub type ExitStatus: Drop + Send + Sync;
-    #[rust_name = "ExitStatus::success"]
-    fn success(status: &ExitStatus) -> bool;
+    pub type Child: Drop + Send + Sync;
+    #[rust_name = "Command::spawn"]
+    fn start(command: &mut Command) -> Spawned;
+    #[rust_name = "Child::id"]
+    fn child_id(child: &Child) -> u32;
+    #[rust_name = "Child::wait"]
+    fn reap(child: &mut Child) -> Completed;
+    #[rust_name = "Child::kill"]
+    fn terminate(child: &mut Child) -> Killed;
 }
 #[rust_path = "std::io"]
 extern "Rust" {
@@ -15,13 +21,20 @@ extern "Rust" {
 #[rust_path = "rt_command_host"]
 extern "Rust" {
     type Completed: Drop + Send + Sync;
+    type Spawned: Drop + Send + Sync;
+    type Killed: Drop + Send + Sync;
+    fn spawned(result: &Spawned) -> bool;
+    fn take_child(result: Spawned) -> Child;
+    fn spawn_error(result: Spawned) -> Error;
+    fn killed(result: &Killed) -> bool;
+    fn kill_error(result: Killed) -> Error;
     fn new(program: &[u8]) -> Command;
     fn arg(command: &mut Command, value: &[u8]);
     fn env(command: &mut Command, key: &[u8], value: &[u8]);
     fn env_remove(command: &mut Command, key: &[u8]);
     fn run(command: &mut Command) -> Completed;
     fn is_ok(result: &Completed) -> bool;
-    fn take_status(result: Completed) -> ExitStatus;
+    fn take_status(result: Completed) -> i32;
     fn take_error(result: Completed) -> Error;
 }
 
@@ -46,18 +59,42 @@ impl Command {
     }
 
     pub fn status(&mut self) -> std::io::Result<ExitStatus> {
-        let result = run(self);
-        if is_ok(&result) {
-            Ok(take_status(result))
+        completion(run(self))
+    }
+
+    pub fn spawn(&mut self) -> std::io::Result<Child> {
+        let result = start(self);
+        if spawned(&result) {
+            Ok(take_child(result))
         } else {
-            Err(native_error(take_error(result)))
+            Err(native_error(spawn_error(result)))
         }
     }
 }
 
-impl ExitStatus {
-    pub fn success(&self) -> bool {
-        success(self)
+fn completion(result: Completed) -> std::io::Result<ExitStatus> {
+    if is_ok(&result) {
+        Ok(ExitStatus(take_status(result)))
+    } else {
+        Err(native_error(take_error(result)))
+    }
+}
+
+impl Child {
+    #[inline]
+    pub fn id(&self) -> u32 { child_id(self) }
+
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        completion(reap(self))
+    }
+
+    pub fn kill(&mut self) -> std::io::Result<()> {
+        let result = terminate(self);
+        if killed(&result) {
+            Ok(())
+        } else {
+            Err(native_error(kill_error(result)))
+        }
     }
 }
 
@@ -70,7 +107,7 @@ extern "Rust" {
     fn captured(result: &Capture) -> bool;
     fn stdout(result: &mut Capture) -> Buffer;
     fn stderr(result: &mut Capture) -> Buffer;
-    fn child_status(result: Capture) -> ExitStatus;
+    fn child_status(result: Capture) -> i32;
     fn capture_error(result: Capture) -> Error;
     fn bytes(buffer: &Buffer) -> &[u8];
     fn debug_error(error: &Error) -> Buffer;
@@ -110,7 +147,7 @@ impl Command {
         if captured(&result) {
             let out = stdout(&mut result);
             let err = stderr(&mut result);
-            Ok(Output { status: child_status(result), stdout: out, stderr: err })
+            Ok(Output { status: ExitStatus(child_status(result)), stdout: out, stderr: err })
         } else {
             Err(native_error(capture_error(result)))
         }
@@ -168,6 +205,14 @@ extern "Rust" {
 }
 
 #[rust_path = "rt_command_host"]
+unsafe extern "Rust" {
+    // Linux descriptors must fit in a nonnegative C int. This clause
+    // only checks the number. As with std::os::fd, the live kernel
+    // handle and exclusive ownership are outside the proof model.
+    fn stream_from_fd(descriptor: u32) -> Stdio
+        requires { descriptor < 2147483648 };
+}
+#[rust_path = "rt_command_host"]
 extern "Rust" {
     fn stdin(command: &mut Command, stream: Stdio);
     fn stdout_to(command: &mut Command, stream: Stdio);
@@ -178,17 +223,31 @@ impl Stdio {
     pub fn inherit() -> Self { inherit() }
     pub fn piped() -> Self { piped() }
 }
+impl From<std::os::fd::OwnedFd> for Stdio {
+    fn from(owner: std::os::fd::OwnedFd) -> Self {
+        use std::os::fd::IntoRawFd;
+        // The conversion consumes the owner without closing or duplicating it.
+        let descriptor = owner.into_raw_fd().cast_unsigned();
+        assert!(descriptor < 2147483648u32);
+        unsafe { stream_from_fd(descriptor) }
+    }
+}
+impl From<std::fs::File> for Stdio {
+    fn from(file: std::fs::File) -> Self {
+        Stdio::from(std::os::fd::OwnedFd::from(file))
+    }
+}
 impl Command {
-    pub fn stdin(&mut self, stream: Stdio) -> &mut Self {
-        stdin(self, stream);
+    pub fn stdin<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stdin(self, stream.into());
         self
     }
-    pub fn stdout(&mut self, stream: Stdio) -> &mut Self {
-        stdout_to(self, stream);
+    pub fn stdout<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stdout_to(self, stream.into());
         self
     }
-    pub fn stderr(&mut self, stream: Stdio) -> &mut Self {
-        stderr_to(self, stream);
+    pub fn stderr<S: Into<Stdio> + Drop>(&mut self, stream: S) -> &mut Self {
+        stderr_to(self, stream.into());
         self
     }
 }
@@ -260,20 +319,66 @@ fn native_error(error: Error) -> std::io::Error {
 }
 #[rust_path = "rt_command_host"]
 extern "Rust" {
-    fn exit_code(status: &ExitStatus, value: &mut i32) -> bool;
-    fn display_status(status: &ExitStatus) -> Buffer;
+    fn success(raw: i32) -> bool;
+    fn exit_code(raw: i32, value: &mut i32) -> bool;
+    fn signal(raw: i32, value: &mut i32) -> bool;
+    fn stopped_signal(raw: i32, value: &mut i32) -> bool;
+    fn core_dumped(raw: i32) -> bool;
+    fn continued(raw: i32) -> bool;
+    fn display_status(raw: i32) -> Buffer;
 }
 
+// Preserve the complete Unix wait word, including stops, continuations
+// and the core flag. The host decodes it using its own standard library.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct ExitStatus(i32);
+
 impl ExitStatus {
+    pub fn success(&self) -> bool {
+        success(self.0)
+    }
+
     pub fn code(&self) -> Option<i32> {
         let mut code = 0;
-        if exit_code(self, &mut code) { Some(code) } else { None }
+        if exit_code(self.0, &mut code) { Some(code) } else { None }
+    }
+}
+
+pub trait ExitStatusExt: Drop {
+    fn from_raw(raw: i32) -> Self;
+    fn signal(&self) -> Option<i32>;
+    fn core_dumped(&self) -> bool;
+    fn stopped_signal(&self) -> Option<i32>;
+    fn continued(&self) -> bool;
+    fn into_raw(self) -> i32;
+}
+
+impl ExitStatusExt for ExitStatus {
+    fn from_raw(raw: i32) -> Self {
+        ExitStatus(raw)
+    }
+    fn signal(&self) -> Option<i32> {
+        let mut value = 0;
+        if signal(self.0, &mut value) { Some(value) } else { None }
+    }
+    fn core_dumped(&self) -> bool {
+        core_dumped(self.0)
+    }
+    fn stopped_signal(&self) -> Option<i32> {
+        let mut value = 0;
+        if stopped_signal(self.0, &mut value) { Some(value) } else { None }
+    }
+    fn continued(&self) -> bool {
+        continued(self.0)
+    }
+    fn into_raw(self) -> i32 {
+        self.0
     }
 }
 
 impl std::fmt::Display for ExitStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let encoded = display_status(self);
+        let encoded = display_status(self.0);
         f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
     }
 }
@@ -344,4 +449,26 @@ impl std::fmt::Debug for InvalidText {
         let encoded = debug_invalid(self);
         f.write_str(std::str::from_utf8(bytes(&encoded)).unwrap())
     }
+}
+
+// Only emitted for an operation that matched the native Linux hook.
+// Copy the checked mask before fork. The original expression remains
+// available to the Rust re-export used for MIR comparison.
+#[rust_path = "rt_command_host"]
+extern "Rust" {
+    fn install_affinity(command: &mut Command, words: &[u64]);
+}
+
+impl Command {
+    pub fn register_affinity(&mut self, words: [u64; 16]) {
+        install_affinity(self, &words);
+    }
+}
+
+#[macro_export]
+macro_rules! pre_exec_affinity {
+    ($builder:ident, $mask:ident, $original:expr) => {{
+        let words: [u64; 16] = ::core::mem::transmute($mask);
+        $builder.register_affinity(words)
+    }};
 }

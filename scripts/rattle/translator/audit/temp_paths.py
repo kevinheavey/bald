@@ -87,7 +87,8 @@ def inputs(run):
         raise ValueError("incomplete release units")
     expected, _, _ = gnu_words.boundary(entries, original)
     rustix.check_edits(entries["rustix"])
-    labels["rt_process"] = rustix.process(read, entries["rustix"])
+    process = rustix.process(read, entries["rustix"])
+    labels[Path(process).name] = process
     labels["rt_linux"], archive, _ = linux_calls.native_inputs(manifest, read, entries["rustix"], generated["rustix"])
     view(entries["tempfile"], generated["tempfile"])
     return labels, expected, archive, Path(__file__).with_suffix(".rs.in").read_bytes()

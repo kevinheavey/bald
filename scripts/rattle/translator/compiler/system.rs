@@ -70,3 +70,94 @@ pub fn inspect(tcx: TyCtxt<'_>) {
         println!("system_complete");
     }
 }
+
+// Only the executable owns the process allocator. rustc consumes
+// #[global_allocator] during expansion. Inspect the four functions it
+// actually emitted and their selected implementations, not the spelling
+// of the static's type or its initializer.
+pub struct Entry;
+
+impl super::Callbacks for Entry {
+    fn after_analysis<'tcx>(&mut self, _: &super::Compiler, tcx: TyCtxt<'tcx>) -> super::Compilation {
+        inspect(tcx);
+        if tcx.has_global_allocator(LOCAL_CRATE) {
+            for item in tcx.hir_free_items() {
+                let owner = item.owner_id.def_id;
+                if tcx.def_kind(owner) == DefKind::Fn
+                    && tcx.hir_attrs(hir::HirId::make_owner(owner)).iter().any(|a| {
+                        matches!(
+                            a,
+                            rustc_attr_ir::Attribute::Parsed(rustc_attr_ir::AttributeKind::RustcStdInternalSymbol)
+                        )
+                    })
+                    && let Some(record) = selection(tcx, owner)
+                {
+                    println!("{record}");
+                }
+            }
+        }
+        println!("entry-complete");
+        super::Compilation::Stop
+    }
+}
+
+fn selection(tcx: TyCtxt<'_>, owner: hir::def_id::LocalDefId) -> Option<String> {
+    use super::{ExprKind, ty};
+    let shim = tcx.item_name(owner.to_def_id());
+    let op = shim.as_str().strip_prefix("__rust_")?;
+    let arity = match op {
+        "alloc" | "alloc_zeroed" => 2,
+        "dealloc" => 3,
+        "realloc" => 4,
+        _ => return None,
+    };
+    let body = tcx.hir_body_owned_by(owner);
+    let ExprKind::Block(block, None) = body.value.kind else { return None };
+    let ExprKind::Call(f, operands) = block.expr?.kind else { return None };
+    let ExprKind::AddrOf(hir::BorrowKind::Ref, hir::Mutability::Not, object) = operands.first()?.kind else {
+        return None;
+    };
+    let ExprKind::Path(ref q) = object.kind else { return None };
+    let ck = tcx.typeck(owner);
+    let Res::Def(DefKind::Static { mutability: hir::Mutability::Not, nested: false, .. }, id) =
+        ck.qpath_res(q, object.hir_id)
+    else {
+        return None;
+    };
+    let ty::Adt(adt, params) = *ck.expr_ty(object).kind() else { return None };
+    let ty::FnDef(method, args) = *ck.expr_ty(f).kind() else { return None };
+    let args = args.skip_binder();
+    let tr = binding(tcx, sym::From, "GlobalAlloc", DefKind::Trait)?;
+    if !block.stmts.is_empty()
+        || operands.len() != arity
+        || !f.span.from_expansion()
+        || !id.is_local()
+        || !tcx.parent(id).is_crate_root()
+        || tcx.def_span(id).from_expansion()
+        || adt.did().is_local()
+        || !params.is_empty()
+        || !adt.is_struct()
+        || tcx.trait_of_assoc(method) != Some(tr)
+        || tcx.item_name(method).as_str() != op
+        || args.len() != 1
+        || args[0].as_type()? != ck.expr_ty(object)
+    {
+        return None;
+    }
+    let env = ty::TypingEnv::post_analysis(tcx, owner);
+    let target = ty::Instance::try_resolve(tcx, env, method, args).ok()??.def_id();
+    let implementation = tcx.impl_of_assoc(target)?;
+    if target.krate != adt.did().krate || tcx.impl_trait_ref(implementation).skip_binder().def_id != tr {
+        return None;
+    }
+    Some(format!(
+        "allocation\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        location(tcx, tcx.def_span(id)),
+        tcx.item_name(id),
+        tcx.crate_name(target.krate),
+        tcx.def_path(adt.did()).to_string_no_crate_verbose(),
+        tcx.def_path(implementation).to_string_no_crate_verbose(),
+        op,
+        tcx.def_path(target).to_string_no_crate_verbose()
+    ))
+}

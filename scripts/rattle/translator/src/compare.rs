@@ -397,8 +397,12 @@ pub fn run_units(
         save_json(&path, &report)?;
     }
     let labels = linked.iter().map(|(key, _, label)| (key.as_str(), *label)).collect::<Vec<_>>();
-    let crate::forward::ClientReports { dispatch, selection, packed, slice_output, records, byte_strings } =
+    let crate::forward::ClientReports { dispatch, selection, scalars, packed, slice_output, records, byte_strings } =
         crate::forward::client(root, &labels, &externs, &search, &src, resolver)?;
+    if let Some(notes) = scalars {
+        report["scalar_values"] = notes;
+        save_json(&path, &report)?;
+    }
     if let Some(notes) = packed {
         report["packed"] = notes;
         save_json(&path, &report)?;
