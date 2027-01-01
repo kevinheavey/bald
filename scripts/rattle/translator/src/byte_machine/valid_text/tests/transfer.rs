@@ -1,7 +1,5 @@
-//! Check the two sealed receiver families separately. Unsized impls
-//! cannot inherit trait clauses in stock Rattle. The array instantiation
-//! keeps the original generic default, the slice gets the explicit
-//! implementation from the defaults pass. Only tests split the trait.
+//! Exercise both receiver families together through their checked
+//! borrow. Keep the independent sized and unsized controls for comparison.
 mod arrays;
 use super::*;
 use crate::{byte_machine, emit, graph};
@@ -79,17 +77,21 @@ fn subset(module: &Module, tr: &str, names: &[&str], receiver: &str) -> Result<S
         }
         text.push('\n');
     }
-    let supplied = if receiver == "[u8; N]" { 1 } else { 3 };
+    let supplied = match receiver {
+        "[u8; N]" => 1,
+        "[u8]" => names.len(),
+        _ => 3,
+    };
     ensure!(seen == (names.len(), supplied), "incorrect selection for {tr}: {seen:?}");
     Ok(text)
 }
 
-fn proof(r: &Route) -> Result<String> {
+fn proof(r: &Route, lift: Option<&borrowed::Shape>) -> Result<String> {
     // Only String is carried by this subset. The other owner
     // contracts belong to the rest of the vector trait.
     let mut local = r.clone();
     local.hidden = "string".to_owned();
-    let generated = local.proof()?.replace("@crate@", "octets");
+    let generated = local.proof(lift)?.replace("@crate@", "octets");
     let (head, defs) = generated.split_once("\n\n").context("missing proof declarations")?;
     let mut keep = String::new();
     let excluded = [
@@ -112,7 +114,8 @@ fn proof(r: &Route) -> Result<String> {
         }
     }
     ensure!(
-        keep.lines().filter(|l| l.starts_with("pub ")).count() == 12 && !keep.contains('@'),
+        keep.lines().filter(|l| l.starts_with("pub ")).count() == if lift.is_some() { 16 } else { 12 }
+            && !keep.contains('@'),
         "missing transfer proof"
     );
     Ok(keep)
@@ -162,7 +165,7 @@ fn clients() -> Result<String> {
     Ok(format!("#![dialect(Rust)]\n{}", CLIENTS.replace(signature, &clause)))
 }
 
-fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package, String)> {
+fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>, together: bool) -> Result<(Package, String)> {
     let checked = selected(tmp)?;
     let mut local = checked.route;
     ensure!(local.retained.take().is_some(), "missing checked error recovery");
@@ -171,14 +174,41 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let r = &local;
     let e = r.edits.as_ref().context("missing mutable transfers")?;
     let [view, owner] = &checked.modules;
-    let slice = subset(view, &r.slice_trait, &[&r.project, &e.slice, &r.unchecked], "[u8]")?;
-    let array = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
+    let mut native = CLIENTS.to_owned();
+    let mut verified = clients()?;
+    let mut lifted = None;
+    let (slice, annotated, array) = if together {
+        let shape = r.borrowed.as_ref().context("missing sealed conversion")?;
+        let group = shape.split(&view.projected, r)?;
+        let base = subset(view, &r.slice_trait, &[&r.project, &e.slice], "[u8]")?;
+        let mut annotated = r.view_clauses(&base, 1, &Default::default(), "octets")?;
+        annotated.insert_str(
+            annotated.find('\n').unwrap() + 1,
+            "ghost { from Prim.Native.Nat use ℕ };\nghost { from std.List use List };\n",
+        );
+        let clients = |s: &str| {
+            s.replace("mod fixed_view;", "pub use ext_slice::__BaldBorrowedText;")
+                .replace("    use fixed_view::ByteSlice as _;", "")
+                .replace("array.to_str_unchecked()", "<&[u8;N] as __BaldBorrowedText>::to_str_unchecked(array)")
+        };
+        native = clients(&native);
+        verified = clients(&verified);
+        lifted = Some(shape);
+        (base + &group.extension, annotated + &group.dialect, None)
+    } else {
+        let slice = subset(view, &r.slice_trait, &[&r.project, &e.slice, &r.unchecked], "[u8]")?;
+        let array = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
+        let annotated = r.view_clauses(&slice, 2, &Default::default(), "octets")?;
+        (slice, annotated, Some(array))
+    };
     let vector = subset(owner, &r.vec_trait, &[&r.borrow, &e.vector, &r.take, &r.cast, &e.push, &e.pop], "Vec<u8>")?;
     let p = Package { src: tmp.join("src"), edition: "2021".to_owned(), ..Default::default() };
     fs::create_dir(&p.src)?;
-    fs::write(p.src.join("lib.rs"), CLIENTS)?;
+    fs::write(p.src.join("lib.rs"), native)?;
     fs::write(p.src.join(&view.file), &slice)?;
-    fs::write(p.src.join("fixed_view.rs"), &array)?;
+    if let Some(array) = &array {
+        fs::write(p.src.join("fixed_view.rs"), array)?;
+    }
     fs::write(p.src.join(&owner.file), &vector)?;
     let (label, _) = emit::generate(root, "octets", &p, &BTreeMap::new(), resolver)?;
     let base = root.join(label.trim_start_matches("//"));
@@ -186,15 +216,19 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     fs::copy(base.join("BUILD.bazel"), stage.path().join("BUILD.bazel"))?;
     let src = stage.path().join("src");
     fs::create_dir(&src)?;
-    fs::write(src.join("lib.rt"), clients()?)?;
-    fs::write(src.join("fixed_view.rt"), arrays::clauses(r, &array)?)?;
-    fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2, &Default::default(), "octets")?)?;
+    fs::write(src.join("lib.rt"), verified)?;
+    if let Some(array) = &array {
+        fs::write(src.join("fixed_view.rt"), arrays::clauses(r, array)?)?;
+    }
+    fs::write(src.join(&view.file).with_extension("rt"), annotated)?;
     fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector, &Default::default())?)?;
     let proofs = stage.path().join("proofs");
     fs::create_dir(&proofs)?;
     fs::create_dir(stage.path().join("specs"))?;
-    fs::write(proofs.join("ByteText.antt"), proof(r)?)?;
-    fs::write(proofs.join("Arrays.antt"), include_str!("Arrays.antt"))?;
+    fs::write(proofs.join("ByteText.antt"), proof(r, lifted)?)?;
+    if !together {
+        fs::write(proofs.join("Arrays.antt"), include_str!("Arrays.antt"))?;
+    }
     fs::write(proofs.join("Clients.antt"), include_str!("Clients.antt"))?;
     crate::contracts::index(stage.path(), "octets")?;
     Ok((p, emit::publish(root, "octets", stage)?))
@@ -203,11 +237,20 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
 #[test]
 #[ignore = "strict stock verdict for selected byte transfers and guarded callers"]
 fn strict_transfers() -> Result<()> {
+    compare(false)
+}
+
+#[test]
+#[ignore = "require both sealed receiver implementations and the original unsafe default under one contract"]
+fn strict_borrowed_receivers() -> Result<()> {
+    compare(true)
+}
+fn compare(together: bool) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let (root, _) = crate::staging::workspace()?;
     let g = Graph::new();
     let resolver = Resolver::new(&g)?;
-    let (p, label) = isolate(&root, tmp.path(), &resolver)?;
+    let (p, label) = isolate(&root, tmp.path(), &resolver, together)?;
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/byte_valid_text.rs");
     eprintln!("strict transfer library {label}");
     crate::compare::run_units(
@@ -241,7 +284,7 @@ fn reject_partial_validation() -> Result<()> {
     let (root, _) = crate::staging::workspace()?;
     let g = Graph::new();
     let resolver = Resolver::new(&g)?;
-    let (_, label) = isolate(&root, tmp.path(), &resolver)?;
+    let (_, label) = isolate(&root, tmp.path(), &resolver, true)?;
     let clients = include_str!("Clients.antt");
     for (guard, short, obligation) in [
         ("from_utf8(bytes)", "from_utf8(&bytes[..0])", "read-to_str_unchecked-requires"),

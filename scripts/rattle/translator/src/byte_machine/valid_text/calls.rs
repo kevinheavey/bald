@@ -17,6 +17,7 @@ pub(super) struct Route {
     pub concrete: String,
     pub project: String,
     pub unchecked: String,
+    pub borrowed: Option<super::borrowed::Shape>,
     pub text: String,
     pub mapped: Option<String>,
     pub queries: Option<super::queries::Queries>,
@@ -119,7 +120,7 @@ fn method_call(e: &Expr) -> Option<&syn::ExprMethodCall> {
     (c.args.is_empty() && matches!(&*c.receiver, Expr::Path(p) if p.path.is_ident("self"))).then_some(c)
 }
 
-fn conversion(body: &syn::Block) -> Option<(&Expr, &syn::ExprMethodCall)> {
+pub(super) fn conversion(body: &syn::Block) -> Option<(&Expr, &syn::ExprMethodCall)> {
     let Expr::Call(call) = tail(body)? else { return None };
     if call.args.len() != 1 {
         return None;
@@ -162,6 +163,7 @@ struct Slice {
     scope: String,
     read: String,
     cast: String,
+    borrowed: Option<super::borrowed::Shape>,
     text: String,
     mapped: Option<String>,
 }
@@ -240,6 +242,7 @@ fn slice(input: &Input<'_>, target: &str, records: &str, casts: &super::Casts, r
         scope,
         read: read.method.to_string(),
         cast: raw.sig.ident.to_string(),
+        borrowed: super::borrowed::selected(input, tr, raw, &read.method, records, callee[1]),
         text,
         mapped,
     })
@@ -352,6 +355,7 @@ fn route(
         concrete: format!("{prefix}impl-{tr_name}-for-Vec-u8"),
         project: sl.read,
         unchecked: sl.cast,
+        borrowed: sl.borrowed,
         text: sl.text,
         mapped: sl.mapped,
         queries: None,

@@ -122,16 +122,36 @@ pub fn check(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>, records
     Ok(Some(plan))
 }
 
+impl Plan {
+    pub fn stage_borrowed(
+        &mut self,
+        src: &Path,
+        id: &str,
+        p: &Package,
+        r: &Resolver<'_>,
+    ) -> Result<Option<serde_json::Value>> {
+        let Some(text) = self.valid_text.as_mut() else { return Ok(None) };
+        let edit = text.stage_borrowed(src, id, &self.names)?;
+        if edit.is_some() {
+            for test in [false, true] {
+                r.check_lints(id, p, src, test)?;
+            }
+        }
+        Ok(edit)
+    }
+}
+
 #[cfg(test)]
-pub(crate) fn project_validation(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<()> {
+pub(crate) fn project_validation(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<serde_json::Value> {
     let rows = r.discover(id, p, src)?;
-    let plan = check(src, id, p, r, &rows)?.context("missing selected decoder")?;
+    let mut plan = check(src, id, p, r, &rows)?.context("missing selected decoder")?;
     ensure!(
         plan.language.is_some()
             && plan.casts.as_ref().is_some_and(|c| c.summary().len() == 7)
             && plan.valid_text.is_some(),
         "missing validation or conversion projections"
     );
+    let projection = plan.stage_borrowed(src, id, p, r)?.context("missing sealed conversion receiver")?;
     plan.project(src, src, id)?;
-    Ok(())
+    Ok(projection)
 }

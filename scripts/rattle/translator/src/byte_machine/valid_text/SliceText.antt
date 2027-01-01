@@ -1,0 +1,8 @@
+    @slices@-@raw_str@-from_utf8_unchecked-requires-goal,
+    @slices@-@raw_str@-returns-goal,
+
+pub @slices@-@raw_str@-from_utf8_unchecked-requires {𝓁} : @slices@-@raw_str@-from_utf8_unchecked-requires-goal {𝓁}
+@slices@-@raw_str@-from_utf8_unchecked-requires k = subst IsUtf8 (sym k.@shared@.ensures.value) k.requires
+
+pub @slices@-@raw_str@-returns {𝓁} : @slices@-@raw_str@-returns-goal {𝓁}
+@slices@-@raw_str@-returns k = k.from_utf8_unchecked.ensures.value ∙ k.@shared@.ensures.value

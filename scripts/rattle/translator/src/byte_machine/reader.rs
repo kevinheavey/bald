@@ -284,7 +284,7 @@ impl Reader {
             }
             modes.push(rows);
         }
-        super::valid_text::prepare(plan, &copy, &file, id, p, r, &modes)
+        super::valid_text::prepare(plan, (src, &copy), &file, id, p, r, &modes)
     }
 }
 

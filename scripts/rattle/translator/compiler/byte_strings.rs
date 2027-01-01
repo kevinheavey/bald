@@ -595,6 +595,60 @@ impl<'tcx> Calls<'_, 'tcx> {
             || self.access(parent).is_some_and(|u| u.receiver == e.hir_id)
     }
 
+    // An unchecked shared text method can move to its borrowed Self.
+    // Record the original trait identity and adjusted receiver. The
+    // provider manifest must separately authorize this exact method.
+    fn text_receiver(&self, e: &'tcx hir::Expr<'tcx>) -> Option<()> {
+        let tcx = self.uses.tcx;
+        let ck = self.ck;
+        let (id, arg, method) = match e.kind {
+            ExprKind::MethodCall(_, receiver, [], _) => (ck.type_dependent_def_id(e.hir_id)?, receiver, true),
+            ExprKind::Call(f, [value]) => {
+                let ty::FnDef(id, _) = *ck.expr_ty(f).kind() else { return None };
+                (id, value, false)
+            }
+            _ => return None,
+        };
+        if id.is_local()
+            || tcx.def_kind(id) != DefKind::AssocFn
+            || tcx.trait_of_assoc(id).is_none()
+            || !matches!(*ck.expr_ty(e).kind(),ty::Ref(_,t,hir::Mutability::Not) if t==tcx.types.str_)
+        {
+            return None;
+        }
+        let sig = tcx.fn_sig(id).instantiate_identity().skip_norm_wip().skip_binder();
+        if sig.safety().is_safe()
+            || !matches!(sig.inputs(),[q] if matches!(*q.kind(),ty::Ref(_,t,hir::Mutability::Not) if matches!(*t.kind(),ty::Param(p) if p.index==0)))
+        {
+            return None;
+        }
+        let ty::Ref(_, target, hir::Mutability::Not) = *ck.expr_ty_adjusted(arg).kind() else { return None };
+        let input = ck.expr_ty(arg);
+        let mode = if e.span.from_expansion() || arg.span.from_expansion() {
+            "expanded"
+        } else if target == ty::Ty::new_slice(tcx, tcx.types.u8) {
+            if method && !matches!(input.kind(), ty::Ref(..)) { "slice_borrow" } else { "slice" }
+        } else if matches!(*target.kind(),ty::Array(u,_) if u==tcx.types.u8) {
+            match *input.kind() {
+                ty::Ref(_, t, hir::Mutability::Not) if t == target => "array",
+                ty::Ref(_, t, hir::Mutability::Mut) if t == target => "array_loan",
+                _ if input == target && method => "array_borrow",
+                _ => "indirect",
+            }
+        } else {
+            "indirect"
+        };
+        println!(
+            "text_receiver\t{}\t{}\t{}\t{mode}\t{}\t{}",
+            path(tcx, id),
+            location(tcx, e.span),
+            location(tcx, e.span.shrink_to_hi()),
+            location(tcx, arg.span),
+            location(tcx, arg.span.shrink_to_hi())
+        );
+        Some(())
+    }
+
     // A provider may move a single ?Sized type parameter from behind
     // a reference to the argument itself. Report the original definition,
     // including the impl disambiguator. Only a selected conversion in
@@ -962,6 +1016,7 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
         let as_bytes = matches!(*ck.expr_ty_adjusted(e).kind(),
             ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8));
         if self.uses.local.is_none() {
+            self.text_receiver(e);
             self.input_sites(e);
             if let Some(role) = super::byte_calls::empty_literal(tcx, ck, e, as_bytes) {
                 println!("empty_slice\t{role}\t{}\t{}", location(tcx, e.span), location(tcx, e.span.shrink_to_hi()));

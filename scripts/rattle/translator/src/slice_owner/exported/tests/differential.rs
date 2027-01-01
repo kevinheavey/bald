@@ -31,6 +31,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_result_text", &["bstr"], 528),
     ("byte_ascii", &["bstr"], 5600),
     ("byte_word_search", &["bstr"], 2048),
+    ("byte_text_cast", &["bstr"], 65_544),
     ("byte_ranges", &["bstr"], 256),
     ("byte_records", &["bstr"], 600),
     ("byte_inputs", &["bstr"], 640),
@@ -263,7 +264,7 @@ fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result
     let mut changes = initial_edits(src, id, p, r)?;
     slice_defaults(src, id, p, r)?;
     changes.push(word_search(src, id, p, r)?);
-    crate::byte_machine::project_validation(src, id, p, r)?;
+    changes.push(crate::byte_machine::project_validation(src, id, p, r)?);
     Ok(changes)
 }
 
@@ -454,7 +455,9 @@ fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Resul
             let edits = provider_edits(&stage.src, &id, p, &r)?;
             let details = &edits[0]["details"];
             let family = details["family"].as_str().context("missing byte provider")?;
-            provider_info = Some((family.to_owned(), serde_json::from_value(details.clone())?));
+            let mut keys: super::vector::Queries = serde_json::from_value(details.clone())?;
+            keys.select_receiver(&edits)?;
+            provider_info = Some((family.to_owned(), keys));
             inputs = serde_json::from_value(edits[1]["shared_inputs"].clone())?;
         } else {
             let mut plan = consumer::Plan::with_inputs(inputs.clone());
@@ -697,6 +700,16 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         if fixture == "byte_result_text" {
             assert_eq!(fs::read_to_string(&client)?.matches("mod __bald_quoted").count(), 2);
         }
+        if fixture == "byte_text_cast" {
+            let calls = fs::read_to_string(&client)?;
+            assert_eq!(calls.matches("::__BaldBorrowedText").count(), 10);
+            assert_eq!(calls.matches("other.to_str_unchecked()").count(), 1);
+            assert_eq!(calls.matches("keep(bytes, &mut once)").count(), 1);
+            assert_eq!(
+                digest_bytes(&before.stdout),
+                "5f2a13b4a29425f1ed6fdd0d0db1130dac8301b44ae791b34cd33fc724ed7ae3"
+            );
+        }
         let after = check_case(&projected, libs, &client, &graph, &r)?;
         let mut assertions = Vec::new();
         if fixture == "byte_index_calls" {
@@ -747,7 +760,7 @@ fn drivers(scope: Scope<'_>) -> Result<()> {
         }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
     }
-    ensure!(direct == 23, "review direct byte coverage");
+    ensure!(direct == 24, "review direct byte coverage");
     ensure!(units(&graph)? == records["units"], "original Rust graph changed");
     if let Some(dir) = output {
         crate::save_json(&dir.join("reference.json"), &records)?;

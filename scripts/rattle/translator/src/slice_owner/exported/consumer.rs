@@ -14,11 +14,13 @@ use syn::{Expr, Type, visit::Visit};
 
 mod byte_calls;
 mod layout;
+mod text;
 
 type Span = (usize, usize);
 
 #[derive(Default)]
 pub(super) struct Plan {
+    configurations: usize,
     layouts: BTreeMap<PathBuf, layout::Sites>,
     files: BTreeMap<PathBuf, File>,
     macros: BTreeMap<PathBuf, macros::Sites>,
@@ -31,6 +33,7 @@ pub(super) struct Plan {
 
 #[derive(Default)]
 struct File {
+    text_receivers: BTreeMap<Span, text::Receiver>,
     types: BTreeSet<Span>,
     input_types: BTreeSet<Span>,
     wrappers: BTreeMap<Span, String>,
@@ -64,6 +67,7 @@ impl Plan {
         Self { shared_inputs, ..Self::default() }
     }
     pub(super) fn add(&mut self, src: &Path, rows: &str, provider: &str, keys: &Queries) -> Result<()> {
+        self.configurations += 1;
         let mut complete = false;
         for row in rows.lines() {
             ensure!(!complete, "ambiguous byte consumer records");
@@ -73,6 +77,15 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            if *kind == "text_receiver" {
+                if let Some((method, extension)) = &keys.text_receiver
+                    && method == path
+                {
+                    ensure!(provider.split("::").next() == path.split("::").next(), "wrong byte conversion provider");
+                    self.text_call(src, method, extension, [lo, hi], extra)?;
+                }
+                continue;
+            }
             if *kind == "byte_layout" {
                 if keys.owner_comparisons.iter().any(|e| e.split('|').next() == Some(*path)) {
                     let (file, a) = at(src, lo)?;
@@ -286,6 +299,11 @@ impl Plan {
             self.files.entry(path.clone()).or_default();
         }
         for (file, sites) in self.files {
+            let calls = sites.text_receivers.len();
+            ensure!(
+                sites.text_receivers.values().all(|v| v.configurations == self.configurations),
+                "borrowed text receiver changed across configurations"
+            );
             let text = fs::read_to_string(&file)?;
             let suffix = alias.map(|dep| format!("::{dep}::"));
             let mut visitor = Consumer {
@@ -309,6 +327,9 @@ impl Plan {
             let mut edit = json!({"file":file.strip_prefix(src)?,"before":digest_bytes(text.as_bytes()),"after":digest_bytes(new.as_bytes())});
             if !layouts.is_empty() {
                 edit["byte_records"] = Value::Array(layouts);
+            }
+            if calls > 0 {
+                edit["borrowed_text_calls"] = json!(calls);
             }
             edits.push(edit);
         }
@@ -595,6 +616,7 @@ impl Consumer<'_> {
         ensure!(self.file.borrow_traits.is_empty(), "unsupported byte borrow trait use");
         ensure!(self.file.borrow_items.is_empty(), "unsupported byte borrow function item");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
+        ensure!(self.file.text_receivers.is_empty(), "unhandled borrowed conversion");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
         ensure!(self.file.types.is_empty(), "unsupported explicit unsized byte type");
         ensure!(self.file.wrappers.is_empty(), "unhandled byte wrapper");
@@ -788,6 +810,9 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_expr(&mut self, e: &'ast Expr) {
+        if self.text_conversion(e).is_some() {
+            return;
+        }
         if let Some(target) = self.file.observations.get(&coords(e)).cloned()
             && self.observe(e, &target).is_some()
         {

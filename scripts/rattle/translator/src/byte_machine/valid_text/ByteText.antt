@@ -8,9 +8,7 @@ from Rattle.std.types use Owned, Borrowed
 @extra_imports@from std.Logic use inl, inr
 from Rattle.@crate@.crate.needs use
     @slices@-@shared@-returns-goal,
-    @slices@-@raw_str@-from_utf8_unchecked-requires-goal,
-    @slices@-@raw_str@-returns-goal,
-    @slices@-@lossy_str@-returns-goal,
+@borrowed_imports@    @slices@-@lossy_str@-returns-goal,
     @vectors@-@raw_string@-from_utf8_unchecked-requires-goal,
     @vectors@-@raw_string@-returns-goal,
     @vectors@-@checked_string@-@raw_string@-requires-goal,
@@ -21,11 +19,7 @@ from Rattle.@crate@.crate.needs use
 pub @slices@-@shared@-returns {𝓁} : @slices@-@shared@-returns-goal {𝓁}
 @slices@-@shared@-returns k = refl
 
-pub @slices@-@raw_str@-from_utf8_unchecked-requires {𝓁} : @slices@-@raw_str@-from_utf8_unchecked-requires-goal {𝓁}
-@slices@-@raw_str@-from_utf8_unchecked-requires k = subst IsUtf8 (sym k.@shared@.ensures.value) k.requires
-
-pub @slices@-@raw_str@-returns {𝓁} : @slices@-@raw_str@-returns-goal {𝓁}
-@slices@-@raw_str@-returns k = k.from_utf8_unchecked.ensures.value ∙ k.@shared@.ensures.value
+@borrowed_proof@
 
 pub @slices@-@lossy_str@-returns {𝓁} : @slices@-@lossy_str@-returns-goal {𝓁}
 @slices@-@lossy_str@-returns k =

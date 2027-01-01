@@ -97,6 +97,22 @@ pub(super) struct Queries {
     pub(super) boxed_bytes: bool,
     #[serde(default)]
     pub(super) owner_comparisons: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) text_receiver: Option<(String, String)>,
+}
+
+impl Queries {
+    pub(super) fn select_receiver(&mut self, edits: &[serde_json::Value]) -> Result<()> {
+        for edit in edits.iter().filter(|v| v["rule"] == "borrowed text receiver") {
+            let method = edit["method"].as_str().context("missing borrowed method")?;
+            let extension = edit["extension"].as_str().context("missing borrowed extension")?;
+            ensure!(
+                self.text_receiver.replace((method.to_owned(), extension.to_owned())).is_none(),
+                "multiple sealed text conversions"
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

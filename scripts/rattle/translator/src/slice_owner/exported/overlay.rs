@@ -55,6 +55,7 @@ pub(crate) fn apply(
     let family = if let Some(edit) = local {
         ensure!(imported.is_none(), "multiple public byte families");
         let mut provider: Provider = serde_json::from_value(edit["details"].clone())?;
+        provider.keys.select_receiver(changes)?;
         if let Some(inputs) = changes.iter().find(|v| v["rule"] == "borrowed byte inputs") {
             provider.shared_inputs = serde_json::from_value(inputs["shared_inputs"].clone())?;
         }
@@ -94,6 +95,7 @@ pub(crate) fn apply(
     let report = json!({"family":family.family,"query_key":family.keys.query_key,
         "ordered_key":family.keys.ordered_key,"boxed_bytes":family.keys.boxed_bytes,"shared_inputs":family.shared_inputs,
         "owner_comparisons":family.keys.owner_comparisons,
+        "text_receiver":family.keys.text_receiver,
         "local":local.is_some(),"files":files,"test_helpers":test_helpers,"missing_test_dependencies":scope.missing});
     let stage = src.parent().context("missing byte consumer stage")?;
     if let Some(edit) = local {

@@ -185,7 +185,7 @@ impl Route {
         insert(text, &imports, edits, count)
     }
 
-    pub fn proof(&self) -> Result<String> {
+    pub fn proof(&self, borrowed: Option<&super::borrowed::Shape>) -> Result<String> {
         let mut imports = BTreeSet::new();
         let extra = Casts::hidden(&self.hidden, &mut imports)?;
         let retained = self
@@ -232,7 +232,18 @@ impl Route {
             imports.insert(format!("{requires}\n"));
             mapped.push_str(&format!("\n{body}"));
         }
+        let (borrowed_imports, borrowed_proof) = if let Some(lift) = borrowed {
+            let (extra, body) = lift.proof(&self.unchecked)?;
+            imports.insert(extra);
+            (String::new(), body)
+        } else {
+            let (names, body) =
+                include_str!("SliceText.antt").split_once("\n\n").context("missing slice text imports")?;
+            (format!("{names}\n"), body.trim_end().to_owned())
+        };
         let mut text = include_str!("ByteText.antt")
+            .replace("@borrowed_imports@", &borrowed_imports)
+            .replace("@borrowed_proof@", &borrowed_proof)
             .replace("@retained@", &retained)
             .replace("@extra_imports@", &imports.into_iter().collect::<String>())
             .replace("@extra@", &extra);
