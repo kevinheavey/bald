@@ -27,6 +27,7 @@ struct File {
     impls: BTreeMap<usize, String>,
     macros: BTreeMap<usize, Vec<Expansion>>,
     targets: BTreeMap<usize, String>,
+    referents: BTreeMap<usize, String>,
     indices: BTreeMap<(usize, usize), String>,
     cows: BTreeSet<(usize, usize)>,
     arguments: BTreeMap<(usize, usize), String>,
@@ -118,6 +119,10 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                         targets: targets.to_string(),
                     });
                 } else {
+                    if matches!(*tr, "core::convert::AsRef" | "core::convert::AsMut") && !signature.is_empty() {
+                        ensure!(matches!(*signature, "[u8]" | "str"), "unsupported unsized byte referent");
+                        file.referents.insert(start, signature.to_string());
+                    }
                     file.targets.insert(start, targets.to_string());
                     ensure!(file.impls.insert(start, tr.to_string()).is_none(), "ambiguous byte trait");
                 }
@@ -186,11 +191,22 @@ struct Family<'a> {
 }
 impl Family<'_> {
     fn carrier(&self, mode: &str) -> String {
-        format!("crate::__Bald{mode}{}", self.name)
+        carrier("crate::", mode, self.name)
     }
     fn view(&self, unique: bool, life: &str) -> String {
         format!("{}<{life}>", self.carrier(if unique { "Unique" } else { "Shared" }))
     }
+}
+
+// Keep the companion traits out of the provider's method search and
+// out of downstream glob imports. A standard as_ref() call on &[u8]
+// can otherwise see two applicable methods, including in a macro.
+fn carrier(prefix: &str, mode: &str, name: &str) -> String {
+    let module = match mode {
+        "AsRef" | "AsMut" | "Borrow" | "BorrowMut" => "__bald_borrows::",
+        _ => "",
+    };
+    format!("{prefix}{module}__Bald{mode}{name}")
 }
 
 #[derive(Default)]

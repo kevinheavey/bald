@@ -173,7 +173,7 @@ impl Plan {
         let mut edits = Vec::new();
         for (file, sites) in self.files {
             let text = fs::read_to_string(&file)?;
-            let suffix = alias.map(|dep| format!("::{dep}::__Bald"));
+            let suffix = alias.map(|dep| format!("::{dep}::"));
             let mut visitor = Consumer {
                 file: sites,
                 macros: self.macros.get(&file),
@@ -219,7 +219,7 @@ enum RangeCall {
 impl Consumer<'_> {
     fn carrier(&self, mode: &str) -> String {
         self.named.set(true);
-        format!("{}{mode}{}", self.prefix, self.name)
+        super::carrier(self.prefix, mode, self.name)
     }
 
     fn trait_target(&mut self, segment: &syn::PathSegment) -> bool {

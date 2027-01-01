@@ -39,6 +39,14 @@ fn locked_exported_views() -> Result<()> {
         .collect::<Vec<_>>();
     assert_eq!(details["owner_comparisons"], json!(comparisons));
     assert_eq!(details["direct_traits"], 59);
+    let forwarding = details["support"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| s.starts_with("core::convert::AsRef::") || s.starts_with("core::convert::AsMut::"))
+        .collect::<Vec<_>>();
+    assert_eq!(forwarding, ["core::convert::AsMut::[u8]", "core::convert::AsRef::[u8]", "core::convert::AsRef::str"]);
     assert_eq!(details["query_key"], "bstr::bstring::BString");
     assert_eq!(details["ordered_key"], details["query_key"]);
     assert_eq!(details["boxed_bytes"], true);
@@ -124,7 +132,9 @@ fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package
 #[test]
 fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let owner = "impl Buffer {pub fn raw(&self)->&[u8]{&self.data}}
+    let owner = "type Octets = [u8];
+        impl AsRef<Packet> for Octets {fn as_ref(&self)->&Packet{Packet::read(self)}}
+        impl Buffer {pub fn raw(&self)->&[u8]{&self.data}}
         impl core::ops::Deref for Packet {
             type Target=[u8];
             fn deref(&self)->&[u8]{&self.data}
@@ -144,6 +154,8 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         pub fn loans(input:&[Buffer])->Vec<&Packet> {
             input.iter().map(std::borrow::Borrow::<Packet>::borrow).collect()
         }
+        pub fn see<T: AsRef<Packet>>(value:&T)->&Packet { value.as_ref() }
+        pub fn pass(input:&[u8])->bool { see(&&input).raw() == input }
         pub fn direct(value:&Buffer, bytes:&[u8]) -> bool {
             *value == *bytes && bytes.eq(value) && PartialEq::eq(value,bytes)
         }
@@ -182,6 +194,10 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let (label, edits) = crate::emit::generate(tmp.path(), "wire", &g["wire"], &BTreeMap::new(), &r)?;
     let report = edits.iter().find(|e| e["rule"] == "public byte slice carriers").context("missing slice rule")?;
     assert_eq!(report["details"]["comparisons"], 4);
+    let support = report["details"]["support"].as_array().unwrap();
+    assert!(support.contains(&json!("core::convert::AsRef::[u8]")));
+    assert!(!support.contains(&json!("core::convert::AsRef::str")));
+    assert!(!support.contains(&json!("core::convert::AsMut::[u8]")));
     assert_eq!(report["details"]["owner_comparisons"], json!(["wire::Buffer|core::cmp::PartialEq|[u8]"]));
     let inputs = edits.iter().find(|e| e["rule"] == "borrowed byte inputs").context("missing byte inputs")?;
     assert_eq!(inputs["shared_carrier"], "crate::__BaldSharedPacket");
@@ -192,9 +208,9 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let result = fs::read_to_string(file)?;
     assert!(result.contains("::renamed::__BaldSharedPacket<'a>"));
     assert!(result.contains("::renamed::__BaldOwnedPacket"));
-    assert!(result.contains("T: ::renamed::__BaldBorrowPacket"));
-    assert!(result.contains("<T as ::renamed::__BaldBorrowPacket>::borrow(value)"));
-    assert!(result.contains("map(::renamed::__BaldBorrowPacket::borrow)"));
+    assert!(result.contains("T: ::renamed::__bald_borrows::__BaldBorrowPacket"));
+    assert!(result.contains("<T as ::renamed::__bald_borrows::__BaldBorrowPacket>::borrow(value)"));
+    assert!(result.contains("map(::renamed::__bald_borrows::__BaldBorrowPacket::borrow)"));
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
     assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));

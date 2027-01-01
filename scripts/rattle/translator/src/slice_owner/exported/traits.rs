@@ -262,6 +262,9 @@ impl<'__bald> {receiver} {{
             if target_view {
                 let name = tr.rsplit("::").next().unwrap();
                 rules.insert(name.into());
+                if let Some(ty) = sites.referents.get(&item.impl_token.span.byte_range().start) {
+                    rules.insert(format!("{tr}::{ty}"));
+                }
                 types.edits.set(path, f.carrier(name));
                 whole = self_view;
             } else {
@@ -413,6 +416,7 @@ impl<'__bald> {receiver} {{
 pub(super) fn support(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut String, root: &mut String) -> Result<()> {
     let shared = f.view(false, "'_");
     let unique = f.view(true, "'_");
+    let mut borrows = String::new();
     for rule in rules {
         if rule.contains("::") {
             continue;
@@ -463,7 +467,14 @@ impl {name}<'_> {{
         } else {
             String::new()
         };
-        root.push_str(&format!("\n#[doc(hidden)] pub trait {name}{generics}{parent} {{ {signature}; }}\n"));
+        if let Some(name) = name.strip_prefix("__bald_borrows::") {
+            borrows.push_str(&format!("\npub trait {name}{parent} {{ {signature}; }}\n"));
+        } else {
+            root.push_str(&format!("\n#[doc(hidden)] pub trait {name}{generics}{parent} {{ {signature}; }}\n"));
+        }
+    }
+    if !borrows.is_empty() {
+        root.push_str(&format!("\n#[doc(hidden)] pub mod __bald_borrows {{ {borrows} }}\n"));
     }
     let field = &f.field;
     let access = f.access;

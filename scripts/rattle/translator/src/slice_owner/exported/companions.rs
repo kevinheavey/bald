@@ -87,7 +87,59 @@ impl<'a> {cow}<'a> {{
     ));
 }
 
+// The new traits have the original target fixed to this byte family.
+// Consequently the standard blanket implementations no longer apply.
+// Always dispatch back to the referent's implementation, which can
+// select a subrange or have side effects. Borrow has no such blanket.
+fn references(f: &Family<'_>, rules: &BTreeSet<String>, root: &mut String) {
+    let shared = f.view(false, "'_");
+    let unique = f.view(true, "'_");
+    if rules.contains("Borrow") {
+        // In Rust &T implements Borrow<T>. The shared carrier is &T.
+        let tr = f.carrier("Borrow");
+        root.push_str(&format!(
+            "\nimpl {tr} for {shared} {{ #[inline] fn borrow(&self) -> {shared} {{ *self }} }}\n"
+        ));
+    }
+    for rule in ["AsRef", "AsMut"] {
+        if !rules.contains(rule) {
+            continue;
+        }
+        let tr = f.carrier(rule);
+        let generic = format!("<T: {tr}>");
+        let mut referents = vec![("T", generic.as_str())];
+        for concrete in ["str", "[u8]"] {
+            if rules.contains(&format!("core::convert::{rule}::{concrete}")) {
+                referents.push((concrete, ""));
+            }
+        }
+        for (ty, params) in referents {
+            let callee = format!("<{ty} as {tr}>");
+            if rule == "AsRef" {
+                for qualifier in ["", "mut "] {
+                    root.push_str(&format!(
+                        "
+impl{params} {tr} for &{qualifier}{ty} {{
+    #[inline] fn as_ref(&self) -> {shared} {{ {callee}::as_ref(&**self) }}
+}}
+"
+                    ));
+                }
+            } else {
+                root.push_str(&format!(
+                    "
+impl{params} {tr} for &mut {ty} {{
+    #[inline] fn as_mut(&mut self) -> {unique} {{ {callee}::as_mut(&mut **self) }}
+}}
+"
+                ));
+            }
+        }
+    }
+}
+
 pub(super) fn forward(f: &Family<'_>, rules: &BTreeSet<String>, module: &mut String, root: &mut String) {
+    references(f, rules, root);
     let view = f.name;
     let shared = f.view(false, "'_");
     let unique = f.view(true, "'_");

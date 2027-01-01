@@ -1142,6 +1142,16 @@ fn operand<'tcx>(tcx: TyCtxt<'tcx>, view: DefId, owner: Option<DefId>, ty: ty::T
 
 fn signature(tcx: TyCtxt<'_>, imp: DefId, view: DefId, owner: Option<DefId>) -> Option<String> {
     let tr = tcx.impl_trait_ref(imp).skip_binder();
+    // Rust's blanket implementations forward AsRef / AsMut through
+    // references to unsized types too. In the Rust dialect the concrete
+    // str and slice cases need their own implementations. Resolve the
+    // referent here, including aliases and locally shadowed type names.
+    if matches!(path(tcx, tr.def_id).as_str(), "core::convert::AsRef" | "core::convert::AsMut")
+        && matches!(tr.args.type_at(1).kind(),ty::Adt(t,_) if t.did()==view)
+        && matches!(tr.self_ty().kind(), ty::Str | ty::Slice(_))
+    {
+        return operand(tcx, view, owner, tr.self_ty());
+    }
     let mut types = tr.args.types();
     let left = operand(tcx, view, owner, types.next()?)?;
     let right = operand(tcx, view, owner, types.next()?)?;
