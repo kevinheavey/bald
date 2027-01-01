@@ -110,6 +110,7 @@ def inputs(run):
     if {key: checksum[key] for key in zlib_release.EXPECTED["zlib_rs"]} != zlib_release.EXPECTED["zlib_rs"]:
         raise ValueError("unexpected release checksum")
     zlib_release.check_inputs(entries["zlib_rs"]["label"], Path(checksum["source"]).parent, entries["zlib_rs"])
+    native_compression.byte_sinks(package(entries["zstd_safe"]["label"], "zstd_safe"), entries["zstd_safe"])
     native = {"volatile": archive}
     for key in ("libdeflate_sys", "zstd_sys"):
         root = package(entries[key]["label"], key)
@@ -153,7 +154,8 @@ def check_worker_program(path):
 
 def stage(root, src, labels):
     (root / "src").mkdir()
-    (root / "src/main.rs").write_text(src)
+    outputs = native_compression.byte_sinks(package(labels["zstd_safe"], "zstd_safe"))
+    (root / "src/main.rs").write_text(native_compression.slice_calls(src, outputs))
     deps = json.dumps(["//library/std", *(labels[name] for name in DIRECT)])
     settings = ('crate_edition="2024", crate_features=["native-zlib", "native-zstd"], '
                 f'const_eval=True, debug_assertions=False, cc_deps=[], deps={deps}')

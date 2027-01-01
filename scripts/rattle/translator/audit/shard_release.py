@@ -192,7 +192,6 @@ def sources(endian):
     if body.count(call) != 1 or body.count('cfg!(feature = "native-zstd")') != 1:
         raise ValueError("review the slice instantiation or native feature query")
     body = body.replace('cfg!(feature = "native-zstd")', "true")
-    body = body.replace(call, "decompress_slice(&mut *bytes, frame)")
     # This projection uses record fields as values. No packed addresses
     # cross the ABI. Use the original range and FixedRecord implementations
     # plus the verified boolean-specialization output for the endian module.
@@ -209,7 +208,7 @@ def sources(endian):
     constants = [line for line in files["elf-types"].splitlines()
                  if line.startswith(("pub const ELFCOMPRESS_", "pub const SHT_NOBITS:", "pub const SHF_COMPRESSED:"))]
     focused = "\n".join([
-        section_source.adapter(load("main.rt"), REPO), load("writer.rs"), load("diagnostic.rs"),
+        section_source.adapter(load("main.rt"), REPO), load("diagnostic.rs"),
         section_source.parser(REPO, files["elf-types"]), *constants, fields, records,
         "mod elf32 { use super::{bald_binary_read, Context, Result}; use crate as bald_input_decompress;",
         elf32, "}", body, encoder, driver,
@@ -303,7 +302,8 @@ def client(root, required, labels, focused):
     deps = json.dumps(["//library/std", *labels.values()])
     spec.write_text(rules.replace(marker, f"    deps = {deps},"))
     (root / "src").mkdir()
-    source = final_accessors(focused)
+    source = native_compression.slice_calls(final_accessors(focused),
+                                            native_compression.byte_sinks(package(labels["zstd_safe"], "zstd_safe")))
     if "bald_elf_abi" in labels:
         source = elf32_source.packed(source, REPO)
     (root / "src/main.rt").write_text(header + source)

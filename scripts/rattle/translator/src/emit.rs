@@ -609,9 +609,11 @@ fn generate_once(
         changes.push(edit);
         records = resolver.discover(&id, p, &src)?;
     }
-    if let Some(edit) = crate::slice_calls::exports::apply(&src, &id, p, resolver, &records)? {
-        changes.push(edit);
-        records = resolver.discover(&id, p, &src)?;
+    for kind in crate::slice_calls::DELEGATES {
+        if let Some(edit) = crate::slice_calls::exports::apply(kind, &src, &id, p, resolver, &records)? {
+            changes.push(edit);
+            records = resolver.discover(&id, p, &src)?;
+        }
     }
     if crate::buffers::candidate(&records) {
         let (dep, report) = crate::buffers::apply(root, &src, &id, p, resolver, &records)?;
@@ -725,15 +727,20 @@ fn generate_once(
             ) && edit["retained_coordinates"] == true)
     });
     let mut checked_steps = changes.len();
-    let keys = crate::slice_calls::imports::prepare(root, &src, p, labels, resolver, &records)?;
+    let mut delegates = vec![];
+    for kind in crate::slice_calls::DELEGATES {
+        if let Some(plan) = crate::slice_calls::imports::prepare(kind, root, &src, p, labels, resolver, &records)? {
+            delegates.push(plan);
+        }
+    }
     let forwarded = crate::forward::apply(root, &src, &id, p, labels, resolver, &records)?;
-    if let Some(keys) = keys {
-        let dispatch = forwarded.as_ref().context("missing method metadata for key calls")?;
+    for delegate in delegates {
+        let dispatch = forwarded.as_ref().context("missing metadata for delegate calls")?;
         ensure!(
             raw.is_none() && callbacks.is_none() && contracts.is_none() && dispatch.report["native"].is_null(),
-            "text key calls overlap a native overlay"
+            "imported delegate calls overlap a native overlay"
         );
-        changes.push(keys.apply(&src, &id, p, resolver, dispatch)?);
+        changes.push(delegate.apply(&src, &id, p, resolver, dispatch)?);
     }
     if let Some(label) = crate::forward::dependency(root, stage.path())? {
         deps.push(label);

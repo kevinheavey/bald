@@ -35,6 +35,19 @@ impl Changes {
         ensure!(self.0.insert(at, (end, name.to_owned())).is_none(), "overlapping slice calls");
         Ok(())
     }
+    // Qualified function calls have no macro route. Only the final
+    // token changes. The original import, arguments and receiver remain.
+    pub(super) fn byte_sink(&mut self, text: &str, at: usize, original: &str, name: &str) -> Result<()> {
+        let end = at.checked_add(original.len()).context("invalid sink position")?;
+        let mut direct = Direct::default();
+        direct.visit_file(&syn::parse_file(text)?);
+        ensure!(
+            original.is_ascii() && text.get(at..end) == Some(original) && direct.1.contains(&at),
+            "expected a direct qualified sink call at {at}"
+        );
+        ensure!(self.0.insert(at, (end, name.to_owned())).is_none(), "overlapping sink calls");
+        Ok(())
+    }
     // This entry point is used only by callers that check the two
     // expanded crates, with every edited method token masked exactly
     // once. Local slice specializations still require direct syntax.
@@ -71,7 +84,7 @@ impl Changes {
 }
 
 #[derive(Default)]
-struct Direct(BTreeSet<(usize, bool)>);
+struct Direct(BTreeSet<(usize, bool)>, BTreeSet<usize>);
 impl<'a> Visit<'a> for Direct {
     fn visit_expr_method_call(&mut self, m: &'a syn::ExprMethodCall) {
         if m.turbofish.is_none() {
@@ -85,6 +98,14 @@ impl<'a> Visit<'a> for Direct {
             && let Some(id) = p.path.get_ident()
         {
             self.0.insert((id.span().byte_range().start, false));
+        } else if let Expr::Path(p) = &*c.func
+            && p.qself.is_none()
+            && p.path.leading_colon.is_none()
+            && p.path.segments.len() == 2
+            && p.path.segments.iter().all(|s| s.arguments.is_none())
+            && let Some(last) = p.path.segments.last()
+        {
+            self.1.insert(last.ident.span().byte_range().start);
         }
         syn::visit::visit_expr_call(self, c);
     }
@@ -199,12 +220,13 @@ fn input(t: &Type) -> &Type {
 
 // Do not copy a static, a nested item, macro expansion, or source-dependent
 // token. A parameter method may have the same name as an inherent slice
-// operation. Use the original trait explicitly for its direct no-arg form.
+// operation. Use the original trait for no-arg calls and the selected callback.
 // rustc must prove that this resolved to the same call in the copy.
 struct Inspect<'a> {
     parameter: &'a syn::Ident,
     edits: Vec<(Range<usize>, String)>,
     receiver: Option<String>,
+    callback: Option<usize>,
     unsupported: bool,
 }
 impl<'a> Visit<'a> for Inspect<'_> {
@@ -219,13 +241,21 @@ impl<'a> Visit<'a> for Inspect<'_> {
     }
     fn visit_expr_method_call(&mut self, m: &'a syn::ExprMethodCall) {
         if let Some(receiver) = &self.receiver
-            && m.args.is_empty()
             && m.turbofish.is_none()
             && m.attrs.is_empty()
             && matches!(&*m.receiver,Expr::Path(p) if p.qself.is_none()&&p.path.is_ident(self.parameter))
         {
-            let ufcs = format!("{receiver}::{}({})", m.method, self.parameter);
-            self.edits.push((m.span().byte_range(), ufcs));
+            if m.args.is_empty() {
+                let ufcs = format!("{receiver}::{}({})", m.method, self.parameter);
+                self.edits.push((m.span().byte_range(), ufcs));
+            } else if self.callback == Some(m.method.span().byte_range().start)
+                && m.args.len() == 1
+                && matches!(m.args.first(), Some(Expr::Closure(_)))
+            {
+                let head = m.span().byte_range().start..m.paren_token.span.open().byte_range().end;
+                self.edits.push((head, format!("{receiver}::{}({},", m.method, self.parameter)));
+                self.callback = None;
+            }
         }
         syn::visit::visit_expr_method_call(self, m);
     }
@@ -356,13 +386,14 @@ pub(super) fn specialize(text: &str, instance: &Instance, name: &str, export: Op
         }
     };
     edits.push((r.elem.span().byte_range(), replacement));
-    let mut inspect = Inspect { parameter: &pat.ident, edits, receiver, unsupported: false };
+    let callback = export.filter(|_| matches!(instance.input, Input::Slice(_)));
+    let mut inspect = Inspect { parameter: &pat.ident, edits, receiver, callback, unsupported: false };
     if let Some(call) = selected {
         inspect.visit_expr_method_call(call)
     } else {
         inspect.visit_block(block)
     }
-    if inspect.unsupported {
+    if inspect.unsupported || inspect.callback.is_some() {
         return Ok(None);
     }
     let start = sig.span().byte_range().start;
@@ -374,7 +405,7 @@ pub(super) fn specialize(text: &str, instance: &Instance, name: &str, export: Op
         stop = r.start;
         copy.replace_range(r.start - start..r.end - start, &new);
     }
-    if instance.input == Input::Text {
+    if instance.input == Input::Text || export.is_some() {
         copy.insert_str(0, if export.is_some() { "#[doc(hidden)] pub " } else { "pub(crate) " });
     }
     for attr in attrs.iter().rev().filter(|a| a.path().is_ident("inline")) {

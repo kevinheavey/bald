@@ -6,6 +6,7 @@ from hashlib import sha256
 import itertools
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -55,9 +56,66 @@ def inventory(native, name):
                 weak=info["weak_undefined"], external=native["undefined"])
 
 
+def byte_sinks(staged, entry=None):
+    """Resolve only aliases checked in this exact release package."""
+    record = json.loads((staged / "byte_sinks.json").read_bytes())
+    source = (staged / "src/lib.rs").read_bytes()
+    if (record["unit"] != "zstd_safe" or not record["package_id"].endswith("#" + VERSIONS["zstd_safe"])
+            or record["features"] != ["std"] or len(record["methods"]) != 2):
+        raise ValueError("changed byte sink provider")
+    if entry is not None:
+        export, forward = entry["transformations"][7:]
+        if (record["package_id"] != entry["package_id"] or record["methods"] != export["copies"]
+                or export["rule"] != "public byte sink delegates" or export["checked"] != ["library", "test"]
+                or forward["rule"] != "resolved method forwarding" or forward["native"] is not None
+                or forward["missing_test_dependencies"] or forward["files"]
+                or forward["concrete"] != forward["original_concrete"]
+                or forward["test_graph"] != entry["transformations"][4]["test_graph"]
+                or json.loads((staged / "dispatch.json").read_bytes()) != {}):
+            raise ValueError("changed Rust byte sink checks")
+    names = {}
+    for item in record["methods"]:
+        name, key, at = item["source"], item["identity"], item["source_byte"]
+        alias = "__rattle_sink_" + key
+        if (item["file"] != "lib.rs" or name not in ("compress", "decompress") or name in names
+                or not all(re.fullmatch("[0-9a-f]{32}", k) for k in (key, item["test_identity"]))
+                or key == item["test_identity"] or alias != item["generated"]
+                or at < 7 or not source[at - 7:].startswith(("pub fn " + name + "<").encode())):
+            raise ValueError(("changed output function", name))
+        marker = ("pub fn " + alias + " (").encode()
+        lines = [line for line in source.split(b"\n") if marker in line]
+        if (len(lines) != 1 or sha256(b"\n" + lines[0]).hexdigest() != item["body_sha256"]
+                or b"< [u8] as WriteBuf >:: write_from" not in lines[0]
+                or ("ZSTD_" + name + " (").encode() not in lines[0]):
+            raise ValueError(("changed generated output body", name))
+        names[name] = alias
+    return names
+
+
+def slice_calls(source, names, *, encode=False):
+    """Focused clients are projections. Bind only the measured slice calls.
+
+    The release translator uses Rustc-resolved imports, never this helper.
+    Keep the sized Vec entry points on the generic function.
+    """
+    sites = {"decompress": "(&mut *bytes, frame)"}
+    if encode:
+        sites["compress"] = "(&mut *bytes, src, level)"
+    for key, args in sites.items():
+        call = "zstd_safe::" + key + args
+        if source.count(call) != 1 or names[key] in source:
+            raise ValueError(("review focused byte slice", key))
+        source = source.replace(call, "zstd_safe::" + names[key] + args)
+    return source
+
+
 def safe_wrapper(entry, src, staged, provider):
     sample, *rest = entry["transformations"]
-    unused, second, aliases, body, vector, special = rest
+    unused, second, aliases, body, vector, special, *extra = rest
+    # Archived reports predate the public byte-output specialization.
+    # The shard and slice clients additionally require the new manifest.
+    if extra or (staged / "byte_sinks.json").exists():
+        byte_sinks(staged, entry)
     graph = body["test_graph"]
     witness = graph["supplemental_feature"]
     expected = ["std", "zdict_builder"]

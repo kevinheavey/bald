@@ -89,9 +89,25 @@ pub(super) fn export(tcx: TyCtxt<'_>, owner: LocalDefId) -> Option<()> {
     let id = owner.to_def_id();
     if !tcx.visibility(id).is_public()
         || !tcx.effective_visibilities(()).is_reachable(owner)
-        || !matches!(tcx.def_kind(tcx.parent(id)), DefKind::Impl { of_trait: false })
+        || tcx.def_ident_span(id)?.from_expansion()
     {
         return None;
+    }
+    if tcx.def_kind(id) == DefKind::Fn {
+        let (0, 0, hir::Mutability::Mut) = slot(tcx, id)? else { return None };
+        let call = compression::byte_sink(tcx, id)?;
+        let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+        if tcx.instantiate_and_check_impossible_clauses((id, tcx.mk_args(&[bytes.into()]))) {
+            return None;
+        }
+        println!(
+            "sink_export\t{}\t{}\t{}\t{}",
+            location(tcx, tcx.def_ident_span(id)?),
+            location(tcx, call),
+            tcx.item_name(id),
+            key_id(tcx, id)
+        );
+        return Some(());
     }
     let (1, 0, hir::Mutability::Not) = slot(tcx, id)? else { return None };
     let decl = tcx.def_ident_span(id)?;
@@ -126,6 +142,37 @@ pub(super) fn discover<'tcx>(
         ExprKind::Call(f, args) => {
             let ExprKind::Path(hir::QPath::Resolved(None, path)) = f.kind else { return None };
             let ty::FnDef(id, types) = *ck.expr_ty(f).kind() else { return None };
+            if !id.is_local() {
+                let [_, seg] = path.segments else { return None };
+                let types = types.skip_binder();
+                let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+                let span = seg.ident.span;
+                let caller = tcx.hir_enclosing_body_owner(e.hir_id);
+                let parent = tcx.def_ident_span(tcx.typeck_root_def_id_local(caller))?;
+                if !matches!(tcx.def_kind(caller), DefKind::Fn | DefKind::AssocFn | DefKind::Closure)
+                    || path.segments.iter().any(|s| s.args.is_some())
+                    || [span, e.span, parent].iter().any(|s| s.from_expansion())
+                    || tcx.def_kind(id) != DefKind::Fn
+                    || !tcx.parent(id).is_crate_root()
+                    || types.len() != 1
+                    || types.get(0)?.as_type()? != bytes
+                    || slot(tcx, id)? != (0, 0, hir::Mutability::Mut)
+                    || !matches!(*ck.expr_ty_adjusted(args.first()?).kind(),ty::Ref(_,t,hir::Mutability::Mut) if t==bytes)
+                    || seg.ident.name != tcx.item_name(id)
+                {
+                    return None;
+                }
+                println!(
+                    "sink_call\t{}\t{}\t{}\t{}\t{}\t{}",
+                    location(tcx, span),
+                    location(tcx, parent),
+                    tcx.def_path(caller.to_def_id()).to_string_no_crate_verbose(),
+                    tcx.crate_name(id.krate),
+                    key_id(tcx, id),
+                    tcx.item_name(id)
+                );
+                return Some(());
+            }
             let [seg] = path.segments else { return None };
             if seg.args.is_some() || tcx.def_kind(id) != DefKind::Fn {
                 return None;
@@ -325,6 +372,18 @@ fn instantiation<'tcx>(
 // impl as the new target. Do not accept a same-named method on another
 // type, a trait fallback, or a helper with a different signature.
 fn imported<'tcx>(tcx: TyCtxt<'tcx>, new: DefId, hash: &str, original: &str) -> Option<(DefId, ty::Ty<'tcx>)> {
+    if !new.is_local()
+        && tcx.def_kind(new) == DefKind::Fn
+        && tcx.visibility(new).is_public()
+        && tcx.item_name(new).as_str().starts_with("__rattle_sink_")
+    {
+        let old = compression::sink_original(tcx, new, original)?;
+        if key_id(tcx, old) != hash {
+            return None;
+        }
+        let (_, _, ty) = instantiation(tcx, old, new, "0", "u8")?;
+        return Some((old, ty));
+    }
     if new.is_local()
         || tcx.def_kind(new) != DefKind::AssocFn
         || !ordinary(tcx, new)
@@ -365,6 +424,7 @@ fn check<'tcx>(tcx: TyCtxt<'tcx>, spec: &Inspect) -> Option<()> {
                 }
                 continue;
             }
+            ["sink", name, hash, original] => (*name, *original, "0", "u8", Some(*hash)),
             ["export", name, hash, original] => (*name, *original, "1", "str", Some(*hash)),
             [name, original, index, element] => (*name, *original, *index, *element, None),
             _ => return None,
@@ -383,15 +443,19 @@ fn check<'tcx>(tcx: TyCtxt<'tcx>, spec: &Inspect) -> Option<()> {
             return None;
         }
         if let Some(hash) = public {
-            if tcx.def_kind(new) != DefKind::AssocFn
-                || !tcx.visibility(new).is_public()
-                || key_id(tcx, old) != hash
-                || !exports.insert(new)
-            {
+            if !tcx.visibility(new).is_public() || key_id(tcx, old) != hash || !exports.insert(new) {
                 return None;
             }
-            delegated_key(tcx, old)?;
-            delegated_key(tcx, new)?;
+            if element == "u8" {
+                compression::byte_sink(tcx, old)?;
+                compression::byte_sink(tcx, new)?;
+            } else {
+                if tcx.def_kind(new) != DefKind::AssocFn {
+                    return None;
+                }
+                delegated_key(tcx, old)?;
+                delegated_key(tcx, new)?;
+            }
         }
         let (concrete, base, ty) = instantiation(tcx, old, new, index, element)?;
         if !defaults::compare(tcx, concrete, base, old, new, &children) || replaced.insert(new, (old, ty)).is_some() {
@@ -414,7 +478,12 @@ fn check<'tcx>(tcx: TyCtxt<'tcx>, spec: &Inspect) -> Option<()> {
     }
     let mut used = exports;
     let mut seen_imports = HashSet::new();
-    for id in defs {
+    // A direct invocation inside a parallel callback lives in the
+    // closure's MIR, separate from its enclosing function.
+    for id in defs
+        .into_iter()
+        .chain(tcx.hir_body_owners().filter(|&x| tcx.def_kind(x) == DefKind::Closure).map(|x| x.to_def_id()))
+    {
         let path = tcx.def_path(id).to_string_no_crate_verbose();
         let Some(expected) = callers.remove(path.as_str()) else { continue };
         // Count direct calls before erasing substitutions. Checking one

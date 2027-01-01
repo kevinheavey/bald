@@ -16,9 +16,43 @@ pub(crate) mod exports;
 pub(crate) mod imports;
 #[cfg(test)]
 mod keys;
+#[cfg(test)]
+mod sinks;
 mod source;
 #[cfg(test)]
 mod tests;
+
+// These are separate public entry points. A client needs the provider's
+// exact identity and a fresh MIR comparison in both compilation modes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delegate {
+    TextKey,
+    ByteSink,
+}
+pub(crate) const DELEGATES: [Delegate; 2] = [Delegate::TextKey, Delegate::ByteSink];
+
+impl Delegate {
+    fn declarations(self) -> &'static str {
+        match self {
+            Self::TextKey => "key_delegates.json",
+            Self::ByteSink => "byte_sinks.json",
+        }
+    }
+    fn uses(self) -> &'static str {
+        match self {
+            Self::TextKey => "key_calls.json",
+            Self::ByteSink => "byte_sink_calls.json",
+        }
+    }
+    fn alias(self, hash: &str) -> Result<String> {
+        ensure!(hash.len() == 32 && hash.bytes().all(|b| b.is_ascii_hexdigit()), "invalid delegate identity");
+        let kind = match self {
+            Self::TextKey => "key",
+            Self::ByteSink => "sink",
+        };
+        Ok(format!("__rattle_{kind}_{hash}"))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Input {

@@ -636,6 +636,22 @@ impl<'a> Resolver<'a> {
                     .map(|dir| dir.join(&lib))
                     .find(|p| p.is_file())
                     .with_context(|| format!("missing overlay dependency {d}"))?;
+                // The supplemental harness for a feature-gated library
+                // has one direct provider. It may use the same captured
+                // test metadata as configure_root_mode only if lookup
+                // still chose the original provider. Never replace a
+                // translated dependency or an explicit binding.
+                let path = if test
+                    && let Some((key, alternate)) = self.tests.borrow().get(&p.src).and_then(|t| t.test_provider())
+                {
+                    ensure!(
+                        binding.is_none() && dep == &key && p.deps.len() == 1 && path == self.dir.path().join(&lib),
+                        "feature test provider cannot replace an overlay"
+                    );
+                    alternate
+                } else {
+                    path
+                };
                 cmd.arg("--extern").arg(format!("{}={}", p.extern_name(dep), path.display()));
             }
             self.attach_helpers(&mut cmd, id, p, src)?;

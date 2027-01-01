@@ -1,14 +1,18 @@
-//! A public key helper is usable only through the exact dependency that
+//! A public delegate is usable only through the exact dependency that
 //! emitted it. Match before dispatch, re-resolve after dispatch, and
 //! compare the complete caller MIR on both sides of the rename.
 use super::*;
 use crate::{forward, graph, support};
 use std::collections::BTreeSet;
 
-const MANIFEST: &str = "key_calls.json";
 pub(crate) fn needs_metadata(src: &Path) -> Result<bool> {
-    let dir = src.parent().context("missing key metadata stage")?;
-    Ok(dir.join(exports::MANIFEST).try_exists()? || dir.join(MANIFEST).try_exists()?)
+    let dir = src.parent().context("missing delegate metadata stage")?;
+    for kind in DELEGATES {
+        if dir.join(kind.declarations()).try_exists()? || dir.join(kind.uses()).try_exists()? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -31,43 +35,51 @@ struct Method {
 }
 type Methods = BTreeMap<String, Method>;
 
-fn providers(root: &Path, p: &Package, labels: &BTreeMap<String, String>, r: &Resolver<'_>) -> Result<Methods> {
+fn providers(
+    kind: Delegate,
+    root: &Path,
+    p: &Package,
+    labels: &BTreeMap<String, String>,
+    r: &Resolver<'_>,
+) -> Result<Methods> {
     let mut out = BTreeMap::new();
     for dep in p.deps.difference(&p.test_deps) {
         let Some(label) = labels.get(dep) else { continue };
         let Some(relative) = label.strip_prefix("//bald_translated/") else { continue };
-        if !root.join("bald_translated").join(relative).join(exports::MANIFEST).try_exists()? {
+        if !root.join("bald_translated").join(relative).join(kind.declarations()).try_exists()? {
             continue;
         }
         let id = graph::ident(dep);
         let folder = support::checked_package(root, label, &id)?;
         let provider = r.identity_provider(dep)?;
-        let data: Value = serde_json::from_slice(&fs::read(folder.join(exports::MANIFEST))?)?;
+        let data: Value = serde_json::from_slice(&fs::read(folder.join(kind.declarations()))?)?;
         ensure!(
             data["unit"] == id
                 && data["package_id"] == provider.package_id
                 && data["features"] == json!(provider.features),
-            "wrong key delegate supplier"
+            "wrong delegate supplier"
         );
-        for method in data["methods"].as_array().context("missing key methods")? {
-            let hash = method["identity"].as_str().context("missing key method identity")?;
-            let generated = exports::alias(hash)?;
-            let name = method["source"].as_str().context("missing key method name")?;
+        for method in data["methods"].as_array().context("missing delegate methods")? {
+            let hash = method["identity"].as_str().context("missing delegate method identity")?;
+            let generated = kind.alias(hash)?;
+            let name = method["source"].as_str().context("missing delegate method name")?;
             ensure!(
                 !name.is_empty() && !name.contains([',', '|']) && method["generated"] == generated,
-                "invalid key alias"
+                "invalid delegate alias"
             );
             let entry = Method { unit: id.clone(), name: name.into(), generated, label: label.clone() };
-            ensure!(out.insert(hash.to_owned(), entry).is_none(), "ambiguous key provider");
+            ensure!(out.insert(hash.to_owned(), entry).is_none(), "ambiguous delegate provider");
         }
     }
     Ok(out)
 }
-fn inventory(src: &Path, rows: &str, methods: &Methods) -> Result<Uses> {
+fn inventory(kind: Delegate, src: &Path, rows: &str, methods: &Methods) -> Result<Uses> {
     let mut sites = Uses::new();
-    for row in rows.lines().filter_map(|l| l.strip_prefix("key_call\t")) {
+    for row in rows.lines().filter_map(|l| l.strip_prefix(kind.calls())) {
         let fields = row.split('\t').collect::<Vec<_>>();
-        let [site, context, owner, unit, hash, name] = fields.as_slice() else { bail!("bad downstream key record") };
+        let [site, context, owner, unit, hash, name] = fields.as_slice() else {
+            bail!("bad downstream delegate record")
+        };
         let Some(method) = methods.get(*hash) else { continue };
         let (file, pos) = at(src, site)?;
         ensure!(
@@ -76,7 +88,7 @@ fn inventory(src: &Path, rows: &str, methods: &Methods) -> Result<Uses> {
                 && at(src, context)?.0 == file
                 && owner.starts_with("::")
                 && !owner.contains([',', '|']),
-            "invalid downstream key method"
+            "invalid downstream delegate method"
         );
         let record = Use {
             file,
@@ -86,7 +98,12 @@ fn inventory(src: &Path, rows: &str, methods: &Methods) -> Result<Uses> {
             hash: hash.to_string(),
             name: name.to_string(),
         };
-        ensure!(sites.insert(record), "duplicate downstream key call");
+        if !sites.insert(record) {
+            match kind {
+                Delegate::TextKey => bail!("duplicate downstream key call"),
+                Delegate::ByteSink => bail!("duplicate downstream byte sink call"),
+            }
+        }
     }
     Ok(sites)
 }
@@ -104,11 +121,21 @@ fn callers(uses: &Uses, methods: &Methods) -> String {
         .join("|")
 }
 
+impl Delegate {
+    fn calls(self) -> &'static str {
+        match self {
+            Self::TextKey => "key_call\t",
+            Self::ByteSink => "sink_call\t",
+        }
+    }
+}
 pub(crate) struct Planned {
+    kind: Delegate,
     methods: Methods,
     expected: String,
 }
 pub(crate) fn prepare(
+    kind: Delegate,
     root: &Path,
     src: &Path,
     p: &Package,
@@ -116,11 +143,11 @@ pub(crate) fn prepare(
     r: &Resolver<'_>,
     rows: &str,
 ) -> Result<Option<Planned>> {
-    if !rows.lines().any(|l| l.starts_with("key_call\t")) {
+    if !rows.lines().any(|l| l.starts_with(kind.calls())) {
         return Ok(None);
     }
-    let methods = providers(root, p, labels, r)?;
-    let initial = inventory(src, rows, &methods)?;
+    let methods = providers(kind, root, p, labels, r)?;
+    let initial = inventory(kind, src, rows, &methods)?;
     if initial.is_empty() {
         return Ok(None);
     }
@@ -130,9 +157,9 @@ pub(crate) fn prepare(
         .iter()
         .map(|(hash, m)| json!({"unit":m.unit,"label":m.label,"identity":hash,"generated":m.generated}))
         .collect::<Vec<_>>();
-    let dir = src.parent().context("missing key client stage")?;
-    crate::save_json(&dir.join(MANIFEST), &json!({"suppliers":suppliers}))?;
-    Ok(Some(Planned { methods, expected }))
+    let dir = src.parent().context("missing delegate client stage")?;
+    crate::save_json(&dir.join(kind.uses()), &json!({"suppliers":suppliers}))?;
+    Ok(Some(Planned { kind, methods, expected }))
 }
 
 impl Planned {
@@ -145,14 +172,14 @@ impl Planned {
         dispatch: &forward::Applied,
     ) -> Result<Value> {
         let methods = &self.methods;
-        ensure!(dispatch.report["missing_test_dependencies"] == json!([]), "text key methods require the test graph");
-        let inventory_for = |test| inventory(src, &r.discover_mode(id, p, src, test)?, methods);
+        ensure!(dispatch.report["missing_test_dependencies"] == json!([]), "imported calls require the test graph");
+        let inventory_for = |test| inventory(self.kind, src, &r.discover_mode(id, p, src, test)?, methods);
         let sites = inventory_for(false)?;
         let tests = inventory_for(true)?;
         let owners = callers(&sites, methods);
         ensure!(
             owners == self.expected && sites.is_subset(&tests),
-            "key dispatch changed in the translated or test graph"
+            "delegate calls changed in the translated or test graph"
         );
         let mut edits = BTreeMap::new();
         let mut texts = BTreeMap::new();
@@ -170,15 +197,17 @@ impl Planned {
                 texts.insert(file.clone(), fs::read_to_string(file)?);
             }
             let text = &texts[file];
-            ensure!(!text.contains(name), "key method name already present in client");
-            let passed =
-                edits.entry(file).or_insert_with(source::Changes::default).imported(text, site.at, &site.name, name)?;
-            macro_sites += usize::from(passed);
+            ensure!(!text.contains(name), "delegate name already present in client");
+            let changes = edits.entry(file).or_insert_with(source::Changes::default);
+            match self.kind {
+                Delegate::TextKey => macro_sites += usize::from(changes.imported(text, site.at, &site.name, name)?),
+                Delegate::ByteSink => changes.byte_sink(text, site.at, &site.name, name)?,
+            }
             // Uses are sorted by file and original byte offset. Account
             // for earlier name length changes, even outside a macro.
             let path = file.strip_prefix(src)?.to_owned();
             let (start, new) = cursors.entry(file).or_default();
-            let next = *new + site.at.checked_sub(*start).context("overlapping key call names")?;
+            let next = *new + site.at.checked_sub(*start).context("overlapping delegate call names")?;
             *start = site.at + site.name.len();
             *new = next + name.len();
             original.push((path.clone(), site.at, *start));
@@ -209,13 +238,19 @@ impl Planned {
         for (i, old) in before.iter().enumerate() {
             ensure!(
                 r.slice_calls(id, p, src, i == 1, &spec, &owners)? == *old,
-                "downstream key caller MIR changed in test={}",
+                "downstream delegate caller MIR changed in test={}",
                 i == 1
             );
         }
-        let support = src.parent().context("missing key caller stage")?.join(forward::MANIFEST).try_exists()?;
+        let support = src.parent().context("missing delegate caller stage")?.join(forward::MANIFEST).try_exists()?;
         let after = r.check_forward(id, p, src, &TestScope::default(), support)?;
         dispatch.recheck(p, src, &after)?;
+        if self.kind == Delegate::ByteSink {
+            return Ok(json!({"rule":"imported byte sink calls","classification":"experimental","sites":calls,
+                "tracked_references":dispatch.report["tracked_references"],"checked":["library","test"],
+                "evidence":"Rustc resolves each concrete function beside its generic original. Restoring only the callee and its [u8] substitution must reproduce the complete caller MIR, including closure bodies and promotions.",
+                "limit":"Only direct qualified calls with an inferred mutable byte slice. No macros, function items, manual substitutions or test-only calls."}));
+        }
         Ok(json!({"rule":"imported string key calls","classification":"experimental","sites":calls,
             "checked_macro_sites":macro_sites,"tracked_references":dispatch.report["tracked_references"],"checked":["library","test"],
             "evidence":"Rustc resolves the new method in the original inherent impl. Only those method names can change in the caller MIR and promotions. Macro inputs also require exactly one occurrence and matching expanded Rust outside the renamed tokens in both builds.",

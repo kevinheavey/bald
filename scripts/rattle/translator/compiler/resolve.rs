@@ -2155,9 +2155,7 @@ impl Callbacks for Inspect {
                 join_payload::result(tcx, owner, body, tcx.typeck(owner));
             }
             if self.discover && matches!(tcx.def_kind(owner), DefKind::Fn | DefKind::AssocFn) {
-                if tcx.def_kind(owner) == DefKind::AssocFn {
-                    let _ = slice_calls::export(tcx, owner);
-                }
+                let _ = slice_calls::export(tcx, owner);
                 compat_return(tcx, owner, body, tcx.typeck(owner));
             }
             let mut visitor = Uses {

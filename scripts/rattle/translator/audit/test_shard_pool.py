@@ -33,9 +33,9 @@ class Pool(unittest.TestCase):
                            ".zip(par.into_iter(pieces))", ".zip(par.into_iter(frames))", "anyhow::ensure!(",
                            "bald_reloc_wire::widen32::<BE>", "error.chain().find_map(marker_kind)",
                            "zlib_rs::adler32::adler32_combine", "let mut dec = DecompressorOxide::default();",
-                           "zstd_safe::decompress(&mut SliceWriter(out), frame)"]:
+                           "zstd_safe::decompress(&mut *bytes, frame)", "zstd_safe::decompress(&mut out, stream)"]:
                 self.assertEqual(src.count(marker), 1, marker)
-            for forbidden in ["LinkStorage::", "extern \"C\"", "mod bald_par {", "mod rayon {",
+            for forbidden in ["SliceWriter", "decompress_slice", "LinkStorage::", "extern \"C\"", "mod bald_par {", "mod rayon {",
                               "mod bald_reloc_wire {", "execute_shards(", "with_pool(", "ImageError::"]:
                 self.assertNotIn(forbidden, src)
 

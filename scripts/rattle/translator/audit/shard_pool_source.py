@@ -60,8 +60,6 @@ def direct_decoder(files, body, elf32, encoder, driver):
     # as in the Cargo capture. No need to specialize cfg or import a
     # substitute for the external iterator traits.
     parser = section_source.parser(release.REPO, files["elf-types"], translated_pool=True)
-    writer = (release.CASE / "writer.rs").read_text()
-    body = once(body, "zstd_safe::decompress(&mut *bytes, frame)", "decompress_slice(&mut *bytes, frame)")
     # Terminate ownership at the caller instead of the link arena. Retain
     # the original stream selection, decoding, error order and alignment.
     wrapper = release.section(files["input-decompress"], "pub fn decompress_section", "/// Logical size")
@@ -76,7 +74,7 @@ def direct_decoder(files, body, elf32, encoder, driver):
     driver = once(driver, "if c.op == 13 { stream.decode_eager(par) } else { stream.decode() }",
                   "stream.decode_eager(par)")
     return "\n".join([
-        parser, writer, wrapper, body, encoder, driver,
+        parser, wrapper, body, encoder, driver,
         "mod elf32 { use crate as bald_input_decompress; use super::{Context, Result};", elf32, "}",
     ])
 

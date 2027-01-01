@@ -156,3 +156,80 @@ impl super::Callbacks for Check {
         super::Compilation::Stop
     }
 }
+
+// An output-buffer delegate takes a borrowed byte source and passes a
+// single buffer/capacity callback to the destination trait. Check this
+// shape on the selected generic definition *and* on its public copy.
+// slice_calls compares the whole instantiated MIR, including the closure.
+pub(super) fn byte_sink(tcx: TyCtxt<'_>, id: hir::def_id::DefId) -> Option<rustc_span::Span> {
+    if tcx.def_kind(id) != DefKind::Fn || !tcx.parent(id).is_crate_root() || !tcx.visibility(id).is_public() {
+        return None;
+    }
+    let sig = tcx.fn_sig(id).instantiate_identity().skip_norm_wip().skip_binder();
+    let [dst, src, rest @ ..] = sig.inputs() else { return None };
+    let bytes = ty::Ty::new_slice(tcx, tcx.types.u8);
+    let ty::Adt(result, args) = *sig.output().kind() else { return None };
+    if !sig.safety().is_safe()
+        || sig.abi() != rustc_abi::ExternAbi::Rust
+        || !tcx.is_diagnostic_item(rustc_span::sym::Result, result.did())
+        || args.type_at(0) != tcx.types.usize
+        || args.type_at(1) != tcx.types.usize
+        || !matches!(*dst.kind(), ty::Ref(_, _, hir::Mutability::Mut))
+        || !matches!(*src.kind(), ty::Ref(_,t,hir::Mutability::Not) if t == bytes)
+        || !(rest.is_empty() || rest == [tcx.types.i32])
+    {
+        return None;
+    }
+    let body = tcx.hir_maybe_body_owned_by(id.as_local()?)?;
+    let hir::PatKind::Binding(hir::BindingMode::NONE, output, _, None) = body.params.first()?.pat.kind else {
+        return None;
+    };
+    let ExprKind::Block(outer, None) = body.value.kind else { return None };
+    let ExprKind::Block(inner, None) = outer.expr?.kind else { return None };
+    let call = inner.expr?;
+    let ck = tcx.typeck(id.as_local()?);
+    let (method, recv, arg, span) = match (tcx.generics_of(id).count(), call.kind) {
+        (1, ExprKind::MethodCall(seg, recv, [arg], _)) if seg.args.is_none() => {
+            (ck.type_dependent_def_id(call.hir_id)?, recv, arg, seg.ident.span)
+        }
+        // Name the original trait explicitly in a copy: an inherent
+        // operation such as [u8]::fill takes precedence over a method.
+        (0, ExprKind::Call(f, [recv, arg])) => {
+            let ty::FnDef(method, _) = *ck.expr_ty(f).kind() else { return None };
+            (method, recv, arg, f.span)
+        }
+        _ => return None,
+    };
+    let ExprKind::Closure(cb) = arg.kind else { return None };
+    if !matches!(inner.rules, hir::BlockCheckMode::UnsafeBlock(hir::UnsafeSource::UserProvided))
+        || !outer.stmts.is_empty()
+        || !inner.stmts.is_empty()
+        || !tcx.trait_of_assoc(method)?.is_local()
+        || !tcx.fn_sig(method).instantiate_identity().skip_norm_wip().skip_binder().safety().is_unsafe()
+        || box_slice::binding(ck, recv)? != output
+        || tcx.hir_body(cb.body).params.len() != 2
+        || [call, recv, arg].iter().any(|e| e.span.from_expansion())
+    {
+        return None;
+    }
+    Some(span)
+}
+
+// A downstream copy must live beside the original public root function.
+// Do not follow a same-named re-export, private definition or other crate.
+pub(super) fn sink_original(tcx: TyCtxt<'_>, new: hir::def_id::DefId, original: &str) -> Option<hir::def_id::DefId> {
+    let root = tcx.parent(new);
+    if !root.is_crate_root() {
+        return None;
+    }
+    let mut matches = tcx.module_children(root).iter().filter_map(|entry| {
+        let Res::Def(DefKind::Fn, d) = entry.res else { return None };
+        (entry.vis.is_public()
+            && entry.ident.name.as_str() == original
+            && tcx.parent(d) == root
+            && tcx.item_name(d) == entry.ident.name)
+            .then_some(d)
+    });
+    let old = matches.next()?;
+    matches.next().is_none().then_some(old)
+}
