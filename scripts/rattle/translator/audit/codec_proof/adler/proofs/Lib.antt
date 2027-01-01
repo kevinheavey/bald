@@ -1,0 +1,123 @@
+from RattleGenerated.Prelude use ThisTarget, ℕ, bit_or, bit_and, ◌/◌, ◌≡◌, ◌<◌, ◌+◌, ◌*◌, ◌%◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.Bits use bit_and-two-pow-sub-one, mul-two-pow-bit_or, bit_or_comm
+from native.Nat use add-mul, mul-add, mul-le-mul
+from native.List use length, take, drop, lengths, take-append-drop, length-eq-zero_iff, take-length
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.adler.specs use first, second
+from Rattle.adler.crate.needs use
+    adler32_len_16-returns-goal, adler32_len_1-returns-goal,
+    adler32_len_64-loop-chunk-init-goal, adler32_len_64-loop-chunk-preserved-goal,
+    adler32_rust-returns-then-len-eq1-clause-sums-goal,
+    adler32_rust-returns-then-is_empty-clause-empty-goal,
+    adler32_rust-returns-then-len-lt16-clause-sums-goal,
+    adler32_rust-loop-big_chunk-init-goal, adler32_rust-loop-big_chunk-preserved-goal,
+    adler32_rust-loop-chunk-init-goal, adler32_rust-loop-chunk-preserved-goal
+
+pack : (x y : ℕ) → x < 65536 → y < 65536 →
+    bit_or x ((y * 65536) % 4294967296) ≡ y * 65536 + x
+pack x y a b = grind (bit_or_comm x (y * 65536), mul-two-pow-bit_or 16 y x omega)
+
+pub adler32_len_16-returns {𝓁} : adler32_len_16-returns-goal {𝓁}
+adler32_len_16-returns k =
+  grind (pack k.adler.result k.sum2.result omega omega)
+
+-- Two times the largest possible second sum after n bytes of 255.
+abbrev bound : ℕ → ℕ
+bound n = 131070 + n * (131325 + 255 * n)
+
+raised : (n m : ℕ) → m ≡ n + 16 → bound m ≡ bound n + 8160 * n + 2166480
+raised n m eq = grind (add-mul n 16 (131325 + 255 * m), mul-add n (131325 + 255 * n) 4080)
+
+ceiling : (m : ℕ) → m ≤ 5536 → bound m ≤ 8542206750
+ceiling m ok =
+    let le : 131325 + 255 * m ≤ 131325 + 255 * 5536 = omega in
+    grind (mul-le-mul ok le)
+
+pub adler32_len_64-loop-chunk-init {𝓁} : adler32_len_64-loop-chunk-init-goal {𝓁}
+adler32_len_64-loop-chunk-init k =
+    let it = k.into_iter.result.old in
+    let zero : length k.args.buf.now - length (it.chunks.rest ++ it.remainder) ≡ 0 = grind lengths in
+    grind (lengths, take-append-drop (length k.args.buf.now - length k.args.buf.now % 16) k.args.buf.now)
+
+pub adler32_len_64-loop-chunk-preserved {𝓁} : adler32_len_64-loop-chunk-preserved-goal {𝓁}
+adler32_len_64-loop-chunk-preserved k =
+    let it = k.loop-chunk.chunk-iterator.old in
+    let after = k.borrow-next.new.old in
+    let n = length k.args.buf.now - length (it.chunks.rest ++ it.remainder) in
+    let m = length k.args.buf.now - length (after.chunks.rest ++ after.remainder) in
+    let eq : m ≡ n + 16 = grind lengths in
+    let ok : m ≤ 5536 = grind lengths in
+    let prev : 2 * k.loop-chunk.sum2 ≤ bound n = grind lengths in
+    let next : 2 * k.if-eq16.sum2 ≤ bound m = grind (raised n m eq) in
+    grind (lengths, ceiling m ok)
+
+pub adler32_len_1-returns {𝓁} : adler32_len_1-returns-goal {𝓁}
+adler32_len_1-returns k b has =
+  let e : k.element-buf.value ≡ b = grind in
+  omega (pack k.adler-2.result k.sum2-2.result omega omega)
+
+-- Reducing both sums leaves their final residues unchanged for any suffix.
+agree : (xs : List ℕ) (a b c d : ℕ) →
+    a % 65521 ≡ c % 65521 → b % 65521 ≡ d % 65521 →
+    (first a xs % 65521 ≡ first c xs % 65521)
+    × (second a b xs % 65521 ≡ second c d xs % 65521)
+agree [] a b c d ha hb = (ha, hb)
+agree (x ∷ xs) a b c d ha hb =
+    agree xs (a + x) (b + (a + x)) (c + x) (d + (c + x)) omega omega
+
+one : (xs : List ℕ) → length xs ≡ 1 → (x : ℕ) × (xs ≡ (x ∷ []))
+one [] eq = grind
+one (x ∷ xs) eq = (x, grind (length-eq-zero_iff xs))
+
+mask : (n : ℕ) → bit_and n 65535 ≡ n % 65536
+mask n = bit_and-two-pow-sub-one 16 n
+
+pub adler32_rust-returns-then-len-eq1-clause-sums {𝓁} : adler32_rust-returns-then-len-eq1-clause-sums-goal {𝓁}
+adler32_rust-returns-then-len-eq1-clause-sums k pos =
+    let pair = one k.args.buf.now omega in
+    grind (pair.1, mask k.args.adler, mask (k.args.adler / 65536), k.adler32_len_1.ensures.value pair.0)
+
+pub adler32_rust-returns-then-is_empty-clause-empty {𝓁} : adler32_rust-returns-then-is_empty-clause-empty-goal {𝓁}
+adler32_rust-returns-then-is_empty-clause-empty k eq =
+    grind (mask k.args.adler, mask (k.args.adler / 65536), pack k.adler.result k.sum2.result
+        (grind (mask k.args.adler)) (grind (mask (k.args.adler / 65536))))
+
+pub adler32_rust-returns-then-len-lt16-clause-sums {𝓁} : adler32_rust-returns-then-len-lt16-clause-sums-goal {𝓁}
+adler32_rust-returns-then-len-lt16-clause-sums k pos =
+    grind (mask k.args.adler, mask (k.args.adler / 65536))
+
+pub adler32_rust-loop-big_chunk-init {𝓁} : adler32_rust-loop-big_chunk-init-goal {𝓁}
+adler32_rust-loop-big_chunk-init k =
+    let bytes = k.args.buf.now in
+    grind (lengths, mask k.args.adler, mask (k.args.adler / 65536),
+        take-append-drop (length bytes - length bytes % 5552) bytes)
+
+pub adler32_rust-loop-chunk-init {𝓁} : adler32_rust-loop-chunk-init-goal {𝓁}
+adler32_rust-loop-chunk-init k =
+    let big = k.loop-big_chunk.big_chunk-iterator.old in
+    let rest = big.chunks.rest in
+    let xs = k.in-Some.field-0.now in
+    let len : length xs ≡ 5552 = grind lengths in
+    let zero : 5552 - length k.chunks_exact-it-2.result.chunks.rest ≡ 0 = grind lengths in
+    grind (lengths, take-length xs, take-append-drop 5552 rest,
+        append_assoc (take 5552 rest) (drop 5552 rest) big.remainder)
+
+pub adler32_rust-loop-chunk-preserved {𝓁} : adler32_rust-loop-chunk-preserved-goal {𝓁}
+adler32_rust-loop-chunk-preserved k =
+    let n = 5552 - length k.loop-chunk.chunk-iterator.chunks.rest in
+    let m = 5552 - length k.borrow-next-2.new.chunks.rest in
+    let eq : m ≡ n + 16 = grind lengths in
+    let prev : 2 * k.loop-chunk.sum2 ≤ bound n = grind lengths in
+    let next : 2 * k.if-eq16.sum2 ≤ bound m = grind (raised n m eq) in
+    grind (lengths, ceiling m)
+
+pub adler32_rust-loop-big_chunk-preserved {𝓁} : adler32_rust-loop-big_chunk-preserved-goal {𝓁}
+adler32_rust-loop-big_chunk-preserved k =
+    let big = k.borrow-next.new.old in
+    let later = big.chunks.rest ++ big.remainder in
+    let done : k.loop-chunk.chunk-iterator.chunks.rest ≡ [] =
+        grind (length-eq-zero_iff k.loop-chunk.chunk-iterator.chunks.rest) in
+    grind (lengths, agree later k.loop-chunk.adler k.loop-chunk.sum2 k.adler-2.result k.sum2-2.result omega omega)

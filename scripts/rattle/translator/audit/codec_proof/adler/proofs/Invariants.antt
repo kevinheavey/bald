@@ -1,0 +1,73 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.adler.crate.given use adler32_rust-given, adler32_len_16-given, adler32_len_64-given
+from Rattle.adler.specs use first, second
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌, ◌%◌, ◌<◌, ◌-◌, ◌/◌
+from native.List use length
+from std.Path use ◌≡◌
+from std.List use ◌++◌, []
+
+-- A remainder has at most 5536 bytes in whole groups of 16. Even
+-- starting with two halves of 65535, the sums after these groups are
+-- at most 1477215 and 4271103375. At most 15 bytes then remain.
+abbrev pub adler32_len_16 {𝓁} : adler32_len_16-given {𝓁, _}
+adler32_len_16 = record {
+  loop-b = λ now.
+    (now.adler + length now.b-iterator * 255 ≤ 1477215 + 15 * 255)
+    × (now.sum2 + length now.b-iterator * 1481295 ≤ 4271103375 + 15 * 1481295)
+    × (first now.adler now.b-iterator ≡ first now.args.adler now.args.buf.now)
+    × (second now.adler now.sum2 now.b-iterator ≡ second now.args.adler now.args.sum2 now.args.buf.now);
+}
+
+abbrev pub adler32_len_64 {𝓁} : adler32_len_64-given {𝓁, _}
+adler32_len_64 = record {
+  loop-chunk = λ now.
+    let it = now.chunk-iterator.old in
+    let pending = it.chunks.rest ++ it.remainder in
+    let k = length now.args.buf.now - length pending in
+    (now.chunk-iterator.new ≡ now.it)
+    × (it.chunks.size ≡ 16)
+    × (length it.chunks.rest % 16 ≡ 0)
+    × (length it.remainder < 16)
+    × (length pending ≤ length now.args.buf.now)
+    × (k % 16 ≡ 0)
+    × (now.adler ≤ 65535 + 255 * k)
+    × (2 * now.sum2 ≤ 131070 + k * (131325 + 255 * k))
+    × (now.sum2 ≤ 4271103375)
+    × (first now.adler pending ≡ first now.args.adler now.args.buf.now)
+    × (second now.adler now.sum2 pending ≡ second now.args.adler now.args.sum2 now.args.buf.now);
+}
+
+-- At each big chunk both residues agree with the specification on
+-- the original input after consuming the pending suffix. The inner
+-- loop bounds the exact sums before reduction after 5552 bytes.
+abbrev pub adler32_rust {𝓁} : adler32_rust-given {𝓁, _}
+adler32_rust = record {
+  loop-big_chunk = λ now.
+    let it = now.big_chunk-iterator.old in
+    let pending = it.chunks.rest ++ it.remainder in
+    (now.big_chunk-iterator.new ≡ now.it)
+    × (it.chunks.size ≡ 5552)
+    × (length it.chunks.rest % 5552 ≡ 0)
+    × (length it.remainder < 5552)
+    × (now.adler < 65536)
+    × (now.sum2 < 65536)
+    × (first now.adler pending % 65521 ≡ first (now.args.adler % 65536) now.args.buf.now % 65521)
+    × (second now.adler now.sum2 pending % 65521 ≡
+       second (now.args.adler % 65536) (now.args.adler / 65536) now.args.buf.now % 65521);
+  loop-chunk = λ now.
+    let it = now.chunk-iterator in
+    let big = now.big_chunk-iterator.old in
+    let later = big.chunks.rest ++ big.remainder in
+    let pending = it.chunks.rest ++ later in
+    let k = 5552 - length it.chunks.rest in
+    (it.chunks.size ≡ 16)
+    × (length it.chunks.rest % 16 ≡ 0)
+    × (length it.chunks.rest ≤ 5552)
+    × (now.adler ≤ 65535 + 255 * k)
+    × (2 * now.sum2 ≤ 131070 + k * (131325 + 255 * k))
+    × (k ≤ 5536 → now.sum2 ≤ 4271103375)
+    × (first now.adler pending % 65521 ≡ first (now.args.adler % 65536) now.args.buf.now % 65521)
+    × (second now.adler now.sum2 pending % 65521 ≡
+       second (now.args.adler % 65536) (now.args.adler / 65536) now.args.buf.now % 65521);
+}

@@ -1,0 +1,10 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub first : ℕ → List ℕ → ℕ
+first a [] = a
+first a (x ∷ xs) = first (a + x) xs
+
+abbrev pub second : ℕ → ℕ → List ℕ → ℕ
+second a b [] = b
+second a b (x ∷ xs) = second (a + x) (b + (a + x)) xs

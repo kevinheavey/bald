@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.scanframe.crate.given use zstd_frame_len-given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.List use length
+
+abbrev pub zstd_frame_len {𝓁} : zstd_frame_len-given {𝓁, _}
+zstd_frame_len = record {
+  loop-header = λ now. length now.rest.now + 6 ≤ length now.stream.now;
+  loop-header-measure = λ now. length now.rest;
+}
