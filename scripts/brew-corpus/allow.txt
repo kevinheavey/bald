@@ -68,3 +68,8 @@ itunes.apple.com
 mise-versions.jdx.dev
 huggingface.co
 us.aws.cdn.hf.co
+# Where x.org, Launchpad, Bitbucket and Savannah send requests for sources on to
+xorg.freedesktop.org
+launchpadlibrarian.net
+bbuseruploads.s3.amazonaws.com
+download-mirror.savannah.gnu.org
