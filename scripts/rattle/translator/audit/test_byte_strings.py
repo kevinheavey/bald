@@ -72,6 +72,11 @@ class ByteAudit(unittest.TestCase):
         self.assertEqual(affected, set(deps) - {"other"})
         self.assertEqual(selected, {"bstr", "lib", "downstream", "user"})
         self.assertEqual(roots, {"downstream", "user"})
+        self.assertEqual(byte_family.request_roots(deps, selected | {"mixed"}), {"downstream", "user", "mixed"})
+        self.assertEqual(byte_family.request_roots(deps, {"bstr", "other", "app"}), {"app"})
+        self.assertRaises(ValueError, byte_family.request_roots, deps, {"missing"})
+        self.assertRaises(ValueError, byte_family.request_roots, dict(deps, app=["missing"]), {"app"})
+        self.assertRaises(ValueError, byte_family.request_roots, dict(deps, app=["app"]), {"app"})
         self.assertRaises(ValueError, byte_family.cohort, deps, {"missing"})
         self.assertRaises(ValueError, byte_family.cohort, dict(deps, orphan=["missing"]), {"other"})
 

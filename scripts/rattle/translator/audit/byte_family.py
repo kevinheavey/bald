@@ -15,18 +15,34 @@ from verified import TARGET, completed, package
 COMPETING = {"fearless_simd", "bald_parallel_write", "zlib_rs", "crc32fast"}
 
 
+def dependency_order(deps):
+    # TopologicalSorter accepts a missing key as a leaf. A capture must
+    # describe that leaf explicitly or our proposed request can omit it.
+    if any(set(items) - deps.keys() for items in deps.values()):
+        raise ValueError("incomplete byte dependency graph")
+    return TopologicalSorter(deps).static_order()
+
+
+def request_roots(deps, targets):
+    """Drop targets already covered by another target's transitive inputs."""
+    if targets - deps.keys():
+        raise ValueError("missing byte request target")
+    covered = set()
+    for name in reversed(tuple(dependency_order(deps))):
+        if name in targets or name in covered:
+            covered.update(deps[name])
+    return targets - covered
+
+
 def cohort(deps, competing):
     if "bstr" not in deps or competing - deps.keys() or "bstr" in competing:
         raise ValueError("missing release blocker")
-    if any(set(items) - deps.keys() for items in deps.values()):
-        raise ValueError("incomplete byte dependency graph")
     causes = {}
-    for name in TopologicalSorter(deps).static_order():
+    for name in dependency_order(deps):
         causes[name] = ({name} & (competing | {"bstr"})).union(*(causes[k] for k in deps[name]))
     affected = {k for k, roots in causes.items() if "bstr" in roots}
     selected = {k for k in affected if causes[k] == {"bstr"}}
-    leaves = selected - set().union(*(deps[k] for k in selected))
-    return affected, selected, leaves
+    return affected, selected, request_roots(deps, selected)
 
 
 def evidence(entries, probes):
@@ -144,7 +160,9 @@ def read_capture(path):
     cohort_stages = {names[n]: visited[names[n]] for n in sorted(selected)}
     direct_stages = {names[n]: visited[names[n]] for n in sorted(direct)}
     stops = {k: sorted(causes[k]) for k in visited if causes.get(k)}
+    combined = request_roots(deps, selected | direct)
     return dict(affected=len(affected), cohort=len(selected), request=sorted(names[n] for n in roots),
+                combined_request=sorted(names[n] for n in combined),
                 excluded_paths=sorted(COMPETING), totals=Counter(cohort_stages.values()), stages=cohort_stages,
                 direct_totals=Counter(direct_stages.values()), direct=direct_stages, blockers=stops)
 
@@ -152,7 +170,13 @@ def read_capture(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
-    parser.add_argument("--roots", action="store_true")
+    requests = parser.add_mutually_exclusive_group()
+    requests.add_argument("--roots", action="store_true", help="request the sole-blocker cohort")
+    requests.add_argument("--combined-roots", action="store_true",
+                          help="request the cohort and all direct importers including overlapping blockers")
     options = parser.parse_args()
     result = read_capture(options.run.resolve(strict=True))
-    print(" ".join(result["request"]) if options.roots else json.dumps(result, indent=2))
+    if options.roots or options.combined_roots:
+        print(" ".join(result["combined_request" if options.combined_roots else "request"]))
+    else:
+        print(json.dumps(result, indent=2))
