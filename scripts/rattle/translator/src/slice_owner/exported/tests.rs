@@ -176,6 +176,68 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
 }
 
 #[test]
+fn project_shared_view_in_nested_test_dependency() -> Result<()> {
+    use std::process::Command;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let helper = r#"pub fn read(x:&[u8])->&wire::Packet { wire::Packet::read(x) }
+    const RESOURCE:&[u8] = include_bytes!("../../resource.bin");"#;
+    fs::write(root.join("resource.bin"), [255, 0])?;
+    fs::write(root.join("Cargo.toml"), "[workspace]\nresolver='3'\nmembers=['reader','fixture','helper','wire']\n")?;
+    let original = package(root, API, &format!("{BUFFER}{INPUT}"), COMPARE)?;
+    for (name, imports, body) in [
+        (
+            "reader",
+            "[dependencies]\nwire={path='../wire'}\n[dev-dependencies]\nfixture={path='../fixture'}",
+            r#"pub fn len(value:&wire::Packet)->usize {value.raw().len()}
+        #[test] fn test() {assert_eq!(len(fixture::read(b"hello")),5)}"#,
+        ),
+        ("fixture", "[dependencies]\nhelper={path='../helper'}", "pub use helper::read;"),
+        ("helper", "[dependencies]\nwire={path='../wire'}", helper),
+        ("wire", "", ""),
+    ] {
+        let dir = root.join(name);
+        if name == "wire" {
+            fs::create_dir(&dir)?;
+            crate::emit::copy(&original.src, &dir.join("src"))?;
+        } else {
+            fs::create_dir_all(dir.join("src"))?;
+            fs::write(dir.join("src/lib.rs"), body)?;
+        }
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n{imports}\n"),
+        )?;
+    }
+    ensure!(Command::new("cargo").current_dir(root).args(["generate-lockfile", "--offline"]).status()?.success());
+    let mut g = graph::load(root, &["reader".into()], false, &["--release".into()])?;
+    let needed = graph::closure(&g, &["reader".into()])?;
+    g.retain(|id, _| needed.contains(id));
+    assert_eq!(g["reader"].deps, BTreeSet::from(["wire".into()]));
+    let r = Resolver::new(&g)?;
+    ensure!(r.supply_tests("reader", &g["reader"])?);
+    let (label, _) = crate::emit::generate(root, "wire", &g["wire"], &BTreeMap::new(), &r)?;
+    let labels = BTreeMap::from([("wire".into(), label)]);
+    let (_, edits) = crate::emit::generate(root, "reader", &g["reader"], &labels, &r)?;
+    let edit = edits.iter().find(|e| e["rule"] == "borrowed byte string consumers").context("no view consumer")?;
+    let helpers = &edit["details"]["test_helpers"];
+    assert_eq!(helpers.as_object().unwrap().len(), 1);
+    assert_eq!(helpers["helper"]["files"][0]["file"], "lib.rs");
+    assert_ne!(helpers["helper"]["original"], helpers["helper"]["after"]);
+    assert_eq!(fs::read_to_string(root.join("helper/src/lib.rs"))?, helper);
+    // The original metadata must remain usable after the overlay.
+    r.check_lints("reader", &g["reader"], &g["reader"].src, true)?;
+    let err = r
+        .byte_test_helpers("reader", &g["reader"], &g["reader"].src, |src, _, _| {
+            fs::write(src.join("lib.rs"), "")?;
+            Ok(vec![])
+        })
+        .unwrap_err();
+    ensure!(err.to_string().contains("unrecorded test helper changes"), "{err:#}");
+    Ok(())
+}
+
+#[test]
 fn refuse_borrowed_or_partial_cow_match() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let file = tmp.path().join("lib.rs");

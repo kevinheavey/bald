@@ -7,6 +7,7 @@ use crate::{emit, reports::digest_bytes, resolve::configure_cargo};
 use std::{cell::RefCell, fs, rc::Rc};
 
 mod generated;
+mod projections;
 
 pub(super) struct Helper {
     package: Package,
@@ -18,6 +19,7 @@ pub(super) struct Helper {
     source: String,
     manifest: String,
     generated: Option<generated::Inputs>,
+    projections: RefCell<BTreeMap<PathBuf, projections::Source>>,
     folder: Rc<tempfile::TempDir>,
     built: RefCell<BTreeMap<PathBuf, String>>,
 }
@@ -59,6 +61,9 @@ impl Helper {
         if let Some(inputs) = &self.generated {
             ensure!(inputs.matches(&self.package), "changed shared helper build inputs for {}", self.id);
         }
+        for source in self.projections.borrow().values() {
+            source.verify()?;
+        }
         for child in self.children.values() {
             child.verify()?;
         }
@@ -82,6 +87,40 @@ impl Helper {
     }
 
     pub fn metadata(&self, client: &Command, dirs: &BTreeSet<PathBuf>) -> Result<PathBuf> {
+        let sources = self.projections.borrow();
+        let mut source = None;
+        let mut args = client.get_args();
+        while let Some(arg) = args.next() {
+            if arg == "-L"
+                && let Some(path) = args.next().and_then(|s| s.to_str()?.strip_prefix("dependency="))
+                && let Some(projection) = sources.get(Path::new(path))
+            {
+                ensure!(source.is_none(), "ambiguous projection for test dependency {}", self.id);
+                projection.verify()?;
+                source = Some(projection);
+            }
+        }
+        let (src, stamp) = source.map_or((&self.package.src, &self.source), |s| (&s.package.src, &s.hash));
+        let mut cmd = Command::new("rustc");
+        let key = self.command(client, dirs, &mut cmd)?;
+        let key = digest_bytes(&serde_json::to_vec(&(key, stamp))?);
+        let dest = self.folder.path().join(format!("lib{}-{key}.rmeta", self.id));
+        if self.built.borrow().contains_key(&dest) {
+            return Ok(dest);
+        }
+        let out = cmd.arg(src.join("lib.rs")).arg("--emit=metadata").arg("-o").arg(&dest).output()?;
+        ensure!(
+            out.status.success(),
+            "recompiling shared helper {}: {}",
+            self.id,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        self.built.borrow_mut().insert(dest.clone(), digest(&dest)?);
+        self.verify()?;
+        Ok(dest)
+    }
+
+    fn command(&self, client: &Command, dirs: &BTreeSet<PathBuf>, cmd: &mut Command) -> Result<String> {
         let mut externs = self.private.clone();
         let mut search = Vec::new();
         let mut args = client.get_args();
@@ -122,29 +161,19 @@ impl Helper {
         );
         let keys = externs.iter().map(|(name, path)| Ok((name, digest(path)?))).collect::<Result<BTreeMap<_, _>>>()?;
         let key = digest_bytes(&serde_json::to_vec(&keys)?);
-        let dest = self.folder.path().join(format!("lib{}-{key}.rmeta", self.id));
-        if self.built.borrow().contains_key(&dest) {
-            return Ok(dest);
-        }
-        let mut cmd = Command::new("rustc");
-        configure_cargo(&mut cmd, &self.package);
-        cmd.env("RUSTC_BOOTSTRAP", "1")
-            .args([
-                "--edition",
-                &self.package.edition,
-                "--target",
-                TARGET,
-                "--crate-name",
-                &self.id,
-                "--crate-type=lib",
-                "--emit=metadata",
-                "--cap-lints=allow",
-                "-Zalways-encode-mir=yes",
-                "-Zmir-opt-level=0",
-            ])
-            .arg(self.package.src.join("lib.rs"))
-            .arg("-o")
-            .arg(&dest);
+        configure_cargo(cmd, &self.package);
+        cmd.env("RUSTC_BOOTSTRAP", "1").args([
+            "--edition",
+            &self.package.edition,
+            "--target",
+            TARGET,
+            "--crate-name",
+            &self.id,
+            "--crate-type=lib",
+            "--cap-lints=allow",
+            "-Zalways-encode-mir=yes",
+            "-Zmir-opt-level=0",
+        ]);
         for (alias, file) in &externs {
             cmd.arg("--extern").arg(format!("{alias}={}", file.display()));
         }
@@ -154,16 +183,7 @@ impl Helper {
         for dir in dirs {
             cmd.arg("-L").arg(format!("dependency={}", dir.display()));
         }
-        let out = cmd.output()?;
-        ensure!(
-            out.status.success(),
-            "recompiling shared helper {}: {}",
-            self.id,
-            String::from_utf8_lossy(&out.stderr)
-        );
-        self.built.borrow_mut().insert(dest.clone(), digest(&dest)?);
-        self.verify()?;
-        Ok(dest)
+        Ok(key)
     }
 }
 
@@ -303,6 +323,7 @@ impl<'a> Builder<'a> {
                 ("CARGO_CRATE_NAME".into(), id.clone()),
                 ("CARGO_MANIFEST_DIR".into(), manifest.to_str().context("non-UTF8 manifest")?.into()),
             ]),
+            resource_root: Some(text(&meta["workspace_root"])?.into()),
             src,
             ..Default::default()
         };
@@ -318,6 +339,7 @@ impl<'a> Builder<'a> {
             source,
             manifest,
             generated,
+            projections: RefCell::default(),
             folder: self.folder.clone(),
             built: RefCell::default(),
         }))

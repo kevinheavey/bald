@@ -73,14 +73,21 @@ pub(crate) fn apply(
     } else {
         return Ok(None);
     };
+    let name = family.family.split_once("::").context("invalid byte provider")?.0;
+    let test_helpers = r.byte_test_helpers(id, p, src, |path, imports, rows| {
+        let mut plan = Plan::with_inputs(family.shared_inputs.clone());
+        plan.add(path, rows, &family.family, family.query_key.as_deref())?;
+        let alias = imports.iter().find_map(|(k, v)| (v == name).then_some(k.as_str()));
+        plan.rewrite(path, &family.family, alias)
+    })?;
     let dispatch = r.check_overlay(Layer::ByteStrings, id, p, src, &scope)?;
     if let (Some(before), slices) = previous {
         before.recheck_slices(p, src, &dispatch, slices)?;
     }
     let report = json!({"family":family.family,"query_key":family.query_key,"shared_inputs":family.shared_inputs,
-        "local":local.is_some(),"files":files,"missing_test_dependencies":scope.missing});
+        "local":local.is_some(),"files":files,"test_helpers":test_helpers,"missing_test_dependencies":scope.missing});
     crate::save_json(&src.parent().context("missing byte consumer stage")?.join(MANIFEST), &report)?;
-    if files.is_empty() {
+    if files.is_empty() && test_helpers.is_empty() {
         return Ok(None);
     }
     Ok(Some(json!({"rule":"borrowed byte string consumers","classification":"experimental","details":report,

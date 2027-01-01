@@ -202,12 +202,15 @@ def inputs(path, reference, cases):
         if name != "bstr" and "bstr" in closure(entries, [name]):
             folder = package(entry["label"], name)
             marker = json.loads((folder / "byte_strings.json").read_bytes())
+            helpers = marker.get("test_helpers", {})
             changes = [e["details"] for e in entry["transformations"] if e.get("rule") == "borrowed byte string consumers"]
             if (marker["local"] or marker["family"] != "bstr::bstr::BStr"
                     or marker["query_key"] != "bstr::bstring::BString"
-                    or changes != ([marker] if marker["files"] else [])):
+                    or any(not m["files"] or m["original"] == m["after"] for m in helpers.values())
+                    or changes != ([marker] if marker["files"] or helpers else [])):
                 raise ValueError(f"inconsistent byte client metadata for {name}")
-            clients[name] = dict(files=len(marker["files"]), missing_tests=marker["missing_test_dependencies"])
+            clients[name] = dict(files=len(marker["files"]), projected_test_dependencies=sorted(helpers),
+                                 missing_tests=marker["missing_test_dependencies"])
         if name == "memchr":
             _, _, feature = cpu.checked_unit(manifest, read, entry, unit)
             native["memchr"] = memchr_release.check_edits(entry, read, feature)

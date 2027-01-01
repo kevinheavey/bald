@@ -1381,6 +1381,29 @@ impl<'a> Resolver<'a> {
         checked(&mut self.staged_command(id, p, src, test, probe)?)
     }
 
+    pub(crate) fn byte_test_helpers(
+        &self,
+        id: &str,
+        p: &Package,
+        src: &Path,
+        mut rewrite: impl FnMut(&Path, &std::collections::BTreeMap<String, String>, &str) -> Result<Vec<serde_json::Value>>,
+    ) -> Result<std::collections::BTreeMap<String, serde_json::Value>> {
+        let tests = self.replay.unwrap_or(&self.tests).borrow();
+        let Some(inputs) = tests.get(&p.src) else { return Ok(Default::default()) };
+        inputs.verify(p)?;
+        self.original_metadata(id, p)?;
+        let dir = self.dir.path();
+        let client = self.overlay(&dir.join("records"), id, p, src, None)(Command::new("rustc"), false)?;
+        let probe = || {
+            let mut cmd = self.driver()?;
+            cmd.args(["--bald-byte-strings", "client", "--sysroot"]).arg(&self.sysroot);
+            Ok(cmd)
+        };
+        inputs.project_helpers(&dir.join("byte_strings"), &client, probe, |helper, imports, mut cmd| {
+            rewrite(helper, imports, &checked(&mut cmd)?)
+        })
+    }
+
     pub fn slice_owner(&self, id: &str, p: &Package, src: &Path, test: bool, target: &str) -> Result<String> {
         let mut probe = self.driver()?;
         probe.args(["--bald-slice-owner", target, "--sysroot"]).arg(&self.sysroot);
