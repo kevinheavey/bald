@@ -163,8 +163,10 @@ fn reject_incorrect_offsets() -> Result<()> {
     let proof = fs::read_to_string(root.join(label.trim_start_matches("//")).join("proofs/ByteBounds.antt"))?;
     for (from, to, goal) in [
         ("err.valid_up_to += backup;", "err.valid_up_to += backup + 1;", "find_valid_up_to-returns"),
+        ("rejected_at.saturating_add(1)", "rejected_at.saturating_add(2)", "find_valid_up_to-returns"),
         ("valid_up_to = i + 1;", "valid_up_to = i + 2;", "slow-loop-i-preserved"),
         ("1usize.max(i - valid_up_to)", "2usize.max(i - valid_up_to)", "slow-returns-then-state-eq0-clause-accurate"),
+        ("error_len: None", "error_len: Some(1)", "slow-returns-clause-accurate"),
         ("0b1100_0000) !=", "0b0100_0000) !=", "is_leading_or_invalid_utf8_byte-returns"),
     ] {
         let log = reject_edit(&root, &label, "src/utf8/rattle_byte_machine.rt", from, to)?;

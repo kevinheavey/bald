@@ -58,10 +58,12 @@ fn selected_validator() -> Result<()> {
     ensure!(plan.language.is_some(), "missing validation contracts");
     let module = plan.module("octets", true)?;
     assert_eq!(module.matches("ensures { elim result [ Ok _ ↦ IsUtf8").count(), 3);
-    assert_eq!(module.matches("IsError slice.now e.valid_up_to e.error_len").count(), 1);
+    assert_eq!(module.matches("IsError slice.now e.valid_up_to e.error_len").count(), 3);
+    assert!(module.contains("IsError (take (rejected_at + 1) slice.now) result.valid_up_to result.error_len"));
+    assert!(module.contains("slice.len().min(rejected_at.saturating_add(1))"));
     assert!(module.contains("Some(1usize.max(i - valid_up_to))"));
     assert_eq!(module.matches(".get_unchecked(").count(), 2);
-    assert!(module.contains("Cuts slice.now rejected_at → ValidTo slice.now result.valid_up_to"));
+    assert!(module.contains("Cuts slice.now rejected_at → IsError (take (rejected_at + 1) slice.now)"));
     assert!(module.contains("ascii::first_non_ascii_byte(&slice[i..])"));
     let path = p.src.join("utf8.rs");
     let text = fs::read_to_string(&path)?;

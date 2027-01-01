@@ -99,11 +99,13 @@ impl Validation {
     pub fn emit(&self, out: &mut String, id: &str, n: &Names, contracts: bool) -> Result<()> {
         if contracts {
             out.push_str("ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };\n");
+            out.push_str("ghost { from native.List use take };\n");
+            out.push_str("ghost { from Prim.Native.Nat use ◌+◌ };\n");
             out.push_str("ghost { from Rattle.core.specs.Text.Utf8Error use IsError };\n");
             out.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use Cuts, ValidTo }};\n"));
             out.push_str("ghost { from std.Logic use ◌⊎◌ };\n");
         }
-        out.push_str(&format!("use super::{{{}, {}}};\n", n["error"], n["comparison"]));
+        out.push_str(&format!("use super::{};\n", n["error"]));
         if n.get("source") != n.get("scanner") {
             out.push_str(&format!("use super::{};\n", n["scanner"]));
         }
@@ -120,8 +122,13 @@ impl Validation {
             let (xs, pos, valid) = (&n["bytes"], &n["rejected"], &n["valid"]);
             let check =
                 format!("ensures {{ elim result [ Ok _ ↦ IsUtf8 {xs}.now | Err e ↦ ValidTo {xs}.now e.{valid} ] }} ");
-            let recover = format!("ensures {{ Cuts {xs}.now {pos} → ValidTo {xs}.now result.{valid} }} ");
             let invalid = &n["invalid"];
+            // A standalone recovery call sees only the prefix ending at
+            // the fault. The fast loop separately proves stability when
+            // passing the position of an actual rejecting transition.
+            let recover = format!(
+                "ensures {{ Cuts {xs}.now {pos} → IsError (take ({pos} + 1) {xs}.now) result.{valid} result.{invalid} }} "
+            );
             let accurate = format!(
                 "{check}ensures accurate {{ elim result [ Ok _ ↦ ⊤ | Err e ↦ IsError {xs}.now e.{valid} e.{invalid} ] }} "
             );
@@ -130,13 +137,7 @@ impl Validation {
                 _ => None,
             });
             for f in inner.chain(std::iter::once(&outer)) {
-                let clause = if f.sig.ident == n["recover"] {
-                    &recover
-                } else if f.sig.ident == n["slow"] {
-                    &accurate
-                } else {
-                    &check
-                };
+                let clause = if f.sig.ident == n["recover"] { &recover } else { &accurate };
                 rust.insert_str(f.block.brace_token.span.open().byte_range().start, clause);
             }
         }

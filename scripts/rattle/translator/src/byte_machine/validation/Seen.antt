@@ -25,4 +25,4 @@ abbrev pub Cuts : List ℕ → ℕ → Type 0
 Cuts xs n = (i b : ℕ) → i < n → get_elem? xs i ≡ some b → (b < 128) ⊎ (192 ≤ b) → IsUtf8 (take i xs)
 
 abbrev pub Advanced : List ℕ → ℕ → ℕ → Type 0
-Advanced xs s n = (s ≤ @max@) × (n ≤ length xs) × Seen (take n xs) s × Cuts xs n
+Advanced xs s n = (s ≤ @max@) × (n ≤ length xs) × (seen : Seen (take n xs) s) × Cuts xs n × Band s seen.1

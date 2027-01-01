@@ -5,6 +5,7 @@ use super::{super::render::MODULE, Names};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Range,
     path::Path,
 };
 use syn::{Expr, ExprCall, ExprPath, Item, ItemFn, Stmt, spanned::Spanned, visit::Visit};
@@ -27,6 +28,7 @@ struct Calls {
     functions: Vec<(usize, String)>,
     constants: Vec<(usize, String)>,
     maxima: Vec<(usize, usize)>,
+    minima: Vec<(usize, Range<usize>, usize)>,
 }
 
 impl<'a> Visit<'a> for Calls {
@@ -37,14 +39,20 @@ impl<'a> Visit<'a> for Calls {
             self.functions.push((p.span().byte_range().start, part.ident.to_string()));
             if part.ident == "max" && e.args.len() == 2 {
                 self.maxima.push((p.span().byte_range().start, e.args[1].span().byte_range().start));
+            } else if part.ident == "min" && e.args.len() == 2 {
+                self.minima.push((
+                    p.span().byte_range().start,
+                    e.args[0].span().byte_range(),
+                    e.args[1].span().byte_range().start,
+                ));
             }
         }
         syn::visit::visit_expr_call(self, e);
     }
 
     fn visit_expr_method_call(&mut self, e: &'a syn::ExprMethodCall) {
-        if e.method == "max" {
-            self.functions.push((e.method.span().byte_range().start, "max".to_owned()));
+        if e.method == "max" || e.method == "min" {
+            self.functions.push((e.method.span().byte_range().start, e.method.to_string()));
         }
         syn::visit::visit_expr_method_call(self, e);
     }
@@ -61,7 +69,13 @@ pub(super) fn project(mut rust: String) -> Result<String> {
     let mut sites = Calls::default();
     sites.visit_item_fn(&syn::parse_str(&rust)?);
     let [at] = sites.maxima.as_slice() else { anyhow::bail!("ambiguous error length") };
+    let [(start, first, end)] = sites.minima.as_slice() else { anyhow::bail!("ambiguous recovery limit") };
+    // Recovery precedes slow validation. Make the edits back to front
+    // and retain both arguments in their original evaluation order.
+    ensure!(*end < at.0 && !rust[*start..*end].contains('/'), "unsupported recovery limit");
     super::super::reader::width_method(&mut rust, at.0, at.1)?;
+    let method = format!("{}.min(", &rust[first.clone()]);
+    rust.replace_range(*start..*end, &method);
     Ok(rust)
 }
 
@@ -130,8 +144,10 @@ impl Stage<'_> {
             let member = at(self.file, &f.sig.ident);
             let mut sites = Calls::default();
             sites.visit_block(&f.block);
-            let widths = sites.functions.iter().filter(|(_, f)| f == "max").count();
-            ensure!(widths == usize::from(key == "slow"), "unexpected validator width calculation");
+            for (operation, routine) in [("max", "slow"), ("min", "recover")] {
+                let count = sites.functions.iter().filter(|(_, f)| f == operation).count();
+                ensure!(count == usize::from(key == routine), "unexpected validator comparison");
+            }
             for (pos, name) in sites.functions {
                 if matches!(name.as_str(), "Ok" | "Err" | "Some") {
                     continue;
@@ -146,10 +162,9 @@ impl Stage<'_> {
                 }
                 let (target, path) = if name == names["boundary"] {
                     (at(self.file, &boundary.sig.ident), format!("{scope}{name}"))
-                } else if name == "max" && projected {
-                    ("-".to_owned(), "core::cmp::Ord::max::<usize>".to_owned())
                 } else if matches!(name.as_str(), "min" | "max") {
-                    ("-".to_owned(), format!("core::cmp::{name}::<usize>"))
+                    let prefix = if projected { "Ord::" } else { "" };
+                    ("-".to_owned(), format!("core::cmp::{prefix}{name}::<usize>"))
                 } else {
                     let local = nested.get(&name).context("nonlocal validator call")?;
                     (at(self.file, &local.sig.ident), format!("{scope}{}::{name}", names["validator"]))

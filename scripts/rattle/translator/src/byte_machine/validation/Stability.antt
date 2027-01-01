@@ -1,0 +1,100 @@
+-- Reattach a known initial sequence of complete scalars. The reported
+-- offset moves by precisely its length. The error suffix is identical.
+pub prepend : (ys : List ℕ) (i n : ℕ) (fault : Option ℕ)
+    → IsUtf8 (take i ys) → IsError (drop i ys) n fault → IsError ys (n + i) fault
+prepend ys i n fault before err =
+    let rest = drop i ys in
+    let shift : n + i ≡ i + n = omega in
+    let offset : n + i < length ys = omega only (err.0, length-drop i ys) in
+    let placed : take i ys ++ take n rest ≡ take (n + i) ys =
+        sym (take-add i n ys) ∙ ap (λ k. take k ys) (sym shift) in
+    let valid = subst IsUtf8 placed (utf8_append before err.1.1) in
+    let blocked : (m : ℕ) → n + i < m → m ≤ length ys → ¬ (IsUtf8 (take m ys)) =
+      λ m longer inside ok.
+        let piece = take (m - i) rest in
+        let sum : m ≡ i + (m - i) = omega only longer in
+        let parts : take m ys ≡ encode_all before.0 ++ piece =
+            ap (λ k. take k ys) sum ∙ take-add i (m - i) ys ∙ ap (λ a. a ++ piece) before.2 in
+        err.1.2 (m - i) (omega only longer) (omega only (inside, length-drop i ys))
+            (cancel before.0 piece before.1 (subst IsUtf8 parts ok)) in
+    let suffix : drop n rest ≡ drop (n + i) ys =
+        drop-drop n i ys ∙ ap (λ k. drop k ys) (sym shift) in
+    (offset, (omega only offset, valid, blocked), subst (λ bs. IsErrorLen bs fault) suffix err.2)
+
+-- The first fault is unique, including whether more input is needed.
+least_fault : (rest : List ℕ) (n m : ℕ) → IsErrorLen rest (some n) → IsErrorLen rest (some m) → m ≤ n
+least_fault rest n m a b =
+    let order : (m ≤ n) ⊎ (n + 1 ≤ m) = omega in
+    elim order [
+      | inl fits ↦ fits
+      | inr longer ↦ elim b.2 [
+          | inl one ↦ absurd (omega only (longer, one, a.0))
+          | inr prefix ↦
+              let small : take (n + 1) (take m rest) ≡ take (n + 1) rest =
+                  take-take (n + 1) m rest ∙ ap (λ k. take k rest) (min-eq_left longer) in
+              absurd (a.3 (subst BeginsCharacter small (shorten (n + 1) prefix)))
+        ]
+    ]
+
+same_len : (rest : List ℕ) (a b : Option ℕ) → IsErrorLen rest a → IsErrorLen rest b → a ≡ b
+same_len _ none none _ _ = refl
+same_len rest (some n) none a b = absurd (a.3 (shorten (n + 1) b))
+same_len rest none (some m) a b = absurd (b.3 (shorten (m + 1) a))
+same_len rest (some n) (some m) a b =
+    ap some (omega only (least_fault rest n m a b, least_fault rest m n b a))
+
+unique : (xs : List ℕ) (i j : ℕ) (a b : Option ℕ)
+    → IsError xs i a → IsError xs j b → (i ≡ j) × (a ≡ b)
+unique xs i j a b left right =
+    let paths : (i < j) ⊎ (j < i) ⊎ (i ≡ j) = omega in
+    let eq : i ≡ j = elim paths [
+      | inl earlier ↦ absurd (left.1.2 j earlier right.1.0 right.1.1)
+      | inr w ↦ elim w [
+          | inl later ↦ absurd (right.1.2 i later left.1.0 left.1.1)
+          | inr same ↦ same
+        ]
+    ] in
+    (eq, same_len (drop j xs) a b (subst (λ k. IsErrorLen (drop k xs) a) eq left.2) right.2)
+
+pub carry {𝓁} : {xs : List ℕ} {s : ℕ} (b k t : ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → (prev : Seen xs s) → t ≢ @reject@ → (next : Seen (xs ++ [ b ]) t) × Band t next.1
+carry {xs} {s} b k t small class target seen valid =
+    let rule = gated {𝓁} b k t small class target seen in
+    let next = track {𝓁} b k t small class target seen valid in
+    (next.0, λ waiting.
+       subst (Band t) (sym (next.1 waiting).1) (move_band {b = b} seen.6 rule valid) waiting)
+
+known_prefix : {front : List ℕ} {s : ℕ} (seen : Seen front s)
+    → (tail : List ℕ) → ValidTo (front ++ tail) (length seen.0)
+known_prefix {front} {s} seen tail =
+    let n = length seen.0 in
+    let whole = ap (λ xs. xs ++ tail) seen.4 ∙ append_assoc seen.0 seen.1 tail in
+    let at : take n (front ++ tail) ≡ seen.0 =
+        ap (take n) whole ∙ take_left seen.0 (seen.1 ++ tail) in
+    (omega only (ap length whole, length-append seen.0 (seen.1 ++ tail)), subst IsUtf8 (sym at) seen.3)
+
+-- Recovery inspects at most the bytes through the rejected transition.
+-- Prove the same error for that prefix and for the entire input, then
+-- identify the actual fields returned by recovery by uniqueness.
+pub stable {𝓁} : {front : List ℕ} {s : ℕ} (b k t : ℕ) (later : List ℕ)
+    → b < 256
+    → get_elem? (private.@prefix@@classes@-value {𝓁}) b ≡ some k
+    → get_elem? (private.@prefix@@table@-value {𝓁}).now (s + k) ≡ some t
+    → (seen : Seen front s) → Band s seen.1 → t ≡ @reject@
+    → (i : ℕ) (a : Option ℕ) → IsError (front ++ [ b ]) i a → IsError (front ++ (b ∷ later)) i a
+stable {front} {s} b k t later small class target seen band bad i a found =
+    let n = length seen.0 in
+    let gap = length seen.1 in
+    let len = cond (eqb gap 0) 1 gap in
+    let pos : 1 ≤ len = grind_qf only gap in
+    let low : gap ≤ len = grind_qf only gap in
+    let size : (len ≡ 1) ⊎ (len ≡ gap) = grind_qf only gap in
+    let both = λ (tail : List ℕ).
+        mismatch {𝓁} b k t tail small class target (known_prefix seen (b ∷ tail))
+          seen refl band refl bad len pos low size in
+    let same = unique (front ++ [ b ]) n i (some len) a (both []) found in
+    subst (λ m. IsError (front ++ (b ∷ later)) m a) same.0
+        (subst (IsError (front ++ (b ∷ later)) n) same.1 (both later))

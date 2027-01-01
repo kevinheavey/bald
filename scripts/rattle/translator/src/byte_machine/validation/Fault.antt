@@ -9,12 +9,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod ByteFault ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Text.Utf8 use
-    HasBytes, first_once, first_out, spelled_out, utf8_after
+    utf8_append, HasBytes, first_once, first_out, spelled_out, utf8_after
 from Rattle.core.specs.Text.Str use highest_after, lowest_after
 from Rattle.core.specs.Text.Utf8Error use BeginsCharacter, IsErrorLen, IsError, IsLongestValid
 from Rattle.core.specs.Text.Utf8 use AreScalars, IsScalar, HasNo, IsFirst, IsUtf8, byte_at, encode, encode_all
 from native.Bool use eqb, ltb, leb
-from native.List use drop, length, lengths, take, take-add, take-append-drop, take-take, take_left,
+from native.Nat use min-eq_left
+from native.List use drop, drop-drop, length-drop, length, lengths, take, take-add, take-append-drop, take-take, take_left,
     take-append_of_le, take_of_length-le, length-append, length-take_of_le, drop_left
 from std.Bool use cond, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
