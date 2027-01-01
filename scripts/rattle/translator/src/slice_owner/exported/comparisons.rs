@@ -3,12 +3,86 @@
 //! helper calls, extra items or independent arms are outside this rule.
 use super::{Changes, Family, File, Items, part, tokens};
 use anyhow::{Context, Result, bail, ensure};
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Range,
     path::Path,
 };
-use syn::{Token, Type, parse::Parser, punctuated::Punctuated, spanned::Spanned};
+use syn::{Expr, ImplItem, Stmt, Token, Type, parse::Parser, punctuated::Punctuated, spanned::Spanned};
+
+// Rattle cannot instantiate the trait's Self and Rhs with bare [u8].
+// Borrow both *slice references*. Core forwards comparisons of shared
+// references to their referents without copying or evaluating either
+// operand again. Require &[u8] before as well as after adjustments.
+fn references(call: &syn::ExprCall, edits: &mut Changes) -> Result<()> {
+    ensure!(call.args.len() == 2, "non-binary byte comparison");
+    for arg in &call.args {
+        let offset = arg.span().byte_range().start;
+        edits.0.push((offset..offset, "&".into()));
+    }
+    Ok(())
+}
+
+pub(super) fn direct(item: &syn::ItemImpl, targets: &str, edits: &mut Changes) -> Result<()> {
+    let [ImplItem::Fn(method)] = item.items.as_slice() else { return Ok(()) };
+    let [Stmt::Expr(Expr::Call(call), None)] = method.block.stmts.as_slice() else { return Ok(()) };
+    let Expr::Path(p) = &*call.func else { return Ok(()) };
+    if p.qself.is_none()
+        && p.path.segments.iter().all(|s| s.arguments.is_none())
+        && matches!(
+            targets.split(',').next(),
+            Some("core::cmp::PartialEq::eq<[u8]>" | "core::cmp::PartialOrd::partial_cmp<[u8]>")
+        )
+    {
+        references(call, edits)?;
+    }
+    Ok(())
+}
+
+fn blocks(tokens: TokenStream) -> impl Iterator<Item = Group> {
+    tokens.into_iter().filter_map(|token| match token {
+        TokenTree::Group(g) if g.delimiter() == Delimiter::Brace => Some(g),
+        _ => None,
+    })
+}
+
+// Keep the original arm for any unchecked use of the macro, including
+// an invocation in another module. The private arm is a copy of its
+// checked tokens with only the two calls and the Cow loans edited.
+const MARKER: &str = "@__bald_bytes ";
+
+fn specialize(text: &str, def: &syn::ItemMacro, cow: bool, outer: &mut Changes) -> Result<()> {
+    let body = def.mac.tokens.clone();
+    let Some(TokenTree::Group(args)) = body.clone().into_iter().next() else { bail!("missing comparison matcher") };
+    let start = args.span_open().byte_range().start;
+    let marker = args.span_open().byte_range().end;
+    let end = def.mac.delimiter.span().close().byte_range().start;
+    let mut edits = Changes::default();
+    edits.0.push((marker..marker, MARKER.into()));
+    let mut count = 0;
+    for block in blocks(body).flat_map(|arm| blocks(arm.stream())).flat_map(|imp| blocks(imp.stream())) {
+        let method: syn::Block = syn::parse2(TokenTree::Group(block).into())?;
+        let [Stmt::Local(binding), Stmt::Expr(Expr::Call(call), None)] = method.stmts.as_slice() else {
+            bail!("unexpected comparison body")
+        };
+        references(call, &mut edits)?;
+        if cow {
+            // Keep the intermediate reference alive through the comparison.
+            // Preserve Deref and the original AsRef target, including for str.
+            let init = binding.init.as_ref().context("missing comparison projection")?;
+            let Expr::MethodCall(project) = &*init.expr else { bail!("missing comparison AsRef") };
+            let pos = binding.span().byte_range().start;
+            let loan = part(text, &*project.receiver);
+            edits.0.push((pos..pos, format!("let __bald_loan = {loan}; ")));
+            edits.set(&*project.receiver, "__bald_loan");
+        }
+        count += 1;
+    }
+    ensure!(count == 2, "expected two byte comparison methods");
+    outer.0.push((start..start, edits.render(text, start..end)?));
+    Ok(())
+}
 
 fn delegation(def: &syn::ItemMacro, order: bool, array: bool, cow: bool, access: &str) -> Result<()> {
     let (tr, method, out) =
@@ -110,6 +184,7 @@ pub(super) fn apply(
 ) -> Result<(usize, BTreeSet<String>)> {
     let mut seen = BTreeMap::new();
     let mut owners = BTreeMap::new();
+    let mut specialized = BTreeSet::new();
     let mut count = 0;
     for (start, rows) in &sites.macros {
         let Some(item) = items.macros.get(start) else {
@@ -156,6 +231,9 @@ pub(super) fn apply(
         let array = matches!(&args[1], Type::Array(_))
             || matches!(&args[1],Type::Reference(r) if matches!(&*r.elem,Type::Array(_)));
         delegation(def, tr == "core::cmp::PartialOrd", array, cow, f.access)?;
+        if specialized.insert(site.clone()) {
+            specialize(text, def, cow, edits)?;
+        }
         // Vector owners keep their nominal type. A direct call
         // with a bare RHS can use a borrowed RHS only if the same macro
         // provided both impls in both directions for this owner.
@@ -188,6 +266,8 @@ pub(super) fn apply(
                 continue;
             }
             let mut one = Changes::default();
+            let marker = item.mac.delimiter.span().open().byte_range().end;
+            one.0.push((marker..marker, MARKER.into()));
             if left != a {
                 one.set(&args[0], a);
             }
@@ -202,4 +282,30 @@ pub(super) fn apply(
     }
     let supported = owners.into_iter().filter_map(|(key, (_, pair))| (pair == [true; 2]).then_some(key)).collect();
     Ok((count, supported))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn require_exact_slice_arguments_and_an_inferred_self_type() -> Result<()> {
+        let source = "impl PartialEq for Data {
+            fn eq(&self, other:&Self)->bool { PartialEq::eq(self.raw(), other.raw()) }
+        }";
+        let render = |s: &str, targets: &str| -> Result<String> {
+            let item = syn::parse_str(s)?;
+            let mut edits = Changes::default();
+            direct(&item, targets, &mut edits)?;
+            edits.render(s, 0..s.len())
+        };
+        let checked = "core::cmp::PartialEq::eq<[u8]>,Data::raw,Data::raw";
+        assert!(render(source, checked)?.contains("PartialEq::eq(&self.raw(), &other.raw())"));
+        for other in ["core::cmp::PartialEq::eq,Data::raw,Data::raw", "other::PartialEq::eq<[u8]>"] {
+            assert_eq!(render(source, other)?, source);
+        }
+        let explicit = source.replace("PartialEq::eq", "<[u8] as PartialEq>::eq");
+        assert_eq!(render(&explicit, checked)?, explicit);
+        Ok(())
+    }
 }

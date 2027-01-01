@@ -1305,8 +1305,9 @@ impl<'tcx> intravisit::Visitor<'tcx> for Delegation<'tcx> {
                 && matches!(name.as_str(), "core::cmp::PartialEq::eq" | "core::cmp::PartialOrd::partial_cmp")
                 && args.len() == 2
                 && args.iter().all(|a| {
-                    matches!(*self.ck.expr_ty_adjusted(a).kind(),
-                    ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8))
+                    self.ck.expr_ty(a) == self.ck.expr_ty_adjusted(a)
+                        && matches!(*self.ck.expr_ty(a).kind(),
+                            ty::Ref(_, t, hir::Mutability::Not) if t == ty::Ty::new_slice(tcx,tcx.types.u8))
                 })
             {
                 name.push_str("<[u8]>");
@@ -1595,9 +1596,12 @@ impl Callbacks for Inspect {
                     uses_cow |= role == "required";
                     println!("cow_op\t{role}\t{}\t{}", location(tcx, span), delegation(tcx, imp));
                 }
-                // A comparison on the owner may have no view in its
-                // signature. Keep the entire macro expansion inventory.
-                if related || (span.from_expansion() && !tcx.is_automatically_derived(imp)) {
+                // Even direct owner comparisons can delegate to a
+                // comparison on bare slices without mentioning the view.
+                let direct_owner = !span.from_expansion()
+                    && matches!(tr.self_ty().kind(), ty::Adt(d, _) if Some(d.did()) == owner)
+                    && matches!(path(tcx, tr.def_id).as_str(), "core::cmp::PartialEq" | "core::cmp::PartialOrd");
+                if related || direct_owner || (span.from_expansion() && !tcx.is_automatically_derived(imp)) {
                     println!(
                         "trait\t{}\t{}\t{}\t{}\t{}\t{}",
                         location(tcx, span.source_callsite()),

@@ -127,8 +127,10 @@ fn inventory(src: &Path, rows: &str) -> Result<(Evidence, Inventory)> {
                         ensure!(matches!(*signature, "[u8]" | "str"), "unsupported unsized byte referent");
                         file.referents.insert(start, signature.to_string());
                     }
-                    file.targets.insert(start, targets.to_string());
-                    ensure!(file.impls.insert(start, tr.to_string()).is_none(), "ambiguous byte trait");
+                    ensure!(file.targets.insert(start, targets.to_string()).is_none(), "ambiguous byte trait");
+                    if related {
+                        file.impls.insert(start, tr.to_string());
+                    }
                 }
             }
             _ => {
@@ -303,6 +305,12 @@ fn rewrite(src: &Path, ev: &Evidence, inv: &Inventory) -> Result<Value> {
         let mut changes = Changes::default();
         let mut covered = Vec::new();
         let mut paths = sites.paths.clone();
+        for (start, targets) in &sites.targets {
+            if !sites.impls.contains_key(start) {
+                let i = items.impls.get(start).context("expected direct owner comparison")?;
+                comparisons::direct(i, targets, &mut changes)?;
+            }
+        }
         for (start, tr) in &sites.impls {
             let i = items.impls.get(start).context("expected direct byte trait implementation")?;
             let range = i.span().byte_range();
@@ -363,8 +371,10 @@ pub(super) fn apply(src: &Path, id: &str, p: &Package, r: &Resolver<'_>, name: &
     ensure!(ordinary.sites == tests.sites, "public slice constructors vary under cfg(test)");
     ensure!(inv.path == test_inv.path && inv.vector == test_inv.vector, "byte owner varies under cfg(test)");
     ensure!(
-        inv.files.iter().all(|(file,sites)| test_inv.files.contains_key(file)
-            || sites.impls.is_empty() && sites.macros.is_empty()),
+        inv.files
+            .iter()
+            .all(|(file, sites)| test_inv.files.contains_key(file)
+                || sites.targets.is_empty() && sites.macros.is_empty()),
         "byte trait impls vary under cfg(test)"
     );
     let mut merged = inv;

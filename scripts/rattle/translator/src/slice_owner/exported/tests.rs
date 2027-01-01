@@ -40,6 +40,10 @@ fn locked_exported_views() -> Result<()> {
     assert_eq!(details["owner_comparisons"], json!(comparisons));
     assert_eq!(details["owner_traits"], json!(["core::default::Default", "core::fmt::Debug", "core::fmt::Display"]));
     assert_eq!(details["direct_traits"], 59);
+    let generated = fs::read_to_string(src.join("impls.rs"))?;
+    assert_eq!(generated.matches("(@__bald_bytes $lhs:ty").count(), 5);
+    assert_eq!(generated.matches("let __bald_loan = ").count(), 2);
+    assert_eq!(generated.matches("PartialOrd::partial_cmp(&self.as_bytes(), &other.as_bytes())").count(), 2);
     let forwarding = details["support"]
         .as_array()
         .unwrap()

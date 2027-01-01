@@ -99,6 +99,9 @@ pub(super) fn convert(
     let mut projection = String::new();
     let mut mutable = false;
     let mut associated = None;
+    if types.comparison {
+        super::comparisons::direct(item, &sites.targets[&item.impl_token.span.byte_range().start], &mut types.edits)?;
+    }
     match tr {
         "alloc::borrow::ToOwned" => {
             // The shared value is Copy, so Rust's blanket ToOwned would
