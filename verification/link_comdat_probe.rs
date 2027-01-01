@@ -29,6 +29,7 @@ fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr], comdat_groups: &'a [
         first_global: 0,
         relas: RelaTables::empty(),
         lazy_relas: &[],
+        local_frames: None,
         alloc_rela_count: 0,
         nonalloc_relocations: false,
         comdat_groups,
