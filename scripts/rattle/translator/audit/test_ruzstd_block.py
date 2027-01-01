@@ -1,14 +1,53 @@
 """Block-sized observations exposing state carried across reads and errors."""
 from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import codec_verdict
+import ruzstd_block as client
 import ruzstd_block_cases as cases
+from section_source import once
 
 
 class BlockTests(unittest.TestCase):
     def trial(self, name):
         case = next(t for t in cases.examples() if t.name == name)
         return cases.Decoder(case, Counter()), case.chunks
+
+    def test_mutation_targets_header_even_with_observer(self):
+        observer = (client.source.CASE / "observe.rs").read_text()
+        old, new, _ = client.MUTATIONS[0]
+        self.assertIn("BlockType::RLE => 1,", observer)
+        self.assertEqual(once(old + observer, old, new), new + observer)
+        with TemporaryDirectory() as tmp, patch("codec_verdict.subprocess.run") as build:
+            source = Path(tmp) / "decoder.rt"
+            source.write_text(old + observer)
+            edits = [(source.name, old, new, "header"),
+                     (source.name, "BlockType::RLE => 1,", new, "ambiguous")]
+            with self.assertRaisesRegex(ValueError, "review section projection"):
+                codec_verdict.verify(source.parent, "check", None, iter(edits))
+            build.assert_not_called()
+            self.assertEqual(source.read_text(), old + observer)
+
+    def test_retry_keeps_live_prefix(self):
+        for trial in cases.transfers():
+            with self.subTest(case=trial.name):
+                reader = cases.Decoder(trial, Counter())
+                replies = [reader.read(chunk) for chunk in trial.chunks]
+                self.assertEqual(reader.state, 0)
+                self.assertEqual(reader.ring.counter, 0)
+                if trial.name.startswith("full-"):
+                    self.assertEqual(len(reader.ring.live), 128)
+                    self.assertEqual(replies[0][3], "ReadError { step: RLE, source: EOF }")
+                else:
+                    _, _, cut = trial.name.split("-")
+                    self.assertEqual(bool(replies[1][3]), int(cut) < 71)
+                    self.assertEqual(replies[2][1:3], (31, b"keep"))
+                    self.assertEqual(replies[3][1:3], (1, b"trailing"))
+                    self.assertTrue(reader.ring.live.startswith(b"keep prefix"))
+                    self.assertTrue(reader.ring.live.endswith(bytes([127]) * 17))
 
     def test_repeat_and_clear(self):
         reader, blocks = self.trial("replicate")

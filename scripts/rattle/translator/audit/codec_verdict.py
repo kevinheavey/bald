@@ -61,6 +61,13 @@ def verify(root, name, machine, mutations, *, library=None):
     """Check a codec client and any upstream harness with the same proofs.
     Each mutation must fail at its own proof in every affected build.
     """
+    # An observer can introduce a second copy of the expression being
+    # tested. Check all edits against the exact staged source before a
+    # long build, including edits destined for the last negative check.
+    mutations = tuple(mutations)
+    for file, old, new, _ in mutations:
+        once((root / file).read_text(), old, new)
+
     base = WORKSPACE / "bazel-bin" / root.name
     app = base / name / name
     tests = base / library / "check_harness" if library else None

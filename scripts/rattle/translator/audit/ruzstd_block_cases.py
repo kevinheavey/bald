@@ -242,6 +242,7 @@ def counts():
 
 
 def cases():
+    yield from transfers()
     yield from counts()
     yield from probes()
     yield from examples()
@@ -289,3 +290,25 @@ def cases():
             for cut in range(len(block.source)):
                 prefix = sequences.Case(block.header, block.source[:cut])
                 yield Trial(f"cut{i}-{cut}", (record(prefix),), cap, cap - 9)
+
+
+def transfers():
+    # Seed bytes are part of the live prefix. A failed read can leave
+    # the first range written and the second zeroed. Retry and then
+    # issue a run, which must retain every byte of the live prefix.
+    fill = bytes((i * 97 + 11) % 256 for i in range(71))
+    seed = header(0, 11, False) + b"keep prefix"
+    for end in (1, 2, 15, 16, 17, 31, 32, 33, 70, 71, 72):
+        cap = 157
+        head = cap - 11 - end
+        for n in sorted({0, 1, max(end - 1, 0), end, end + 1, 70, 71}):
+            if n > 71:
+                continue
+            retry = header(0, 31, False) + fill[:31] + b"keep"
+            yield Trial(f"split-{end}-{n}", (seed, header(0, len(fill)) + fill[:n], retry,
+                                            header(1, 17) + b"\x7ftrailing"), cap, head)
+    for width in (0, 1, 2, 31, 32, 33, 128):
+        for head in (0, 1, 128):
+            # Leave only the ring's one mandatory unused byte.
+            yield Trial(f"full-{width}-{head}", (header(1, width, False), header(1, width) + b"!",
+                                                  header(0, 128 - width) + bytes(range(128))), 129, head)

@@ -13,7 +13,8 @@ import ruzstd_frames as frames
 
 
 MUTATIONS = [
-    ("BlockType::RLE => 1,", "BlockType::RLE => block_size,", "goal returns-clause-ready,"),
+    ("BlockType::Compressed => block_size,\n            BlockType::RLE => 1,",
+     "BlockType::Compressed => block_size,\n            BlockType::RLE => block_size,", "goal returns-clause-ready,"),
     ("BlockType::Compressed => 0, //unknown", "BlockType::Compressed => block_size, //unknown",
      "goal returns-clause-ready,"),
     ("if val > MAX_BLOCK_SIZE {", "if val >= MAX_BLOCK_SIZE {", "goal returns,"),

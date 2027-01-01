@@ -776,3 +776,17 @@ eight calls to the checked body, seven to the sequence decoder and
 five each to ring extension and repeat. Reader transfers, allocations,
 raw and RLE body handling, spare capacity writes and correspondence
 to the original pointer operations remain runtime comparisons.
+
+The extended transfer cases use 745 sessions with 1,750 requests.
+They cut raw reads before, at and just after the boundary between
+the two physical ranges. They retry on the same decoder, fill the
+ring up to its one spare slot and check the output counter, which
+raw and RLE leave unchanged. There are 462 raw, 336 run-length and
+905 compressed blocks and 47 header failures. All five executables
+agreed twice on the 1,309 successes and 441 failures, including the
+entire ring on short reads. The 16,152,137 reply bytes had SHA-256
+`8f7b476e38f4031563e81cd74d80ad7a537683b68504dfbc865f70fd236f5274`.
+The first negative test now identifies the RLE size calculation next
+to the compressed size arm. The observer also encodes RLE as 1,
+which made the earlier search ambiguous. The shared audit checks
+the uniqueness of each edit against the staged source before building.
