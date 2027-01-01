@@ -1,0 +1,19 @@
+ghost { use Rattle.core.specs as basics };
+#[inline(always)]
+#[total]
+pub(crate) fn read_lanes(bytes: &[u8; 32]) -> [u64; 4]
+    ensures {
+        (w x y z : ℕ) → result ≡ (w ∷ x ∷ y ∷ z ∷ []) →
+            bytes.now ≡ basics.bits.little_endian 8 w ++ basics.bits.little_endian 8 x
+                ++ basics.bits.little_endian 8 y ++ basics.bits.little_endian 8 z
+    }
+{
+    let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p,
+         q, r, s, t, u, v, w, x, y, z, aa, ab, ac, ad, ae, af] = *bytes;
+    [
+        u64::from_ne_bytes([a, b, c, d, e, f, g, h]),
+        u64::from_ne_bytes([i, j, k, l, m, n, o, p]),
+        u64::from_ne_bytes([q, r, s, t, u, v, w, x]),
+        u64::from_ne_bytes([y, z, aa, ab, ac, ad, ae, af]),
+    ]
+}

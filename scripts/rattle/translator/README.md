@@ -544,6 +544,19 @@ The last command runs the complete comparison, including both consumers of the s
 
 The [samples](audit/dwarf_cases.py) check invalid content checksums, concatenated members, trailing bytes, size limits, exact buffers after failure, incomplete two-phase metadata changes, requested compression, padding, merged strings and relocations. All 101 upstream Zstd frames are checked along with altered and concatenated copies. Empty frames can succeed at a lower API and fail the validator’s progress check. A flipped Zstd checksum accepted by the input reader must fail validation. The validator client produces a library theorem. Failures in its dependencies still prevent an executable verdict. The runtime comparisons use separate unproved targets with fallback disabled.
 
+### Strict Zstd content checksum
+
+Use the same validator report and upstream data. The [checksum experiment](audit/content_sum.py) also needs GNU objdump and system `libxxhash.so.0` as an independent oracle. Its generated dependency is the validator's `twox-hash@2.1.4` with only `xxhash64` enabled. The linker's larger feature set has separate vector dependencies.
+
+```sh
+python3 -B audit/test_content_sum.py
+python3 -B audit/content_sum.py --frames --gdb gdb VALIDATOR_PROBE_DIR
+```
+
+A private copy keeps the 32 initialized buffer bytes at their original alignment. A [total function](audit/content_sum/stripe.rt) reassembles the four native words on x86-64. The [proof](audit/content_sum/proofs/Lib.antt) recovers exactly the original bytes for every input. A swapped-byte mutation must fail and restoring it must recover identical executable and verdict bytes. The audit requires the strict executable, all ten upstream tests and word loads, multiplies and rotates in the inner loop. The application proof does not specify XXH64's full mathematical result. The [checks](audit/content_cases.py) compare all 64 bits against Cargo Rust, the same byte representation under rustc and system XXH64. They include prefix and incremental writes, unusual seeds, the state layout, short-input debug output and the low 32 bits stored by all 101 upstream frames.
+
+`--frames` changes one dependency edge on a private copy of the generated ruzstd package. It checks the resulting validator against the same Rust programs and adds every single-bit trailer change in each of two frames. `--gdb` implies this option and counts actual XXH64 updates. The separate [validator execution](audit/content_frames.py) still has unproved dependencies, including the decoder ring buffer. Omit both options for just the strict checksum run.
+
 ### Strict Adler combination
 
 Run `python3 -B audit/adler_combine.py` with the staged Rattle workspace and the locked Cargo dependencies. The [audit](audit/adler_combine.py) extracts the complete `adler32_combine` body and its modulus from zlib-rs 0.6.9. The [contract](audit/adler_combine/contract.rt.in) requires totality for every pair of 32-bit inputs and every 64-bit length. When all four halves are below 65521 it specifies the two modular sums and their packing. The [proof](audit/adler_combine/Lib.antt) checks the reductions, carries and bit operations. The audit requires a strict executable verdict, rejects a one-bit change to the final shift and requires byte-identical code on restoration. It also compares the checked executable twice against locked release Rust, including noncanonical inputs and split streams. This particular verdict covers combination alone.

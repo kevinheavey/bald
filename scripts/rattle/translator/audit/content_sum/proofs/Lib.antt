@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from native.List use drop_of_length-le
+from Rattle.twox_hash.crate.needs use stripe-read_lanes-returns-goal
+
+pub stripe-read_lanes-returns {𝓁} : stripe-read_lanes-returns-goal {𝓁}
+stripe-read_lanes-returns k w x y z eq =
+    let bs = k.args.bytes.now in
+    grind only (eq, drop_of_length-le bs {i = 32} omega,
+        k.from_ne_bytes.ensures.value.1,
+        k.from_ne_bytes-2.ensures.value.1,
+        k.from_ne_bytes-3.ensures.value.1,
+        k.from_ne_bytes-4.ensures.value.1,
+        drop_at bs 0 k.element-bytes.is,
+        drop_at bs 1 k.element-bytes-2.is,
+        drop_at bs 2 k.element-bytes-3.is,
+        drop_at bs 3 k.element-bytes-4.is,
+        drop_at bs 4 k.element-bytes-5.is,
+        drop_at bs 5 k.element-bytes-6.is,
+        drop_at bs 6 k.element-bytes-7.is,
+        drop_at bs 7 k.element-bytes-8.is,
+        drop_at bs 8 k.element-bytes-9.is,
+        drop_at bs 9 k.element-bytes-10.is,
+        drop_at bs 10 k.element-bytes-11.is,
+        drop_at bs 11 k.element-bytes-12.is,
+        drop_at bs 12 k.element-bytes-13.is,
+        drop_at bs 13 k.element-bytes-14.is,
+        drop_at bs 14 k.element-bytes-15.is,
+        drop_at bs 15 k.element-bytes-16.is,
+        drop_at bs 16 k.element-bytes-17.is,
+        drop_at bs 17 k.element-bytes-18.is,
+        drop_at bs 18 k.element-bytes-19.is,
+        drop_at bs 19 k.element-bytes-20.is,
+        drop_at bs 20 k.element-bytes-21.is,
+        drop_at bs 21 k.element-bytes-22.is,
+        drop_at bs 22 k.element-bytes-23.is,
+        drop_at bs 23 k.element-bytes-24.is,
+        drop_at bs 24 k.element-bytes-25.is,
+        drop_at bs 25 k.element-bytes-26.is,
+        drop_at bs 26 k.element-bytes-27.is,
+        drop_at bs 27 k.element-bytes-28.is,
+        drop_at bs 28 k.element-bytes-29.is,
+        drop_at bs 29 k.element-bytes-30.is,
+        drop_at bs 30 k.element-bytes-31.is,
+        drop_at bs 31 k.element-bytes-32.is)

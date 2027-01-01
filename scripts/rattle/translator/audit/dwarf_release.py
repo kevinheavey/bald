@@ -127,14 +127,16 @@ def controls(work, needed, original, focused):
     return programs
 
 
-def proof(stderr, labels):
+def proof(stderr, labels, *, checked_sum=False):
     actions = failures(stderr)
     # Count test-only failures separately. The actual client must finish
     # its own theorem. Never accept an unknown infrastructure diagnostic.
     totals = {
         "rt_cpu": 3, "rt_buf": 2, "memchr": 68, "memchr.tests": 13, "miniz_oxide.tests": 2,
-        "ruzstd": 16, "ruzstd.tests": 6, "twox_hash": 5, "twox_hash.tests": 5,
+        "ruzstd": 16, "ruzstd.tests": 6,
     }
+    if not checked_sum:
+        totals.update({"twox_hash": 5, "twox_hash.tests": 5})
     expected = {labels[name.split(".")[0]] + ":" + name: n for name, n in totals.items()}
     if {target: record["errors"] for target, record in actions.items()} != expected:
         raise ValueError(("review validator library proof", actions))
@@ -144,7 +146,7 @@ def proof(stderr, labels):
     return totals
 
 
-def client(root, labels, code):
+def client(root, labels, code, *, checked_sum=False):
     # Some dependencies call the native CPU detector. Try an ordinary
     # library theorem without trusting any foreign calls. Only the separate
     # unproved executable links those calls.
@@ -164,7 +166,7 @@ def client(root, labels, code):
     check = bazel(f"//{root.name}/checker", check=False)
     if not check.returncode:
         raise ValueError("review a successful dependency theorem before linking")
-    refusals = proof(check.stderr, labels)
+    refusals = proof(check.stderr, labels, checked_sum=checked_sum)
     path = destination / "checker"
     if not all((path / ("checker." + ext)).is_file() for ext in ("theorem", "tests.theorem", "typing")):
         raise ValueError("missing focused validator theorem or typing")
