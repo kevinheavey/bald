@@ -814,6 +814,17 @@ This client checks the [upstream readers and state updates](audit/ruzstd_huffman
 
 The [canonical table proof](audit/ruzstd_huffman/ruzstd/specs/Lib.antt) covers weight validation, calculation of the last weight, the rank counters and the complete canonical intervals. Each reachable lookup entry has a positive width bounded by the table depth. Symbol indices are narrowed modulo 256 exactly as in the upstream decoder. The construction and public builder have separate error and scratch-state postconditions.
 
+### Zstd literal sections
+
+With the same release probe, run
+
+```sh
+python3 -B audit/test_ruzstd_literals.py
+python3 -B audit/ruzstd_literals.py "$probe" --gdb gdb
+```
+
+The [audit](audit/ruzstd_literals.py) compares sessions of actual header parses and raw, RLE, compressed and treeless calls. It records the entire output and Huffman state after errors. The [header proof](audit/ruzstd_literals/ruzstd/Contracts.rt.in) covers all five byte widths, exact fields, errors and values retained from a preceding header. The [generator](audit/ruzstd_literals_cases.py) includes all 256 first bytes, every truncation of each header, 16-bit jump lengths and invalid stop bits in each of four streams.
+
 ### Checked DWARF codec and allocation limits
 
 Use the probe, dependencies and release reach from the two previous sections. The pool and debugger flags are optional. The validator run uses both of its release codecs together.

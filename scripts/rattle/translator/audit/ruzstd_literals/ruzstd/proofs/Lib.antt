@@ -1,0 +1,72 @@
+from native.List use get_or, get_elem?-eq-get_or
+from Rattle.ruzstd.specs use section_type, header_bytes
+
+-- Literal header fields.
+
+pub blocks-literals_section-impl-LiteralsSection-section_type-returns {𝓁} :
+    needs.blocks-literals_section-impl-LiteralsSection-section_type-returns-goal {𝓁}
+blocks-literals_section-impl-LiteralsSection-section_type-returns k =
+    grind (bit_and-two-pow-sub-one 2 k.args.raw, default_tactic)
+
+pub blocks-literals_section-impl-LiteralsSection-header_bytes_needed-returns {𝓁} :
+    needs.blocks-literals_section-impl-LiteralsSection-header_bytes_needed-returns-goal {𝓁}
+blocks-literals_section-impl-LiteralsSection-header_bytes_needed-returns k =
+    grind (bit_and-two-pow-sub-one 2 (k.args.first_byte / 4), default_tactic)
+
+-- The raw byte accesses must denote the same little-endian stream as
+-- the reader used for the low two header fields.
+header_byte : (xs : List ℕ) (i v : ℕ) → Bytes xs → get_elem? xs i ≡ some v →
+    of_little_endian xs / 2 ^ (8 * i) % 256 ≡ v × v < 256
+header_byte xs i v bytes found = grind (skip xs i bytes, byte xs i v bytes found, bytes i v found)
+
+pub blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-plain {𝓁} :
+    needs.blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-plain-goal {𝓁}
+blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-plain k fit nonempty enough kind =
+    let xs = k.args.raw.now in
+    let b = k.element-raw.value in
+    let bytes : Bytes xs = k.ranges.raw-items in
+    let first = header_byte xs 0 b bytes k.element-raw.is in
+    let eq = get_elem?-eq-get_or xs 0 {n = 0} nonempty in
+    elim k.match-ls_type.branch [
+      | inl branch ↦ elim branch.match-size_format.branch [
+        | inl row ↦
+            grind (default_tactic)
+        | inr (inl row) ↦
+            let x1 = header_byte xs 1 row.element-raw-2.value bytes row.element-raw-2.is in
+            grind (default_tactic)
+        | inr (inr row) ↦
+            let x1 = header_byte xs 1 row.element-raw-2.value bytes row.element-raw-2.is in
+            let x2 = header_byte xs 2 row.element-raw-3.value bytes row.element-raw-3.is in
+            grind (default_tactic)
+        ]
+      | inr wrong ↦ grind (default_tactic)
+    ]
+
+pub blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-encoded {𝓁} :
+    needs.blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-encoded-goal {𝓁}
+blocks-literals_section-impl-LiteralsSection-parse_from_header-returns-clause-encoded k fit nonempty enough kind =
+    let xs = k.args.raw.now in
+    let b = k.element-raw.value in
+    let bytes : Bytes xs = k.ranges.raw-items in
+    let first = header_byte xs 0 b bytes k.element-raw.is in
+    let eq = get_elem?-eq-get_or xs 0 {n = 0} nonempty in
+    elim k.match-ls_type.branch [
+      | inl wrong ↦ grind (default_tactic)
+      | inr branch ↦ elim branch.match-size_format-in-Compressed.branch [
+        | inl row ↦
+            let x1 = header_byte xs 1 row.element-raw-2.value bytes row.element-raw-2.is in
+            let x2 = header_byte xs 2 row.element-raw-3.value bytes row.element-raw-3.is in
+            grind (default_tactic, bit_and-two-pow-sub-one 6 row.element-raw-2.value)
+        | inr (inl row) ↦
+            let x1 = header_byte xs 1 row.element-raw-2.value bytes row.element-raw-2.is in
+            let x2 = header_byte xs 2 row.element-raw-3.value bytes row.element-raw-3.is in
+            let x3 = header_byte xs 3 row.element-raw-4.value bytes row.element-raw-4.is in
+            grind (default_tactic, bit_and-two-pow-sub-one 2 row.element-raw-3.value)
+        | inr (inr row) ↦
+            let x1 = header_byte xs 1 row.element-raw-2.value bytes row.element-raw-2.is in
+            let x2 = header_byte xs 2 row.element-raw-3.value bytes row.element-raw-3.is in
+            let x3 = header_byte xs 3 row.element-raw-4.value bytes row.element-raw-4.is in
+            let x4 = header_byte xs 4 row.element-raw-5.value bytes row.element-raw-5.is in
+            grind (default_tactic, bit_and-two-pow-sub-one 6 row.element-raw-3.value)
+        ]
+    ]

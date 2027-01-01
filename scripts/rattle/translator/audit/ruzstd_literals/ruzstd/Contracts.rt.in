@@ -1,0 +1,51 @@
+// new
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures {
+            result.regenerated_size ≡ 0 × result.compressed_size ≡ None × result.num_streams ≡ None
+            × result.ls_type ≡ types.blocks-literals_section-LiteralsSectionType.Raw
+        }
+
+// section_type
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ Ok (specs.section_type raw) }
+
+// header_bytes_needed
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures { result ≡ Ok (specs.header_bytes first_byte) }
+
+// parse_from_header
+        total_if { 8 * length raw.now < 2 ^ usize_bits }
+        panics_only_if { 8 * length raw.now < 2 ^ usize_bits → ⊥ }
+        ensures empty {
+            let requested : ℕ = 2 in let remaining : ℕ = 0 in length raw.now ≡ 0 →
+            self.new ≡ self.old × result ≡ Err (types.decoding-errors-LiteralsSectionParseError.GetBitsError
+                (types.bit_io-bit_reader-GetBitsError.NotEnoughRemainingBits requested remaining))
+        }
+        ensures size {
+            let n = length raw.now in let have = n in let b = get_or raw.now 0 0 in let need = specs.header_bytes b in
+            8 * n < 2 ^ usize_bits → 0 < n →
+            self.new.ls_type ≡ specs.section_type b
+            × (n < need → result ≡ Err (types.decoding-errors-LiteralsSectionParseError.NotEnoughBytes have need)
+                × self.new.regenerated_size ≡ self.old.regenerated_size × self.new.num_streams ≡ self.old.num_streams
+                × self.new.compressed_size ≡ self.old.compressed_size)
+            × (need ≤ n → result ≡ Ok need)
+        }
+        ensures plain {
+            let n = length raw.now in let b = get_or raw.now 0 0 in let need = specs.header_bytes b in
+            8 * n < 2 ^ usize_bits → 0 < n → need ≤ n → b % 4 ≤ 1 →
+            self.new.compressed_size ≡ None × self.new.num_streams ≡ self.old.num_streams
+            × (need ≡ 1 → self.new.regenerated_size ≡ specs.forward_bits raw.now 3 5)
+            × (1 < need → self.new.regenerated_size ≡ specs.forward_bits raw.now 4 (8 * need - 4))
+        }
+        ensures encoded {
+            let n = length raw.now in let b = get_or raw.now 0 0 in let need = specs.header_bytes b in
+            8 * n < 2 ^ usize_bits → 0 < n → need ≤ n → 2 ≤ b % 4 →
+            let width = 4 * need - 2 in
+            self.new.regenerated_size ≡ specs.forward_bits raw.now 4 width
+            × self.new.compressed_size ≡ Some (specs.forward_bits raw.now (4 + width) width)
+            × (b / 4 % 4 ≡ 0 → self.new.num_streams ≡ Some 1)
+            × (0 < b / 4 % 4 → self.new.num_streams ≡ Some 4)
+        }

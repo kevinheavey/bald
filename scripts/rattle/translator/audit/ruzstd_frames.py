@@ -22,6 +22,7 @@ import ruzstd_forward_source as forward
 import ruzstd_fse_frames as fse_frames
 import ruzstd_fse_source as fse
 import ruzstd_huffman_source as huffman
+import ruzstd_literals_source as literals
 import ruzstd_measure as timing
 import ruzstd_release as frames
 import ruzstd_strict as strict
@@ -115,7 +116,7 @@ def exercise(programs):
 
 def run(report, *, tests=False, benchmark=False, gdb=None):
     inputs = [CASE, strict.claims.CASE, content_sum.CASE, bits.CASE, forward.CASE, fse.CASE,
-              huffman.CASE]
+              huffman.CASE, literals.CASE]
     original = [tree_hash(d) for d in inputs]
     labels, needed = release.select(report)
     code = client()
@@ -129,6 +130,7 @@ def run(report, *, tests=False, benchmark=False, gdb=None):
         forward.install(root / "ruzstd")
         fse.install(root / "ruzstd")
         huffman.install(root / "ruzstd")
+        literals.install(root / "ruzstd")
         stamp = tree_hash(root)
         src = package(labels["ruzstd"], "ruzstd") / "src"
         programs = controls(work, src, root / "twox_hash", needed, code)
