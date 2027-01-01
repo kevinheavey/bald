@@ -13,7 +13,7 @@ use std::{
 use syn::{Attribute, spanned::Spanned, visit::Visit};
 
 #[derive(Default)]
-pub(super) struct Conditions {
+pub(crate) struct Conditions {
     groups: Vec<Group>,
     seen: BTreeSet<usize>,
     unsupported: bool,
@@ -136,7 +136,7 @@ impl Conditions {
 }
 
 #[derive(Default)]
-pub(super) struct Selection(BTreeMap<String, [bool; 2]>);
+pub(crate) struct Selection(BTreeMap<String, [bool; 2]>);
 
 fn selected(file: &Path, rows: &str) -> Result<BTreeSet<usize>> {
     let prefix = format!("def\t{}:", file.display());
@@ -153,6 +153,7 @@ macro_rules! declaration {
 }
 
 impl<'a> Visit<'a> for Conditions {
+    declaration!(visit_item_const, ItemConst);
     declaration!(visit_item_fn, ItemFn);
     declaration!(visit_item_impl, ItemImpl);
     declaration!(visit_item_mod, ItemMod);
@@ -176,5 +177,47 @@ impl<'a> Visit<'a> for Conditions {
             self.unsupported = true
         }
         syn::visit::visit_macro(self, m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph;
+
+    #[test]
+    fn local_constants_keep_the_selected_test_values() -> Result<()> {
+        let src = r#"
+#[cfg(all(test,feature="limits"))]
+mod cases {
+    pub fn limit() -> usize {
+        #[cfg(feature="limits")]
+        const N: usize = 517;
+        #[cfg(not(feature="limits"))]
+        const N: usize = 3;
+        N
+    }
+}
+"#;
+        let g = graph::Graph::new();
+        let r = Resolver::new(&g)?;
+        let c = Conditions::collect(&syn::parse_file(src)?).context("missing nested conditions")?;
+        for enabled in [true, false] {
+            let p = Package {
+                edition: "2021".into(),
+                features: if enabled { vec!["limits".into()] } else { vec![] },
+                ..Package::default()
+            };
+            let selection = Conditions::resolve([&c].into_iter(), "scans", &p, &r)?;
+            let out = c.project(src, &selection)?.context("unprojected test constants")?;
+            assert_eq!(src.lines().count(), out.lines().count());
+            if enabled {
+                assert!(out.contains("#[cfg(test)]") && out.contains("= 517;"));
+                assert!(!out.contains("= 3;") && !out.contains("feature="));
+            } else {
+                assert!(out.trim().is_empty());
+            }
+        }
+        Ok(())
     }
 }

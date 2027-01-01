@@ -4,6 +4,7 @@
 //! No precondition is imposed on the safe entry point.
 mod alphabet;
 mod automaton;
+pub(crate) mod conditions;
 mod lookup;
 mod reader;
 mod render;

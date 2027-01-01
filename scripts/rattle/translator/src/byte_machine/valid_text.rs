@@ -3,16 +3,14 @@
 //! configurations before and after making the source dialect explicit.
 mod calls;
 mod clauses;
-mod conditions;
 mod queries;
 #[cfg(test)]
 mod tests;
 
-use super::{Plan, validation::casts::Casts};
+use super::{Plan, conditions::Conditions, validation::casts::Casts};
 use crate::{graph::Package, reports::digest_bytes, resolve::Resolver};
 use anyhow::{Context, Result, ensure};
 use calls::{Input, Route};
-use conditions::Conditions;
 use serde_json::{Value, json};
 use std::{
     fs,
