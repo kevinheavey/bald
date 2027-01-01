@@ -1,6 +1,14 @@
 //! Check the two selected unsafe methods through independent safe callers.
 //! Retain a live byte slice and nonzero spare capacity across the moves.
-use octets::{read, take};
+use octets::{fixed, read, take};
+
+fn array<const N: usize>(bytes: &[u8; N]) {
+    let text = fixed(bytes);
+    assert_eq!(text, std::str::from_utf8(bytes).ok());
+    if let Some(text) = text {
+        assert_eq!(text.as_ptr(), bytes.as_ptr());
+    }
+}
 
 fn exercise(bytes: &[u8], show: bool) {
     let expected = std::str::from_utf8(bytes).ok();
@@ -32,10 +40,13 @@ fn exercise(bytes: &[u8], show: bool) {
 }
 
 fn main() {
+    array(b"");
     exercise(b"", true);
     for a in 0..=255u8 {
+        array(&[a]);
         exercise(&[a], true);
         for b in 0..=255u8 {
+            array(&[a, b]);
             exercise(&[a, b], true);
         }
     }
@@ -47,11 +58,13 @@ fn main() {
             for i in 1..input.len() {
                 exercise(&input[..i], false);
             }
+            array(&storage);
         }
     }
     for i in 0..257 {
         let mut data = [b'a'; 257];
         data[i] = 0xff;
+        array(&data);
         exercise(&data, false);
     }
 }

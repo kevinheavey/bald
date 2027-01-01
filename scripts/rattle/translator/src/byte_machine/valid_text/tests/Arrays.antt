@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Arrays ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from std.Path use refl, subst, sym, ◌∙◌
+from Rattle.octets.crate.needs use
+    fixed_view-ByteSlice-to_str_unchecked-from_utf8_unchecked-requires-goal,
+    fixed_view-ByteSlice-to_str_unchecked-returns-goal,
+    fixed_view-impl-ByteSlice-for-u8-N-as_bytes-returns-goal
+
+pub fixed_view-ByteSlice-to_str_unchecked-from_utf8_unchecked-requires {𝓁} : fixed_view-ByteSlice-to_str_unchecked-from_utf8_unchecked-requires-goal {𝓁}
+fixed_view-ByteSlice-to_str_unchecked-from_utf8_unchecked-requires _ k =
+    subst IsUtf8 (sym k.as_bytes.ensures.value) k.requires
+
+pub fixed_view-ByteSlice-to_str_unchecked-returns {𝓁} : fixed_view-ByteSlice-to_str_unchecked-returns-goal {𝓁}
+fixed_view-ByteSlice-to_str_unchecked-returns _ k = k.from_utf8_unchecked.ensures.value ∙ k.as_bytes.ensures.value
+
+pub fixed_view-impl-ByteSlice-for-u8-N-as_bytes-returns {𝓁} : fixed_view-impl-ByteSlice-for-u8-N-as_bytes-returns-goal {𝓁}
+fixed_view-impl-ByteSlice-for-u8-N-as_bytes-returns _ _ = refl

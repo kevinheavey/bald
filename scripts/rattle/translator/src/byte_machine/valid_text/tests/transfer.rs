@@ -1,6 +1,8 @@
-//! Isolate seven generated goals from the selected library. Only tests
-//! use this reduced interface. In particular the unsized trait's generic
-//! default and the optimized UTF-8 scanner stay in the full package.
+//! Check the two sealed receiver families separately. Unsized impls
+//! cannot inherit trait clauses in stock Rattle. The array instantiation
+//! keeps the original generic default, the slice gets the explicit
+//! implementation from the defaults pass. Only tests split the trait.
+mod arrays;
 use super::*;
 use crate::{byte_machine, emit, graph};
 use std::collections::BTreeMap;
@@ -28,8 +30,8 @@ fn selected(tmp: &Path) -> Result<Checked> {
 // Copy the actual method bodies, declarations, private seals and impls.
 // Only the slice method is made required. Its concrete implementation was
 // already emitted by the default-method pass for the unsized implementor.
-fn subset(module: &Module, tr: &str, names: &[&str], view: bool) -> Result<String> {
-    let mut text = if view { "use core::str;\n".to_owned() } else { String::new() };
+fn subset(module: &Module, tr: &str, names: &[&str], receiver: &str) -> Result<String> {
+    let mut text = if receiver != "Vec<u8>" { "use core::str;\n".to_owned() } else { String::new() };
     let mut seen = (0, 0);
     let needed = |name: &syn::Ident| names.iter().any(|s| name == s);
     let source = &module.projected;
@@ -44,7 +46,7 @@ fn subset(module: &Module, tr: &str, names: &[&str], view: bool) -> Result<Strin
                     if !needed(&f.sig.ident) {
                         continue;
                     }
-                    if view && f.default.is_some() {
+                    if receiver == "[u8]" && f.default.is_some() {
                         text.push_str(literal(f.sig.span()));
                         text.push(';');
                     } else {
@@ -55,7 +57,7 @@ fn subset(module: &Module, tr: &str, names: &[&str], view: bool) -> Result<Strin
                 }
                 text.push('}');
             }
-            Item::Impl(i) if literal(i.self_ty.span()) == if view { "[u8]" } else { "Vec<u8>" } => {
+            Item::Impl(i) if literal(i.self_ty.span()) == receiver => {
                 let Some((_, path, _)) = &i.trait_ else { continue };
                 if path.is_ident(tr) {
                     text.push_str(
@@ -77,7 +79,8 @@ fn subset(module: &Module, tr: &str, names: &[&str], view: bool) -> Result<Strin
         }
         text.push('\n');
     }
-    ensure!(seen == (names.len(), 2), "incorrect selection for {tr}: {seen:?}");
+    let supplied = if receiver == "[u8; N]" { 1 } else { 2 };
+    ensure!(seen == (names.len(), supplied), "incorrect selection for {tr}: {seen:?}");
     Ok(text)
 }
 
@@ -119,6 +122,7 @@ fn proof(r: &Route) -> Result<String> {
 // supplies the guard and the only facts about its result.
 const CLIENTS: &str = r#"
 mod ext_slice;
+mod fixed_view;
 mod ext_vec;
 pub use ext_slice::ByteSlice;
 pub use ext_vec::ByteVec;
@@ -126,6 +130,14 @@ pub use ext_vec::ByteVec;
 pub fn read(bytes: &[u8]) -> Option<&str> {
     match core::str::from_utf8(bytes) {
         Ok(_) => Some(unsafe { bytes.to_str_unchecked() }),
+        Err(_) => None,
+    }
+}
+
+pub fn fixed<const N:usize>(array:&[u8;N]) -> Option<&str> {
+    use fixed_view::ByteSlice as _;
+    match core::str::from_utf8(array) {
+        Ok(_) => Some(unsafe { array.to_str_unchecked() }),
         Err(_) => None,
     }
 }
@@ -146,12 +158,14 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     ensure!(local.queries.take().is_some(), "missing slice queries");
     let r = &local;
     let [view, owner] = &checked.modules;
-    let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], true)?;
-    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &r.take, &r.cast], false)?;
+    let slice = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8]")?;
+    let array = subset(view, &r.slice_trait, &[&r.project, &r.unchecked], "[u8; N]")?;
+    let vector = subset(owner, &r.vec_trait, &[&r.borrow, &r.take, &r.cast], "Vec<u8>")?;
     let p = Package { src: tmp.join("src"), edition: "2021".to_owned(), ..Default::default() };
     fs::create_dir(&p.src)?;
     fs::write(p.src.join("lib.rs"), CLIENTS)?;
     fs::write(p.src.join(&view.file), &slice)?;
+    fs::write(p.src.join("fixed_view.rs"), &array)?;
     fs::write(p.src.join(&owner.file), &vector)?;
     let (label, _) = emit::generate(root, "octets", &p, &BTreeMap::new(), resolver)?;
     let base = root.join(label.trim_start_matches("//"));
@@ -160,12 +174,14 @@ fn isolate(root: &Path, tmp: &Path, resolver: &Resolver<'_>) -> Result<(Package,
     let src = stage.path().join("src");
     fs::create_dir(&src)?;
     fs::write(src.join("lib.rs"), CLIENTS)?;
+    fs::write(src.join("fixed_view.rt"), arrays::clauses(r, &array)?)?;
     fs::write(src.join(&view.file).with_extension("rt"), r.view_clauses(&slice, 2, &Default::default(), "octets")?)?;
     fs::write(src.join(&owner.file).with_extension("rt"), r.owner_clauses(&vector, &Default::default())?)?;
     let proofs = stage.path().join("proofs");
     fs::create_dir(&proofs)?;
     fs::create_dir(stage.path().join("specs"))?;
     fs::write(proofs.join("ByteText.antt"), proof(r)?)?;
+    fs::write(proofs.join("Arrays.antt"), include_str!("Arrays.antt"))?;
     fs::write(proofs.join("Clients.antt"), include_str!("Clients.antt"))?;
     crate::contracts::index(stage.path(), "octets")?;
     Ok((p, emit::publish(root, "octets", stage)?))
@@ -203,7 +219,7 @@ fn strict_transfers() -> Result<()> {
     Ok(())
 }
 
-// Never execute these clients. Both are valid Rust, but proving safety
+// Never execute these clients. They type-check in Rust, but proving safety
 // for a proper subslice cannot license converting the entire allocation.
 #[test]
 #[ignore = "stock proofs must reject validation of a different range"]
@@ -214,11 +230,12 @@ fn reject_partial_validation() -> Result<()> {
     let resolver = Resolver::new(&g)?;
     let (_, label) = isolate(&root, tmp.path(), &resolver)?;
     let clients = include_str!("Clients.antt");
-    for (guard, obligation) in [
-        ("from_utf8(bytes)", "read-to_str_unchecked-requires"),
-        ("from_utf8(&bytes)", "take-into_string_unchecked-requires"),
+    for (guard, short, obligation) in [
+        ("from_utf8(bytes)", "from_utf8(&bytes[..0])", "read-to_str_unchecked-requires"),
+        ("from_utf8(&bytes)", "from_utf8(&bytes[..0])", "take-into_string_unchecked-requires"),
+        ("from_utf8(array)", "from_utf8(&array[..0])", "fixed-to_str_unchecked-requires"),
     ] {
-        let log = byte_machine::tests::reject_edit(&root, &label, "src/lib.rs", guard, "from_utf8(&bytes[..0])")?;
+        let log = byte_machine::tests::reject_edit(&root, &label, "src/lib.rs", guard, short)?;
         let expected = format!("pub {obligation} ");
         let failure = log
             .lines()

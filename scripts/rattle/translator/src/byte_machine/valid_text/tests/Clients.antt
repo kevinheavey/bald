@@ -3,6 +3,7 @@ mod Clients ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from std.Path use subst
 from Rattle.octets.crate.needs use
+    fixed-to_str_unchecked-requires-goal,
     read-to_str_unchecked-requires-goal,
     take-into_string_unchecked-requires-goal
 
@@ -12,3 +13,6 @@ read-to_str_unchecked-requires k = (rw k.in-Ok.is at k.from_utf8.ensures.value).
 pub take-into_string_unchecked-requires {𝓁} : take-into_string_unchecked-requires-goal {𝓁}
 take-into_string_unchecked-requires k =
     subst IsUtf8 k.deref.ensures.value (rw k.in-Ok.is at k.from_utf8.ensures.value).0
+
+pub fixed-to_str_unchecked-requires {𝓁} : fixed-to_str_unchecked-requires-goal {𝓁}
+fixed-to_str_unchecked-requires _ k = (rw k.in-Ok.is at k.from_utf8.ensures.value).0
