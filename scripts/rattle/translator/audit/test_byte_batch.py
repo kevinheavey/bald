@@ -24,11 +24,11 @@ class GroupChecks(unittest.TestCase):
         self.reference = {"cases": {name: {"libraries": ["dep"]} for name in ("one", "two")}}
         self.selected = dict(labels={"bstr": "//bytes", "dep": "//dep"}, clients={"dep": {}})
 
-    def run_batch(self, names=("one", "two")):
+    def run_batch(self, names=("one", "two"), *, runtime_only=False):
         with (patch.object(batch.audit, "inputs", return_value=self.selected),
               patch.object(batch, "package"),
               patch.object(batch.audit, "client", side_effect=lambda folder, name, entry: dict(client=name.encode()))):
-            batch.batch(self.root, self.root, self.reference, names)
+            batch.batch(self.root, self.root, self.reference, names, runtime_only=runtime_only)
 
     def test_grouped_theorem_failures_belong_to_the_named_action(self):
         events = []
@@ -62,8 +62,27 @@ class GroupChecks(unittest.TestCase):
         reports = [json.loads(line) for line in output.getvalue().splitlines() if line.startswith("{")]
         verdict, = [r for r in reports if "diagnostics" in r]
         self.assertFalse(verdict["all_libraries_passed"])
+        self.assertTrue(verdict["library_proof_attempted"])
         self.assertFalse(verdict["executable_verdict_attempted"])
         self.assertEqual(list(verdict["diagnostics"]), ["//bytes:bytes"])
+
+    def test_runtime_only_has_no_library_result_and_keeps_input_checks(self):
+        output = io.StringIO()
+        with (patch.object(batch, "strict") as strict,
+              patch.object(batch.audit, "hosted_image") as hosted,
+              patch.object(batch.audit, "compare_image") as execute, redirect_stdout(output)):
+            self.run_batch(runtime_only=True)
+            self.assertEqual(hosted.call_count, 2)
+            self.assertEqual(execute.call_count, 2)
+            reports = [json.loads(line) for line in output.getvalue().splitlines()]
+            summary, = [r for r in reports if "library_proof_attempted" in r]
+            self.assertFalse(summary["library_proof_attempted"])
+            self.assertFalse(summary["executable_verdict_attempted"])
+            self.assertNotIn("all_libraries_passed", summary)
+            execute.side_effect = lambda *args: self.compiler.write_bytes(b"altered")
+            with self.assertRaisesRegex(RuntimeError, "compiler during execution"):
+                self.run_batch(("one",), runtime_only=True)
+            strict.assert_not_called()
 
     def test_incomplete_builds_and_changed_proof_inputs_stop_execution(self):
         def change(cmd, **kwargs):
