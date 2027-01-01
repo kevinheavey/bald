@@ -38,11 +38,11 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
     let classes = if !dynamic {
         initial
     } else {
-        bald_icf_partition::refine_classes(
+        bald_icf_partition::refine_ordered(
             par,
             initial,
             |i| {
-                prepared[i].1.iter().filter_map(|t| match t {
+                prepared[i].1.iter().map(|t| match t {
                     RefinementTarget::Candidate(id, _) => Some(*id),
                     RefinementTarget::Local(..)
                     | RefinementTarget::Name(_)

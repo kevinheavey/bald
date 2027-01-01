@@ -1,23 +1,24 @@
-use bald_icf_partition::refine_classes;
+use bald_icf_partition::{refine_classes, refine_ordered};
 use std::collections::HashMap;
 
 /// Refine `initial`, where nodes of a class are equal while their `targets` are.
 fn refine(targets: &[Vec<usize>], initial: Vec<u32>) -> Vec<u32> {
     bald_test_support_par::par(|par| {
-        refine_classes(
-            par,
-            initial,
-            |node| targets[node].iter().copied(),
-            |node, classes| {
-                targets[node].iter().fold(u64::from(classes[node]), |hash, &to| {
-                    (hash ^ u64::from(classes[to])).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23)
-                })
-            },
-            |a, b, classes| {
-                targets[a].len() == targets[b].len()
-                    && targets[a].iter().zip(&targets[b]).all(|(&a, &b)| classes[a] == classes[b])
-            },
-        )
+        let edges = |node: usize| targets[node].iter().copied();
+        let hash = |node: usize, classes: &[u32]| {
+            targets[node].iter().fold(u64::from(classes[node]), |hash, &to| {
+                (hash ^ u64::from(classes[to])).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23)
+            })
+        };
+        let equal = |a: usize, b: usize, classes: &[u32]| {
+            targets[a].len() == targets[b].len()
+                && targets[a].iter().zip(&targets[b]).all(|(&a, &b)| classes[a] == classes[b])
+        };
+        let general = refine_classes(par, initial.clone(), edges, hash, equal);
+        // The two paths can build different reverse graphs before the
+        // long-chain fallback. Both must preserve the earliest IDs.
+        assert_eq!(refine_ordered(par, initial, edges, hash, equal), general);
+        general
     })
 }
 
@@ -86,4 +87,22 @@ fn a_long_chain_and_its_copy_fold_pairwise() {
     targets[n - 1] = Vec::new();
     let expected: Vec<u32> = (0..n as u32).map(|node| node & !1).collect();
     assert_eq!(refine(&targets, vec![0; n]), expected);
+}
+
+#[test]
+fn a_new_singleton_reaches_the_class_through_its_leader() {
+    // At each level only the leader calls the node that just left.
+    // The pending caller sees no change in its own target. Go past
+    // the switch from scans to reverse edges.
+    let end = 2 * 16;
+    let mut targets = vec![Vec::new(); end + 2];
+    let expected: Vec<u32> = (0..targets.len() as u32).collect();
+    let mut initial = expected.clone();
+    for first in (0..end).step_by(2) {
+        initial[first + 1] = first as u32;
+        targets[first] = vec![first + 3];
+        targets[first + 1] = vec![first + 2];
+    }
+    assert_eq!(reference(&targets, initial.clone()), expected);
+    assert_eq!(refine(&targets, initial), expected);
 }

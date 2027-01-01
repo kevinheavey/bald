@@ -11,6 +11,7 @@ use bald_input_types::{FileRef, SectionId};
 use bald_reloc_records::Relocations;
 use rayon::prelude::*;
 use std::hash::Hasher;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod addrsig;
 mod duplicates;
@@ -155,6 +156,25 @@ pub fn covers_instructions(arch: Arch, len: usize) -> bool {
     arch.is_aarch64() && len <= MAX_COPY
 }
 
+// For a section with many relocations, try to disprove equality without
+// reading any instructions. The exact comparison needs the same length,
+// relocation count and ordered (offset, kind) pairs. Ignore symbol numbers
+// and addends: two different symbols may themselves fold.
+const SAMPLE_AT: usize = 32;
+fn sample(len: usize, relas: Relocations<'_>) -> u64 {
+    let n = relas.len();
+    debug_assert!(n >= SAMPLE_AT);
+    let mut key = bald_name_table::KeyedHasher::default();
+    key.write_usize(len);
+    key.write_usize(n);
+    for i in [0, n / 3, n - 1 - n / 3, n - 1] {
+        let rela = relas.at(i);
+        key.write_u64(rela.r_offset);
+        key.write_u32(rela.rtype());
+    }
+    key.finish().max(1)
+}
+
 // A single object can supply nearly the whole link. Keep a bound on
 // the number of sections a worker must hash without help.
 const BATCH: usize = 1024;
@@ -179,6 +199,119 @@ fn batches(per_file: &[Vec<SectionId>]) -> (Vec<usize>, Vec<Batch<'_>>) {
     (starts, work)
 }
 
+// A bucket has two bits, seen once and seen again. Defer only its
+// first section. Every later section can hash its code immediately,
+// even while another worker is still going through the same pattern.
+// A collision simply sends both sections to the full filter.
+struct Samples(Vec<AtomicU64>);
+
+impl Samples {
+    fn new(count: usize) -> Self {
+        // Sixteen buckets per candidate, rounded up. Cap the table
+        // at 4 MiB. Typically only a fraction of candidates use it.
+        let words = count.div_ceil(2).min(1 << 19).next_power_of_two();
+        Self((0..words).map(|_| AtomicU64::new(0)).collect())
+    }
+
+    fn bucket(&self, key: u64) -> (&AtomicU64, u64) {
+        let index = (key as usize >> 5) & (self.0.len() - 1);
+        (&self.0[index], 1 << (2 * (key & 31)))
+    }
+
+    fn first(&self, key: u64) -> bool {
+        let (word, once) = self.bucket(key);
+        let twice = once << 1;
+        // Keep a frequent pattern read-only once it has repeated.
+        if word.load(Ordering::Relaxed) & twice != 0 {
+            return false;
+        }
+        if word.fetch_or(once, Ordering::Relaxed) & once == 0 {
+            return true;
+        }
+        word.fetch_or(twice, Ordering::Relaxed);
+        false
+    }
+
+    fn shared(&self, key: u64) -> bool {
+        let (word, once) = self.bucket(key);
+        word.load(Ordering::Relaxed) & (once << 1) != 0
+    }
+}
+
+fn filter_sections<'a>(
+    par: &bald_par::Par,
+    work: &[Batch<'_>],
+    count: usize,
+    arch: Arch,
+    read: impl Fn(usize, SectionId) -> Option<(&'a [u8], &'a Relocations<'a>)> + Sync,
+) -> (Vec<u64>, Vec<bool>) {
+    let locate = |i| {
+        let batch = &work[work.partition_point(|b| b.start <= i) - 1];
+        (batch.file, batch.sections[i - batch.start])
+    };
+    // Sample up to 128 sections. Stop at the first evidence of
+    // different layouts among the long relocation lists.
+    let mut pilot = (0..count).step_by(count.div_ceil(128).max(1)).filter_map(|i| {
+        let (file, section) = locate(i);
+        let (bytes, relas) = read(file, section)?;
+        (relas.len() >= SAMPLE_AT).then(|| sample(bytes.len(), *relas))
+    });
+    // Hash directly into the final ranges, in file and section order.
+    let offset = |i| work.get(i).map_or(count, |batch: &Batch<'_>| batch.start);
+    let fields: &[Field; 2048] = &std::array::from_fn(|kind| decode(arch, kind as u32));
+    let full = &|file, section, scratch: &mut Vec<u8>| {
+        read(file, section).map_or(0, |(bytes, relas)| fingerprint(arch, bytes, relas, fields, scratch))
+    };
+    // Keep the one-pass path without a deferred column for uniform inputs.
+    if pilot.next().is_none_or(|first| pilot.all(|key| key == first)) {
+        let runs = par.iter(work).map(|batch| {
+            let mut scratch = Vec::new();
+            batch.sections.iter().map(move |&section| full(batch.file, section, &mut scratch))
+        });
+        let hashes = bald_parallel_write::runs::collect(runs, offset);
+        let keep = repeated(par, &hashes);
+        return (hashes, keep);
+    }
+    let samples = Samples::new(count);
+    let (read, table) = (&read, &samples);
+    let runs = par.iter(work).map(|batch| {
+        let mut scratch = Vec::new();
+        batch.sections.iter().map(move |&section| {
+            let Some((bytes, relas)) = read(batch.file, section) else {
+                return (0, false);
+            };
+            if relas.len() >= SAMPLE_AT {
+                let key = sample(bytes.len(), *relas);
+                if table.first(key) {
+                    return (key, true);
+                }
+            }
+            (fingerprint(arch, bytes, relas, fields, &mut scratch), false)
+        })
+    });
+    let (mut hashes, mut deferred): (Vec<_>, Vec<_>) = bald_parallel_write::runs::ordered(runs, &offset).unzip();
+    // After the barrier, complete the first fingerprint in every
+    // shared bucket, regardless of which worker saw that section.
+    par.iter_mut(&mut hashes).zip(par.iter_mut(&mut deferred)).enumerate().with_min_len(4096).for_each_init(
+        Vec::new,
+        |scratch, (i, (hash, first))| {
+            if *first && table.shared(*hash) {
+                let (file, section) = locate(i);
+                *hash = full(file, section, scratch);
+                *first = false;
+            } else if *first {
+                *hash = 0; // Keep unique samples out of the full counters.
+            }
+        },
+    );
+    drop(samples);
+    // Zero normally means unpriced and survives. Exclude the entries
+    // left deferred because their samples prove uniqueness.
+    let mut keep = repeated(par, &hashes);
+    par.iter_mut(&mut keep).zip(par.iter(&deferred)).with_min_len(4096).for_each(|(k, &d)| *k &= !d);
+    (hashes, keep)
+}
+
 /// Preserve order while pruning uniquely fingerprinted, nontrivial sections.
 /// Tiny sections remain on the original path: they are cheap to analyze and
 /// common short instruction sequences are especially likely to repeat.
@@ -188,34 +321,17 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
     if count < 65_536 {
         return Vec::new();
     }
-    // Decode the architecture once per large pass. Unusual relocation kinds
-    // still use the authoritative field decoder; fingerprints stay identical.
-    let fields: [Field; 2048] = std::array::from_fn(|kind| decode(arch, kind as u32));
-    // Hash directly into the final ranges, without expanding a file
-    // number alongside every section in a separate pass.
     let (starts, work) = batches(per_file);
-    let fields = &fields;
-    let runs = par.iter(&work).map(|batch| {
-        let mut scratch = Vec::new();
-        let object = files[batch.file];
-        batch.sections.iter().map(move |&section| {
-            let Ok(bytes) = object.section_bytes(section.index()) else {
-                return 0;
-            };
-            // Even short functions can avoid candidate construction and
-            // unwind indexing. Below 16 bytes almost all still have twins.
-            if bytes.len() < 16 {
-                return 0;
-            }
-            let Ok(relas) = object.relas_for(section.index()) else {
-                return 0;
-            };
-            fingerprint(arch, bytes, relas, fields, &mut scratch)
-        })
+    let (hashes, keep) = filter_sections(par, &work, count, arch, |file, section| {
+        let object = files[file];
+        let bytes = object.section_bytes(section.index()).ok()?;
+        // Below 16 bytes almost all functions still have twins.
+        if bytes.len() < 16 {
+            return None;
+        }
+        Some((bytes, object.relas_for(section.index()).ok()?))
     });
-    let hashes = bald_parallel_write::runs::collect(runs, |i| work.get(i).map_or(count, |batch| batch.start));
     drop(work);
-    let keep = repeated(par, &hashes);
     par.iter_mut(per_file).zip(par.iter(&starts)).for_each(|(sections, &start)| {
         let mut position = start;
         sections.retain(|_| {
@@ -241,6 +357,32 @@ mod tests {
     use bald_elf_abi::Rela;
     use bald_elf_types::{Arch, R_AARCH64_CALL26, R_X86_64_PC32};
     use bald_reloc_records::Relocations;
+
+    #[test]
+    fn unpriced_and_repeated_sections_survive_unique_layouts() {
+        use bald_input_types::SectionId;
+        let rows = [Rela { r_offset: 4, r_info: u64::from(R_X86_64_PC32), r_addend: 0 }; 32];
+        let relas = Relocations::Full(&rows);
+        let files = [(0..128).map(SectionId::from_usize_unchecked).collect()];
+        let (_, work) = super::batches(&files);
+        let read = |_, id: SectionId| (id.index() > 0).then_some((&[0; 142][..(16 + id.index()).min(142)], &relas));
+        let (hashes, keep) = bald_test_support_par::par(|p| super::filter_sections(p, &work, 128, Arch::X86_64, read));
+        let full = fingerprint(Arch::X86_64, &[0; 142], &relas, &[], &mut Vec::new());
+        assert!(keep[0] && keep[126] && keep[127]);
+        assert_eq!((hashes[0], hashes[126], hashes[127]), (0, full, full));
+    }
+
+    #[test]
+    fn colliding_sample_keys_only_defer_one_section() {
+        use rayon::prelude::*;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let table = super::Samples::new(1);
+            let first = par.into_iter(0..65_536usize).filter(|&i| table.first(i as u64)).count();
+            assert_eq!(first, 32);
+            assert!((0..65_536).all(|key| table.shared(key)));
+        });
+    }
 
     #[test]
     fn direct_hash_matches_masking_for_full_and_compact_rows() {
@@ -405,6 +547,8 @@ mod tests {
     fn aarch64_ignores_immediates_targets_and_addends_but_keeps_opcodes() {
         let a = Rela { r_offset: 4, r_info: (17u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 0 };
         let b = Rela { r_info: (29u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 91, ..a };
+        let sample = |rows: &[Rela]| super::sample(512, Relocations::Full(rows));
+        assert_eq!(sample(&[a; 32]), sample(&[b; 32]));
         // AArch64 instructions are little endian even in a big endian file.
         for arch in [Arch::Aarch64, Arch::Aarch64Be] {
             for len in [16, MAX_COPY, MAX_COPY + 1] {

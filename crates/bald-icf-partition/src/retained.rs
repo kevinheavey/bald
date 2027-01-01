@@ -19,7 +19,7 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
     session: Option<&Session>,
 ) -> Vec<u32> {
     let Some(session) = session else {
-        return crate::refine_classes(par, initial, dependencies, hash, equal);
+        return crate::refine_ordered(par, initial, dependencies, hash, equal);
     };
     // Most partitions settle in one pass. Build component keys only if
     // that pass split a class and some nodes could still split further.
@@ -93,7 +93,7 @@ pub fn refine_pe_components<D: Iterator<Item = usize>>(
         }
         proof_groups.push((members, key, saved));
     }
-    let mut result = crate::refine_classes(par, work, |i| edges[i].iter().copied(), hash, equal);
+    let mut result = crate::refine_ordered(par, work, |i| edges[i].iter().copied(), hash, equal);
     for (members, key, saved) in proof_groups {
         if let Some((classes, bytes)) = saved {
             for (i, &[class]) in classes.iter().enumerate() {

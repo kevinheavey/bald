@@ -22,6 +22,9 @@ _start:
  call h
  cmp $42,%eax
  jne .Lfail
+ call shifted
+ cmp $42,%eax
+ jne .Lfail
  call plus
  cmp $43,%eax
  jne .Lfail
@@ -38,28 +41,41 @@ _start:
  syscall
 "#,
     );
-    for (name, target) in [("f", "q1"), ("g", "q2"), ("h", "q1")] {
-        source.push_str(&format!(
-            ".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: call {target}\nret\n.fill 58,1,0x90\n"
-        ));
-    }
+    // All four callers have the same length, relocation count and
+    // sampled sites. Only the last call distinguishes g from f. Move
+    // the second call in shifted without moving any sampled site.
+    let caller = |name: &str, prefix: &str, target: &str, shifted: bool| {
+        let second = if shifted { format!("nop\ncall {prefix}") } else { format!("call {prefix}\nnop") };
+        format!(
+            ".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}:\ncall {prefix}\n{second}\n.rept 29\ncall {prefix}\n.endr\ncall {target}\nret\n"
+        )
+    };
+    source.push_str(&caller("f", "plus", "q1", false));
+    source.push_str(&caller("g", "plus", "q2", false));
+    source.push_str(&caller("shifted", "plus", "q1", true));
     for (name, value) in [("q1", 42), ("q2", 43)] {
         source.push_str(&format!(
             ".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: mov ${value},%eax\nret\n.fill 58,1,0x90\n"
         ));
     }
-    // These spans have identical sampled ends but differ in their middle.
-    // All three survive the coarse filter; exact comparison must separate
-    // the decrement and fold only the two increments.
+    // Equal ends alone cannot distinguish the decrement from the increments.
     for (name, instruction) in [("plus", "inc"), ("minus", "dec"), ("plus_twin", "inc")] {
         source.push_str(&format!(".section .text.{name},\"ax\",@progbits\n.globl {name}\n{name}: mov $42,%eax\n.fill 27,1,0x90\n{instruction} %eax\n.fill 31,1,0x90\nret\n"));
     }
-    // The real production threshold is exercised; no test-only policy exists.
+    // Exercise the real admission threshold. Give the initial sample
+    // several long relocation patterns distinct from the callers above.
     for i in 0..65_536 {
-        source
-            .push_str(&format!(".section .text.unique{i},\"ax\",@progbits\n.byte 0xc3\n.long {i}\n.fill 59,1,0x90\n"));
+        source.push_str(&format!(".section .text.unique{i},\"ax\",@progbits\n.byte 0xc3\n.long {i}\n"));
+        if i < 2048 {
+            source.push_str(&format!(".fill {},1,0x90\n.rept 32\ncall q1\n.endr\n", i / 16));
+        } else {
+            source.push_str(".fill 59,1,0x90\n");
+        }
     }
-    source.push_str(".data\n.globl probes\nprobes: .quad f,g,h,q1,q2,plus,minus,plus_twin\n.section .note.GNU-stack,\"\",@progbits\n");
+    // Keep the equivalent copy in a different batch from f. The
+    // symbols in its first 31 calls only agree once their targets fold.
+    source.push_str(&caller("h", "plus_twin", "q1", false));
+    source.push_str(".data\n.globl probes\nprobes: .quad f,g,h,q1,q2,plus,minus,plus_twin,shifted\n.section .note.GNU-stack,\"\",@progbits\n");
     let object = t.add_source("large.s", &source);
     for (name, mut command, folding) in
         [("plain", bald_ld(), false), ("folded", bald_ld(), true), ("reference", reference_lld(Flavor::LdLld), true)]
@@ -75,9 +91,10 @@ _start:
         }
         output_ok(&mut command, "link large ICF prefilter regression");
         assert_eq!(run(&image).status.code(), Some(0), "{name}");
-        let pointers = read_at_va(&image, sym_addr(&image, "probes"), 64);
+        let pointers = read_at_va(&image, sym_addr(&image, "probes"), 72);
         let pointers: Vec<_> = pointers.as_chunks::<8>().0.iter().map(|bytes| u64::from_le_bytes(*bytes)).collect();
         assert_ne!(pointers[0], pointers[1], "distinct unique callees: {name}");
+        assert_ne!(pointers[0], pointers[8], "unsampled site: {name}");
         assert_ne!(pointers[3], pointers[4], "unique functions: {name}");
         assert_ne!(pointers[5], pointers[6], "sample collision: {name}");
         assert_eq!(pointers[5] == pointers[7], folding, "sampled twins: {name}");

@@ -4,6 +4,94 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Which ICF comparisons can still change (2027-01-01)
+
+Consider two functions in the same initial class for identical code
+folding. A call to the same target in both functions always agrees,
+even if that target moves to another class. Calls to themselves or
+each other cannot cause a first split either. Just before that split
+the two functions would still have the same class.
+
+After checking the static information, ELF, Mach-O and PE compare each
+member's ordered targets with those of the earliest member, its leader.
+If every pair of targets meets one of these conditions, the member
+stays with its leader forever. Keep one node ID per remaining comparison.
+Compare each of those members with its current leader and regroup only
+the departures. If the old leader IDs of the departures are strictly
+increasing, each departing member becomes its own leader immediately.
+
+After ten rounds, build reverse edges for the classes with work left.
+Include all their members and keep edges to nodes that just changed,
+even those now alone. Otherwise a split in the last round can be lost.
+The [Lean model](../verification/IcfRefinement.lean) checks the choice
+of leaders at every round and the edges needed to schedule a later
+split. It assumes exact initial classes and ordered targets.
+
+### When ELF can skip hashing a function's instructions
+
+Keep the existing thresholds of 65,536 candidates and 16 bytes. For
+sections with at least 32 relocations, length, count and four ordered
+(offset, kind) pairs can rule out equality before reading instructions.
+Symbols and addends can differ even for foldable functions.
+
+Probe up to 128 evenly spaced candidates first. With fewer than two
+distinct samples, keep the original single pass. Otherwise use two bits
+per bucket, sixteen buckets per candidate rounded up to a power of two,
+capped at 4 MiB. The first visitor sets the first bit and defers the
+full hash. Later visitors set the second bit and hash their code
+immediately. After the workers finish, complete the deferred hashes in
+shared buckets and discard the rest. A collision can only add work.
+A fold still needs the usual exact checks. The [table model](../verification/IcfSamples.lean)
+proves that after all workers join, the second bit is set exactly when
+the bucket received at least two visits. It models one 64-bit word in
+modification order and allows a stale first read to miss a set bit.
+
+### Whole links
+
+On Linux x86-64, Callgrind counted these millions of instructions per
+link against `4859a628f2`. Both release builds used Rust 1.100.0 with
+ThinLTO and default features. We added `--icf=all` to the five captured
+application links. None of their response files requested it. We used
+`--threads=1 --no-fork --no-incremental` with `BALD_CACHE=0`.
+These counts measure work done by the linker. Wall time remains unmeasured.
+Every output matched byte for byte. With `--icf=safe` for Clang and
+Godot, or folding off for Godot, counts changed by less than 0.1%.
+
+| Input | Main | Change applied | Difference |
+|---|---:|---:|---:|
+| Clang | 3,326.7 | 3,236.5 | −2.71% |
+| ClickHouse | 25,410.5 | 25,138.1 | −1.07% |
+| Godot | 3,476.9 | 3,320.9 | −4.49% |
+| PyTorch | 4,935.2 | 4,669.5 | −5.38% |
+| TensorFlow | 21,005.4 | 20,805.5 | −0.95% |
+
+Repeating the five comparisons in reverse order changed each percentage
+by less than 0.03 percentage points. A separate link of Bald itself
+with folding enabled took 7,329.9 → 7,292.3 million instructions (−0.51%).
+Both linkers took the same Rust objects built with the `ci-test` profile
+and default features disabled. The new Bald then linked itself twice
+from those objects. All four executables matched byte for byte, as did
+the reports of 51,638 folds, alternating between four workers and one.
+
+For 65,536 generated functions with 32 calls each, distinct relocation
+layouts saved 12.4%. Reusing 4,093 layouts with distinct function bodies
+cost 1.2% because both filters ran. With one layout and pairs of equal
+functions, decoding every target cost 11.5%. Checking for identical
+compact records before decoding brought this within 0.1% of main.
+Distinct records can still name the same target, including through
+different slots in the overflow pool. With `--icf=safe`, 36,864 pairs
+of wrappers and selected address-significant symbols cost 1.5% more.
+
+To exercise the graph independently, run
+`cargo bench --profile ci-test -p bald-icf-partition --bench refine -- 4-16384-8-twins 5`.
+The fields give workers, layer width, depth and shape. In `twins` all
+but one caller in each layer share a target. Try `stable`, `pairs`,
+`distinct`, `shared` and `mixed` for other patterns. To compare every
+initial partition and ordered graph with up to two targets per node on
+four nodes or one per node on five or six nodes against full refinement,
+run `cargo test --profile ci-test -p bald-icf-partition --test recent_edges every_small_ordered_graph -- --ignored`.
+All hashes collide in this test.
+
 ## Which lazy names a version script can ask for (2026-12-31)
 
 A version script can require an exact name to be defined even when

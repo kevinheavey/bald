@@ -9,11 +9,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 /// Input classes must name the earliest node in each exact initial partition;
 /// dependencies must enumerate every node whose class can affect equality.
 /// Hashes must agree for equal signatures; collisions are resolved by equality.
-/// After the first pass, a class needs another comparison only when a
-/// dependency points to a node whose class changed. Whole affected classes are
-/// rescheduled: visiting only individual affected nodes could split equals.
-/// Long chains of splits finish by comparing those nodes with one unaffected
-/// member instead (see `peel`).
 pub fn refine_classes<D: Iterator<Item = usize>>(
     par: &bald_par::Par,
     mut classes: Vec<u32>,
@@ -21,27 +16,117 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     hash: impl Fn(usize, &[u32]) -> u64 + Sync,
     equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
 ) -> Vec<u32> {
+    // Without ordered targets only the full comparison can prove that
+    // no class splits. Avoid a work list on one-pass graphs.
+    if refine_once(par, &mut classes, &hash, &equal).is_empty() {
+        return classes;
+    }
+    refine(par, classes, dependencies, hash, equal, |_, _| true)
+}
+
+/// Like [`refine_classes`] for ordered targets. Within one initial class,
+/// equality must depend only on corresponding target classes. An iterator
+/// may return node IDs directly, or `None` for static relocation sites
+/// already checked by the initial partition.
+pub fn refine_ordered<D: Iterator>(
+    par: &bald_par::Par,
+    classes: Vec<u32>,
+    targets: impl Fn(usize) -> D + Sync,
+    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
+    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
+) -> Vec<u32>
+where
+    D::Item: Copy + Into<Option<usize>>,
+{
+    refine_ordered_by(par, classes, targets, |_, _| false, Into::into, hash, equal)
+}
+
+/// Like [`refine_ordered`] for compact records. A `same_record` match
+/// must imply the same candidate ID or two static slots, so both
+/// decodes can be skipped. Distinct records may still refer to the
+/// same target.
+pub fn refine_ordered_by<D: Iterator>(
+    par: &bald_par::Par,
+    classes: Vec<u32>,
+    targets: impl Fn(usize) -> D + Sync,
+    same_record: impl Fn(D::Item, D::Item) -> bool + Sync,
+    candidate: impl Fn(D::Item) -> Option<usize> + Sync,
+    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
+    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
+) -> Vec<u32>
+where
+    D::Item: Copy,
+{
+    let dependencies = |node| targets(node).filter_map(&candidate);
+    let can_split = |a, b| {
+        // Pair by position before filtering. In particular, a run of
+        // static relocations needn't be searched twice for the next ID.
+        let (left, right) = (targets(a), targets(b));
+        let (len, upper) = left.size_hint();
+        if upper != Some(len) || right.size_hint() != (len, upper) {
+            return true; // zip could hide an unmatched tail
+        }
+        left.zip(right).any(|(x, y)| {
+            if same_record(x, y) {
+                return false;
+            }
+            match (candidate(x), candidate(y)) {
+                // If a and b were to split for the first time, they would
+                // still agree on calls to themselves or each other in the
+                // preceding round. Look for another cause.
+                (Some(x), Some(y)) => x != y && !((x == a && y == b) || (x == b && y == a)),
+                (None, None) => false,
+                _ => true,
+            }
+        })
+    };
+    refine(par, classes, dependencies, hash, equal, can_split)
+}
+
+fn refine<D: Iterator<Item = usize>>(
+    par: &bald_par::Par,
+    mut classes: Vec<u32>,
+    dependencies: impl Fn(usize) -> D + Sync,
+    hash: impl Fn(usize, &[u32]) -> u64 + Sync,
+    equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
+    can_split: impl Fn(usize, usize) -> bool + Sync,
+) -> Vec<u32> {
     let n = classes.len();
-    let mut first_changed = refine_once(par, &mut classes, &hash, &equal);
-    if first_changed.is_empty() {
+    assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
+    // A class keeps its earliest member on every split. A member with
+    // no possible reason to split from that leader stays with it forever.
+    // Keep only the other comparisons. If a member leaves, later rounds
+    // compare it against its *new* leader. Leaders never need a comparison
+    // of their own, but other nodes still see them as targets.
+    let pending: Vec<u32> = par
+        .iter(&classes)
+        .enumerate()
+        .with_min_len(1024)
+        .filter_map(|(i, &first)| (i != first as usize && can_split(i, first as usize)).then_some(i as u32))
+        .collect();
+    if pending.is_empty() {
         return classes;
     }
-    refine_by_scans(par, &mut classes, &mut first_changed, &dependencies, &hash, &equal);
-    if first_changed.is_empty() {
-        return classes;
+    let mut changed = Vec::new();
+    for _ in 0..SCANS {
+        changed = compare_again(par, par.iter(&pending).map(|&i| i as usize), &mut classes, &hash, &equal);
+        if changed.is_empty() {
+            return classes;
+        }
     }
-    let (active, mut live) = shared_nodes(par, &classes);
+    let (active, mut live) = pending_classes(par, &classes, &pending);
+    drop(pending);
     if active.is_empty() {
         return classes;
     }
-    // A node the first pass changed may now be alone in its class, but its
+    // A node the last pass changed may now be alone in its class, but its
     // dependents still see that change, so edges into it are kept.
-    for &node in &first_changed {
+    for &node in &changed {
         live[node] = true;
     }
     // A compact reverse adjacency index avoids one allocation per candidate.
-    // Initial singletons can never change or split, so omit both their incoming
-    // and outgoing work. Repeated edges are harmless; class scheduling dedups,
+    // Settled classes need no outgoing work and, unless just changed,
+    // no incoming work. Repeated edges are harmless; class scheduling dedups,
     // and the order within one target's dependents never matters: scheduling
     // visits whole classes and sorts the next active set. Both passes over the
     // edges therefore run in parallel.
@@ -74,13 +159,12 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     let lists = Lists::new(par, n);
     lists.fill(par, &active, &classes);
     let mut scheduled = vec![false; n];
-    let mut changed = Vec::new();
     let mut next_active = Vec::new();
-    // Only the classes whose members' targets the first pass changed can
+    // Only the classes whose members' targets the last pass changed can
     // split; the rest already agree with it.
     let graph = Graph::new(&dependents, &offsets, n);
     let mut active = Vec::new();
-    graph.schedule(par, &first_changed, &classes, &lists, &mut scheduled, &mut active);
+    graph.schedule(par, &changed, &classes, &lists, &mut scheduled, &mut active);
     let mut visited = 0;
     while !active.is_empty() {
         // Classes that keep coming back whole make every round cost their
@@ -91,7 +175,7 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
             return classes;
         }
         lists.clear(par, &active, &classes);
-        changed = compare_again(par, &active, &mut classes, &hash, &equal);
+        changed = compare_again(par, par.iter(&active).copied(), &mut classes, &hash, &equal);
         if changed.is_empty() {
             break;
         }
@@ -102,115 +186,9 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     classes
 }
 
-/// Rounds that look for the classes to compare again by going through every
-/// node's dependencies. Most graphs settle within them, and the reverse graph
-/// that tells the classes without that costs as much as ten: 42 of the 76 ms
-/// that Chromium's four million PE candidates took.
+// Most graphs settle before the cost of constructing a reverse graph
+// pays off. Bound repeated scans for deep chains, then schedule by edges.
 const SCANS: usize = 10;
-
-/// Up to [`SCANS`] rounds of [`refine_classes`], given the nodes whose class
-/// changed last, until none does: leaves those of the last round there.
-fn refine_by_scans<D: Iterator<Item = usize>>(
-    par: &bald_par::Par,
-    classes: &mut [u32],
-    changed: &mut Vec<usize>,
-    dependencies: &(impl Fn(usize) -> D + Sync),
-    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
-    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
-) {
-    // Only the members of these can still split, and those of no other
-    // come to share a class.
-    let (shared, live) = shared_nodes(par, classes);
-    drop(live);
-    let flags = || -> Vec<AtomicBool> { par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect() };
-    let (moved, affected) = (flags(), flags());
-    let mark = |nodes: &[usize], value| {
-        par.iter(nodes).with_min_len(4096).for_each(|&node| moved[node].store(value, Ordering::Relaxed));
-    };
-    mark(changed, true);
-    // Gather the changing part of the relocation graph once. As in auld's
-    // ICF hash propagation, each subsequent scan reads only candidate IDs.
-    // A representative always keeps its ID when its class splits. Keep
-    // edges to newly elected representatives for this first scan as well.
-    const CHUNK: usize = 2048;
-    let edges: Vec<_> = par
-        .chunks(&shared, CHUNK)
-        .map(|nodes| {
-            let mut edges = Vec::with_capacity(nodes.len());
-            for &node in nodes {
-                for target in dependencies(node) {
-                    if classes[target] as usize != target || moved[target].load(Ordering::Relaxed) {
-                        // Bound space by node count even for very dense graphs.
-                        if edges.len() == 4 * nodes.len() {
-                            return None;
-                        }
-                        edges.push((node as u32, target as u32));
-                    }
-                }
-            }
-            Some(edges)
-        })
-        .collect();
-    for _ in 0..SCANS {
-        let changed_target = |target: usize| moved[target].load(Ordering::Relaxed);
-        par.chunks(&shared, CHUNK).zip(&edges).for_each(|(nodes, edges)| {
-            if let Some(edges) = edges {
-                for &(node, target) in edges {
-                    if changed_target(target as usize) {
-                        affected[classes[node as usize] as usize].store(true, Ordering::Relaxed);
-                    }
-                }
-            } else {
-                for &node in nodes {
-                    let flag = &affected[classes[node] as usize];
-                    if !flag.load(Ordering::Relaxed) && dependencies(node).any(changed_target) {
-                        flag.store(true, Ordering::Relaxed);
-                    }
-                }
-            }
-        });
-        // In node order, as `partition` keeps each class's earliest.
-        let active: Vec<usize> = (par.iter(&shared).with_min_len(4096).copied())
-            .filter(|&node| affected[classes[node] as usize].load(Ordering::Relaxed))
-            .collect();
-        mark(changed, false);
-        par.iter(&active).with_min_len(4096).for_each(|&node| {
-            affected[classes[node] as usize].store(false, Ordering::Relaxed);
-        });
-        *changed = compare_again(par, &active, classes, hash, equal);
-        if changed.is_empty() {
-            return;
-        }
-        mark(changed, true);
-    }
-}
-
-/// Split the classes that `active` has all members of, in node order, and
-/// return the nodes whose class changed.
-fn compare_again(
-    par: &bald_par::Par,
-    active: &[usize],
-    classes: &mut [u32],
-    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
-    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
-) -> Vec<usize> {
-    let (next, _) = partition(
-        par,
-        active.len(),
-        |i| hash(active[i], classes),
-        |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], classes),
-    );
-    let moved: Vec<(usize, u32)> = (par.iter(active).zip(&next).with_min_len(1024))
-        .filter_map(|(&node, &first)| {
-            let class = active[first as usize] as u32;
-            (classes[node] != class).then_some((node, class))
-        })
-        .collect();
-    for &(node, class) in &moved {
-        classes[node] = class;
-    }
-    moved.into_iter().map(|(node, _)| node).collect()
-}
 
 /// The node bound checked at refinement entry leaves the final u32 for
 /// an empty list. Only actual nodes may index the next-member column.
@@ -364,19 +342,36 @@ fn refine_once(
 ) -> Vec<usize> {
     let n = classes.len();
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
-    // Each class keeps its earliest member and everyone still equal to it.
-    // Only the others need partitioning. They are exactly the nodes whose
-    // IDs will change, even if a split leaves a singleton behind.
-    let mut changed: Vec<_> = par
-        .iter(classes)
-        .enumerate()
-        .filter_map(|(i, &first)| (i != first as usize && !equal(i, first as usize, classes)).then_some(i))
+    compare_again(par, par.into_iter(0..n), classes, hash, equal)
+}
+
+/// All members that differ from their current leader, in node order.
+/// Every other member stays with the leader, including any omitted
+/// because their targets are identical to its own. Both the input
+/// and its parallel filter preserve node order, so the first member
+/// leaving for a new class is its earliest.
+fn compare_again(
+    par: &bald_par::Par,
+    nodes: impl IndexedParallelIterator<Item = usize>,
+    classes: &mut [u32],
+    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
+    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
+) -> Vec<usize> {
+    let changed: Vec<_> = nodes
+        .with_min_len(1024)
+        .filter_map(|i| {
+            let first = classes[i] as usize;
+            (i != first && !equal(i, first, classes)).then_some(i)
+        })
         .collect();
-    if changed.is_empty() {
+    // At most one departure per old class needs no grouping. Strictly
+    // increasing leaders prove this cheaply for runs of adjacent pairs.
+    if changed.windows(2).all(|w| classes[w[0]] < classes[w[1]]) {
+        for &node in &changed {
+            classes[node] = node as u32;
+        }
         return changed;
     }
-    // Preserve earliest IDs regardless of parallel collection order.
-    changed.sort_unstable();
     let (next, _) = partition(
         par,
         changed.len(),
@@ -389,23 +384,18 @@ fn refine_once(
     changed
 }
 
-/// Nodes whose class has another member, in order, and that membership per
-/// node. A class is named by its earliest member, whose own class is itself,
-/// so any other node naming a class marks it shared.
-fn shared_nodes(par: &bald_par::Par, classes: &[u32]) -> (Vec<usize>, Vec<bool>) {
+/// Only classes with a pending nonleader can still split. Include
+/// *all* their members: `peel` may rename even the leader's piece.
+fn pending_classes(par: &bald_par::Par, classes: &[u32], pending: &[u32]) -> (Vec<usize>, Vec<bool>) {
     let n = classes.len();
     let shared: Vec<AtomicBool> = par.into_iter(0..n).map(|_| AtomicBool::new(false)).collect();
-    par.iter(classes).enumerate().for_each(|(node, &class)| {
-        let class = class as usize;
-        // Load first: a large class would otherwise contend on one line.
-        if node != class && !shared[class].load(Ordering::Relaxed) {
-            shared[class].store(true, Ordering::Relaxed);
+    par.iter(pending).for_each(|&node| {
+        let class = classes[node as usize];
+        if node != class && !shared[class as usize].load(Ordering::Relaxed) {
+            shared[class as usize].store(true, Ordering::Relaxed);
         }
     });
-    let live: Vec<bool> = par
-        .into_iter(0..n)
-        .map(|node| classes[node] as usize != node || shared[node].load(Ordering::Relaxed))
-        .collect();
+    let live: Vec<bool> = par.iter(classes).map(|&class| shared[class as usize].load(Ordering::Relaxed)).collect();
     let active = par.into_iter(0..n).filter(|&node| live[node]).collect();
     (active, live)
 }

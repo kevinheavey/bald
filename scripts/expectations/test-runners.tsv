@@ -6,6 +6,7 @@ ignored	bald-arm-exidx-walk/walk	manual: component timing, not a check
 ignored	bald-call-graph-sort/lib	manual: component timing, not a check
 ignored	bald-elf-crel/lib	manual: component timing, not a check
 ignored	bald-gnu-property-metadata/lld_pauth	manual: needs LLD 23 and AArch64 binutils 2.44, which no job installs together
+ignored	bald-icf-partition/recent_edges	manual: 27 million cases take minutes even in ci-test. A smaller exhaustive check runs by default (clanker-docs/performance-notes.md has the full command)
 ignored	bald-macho-incr-exports/lib	scripts/bench-private-components.py
 ignored	bald-output-dyn-relocs/relr_file_history	scripts/check-relr-proof.sh
 ignored	bald-output-dyn-relocs/relr_trace	scripts/check-relr-proof.sh

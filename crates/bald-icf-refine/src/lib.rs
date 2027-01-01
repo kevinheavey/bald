@@ -23,12 +23,12 @@ pub fn refine_classes(
     arch: Arch,
     target_context: &TargetContext,
 ) -> Vec<u32> {
-    let dependencies = |i: usize| {
-        candidates[i]
-            .iter()
-            .flat_map(|c| c.targets.iter())
-            .filter_map(|t| t.candidate(target_context).map(|(id, _)| id.index()))
+    let targets = |i: usize| {
+        let slots = candidates[i].as_ref().map_or(&[][..], |c| c.targets.as_slice());
+        slots.iter().copied()
     };
+    let candidate = |slot: CompactTarget| slot.candidate(target_context).map(|(id, _)| id.index());
+    let dependencies = |i| targets(i).filter_map(candidate);
     let with_targets =
         |i, seed, classes: &[u32]| dependencies(i).fold(seed, |hash, target| h(hash, u64::from(classes[target])));
     // Foldable targets necessarily have equal structural seeds. Use their
@@ -62,18 +62,20 @@ pub fn refine_classes(
     if !has_edges {
         return initial;
     }
-    bald_icf_partition::refine_classes(
+    bald_icf_partition::refine_ordered_by(
         par,
         initial,
-        dependencies,
+        targets,
+        CompactTarget::same_record,
+        candidate,
         |i, classes| with_targets(i, u64::from(classes[i]), classes),
         |a, b, classes| match (&candidates[a], &candidates[b]) {
             (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
                 if a.same_record(*b) {
                     return true;
                 }
-                match (a.candidate(target_context), b.candidate(target_context)) {
-                    (Some((a, _)), Some((b, _))) => classes[a.index()] == classes[b.index()],
+                match (candidate(*a), candidate(*b)) {
+                    (Some(a), Some(b)) => classes[a] == classes[b],
                     _ => true, // Exact static identity was established by the initial partition.
                 }
             }),

@@ -66,7 +66,7 @@ exports:
                ___cxa_atexit, __tlv_bootstrap, dyld_stub_binder, ___gxx_personality_v0, __Unwind_Resume,
                ___cxa_begin_catch, ___cxa_end_catch, ___cxa_allocate_exception, ___cxa_free_exception, ___cxa_throw, ___cxa_rethrow,
                __ZSt9terminatev, __ZTIi, __ZTIPKc,
-               _objc_msgSend, __objc_empty_cache, _OBJC_METACLASS_$_NSObject, __ZdlPv, __Znwm,
+               _objc_msgSend, __objc_empty_cache, _OBJC_METACLASS_$_NSObject, __ZdlPv, __ZdlPvm, __Znwm,
                __ZTVN10__cxxabiv117__class_type_infoE, __ZTVN10__cxxabiv120__si_class_type_infoE ]
     weak-symbols: [ ___cxa_pure_virtual ]
     thread-local-symbols: [ _errno_tlv ]

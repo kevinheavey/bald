@@ -37,3 +37,7 @@ harness = false
 [[bench]]
 name = "folds"
 harness = false
+
+[[bench]]
+name = "refine"
+harness = false

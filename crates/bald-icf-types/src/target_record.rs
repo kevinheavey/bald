@@ -155,7 +155,9 @@ impl CompactTarget {
         ((self.head as i64) >> 56) as u64
     }
 
-    #[inline]
+    // On the hot dependency walk, candidate() has already eliminated
+    // every tag except 0 and WIDE_CAND. Let it discard the other arms.
+    #[inline(always)]
     fn identity(self, context: &TargetContext) -> Target {
         match self.head & 15 {
             0 => Target::Cand(CandidateId::from_usize_unchecked(self.id() as usize), self.offset()),
