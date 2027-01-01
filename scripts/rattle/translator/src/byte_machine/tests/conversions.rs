@@ -74,3 +74,67 @@ fn hidden_owners_come_from_the_active_signatures() -> Result<()> {
     }
     Ok(())
 }
+
+const TRANSFER: &str = r#"
+mod permit { pub trait Owner {} }
+impl permit::Owner for Vec<u8> {}
+pub trait Bytes {
+    fn text(&self) -> std::borrow::Cow<'_,str>;
+}
+impl Bytes for [u8] {
+    fn text(&self) -> std::borrow::Cow<'_,str> {String::from_utf8_lossy(self)}
+}
+pub trait Buffer: permit::Owner {
+    fn storage(&self) -> &Vec<u8>;
+    fn consume(self) -> Vec<u8> where Self: Sized;
+    fn drain(&mut self) -> std::vec::Drain<'_,u8>;
+    unsafe fn assume_text(self) -> String where Self: Sized {
+        String::from_utf8_unchecked(self.consume())
+    }
+    fn into_text(self) -> String where Self: Sized {
+        match self.storage().text() {
+            std::borrow::Cow::Borrowed(_) => unsafe {self.assume_text()},
+            std::borrow::Cow::Owned(s) => s,
+        }
+    }
+}
+impl Buffer for Vec<u8> {
+    fn storage(&self)-> &Vec<u8> {self}
+    fn consume(self)->Vec<u8>{self}
+    fn drain(&mut self)->std::vec::Drain<'_,u8>{self.drain(..)}
+}
+"#;
+
+#[test]
+fn vector_transfers_keep_the_selected_owner_and_constructor() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let calls = |code: &str, test: bool| -> Result<Vec<String>> {
+        let p = input(dir.path(), code)?;
+        let rows = r.discover_mode("buffers", &p, &p.src, test)?;
+        let mut roles = vec![];
+        for row in rows.lines().filter_map(|s| s.strip_prefix("byte_transfer\t")) {
+            let (kind, rest) = row.split_once('\t').context("missing transfer call")?;
+            if kind == "cast" {
+                ensure!(rest.ends_with("\tgap,string"), "wrong owner types");
+            }
+            roles.push(kind.to_owned());
+        }
+        roles.sort();
+        Ok(roles)
+    };
+    let all = ["borrow", "cast", "lossy", "move", "string"];
+    assert_eq!(calls(TRANSFER, false)?, all);
+    assert_eq!(calls(TRANSFER, true)?, all);
+    assert!(calls(&TRANSFER.replace("mod permit", "pub mod permit"), false)?.is_empty());
+    let extra = format!("{TRANSFER}\n#[cfg(test)] impl permit::Owner for Vec<u16> {{}}");
+    assert_eq!(calls(&extra, false)?, all);
+    assert!(calls(&extra, true)?.is_empty());
+    let local =
+        TRANSFER.replace("String::from_utf8_unchecked(self.consume())", "Fake::from_utf8_unchecked(self.consume())");
+    let local =
+        format!("{local}\nstruct Fake;impl Fake {{ fn from_utf8_unchecked(_:Vec<u8>)->String{{String::new()}} }}");
+    assert_eq!(calls(&local, false)?, ["borrow", "lossy", "move", "string"]);
+    Ok(())
+}

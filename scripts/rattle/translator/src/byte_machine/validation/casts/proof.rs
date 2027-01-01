@@ -2,8 +2,9 @@ use super::{Branch, Casts};
 use anyhow::{Result, ensure};
 use std::collections::BTreeSet;
 
-const OWNERS: [(&str, &str, &str); 3] = [
+const OWNERS: [(&str, &str, &str); 4] = [
     ("boxed", "alloc", "boxed-slice-BoxSlice"),
+    ("gap", "alloc", "vec-gap-Gap"),
     ("string", "std", "string-String"),
     ("os", "std", "ffi-os_string-OsString"),
 ];

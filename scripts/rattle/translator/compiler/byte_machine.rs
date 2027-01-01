@@ -150,6 +150,7 @@ pub(super) fn inspect<'tcx>(
     e: &'tcx hir::Expr<'tcx>,
 ) -> Option<()> {
     conversion(tcx, owner, ck, e);
+    transfer(tcx, owner, ck, e);
     validator(tcx, owner, ck, e);
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
         return lookup(tcx, owner, ck, e);
@@ -505,6 +506,9 @@ fn hidden_values(tcx: TyCtxt<'_>, tr: DefId) -> String {
                 }
             }
             match path(id).as_str() {
+                "alloc::vec::drain::Drain" => {
+                    found.insert("gap");
+                }
                 "alloc::string::String" => {
                     found.insert("string");
                 }
@@ -573,6 +577,109 @@ fn validator<'tcx>(
         location(tcx, tcx.def_ident_span(owner)?),
         location(tcx, tcx.def_ident_span(err.did())?),
         location(tcx, f.span)
+    );
+    Some(())
+}
+
+// A by-value extension can inherit the exact contents of its receiver
+// only if every implementation has that storage. Require a local seal
+// that admits just the actual global-allocator Vec<u8>, including in the
+// test configuration. The translation also checks the accessor bodies.
+fn one_vector(tcx: TyCtxt<'_>, tr: DefId) -> Option<DefId> {
+    if !tr.is_local() || tcx.generics_of(tr).count() != 1 || tcx.trait_is_auto(tr) {
+        return None;
+    }
+    let mut impls = tcx.all_impls(tr);
+    let imp = impls.next()?;
+    if !imp.is_local() || impls.next().is_some() || tcx.impl_polarity(imp) != ty::ImplPolarity::Positive {
+        return None;
+    }
+    let receiver = tcx.impl_trait_ref(imp).skip_binder().self_ty();
+    (super::join::vector(tcx, receiver) == Some(tcx.types.u8)).then_some(imp)
+}
+
+fn transfer<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    if e.span.from_expansion() || tcx.def_kind(owner) != DefKind::AssocFn {
+        return None;
+    }
+    let member = owner.to_def_id();
+    let (tr, DefKind::Trait) = tcx.assoc_parent(member)? else { return None };
+    let output = ck.expr_ty(e);
+    let is_string = matches!(*output.kind(),ty::Adt(s,_) if s.did().krate==tcx.get_diagnostic_item(sym::Vec)?.krate
+            && tcx.def_path(s.did()).to_string_no_crate_verbose()=="::string::String");
+    let (kind, site, target) = match e.kind {
+        ExprKind::Call(f, [arg])
+            if is_string
+                && !f.span.from_expansion()
+                && super::join::vector(tcx, ck.expr_ty(arg)) == Some(tcx.types.u8) =>
+        {
+            let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+            let ty::Adt(s, _) = *output.kind() else { return None };
+            if d.krate != s.did().krate
+                || tcx.item_name(d).as_str() != "from_utf8_unchecked"
+                || tcx.type_of(tcx.inherent_impl_of_assoc(d)?).instantiate_identity().skip_norm_wip() != output
+            {
+                return None;
+            }
+            ("cast", f.span, None)
+        }
+        ExprKind::MethodCall(seg, recv, [], _) if !seg.ident.span.from_expansion() && !recv.span.from_expansion() => {
+            let d = ck.type_dependent_def_id(e.hir_id)?;
+            if !d.is_local() {
+                return None;
+            }
+            let kind = if tcx.trait_of_assoc(d)? == tr {
+                if !matches!(recv.kind,ExprKind::Path(ref q) if matches!(ck.qpath_res(q,recv.hir_id),Res::Local(_))) {
+                    return None;
+                }
+                if is_string {
+                    "string"
+                } else if super::join::vector(tcx, output) == Some(tcx.types.u8) {
+                    "move"
+                } else if matches!(*output.kind(),ty::Ref(_,v,hir::Mutability::Not) if super::join::vector(tcx,v)==Some(tcx.types.u8))
+                {
+                    "borrow"
+                } else {
+                    return None;
+                }
+            } else if matches!(*output.kind(),ty::Adt(c,a) if tcx.is_diagnostic_item(sym::Cow,c.did())
+                && a.type_at(1)==tcx.types.str_)
+                && matches!(*ck.expr_ty(recv).kind(),ty::Ref(_,v,hir::Mutability::Not) if super::join::vector(tcx,v)==Some(tcx.types.u8))
+            {
+                "lossy"
+            } else {
+                return None;
+            };
+            (kind, seg.ident.span, Some(d))
+        }
+        _ => return None,
+    };
+    let imp = one_vector(tcx, tr)?;
+    let vis = tcx.effective_visibilities(());
+    let seal = ty::elaborate::supertrait_def_ids(tcx, tr).find(|&id| {
+        id != tr && id.is_local() && !vis.is_exported(id.expect_local()) && one_vector(tcx, id).is_some()
+    })?;
+    let loc = |d: DefId| Some(location(tcx, tcx.def_ident_span(d)?));
+    let peer = if matches!(kind, "move" | "borrow") {
+        let method = tcx.associated_items(imp).in_definition_order().find(|m| m.trait_item_def_id() == target)?;
+        loc(method.def_id)?
+    } else {
+        "-".into()
+    };
+    let def = if let Some(id) = target { loc(id)? } else { "-".into() };
+    let hidden = if kind == "cast" { hidden_values(tcx, tr) } else { String::new() };
+    println!(
+        "byte_transfer\t{kind}\t{}\t{}\t{}\t{}\t{def}\t{peer}\t{}\t{hidden}",
+        bindings::modules(tcx, tr)?,
+        loc(tr)?,
+        loc(member)?,
+        location(tcx, site),
+        loc(seal)?
     );
     Some(())
 }
