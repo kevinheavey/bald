@@ -68,7 +68,8 @@ def no_address(text, domains):
     Microsoft's compiler names a precompiled header by the path of its object with the alphabet reversed, U for a
     backslash and O for a dot: `...Olyq@name` is `....obj`. Such a path may not be in a user's directory.
 
-    No address has a dot right before the @, or two in a row. One of six bytes, `x@y.zz`, turns up by chance: hashes of types in debug
+    No address has a dot right before the @, or two in a row. In a table of numbers with one digit after the point, many have bytes
+    that read `ffff`, and @ is the last byte of those from 2 to 32: `ffffNcL@ffff.mL`. One of six bytes, `x@y.zz`, turns up by chance: hashes of types in debug
     information had two in ten thousand files. Tables that count up in LLVM's debug information have rows such as
     `L,C?L-C@L.CAL/CBL0`: at most three letters, at a domain of one letter. Those are chance too, except at .com, .net and .org.
     So are names of up to four letters at a domain of three parts or more that are all of one letter but the last, `ZQH@2.3.ZS`.
@@ -81,6 +82,8 @@ def no_address(text, domains):
     if user.endswith(".") or ".." in user or len(text) <= 6 or user.endswith("Olyq") and "UfhvihU" not in user:
         return True
     parts = domain.split(".")
+    if user.startswith("ffff") and parts[0] == "ffff":
+        return True
     if any(part.startswith("-") or part.endswith("-") for part in parts):
         return True
     last = parts[-1].upper()
