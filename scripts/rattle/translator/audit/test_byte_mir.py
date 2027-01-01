@@ -149,6 +149,7 @@ class DriverMIR(unittest.TestCase):
             self.assertTrue(capture_output and check and timeout > 0)
             outcome = Path(cwd) / "outcome"
             self.assertEqual(args, ["stock", "interpret", "--crate-name", "driver", "--seed", str(seed),
+                                    "--max-interpreted-steps", str(byte_mir.STEP_LIMIT),
                                     "--output", outcome, artifacts["wire.rtm"], artifacts["driver.rtm"]])
             if change != "missing":
                 outcome.write_bytes(b"returned 0\n" if change not in ("fault", "status") else
@@ -166,7 +167,8 @@ class DriverMIR(unittest.TestCase):
             invoked.assert_not_called()
             change = "none"
             self.assertEqual(byte_mir.interpret(crate, {}, "stock", wanted, seed),
-                             dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False))
+                             dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False,
+                                  step_limit=byte_mir.STEP_LIMIT))
             for change, diagnostic in [("fault", "faulted"), ("status", "returned 1"), ("extra", "files"),
                                        ("missing", "files"), ("stdout", "byte 1"), ("stderr", "byte 0")]:
                 with self.subTest(change=change):

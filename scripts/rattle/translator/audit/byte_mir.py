@@ -11,6 +11,10 @@ from verified import WORKSPACE, completed, package, tree_hash
 
 RULE = Path(__file__).with_suffix(".bzl")
 STANDARD = ("core", "os", "access", "heap", "global", "alloc", "std")
+# The borrowed lookup driver rebuilds its tables for every probe. A
+# formatter may also process every Unicode scalar. Keep an explicit
+# interpreter bound and still require a normal return for all drivers.
+STEP_LIMIT = 5_000_000_000
 
 
 def support(plan, labels):
@@ -50,16 +54,17 @@ def files(folder, labels):
     return {name: sha256(path.read_bytes()).hexdigest() for name, path in outputs(folder, labels).items()}
 
 
-def interpret(crate, labels, compiler, expected, seed):
-    """Exercise main without a linker, native implementations or a proof verdict."""
+def transcript(crate, labels, compiler, seed):
+    """Run a MIR main with no native implementations or proof verdict."""
     if not 0 <= seed < 2 ** 64:
         raise ValueError("expected a u64 interpreter seed")
     inputs = [path for path in outputs(crate, labels).values() if path.suffix == ".rtm"]
     with tempfile.TemporaryDirectory() as tmp:
         outcome = Path(tmp) / "outcome"
         result = subprocess.run(
-            [compiler, "interpret", "--crate-name", crate.name, "--seed", str(seed), "--output", outcome, *inputs],
-            cwd=tmp, capture_output=True, check=True, timeout=3600,
+            [compiler, "interpret", "--crate-name", crate.name, "--seed", str(seed),
+             "--max-interpreted-steps", str(STEP_LIMIT), "--output", outcome, *inputs],
+            cwd=tmp, capture_output=True, check=True, timeout=10800,
         )
         # A zero process status only says the interpreter ran. Even a fault
         # after producing all of the expected output is a failed comparison.
@@ -68,13 +73,18 @@ def interpret(crate, labels, compiler, expected, seed):
         value = outcome.read_bytes()
         if value != b"returned 0\n":
             raise ValueError(f"{crate.name} interpreter outcome {value[:1024]!r}")
-        for stream in ("stdout", "stderr"):
-            actual = getattr(result, stream)
-            want = expected[stream]
-            if actual != want:
-                pos = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
-                raise ValueError(f"{crate.name} interpreter {stream} differs at byte {pos}")
-    return dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False)
+    return result
+
+
+def interpret(crate, labels, compiler, expected, seed):
+    result = transcript(crate, labels, compiler, seed)
+    for stream in ("stdout", "stderr"):
+        actual = getattr(result, stream)
+        want = expected[stream]
+        if actual != want:
+            pos = next((i for i, (a, b) in enumerate(zip(actual, want)) if a != b), min(len(actual), len(want)))
+            raise ValueError(f"{crate.name} interpreter {stream} differs at byte {pos}")
+    return dict(stage="interpreted MIR", executed=True, seed=seed, result=0, native=False, step_limit=STEP_LIMIT)
 
 
 def stage(crate):
@@ -85,18 +95,13 @@ def stage(crate):
     return f"//{crate.relative_to(WORKSPACE)}:frontend"
 
 
-def check(crate, run, selection, *, execution=None):
-    _, read = completed(run, selection["command"])
-    plan = read("plan.json")
-    labels = selection["labels"]
-    helpers = support(plan, labels)
+def frontend(crate, closure, *, execution=None):
     label = stage(crate)
     before = tree_hash(crate)
     compiler = WORKSPACE / "build/rattle"
     digest = sha256(compiler.read_bytes()).hexdigest()
     subprocess.run(["bazel", "build", "--jobs=2", "--//bazel:rattle=//:bootstrapped", label],
                    cwd=WORKSPACE, check=True)
-    closure = {**labels, **helpers}
     artifacts = files(crate, closure)
     report = dict(stage="passed MIR", compiler=digest, inputs=before, outputs=artifacts,
                   proved=False, executed=False)
@@ -105,7 +110,17 @@ def check(crate, run, selection, *, execution=None):
         report.update(interpret(crate, closure, compiler, expected, seed))
         if files(crate, closure) != artifacts:
             raise ValueError("MIR changed during interpretation")
-    if (tree_hash(crate) != before or sha256(compiler.read_bytes()).hexdigest() != digest
-            or support(plan, labels) != helpers):
+    if tree_hash(crate) != before or sha256(compiler.read_bytes()).hexdigest() != digest:
         raise ValueError("driver or toolchain changed during MIR checking")
+    return report
+
+
+def check(crate, run, selection, *, execution=None):
+    _, read = completed(run, selection["command"])
+    plan = read("plan.json")
+    labels = selection["labels"]
+    helpers = support(plan, labels)
+    report = frontend(crate, {**labels, **helpers}, execution=execution)
+    if support(plan, labels) != helpers:
+        raise ValueError("helper changed during MIR checking")
     return report
