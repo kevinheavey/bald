@@ -526,6 +526,19 @@ The [contracts](audit/inflate_bits/Contracts.rt.in) cover 19 reader operations a
 
 A [stream specification](audit/inflate_bits/specs/Lib.antt) indexes a single unbounded little-endian integer by the sum of the requested widths. The loop starts with the fast inflater’s 15-byte guard and uses the pre-refill word when it holds enough bits. The result covers every output code, the exact maximal prefix processed under that guard, untouched output, unused whole bytes returned and the remaining low bits. The widths are inputs. This theorem does not verify Huffman lookup, match decoding or the full inflate state machine. Inspecting the strict x86-64-v3 executable checks the full-word BMI2 shift. The [Python model](audit/inflate_bits_cases.py) compares every step in both Rust builds, the unproved raw translation and the strict executable twice. The audit rejects eleven private mutations and requires the original verdict and bytes after restoration.
 
+### Huffman table allocation
+
+```sh
+python3 -B audit/test_inflate_tables.py
+python3 -B audit/inflate_tables.py "$codec"
+```
+
+The [table experiment](audit/inflate_tables.py) checks the release builder against an independent [canonical prefix expansion](audit/inflate_table_cases.py). It reads all slots and sorted symbols, including unused entries and partial writes on capacity errors. Inputs include both exact DEFLATE table limits, every complete length histogram for up to 19 metadata symbols of at most seven bits, generated data blocks, oversubscribed and incomplete trees, empty trees and fixed arrays. Four reserved fixed entries have a different operation from the generated table. The checks retain the original normalization.
+
+Both Rust controls and unproved Rattle call the actual release unit. The strict library includes the byte-identical `inftrees.rs` and `inffixed_tbl.rs`, the original limits and Code declaration, and a private inspector. It uses default partial contracts and runs all three upstream table tests. A separate [total checker](audit/inflate_budget/lib.rt) counts widths and computes the [space formula](audit/inflate_budget/specs/Lib.antt) or rejects a malformed histogram. It handles the two dynamic decoder widths of ten and nine bits. A single one-bit symbol is legal here. The metadata alphabet requires the extra rejection in the driver.
+
+At the root each unresolved prefix needs two child entries. At each later level the remaining slots form a suffix in canonical order. Round the suffix length up to the size of a whole prefix group when doubling unresolved subtables. The [proof](audit/inflate_budget/proofs/Lib.antt) bounds the sum of these costs at 308 and 80 entries beyond the respective roots, for at most 286 and 30 active symbols and lengths through 15. The strict harness checks the prediction against the returned allocation and status. That correspondence, the complete contents and the equality of the isolated and release builders are runtime comparisons. No contract on the original builder proves it implements the estimator.
+
 ### DEFLATE match copies and window padding
 
 Run `python3 -B audit/test_inflate_writer.py` and `python3 -B audit/inflate_writer.py "$codec"` in the same x86-64-v3 setup. The [writer experiment](audit/inflate_writer.py) exercises the runtime dispatch, the AVX2 specialization, the 8-, 16- and 32-byte helpers and the exact-copy `inflateBack` variants. The raw controls initialize all spare bytes, pad the independent window and put canaries around the output. Both Rust versions, raw Rattle and strict Rattle report the entire destination along with per-operation lengths and fullness. Fixtures include every destination alignment, overlapping and distance-one matches, zero lengths, exact-capacity thresholds, mixed sequences and 256 KiB outputs with a 32 KiB history.

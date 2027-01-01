@@ -1,0 +1,118 @@
+"""Run the actual Inflate table builder and check a total prefix-space bound."""
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+import adler_combine
+import codec_verdict
+import cpu
+import inflate_check
+import inflate_table_cases as cases
+import inflate_tables_source as source
+from measure import digest
+from ruzstd_release import execute
+from verified import WORKSPACE, package, tree_hash
+import zlib_release as release
+
+ESTIMATE = "inflate_budget/src/lib.rt"
+LARGE = "grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)"
+COUNT = "k.loop-i.invariant.1.1 j pos le, frequency xs j i"
+MUTATIONS = [
+    (ESTIMATE, "(a + 1) / 2 * 2", "a / 2 * 2", "goal returns-clause-exact"),
+    (ESTIMATE, "(e + 31) / 32 * 32", "(e + 31) / 32 * 16", "goal returns-clause-exact"),
+    (ESTIMATE, "let left = 2 * slots[i];", "let left = 3 * slots[i];", "let before : k.left.result ≡ 2 * nodes h i"),
+    (ESTIMATE, "if high <= 1 {", "if high <= 2 {", "goal returns-then-high-le2-clause-complete"),
+    (ESTIMATE, "return 1 << high;\n        }\n        1024", "return 1 << 10;\n        }\n        1024",
+     "goal returns-then-high-le10-clause-complete"),
+    (ESTIMATE, "1024 + extent(slots[10]", "1023 + extent(slots[10]", LARGE),
+    (ESTIMATE, "512 + extent(slots[9]", "512 + extent(slots[8]", LARGE),
+    (ESTIMATE, "count[len as usize] += 1;", "count[len as usize] += 2;",
+     (COUNT, "grind (lengths, elements, k.loop-i.invariant.3 j le)")),
+    (ESTIMATE, "if len > 0 {", "if len > 1 {", COUNT),
+]
+
+
+def machine(program):
+    text = subprocess.check_output(
+        ["objdump", "-d", "--no-show-raw-insn", "--disassemble=inflate_tables::inflate::inspect", program],
+        text=True)
+    # reverse_bits on canonical words in the inlined builder.
+    for op in (r"\bshrx\b", r"\bbswap\b", "0x33333333", "0x55555555"):
+        if not re.search(op, text):
+            raise ValueError(("review optimized table builder", op))
+
+
+def upstream(harness):
+    suite = harness.with_name("inflate_tables.tests.test-list")
+    rows = [row.split() for row in suite.read_text().splitlines()]
+    names = {"not_enough_errors", "generate_fixed_length_table", "generate_fixed_distance_table"}
+    if (len({key for key, _ in rows}) != len(rows)
+            or {name.removeprefix("inflate_tables::inflate::inftrees::test::") for _, name in rows} != names
+            or len(rows) != len(names)):
+        raise ValueError("changed table test list")
+    for _ in range(2):
+        for key, name in rows:
+            result = subprocess.run([harness, key], capture_output=True, timeout=60)
+            if result.returncode != 50 or result.stderr or result.stdout:
+                raise ValueError(("table test failed", name, result.returncode, result.stderr[:200]))
+    print("three checked upstream table tests passed twice", flush=True)
+
+
+def exercise(programs):
+    counts = Counter()
+    for generate in (cases.boundaries, cases.metadata, cases.trees, cases.members):
+        request, expected, stats = cases.batch(generate())
+        if not stats["cases"]:
+            raise ValueError(("empty codebook suite", generate.__name__))
+        counts.update(stats)
+        for name, path in programs.items():
+            for _ in range(2):
+                actual = execute(path, request)
+                if actual != expected:
+                    pos = next((i for i, p in enumerate(zip(actual, expected)) if p[0] != p[1]),
+                               min(len(actual), len(expected)))
+                    raise ValueError((generate.__name__, name, "byte", pos, actual[pos:pos+32], expected[pos:pos+32]))
+        print(generate.__name__, stats["cases"], "tables twice", sha256(expected).hexdigest(), flush=True)
+    print(json.dumps(counts, sort_keys=True), flush=True)
+
+
+def run(report):
+    label, control = release.inputs(report)
+    generated = package(label, "zlib_rs") / "src"
+    flags, original = adler_combine.source()
+    before = [tree_hash(p) for p in (source.CASE, source.BUDGET)]
+    with (tempfile.TemporaryDirectory() as d,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_proof_") as a,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_raw_") as b,
+          tempfile.TemporaryDirectory(dir=WORKSPACE, prefix="trees_client_") as c):
+        work, root, guest, app = map(Path, (d, a, b, c))
+        source.stage(root, control)
+        inflate_check.instrument(guest / "zlib_rs", generated, source, guest=True)
+        programs = inflate_check.controls(work, original, control, flags, source)
+        stamp = [tree_hash(p) for p in (work, guest, root)]
+        raw = cpu.translated(app, f"//{guest.name}/zlib_rs", inflate_check.driver(source), False)
+        programs["raw_unproved"] = raw / "queries"
+        programs["strict"], tests = codec_verdict.verify_pair(root, "tables", "inflate_tables", machine, MUTATIONS)
+        binaries = dict(programs, harness=tests, suite=tests.with_name("inflate_tables.tests.test-list"))
+        hashes = {name: digest(p) for name, p in binaries.items()}
+        print(json.dumps(hashes, sort_keys=True), flush=True)
+        upstream(tests)
+        exercise(programs)
+        if (stamp != [tree_hash(p) for p in (work, guest, root)]
+                or before != [tree_hash(p) for p in (source.CASE, source.BUDGET)]
+                or release.inputs(report) != (label, control) or adler_combine.source() != (flags, original)
+                or hashes != {name: digest(p) for name, p in binaries.items()}):
+            raise ValueError("table inputs or binaries changed")
+    print("matched zlib-rs table contents, sorted symbols, errors and checked size estimates")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path, help="selected zlib-rs 0.6.9 Bald reach or release probe")
+    args = parser.parse_args()
+    run(args.report.resolve(strict=True))

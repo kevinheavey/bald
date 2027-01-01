@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.inflate_budget.crate.given as given
+from Rattle.inflate_budget.specs use Counts, Fits, nodes, leaves, high
+from native.List use length, get_or
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌
+from std.Path use ◌≡◌
+
+abbrev pub estimate {𝓁} : given.estimate-given {𝓁, _}
+estimate = record {
+    loop-i = λ now.
+        let h = now.hist.now in let i = now.i in
+        (i ≤ 15) × Fits h i × (now.n ≡ leaves h i) × (now.high ≡ high h i)
+        × (now.high ≤ i) × (now.n ≤ 65536 * i)
+        × (nodes h i ≤ 2 ^ i)
+        × ((j : ℕ) → j ≤ i → get_or now.slots j 0 ≡ nodes h j);
+    loop-i-measure = λ now. 15 - now.i;
+}
+
+abbrev pub frequencies {𝓁} : given.frequencies-given {𝓁, _}
+frequencies = record {
+    loop-i = λ now.
+        let xs = now.lens.now in let i = now.i in
+        (i ≤ length xs) × Counts xs i now.count
+        × ((j : ℕ) → j < i → get_or xs j 0 ≤ 15)
+        × ((k : ℕ) → k ≤ 15 → get_or now.count k 0 ≤ i);
+    loop-i-measure = λ now. length now.lens - now.i;
+}

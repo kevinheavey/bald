@@ -1,0 +1,97 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+ghost { from std.Bool use cond };
+ghost { from native.List use get_or };
+
+// The q long-code prefixes need at least two entries each. At depth
+// root+i the remaining prefixes form a suffix of the canonical order.
+// Round that suffix to whole groups of 2^i before doubling each group.
+#[total]
+pub fn extent(q: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> usize
+    requires { 2 * q + a + b + c + d + e ≤ 283 }
+    ensures exact { result ≡ specs.extra q a b c d e }
+    ensures literal { e ≡ 0 → result ≤ 308 }
+    ensures distance { 2 * q + a + b + c + d + e ≤ 24 → result ≤ 80 }
+{
+    2 * q + (a + 1) / 2 * 2 + (b + 3) / 4 * 4 + (c + 7) / 8 * 8
+        + (d + 15) / 16 * 16 + (e + 31) / 32 * 32
+}
+
+// The result is zero on rejection. Ignore the unused bin at index 0.
+// This covers literal/length and distance alphabets. Only the separate
+// metadata alphabet forbids the incomplete single one-bit code.
+#[total]
+pub fn estimate(hist: &[u16], literal: bool) -> usize
+    requires { length hist.now ≡ 16 }
+    ensures capacity { result ≤ cond literal 1332 592 }
+    ensures complete { specs.valid hist.now literal → result ≡ specs.budget hist.now literal }
+    ensures accepted { 0 < result → specs.FitsTree hist.now literal }
+    ensures rejected { specs.FitsTree hist.now literal → 0 < result }
+    ensures shallow { specs.FitsTree hist.now literal → specs.high hist.now 15 ≤ 1 → result ≡ 2 }
+{
+    let mut slots = [0usize; 16];
+    slots[0] = 1;
+    let mut i = 0;
+    let mut n = 0usize;
+    let mut high = 0usize;
+    while i < 15 {
+        let count = hist[i + 1] as usize;
+        let left = 2 * slots[i];
+        if left < count {
+            return 0;
+        }
+        slots[i + 1] = left - count;
+        n += count;
+        if count > 0 {
+            high = i + 1;
+        }
+        i += 1;
+    }
+    if n > (if literal { 286 } else { 30 }) {
+        return 0;
+    }
+    if high <= 1 {
+        return 2;
+    }
+    if slots[15] != 0 {
+        return 0;
+    }
+    if literal {
+        if high <= 10 {
+            return 1 << high;
+        }
+        1024 + extent(slots[10], slots[11], slots[12], slots[13], slots[14], 0)
+    } else {
+        if high <= 9 {
+            return 1 << high;
+        }
+        512 + extent(slots[9], slots[10], slots[11], slots[12], slots[13], slots[14])
+    }
+}
+
+#[total]
+pub fn frequencies(lens: &[u16]) -> Option<[u16; 16]>
+    requires { length lens.now ≤ 288 }
+    ensures complete {
+        ((i : ℕ) → i < length lens.now → get_or lens.now i 0 ≤ 15) →
+        (result ≡ None → ⊥)
+    }
+    ensures valid {
+        (h : List ℕ) → result ≡ Some h →
+        specs.Counts lens.now (length lens.now) h × ((i : ℕ) → i < length lens.now → get_or lens.now i 0 ≤ 15)
+    }
+{
+    let mut count = [0u16; 16];
+    let mut i = 0;
+    while i < lens.len() {
+        let len = lens[i];
+        if len > 15 {
+            return None;
+        }
+        if len > 0 {
+            count[len as usize] += 1;
+        }
+        i += 1;
+    }
+    Some(count)
+}

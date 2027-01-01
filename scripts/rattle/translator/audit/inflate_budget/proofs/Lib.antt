@@ -1,0 +1,212 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.inflate_budget.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, suc, zero
+from std.Path use ◌≡◌
+from std.List use List
+from native.List use length, get_or, lengths, elements, get_elem?-eq-get_or, get_elem?, get_or-replicate
+from native.Nat use pow-le-pow_right, pow-add, mul-le-mul_right, mul-le-mul_left, mul-add, add-mul, mul_assoc, mul_comm
+from Rattle.inflate_budget.specs use nodes, leaves, high, freq, valid, Fits, extra
+from RattleGenerated.Prelude use inl, inr
+from std.Option use some
+
+next : (h : List ℕ) (i : ℕ) →
+    (nodes h (i + 1) ≡ 2 * nodes h i - get_or h (i + 1) 0)
+    × (leaves h (i + 1) ≡ leaves h i + get_or h (i + 1) 0)
+    × (0 < get_or h (i + 1) 0 → high h (i + 1) ≡ i + 1)
+    × (get_or h (i + 1) 0 ≡ 0 → high h (i + 1) ≡ high h i)
+next h i =
+    let eq : i + 1 ≡ suc i = grind in
+    grind
+
+pub estimate-mul-left-allowed {𝓁} : needs.estimate-mul-left-allowed-goal {𝓁}
+estimate-mul-left-allowed k =
+    let i = k.loop-i.i in
+    let h : i ≤ 15 = grind in
+    let bound = pow-le-pow_right {n = 2} omega h in
+    grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = i} grind, k.loop-i.invariant.7 i grind)
+
+pub estimate-returns-then-left-count-clause-complete {𝓁} :
+    needs.estimate-returns-then-left-count-clause-complete-goal {𝓁}
+estimate-returns-then-left-count-clause-complete k = λ good.
+    let i = k.loop-i.i in
+    grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = i} grind, get_elem?-eq-get_or k.args.hist.now 0 {n = i + 1} grind, k.loop-i.invariant.7 i grind, good.0 i grind)
+
+pub estimate-loop-i-preserved {𝓁} : needs.estimate-loop-i-preserved-goal {𝓁}
+estimate-loop-i-preserved k =
+    let i = k.loop-i.i in
+    let h = k.args.hist.now in
+    let old = k.loop-i.invariant.7 i grind in
+    let step = next h i in
+    let eq : k.count.result ≡ get_or h (i + 1) 0 = grind (get_elem?-eq-get_or h 0 {n = i + 1} grind) in
+    let before : k.left.result ≡ 2 * nodes h i = grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = i} grind) in
+    (grind, λ j lt. grind (k.loop-i.invariant.1 j), grind, grind,
+     grind, grind, grind (pow-add 2 i 1),
+     λ j le. grind (elements, lengths, k.loop-i.invariant.7 j))
+
+pub estimate-returns-then-slots-ne0-clause-complete {𝓁} :
+    needs.estimate-returns-then-slots-ne0-clause-complete-goal {𝓁}
+estimate-returns-then-slots-ne0-clause-complete k = λ good.
+    grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = 15} grind, k.loop-i.invariant.7 15 grind)
+
+-- Removing k leaves at one level reduces the number of surviving
+-- prefixes by at most a factor of two per leaf.
+factor : (x k : ℕ) → 0 < x → x + k ≤ x * 2 ^ k
+factor x zero pos = grind
+factor x (suc k) pos =
+    let h = factor x k pos in
+    grind (pow-add 2 k 1, mul_assoc x (2 ^ k) 2)
+
+active : (h : List ℕ) (i : ℕ) → Fits h i → 0 < nodes h i →
+    2 ^ i ≤ nodes h i * 2 ^ leaves h i
+active h zero ok pos = grind
+active h (suc i) ok pos =
+    let x = nodes h (suc i) in
+    let n = get_or h (suc i) 0 in
+    let old = nodes h i in
+    let k = leaves h i in
+    let eq : 2 * old ≡ x + n = grind (ok i grind) in
+    let prev = active h i (λ j le. ok j omega) grind in
+    let step = factor x n pos in
+    let bound = mul-le-mul_right (2 ^ k) step in
+    grind (mul_assoc 2 old (2 ^ k), mul_assoc x (2 ^ n) (2 ^ k), pow-add 2 n k, pow-add 2 i 1)
+
+balance : (h : List ℕ) (i : ℕ) → Fits h 15 → i < 15 →
+    leaves h (i + 1) + nodes h (i + 1) ≡ leaves h i + 2 * nodes h i
+balance h i ok lt = grind (ok i lt, next h i)
+
+abbrev tail : (h : List ℕ) (i : ℕ) → ℕ
+tail h i = 2 * nodes h i + nodes h (i + 1) + nodes h (i + 2)
+    + nodes h (i + 3) + nodes h (i + 4) + nodes h (i + 5)
+
+-- A complete binary tree has one more leaf than internal node.
+-- Below depth 10 there are four more possible internal levels, below
+-- depth 9 there are five. All leaves, up to 15 bits, count against
+-- the two limits even when an individual subtable wastes slots.
+literal : (h : List ℕ) → Fits h 15 → nodes h 15 ≡ 0 → leaves h 15 ≤ 286 →
+    tail h 10 ≤ 283
+literal h ok full small =
+    let q = nodes h 10 in
+    let s = leaves h 10 in
+    let area : tail h 10 + s ≡ leaves h 15 =
+        grind (balance h 10 ok omega, balance h 11 ok omega, balance h 12 ok omega,
+               balance h 13 ok omega, balance h 14 ok omega) in
+    let bound : 0 < q → s ≤ 2 → 1024 ≤ q * 4 = λ pos few.
+        let prefix = active h 10 (λ j le. ok j omega) pos in
+        grind (mul-le-mul_left q (pow-le-pow_right {n = 2} omega few)) in
+    grind (balance h 10 ok omega, balance h 11 ok omega, balance h 12 ok omega,
+           balance h 13 ok omega, balance h 14 ok omega)
+
+distance : (h : List ℕ) → Fits h 15 → nodes h 15 ≡ 0 → leaves h 15 ≤ 30 →
+    tail h 9 ≤ 24
+distance h ok full small =
+    let q = nodes h 9 in
+    let s = leaves h 9 in
+    let area : tail h 9 + s ≡ leaves h 15 =
+        grind (balance h 9 ok omega, balance h 10 ok omega, balance h 11 ok omega, balance h 12 ok omega,
+               balance h 13 ok omega, balance h 14 ok omega) in
+    let bound : 0 < q → s ≤ 5 → 512 ≤ q * 32 = λ pos few.
+        let prefix = active h 9 (λ j le. ok j omega) pos in
+        grind (mul-le-mul_left q (pow-le-pow_right {n = 2} omega few)) in
+    grind (balance h 9 ok omega, balance h 10 ok omega, balance h 11 ok omega, balance h 12 ok omega,
+           balance h 13 ok omega, balance h 14 ok omega)
+
+abbrev Saved : List ℕ → List ℕ → Type 0
+Saved h xs = (j : ℕ) → j ≤ 15 → get_elem? xs j ≡ some (nodes h j)
+
+snapshot : (h xs : List ℕ) → length xs ≡ 16 →
+    ((j : ℕ) → j ≤ 15 → get_or xs j 0 ≡ nodes h j) → Saved h xs
+snapshot h xs len ok = λ j le. grind (ok j le, get_elem?-eq-get_or xs 0 {n = j} omega)
+
+pub estimate-extent-requires {𝓁} : needs.estimate-extent-requires-goal {𝓁}
+estimate-extent-requires k =
+    let h = k.args.hist.now in
+    let a = snapshot h k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    let end = a 15 omega in
+    let limit = literal h (λ j le. k.loop-i.invariant.1 j grind) grind grind in
+    grind (a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)
+
+pub estimate-extent-else-literal-requires {𝓁} : needs.estimate-extent-else-literal-requires-goal {𝓁}
+estimate-extent-else-literal-requires k =
+    let h = k.args.hist.now in
+    let a = snapshot h k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    let end = a 15 omega in
+    let limit = distance h (λ j le. k.loop-i.invariant.1 j grind) grind grind in
+    grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)
+
+pub estimate-add-else-literal-allowed {𝓁} : needs.estimate-add-else-literal-allowed-goal {𝓁}
+estimate-add-else-literal-allowed k =
+    let h = k.args.hist.now in
+    let a = snapshot h k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    let end = a 15 omega in
+    let limit = distance h (λ j le. k.loop-i.invariant.1 j grind) grind grind in
+    grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)
+
+pub estimate-returns-clause-capacity {𝓁} : needs.estimate-returns-clause-capacity-goal {𝓁}
+estimate-returns-clause-capacity k =
+    let h = k.args.hist.now in
+    let a = snapshot h k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    let end = a 15 omega in
+    elim k.if-literal-2.branch [
+        | inl path ↦ grind
+        | inr path ↦
+            let limit = distance h (λ j le. k.loop-i.invariant.1 j grind) grind grind in
+            grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)
+    ]
+
+pub estimate-returns-clause-complete {𝓁} : needs.estimate-returns-clause-complete-goal {𝓁}
+estimate-returns-clause-complete k = λ good.
+    let h = k.args.hist.now in
+    let a = snapshot h k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    grind (a 9 omega, a 10 omega, a 11 omega, a 12 omega, a 13 omega, a 14 omega)
+
+pub estimate-returns-then-left-count-clause-rejected {𝓁} :
+    needs.estimate-returns-then-left-count-clause-rejected-goal {𝓁}
+estimate-returns-then-left-count-clause-rejected k = λ good.
+    let i = k.loop-i.i in
+    grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = i} grind,
+           get_elem?-eq-get_or k.args.hist.now 0 {n = i + 1} grind, k.loop-i.invariant.7 i grind, good.0 i grind)
+
+pub estimate-returns-then-left-count-clause-shallow {𝓁} :
+    needs.estimate-returns-then-left-count-clause-shallow-goal {𝓁}
+estimate-returns-then-left-count-clause-shallow k = λ good small.
+    let i = k.loop-i.i in
+    grind (get_elem?-eq-get_or k.loop-i.slots 0 {n = i} grind,
+           get_elem?-eq-get_or k.args.hist.now 0 {n = i + 1} grind, k.loop-i.invariant.7 i grind, good.0 i grind)
+
+pub estimate-returns-clause-accepted {𝓁} : needs.estimate-returns-clause-accepted-goal {𝓁}
+estimate-returns-clause-accepted k = λ yes.
+    let a = snapshot k.args.hist.now k.loop-i.slots grind (λ j le. k.loop-i.invariant.7 j grind) in
+    ((λ j le. k.loop-i.invariant.1 j grind), grind, λ lt. grind (a 15 omega))
+
+frequency : (xs : List ℕ) (k i : ℕ) →
+    (get_or xs i 0 ≡ k → freq xs k (i + 1) ≡ freq xs k i + 1)
+    × ((get_or xs i 0 ≡ k → ⊥) → freq xs k (i + 1) ≡ freq xs k i)
+frequency xs k i =
+    let eq : i + 1 ≡ suc i = grind in
+    grind
+
+pub frequencies-loop-i-init {𝓁} : needs.frequencies-loop-i-init-goal {𝓁}
+frequencies-loop-i-init k =
+    (grind, (get_or-replicate 0 0 16 omega, λ j pos le. get_or-replicate 0 0 16 omega), λ j lt. grind,
+     λ j le. let lt : j < 16 = omega in grind (get_or-replicate {A = ℕ} 0 0 16 lt))
+
+pub frequencies-returns-then-len-gt15-clause-complete {𝓁} :
+    needs.frequencies-returns-then-len-gt15-clause-complete-goal {𝓁}
+frequencies-returns-then-len-gt15-clause-complete k = λ good.
+    let i = k.loop-i.i in
+    grind (get_elem?-eq-get_or k.args.lens.now 0 {n = i} grind, good i grind)
+
+pub frequencies-loop-i-preserved {𝓁} : needs.frequencies-loop-i-preserved-goal {𝓁}
+frequencies-loop-i-preserved k =
+    let xs = k.args.lens.now in
+    let i = k.loop-i.i in
+    let x = k.element-lens.value in
+    let read = get_elem?-eq-get_or xs 0 {n = i} grind in
+    let old = get_elem?-eq-get_or k.loop-i.count 0 {n = x} grind in
+    (grind,
+     (grind (lengths, elements),
+      λ j pos le. grind (lengths, elements, k.loop-i.invariant.1.1 j pos le, frequency xs j i)),
+     λ j lt. grind (k.loop-i.invariant.2 j),
+     λ j le. grind (lengths, elements, k.loop-i.invariant.3 j le))

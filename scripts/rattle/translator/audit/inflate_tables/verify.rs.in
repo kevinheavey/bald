@@ -1,0 +1,19 @@
+        let start = out.len();
+        inspect(kind, bits, &lens, &mut out);
+        if (kind == 1 && bits == 10 && n <= 286)
+            || (kind == 2 && bits == 9 && n <= 30)
+            || (kind == 0 && bits == 7)
+        {
+            assert!(lens.len() <= 288);
+            let hist = inflate_budget::frequencies(&lens).unwrap();
+            let predicted = inflate_budget::estimate(&hist, kind != 2);
+            // A single one-bit symbol can describe a literal or distance
+            // tree. The alphabet used to encode lengths must be complete.
+            let missing = kind == 0 && predicted == 2 && hist[1] == 1;
+            let used = u16::from_le_bytes([out[start + 2], out[start + 3]]);
+            if predicted == 0 || missing {
+                assert!(out[start] == 255 && used == 0);
+            } else {
+                assert!(out[start] == 0 && used as usize == predicted);
+            }
+        }
