@@ -494,6 +494,8 @@ The [round-trip audit](audit/zlib_roundtrip.py) compares every encoding and deco
 
 ### Private packed checksums
 
+The [compression handoff](../../../clanker-docs/rattle-compression.md) maps the release translation, native calls, focused proofs, differential tests, timing results and remaining downstream blockers to their individual experiments.
+
 On x86-64 GNU/Linux, use the release graph, with the test graph in the Cargo cache. The commands below leave registry and workspace sources intact. The first command assumes Cargo has already fetched the workspace lockfile.
 
 ```sh
