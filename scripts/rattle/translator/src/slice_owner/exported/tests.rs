@@ -124,7 +124,11 @@ fn package(root: &Path, api: &str, owner: &str, compare: &str) -> Result<Package
 #[test]
 fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let tmp = tempfile::tempdir()?;
-    let owner = "impl Buffer {pub fn raw(&self)->&[u8]{&self.data}}";
+    let owner = "impl Buffer {pub fn raw(&self)->&[u8]{&self.data}}
+        impl core::ops::Deref for Packet {
+            type Target=[u8];
+            fn deref(&self)->&[u8]{&self.data}
+        }";
     let pairs = "compare!(Buffer, [u8]); compare!(Buffer, &'a [u8]);";
     let p = package(tmp.path(), API, &format!("{BUFFER}{INPUT}{owner}"), &format!("{COMPARE}{pairs}"))?;
     let dir = tmp.path().join("client");
@@ -136,6 +140,10 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
         pub fn copy(input:&[u8])->Buffer { Packet::read(input).to_owned() }
         pub fn direct(value:&Buffer, bytes:&[u8]) -> bool {
             *value == *bytes && bytes.eq(value) && PartialEq::eq(value,bytes)
+        }
+        macro_rules! condition { ($p:expr) => { ($p, stringify!($p)) }; }
+        pub fn inspect(input:&Packet) -> (bool, &'static str) {
+            condition!(!input.is_empty() && !input.contains(&0))
         }
         pub fn read_field<'a>(field:&&'a Packet)->&'a Packet { field }
         pub fn storage(input:&[u8])->&[u8] { renamed::search(Packet::read(input)) }
@@ -181,6 +189,7 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     assert_eq!(result.matches("input.map(::renamed::__BaldSharedPacket::to_owned)").count(), 2);
     assert!(result.contains("ToOwned::to_owned(input)"));
     assert!(result.contains("*value == &(*bytes) && (&(bytes)).eq(value) && PartialEq::eq(value,&(bytes))"));
+    assert!(result.contains("condition!(!input.is_empty() && !input.contains(&0))"));
     assert!(result.contains("renamed::search::<::renamed::__BaldSharedPacket<'_>>"));
     assert!(result.contains("renamed::search::<&[u8]>"));
     assert_eq!(result.matches("(&*(input))").count(), 2);
@@ -214,6 +223,21 @@ fn checked_packet_roundtrip_and_renamed_client() -> Result<()> {
     let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
     ensure!(err.to_string().contains("opaque macro"), "incorrect rejection {err:#}");
     assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, opaque);
+    // A single capture can be used as both a method receiver and a
+    // function argument. The latter still requires a conversion.
+    let mixed = r#"
+        use renamed::Packet;
+        fn any(_: &[u8]) -> bool { true }
+        macro_rules! both { ($p:expr) => { ($p.is_empty(), any($p), stringify!($p)) }; }
+        pub fn check(input:&Packet) -> (bool, bool, &'static str) { both!(input) }
+    "#;
+    fs::write(fake.join("lib.rs"), mixed)?;
+    let rows = r.byte_strings("reader", &g["reader"], &fake, false, "client")?;
+    let mut plan = consumer::Plan::default();
+    plan.add(&fake, &rows, "wire::bytes::Packet", &keys)?;
+    let err = plan.rewrite(&fake, "wire::bytes::Packet", Some("renamed")).unwrap_err();
+    ensure!(err.to_string().contains("opaque macro"), "incorrect rejection {err:#}");
+    assert_eq!(fs::read_to_string(fake.join("lib.rs"))?, mixed);
     Ok(())
 }
 

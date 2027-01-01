@@ -750,8 +750,19 @@ impl<'tcx> intravisit::Visitor<'tcx> for Calls<'_, 'tcx> {
             self.projections(e);
             self.comparisons(e);
             if as_bytes && let Some(view) = self.uses.shared(ck.expr_ty(e)) {
+                // A method call can take the exact same implicit Deref
+                // through the projected shared handle. A function
+                // argument of type &[u8] still needs an explicit edit.
+                let method = matches!(tcx.parent_hir_node(e.hir_id),
+                hir::Node::Expr(parent)
+                    if matches!(parent.kind, ExprKind::MethodCall(_, receiver, ..) if receiver.hir_id == e.hir_id)
+                    && ck.type_dependent_def_id(parent.hir_id).is_some_and(|d| {
+                        let name = tcx.item_name(d);
+                        !name.as_str().starts_with("__bald_") && !matches!(name.as_str(), "to_owned" | "clone_into")
+                    }));
+                let role = if method { "method_receiver" } else { "deref" };
                 println!(
-                    "deref\t{}\t{}\t{}",
+                    "{role}\t{}\t{}\t{}",
                     path(tcx, view),
                     location(tcx, e.span),
                     location(tcx, e.span.shrink_to_hi())

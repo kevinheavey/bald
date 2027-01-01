@@ -28,6 +28,7 @@ struct File {
     wrappers: BTreeMap<Span, String>,
     bindings: BTreeSet<Span>,
     dereferences: BTreeSet<Span>,
+    method_receivers: BTreeSet<Span>,
     queries: BTreeMap<Span, bool>,
     borrows: BTreeMap<Span, (String, bool)>,
     accesses: BTreeMap<Span, (String, String)>,
@@ -98,6 +99,9 @@ impl Plan {
                 ("deref", []) => {
                     f.dereferences.insert(span);
                 }
+                ("method_receiver", []) => {
+                    f.method_receivers.insert(span);
+                }
                 ("lookup", [target, key]) => {
                     let (container, method) = target.rsplit_once("::").context("invalid byte query")?;
                     let (ordered, map) = match container {
@@ -159,6 +163,7 @@ impl Plan {
             let suffix = alias.map(|dep| format!("::{dep}::__Bald"));
             let mut visitor = Consumer {
                 file: sites,
+                macros: self.macros.get(&file),
                 text: &text,
                 prefix: suffix.as_deref().unwrap_or(""),
                 named: Cell::new(false),
@@ -167,7 +172,7 @@ impl Plan {
             };
             let tree = syn::parse_file(&text)?;
             visitor.visit_file(&tree);
-            let new = visitor.finish(&tree, self.macros.get(&file))?;
+            let new = visitor.finish(&tree)?;
             if text == new {
                 continue;
             }
@@ -181,6 +186,7 @@ impl Plan {
 
 struct Consumer<'a> {
     file: File,
+    macros: Option<&'a macros::Sites>,
     text: &'a str,
     prefix: &'a str,
     named: Cell<bool>,
@@ -288,7 +294,8 @@ impl Consumer<'_> {
             }
             _ => return None,
         };
-        if self.file.dereferences.remove(&pos) {
+        let method = self.file.method_receivers.remove(&pos);
+        if self.file.dereferences.remove(&pos) || method {
             self.changes.0.push((pos.1..pos.1, ".__bald_as_ref()".into()));
         }
         self.file.explicit.remove(&pos);
@@ -318,7 +325,7 @@ impl Consumer<'_> {
         self.visit_expr(&i.index);
     }
 
-    fn finish(mut self, tree: &syn::File, sites: Option<&macros::Sites>) -> Result<String> {
+    fn finish(mut self, tree: &syn::File) -> Result<String> {
         ensure!(self.file.accesses.is_empty(), "unsupported byte reference projection");
         ensure!(self.file.explicit.is_empty(), "unsupported explicit byte subscript");
         ensure!(self.file.input_types.is_empty(), "unhandled byte input type");
@@ -398,6 +405,7 @@ impl Consumer<'_> {
             };
             self.changes.0.push((lo..hi, value));
         }
+        self.file.dereferences.append(&mut self.file.method_receivers);
         for &(lo, hi) in &self.file.dereferences {
             self.changes.0.push((lo..lo, "(".into()));
             self.changes.0.push((hi..hi, ").__bald_as_ref()".into()));
@@ -439,7 +447,7 @@ impl Consumer<'_> {
                 self.changes.0.push((hi..hi, ")".to_owned()));
             }
         }
-        macros::check(tree, &mut self.changes, sites)?;
+        macros::check(tree, &mut self.changes, self.macros)?;
         self.changes.render(self.text, 0..self.text.len())
     }
 }
@@ -460,6 +468,14 @@ impl<'ast> Visit<'ast> for Consumer<'_> {
     }
 
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        // Retain opaque argument tokens verbatim when the only change
+        // would spell out the receiver's implicit Deref to [u8]. Both
+        // types implement that exact checked projection. Any required
+        // coercion or other edit still has to pass the macro guard.
+        if !self.macros.is_some_and(|sites| sites.editable(m)) {
+            let (start, end) = coords(m);
+            self.file.method_receivers.retain(|&(lo, hi)| lo <= start || end <= hi);
+        }
         if let Ok(args) = macros::arguments(m) {
             for arg in &args {
                 self.visit_expr(arg);

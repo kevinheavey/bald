@@ -13,6 +13,12 @@ pub(super) struct Sites {
     literals: BTreeMap<Span, String>,
 }
 
+impl Sites {
+    pub(super) fn editable(&self, m: &Macro) -> bool {
+        self.kinds.get(&coords(m)).is_some_and(|kind| kind != "opaque")
+    }
+}
+
 pub(super) fn observe(
     files: &mut BTreeMap<PathBuf, Sites>,
     op: &str,
