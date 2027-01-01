@@ -149,6 +149,8 @@ pub(super) fn inspect<'tcx>(
     ck: &TypeckResults<'tcx>,
     e: &'tcx hir::Expr<'tcx>,
 ) -> Option<()> {
+    conversion(tcx, owner, ck, e);
+    validator(tcx, owner, ck, e);
     if matches!(e.kind, ExprKind::Index(..) | ExprKind::MethodCall(..)) {
         return lookup(tcx, owner, ck, e);
     }
@@ -250,15 +252,23 @@ fn lookup<'tcx>(
     let ExprKind::Path(q) = &base.kind else { return None };
     let Res::Def(DefKind::Const, table) = ck.qpath_res(q, base.hir_id) else { return None };
     if !table.is_local()
-        || tcx.parent(table) != tcx.parent(outer)
         || ck.expr_ty(index) != tcx.types.usize
         || !ck.expr_adjustments(index).is_empty()
         || base.span.from_expansion()
     {
         return None;
     }
+    let module = tcx.parent(outer);
+    let record = if tcx.parent(table) == module {
+        "byte_lookup"
+    } else if tcx.def_kind(module) == DefKind::Mod && !module.is_crate_root() && tcx.parent(module) == tcx.parent(table)
+    {
+        "byte_lookup_import"
+    } else {
+        return None;
+    };
     println!(
-        "byte_lookup\t{kind}\t{}\t{}\t{}\t{}",
+        "{record}\t{kind}\t{}\t{}\t{}\t{}",
         location(tcx, tcx.def_ident_span(outer)?),
         location(tcx, tcx.def_ident_span(owner)?),
         location(tcx, base.span),
@@ -327,6 +337,234 @@ fn cursor<'tcx>(
         location(tcx, tcx.def_ident_span(d)?),
         tcx.def_path_str(d),
         tcx.def_path_str(adt.did())
+    );
+    Some(())
+}
+
+// A default method may validate one borrow and later construct a string
+// from a second one. It is unsound to merge arbitrary trait calls. Look
+// through the *selected* local supertraits for a seal whose only positive
+// implementations are byte slices and byte arrays.
+fn only_bytes(tcx: TyCtxt<'_>, id: DefId) -> bool {
+    id.is_local()
+        && tcx.impl_polarity(id) == ty::ImplPolarity::Positive
+        && matches!(*tcx.impl_trait_ref(id).skip_binder().self_ty().kind(),
+        ty::Slice(el) | ty::Array(el, _) if el == tcx.types.u8)
+}
+
+fn pure_projection(tcx: TyCtxt<'_>, method: DefId) -> Option<DefId> {
+    let tr = tcx.trait_of_assoc(method)?;
+    if !tr.is_local() || tcx.generics_of(tr).count() != 1 {
+        return None;
+    }
+    let vis = tcx.effective_visibilities(());
+    let seal = ty::elaborate::supertrait_def_ids(tcx, tr).find(|&id| {
+        id.is_local()
+            && id != tr
+            && !tcx.trait_is_auto(id)
+            && !vis.is_exported(id.expect_local())
+            && tcx.generics_of(id).count() == 1
+            && tcx.all_impls(id).next().is_some()
+            && tcx.all_impls(id).all(|imp| only_bytes(tcx, imp))
+    })?;
+    if tcx.all_impls(tr).next().is_none() {
+        return None;
+    }
+    for imp in tcx.all_impls(tr) {
+        if !only_bytes(tcx, imp) {
+            return None;
+        }
+        let item = tcx
+            .associated_items(imp)
+            .in_definition_order()
+            .find(|m| m.trait_item_def_id() == Some(method))?
+            .def_id
+            .as_local()?;
+        let body = tcx.hir_maybe_body_owned_by(item)?;
+        let [receiver] = body.params else { return None };
+        let hir::PatKind::Binding(hir::BindingMode::NONE, id, _, None) = receiver.pat.kind else { return None };
+        let ExprKind::Block(block, None) = body.value.kind else { return None };
+        let last = block.expr?;
+        let ExprKind::Path(ref q) = last.kind else { return None };
+        let ck = tcx.typeck(item);
+        if !block.stmts.is_empty()
+            || body.value.span.from_expansion()
+            || last.span.from_expansion()
+            || ck.qpath_res(q, last.hir_id) != Res::Local(id)
+            || !matches!(*ck.expr_ty(last).kind(),ty::Ref(_,ty,hir::Mutability::Not)
+                  if ty==tcx.impl_trait_ref(imp).skip_binder().self_ty())
+        {
+            return None;
+        }
+    }
+    Some(seal)
+}
+
+fn conversion<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    if e.span.from_expansion() {
+        return None;
+    }
+    let mut member = owner.to_def_id();
+    if tcx.def_kind(member) == DefKind::Closure {
+        member = tcx.parent(member)
+    }
+    if tcx.def_kind(member) != DefKind::AssocFn {
+        return None;
+    }
+    let shared = |t| matches!(*ck.expr_ty(e).kind(),ty::Ref(_,to,hir::Mutability::Not) if to==t);
+    let (kind, site, target, context) = match e.kind {
+        ExprKind::MethodCall(seg, recv, [], _) if !seg.ident.span.from_expansion() => {
+            let d = ck.type_dependent_def_id(e.hir_id)?;
+            if !d.is_local() {
+                return None;
+            }
+            if shared(ty::Ty::new_slice(tcx, tcx.types.u8)) {
+                let seal = pure_projection(tcx, d)?;
+                let body = tcx.hir_maybe_body_owned_by(member.as_local()?)?;
+                let hir::PatKind::Binding(hir::BindingMode::NONE, var, _, None) = body.params.first()?.pat.kind else {
+                    return None;
+                };
+                let ExprKind::Path(ref q) = recv.kind else { return None };
+                if ck.qpath_res(q, recv.hir_id) != Res::Local(var) || recv.span.from_expansion() {
+                    return None;
+                }
+                ("identity", seg.ident.span, d, tcx.def_path_str(seal))
+            } else if ck.expr_ty(e) == tcx.types.usize {
+                let ty::Adt(adt, _) = *ck.expr_ty(recv).peel_refs().kind() else { return None };
+                if !adt.did().is_local() || tcx.inherent_impl_of_assoc(d).is_none() {
+                    return None;
+                }
+                ("position", seg.ident.span, d, tcx.def_path_str(adt.did()))
+            } else {
+                return None;
+            }
+        }
+        ExprKind::Call(f, [bytes]) if shared(tcx.types.str_) && !f.span.from_expansion() => {
+            let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+            if d.krate != tcx.get_diagnostic_item(sym::From)?.krate
+                || tcx.def_kind(d) != DefKind::Fn
+                || tcx.item_name(d).as_str() != "from_utf8_unchecked"
+                || !matches!(*ck.expr_ty_adjusted(bytes).kind(),ty::Ref(_,ty,hir::Mutability::Not) if ty==ty::Ty::new_slice(tcx,tcx.types.u8))
+            {
+                return None;
+            }
+            ("cast", f.span, d, "core".to_owned())
+        }
+        _ => return None,
+    };
+    let (parent, where_) = tcx.assoc_parent(member)?;
+    let path = bindings::modules(tcx, parent)?;
+    let hidden = if where_ == DefKind::Trait && kind == "cast" { hidden_values(tcx, parent) } else { String::new() };
+    let def = if target.is_local() { location(tcx, tcx.def_ident_span(target)?) } else { "-".to_owned() };
+    println!(
+        "byte_conversion\t{kind}\t{path}\t{}\t{}\t{def}\t{}\t{context}\t{hidden}",
+        location(tcx, tcx.def_ident_span(member)?),
+        location(tcx, site),
+        tcx.def_path_str(target)
+    );
+    Some(())
+}
+
+// A default body can use hidden representations abstracted by the trait,
+// including methods outside that body. Keep the selected signature types
+// distinct from homonyms brought into scope from the local crate.
+fn hidden_values(tcx: TyCtxt<'_>, tr: DefId) -> String {
+    let mut found = std::collections::BTreeSet::new();
+    let mut visited = std::collections::HashSet::new();
+    let mut work = Vec::new();
+    for a in tcx.associated_items(tr).in_definition_order() {
+        if tcx.def_kind(a.def_id) == DefKind::AssocFn {
+            let sig = tcx.fn_sig(a.def_id).instantiate_identity().skip_norm_wip().skip_binder();
+            work.extend(sig.inputs().iter().copied().chain(std::iter::once(sig.output())));
+        }
+    }
+    let path = |d: DefId| format!("{}{}", tcx.crate_name(d.krate), tcx.def_path(d).to_string_no_crate_verbose());
+    while let Some(t) = work.pop() {
+        for item in t.walk().filter_map(|a| a.as_type()) {
+            let ty::Adt(adt, args) = *item.kind() else { continue };
+            let id = adt.did();
+            if adt.is_box() && matches!(args.type_at(0).kind(), ty::Slice(_)) {
+                found.insert("boxed");
+            }
+            if tcx.is_diagnostic_item(sym::Cow, id) {
+                // The Rust Cow only names its borrowed type. Rattle's
+                // value includes that type's selected owned representation.
+                match args.type_at(1).kind() {
+                    ty::Str => {
+                        found.insert("string");
+                    }
+                    ty::Adt(os, _) if path(os.did()) == "std::ffi::os_str::OsStr" => {
+                        found.insert("os");
+                    }
+                    _ => {}
+                }
+            }
+            match path(id).as_str() {
+                "alloc::string::String" => {
+                    found.insert("string");
+                }
+                "std::ffi::os_str::OsString" => {
+                    found.insert("os");
+                }
+                _ if !matches!(tcx.crate_name(id.krate).as_str(), "std" | "alloc" | "core") && visited.insert(id) => {
+                    // Nested public results can themselves own a slice.
+                    // Traverse each field declaration at most once.
+                    work.extend(adt.all_fields().map(|f| f.ty(tcx, args).skip_norm_wip()));
+                }
+                _ => {}
+            }
+        }
+    }
+    found.into_iter().collect::<Vec<_>>().join(",")
+}
+
+// Check the Result error type on the public validator, as well as the
+// resolved calls made by nested functions. This is also run on the Rust
+// projection of the final dialect module.
+fn validator<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    owner: LocalDefId,
+    ck: &TypeckResults<'tcx>,
+    e: &'tcx hir::Expr<'tcx>,
+) -> Option<()> {
+    let ExprKind::Call(f, _) = e.kind else { return None };
+    if e.span.from_expansion() || f.span.from_expansion() || tcx.def_kind(owner) != DefKind::Fn {
+        return None;
+    }
+    let parent = tcx.parent(owner.to_def_id());
+    if tcx.def_kind(parent) != DefKind::Fn {
+        return None;
+    }
+    let sig = tcx.fn_sig(parent).instantiate_identity().skip_norm_wip().skip_binder();
+    if !matches!(sig.inputs(),[arg] if matches!(*arg.kind(),ty::Ref(_,t,hir::Mutability::Not) if t==ty::Ty::new_slice(tcx,tcx.types.u8)))
+    {
+        return None;
+    }
+    let ty::Adt(result, args) = *sig.output().kind() else { return None };
+    if !tcx.is_diagnostic_item(sym::Result, result.did()) || !args.type_at(0).is_unit() {
+        return None;
+    }
+    let ty::Adt(err, _) = *args.type_at(1).kind() else { return None };
+    if !err.did().is_local() || !err.is_struct() {
+        return None;
+    }
+    let ty::FnDef(d, _) = *ck.expr_ty(f).kind() else { return None };
+    if tcx.def_kind(d) != DefKind::Fn {
+        return None;
+    }
+    let target = if d.is_local() { location(tcx, tcx.def_ident_span(d)?) } else { "-".to_owned() };
+    println!(
+        "byte_validator\t{}\t{}\t{}\t{}\t{target}\t{}",
+        location(tcx, tcx.def_ident_span(parent)?),
+        location(tcx, tcx.def_ident_span(owner)?),
+        location(tcx, tcx.def_ident_span(err.did())?),
+        location(tcx, f.span),
+        tcx.def_path_str(d)
     );
     Some(())
 }

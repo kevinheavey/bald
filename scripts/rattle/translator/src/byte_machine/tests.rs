@@ -3,6 +3,7 @@ use crate::{emit, graph};
 use serde_json::{Value, json};
 use std::process::Command;
 use syn::{Item, spanned::Spanned};
+mod conversions;
 mod packets;
 
 fn synthetic() -> String {
