@@ -8,6 +8,8 @@ from miniz_trace import observe
 from ruzstd_bits_frames import listing
 import ruzstd_block_cases as cases
 import ruzstd_block_source as source
+import ruzstd_block_read_source as reader
+import ruzstd_block_read_mutations as transfer
 from ruzstd_execution import compare_observer, EXECUTE, REPEAT
 import ruzstd_frames as frames
 
@@ -77,8 +79,8 @@ def run(report, gdb):
     path = "ruzstd/src/decoding/block_decoder.rt"
     inputs = [source.CASE, *(p for p in frames.proof_inputs() if p != source.CASE)]
     compare_observer(report, gdb, name="blocks", inputs=inputs,
-                     install=frames.install, observe=source.observe, exercise=exercise, trace=trace,
-                     changes=[(path, *item) for item in MUTATIONS])
+                     install=frames.install, observe=reader.observe, exercise=exercise, trace=trace,
+                     changes=[(path, *item) for item in MUTATIONS] + list(transfer.changes()))
 
 
 if __name__ == "__main__":

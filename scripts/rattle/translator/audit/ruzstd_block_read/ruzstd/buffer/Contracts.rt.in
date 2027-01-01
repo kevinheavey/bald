@@ -1,0 +1,36 @@
+// extend_and_fill
+        total_if { specs.RingRoom self.old.buffer.buf self.old.buffer.cap self.old.buffer.head self.old.buffer.tail fill_length }
+        panics_only_if { specs.RingRoom self.old.buffer.buf self.old.buffer.cap self.old.buffer.head self.old.buffer.tail fill_length → ⊥ }
+        ensures fixed {
+            let b = self.old.buffer in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            self.new.buffer.head ≡ b.head × self.new.buffer.cap ≡ b.cap
+            × self.new.total_output_counter ≡ self.old.total_output_counter
+            × self.new.dict_content ≡ self.old.dict_content × self.new.window_size ≡ self.old.window_size
+            × self.new.hash ≡ self.old.hash
+        }
+        ensures added {
+            let b = self.old.buffer in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            specs.Added b.buf self.new.buffer.buf b.cap b.head b.tail self.new.buffer.tail (replicate fill_length fill_with)
+        }
+
+// extend_from_slice_reader
+        total_if { specs.RingRoom self.old.buffer.buf self.old.buffer.cap self.old.buffer.head self.old.buffer.tail fill_length }
+        panics_only_if { specs.RingRoom self.old.buffer.buf self.old.buffer.cap self.old.buffer.head self.old.buffer.tail fill_length → ⊥ }
+        ensures fixed {
+            let b = self.old.buffer in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            self.new.buffer.head ≡ b.head × self.new.buffer.cap ≡ b.cap
+            × self.new.total_output_counter ≡ self.old.total_output_counter
+            × self.new.dict_content ≡ self.old.dict_content × self.new.window_size ≡ self.old.window_size
+            × self.new.hash ≡ self.old.hash × read.new.now ≡ drop fill_length read.old.now
+        }
+        ensures added {
+            let b = self.old.buffer in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            fill_length ≤ length read.old.now →
+            result ≡ Ok tt × specs.Added b.buf self.new.buffer.buf b.cap b.head b.tail self.new.buffer.tail
+                (take fill_length read.old.now)
+        }
+        ensures short {
+            let b = self.old.buffer in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            length read.old.now < fill_length →
+            result ≡ Err 0 × self.new.buffer.tail ≡ b.tail × specs.Kept b.buf self.new.buffer.buf b.cap b.head b.tail
+        }

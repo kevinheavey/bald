@@ -1,0 +1,59 @@
+from Rattle.ruzstd.specs use loaded_block
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from native.List use take, drop, replicate, drop-drop, get_or-replicate
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_and_fill-returns-clause-added {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_and_fill-returns-clause-added-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_and_fill-returns-clause-added k valid =
+    let old = k.args.self.old in
+    let moved = once old.cap old.tail k.args.fill_length grind grind in
+    (grind lengths, grind lengths, λ i ok. grind (lengths, elements), λ i ok.
+        let first = equal_copies _ _ k.fill.ensures.value in
+        let repeated = get_or-replicate {A = ℕ} k.args.fill_with 0 {i = i}
+            k.args.fill_length (grind lengths) in
+        elim k.if-fill1-fill_length.branch [
+          | inl wrapped ↦
+              let second = equal_copies _ _
+                  wrapped.fill-then-fill1-fill_length.ensures.value in
+              grind (lengths, elements)
+          | inr fits ↦ grind (lengths, elements)
+        ])
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-clause-short {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-clause-short-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-clause-short k valid short =
+    (grind lengths, grind, (grind lengths, λ i ok. grind (lengths, elements)))
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-short {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-short-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-short k valid short =
+    (grind lengths, grind, (grind lengths, λ i ok. grind (lengths, elements)))
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-fixed {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-fixed-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-fixed k valid =
+    (grind, grind, grind (lengths, drop-drop (k.args.fill_length - k.min-fill1.result) k.min-fill1.result k.args.read.old.now))
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-fixed {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-fixed-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-in_err-read_exact-2-clause-fixed k valid =
+    (grind, grind, grind (lengths, drop-drop (k.args.fill_length - k.min-fill1.result) k.min-fill1.result k.args.read.old.now))
+
+pub decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-added {𝓁} :
+    needs.decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-added-goal {𝓁}
+decoding-ringbuffer-impl-RingBuffer-extend_from_slice_reader-returns-clause-added k valid fits =
+    let old = k.args.self.old in
+    let moved = once old.cap old.tail k.args.fill_length grind grind in
+    (grind lengths, (grind lengths, grind lengths, λ i ok. grind (lengths, elements), λ i ok. grind (lengths, elements)))
+
+-- The successful read has replaced the entire resized block. Transfer
+-- the payload precondition for that exact prefix to the checked decoder.
+pub decoding-block_decoder-impl-BlockDecoder-2-decompress_slice-loaded-ends {𝓁} :
+    needs.decoding-block_decoder-impl-BlockDecoder-2-decompress_slice-loaded-ends-goal {𝓁}
+decoding-block_decoder-impl-BlockDecoder-2-decompress_slice-loaded-ends k ready =
+    let (copies, copy, appends) = k.resize.ensures.value in
+    let exact = equal_copies _ copies copy in
+    let filled : k.args.header.now.content_size ≤ length k.args.source.old.now = grind lengths in
+    let n = k.args.header.now.content_size in
+    let bytes : take n k.args.source.old.now ≡ k.borrow-as_mut_slice.new = grind lengths in
+    subst (λ xs. ReadyBlock n (loaded_block k.args.workspace.old xs) (2 ^ usize_bits)) bytes (ready.1 filled)

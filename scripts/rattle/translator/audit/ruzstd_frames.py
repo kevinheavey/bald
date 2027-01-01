@@ -18,6 +18,7 @@ import ruzstd_bench as bench
 import ruzstd_bits_frames as entropy
 import ruzstd_bits_source as bits
 import ruzstd_block_source as block
+import ruzstd_block_read_source as block_read
 import ruzstd_cases as records
 import ruzstd_forward_source as forward
 import ruzstd_frame_header_source as frame_header
@@ -127,7 +128,7 @@ def exercise(programs):
                 lambda data: steps.inspect_complete(items, data), len(items))
 
 
-BLOCK_STAGES = (bits, forward, fse, huffman, literals, streams, sequences, rows, execution, block, frame_header)
+BLOCK_STAGES = (bits, forward, fse, huffman, literals, streams, sequences, rows, execution, block, frame_header, block_read)
 
 
 def proof_inputs():

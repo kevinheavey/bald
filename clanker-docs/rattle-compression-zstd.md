@@ -824,3 +824,43 @@ matched `c5f9c0a2c9af1f316e6fcdb823e1ccd8077c0207d52365438b484c6945ad2ece`.
 Nineteen individual edits failed their library proof obligations,
 including skipping a magic endpoint and misreporting which field ran
 short. Correspondence to the generic implementation is a runtime check.
+
+#### Block reads into a retained ring
+
+The [block client](../scripts/rattle/translator/audit/ruzstd_block.py)
+now follows the bytes through the read itself. The generic methods remain
+available. Private copies for `&mut &[u8]` expose the slice read contracts
+to the proof. They reuse the same header parser and compressed body.
+The original and staged Rust controls and the raw guest use the generic
+reader. The indexed Rust control and the checked guest call the slice
+methods. The same input, including the two physical ranges in a wrapped
+ring, reaches both implementations.
+
+* The header consumes three bytes or exhausts the input. On a short read
+  it reports the read error and leaves the decoder state unchanged.
+  The contract leaves the short header buffer unspecified. Reserved tags
+  and excessive lengths retain the three bytes. An accepted header clears
+  them and moves the decoder to the body.
+* Raw and run-length writes preserve the live prefix, tables, offsets,
+  other scratch and total output counter. A successful raw block consumes
+  its declared size. A run-length block consumes one byte, even for a
+  zero-length output. A short raw read can already have written part of
+  a physical range. The tail stays put and no new bytes become readable.
+  The model still checks the whole physical ring at runtime.
+* A short compressed read preserves the resized length and reports
+  `BlockContentReadError`. Its scratch bytes are unspecified on that
+  path. If all bytes arrive, the existing success and failure relations
+  apply to scratch loaded with exactly the requested prefix. Errors from
+  a failed decoder and a decoder still expecting a header consume
+  nothing. The latter two contracts allow direct calls in those states.
+  In particular the pinned decoder has no ordinary transition to
+  `Failed`.
+
+These are conditional totality and correctness results. See the
+[preconditions](../scripts/rattle/translator/audit/ruzstd_block_read/ruzstd/specs/Lib.antt)
+for the preallocated ring and the state needed by the compressed path.
+The library theorem passed with the frame header and block observer
+installed. Thirteen further changes failed the targeted obligations
+in separate runs. They include skipping the second range, advancing
+the tail incorrectly, using the wrong input length, changing the output
+counter and swapping the raw and run-length read errors.

@@ -1,0 +1,64 @@
+from native.List use take, drop, replicate
+
+abbrev pub RingRoom : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+RingRoom xs cap head tail n =
+    Valid xs cap head tail × live cap head tail + n < cap
+
+abbrev pub Kept : List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Kept old new cap head tail =
+    Valid new cap head tail ×
+    ((i : ℕ) → i < live cap head tail → read new cap head i ≡ read old cap head i)
+
+abbrev pub loaded_block : RunScratch → List ℕ → RunScratch
+loaded_block s xs = record {
+    huf = s.huf;
+    fse = s.fse;
+    buffer = s.buffer;
+    offset_hist = s.offset_hist;
+    literals_buffer = s.literals_buffer;
+    sequences = s.sequences;
+    block_content_buffer = xs;
+}
+
+abbrev pub CompressedReady : RunScratch → List ℕ → ℕ → ℕ → Type 0
+CompressedReady s xs n max =
+    n ≤ 131072 × (n ≤ length xs → ReadyBlock n (loaded_block s (take n xs)) max)
+
+abbrev pub BlockState : Type 0
+BlockState = row_types.decoding-block_decoder-DecoderState
+
+abbrev pub Contents : Type 0
+Contents = row_types.blocks-block-BlockHeader
+
+abbrev pub ContentReady : BlockState → Contents → RunScratch → List ℕ → ℕ → Type 0
+ContentReady state h s bytes max =
+    let k = h.block_type in let b = s.buffer.buffer in
+    state ≡ row_types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody →
+    (k ≡ row_types.blocks-block-BlockType.Reserved → ⊥)
+    × (k ≡ row_types.blocks-block-BlockType.Compressed → CompressedReady s bytes h.content_size max)
+    × (k ≡ row_types.blocks-block-BlockType.Raw → RingRoom b.buf b.cap b.head b.tail h.decompressed_size)
+    × (k ≡ row_types.blocks-block-BlockType.RLE → 0 < length bytes →
+        RingRoom b.buf b.cap b.head b.tail h.decompressed_size)
+
+-- Raw and RLE update the ring directly. They do not call push and
+-- therefore leave total_output_counter at its previous value.
+abbrev pub BlockKept : RunScratch → RunScratch → Type 0
+BlockKept s t =
+    t.huf ≡ s.huf × t.fse ≡ s.fse × t.offset_hist ≡ s.offset_hist
+    × t.literals_buffer ≡ s.literals_buffer × t.sequences ≡ s.sequences
+    × t.block_content_buffer ≡ s.block_content_buffer
+    × run_fixed s.buffer t.buffer × t.buffer.total_output_counter ≡ s.buffer.total_output_counter
+
+abbrev pub BlockAdded : RunScratch → RunScratch → List ℕ → Type 0
+BlockAdded s t xs =
+    let b = s.buffer.buffer in let c = t.buffer.buffer in
+    Added b.buf c.buf b.cap b.head b.tail c.tail xs
+
+abbrev pub BlockShort : RunScratch → RunScratch → Type 0
+BlockShort s t =
+    let b = s.buffer.buffer in let c = t.buffer.buffer in
+    c.tail ≡ b.tail × Kept b.buf c.buf b.cap b.head b.tail
+
+abbrev pub block_read_error : row_types.blocks-block-BlockType → row_types.decoding-errors-DecodeBlockContentError
+block_read_error step =
+    let source : ℕ = 0 in row_types.decoding-errors-DecodeBlockContentError.ReadError step source

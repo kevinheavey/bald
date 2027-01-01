@@ -1,0 +1,127 @@
+// header_from_slice
+        total_if { ⊤ }
+        panics_only_if { ⊥ }
+        ensures consumed { r.new.now ≡ drop 3 r.old.now }
+        ensures short {
+            length r.old.now < 3 →
+            result ≡ Err (types.decoding-errors-BlockHeaderReadError.ReadError 0)
+            × self.new.internal_state ≡ self.old.internal_state
+        }
+        ensures ready {
+            let b = take 3 r.old.now in let tag = specs.block_tag b in let size = specs.block_size_field b in
+            3 ≤ length r.old.now → tag < 3 → size ≤ 131072 →
+            let h : types.blocks-block-BlockHeader = record {
+                last_block = eqb (get_or b 0 0 % 2) 1;
+                block_type = specs.block_kind b;
+                decompressed_size = cond (eqb tag 2) 0 size;
+                content_size = cond (eqb tag 1) 1 size;
+            } in
+            result ≡ Ok (h, 3)
+            × self.new.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody
+            × self.new.header_buffer ≡ [ 0, 0, 0 ]
+        }
+        ensures reserved {
+            let b = take 3 r.old.now in
+            3 ≤ length r.old.now → specs.block_tag b ≡ 3 →
+            result ≡ Err types.decoding-errors-BlockHeaderReadError.FoundReservedBlock
+            × self.new.internal_state ≡ self.old.internal_state × self.new.header_buffer ≡ b
+        }
+        ensures oversized {
+            let b = take 3 r.old.now in let size = specs.block_size_field b in
+            3 ≤ length r.old.now → specs.block_tag b < 3 → 131072 < size →
+            result ≡ Err (types.decoding-errors-BlockHeaderReadError.BlockSizeError
+                (types.decoding-errors-BlockSizeError.BlockSizeTooLarge size))
+            × self.new.internal_state ≡ self.old.internal_state × self.new.header_buffer ≡ b
+        }
+
+// decompress_slice
+        total_if {
+            specs.CompressedReady workspace.old source.old.now header.now.content_size (2 ^ usize_bits)
+        }
+        panics_only_if {
+            specs.CompressedReady workspace.old source.old.now header.now.content_size (2 ^ usize_bits) → ⊥
+        }
+        ensures unchanged { self.new ≡ self.old }
+        ensures consumed { source.new.now ≡ drop header.now.content_size source.old.now }
+        ensures short {
+            let n = header.now.content_size in
+            length source.old.now < n →
+            result ≡ Err (types.decoding-errors-DecompressBlockError.BlockContentReadError 0)
+            × length workspace.new.block_content_buffer ≡ n
+            × workspace.new ≡ specs.loaded_block workspace.old workspace.new.block_content_buffer
+        }
+        ensures success {
+            let n = header.now.content_size in let xs = source.old.now in
+            specs.CompressedReady workspace.old xs n (2 ^ usize_bits) → n ≤ length xs →
+            result ≡ Ok tt → specs.BlockDone (specs.loaded_block workspace.old (take n xs)) workspace.new
+        }
+        ensures failed {
+            let n = header.now.content_size in let xs = source.old.now in
+            specs.CompressedReady workspace.old xs n (2 ^ usize_bits) → n ≤ length xs →
+            (e : _) → result ≡ Err e →
+            workspace.new.block_content_buffer ≡ take n xs
+            × specs.BlockStopped (specs.loaded_block workspace.old (take n xs)) workspace.new e
+        }
+
+// content_from_slice
+        total_if {
+            specs.ContentReady self.old.internal_state header.now workspace.old source.old.now (2 ^ usize_bits)
+        }
+        panics_only_if {
+            specs.ContentReady self.old.internal_state header.now workspace.old source.old.now (2 ^ usize_bits) → ⊥
+        }
+        ensures failed {
+            self.old.internal_state ≡ types.decoding-block_decoder-DecoderState.Failed →
+            result ≡ Err types.decoding-errors-DecodeBlockContentError.DecoderStateIsFailed
+            × self.new ≡ self.old × source.new.now ≡ source.old.now × workspace.new ≡ workspace.old
+        }
+        ensures no_header {
+            self.old.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextHeader →
+            result ≡ Err types.decoding-errors-DecodeBlockContentError.ExpectedHeaderOfPreviousBlock
+            × self.new ≡ self.old × source.new.now ≡ source.old.now × workspace.new ≡ workspace.old
+        }
+        ensures transition {
+            self.new.header_buffer ≡ self.old.header_buffer
+            × ((n : _) → result ≡ Ok n →
+                self.new.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextHeader)
+            × ((e : _) → result ≡ Err e → self.new ≡ self.old)
+        }
+        ensures raw {
+            let h = header.now in let n = h.decompressed_size in let xs = source.old.now in
+            let s = workspace.old in let t = workspace.new in
+            specs.ContentReady self.old.internal_state h s xs (2 ^ usize_bits) →
+            self.old.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody →
+            h.block_type ≡ types.blocks-block-BlockType.Raw →
+            source.new.now ≡ drop n xs × specs.BlockKept s t
+            × (n ≤ length xs → result ≡ Ok n × specs.BlockAdded s t (take n xs))
+            × (length xs < n → result ≡ Err (specs.block_read_error h.block_type)
+                × specs.BlockShort s t)
+        }
+        ensures rle {
+            let h = header.now in let n = h.decompressed_size in let xs = source.old.now in
+            let s = workspace.old in let t = workspace.new in
+            specs.ContentReady self.old.internal_state h s xs (2 ^ usize_bits) →
+            self.old.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody →
+            h.block_type ≡ types.blocks-block-BlockType.RLE →
+            source.new.now ≡ drop 1 xs
+            × (0 < length xs → result ≡ Ok 1 × specs.BlockKept s t
+                × specs.BlockAdded s t (replicate n (get_or xs 0 0)))
+            × (length xs ≡ 0 → result ≡ Err (specs.block_read_error h.block_type)
+                × t ≡ s)
+        }
+        ensures compressed {
+            let h = header.now in let n = h.content_size in let xs = source.old.now in
+            let s = workspace.old in let t = workspace.new in
+            specs.ContentReady self.old.internal_state h s xs (2 ^ usize_bits) →
+            self.old.internal_state ≡ types.decoding-block_decoder-DecoderState.ReadyToDecodeNextBody →
+            h.block_type ≡ types.blocks-block-BlockType.Compressed →
+            source.new.now ≡ drop n xs
+            × (length xs < n → result ≡ Err (types.decoding-errors-DecodeBlockContentError.DecompressBlockError
+                (types.decoding-errors-DecompressBlockError.BlockContentReadError 0))
+                × length t.block_content_buffer ≡ n × t ≡ specs.loaded_block s t.block_content_buffer)
+            × (n ≤ length xs →
+                let loaded = specs.loaded_block s (take n xs) in
+                ((result ≡ Ok n × specs.BlockDone loaded t)
+                ⊎ ((e : types.decoding-errors-DecompressBlockError) × result ≡ Err (types.decoding-errors-DecodeBlockContentError.DecompressBlockError e)
+                    × t.block_content_buffer ≡ take n xs × specs.BlockStopped loaded t e)))
+        }

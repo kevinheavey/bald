@@ -1,0 +1,30 @@
+// extend_and_fill
+        total_if { specs.RingRoom self.old.buf self.old.cap self.old.head self.old.tail fill_length }
+        panics_only_if { specs.RingRoom self.old.buf self.old.cap self.old.head self.old.tail fill_length → ⊥ }
+        ensures fixed {
+            let b = self.old in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            self.new.head ≡ b.head × self.new.cap ≡ b.cap
+        }
+        ensures added {
+            let b = self.old in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            specs.Added b.buf self.new.buf b.cap b.head b.tail self.new.tail (replicate fill_length fill_with)
+        }
+
+// extend_from_slice_reader
+        total_if { specs.RingRoom self.old.buf self.old.cap self.old.head self.old.tail fill_length }
+        panics_only_if { specs.RingRoom self.old.buf self.old.cap self.old.head self.old.tail fill_length → ⊥ }
+        ensures fixed {
+            let b = self.old in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            self.new.head ≡ b.head × self.new.cap ≡ b.cap × read.new.now ≡ drop fill_length read.old.now
+        }
+        ensures added {
+            let b = self.old in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            fill_length ≤ length read.old.now →
+            result ≡ Ok tt × specs.Added b.buf self.new.buf b.cap b.head b.tail self.new.tail
+                (take fill_length read.old.now)
+        }
+        ensures short {
+            let b = self.old in specs.RingRoom b.buf b.cap b.head b.tail fill_length →
+            length read.old.now < fill_length →
+            result ≡ Err 0 × self.new.tail ≡ b.tail × specs.Kept b.buf self.new.buf b.cap b.head b.tail
+        }
