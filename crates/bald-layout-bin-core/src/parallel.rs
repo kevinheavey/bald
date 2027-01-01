@@ -92,7 +92,7 @@ pub(super) fn bin<'link>(
         outsecs.secs.reserve(maximum_file_names.next_power_of_two());
         outsecs.by_name.reserve(maximum_file_names);
     }
-    let mut has_eh_frame = false;
+    let mut eh_frame_inputs = Vec::new();
     let mut chunk_places: Vec<&'link mut [(OutputSectionId, u64)]> = Vec::with_capacity(files.len());
     let mut placed_flags = 0;
     let mut fold_chunks = |scripted: bool| -> Result<()> {
@@ -141,10 +141,15 @@ pub(super) fn bin<'link>(
                 places[ci] = (idx, offset);
             }
             chunk_places.push(places);
-            has_eh_frame |= fb.has_eh_frame;
+            if let Some(first) = fb.first_eh_frame {
+                eh_frame_inputs.push(InputSectionId::from_usize_unchecked(fi, first.index()));
+            }
             for &shndx in fb.special_secs {
                 let shndx = shndx.index();
                 match fb.classes[shndx].get() {
+                    SecClass::EhFrame => {
+                        eh_frame_inputs.push(InputSectionId::from_usize_unchecked(fi, shndx));
+                    }
                     SecClass::Property => {
                         property_inputs.push(InputSectionId::from_usize_unchecked(fi, shndx));
                     }
@@ -346,7 +351,7 @@ pub(super) fn bin<'link>(
         link_order_inputs,
         stack_exec,
         link_warnings,
-        has_eh_frame,
+        eh_frame_inputs,
         gnu_text_groups,
         prescanned,
     })

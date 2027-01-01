@@ -41,7 +41,7 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
   suffices ∀ (n : Nat) (index : Std.Usize) (done_ : Bool) (s s' : S), rows.val.length - index.val = n →
       (done_ = true → si.val ∈ pins s) →
       terminator_edges_loop row sink obj obj.cache_record obj.e_machine obj.elf32 obj.big_endian obj.e_flags obj.origin
-        obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global obj.relas
+        obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global obj.local_frames obj.relas
         obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features
         obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed si offset rows
         s done_ index = ok s' →
@@ -72,7 +72,7 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
       simp [head]
     -- One round: what it does, and that the walk goes on.
     have step : ∀ y, terminator_edges_loop.body row sink obj obj.cache_record obj.e_machine obj.elf32 obj.big_endian obj.e_flags obj.origin
-        obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global obj.relas
+        obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global obj.local_frames obj.relas
         obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features
         obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed si offset rows
         s done_ index = ok y →

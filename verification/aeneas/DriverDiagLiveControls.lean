@@ -113,6 +113,7 @@ private def obj (weak : Bool) : ObjectFile (σ := Unit) where
   shstrtab := Slice.from [0#u8,46#u8,116#u8,101#u8,120#u8,116#u8,0#u8] (by scalar_tac)
   shndx_ext := Slice.new _
   first_global := 1#usize
+  local_frames := none
   relas := ()
   lazy_relas := Slice.new _
   storage := ()

@@ -41,7 +41,7 @@ def symbols_ : List bald_output_apply_types.bald_elf_abi.Sym := [⟨0#u32,0#u8,0
 def parsed : BaldStage.Parsed Unit where
   file := ⟨toStr "",none,data,62#u16,false,false,0#u32,⟨0#u32,0#u32,0#u32⟩,(),(),none,false,none,
     .from headers (by simp [headers]; scalar_tac),names,.from symbols_ (by simp [symbols_]; scalar_tac),names,
-    .new _,1#usize,⟨.new _,.new _,false⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
+    .new _,1#usize,none,⟨.new _,.new _,false⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
     .new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
   rows _ := []
 

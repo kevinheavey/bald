@@ -85,9 +85,8 @@ pub struct Bin<'link> {
     pub metadata: MetadataLayout,
     pub stack_exec: bool,
     pub link_warnings: Vec<LinkWarning<'link>>,
-    /// Any input section bound for the rebuilt .eh_frame? Lets the dynamic-
-    /// shape pass skip the whole-link placement scan when there is none.
-    pub has_eh_frame: bool,
+    /// Inputs placed in the rebuilt .eh_frame, in file and section order.
+    pub eh_frame_inputs: Vec<InputSectionId>,
     /// Output sections the linker makes contents for that input sections of
     /// the same name also went into (`.got`, `.plt`, `.interp`, ...), with
     /// the inputs' size and alignment. Their sizes are zero until the
@@ -173,7 +172,7 @@ impl<'link> Bin<'link> {
             metadata: self.metadata.clone(),
             stack_exec: self.stack_exec,
             link_warnings: self.link_warnings.clone(),
-            has_eh_frame: self.has_eh_frame,
+            eh_frame_inputs: self.eh_frame_inputs.clone(),
             hosted: self.hosted.clone(),
             arm_exidx_deletions: self.arm_exidx_deletions.clone(),
         }
@@ -331,7 +330,8 @@ pub struct BinCore<'link> {
     pub link_order_inputs: Vec<InputSectionId>,
     pub stack_exec: bool,
     pub link_warnings: Vec<LinkWarning<'link>>,
-    pub has_eh_frame: bool,
+    /// Inputs placed in the rebuilt .eh_frame, in file and section order.
+    pub eh_frame_inputs: Vec<InputSectionId>,
     /// GNU implicit text groups seen while classifying bounded input names.
     pub gnu_text_groups: u8,
     pub prescanned: Option<PreDedup<'link>>,

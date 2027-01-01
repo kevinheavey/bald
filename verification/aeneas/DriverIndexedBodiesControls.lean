@@ -29,6 +29,7 @@ private def file (rank : Std.U32) : bald_input_types.ObjectFile (σ := Unit) whe
   strtab := empty
   shndx_ext := empty
   first_global := 0#usize
+  local_frames := none
   relas := ⟨empty,empty,false⟩
   lazy_relas := empty
   storage := ()

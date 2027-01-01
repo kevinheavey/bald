@@ -14,7 +14,7 @@ def headers : List bald_elf_abi.Shdr := [header 0#u32 0#u64,header 0#u32 2#u64,h
 /-- `aa` is at 0 and `b` at 2. -/
 def file : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from headers (by simp [headers]; scalar_tac),
-    .from [97#u8,97#u8,98#u8] (by simp; scalar_tac),.new _,.new _,.new _,0#usize,(),.new _,(),0#usize,.new _,.new _,
+    .from [97#u8,97#u8,98#u8] (by simp; scalar_tac),.new _,.new _,.new _,0#usize,none,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.from [(3#u32 : Std.U32),3#u32,2#u32] (by simp; scalar_tac),.from [(0#u8 : Std.U8),1#u8,1#u8] (by simp; scalar_tac),
     0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
 def wanted : selection.Wanted Unit := ⟨fun _ text => ok (if text.val = [97#u8,97#u8] then some 7#u32 else none),fun _ _ => ok ()⟩

@@ -140,14 +140,14 @@ private def parsed : Parsed Unit where
   file := ⟨toStr "",none,data,62#u16,false,false,0#u32,⟨0#u32,0#u32,0#u32⟩,(),(),none,false,none,
     .from (headers fun k f r => ⟨r.named,k,f,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩) (by simp [headers]; scalar_tac),names,
     .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩,⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩] (by simp; scalar_tac),names,
-    .new _,2#usize,⟨.new _,.new _,false⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
+    .new _,2#usize,none,⟨.new _,.new _,false⟩,.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
     .from [⟨6#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac),.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
   rows n := if n = 1 then [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] else []
 
 private def obj : GcFile Unit :=
   ⟨toStr "",none,data,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from (headers shdr) (by simp [headers]; scalar_tac),names,
     .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩,⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩] (by simp; scalar_tac),names,
-    .new _,2#usize,(),.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
+    .new _,2#usize,none,(),.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
     .from [⟨6#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac),.new _,.from [(0#u8 : Std.U8),23#u8,23#u8,23#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac),
     0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
 
@@ -180,11 +180,12 @@ private instance : bald_gc_mark.Calls Unit where
   function24 := fail .undef -- current_num_threads
   function25 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
   function26 _ _ := fail .undef
-  function27 _ _ := fail .undef
-  function28 s _ := ok s
-  function29 := by intros; exact fail .undef -- record_gcpre
-  function30 := by intros; exact fail .undef -- gcpre
-  function31 := by intros; exact fail .undef -- read
+  function27 _ _ _ _ := ok none -- frame_run
+  function28 _ _ := fail .undef
+  function29 s _ := ok s
+  function30 := by intros; exact fail .undef -- record_gcpre
+  function31 := by intros; exact fail .undef -- gcpre
+  function32 := by intros; exact fail .undef -- read
 
 private def bound : Binding Unit where
   globals := [⟨(),0#u32,.Section ⟨0#u32,2#u32⟩,0#u8,0#u8,0#u8,0#u8,.None,false,false,default⟩]
@@ -311,7 +312,7 @@ open WriterTables PreparedScan
 private abbrev rowsFrom {S σ : Type} [Foreign σ] (sink : Sink S) (o : bald_input_types.ObjectFile (σ := σ)) (iter : core.slice.iter.Iter bald_elf_abi.Rela) (s : S)
     (f : EdgeFilter) (m : Std.U32 × Std.U64) :=
   scan_rows_loop bald_elf_abi.Rela.Insts.Bald_gc_section_scanRow sink o iter o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags
-    o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes
+    o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes
     o.versioned_globals o.symbol_features o.has_merge_symbol o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed s f m
 
 private theorem row_step {S σ : Type} [Foreign σ] {sink : Sink S} {o : bald_input_types.ObjectFile (σ := σ)} {rows : Slice bald_elf_abi.Rela} {i : Nat} {r s s' f f' m m' t}
@@ -571,6 +572,8 @@ private theorem under (si : Std.Usize) : ScanSection.Under (σ := Unit) obj si w
   few t rs load reads := by rw [table si load reads]; unfold rowsAt pairs; split <;> simp
   sorts t t' v v' rs run := by
     rw [show bald_reloc_records.Relocations.in_offset_order (σ := Unit) t v = fail .undef from rfl] at run; simp at run
+  cached data table run found := by
+    simp [bald_input_types.ObjectFile.frame_run,Calls.function27] at found
   reader data _ run := by
     rw [show bald_input_types.ObjectFile.section_bytes (σ := Unit) obj si = fail .undef from rfl] at run; simp at run
 

@@ -35,6 +35,7 @@ private def obj (hs : Slice bald_elf_abi.Shdr) : ObjectFile where
   strtab := empty
   shndx_ext := empty
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := empty
   storage := ()

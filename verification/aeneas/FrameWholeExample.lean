@@ -17,7 +17,7 @@ theorem collected_example (par : bald_par.Par) : ∃ eh is, is.length = 1 ∧ Fr
   simp only [Prod.mk.injEq] at w
   obtain ⟨a,b,c,_⟩ := w
   obtain ⟨is,told,finds⟩ := FrameWholeLink.finds (p := gnu) (rs := [row]) (home := fun _ => 1) FrameWitness.section_linked FrameWitness.read rfl rfl
-    ⟨FrameWitness.table,by decide,fun r m => by cases List.mem_singleton.mp m; rw [n1]; exact ⟨FrameWitness.named,by decide⟩⟩ holds (by decide) (fun s => s == 2)
+    ⟨FrameWitness.table,by decide,(fun r m => by cases List.mem_singleton.mp m; rw [n1]; exact ⟨FrameWitness.named,by decide⟩),by simp [FrameWitness.object]⟩ holds (by decide) (fun s => s == 2)
     (fun i sym named kind => by
       obtain ⟨rfl,_,home⟩ := FrameObject.symbol named kind
       exact ⟨by decide,by rw [home]; simp [FrameSource.drops,placed,bald_layout_placement.DROPPED,bald_layout_placement.PlacementTarget.DROPPED]⟩)

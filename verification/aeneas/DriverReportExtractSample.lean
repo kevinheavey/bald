@@ -57,6 +57,7 @@ def object (second : Bool) (index : Std.U16) (flags : Std.U32) : ObjectFile (σ 
   strtab := list [0#u8,120#u8,0#u8]
   shndx_ext := list []
   first_global := if second then 2#usize else 1#usize
+  local_frames := none
   relas := ()
   lazy_relas := list []
   storage := ()

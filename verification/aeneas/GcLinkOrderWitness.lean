@@ -12,7 +12,7 @@ private def header (flags : Std.U64) (link : Std.U32) : bald_gc_mark.bald_elf_ab
 
 private def plain : GcFile Unit :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,
-    .new _,.new _,.new _,.new _,.new _,0#usize,(),.new _,(),0#usize,.new _,.new _,
+    .new _,.new _,.new _,.new _,.new _,0#usize,none,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),
     false,false,false,false,.new _,.new _,.new _,none⟩
 

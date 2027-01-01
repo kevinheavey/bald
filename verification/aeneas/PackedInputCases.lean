@@ -6,7 +6,7 @@ namespace PackedInputCases
 
 /-- `Chunks` keeps the numbers that `place` gets. -/
 instance : Foreign (List Nat) :=
-  ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,List Nat,Unit,Unit,fun _ => Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => Unit,fun _ => Unit,Unit,Unit,Unit,Unit,Unit⟩
+  ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,List Nat,Unit,Unit,fun _ => Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => Unit,fun _ => Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 set_option linter.unusedTactic false in
 @[instance_reducible] def nothing : Calls (List Nat) := by
@@ -52,6 +52,7 @@ def file : bald_input_types.ObjectFile (σ := List Nat) where
   strtab := Slice.new _
   shndx_ext := Slice.new _
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := Slice.new _
   storage := ()

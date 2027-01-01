@@ -57,6 +57,10 @@ def file (x : SharedTypes.bald_input_types.ObjectFile (σ := Kept σ)) :
   strtab := x.strtab
   shndx_ext := x.shndx_ext
   first_global := x.first_global
+  local_frames := x.local_frames.map fun r =>
+    ⟨r.bounds,r.cie,r.kind,r.rows,across (fun h => ⟨h.sh_name,h.sh_type,h.sh_flags,h.sh_addr,h.sh_offset,
+    h.sh_size,h.sh_link,h.sh_info,h.sh_addralign,h.sh_entsize⟩) r.headers,r.section,r.data,
+      across symbol r.symbols,r.first_global,r.relas⟩
   relas := x.relas
   lazy_relas := x.lazy_relas
   storage := x.storage

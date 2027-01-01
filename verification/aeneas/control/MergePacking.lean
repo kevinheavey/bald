@@ -202,20 +202,20 @@ def verify : IO Unit := do
   -- The serial caller stores an input with its alignment and advance. StoreInput.lean
   -- proves what the store does. Only a successful one may publish the offset.
   decisions "contribution advance" fn_assign 2
-    (fun b => [(102,Observe.bit (b 0)),(104,Observe.bit (b 1))]) (fun b => b 0 && b 1)
-    [(105,"::incremental_slot(",true),(108,"_224 = copy _58",false)]
-    {entry := 102,stop := [109]} [102,104]
-  require fn_assign [(102,"(*(*_1)._10)"),(103,"::incremental_pad_eligible"),
-    (105,"_231 = copy _58"),(105,"::incremental_slot(move _231)"),
-    (109,"_236 = copy _59"),(109,"_237 = copy _224"),(109,"align: move _236, advance: move _237"),
-    (109,"_240 = &two-phase-mut (*_220)"),(109,"_241 = copy _232"),(110,"::store<"),
+    (fun b => [(104,Observe.bit (b 0)),(106,Observe.bit (b 1))]) (fun b => b 0 && b 1)
+    [(107,"::incremental_slot(",true),(110,"_230 = copy _64",false)]
+    {entry := 104,stop := [111]} [104,106]
+  require fn_assign [(104,"(*(*_1)._10)"),(105,"::incremental_pad_eligible"),
+    (107,"_237 = copy _64"),(107,"::incremental_slot(move _237)"),
+    (111,"_242 = copy _65"),(111,"_243 = copy _230"),(111,"align: move _242, advance: move _243"),
+    (111,"_246 = &two-phase-mut (*_226)"),(111,"_247 = copy _238"),(112,"::store<"),
     -- SerialRows.lean proves that write_row changes the row of this section and no other.
-    (112,"_238 = copy _246"),(112,"_255 = copy _50"),(112,"_256 = copy _88"),(112,"_257 = copy _238"),
-    (112,"::write_row<"),(112,"(move _254, move _255, move _256, move _257)")]
-  sequences "checked contribution" fn_assign 1 (fun b => [(111,arm (b 0) "Err" "Ok")])
+    (114,"_244 = copy _252"),(114,"_261 = copy _56"),(114,"_262 = copy _94"),(114,"_263 = copy _244"),
+    (114,"::write_row<"),(114,"(move _260, move _261, move _262, move _263)")]
+  sequences "checked contribution" fn_assign 1 (fun b => [(113,arm (b 0) "Err" "Ok")])
     (fun b => if b 0 then [0] else [0,1])
-    [(110,"::store<",0),(112,"::write_row<",1)]
-    {entry := 110,stop := [114,121]} [111]
+    [(112,"::store<",0),(114,"::write_row<",1)]
+    {entry := 112,stop := [116,123]} [113]
   -- SectionAppend.lean proves what append itself does to every section.
   sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
     [(7,"::place(",0),(10,"(*_1).size = move _25",1)] {} [9]

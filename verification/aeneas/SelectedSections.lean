@@ -129,7 +129,7 @@ theorem candidate_exact (o : ObjectFile) (lengths : Std.U64) (i : Std.Usize) : s
 omit [Calls σ] in
 private theorem eta (o : ObjectFile) : (⟨o.«name»,o.cache_record,o.data,o.e_machine,o.elf32,o.big_endian,o.e_flags,o.origin,
     o.name_flags,o.section_features,o.common_storage,o.has_deplibs,o.attributes_section,o.sections,o.shstrtab,o.symbols,
-    o.strtab,o.shndx_ext,o.first_global,o.relas,o.lazy_relas,o.storage,o.alloc_rela_count,o.comdat_groups,
+    o.strtab,o.shndx_ext,o.first_global,o.local_frames, o.relas,o.lazy_relas,o.storage,o.alloc_rela_count,o.comdat_groups,
     o.comdat_order,o.comdat_offsets,o.comdat_bytes,o.gsym_meta,o.sec_name_lens,o.sec_class,o.copied_bytes,o.section_sizes,
     o.merge_bytes,o.versioned_globals,o.symbol_features,o.has_merge_symbol,o.may_have_link_order,o.unknown_alloc_type,o.nonalloc_relocations,o.link_order_sections,
     o.version_codes,o.place_hints,o.decompressed⟩ : ObjectFile) = o := rfl
@@ -255,7 +255,7 @@ theorem advance_exact (names_ : selection.Wanted N) (o : ObjectFile) (names : N)
           obtain ⟨i,m⟩ := found
           exact ⟨by omega,below.2.1,below.2.2.1,fun j k low high => first j k low fun low => below.2.2.2 j k low high⟩
       have again (walk : loop (fun s => selection.Selection.advance_loop.body names_ o o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin
-            o.name_flags o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count
+            o.name_flags o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count
             o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol o.may_have_link_order
             o.unknown_alloc_type o.nonalloc_relocations o.decompressed names s) ⟨s.lengths,s.link_order,up,ring'⟩ =
             ok (r₁,lengths₁,order₁,next₁,ring₁)) :
@@ -319,7 +319,7 @@ theorem start_exact (names_ : selection.Wanted N) (o : ObjectFile) (names : N) (
   suffices ∀ (n : Nat) (ring ring' : Array Bool 8#usize) (i : Std.Usize), 8 - i.val = n → i.val ≤ 8 →
       (∀ j < 8, ring.val[j]? = some (decide (j < i.val) && Maybe o lengths j)) →
       loop (fun (r,i) => selection.Selection.start_loop.body names_ o o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin
-        o.name_flags o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count
+        o.name_flags o.section_features o.common_storage o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count
         o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol o.may_have_link_order
         o.unknown_alloc_type o.nonalloc_relocations o.decompressed names lengths r i) (ring,i) = ok ring' →
       ∀ j < 8, ring'.val[j]? = some (Maybe o lengths j) by

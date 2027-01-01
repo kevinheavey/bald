@@ -270,6 +270,12 @@ structure Under [Calls σ] (obj : bald_input_types.ObjectFile) (si : Std.Usize) 
   few : ∀ t rs, bald_input_types.ObjectFile.relas_for obj si = ok (.Ok t) → Reads t rs → rs.length < 2^31
   sorts : ∀ t t' v v' rs, bald_reloc_records.Relocations.in_offset_order t v = ok (t',v') → Reads t rs →
     ∃ rs', Reads t' rs' ∧ rs'.Perm rs ∧ rs'.Pairwise fun a b => a.r_offset.val ≤ b.r_offset.val
+  /-- A cached run agrees with the local PC-relative scan of the same bytes and relocations. -/
+  cached : ∀ data table run, bald_input_types.ObjectFile.frame_run obj si data table = ok (some run) →
+    (match table with
+     | .Full rows => local_pc_run bald_elf_abi.Rela.Insts.Bald_gc_section_scanRow (reader obj data) rows obj.first_global
+     | .Compact rows => local_pc_run bald_reloc_records.CompactRela.Insts.Bald_gc_section_scanRow (reader obj data) rows obj.first_global)
+        = ok (some run.bounds)
   reader : ∀ data, (∃ a, section_facts obj si = ok (a,true,false)) → bald_input_types.ObjectFile.section_bytes obj si = ok (.Ok data) →
     Reader obj data
 
@@ -294,17 +300,11 @@ private theorem frames_part [Calls σ] (records : Records sink look) {obj : bald
   | Err e => branch_ at run; exact (handed run).elim
   | Ok data =>
     branch_ at run
-    obtain ⟨endian,which,run⟩ := ScanFrames.split run
-    obtain ⟨it,start,run⟩ := ScanFrames.split run
-    obtain ⟨early,test,run⟩ := ScanFrames.split run
-    have it_ : it = reader obj data := by
-      unfold byte_order at which
-      cases big : obj.big_endian <;> rw [big] at which <;> simp only [ite_true,Bool.false_eq_true,ite_false] at which <;>
-        obtain rfl := ok_injective which <;> simp only [bald_eh_frame_read.records] at start <;> rw [← ok_injective start,reader,big]
-    subst it_
+    obtain ⟨cached,found,run⟩ := ScanFrames.split run
     obtain ⟨rs,all⟩ := reads table
-    cases early with
-    | some result =>
+    cases cached with
+    | some saved =>
+      have test := under.cached data table saved found
       obtain rfl := (Prod.mk.inj (ok_injective run)).2
       obtain ⟨list,t,listed,forward,_⟩ := under.reader data ⟨a,facts⟩ bytes
       have empty : t = none ∧ Walk obj.symbols.val.length obj.first_global.val rs 0 [] list [] rs.length ∧
@@ -314,24 +314,43 @@ private theorem frames_part [Calls σ] (records : Records sink look) {obj : bald
       refine ⟨⟨table,data,rs,rs,loaded,all,bytes,.refl _,order, list,none,[],rs.length,listed,walk,?_⟩,id⟩
       simp
     | none =>
-      obtain ⟨_,_,run⟩ := ScanFrames.split run
-      obtain ⟨⟨table',v'⟩,sorted,run⟩ := ScanFrames.split run
-      obtain ⟨again,next,run⟩ := ScanFrames.split run
-      rw [start] at next
-      obtain rfl := ok_injective next
-      obtain ⟨rs',all',perm,order⟩ := under.sorts _ _ _ _ _ sorted all
-      have few : rs'.length < 2^31 := by rw [perm.length_eq]; exact under.few _ _ loaded all
-      have both : Frames obj si.val data rs' (look s) (look s') ∧ (Covered obj (look s) → Covered obj (look s')) := by
-        cases table' with
-        | Full rows =>
-          obtain ⟨s1,scan,run⟩ := ScanFrames.split run
-          obtain rfl := (Prod.mk.inj (ok_injective run)).2
-          exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
-        | Compact rows =>
-          obtain ⟨s1,scan,run⟩ := ScanFrames.split run
-          obtain rfl := (Prod.mk.inj (ok_injective run)).2
-          exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
-      exact ⟨⟨table,data,rs,rs',loaded,all,bytes,perm,order,both.1⟩,both.2⟩
+      obtain ⟨endian,which,run⟩ := ScanFrames.split run
+      obtain ⟨it,start,run⟩ := ScanFrames.split run
+      obtain ⟨early,test,run⟩ := ScanFrames.split run
+      have it_ : it = reader obj data := by
+        unfold byte_order at which
+        cases big : obj.big_endian <;> rw [big] at which <;> simp only [ite_true,Bool.false_eq_true,ite_false] at which <;>
+          obtain rfl := ok_injective which <;> simp only [bald_eh_frame_read.records] at start <;> rw [← ok_injective start,reader,big]
+      subst it_
+      cases early with
+      | some result =>
+        obtain rfl := (Prod.mk.inj (ok_injective run)).2
+        obtain ⟨list,t,listed,forward,_⟩ := under.reader data ⟨a,facts⟩ bytes
+        have empty : t = none ∧ Walk obj.symbols.val.length obj.first_global.val rs 0 [] list [] rs.length ∧
+            rs.Pairwise (fun a b => a.r_offset.val ≤ b.r_offset.val) := by
+          cases table <;> exact FrameLocal.local_run_exact _ _ _ all _ _ listed forward test
+        obtain ⟨rfl,walk,order⟩ := empty
+        refine ⟨⟨table,data,rs,rs,loaded,all,bytes,.refl _,order, list,none,[],rs.length,listed,walk,?_⟩,id⟩
+        simp
+      | none =>
+        obtain ⟨_,_,run⟩ := ScanFrames.split run
+        obtain ⟨⟨table',v'⟩,sorted,run⟩ := ScanFrames.split run
+        obtain ⟨again,next,run⟩ := ScanFrames.split run
+        rw [start] at next
+        obtain rfl := ok_injective next
+        obtain ⟨rs',all',perm,order⟩ := under.sorts _ _ _ _ _ sorted all
+        have few : rs'.length < 2^31 := by rw [perm.length_eq]; exact under.few _ _ loaded all
+        have both : Frames obj si.val data rs' (look s) (look s') ∧ (Covered obj (look s) → Covered obj (look s')) := by
+          cases table' with
+          | Full rows =>
+            obtain ⟨s1,scan,run⟩ := ScanFrames.split run
+            obtain rfl := (Prod.mk.inj (ok_injective run)).2
+            exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
+          | Compact rows =>
+            obtain ⟨s1,scan,run⟩ := ScanFrames.split run
+            obtain rfl := (Prod.mk.inj (ok_injective run)).2
+            exact records_part _ records sound si small (under.reader data ⟨a,facts⟩ bytes) rows rs' all' few scan
+        exact ⟨⟨table,data,rs,rs',loaded,all,bytes,perm,order,both.1⟩,both.2⟩
 
 /-- What the scan of one section adds. A section that GC does not read adds nothing. For another one the scan notes the pin and
 whether GC can collect it, then what `Adds` says. -/

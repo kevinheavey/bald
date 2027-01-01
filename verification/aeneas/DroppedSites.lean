@@ -50,7 +50,7 @@ theorem written_ {T : Type} (v : alloc.vec.Vec T) (w : Std.Usize) (h : w.val < v
 abbrev rounds {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : ObjectFile (σ := σ)) (it : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec SectionRelocationId) (k : T)
     (place : Std.Usize) (rows : Option bald_reloc_records.Relocations) (w : Std.Usize) :=
   bald_reloc_recovery.excluded.retain_by_symbol_loop inst o it o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags o.section_features o.common_storage
-    o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
+    o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
     o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed v k place rows w
 
 /-- The end of a round, once the relocations of the section are known. `plus` is the addition of the translation, which is another one without overflow checks. -/

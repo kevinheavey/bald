@@ -127,7 +127,7 @@ def object : bald_input_types.ObjectFile :=
     name_flags := (), section_features := (), common_storage := none, has_deplibs := false, attributes_section := none,
     sections := .from [head,head,head] (by scalar_tac), shstrtab := .from [] (by simp),
     symbols := .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,1#u16,0#u64,0#u64⟩] (by scalar_tac), strtab := .from [] (by simp), shndx_ext := words,
-    first_global := 2#usize, relas := (), lazy_relas := .from [] (by simp), storage := (), alloc_rela_count := 1#usize, comdat_groups := .from [] (by simp),
+    first_global := 2#usize, local_frames := none, relas := (), lazy_relas := .from [] (by simp), storage := (), alloc_rela_count := 1#usize, comdat_groups := .from [] (by simp),
     comdat_order := .from [] (by simp), comdat_offsets := Array.repeat 17#usize 0#u32, comdat_bytes := words, gsym_meta := .from [] (by simp),
     sec_name_lens := .from [] (by simp), sec_class := .from [] (by simp), copied_bytes := 0#u64, section_sizes := (), merge_bytes := 0#u64,
     versioned_globals := false, symbol_features := (), has_merge_symbol := false, may_have_link_order := false, unknown_alloc_type := false,
@@ -191,7 +191,7 @@ theorem sound : FrameAny.Sound (σ := Modeled) ⟨files,names,placements,at_.fil
 
 theorem tracked : FrameSection.Tracks (σ := Modeled) FrameTrack.Counts files names placements at_ data gnu (.Full rows) [row] := by
   obtain ⟨n1,_,_⟩ := numbers
-  refine FrameTrack.tracks boxes collects (home := fun _ => 1) read ⟨table,by decide,?_⟩ rfl ?_ (by simp [object,placed])
+  refine FrameTrack.tracks boxes collects (home := fun _ => 1) read ⟨table,by decide,?_,by simp [object]⟩ rfl ?_ (by simp [object,placed])
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; exact ⟨named,by decide⟩
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; decide
 

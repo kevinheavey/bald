@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_types::Arch;
-use bald_input_types::{FileRef, SectionRelocationId};
+use bald_input_types::{FileRef, InputSectionId, SectionRelocationId};
 use bald_layout_placement::Placement;
 use bald_layout_script_types::EhFrames;
 use bald_resolve_types::Resolution;
@@ -15,14 +15,15 @@ pub fn collect(
     resolution: &Resolution,
     placements: &[&mut [Placement]],
     policy: bald_eh_frame_policy::Policy,
-    (arch, branches, unwind, serial): (Arch, bool, bool, bool),
+    (arch, branches, unwind, serial): (Arch, bool, &[InputSectionId], bool),
 ) -> (Result<EhFrames>, Result<Vec<Vec<SectionRelocationId>>>) {
     bald_join::join(
         par,
         serial,
         |par| {
-            if unwind {
-                let eh = bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy);
+            debug_assert_eq!(bald_eh_frame::input_sections(par, placements), unwind);
+            if !unwind.is_empty() {
+                let eh = bald_eh_frame::collect_inputs(par, diagnostics, files, resolution, placements, policy, unwind);
                 diagnostics.report_later();
                 eh
             } else {

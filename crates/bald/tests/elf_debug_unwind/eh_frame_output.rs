@@ -398,3 +398,60 @@ fn lld_icf_folds_empty_function_sections() {
     let report = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert!(report.contains("(.text.e1)"), "empty sections are not folded: {report:?}");
 }
+
+/// Keep every .eh_frame input from the same object. The first is stored
+/// inline during parallel classification and later ones use the overflow list.
+#[test]
+fn unwind_inputs_keep_section_order_in_both_binners() {
+    let dir = scratch_dir();
+    let mut source = String::from(".text\n.globl _start\n_start: .fill 12,1,0x90\n");
+    for (i, start) in [7, 0, 3].into_iter().enumerate() {
+        let fde = raw_eh_frame(1, "zR", 0x1b, ".long", &[(&format!("_start+{start}-."), i as u32 + 1)]);
+        source.push_str(&fde.replace("@unwind", &format!("@unwind,unique,{i}")).replace("cie", &format!("cie{i}")));
+    }
+    assemble(&dir, "frames", &source);
+    let mut extra = String::new();
+    for i in 0..8192 {
+        use std::fmt::Write as _;
+        writeln!(extra, ".section .rodata.extra{i},\"a\",@progbits").unwrap();
+    }
+    assemble(&dir, "many", &extra);
+    for args in
+        [&["frames.o", "--eh-frame-hdr", "-o", "out"][..], &["frames.o", "many.o", "--eh-frame-hdr", "-o", "out"]]
+    {
+        linked(&dir, "ld.lld", args);
+        let records = fdes(&dir.join("out"));
+        assert_eq!(records.len(), 3);
+        let base = records[1].0;
+        assert_eq!(records, [(base + 7, base + 8), (base, base + 2), (base + 3, base + 6)]);
+    }
+}
+
+/// These functions have identical code. Their two unwind programs must
+/// produce two groups even after GC removes most of the input FDEs.
+#[test]
+fn local_pc_frames_distinguish_unwind_programs_during_folding() {
+    use std::fmt::Write as _;
+    let dir = scratch_dir();
+    let mut source = String::from(".text\n.globl _start\n_start: call fn3\ncall fn0\ncall fn1\ncall fn2\nret\n");
+    for i in 0..24 {
+        let cfa = if i % 2 == 0 { 8 } else { 16 };
+        writeln!(
+            source,
+            ".section .text.fn{i},\"ax\",@progbits\n.globl fn{i}\n.type fn{i},@function\nfn{i}:\n\
+             .cfi_startproc\n.cfi_def_cfa_offset {cfa}\nmov $1,%eax\nret\n.cfi_endproc"
+        )
+        .unwrap();
+    }
+    assemble(&dir, "groups", &source);
+    for threads in ["--threads=1", "--threads=4"] {
+        linked(&dir, "ld.lld", &["groups.o", "--gc-sections", "--icf=all", "--eh-frame-hdr", threads, "-o", "out"]);
+        let image = dir.join("out");
+        let address = |name| bald_test_support_base::elf_tools::sym_addr(&image, name);
+        let (even, odd) = (address("fn0"), address("fn1"));
+        assert_ne!(even, odd);
+        assert_eq!(even, address("fn2"));
+        assert_eq!(odd, address("fn3"));
+        assert_eq!(fdes(&image), [(even, even + 6), (odd, odd + 6)]);
+    }
+}

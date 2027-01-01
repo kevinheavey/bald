@@ -37,11 +37,12 @@ local instance : Calls Unit where
   function24 := fail .undef -- current_num_threads
   function25 _ _ := fail .undef
   function26 _ _ := fail .undef
-  function27 _ _ := fail .undef
+  function27 _ _ _ _ := ok none -- frame_run
   function28 _ _ := fail .undef
-  function29 := by intros; exact fail .undef -- record_gcpre
-  function30 := by intros; exact fail .undef -- gcpre
-  function31 := by intros; exact fail .undef -- read
+  function29 _ _ := fail .undef
+  function30 := by intros; exact fail .undef -- record_gcpre
+  function31 := by intros; exact fail .undef -- gcpre
+  function32 := by intros; exact fail .undef -- read
 
 abbrev symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 abbrev header (flags : Std.U64) (link : Std.U32) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,flags,0#u64,0#u64,8#u64,link,0#u32,8#u64,0#u64⟩
@@ -50,7 +51,7 @@ abbrev vec {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : alloc
 
 abbrev first : ObjectFile :=
   ⟨toStr "",none,slice [],62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,slice [header 0#u64 0#u32,header 6#u64 0#u32,header 2#u64 0#u32],slice [],
-    slice [symbol 0#u16,symbol 1#u16,symbol 2#u16,symbol 0#u16],slice [],slice [],3#usize,(),slice [],(),0#usize,slice [],slice [],
+    slice [symbol 0#u16,symbol 1#u16,symbol 2#u16,symbol 0#u16],slice [],slice [],3#usize,none,(),slice [],(),0#usize,slice [],slice [],
     Array.repeat 17#usize 0#u32,slice [],slice [],slice [],slice [],0#u64,(),0#u64,false,(),false,false,false,false,slice [],slice [],slice [],none⟩
 abbrev second : ObjectFile := { first with
   sections := slice [header 0#u64 0#u32,header 6#u64 0#u32,header 130#u64 1#u32], symbols := slice [], first_global := 0#usize

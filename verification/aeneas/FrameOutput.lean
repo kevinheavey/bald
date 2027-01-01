@@ -468,7 +468,7 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
       (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
   have here : sections.deref.val = sections.val := by simp [alloc.vec.Vec.deref]
   obtain ⟨rs,runs,are⟩ := ParLaws.each_ok
-    ((collect_with_policy.closure.Insts.CoreOpsFunctionFnTupleShared5InputSectionIdResultTupleVecRecVecCieKeyFoundOptionBoxTrackerError (σ := σ)).call
+    ((collect_inputs.closure.Insts.CoreOpsFunctionFnTupleShared6InputSectionIdResultTupleVecRecVecCieKeyFoundOptionBoxTrackerError (σ := σ)).call
       (p.header && !p.lld,d,files,resolution,placements,p)) (fun s r => ∃ x, r = .Ok x ∧ parse_input (σ := σ) (p.header && !p.lld) d files resolution placements s p = ok (.Ok x))
     sections.deref.val fun s m => by
       rw [here] at m
@@ -485,7 +485,7 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     simp only [ok.injEq,core.result.Result.Ok.injEq] at run'
     rw [is,List.getElem_map,run']
   obtain ⟨all,collects,vals⟩ := ParLaws.collect_ok (ParLaws.gives_map
-    (collect_with_policy.closure.Insts.CoreOpsFunctionFnTupleShared5InputSectionIdResultTupleVecRecVecCieKeyFoundOptionBoxTrackerError (σ := σ))
+    (collect_inputs.closure.Insts.CoreOpsFunctionFnTupleShared6InputSectionIdResultTupleVecRecVecCieKeyFoundOptionBoxTrackerError (σ := σ))
     (p.header && !p.lld,d,files,resolution,placements,p) (ParLaws.gives_iter par sections.deref) runs) (by rw [← are.length_eq]; exact sections.deref.property)
   obtain ⟨g,gathers,k,n,l,x,y,z⟩ := gathering (σ := σ) xs sections.val sections.deref 0 all header last ⟨false,false,false,false,false⟩ (.new _) 0#usize
     (.with_capacity Keys all.len) (by simp [here]) (by rw [vals,results]) parsed.length_eq (fun x m => by
@@ -511,12 +511,10 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     unfold gather
     simp only [begins,nothing,bind_ok,core.slice.Slice.iter,zipped]
     exact gathers
-  have slice : sections.slice = sections.deref := by
-    cases sections; simp [alloc.vec.Vec.deref,alloc.vec.Vec.val]
   obtain ⟨tidy,empty⟩ : ∃ b, g.unsorted.is_empty = ok b := ⟨_,rfl⟩
   unfold collect_with_policy
-  simp only [inputs,bind_ok,track,bald_par.Par.iter,rayon.iter.IntoParallelRefIterator.Blanket,SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT,
-    rayon.iter.ParallelIterator.map.default,slice,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,choice,is]
+  simp only [inputs,bind_ok,collect_inputs,track,bald_par.Par.iter,rayon.iter.IntoParallelRefIterator.Blanket,SharedDataSlice.Insts.RayonIterIntoParallelIteratorIterSharedDataT,
+    rayon.iter.ParallelIterator.map.default,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,choice,is]
   have hidden := linked.hidden d files g.unsorted.deref fun s h => there s ((z s (by simpa [alloc.vec.Vec.deref] using h)).resolve_left (by simp))
   unfold collector at made
   split at made <;> rename_i many <;> simp [many,made,describes,uncurry,empty,hidden]

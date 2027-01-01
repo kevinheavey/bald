@@ -165,7 +165,7 @@ theorem scan_loop {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} {f
     (inside : ∀ i ∈ is, fg.val + i.val < obj.symbols.val.length) :
     ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.scan_symbols_loop (σ := σ) false obj it keys file obj.cache_record obj.e_machine
       obj.elf32 obj.big_endian obj.e_flags obj.origin obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global
-      obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order
+      obj.local_frames obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order
       obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed t v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 fg metadata = ok r →
       r.2.2.2.2.2.1 = b1 ∧ ∃ qss, r.2.2.2.2.2.2.1.val = v3.val ++ (Added.all qss).queue ∧ r.2.2.2.2.2.2.2.2.1.val = v5.val ++ (Added.all qss).names ∧ r.2.1.val = v1.val ++ (Added.all qss).raises ∧ List.Forall₂ (Global t keys obj file fg.val) (is.map (·.val)) qss := by
   induction gives with

@@ -28,9 +28,29 @@ pub enum Frame<'a> {
     Excluded,
 }
 
+/// A single in-place PC-relative record or the general index's frame slice.
+pub enum Records<'link> {
+    One(Frame<'link>),
+    Slice(&'link [Frame<'link>]),
+}
+
+impl<'link> std::ops::Deref for Records<'link> {
+    type Target = [Frame<'link>];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Records::One(f) => std::slice::from_ref(f),
+            Records::Slice(s) => s,
+        }
+    }
+}
+
 /// A file's FDEs grouped by the section they describe, in record order.
 /// Dense section offsets locate ranges without searching per candidate.
 pub struct FdeIndex<'a> {
+    /// For local runs offsets hold one-based row numbers. Their candidate
+    /// spans point to the exact body bytes used for hashing and comparison.
+    local: Option<&'a bald_input_types::LocalFrames<'a>>,
     offsets: Vec<u32>,
     fdes: Vec<Frame<'a>>,
     normalized: Vec<(SectionId, Vec<Rela>)>,
@@ -59,7 +79,7 @@ impl<'link> FdeIndex<'link> {
             offsets.resize(section_count + 1, total);
         }
         let fdes = map.into_iter().map(|(_, record)| record).collect();
-        Some(Self { offsets, fdes, normalized })
+        Some(Self { local: None, offsets, fdes, normalized })
     }
 
     /// The same stable relocation order used when recording FDE/CIE ranges.
@@ -75,6 +95,16 @@ impl<'link> FdeIndex<'link> {
     /// Record range for a section, retaining the table's stable FDE order.
     #[inline]
     fn span(&self, section: SectionId) -> std::ops::Range<u32> {
+        if let Some(run) = self.local {
+            let at = self.offsets.get(section.index()).copied().unwrap_or_default();
+            if at == 0 {
+                return 0..0;
+            }
+            let end = run.rows[(at - 1) as usize].1;
+            let from = if at == 1 { run.cie } else { run.rows[(at - 2) as usize].1 };
+            let start = from + 12;
+            return start..fde_identity_end(run.data, start as usize, end as usize) as u32;
+        }
         match self.offsets.get(section.index()..).and_then(|tail| tail.get(..2)) {
             Some(pair) => pair[0]..pair[1],
             None => {
@@ -86,8 +116,20 @@ impl<'link> FdeIndex<'link> {
     /// Resolve a candidate's cached record range without treating an
     /// out-of-bounds range as an empty unwind description.
     #[inline]
-    fn checked_records(&self, span: &std::ops::Range<u32>) -> Option<&[Frame<'link>]> {
-        self.fdes.get(span.start as usize..span.end as usize)
+    fn checked_records<'a>(&'a self, span: &std::ops::Range<u32>) -> Option<Records<'a>> {
+        if let Some(run) = self.local {
+            if span.start == 0 {
+                return (span.end == 0).then_some(Records::Slice(&[]));
+            }
+            let body = run.data.get(span.start as usize..span.end as usize)?;
+            return Some(Records::One(Frame::PcOnly(PcOnly {
+                anchor: 0,
+                kind: run.kind,
+                body,
+                cie: &run.data[..run.cie as usize],
+            })));
+        }
+        self.fdes.get(span.start as usize..span.end as usize).map(Records::Slice)
     }
 }
 
@@ -122,14 +164,14 @@ pub struct CandidateFrames {
     span: std::ops::Range<u32>,
 }
 
-pub type FrameRecords<'a> = (&'a FdeIndex<'a>, &'a [Frame<'a>]);
+pub type FrameRecords<'a> = (&'a FdeIndex<'a>, Records<'a>);
 
 impl CandidateFrames {
     #[inline]
     pub fn lookup<'a>(
         indexes: &'a [Option<FdeIndex<'a>>],
         section: InputSectionId,
-    ) -> Option<(Self, &'a FdeIndex<'a>, &'a [Frame<'a>])> {
+    ) -> Option<(Self, &'a FdeIndex<'a>, Records<'a>)> {
         let index = indexes[section.file().index()].as_ref()?;
         let span = index.span(section.section());
         let records = index.checked_records(&span)?;
@@ -180,7 +222,25 @@ fn one_cie<'link>(
 ) -> Option<FdeIndex<'link>> {
     let ei = section.index();
     let data = obj.section_bytes(ei).ok()?;
-    let relas = *obj.relas_for(ei).ok()?;
+    let relas = obj.relas_for(ei).ok()?;
+    if lld
+        && let Some(run) = obj.frame_run(ei, data, relas)
+        && field(arch, run.kind) == (4, 0)
+    {
+        if !cie_allows_folding(&data[..run.cie as usize], lld) {
+            return None;
+        }
+        let mut offsets = vec![0u32; obj.sections.len()];
+        for (index, &(target, _)) in run.rows.iter().enumerate() {
+            let slot = offsets.get_mut(target as usize)?;
+            if *slot != 0 {
+                return None;
+            }
+            *slot = index as u32 + 1;
+        }
+        return Some(FdeIndex { local: Some(run), offsets, fdes: Vec::new(), normalized: Vec::new() });
+    }
+    let relas = *relas;
     let mut entries = records(data, if obj.big_endian { Endian::Big } else { Endian::Little });
     let Entry::Record(cie) = entries.next()?.ok()? else { return None };
     if cie.format() != Format::Dwarf32
@@ -228,7 +288,7 @@ fn one_cie<'link>(
         return None;
     }
     offsets.resize(slots, fdes.len() as u32);
-    Some(FdeIndex { offsets, fdes, normalized: Vec::new() })
+    Some(FdeIndex { local: None, offsets, fdes, normalized: Vec::new() })
 }
 
 /// Per-section FDE attribution for one file: each FDE's pc_begin relocation

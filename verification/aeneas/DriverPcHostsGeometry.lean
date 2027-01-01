@@ -107,6 +107,7 @@ def view (b : ByteArray) (cap : (raw b).length ≤ Std.Usize.max) : ObjectFile (
   strtab := Slice.new _
   shndx_ext := Slice.new _
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := Slice.new _
   storage := ()

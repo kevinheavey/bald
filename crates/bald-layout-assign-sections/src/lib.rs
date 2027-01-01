@@ -192,7 +192,7 @@ pub fn prepare<'link>(
         script_aux,
         script_data,
         script_fills,
-        has_eh_frame: _,
+        eh_frame_inputs: _,
         arm_exidx_deletions: _,
         hosted,
         script_merge,

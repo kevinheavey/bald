@@ -27,7 +27,7 @@ theorem opens {p : LinkObjects.Part} (id : p.block.id = 2) : FrameCollected.Read
   obtain ⟨a,b,c,_,_⟩ := w
   obtain ⟨n1,n2,n3⟩ := FrameWitness.numbers
   refine ⟨object,placed,data,.Full rows,file,[row],fun _ => 1,object.sections.val[2]'(by decide),FrameWitness.read,rfl,rfl,by simp [object,at_,Slice.index_usize],
-    ⟨FrameWitness.table,by decide,?_⟩,same,holds,by decide,?_,?_,by simp [object,placed]⟩
+    ⟨FrameWitness.table,by decide,?_,by simp [FrameWitness.object]⟩,same,holds,by decide,?_,?_,by simp [object,placed]⟩
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; exact ⟨FrameWitness.named,by decide⟩
   · intro i y named kind
     obtain ⟨rfl,_,home⟩ := symbol named kind

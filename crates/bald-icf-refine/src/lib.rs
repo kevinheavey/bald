@@ -306,7 +306,7 @@ fn candidates_equal(
     if left_fdes.len() != right_fdes.len() {
         return false;
     }
-    for (left_fde, right_fde) in left_fdes.iter().zip(right_fdes) {
+    for (left_fde, right_fde) in left_fdes.iter().zip(right_fdes.iter()) {
         // PcOnly is selected solely by relocation counts, offset and
         // kind. A disagreement on that choice already prevents a fold.
         let (left_fde, right_fde) = match (left_fde, right_fde) {

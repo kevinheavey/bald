@@ -337,6 +337,7 @@ fn object_file<'link>(
         relas,
         lazy_relas,
         storage,
+        local_frames: None,
         alloc_rela_count,
         comdat_groups: comdats.groups,
         comdat_order: comdats.order,
@@ -370,7 +371,12 @@ fn object_parse_impl<'link>(
     data: &'link [u8],
     options: ParseOptions<'link>,
 ) -> Result<Option<&'link mut ObjectFile<'link>>> {
-    Ok(object_file(par, storage, name, data, options)?.map(|object| storage.boxed_no_drop(object)))
+    Ok(object_file(par, storage, name, data, options)?.map(|mut object| {
+        if options.lld && storage.gc_names_enabled() {
+            object.local_frames = split_local_frames(&object);
+        }
+        storage.boxed_no_drop(object)
+    }))
 }
 /// Parse an object during expansion, where a linker plugin may claim LTO
 /// input. A file with GCC host or offload IR returns `None` and stays raw
@@ -461,4 +467,73 @@ pub fn parse_object_prehashed<'link>(
     globals: &'link [GsymMeta],
 ) -> Result<&'link mut ObjectFile<'link>> {
     parse_non_lto(par, storage, name, data, Some(globals))
+}
+
+/// Split the common unwind input once for GC, ICF, relocation scanning and layout.
+/// Any unsupported or malformed record leaves the whole section to the
+/// usual readers, including their diagnostic ordering.
+fn split_local_frames<'link>(obj: &ObjectFile<'link>) -> Option<&'link bald_input_types::LocalFrames<'link>> {
+    use bald_eh_frame_read::{
+        Entry::Record,
+        Format::Dwarf32,
+        augmentation::{AugmentationScan, fde_encoding},
+    };
+    use bald_elf_types::{EM_AARCH64, EM_X86_64, R_AARCH64_PREL32, R_X86_64_PC32, SHN_XINDEX};
+    if obj.alloc_rela_count < 16 || obj.big_endian || obj.elf32 {
+        return None;
+    }
+    let kind = match obj.e_machine {
+        EM_X86_64 => R_X86_64_PC32,
+        EM_AARCH64 => R_AARCH64_PREL32,
+        _ => return None,
+    };
+    let section =
+        obj.sec_class.iter().position(|class| class.alloc() && matches!(class.gc_name(), Some((_, true, _))))?;
+    // Allocated relocation tables are eager even when the file has lazy
+    // debug relocations. GC still checks the maxima for deferred tables.
+    let relas = obj.relas.get(section);
+    let data = obj.section_bytes(section).ok()?;
+    if data.len() > u32::MAX as usize || relas.len() < 4 {
+        return None;
+    }
+    let mut records = bald_eh_frame_read::records(data, bald_eh_frame_read::Endian::Little);
+    let Record(cie) = records.next()?.ok()? else { return None };
+    if !cie.is_cie()
+        || cie.format() != Dwarf32
+        || fde_encoding(cie.bytes(), 8, AugmentationScan::UntilFirstR).ok() != Some(0x1b)
+    {
+        return None;
+    }
+    let mut bounds = (0, 0);
+    let mut rows = Vec::with_capacity(relas.len().min(data.len() / 16));
+    for r in *relas {
+        let Record(fde) = records.next()?.ok()? else { return None };
+        // Check the back pointer, PC-relative start and nonzero range.
+        // Exactly one row per FDE leaves no other field relocated.
+        if fde.format() != Dwarf32
+            || fde.id() != fde.id_offset() as u64
+            || fde.total_len() < 16
+            || r.r_offset != fde.offset() as u64 + 8
+            || r.rtype() != kind
+            || r.sym() as usize >= obj.first_global
+            || fde.bytes()[12..16] == [0; 4]
+        {
+            return None;
+        }
+        let symbol = r.sym() as usize;
+        let sym = obj.symbols.get(symbol)?;
+        if sym.st_shndx == SHN_XINDEX || sym.st_value.wrapping_add(r.r_addend as u64) != 0 {
+            return None;
+        }
+        let target = obj.sym_real_section(symbol)?;
+        if target.index() >= obj.sections.len() {
+            return None;
+        }
+        rows.push((target.get(), fde.end() as u32));
+        bounds = (bounds.0.max(r.sym()), bounds.1.max(r.r_offset));
+    }
+    if records.next().is_some() {
+        return None;
+    }
+    Some(bald_input_types::LocalFrames::record(obj, section, data, kind, cie.end() as u32, bounds, &rows))
 }

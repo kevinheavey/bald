@@ -67,6 +67,7 @@ fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr; 1], name: &'a str, in
         shndx_ext: &[],
         first_global: 0,
         relas: RelaTables::empty(),
+        local_frames: None,
         lazy_relas: &[],
         alloc_rela_count: 0,
         comdat_groups: if input.source == Source::ComdatHolder {

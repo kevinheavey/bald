@@ -262,7 +262,7 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
       (∀ r ∈ records, ∀ c ∈ g, c.1 ≤ r.offset.val) → p.symbols.val.length ≤ cursor.val → cursor.val ≤ rows.val.length →
       loop (fun (x : bald_eh_frame_read.Records × S × Std.Usize × Personalities) => scan_records_loop.body row sink obj obj.cache_record
         obj.e_machine obj.elf32 obj.big_endian obj.e_flags obj.origin obj.name_flags obj.section_features obj.common_storage obj.has_deplibs
-        obj.attributes_section obj.first_global obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes
+        obj.attributes_section obj.first_global obj.local_frames obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes
         obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type obj.nonalloc_relocations
         obj.decompressed si rows x.1 x.2.1 x.2.2.1 x.2.2.2) (it,s,cursor,p) = ok s' →
       ∃ ws last s1, Walk obj.symbols.val.length obj.first_global.val rs cursor.val g records ws last.val ∧ words s1 = words s ++ ws ∧ Quiet sink s s1 ∧

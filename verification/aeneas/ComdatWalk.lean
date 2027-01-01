@@ -189,7 +189,7 @@ private abbrev groups_loop (f : ObjectFile) (fi : Std.Usize) (iter : core.ops.ra
     (lost : alloc.vec.Vec LostGroup) :=
   walk_file_loop iter seen () lost f.name f.cache_record f.data f.e_machine f.elf32 f.big_endian f.e_flags
     f.origin f.name_flags f.section_features f.common_storage f.has_deplibs f.attributes_section f.sections f.shstrtab
-    f.symbols f.strtab f.shndx_ext f.first_global f.relas f.lazy_relas f.storage f.alloc_rela_count f.comdat_groups
+    f.symbols f.strtab f.shndx_ext f.first_global f.local_frames f.relas f.lazy_relas f.storage f.alloc_rela_count f.comdat_groups
     f.comdat_order f.comdat_offsets f.comdat_bytes f.gsym_meta f.sec_name_lens f.sec_class f.copied_bytes
     f.section_sizes f.merge_bytes f.versioned_globals f.symbol_features f.has_merge_symbol f.may_have_link_order
     f.unknown_alloc_type f.nonalloc_relocations f.link_order_sections f.version_codes f.place_hints f.decompressed
@@ -199,7 +199,7 @@ private abbrev groups_body (f : ObjectFile) (fi : Std.Usize) (iter : core.ops.ra
     (lost : alloc.vec.Vec LostGroup) :=
   walk_file_loop.body f.name f.cache_record f.data f.e_machine f.elf32 f.big_endian f.e_flags
     f.origin f.name_flags f.section_features f.common_storage f.has_deplibs f.attributes_section f.sections f.shstrtab
-    f.symbols f.strtab f.shndx_ext f.first_global f.relas f.lazy_relas f.storage f.alloc_rela_count f.comdat_groups
+    f.symbols f.strtab f.shndx_ext f.first_global f.local_frames f.relas f.lazy_relas f.storage f.alloc_rela_count f.comdat_groups
     f.comdat_order f.comdat_offsets f.comdat_bytes f.gsym_meta f.sec_name_lens f.sec_class f.copied_bytes
     f.section_sizes f.merge_bytes f.versioned_globals f.symbol_features f.has_merge_symbol f.may_have_link_order
     f.unknown_alloc_type f.nonalloc_relocations f.link_order_sections f.version_codes f.place_hints f.decompressed

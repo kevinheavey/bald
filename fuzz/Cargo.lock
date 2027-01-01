@@ -3560,6 +3560,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-eh-frame-read",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",

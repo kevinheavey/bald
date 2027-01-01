@@ -64,6 +64,10 @@ def groupFile (u : Object σ) : GroupFile σ :=
     strtab := a.strtab
     shndx_ext := a.shndx_ext
     first_global := a.first_global
+    local_frames := a.local_frames.map fun r =>
+      ⟨r.bounds,r.cie,r.kind,r.rows,across (fun h => ⟨h.sh_name,h.sh_type,h.sh_flags,h.sh_addr,h.sh_offset,h.sh_size,
+      h.sh_link,h.sh_info,h.sh_addralign,h.sh_entsize⟩) r.headers,r.section,r.data,
+        across (fun s => ⟨s.st_name,s.st_info,s.st_other,s.st_shndx,s.st_value,s.st_size⟩) r.symbols,r.first_global,r.relas⟩
     relas := a.relas
     lazy_relas := a.lazy_relas
     storage := a.storage
@@ -112,6 +116,10 @@ def walkFile (u : Object σ) : WalkFile σ :=
     strtab := a.strtab
     shndx_ext := a.shndx_ext
     first_global := a.first_global
+    local_frames := a.local_frames.map fun r =>
+      ⟨r.bounds,r.cie,r.kind,r.rows,across (fun h => ⟨h.sh_name,h.sh_type,h.sh_flags,h.sh_addr,h.sh_offset,h.sh_size,
+      h.sh_link,h.sh_info,h.sh_addralign,h.sh_entsize⟩) r.headers,r.section,r.data,
+        across (fun s => ⟨s.st_name,s.st_info,s.st_other,s.st_shndx,s.st_value,s.st_size⟩) r.symbols,r.first_global,r.relas⟩
     relas := a.relas
     lazy_relas := a.lazy_relas
     storage := a.storage

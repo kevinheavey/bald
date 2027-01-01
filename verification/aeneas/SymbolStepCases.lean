@@ -36,6 +36,7 @@ def file (turn : Std.U32) (sym : bald_elf_abi.Sym) : ObjectFile (σ := Unit) whe
   strtab := list []
   shndx_ext := list []
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := list []
   storage := ()

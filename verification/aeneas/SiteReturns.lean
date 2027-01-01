@@ -75,7 +75,7 @@ theorem kept_returns {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool
           rw [← moved]; simp only [alloc.vec.Vec.set_val_eq]; exact List.drop_set_of_lt (by omega)
       have on : ∀ (plus : Std.Usize → Result Std.Usize), plus w = ok w1 → ∀ place', place' = UScalar.cast .Usize s.section →
           bald_reloc_recovery.excluded.retain_by_symbol_loop.body inst o o.cache_record o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags o.section_features o.common_storage
-            o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
+            o.has_deplibs o.attributes_section o.first_global o.local_frames o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
             o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = last_ inst v k w s ⟨a',alloc.vec.Vec.len sites⟩ place' r plus →
           ∃ l, rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w = ok (.Ok (),l,k) := by
         intro plus sum place' is' run

@@ -374,7 +374,7 @@ private abbrev symbols_loop (inst : Table (σ := σ) T) (hears : Report (σ := �
   walk_file_loop inst hears inputs iter inputs.policy f t s notes r
     file.name file.cache_record file.data file.e_machine file.elf32 file.big_endian file.e_flags file.origin
     file.name_flags file.section_features file.common_storage file.has_deplibs file.attributes_section
-    file.sections file.shstrtab file.symbols file.strtab file.shndx_ext file.first_global file.relas
+    file.sections file.shstrtab file.symbols file.strtab file.shndx_ext file.first_global file.local_frames file.relas
     file.lazy_relas file.storage file.alloc_rela_count file.comdat_groups file.comdat_order
     file.comdat_offsets file.comdat_bytes file.gsym_meta file.sec_name_lens file.sec_class file.copied_bytes
     file.section_sizes file.merge_bytes file.versioned_globals file.symbol_features file.has_merge_symbol

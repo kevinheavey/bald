@@ -45,6 +45,7 @@ private def file (common : Bool) : bald_input_types.ObjectFile where
   strtab := none_
   shndx_ext := none_
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := none_
   storage := ()

@@ -278,7 +278,7 @@ pub fn borrow(
         match start_section(obj, si, &mut sink) {
             Walk::Nothing => (),
             Walk::Frames => {
-                scan_frames(obj, si, *obj.relas_for(si)?, &mut sink)?;
+                scan_frames(obj, si, obj.relas_for(si)?, &mut sink)?;
             }
             Walk::Rows => ordinary[si / 64] |= 1 << (si % 64),
         }
@@ -327,7 +327,7 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     }
     let table = obj.relas_for(si)?;
     let maxima = match (walk, table) {
-        (Walk::Frames, _) => scan_frames(obj, si, *table, sink)?,
+        (Walk::Frames, _) => scan_frames(obj, si, table, sink)?,
         (_, Relocations::Full([]) | Relocations::Compact([])) => return Ok(None),
         (Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),
         (Walk::Rows, Relocations::Compact(rows)) => scan_rows(obj, rows, sink),
@@ -433,11 +433,15 @@ fn local_pc_run<R: Row>(mut records: bald_eh_frame_read::Records<'_>, rows: &[R]
 /// One `.eh_frame` section: its records, and the edges that do not depend on
 /// a function. A file has few of these: the scan of the others stays small.
 #[inline(never)]
-fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
+fn scan_frames<S: Sink>(obj: &ObjectFile<'_>, si: usize, relas: &Relocations<'_>, sink: &mut S) -> Result<(u32, u64)> {
     // The fixpoint applies FDE edges conditionally. Only a relocation in a
     // zero terminator adds an ordinary edge: a script can keep `.eh_frame`
     // itself, which must not keep what the records of dead functions name.
     let data = obj.section_bytes(si)?;
+    if let Some(run) = obj.frame_run(si, data, relas) {
+        return Ok(run.bounds);
+    }
+    let relas = *relas;
     let input = bald_eh_frame_read::records(data, byte_order(obj));
     let local = match relas {
         Relocations::Full(rows) => local_pc_run(input, rows, obj.first_global),

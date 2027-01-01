@@ -16,7 +16,7 @@ abbrev vec {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : alloc
 abbrev first : ObjectFile :=
   ⟨toStr "",none,slice [],62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,
     slice [header 0#u64 0#u32,header 6#u64 0#u32,header 2#u64 0#u32,header 130#u64 2#u32],slice [],
-    slice [],slice [],slice [],0#usize,(),slice [],(),0#usize,slice [],slice [],
+    slice [],slice [],slice [],0#usize,none,(),slice [],(),0#usize,slice [],slice [],
     Array.repeat 17#usize 0#u32,slice [],slice [],slice [],slice [],0#u64,(),0#u64,false,(),false,true,false,false,slice [3#u32],slice [],slice [],none⟩
 abbrev second : ObjectFile := { first with
   sections := slice [header 0#u64 0#u32,header 6#u64 0#u32], may_have_link_order := false, link_order_sections := slice [] }

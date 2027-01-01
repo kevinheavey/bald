@@ -316,6 +316,19 @@ abbrev bald_section_class.features.NameFlags := Foreign.NameFlags
 @[rust_type "bald_section_class::features::SectionFeatures"]
 abbrev bald_section_class.features.SectionFeatures := Foreign.SectionFeatures
 
+@[rust_type "bald_input_types::LocalFrames"]
+structure bald_input_types.LocalFrames where
+  bounds : (Std.U32 × Std.U64)
+  cie : Std.U32
+  kind : Std.U32
+  rows : Slice (Std.U32 × Std.U32)
+  headers : Slice bald_elf_abi.Shdr
+  «section» : Std.Usize
+  data : Slice Std.U8
+  symbols : Slice bald_elf_abi.Sym
+  first_global : Std.Usize
+  relas : bald_input_relocations.RelaTables
+
 @[rust_type "bald_input_types::ObjectFile"]
 structure bald_input_types.ObjectFile where
   «name» : Str
@@ -339,6 +352,7 @@ structure bald_input_types.ObjectFile where
   strtab : Slice Std.U8
   shndx_ext : Slice Std.U32
   first_global : Std.Usize
+  local_frames : Option bald_input_types.LocalFrames
   relas : bald_input_relocations.RelaTables
   lazy_relas : Slice bald_input_relocations.lazy.LazyRelocations
   storage : bald_input_storage.LinkStorage

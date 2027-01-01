@@ -311,6 +311,56 @@ impl CacheRecordId {
 
 const _: [(); 4] = [(); std::mem::size_of::<Option<CacheRecordId>>()];
 
+/// A DWARF32 unwind section with one common descriptor, one relocation to a
+/// local symbol per FDE, and nonempty four-byte PC-relative ranges. Relocation
+/// addends cancel the symbol values, so every initial PC names a section start.
+pub struct LocalFrames<'link> {
+    pub bounds: (u32, u64),
+    pub cie: u32,
+    pub kind: u32,
+    /// One target section and exclusive record end per relocation, in order.
+    pub rows: &'link [(u32, u32)],
+    headers: &'link [Shdr],
+    section: usize,
+    pub data: &'link [u8],
+    symbols: &'link [Sym],
+    first_global: usize,
+    relas: bald_input_relocations::RelaTables<'link>,
+}
+impl<'link> LocalFrames<'link> {
+    /// Cloning an object and replacing its relocations or changing the
+    /// local/global split invalidates the local-symbol guarantee.
+    pub fn all_local(&self, section: usize, relas: &Relocations<'_>, first_global: usize) -> bool {
+        self.section == section && std::ptr::eq(self.relas.get(section), relas) && first_global == self.first_global
+    }
+
+    /// Store the checked FDE rows with the input tables they describe.
+    pub fn record(
+        obj: &ObjectFile<'link>,
+        section: usize,
+        data: &'link [u8],
+        kind: u32,
+        cie: u32,
+        bounds: (u32, u64),
+        rows: &[(u32, u32)],
+    ) -> &'link Self {
+        obj.storage.with_arena(|arena| {
+            let rows = arena.copy_slice(rows);
+            &*arena.boxed_no_drop(Self {
+                cie,
+                bounds,
+                kind,
+                rows,
+                section,
+                data,
+                symbols: obj.symbols,
+                first_global: obj.first_global,
+                relas: obj.relas,
+                headers: obj.sections,
+            })
+        })
+    }
+}
 /// A parsed relocatable object file. All slices point into link-owned storage.
 #[derive(Clone)]
 pub struct ObjectFile<'link> {
@@ -358,6 +408,8 @@ pub struct ObjectFile<'link> {
     pub shndx_ext: &'link [u32],
     /// Index of the first global symbol in `symbols` (sh_info of .symtab).
     pub first_global: usize,
+    /// The common single-CIE run, when all FDEs use local section starts.
+    pub local_frames: Option<&'link LocalFrames<'link>>,
     /// For each section index, the relocations targeting it (empty if none).
     pub relas: bald_input_relocations::RelaTables<'link>,
     /// Non-allocated sections' CREL tables, decoded on first use (sorted by
@@ -716,6 +768,24 @@ impl<'link> ObjectFile<'link> {
         Ok(GroupContent { flags, members: bytemuck::cast_slice(members) })
     }
 
+    /// The bytes, local definitions and relocation rows must still match. A
+    /// clone that edits a section can always take the regular parsing path.
+    pub fn frame_run(&self, section: usize, data: &[u8], relas: &Relocations<'_>) -> Option<&'link LocalFrames<'link>> {
+        let run = self.local_frames?;
+        (run.all_local(section, relas, self.first_global)
+            && std::ptr::eq(run.data, data)
+            && std::ptr::eq(run.symbols, self.symbols)
+            && std::ptr::eq(run.headers, self.sections)
+            && matches!(
+                (self.e_machine, run.kind),
+                (bald_elf_types::EM_X86_64, bald_elf_types::R_X86_64_PC32)
+                    | (bald_elf_types::EM_AARCH64, bald_elf_types::R_AARCH64_PREL32)
+            )
+            && !self.big_endian
+            && !self.elf32)
+            .then_some(run)
+    }
+
     /// Relocations targeting section `idx`, if any.
     /// A non-allocated section's CREL table is decoded and kept on first use.
     pub fn relas_for(&self, idx: usize) -> Result<&'link Relocations<'link>> {
@@ -764,7 +834,7 @@ pub enum LoadedFile<'link> {
 }
 const _: [(); 2 * std::mem::size_of::<usize>()] = [(); std::mem::size_of::<LoadedFile<'static>>()];
 #[cfg(target_pointer_width = "64")]
-const _: [(); 440] = [(); std::mem::size_of::<ObjectFile<'static>>()];
+const _: [(); 448] = [(); std::mem::size_of::<ObjectFile<'static>>()];
 
 /// An input unit produced by path expansion. Only LTO candidates stay raw,
 /// because a linker plugin must consume their bits.

@@ -558,7 +558,7 @@ fn allocate_bin<'link>(
                 priority_secs: pre.map_or(&[], |p| p.priority_secs),
                 link_order_secs: pre.map_or(&[], |p| p.link_order_secs),
                 warning_secs: pre.map_or(&[], |p| p.warning_secs),
-                has_eh_frame: false,
+                first_eh_frame: None,
             })
         };
         (classes, fb)
@@ -618,7 +618,12 @@ pub fn pack_file<'link>(
             }
             PreSec::EhFrame => {
                 classes[shndx] = PackedClass::new(SecClass::EhFrame);
-                fb.has_eh_frame = true;
+                let id = SectionId::from_usize_unchecked(shndx);
+                if fb.first_eh_frame.is_none() {
+                    fb.first_eh_frame = Some(id);
+                } else {
+                    special.push(id);
+                }
             }
             PreSec::Place(ni) => {
                 let (name, rank) = if ni == PLACE_OVERFLOW {
@@ -695,7 +700,8 @@ pub struct FileBin<'link> {
     /// Warning records discovered during classification, paired with their
     /// section so a preclassified file can be filtered by the final mask.
     pub warning_secs: &'link [(SectionId, LinkWarning<'link>)],
-    pub has_eh_frame: bool,
+    /// The common single unwind input stays inline. Later ones join special_secs.
+    pub first_eh_frame: Option<SectionId>,
 }
 
 /// Classify one file's sections and pack its placed sections into per-output-
@@ -763,7 +769,12 @@ fn classify_file_impl<'link, const COMMON: bool>(
             }
             Decision::EhFrame => {
                 classes[shndx] = PackedClass::new(SecClass::EhFrame);
-                fb.has_eh_frame = true;
+                let id = SectionId::from_usize_unchecked(shndx);
+                if fb.first_eh_frame.is_none() {
+                    fb.first_eh_frame = Some(id);
+                } else {
+                    special.push(id);
+                }
                 continue;
             }
             Decision::Place { name, rank, priority } => {

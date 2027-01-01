@@ -43,21 +43,34 @@ pub fn collect_with_policy<'link>(
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<EhFrames> {
     let sections = input_sections(par, placements);
+    collect_inputs(par, diagnostics, files, resolution, placements, policy, &sections)
+}
+
+/// Use the unwind inputs gathered by the same pass that assigned EH_FRAME_SEC.
+pub fn collect_inputs<'link>(
+    par: &bald_par::Par,
+    diagnostics: &Diagnostics,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    placements: &[&'link mut [Placement]],
+    policy: bald_eh_frame_policy::Policy,
+    sections: &[InputSectionId],
+) -> Result<EhFrames> {
     // LLD's `.eh_frame_hdr` reserves a row for every FDE and its writer drops
     // repeated addresses, so it needs no layout proof of distinct addresses:
     // only GNU tables track their FDE coordinates while parsing.
     let track = policy.header && !policy.lld;
     let parsed: Vec<Result<Parsed<'link>>> = par
-        .iter(&sections)
+        .iter(sections)
         .map(|&section| parse_input(track, diagnostics, files, resolution, placements, section, policy))
         .collect();
-    let Gathered { kept, records, unsorted, input, header } = gather(&sections, parsed, track)?;
+    let Gathered { kept, records, unsorted, input, header } = gather(sections, parsed, track)?;
     let mut eh = if !bald_performance_policy::unwind::PRODUCTION.parallel_fragments(records) {
-        collect_serial(&sections, kept)?
+        collect_serial(sections, kept)?
     } else {
-        collect_parallel(par, &sections, &kept)?
+        collect_parallel(par, sections, &kept)?
     };
-    describe(par, diagnostics, files, &sections, policy, input, header, &mut eh)?;
+    describe(par, diagnostics, files, sections, policy, input, header, &mut eh)?;
     if !unsorted.is_empty() && !policy.lld {
         warn_about_hidden_records(diagnostics, files, &unsorted);
     }
@@ -192,7 +205,7 @@ fn describe(
     Ok(())
 }
 /// The `.eh_frame` input sections of the link, in order.
-fn input_sections(par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+pub fn input_sections(par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
     bald_parallel_write::par_flatten(
         par,
         par.into_iter(0..placements.len())
@@ -262,6 +275,28 @@ fn parse_tracked<'link>(
     parse_section::<false>(files, resolution, placements, section, obj, policy)
 }
 
+/// A run with a single unrelocated CIE and one local PC per FDE. The
+/// input reader has already checked the encoding, ranges and row order.
+/// As in the ordinary walk, prune the CIE when all its functions went.
+fn local_records<'link>(run: &bald_input_types::LocalFrames<'link>, placed: &[Placement]) -> Parsed<'link> {
+    let cie = run.cie;
+    let mut out = Vec::with_capacity(1 + run.rows.len());
+    out.push(Rec { in_off: 0, len: cie, payload: CieIndex(0), pc_enc: 0x1b, kind: RecKind::Cie });
+    let mut in_off = cie;
+    for &(target, end) in run.rows {
+        if !placed.get(target as usize).is_some_and(|p| p.out_sec == DROPPED) {
+            out.push(Rec { in_off, len: end - in_off, payload: CieIndex(0), pc_enc: 0x1b, kind: RecKind::Fde });
+        }
+        in_off = end;
+    }
+    let found = Found { cfi: true, ..Found::default() };
+    if out.len() == 1 {
+        return (Vec::new(), Vec::new(), found, None);
+    }
+    let key = CieKey { bytes: &run.data[..cie as usize], relocs: Vec::new(), opaque: None };
+    (out, vec![key], found, None)
+}
+
 /// Parse one `.eh_frame` section into records, in input order. Pure: touches
 /// only this section, so sections can be parsed in parallel.
 fn parse_section<'link, const HEADER: bool>(
@@ -273,6 +308,12 @@ fn parse_section<'link, const HEADER: bool>(
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<Parsed<'link>> {
     let relas = obj.relas_for(section.section().index())?;
+    if policy.lld && policy.header && !HEADER && obj.local_frames.is_some() {
+        let data = obj.section_bytes(section.section().index())?;
+        if let Some(run) = obj.frame_run(section.section().index(), data, relas) {
+            return Ok(local_records(run, placements[section.file().index()]));
+        }
+    }
     let mut found = Found::default();
     let parse = |relas, found: &mut Found| {
         parse_records::<HEADER>(files, resolution, placements, section, relas, policy, found)

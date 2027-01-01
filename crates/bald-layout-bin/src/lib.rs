@@ -121,7 +121,7 @@ pub fn bin_finish<'link>(
         link_order_inputs,
         stack_exec,
         link_warnings,
-        has_eh_frame,
+        eh_frame_inputs,
         gnu_text_groups,
         prescanned,
     } = core;
@@ -761,7 +761,7 @@ pub fn bin_finish<'link>(
         metadata,
         stack_exec,
         link_warnings,
-        has_eh_frame,
+        eh_frame_inputs,
         hosted,
         arm_exidx_deletions,
     };

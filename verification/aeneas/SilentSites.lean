@@ -24,7 +24,7 @@ abbrev passes_ (res : bald_resolve_types.Resolution (σ := σ)) (it : core.ops.r
     res.script_symbols res.dso_name_globals res.rejected_symbols res.active_script_provides res.script_locals res.inherited_version_nodes res.original_script_defs
     res.discarded_dynamic_sizes res.excluded_visibility res.gc_parents res.gc_dead_globals res.undefined_assigned res.script_sections res.cross_ref_sections res.debug_unwraps
     file flags exports arch pack o.name o.cache_record o.data o.e_machine o.elf32 o.big_endian o.e_flags o.origin o.name_flags o.section_features o.common_storage
-    o.has_deplibs o.attributes_section o.sections o.shstrtab o.symbols o.strtab o.shndx_ext o.first_global o.relas o.lazy_relas o.storage o.alloc_rela_count o.comdat_groups
+    o.has_deplibs o.attributes_section o.sections o.shstrtab o.symbols o.strtab o.shndx_ext o.first_global o.local_frames o.relas o.lazy_relas o.storage o.alloc_rela_count o.comdat_groups
     o.comdat_order o.comdat_offsets o.comdat_bytes o.gsym_meta o.sec_name_lens o.sec_class o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features
     o.has_merge_symbol o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.link_order_sections o.version_codes o.place_hints o.decompressed last w
 

@@ -200,13 +200,13 @@ theorem section_exact (linked : Linked σ) {files : Slice bald_input_types.Objec
   · refine ⟨.Err (core.convert.FromSame.from err),?_,.inl ⟨_,rfl,bad⟩⟩
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
-    simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
+    simp only [gnu,Bool.false_eq_true,ite_false,reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
       parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
   · refine ⟨_,?_,.inr ⟨w.records,w.keys,out,proof,n,relative,rfl,has,rel.trans a,opq.trans b,same⟩⟩
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
-    simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
+    simp only [gnu,Bool.false_eq_true,ite_false,reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
       parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
 
 #print axioms section_exact

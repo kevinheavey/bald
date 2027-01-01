@@ -16,7 +16,7 @@ private def file : bald_input_types.ObjectFile :=
   let lengths : List Std.U32 := [1#u32,3#u32,2#u32,3#u32,2#u32,3#u32,2#u32,3#u32,2#u32,2#u32,3#u32]
   let classes : List Std.U8 := [0#u8,1#u8,1#u8,0#u8,1#u8,1#u8,1#u8,1#u8,1#u8,1#u8,1#u8]
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from headers (by simp [headers]; scalar_tac),
-    .from [97#u8,97#u8,98#u8] (by simp; scalar_tac),.new _,.new _,.new _,0#usize,(),.new _,(),0#usize,.new _,.new _,
+    .from [97#u8,97#u8,98#u8] (by simp; scalar_tac),.new _,.new _,.new _,0#usize,none,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.from lengths (by simp [lengths]; scalar_tac),.from classes (by simp [classes]; scalar_tac),
     0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
 

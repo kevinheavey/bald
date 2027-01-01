@@ -41,6 +41,7 @@ private def file (path : Str) (rank : Std.U32) (d : Slice Std.U8) :
   strtab := empty
   shndx_ext := empty
   first_global := 0#usize
+  local_frames := none
   relas := ⟨empty,empty,false⟩
   lazy_relas := empty
   storage := ()

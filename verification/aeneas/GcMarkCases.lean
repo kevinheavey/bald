@@ -150,18 +150,19 @@ instance : Calls Unit where
   function26 t v := match t with
     | .Full rows => ok (.Full (.from rows.val.reverse (by simp)),v)
     | t => ok (t,v)
-  function27 _ _ := ok (.Ok frameBytes)
-  function28 s _ := ok s
-  function29 _ _ _ _ := ok () -- record_gcpre
-  function30 _ _ := ok none -- gcpre
-  function31 _ := ok () -- read
+  function27 _ _ _ _ := ok none -- frame_run
+  function28 _ _ := ok (.Ok frameBytes)
+  function29 s _ := ok s
+  function30 _ _ _ _ := ok () -- record_gcpre
+  function31 _ _ := ok none -- gcpre
+  function32 _ := ok () -- read
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
 private def file : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.new _,.new _,
     .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
-    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,none,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
 
 /-- The edge of a relocation against each symbol, and against one past the end. -/

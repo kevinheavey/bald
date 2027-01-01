@@ -43,11 +43,12 @@ instance : Calls Unit where
   function26 t v := match t with
     | .Full rows => ok (.Full (.from (rows.val.mergeSort earlier) (by simp)),v)
     | _ => fail .undef
-  function27 _ _ := fail .undef
-  function28 s _ := ok s
-  function29 _ _ _ _ := ok () -- record_gcpre
-  function30 _ _ := ok none -- gcpre
-  function31 _ := ok () -- read
+  function27 _ _ _ _ := ok none -- frame_run
+  function28 _ _ := fail .undef
+  function29 s _ := ok s
+  function30 _ _ _ _ := ok () -- record_gcpre
+  function31 _ _ := ok none -- gcpre
+  function32 _ := ok () -- read
 
 def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
@@ -55,7 +56,7 @@ def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,
 def file : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from [header,header] (by simp; scalar_tac),.new _,
     .from [symbol 0#u16,symbol 1#u16,symbol 65535#u16,symbol 1#u16] (by simp; scalar_tac),.new _,
-    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),3#usize,.new _,.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,none,(),.new _,(),3#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.from [(49#u8 : Std.U8),49#u8] (by simp; scalar_tac),0#u64,(),0#u64,false,(),false,false,false,false,
     .new _,.new _,.new _,none⟩
 
@@ -96,7 +97,9 @@ theorem under (si : Std.Usize) : Under file si where
         exact List.forall₂_same.mpr fun _ _ => rfl
       · have := List.pairwise_mergeSort (le := earlier) (by simp [earlier]; omega) (by simp [earlier]; omega) rows.val
         exact this.imp fun h => by simpa [earlier] using h
-  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function27] at load
+  cached data table run found := by
+    simp [bald_input_types.ObjectFile.frame_run,Calls.function27] at found
+  reader data _ load := by simp [bald_input_types.ObjectFile.section_bytes,Calls.function28] at load
 
 /-- Tables with room for more than the two sections have. -/
 def empty : bald_gc_pre.Writers :=

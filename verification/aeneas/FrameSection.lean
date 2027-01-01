@@ -5,6 +5,122 @@ import FrameSource
 /-! `parse_section` returns what the walk over an input section finds: its CIE and the FDEs whose functions the link keeps. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
 open Relr.Elf.Objects (Section FileInfo)
+namespace FrameLocal
+open bald_eh_frame.bald_eh_frame_collect (Rec)
+open bald_eh_frame.bald_layout_placement (Placement)
+
+abbrev Pair := Std.U32 × Std.U32
+
+abbrev drops := FrameSource.drops
+
+/-- Each row ends an FDE. Its beginning is the end of the preceding record,
+including a record for a dropped function. -/
+inductive Spans (ps : List Placement) : Std.U32 → List Pair → List Rec → Prop
+  | nil {off} : Spans ps off [] []
+  | more {off target stop len : Std.U32} {xs rest} : off.val ≤ stop.val → len.val = stop.val - off.val →
+      Spans ps stop xs rest → Spans ps off ((target,stop) :: xs)
+        (if drops ps target.val then rest else ⟨off,len,0#u32,27#u8,.Fde⟩ :: rest)
+
+private theorem pushed {T : Type} (v : alloc.vec.Vec T) (x : T) (room : v.val.length < 4294967295) :
+    ∃ w, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
+  obtain ⟨w,run,is⟩ := Straight.result (alloc.vec.Vec.push_spec v x (by scalar_tac))
+  exact ⟨w,run,is⟩
+
+private theorem dropped (ps : Slice Placement) (target : Std.U32) :
+    (do
+      let i ← lift (UScalar.cast .Usize target)
+      let o ← core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps i
+      core.option.Option.is_some_and local_records.closure.Insts.CoreOpsFunctionFnOnceTupleShared2PlacementBool o ()) =
+        ok (drops ps.val target.val) := by
+  have cast : (UScalar.cast .Usize target : Std.Usize).val = target.val := by simp
+  have get (i : Std.Usize) : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps i = ok ps.val[i.val]? := by
+    simp [core.slice.Slice.get,core.slice.index.Usize.get]
+  simp only [lift,bind_ok,get,cast,drops,FrameSource.drops]
+  cases ps.val[target.val]? <;> simp only [core.option.Option.is_some_and,
+    local_records.closure.Insts.CoreOpsFunctionFnOnceTupleShared2PlacementBool.call_once,
+    bald_layout_placement.PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq,Option.any]
+
+theorem loop_rows (ps : Slice Placement) (s : Slice Pair) {xs : List Pair} {rs : List Rec} {off : Std.U32}
+    (spans : Spans ps.val off xs rs) (i : Nat) (tail : s.val.drop i = xs) (v : alloc.vec.Vec Rec)
+    (room : v.val.length + xs.length < 4294967295) :
+    ∃ w, local_records_loop ⟨s,i⟩ ps v off = ok w ∧ w.val = v.val ++ rs := by
+  induction spans generalizing i v with
+  | nil =>
+    refine ⟨v,?_,by simp⟩
+    unfold local_records_loop
+    apply LoopRounds.last
+    simp only [local_records_loop.body,LoopRounds.noItem s i tail,bind_ok]
+    rfl
+  | @more off target stop len xs rest fits diff _ ih =>
+    obtain ⟨next,left,_⟩ := LoopRounds.item s i _ _ tail
+    have get (j : Std.Usize) : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Placement) ps j = ok ps.val[j.val]? := by
+      simp [core.slice.Slice.get,core.slice.index.Usize.get]
+    have read := dropped ps target
+    simp only [lift,bind_ok,get] at read
+    simp only [List.length_cons] at room
+    split <;> rename_i gone
+    · obtain ⟨w,run,val⟩ := ih _ left v (by omega)
+      refine ⟨w,?_,val⟩
+      unfold local_records_loop at run ⊢
+      refine Eq.trans (LoopRounds.more ?_) run
+      simp only [local_records_loop.body,next,bind_ok,uncurry_apply_pair,lift,get,read]
+      simp only [gone,ite_true]
+    · obtain ⟨n,sub,wrap,nval⟩ := Straight.minus32 stop off fits
+      have same : n = len := UScalar.eq_of_val_eq (nval.trans diff.symm)
+      rw [same] at sub wrap
+      obtain ⟨v',adds,more⟩ := pushed v ⟨off,len,0#u32,27#u8,.Fde⟩ (by omega)
+      obtain ⟨w,run,val⟩ := ih _ left v' (by simp only [more,List.length_append,List.length_singleton]; omega)
+      refine ⟨w,?_,by rw [val,more,List.append_assoc]; rfl⟩
+      unfold local_records_loop at run ⊢
+      refine Eq.trans (LoopRounds.more ?_) run
+      simp only [local_records_loop.body,next,bind_ok,uncurry_apply_pair,lift,get,read]
+      have both := And.intro sub wrap
+      simp only [bind_ok,gone,Bool.false_eq_true,ite_false,both,adds]
+
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- Materialization keeps the CIE exactly when at least one FDE survives. -/
+theorem materialized (r : bald_input_types.LocalFrames) (ps : Slice Placement) (rs : List Rec)
+    (nothing : bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
+    (short : r.rows.val.length < 2^31) (wide : r.cie.val ≤ r.data.val.length)
+    (spans : Spans ps.val r.cie r.rows.val rs) :
+    ∃ (out : alloc.vec.Vec Rec) (keys : alloc.vec.Vec CieKey) (bytes : Slice Std.U8),
+      local_records (σ := σ) r ps = ok (out,keys,⟨false,true,false,false,false⟩,none) ∧
+      bytes.val = r.data.val.slice 0 r.cie.val ∧
+      if rs = [] then out.val = [] ∧ keys.val = []
+      else out.val = ⟨0#u32,r.cie,0#u32,27#u8,.Cie⟩ :: rs ∧ keys.val = [⟨bytes,none,.new _⟩] := by
+  have room : (1#usize).val + (Slice.len r.rows).val ≤ Std.Usize.max := by
+    rw [Slice.len_val]; scalar_tac
+  obtain ⟨cap,add,wrap,_⟩ := Straight.plusSize 1#usize (Slice.len r.rows) room
+  have lifted : lift (Std.Usize.wrapping_add 1#usize (Slice.len r.rows)) = ok cap := by rw [wrap]; rfl
+  have both := And.intro add lifted
+  obtain ⟨v,push,one⟩ := pushed (alloc.vec.Vec.with_capacity Rec cap) ⟨0#u32,r.cie,0#u32,27#u8,.Cie⟩ (by simp [alloc.vec.Vec.with_capacity])
+  obtain ⟨w,run,val⟩ := loop_rows ps r.rows spans 0 (by simp) v (by simp [one,alloc.vec.Vec.with_capacity]; omega)
+  rw [one] at val
+  simp [alloc.vec.Vec.with_capacity] at val
+  have cast : (UScalar.cast .Usize r.cie : Std.Usize).val = r.cie.val := by simp
+  obtain ⟨bytes,read,content⟩ : ∃ bytes,
+      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) r.data { «end» := UScalar.cast .Usize r.cie } = ok bytes ∧
+      bytes.val = r.data.val.slice 0 r.cie.val := by
+    change ∃ bytes, core.slice.index.SliceIndexRangeToUsizeSlice.index { «end» := UScalar.cast .Usize r.cie } r.data = ok bytes ∧ _
+    unfold core.slice.index.SliceIndexRangeToUsizeSlice.index
+    split
+    · exact ⟨_,rfl,by rw [Slice.from_val,cast]⟩
+    · rename_i h; exact absurd (by rwa [cast]) h
+  have size : (alloc.vec.Vec.len w).val = 1 + rs.length := by simp [val,Nat.add_comm]
+  unfold local_records
+  simp only [both,push,bind_ok,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,
+    run,nothing]
+  by_cases empty : rs = []
+  · have eq : alloc.vec.Vec.len w = 1#usize := UScalar.eq_of_val_eq (by simp [size,empty])
+    simp only [eq,empty,ite_true]
+    exact ⟨_,_,bytes,rfl,content,rfl,rfl⟩
+  · have ne : alloc.vec.Vec.len w ≠ 1#usize := fun h => empty (by have := congrArg UScalar.val h; simp [size] at this; exact this)
+    simp only [lift,ne,empty,ite_false,read,bind_ok]
+    exact ⟨w,_,bytes,rfl,content,val,rfl⟩
+
+end FrameLocal
+
 namespace FrameSection
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -134,6 +250,67 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,format,run,
       uncurry_apply_pair,answer,Option.map,walked,cut,none_]
 
+/-- The cached offsets and targets agree with the reference when both walks
+use one PC relocation per record, including at the end of the section. -/
+private theorem chain_rows {f : FileInfo} {s : Section} {b : ByteArray} {placed : Slice bald_layout_placement.Placement}
+    {home : Nat → Nat} {dropped : Nat → Bool}
+    (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → FrameSource.drops placed.val (home i) = dropped sym.sect)
+    (big : s.size < 2^32-16)
+    {ps : List Nat} {is : List FrameParse.Item} {rs : List bald_elf_abi.Rela}
+    {off : Nat} {start : Std.U32} {xs : List FrameLocal.Pair}
+    (shape : FrameSource.Chain home s.size start.val xs rs)
+    (rows : List.Forall₂ (FrameParsed.Row b) (rs.map FrameSource.row) ps)
+    (valid : LinkObjects.Cfi.records b f s off ps = true)
+    (told : FrameParsed.Told b f s dropped off ps is) :
+    start.val = off ∧ xs.length = rs.length ∧
+      FrameLocal.Spans placed.val start xs ((FrameParse.kept ⟨0#u32,27#u8,false⟩ is).map record) := by
+  induction ps generalizing is rs off start xs with
+  | nil =>
+    have empty : rs = [] := by simpa using rows.length_eq
+    simp only [FrameParsed.Told] at told
+    subst is
+    simp only [LinkObjects.Cfi.records,beq_iff_eq] at valid
+    subst rs
+    cases xs with
+    | nil => exact ⟨shape.trans valid.symm,rfl,.nil⟩
+    | cons => exact False.elim shape
+  | cons p ps ih =>
+    cases rs
+    · cases rows
+    rename_i r rs
+    cases xs
+    · exact False.elim shape
+    rename_i head xs
+    obtain ⟨target,stop⟩ := head
+    rw [FrameSource.Chain] at shape
+    obtain ⟨offset,base,chain⟩ := shape
+    obtain ⟨⟨field,symbol,_⟩,rows⟩ := List.forall₂_cons.mp rows
+    rw [LinkObjects.Cfi.records,Bool.and_eq_true] at valid
+    obtain ⟨first,valid⟩ := valid
+    simp only [LinkObjects.Cfi.record,LinkObjects.Cfi.codeRange,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,Option.any_eq_true,Nat.sub_zero] at first
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨long_,upto⟩,_⟩,_⟩,_⟩,_⟩,atPc⟩,_⟩,sym,named,_,_,⟨⟨⟨⟨⟨⟨⟨⟨_,info⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := first
+    change r.r_offset.val = _ at field
+    change r.r_info.val/2^32 = _ at symbol
+    have begin_ : start.val = off := by omega
+    rw [FrameParsed.Told] at told
+    obtain ⟨item,tail,rfl,left,right,⟨_,at_,kept⟩,rest⟩ := told
+    rw [named] at at_
+    cases at_
+    obtain ⟨last,count,spans⟩ := ih chain rows valid rest
+    have stays : item.stays = !FrameLocal.drops placed.val target.val := by
+      rw [base,symbol,kept,← locals _ _ named info]
+    have start_ : UScalar.cast .U32 item.start = start := UScalar.eq_of_val_eq (by
+      rw [UScalar.cast_val_eq]; exact (Nat.mod_eq_of_lt (by change item.start.val < 2^32; omega)).trans (by omega))
+    let len := (FrameParse.record item.start item.stop 0#u32 27#u8 .Fde).len
+    have length : len.val = stop.val - start.val := by
+      change (item.stop.val - item.start.val) % 2^32 = _
+      rw [Nat.mod_eq_of_lt (by omega)]; omega
+    have more := FrameLocal.Spans.more (target := target) (off := start) (by omega) length spans
+    refine ⟨begin_,by simp [count],?_⟩
+    cases d : FrameLocal.drops placed.val target.val <;>
+      simp [FrameParse.kept,stays,d,record,kind,FrameParse.record,start_,len] at more ⊢ <;> exact more
+
+
 /-- **`parse_section` returns the CIE of a section that the reference accepts and exactly the FDEs whose functions the link keeps**, in
 order, and nothing if it keeps none. -/
 theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
@@ -168,10 +345,54 @@ theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectF
         dropped locals_ rows valid seen_ o good (given ⟨false,false,false,false,false⟩)
       rw [wide,little]
       exact ⟨w,o',after,_,run,clear,by simpa using count,held,is,rfl,told,recs⟩
-  refine ⟨w.records,w.keys,after,proof,is,?_,told,same,clear,recs⟩
-  unfold parse_section
-  simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
-  simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
-    parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+  have ordinary (miss : p.lld = true → p.header = true → HEADER = false → obj.local_frames.isSome = true →
+      bald_input_types.ObjectFile.frame_run (σ := σ) obj (UScalar.cast .Usize at_.section) data relas = ok none) :
+      parse_section (σ := σ) HEADER files resolution placements at_ obj p = ok (.Ok (records w.records,w.keys,after,proof)) := by
+    unfold parse_section
+    simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
+    simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,core.option.Option.is_some,
+      parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+    split
+    · split
+      · split
+        · rfl
+        · split
+          · rename_i lld yes no some_
+            have off : HEADER = false := Bool.eq_false_iff.mpr no
+            simp only [reads.bytes,bind_ok,miss lld yes off some_]
+          · rfl
+      · rfl
+    · rfl
+  by_cases on : p.lld = true ∧ p.header = true ∧ HEADER = false ∧ obj.local_frames.isSome = true
+  case neg =>
+    exact ⟨w.records,w.keys,after,proof,is,ordinary fun a b c d => (on ⟨a,b,c,d⟩).elim,told,same,clear,recs⟩
+  obtain ⟨lld,yes,rfl,some_⟩ := on
+  obtain ⟨opt,hit,raw⟩ := sound.cached some_ (UScalar.cast .Usize at_.section)
+  change bald_input_types.ObjectFile.frame_run (σ := σ) obj (UScalar.cast .Usize at_.section) data relas = ok opt at hit
+  cases opt with
+  | none => exact ⟨w.records,w.keys,after,proof,is,ordinary fun _ _ _ _ => hit,told,same,clear,recs⟩
+  | some r =>
+    obtain ⟨data_,_,shape⟩ := raw r rfl
+    change r.data = data at data_
+    change FrameSource.Chain home data.val.length r.cie.val r.rows.val rs at shape
+    rw [holds.length] at shape
+    simp only [LinkObjects.Cfi.valid,Bool.and_eq_true] at valid
+    obtain ⟨off,short,spans⟩ := chain_rows (placed := placed) (fun i s h k => (locals i s h k).2) big shape rows valid.2 told
+    obtain ⟨out,keys,bytes,got,content,agree⟩ := FrameLocal.materialized r placed _ linked.nothing
+      (by rw [short];exact sound.few) (by rw [data_,off];exact long) spans
+    have byte_eq : bytes = (FrameSource.key data).bytes := Slice.ext _ _ (by rw [content,data_,off,FrameSource.key,Slice.from_val])
+    have cie : r.cie = 24#u32 := UScalar.eq_of_val_eq off
+    have eq : out = records w.records ∧ keys = w.keys := by
+      refine ⟨alloc.vec.Vec.ext _ _ ?_,alloc.vec.Vec.ext _ _ ?_⟩
+      all_goals
+        by_cases empty : FrameParse.kept ⟨0#u32,27#u8,false⟩ is = [] <;>
+          simp [empty,cie,byte_eq] at recs agree <;>
+          simp [records,recs.1,recs.2,agree.1,agree.2]; first | rfl | (simp [record,FrameParse.cie,FrameParse.record,kind]; exact UScalar.eq_of_val_eq (by simp))
+    refine ⟨w.records,w.keys,⟨false,true,false,false,false⟩,none,is,?_,told,rfl,⟨rfl,rfl,rfl⟩,recs⟩
+    unfold parse_section
+    simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok,
+      reads.table,core.result.Result.Insts.CoreOpsTry.branch,lld,yes,ite_true,Bool.false_eq_true,ite_false,
+      core.option.Option.is_some,some_,reads.bytes,hit,bald_input_types.InputSectionId.impl.file,bald_input_types.FileId.index,
+      reads.places,got,eq.1,eq.2,uncurry_apply_pair]
 #print axioms parse_exact
 end FrameSection

@@ -63,6 +63,8 @@ def file (v : Views σ τ) (a : bald_input_types.ObjectFile (σ := σ)) :
   strtab := a.strtab
   shndx_ext := a.shndx_ext
   first_global := a.first_global
+  local_frames := a.local_frames.map fun r =>
+    ⟨r.bounds,r.cie,r.kind,r.rows,across shdr r.headers,r.section,r.data,across sym r.symbols,r.first_global,tables r.relas⟩
   relas := tables a.relas
   lazy_relas := across v.deferred a.lazy_relas
   storage := v.storage a.storage

@@ -38,6 +38,7 @@ def file : ObjectFile (σ := Unit) where
   strtab := list []
   shndx_ext := list []
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := list []
   storage := ()

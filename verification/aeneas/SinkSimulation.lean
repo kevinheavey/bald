@@ -317,13 +317,17 @@ private theorem frames_sim [Calls σ] (obj si table) {s : S} {t : T} (now : rel 
   cases cf with
   | Break _ => exact .same fun _ _ => .ret ⟨rfl,now⟩
   | Continue data =>
-    refine .same fun _ _ => .same fun _ _ => .same fun early _ => ?_
-    cases early with
+    refine .same fun cached _ => ?_
+    cases cached with
     | some _ => exact .ret ⟨rfl,now⟩
     | none =>
-      refine .same fun _ _ => .same fun x _ => .same fun _ _ => ?_
-      obtain ⟨x,_⟩ := x
-      cases x <;> exact .bind (records_sim sinks _ _ _ _ _ now) fun _ _ next => .ret ⟨rfl,next⟩
+      refine .same fun _ _ => .same fun _ _ => .same fun early _ => ?_
+      cases early with
+      | some _ => exact .ret ⟨rfl,now⟩
+      | none =>
+        refine .same fun _ _ => .same fun x _ => .same fun _ _ => ?_
+        obtain ⟨x,_⟩ := x
+        cases x <;> exact .bind (records_sim sinks _ _ _ _ _ now) fun _ _ next => .ret ⟨rfl,next⟩
 
 private theorem walk_sim [Calls σ] (obj) (si : Std.Usize) (few : si.val < 2^32) {s : S} {t : T} (now : rel s t) :
     Sim (scan_section_walk a obj si s) (scan_section_walk b obj si t) (With rel) := by

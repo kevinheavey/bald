@@ -67,7 +67,7 @@ pub fn prepare_shape<'d, 'link>(
                 header: eh_frame_hdr,
                 implied: options.eh_frame_hdr_implied,
             },
-            (options.scan.arch, options.branch_sites, bin.has_eh_frame, serial),
+            (options.scan.arch, options.branch_sites, &bin.eh_frame_inputs, serial),
         )
     };
     let shape_for = |par: &bald_par::Par, access| {

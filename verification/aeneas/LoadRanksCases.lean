@@ -60,6 +60,7 @@ def file (origin : Std.U32) (groups : List bald_input_types.ComdatGroup) (h : gr
   strtab := list []
   shndx_ext := list []
   first_global := 0#usize
+  local_frames := none
   relas := ()
   lazy_relas := list []
   storage := ()

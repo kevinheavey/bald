@@ -224,13 +224,17 @@ theorem section_still {obj} (edges : Edges sink obj P) (seen : Keep sink.referen
     cases cf with
     | Break _ => exact .step fun _ _ => .ret now
     | Continue data =>
-      refine .step fun _ _ => .step fun _ _ => .step fun early _ => ?_
-      cases early with
+      refine .step fun cached _ => ?_
+      cases cached with
       | some _ => exact .ret now
       | none =>
-        refine .step fun _ _ => .step fun t _ => .step fun _ _ => ?_
-        obtain ⟨t,_⟩ := t
-        cases t <;> exact both (p := P) (scan_records_still _ edges seen pin personality fde fdes _ _ _ now) fun _ next => .ret next
+        refine .step fun _ _ => .step fun _ _ => .step fun early _ => ?_
+        cases early with
+        | some _ => exact .ret now
+        | none =>
+          refine .step fun _ _ => .step fun t _ => .step fun _ _ => ?_
+          obtain ⟨t,_⟩ := t
+          cases t <;> exact both (p := P) (scan_records_still _ edges seen pin personality fde fdes _ _ _ now) fun _ next => .ret next
   have walk : Gives (scan_section_walk sink obj si s) (fun x => P x.2) := by
     unfold scan_section_walk
     refine both (start_still pin free obj si now) fun x now => ?_

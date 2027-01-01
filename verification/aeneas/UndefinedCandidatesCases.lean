@@ -104,6 +104,7 @@ def object : bald_input_types.ObjectFile (σ := Unit) where
   strtab := Slice.new _
   shndx_ext := Slice.new _
   first_global := 1#usize
+  local_frames := none
   relas := ()
   lazy_relas := Slice.new _
   storage := ()

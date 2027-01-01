@@ -110,7 +110,7 @@ theorem found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ) (c
     obtain ⟨obj,placed,data,relas,file,rs',home,head,reads,_,_,head_,sound,rfl,holds,_,_,rows,all⟩ := read.opened b f s file_ info section_
     rw [none_] at rows
     obtain rfl : rs' = [] := by cases rs' with | nil => rfl | cons _ _ => cases rows
-    refine ⟨⟨⟨obj,head,data,reads.file,head_,reads.bytes⟩,fun _ => ended⟩,_,FrameEnded.finds_mark linked reads sound.table (mark holds size zeros) _ policy (fun header => ?_) key,?_,
+    refine ⟨⟨⟨obj,head,data,reads.file,head_,reads.bytes⟩,fun _ => ended⟩,_,FrameEnded.finds_mark linked reads sound (mark holds size zeros) _ policy (fun header => ?_) key,?_,
       read.same.symm,rfl,rfl,rfl,by simp⟩
     · simp only [Bool.and_eq_true,Bool.not_eq_true'] at header
       exact FrameTrack.tracks boxes collects reads sound header.2 (by simp) all

@@ -199,7 +199,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         })
     });
     let mut placements = Vec::with_capacity(files.len());
-    let mut has_eh_frame = false;
+    let mut eh_frame_inputs = Vec::new();
     let mut gnu_text_groups = if !opts.mode.lld() && bald_layout_bin_classify::gnu_text::assignment_layout(script) {
         bald_layout_bin_classify::gnu_text::DEFERRED
     } else {
@@ -442,7 +442,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             }
             Item::EhFrame(shndx) => {
                 file_placements[shndx] = Placement { out_sec: EH_FRAME_SEC, offset: 0 };
-                has_eh_frame = true;
+                eh_frame_inputs.push(input(shndx));
                 return Ok(());
             }
             Item::Place(place) => place,
@@ -571,7 +571,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         link_order_inputs,
         stack_exec,
         link_warnings,
-        has_eh_frame,
+        eh_frame_inputs,
         gnu_text_groups,
         prescanned: None,
     })

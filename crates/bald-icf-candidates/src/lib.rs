@@ -862,7 +862,7 @@ pub fn build_candidate(
     seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
     let mut targets = TargetBuilder::with_capacity(obj.relocation_count(input.index()), relocations.target_context);
     hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets).ok()?;
-    let lsda = hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?;
+    let lsda = hash_cfi(relocations, section, lsda, find_lsda, (fde_index, &records), &mut seed, &mut targets)?;
     // The EHABI has no CFI: identical code whose `.ARM.exidx` saves other
     // registers or names another handler table must stay apart too.
     let described = input.index() as u32;

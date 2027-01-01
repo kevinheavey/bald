@@ -404,6 +404,7 @@ fn common_object<'link>(
         first_global: 1,
         relas: bald_input_relocations::RelaTables::empty(),
         lazy_relas: &[],
+        local_frames: None,
         alloc_rela_count: 0,
         comdat_groups: &[],
         comdat_order: &[],

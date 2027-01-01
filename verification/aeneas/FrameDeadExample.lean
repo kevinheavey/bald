@@ -60,7 +60,7 @@ def object : bald_input_types.ObjectFile (σ := Shipped) :=
     name_flags := (), section_features := (), common_storage := none, has_deplibs := false, attributes_section := none,
     sections := .from [] (by simp), shstrtab := .from [] (by simp),
     symbols := .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,1#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩] (by simp; scalar_tac), strtab := .from [] (by simp), shndx_ext := words,
-    first_global := 3#usize, relas := (), lazy_relas := .from [] (by simp), storage := (), alloc_rela_count := 2#usize, comdat_groups := .from [] (by simp),
+    first_global := 3#usize, local_frames := none, relas := (), lazy_relas := .from [] (by simp), storage := (), alloc_rela_count := 2#usize, comdat_groups := .from [] (by simp),
     comdat_order := .from [] (by simp), comdat_offsets := Array.repeat 17#usize 0#u32, comdat_bytes := words, gsym_meta := .from [] (by simp),
     sec_name_lens := .from [] (by simp), sec_class := .from [] (by simp), copied_bytes := 0#u64, section_sizes := (), merge_bytes := 0#u64,
     versioned_globals := false, symbol_features := (), has_merge_symbol := false, may_have_link_order := false, unknown_alloc_type := false,

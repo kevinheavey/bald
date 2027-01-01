@@ -16,6 +16,7 @@ def object : bald_input_types.ObjectFile (σ := Unit) := {
   «name» := toStr "a", cache_record := none, data := data, e_machine := 62#u16, elf32 := false, big_endian := false, e_flags := 0#u32,
   origin := (), name_flags := (), section_features := (), common_storage := none, has_deplibs := false, attributes_section := none,
   sections := slice [shdr], shstrtab := slice [], symbols := slice [], strtab := slice [], shndx_ext := slice [], first_global := 0#usize,
+  local_frames := none
   relas := (), lazy_relas := slice [], storage := (), alloc_rela_count := 0#usize, comdat_groups := slice [], comdat_order := slice [], comdat_offsets := Array.repeat 17#usize 0#u32,
   comdat_bytes := slice [], gsym_meta := slice [], sec_name_lens := slice [], sec_class := slice [], copied_bytes := 0#u64, section_sizes := (), merge_bytes := 0#u64, versioned_globals := false,
   symbol_features := (), has_merge_symbol := false, may_have_link_order := false, unknown_alloc_type := false, nonalloc_relocations := false, link_order_sections := slice [], version_codes := slice [],

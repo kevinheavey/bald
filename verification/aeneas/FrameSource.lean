@@ -108,11 +108,23 @@ theorem section_exact {o : bald_input_types.ObjectFile} {i : Std.Usize} {n : Nat
 /-- Whether the link drops section `n` of the file. -/
 def drops (ps : List bald_layout_placement.Placement) (n : Nat) : Bool := (ps[n]?).any fun p => p.out_sec = bald_layout_placement.DROPPED
 
+/-- A cached row names the home section of the relocation at offset eight
+in its record. Record ends form a chain up to the input section size. -/
+def Chain (home : Nat → Nat) (size : Nat) : Nat → List (Std.U32 × Std.U32) → List bald_elf_abi.Rela → Prop
+  | start, [], [] => start = size
+  | start, (target,stop) :: xs, r :: rs =>
+      r.r_offset.val = start+8 ∧ target.val = home (r.r_info.val/2^32) ∧ Chain home size stop.val xs rs
+  | _, _, _ => False
+
+
 /-- A symbol that a relocation of the unwind section names is in a section `home` of its file. -/
 structure Sound (s : Source) (rs : List bald_elf_abi.Rela) (home : Nat → Nat) : Prop where
   table : Table s.relas rs
   few : rs.length < 2^31
   names : ∀ r ∈ rs, In s.obj (r.r_info.val/2^32) (home (r.r_info.val/2^32)) ∧ home (r.r_info.val/2^32) < s.obj.sections.val.length
+  cached : s.obj.local_frames.isSome = true → ∀ i, ∃ result,
+    bald_input_types.ObjectFile.frame_run (σ := σ) s.obj i s.data s.relas = ok result ∧
+    ∀ run, result = some run → run.data = s.data ∧ rs ≠ [] ∧ Chain home s.data.val.length run.cie.val run.rows.val rs
 
 /-- The key of the CIE at the start. All CIEs with the same bytes and no relocations have equal keys. -/
 def key (data : Slice Std.U8) : CieKey := ⟨.from (data.val.slice 0 24) (by have := data.property; simp [List.slice]),none,.new _⟩

@@ -47,11 +47,12 @@ instance : Calls Unit where
   function26 t v := match t with
     | .Full rows => ok (.Full (.from (rows.val.mergeSort earlier) (by simp)),v)
     | _ => fail .undef
-  function27 _ _ := ok (.Ok frames) -- section_bytes
-  function28 s _ := ok s
-  function29 _ _ _ _ := ok () -- record_gcpre
-  function30 _ _ := ok none -- gcpre
-  function31 _ := ok () -- read
+  function27 _ _ _ _ := ok none -- frame_run
+  function28 _ _ := ok (.Ok frames) -- section_bytes
+  function29 s _ := ok s
+  function30 _ _ _ _ := ok () -- record_gcpre
+  function31 _ _ := ok none -- gcpre
+  function32 _ := ok () -- read
 
 def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
@@ -59,7 +60,7 @@ def header : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,32#u64,0#u32,
 def object (second : Std.U8) : bald_input_types.ObjectFile :=
   ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from [header,header] (by simp; scalar_tac),.new _,
     .from [symbol 0#u16,symbol 1#u16,symbol 65535#u16,symbol 1#u16] (by simp; scalar_tac),.new _,
-    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),4#usize,.new _,.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,none,(),.new _,(),4#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.from [(49#u8 : Std.U8),second] (by simp; scalar_tac),0#u64,(),0#u64,false,(),false,false,false,false,
     .new _,.new _,.new _,none⟩
 
@@ -140,6 +141,8 @@ theorem under (k) (si : Std.Usize) : Under (object k) si where
         exact List.forall₂_same.mpr fun _ _ => rfl
       · have := List.pairwise_mergeSort (le := earlier) (by simp [earlier]; omega) (by simp [earlier]; omega) rows.val
         exact this.imp fun h => by simpa [earlier] using h
+  cached data table run found := by
+    simp [bald_input_types.ObjectFile.frame_run,Calls.function27] at found
   reader data _ load := by
     have load := core.result.Result.Ok.inj (ok_injective (show ok _ = ok _ from load))
     subst load

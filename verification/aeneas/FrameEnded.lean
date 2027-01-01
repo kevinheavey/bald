@@ -69,10 +69,12 @@ open bald_eh_frame in
 theorem finds_mark {σ : Type} [bald_eh_frame.Foreign σ] [bald_eh_frame.Calls σ] (linked : FrameSection.Linked σ) {files : Slice bald_eh_frame.bald_input_types.ObjectFile} {resolution : bald_eh_frame.bald_resolve_types.Resolution}
     {placements : Slice (Slice bald_eh_frame.bald_layout_placement.Placement)} {at_ : bald_eh_frame.bald_input_types.InputSectionId} {obj : bald_eh_frame.bald_input_types.ObjectFile}
     {placed : Slice bald_eh_frame.bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_eh_frame.bald_reloc_records.Relocations}
-    (reads : FrameSection.Reads (σ := σ) files placements at_ obj placed data relas) (table : FrameSource.Table relas [])
+    (reads : FrameSection.Reads (σ := σ) files placements at_ obj placed data relas) {home : Nat → Nat}
+    (sound : FrameSource.Sound ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ [] home)
     (mark : data.val = [0#u8,0#u8,0#u8,0#u8]) (track : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
     {Held : Nat → bald_eh_frame.bald_eh_frame_plan.Tracker → Prop} (tracks : track = true → FrameSection.Tracks Held files resolution placements at_ data p relas []) (key : bald_eh_frame.CieKey) :
     FrameWholeLink.Finds (σ := σ) Held track files resolution placements p at_ ⟨FrameWholeLink.ident at_,⟨0#u32,27#u8,false⟩,24#usize,key,[]⟩ := by
+  have table := sound.table
   obtain ⟨w,after,proof,n,run,clear,⟨zero,recs,keys⟩,same⟩ := FrameSection.parsed linked reads table track p ⟨false,false,false,false,false⟩ tracks
     (P := fun w n => n = 0 ∧ w.records.val = [] ∧ w.keys.val = [])
     fun watch c Good _ o good => by
@@ -82,10 +84,26 @@ theorem finds_mark {σ : Type} [bald_eh_frame.Foreign σ] [bald_eh_frame.Calls �
       exact ⟨w,o,after,0,run,clear,count,good,rfl,recs,keys⟩
   subst zero
   refine ⟨obj,w.records,w.keys,after,proof,reads.file,?_,clear,⟨rfl,rfl,?_⟩,fun t is => ?_⟩
-  · unfold bald_eh_frame.parse_section
+  · have miss (some_ : obj.local_frames.isSome = true) :
+        bald_input_types.ObjectFile.frame_run (σ := σ) obj (UScalar.cast .Usize at_.section) data relas = ok none := by
+      obtain ⟨opt,hit,raw⟩ := sound.cached some_ (UScalar.cast .Usize at_.section)
+      cases opt with
+      | none => exact hit
+      | some r => exact ((raw r rfl).2.1 rfl).elim
+    unfold bald_eh_frame.parse_section
     simp only [bald_eh_frame.bald_input_types.InputSectionId.impl.section,bald_eh_frame.bald_input_types.SectionId.index,bind_ok]
-    simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
+    simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,core.option.Option.is_some,
       bald_eh_frame.parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair]
+    split
+    · split
+      · split
+        · rfl
+        · split
+          · rename_i some_
+            simp only [reads.bytes,bind_ok,miss some_]
+          · rfl
+      · rfl
+    · rfl
   · exact ⟨recs,keys⟩
   · cases track with
     | false => cases same.symm.trans is

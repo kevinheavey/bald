@@ -31,6 +31,11 @@ pub fn scan_eh_frame(
 ) -> Result<()> {
     let mut section = EhSection::new(shndx);
     let relas = cx.obj.relas_for(shndx)?;
+    // With LLD only global references require a dynamic scan. Every
+    // relocation in the checked run refers to a local definition.
+    if cx.common.lld && cx.obj.local_frames.is_some_and(|run| run.all_local(shndx, relas, cx.obj.first_global)) {
+        return Ok(());
+    }
     // Below this, `r_info` names a local symbol.
     let first_global = (cx.obj.first_global as u64) << 32;
     let mut scan = |range: std::ops::Range<usize>| -> Result<()> {
