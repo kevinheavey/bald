@@ -345,11 +345,30 @@ For a public function with a named shared borrow, the [byte input pass](src/borr
 
 A function with one input can also elide its lifetime when it returns a reference or a view with a single `'_` parameter. The translator names that lifetime on both sides of the signature. A [unique input](src/borrow_input/unique.rs.in) can supply one `AsMut<[u8]>` conversion directly in the return expression, optionally as the argument to a constructor. A mutable slice passes through unchanged. For a sized pointee the original conversion runs once. Repeated conversions, loops and closures are outside this rule. A client that relies on an implicit reborrow may need an explicit `&mut *r` since the new generic takes its argument by value.
 
-The checked client exercised empty slices, repeated writes through fresh borrows, addresses within a vector and a custom conversion that returns an interior slice and increments a counter. Rust and Rattle agreed twice with a strict verdict. This checks those generic inputs. A public unsized wrapper with its own trait implementations and a boxed representation requires additional work.
+The checked client exercised empty slices, repeated writes through fresh borrows, addresses within a vector and a custom conversion that returns an interior slice and increments a counter. Rust and Rattle agreed twice with a strict verdict. That verdict covers the generic input fixture alone.
 
 The [compiler inventory](compiler/borrow_input.rs) identifies the standard trait and every use of each parameter. It compares the exact conversion and forwarding sites after the edits under library and test configurations. Another use of the parameter or a different configuration can prevent the edit. The [tests](src/borrow_input/tests.rs) check borrowed results after return and an `AsRef` implementation whose first and second calls return different slices.
 
-This changes the public generic signature. The supported calls infer the parameter from a shared reference to a string, slice or sized byte source. Explicit pointee type arguments, other unsized types and mutable reborrows require review. The [private byte view rule](src/byte_view.rs) still applies only when every caller already passes a byte slice. It runs first.
+This changes the public generic signature. The supported calls infer the parameter from a shared reference to a string, slice or sized byte source. For a projected public byte view, the consumer pass below can also translate explicit type arguments and reborrows. The [private byte view rule](src/byte_view.rs) still applies only when every caller already passes a byte slice. It runs first.
+
+## Public byte strings
+
+The [rustc observer](compiler/byte_strings.rs) identifies a public transparent slice and its uses by definition, including the trait implementations a macro actually produced. The [provider](src/slice_owner/exported.rs) checks both Rust configurations and lifts the references and box into three distinct types. The shared one can be copied. The mutable one carries a unique borrow. The owning one keeps the original boxed slice and transfers its allocation in both directions. The separate vector owner retains its original storage. This changes Rust signatures and requires a closed set of translated clients.
+
+The [consumer pass](src/slice_owner/exported/consumer.rs) follows both explicit types and adjustments. For example, a range returned from a mutable input can consume that input. A local subrange reborrows it. A comparison of two places can implicitly borrow both. These decisions depend on the selected trait and receiver. The [metadata layer](src/slice_owner/exported/overlay.rs) propagates the new types through intermediate libraries, even ones that need no source edits. Its `byte_strings.json` records the edits to each client and any private test helpers.
+
+Use these checks from this directory with the locked release dependencies installed.
+
+```sh
+./run probe bstr@1.13.1 --release
+./run reach bald bald-symbol-pattern --release
+cargo test --locked slice_owner::exported -- --test-threads=1
+cargo test --locked slice_owner::exported::tests::locked_exported_views -- --ignored --exact
+cargo test --locked slice_owner::exported::tests::differential::selected_byte_drivers -- --ignored --exact --nocapture
+cargo test --locked slice_owner::exported::tests::differential -- --ignored --test-threads=1 --nocapture
+```
+
+The first two commands ask stock Rattle for interfaces and MIR. The Cargo tests above use rustc. For a quick comparison, `selected_byte_drivers` exercises the complete dependency with its direct drivers. The last command includes those drivers, the selected dependency's unit tests, a library metadata pass through the release application, and original versus projected downstream Rust executions. See the [byte-string handoff](../../../clanker-docs/rattle-byte-strings.md) for the downstream cohort, coverage, verdicts, separate executable checks and remaining limits.
 
 ## Private transparent slice wrappers
 
