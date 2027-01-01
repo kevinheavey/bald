@@ -386,6 +386,33 @@ fn check_metadata(graph: &Graph, root: &Path, tests: &BTreeSet<String>) -> Resul
     eprintln!("checked all {} affected libraries in release mode", order.len());
     ensure!(tested == *tests, "missing direct byte test configuration");
     eprintln!("{} test configurations, {helpers} supplemental graphs", tested.len());
+    if tests.is_empty()
+        && let Some(path) = std::env::var_os("BALD_BYTE_PROGRAM")
+    {
+        // Supply the exact rechecked inputs, including relative resources,
+        // to Cargo in a private build of the whole executable.
+        let out = PathBuf::from(path);
+        fs::create_dir(&out)?;
+        let mut records = units(graph)?;
+        for name in changed.iter().chain([&provider]) {
+            let id = ident(name);
+            let root = root.join(&id);
+            let dest = out.join(&id);
+            crate::emit::copy(&root, &dest)?;
+            let digest = crate::emit::hash(&dest)?;
+            ensure!(digest == crate::emit::hash(&root)?, "byte export changed for {id}");
+            records[&id]["projection"] = json!({
+                "original":graph[name].src,
+                "source":checked[name].src.strip_prefix(&root)?,
+                "projected_sha256":digest,
+            });
+        }
+        let app = &graph["bald"];
+        ensure!(app.binaries.len() == 1, "expected one application binary");
+        records["bald"] = json!({"package_id":app.package_id,"features":app.features,
+            "original_sha256":crate::emit::hash(&app.src)?,"profile":app.profile["name"]});
+        crate::save_json(&out.join("units.json"), &json!({"target":TARGET,"units":records}))?;
+    }
     Ok(changed)
 }
 
