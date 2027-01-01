@@ -28,6 +28,47 @@ class ByteAudit(unittest.TestCase):
         self.assertRaises(ValueError, byte_family.cohort, deps, {"missing"})
         self.assertRaises(ValueError, byte_family.cohort, dict(deps, orphan=["missing"]), {"other"})
 
+    def test_family_failures_follow_the_checked_dependency_edges(self):
+        def library(name, *deps, kind="experimental", blockers=(), waiting=()):
+            eligible = not (blockers or waiting)
+            return dict(dependencies=deps, eligible=eligible, classification=kind,
+                        label=f"//{name}" if eligible else None, blockers=blockers, blocked_by=waiting)
+
+        graph = {
+            "buffer": library("buffer"),
+            "binding": library("binding", kind="partial bindings"),
+            "reader": library("reader", "buffer", "binding"),
+            "platform": library("platform", blockers=["unknown platform"]),
+            "client": library("client", "reader", "platform", waiting=["platform"]),
+        }
+        stages, causes = byte_family.evidence(graph, None)
+        self.assertEqual(stages["reader"], "generated without MIR evidence")
+        self.assertEqual(stages["client"], "blocked before generation")
+        self.assertEqual(causes["client"], {"platform"})
+        failures = {
+            "buffer": dict(stage="mir", label="//buffer", diagnostic=["message"]),
+            "binding": dict(stage="partial bindings", label="//binding", mir=True),
+            "reader": dict(stage="blocked", dependencies=["buffer"]),
+        }
+        stages, causes = byte_family.evidence(graph, failures)
+        self.assertEqual(stages["buffer"], "MIR failure")
+        self.assertEqual(stages["binding"], "partial bindings")
+        self.assertEqual(stages["reader"], "blocked before MIR")
+        self.assertEqual(causes["client"], {"buffer", "platform"})
+        ok = {"stage": "passed MIR"}
+        passed = dict(failures, reader=ok, buffer=ok)
+        self.assertEqual(byte_family.evidence(graph, passed)[0]["reader"], "passed MIR")
+        for invalid in [dict(failures, reader=ok), dict(failures, binding=ok),
+                        dict(passed, buffer={"stage": "interface", "label": "//other"}),
+                        dict(passed, binding=dict(failures["binding"], mir=False)),
+                        dict(passed, client=ok), {}, dict(passed, reader=failures["reader"])]:
+            with self.assertRaises(ValueError):
+                byte_family.evidence(graph, invalid)
+        for changed in [library("extra", "missing"), library("extra", "client"),
+                        library("extra", "buffer", waiting=["buffer"])]:
+            with self.assertRaises(ValueError):
+                byte_family.evidence(dict(graph, extra=changed), None)
+
     def test_reference(self):
         (self.folder / "fixtures").mkdir()
         contents = {"source": b"fn main(){}", "client": b"fn main() { }", "stdout": b"x\xff\n", "stderr": b"!\n"}

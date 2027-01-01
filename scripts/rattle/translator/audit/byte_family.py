@@ -29,6 +29,64 @@ def cohort(deps, competing):
     return affected, selected, leaves
 
 
+def evidence(entries, probes):
+    """Trace blocked clients to the failures observed in this run.
+
+    A binding can provide MIR to its caller without translating all the
+    code in the dependency. A run that stopped before the probe supplies
+    generation evidence only, even if every source tree is present.
+    """
+    deps = {name: set(entry["dependencies"]) for name, entry in entries.items()}
+    generated = {name for name, entry in entries.items() if entry["eligible"]}
+    if any(libs - entries.keys() for libs in deps.values()):
+        raise ValueError("missing dependency from translation plan")
+    if probes is not None and probes.keys() != generated:
+        raise ValueError("probe coverage differs from generation")
+    stages = {}
+    causes = {}
+    accepted = set()
+    for name in TopologicalSorter(deps).static_order():
+        entry = entries[name]
+        if (type(entry["eligible"]) is not bool or entry["eligible"] != bool(entry["label"])
+                or list(entry["blocked_by"]) != sorted(deps[name] - generated)):
+            raise ValueError(f"inconsistent generation for {name}")
+        inherited = set().union(*(causes[lib] for lib in deps[name]))
+        causes[name] = inherited
+        if name not in generated:
+            if entry["blockers"]:
+                stages[name] = "generation failure"
+                causes[name].add(name)
+            elif inherited:
+                stages[name] = "blocked before generation"
+            else:
+                raise ValueError(f"unexplained generation failure for {name}")
+            continue
+        if entry["blockers"] or entry["blocked_by"]:
+            raise ValueError(f"inconsistent generation for {name}")
+        if probes is None:
+            stages[name] = "generated without MIR evidence"
+            continue
+        item = probes[name]
+        stage = item["stage"]
+        unavailable = deps[name] - accepted
+        if unavailable:
+            if item != {"stage": "blocked", "dependencies": sorted(unavailable)}:
+                raise ValueError(f"unchecked MIR dependency of {name}")
+            stages[name] = "blocked before MIR"
+        elif stage in ("interface", "mir") and item.get("label") == entry["label"]:
+            stages[name] = {"interface": "interface failure", "mir": "MIR failure"}[stage]
+            causes[name].add(name)
+        else:
+            kind = entry["classification"]
+            expected = (dict(stage=kind, label=entry["label"], mir=True)
+                        if kind in ("native declarations", "partial bindings") else {"stage": "passed MIR"})
+            if item != expected:
+                raise ValueError(f"unexpected probe result for {name}")
+            stages[name] = stage
+            accepted.add(name)
+    return stages, causes
+
+
 def read_capture(path):
     args = json.loads((path / "invocation.json").read_bytes())["args"]
     if args[:2] != ["reach", "bald"] or args[-1] != "--release" or any(s.startswith("-") for s in args[2:-1]):
@@ -51,36 +109,44 @@ def read_capture(path):
     affected, selected, roots = cohort(deps, COMPETING)
     if (len(affected), len(selected), len(roots)) != (1031, 52, 22):
         raise ValueError("review the new release cohort")
-    names = {n: "bstr" if n == "bstr" else Path(expected[n]["source"]).parents[1].name for n in selected}
+    direct = {name for name, libs in deps.items() if "bstr" in libs}
+    if len(direct) != 47:
+        raise ValueError("review direct byte-string clients")
+    names = {n: "bstr" if n == "bstr" else Path(expected[n]["source"]).parents[1].name for n in selected | direct}
     if any(n != key.replace("-", "_") for n, key in names.items()):
         raise ValueError("changed byte package names")
     plan = read("plan.json")
-    if plan["action"] != "reach" or plan["cargo_flags"] != report["flags"] or plan["target"] != TARGET:
+    if (plan["action"] != "reach" or plan["cargo_flags"] != report["flags"] or plan["target"] != TARGET
+            or plan["scope"] != dict(application="bald", report="report.json", reusable_libraries=False)
+            or {n: e["label"] for n, e in plan["packages"].items() if e["eligible"]} != report["labels"]):
         raise ValueError("different translation selection")
     probes = None
     if "probes.json" in manifest["sha256"]:
         probes = read("probes.json")
         if set(probes) != set(report["labels"]):
             raise ValueError("incomplete reach probes")
-    stages = {}
+    stages, causes = evidence(plan["packages"], probes)
+    visited = {}
     for crate, key in sorted(names.items()):
         entry = plan["packages"].get(key)
         if entry is None:
-            stages[key] = "outside request"
+            visited[key] = "outside request"
             continue
         if (entry["package_id"] != expected[crate]["package_id"] or entry["features"] != expected[crate]["features"]
                 or entry["eligible"] != (key in report["labels"])
                 or {n.replace("-", "_") for n in entry["dependencies"]} != deps[crate]):
             raise ValueError(f"unexpected selection for {key}")
-        if not entry["eligible"]:
-            stages[key] = "generation failure" if entry["blockers"] else "blocked before generation"
-            continue
-        if report["labels"][key] != entry["label"]:
-            raise ValueError(f"changed label for {key}")
-        package(entry["label"], crate)
-        stages[key] = "generated without MIR evidence" if probes is None else probes[key]["stage"]
+        if entry["cargo_profile"] != expected[crate]["profile"]:
+            raise ValueError(f"changed Cargo profile for {key}")
+        if entry["eligible"]:
+            package(entry["label"], crate)
+        visited[key] = stages[key]
+    cohort_stages = {names[n]: visited[names[n]] for n in sorted(selected)}
+    direct_stages = {names[n]: visited[names[n]] for n in sorted(direct)}
+    stops = {k: sorted(causes[k]) for k in visited if causes.get(k)}
     return dict(affected=len(affected), cohort=len(selected), request=sorted(names[n] for n in roots),
-                excluded_paths=sorted(COMPETING), totals=Counter(stages.values()), stages=stages)
+                excluded_paths=sorted(COMPETING), totals=Counter(cohort_stages.values()), stages=cohort_stages,
+                direct_totals=Counter(direct_stages.values()), direct=direct_stages, blockers=stops)
 
 
 if __name__ == "__main__":
