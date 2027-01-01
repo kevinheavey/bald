@@ -68,8 +68,8 @@ def closeGroup (t : Target) (opt : LinkOptions) (reg : List ByteArray) (libs : L
   | some arch => Arch.search arch opt reg libs (pick reg.length labels)
   | none => Sequence.search opt reg libs t.mode (pick reg.length labels)
 
-/-- Closed groups contribute members in extraction order. With a final
-lazy group the source slots remain in physical archive order instead. -/
+/-- Keep each member paired with its label in extraction order, even
+for the last group. A wildcard consumes the contributions in this order. -/
 def lower (t : Target) (opt : LinkOptions) (gc : Bool) (reg : Named) (paths : List String) :
     List Sequence.Stage → ResultOf Request
   | [] => do
@@ -93,10 +93,6 @@ def lower (t : Target) (opt : LinkOptions) (gc : Bool) (reg : Named) (paths : Li
   | .group libs::tail => do
     let labels ← origins (paths.take libs.length) (libs.map Whole.Input.archive)
     let remaining := paths.drop libs.length
-    if t.backend.isNone && tail.isEmpty then
-      need remaining.isEmpty "unexpected script archive path"
-      let slots := (reg.map Prod.snd ++ labels).map some
-      return ⟨reg.map Prod.fst,libs,gc,{opt with origins := slots.toArray},.code⟩
     let more ← closeGroup t opt (reg.map Prod.fst) libs labels
     lower t opt gc (reg ++ more) remaining tail
 
@@ -115,11 +111,14 @@ def needed (opt : LinkOptions) (paths : List String) : ResultOf Bool := do
 
 def ordinary (opt : LinkOptions) (gc : Bool) (paths : List String)
     (stages : List Sequence.Stage) (mode : ReadMode) : ResultOf Request := do
-  let stages := if opt.script.isSome && opt.archiveMode == .gnu then
+  if ← needed opt paths then return ← lower {mode} opt gc [] paths stages
+  -- Script selectors see the files in load order, including members of
+  -- the last archive. Close the search before assigning physical slots
+  -- for layout, just as when another required input follows the group.
+  let stages := if opt.script.isSome then
       stages ++ [.required []]
     else stages
-  if ← needed opt paths then lower {mode} opt gc [] paths stages
-  else Sequence.lower opt gc [] stages mode
+  Sequence.lower opt gc [] stages mode
 
 def architecture (arch : Arch.Backend) (opt : LinkOptions) (paths : List String)
     (stages : List Sequence.Stage) : ResultOf (List ByteArray × LinkOptions) := do

@@ -2359,12 +2359,14 @@ wildcards match object paths or member names.
 [Origin tracking](../verification/LinkReferenceScriptOrigins.lean)
 follows each physical member, including GNU long names and thin archives.
 [The extraction proof](../verification/LinkReferenceScriptOriginProofs.lean)
-pairs the bytes and the label at the same slot. For x86-64 the default
-keeps the final lazy group's physical order. With `--archive-mode=gnu`
-a script closes the last search in extraction order too.
-[Tests](../verification/link_reference_file_rules.py) compare both
-orders, GC, exclusions, generated data and stripped audits. An automatically
-inserted orphan cannot take a slot claimed by a qualified rule.
+pairs the bytes and the label at the same slot. For x86-64 a script
+closes the last archive search before placement. Wildcards see selected
+members in extraction order, including when a later member pulls in an
+earlier one. The default and `--archive-mode=gnu` each use their own
+search rules. [Tests](../verification/link_reference_file_rules.py)
+cover both modes, GC, exclusions, generated data and stripped audits.
+An automatically inserted orphan cannot take a slot claimed by a qualified
+rule.
 
 The [selector index](../verification/DynScriptIndex.lean) groups inputs
 by exact names in source order. It also indexes exact `KEEP` patterns

@@ -1,6 +1,7 @@
 """File selectors follow physical object slots through ordered extraction."""
 
 from pathlib import Path
+import shutil
 
 from link_reference_tools import assemble, execute, require, run, symbols
 
@@ -82,11 +83,22 @@ def check_file_rules(ref, linkers, gnu):
         compare(source.replace("KEEP(*.a:", "LONG(7) KEEP(*.a:"),
                 files, {k: v+4 for k, v in layout.items()}, linkers)
     files = [entry, first, second, "regular.a"]
+    # Both searches load beta before gamma. The selector leaves both
+    # to the trailing wildcard, which must preserve that order.
+    extracted = dict(bb=0, aa=4, beta=8, gamma=20)
+    lazy = linkers[len(gnu):]
     for rule in ["EXCLUDE_FILE(*-a.o *.a:*) *(.data.cell)",
                  "*(EXCLUDE_FILE(*-a.o *.a:*) .data.cell)", "file-b.o(.data.cell)"]:
         source = template.replace("FIRST", "KEEP(" + rule + ")")
-        compare(source, files, dict(bb=0, aa=4, beta=8, gamma=20), gnu, ["--archive-mode=gnu"])
-        compare(source, files, dict(bb=0, aa=4, gamma=8, beta=12), linkers[len(gnu):])
+        compare(source, files, extracted, gnu, ["--archive-mode=gnu"])
+        compare(source, files, extracted, lazy)
+    # No file guards. This uses the lowering path without origin labels.
+    plain = template.replace("FIRST", "").replace("file-?.o", "*")
+    family = lazy.copy()
+    if lld := shutil.which("ld.lld"):
+        family.append([lld, "-static", "--build-id=none", "-e", "_start"])
+    for archive in ["regular.a", "thin.a"]:
+        compare(plain, [entry, first, second, archive], dict(aa=0, bb=4, beta=8, gamma=20), family)
     # A selector without KEEP still chooses a live input. An orphan of
     # the same spelling inserted before it cannot take that occurrence.
     script.write_text("""SECTIONS {
