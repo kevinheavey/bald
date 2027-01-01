@@ -1,7 +1,7 @@
 //! Signature edits are available only for a single named borrow. No
 //! extra occurrence of its type parameter may observe the change to a
 //! reference type (including explicit type arguments in the body).
-use super::{Edit, Input};
+use super::{Edit, Input, Parent};
 use proc_macro2::{TokenStream, TokenTree};
 use std::collections::BTreeMap;
 use syn::{
@@ -110,7 +110,7 @@ fn single_view(body: &syn::Block, fact: &Input) -> bool {
     fact.views.len() == 1 && fact.views.iter().any(|(_, pos)| call.method.span().byte_range().start == *pos)
 }
 
-fn bound(generics: &Generics, name: &syn::Ident, life: &syn::Lifetime, mutable: bool) -> Option<Edit> {
+fn bound(generics: &Generics, name: &syn::Ident, life: Option<&syn::Lifetime>, mutable: bool) -> Option<Edit> {
     let param = generics.type_params().find(|p| p.ident == *name)?;
     if param.default.is_some() || !param.attrs.is_empty() || generics.where_clause.is_some() {
         return None;
@@ -120,7 +120,7 @@ fn bound(generics: &Generics, name: &syn::Ident, life: &syn::Lifetime, mutable: 
     let mut outlives = false;
     for item in &param.bounds {
         match item {
-            TypeParamBound::Lifetime(a) if a == life && !outlives => outlives = true,
+            TypeParamBound::Lifetime(a) if Some(a) == life && !outlives => outlives = true,
             TypeParamBound::Trait(b) if b.lifetimes.is_none() && b.paren_token.is_none() => {
                 if matches!(b.modifier, syn::TraitBoundModifier::Maybe(_)) && b.path.is_ident("Sized") && !sized {
                     sized = true;
@@ -144,9 +144,12 @@ fn bound(generics: &Generics, name: &syn::Ident, life: &syn::Lifetime, mutable: 
     if !sized || !view {
         return None;
     }
-    let suffix = if outlives { format!(" + {life}") } else { String::new() };
     let start = param.bounds.first()?.span().byte_range().start;
     let end = param.bounds.last()?.span().byte_range().end;
+    let Some(life) = life else {
+        return (!mutable).then(|| (start..end, "crate::__bald_views::Key".into()));
+    };
+    let suffix = if outlives { format!(" + {life}") } else { String::new() };
     let kind = if mutable { "BytesMut" } else { "Bytes" };
     Some((start..end, format!("crate::__bald_views::{kind}<{life}>{suffix}")))
 }
@@ -165,32 +168,51 @@ impl<'a> Headers<'a> {
         self.entries.entry(key).and_modify(|x| *x = None).or_insert(Some((sig, parent, body)));
     }
 
-    pub(super) fn edits(&self, text: &str, def: usize, fact: &Input) -> Option<Vec<Edit>> {
+    pub(super) fn edits(&self, text: &str, def: usize, fact: &Input, key: bool) -> Option<Vec<Edit>> {
         let occurrences = |span: proc_macro2::Span, name: &syn::Ident| -> Option<usize> {
             Some(uses(text.get(span.byte_range())?.parse().ok()?, name))
         };
         let (sig, parent, body) = (*self.entries.get(&def)?)?;
         let FnArg::Typed(arg) = sig.inputs.iter().nth(fact.index)? else { return None };
-        let (life, name) = reference(&arg.ty, fact.mutable)?;
+        let (declared, name) = reference(&arg.ty, fact.mutable)?;
         let mut edits = vec![(arg.ty.span().byte_range(), name.to_string())];
-        if fact.from != parent.is_some() || (fact.mutable && !single_view(body, fact)) {
+        if fact.parent.is_some() != parent.is_some() || (fact.mutable && !single_view(body, fact)) {
             return None;
         }
         let explicit;
-        let life = match life {
-            Some(life) => life,
+        let life = match declared {
+            // Neither a named key lifetime nor an output elided to
+            // anything except &self may flow through the short loan.
+            None if key
+                && !fact.mutable
+                && sig
+                    .receiver()
+                    .is_some_and(|r| r.reference.is_some() && r.colon_token.is_none() && r.mutability.is_none()) =>
+            {
+                None
+            }
+            _ if key => return None,
+            Some(life) => Some(life),
             None if parent.is_none() => {
                 explicit = elided(text, sig, fact.mutable, &mut edits)?;
-                &explicit
+                Some(&explicit)
             }
             None => return None,
         };
         let generics = if let Some(item) = parent {
-            if item.items.len() != 1
-                || sig.ident != "from"
-                || item.unsafety.is_some()
-                || occurrences(item.span(), name)? != 3
-            {
+            let trait_name = match fact.parent? {
+                Parent::From if item.items.len() == 1 && sig.ident == "from" => "From",
+                Parent::Index
+                    if item.items.len() == 2
+                        && sig.ident == "index"
+                        && item.items.iter().any(|m| matches!(m,syn::ImplItem::Type(t) if t.ident=="Output"))
+                        && sig.receiver().is_some_and(|r| r.reference.is_some() && r.mutability.is_none()) =>
+                {
+                    "Index"
+                }
+                _ => return None,
+            };
+            if item.unsafety.is_some() || occurrences(item.span(), name)? != 3 {
                 return None;
             }
             let (negative, path, _) = item.trait_.as_ref()?;
@@ -198,9 +220,9 @@ impl<'a> Headers<'a> {
             let PathArguments::AngleBracketed(args) = &last.arguments else { return None };
             let GenericArgument::Type(ty) = args.args.first()? else { return None };
             if negative.is_some()
-                || last.ident != "From"
+                || last.ident != trait_name
                 || args.args.len() != 1
-                || reference(ty, false)? != (Some(life), name)
+                || reference(ty, false)? != (declared, name)
             {
                 return None;
             }

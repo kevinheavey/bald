@@ -77,6 +77,12 @@ impl Plan {
             }
             let fields = row.split('\t').collect::<Vec<_>>();
             let [kind, path, lo, hi, extra @ ..] = fields.as_slice() else { bail!("invalid byte consumer record") };
+            // Index providers can occur without a nominal byte string.
+            // Only type arguments and reborrows of their resolved keys
+            // are relevant there. Keep macro expansion checks in force.
+            if provider.is_empty() && !matches!(*kind, "input_type" | "input_loan" | "macro_kind" | "macro_text") {
+                continue;
+            }
             if *kind == "text_receiver" {
                 if let Some((method, extension)) = &keys.text_receiver
                     && method == path

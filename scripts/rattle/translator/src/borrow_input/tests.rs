@@ -42,6 +42,25 @@ impl Unique<'_> {
 pub fn unique(s:&mut [u8])->Unique<'_>{Unique::wrap(s)}
 pub fn writable<T: ?Sized + AsMut<[u8]>>(x:&mut T)->&mut [u8]{x.as_mut()}
 pub fn shared<T: ?Sized + AsRef<[u8]>>(x:&T)->&[u8]{x.as_ref()}
+
+pub struct Table<V>(pub V,pub V);
+impl<V> Table<V> {
+    pub fn get<Q: AsRef<[u8]> + ?Sized>(&self, key: &Q) -> Option<&V> {
+        let bytes = key.as_ref();
+        if bytes == b"one" { Some(&self.0) }
+        else if bytes == b"second" { Some(&self.1) }
+        else { None }
+    }
+    pub fn has<Q: ?Sized + AsRef<[u8]>>(&self, key: &Q) -> bool {
+        self.get(key).is_some()
+    }
+}
+impl<V,Q: AsRef<[u8]> + ?Sized> std::ops::Index<&Q> for Table<V> {
+    type Output = V;
+    fn index(&self, key: &Q) -> &V {
+        self.get(key).expect("no cache entry")
+    }
+}
 "#;
 
 const CHECK: &str = r#"
@@ -93,6 +112,19 @@ fn main(){
     assert_eq!(got.bytes,b"one");
     assert_eq!(got.len,6);
     assert!(!input.0.get());
+    let table=borrower::Table(37,41);
+    let retained={ let key=String::from("one"); &table[&key] };
+    assert_eq!(*retained,37);
+    assert_eq!(table["second"],41);
+    assert_eq!(table[b"one"],37);
+    assert_eq!(table[&b"_second"[1..]],41);
+    assert_eq!(table[&input],37);
+    assert!(input.0.get());
+    assert_eq!(table[&input],41);
+    assert!(!input.0.get());
+    assert!(table.get(bytes).is_none());
+    assert!(!table.has(bytes));
+    assert!(table.has("one"));
     assert_eq!(borrower::shared(text).as_ptr(),text.as_bytes().as_ptr());
     let mut custom=Counted{bytes:[255,1,2],views:0};
     let second=custom.bytes[1..].as_ptr();
@@ -132,14 +164,17 @@ fn exercise(root: &Path, dir: &Path, strict: bool) -> Result<()> {
     let r = Resolver::new(&g)?;
     let (label, rules) = emit::generate(root, "borrower", p, &BTreeMap::new(), &r)?;
     let rule = rules.iter().find(|v| v["rule"] == "borrowed byte inputs").context("missing input edit")?;
-    assert_eq!(rule["parameters"], 6);
-    assert_eq!(rule["views"], 5);
+    assert_eq!(rule["parameters"], 9);
+    assert_eq!(rule["views"], 6);
     assert_eq!(rule["mutable"], 2);
-    assert_eq!(rule["forwarded"], 2);
+    assert_eq!(rule["forwarded"], 4);
     assert_eq!(rule["from"], 1);
+    assert_eq!(rule["indices"], 1);
+    assert_eq!(rule["key_parameters"], 3);
     let src = root.join(label.trim_start_matches("//")).join("src");
     assert!(fs::read_to_string(src.join("lib.rs"))?.contains(HELPER));
     assert!(fs::read_to_string(src.join("lib.rs"))?.contains(UNIQUE));
+    assert!(fs::read_to_string(src.join("lib.rs"))?.contains(KEY));
     assert_eq!(fs::read_to_string(p.src.join("lib.rs"))?, SOURCE);
     let client = dir.join("client.rs");
     fs::write(&client, CHECK)?;
@@ -153,6 +188,8 @@ fn exercise(root: &Path, dir: &Path, strict: bool) -> Result<()> {
             &r,
         );
     }
+    let missing = r#"if std::env::args().len() > 1 { let _ = table[bytes]; }"#;
+    fs::write(&client, CHECK.replace("    println!", &format!("{missing}\n    println!")))?;
     for input in [&src, &p.src] {
         let lib = dir.join("libborrower.rlib");
         ensure!(
@@ -177,10 +214,15 @@ fn exercise(root: &Path, dir: &Path, strict: bool) -> Result<()> {
                 .success(),
             "client failed"
         );
-        let out = Command::new(exe).output()?;
+        let out = Command::new(&exe).output()?;
         ensure!(
             out.status.success() && out.stderr.is_empty() && out.stdout == b"4 3 3 6\n",
             "byte view mismatch: {out:?}"
+        );
+        let failed = Command::new(&exe).arg("missing").output()?;
+        ensure!(
+            !failed.status.success() && String::from_utf8_lossy(&failed.stderr).contains("no cache entry"),
+            "missing key: {failed:?}"
         );
     }
     Ok(())
@@ -204,6 +246,10 @@ fn checked_borrow_returns() -> Result<()> {
 fn reject_namesakes_other_uses_and_incomplete_chains() -> Result<()> {
     let dir = tempfile::tempdir()?;
     for code in [
+        "trait Index<K>{type Output; fn index(&self,k:K)->&Self::Output;} struct T(u8); impl<Q:?Sized+AsRef<[u8]>> Index<&Q> for T{type Output=u8;fn index(&self,k:&Q)->&u8{let _=k.as_ref(); &self.0}}",
+        "struct T(u8); impl<Q:?Sized+AsRef<[u8]>> std::ops::Index<&Q> for T{type Output=u8;fn index(&self,k:&Q)->&u8{let _=core::any::type_name::<Q>();let _=k.as_ref(); &self.0}}",
+        "struct T(u8); impl<'k,Q:?Sized+AsRef<[u8]>> std::ops::Index<&'k Q> for T{type Output=u8;fn index(&self,k:&'k Q)->&u8{let _=k.as_ref(); &self.0}}",
+        "pub struct T(u8); impl T {pub fn check<'a,Q:?Sized+AsRef<[u8]>>(&self,k:&'a Q)->&'a [u8]{k.as_ref()}} impl<Q:?Sized+AsRef<[u8]>> std::ops::Index<&Q> for T{type Output=u8;fn index(&self,k:&Q)->&u8{let _=self.check(k); &self.0}}",
         "pub trait AsMut<T:?Sized>{fn as_mut(&mut self)->&mut T;} pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{x.as_mut()}",
         "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->&mut [u8]{let _=x.as_mut();x.as_mut()}",
         "pub fn f<B:?Sized+AsMut<[u8]>>(x:&mut B)->usize{let mut n=0;for _ in 0..3{n+=x.as_mut().len();}n}",

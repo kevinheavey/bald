@@ -1,0 +1,13 @@
+// An Index query borrows its result from the table. The key only has
+// to return a view for the duration of the lookup. A copied shared
+// carrier can therefore use its own AsRef, as can an ordinary &T.
+pub trait Key: ::core::marker::Copy {
+    fn __bald_bytes(&self) -> &[u8];
+}
+
+impl<T: ::core::marker::Copy + ::core::convert::AsRef<[u8]>> Key for T {
+    #[inline]
+    fn __bald_bytes(&self) -> &[u8] {
+        <T as ::core::convert::AsRef<[u8]>>::as_ref(self)
+    }
+}

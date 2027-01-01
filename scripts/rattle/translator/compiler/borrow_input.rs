@@ -20,7 +20,7 @@ struct Input<'tcx> {
     def: Span,
     access: Mutability,
     after: bool,
-    from: bool,
+    parent: &'static str,
     views: Vec<Span>,
     next: Vec<(Span, DefId, usize)>,
     invalid: bool,
@@ -35,7 +35,7 @@ fn generated(tcx: TyCtxt<'_>, tr: DefId) -> Option<Mutability> {
         return None;
     }
     match tcx.item_name(tr).as_str() {
-        "Bytes" => Some(Not),
+        "Bytes" | "Key" => Some(Not),
         "BytesMut" => Some(Mut),
         _ => None,
     }
@@ -55,7 +55,7 @@ fn input<'tcx>(
     tcx: TyCtxt<'tcx>,
     owner: LocalDefId,
     arg: ty::Ty<'tcx>,
-    from: Option<DefId>,
+    parent: Option<DefId>,
 ) -> Option<(ty::Ty<'tcx>, bool, Mutability)> {
     let (param, reference) = match *arg.kind() {
         ty::Ref(_, p, m) => (p, Some(m)),
@@ -64,11 +64,11 @@ fn input<'tcx>(
     };
     let after = reference.is_none();
     let ty::Param(type_param) = *param.kind() else { return None };
-    let outer = from.unwrap_or_else(|| owner.to_def_id());
+    let outer = parent.unwrap_or_else(|| owner.to_def_id());
     if !tcx.generics_of(outer).own_params.iter().any(|p| p.index == type_param.index) {
         return None;
     }
-    if let Some(parent) = from {
+    if let Some(parent) = parent {
         let source = tcx.impl_trait_ref(parent).skip_binder().args.type_at(1);
         match (after, *source.kind()) {
             (false, ty::Ref(_, value, Not)) if value == param => (),
@@ -99,7 +99,7 @@ fn input<'tcx>(
         }
     }
     let access = view?;
-    (sized == after && (access == Not || from.is_none())).then_some((param, after, access))
+    (sized == after && (access == Not || parent.is_none())).then_some((param, after, access))
 }
 
 // A sealed default can change its argument convention only if every
@@ -145,7 +145,7 @@ fn byte_default(tcx: TyCtxt<'_>, tr: DefId, method: DefId) -> bool {
 impl<'tcx> Capture<'tcx> {
     pub fn register(&mut self, tcx: TyCtxt<'tcx>, owner: LocalDefId) -> Option<()> {
         let id = owner.to_def_id();
-        let from = match tcx.def_kind(owner) {
+        let parent = match tcx.def_kind(owner) {
             DefKind::Fn => None,
             DefKind::AssocFn => match tcx.assoc_parent(id)? {
                 (_, DefKind::Impl { of_trait: false }) => None,
@@ -153,13 +153,19 @@ impl<'tcx> Capture<'tcx> {
                 (p, DefKind::Impl { of_trait: true })
                     if tcx.is_diagnostic_item(sym::From, tcx.impl_trait_ref(p).skip_binder().def_id) =>
                 {
-                    Some(p)
+                    Some((p, "from"))
+                }
+                (p, DefKind::Impl { of_trait: true })
+                    if Some(tcx.impl_trait_ref(p).skip_binder().def_id) == tcx.lang_items().index_trait() =>
+                {
+                    Some((p, "index"))
                 }
                 _ => return None,
             },
             _ => return None,
         };
-        if tcx.generics_of(from.unwrap_or(id)).own_params.is_empty() {
+        let outer = parent.map(|(p, _)| p);
+        if tcx.generics_of(outer.unwrap_or(id)).own_params.is_empty() {
             return None;
         }
         let def = tcx.def_ident_span(owner)?;
@@ -173,8 +179,8 @@ impl<'tcx> Capture<'tcx> {
                 continue;
             }
             let hir::PatKind::Binding(hir::BindingMode::NONE, local, _, None) = p.pat.kind else { continue };
-            let Some((ty, after, access)) = input(tcx, owner, tcx.typeck(owner).pat_ty(p.pat), from) else { continue };
-            if access == Not && from.is_none() && !tcx.visibility(owner).is_public() {
+            let Some((ty, after, access)) = input(tcx, owner, tcx.typeck(owner).pat_ty(p.pat), outer) else { continue };
+            if access == Not && outer.is_none() && !tcx.visibility(owner).is_public() {
                 continue;
             }
             if found.is_some() {
@@ -188,7 +194,7 @@ impl<'tcx> Capture<'tcx> {
                     def,
                     access,
                     after,
-                    from: from.is_some(),
+                    parent: parent.map_or("method", |(_, name)| name),
                     views: vec![],
                     next: vec![],
                     invalid: false,
@@ -251,7 +257,7 @@ impl<'tcx> Capture<'tcx> {
             let prefix = format!(
                 "borrow_input\t{def}\t{}\t{}\t{}\t{}\t{path:?}",
                 arg.index,
-                arg.from,
+                arg.parent,
                 arg.after,
                 arg.access.is_mut()
             );
