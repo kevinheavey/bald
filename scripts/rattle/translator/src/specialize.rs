@@ -11,6 +11,7 @@ use std::{
 use syn::{Expr, GenericParam, Item, PathArguments, spanned::Spanned, visit::Visit};
 
 mod choices;
+mod guards;
 
 #[derive(Default)]
 struct Syntax {
@@ -93,6 +94,7 @@ pub fn apply(src: &Path, id: &str, p: &Package, resolver: &Resolver<'_>) -> Resu
     files(src, &mut paths)?;
     paths.sort();
     let mut changes = choices::apply(src, &paths, id, p, resolver)?;
+    changes.extend(guards::apply(src, &paths, id, p, resolver)?);
     let unchanged_functions = changes.len();
     let mut resolutions = None;
     let mut expected = Vec::new();
