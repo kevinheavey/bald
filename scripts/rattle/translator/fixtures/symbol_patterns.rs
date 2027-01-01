@@ -43,10 +43,36 @@ fn check(expr: &[u8], names: &[Vec<u8>]) {
     let text = Text::from(expr);
     println!("input {:?} {:?} {:?}", expr, text, character_class_len(expr));
     assert_eq!(text.into_vec(), expr);
+    let literal = Pattern::exact_bytes(expr);
+    assert_eq!(literal.exact_name(), Some(expr));
+    assert!(literal.matches(expr));
+    assert_eq!(literal.into_exact().unwrap(), expr);
     for lld in [false, true] {
         for section in [false, true] {
             let parsed =
                 if section { Pattern::parse_section_bytes(expr, lld) } else { Pattern::parse_bytes(expr, lld) };
+            if !section && let Ok(s) = std::str::from_utf8(expr) {
+                let input = s.to_owned();
+                let address = input.as_ptr();
+                let from_owned = if lld { Pattern::parse_lld_owned(input) } else { Ok(Pattern::parse_owned(input)) };
+                match (&parsed, from_owned) {
+                    (Ok(borrowed), Ok(owned)) => {
+                        assert_eq!(borrowed.expression_bytes(), owned.expression_bytes());
+                        assert_eq!(borrowed.exact_name(), owned.exact_name());
+                        if Pattern::owned_is_exact(expr, lld) {
+                            let result = owned.into_exact().unwrap();
+                            assert_eq!(result, expr);
+                            assert_eq!(result.as_ptr(), address);
+                        } else {
+                            for name in names {
+                                assert_eq!(borrowed.matches(name), owned.matches(name));
+                            }
+                        }
+                    }
+                    (Err(a), Err(b)) => assert_eq!(*a, b),
+                    _ => panic!("owned and borrowed parsing disagree"),
+                }
+            }
             let p = match parsed {
                 Ok(p) => p,
                 Err(e) => {
@@ -75,10 +101,15 @@ fn packed() {
         patterns.push(Pattern::parse(&format!("*{token}*")));
     }
     assert!(StarSet::new(&patterns[..9]).is_none());
-    let Some(set) = StarSet::new(&patterns) else {
-        println!("no packed searcher");
-        return;
-    };
+    let set = StarSet::new(&patterns).expect("packed byte searcher");
+    let mut too_many = patterns.clone();
+    for i in 0..57 {
+        too_many.push(Pattern::parse(&format!("*tag{i}*")));
+    }
+    assert!(StarSet::new(&too_many).is_none());
+    let mut too_large = patterns.clone();
+    too_large.push(Pattern::parse(&format!("*{}*", "z".repeat(1024))));
+    assert!(StarSet::new(&too_large).is_none());
     for size in [0, 1, 15, 16, 17, 31, 32, 63, 64, 127] {
         for token in [b"foo".as_slice(), b"quux", b"prefix", b"a\xffb", b"baz", b"miss"] {
             let mut name = vec![0xff; size];

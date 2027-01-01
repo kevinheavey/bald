@@ -1,5 +1,7 @@
 //! Both sides of this test are optimized Rust. Isolate the byte rules
 //! from such later, Rattle-only changes as the vector import facade.
+mod upstream;
+
 use super::*;
 use crate::graph::{Graph, TARGET, ident};
 use std::process::{Command, Output};
@@ -7,6 +9,8 @@ use std::process::{Command, Output};
 const CASES: &[(&str, &[&str], usize)] = &[
     ("byte_strings", &["bstr"], 3202),
     ("byte_owners", &["bstr"], 1048),
+    ("byte_transfers", &["bstr"], 783),
+    ("byte_comparisons", &["bstr"], 520),
     ("symbol_patterns", &["bald_symbol_pattern"], 3010),
     ("version_scripts", &["bald_version_script", "bald_version_script_lex"], 939),
     (
@@ -25,6 +29,7 @@ const CASES: &[(&str, &[&str], usize)] = &[
     ("coff_tail_merge", &["bald_coff_tail_merge", "bald_par"], 11),
     ("pe_tables", &["bald_pe_export", "bald_pe_import"], 139),
     ("coff_import_names", &["bald_coff_archive"], 2115),
+    ("pe_definitions", &["bald_pe_definition", "bald_pe_implib", "bald_pe_implib_names", "bald_pe_dll_import"], 642),
 ];
 
 fn checked(c: &mut Command) -> Result<()> {
@@ -40,22 +45,51 @@ fn externs(dir: &Path, libs: &[&str]) -> Vec<String> {
     libs.iter().map(|id| format!("{id}={}", dir.join(format!("lib{id}.rlib")).display())).collect()
 }
 
-fn check_case(dir: &Path, libraries: &[&str], source: &Path) -> Result<Output> {
+fn check_case(dir: &Path, libraries: &[&str], source: &Path, graph: &Graph, resolver: &Resolver<'_>) -> Result<Output> {
     let executable = dir.join("fixture");
     let mut rustc = Command::new("rustc");
+    for id in libraries {
+        let (_, dep) = graph.iter().find(|(name, _)| ident(name) == *id).context("missing fixture library")?;
+        resolver.host_tools(&mut rustc, dep, false)?;
+    }
     rustc.args(["--target", TARGET, "--edition=2024", "--crate-name", "driver_compare", "-O", "-L", &search(dir)]);
     for arg in externs(dir, libraries) {
         rustc.arg("--extern").arg(arg);
     }
     checked(rustc.arg(source).arg("-o").arg(&executable))?;
-    let out = Command::new(executable).output()?;
+    let out = Command::new(&executable).output()?;
     ensure!(
         out.status.success() && !out.stdout.is_empty(),
         "failed byte fixture {}: {}",
         source.display(),
         String::from_utf8_lossy(&out.stderr)
     );
+    ensure!(Command::new(&executable).output()? == out, "unstable byte fixture {}", source.display());
     Ok(out)
+}
+
+fn units(graph: &Graph) -> Result<Value> {
+    let mut units = json!({});
+    for name in &graph::order(graph) {
+        let p = &graph[name];
+        let key = ident(name);
+        ensure!(units[&key].is_null(), "ambiguous library {key}");
+        units[key] = json!({
+            "package_id":p.package_id, "features":p.features,
+            "original_sha256":crate::emit::hash(&p.src).with_context(||format!("source of {name} at {}",p.src.display()))?, "profile":p.profile["name"]
+        });
+    }
+    Ok(units)
+}
+
+fn provider_edits(src: &Path, id: &str, p: &Package, r: &Resolver<'_>) -> Result<Vec<Value>> {
+    r.supply_tests(id, p)?;
+    let rows = r.discover(id, p, src)?;
+    let change = super::super::super::apply(src, id, p, r, &rows)?.context("missing byte provider")?;
+    let rows = r.discover(id, p, src)?;
+    let inputs = crate::borrow_input::apply(src, id, p, r, &rows)?.context("missing borrowed inputs")?;
+    ensure!(inputs["parameters"] == 13, "missing selected generic byte inputs: {inputs}");
+    Ok(vec![change, inputs])
 }
 
 fn labels_with_views(
@@ -70,6 +104,7 @@ fn labels_with_views(
     ensure!(graph[&provider].features == ["alloc", "std"], "unexpected bstr features");
     let mut affected = BTreeSet::new();
     let mut labels = BTreeMap::new();
+    let mut changed = BTreeSet::new();
     for name in order {
         let p = &graph[name];
         let id = ident(name);
@@ -80,28 +115,26 @@ fn labels_with_views(
             labels.insert(name.clone(), format!("//reference/{id}"));
             continue;
         }
-        let label = format!("//byte_views/{id}");
-        let src = root.join(label.trim_start_matches("//")).join("src");
-        fs::create_dir_all(src.parent().unwrap())?;
-        crate::emit::copy(&p.src, &src)?;
-        let mut edits = vec![];
-        if name == &provider {
-            r.supply_tests(&id, p)?;
-            let rows = r.discover(&id, p, &src)?;
-            let change = super::super::super::apply(&src, &id, p, r, &rows)?.context("missing byte provider")?;
-            edits.push(change);
-            let rows = r.discover(&id, p, &src)?;
-            let inputs = crate::borrow_input::apply(&src, &id, p, r, &rows)?.context("missing borrowed inputs")?;
-            ensure!(inputs["parameters"] == 13, "missing selected generic byte inputs: {inputs}");
-            edits.push(inputs);
+        // Preserve relative include_str! and include_bytes! inputs even for
+        // a client that also reads a file from a different workspace member.
+        let stage = crate::resources::snapshot(p, &root.join("byte_views").join(&id))?;
+        let src = stage.src.clone();
+        let label = format!("//{}", src.parent().unwrap().strip_prefix(root)?.display());
+        let edits = if name == &provider { provider_edits(&src, &id, p, r)? } else { vec![] };
+        if overlay::apply((root, &labels), &src, &id, p, r, (None, None), &edits)
+            .with_context(|| format!("byte metadata for {name}"))?
+            .is_some()
+        {
+            eprintln!("byte view client edits in {name}");
+            changed.insert(name.clone());
         }
-        overlay::apply((root, &labels), &src, &id, p, r, (None, None), &edits)
-            .with_context(|| format!("byte metadata for {name}"))?;
-        let mut stage = p.clone();
-        stage.src = src;
         checked(&mut crate::compare::reference_library(projected, &search(projected), &id, &stage, r)?)?;
+        crate::resources::verify(&stage)?;
         labels.insert(name.clone(), label);
         affected.insert(name.clone());
+        if affected.len().is_multiple_of(100) {
+            eprintln!("{} libraries checked through {name}", affected.len());
+        }
     }
     for name in [
         "bald-symbol-pattern",
@@ -116,24 +149,126 @@ fn labels_with_views(
         "bald-pe-export",
         "bald-pe-import",
         "bald-coff-archive",
+        "bald-pe-definition",
+        "bald-pe-definition-types",
+        "bald-pe-implib",
+        "bald-pe-implib-names",
+        "bald-pe-export-request",
+        "bald-pe-write-types",
+        "bald-pe-dll-import",
     ] {
         ensure!(affected.contains(name), "untested byte consumer {name}");
     }
-    eprintln!("{} Rust libraries in byte-string graph", affected.len());
+    eprintln!("{} Rust libraries in byte-string graph, {} clients edited", affected.len(), changed.len());
     Ok(labels.into_iter().map(|(key, label)| (ident(&key), label)).collect())
+}
+
+fn release_graph() -> Result<Graph> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let roots = ["bald".into()];
+    let flags = ["--release".into()];
+    let (mut graph, _) = graph::reach(repo, &roots, &flags)?;
+    let check = crate::script::collect(repo, &mut graph, &roots, false, &flags)?;
+    ensure!(check["successful"] == true, "Cargo application check failed");
+    Ok(graph)
+}
+
+#[test]
+#[ignore = "checks the byte-string layer of all release application libraries with rustc-dev"]
+fn application_metadata() -> Result<()> {
+    let graph = release_graph()?;
+    let order = graph::order(&graph);
+    eprintln!("{} eligible release libraries", order.len());
+    let r = Resolver::new(&graph)?;
+    let tmp = tempfile::tempdir()?;
+    let provider = graph::root_key(&graph, "bstr@1.13.1")?;
+    let mut affected = BTreeSet::from([provider.clone()]);
+    loop {
+        let previous = affected.len();
+        for (name, p) in &graph {
+            if p.binaries.is_empty() && !p.deps.is_disjoint(&affected) {
+                affected.insert(name.clone());
+            }
+        }
+        if previous == affected.len() {
+            break;
+        }
+    }
+    let order = order.into_iter().filter(|n| affected.contains(n)).collect::<Vec<_>>();
+    ensure!(order.len() == affected.len(), "incomplete application closure");
+    ensure!(graph.values().filter(|p| p.deps.contains(&provider)).count() == 47, "review direct byte clients");
+    let mut checked = graph.clone();
+    let mut changed = BTreeSet::new();
+    let mut details = Value::Null;
+    // Resolve against one unmodified release graph, then build all the
+    // new metadata in a fresh graph. This test covers only the library
+    // configuration. Full generation still checks the test configuration.
+    for name in &order {
+        let p = &graph[name];
+        let id = ident(name);
+        let stage = crate::resources::snapshot(p, &tmp.path().join(&id))?;
+        if *name == provider {
+            let edits = provider_edits(&stage.src, &id, p, &r)?;
+            details = edits[0]["details"].clone();
+        } else {
+            let mut plan = consumer::Plan::default();
+            let family = details["family"].as_str().context("missing byte provider")?;
+            let rows = r
+                .byte_strings(&id, p, &stage.src, false, "client")
+                .with_context(|| format!("checking original {name}"))?;
+            plan.add(&stage.src, &rows, family, details["query_key"].as_str())
+                .with_context(|| format!("inspecting {name}"))?;
+            let alias = p.deps.contains(&provider).then(|| p.extern_name(&provider));
+            let files =
+                plan.rewrite(&stage.src, family, alias.as_deref()).with_context(|| format!("projecting {name}"))?;
+            if !files.is_empty() {
+                changed.insert(name.clone());
+                eprintln!("projected {name}");
+            }
+        }
+        checked.insert(name.clone(), stage);
+    }
+    eprintln!("{} release libraries, {} byte client edits", order.len(), changed.len());
+    let after = Resolver::new(&checked)?;
+    for (i, name) in order.iter().enumerate() {
+        let p = &checked[name];
+        after.check_lints(&ident(name), p, &p.src, false).with_context(|| format!("checking projected {name}"))?;
+        crate::resources::verify(p)?;
+        if (i + 1).is_multiple_of(100) {
+            eprintln!("{} projected libraries checked", i + 1);
+        }
+    }
+    eprintln!("checked all {} affected libraries in release mode", order.len());
+    Ok(())
 }
 
 #[test]
 #[ignore = "requires all locked release dependencies, upstream test metadata and rustc-dev"]
 fn byte_overlay_vs_original_rust() -> Result<()> {
     let translator = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let repo = translator.ancestors().nth(3).unwrap();
-    let roots =
-        ["bald-version-script", "bald-coff-tail-merge", "bald-pe-export", "bald-pe-import", "bald-coff-archive"]
-            .map(String::from);
-    let flags = vec!["--release".into()];
-    let mut graph = graph::load(repo, &roots, false, &flags)?;
-    crate::script::collect(repo, &mut graph, &roots, false, &flags)?;
+    let roots = [
+        "bald-version-script",
+        "bald-coff-tail-merge",
+        "bald-pe-export",
+        "bald-pe-import",
+        "bald-coff-archive",
+        "bald-pe-definition",
+        "bald-pe-dll-import",
+    ]
+    .map(String::from);
+    // Select after feature unification. Passing just the client names to
+    // Cargo would for example omit the application's bytemuck derives.
+    let mut graph = release_graph()?;
+    let needed = graph::closure(&graph, &roots)?;
+    graph.retain(|k, _| needed.contains(k));
+    ensure!(graph::order(&graph).len() == graph.len(), "incomplete Rust fixture closure");
+    // The isolated audit requests the actual checked driver from the
+    // byte pass. No second translation or edits in the audit script.
+    let output = std::env::var_os("BALD_BYTE_DRIVERS").map(PathBuf::from);
+    let mut records = json!({"target":TARGET,"units":units(&graph)?,"cases":{}});
+    if let Some(dir) = &output {
+        fs::create_dir(dir)?;
+    }
     let order = graph::order(&graph);
     let r = Resolver::for_translation(&graph, &order)?;
     let tmp = tempfile::tempdir()?;
@@ -145,13 +280,14 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
     let labels = labels_with_views(root, &graph, &order, &r, &original, &projected)?;
     for &(fixture, libs, lines) in CASES {
         let source = translator.join("fixtures").join(format!("{fixture}.rs"));
-        let before = check_case(&original, libs, &source)?;
+        let source_hash = crate::reports::digest(&source)?;
+        let before = check_case(&original, libs, &source, &graph, &r)?;
         let client = src.join("main.rs");
         fs::copy(&source, &client)?;
         let linked = libs.iter().map(|&id| (id, labels[id].as_str())).collect::<Vec<_>>();
         let args = externs(&original, libs);
         crate::forward::client(root, &linked, &args, &search(&original), &src, &r)?;
-        let after = check_case(&projected, libs, &client)?;
+        let after = check_case(&projected, libs, &client, &graph, &r)?;
         ensure!(
             before == after,
             "{fixture} differs at byte {:?}",
@@ -160,7 +296,21 @@ fn byte_overlay_vs_original_rust() -> Result<()> {
         ensure!(before.stdout.iter().filter(|&&c| c == b'\n').count() == lines, "changed {fixture} coverage");
         let warnings = if fixture == "version_words" { 300 } else { 0 };
         ensure!(before.stderr.iter().filter(|&&c| c == b'\n').count() == warnings, "changed {fixture} warnings");
+        ensure!(crate::reports::digest(&source)? == source_hash, "changed byte driver {fixture}");
+        if let Some(dir) = &output {
+            fs::copy(&client, dir.join(format!("{fixture}.rs")))?;
+            fs::write(dir.join(format!("{fixture}.out")), &before.stdout)?;
+            fs::write(dir.join(format!("{fixture}.err")), &before.stderr)?;
+            records["cases"][fixture] = json!({
+                "libraries":libs, "source":source_hash, "client":crate::reports::digest(&client)?,
+                "stdout":digest_bytes(&before.stdout),"stderr":digest_bytes(&before.stderr),"rows":lines,"warnings":warnings,
+            });
+        }
         eprintln!("{fixture}: {lines} rows, {warnings} warning lines {}", digest_bytes(&before.stdout));
+    }
+    ensure!(units(&graph)? == records["units"], "original Rust graph changed");
+    if let Some(dir) = output {
+        crate::save_json(&dir.join("reference.json"), &records)?;
     }
     Ok(())
 }

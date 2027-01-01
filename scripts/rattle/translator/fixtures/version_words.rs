@@ -1,6 +1,6 @@
 //! Check quoted policy and the token-to-name handoff independently of
 //! version validation. Include both classification and run thresholds.
-use bald_symbol_pattern::{Pattern, text::Text};
+use bald_symbol_pattern::{Pattern, set::StarSet, text::Text};
 use bald_version_collating::{needed_bytes, normalize};
 use bald_version_script_exact::{ExactWords, Word};
 use bald_version_script_lex::{Tok, tokenize_bytes_for};
@@ -80,17 +80,47 @@ fn thresholds(tokens: usize, count: usize, lld: bool) {
 }
 
 fn accelerated() {
-    let mut patterns = vec![Pattern::parse("*"), Pattern::parse("p*"), Pattern::parse("a?b")];
+    let mut patterns = vec![Pattern::parse("*"), Pattern::parse("p*"), Pattern::parse("a?b"), Pattern::parse("abc")];
     for s in ["alpha", "beta", "foo", "bar", "xx", "ab", "yy", "quux"] {
         patterns.push(Pattern::parse(&format!("*{s}*")));
     }
+    // Enough globs to try constructing a searcher, too few long
+    // needles to succeed. The second list reaches eight long needles.
+    let short = patterns.clone();
+    assert!(StarSet::new(&short).is_none());
+    let fallback = Wildcards::new(&short);
+    for s in ["long", "needle", "more"] {
+        patterns.push(Pattern::parse(&format!("*{s}*")));
+    }
+    let packed = StarSet::new(&patterns).expect("packed byte searcher");
     let filter = Wildcards::new(&patterns);
+    let anchors = [Pattern::parse("gg*"), Pattern::parse("h*"), Pattern::parse("a")];
+    let anchor_filter = Wildcards::new(&anchors);
+    assert!(!filter.has_shared_searcher());
+    assert!(!fallback.has_shared_searcher());
     for prefix in 0..=255u8 {
-        let name = [prefix, b'a', b'b', prefix];
+        let mut name = vec![prefix; usize::from(prefix % 64) + 1];
+        name.extend_from_slice(match prefix % 6 {
+            0 => b"needle",
+            1 => b"foo",
+            2 => b"ab",
+            3 => b"missing",
+            4 => b"\xff\0",
+            _ => b"quux",
+        });
+        name.push(prefix);
         let ordinary = filter.matches(&patterns, &name, false);
         assert_eq!(ordinary, filter.matches(&patterns, &name, true));
-        println!("wild {prefix} {ordinary:?}");
+        assert_eq!(ordinary, (packed.matches(&name), true));
+        let plain = fallback.matches(&short, &name, false);
+        assert_eq!(plain, fallback.matches(&short, &name, true));
+        let anchor = anchor_filter.matches(&anchors, &[prefix, b'g'], true);
+        assert_eq!(anchor, (prefix == b'g' || prefix == b'h', false));
+        println!("wild {prefix} {ordinary:?} {plain:?} {anchor:?}");
     }
+    assert!(filter.has_shared_searcher());
+    assert!(fallback.has_shared_searcher());
+    assert!(!anchor_filter.has_shared_searcher());
 }
 
 fn main() {
