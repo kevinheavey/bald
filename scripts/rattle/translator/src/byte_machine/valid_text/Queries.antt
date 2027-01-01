@@ -1,0 +1,68 @@
+from Rattle.@crate@.crate.needs use
+    @slices@-@check_ascii@-returns-goal,
+    @slices@-@first_high@-returns-goal,
+    @slices@-@check_utf8@-returns-goal
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from std.Logic use ◌↔◌, ◌⊎◌
+from std.Bool use Bool, true, false
+from std.Option use Option
+from native.List use take_of_length-le, length
+from native.Bool use eqb
+from RattleGenerated.Prelude use Result
+from Rattle.@crate@.specs.ByteMachine use AsciiRun
+from Prim.Native.Nat use ℕ, ◌<◌
+from std.List use List
+from std.Path use ap, ◌≡◌
+
+-- Equivalence depends on maximality as well as a lower bound. Stopping
+-- early at a byte below 128 would fail the converse.
+all_low : (xs : List ℕ) (n : ℕ) → AsciiRun xs n → n ≡ length xs ↔ IsAscii xs
+all_low xs n run =
+    (λ full i b below found. run.1 i b (omega only (below, full)) found,
+     λ all.
+        let split : (n ≡ length xs) ⊎ (n < length xs) = grind_qf only run.0 in
+        elim split [
+            | inl end ↦ end
+            | inr before ↦
+                let b = has_some xs n before in
+                absurd (omega only (all n b.0 before b.1, run.2 b.0 b.1))
+        ])
+
+pub @slices@-@check_ascii@-returns {𝓁} : @slices@-@check_ascii@-returns-goal {𝓁}
+@slices@-@check_ascii@-returns k =
+    let xs = k.args.self.now in
+    let scan = k.@skip@ in
+    let run = subst (λ ys. AsciiRun ys scan.result) k.@shared@.ensures.value scan.ensures.value in
+    let size = k.len.ensures.value ∙ ap length k.@shared@-2.ensures.value in
+    let same = all_low xs scan.result run in
+    (λ eq. same.0 (grind_qf only (eq, size)), λ all. grind_qf only (size, same.1 all))
+
+pub @slices@-@first_high@-returns {𝓁} : @slices@-@first_high@-returns-goal {𝓁}
+@slices@-@first_high@-returns k =
+    let xs = k.args.self.now in
+    let scan = k.@skip@-@first_position@ in
+    let run = subst (λ ys. AsciiRun ys scan.result) k.@shared@.ensures.value scan.ensures.value in
+    let size = k.len.ensures.value ∙ ap length k.@shared@-2.ensures.value in
+    elim k.if-@first_position@-len.branch [
+        | inl w ↦ rw w.value-is ((all_low xs scan.result run).0 (w.if-@first_position@-len.is ∙ size))
+        | inr w ↦ rw w.value-is (grind_qf only (w.if-@first_position@-len.is, run.0, size), run)
+    ]
+
+decision : {E : Type 0} (start : E → ℕ) (width : E → Option ℕ) (xs : List ℕ) (r : Result ⊤ E)
+    → (elim r [ Ok _ ↦ IsUtf8 xs | Err e ↦ ValidTo xs (start e) ])
+    → (elim r [ Ok _ ↦ ⊤ | Err e ↦ IsError xs (start e) (width e) ])
+    → (v : Bool) → v ≡ (elim r [ Ok _ ↦ true | Err _ ↦ false ]) → v ≡ true ↔ IsUtf8 xs
+decision _ _ _ (Ok _) good _ _ eq = (λ _. good, λ _. eq)
+decision _ _ xs (Err _) _ bad _ eq =
+    (λ yes. absurd (grind_qf only (yes, eq)),
+     λ good. absurd (bad.1.2 (length xs) bad.0 omega
+        (subst IsUtf8 (sym (take_of_length-le xs omega)) good)))
+
+pub @slices@-@check_utf8@-returns {𝓁} : @slices@-@check_utf8@-returns-goal {𝓁}
+@slices@-@check_utf8@-returns k =
+    let xs = k.@shared@.result.now in
+    let checked = k.@validator@ in
+    let proof = decision (λ e. e.@valid@) (λ e. e.@invalid@) xs checked.result
+        checked.ensures.value checked.ensures.accurate k.is_ok.result k.is_ok.ensures.value in
+    subst (λ ys. k.is_ok.result ≡ true ↔ IsUtf8 ys) k.@shared@.ensures.value proof

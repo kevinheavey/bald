@@ -136,6 +136,13 @@ impl Dispatch {
         (path == format!("{}::{}", self.scope, self.name)).then(|| format!("{}::{MODULE}::{}", self.scope, self.name))
     }
 
+    pub fn definition(&self, copy: &Path) -> Result<String> {
+        let child = self.child(copy).with_extension("rs");
+        let module = syn::parse_file(&fs::read_to_string(&child)?)?;
+        let f = sites::find(&module, &self.name).context("missing projected prefix query")?;
+        Ok(sites::at(&child, &f.sig.ident))
+    }
+
     pub fn project(&self, src: &Path, id: &str, contracts: bool) -> Result<Value> {
         let base = self.child(src);
         let dir = base.parent().context("missing prefix module")?;

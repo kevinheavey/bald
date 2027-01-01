@@ -153,6 +153,33 @@ impl<const N:usize> Decode for [u8;N] { fn octets(&self)->&[u8]{self} }
 "#;
 
 #[test]
+#[ignore = "stock proof must reject advancing one byte beyond the optimized scan"]
+fn reject_wrong_advance() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let p = validation(tmp.path())?;
+    let (root, _) = crate::staging::workspace()?;
+    let g = graph::Graph::new();
+    let r = Resolver::new(&g)?;
+    let (label, _) = emit::generate(&root, "octets", &p, &BTreeMap::new(), &r)?;
+    let log = reject_edit(
+        &root,
+        &label,
+        "src/utf8/rattle_byte_machine.rt",
+        "i += ascii::first_non_ascii_byte(&slice[i..]);",
+        "i += ascii::first_non_ascii_byte(&slice[i..]) + 1;",
+    )?;
+    // The optimized scan has separate raw memory and prefix goals.
+    // Their diagnostics do not suffice for this negative control.
+    ensure!(
+        log.contains("/proofs/ByteSkip.antt:")
+            && log.contains("run k.i.is")
+            && log.contains("k.first_non_ascii_byte.result + 1"),
+        "missing failure in skip proof: {log}"
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "uses the locked validator, a separate sealed consumer and both rustc configurations"]
 fn validate_exact_view() -> Result<()> {
     let tmp = tempfile::tempdir()?;

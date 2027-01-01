@@ -3,7 +3,7 @@
 //! projection. Its safe callers still owe that obligation in full.
 use super::super::reader::Names;
 use super::{Casts, calls::Route};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::collections::BTreeSet;
 use syn::{ImplItem, Item, TraitItem, spanned::Spanned};
 
@@ -28,7 +28,7 @@ impl Route {
     // own concrete methods can use the slice value directly. Do not
     // give a contract to an abstract trait method by assuming the
     // receiver is a slice.
-    pub fn view_clauses(&self, text: &str, expected: usize, names: &Names) -> Result<String> {
+    pub fn view_clauses(&self, text: &str, expected: usize, names: &Names, id: &str) -> Result<String> {
         let mut edits = vec![];
         let mapped = self.mapped.as_ref().map(|m| {
             (
@@ -60,18 +60,22 @@ impl Route {
                     && name == *method
                 {
                     clause
+                } else if let Some(clause) = self.queries.as_ref().and_then(|q| q.clause(name)) {
+                    clause
                 } else {
                     continue;
                 };
                 edits.push((f.block.brace_token.span.open().byte_range().start, format!(" {claim} ")));
             }
         }
-        insert(
-            text,
-            "ghost { from Rattle.std.types use Borrowed, Owned };\n",
-            edits,
-            expected + usize::from(mapped.is_some()),
-        )
+        let mut imports = "ghost { from Rattle.std.types use Borrowed, Owned };\n".to_owned();
+        let mut count = expected + usize::from(mapped.is_some());
+        if self.queries.is_some() {
+            imports.push_str(&format!("ghost {{ from Rattle.{id}.specs.ByteMachine use AsciiRun }};\n"));
+            imports.push_str("ghost { from Rattle.core.specs.Text.Str use IsAscii };\nghost { from native.List use length };\nghost { from Prim.Native.Nat use ◌<◌ };\n");
+            count += 3;
+        }
+        insert(text, &imports, edits, count)
     }
 
     pub fn owner_clauses(&self, text: &str, names: &Names) -> Result<String> {
@@ -188,6 +192,12 @@ impl Route {
                  k.map.ensures.value, k.{}-__view.ensures.value)\n",
                 self.project
             );
+        }
+        if let Some(q) = &self.queries {
+            let proof = q.proof();
+            let (requires, body) = proof.split_once("\n\n").context("missing query imports")?;
+            imports.insert(format!("{requires}\n"));
+            mapped.push_str(&format!("\n{body}"));
         }
         let mut text = include_str!("ByteText.antt")
             .replace("@retained@", &retained)

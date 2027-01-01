@@ -4,6 +4,7 @@
 mod calls;
 mod clauses;
 mod conditions;
+mod queries;
 #[cfg(test)]
 mod tests;
 
@@ -70,7 +71,7 @@ pub(super) fn prepare(
     let validator = format!("{}:{at}", module.display());
     let xs = fs::read_to_string(&slice)?;
     let ys = fs::read_to_string(&vector)?;
-    let Some(route) = identify(copy, &validator, [(&slice, &xs), (&vector, &ys)], records, casts)? else {
+    let Some(mut route) = identify(copy, &validator, [(&slice, &xs), (&vector, &ys)], records, casts)? else {
         return Ok(None);
     };
     let (Some(a), Some(b)) = (Conditions::collect(&syn::parse_file(&xs)?), Conditions::collect(&syn::parse_file(&ys)?))
@@ -89,11 +90,33 @@ pub(super) fn prepare(
     }
     let actual = identify(copy, &validator, [(&slice, &x), (&vector, &y)], &observed, casts)?;
     ensure!(actual.as_ref() == Some(&route), "changed vector transfer after cfg selection");
+    if let Some(prefix) = &plan.prefix {
+        let scanner = prefix.definition(copy)?;
+        let select = |code: &str, rows: &str| {
+            let input = Input { file: &slice, ast: &syn::parse_file(code)?, code };
+            queries::Queries::select(
+                &plan.names,
+                (&route.slice_trait, &route.project),
+                &input,
+                &validator,
+                &scanner,
+                rows,
+            )
+        };
+        let matched = select(&xs, &records[0])?;
+        ensure!(
+            select(&xs, &records[1])? == matched
+                && select(&x, &observed[0])? == matched
+                && select(&x, &observed[1])? == matched,
+            "changed slice queries after cfg selection"
+        );
+        route.queries = matched;
+    }
     let modules = [
         Module {
             file: route.slice.clone(),
             before: xs,
-            annotated: route.view_clauses(&x, 3, &plan.names)?,
+            annotated: route.view_clauses(&x, 3, &plan.names, id)?,
             projected: x,
         },
         Module {
@@ -134,6 +157,7 @@ impl Checked {
             "slice_requires":self.route.unchecked,"owned_requires":self.route.cast,
             "checked_callers":[self.route.checked,self.route.lossy],"files":files,
             "checked_borrow":self.route.mapped,
+            "queries":self.route.queries.as_ref().map(|q| [&q.ascii, &q.first, &q.utf8]),
             "retained_error":self.route.retained.as_ref().map(|e| json!({"type":e.error,
                 "owned":e.bytes,"diagnostic":e.detail,"accessors":[e.getter,e.take,e.reason]})),
             "limit":"Only the concrete slice impl has clauses. The unsized trait default and all proof verdicts are separate."}))
